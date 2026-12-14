@@ -23,7 +23,7 @@ and view menus remain inside this package.
 
 The existing Atomic state/query behavior is preserved. Backend implementations
 must support the SDK operations used by the page or explicitly report an
-unsupported operation. Catalog discovery and lens evolution remain follow-ups.
+unsupported operation. Lens evolution remains a follow-up.
 The `test/providers` fixture supplies portable shell services and the canonical
 shared theme without importing the Atomic application's router or settings.
 
@@ -41,3 +41,29 @@ uploads, collections, permissions and history likewise retain the existing SDK
 operations. An ELFA adapter must support each operation or report it unavailable.
 A placeholder server URL does not provide working CSV export. These backend gaps
 are integration work, not permission to replace the complete page with slots.
+
+## External collection views
+
+The host supplies a trusted `viewCatalogUrl` and an AppFrame implementation.
+The Atomic browser and its desktop shell use the same host. The manifest is
+data. Discovery only matches the row schema and does not run view code.
+
+For a new read-only renderer, see the [collection catalog](https://github.com/ontola/atomic-plugins/tree/main/views).
+Use a distinct lowercase id, `type: "collection-view"`, `readOnly: true`, one
+to eight named roles with `match` rules and a versioned same-origin bundle.
+Each role needs a different existing column. This profile cannot create schema,
+request related resources, opt into native layouts or write to the collection.
+
+`/app/show?subject=<encoded-table>&addView=<id>` opens the same review as
+**Add view**. This is the link returned by the assistant's
+`list_catalog_views` tool. A link cannot specify code or approve fields.
+The saved View stores `catalog/<id>` as its kind and the exact URL, version,
+SHA-256 and role-to-property mapping in `viewRenderer`. Consent is local to
+the identity, drive, table, release and selected fields. The view receives row
+subjects, titles, the selected property subjects and their values. Signed-out
+readers approve the view for the current page only.
+
+The host checks the saved release against the configured catalog, including
+its optional `releases` history. If the release or a column disappears,
+the table remains available. Keep old module URLs immutable when publishing
+new releases so existing views can still load their approved bytes.

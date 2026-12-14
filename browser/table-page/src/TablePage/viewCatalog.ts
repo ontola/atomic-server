@@ -6,12 +6,19 @@ import {
   type JSONValue,
   type Property,
 } from '@tomic/react';
-import { VIEW_KINDS, type ViewKind } from './tableViewKinds.js';
+import {
+  VIEW_KINDS,
+  isExternalViewId,
+  type ViewKind,
+} from './tableViewKinds.js';
 import {
   createPropertyOnClass,
   createSelectPropertyOnClass,
 } from './Kanban/createSelectProperty.js';
+import { resolveViewBundle } from './viewBundle.js';
 import { setRowDefault } from './rowDefaults.js';
+
+export { isExternalViewId } from './tableViewKinds.js';
 
 const datatypes: Record<string, Datatype> = {
   'resource-array': Datatype.RESOURCEARRAY,
@@ -42,6 +49,9 @@ export type ViewManifest = {
   id: string;
   name: string;
   type: 'collection-view';
+  /** External renderers may only use the read-only collection profile. */
+  readOnly?: true;
+  description?: string;
   bindings: Record<string, Binding>;
   setup?: { resource: string };
   bundle?: unknown;
@@ -58,7 +68,8 @@ export interface ViewResolution {
 export type ViewBindingSubjects = Record<string, string>;
 
 export interface ViewRendererReference {
-  [key: string]: string;
+  [key: string]: JSONValue;
+  bindings?: ViewBindingSubjects;
   id: string;
   version: string;
   url: string;
@@ -81,17 +92,31 @@ export function parseViewRendererReference(
 
   if (
     typeof id !== 'string' ||
-    !supportedKinds.has(id) ||
+    (!supportedKinds.has(id) && !isExternalViewId(id)) ||
     typeof version !== 'string' ||
     !/^\d+\.\d+\.\d+$/.test(version) ||
     typeof url !== 'string' ||
+    !url.trim() ||
     typeof sha256 !== 'string' ||
     !/^[0-9a-f]{64}$/.test(sha256)
   ) {
     return;
   }
 
-  return { id, version, url, sha256 };
+  if (supportedKinds.has(id)) return { id, version, url, sha256 };
+
+  // The chosen columns are permissions, not suggestions. Never infer them
+  // again from a different schema or let an old, unpinned tab opt in.
+  const bindings = value.bindings;
+  if (!record(bindings) || !validRoles(bindings)) return;
+  const subjects: ViewBindingSubjects = Object.create(null);
+
+  for (const [role, subject] of Object.entries(bindings)) {
+    if (typeof subject !== 'string' || !subject) return;
+    subjects[role] = subject;
+  }
+
+  return { id, version, url, sha256, bindings: subjects };
 }
 
 const TAG_CLASS = 'https://atomicdata.dev/classes/Tag';
@@ -144,7 +169,78 @@ function createProperty(value: unknown): value is CreateProperty {
   );
 }
 
-/** Only metadata for existing bundled renderers is accepted during migration. */
+function validRoles(bindings: Record<string, unknown>): boolean {
+  const keys = Object.keys(bindings);
+
+  return (
+    keys.length > 0 &&
+    keys.length <= 8 &&
+    keys.every(
+      key =>
+        /^[a-z][a-zA-Z0-9_-]{0,63}$/.test(key) &&
+        !Object.hasOwn(Object.prototype, key),
+    )
+  );
+}
+
+/** Third-party entries can select existing fields, never request setup,
+ * extra relations or a native layout. Ignore unsupported entries individually. */
+function parseExternalView(
+  entry: Record<string, unknown>,
+): ViewManifest | undefined {
+  if (
+    !isExternalViewId(entry.id) ||
+    entry.readOnly !== true ||
+    entry.type !== 'collection-view' ||
+    typeof entry.name !== 'string' ||
+    !entry.name.trim() ||
+    entry.name.length > 100 ||
+    entry.setup !== undefined ||
+    !record(entry.bindings) ||
+    !validRoles(entry.bindings) ||
+    !record(entry.bundle)
+  )
+    return;
+  const bindings: Record<string, Binding> = Object.create(null);
+
+  for (const [role, spec] of Object.entries(entry.bindings)) {
+    if (
+      !record(spec) ||
+      Object.keys(spec).some(key => key !== 'match') ||
+      !Array.isArray(spec.match) ||
+      !spec.match.length ||
+      !spec.match.every(predicate)
+    )
+      return;
+    bindings[role] = { match: spec.match };
+  }
+
+  const releases = Array.isArray(entry.releases) ? entry.releases : [];
+  if (
+    [entry.bundle, ...releases].some(
+      bundle =>
+        !record(bundle) ||
+        bundle.layout !== undefined ||
+        bundle.related !== undefined,
+    )
+  )
+    return;
+
+  return {
+    id: entry.id,
+    name: entry.name.trim(),
+    type: 'collection-view',
+    readOnly: true,
+    description:
+      typeof entry.description === 'string'
+        ? entry.description.trim().slice(0, 400)
+        : undefined,
+    bindings,
+    bundle: entry.bundle,
+    releases,
+  };
+}
+
 export function parseViewCatalog(value: unknown): ViewManifest[] {
   if (!record(value) || value.version !== 1 || !Array.isArray(value.entries)) {
     throw new Error('Unsupported view catalog');
@@ -154,12 +250,19 @@ export function parseViewCatalog(value: unknown): ViewManifest[] {
   const entries: ViewManifest[] = [];
 
   for (const entry of value.entries) {
-    if (
-      !record(entry) ||
-      typeof entry.id !== 'string' ||
-      !supportedKinds.has(entry.id)
-    )
+    if (!record(entry) || typeof entry.id !== 'string') continue;
+    if (supportedKinds.has(entry.id) && entry.readOnly !== undefined) continue;
+
+    if (!supportedKinds.has(entry.id)) {
+      const external = parseExternalView(entry);
+
+      if (external && !seen.has(external.id)) {
+        seen.add(external.id);
+        entries.push(external);
+      }
+
       continue;
+    }
 
     if (
       entry.type !== 'collection-view' ||
@@ -269,6 +372,38 @@ export function resolveView(
     ? 'setup'
     : 'compatible';
   const roles = Object.entries(manifest.bindings);
+
+  if (manifest.readOnly) {
+    // A broad role can also match the only column usable by a narrower one.
+    // Reassign earlier matches when possible. These suggestions are for
+    // discovery only. The saved renderer always uses the confirmed subjects.
+    const owners = new Map<string, string>();
+
+    const assign = (role: string, tried: Set<string>): boolean => {
+      for (const { subject } of bindingColumns(manifest, role, columns)) {
+        if (tried.has(subject)) continue;
+        tried.add(subject);
+        const owner = owners.get(subject);
+
+        if (!owner || assign(owner, tried)) {
+          owners.set(subject, role);
+          bindings[role] = subject;
+
+          return true;
+        }
+      }
+
+      return false;
+    };
+
+    return {
+      status: roles.every(([role]) => assign(role, new Set()))
+        ? 'compatible'
+        : 'incompatible',
+      bindings,
+      missing,
+    };
+  }
 
   // Reserve explicitly configured valid properties before automatic matching.
   for (const [role, binding] of roles) {
@@ -386,10 +521,12 @@ export function offeredViewKinds(
 ): ViewKind[] {
   // Native fallback for offline hosts and old deployments.
   if (!catalog) return [...VIEW_KINDS];
-  const choices = catalog.map(manifest => ({
-    manifest,
-    ...resolveView(manifest, columns, manifest.id === savedKind ? saved : {}),
-  }));
+  const choices = catalog
+    .filter(manifest => !manifest.readOnly)
+    .map(manifest => ({
+      manifest,
+      ...resolveView(manifest, columns, manifest.id === savedKind ? saved : {}),
+    }));
 
   return [
     'table',
@@ -412,11 +549,54 @@ export function setupRequiredKinds(
 
   return new Set(
     catalog.flatMap(manifest =>
+      !manifest.readOnly &&
       resolveView(manifest, columns, manifest.id === savedKind ? saved : {})
         .status === 'setup'
         ? [manifest.id as ViewKind]
         : [],
     ),
+  );
+}
+
+export function externalViews(
+  catalog: ViewManifest[],
+  catalogUrl: string,
+): ViewManifest[] {
+  return catalog.filter(
+    view => view.readOnly && resolveViewBundle(catalogUrl, view.bundle),
+  );
+}
+
+export async function loadExternalViews(url: string): Promise<ViewManifest[]> {
+  return externalViews(await loadViewCatalog(url), url);
+}
+
+export function bindingColumns(
+  manifest: ViewManifest,
+  role: string,
+  columns: readonly Column[],
+) {
+  return columns.filter(c =>
+    manifest.bindings[role].match.some(rule => matches(c, rule)),
+  );
+}
+
+/** Saved roles must still resolve exactly, including their property subjects. */
+export function validViewBindings(
+  manifest: ViewManifest,
+  columns: readonly Column[],
+  bindings: ViewBindingSubjects,
+): boolean {
+  const roles = Object.keys(manifest.bindings);
+
+  return (
+    roles.length === Object.keys(bindings).length &&
+    new Set(Object.values(bindings)).size === roles.length &&
+    roles.every(role =>
+      bindingColumns(manifest, role, columns).some(
+        c => c.subject === bindings[role],
+      ),
+    )
   );
 }
 

@@ -25,6 +25,8 @@ export interface CollectionViewHost {
   properties: Property[];
   columns: Property[];
   bindings: Record<string, string>;
+  /** External views can read bound values and open rows, even for an editor. */
+  readOnly?: boolean;
   canWrite: boolean;
   sorting?: {
     property?: string;

@@ -78,6 +78,116 @@ function fixture() {
 }
 
 describe('scoped collection view host', () => {
+  it('only shares bound fields and visible row identities with external views', async () => {
+    const { store, context, mine, readonly } = fixture();
+    const date = 'urn:date';
+    const due = '2026-02-01';
+    (mine.getPropVals() as Record<string, unknown>)[date] = due;
+    context.readOnly = true;
+    context.bindings = { due: date };
+    context.properties = [date, 'urn:private-field'].map(subject => ({
+      subject,
+      shortname: subject,
+      datatype: Datatype.DATE,
+      description: '',
+    }));
+    context.columns = context.properties;
+    context.view = 'urn:saved-view';
+    context.sorting = { property: date, descending: false, set: vi.fn() };
+    context.timerGrid = {
+      snapshot: { internal: true },
+      computed: vi.fn(),
+      rowAction: vi.fn(),
+      request: vi.fn(),
+    };
+
+    expect(
+      await collectionRequest(
+        store,
+        context,
+        { action: 'snapshot' },
+        active,
+        'nl',
+      ),
+    ).toStrictEqual({
+      locale: 'nl',
+      bindings: { due: date },
+      canWrite: false,
+      rows: [
+        {
+          subject: mine.subject,
+          title: mine.title,
+          props: { [date]: due },
+          canWrite: false,
+        },
+        {
+          subject: readonly.subject,
+          title: readonly.title,
+          props: {},
+          canWrite: false,
+        },
+      ],
+    });
+    expect(context.timerGrid.computed).not.toHaveBeenCalled();
+    expect(mine.canWrite).not.toHaveBeenCalled();
+  });
+
+  it('limits external view commands even if the viewer can edit the table', async () => {
+    const { store, context, mine } = fixture();
+    context.readOnly = true;
+    context.sorting = { descending: false, set: vi.fn() };
+    context.presence = { rows: new Map(), setActiveCard: vi.fn() };
+
+    for (const action of [
+      'sort',
+      'timerGrid',
+      'dashboard',
+      'setConfig',
+      'timer',
+      'setPresence',
+      'create',
+      'patch',
+      'setDefault',
+      'related',
+      'relatedSummary',
+      'future',
+    ]) {
+      await expect(
+        collectionRequest(
+          store,
+          context,
+          { action, subject: mine.subject, props: {} },
+          active,
+        ),
+      ).rejects.toThrow('collection view is read-only');
+    }
+
+    expect(context.sorting.set).not.toHaveBeenCalled();
+    expect(context.presence.setActiveCard).not.toHaveBeenCalled();
+    expect(context.createRow).not.toHaveBeenCalled();
+    expect(mine.save).not.toHaveBeenCalled();
+  });
+
+  it.each(['open', 'navigate'])(
+    'lets external views %s only visible table rows',
+    async action => {
+      const { store, context, mine, filtered, other } = fixture();
+      context.readOnly = true;
+      const request = (subject: string) =>
+        collectionRequest(store, context, { action, subject }, active);
+      await expect(request(filtered.subject)).rejects.toThrow(
+        'outside the active collection',
+      );
+      await expect(request(other.subject)).rejects.toThrow(
+        'outside the active table',
+      );
+      await request(mine.subject);
+      const open = action === 'open' ? context.openRow : context.navigate;
+      expect(open).toHaveBeenCalledTimes(1);
+      expect(open).toHaveBeenCalledWith(mine.subject);
+    },
+  );
+
   it('projects only schema values for rows in the filtered table', async () => {
     const { store, context, mine, readonly } = fixture();
     const snapshot = await collectionRequest(

@@ -104,8 +104,15 @@ import type { JSONValue } from '@tomic/react';
 import {
   loadViewCatalog,
   resolveView,
+  validViewBindings,
   type ViewManifest,
 } from './viewCatalog.js';
+import { OpenCatalogView } from './CatalogViewReview.js';
+import {
+  hasViewApproval,
+  rememberViewApproval,
+  viewApprovalKey,
+} from './viewApproval.js';
 import { selectViewBundle } from './viewBundle.js';
 import { saveTableChange } from './tableSave.js';
 import { useQuickFilter, useQuickFilterAggregates } from './useQuickFilter.js';
@@ -114,6 +121,7 @@ interface TableResourceProps {
   resource: Resource<DataBrowser.Table>;
   /** Catalog URL selected by the host. The reusable table package has no default. */
   viewCatalogUrl?: string;
+  requestedView?: string;
   /**
    * Which view to render. Defaults to the `?view=` search param, then the
    * table's own default — which is what its own page wants, and what an
@@ -179,6 +187,7 @@ const TableResourceContent: React.FC<
   embedded,
   viewCatalogUrl: catalogOverride,
   extension,
+  requestedView,
 }) => {
   const {
     AppFrame,
@@ -218,6 +227,7 @@ const TableResourceContent: React.FC<
     ready,
     invalidateCollection,
     viewKind,
+    externalId,
     viewRenderer,
     appView,
     viewDashboard,
@@ -252,13 +262,14 @@ const TableResourceContent: React.FC<
     unresolvedAggregates,
     columns,
     allColumns,
+    columnsReady,
     hideColumn,
     showColumn,
   } = useTableData(resource, viewSubject, embedded, extension);
 
   const [catalog, setCatalog] = useState<{
     url: string;
-    entries: ViewManifest[];
+    entries?: ViewManifest[];
   }>();
   useEffect(() => {
     if (!viewCatalogUrl) return;
@@ -267,7 +278,9 @@ const TableResourceContent: React.FC<
       entries => {
         if (active) setCatalog({ url: viewCatalogUrl, entries });
       },
-      () => undefined,
+      () => {
+        if (active) setCatalog({ url: viewCatalogUrl });
+      },
     );
 
     return () => {
@@ -275,10 +288,12 @@ const TableResourceContent: React.FC<
     };
   }, [viewCatalogUrl]);
 
-  const manifest =
-    viewCatalogUrl && catalog?.url === viewCatalogUrl
-      ? catalog.entries.find(entry => entry.id === viewKind)
-      : undefined;
+  const currentCatalog = catalog?.url === viewCatalogUrl ? catalog : undefined;
+  const manifest = currentCatalog?.entries?.find(
+    entry => entry.id === (externalId ?? viewKind),
+  );
+  const catalogFailed =
+    !viewCatalogUrl || (!!currentCatalog && !currentCatalog.entries);
   const rendererVersion = viewRenderer?.version;
   const rendererUrl = viewRenderer?.url;
   const rendererHash = viewRenderer?.sha256;
@@ -287,6 +302,11 @@ const TableResourceContent: React.FC<
     if (
       !viewCatalogUrl ||
       !manifest ||
+      (manifest.readOnly &&
+        (!rendererId ||
+          !rendererUrl ||
+          !activeView ||
+          !views.includes(activeView))) ||
       (rendererId && rendererId !== manifest.id)
     )
       return;
@@ -304,6 +324,8 @@ const TableResourceContent: React.FC<
   }, [
     viewCatalogUrl,
     manifest,
+    activeView,
+    views,
     rendererId,
     rendererVersion,
     rendererUrl,
@@ -315,12 +337,22 @@ const TableResourceContent: React.FC<
     activeView,
     viewDashboard,
     bundle,
+    viewRenderer?.bindings,
+    externalId && store.getAgent()?.subject,
   ]);
   const dashboardFrame = useDashboardFrame(
     viewKind === 'dashboard' && !embedded ? viewDashboard : undefined,
   );
+  const savedFields = viewRenderer?.bindings;
   const viewBindings = useMemo(() => {
     if (!manifest || !bundle) return;
+
+    if (manifest.readOnly) {
+      return savedFields && validViewBindings(manifest, allColumns, savedFields)
+        ? savedFields
+        : undefined;
+    }
+
     const saved: Record<string, string> = {};
 
     if (viewGroupBy) {
@@ -338,6 +370,7 @@ const TableResourceContent: React.FC<
   }, [
     manifest,
     bundle,
+    savedFields,
     allColumns,
     viewGroupBy,
     viewEndProp,
@@ -345,6 +378,23 @@ const TableResourceContent: React.FC<
     embedded,
   ]);
 
+  const approval =
+    externalId && viewRenderer && viewBindings
+      ? viewApprovalKey(store, resource, viewRenderer)
+      : undefined;
+  const [approved, setApproved] = useState<string>();
+
+  const approveView = (key?: string) => {
+    if (key) rememberViewApproval(key);
+    // Signed-out readers can approve just this mounted frame. They never
+    // inherit an approval from another visitor on the same device.
+    setApproved(key ?? collectionFrameKey);
+  };
+
+  const needsApproval =
+    externalId &&
+    approved !== (approval ?? collectionFrameKey) &&
+    (!approval || !hasViewApproval(approval));
   const calendarRow = useTableCalendarRow(tableClass, allColumns);
   const calendarFields = useCalendarRowProps(tableClass, allColumns);
   const catalogCalendarDate = allColumns.find(
@@ -1723,6 +1773,10 @@ const TableResourceContent: React.FC<
               rowClass={tableClass.subject}
               drive={getTableDrive(store, resource) ?? store.getDrive()}
               viewCatalogUrl={viewCatalogUrl}
+              catalog={currentCatalog?.entries}
+              catalogFailed={catalogFailed}
+              requestedView={ready && columnsReady ? requestedView : undefined}
+              approveView={approveView}
               views={visibleTabs.views}
               activeView={visibleTabs.activeView}
               builtinKinds={extension?.builtinKinds}
@@ -1801,6 +1855,16 @@ const TableResourceContent: React.FC<
               A total is unavailable. Check its column.
             </NoMatches>
           )}
+          {externalId &&
+            ready &&
+            (currentCatalog || catalogFailed) &&
+            (!bundle ||
+              !viewBindings ||
+              nativeFallback === collectionFrameKey) && (
+              <NoMatches role='status'>
+                Saved view unavailable. Showing the table instead.
+              </NoMatches>
+            )}
           {extension?.error ? (
             <p role='alert'>{extension.error}</p>
           ) : showsRows && unresolvedFilters ? (
@@ -1824,6 +1888,16 @@ const TableResourceContent: React.FC<
             ) : (
               extensionView
             )
+          ) : needsApproval && manifest && viewBindings && bundle && ready ? (
+            <OpenCatalogView
+              table={resource}
+              name={manifest.name}
+              host={new URL(bundle.url).host}
+              fields={allColumns.filter(column =>
+                Object.values(viewBindings).includes(column.subject),
+              )}
+              approve={() => approveView(approval)}
+            />
           ) : ready &&
             bundle &&
             viewBindings &&
@@ -1851,7 +1925,8 @@ const TableResourceContent: React.FC<
                     properties: allColumns,
                     columns: uniqueColumnProperties,
                     bindings: viewBindings,
-                    canWrite,
+                    readOnly: !!externalId,
+                    canWrite: canWrite && !externalId,
                     sorting: {
                       property: sorting.prop,
                       descending: sorting.sortDesc,

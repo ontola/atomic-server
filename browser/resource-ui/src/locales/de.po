@@ -114,6 +114,7 @@ msgstr "KI-Agenten"
 #: ../data-browser/src/chunks/AppPage/ConnectDialog.tsx
 #: ../data-browser/src/chunks/FormBuilder/FieldOptions/LinkOptionsDialog.tsx
 #: ../data-browser/src/chunks/PluginRuns/AddMarketplaceDialog.tsx
+#: ../data-browser/src/chunks/PluginRuns/CatalogViews.tsx
 #: ../data-browser/src/chunks/PluginRuns/RunPluginDialog.tsx
 #: ../data-browser/src/chunks/Plugins/InstallationReviewDialog.tsx
 #: ../data-browser/src/chunks/Website/WebsitePage.tsx
@@ -2007,6 +2008,7 @@ msgid "Ok"
 msgstr "OK"
 
 #: ../data-browser/src/chunks/FormBuilder/FieldOptions/LinkOptionsDialog.tsx
+#: ../data-browser/src/chunks/PluginRuns/CatalogViews.tsx
 #: ../data-browser/src/chunks/PluginRuns/syncablesViews.ts
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.tsx
 #: ../data-browser/src/views/OntologyPage/Class/NewClassInstanceButton.tsx
@@ -2014,7 +2016,7 @@ msgstr "OK"
 msgid "Table"
 msgstr "Tabelle"
 
-#. 0: opts.tableName
+#. 0: tableName
 #: ../table-page/src/TablePage/createTableFromSpec.ts
 msgid "Represents a row in the {0} table"
 msgstr "Stellt eine Zeile in der Tabelle {0} dar"
@@ -12993,6 +12995,7 @@ msgstr "Filter hinzufügen"
 msgid "Edit column"
 msgstr "Spalte bearbeiten"
 
+#: ../table-page/src/TablePage/CatalogViewReview.tsx
 #: ../table-page/src/TablePage/TableViewTabs.tsx
 msgid "Add view"
 msgstr "Ansicht hinzufügen"
@@ -14331,10 +14334,6 @@ msgid "Download a file"
 msgstr "Datei herunterladen"
 
 #. 0: VIEW_KIND_LABELS[kind]
-#. 0: VIEW_KIND_LABELS[kind]
-#. 0: VIEW_KIND_LABELS[kind]
-#: ../table-page/src/TablePage/TableViewTabs.tsx
-#: ../table-page/src/TablePage/TableViewTabs.tsx
 #: ../table-page/src/TablePage/TableViewTabs.tsx
 msgid "{0} (requires setup)"
 msgstr "{0} (Einrichtung erforderlich)"
@@ -14840,3 +14839,56 @@ msgstr "Dienst beenden"
 #: ../data-browser/src/components/Settings/VirtualDriveSettings.tsx
 msgid "Mount folder"
 msgstr "Ordner einhängen"
+
+#: ../data-browser/src/routes/IntegrationStore.tsx
+msgid "Table views"
+msgstr "Tabellenansichten"
+
+#: ../table-page/src/TablePage/CatalogViewReview.tsx
+msgid "Choose a column"
+msgstr "Spalte auswählen"
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Saved view unavailable. Showing the table instead."
+msgstr "Die gespeicherte Ansicht ist nicht verfügbar. Stattdessen wird die Tabelle angezeigt."
+
+#: ../table-page/src/TablePage/CatalogViewReview.tsx
+msgid "Open view"
+msgstr "Ansicht öffnen"
+
+#: ../table-page/src/TablePage/TableViewTabs.tsx
+msgid "The view catalog could not be loaded."
+msgstr "Der Ansichtskatalog konnte nicht geladen werden."
+
+#: ../table-page/src/TablePage/TableViewTabs.tsx
+msgid "You need permission to add a view to this table."
+msgstr "Du benötigst die entsprechende Berechtigung, um dieser Tabelle eine Ansicht hinzuzufügen."
+
+#: ../table-page/src/TablePage/TableViewTabs.tsx
+msgid "This view is unavailable or the table has no matching columns."
+msgstr "Diese Ansicht ist nicht verfügbar oder die Tabelle enthält keine passenden Spalten."
+
+#: ../table-page/src/TablePage/TableViewTabs.tsx
+msgid "View unavailable"
+msgstr "Ansicht nicht verfügbar"
+
+#: ../data-browser/src/chunks/PluginRuns/CatalogViews.tsx
+msgid "Choose table"
+msgstr "Tabelle auswählen"
+
+#: ../data-browser/src/chunks/PluginRuns/CatalogViews.tsx
+msgid "This table has no matching columns. Choose another table."
+msgstr "Diese Tabelle enthält keine passenden Spalten. Wähle eine andere Tabelle aus."
+
+#: ../data-browser/src/chunks/PluginRuns/CatalogViews.tsx
+msgid "Review view"
+msgstr "Ansicht prüfen"
+
+#: ../data-browser/src/chunks/AI/AIChatMessageParts/MessageToolPart.tsx
+msgid "Finding table views"
+msgstr "Tabellenansichten werden gesucht"
+
+#. 0: ' '
+#: ../table-page/src/TablePage/CatalogViewReview.tsx
+msgid "This view can read row titles and IDs (subjects) in{0} <0/>, along with the IDs and values of the selected fields. It cannot change your data."
+msgstr "Diese Ansicht kann die Titel und IDs (Subjects) der Zeilen in{0} <0/> sowie die IDs und Werte der ausgewählten Felder lesen. Sie kann deine Daten nicht ändern."

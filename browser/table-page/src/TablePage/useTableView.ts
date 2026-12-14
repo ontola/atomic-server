@@ -50,6 +50,7 @@ import {
   ViewKind,
   DEFAULT_VIEW_KIND,
   appViewOf,
+  catalogViewId,
   normalizeViewKind,
   VIEW_KIND_LABELS,
 } from './tableViewKinds.js';
@@ -122,6 +123,7 @@ export interface UseTableViewResult {
     label?: string,
     bindings?: ViewBindingSubjects,
     renderer?: ViewRendererReference | null,
+    onSaved?: () => void,
   ) => void;
   /**
    * Change a view's renderer kind in place — only when another view of its
@@ -134,6 +136,7 @@ export interface UseTableViewResult {
     label?: string,
     bindings?: ViewBindingSubjects,
     renderer?: ViewRendererReference | null,
+    onSaved?: () => void,
   ) => void;
   /** Copy a view (its config) into a new "<name> copy" view and switch to it. */
   duplicateView: (subject: string) => void;
@@ -143,6 +146,8 @@ export interface UseTableViewResult {
   deleteView: (subject: string) => void;
   /** Which renderer the active view uses ('table' until a View exists). */
   viewKind: ViewKind;
+  /** Separate from the built-in renderer used as its offline fallback. */
+  externalId?: string;
   /** Catalog bundle pinned when this saved View was created or changed. */
   viewRenderer: ViewRendererReference | undefined;
   /** Set when this view is rendered by an app rather than a built-in kind. */
@@ -273,7 +278,7 @@ export function useTableView(
     canWriteNow.current = canWrite;
   }, [canWrite]);
 
-  const { navigate } = useResourceUIHost();
+  const { navigate, reportError } = useResourceUIHost();
   const {
     requested,
     explicitView,
@@ -321,8 +326,11 @@ export function useTableView(
   const [storedColumns] = useArray(view, dataBrowser.properties.viewColumns);
   const [storedKind] = useString(view, dataBrowser.properties.viewKind);
   const [storedRenderer] = useValue(view, dataBrowser.properties.viewRenderer);
-  const viewRenderer = parseViewRendererReference(
-    storedRenderer ?? view.get(dataBrowser.properties.viewRenderer),
+  const rawRenderer =
+    storedRenderer ?? view.get(dataBrowser.properties.viewRenderer);
+  const viewRenderer = useMemo(
+    () => parseViewRendererReference(rawRenderer),
+    [rawRenderer],
   );
   const [viewDashboard] = useString(view, dataBrowser.properties.viewDashboard);
   const [viewGroupBy] = useString(view, dataBrowser.properties.viewGroupBy);
@@ -594,7 +602,11 @@ export function useTableView(
       bindings?: ViewBindingSubjects,
       renderer?: ViewRendererReference | null,
     ): Promise<Resource> => {
-      let isFirst = views.length === 0 && !defaultViewSubject;
+      // A single add can first materialize the implicit Table tab. Read the
+      // current parent here so the second save cannot replace that default.
+      let isFirst =
+        !table.getSubjects(dataBrowser.properties.tableViews).length &&
+        !table.get(dataBrowser.properties.tableDefaultView);
 
       if (kind === 'dashboard' && isFirst) {
         // The first saved view replaces the implicit "Default View" tab and
@@ -630,13 +642,7 @@ export function useTableView(
 
       return saveNewView(propVals, isFirst, onCreated);
     },
-    [
-      views.length,
-      defaultViewSubject,
-      table,
-      createDashboardResource,
-      saveNewView,
-    ],
+    [table, createDashboardResource, saveNewView],
   );
 
   /**
@@ -650,7 +656,7 @@ export function useTableView(
       void navigate({
         // `.` keeps us on this resource; only the search param changes.
         to: '.',
-        search: prev => ({ ...prev, view: subject }),
+        search: prev => ({ ...prev, view: subject, addView: undefined }),
         replace,
       });
     },
@@ -693,6 +699,7 @@ export function useTableView(
       label?: string,
       bindings?: ViewBindingSubjects,
       renderer?: ViewRendererReference | null,
+      onSaved?: () => void,
     ) => {
       void (async () => {
         const from = liveViewParam.current;
@@ -723,10 +730,17 @@ export function useTableView(
           bindings,
           renderer,
         );
+        onSaved?.();
         goToCreatedView(created.subject, from);
-      })().catch(() => undefined);
+      })().catch(error => reportError(error));
     },
-    [createViewResource, views.length, defaultViewSubject, goToCreatedView],
+    [
+      createViewResource,
+      views.length,
+      defaultViewSubject,
+      goToCreatedView,
+      reportError,
+    ],
   );
 
   // --- Persist (debounced) whenever the local config changes post-hydration. ---
@@ -1147,6 +1161,7 @@ export function useTableView(
       label?: string,
       bindings?: ViewBindingSubjects,
       renderer?: ViewRendererReference | null,
+      onSaved?: () => void,
     ) => {
       const typesBySubject = readViewTypes();
 
@@ -1154,7 +1169,7 @@ export function useTableView(
       // the last table view, the rows' own layout. Add a view instead and
       // leave this one as it is (#1806).
       if (!canChangeViewType(subject, typesBySubject)) {
-        createView(kind, label, bindings, renderer);
+        createView(kind, label, bindings, renderer, onSaved);
 
         return;
       }
@@ -1212,9 +1227,17 @@ export function useTableView(
         }
 
         await v.save();
-      })().catch(() => undefined);
+        onSaved?.();
+      })().catch(error => reportError(error));
     },
-    [store, table, createDashboardResource, createView, readViewTypes],
+    [
+      store,
+      table,
+      createDashboardResource,
+      createView,
+      readViewTypes,
+      reportError,
+    ],
   );
 
   const duplicateView = useCallback(
@@ -1346,6 +1369,7 @@ export function useTableView(
     reorderViews,
     deleteView,
     viewKind: normalizeViewKind(storedKind),
+    externalId: catalogViewId(storedKind),
     viewRenderer,
     appView: appViewOf(storedKind),
     viewDashboard,

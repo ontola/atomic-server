@@ -113,6 +113,7 @@ const getIcon = (toolName: string) => {
       return FaGraduationCap;
     case TOOL_NAMES.GET_SCHEMA:
     case TOOL_NAMES.FIND_SCHEMA:
+    case TOOL_NAMES.LIST_CATALOG_VIEWS:
     case TOOL_NAMES.DESCRIBE_DASHBOARD:
       return FaBook;
     case TOOL_NAMES.EDIT_ATOMIC_RESOURCE:
@@ -180,6 +181,10 @@ const ToolTitle = ({
 
   if (toolName === TOOL_NAMES.FIND_SCHEMA) {
     return <span>Searching schemas</span>;
+  }
+
+  if (toolName === TOOL_NAMES.LIST_CATALOG_VIEWS) {
+    return <span>Finding table views</span>;
   }
 
   if (toolName === TOOL_NAMES.ENSURE_ONTOLOGY) {

@@ -17,6 +17,7 @@ export type ResourcePageProps<Subject extends OptionalClass = never> = {
 };
 export type ResourceSearch = Record<string, unknown> & {
   view?: string;
+  addView?: string;
   editColumn?: string;
 };
 export interface NavigateOptions {

@@ -35,6 +35,22 @@ export const VIEW_KINDS = [
 
 export type ViewKind = (typeof VIEW_KINDS)[number];
 
+// Namespaced on disk so an old or unknown native kind still falls back to
+// Table, and the stored value can never be confused with an app subject.
+export function isExternalViewId(id: unknown): id is string {
+  return (
+    typeof id === 'string' &&
+    /^[a-z][a-z0-9-]{0,63}$/.test(id) &&
+    !(VIEW_KINDS as readonly string[]).includes(id)
+  );
+}
+
+export function catalogViewId(kind?: string): string | undefined {
+  const id = kind?.startsWith('catalog/') && kind.slice('catalog/'.length);
+
+  return isExternalViewId(id) ? id : undefined;
+}
+
 export const DEFAULT_VIEW_KIND: ViewKind = 'table';
 
 /** Narrows an arbitrary stored string to a known ViewKind, falling back to table. */

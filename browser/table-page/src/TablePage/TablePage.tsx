@@ -129,7 +129,7 @@ export function TablePage({ resource }: ResourcePageProps): JSX.Element {
               withDecorations
             />
           </FlexRow>
-          <TableResource resource={resource} />
+          <TableResource resource={resource} requestedView={search.addView} />
           <TableForms table={resource} />
         </Column>
         {workspaceSection && (

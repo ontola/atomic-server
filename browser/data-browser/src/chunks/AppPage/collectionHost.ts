@@ -110,6 +110,17 @@ export async function collectionRequest(
 ): Promise<unknown> {
   const action = args.action;
 
+  // This is a restriction on the view, independent of the person's rights.
+  // New host operations are unavailable to external views by default.
+  if (
+    context.readOnly &&
+    action !== 'snapshot' &&
+    action !== 'open' &&
+    action !== 'navigate'
+  ) {
+    throw new Error('This collection view is read-only.');
+  }
+
   if (action === 'sort') {
     const property = args.property;
     if (
@@ -229,12 +240,21 @@ export async function collectionRequest(
   }
 
   if (action === 'snapshot') {
-    const subjects = context.dashboard
-      ? []
-      : await context.collection.getAllMembers();
-    const allowed = allowedProperties(context);
-    allowed.add(commits.properties.createdAt);
-    const writable = context.canWrite && (await canWrite(store, context.table));
+    const subjects =
+      context.dashboard && !context.readOnly
+        ? []
+        : await context.collection.getAllMembers();
+    const bound = [...new Set(Object.values(context.bindings))];
+    const allowed = context.readOnly
+      ? new Set(
+          context.properties.map(p => p.subject).filter(p => bound.includes(p)),
+        )
+      : allowedProperties(context);
+    if (!context.readOnly) allowed.add(commits.properties.createdAt);
+    const writable =
+      !context.readOnly &&
+      context.canWrite &&
+      (await canWrite(store, context.table));
     const rows: {
       subject: string;
       title: string;
@@ -260,14 +280,18 @@ export async function collectionRequest(
               ),
             ),
             canWrite: writable && (await canWrite(store, row)),
-            computed: context.timerGrid?.computed(row),
+            ...(!context.readOnly && {
+              computed: context.timerGrid?.computed(row),
+            }),
           };
         }),
       );
       rows.push(...batch.filter(row => row !== undefined));
     }
 
-    const bound = [...new Set(Object.values(context.bindings))];
+    if (context.readOnly) {
+      return { locale, bindings: context.bindings, canWrite: false, rows };
+    }
 
     const describe = async (subject: string) => {
       const tag = await store.getResource(subject);

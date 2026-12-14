@@ -8,6 +8,8 @@ const schemaSetup = vi.hoisted(() => ({
 vi.mock('./Kanban/createSelectProperty.js', () => schemaSetup);
 import {
   loadViewCatalog,
+  externalViews,
+  validViewBindings,
   offeredViewKinds,
   parseViewRendererReference,
   parseViewCatalog,
@@ -356,5 +358,107 @@ describe('collection view discovery', () => {
     });
 
     expect(entries[0].releases).toEqual([release]);
+  });
+});
+
+describe('external collection views', () => {
+  const url = 'https://catalog.example/views/catalog.json';
+  const date = { ...checkbox, datatype: Datatype.DATE, subject: 'due' };
+  const time = { ...date, datatype: Datatype.TIMESTAMP, subject: 'created' };
+  const range = {
+    type: 'collection-view',
+    name: 'Range',
+    id: 'range-plot',
+    readOnly: true,
+    bindings: {
+      start: { match: [{ datatype: 'date' }, { datatype: 'timestamp' }] },
+      end: { match: [{ datatype: 'date' }] },
+    },
+    bundle: { version: '1.2.3', url: './range.js', sha256: 'f'.repeat(64) },
+  };
+  const parse = (...entries: unknown[]) =>
+    parseViewCatalog({ version: 1, entries });
+
+  it('finds distinct matching columns without affecting native setup or requiring a known id', () => {
+    const views = parse(range);
+    const [external] = externalViews(views, url);
+
+    expect(external.id).toBe(range.id);
+    expect(offeredViewKinds(views, [date, time])).toEqual(['table']);
+    expect(resolveView(external, [date, time])).toMatchObject({
+      status: 'compatible',
+      bindings: { start: 'created', end: 'due' },
+      missing: {},
+    });
+    expect(resolveView(external, [date])).toMatchObject({
+      status: 'incompatible',
+      missing: {},
+    });
+  });
+
+  it('never remaps saved fields or adds roles as the row schema changes', () => {
+    const [view] = parse(range);
+    const fields = { start: 'created', end: 'due' };
+
+    expect(validViewBindings(view, [date, time], fields)).toBe(true);
+    expect(
+      validViewBindings(view, [date, { ...time, subject: 'new' }], fields),
+    ).toBe(false);
+    expect(
+      validViewBindings(view, [date, time], { ...fields, extra: 'private' }),
+    ).toBe(false);
+    expect(
+      validViewBindings(view, [date, time], { start: 'due', end: 'due' }),
+    ).toBe(false);
+  });
+
+  it('isolates unsupported entries, including attempts to use a native profile', () => {
+    const broken = [
+      { readOnly: undefined },
+      { readOnly: false },
+      { id: 'table' },
+      { id: 'calendar' },
+      { id: 'app/plot' },
+      { setup: {} },
+      { bindings: {} },
+      { bindings: { constructor: range.bindings.end } },
+      { bindings: { start: { ...range.bindings.start, createIfMissing: {} } } },
+      { bindings: { start: { match: [{ datatype: 'unknown' }] } } },
+      { bundle: { ...range.bundle, related: {} } },
+      { releases: [{ ...range.bundle, layout: 'timer-grid' }] },
+    ];
+
+    expect(
+      parse(...broken.map(value => ({ ...range, ...value })), manifest),
+    ).toEqual(catalog);
+    expect(
+      externalViews(
+        parse({
+          ...range,
+          bundle: { ...range.bundle, url: 'https://other.example/r.js' },
+        }),
+        url,
+      ),
+    ).toEqual([]);
+  });
+
+  it('requires a valid pin and explicit field subjects on a stored external view', () => {
+    const pin = {
+      id: range.id,
+      ...range.bundle,
+      url: new URL(range.bundle.url, url).href,
+    };
+    const renderer = { ...pin, bindings: { start: 'created', end: 'due' } };
+
+    expect(parseViewRendererReference(JSON.stringify(renderer))).toEqual(
+      renderer,
+    );
+    expect(
+      parseViewRendererReference({ ...renderer, url: '' }),
+    ).toBeUndefined();
+    expect(parseViewRendererReference(pin)).toBeUndefined();
+    expect(
+      parseViewRendererReference({ ...pin, bindings: { date: 123 } }),
+    ).toBeUndefined();
   });
 });

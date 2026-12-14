@@ -114,6 +114,7 @@ msgstr "Agen AI"
 #: ../data-browser/src/chunks/AppPage/ConnectDialog.tsx
 #: ../data-browser/src/chunks/FormBuilder/FieldOptions/LinkOptionsDialog.tsx
 #: ../data-browser/src/chunks/PluginRuns/AddMarketplaceDialog.tsx
+#: ../data-browser/src/chunks/PluginRuns/CatalogViews.tsx
 #: ../data-browser/src/chunks/PluginRuns/RunPluginDialog.tsx
 #: ../data-browser/src/chunks/Plugins/InstallationReviewDialog.tsx
 #: ../data-browser/src/chunks/Website/WebsitePage.tsx
@@ -2007,6 +2008,7 @@ msgid "Ok"
 msgstr "Oke"
 
 #: ../data-browser/src/chunks/FormBuilder/FieldOptions/LinkOptionsDialog.tsx
+#: ../data-browser/src/chunks/PluginRuns/CatalogViews.tsx
 #: ../data-browser/src/chunks/PluginRuns/syncablesViews.ts
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.tsx
 #: ../data-browser/src/views/OntologyPage/Class/NewClassInstanceButton.tsx
@@ -2014,7 +2016,7 @@ msgstr "Oke"
 msgid "Table"
 msgstr "Tabel"
 
-#. 0: opts.tableName
+#. 0: tableName
 #: ../table-page/src/TablePage/createTableFromSpec.ts
 msgid "Represents a row in the {0} table"
 msgstr "Mewakili baris dalam tabel {0}"
@@ -12988,6 +12990,7 @@ msgstr "Tambahkan filter"
 msgid "Edit column"
 msgstr "Sunting kolom"
 
+#: ../table-page/src/TablePage/CatalogViewReview.tsx
 #: ../table-page/src/TablePage/TableViewTabs.tsx
 msgid "Add view"
 msgstr "Tambahkan tampilan"
@@ -14323,10 +14326,6 @@ msgid "Download a file"
 msgstr "Unduh berkas"
 
 #. 0: VIEW_KIND_LABELS[kind]
-#. 0: VIEW_KIND_LABELS[kind]
-#. 0: VIEW_KIND_LABELS[kind]
-#: ../table-page/src/TablePage/TableViewTabs.tsx
-#: ../table-page/src/TablePage/TableViewTabs.tsx
 #: ../table-page/src/TablePage/TableViewTabs.tsx
 msgid "{0} (requires setup)"
 msgstr "{0} (perlu penyiapan)"
@@ -14832,3 +14831,56 @@ msgstr "Hentikan layanan"
 #: ../data-browser/src/components/Settings/VirtualDriveSettings.tsx
 msgid "Mount folder"
 msgstr "Kaitkan folder"
+
+#: ../data-browser/src/routes/IntegrationStore.tsx
+msgid "Table views"
+msgstr "Tampilan tabel"
+
+#: ../table-page/src/TablePage/CatalogViewReview.tsx
+msgid "Choose a column"
+msgstr "Pilih kolom"
+
+#: ../table-page/src/TablePage/TableResource.tsx
+msgid "Saved view unavailable. Showing the table instead."
+msgstr "Tampilan tersimpan tidak tersedia. Tabel ditampilkan sebagai gantinya."
+
+#: ../table-page/src/TablePage/CatalogViewReview.tsx
+msgid "Open view"
+msgstr "Buka tampilan"
+
+#: ../table-page/src/TablePage/TableViewTabs.tsx
+msgid "The view catalog could not be loaded."
+msgstr "Katalog tampilan tidak dapat dimuat."
+
+#: ../table-page/src/TablePage/TableViewTabs.tsx
+msgid "You need permission to add a view to this table."
+msgstr "Anda memerlukan izin untuk menambahkan tampilan ke tabel ini."
+
+#: ../table-page/src/TablePage/TableViewTabs.tsx
+msgid "This view is unavailable or the table has no matching columns."
+msgstr "Tampilan ini tidak tersedia atau tabel tidak memiliki kolom yang sesuai."
+
+#: ../table-page/src/TablePage/TableViewTabs.tsx
+msgid "View unavailable"
+msgstr "Tampilan tidak tersedia"
+
+#: ../data-browser/src/chunks/PluginRuns/CatalogViews.tsx
+msgid "Choose table"
+msgstr "Pilih tabel"
+
+#: ../data-browser/src/chunks/PluginRuns/CatalogViews.tsx
+msgid "This table has no matching columns. Choose another table."
+msgstr "Tabel ini tidak memiliki kolom yang sesuai. Pilih tabel lain."
+
+#: ../data-browser/src/chunks/PluginRuns/CatalogViews.tsx
+msgid "Review view"
+msgstr "Tinjau tampilan"
+
+#: ../data-browser/src/chunks/AI/AIChatMessageParts/MessageToolPart.tsx
+msgid "Finding table views"
+msgstr "Mencari tampilan tabel"
+
+#. 0: ' '
+#: ../table-page/src/TablePage/CatalogViewReview.tsx
+msgid "This view can read row titles and IDs (subjects) in{0} <0/>, along with the IDs and values of the selected fields. It cannot change your data."
+msgstr "Tampilan ini dapat membaca judul dan ID (subjek) baris di{0} <0/>, serta ID dan nilai bidang yang dipilih. Tampilan ini tidak dapat mengubah data Anda."

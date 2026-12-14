@@ -125,11 +125,12 @@ export function CollectionAppFrame({
   const localeRef = useRef(locale);
   const readCounts = useRelatedResourceReadState();
   const readCountsRef = useRef(readCounts);
+  const related = collectionView.readOnly ? undefined : bundle.related;
 
   useEffect(() => {
     readCountsRef.current = readCounts;
-    if (bundle.related) port.current?.postMessage(changed);
-  }, [bundle.related, readCounts]);
+    if (related) port.current?.postMessage(changed);
+  }, [related, readCounts]);
   const stylesheet = useCreateThemeVars();
   const colorScheme = useFrameColorScheme();
 
@@ -177,7 +178,7 @@ export function CollectionAppFrame({
 
     const relations = createCollectionRelations(
       store,
-      bundle.related,
+      related,
       () => readCountsRef.current,
     );
     let relatedReads = Promise.resolve();
@@ -210,7 +211,9 @@ export function CollectionAppFrame({
         port.current = channel.port1;
 
         channel.port1.onmessage = ({ data }: MessageEvent<unknown>) => {
-          if (!isActive() || forwardViewKey(element, data)) return;
+          if (!isActive()) return;
+          if (!context.current.readOnly && forwardViewKey(element, data))
+            return;
 
           if (typeof data === 'object' && data !== null && 'type' in data) {
             if (data.type === '__atomic_plugin_rendered') {
@@ -249,18 +252,19 @@ export function CollectionAppFrame({
               return;
             }
 
-            const isRelatedRead =
-              args.action === 'related' || args.action === 'relatedSummary';
             const current = context.current;
+            const isRelatedRead =
+              !current.readOnly &&
+              (args.action === 'related' || args.action === 'relatedSummary');
             const sameCollection = () =>
               isActive() && context.current.collection === current.collection;
             const request = isRelatedRead
               ? relations.read(current, args, sameCollection)
               : collectionRequest(
                   store,
-                  context.current,
+                  current,
                   args,
-                  isActive,
+                  current.readOnly ? sameCollection : isActive,
                   localeRef.current,
                   (x, y) => {
                     if (
@@ -282,7 +286,7 @@ export function CollectionAppFrame({
               result => {
                 if (!isActive()) return;
 
-                if (isRelatedRead && !sameCollection()) {
+                if ((isRelatedRead || current.readOnly) && !sameCollection()) {
                   channel.port1.postMessage({
                     ...response,
                     error: 'The active collection changed.',
@@ -293,10 +297,10 @@ export function CollectionAppFrame({
 
                 const projected =
                   args.action === 'snapshot' &&
-                  bundle.related &&
+                  related &&
                   result &&
                   typeof result === 'object'
-                    ? { ...result, related: Object.keys(bundle.related) }
+                    ? { ...result, related: Object.keys(related) }
                     : result;
                 channel.port1.postMessage({ ...response, result: projected });
                 if (
@@ -357,7 +361,8 @@ export function CollectionAppFrame({
 
     return () => {
       active = false;
-      context.current.presence?.setActiveCard(undefined);
+      if (!context.current.readOnly)
+        context.current.presence?.setActiveCard(undefined);
       finishStartup();
       clearTimeout(timer);
       for (const unsubscribe of unsubscribers) unsubscribe();
@@ -366,7 +371,7 @@ export function CollectionAppFrame({
       port.current?.close();
       port.current = undefined;
     };
-  }, [source, store, problem, bundle.related]);
+  }, [source, store, problem, related]);
 
   useEffect(() => {
     bridge.current?.setStyle(`${resetCss}\n${stylesheet}`, colorScheme);
