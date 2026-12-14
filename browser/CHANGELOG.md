@@ -4,6 +4,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- The class picker (for example "Resource type" of a new Relation column) also searches your other drives, so a table's row class is found when it lives in another drive than the one selected in the sidebar. Your own classes are listed before the built-in atomicdata.dev classes, and with nothing typed they come first in the order of your drives.
 - Apps offers experimental integration discovery even without eligible Drive apps, searches provider metadata, and links each service to its OpenAPI document.
 - Opening a drive or an ordinary table now leaves Syncables code unloaded until a Sync feature is used.
 - Restore experimental integration apps, including provider discovery, account connections, and Syncables views. A drive opened from Cloud Vault shows its children before it is selected as the current drive.

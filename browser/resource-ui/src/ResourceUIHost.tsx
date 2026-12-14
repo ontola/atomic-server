@@ -39,6 +39,8 @@ export type WorkspaceSection = 'connections' | 'automations';
 export interface ResourceUIHost {
   settings: {
     drive: string;
+    /** Every drive of the user, the current one included. */
+    drives?: string[];
     contentLanguage: string;
     setContentLanguage: (language: string) => void;
     agent: Agent | undefined;
