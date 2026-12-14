@@ -16,12 +16,10 @@ import {
 } from '@tomic/resource-ui/components/ConfirmationDialog';
 import {
   type CompactResult,
-  deleteVaultSnapshot,
   freeUpVaultStorage,
   getVaultUsage,
   type VaultFreeUpResult,
   type VaultHistoryUsage,
-  type VaultSnapshotUsage,
   type VaultUsage,
 } from '../../helpers/managed/vault';
 
@@ -66,8 +64,6 @@ export function VaultStorage({
   const [working, setWorking] = useState(false);
   const busy = working || parentBusy;
   const [confirmDiscard, setConfirmDiscard] = useState(false);
-  const [deleteSnapshot, setDeleteSnapshot] =
-    useState<VaultSnapshotUsage | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Reading can fail for reasons that are nobody's fault (the account does not
@@ -99,7 +95,7 @@ export function VaultStorage({
       'Could not free storage.',
     );
 
-  /** Remove one device's history or one snapshot, report it, refresh usage. */
+  /** Free storage, report it, refresh usage. */
   async function manage(
     action: () => Promise<VaultFreeUpResult>,
     failure: string,
@@ -154,7 +150,13 @@ export function VaultStorage({
   const segments = usage ? buildSegments(usage) : [];
   const history = usage?.history;
   const historyRows = history ? historyRowsFor(history) : [];
-  const snapshots = usage?.snapshots;
+  // Newest first, so the first is the latest.
+  const latestSnapshot = usage?.snapshots?.[0];
+  const latestDate =
+    latestSnapshot &&
+    new Date(latestSnapshot.created_at * 1000).toLocaleDateString(undefined, {
+      dateStyle: 'medium',
+    });
 
   return (
     <Dialog {...dialogProps} labelledBy={titleId} width='34rem'>
@@ -203,7 +205,14 @@ export function VaultStorage({
                       <strong>{s.label}</strong>
                       {s.count !== undefined && <> · {countText(s)}</>} ·{' '}
                       {formatBytes(s.bytes)}
-                      <Hint>{s.hint}</Hint>
+                      <Hint>
+                        {s.hint}
+                        {s.id === 'snapshots' && latestDate && (
+                          <span data-testid='vault-snapshots-latest'>
+                            , latest {latestDate}
+                          </span>
+                        )}
+                      </Hint>
                     </span>
                   </LegendItem>
                 ))}
@@ -232,45 +241,6 @@ export function VaultStorage({
                     ))}
                   </ul>
                 </Explain>
-              )}
-
-              {snapshots && snapshots.length > 0 && (
-                <Section data-testid='vault-snapshots'>
-                  <strong>Snapshots</strong>
-                  <ul>
-                    {snapshots.map(snap => (
-                      <li
-                        key={snap.id}
-                        data-testid={`vault-snapshot-${snap.id}`}
-                      >
-                        <span>
-                          {new Date(snap.created_at * 1000).toLocaleDateString(
-                            undefined,
-                            { dateStyle: 'medium' },
-                          )}
-                          <Hint>{formatBytes(snap.bytes)}</Hint>
-                        </span>
-                        {snap.is_latest ? (
-                          <Muted>Always kept</Muted>
-                        ) : (
-                          <Button
-                            subtle
-                            data-testid={`vault-snapshot-delete-${snap.id}`}
-                            onClick={() => setDeleteSnapshot(snap)}
-                            disabled={busy}
-                          >
-                            Delete
-                          </Button>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                  {snapshots.length === 1 && (
-                    <Hint data-testid='vault-snapshots-only-latest'>
-                      Older snapshots are removed automatically.
-                    </Hint>
-                  )}
-                </Section>
               )}
 
               {onCompact && historyBytes(usage) > 0 && (
@@ -385,32 +355,6 @@ export function VaultStorage({
             <p>This cannot be undone.</p>
           </ConfirmationDialog>
         )}
-        <ConfirmationDialog
-          show={deleteSnapshot !== null}
-          bindShow={open => {
-            if (!open) setDeleteSnapshot(null);
-          }}
-          title='Delete this snapshot?'
-          confirmLabel='Delete snapshot'
-          theme={ConfirmationDialogTheme.Alert}
-          onConfirm={() => {
-            const target = deleteSnapshot;
-
-            if (target) {
-              void manage(
-                () => deleteVaultSnapshot(drivePseudonym, target.id),
-                'Could not delete the snapshot.',
-              );
-            }
-          }}
-        >
-          <p data-testid='vault-delete-warning'>
-            {deleteSnapshot
-              ? `This snapshot uses ${formatBytes(deleteSnapshot.bytes)}. The newest snapshot and your workspace are not touched.`
-              : ''}
-          </p>
-          <p>This cannot be undone.</p>
-        </ConfirmationDialog>
       </DialogContent>
       <DialogActions>
         <Button subtle onClick={() => close()} data-testid='vault-storage-hide'>
@@ -665,13 +609,6 @@ const Explain = styled.div`
     justify-content: space-between;
     align-items: center;
     gap: 1rem;
-  }
-`;
-
-const Section = styled(Explain)`
-  button {
-    flex: none;
-    white-space: nowrap;
   }
 `;
 

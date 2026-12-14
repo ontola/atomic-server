@@ -10664,7 +10664,6 @@ msgid "Change history"
 msgstr "Riwayat perubahan"
 
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
-#: ../data-browser/src/components/Vault/VaultStorage.tsx
 msgid "Snapshots"
 msgstr "Snapshot"
 
@@ -11922,7 +11921,6 @@ msgid "Discard history"
 msgstr "Buang riwayat"
 
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
-#: ../data-browser/src/components/Vault/VaultStorage.tsx
 msgid "This cannot be undone."
 msgstr "Ini tidak dapat diurungkan."
 
@@ -12163,7 +12161,6 @@ msgstr "{0} file"
 msgid "{0} files"
 msgstr "{0} file"
 
-#: ../data-browser/src/components/Vault/VaultStorage.tsx
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
 msgid "Always kept"
 msgstr "Selalu disimpan"
@@ -12483,31 +12480,6 @@ msgstr "Ollama berjalan di komputer Anda sendiri. Browser akan menanyakan apakah
 #: ../data-browser/src/components/AI/ProviderStatus.tsx
 msgid "Waiting for permission"
 msgstr "Menunggu izin"
-
-#: ../data-browser/src/components/Vault/VaultStorage.tsx
-msgid "Delete"
-msgstr "Hapus"
-
-#: ../data-browser/src/components/Vault/VaultStorage.tsx
-msgid "Older snapshots are removed automatically."
-msgstr "Snapshot lama dihapus secara otomatis."
-
-#. 0: formatBytes(deleteSnapshot.bytes)
-#: ../data-browser/src/components/Vault/VaultStorage.tsx
-msgid "This snapshot uses {0}. The newest snapshot and your workspace are not touched."
-msgstr "Snapshot ini menggunakan {0}. Snapshot terbaru dan ruang kerja Anda tidak disentuh."
-
-#: ../data-browser/src/components/Vault/VaultStorage.tsx
-msgid "Delete this snapshot?"
-msgstr "Hapus snapshot ini?"
-
-#: ../data-browser/src/components/Vault/VaultStorage.tsx
-msgid "Delete snapshot"
-msgstr "Hapus snapshot"
-
-#: ../data-browser/src/components/Vault/VaultStorage.tsx
-msgid "Could not delete the snapshot."
-msgstr "Tidak dapat menghapus snapshot."
 
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
 msgid "The next backup from that browser or app adds them"
@@ -14639,3 +14611,8 @@ msgstr "Izinkan akses ke jaringan lokal Anda?"
 #: ../data-browser/src/components/LocalNetworkNotice.tsx
 msgid "Something here lives on a server on your own computer or home network. To show it, your browser will ask whether this site may access other apps and services on this device. Only {0} will be contacted; nothing else on your network is scanned."
 msgstr "Sesuatu di sini berada di server pada komputer Anda sendiri atau jaringan rumah Anda. Untuk menampilkannya, browser Anda akan bertanya apakah situs ini boleh mengakses aplikasi dan layanan lain di perangkat ini. Hanya {0} yang akan dihubungi; tidak ada hal lain di jaringan Anda yang dipindai."
+
+#. 0: latestDate
+#: ../data-browser/src/components/Vault/VaultStorage.tsx
+msgid ", latest {0}"
+msgstr ", terbaru {0}"

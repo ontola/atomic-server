@@ -115,9 +115,46 @@ pub struct LaneState {
     /// not name it (written before that field) is not recorded.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub deleted_at: BTreeMap<String, Deletions>,
+    /// Checkpoints whose content this device holds: each one it wrote
+    /// (recorded by [`commit_lane_state`], once confirmed) or applied in full,
+    /// plus every checkpoint those declared they contain ([`Pack::contains`]).
+    /// The next checkpoint it writes declares these, so the control plane can
+    /// delete them and a restore can skip them. Kept to the newest
+    /// [`MAX_CONTAINED_CHECKPOINTS`].
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub held_checkpoints: BTreeSet<u64>,
 }
 
+/// How many earlier checkpoints one checkpoint declares it contains
+/// ([`Pack::contains`]): the newest that many it holds. The control plane
+/// refuses a longer list. Older ones are long pruned by then.
+pub const MAX_CONTAINED_CHECKPOINTS: usize = 256;
+
 impl LaneState {
+    /// Record checkpoints as held, keeping the newest
+    /// [`MAX_CONTAINED_CHECKPOINTS`].
+    fn hold_checkpoints(&mut self, numbers: impl IntoIterator<Item = u64>) {
+        self.held_checkpoints
+            .extend(numbers.into_iter().filter(|&n| n > 0));
+        while self.held_checkpoints.len() > MAX_CONTAINED_CHECKPOINTS {
+            self.held_checkpoints.pop_first();
+        }
+    }
+
+    /// What a checkpoint numbered `n` written now provably contains: the held
+    /// checkpoints below it. [`Self::applied_checkpoint`] counts too, so a
+    /// lane recorded before [`Self::held_checkpoints`] existed still declares
+    /// the newest one it holds.
+    fn contained_before(&self, n: u64) -> BTreeSet<u64> {
+        let mut held = self.held_checkpoints.clone();
+        held.insert(self.applied_checkpoint);
+        held.into_iter()
+            .filter(|&k| k > 0 && k < n)
+            .rev()
+            .take(MAX_CONTAINED_CHECKPOINTS)
+            .collect()
+    }
+
     /// Read what a pre-Phase-2 build wrote, or a fresh state.
     ///
     /// Phase 1 stored a bare `Vec<String>` of the subjects the last pack held.
@@ -250,6 +287,8 @@ pub fn commit_lane_state(
     // crash, a number another device took) leaves it unrecorded, which costs
     // one download of this device's own checkpoint and never skips another's.
     state.applied_checkpoint = state.applied_checkpoint.max(committed.applied_checkpoint);
+    // Likewise held: the parked state adds the checkpoint this pass wrote.
+    state.hold_checkpoints(committed.held_checkpoints);
     state.imported_lanes = committed.imported_lanes;
     // The parked record adds one thing: the segment (or the checkpoint) this
     // pass stored its own tombstones in. Everything else is what the imports
@@ -315,6 +354,9 @@ struct ImportProgress {
     checkpoint: BTreeMap<String, u32>,
     /// The number of that anchor.
     applied_checkpoint: Option<u64>,
+    /// Checkpoints that applied in full, anchor or older, and what each
+    /// declared it contains ([`LaneState::held_checkpoints`]).
+    held_checkpoints: BTreeSet<u64>,
     /// Lane → segments that applied in full.
     segments: BTreeMap<String, Vec<u32>>,
     tombstones: BTreeSet<String>,
@@ -338,9 +380,15 @@ impl ImportProgress {
     fn credit(&mut self, credit: Credit) {
         match credit {
             Credit::Segment(lane, segment) => self.segments.entry(lane).or_default().push(segment),
-            Credit::Anchor(n, coverage) => {
+            Credit::Anchor(n, coverage, contains) => {
                 self.applied_checkpoint = Some(n);
                 self.checkpoint = coverage;
+                self.held_checkpoints.insert(n);
+                self.held_checkpoints.extend(contains);
+            }
+            Credit::Checkpoint(n, contains) => {
+                self.held_checkpoints.insert(n);
+                self.held_checkpoints.extend(contains);
             }
             Credit::None => {}
         }
@@ -389,6 +437,7 @@ fn record_restore_progress(
     if let Some(n) = progress.applied_checkpoint {
         state.applied_checkpoint = state.applied_checkpoint.max(n);
     }
+    state.hold_checkpoints(progress.held_checkpoints);
     for subject in progress.deleted.iter().chain(&progress.replaced) {
         state.cursors.remove(subject);
         state.envelope_cursors.remove(subject);
@@ -559,6 +608,10 @@ pub struct BackupSummary {
     /// Checkpoints only — the lanes this object provably subsumes, which is
     /// what the control plane prunes against. Empty for a delta pack.
     pub coverage: BTreeMap<String, u32>,
+    /// Checkpoints only — earlier checkpoints this one provably contains
+    /// ([`Pack::contains`]), ascending. Published with the coverage; the
+    /// control plane deletes them. Empty for a delta pack.
+    pub contains: Vec<u64>,
     /// Keys of the parts the object was cut into, in order, when it did not
     /// fit in one ([`parts`]). Empty for a whole object. The parts are stored
     /// before the head at `object_key`.
@@ -1152,6 +1205,7 @@ pub async fn export_vault_segment_split(
         .collect();
     // Deleted since this lane's last pass: in no object yet.
     let deleted_this_pass: BTreeSet<String> = tombstones.iter().cloned().collect();
+    let mut contains = BTreeSet::new();
     let (mut pack, kind, object_key, coverage) = if full {
         // Coverage is a claim the control plane acts on by deleting, so it
         // names only lanes whose ops this device can show it holds: its own,
@@ -1162,6 +1216,9 @@ pub async fn export_vault_segment_split(
             coverage.insert(device_pubkey.to_string(), segment - 1);
         }
         let observed = observed_lanes.clone();
+        // Likewise the checkpoints it declares it contains: those it wrote or
+        // applied, never one it has only seen listed.
+        contains = state.contained_before(checkpoint_n);
         (
             Pack::checkpoint(
                 entries,
@@ -1183,6 +1240,8 @@ pub async fn export_vault_segment_split(
     };
 
     pack.recreated_after = recreated_after;
+    pack.contains = contains.clone();
+    let contains: Vec<u64> = contains.into_iter().collect();
     if kind == SegmentKind::Pack {
         // This segment is where these deletions are stored from now on.
         for subject in &pack.tombstones {
@@ -1243,6 +1302,7 @@ pub async fn export_vault_segment_split(
                 tombstones: tombstone_count,
                 sealed_bytes,
                 coverage,
+                contains,
                 parts: Vec::new(),
                 too_large: true,
             }));
@@ -1263,6 +1323,7 @@ pub async fn export_vault_segment_split(
             // Nothing in a checkpoint's key says who wrote it, so remember
             // this one as held. Official only once `commit_lane_state` runs.
             state.applied_checkpoint = state.applied_checkpoint.max(checkpoint_n);
+            state.hold_checkpoints([checkpoint_n]);
             state.segments_since_checkpoint = 0;
             state.bytes_since_checkpoint = 0;
             state.last_checkpoint_bytes = sealed_bytes;
@@ -1296,6 +1357,7 @@ pub async fn export_vault_segment_split(
         tombstones: tombstone_count,
         sealed_bytes,
         coverage,
+        contains,
         parts: part_keys,
         too_large: false,
     }))
@@ -1318,8 +1380,9 @@ pub struct RestorePlan {
 /// With one, the anchor splits the timeline in three, and the split is the
 /// whole reason `observed` is recorded separately from `coverage`:
 ///
-/// 1. **Before the anchor.** Older checkpoints, and lane segments at or below
-///    the anchor's observed mark that it does not actually cover.
+/// 1. **Before the anchor.** Older checkpoints the anchor does not declare it
+///    contains, and lane segments at or below the anchor's observed mark that
+///    it does not actually cover.
 /// 2. **The anchor**, whose tombstones therefore win over everything in (1).
 /// 3. **After the anchor.** Segments above the observed mark, and every
 ///    segment of a lane the anchor never saw — those are the ones that may
@@ -1334,6 +1397,7 @@ pub fn plan_restore(
     anchor: Option<&str>,
     coverage: &BTreeMap<String, u32>,
     observed: &BTreeMap<String, u32>,
+    contains: &BTreeSet<u64>,
 ) -> RestorePlan {
     let Some(anchor) = anchor else {
         let mut order = keys.to_vec();
@@ -1370,8 +1434,12 @@ pub fn plan_restore(
                 }
             }
             // Another checkpoint. The anchor has the highest number, so any
-            // other one predates it.
-            None => before.push(object_key.clone()),
+            // other one predates it. One the anchor contains holds nothing the
+            // anchor lacks, and the control plane deletes it.
+            None => match parse_checkpoint_key(object_key) {
+                Some(n) if contains.contains(&n) => skipped.push(object_key.clone()),
+                _ => before.push(object_key.clone()),
+            },
         }
     }
 
@@ -1699,7 +1767,10 @@ fn admit(store: &Db, ledger: &DeletionLedger, subject: &str, origin: &Origin) ->
 /// What an object earns once every entry in it has applied.
 enum Credit {
     Segment(String, u32),
-    Anchor(u64, BTreeMap<String, u32>),
+    /// The anchor: its number, coverage and [`Pack::contains`].
+    Anchor(u64, BTreeMap<String, u32>, BTreeSet<u64>),
+    /// An older checkpoint: held once applied, like the anchor.
+    Checkpoint(u64, BTreeSet<u64>),
     None,
 }
 
@@ -1831,10 +1902,14 @@ pub async fn import_vault_objects_into(
     });
     let empty = BTreeMap::new();
     let plan = match &anchor {
-        Some((object_key, pack)) => {
-            plan_restore(keys, Some(object_key), &pack.coverage, &pack.observed)
-        }
-        None => plan_restore(keys, None, &empty, &empty),
+        Some((object_key, pack)) => plan_restore(
+            keys,
+            Some(object_key),
+            &pack.coverage,
+            &pack.observed,
+            &pack.contains,
+        ),
+        None => plan_restore(keys, None, &empty, &empty, &BTreeSet::new()),
     };
     summary.objects_skipped = plan.skipped.len();
     let mut progress = ImportProgress::default();
@@ -1884,13 +1959,14 @@ pub async fn import_vault_objects_into(
 
         let credit = if let Some((lane, segment)) = parse_segment_key(object_key) {
             Credit::Segment(lane, segment)
-        } else if applies_anchor {
+        } else {
             match parse_checkpoint_key(object_key) {
-                Some(n) => Credit::Anchor(n, pack.coverage.clone()),
+                Some(n) if applies_anchor => {
+                    Credit::Anchor(n, pack.coverage.clone(), pack.contains.clone())
+                }
+                Some(n) => Credit::Checkpoint(n, pack.contains.clone()),
                 None => Credit::None,
             }
-        } else {
-            Credit::None
         };
         let object = read.len();
         read.push((object_key.clone(), credit, Vec::new()));
@@ -2728,7 +2804,13 @@ mod tests {
             segment_key(PSEUDONYM, DEVICE, 2),
             segment_key(PSEUDONYM, DEVICE, 1),
         ];
-        let plan = plan_restore(&keys, None, &BTreeMap::new(), &BTreeMap::new());
+        let plan = plan_restore(
+            &keys,
+            None,
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+            &BTreeSet::new(),
+        );
 
         assert_eq!(
             plan.order,
@@ -2769,6 +2851,7 @@ mod tests {
             // Seen up to segment 4 when it was published. Nothing was known
             // about the other device's lane at all.
             &BTreeMap::from([(DEVICE.to_string(), 4u32)]),
+            &BTreeSet::new(),
         );
 
         assert_eq!(
@@ -2797,6 +2880,33 @@ mod tests {
                 segment_key(PSEUDONYM, DEVICE, 9),
             ]
         );
+    }
+
+    /// An older checkpoint the anchor declares it contains holds nothing the
+    /// anchor lacks: a restore skips it, and reads one it does not contain.
+    #[test]
+    fn a_restore_skips_the_checkpoints_the_anchor_contains() {
+        let anchor = checkpoint_key(PSEUDONYM, 7);
+        let keys = vec![
+            checkpoint_key(PSEUDONYM, 2),
+            checkpoint_key(PSEUDONYM, 3),
+            checkpoint_key(PSEUDONYM, 5),
+            anchor.clone(),
+        ];
+
+        let plan = plan_restore(
+            &keys,
+            Some(&anchor),
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+            &BTreeSet::from([2, 5]),
+        );
+
+        assert_eq!(
+            plan.skipped,
+            vec![checkpoint_key(PSEUDONYM, 2), checkpoint_key(PSEUDONYM, 5)]
+        );
+        assert_eq!(plan.order, vec![checkpoint_key(PSEUDONYM, 3), anchor]);
     }
 
     /// Nothing is skipped on the word of a checkpoint that could not be opened.
@@ -2973,10 +3083,12 @@ mod tests {
         assert_eq!(newer.coverage.get(DEVICE), Some(&1));
 
         // The old checkpoint still contains the note during the recovery
-        // window. Its deletion delta is now skipped under the new checkpoint.
+        // window. The new checkpoint contains it, and covers its deletion
+        // delta, so a restore skips both and the deletion still holds.
         let third = Db::init_temp("vault_tombstones_third").await.unwrap();
         let outcome = restore(&third, &key, &vault).await;
-        assert_eq!(outcome.objects_skipped, 1);
+        assert_eq!(newer.contains, vec![1]);
+        assert_eq!(outcome.objects_skipped, 2);
         assert!(third.get_resource(&note).await.is_err());
 
         // A later restore can legitimately restore the note. Its checkpoint

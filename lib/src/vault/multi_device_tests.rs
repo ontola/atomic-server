@@ -649,6 +649,76 @@ async fn a_device_does_not_download_its_own_checkpoint() {
     );
 }
 
+/// A checkpoint declares the earlier checkpoints its writer holds: those it
+/// wrote and those it applied, and what each of those declared in turn. A
+/// restore then downloads the newest checkpoint and not the ones it contains.
+#[tokio::test]
+async fn a_checkpoint_declares_the_checkpoints_its_writer_holds() {
+    let vault = MemoryVaultStore::new();
+    let (a, b, _c, drive, notes) = three_devices("vault_md_contains", &vault).await;
+    let held =
+        |device: &Device| read_lane_state(&device.db, PSEUDONYM, &device.lane).held_checkpoints;
+    // A wrote checkpoint 1, B restored it.
+    assert_eq!(held(&a), [1].into());
+    assert_eq!(held(&b), [1].into());
+
+    b.rename(&notes[0], "b's edit").await;
+    let second = b.checkpoint(&drive, &vault).await;
+    assert_eq!(second.object_key, checkpoint_key(PSEUDONYM, 2));
+    assert_eq!(second.contains, vec![1]);
+    assert_eq!(held(&b), [1, 2].into());
+
+    // A pulls checkpoint 2 and holds what it contains as well.
+    assert_eq!(a.pull(&vault).await, 0);
+    assert_eq!(held(&a), [1, 2].into());
+    a.rename(&notes[1], "a's edit").await;
+    let third = a.checkpoint(&drive, &vault).await;
+    assert_eq!(third.contains, vec![1, 2]);
+    let expected = a.contents(&drive).await;
+
+    // A checkpoint sealed and never confirmed is not held: the number may
+    // still go to another device.
+    a.rename(&notes[2], "sealed, never confirmed").await;
+    let observed = BTreeMap::from([(a.lane.clone(), 0u32)]);
+    let unconfirmed = export_vault_segment(
+        &a.db,
+        &drive,
+        &key(),
+        &MemoryVaultStore::new(),
+        PSEUDONYM,
+        &a.lane,
+        1,
+        4,
+        true,
+        &observed,
+        CheckpointPolicy {
+            max_segments: 0,
+            bytes_ratio: 0.0,
+            history: HistoryKeep::Full,
+        },
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(unconfirmed.contains, vec![1, 2, 3]);
+    assert_eq!(held(&a), [1, 2, 3].into());
+
+    // A new device reads checkpoint 3 and neither of the ones it contains.
+    let d = Device::new("vault_md_contains_d", 'd').await;
+    let seen = Metered::new(&vault);
+    let restored = d.restore(&seen).await;
+    assert_eq!(restored.objects_unreadable, 0);
+    let fetched = seen.keys();
+    assert!(fetched.contains(&checkpoint_key(PSEUDONYM, 3)));
+    assert!(
+        !fetched.contains(&checkpoint_key(PSEUDONYM, 1))
+            && !fetched.contains(&checkpoint_key(PSEUDONYM, 2)),
+        "{fetched:?}"
+    );
+    assert_eq!(d.contents(&drive).await, expected);
+    assert_eq!(held(&d), [1, 2, 3].into());
+}
+
 /// The import stores its data first and records its cursors after. A crash in
 /// between leaves a device that holds the ops and does not know it: the next
 /// pull fetches the same objects again and ends in the same state, and a

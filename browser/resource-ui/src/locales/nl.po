@@ -10667,7 +10667,6 @@ msgid "Change history"
 msgstr "Wijzigingsgeschiedenis"
 
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
-#: ../data-browser/src/components/Vault/VaultStorage.tsx
 msgid "Snapshots"
 msgstr "Momentopnamen"
 
@@ -11925,7 +11924,6 @@ msgid "Discard history"
 msgstr "Geschiedenis verwijderen"
 
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
-#: ../data-browser/src/components/Vault/VaultStorage.tsx
 msgid "This cannot be undone."
 msgstr "Dit kan niet ongedaan worden gemaakt."
 
@@ -12166,7 +12164,6 @@ msgstr "{0} bestand"
 msgid "{0} files"
 msgstr "{0} bestanden"
 
-#: ../data-browser/src/components/Vault/VaultStorage.tsx
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
 msgid "Always kept"
 msgstr "Altijd behouden"
@@ -12486,31 +12483,6 @@ msgstr "Ollama draait op je eigen computer. Je browser vraagt of deze site toega
 #: ../data-browser/src/components/AI/ProviderStatus.tsx
 msgid "Waiting for permission"
 msgstr "Wachten op toestemming"
-
-#: ../data-browser/src/components/Vault/VaultStorage.tsx
-msgid "Delete"
-msgstr "Verwijderen"
-
-#: ../data-browser/src/components/Vault/VaultStorage.tsx
-msgid "Older snapshots are removed automatically."
-msgstr "Oudere momentopnamen worden automatisch verwijderd."
-
-#. 0: formatBytes(deleteSnapshot.bytes)
-#: ../data-browser/src/components/Vault/VaultStorage.tsx
-msgid "This snapshot uses {0}. The newest snapshot and your workspace are not touched."
-msgstr "Deze momentopname gebruikt {0}. De nieuwste momentopname en je werkruimte blijven ongewijzigd."
-
-#: ../data-browser/src/components/Vault/VaultStorage.tsx
-msgid "Delete this snapshot?"
-msgstr "Deze momentopname verwijderen?"
-
-#: ../data-browser/src/components/Vault/VaultStorage.tsx
-msgid "Delete snapshot"
-msgstr "Momentopname verwijderen"
-
-#: ../data-browser/src/components/Vault/VaultStorage.tsx
-msgid "Could not delete the snapshot."
-msgstr "Kan de momentopname niet verwijderen."
 
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
 msgid "The next backup from that browser or app adds them"
@@ -14650,3 +14622,8 @@ msgstr "Toegang geven tot je lokale netwerk?"
 #: ../data-browser/src/components/LocalNetworkNotice.tsx
 msgid "Something here lives on a server on your own computer or home network. To show it, your browser will ask whether this site may access other apps and services on this device. Only {0} will be contacted; nothing else on your network is scanned."
 msgstr "Iets hier staat op een server op je eigen computer of thuisnetwerk. Om het te tonen, vraagt je browser of deze site toegang mag krijgen tot andere apps en diensten op dit apparaat. Alleen {0} wordt benaderd; verder wordt niets op je netwerk gescand."
+
+#. 0: latestDate
+#: ../data-browser/src/components/Vault/VaultStorage.tsx
+msgid ", latest {0}"
+msgstr ", laatste {0}"

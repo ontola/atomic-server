@@ -30,6 +30,8 @@ export interface VaultExportResult {
   unchanged: number;
   tombstones: number;
   coverage: Record<string, number>;
+  /** Checkpoints only: earlier checkpoint numbers this one provably contains. */
+  contains?: number[];
   /**
    * The parts an object too large for one was cut into, in order; `sealed`
    * is then its small head. Fetch each with `vaultExportPart` and upload

@@ -1444,6 +1444,9 @@ struct VaultExportResult {
     /// Checkpoints only: lanes this object provably subsumes. JS publishes this
     /// verbatim; the control plane prunes against it.
     coverage: std::collections::BTreeMap<String, u32>,
+    /// Checkpoints only: earlier checkpoints this object provably contains.
+    /// JS publishes this with the coverage; the control plane deletes them.
+    contains: Vec<u64>,
     /// The parts the object was cut into, in order, when it did not fit in
     /// one; `sealed` is then its small head. Fetch each with
     /// `vaultExportPart`, upload every part before the head. Empty otherwise.
@@ -1924,6 +1927,7 @@ impl ClientDb {
             unchanged: summary.unchanged,
             tombstones: summary.tombstones,
             coverage: summary.coverage,
+            contains: summary.contains,
             parts,
             bytes: summary.sealed_bytes,
             too_large: summary.too_large,

@@ -1795,6 +1795,16 @@ it backs up itself (`planning/encrypted-vault-format.md`, "Pull").
   (`an_edit_shipped_only_in_a_checkpoint_reaches_the_other_devices`). A device
   never downloads a checkpoint it wrote, and one sealed but never confirmed is
   not counted as held (`a_device_does_not_download_its_own_checkpoint`).
+  A checkpoint declares the earlier checkpoints its writer wrote or applied
+  (`contains`, from `LaneState::held_checkpoints`), transitively through a
+  pull, and a fresh restore downloads the newest without those
+  (`a_checkpoint_declares_the_checkpoints_its_writer_holds`; the plan alone in
+  `sync.rs` `a_restore_skips_the_checkpoints_the_anchor_contains`). The control
+  plane's side (supersession by `contains`, the one safety copy) is in saas
+  `vault.rs` (`a_checkpoint_that_contains_older_ones_supersedes_them`,
+  `the_safety_copy_is_a_week_older_than_the_anchor_or_the_oldest`). Not
+  covered: a vault of checkpoints written before `contains`, which only the
+  coverage rule or a device that applies them (a full restore) can clear.
   A crash between import and cursor write repeats work and loses nothing
   (`a_crash_before_the_cursors_are_recorded_only_repeats_work`). A restored
   device uploads nothing, also from a current-state checkpoint. A delta built

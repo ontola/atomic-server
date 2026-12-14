@@ -10661,7 +10661,6 @@ msgid "Change history"
 msgstr "Historique des modifications"
 
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
-#: ../data-browser/src/components/Vault/VaultStorage.tsx
 msgid "Snapshots"
 msgstr "Instantanés"
 
@@ -11919,7 +11918,6 @@ msgid "Discard history"
 msgstr "Supprimer l’historique"
 
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
-#: ../data-browser/src/components/Vault/VaultStorage.tsx
 msgid "This cannot be undone."
 msgstr "Cette action est irréversible."
 
@@ -12160,7 +12158,6 @@ msgstr "{0} fichier"
 msgid "{0} files"
 msgstr "{0} fichiers"
 
-#: ../data-browser/src/components/Vault/VaultStorage.tsx
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
 msgid "Always kept"
 msgstr "Toujours conservé"
@@ -12480,31 +12477,6 @@ msgstr "Ollama s’exécute sur votre propre ordinateur. Votre navigateur vous d
 #: ../data-browser/src/components/AI/ProviderStatus.tsx
 msgid "Waiting for permission"
 msgstr "En attente d’autorisation"
-
-#: ../data-browser/src/components/Vault/VaultStorage.tsx
-msgid "Delete"
-msgstr "Supprimer"
-
-#: ../data-browser/src/components/Vault/VaultStorage.tsx
-msgid "Older snapshots are removed automatically."
-msgstr "Les anciens instantanés sont supprimés automatiquement."
-
-#. 0: formatBytes(deleteSnapshot.bytes)
-#: ../data-browser/src/components/Vault/VaultStorage.tsx
-msgid "This snapshot uses {0}. The newest snapshot and your workspace are not touched."
-msgstr "Cet instantané utilise {0}. L’instantané le plus récent et votre espace de travail restent intacts."
-
-#: ../data-browser/src/components/Vault/VaultStorage.tsx
-msgid "Delete this snapshot?"
-msgstr "Supprimer cet instantané ?"
-
-#: ../data-browser/src/components/Vault/VaultStorage.tsx
-msgid "Delete snapshot"
-msgstr "Supprimer l’instantané"
-
-#: ../data-browser/src/components/Vault/VaultStorage.tsx
-msgid "Could not delete the snapshot."
-msgstr "Impossible de supprimer l’instantané."
 
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
 msgid "The next backup from that browser or app adds them"
@@ -14644,3 +14616,8 @@ msgstr "Autoriser l’accès à votre réseau local ?"
 #: ../data-browser/src/components/LocalNetworkNotice.tsx
 msgid "Something here lives on a server on your own computer or home network. To show it, your browser will ask whether this site may access other apps and services on this device. Only {0} will be contacted; nothing else on your network is scanned."
 msgstr "Un élément ici se trouve sur un serveur de votre propre ordinateur ou de votre réseau domestique. Pour l’afficher, votre navigateur demandera si ce site peut accéder à d’autres applications et services de cet appareil. Seul {0} sera contacté ; rien d’autre sur votre réseau n’est analysé."
+
+#. 0: latestDate
+#: ../data-browser/src/components/Vault/VaultStorage.tsx
+msgid ", latest {0}"
+msgstr ", le dernier {0}"

@@ -414,6 +414,11 @@ export type VaultCapableDb = Partial<VaultBlobDb> & {
     /** Checkpoints only; published verbatim to the control plane. */
     coverage: Record<string, number>;
     /**
+     * Checkpoints only: earlier checkpoint numbers this one provably contains.
+     * Published with the coverage; the control plane deletes them.
+     */
+    contains?: number[];
+    /**
      * The parts of an object too large for one, in order. Fetch each with
      * `vaultExportPart`; every part is stored before the head.
      */
@@ -1104,7 +1109,7 @@ export type VaultUsage = {
   snapshots?: VaultSnapshotUsage[];
 };
 
-/** One stored snapshot. The latest is never deletable. */
+/** One stored snapshot. Older ones are removed automatically. */
 export type VaultSnapshotUsage = {
   id: string;
   created_at: number;
@@ -1164,17 +1169,6 @@ export async function freeUpVaultStorage(
       method: 'POST',
       body: JSON.stringify({ include_undo_window: includeUndoWindow }),
     },
-  );
-}
-
-/** Delete one older snapshot. The control plane refuses the latest. */
-export async function deleteVaultSnapshot(
-  drivePseudonym: string,
-  snapshotId: string,
-): Promise<VaultFreeUpResult> {
-  return storageApi<VaultFreeUpResult>(
-    `/cloud-vault/${drivePseudonym}/snapshots/${encodeURIComponent(snapshotId)}/delete`,
-    { method: 'POST' },
   );
 }
 
@@ -1538,6 +1532,7 @@ async function backupSegment({
           body: JSON.stringify({
             checkpoint_n: checkpointN,
             coverage: sealedPack.coverage,
+            contains: sealedPack.contains ?? [],
             checkpoint_object_id: upload.object_id,
           }),
         });
