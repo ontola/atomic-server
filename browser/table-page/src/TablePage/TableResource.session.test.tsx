@@ -2,6 +2,7 @@
 // @wc-ignore-file
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -101,7 +102,10 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function setup(activeView?: string) {
+async function setup(
+  activeView?: string,
+  initial: Partial<ReturnType<typeof useTableData>> = {},
+) {
   const { store, posted } = await testStore({ connect: false });
   stores.push(store);
   const tableClass = await store.newResource({
@@ -211,6 +215,9 @@ async function setup(activeView?: string) {
     reorderColumns: async () => undefined,
     hideColumn: noop,
     showColumn: noop,
+    columnsLoading: false,
+    schemaLoading: false,
+    ...initial,
   };
   const ui = () => (
     <StoreContext value={store}>
@@ -220,9 +227,10 @@ async function setup(activeView?: string) {
     </StoreContext>
   );
   const { rerender } = render(ui());
-  await screen.findByTestId('row-subject-0');
-  const subject = screen.getByTestId('row-subject-0').textContent!;
-  const row = store.getResourceLoading(subject);
+  const subject = query.current.schemaLoading
+    ? undefined
+    : (await screen.findByTestId('row-subject-0')).textContent!;
+  const row = store.getResourceLoading(subject ?? table.subject);
 
   return {
     store,
@@ -339,3 +347,39 @@ it.each(['filter', 'sort'])(
     expect((cell(2).querySelector('input') as HTMLInputElement).value).toBe('');
   },
 );
+
+it('shows one loader while the schema loads, then the grid without waiting for rows', async () => {
+  // It used to draw the grid with no columns, an empty entry row and a
+  // "Loading" row, under view tabs named "...".
+  const { change } = await setup(undefined, {
+    schemaLoading: true,
+    ready: false,
+  });
+  expect(screen.queryByRole('grid')).toBeNull();
+  expect(screen.getByRole('status')).toBeTruthy();
+
+  // The first rows can sit out a 3s socket grace period: the entry row to
+  // type into does not wait for them.
+  change({ schemaLoading: false });
+  expect(await screen.findByRole('grid')).toBeTruthy();
+  expect(await screen.findByTestId('row-subject-0')).toBeTruthy();
+
+  // A later re-query or a new column loading keeps the grid on screen.
+  change({ ready: true });
+  change({ ready: false, schemaLoading: true });
+  expect(screen.getByRole('grid')).toBeTruthy();
+});
+
+it('shows the table anyway when the schema never finishes loading', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+
+  try {
+    await setup(undefined, { schemaLoading: true });
+    expect(screen.queryByRole('grid')).toBeNull();
+
+    await act(() => vi.advanceTimersByTimeAsync(3000));
+    expect(screen.getByRole('grid')).toBeTruthy();
+  } finally {
+    vi.useRealTimers();
+  }
+});

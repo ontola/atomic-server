@@ -14,6 +14,11 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - The class picker (for example "Resource type" of a new Relation column) also searches your other drives, so a table's row class is found when it lives in another drive than the one selected in the sidebar. Your own classes are listed before the built-in atomicdata.dev classes, and with nothing typed they come first in the order of your drives.
 - Comments and chat: mentioning someone with `@` now tells them. The server writes a `mention` Notification into the mentioned person's Inbox ("Mentioned in ...", Dutch "Genoemd in ...", with the message as text) when they can read the message and what it is about, whether or not their app is open; an edit only tells someone it newly names, and `mention` in `mutedNotificationKinds` turns it off. Someone who has no Inbox yet gets one in their private drive, when this server holds it. A drive's events are logged from the commit that shares it, so a mention or an assignment right after an invite is no longer missed before the notifier's next round, and the notifier watches every drive with more than one member.
 - Desktop and Android apps: signing in with your secret also signs you in to the atomic.place account that identity is linked to, as it already did in the browser (needs the matching atomic.place update). The Sign in button on the account row in Settings, Sync & devices opens the regular sign-in dialog, with Sign in with secret, instead of a form inside the card.
+- Flutter restores subscriptions and sends offline edits when a previously connected server comes back. Disconnecting or signing out cancels pending connections and retries.
+- Flutter starts listening before subscribing. Saving an edit leaves peer discovery and reconnects to the background peer task.
+- Cloud Vault keeps backing up local and already enrolled drives when it cannot check another drive’s enrollment. It retries the check automatically.
+- Tables: while a table loads, the page shows one loader instead of an empty grid with no columns, an empty row, a "Loading" row and view tabs named "...". The table appears once its columns and view names are known (at most after 3 seconds), and stays up when a column, view or filter changes later.
+
 ## [v0.41.5] - 2026-12-14
 
 - Removed an unused duplicate lockfile for the desktop app.

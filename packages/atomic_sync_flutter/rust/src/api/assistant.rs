@@ -273,12 +273,7 @@ impl AtomicStore {
     /// ignore; reading what is already local does not need this.
     pub async fn follow_conversation(&self, subject: String) -> Result<(), AtomicError> {
         self.sync
-            .follow_drive(&self.db, &subject)
-            .await
-            .map_err(AtomicError::network)?;
-        // The subscription only brings what is said from now on.
-        self.sync
-            .catch_up_drive(&self.db, &subject)
+            .follow_and_catch_up(&self.db, &subject)
             .await
             .map_err(AtomicError::network)
     }
@@ -642,8 +637,7 @@ async fn follow_conversations(store: &Arc<atomic_lib::Db>, sync: &SyncSession) -
     }
     let mut followed = 0;
     for subject in subjects {
-        if sync.follow_drive(store, &subject).await.is_ok() {
-            let _ = sync.catch_up_drive(store, &subject).await;
+        if sync.follow_and_catch_up(store, &subject).await.is_ok() {
             followed += 1;
         }
     }
