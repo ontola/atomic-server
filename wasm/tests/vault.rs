@@ -540,7 +540,7 @@ async fn a_pull_names_the_new_segment_and_survives_a_stale_write() {
     let listing = vec![checkpoint_key.clone(), segment_key.clone()];
 
     let first = b
-        .vault_pull_plan(PSEUDONYM, OTHER, heads.clone(), Vec::new(), Some(1.0))
+        .vault_pull_plan(PSEUDONYM, OTHER, heads.clone(), Vec::new(), Some(1.0), None)
         .expect("plan without a listing");
     assert_eq!(
         js_sys::Reflect::get(&first, &JsValue::from_str("behind"))
@@ -550,7 +550,7 @@ async fn a_pull_names_the_new_segment_and_survives_a_stale_write() {
         "A wrote a segment B has not imported"
     );
     let plan = b
-        .vault_pull_plan(PSEUDONYM, OTHER, heads.clone(), listing.clone(), None)
+        .vault_pull_plan(PSEUDONYM, OTHER, heads.clone(), listing.clone(), None, None)
         .expect("plan");
     assert_eq!(
         strings(&plan, "objects"),
@@ -572,7 +572,7 @@ async fn a_pull_names_the_new_segment_and_survives_a_stale_write() {
     assert_eq!(strings(&summary, "changedSubjects").len(), 1);
 
     let done = b
-        .vault_pull_plan(PSEUDONYM, OTHER, heads, listing, None)
+        .vault_pull_plan(PSEUDONYM, OTHER, heads, listing, None, None)
         .expect("plan");
     assert_eq!(
         js_sys::Reflect::get(&done, &JsValue::from_str("behind"))
