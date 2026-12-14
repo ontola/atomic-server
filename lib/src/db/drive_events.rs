@@ -84,6 +84,29 @@ impl DriveEvent {
     }
 }
 
+/// Whether this change gave a drive's rights a second agent. The notifier
+/// watches shared drives (mentions, assignments) but only starts on its next
+/// round; logging from the moment of sharing means a mention right after an
+/// invite is not lost in between.
+fn is_newly_shared_drive(
+    resource: &Resource,
+    classes: &[String],
+    props: &BTreeSet<String>,
+) -> bool {
+    if !classes.iter().any(|c| c == crate::urls::DRIVE)
+        || !(props.contains(crate::urls::READ) || props.contains(crate::urls::WRITE))
+    {
+        return false;
+    }
+    let mut agents = BTreeSet::new();
+    for prop in [crate::urls::READ, crate::urls::WRITE] {
+        if let Ok(list) = resource.get(prop).and_then(|v| v.to_subjects(None)) {
+            agents.extend(list.into_iter().filter(|a| a != crate::urls::PUBLIC_AGENT));
+        }
+    }
+    agents.len() > 1
+}
+
 /// Which events a consumer wants. Every field that is set must match.
 /// `ancestors` are the event's [`Db::event_ancestors`]; None when the walk
 /// failed, which never matches a subtree filter above the resource itself.
@@ -172,7 +195,8 @@ impl PendingEvent {
         // No drive logs yet (the common case, and every first-run `populate`):
         // nothing to find, and walking parents here would only read.
         let installation = classes.iter().any(|c| c == crate::urls::INSTALLATION);
-        if !installation && !store.any_drive_events() {
+        let shared = is_newly_shared_drive(resource, &classes, &props);
+        if !installation && !shared && !store.any_drive_events() {
             return None;
         }
         let parent = resource
@@ -183,12 +207,13 @@ impl PendingEvent {
         // of its parent chain is the drive then.
         let drive = match resource.get_drive() {
             Some(drive) => drive.pure_id(),
+            None if shared => pure(&resource.get_subject().to_string()),
             None => match drive_hint {
                 Some(drive) => pure(drive),
                 None => store.event_ancestors(parent.as_deref()).await?.pop()?,
             },
         };
-        if installation {
+        if installation || shared {
             store.enable_drive_events(&drive).ok()?;
         } else if !store.drive_events_enabled(&drive) {
             return None;

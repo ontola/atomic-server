@@ -17,7 +17,7 @@ import { Button } from '@tomic/ui/components/Button';
 import { Row } from '@tomic/ui/components/Row';
 import { formatTimeAgo } from '@tomic/resource-ui/helpers/formatTimeAgo';
 import { actorName } from '../helpers/notifications/actorName';
-import { markRead } from '../helpers/notifications/inbox';
+import { markRead, opensComments } from '../helpers/notifications/inbox';
 import { paths } from '../routes/paths';
 import { constructOpenURL } from '../helpers/navigation';
 import { useNavigateWithTransition } from '../hooks/useNavigateWithTransition';
@@ -55,12 +55,15 @@ export function NotificationPage({
     if (kind === 'comment') headline = `${who} commented on ${target}`;
     else if (kind === 'reply') headline = `${who} replied to you in ${target}`;
     else if (kind === 'chat') headline = `${who} in ${target}`;
+    else if (kind === 'mention') headline = `${who} mentioned you in ${target}`;
   }
 
   const open = () => {
     if (!about) return;
     navigate(constructOpenURL(about));
-    if (kind === 'comment') setPanelOpen('comments', true);
+    void opensComments(store, resource).then(comments => {
+      if (comments) setPanelOpen('comments', true);
+    });
   };
 
   return (
