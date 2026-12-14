@@ -205,19 +205,14 @@ pub async fn run(
         // async threads: the shell's futures are not `Send`.
         crate::shell::on_stack(|| handle.block_on(run_script(&script_node, script_applied, &call)))
     });
-    // What the script wrote is queued and sent on whether it ended well,
-    // failed or outlived its caller: a commit that is applied but not queued
-    // would never leave the device.
-    let node = node.clone();
+    // What the script wrote was queued with each commit. It is sent on
+    // whether the script ended well, failed or outlived its caller.
     let finished = tokio::spawn(async move {
         let _turn = turn;
         let ran = script.await;
         let responses = std::mem::take(&mut *applied.lock().unwrap_or_else(|e| e.into_inner()));
         let mut changed: Vec<String> = Vec::new();
         for response in &responses {
-            if let Err(e) = node.outbox().mark_dirty(response).await {
-                tracing::warn!("[shell] could not queue a script's commit: {e}");
-            }
             pusher.push(response).await;
             let subject = response.commit.subject.to_string();
             if !changed.contains(&subject) {
@@ -249,8 +244,11 @@ async fn run_script(
         .get_base_domain()
         .unwrap_or_else(|| "http://localhost".to_string());
     let gate = Gate { db, applied };
+    // A script's commit lands together with its outbox entry, so an applied
+    // write cannot stay on the device unqueued.
+    let local = db.for_local_write(signer.clone());
     // A device holds copies of drives that servers host, as a browser does.
-    let mut backend = DbBackend::new(db, &agent, &origin)
+    let mut backend = DbBackend::new(&local, &agent, &origin)
         .as_replica()
         .with_drive(call.drive.clone())
         .with_commit_gate(&gate);

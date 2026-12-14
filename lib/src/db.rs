@@ -1067,7 +1067,7 @@ impl Db {
                 batched.push(resource.clone());
             }
             if !batched.is_empty() {
-                self.apply_transaction_with_source(&mut transaction, None, events)?;
+                self.apply_transaction_with_source(&mut transaction, None, events, false)?;
             }
             batched
         };
@@ -1131,7 +1131,12 @@ impl Db {
             Some(changed) => drive_events::PendingEvent::new(self, resource, false, changed).await,
             None => None,
         };
-        self.apply_transaction_with_source(&mut transaction, None, event.into_iter().collect())?;
+        self.apply_transaction_with_source(
+            &mut transaction,
+            None,
+            event.into_iter().collect(),
+            false,
+        )?;
         if crate::import_identity::identity(resource).is_some() {
             self.flush()?;
         }
@@ -3287,7 +3292,7 @@ impl Db {
             Some(&mut events),
         )
         .await?;
-        self.apply_transaction_with_source(&mut transaction, None, events)?;
+        self.apply_transaction_with_source(&mut transaction, None, events, false)?;
         // Tombstone every removed subject so bulk sync (Iroh / WS `SYNC`)
         // does not resurrect them from a peer that still holds a stale copy.
         // Only after the apply succeeded: a tombstone for a resource that is
@@ -4260,7 +4265,7 @@ impl Db {
     /// membership from the raw atom stream.
     #[instrument(level = "trace", skip_all)]
     pub(crate) fn apply_transaction(&self, transaction: &mut Transaction) -> AtomicResult<()> {
-        self.apply_transaction_with_source(transaction, None, Vec::new())
+        self.apply_transaction_with_source(transaction, None, Vec::new(), false)
     }
 
     fn apply_transaction_with_source(
@@ -4268,6 +4273,7 @@ impl Db {
         transaction: &mut Transaction,
         source_id: Option<&str>,
         events: Vec<drive_events::PendingEvent>,
+        durable: bool,
     ) -> AtomicResult<()> {
         // A change's query edges ride in its drive event, in the same batch, so
         // a trigger that was down or lagging replays them from its cursor. A
@@ -4323,7 +4329,11 @@ impl Db {
         for event in events {
             self.queue_drive_event(event, &mut sequence, transaction)?;
         }
-        self.kv.apply_batch(transaction)?;
+        if durable {
+            self.kv.apply_durable_batch(transaction)?;
+        } else {
+            self.kv.apply_batch(transaction)?;
+        }
         drop(sequence);
 
         for op in transaction.iter() {
@@ -5392,16 +5402,15 @@ impl Storelike for Db {
     ) -> AtomicResult<CommitResponse> {
         // A validator or extender may itself write a resource. Give it a
         // normal store so only this explicit local commit enters the outbox.
-        let outbox = self.local_signer.as_ref().map(|agent| {
-            crate::sync::outbox::Outbox::for_signer(
-                Db {
-                    local_signer: None,
-                    ..self.clone()
-                },
-                (**agent).clone(),
-            )
+        let stripped = self.local_signer.as_ref().map(|_| Db {
+            local_signer: None,
+            ..self.clone()
         });
-        let store = outbox.as_ref().map_or(self, |queue| &queue.db);
+        let store = stripped.as_ref().unwrap_or(self);
+        let outbox = self
+            .local_signer
+            .as_ref()
+            .map(|agent| crate::sync::outbox::Outbox::for_signer(store.clone(), (**agent).clone()));
 
         // Persisting a commit is a read-modify-write: `validate_and_build_response`
         // reads the resource's stored Loro snapshot, applies this commit's ops to
@@ -5715,24 +5724,31 @@ impl Storelike for Db {
                 None => Vec::new(),
             }
         };
-        if let Some(outbox) = &outbox {
-            transaction.extend(outbox.dirty_operation(&commit_response).await?);
-        }
+        // A queued local edit must survive a process exit together with its
+        // delivery record, so that batch waits for durable storage.
+        let delivery = match &outbox {
+            Some(outbox) => outbox.dirty_operation(&commit_response).await?,
+            None => None,
+        };
+        let queued = delivery.is_some();
+        transaction.extend(delivery);
         store.apply_transaction_with_source(
             &mut transaction,
             commit_response.source_id.as_deref(),
             drive_events_for_commit,
+            queued,
         )?;
 
         // An import receipt may be the only evidence available when retrying
         // after a process kill. Persist identity, snapshot and index before ACK.
-        if [&commit_response.resource_new, &commit_response.resource_old]
-            .into_iter()
-            .filter_map(|r| r.as_ref())
-            .any(|r| {
-                crate::import_identity::identity(r).is_some()
-                    || r.get(crate::urls::IMPORT_REFERENCE_REVIEW).is_ok()
-            })
+        if !queued
+            && [&commit_response.resource_new, &commit_response.resource_old]
+                .into_iter()
+                .filter_map(|r| r.as_ref())
+                .any(|r| {
+                    crate::import_identity::identity(r).is_some()
+                        || r.get(crate::urls::IMPORT_REFERENCE_REVIEW).is_ok()
+                })
         {
             store.flush()?;
         }

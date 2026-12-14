@@ -58,7 +58,7 @@ pub struct OutboxEntry {
     pub subject: String,
     /// When the subject first went dirty since its last successful drain.
     pub enqueued_at: i64,
-    /// Bumped on every [`Outbox::mark_dirty`], so a drain can tell whether a
+    /// Bumped on every queued write, so a drain can tell whether a
     /// subject was edited again while its commit was in flight.
     #[serde(default)]
     pub generation: u64,
@@ -163,7 +163,7 @@ pub struct DrainReport {
 /// agent ([`Outbox::for_signer`]).
 #[derive(Clone)]
 pub struct Outbox {
-    pub(crate) db: Db,
+    db: Db,
     /// `None` is the store's default agent, looked up on every use (it can
     /// change while the outbox lives).
     signer: Option<Agent>,
@@ -314,8 +314,10 @@ impl Outbox {
     ///
     /// A genesis or destroy keeps its signed envelope to send verbatim; any
     /// other commit only moves the dirty bit, and the drain re-exports the
-    /// accumulated delta. A fresh edit re-arms a blocked entry.
-    pub async fn mark_dirty(&self, response: &CommitResponse) -> AtomicResult<bool> {
+    /// accumulated delta. A fresh edit re-arms a blocked entry. Production
+    /// writes queue in the same batch through `Db::for_local_write`.
+    #[cfg(test)]
+    pub(crate) async fn mark_dirty(&self, response: &CommitResponse) -> AtomicResult<bool> {
         let queue = Self::for_signer(self.db.clone(), self.signer()?);
         let _guard = self
             .db

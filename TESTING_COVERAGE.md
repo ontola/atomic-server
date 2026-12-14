@@ -1546,6 +1546,15 @@ whose schema is unavailable.
 
 ### Save durability and identity lifecycle regressions
 
+- `lib/tests/outbox_save_durability.rs` exits a child process right after a
+  native save returns, reopens file-backed redb (and sled with `db-sled`), and
+  delivers the recovered outbox entry to a replica of the original document.
+  Without durable batches the redb edit was lost; without one sled transaction
+  across trees the sled resource came back without its outbox entry.
+- `lib/tests/outbox_destroy_during_ack.rs` queues a signed delete, or a second
+  edit, while the transport holds the first edit's acknowledgement, and checks
+  which commits the peer receives and that the queued edit starts at the
+  acknowledged version.
 - `local-save-persistence.test.ts` checks required offline/unhosted save
   persistence through the real Resource/signing/outbox path with a stubbed worker
   boundary: missing, unsupported and failing storage reject; edits and signed
