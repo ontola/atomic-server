@@ -8,6 +8,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - New Article preserves failed drafts and retries renamed HTTP children at the corrected subject.
 - Opening a drive before it becomes active now lists its children and counts its standard folders in the displayed drive.
 
+- The class picker (for example "Resource type" of a new Relation column) also searches your other drives, so a table's row class is found when it lives in another drive than the one selected in the sidebar. Your own classes are listed before the built-in atomicdata.dev classes, and with nothing typed they come first in the order of your drives.
 ## [v0.41.5] - 2026-12-14
 
 - Property names in the row dialog and on a resource page are muted links to the property, without the extra open-in-new-tab icon after each name.
