@@ -108,6 +108,7 @@ export * from './lens-ensure.js';
 export * from './subject.js';
 export * from './value.js';
 export * from './urls.js';
+export * from './local-network.js';
 export * from './truncate.js';
 export * from './collection.js';
 export * from './collectionBuilder.js';
