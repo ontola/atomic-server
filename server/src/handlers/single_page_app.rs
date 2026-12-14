@@ -14,7 +14,7 @@ pub async fn single_page(
 ) -> AtomicServerResult<HttpResponse> {
     let origin = context.origin.clone();
     let store = appstate.store.clone_with_url(origin.clone());
-    let template = include_str!("../../assets_tmp/index.html");
+    let template = include_str!(concat!(env!("ATOMIC_ASSETS_DIR"), "/index.html"));
     let csp_nonce = generate_nonce().map_err(|_e| "Failed to generate nonce")?;
     let subject = format!("{}/{}", origin, path);
     let meta_tags: MetaTags = if let Ok(resource_response) = store
