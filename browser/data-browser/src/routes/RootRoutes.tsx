@@ -1,3 +1,4 @@
+import { HeldLocalNetworkNotice } from '@components/LocalNetworkNotice';
 import { BrowserPeerWatcher } from '../components/BrowserPeerWatcher';
 import {
   createRootRoute,
@@ -65,6 +66,9 @@ export const rootRoute = createRootRoute({
         {/* Keeps the device-lock heartbeat alive and enforces idle policies
             while the app is open (no-op unless a policy is set). */}
         <DeviceLockWatcher />
+        {/* Explains, before the browser asks, why something on screen wants
+            to reach the person's own computer or home network. */}
+        <HeldLocalNetworkNotice />
         {/* These three have nothing to do for the first screen; mounting them
             after the first paint keeps their work out of it. */}
         <Deferred>

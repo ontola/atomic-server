@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:atomic_sync_ui/atomic_sync_ui.dart'
     show Perf, normalizeServerUrl;
 import 'package:flutter/material.dart';
@@ -59,6 +61,11 @@ class LoginScreen extends StatefulWidget {
   final Future<bool> Function(String serverUrl, String secret, String? drive)?
       activate;
 
+  /// Test seam: where the signed-in account's Cloud Server hosts a drive
+  /// (by default [AccountStore.hostedServer]).
+  @visibleForTesting
+  final Future<String?> Function(String? drive)? hostedServer;
+
   const LoginScreen(
       {super.key,
       required this.onLoggedIn,
@@ -70,7 +77,8 @@ class LoginScreen extends StatefulWidget {
       this.openBrowser,
       this.switchAccount = false,
       this.switchAccountFn,
-      this.activate});
+      this.activate,
+      this.hostedServer});
 
   @override
   State<LoginScreen> createState() => LoginScreenState();
@@ -189,6 +197,14 @@ class LoginScreenState extends State<LoginScreen> {
       }
 
       if (status == 'ok' && await _driveReady()) {
+        // The server in use may be one the app guessed (pkarr's first answer)
+        // rather than where the account hosts the person's drives: ask the
+        // account, in the background, and move there unless the person picked
+        // the server themselves.
+        unawaited(AtomicClient.adoptAccountServer(drive).catchError((Object e) {
+          debugPrint('Account server lookup failed: $e');
+          return null;
+        }));
         _done();
         return;
       }
@@ -221,7 +237,20 @@ class LoginScreenState extends State<LoginScreen> {
       final wanted = AtomicClient.getActiveDrive();
       if (wanted != null && !await _driveReady()) {
         setState(() => _status = 'Looking for the server your drive lives on…');
+        // The account knows where it hosts the drives; pkarr only names
+        // servers that announced this one drive, so it is asked second.
         String? found;
+        try {
+          found = await AtomicClient.adoptAccountServer(wanted);
+        } catch (e) {
+          debugPrint('Account server lookup failed: $e');
+        }
+        if (found != null && await _driveReady()) {
+          await AtomicSession.saveDrive(wanted);
+          _done();
+          return;
+        }
+        found = null;
         try {
           found = await AtomicClient.discoverHomeServer(wanted);
         } catch (e) {
@@ -231,8 +260,9 @@ class LoginScreenState extends State<LoginScreen> {
         // to "why is nothing here".
         _lookup = AtomicClient.discoveryLog.join('\n');
         if (found != null) {
-          // Remember where it lives, so the next start reconnects there.
-          await AtomicSession.setActiveServer(found);
+          // Remember where it lives, so the next start reconnects there. Found,
+          // not chosen: the account's answer replaces it on a later start.
+          await AtomicSession.setActiveServer(found, chosen: false);
           await AtomicSession.saveDrive(wanted);
           if (await _driveReady()) {
             _done();
@@ -431,7 +461,13 @@ class LoginScreenState extends State<LoginScreen> {
       if (mounted) setState(() => _busy = false);
       return;
     }
-    await _signInWithSecret(identity.secret, drive: identity.drive);
+    // Where the account hosts the drives (its Cloud Server), so the sign-in
+    // connects there at once instead of leaving the server to pkarr's guess.
+    // Bounded, and no answer just means signing in without a server.
+    final hosted = await (widget.hostedServer ??
+        AccountStore.hostedServer)(identity.drive);
+    await _signInWithSecret(identity.secret,
+        drive: identity.drive, hostedServer: hosted);
   }
 
   Future<shared.AtomicRecoveredIdentity?> _defaultAccountSignIn(
@@ -462,7 +498,10 @@ class LoginScreenState extends State<LoginScreen> {
     return status == 'ok' && await _driveReady();
   }
 
-  Future<void> _signInWithSecret(String secret, {String? drive}) async {
+  /// [hostedServer] is where the account hosts the drives, used when no server
+  /// was typed in, and saved as found rather than chosen.
+  Future<void> _signInWithSecret(String secret,
+      {String? drive, String? hostedServer}) async {
     setState(() {
       _busy = true;
       _error = null;
@@ -482,10 +521,20 @@ class LoginScreenState extends State<LoginScreen> {
         }
         _broughtAlong = switched.broughtAlong;
       }
+      // The saved session's server (none on a fresh install) stays, unless
+      // the account hosts the drives elsewhere and the person did not pick
+      // it: the same rule as at start (`AtomicClient.adoptAccountServer`).
+      final previous = _serverOrigin;
+      final chosen = await AtomicSession.serverChosen();
+      final serverUrl = shared.shouldAdoptHostedServer(
+              current: previous, chosen: chosen, hosted: hostedServer)
+          ? hostedServer!
+          : previous;
       final stored = await AtomicSession.save(
-        serverUrl: _serverOrigin,
+        serverUrl: serverUrl,
         secret: secret,
         drive: drive,
+        serverChosen: chosen,
       );
       if (!stored && mounted) {
         ScaffoldMessenger.maybeOf(context)?.showSnackBar(
@@ -497,7 +546,7 @@ class LoginScreenState extends State<LoginScreen> {
       }
 
       final ready =
-          await (widget.activate ?? _activate)(_serverOrigin, secret, drive);
+          await (widget.activate ?? _activate)(serverUrl, secret, drive);
 
       // The secret was accepted: let the password manager offer to save it.
       TextInput.finishAutofillContext();
