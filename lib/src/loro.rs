@@ -272,8 +272,9 @@ impl AtomicLoroDoc {
 
     /// Returns the document to the latest version and enables editing.
     pub fn attach(&self) -> AtomicResult<()> {
-        self.doc.checkout_to_latest();
-        Ok(())
+        self.doc
+            .try_checkout_to_latest()
+            .map_err(|e| format!("Loro checkout error: {e}").into())
     }
 
     /// Returns a list of all historical versions (changes) in the document,

@@ -20,7 +20,7 @@ clap = { version = "4", features = ["cargo", "derive"] }
 colored = "2"
 dirs = "4"
 edit = { version = "0.1", optional = true }
-loro = "1.12.0"
+loro = "~1.18.0"
 promptly = "0.3"
 regex = "1"
 reqwest = { version = "0.13.3", default-features = false, features = ["rustls", "json"] }
