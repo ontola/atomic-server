@@ -14704,3 +14704,15 @@ msgstr "Dir ist nichts zugewiesen. Weise dich einer Zeile, einem Dokument oder e
 #: src/components/forms/ValueForm/AssignMeButton.tsx
 msgid "<0/> Assign me"
 msgstr "<0/> Mir zuweisen"
+
+#: ../data-browser/src/components/Settings/VirtualDriveSettings.tsx
+msgid "The folder is unmounted. The virtual drive service is still running."
+msgstr "Der Ordner ist ausgehängt. Der Dienst für das virtuelle Laufwerk läuft noch."
+
+#: ../data-browser/src/components/Settings/VirtualDriveSettings.tsx
+msgid "Stop service"
+msgstr "Dienst beenden"
+
+#: ../data-browser/src/components/Settings/VirtualDriveSettings.tsx
+msgid "Mount folder"
+msgstr "Ordner einhängen"

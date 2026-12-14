@@ -14701,3 +14701,15 @@ msgstr "No tienes nada asignado. Asígnate una fila, un documento o un mensaje (
 #: src/components/forms/ValueForm/AssignMeButton.tsx
 msgid "<0/> Assign me"
 msgstr "<0/> Asignarme"
+
+#: ../data-browser/src/components/Settings/VirtualDriveSettings.tsx
+msgid "The folder is unmounted. The virtual drive service is still running."
+msgstr "La carpeta está desmontada. El servicio de la unidad virtual sigue en ejecución."
+
+#: ../data-browser/src/components/Settings/VirtualDriveSettings.tsx
+msgid "Stop service"
+msgstr "Detener el servicio"
+
+#: ../data-browser/src/components/Settings/VirtualDriveSettings.tsx
+msgid "Mount folder"
+msgstr "Montar la carpeta"

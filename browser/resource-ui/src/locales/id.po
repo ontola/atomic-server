@@ -14696,3 +14696,15 @@ msgstr "Tidak ada yang ditugaskan kepada Anda. Tugaskan diri Anda ke baris, doku
 #: src/components/forms/ValueForm/AssignMeButton.tsx
 msgid "<0/> Assign me"
 msgstr "<0/> Tugaskan ke saya"
+
+#: ../data-browser/src/components/Settings/VirtualDriveSettings.tsx
+msgid "The folder is unmounted. The virtual drive service is still running."
+msgstr "Folder sudah dilepas. Layanan drive virtual masih berjalan."
+
+#: ../data-browser/src/components/Settings/VirtualDriveSettings.tsx
+msgid "Stop service"
+msgstr "Hentikan layanan"
+
+#: ../data-browser/src/components/Settings/VirtualDriveSettings.tsx
+msgid "Mount folder"
+msgstr "Kaitkan folder"
