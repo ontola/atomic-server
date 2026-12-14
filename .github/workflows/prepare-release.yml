@@ -141,3 +141,38 @@ jobs:
             -f base=develop \
             -F body=@body.md \
             --jq '.html_url' | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # Builds the frontend and packages atomic-server the way release.yml does,
+  # and fails when the .crate is over 9.5 MiB. crates.io rejects anything over
+  # 10 MiB, and finding that at the tag costs a release (v0.41.4's
+  # atomic-server got a 413 after atomic_lib had gone out). A red run here
+  # comes a week ahead of the tag. Does not block the release PR; fix the size
+  # (see scripts/package-server-crate.sh) before tagging.
+  crate-size:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: develop
+      # Same toolchain setup as release.yml's `crates` job.
+      - uses: dtolnay/rust-toolchain@1.98.1
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.10.0
+          run_install: false
+      - name: Build the frontend and check the atomic-server crate size
+        run: |
+          set -euo pipefail
+          cd browser
+          pnpm install --frozen-lockfile
+          pnpm run build
+          cd ..
+          scripts/package-server-crate.sh
