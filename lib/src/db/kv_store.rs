@@ -82,6 +82,13 @@ pub trait KvStore: Send + Sync {
     /// Atomically apply a batch of operations across potentially multiple trees.
     fn apply_batch(&self, operations: &[Operation]) -> AtomicResult<()>;
 
+    /// Apply one atomic batch and wait for durable storage before acknowledging
+    /// it. A buffering backend must reject the batch if it cannot commit now.
+    fn apply_durable_batch(&self, operations: &[Operation]) -> AtomicResult<()> {
+        self.apply_batch(operations)?;
+        self.flush()
+    }
+
     /// Flush all pending writes to durable storage. No-op for in-memory backends.
     fn flush(&self) -> AtomicResult<()>;
 
