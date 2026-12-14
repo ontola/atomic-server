@@ -15,7 +15,7 @@ import { effectFetch } from '@helpers/effectFetch';
 import { transition } from '@tomic/ui/helpers/transition';
 import { useAISettings } from './AISettingsContext';
 import { useIsOllamaUrlValid } from './useIsOllamaUrlValid';
-import { LocalNetworkNotice } from './LocalNetworkNotice';
+import { LocalNetworkNotice } from '@components/LocalNetworkNotice';
 import { SettingCheckbox, SettingsSection } from '@components/Settings';
 import { WarningBlock } from '@tomic/ui/components/WarningBlock';
 import { FaCheck, FaTriangleExclamation } from 'react-icons/fa6';
