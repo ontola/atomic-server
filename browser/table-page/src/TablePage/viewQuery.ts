@@ -12,11 +12,14 @@ export function compileViewPredicates(
   filters: TableFilter[],
   derivedColumns: DerivedColumnSpec[],
   now = quantizedNow(),
+  /** The viewer's agent: a filter on "me" means them. */
+  me?: string,
 ) {
   const { propVals, expressionFilters, hasUnresolved } = splitFilters(
     filters,
     derivedColumns,
     now,
+    me,
   );
   const classReady = !!classSubject && classSubject !== unknownSubject;
   const membership: PropVal[] = classReady

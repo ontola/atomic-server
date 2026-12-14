@@ -81,6 +81,8 @@ const PRIMARY_IDS: string[] = [
   'edit',
   'history',
   'share',
+  'assign',
+  'markDone',
   'copyLink',
   'move',
   'comment',
@@ -119,6 +121,9 @@ export const ContextMenuOptions = {
   CreateTableForm: 'createTableForm',
   Reload: 'reload',
   Move: 'move',
+  Assign: 'assign',
+  AssignMe: 'assignMe',
+  MarkDone: 'markDone',
 } as const;
 
 export type ContextMenuOptionsUnion =

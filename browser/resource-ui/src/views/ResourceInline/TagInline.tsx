@@ -8,13 +8,14 @@ export function TagInline({
   subject,
 }: ResourceInlineInstanceProps): JSX.Element {
   return (
-    <TagWrapper>
+    <TagInlineWrapper>
       <Tag subject={subject} />
-    </TagWrapper>
+    </TagInlineWrapper>
   );
 }
 
-const TagWrapper = styled.span`
+/** Exported so a one-line value can fit the pill to its line. */
+export const TagInlineWrapper = styled.span`
   display: inline-block;
   padding-block: 2px;
 

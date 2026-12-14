@@ -25,6 +25,7 @@ import { markdownToPlainText } from '../helpers/markdown.js';
 import { JSONRenderer } from './datatypes/JSON.js';
 import { AtomicLink } from './AtomicLink.js';
 import { LoroDocValue } from './LoroDocValue.js';
+import { TagInlineWrapper } from '../views/ResourceInline/TagInline.js';
 
 type Props = {
   value: AtomicValue;
@@ -191,6 +192,20 @@ export const OneLine = styled.span`
 
   & * {
     white-space: nowrap;
+  }
+
+  /* A select or tag pill is taller than a line of text: made compact and
+     set on the line box (not the text baseline), it fits the clip instead of
+     losing its bottom. */
+  & ${TagInlineWrapper} {
+    display: inline-flex;
+    padding-block: 0;
+    vertical-align: top;
+    margin-block-start: calc((1lh - 1em - 0.3em - 2px) / 2);
+
+    & > span {
+      padding-block: 0.15em;
+    }
   }
 `;
 

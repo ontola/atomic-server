@@ -10,7 +10,7 @@ import {
   within,
 } from '@testing-library/react';
 
-import { JSONADParser, Store, core } from '@tomic/lib';
+import { JSONADParser, Store, core, dataBrowser } from '@tomic/lib';
 import { StoreContext } from '@tomic/react';
 import { buildTheme, ThemeProvider } from '../../../../test/providers';
 import { SearchBoxWindow } from '@tomic/resource-ui/components/forms/SearchBox/SearchBoxWindow';
@@ -239,5 +239,109 @@ describe('class picker', () => {
     fireEvent.keyDown(input, { key: 'Enter' });
 
     expect(onSelect).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * Assigning a task: the picker searched the drive only, and people's agents
+ * live outside it, so it offered just the app identities kept in the drive and
+ * found no one by name, not even the person picking.
+ */
+describe('agent picker', () => {
+  const ME = 'atomic:agent:JaeewcPFRve6aYf9afTptbrvDhAwjyK8L2pnRkR8mVA';
+  const SANNE = 'did:ad:agent:sanne';
+  const APP = 'did:ad:agent:team-trivia';
+
+  function storeWithDriveMembers(): Store {
+    const store = newStore();
+    vi.spyOn(store, 'getAgent').mockReturnValue({
+      subject: ME,
+    } as ReturnType<Store['getAgent']>);
+    const parser = new JSONADParser();
+
+    for (const json of [
+      { '@id': DRIVE, [core.properties.write]: [ME, SANNE] },
+      {
+        '@id': ME,
+        [core.properties.isA]: [core.classes.agent],
+        [core.properties.name]: 'Joep',
+      },
+      {
+        '@id': SANNE,
+        [core.properties.isA]: [core.classes.agent],
+        [core.properties.name]: 'Sanne de Vries',
+      },
+      {
+        '@id': APP,
+        [core.properties.isA]: [core.classes.agent],
+        [core.properties.name]: 'Team Trivia (app)',
+        [dataBrowser.properties.resources]: ['did:ad:team-trivia-app'],
+      },
+    ]) {
+      for (const resource of parser.parse(json, json['@id'])) {
+        store.addResource(resource);
+      }
+    }
+
+    return store;
+  }
+
+  function showAgents(store: Store, searchValue: string) {
+    render(
+      <StoreContext.Provider value={store}>
+        <ThemeProvider
+          theme={buildTheme(false, '#1b50d8')}
+          settings={{ drive: DRIVE }}
+        >
+          <SearchBoxWindow
+            searchValue={searchValue}
+            isA={core.classes.agent}
+            triggerRef={createRef()}
+            onExit={vi.fn()}
+            onChange={vi.fn()}
+            onSelect={vi.fn()}
+            onCreateItem={vi.fn()}
+          />
+        </ThemeProvider>
+      </StoreContext.Provider>,
+    );
+
+    return within(screen.getByTestId('searchbox-results'));
+  }
+
+  const listed = (results: ReturnType<typeof showAgents>) =>
+    results
+      .queryAllByText(/Joep|Sanne de Vries|Team Trivia/)
+      .map(el => el.textContent);
+
+  it('offers me first, then the drive members, and app identities last', () => {
+    fixture.serverResults = [APP];
+    const results = showAgents(storeWithDriveMembers(), '');
+
+    expect(listed(results)).toEqual([
+      'Joep',
+      'Sanne de Vries',
+      'Team Trivia (app)',
+    ]);
+  });
+
+  it('finds me and members by name, though search does not', () => {
+    fixture.serverResults = [];
+
+    expect(listed(showAgents(storeWithDriveMembers(), 'joep'))).toEqual([
+      'Joep',
+    ]);
+    cleanup();
+    expect(listed(showAgents(storeWithDriveMembers(), 'sanne'))).toEqual([
+      'Sanne de Vries',
+    ]);
+    expect(screen.queryByText('No Results')).toBeNull();
+  });
+
+  it('does not offer to create an Agent from a typed name', () => {
+    fixture.serverResults = [];
+    const results = showAgents(storeWithDriveMembers(), 'nobody');
+
+    expect(results.queryByText(/Create/)).toBeNull();
   });
 });

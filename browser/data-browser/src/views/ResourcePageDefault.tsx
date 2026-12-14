@@ -2,22 +2,26 @@ import {
   useCreatedBy,
   useCreatedAt,
   useCanWrite,
-  dataBrowser,
   core,
-  server,
-  commits,
   type Resource,
 } from '@tomic/react';
+import { useState } from 'react';
 import { styled } from 'styled-components';
 import AllProps from '@tomic/resource-ui/components/AllProps';
 import { ClassDetail } from '../components/ClassDetail';
 import { ContainerNarrow } from '../components/Containers';
-import { ValueForm } from '@tomic/resource-ui/components/forms/ValueForm/ValueForm';
 import { ResourcePageProps } from './ResourcePage';
 import { CommitDetail } from '../components/CommitDetail';
 import { Details } from '../components/Detail';
 import { EditableTitle } from '@tomic/resource-ui/components/EditableTitle';
-import { ResourceCoverImage } from '@tomic/resource-ui/components/ResourceDecorations';
+import {
+  AffordanceRow,
+  IconPickerDialog,
+  ResourceCoverImage,
+  TitleDecorationAffordances,
+} from '@tomic/resource-ui/components/ResourceDecorations';
+import { useInlineTitleAffordances } from '@tomic/resource-ui/hooks/useInlineTitleAffordances';
+import { SHOWN_ELSEWHERE_PROPS } from '@tomic/resource-ui/helpers/hiddenProperties';
 import { FaPencil } from 'react-icons/fa6';
 import { Button } from '@tomic/ui/components/Button';
 import { Column, Row } from '@tomic/ui/components/Row';
@@ -27,31 +31,13 @@ import { editURL } from '../helpers/navigation';
 import type { JSX } from 'react';
 
 /**
- * The properties that are shown in an alternative, custom way in default views.
- * If you use this, make sure you check the list every once in a while to make
- * sure you're not missing something important.
+ * The properties that are shown in an alternative, custom way in default views
+ * (cards, class and agent pages): the page's own list, plus the description
+ * those views show as a paragraph.
  */
 export const defaultHiddenProps = [
-  // Shown as title
-  core.properties.name,
-  core.properties.shortname,
-  server.properties.filename,
-  // Shown separately
+  ...SHOWN_ELSEWHERE_PROPS,
   core.properties.description,
-  // Content should indicate Class in custom views (e.g. document looks like a document)
-  core.properties.isA,
-  // Shown in navigation
-  core.properties.parent,
-  // Shown in rights / share menu
-  core.properties.write,
-  core.properties.read,
-  // Shown in CommitDetail
-  commits.properties.lastCommit,
-  dataBrowser.properties.subResources,
-  dataBrowser.properties.tags,
-  // Shown as page decorations (icon + cover banner)
-  dataBrowser.properties.emoji,
-  dataBrowser.properties.coverImage,
 ];
 
 /**
@@ -63,35 +49,60 @@ export function ResourcePageDefault({
 }: ResourcePageProps): JSX.Element {
   const createdBy = useCreatedBy(resource);
   const createdAt = useCreatedAt(resource);
+  const inlineAffordances = useInlineTitleAffordances();
+  const [iconPickerOpen, setIconPickerOpen] = useState<boolean>();
 
   return (
     <>
       <ResourceCoverImage resource={resource} />
       <ContainerNarrow>
         <Column>
-          <Row justify='space-between' align='flex-start'>
-            <EditableTitle resource={resource} withDecorations />
-            <EditResourceButton resource={resource} />
-          </Row>
-          <CompactDetails>
-            <ClassDetail resource={resource} />
-            <CommitDetail createdAt={createdAt} createdBy={createdBy} short />
-          </CompactDetails>
-          <ValueForm
-            resource={resource}
-            propertyURL={core.properties.description}
-          />
+          <Header>
+            <Row justify='space-between' align='flex-start'>
+              <EditableTitle resource={resource} />
+              <EditResourceButton resource={resource} />
+            </Row>
+            <CompactDetails>
+              <ClassDetail resource={resource} />
+              <CommitDetail createdAt={createdAt} createdBy={createdBy} short />
+              {/* On the class line, revealed on hover, so they never take a
+                  line of their own. Touch screens have them in the menu. */}
+              {inlineAffordances && (
+                <TitleDecorationAffordances
+                  resource={resource}
+                  onPickIcon={() => setIconPickerOpen(true)}
+                />
+              )}
+            </CompactDetails>
+          </Header>
+          {/* The same list as the row dialog over a table. */}
           <AllProps
             resource={resource}
-            except={defaultHiddenProps}
+            except={SHOWN_ELSEWHERE_PROPS}
             editable
             columns
+            labelByName
           />
         </Column>
       </ContainerNarrow>
+      {iconPickerOpen !== undefined && (
+        <IconPickerDialog
+          resource={resource}
+          show={iconPickerOpen}
+          onShowChange={setIconPickerOpen}
+        />
+      )}
     </>
   );
 }
+
+const Header = styled(Column)`
+  gap: ${p => p.theme.size(2)};
+
+  &:hover ${AffordanceRow} {
+    opacity: 1;
+  }
+`;
 
 /** Opens the edit form of a resource. Renders nothing without write rights. */
 export function EditResourceButton({

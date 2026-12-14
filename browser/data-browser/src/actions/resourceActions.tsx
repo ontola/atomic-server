@@ -6,12 +6,15 @@ import {
   dataBrowser,
   forks,
   server,
+  taskSchema,
+  isResourceDone,
   type Resource,
 } from '@tomic/react';
 import {
   FaArrowRightFromBracket,
   FaArrowUpRightFromSquare,
   FaChartPie,
+  FaCheck,
   FaClock,
   FaCode,
   FaCodeBranch,
@@ -25,6 +28,7 @@ import {
   FaFolderTree,
   FaPlay,
   FaPlus,
+  FaRotateLeft,
   FaRotateRight,
   FaTrashCanArrowUp,
   FaRegStar,
@@ -34,6 +38,8 @@ import {
   FaTags,
   FaTrash,
   FaTurnUp,
+  FaUserCheck,
+  FaUserPlus,
   FaWindowMaximize,
 } from 'react-icons/fa6';
 import { atomicArgu } from '@tomic/resource-ui/ontologies/atomic-argu';
@@ -56,6 +62,10 @@ import { removeRecentResource } from '../helpers/recentResources';
 import { openSearchOverlay } from '../components/overlayState';
 import { AIIcon } from '@tomic/resource-ui/components/AI/AIIcon';
 import { openShareDialog } from '../components/Share/shareDialogState';
+import { openAssignDialog } from '../components/Assign/assignDialogState';
+import { includesAgent } from '@tomic/resource-ui/helpers/agentChoices';
+import { assignAgent } from '@tomic/resource-ui/components/forms/ValueForm/AssignMeButton';
+import { setDone } from '../helpers/tasks/done';
 
 /** Asks the resource bar to open its tag picker for `detail` (a subject). */
 export const OPEN_TAGS_EVENT = 'atomic-open-tags';
@@ -98,6 +108,29 @@ const isTrashable = (ctx: ActionContext): boolean => {
 
   return ctx.subject !== ctx.trashFolder;
 };
+
+/**
+ * Anything you may change can be assigned: a row, a document, a message. Not a
+ * conversation (sealed, its members are its people) or a property, whose
+ * content is its identity.
+ */
+export const canAssign = (ctx: ActionContext): boolean =>
+  ctx.canWrite &&
+  !ctx.external &&
+  !isConversation(ctx) &&
+  !isContentAddressed(ctx.subject);
+
+const assigneesOf = (ctx: ActionContext): string[] => {
+  const value = ctx.resource.get(taskSchema.properties.assignees);
+
+  return Array.isArray(value) ? (value as string[]) : [];
+};
+
+const isDoneCtx = (ctx: ActionContext): boolean =>
+  isResourceDone(
+    ctx.resource.get(taskSchema.properties.completedAt),
+    ctx.resource.get(taskSchema.properties.status),
+  );
 
 /**
  * All actions on a resource, in menu order. Ids keep the historical
@@ -385,6 +418,62 @@ export const resourceActions: ActionDefinition[] = [
     asTool: true,
     toolName: 'open_share_settings',
     run: ctx => openShareDialog(ctx.subject),
+  },
+  {
+    id: 'assign',
+    scope: 'resource',
+    section: 'action',
+    label: () => 'Assign…',
+    helper: () =>
+      'Make someone responsible for this. It shows up in their My tasks.',
+    keywords: ['assignee', 'task', 'todo', 'responsible', 'delegate', 'owner'],
+    icon: () => <FaUserPlus />,
+    available: canAssign,
+    run: ctx => openAssignDialog(ctx.subject),
+  },
+  {
+    id: 'assignMe',
+    scope: 'resource',
+    section: 'action',
+    label: () => 'Assign to me',
+    helper: () => 'Add yourself to the assignees. It shows up in My tasks.',
+    keywords: ['assign', 'task', 'todo', 'mine', 'take'],
+    icon: () => <FaUserCheck />,
+    available: ctx => {
+      const me = ctx.store.getAgent()?.subject;
+
+      return canAssign(ctx) && !!me && !includesAgent(assigneesOf(ctx), me);
+    },
+    run: async ctx => {
+      const me = ctx.store.getAgent()?.subject;
+
+      if (me) {
+        await assignAgent(ctx.resource, taskSchema.properties.assignees, me);
+      }
+    },
+  },
+  {
+    id: 'markDone',
+    scope: 'resource',
+    section: 'action',
+    label: ctx => (isDoneCtx(ctx) ? 'Reopen' : 'Mark done'),
+    helper: ctx =>
+      isDoneCtx(ctx)
+        ? 'Mark this as not done, so it is open again in My tasks.'
+        : 'Mark this as done. It leaves My tasks.',
+    keywords: [
+      'done',
+      'complete',
+      'finish',
+      'close',
+      'check',
+      'reopen',
+      'task',
+    ],
+    icon: ctx => (isDoneCtx(ctx) ? <FaRotateLeft /> : <FaCheck />),
+    // Only something assigned has anyone to finish it.
+    available: ctx => canAssign(ctx) && assigneesOf(ctx).length > 0,
+    run: ctx => setDone(ctx.resource, !isDoneCtx(ctx)),
   },
   {
     id: 'copyLink',

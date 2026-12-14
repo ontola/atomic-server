@@ -206,136 +206,33 @@ impl KvStore for SledStore {
     }
 
     fn apply_batch(&self, operations: &[Operation]) -> AtomicResult<()> {
-        let mut batch_resources = sled::Batch::default();
-        let mut batch_propvalsub = sled::Batch::default();
-        let mut batch_valpropsub = sled::Batch::default();
-        let mut batch_watched_queries = sled::Batch::default();
-        let mut batch_query_members = sled::Batch::default();
-        let mut batch_plugin_meta = sled::Batch::default();
-        let mut batch_plugin_secret = sled::Batch::default();
-        let mut batch_plugin_schedule = sled::Batch::default();
-        let mut batch_plugin_trigger = sled::Batch::default();
-        let mut batch_app_agent = sled::Batch::default();
-        let mut batch_drive_mapping = sled::Batch::default();
-        let mut batch_did_mapping = sled::Batch::default();
-        let mut batch_loro_snapshots = sled::Batch::default();
-        let mut batch_blobs = sled::Batch::default();
-        let mut batch_search_postings = sled::Batch::default();
-        let mut batch_search_docs = sled::Batch::default();
-        let mut batch_search_trigrams = sled::Batch::default();
-        let mut batch_envelopes = sled::Batch::default();
-        let mut batch_outbox = sled::Batch::default();
-        let mut batch_version_vectors = sled::Batch::default();
-
+        // A slice transaction has no tuple-size limit. Including every affected
+        // tree keeps the resource, its Loro snapshot and its queued delivery
+        // together even if the process stops in the middle of the write.
+        let mut batches = std::collections::BTreeMap::new();
         for op in operations {
-            let batch = match op.tree {
-                Tree::Resources => &mut batch_resources,
-                Tree::PropValSub => &mut batch_propvalsub,
-                Tree::ValPropSub => &mut batch_valpropsub,
-                Tree::WatchedQueries => &mut batch_watched_queries,
-                Tree::QueryMembers => &mut batch_query_members,
-                Tree::PluginMeta => &mut batch_plugin_meta,
-                Tree::PluginSecret => &mut batch_plugin_secret,
-                Tree::PluginSchedule => &mut batch_plugin_schedule,
-                Tree::PluginTrigger => &mut batch_plugin_trigger,
-                Tree::AppAgent => &mut batch_app_agent,
-                Tree::DriveMapping => &mut batch_drive_mapping,
-                Tree::DidMapping => &mut batch_did_mapping,
-                Tree::LoroSnapshots => &mut batch_loro_snapshots,
-                Tree::Blobs => &mut batch_blobs,
-                Tree::SearchPostings => &mut batch_search_postings,
-                Tree::SearchDocs => &mut batch_search_docs,
-                Tree::SearchTrigrams => &mut batch_search_trigrams,
-                Tree::Envelopes => &mut batch_envelopes,
-                Tree::Outbox => &mut batch_outbox,
-                Tree::VersionVectors => &mut batch_version_vectors,
-            };
+            let (_, batch) = batches
+                .entry(op.tree.name())
+                .or_insert_with(|| (self.tree(op.tree), sled::Batch::default()));
             match op.method {
                 Method::Insert => {
-                    batch.insert::<&[u8], &[u8]>(&op.key, op.val.as_ref().unwrap());
+                    batch.insert(op.key.as_slice(), op.val.as_deref().unwrap_or_default())
                 }
-                Method::Delete => {
-                    batch.remove(op.key.as_slice());
-                }
+                Method::Delete => batch.remove(op.key.as_slice()),
             }
         }
-
-        (
-            &self.resources,
-            &self.prop_val_sub_index,
-            &self.reference_index,
-            &self.watched_queries,
-            &self.query_index,
-            &self.plugin_meta,
-            &self.drive_mapping,
-            &self.did_mapping,
-        )
-            .transaction(
-                |(
-                    tx_resources,
-                    tx_prop_val_sub_index,
-                    tx_reference_index,
-                    tx_watched_queries,
-                    tx_query_index,
-                    tx_plugin_meta,
-                    tx_drive_mapping,
-                    tx_did_mapping,
-                )| {
-                    tx_resources.apply_batch(&batch_resources)?;
-                    tx_prop_val_sub_index.apply_batch(&batch_propvalsub)?;
-                    tx_reference_index.apply_batch(&batch_valpropsub)?;
-                    tx_watched_queries.apply_batch(&batch_watched_queries)?;
-                    tx_query_index.apply_batch(&batch_query_members)?;
-                    tx_plugin_meta.apply_batch(&batch_plugin_meta)?;
-                    tx_drive_mapping.apply_batch(&batch_drive_mapping)?;
-                    tx_did_mapping.apply_batch(&batch_did_mapping)?;
+        let (trees, batches): (Vec<_>, Vec<_>) = batches.into_values().unzip();
+        if !trees.is_empty() {
+            trees
+                .as_slice()
+                .transaction(|tx| {
+                    for (tree, batch) in tx.iter().zip(&batches) {
+                        tree.apply_batch(batch)?;
+                    }
                     Ok::<(), sled::transaction::ConflictableTransactionError<sled::Error>>(())
-                },
-            )
-            .map_err(|e: TransactionError<_>| format!("Failed to apply transaction: {}", e))?;
-
-        // LoroSnapshots, Blobs, PluginSecret and search trees sit outside the main
-        // transaction (sled limits tuple size to 9). Secrets are written rarely
-        // and never alongside resource writes, so they lose nothing by it.
-        self.plugin_secret
-            .apply_batch(batch_plugin_secret)
-            .map_err(|e| format!("Failed to apply plugin_secret batch: {}", e))?;
-        self.plugin_schedule
-            .apply_batch(batch_plugin_schedule)
-            .map_err(|e| format!("Failed to apply plugin_schedule batch: {}", e))?;
-        self.plugin_trigger
-            .apply_batch(batch_plugin_trigger)
-            .map_err(|e| format!("Failed to apply plugin_trigger batch: {}", e))?;
-        self.app_agent
-            .apply_batch(batch_app_agent)
-            .map_err(|e| format!("Failed to apply app_agent batch: {}", e))?;
-        self.loro_snapshots
-            .apply_batch(batch_loro_snapshots)
-            .map_err(|e| format!("Failed to apply loro_snapshots batch: {}", e))?;
-
-        self.blobs
-            .apply_batch(batch_blobs)
-            .map_err(|e| format!("Failed to apply blobs batch: {}", e))?;
-
-        self.search_postings
-            .apply_batch(batch_search_postings)
-            .map_err(|e| format!("Failed to apply search_postings batch: {}", e))?;
-        self.search_docs
-            .apply_batch(batch_search_docs)
-            .map_err(|e| format!("Failed to apply search_docs batch: {}", e))?;
-        self.search_trigrams
-            .apply_batch(batch_search_trigrams)
-            .map_err(|e| format!("Failed to apply search_trigrams batch: {}", e))?;
-        self.envelopes
-            .apply_batch(batch_envelopes)
-            .map_err(|e| format!("Failed to apply envelopes batch: {}", e))?;
-        self.outbox
-            .apply_batch(batch_outbox)
-            .map_err(|e| format!("Failed to apply outbox batch: {}", e))?;
-        self.version_vectors
-            .apply_batch(batch_version_vectors)
-            .map_err(|e| format!("Failed to apply version_vectors batch: {}", e))?;
-
+                })
+                .map_err(|e: TransactionError<_>| format!("Failed to apply transaction: {e}"))?;
+        }
         Ok(())
     }
 

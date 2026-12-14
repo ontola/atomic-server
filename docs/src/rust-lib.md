@@ -17,6 +17,18 @@ storage, identity, permissions, queries, search, and synchronization. It powers
 operations, including local saves with outbox delivery, query/search, and commit
 ingestion policies. It is not a separate component boundary.
 
+On a native node, `AtomicNode::save_locally` records the resource change and
+the signing agent's outbox entry in one database transaction, and returns only
+once that transaction is on disk. A save on file-backed redb or sled can be
+reopened and delivered after the process exits. Each queued save waits for disk
+synchronization, so rapid sequential saves pay that latency on every call.
+
+An application-supplied `KvStore` must make `apply_durable_batch` atomic and
+durable on success. Its default implementation calls `apply_batch`, then
+`flush`. A backend that buffers writes must implement it so a queued save
+either commits durably or returns an error; a save made during an open
+bulk-write batch fails and can be retried once that batch closes.
+
 `Db` remains reachable as `atomic_lib::Db` for compatibility, but is documented
 as internal, along with `AtomicNode::from_db` and `AtomicNode::db`. A public node
 constructor that avoids `Db` is not implemented yet. Existing first-party
