@@ -78,16 +78,14 @@ async fn a_call_with_no_local_provider_runs_on_the_peer_that_has_the_app() {
     db_a.load_agent_from_secret(&db_b.get_default_agent().unwrap().build_secret().unwrap())
         .await
         .unwrap();
-    let ep_a = atomic_lib::sync::call::Endpoint::builder()
-        .discovery_n0()
-        .discovery_local_network()
+    let ep_a = atomic_lib::sync::call::Endpoint::builder(atomic_lib::sync::call::presets::N0)
+        .address_lookup(atomic_lib::sync::call::MdnsAddressLookup::builder())
         .bind()
         .await
         .unwrap();
-    ep_a.add_node_addr(router_b.endpoint().node_addr().await.unwrap())
-        .unwrap();
+    atomic_lib::sync::peer::add_endpoint_addr(&ep_a, router_b.endpoint().addr()).unwrap();
     // B's owner paired with A: B serves calls only for peers it knows.
-    peer::add_known_peer(&db_b, &ep_a.node_id().to_string(), "a");
+    peer::add_known_peer(&db_b, &ep_a.id().to_string(), "a");
     peer::sync_drive_with_peer_using(&ep_a, &node_b.to_string(), &f.drive, &db_a, true)
         .await
         .unwrap();

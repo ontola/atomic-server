@@ -20,7 +20,9 @@ pub async fn inspect_workspace(
     store: &Db,
 ) -> AtomicResult<WorkspacePeer> {
     tokio::time::timeout(std::time::Duration::from_secs(20), async {
-        let remote: iroh::NodeId = node_id.parse::<iroh::NodeId>().map_err(|e| e.to_string())?;
+        let remote: iroh::EndpointId = node_id
+            .parse::<iroh::EndpointId>()
+            .map_err(|e| e.to_string())?;
         let conn = endpoint
             .connect(remote, peer::ATOMIC_ALPN)
             .await
@@ -110,10 +112,12 @@ mod tests {
         let (node_id, router) = peer::start(source.clone()).await.unwrap();
         let client = Db::init_temp("inspect_client").await.unwrap();
         client.set_default_agent(alice.clone());
-        let endpoint = Endpoint::builder().bind().await.unwrap();
-        endpoint
-            .add_node_addr(router.endpoint().node_addr().await.unwrap())
+        let endpoint = Endpoint::builder(iroh::endpoint::presets::Minimal)
+            .relay_mode(iroh::RelayMode::Default)
+            .bind()
+            .await
             .unwrap();
+        crate::sync::peer::add_endpoint_addr(&endpoint, router.endpoint().addr()).unwrap();
         let found = inspect_workspace(&endpoint, &node_id.to_string(), &drive, &client)
             .await
             .unwrap();

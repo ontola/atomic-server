@@ -190,7 +190,7 @@ pub async fn redeem_at(
         .check_peer_redemption()
         .map_err(|e| unreached(e.to_string()))?;
     let remote_key = super::peer::normalize_node_id(remote_node_id);
-    let node_id: iroh::NodeId = remote_key
+    let node_id: iroh::EndpointId = remote_key
         .parse()
         .map_err(|_| unreached("That device address is not valid."))?;
     let dial = super::peer::dial_target(store, node_id);

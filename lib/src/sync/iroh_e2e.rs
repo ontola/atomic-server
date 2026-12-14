@@ -32,14 +32,13 @@ async fn setup_pair(prefix: &str) -> IrohPair {
     db_b.load_agent_from_secret(&secret).await.unwrap();
 
     let (node_id_a, router_a) = peer::start(db_a.clone()).await.unwrap();
-    let ep_b = iroh::Endpoint::builder()
-        .discovery_n0()
-        .discovery_local_network()
+    let ep_b = iroh::Endpoint::builder(iroh::endpoint::presets::N0)
+        .address_lookup(iroh_mdns_address_lookup::MdnsAddressLookup::builder())
         .bind()
         .await
         .unwrap();
-    let node_addr_a = router_a.endpoint().node_addr().await.unwrap();
-    ep_b.add_node_addr(node_addr_a).unwrap();
+    let node_addr_a = router_a.endpoint().addr();
+    crate::sync::peer::add_endpoint_addr(&ep_b, node_addr_a).unwrap();
 
     IrohPair {
         db_a,
@@ -167,7 +166,7 @@ async fn e2e_hello_exchanges_device_names() {
     // down, same window the old (vulnerable) assertion waited on.
     tokio::time::sleep(std::time::Duration::from_secs(1)).await;
     let a_known = peer::get_known_peers(&pair.db_a);
-    let ep_b_node_id = pair.ep_b.node_id().to_string();
+    let ep_b_node_id = pair.ep_b.id().to_string();
     assert!(
         !a_known
             .iter()
@@ -712,15 +711,12 @@ async fn pushing_a_workspace_to_an_empty_device_is_not_a_failure() {
     drive_resource.save(&db_phone).await.unwrap();
 
     let (node_id, router) = peer::start(db_server.clone()).await.unwrap();
-    let ep_phone = iroh::Endpoint::builder()
-        .discovery_n0()
-        .discovery_local_network()
+    let ep_phone = iroh::Endpoint::builder(iroh::endpoint::presets::N0)
+        .address_lookup(iroh_mdns_address_lookup::MdnsAddressLookup::builder())
         .bind()
         .await
         .unwrap();
-    ep_phone
-        .add_node_addr(router.endpoint().node_addr().await.unwrap())
-        .unwrap();
+    crate::sync::peer::add_endpoint_addr(&ep_phone, router.endpoint().addr()).unwrap();
 
     let err =
         peer::sync_drive_with_peer_using(&ep_phone, &node_id.to_string(), &drive, &db_phone, true)
@@ -805,14 +801,12 @@ async fn peer_sync_says_why_when_a_different_agent_may_read_nothing() {
     db_b.setup("Bob").await.unwrap();
 
     let (node_id_a, router_a) = peer::start(db_a.clone()).await.unwrap();
-    let ep_b = iroh::Endpoint::builder()
-        .discovery_n0()
-        .discovery_local_network()
+    let ep_b = iroh::Endpoint::builder(iroh::endpoint::presets::N0)
+        .address_lookup(iroh_mdns_address_lookup::MdnsAddressLookup::builder())
         .bind()
         .await
         .unwrap();
-    ep_b.add_node_addr(router_a.endpoint().node_addr().await.unwrap())
-        .unwrap();
+    crate::sync::peer::add_endpoint_addr(&ep_b, router_a.endpoint().addr()).unwrap();
 
     let result =
         peer::sync_drive_with_peer_using(&ep_b, &node_id_a.to_string(), &drive, &db_b, true).await;
@@ -951,15 +945,12 @@ async fn a_device_hands_its_agent_resource_to_a_different_account_server() {
     let phone_agent_subject = phone_agent.subject.to_string();
 
     let (node_id, router) = peer::start(db_server.clone()).await.unwrap();
-    let ep_phone = iroh::Endpoint::builder()
-        .discovery_n0()
-        .discovery_local_network()
+    let ep_phone = iroh::Endpoint::builder(iroh::endpoint::presets::N0)
+        .address_lookup(iroh_mdns_address_lookup::MdnsAddressLookup::builder())
         .bind()
         .await
         .unwrap();
-    ep_phone
-        .add_node_addr(router.endpoint().node_addr().await.unwrap())
-        .unwrap();
+    crate::sync::peer::add_endpoint_addr(&ep_phone, router.endpoint().addr()).unwrap();
 
     // The drive is the server's to read (it is the destination), so the sync
     // completes and the live link, which carries the agent resource, opens. A
@@ -1081,14 +1072,12 @@ async fn a_completed_peer_sync_names_the_drive_to_reconnect_to() {
     );
 
     let (node_id_a, router_a) = peer::start(db_a.clone()).await.unwrap();
-    let ep_b = iroh::Endpoint::builder()
-        .discovery_n0()
-        .discovery_local_network()
+    let ep_b = iroh::Endpoint::builder(iroh::endpoint::presets::N0)
+        .address_lookup(iroh_mdns_address_lookup::MdnsAddressLookup::builder())
         .bind()
         .await
         .unwrap();
-    ep_b.add_node_addr(router_a.endpoint().node_addr().await.unwrap())
-        .unwrap();
+    crate::sync::peer::add_endpoint_addr(&ep_b, router_a.endpoint().addr()).unwrap();
 
     peer::sync_drive_with_peer_using(&ep_b, &node_id_a.to_string(), &drive, &db_b, true)
         .await
@@ -1146,7 +1135,7 @@ async fn a_fresh_device_finds_the_other_through_the_peer_search() {
         .create_resource(CANVAS_CLASS, &pair.drive, "Made on A", None)
         .await
         .unwrap();
-    let me = pair.ep_b.node_id().to_string();
+    let me = pair.ep_b.id().to_string();
 
     let search = PeerSearch::new(PeerSearchSchedule::default());
     // The record names B itself first (it announced last), then A.
@@ -1235,14 +1224,12 @@ async fn invite_pair(prefix: &str) -> InvitePair {
     let (agent_b, _) = db_b.setup("Bob").await.unwrap();
 
     let (node_id_a, router_a) = peer::start(db_a.clone()).await.unwrap();
-    let ep_b = iroh::Endpoint::builder()
-        .discovery_n0()
-        .discovery_local_network()
+    let ep_b = iroh::Endpoint::builder(iroh::endpoint::presets::N0)
+        .address_lookup(iroh_mdns_address_lookup::MdnsAddressLookup::builder())
         .bind()
         .await
         .unwrap();
-    ep_b.add_node_addr(router_a.endpoint().node_addr().await.unwrap())
-        .unwrap();
+    crate::sync::peer::add_endpoint_addr(&ep_b, router_a.endpoint().addr()).unwrap();
 
     InvitePair {
         db_a,

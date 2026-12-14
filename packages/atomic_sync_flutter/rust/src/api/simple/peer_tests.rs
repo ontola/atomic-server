@@ -84,18 +84,14 @@ fn child_is_a_second_device() {
         atomic_lib::sync::peer::set_device_name(&store, REMOTE_NAME);
 
         let (node_id, router) = atomic_lib::sync::peer::start(store.clone()).await.unwrap();
-        let addr = router.endpoint().node_addr().await.unwrap();
+        let addr = router.endpoint().addr();
 
         std::fs::write(
             addr_path(&dir),
             serde_json::to_vec(&RemoteAddr {
                 node_id: node_id.to_string(),
-                relay_url: addr.relay_url.map(|u| u.to_string()),
-                direct_addrs: addr
-                    .direct_addresses
-                    .iter()
-                    .map(|a| a.to_string())
-                    .collect(),
+                relay_url: addr.relay_urls().next().map(|u| u.to_string()),
+                direct_addrs: addr.ip_addrs().map(|a| a.to_string()).collect(),
             })
             .unwrap(),
         )
