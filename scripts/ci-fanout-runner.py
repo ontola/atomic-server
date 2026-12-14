@@ -133,6 +133,42 @@ def main(config_path):
         elif config.get('phase') == 'browser-retry':
             if not args or args[0] != 'browser-retry' or '--playwright-retries' in args:
                 raise ValueError('the final retry uses the failed-only zero-retry browser entry point')
+        elif config.get('phase') == 'browser-focused':
+            selection = config.get('focused_browser')
+            selections = [selection] if isinstance(selection, dict) else selection
+            if not isinstance(selections, list) or not 1 <= len(selections) <= 16:
+                raise ValueError('invalid focused browser exact selections')
+            seen = set()
+            for item in selections:
+                if (not isinstance(item, dict) or set(item) != {'project', 'file', 'title'}
+                        or item.get('project') != 'chromium'
+                        or not isinstance(item.get('file'), str)
+                        or not re.fullmatch(r'tests/[A-Za-z0-9_./-]+\.spec\.ts', item['file'])
+                        or any(part in ('', '.', '..') for part in item['file'].split('/'))
+                        or not isinstance(item.get('title'), str) or not 1 <= len(item['title']) <= 500
+                        or not item['title'].strip()
+                        or any(ord(char) < 32 or ord(char) == 127 for char in item['title'])):
+                    raise ValueError('invalid focused browser exact selection')
+                identity = (item['project'], item['file'], item['title'])
+                if identity in seen:
+                    raise ValueError('duplicate focused browser selection')
+                seen.add(identity)
+            if isinstance(selection, list):
+                selection_json = json.dumps([{'project': item['project'], 'testFile': item['file'],
+                                              'testTitle': item['title']} for item in selections],
+                                            ensure_ascii=False, separators=(',', ':'))
+                expected = ['browser-focused', '--expected-commit', config['source_commit'],
+                            '--test-selections-json', selection_json]
+            else:
+                expected = ['browser-focused', '--expected-commit', config['source_commit'],
+                            '--test-file', selection['file'], '--test-title', selection['title'],
+                            '--playwright-project', selection['project']]
+            expected += ['--playwright-workers', str(playwright_workers), 'export', '--path',
+                         str(ROOT / 'results/browser-focused/browser')]
+            if args != expected or config.get('module') or config.get('preflight'):
+                raise ValueError('focused browser phase arguments differ from the exact scheduled selection')
+        else:
+            raise ValueError('unsupported browser phase')
     check_identity(config, repo)
     check_prepared_bundle(config)
     results = ROOT / 'results' / config['phase']

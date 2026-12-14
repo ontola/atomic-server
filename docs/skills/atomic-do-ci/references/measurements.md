@@ -172,3 +172,29 @@ independently verified absent; the existing authorized 10 GiB build disk remaine
 detached. Successful same-source bundle preservation was independently checked.
 Raw results, cost receipts and CPU samples remain in the operator's private
 `codex-atomic-ci/runs/six-pr-tablepage-20261207b` archive.
+
+
+## December 9 IAP journeys on four cores
+
+The complete first pass of PR #2827 at d504b3d7afc18fbb52762bee3436482961a7d1d8
+ran on seven C5 four-core hosts with two Playwright workers per host. All ten
+non-browser checks passed; the 433 browser cases included 413 passes, 11
+intentional skips and nine failures. One existing bootstrap recovery defect and
+one menu interception were isolated separately. Seven IAP journeys exhausted
+their total test budgets after substantial successful work.
+
+During those eight failed journeys on node-006, sampled CPU busy time averaged
+about 90–92% of four cores and CPU pressure was substantial; I/O wait was around
+0.02–0.04%. Captured Public/alias traffic contained no HTTP 408 or 5xx responses;
+server COMMIT responses were much faster than local checkpoint spans. Aggregate
+nested persistence timings overlap and are not wall-clock durations. This is
+evidence of CPU/work pressure, not a measured disk bottleneck or proof that all
+seven timeout causes are identical.
+
+The four-core DO profile now defaults to one Playwright worker and four HTTP
+workers to avoid that known contention. Explicit overrides still win, and the
+32/64-core profiles remain unchanged. A source-verified selected run at one
+worker supplies source-specific acceptance and a discriminator for this
+adjustment; it does not by itself prove every timeout has the same root cause. The earlier recommendation to keep two workers predates the
+restored heavy IAP journeys and does not override this new measured failure.
+No test timeout, assertion, persistence guard or browser test is relaxed.

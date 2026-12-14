@@ -20,6 +20,7 @@ import { execSync } from 'node:child_process';
 import { buildWebsiteRuntime } from './scripts/build-website-runtime.mjs';
 import { collectionFramePlugin } from './collectionFramePlugin';
 import { isShellNavigation, shellResponsesOnly } from './navigationCache';
+import { bundleBuiltinSyncables } from './scripts/build-builtin-syncables.mjs';
 
 // TAURI=1 produces a Tauri-compatible bundle: no CSP nonces (Tauri serves
 // HTML verbatim, so the server's runtime ATOMICSERVER_NONCE substitution
@@ -292,6 +293,17 @@ export default defineConfig(({ mode }) => {
     plugins: [
       wasm(),
       collectionFramePlugin(collectionFrameShell),
+      {
+        name: 'builtin-syncables-bundle',
+        async generateBundle() {
+          const bundle = await bundleBuiltinSyncables();
+          this.emitFile({
+            type: 'asset',
+            fileName: 'builtin-syncables.js',
+            source: bundle.outputFiles[0].text,
+          });
+        },
+      },
       {
         // `src/chunks/Website/runtime/{search-view.html,website-runtime.min.js}`
         // are gitignored bundles of the runtime's `.ts` sources. `config` runs

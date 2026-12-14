@@ -88,14 +88,20 @@ test.describe('JSON prop', () => {
 
     await saveButton.click();
 
-    // After save, EditableTitle auto-enters edit mode (renders as a textbox);
-    // match either the input or the h1 form via the test-id.
-    await expect(
-      page
-        .getByTestId('editable-title')
-        .and(page.locator(`:text-is("${name}"), [value="${name}"]`))
-        .first(),
-    ).toBeVisible();
+    // The title swaps between a textarea and a heading with a nested text span.
+    // Read the displayed value: :text-is matches that span, not its heading,
+    // and a textarea's value need not be represented by a value attribute.
+    const title = page.getByTestId('editable-title').first();
+    await expect(title).toBeVisible();
+    await expect
+      .poll(() =>
+        title.evaluate(element =>
+          element instanceof HTMLTextAreaElement
+            ? element.value
+            : element.textContent,
+        ),
+      )
+      .toBe(name);
 
     // The property table shows JSON minified on one line; expanding it shows
     // the highlighted block.
