@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve as resolvePath } from 'node:path';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   agentVaultProof,
@@ -2724,14 +2726,20 @@ describe('an object in parts', () => {
     );
   });
 
-  it('names the head of a part and never batches a head apart from its parts', () => {
-    expect(vaultObjectHead(PART_KEY(3))).toBe(CKPT_KEY);
-    expect(vaultObjectHead(SEG_PART_KEY(0))).toBe(PACK_KEY);
-    expect(vaultObjectHead(PACK_KEY)).toBe(PACK_KEY);
-    expect(
-      vaultObjectHead(`vault/${PSEUDONYM}/blobs/${'a'.repeat(64)}/000000`),
-    ).toBe(`vault/${PSEUDONYM}/blobs/${'a'.repeat(64)}/000000`);
+  it('groups the same part keys as atomic_lib', () => {
+    const cases = JSON.parse(
+      readFileSync(
+        resolvePath(
+          __dirname,
+          '../../../../../lib/tests/fixtures/vault-object-keys.json',
+        ),
+        'utf8',
+      ),
+    ) as [string, string, number | null][];
+    for (const [key, head] of cases) expect(vaultObjectHead(key)).toBe(head);
+  });
 
+  it('never batches a head apart from its parts', () => {
     const keys = [
       'a.pack',
       PACK_KEY,
