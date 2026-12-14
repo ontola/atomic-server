@@ -19,6 +19,10 @@ fn store_key(store: &atomic_lib::Db) -> usize {
     std::sync::Arc::as_ptr(&store.kv) as *const () as usize
 }
 
+pub(crate) fn peer_bound_to(store: &atomic_lib::Db) -> bool {
+    PEER_STORE.get() == Some(&store_key(store))
+}
+
 /// Whether a store with the key `store` may use the peer that serves `bound`.
 pub(crate) fn peer_serves(bound: Option<usize>, store: usize) -> Result<(), String> {
     match bound {
@@ -40,26 +44,22 @@ pub(crate) async fn start_peer_for(store: std::sync::Arc<atomic_lib::Db>) -> Res
     // A failed start is not remembered: the next caller tries again.
     let node_id = peer_search::PEER_SEARCH
         .start_with(|| async {
-            tracing::info!("[start_peer] called");
-            if let Some(existing) = atomic_lib::sync::peer::get_node_id() {
-                tracing::info!("[start_peer] already running: {existing}");
-                return Ok(existing.to_string());
-            }
-            tracing::info!("[start_peer] starting Iroh endpoint...");
-            let (node_id, _router) = atomic_lib::sync::peer::start(store.as_ref().clone())
-                .await
-                .map_err(|e| {
-                    tracing::error!("[start_peer] failed: {e}");
-                    format!("Failed to start Iroh: {e}")
-                })?;
-            tracing::info!("[start_peer] OK, NodeID: {node_id}");
-            Ok(node_id.to_string())
+            let id = match atomic_lib::sync::peer::get_node_id() {
+                Some(id) => id.to_string(),
+                None => atomic_lib::sync::peer::start(store.as_ref().clone())
+                    .await
+                    .map_err(|e| format!("Failed to start Iroh: {e}"))?
+                    .0
+                    .to_string(),
+            };
+            // Bind the store and start both watchers once, while start_with
+            // still serializes callers from different handles.
+            let _ = PEER_STORE.set(store_key(&store));
+            peer_search::spawn(store.as_ref().clone(), id.clone());
+            Ok(id)
         })
         .await?;
-    let _ = PEER_STORE.set(store_key(&store));
     peer_serves(PEER_STORE.get().copied(), store_key(&store))?;
-    // Returns at once when the loop already runs.
-    peer_search::spawn(store.as_ref().clone(), node_id.clone());
     Ok(node_id)
 }
 

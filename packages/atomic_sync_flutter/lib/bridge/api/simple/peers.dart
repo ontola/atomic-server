@@ -6,7 +6,7 @@
 import '../../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `peer_serves`, `start_peer_for`, `store_key`
+// These functions are ignored because they are not marked as `pub`: `peer_bound_to`, `peer_serves`, `start_peer_for`, `store_key`
 
 /// Start the Iroh peer node. Returns the NodeID.
 /// Call this before any sync operations.
