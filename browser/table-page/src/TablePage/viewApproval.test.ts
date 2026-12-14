@@ -48,14 +48,24 @@ describe('collection view approval', () => {
       expect(other).not.toBe(first);
   });
 
+  it('does not give signed-out visitors a shared approval key', () => {
+    const store = { getAgent: () => undefined } as unknown as Store;
+    expect(
+      viewApprovalKey(store, { subject: 'table' } as Resource, renderer),
+    ).toBeUndefined();
+  });
+
   it('can remember a choice in a host without persistent storage', () => {
     vi.stubGlobal('localStorage', undefined);
 
     try {
-      expect(hasViewApproval(key())).toBe(false);
-      rememberViewApproval(key());
-      expect(hasViewApproval(key())).toBe(true);
-      expect(hasViewApproval(key(renderer, 'bob'))).toBe(false);
+      const alice = key();
+      const bob = key(renderer, 'bob');
+      if (!alice || !bob) throw new Error('Missing approval key');
+      expect(hasViewApproval(alice)).toBe(false);
+      rememberViewApproval(alice);
+      expect(hasViewApproval(alice)).toBe(true);
+      expect(hasViewApproval(bob)).toBe(false);
     } finally {
       vi.unstubAllGlobals();
     }

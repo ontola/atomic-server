@@ -14842,58 +14842,53 @@ msgstr "Ordner einhängen"
 
 #: ../data-browser/src/routes/IntegrationStore.tsx
 msgid "Table views"
-msgstr ""
+msgstr "Tabellenansichten"
 
 #: ../table-page/src/TablePage/CatalogViewReview.tsx
 msgid "Choose a column"
-msgstr ""
-
-#. 0: ' '
-#: ../table-page/src/TablePage/CatalogViewReview.tsx
-msgid "Allow this view to read row titles and the selected fields in{0} <0/>. It cannot change your data."
-msgstr ""
+msgstr "Spalte auswählen"
 
 #: ../table-page/src/TablePage/TableResource.tsx
 msgid "Saved view unavailable. Showing the table instead."
-msgstr ""
+msgstr "Die gespeicherte Ansicht ist nicht verfügbar. Stattdessen wird die Tabelle angezeigt."
 
-#. 0: name; 1: host
-#: ../table-page/src/TablePage/TableResource.tsx
-msgid "Allow {0} from {1} to read row titles and these fields on this device?"
-msgstr ""
-
-#: ../table-page/src/TablePage/TableResource.tsx
+#: ../table-page/src/TablePage/CatalogViewReview.tsx
 msgid "Open view"
-msgstr ""
+msgstr "Ansicht öffnen"
 
 #: ../table-page/src/TablePage/TableViewTabs.tsx
 msgid "The view catalog could not be loaded."
-msgstr ""
+msgstr "Der Ansichtskatalog konnte nicht geladen werden."
 
 #: ../table-page/src/TablePage/TableViewTabs.tsx
 msgid "You need permission to add a view to this table."
-msgstr ""
+msgstr "Du benötigst die entsprechende Berechtigung, um dieser Tabelle eine Ansicht hinzuzufügen."
 
 #: ../table-page/src/TablePage/TableViewTabs.tsx
 msgid "This view is unavailable or the table has no matching columns."
-msgstr ""
+msgstr "Diese Ansicht ist nicht verfügbar oder die Tabelle enthält keine passenden Spalten."
 
 #: ../table-page/src/TablePage/TableViewTabs.tsx
 msgid "View unavailable"
-msgstr ""
+msgstr "Ansicht nicht verfügbar"
 
 #: ../data-browser/src/chunks/PluginRuns/CatalogViews.tsx
 msgid "Choose table"
-msgstr ""
+msgstr "Tabelle auswählen"
 
 #: ../data-browser/src/chunks/PluginRuns/CatalogViews.tsx
 msgid "This table has no matching columns. Choose another table."
-msgstr ""
+msgstr "Diese Tabelle enthält keine passenden Spalten. Wähle eine andere Tabelle aus."
 
 #: ../data-browser/src/chunks/PluginRuns/CatalogViews.tsx
 msgid "Review view"
-msgstr ""
+msgstr "Ansicht prüfen"
 
 #: ../data-browser/src/chunks/AI/AIChatMessageParts/MessageToolPart.tsx
 msgid "Finding table views"
-msgstr ""
+msgstr "Tabellenansichten werden gesucht"
+
+#. 0: ' '
+#: ../table-page/src/TablePage/CatalogViewReview.tsx
+msgid "This view can read row titles and IDs (subjects) in{0} <0/>, along with the IDs and values of the selected fields. It cannot change your data."
+msgstr "Diese Ansicht kann die Titel und IDs (Subjects) der Zeilen in{0} <0/> sowie die IDs und Werte der ausgewählten Felder lesen. Sie kann deine Daten nicht ändern."

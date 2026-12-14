@@ -458,14 +458,18 @@ function TableViewTabsContent({
           onConfirm={renderer => {
             if (agent !== store.getAgent()?.subject) return;
             const key = viewApprovalKey(store, tableResource, renderer);
-            const saved = () => approveView?.(key);
+
+            const saved = () => {
+              if (key) approveView?.(key);
+            };
+
             const kind = 'catalog/' + review.id;
             if (currentChoice?.target)
               setViewKind(
                 currentChoice.target,
                 kind,
                 review.name,
-                {},
+                undefined,
                 renderer,
                 saved,
               );

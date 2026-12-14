@@ -107,8 +107,7 @@ import {
   validViewBindings,
   type ViewManifest,
 } from './viewCatalog.js';
-import { Button } from '@tomic/ui/components/Button';
-import { usePropertyTitles } from './helpers/usePropertyTitles.js';
+import { OpenCatalogView } from './CatalogViewReview.js';
 import {
   hasViewApproval,
   rememberViewApproval,
@@ -263,6 +262,7 @@ const TableResourceContent: React.FC<
     unresolvedAggregates,
     columns,
     allColumns,
+    columnsReady,
     hideColumn,
     showColumn,
   } = useTableData(resource, viewSubject, embedded, extension);
@@ -384,13 +384,17 @@ const TableResourceContent: React.FC<
       : undefined;
   const [approved, setApproved] = useState<string>();
 
-  const approveView = (key: string) => {
-    rememberViewApproval(key);
-    setApproved(key);
+  const approveView = (key?: string) => {
+    if (key) rememberViewApproval(key);
+    // Signed-out readers can approve just this mounted frame. They never
+    // inherit an approval from another visitor on the same device.
+    setApproved(key ?? collectionFrameKey);
   };
 
   const needsApproval =
-    approval && approved !== approval && !hasViewApproval(approval);
+    externalId &&
+    approved !== (approval ?? collectionFrameKey) &&
+    (!approval || !hasViewApproval(approval));
   const calendarRow = useTableCalendarRow(tableClass, allColumns);
   const calendarFields = useCalendarRowProps(tableClass, allColumns);
   const catalogCalendarDate = allColumns.find(
@@ -1771,7 +1775,7 @@ const TableResourceContent: React.FC<
               viewCatalogUrl={viewCatalogUrl}
               catalog={currentCatalog?.entries}
               catalogFailed={catalogFailed}
-              requestedView={ready ? requestedView : undefined}
+              requestedView={ready && columnsReady ? requestedView : undefined}
               approveView={approveView}
               views={visibleTabs.views}
               activeView={visibleTabs.activeView}
@@ -1884,13 +1888,9 @@ const TableResourceContent: React.FC<
             ) : (
               extensionView
             )
-          ) : needsApproval &&
-            approval &&
-            manifest &&
-            viewBindings &&
-            bundle &&
-            ready ? (
+          ) : needsApproval && manifest && viewBindings && bundle && ready ? (
             <OpenCatalogView
+              table={resource}
               name={manifest.name}
               host={new URL(bundle.url).host}
               fields={allColumns.filter(column =>
@@ -2139,32 +2139,6 @@ const TableResourceContent: React.FC<
     </TablePageContext>
   );
 };
-
-function OpenCatalogView({
-  name,
-  host,
-  fields,
-  approve,
-}: {
-  name: string;
-  host: string;
-  fields: Property[];
-  approve: () => void;
-}) {
-  const titles = usePropertyTitles(fields);
-  const names = [...titles.values()].join(', ');
-
-  return (
-    <div>
-      <p>
-        Allow {name} from {host} to read row titles and these fields on this
-        device?
-      </p>
-      <p>{names}</p>
-      <Button onClick={approve}>Open view</Button>
-    </div>
-  );
-}
 
 /**
  * Sizes the app tab the same way the Kanban and Calendar tabs size themselves:

@@ -59,8 +59,9 @@ request related resources, opt into native layouts or write to the collection.
 `list_catalog_views` tool. A link cannot specify code or approve fields.
 The saved View stores `catalog/<id>` as its kind and the exact URL, version,
 SHA-256 and role-to-property mapping in `viewRenderer`. Consent is local to
-the identity, drive, table, release and selected fields. Other readers must
-approve the view on their own device.
+the identity, drive, table, release and selected fields. The view receives row
+subjects, titles, the selected property subjects and their values. Signed-out
+readers approve the view for the current page only.
 
 The host checks the saved release against the configured catalog, including
 its optional `releases` history. If the release or a column disappears,

@@ -1,10 +1,4 @@
-import {
-  core,
-  dataBrowser,
-  getEffectiveConstraint,
-  type Store,
-} from '@tomic/react';
-import { withConstraint } from '@tomic/resource-ui/helpers/withConstraint';
+import { core, dataBrowser, type Store } from '@tomic/react';
 import type { ViewManifest } from '@tomic/table-page/TablePage/viewCatalog';
 import { paths } from '../routes/paths';
 
@@ -36,34 +30,14 @@ export async function compatibleViews(
   )
     return [];
 
-  const schema = await store.getResource(rowClass);
-  const properties = [
-    core.properties.requires,
-    core.properties.recommends,
-  ].flatMap(key => {
-    const fields = schema.get(key);
-
-    return Array.isArray(fields)
-      ? fields.filter(item => typeof item === 'string')
-      : [];
-  });
-  const loaded = await Promise.allSettled(
-    properties.map(key => store.getProperty(key)),
-  );
-  const columns = loaded.flatMap(result =>
-    result.status === 'fulfilled'
-      ? [
-          withConstraint(
-            result.value,
-            getEffectiveConstraint(store, [rowClass], result.value.subject),
-          ),
-        ]
-      : [],
-  );
-  const { resolveView } =
-    await import('@tomic/table-page/TablePage/viewCatalog');
+  const [{ loadTableColumns }, { resolveView }, schema] = await Promise.all([
+    import('@tomic/table-page/TablePage/tableColumns'),
+    import('@tomic/table-page/TablePage/viewCatalog'),
+    store.getResource(rowClass),
+  ]);
+  const { properties } = await loadTableColumns(store, schema);
 
   return views.filter(
-    view => resolveView(view, columns).status === 'compatible',
+    view => resolveView(view, properties).status === 'compatible',
   );
 }

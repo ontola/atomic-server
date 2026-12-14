@@ -14851,21 +14851,11 @@ msgstr "Table views"
 msgid "Choose a column"
 msgstr "Choose a column"
 
-#. 0: ' '
-#: ../table-page/src/TablePage/CatalogViewReview.tsx
-msgid "Allow this view to read row titles and the selected fields in{0} <0/>. It cannot change your data."
-msgstr "Allow this view to read row titles and the selected fields in{0} <0/>. It cannot change your data."
-
 #: ../table-page/src/TablePage/TableResource.tsx
 msgid "Saved view unavailable. Showing the table instead."
 msgstr "Saved view unavailable. Showing the table instead."
 
-#. 0: name; 1: host
-#: ../table-page/src/TablePage/TableResource.tsx
-msgid "Allow {0} from {1} to read row titles and these fields on this device?"
-msgstr "Allow {0} from {1} to read row titles and these fields on this device?"
-
-#: ../table-page/src/TablePage/TableResource.tsx
+#: ../table-page/src/TablePage/CatalogViewReview.tsx
 msgid "Open view"
 msgstr "Open view"
 
@@ -14900,3 +14890,8 @@ msgstr "Review view"
 #: ../data-browser/src/chunks/AI/AIChatMessageParts/MessageToolPart.tsx
 msgid "Finding table views"
 msgstr "Finding table views"
+
+#. 0: ' '
+#: ../table-page/src/TablePage/CatalogViewReview.tsx
+msgid "This view can read row titles and IDs (subjects) in{0} <0/>, along with the IDs and values of the selected fields. It cannot change your data."
+msgstr "This view can read row titles and IDs (subjects) in{0} <0/>, along with the IDs and values of the selected fields. It cannot change your data."

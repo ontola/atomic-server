@@ -14839,58 +14839,53 @@ msgstr "Montar la carpeta"
 
 #: ../data-browser/src/routes/IntegrationStore.tsx
 msgid "Table views"
-msgstr ""
+msgstr "Vistas de tabla"
 
 #: ../table-page/src/TablePage/CatalogViewReview.tsx
 msgid "Choose a column"
-msgstr ""
-
-#. 0: ' '
-#: ../table-page/src/TablePage/CatalogViewReview.tsx
-msgid "Allow this view to read row titles and the selected fields in{0} <0/>. It cannot change your data."
-msgstr ""
+msgstr "Elige una columna"
 
 #: ../table-page/src/TablePage/TableResource.tsx
 msgid "Saved view unavailable. Showing the table instead."
-msgstr ""
+msgstr "La vista guardada no está disponible. Se muestra la tabla en su lugar."
 
-#. 0: name; 1: host
-#: ../table-page/src/TablePage/TableResource.tsx
-msgid "Allow {0} from {1} to read row titles and these fields on this device?"
-msgstr ""
-
-#: ../table-page/src/TablePage/TableResource.tsx
+#: ../table-page/src/TablePage/CatalogViewReview.tsx
 msgid "Open view"
-msgstr ""
+msgstr "Abrir vista"
 
 #: ../table-page/src/TablePage/TableViewTabs.tsx
 msgid "The view catalog could not be loaded."
-msgstr ""
+msgstr "No se pudo cargar el catálogo de vistas."
 
 #: ../table-page/src/TablePage/TableViewTabs.tsx
 msgid "You need permission to add a view to this table."
-msgstr ""
+msgstr "Necesitas permiso para añadir una vista a esta tabla."
 
 #: ../table-page/src/TablePage/TableViewTabs.tsx
 msgid "This view is unavailable or the table has no matching columns."
-msgstr ""
+msgstr "Esta vista no está disponible o la tabla no tiene columnas compatibles."
 
 #: ../table-page/src/TablePage/TableViewTabs.tsx
 msgid "View unavailable"
-msgstr ""
+msgstr "Vista no disponible"
 
 #: ../data-browser/src/chunks/PluginRuns/CatalogViews.tsx
 msgid "Choose table"
-msgstr ""
+msgstr "Elegir tabla"
 
 #: ../data-browser/src/chunks/PluginRuns/CatalogViews.tsx
 msgid "This table has no matching columns. Choose another table."
-msgstr ""
+msgstr "Esta tabla no tiene columnas compatibles. Elige otra tabla."
 
 #: ../data-browser/src/chunks/PluginRuns/CatalogViews.tsx
 msgid "Review view"
-msgstr ""
+msgstr "Revisar vista"
 
 #: ../data-browser/src/chunks/AI/AIChatMessageParts/MessageToolPart.tsx
 msgid "Finding table views"
-msgstr ""
+msgstr "Buscando vistas de tabla"
+
+#. 0: ' '
+#: ../table-page/src/TablePage/CatalogViewReview.tsx
+msgid "This view can read row titles and IDs (subjects) in{0} <0/>, along with the IDs and values of the selected fields. It cannot change your data."
+msgstr "Esta vista puede leer los títulos e identificadores (subjects) de las filas de{0} <0/>, así como los identificadores y valores de los campos seleccionados. No puede modificar tus datos."

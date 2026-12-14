@@ -278,7 +278,10 @@ test.describe('catalog collection views', () => {
     await page.getByRole('button', { name: 'Add view' }).click();
     await page.getByTestId('menu-item-catalog/date-reader').click();
     let selected = '';
+    const disclosure =
+      /row titles and IDs \(subjects\).*IDs and values of the selected fields/;
     await inDialog(page, async (dialog, confirm) => {
+      await expect(dialog.getByText(disclosure)).toBeVisible();
       const picker = dialog.getByRole('combobox');
       await expect(picker.getByRole('option', { name: 'Start' })).toHaveCount(
         1,
@@ -293,6 +296,7 @@ test.describe('catalog collection views', () => {
 
     const root = page.frameLocator(frameSelector).locator('#root');
     await expect(root).toHaveText('Read-only ' + selected, { timeout: 30_000 });
+    expect(downloads).toBeGreaterThan(0);
     await waitForSynced(page);
     updated = true;
     await reloadReconnected(page);
@@ -308,9 +312,50 @@ test.describe('catalog collection views', () => {
     await reloadReconnected(page);
     const open = page.getByRole('button', { name: 'Open view' });
     await expect(open).toBeVisible();
+    await expect(page.getByText(disclosure)).toBeVisible();
     expect(downloads).toBe(beforeReload);
     await open.click();
     await expect(root).toHaveText('Read-only ' + selected, { timeout: 30_000 });
+
+    // A direct edit to a saved View cannot authorize another URL, even
+    // with an approved version and digest on the same catalog origin.
+    const unlisted = new URL('unlisted.js', catalog).href;
+    let unexpected = 0;
+    await page.route(unlisted, route => {
+      unexpected++;
+
+      return route.fulfill({
+        contentType: 'text/javascript',
+        headers,
+        body: source,
+      });
+    });
+    await page.evaluate(
+      async renderer => {
+        const subject = new URL(location.href).searchParams.get('view')!;
+        const view = await window.store.getResource(subject);
+        await view.set(
+          'https://atomicdata.dev/properties/view-renderer',
+          renderer,
+        );
+        await view.save();
+      },
+      {
+        ...bundle,
+        url: unlisted,
+        id: 'date-reader',
+        bindings: { date: selected },
+      },
+    );
+    await waitForSynced(page);
+    await reloadReconnected(page);
+    await expect(
+      page.getByText('Saved view unavailable. Showing the table instead.'),
+    ).toBeVisible();
+    await expect(open).toHaveCount(0);
+    await expect(page.locator(frameSelector)).toHaveCount(0);
+    await expect(page.getByRole('grid')).toBeVisible();
+    expect(unexpected).toBe(0);
     await page.getByRole('tab', { name: 'All entries' }).click();
     await expect(page.getByRole('grid')).toBeVisible();
   });

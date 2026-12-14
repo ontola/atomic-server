@@ -1,6 +1,7 @@
 import type { Property, Resource } from '@tomic/react';
 import { useState } from 'react';
 import { ConfirmationDialog } from '@tomic/resource-ui/components/ConfirmationDialog';
+import { Button } from '@tomic/ui/components/Button';
 import { BasicSelect } from '@tomic/ui/components/forms/BasicSelect';
 import { usePropertyTitles } from './helpers/usePropertyTitles.js';
 import {
@@ -64,10 +65,7 @@ export function CatalogViewReview({
         onClose();
       }}
     >
-      <p>
-        Allow this view to read row titles and the selected fields in{' '}
-        <strong>{table.title}</strong>. It cannot change your data.
-      </p>
+      <ViewAccess table={table} />
       {roles.map(({ role, choices, chosen }) => (
         <label key={role}>
           {role.charAt(0).toUpperCase() + role.slice(1)}
@@ -90,5 +88,42 @@ export function CatalogViewReview({
         {new URL(catalogUrl).host} · {bundle?.version}
       </small>
     </ConfirmationDialog>
+  );
+}
+
+function ViewAccess({ table }: { table: Resource }) {
+  return (
+    <p>
+      This view can read row titles and IDs (subjects) in{' '}
+      <strong>{table.title}</strong>, along with the IDs and values of the
+      selected fields. It cannot change your data.
+    </p>
+  );
+}
+
+export function OpenCatalogView({
+  table,
+  name,
+  host,
+  fields,
+  approve,
+}: {
+  table: Resource;
+  name: string;
+  host: string;
+  fields: Property[];
+  approve: () => void;
+}) {
+  const titles = usePropertyTitles(fields);
+
+  return (
+    <div>
+      <p>
+        <strong>{name}</strong> · {host}
+      </p>
+      <ViewAccess table={table} />
+      <p>{[...titles.values()].join(', ')}</p>
+      <Button onClick={approve}>Open view</Button>
+    </div>
   );
 }

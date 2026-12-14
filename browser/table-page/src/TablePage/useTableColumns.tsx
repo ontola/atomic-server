@@ -1,12 +1,9 @@
 import {
   Resource,
   useStore,
-  urls,
-  useArray,
   Property,
   Datatype,
   core,
-  getEffectiveConstraint,
   useValue,
 } from '@tomic/react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -14,7 +11,7 @@ import { reorderArray } from '@tomic/resource-ui/chunks/TableEditor/index';
 import { useDeclaredLanguages } from '@tomic/resource-ui/hooks/useDeclaredLanguages';
 import type { DerivedColumnSpec } from './derivedColumns.js';
 import type { RowActionSpec } from './rowActions.js';
-import { withConstraint } from './useColumnConstraint.js';
+import { loadTableColumns } from './tableColumns.js';
 
 /**
  * A column the view renders itself rather than reading off a Property —
@@ -64,6 +61,8 @@ type UseTableColumnsReturnType = {
   columns: TableColumn[];
   /** Every property of the table's class (for the column-visibility menu). */
   allColumns: Property[];
+  /** Includes an empty class once its property metadata has settled. */
+  columnsReady: boolean;
   reorderColumns: (
     sourceIndex: number,
     destinationIndex: number,
@@ -73,10 +72,6 @@ type UseTableColumnsReturnType = {
 };
 
 const NO_COLUMNS: Property[] = [];
-
-const valueOpts = {
-  commit: true,
-};
 
 /**
  * Derives the table's columns from the class's `requires` + `recommends`, then
@@ -94,82 +89,44 @@ export function useTableColumns(
   const store = useStore();
   const declaredLanguages = useDeclaredLanguages();
 
-  const [requiredProps] = useArray(
-    tableClass,
-    urls.properties.requires,
-    valueOpts,
-  );
-  const [recommendedProps] = useArray(
-    tableClass,
-    urls.properties.recommends,
-    valueOpts,
-  );
-
-  // Option lists, linked classes and limits live in the class's `constraints`
-  // map. Reload the columns when it changes so they pick the new values up.
-  const [classConstraints] = useValue(tableClass, core.properties.constraints);
-  const constraintsKey = JSON.stringify(classConstraints ?? null);
-
+  // Subscribe to every part of the class used by loadTableColumns. A cold
+  // review link must wait for these columns even if the rows arrive first.
+  const [required] = useValue(tableClass, core.properties.requires);
+  const [recommended] = useValue(tableClass, core.properties.recommends);
+  const [constraints] = useValue(tableClass, core.properties.constraints);
+  const key = JSON.stringify([
+    tableClass.subject,
+    required,
+    recommended,
+    constraints,
+  ]);
   const [loaded, setLoaded] = useState<{
-    subject: string;
+    key: string;
     properties: Property[];
   }>();
-  const allColumns =
-    loaded?.subject === tableClass.subject ? loaded.properties : NO_COLUMNS;
+  const allColumns = loaded?.key === key ? loaded.properties : NO_COLUMNS;
+  const columnsReady = !tableClass.loading && loaded?.key === key;
 
   useEffect(() => {
-    const props = [...requiredProps, ...recommendedProps];
     let cancelled = false;
 
-    // Settled, not all: `getProperty` throws for a property that will not
-    // load and for one missing a datatype, shortname or description, and
-    // `Promise.all` let any one of those discard every other column. The list
-    // then stayed empty for the life of the page, since this effect only
-    // re-runs when the class's own property lists change. What the user saw
-    // was a table with no columns, Filter and Toggle properties greyed out,
-    // and a kanban stuck on "Setting up the board…", with nothing said
-    // anywhere. Nineteen good columns are worth more than the one that broke.
-    void Promise.allSettled(props.map(prop => store.getProperty(prop))).then(
-      results => {
-        if (cancelled) return;
+    void loadTableColumns(store, tableClass).then(({ properties, failed }) => {
+      if (cancelled) return;
 
-        const failed = results
-          .map((result, index) =>
-            result.status === 'rejected'
-              ? `${props[index]}: ${result.reason}`
-              : undefined,
-          )
-          .filter(entry => entry !== undefined);
+      if (failed.length > 0) {
+        console.error(
+          `[table] ${failed.length} of ${properties.length + failed.length} columns could not be loaded and are missing from this table`,
+          failed,
+        );
+      }
 
-        if (failed.length > 0) {
-          console.error(
-            `[table] ${failed.length} of ${props.length} columns could not be loaded and are missing from this table`,
-            failed,
-          );
-        }
-
-        setLoaded({
-          subject: tableClass.subject,
-          properties: results
-            .filter(result => result.status === 'fulfilled')
-            .map(result =>
-              withConstraint(
-                result.value,
-                getEffectiveConstraint(
-                  store,
-                  [tableClass.subject],
-                  result.value.subject,
-                ),
-              ),
-            ),
-        });
-      },
-    );
+      setLoaded({ key, properties });
+    });
 
     return () => {
       cancelled = true;
     };
-  }, [requiredProps, recommendedProps, store, tableClass, constraintsKey]);
+  }, [store, tableClass, key]);
 
   // Visible, ordered columns: the view's `view-columns` order filtered to
   // properties that still exist on the class. Empty config → all class
@@ -263,5 +220,12 @@ export function useTableColumns(
     [visibleSubjects, setViewColumns],
   );
 
-  return { columns, allColumns, reorderColumns, hideColumn, showColumn };
+  return {
+    columns,
+    allColumns,
+    columnsReady,
+    reorderColumns,
+    hideColumn,
+    showColumn,
+  };
 }

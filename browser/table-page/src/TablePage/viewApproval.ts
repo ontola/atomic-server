@@ -9,10 +9,15 @@ export function viewApprovalKey(
   table: Resource,
   renderer: ViewRendererReference,
 ) {
+  const agent = store.getAgent()?.subject;
+  if (!agent) return;
+
+  // Require a new decision for approvals saved before the disclosure
+  // included row and property identifiers.
   return (
-    'collection-view:' +
+    'collection-view:v2:' +
     JSON.stringify([
-      store.getAgent()?.subject,
+      agent,
       getTableDrive(store, table),
       table.subject,
       renderer.id,

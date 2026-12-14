@@ -2,7 +2,7 @@
 // @wc-ignore-file
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { useRef, useState } from 'react';
+import { useRef, useState, type ComponentProps } from 'react';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import {
   cleanup,
@@ -16,10 +16,12 @@ import {
 import {
   core,
   dataBrowser,
+  Datatype,
   LoroLoader,
   Store,
   StoreContext,
 } from '@tomic/react';
+import { DialogGlobalContextProvider } from '@tomic/ui/components/Dialog/DialogGlobalContextProvider';
 import { DropdownPortalContext } from '@tomic/ui/components/Dropdown/dropdownContext';
 import { buildTheme, ThemeProvider } from '../../test/providers';
 import { TableViewTabs } from './TableViewTabs.js';
@@ -64,11 +66,16 @@ function Harness({
   initial,
   setViewKind,
   allowCollection = false,
+  catalogProps,
 }: {
   store: Store;
   initial: string[];
   setViewKind: (subject: string, kind: string) => void;
   allowCollection?: boolean;
+  catalogProps?: Pick<
+    ComponentProps<typeof TableViewTabs>,
+    'allColumns' | 'catalog' | 'viewCatalogUrl'
+  >;
 }) {
   const portal = useRef<HTMLDivElement>(null);
   const [views, setViews] = useState(initial);
@@ -102,7 +109,9 @@ function Harness({
             deleteView={() => undefined}
             viewName=''
             renameView={() => undefined}
-            allColumns={[]}
+            allColumns={catalogProps?.allColumns ?? []}
+            catalog={catalogProps?.catalog}
+            viewCatalogUrl={catalogProps?.viewCatalogUrl}
             columns={[]}
             derivedColumns={[]}
             showColumn={() => undefined}
@@ -201,6 +210,73 @@ it('offers an in-place change while another table view remains', async () => {
   expect(setViewKind).toHaveBeenCalledWith(
     expect.stringMatching(/^_new:view-/),
     'calendar',
+  );
+});
+
+it('keeps native start and end bindings when changing a timer tab to a catalog view', async () => {
+  HTMLDialogElement.prototype.showModal = function () {
+    this.setAttribute('open', '');
+  };
+
+  HTMLDialogElement.prototype.close = function () {
+    this.removeAttribute('open');
+  };
+
+  const store = new Store({ noServer: true });
+  const first = await newView(store, 'Project timer', 'timer');
+  const second = await newView(store, 'Other timer', 'timer');
+  const setViewKind = vi.fn();
+  const date = 'https://example.com/date';
+  render(
+    <DialogGlobalContextProvider>
+      <Harness
+        store={store}
+        initial={[first, second]}
+        setViewKind={setViewKind}
+        catalogProps={{
+          allColumns: [
+            {
+              subject: date,
+              datatype: Datatype.DATE,
+              shortname: 'date',
+              description: '',
+            },
+          ],
+          viewCatalogUrl: 'https://example.com/catalog.json',
+          catalog: [
+            {
+              type: 'collection-view',
+              id: 'agenda',
+              name: 'Agenda',
+              readOnly: true,
+              bindings: { day: { match: [{ datatype: 'date' }] } },
+              bundle: {
+                url: './agenda.js',
+                version: '1.0.0',
+                sha256: 'a'.repeat(64),
+              },
+            },
+          ],
+        }}
+      />
+    </DialogGlobalContextProvider>,
+  );
+
+  const menu = await openMenu('Project timer');
+  fireEvent.click(within(menu).getByTestId('menu-item-kind-catalog/agenda'));
+  const dialog = await screen.findByRole('dialog');
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Add view' }));
+
+  // An empty bindings object would clear both native fields. The external
+  // column belongs only in the pinned renderer.
+  await waitFor(() => expect(setViewKind).toHaveBeenCalledOnce());
+  expect(setViewKind).toHaveBeenCalledWith(
+    first,
+    'catalog/agenda',
+    'Agenda',
+    undefined,
+    expect.objectContaining({ bindings: { day: date } }),
+    expect.any(Function),
   );
 });
 

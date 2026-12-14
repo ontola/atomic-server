@@ -14851,21 +14851,11 @@ msgstr "Tabelweergaven"
 msgid "Choose a column"
 msgstr "Kies een kolom"
 
-#. 0: ' '
-#: ../table-page/src/TablePage/CatalogViewReview.tsx
-msgid "Allow this view to read row titles and the selected fields in{0} <0/>. It cannot change your data."
-msgstr "Geef deze weergave toegang tot de rijtitels en de gekozen velden in{0} <0/>. De weergave kan je gegevens niet wijzigen."
-
 #: ../table-page/src/TablePage/TableResource.tsx
 msgid "Saved view unavailable. Showing the table instead."
 msgstr "De opgeslagen weergave is niet beschikbaar. Je ziet nu de tabel."
 
-#. 0: name; 1: host
-#: ../table-page/src/TablePage/TableResource.tsx
-msgid "Allow {0} from {1} to read row titles and these fields on this device?"
-msgstr "Mag {0} van {1} op dit apparaat de rijtitels en deze velden lezen?"
-
-#: ../table-page/src/TablePage/TableResource.tsx
+#: ../table-page/src/TablePage/CatalogViewReview.tsx
 msgid "Open view"
 msgstr "Weergave openen"
 
@@ -14900,3 +14890,8 @@ msgstr "Weergave controleren"
 #: ../data-browser/src/chunks/AI/AIChatMessageParts/MessageToolPart.tsx
 msgid "Finding table views"
 msgstr "Tabelweergaven zoeken"
+
+#. 0: ' '
+#: ../table-page/src/TablePage/CatalogViewReview.tsx
+msgid "This view can read row titles and IDs (subjects) in{0} <0/>, along with the IDs and values of the selected fields. It cannot change your data."
+msgstr "Deze weergave kan de titels en ID’s (subjects) van de rijen in{0} <0/> lezen, samen met de ID’s en waarden van de gekozen velden. De weergave kan je gegevens niet wijzigen."

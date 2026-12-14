@@ -14834,58 +14834,53 @@ msgstr "Kaitkan folder"
 
 #: ../data-browser/src/routes/IntegrationStore.tsx
 msgid "Table views"
-msgstr ""
+msgstr "Tampilan tabel"
 
 #: ../table-page/src/TablePage/CatalogViewReview.tsx
 msgid "Choose a column"
-msgstr ""
-
-#. 0: ' '
-#: ../table-page/src/TablePage/CatalogViewReview.tsx
-msgid "Allow this view to read row titles and the selected fields in{0} <0/>. It cannot change your data."
-msgstr ""
+msgstr "Pilih kolom"
 
 #: ../table-page/src/TablePage/TableResource.tsx
 msgid "Saved view unavailable. Showing the table instead."
-msgstr ""
+msgstr "Tampilan tersimpan tidak tersedia. Tabel ditampilkan sebagai gantinya."
 
-#. 0: name; 1: host
-#: ../table-page/src/TablePage/TableResource.tsx
-msgid "Allow {0} from {1} to read row titles and these fields on this device?"
-msgstr ""
-
-#: ../table-page/src/TablePage/TableResource.tsx
+#: ../table-page/src/TablePage/CatalogViewReview.tsx
 msgid "Open view"
-msgstr ""
+msgstr "Buka tampilan"
 
 #: ../table-page/src/TablePage/TableViewTabs.tsx
 msgid "The view catalog could not be loaded."
-msgstr ""
+msgstr "Katalog tampilan tidak dapat dimuat."
 
 #: ../table-page/src/TablePage/TableViewTabs.tsx
 msgid "You need permission to add a view to this table."
-msgstr ""
+msgstr "Anda memerlukan izin untuk menambahkan tampilan ke tabel ini."
 
 #: ../table-page/src/TablePage/TableViewTabs.tsx
 msgid "This view is unavailable or the table has no matching columns."
-msgstr ""
+msgstr "Tampilan ini tidak tersedia atau tabel tidak memiliki kolom yang sesuai."
 
 #: ../table-page/src/TablePage/TableViewTabs.tsx
 msgid "View unavailable"
-msgstr ""
+msgstr "Tampilan tidak tersedia"
 
 #: ../data-browser/src/chunks/PluginRuns/CatalogViews.tsx
 msgid "Choose table"
-msgstr ""
+msgstr "Pilih tabel"
 
 #: ../data-browser/src/chunks/PluginRuns/CatalogViews.tsx
 msgid "This table has no matching columns. Choose another table."
-msgstr ""
+msgstr "Tabel ini tidak memiliki kolom yang sesuai. Pilih tabel lain."
 
 #: ../data-browser/src/chunks/PluginRuns/CatalogViews.tsx
 msgid "Review view"
-msgstr ""
+msgstr "Tinjau tampilan"
 
 #: ../data-browser/src/chunks/AI/AIChatMessageParts/MessageToolPart.tsx
 msgid "Finding table views"
-msgstr ""
+msgstr "Mencari tampilan tabel"
+
+#. 0: ' '
+#: ../table-page/src/TablePage/CatalogViewReview.tsx
+msgid "This view can read row titles and IDs (subjects) in{0} <0/>, along with the IDs and values of the selected fields. It cannot change your data."
+msgstr "Tampilan ini dapat membaca judul dan ID (subjek) baris di{0} <0/>, serta ID dan nilai bidang yang dipilih. Tampilan ini tidak dapat mengubah data Anda."
