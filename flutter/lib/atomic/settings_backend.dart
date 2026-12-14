@@ -213,7 +213,8 @@ class AppServerBackend extends shared.AtomicServerBackend {
   @override
   Future<void> switchTo(String url) async {
     await AtomicClient.closeWsSync();
-    await AtomicSession.setActiveServer(url);
+    // Picked by the person: never replaced by the account's answer.
+    await AtomicSession.setActiveServer(url, chosen: true);
     await AtomicClient.openWsSync(url);
   }
 
