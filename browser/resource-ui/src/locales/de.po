@@ -5852,6 +5852,7 @@ msgstr "Neue Instanz"
 
 #: ../data-browser/src/chunks/AI/AIChatMessageParts/MessageToolPart.tsx
 #: ../data-browser/src/chunks/AI/AIChatMessageParts/MessageToolPart.tsx
+#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewArticleDialog.tsx
 msgid "Creating"
 msgstr "Wird erstellt"
 
