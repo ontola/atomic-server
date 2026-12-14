@@ -14753,38 +14753,6 @@ msgid "Opening Sync…"
 msgstr "Sync wird geöffnet…"
 
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
-msgid "GitLab"
-msgstr "GitLab"
-
-#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
-msgid "Todoist"
-msgstr "Todoist"
-
-#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
-msgid "Spotify"
-msgstr "Spotify"
-
-#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
-msgid "Airtable"
-msgstr "Airtable"
-
-#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
-msgid "Discord"
-msgstr "Discord"
-
-#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
-msgid "Notion"
-msgstr "Notion"
-
-#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
-msgid "Moneybird"
-msgstr "Moneybird"
-
-#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
-msgid "Clockify"
-msgstr "Clockify"
-
-#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 msgid "Loading integration proxy catalog…"
 msgstr "Katalog des Integrationsproxys wird geladen …"
 
@@ -15018,3 +14986,7 @@ msgstr "Ein verbundenes Konto, über das entfernte Sammlungsinstanzen gefunden w
 #: ../data-browser/src/chunks/PluginRuns/useSyncableFilters.ts
 msgid "This saved filter is unavailable or no longer belongs to this collection."
 msgstr "Dieser gespeicherte Filter ist nicht verfügbar oder gehört nicht mehr zu dieser Sammlung."
+
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+msgid "OpenAPI document"
+msgstr "OpenAPI-Dokument"
