@@ -8,6 +8,7 @@ import {
   UseCollectionResult,
   useCurrentAgent,
   useResource,
+  useResources,
   useStore,
   useSubject,
 } from '@tomic/react';
@@ -38,6 +39,11 @@ type UseTableDataResult = {
   /** The constraints on computed values, shared with the totals query so the
    *  numbers describe the same rows. */
   queryExpressionFilters: ExpressionFilter[];
+  /**
+   * The row class, its columns or a view tab's own resource is still loading.
+   * Until then the grid has no columns and the tabs have no names.
+   */
+  schemaLoading: boolean;
 } & UseCollectionResult &
   UseTableViewResult &
   ReturnType<typeof useTableColumns>;
@@ -87,6 +93,20 @@ export function useTableData(
       viewEndProp,
     ],
   );
+  // The tabs read each view's name and kind off its own resource.
+  const schemaKey = [classSubject ?? '', ...tableView.views].join('\n');
+  const schemaSubjects = useMemo(
+    () => schemaKey.split('\n').filter(Boolean),
+    [schemaKey],
+  );
+  const schema = useResources(schemaSubjects);
+  const schemaLoading =
+    columnState.columnsLoading ||
+    [...schema.values()].some(
+      // A read that failed is done: show the table rather than wait.
+      schemaResource => schemaResource.loading && !schemaResource.error,
+    );
+
   const [agent] = useCurrentAgent();
   const predicates = compileViewPredicates(
     classSubject,
@@ -143,6 +163,7 @@ export function useTableData(
     unresolvedAggregates,
     queryFilters: queryFilter.filters,
     queryExpressionFilters: predicates.expressionFilters,
+    schemaLoading,
     collection,
     ready: !!queryValue && ready,
     invalidateCollection,
