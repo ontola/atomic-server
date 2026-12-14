@@ -60,7 +60,9 @@ export const MentionList = forwardRef<MentionListRef, MentionListProps>(
     }));
 
     return (
-      <DropdownMenu>
+      // Choosing a category replaces its button. Keep the editor focused so
+      // the next keystrokes filter that category.
+      <DropdownMenu onMouseDown={event => event.preventDefault()}>
         {items.length ? (
           items.map((item, index) => {
             const commonProps = {

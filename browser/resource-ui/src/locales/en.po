@@ -11523,10 +11523,6 @@ msgid "New changes stay on this device until there is room. Free up space or mov
 msgstr "New changes stay on this device until there is room. Free up space or move to a bigger plan, and they will sync."
 
 #: ../data-browser/src/helpers/syncProblem.ts
-msgid "Your account has no write access there. Your changes stay on this device. Ask the owner to give you access."
-msgstr "Your account has no write access there. Your changes stay on this device. Ask the owner to give you access."
-
-#: ../data-browser/src/helpers/syncProblem.ts
 msgid "This is a problem on our side, not something you did. Your changes are safe on this device and will sync once it is fixed."
 msgstr "This is a problem on our side, not something you did. Your changes are safe on this device and will sync once it is fixed."
 
@@ -14707,3 +14703,15 @@ msgstr "Nothing assigned to you. Assign yourself to a row, a document or a messa
 #: src/components/forms/ValueForm/AssignMeButton.tsx
 msgid "<0/> Assign me"
 msgstr "<0/> Assign me"
+
+#: ../data-browser/src/components/SyncProblemBanner.tsx
+msgid "Signed-in identity: <0/>"
+msgstr "Signed-in identity: <0/>"
+
+#: ../data-browser/src/components/SyncProblemBanner.tsx
+msgid "Review or switch identity"
+msgstr "Review or switch identity"
+
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "Your changes stay on this device under the identity that signed them. Ask the drive owner to grant that identity write access, then try again."
+msgstr "Your changes stay on this device under the identity that signed them. Ask the drive owner to grant that identity write access, then try again."
