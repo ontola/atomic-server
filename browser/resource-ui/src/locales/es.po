@@ -10660,7 +10660,6 @@ msgid "Change history"
 msgstr "Historial de cambios"
 
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
-#: ../data-browser/src/components/Vault/VaultStorage.tsx
 msgid "Snapshots"
 msgstr "Instantáneas"
 
@@ -11918,7 +11917,6 @@ msgid "Discard history"
 msgstr "Descartar historial"
 
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
-#: ../data-browser/src/components/Vault/VaultStorage.tsx
 msgid "This cannot be undone."
 msgstr "Esto no se puede deshacer."
 
@@ -12159,7 +12157,6 @@ msgstr "{0} archivo"
 msgid "{0} files"
 msgstr "{0} archivos"
 
-#: ../data-browser/src/components/Vault/VaultStorage.tsx
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
 msgid "Always kept"
 msgstr "Siempre se conserva"
@@ -12479,31 +12476,6 @@ msgstr "Ollama se ejecuta en tu propio ordenador. El navegador te preguntará si
 #: ../data-browser/src/components/AI/ProviderStatus.tsx
 msgid "Waiting for permission"
 msgstr "Esperando permiso"
-
-#: ../data-browser/src/components/Vault/VaultStorage.tsx
-msgid "Delete"
-msgstr "Eliminar"
-
-#: ../data-browser/src/components/Vault/VaultStorage.tsx
-msgid "Older snapshots are removed automatically."
-msgstr "Las instantáneas antiguas se eliminan automáticamente."
-
-#. 0: formatBytes(deleteSnapshot.bytes)
-#: ../data-browser/src/components/Vault/VaultStorage.tsx
-msgid "This snapshot uses {0}. The newest snapshot and your workspace are not touched."
-msgstr "Esta instantánea usa {0}. La instantánea más reciente y tu espacio de trabajo no se modifican."
-
-#: ../data-browser/src/components/Vault/VaultStorage.tsx
-msgid "Delete this snapshot?"
-msgstr "¿Eliminar esta instantánea?"
-
-#: ../data-browser/src/components/Vault/VaultStorage.tsx
-msgid "Delete snapshot"
-msgstr "Eliminar instantánea"
-
-#: ../data-browser/src/components/Vault/VaultStorage.tsx
-msgid "Could not delete the snapshot."
-msgstr "No se ha podido eliminar la instantánea."
 
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
 msgid "The next backup from that browser or app adds them"
@@ -14719,3 +14691,17 @@ msgstr "No tienes nada asignado. Asígnate una fila, un documento o un mensaje (
 #: src/components/forms/ValueForm/AssignMeButton.tsx
 msgid "<0/> Assign me"
 msgstr "<0/> Asignarme"
+#. 0: latestDate
+#: ../data-browser/src/components/Vault/VaultStorage.tsx
+msgid ", latest {0}"
+msgstr ", el último {0}"
+
+#. 0: s.count
+#: ../data-browser/src/components/Vault/VaultStorage.tsx
+msgid "{0} snapshot"
+msgstr "{0} instantánea"
+
+#. 0: s.count
+#: ../data-browser/src/components/Vault/VaultStorage.tsx
+msgid "{0} snapshots"
+msgstr "{0} instantáneas"

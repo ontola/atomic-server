@@ -10663,7 +10663,6 @@ msgid "Change history"
 msgstr "Riwayat perubahan"
 
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
-#: ../data-browser/src/components/Vault/VaultStorage.tsx
 msgid "Snapshots"
 msgstr "Snapshot"
 
@@ -11921,7 +11920,6 @@ msgid "Discard history"
 msgstr "Buang riwayat"
 
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
-#: ../data-browser/src/components/Vault/VaultStorage.tsx
 msgid "This cannot be undone."
 msgstr "Ini tidak dapat diurungkan."
 
@@ -12162,7 +12160,6 @@ msgstr "{0} file"
 msgid "{0} files"
 msgstr "{0} file"
 
-#: ../data-browser/src/components/Vault/VaultStorage.tsx
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
 msgid "Always kept"
 msgstr "Selalu disimpan"
@@ -12482,31 +12479,6 @@ msgstr "Ollama berjalan di komputer Anda sendiri. Browser akan menanyakan apakah
 #: ../data-browser/src/components/AI/ProviderStatus.tsx
 msgid "Waiting for permission"
 msgstr "Menunggu izin"
-
-#: ../data-browser/src/components/Vault/VaultStorage.tsx
-msgid "Delete"
-msgstr "Hapus"
-
-#: ../data-browser/src/components/Vault/VaultStorage.tsx
-msgid "Older snapshots are removed automatically."
-msgstr "Snapshot lama dihapus secara otomatis."
-
-#. 0: formatBytes(deleteSnapshot.bytes)
-#: ../data-browser/src/components/Vault/VaultStorage.tsx
-msgid "This snapshot uses {0}. The newest snapshot and your workspace are not touched."
-msgstr "Snapshot ini menggunakan {0}. Snapshot terbaru dan ruang kerja Anda tidak disentuh."
-
-#: ../data-browser/src/components/Vault/VaultStorage.tsx
-msgid "Delete this snapshot?"
-msgstr "Hapus snapshot ini?"
-
-#: ../data-browser/src/components/Vault/VaultStorage.tsx
-msgid "Delete snapshot"
-msgstr "Hapus snapshot"
-
-#: ../data-browser/src/components/Vault/VaultStorage.tsx
-msgid "Could not delete the snapshot."
-msgstr "Tidak dapat menghapus snapshot."
 
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
 msgid "The next backup from that browser or app adds them"
@@ -14714,3 +14686,17 @@ msgstr "Tidak ada yang ditugaskan kepada Anda. Tugaskan diri Anda ke baris, doku
 #: src/components/forms/ValueForm/AssignMeButton.tsx
 msgid "<0/> Assign me"
 msgstr "<0/> Tugaskan ke saya"
+#. 0: latestDate
+#: ../data-browser/src/components/Vault/VaultStorage.tsx
+msgid ", latest {0}"
+msgstr ", terbaru {0}"
+
+#. 0: s.count
+#: ../data-browser/src/components/Vault/VaultStorage.tsx
+msgid "{0} snapshot"
+msgstr "{0} snapshot"
+
+#. 0: s.count
+#: ../data-browser/src/components/Vault/VaultStorage.tsx
+msgid "{0} snapshots"
+msgstr "{0} snapshot"

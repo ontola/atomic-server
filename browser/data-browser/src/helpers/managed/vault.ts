@@ -414,6 +414,11 @@ export type VaultCapableDb = Partial<VaultBlobDb> & {
     /** Checkpoints only; published verbatim to the control plane. */
     coverage: Record<string, number>;
     /**
+     * Checkpoints only: earlier checkpoint numbers this one provably contains.
+     * Published with the coverage; the control plane deletes them.
+     */
+    contains?: number[];
+    /**
      * The parts of an object too large for one, in order. Fetch each with
      * `vaultExportPart`; every part is stored before the head.
      */
@@ -456,6 +461,8 @@ export type VaultCapableDb = Partial<VaultBlobDb> & {
     objectKeys?: string[],
     /** The highest `checkpoint_n` in `GET /state`; read while nothing is listed. */
     publishedCheckpoint?: number,
+    /** `GET /state`'s `unsuperseded_checkpoints`: older ones to catch up on. */
+    unsupersededCheckpoints?: number[],
   ): Promise<{ behind: boolean; objects: string[]; anchor?: string | null }>;
   /** Marks a sealed segment as durably stored. See `backupDrive`. */
   vaultCommitSegment(
@@ -1030,6 +1037,13 @@ export type VaultDriveState = {
    * plane that takes no parts: then nothing is written in parts.
    */
   max_object_parts?: number;
+  /**
+   * Older checkpoints the control plane keeps because the newest neither
+   * contains nor covers them. A pull with nothing else to fetch applies one
+   * this device does not hold, so its next checkpoint contains it and the
+   * control plane can remove it. Absent on a control plane that predates it.
+   */
+  unsuperseded_checkpoints?: number[];
 };
 
 /**
@@ -1104,7 +1118,7 @@ export type VaultUsage = {
   snapshots?: VaultSnapshotUsage[];
 };
 
-/** One stored snapshot. The latest is never deletable. */
+/** One stored snapshot. Older ones are removed automatically. */
 export type VaultSnapshotUsage = {
   id: string;
   created_at: number;
@@ -1164,17 +1178,6 @@ export async function freeUpVaultStorage(
       method: 'POST',
       body: JSON.stringify({ include_undo_window: includeUndoWindow }),
     },
-  );
-}
-
-/** Delete one older snapshot. The control plane refuses the latest. */
-export async function deleteVaultSnapshot(
-  drivePseudonym: string,
-  snapshotId: string,
-): Promise<VaultFreeUpResult> {
-  return storageApi<VaultFreeUpResult>(
-    `/cloud-vault/${drivePseudonym}/snapshots/${encodeURIComponent(snapshotId)}/delete`,
-    { method: 'POST' },
   );
 }
 
@@ -1538,6 +1541,7 @@ async function backupSegment({
           body: JSON.stringify({
             checkpoint_n: checkpointN,
             coverage: sealedPack.coverage,
+            contains: sealedPack.contains ?? [],
             checkpoint_object_id: upload.object_id,
           }),
         });
@@ -2904,12 +2908,14 @@ async function pullDriveLocked({
   signal?.throwIfAborted();
 
   const published = nextCheckpointFor(state) - 1;
+  const unsuperseded = state.unsuperseded_checkpoints ?? [];
   const idle = await db.vaultPullPlan(
     drivePseudonym,
     devicePubkey,
     state.lanes,
     [],
     published,
+    unsuperseded,
   );
 
   const pullId = JSON.stringify([drivePseudonym, devicePubkey]);
@@ -3047,6 +3053,7 @@ async function pullDriveLocked({
       state.lanes,
       keys,
       published,
+      unsuperseded,
     );
     const wanted = plan.objects.join('\n');
 
