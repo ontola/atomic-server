@@ -316,7 +316,7 @@ msgid "Ollama"
 msgstr "Ollama"
 
 #: ../data-browser/src/chunks/AI/AISetupPanel.tsx
-#: ../data-browser/src/components/AI/LocalNetworkNotice.tsx
+#: ../data-browser/src/components/LocalNetworkNotice.tsx
 #: ../data-browser/src/components/UnlockBackupForm.tsx
 msgid "Continue"
 msgstr "Lanjutkan"
@@ -9855,6 +9855,7 @@ msgid "You missed {0} messages while you were away"
 msgstr "Anda melewatkan {0} pesan saat tidak di sini"
 
 #: ../data-browser/src/components/CloudVaultWatcher.tsx
+#: ../data-browser/src/components/LocalNetworkNotice.tsx
 #: ../data-browser/src/components/Notifications/MessageNotifier.tsx
 #: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
 msgid "Not now"
@@ -12474,7 +12475,7 @@ msgstr "Drive ini berada di Cloud Server (dikelola oleh {0}). Hanya akun tersebu
 msgid "This drive is on Cloud Server (managed by another account). Only that account can change the plan or the web address."
 msgstr "Drive ini berada di Cloud Server (dikelola oleh akun lain). Hanya akun tersebut yang dapat mengubah paket atau alamat web."
 
-#: ../data-browser/src/components/AI/LocalNetworkNotice.tsx
+#: ../data-browser/src/components/LocalNetworkNotice.tsx
 msgid "Ollama runs on your own computer. Your browser will ask whether this site may access other apps and services on this device. That is only used to talk to Ollama; nothing else on your network is scanned."
 msgstr "Ollama berjalan di komputer Anda sendiri. Browser akan menanyakan apakah situs ini boleh mengakses aplikasi dan layanan lain di perangkat ini. Akses itu hanya digunakan untuk berkomunikasi dengan Ollama; tidak ada hal lain di jaringan Anda yang dipindai."
 
@@ -14625,3 +14626,16 @@ msgstr "Pertahankan"
 #: ../data-browser/src/components/NavBar.tsx
 msgid "Saved"
 msgstr "Tersimpan"
+
+#: ../data-browser/src/components/LocalNetworkNotice.tsx
+msgid "Allow access"
+msgstr "Izinkan akses"
+
+#: ../data-browser/src/components/LocalNetworkNotice.tsx
+msgid "Allow access to your local network?"
+msgstr "Izinkan akses ke jaringan lokal Anda?"
+
+#. 0: hosts
+#: ../data-browser/src/components/LocalNetworkNotice.tsx
+msgid "Something here lives on a server on your own computer or home network. To show it, your browser will ask whether this site may access other apps and services on this device. Only {0} will be contacted; nothing else on your network is scanned."
+msgstr "Sesuatu di sini berada di server pada komputer Anda sendiri atau jaringan rumah Anda. Untuk menampilkannya, browser Anda akan bertanya apakah situs ini boleh mengakses aplikasi dan layanan lain di perangkat ini. Hanya {0} yang akan dihubungi; tidak ada hal lain di jaringan Anda yang dipindai."

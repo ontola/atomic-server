@@ -2,6 +2,7 @@ import {
   forms,
   Resource,
   server,
+  useFileObjectUrl,
   useResource,
   useString,
   useTitle,
@@ -301,9 +302,12 @@ function PictureOption({ subject }: { subject: string }): JSX.Element {
     | string
     | undefined;
   const file = useResource(fileSubject);
-  const url = fileSubject
-    ? (file.get(server.properties.downloadUrl) as string | undefined)
-    : undefined;
+  const url = useFileObjectUrl(
+    file,
+    fileSubject
+      ? (file.get(server.properties.downloadUrl) as string | undefined)
+      : undefined,
+  );
 
   return (
     <PictureCard>
