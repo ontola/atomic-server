@@ -14621,3 +14621,13 @@ msgstr "Algo de aquí está en un servidor de tu propio ordenador o de tu red do
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
 msgid ", latest {0}"
 msgstr ", el último {0}"
+
+#. 0: s.count
+#: ../data-browser/src/components/Vault/VaultStorage.tsx
+msgid "{0} snapshot"
+msgstr "{0} instantánea"
+
+#. 0: s.count
+#: ../data-browser/src/components/Vault/VaultStorage.tsx
+msgid "{0} snapshots"
+msgstr "{0} instantáneas"

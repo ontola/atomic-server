@@ -1573,7 +1573,7 @@ describe('scheduling', () => {
         limitBytes: VAULT_MAX_OBJECT_BYTES,
       });
       // A sentence a person can read, with both sizes.
-      expect(error.message).toContain('64 MB');
+      expect(error.message).toContain('64\u00a0MB');
       expect(calls.map(c => c.url.split('/').pop())).toEqual(['state']);
       expect(db.vaultCommitSegment).not.toHaveBeenCalled();
       expect(getVaultBackupProblem('did:ad:drive')).toEqual({
@@ -2662,7 +2662,7 @@ describe('an object in parts', () => {
       limitBytes: VAULT_MAX_OBJECT_PARTS * VAULT_PART_BYTES,
     });
     expect(VAULT_MAX_OBJECT_PARTS * VAULT_PART_BYTES).toBe(256 * 1024 * 1024);
-    expect(error.message).toContain('at most 256 MB');
+    expect(error.message).toContain('at most 256\u00a0MB');
     expect(calls).toHaveLength(0);
     expect(db.vaultCommitSegment).not.toHaveBeenCalled();
   });
@@ -2687,7 +2687,7 @@ describe('an object in parts', () => {
 
     expect(error).toBeInstanceOf(VaultObjectTooLargeError);
     expect(error).toMatchObject({ limitBytes: 4 * VAULT_PART_BYTES });
-    expect(error.message).toContain('at most 128 MB');
+    expect(error.message).toContain('at most 128\u00a0MB');
   });
 
   it('knows the limits with and without parts', () => {

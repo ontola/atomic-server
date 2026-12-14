@@ -14627,3 +14627,13 @@ msgstr "Iets hier staat op een server op je eigen computer of thuisnetwerk. Om h
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
 msgid ", latest {0}"
 msgstr ", laatste {0}"
+
+#. 0: s.count
+#: ../data-browser/src/components/Vault/VaultStorage.tsx
+msgid "{0} snapshot"
+msgstr "{0} momentopname"
+
+#. 0: s.count
+#: ../data-browser/src/components/Vault/VaultStorage.tsx
+msgid "{0} snapshots"
+msgstr "{0} momentopnamen"

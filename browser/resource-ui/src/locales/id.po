@@ -14616,3 +14616,13 @@ msgstr "Sesuatu di sini berada di server pada komputer Anda sendiri atau jaringa
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
 msgid ", latest {0}"
 msgstr ", terbaru {0}"
+
+#. 0: s.count
+#: ../data-browser/src/components/Vault/VaultStorage.tsx
+msgid "{0} snapshot"
+msgstr "{0} snapshot"
+
+#. 0: s.count
+#: ../data-browser/src/components/Vault/VaultStorage.tsx
+msgid "{0} snapshots"
+msgstr "{0} snapshot"

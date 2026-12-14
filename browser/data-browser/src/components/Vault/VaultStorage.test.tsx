@@ -95,7 +95,7 @@ it('asks before discarding history and states the space gained', async () => {
   fireEvent.click(await screen.findByTestId('vault-discard-history'));
 
   expect((await screen.findByTestId('vault-discard-warning')).textContent).toBe(
-    'The backup will keep only its newest snapshot, and about 1.4 MB will be freed.',
+    'The backup will keep only its newest snapshot, and about 1.4\u00a0MB will be freed.',
   );
   expect(onCompact).not.toHaveBeenCalled();
 
@@ -170,21 +170,21 @@ it('shows a bar and a legend with counts and sizes', async () => {
   show();
 
   expect((await screen.findByTestId('vault-storage-total')).textContent).toBe(
-    '117 MB of 10 GB used',
+    '117\u00a0MB of 10\u00a0GB used',
   );
   // Chunks of a snapshot's image add to its size, not to the count.
   expect(screen.getByTestId('vault-storage-snapshots').textContent).toContain(
-    'Snapshots · 2 · 21 MB',
+    'Snapshots · 2 snapshots · 21\u00a0MB',
   );
   expect(screen.getByTestId('vault-storage-history').textContent).toContain(
-    'Change history · 148 packs · 97 MB',
+    'Change history · 148 packs · 97\u00a0MB',
   );
   expect(screen.getByTestId('vault-storage-other').textContent).toContain(
-    '1.0 MB',
+    '1.0\u00a0MB',
   );
   expect(
     screen.getByTestId('vault-storage-bar').getAttribute('aria-label'),
-  ).toContain('Snapshots: 21 MB');
+  ).toContain('Snapshots: 21\u00a0MB');
   expect(screen.queryByTestId('vault-storage-files')).toBeNull();
 });
 
@@ -196,10 +196,10 @@ it('explains what remains of the history when the server says', async () => {
 
   expect(explain.textContent).toContain('Latest changes');
   expect(screen.getByTestId('vault-history-uncovered').textContent).toContain(
-    '80 MB',
+    '80\u00a0MB',
   );
   expect(screen.getByTestId('vault-history-undo').textContent).toContain(
-    '11 MB',
+    '11\u00a0MB',
   );
   // Nothing can be freed, so that row stays out.
   expect(screen.queryByTestId('vault-history-freeable')).toBeNull();
@@ -261,16 +261,35 @@ it('shows snapshots as one line with the date of the latest', async () => {
   show();
 
   const line = await screen.findByTestId('vault-storage-snapshots');
-  const latest = new Date(1_700_000_000 * 1000).toLocaleDateString(undefined, {
+  const latest = new Date(1_700_000_000 * 1000).toLocaleDateString('en', {
     dateStyle: 'medium',
   });
-  expect(line.textContent).toContain('Snapshots · 2 · 21 MB');
+  expect(line.textContent).toContain('Snapshots · 2 snapshots · 21\u00a0MB');
   expect(screen.getByTestId('vault-snapshots-latest').textContent).toBe(
     `, latest ${latest}`,
   );
   // No list of snapshots to delete one by one: older ones go by themselves.
   expect(screen.queryByText('Delete')).toBeNull();
   expect(screen.queryByText('Always kept')).toBeNull();
+});
+
+it('says today for a snapshot taken today, and counts one snapshot', async () => {
+  const now = Math.floor(Date.now() / 1000);
+  usageMock.mockResolvedValue(
+    rich({
+      by_kind: [{ kind: 'checkpoint', objects: 1, bytes: 6 * MB }],
+      snapshots: [
+        { id: 'new', created_at: now, bytes: 6 * MB, is_latest: true },
+      ],
+    }),
+  );
+  show();
+
+  const line = await screen.findByTestId('vault-storage-snapshots');
+  expect(line.textContent).toContain('Snapshots · 1 snapshot · 6.0\u00a0MB');
+  expect(screen.getByTestId('vault-snapshots-latest').textContent).toBe(
+    ', latest today',
+  );
 });
 
 it('leaves the date out on a server that does not list snapshots', async () => {

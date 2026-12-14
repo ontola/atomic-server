@@ -1,3 +1,4 @@
+import { getAppLocale } from '../appLocale.js';
 import { buildFormatters } from './formatters.js';
 
 const formatter = new Intl.RelativeTimeFormat('en', {
@@ -101,4 +102,33 @@ export function toShortRelativeTime(date: Date, now = Date.now()): string {
   }
 
   return shortFormatter.format(-value, unit);
+}
+
+const sameDay = (a: Date, b: Date) =>
+  a.getFullYear() === b.getFullYear() &&
+  a.getMonth() === b.getMonth() &&
+  a.getDate() === b.getDate();
+
+/**
+ * A calendar day as people say it, in the app's interface language: "today"
+ * or "yesterday" ("vandaag", "gisteren"), otherwise the date ("14 Dec 2026").
+ */
+export function toDayOrDate(date: Date, now = new Date()): string {
+  const locale = getAppLocale();
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  const offset = sameDay(date, now) ? 0 : sameDay(date, yesterday) ? -1 : null;
+
+  try {
+    if (offset !== null) {
+      return new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }).format(
+        offset,
+        'day',
+      );
+    }
+
+    return date.toLocaleDateString(locale, { dateStyle: 'medium' });
+  } catch {
+    return date.toLocaleDateString(undefined, { dateStyle: 'medium' });
+  }
 }

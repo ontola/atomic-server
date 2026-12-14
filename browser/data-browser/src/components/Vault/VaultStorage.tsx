@@ -3,6 +3,7 @@ import { styled } from 'styled-components';
 import { Button } from '@tomic/ui/components/Button';
 import { CARD_SUB_FONT } from '../cardSurface';
 import { formatBytes } from '../../helpers/formatBytes';
+import { toDayOrDate } from '../../helpers/dates/relativeDate';
 import {
   Dialog,
   DialogActions,
@@ -153,10 +154,7 @@ export function VaultStorage({
   // Newest first, so the first is the latest.
   const latestSnapshot = usage?.snapshots?.[0];
   const latestDate =
-    latestSnapshot &&
-    new Date(latestSnapshot.created_at * 1000).toLocaleDateString(undefined, {
-      dateStyle: 'medium',
-    });
+    latestSnapshot && toDayOrDate(new Date(latestSnapshot.created_at * 1000));
 
   return (
     <Dialog {...dialogProps} labelledBy={titleId} width='34rem'>
@@ -442,6 +440,10 @@ function countText(s: Segment): React.ReactNode {
 
   if (s.id === 'files') {
     return s.count === 1 ? <>{s.count} file</> : <>{s.count} files</>;
+  }
+
+  if (s.id === 'snapshots') {
+    return s.count === 1 ? <>{s.count} snapshot</> : <>{s.count} snapshots</>;
   }
 
   return s.count;
