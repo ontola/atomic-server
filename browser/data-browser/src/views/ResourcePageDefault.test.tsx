@@ -29,11 +29,18 @@ vi.mock('../components/CommitDetail', () => ({ CommitDetail: () => null }));
 vi.mock('@tomic/resource-ui/components/EditableTitle', () => ({
   EditableTitle: () => <h1>Stored resource</h1>,
 }));
-vi.mock('@tomic/resource-ui/components/ResourceDecorations', () => ({
-  ResourceCoverImage: () => null,
-}));
-vi.mock('@tomic/resource-ui/components/forms/ValueForm/ValueForm', () => ({
-  ValueForm: () => null,
+vi.mock('@tomic/resource-ui/components/ResourceDecorations', async () => {
+  const { styled } = await import('styled-components');
+
+  return {
+    AffordanceRow: styled.div``,
+    IconPickerDialog: () => null,
+    ResourceCoverImage: () => null,
+    TitleDecorationAffordances: () => null,
+  };
+});
+vi.mock('@tomic/resource-ui/hooks/useInlineTitleAffordances', () => ({
+  useInlineTitleAffordances: () => false,
 }));
 vi.mock('../hooks/useNavigateWithTransition', () => ({
   useNavigateWithTransition: () => vi.fn(),
