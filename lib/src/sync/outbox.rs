@@ -280,6 +280,12 @@ impl Outbox {
         self.db.normalize_subject(&subject.into()).pure_id()
     }
 
+    /// Simulate an acknowledgement in a single-writer host test.
+    #[cfg(test)]
+    pub(crate) fn simulate_delivery(&self, subject: &str) -> AtomicResult<()> {
+        self.clear(subject)
+    }
+
     /// Callers serialize removal with local writes to this subject.
     fn clear(&self, subject: &str) -> AtomicResult<()> {
         let key = self.key(subject)?;

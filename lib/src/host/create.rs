@@ -151,7 +151,7 @@ mod tests {
                 .await
                 .unwrap();
         // Simulate delivery so the edit must queue the subject again.
-        d.node.outbox().clear(&subject).unwrap();
+        d.node.outbox().simulate_delivery(&subject).unwrap();
         let id = subject.as_str().into();
         let mut doc = d.store.get_resource(&id).await.unwrap();
         doc.set_unsafe(urls::NAME.into(), Value::String("Edited".into()))
