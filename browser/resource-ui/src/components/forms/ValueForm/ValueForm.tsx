@@ -13,6 +13,7 @@ import {
 import ValueComp from '../../ValueComp.js';
 import { useSettings } from '../../../ResourceUIHost.js';
 import { ValueFormEdit } from './ValueFormEdit.js';
+import { AssignMeButton } from './AssignMeButton.js';
 import { useAIChanges } from '../../AIChangesContext.js';
 import {
   ChangeSwitcher,
@@ -82,12 +83,23 @@ export function ValueForm({
   const hasAgent = agent !== undefined;
 
   const shouldShowEditButton = hasAgent && canWrite && !property.isDynamic;
+  const assignMe = shouldShowEditButton && (
+    <AssignMeButton
+      resource={resource}
+      property={property}
+      me={agent?.subject}
+    />
+  );
 
   if (!property && !datatype) {
     return <span title={`loading ${propertyURL}...`}>...</span>;
   }
 
-  if (value === undefined && !editMode) {
+  // An emptied list reads the same as an unset one.
+  const isEmpty =
+    value === undefined || (Array.isArray(value) && value.length === 0);
+
+  if (isEmpty && !editMode) {
     // An unset value: for writers, show a click-to-edit placeholder that fills
     // the cell (so empty recommended properties are fillable, not just blank);
     // for everyone else there's nothing to show.
@@ -96,13 +108,16 @@ export function ValueForm({
     }
 
     return (
-      <EmptyValue
-        type='button'
-        title='Click to add a value'
-        onClick={() => handleEditModeChange(true)}
-      >
-        Click to set {property.shortname}
-      </EmptyValue>
+      <EmptyRow>
+        <EmptyValue
+          type='button'
+          title='Click to add a value'
+          onClick={() => handleEditModeChange(true)}
+        >
+          Click to set {property.shortname}
+        </EmptyValue>
+        {assignMe}
+      </EmptyRow>
     );
   }
 
@@ -143,6 +158,7 @@ export function ValueForm({
             />
           )}
         </ValueSlot>
+        {assignMe}
         {shouldShowEditButton && (
           <EditButton
             type='button'
@@ -226,9 +242,18 @@ const ValueFormWrapper = styled.div<{ $editable: boolean }>`
     `}
 `;
 
+const EmptyRow = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+`;
+
 const EmptyValue = styled.button`
   appearance: none;
   display: block;
+  flex: 1;
+  min-width: 0;
   width: 100%;
   text-align: left;
   padding: 0.1rem 0.4rem;

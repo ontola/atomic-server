@@ -1,6 +1,6 @@
 {
   "name": "@tomic/react",
-  "version": "0.41.4",
+  "version": "0.41.5",
   "author": "Joep Meindertsma",
   "description": "Atomic Sync is a local-first data layer for apps: storage, identity, permissions and sync in one library. These are the React hooks.",
   "keywords": [

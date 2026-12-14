@@ -8,6 +8,7 @@ import { styled } from 'styled-components';
 import { OnboardingFeedback } from './OnboardingFeedback';
 import { SideBar } from './SideBar';
 import { ShareDialogHost } from './Share/ShareDialogHost';
+import { AssignDialogHost } from './Assign/AssignDialogHost';
 import { SaveWorkDialogHost } from './SaveWork/SaveWorkDialog';
 import { CalculatedPageHeight } from '@tomic/ui/globalCssVars';
 import { AISidebarContextProvider } from './AI/AISidebarContext';
@@ -148,6 +149,7 @@ export function NavWrapper({ children }: NavWrapperProps): JSX.Element {
              * because its items need the AI-sidebar and dialog contexts. */}
             {!launcher && <LauncherRunListener />}
             <ShareDialogHost />
+            <AssignDialogHost />
             <SaveWorkDialogHost />
           </AppSetupProvider>
         </AppVerifierProvider>

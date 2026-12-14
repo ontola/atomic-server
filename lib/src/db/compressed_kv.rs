@@ -261,6 +261,31 @@ impl CompressedKv {
         }
     }
 
+    fn encode_batch<'a>(&self, operations: &'a [Operation]) -> std::borrow::Cow<'a, [Operation]> {
+        if !operations.iter().any(|op| {
+            op.tree == Tree::LoroSnapshots || (is_compressed_tree(op.tree) && op.val.is_some())
+        }) {
+            return std::borrow::Cow::Borrowed(operations);
+        }
+        let mut encoded = Vec::with_capacity(operations.len());
+        for op in operations {
+            let val = match (&op.val, is_compressed_tree(op.tree)) {
+                (Some(val), true) => Some(self.encoded(op.tree, &op.key, val, operations)),
+                (val, _) => val.clone(),
+            };
+            encoded.push(Operation {
+                tree: op.tree,
+                method: op.method.clone(),
+                key: op.key.clone(),
+                val,
+            });
+            if op.tree == Tree::LoroSnapshots {
+                encoded.push(version_vector_op(&op.key, op.val.as_deref()));
+            }
+        }
+        std::borrow::Cow::Owned(encoded)
+    }
+
     /// Log a finished write (or buffer it while batching).
     fn wrote(&self, subjects: Vec<String>) {
         if subjects.is_empty() {
@@ -477,31 +502,24 @@ impl KvStore for CompressedKv {
     }
 
     fn apply_batch(&self, operations: &[Operation]) -> AtomicResult<()> {
-        if !operations.iter().any(|op| {
-            op.tree == Tree::LoroSnapshots || (is_compressed_tree(op.tree) && op.val.is_some())
-        }) {
-            self.inner.apply_batch(operations)?;
-            self.wrote(logged_ops(operations));
-            return Ok(());
-        }
-        let mut encoded = Vec::with_capacity(operations.len());
-        for op in operations {
-            let val = match (&op.val, is_compressed_tree(op.tree)) {
-                (Some(val), true) => Some(self.encoded(op.tree, &op.key, val, operations)),
-                (val, _) => val.clone(),
-            };
-            encoded.push(Operation {
-                tree: op.tree,
-                method: op.method.clone(),
-                key: op.key.clone(),
-                val,
-            });
-            if op.tree == Tree::LoroSnapshots {
-                encoded.push(version_vector_op(&op.key, op.val.as_deref()));
-            }
-        }
-        self.inner.apply_batch(&encoded)?;
+        self.inner.apply_batch(&self.encode_batch(operations))?;
         self.wrote(logged_ops(operations));
+        Ok(())
+    }
+
+    fn apply_durable_batch(&self, operations: &[Operation]) -> AtomicResult<()> {
+        // Keep begin_batch from putting a local save in a bulk writer's
+        // buffer between this check and the durable commit.
+        let batch = self
+            .batched
+            .lock()
+            .map_err(|_| "bulk write lock poisoned")?;
+        if batch.is_some() {
+            return Err("cannot commit a durable write during a buffered batch".into());
+        }
+        self.inner
+            .apply_durable_batch(&self.encode_batch(operations))?;
+        self.log.record(logged_ops(operations));
         Ok(())
     }
 
