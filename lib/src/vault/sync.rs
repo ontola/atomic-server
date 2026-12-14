@@ -144,7 +144,9 @@ impl LaneState {
     /// What a checkpoint numbered `n` written now provably contains: the held
     /// checkpoints below it. [`Self::applied_checkpoint`] counts too, so a
     /// lane recorded before [`Self::held_checkpoints`] existed still declares
-    /// the newest one it holds.
+    /// the newest one it holds. That assumes older builds only raised
+    /// `applied_checkpoint` once a checkpoint had applied in full: the
+    /// control plane deletes what a checkpoint `contains` without waiting.
     fn contained_before(&self, n: u64) -> BTreeSet<u64> {
         let mut held = self.held_checkpoints.clone();
         held.insert(self.applied_checkpoint);
@@ -1735,14 +1737,20 @@ fn admit(store: &Db, ledger: &DeletionLedger, subject: &str, origin: &Origin) ->
         // An older checkpoint applied after everything this device holds goes
         // where a restore puts it: before all of it. So every deletion known
         // here is newer than it and wins, unless its writer had applied that
-        // deletion (then the entry is a re-creation's). It never replaces
-        // what is stored, which is newer than it.
+        // deletion (then the entry is a re-creation's, and it gets in, also
+        // over the tombstone: this checkpoint is credited as held, the next
+        // one names it in `contains`, the control plane deletes it, and a
+        // re-creation that lived only there would be gone). A tombstone with
+        // no deletion on record (made here and not uploaded yet, or applied
+        // from a checkpoint that did not name it) no writer can be shown to
+        // have seen, so it wins. It never replaces what is stored, which is
+        // newer than it.
         let saw_all = known.is_none_or(|deletions| {
             deletions
                 .iter()
                 .all(|(lane, at)| origin.saw(subject, lane, *at))
         });
-        return if tombstoned || !saw_all {
+        return if !saw_all || (tombstoned && known.is_none()) {
             Admit::Drop
         } else {
             Admit::Merge
@@ -1852,11 +1860,13 @@ async fn write_admitted(
     }
     // The stored resource now comes after every deletion the entry
     // names. A checkpoint states it outright. A late one comes before what
-    // is stored, so it says nothing about where that stands.
+    // is stored, so it says nothing about where that stands, unless nothing
+    // is stored: then its entry is a re-creation that saw every deletion on
+    // record ([`admit`]), and becomes what is stored.
     let deletions = if origin.seat.is_some() {
         Some(ledger.joined(&key, origin))
     } else if origin.late {
-        None
+        crate::sync::tombstones::is_tombstoned(store, &key).then(|| ledger.joined(&key, origin))
     } else {
         Some(
             origin

@@ -837,6 +837,78 @@ async fn old_checkpoints_without_contains_are_caught_up_one_per_pull() {
     assert_eq!(d.contents(&drive).await, b.contents(&drive).await);
 }
 
+/// A re-creation that lives only in an old checkpoint survives the catch-up
+/// of a device that made the deletion. That device holds the checkpoint once
+/// it applied it, its next checkpoint contains it, and the control plane then
+/// deletes it at once, so dropping the re-creation there would lose it for
+/// good. An entry written without knowing of the deletion stays out.
+#[tokio::test]
+async fn a_recreation_only_in_an_old_checkpoint_survives_the_catch_up() {
+    let vault = MemoryVaultStore::new();
+    let (a, b, c, drive, notes) = three_devices("vault_md_catch_up_recreate", &vault).await;
+    let state = |device: &Device| read_lane_state(&device.db, PSEUDONYM, &device.lane);
+    let recreated = Subject::from_raw(&notes[1], None);
+    let stale = Subject::from_raw(&notes[2], None);
+    let kept = b.db.get_resource(&recreated).await.unwrap();
+
+    // A deletes two notes and backs them up.
+    a.db.remove_resource(&recreated).await.unwrap();
+    a.db.remove_resource(&stale).await.unwrap();
+    assert_eq!(a.backup(&drive, &vault).await.unwrap().tombstones, 2);
+
+    // B pulls the deletions and makes one note again, in checkpoint 2 only.
+    assert_eq!(b.pull(&vault).await, 0);
+    b.db.add_resource_opts(&kept, false, true, true)
+        .await
+        .unwrap();
+    crate::sync::tombstones::clear_tombstone(&b.db, &notes[1]);
+    b.rename(&notes[1], "back on b").await;
+    let second = b.checkpoint(&drive, &vault).await;
+    assert_eq!(second.object_key, checkpoint_key(PSEUDONYM, 2));
+
+    // C never learned of the deletions and edits the other note, in
+    // checkpoint 3 only.
+    c.rename(&notes[2], "edited on c").await;
+    let third = c.checkpoint(&drive, &vault).await;
+    assert_eq!(third.object_key, checkpoint_key(PSEUDONYM, 3));
+
+    // A writes checkpoint 4 without reading either.
+    let fourth = a.checkpoint(&drive, &vault).await;
+    assert_eq!(fourth.object_key, checkpoint_key(PSEUDONYM, 4));
+    assert!(!fourth.contains.contains(&2) && !fourth.contains.contains(&3));
+
+    // A catches up, one checkpoint per pull, oldest first.
+    let unsuperseded = [2, 3];
+    for n in unsuperseded {
+        let seen = Metered::new(&vault);
+        assert_eq!(a.pull_catching_up(&seen, &unsuperseded).await.0, 0);
+        assert_eq!(seen.keys(), vec![checkpoint_key(PSEUDONYM, n)], "pass {n}");
+        assert!(state(&a).held_checkpoints.contains(&n));
+    }
+
+    // B's re-creation is back on A, with B's name; C's edit of the deleted
+    // note stays out, and so does C's copy of the note B made again.
+    assert!(a.db.get_resource(&recreated).await.is_ok());
+    assert!(!crate::sync::tombstones::is_tombstoned(&a.db, &notes[1]));
+    assert_eq!(a.value(&notes[1], crate::urls::NAME).await, "back on b");
+    assert!(a.db.get_resource(&stale).await.is_err());
+    assert!(crate::sync::tombstones::is_tombstoned(&a.db, &notes[2]));
+
+    // A's next checkpoint contains both, so the control plane prunes them,
+    // and a restore from it alone still has the re-creation.
+    let fifth = a.checkpoint(&drive, &vault).await;
+    assert_eq!(fifth.contains, vec![1, 2, 3, 4]);
+    let d = Device::new("vault_md_catch_up_recreate_d", 'd').await;
+    let seen = Metered::new(&vault);
+    assert_eq!(d.restore(&seen).await.objects_unreadable, 0);
+    for n in 1..=4 {
+        assert!(!seen.keys().contains(&checkpoint_key(PSEUDONYM, n)));
+    }
+    assert_eq!(d.value(&notes[1], crate::urls::NAME).await, "back on b");
+    assert!(d.db.get_resource(&stale).await.is_err());
+    assert_eq!(d.contents(&drive).await, a.contents(&drive).await);
+}
+
 /// The import stores its data first and records its cursors after. A crash in
 /// between leaves a device that holds the ops and does not know it: the next
 /// pull fetches the same objects again and ends in the same state, and a
