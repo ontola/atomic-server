@@ -95,7 +95,7 @@ function ErrorFallback({
 export function AtomicResourceUIHost({ children }: PropsWithChildren) {
   const appSettings = useSettings();
   // Class pickers also search the user's other drives.
-  const allDrives = useAllDrives();
+  const { drives: allDrives } = useAllDrives();
   const drivesKey = allDrives.join('\n');
   const settings = useMemo(
     () => ({ ...appSettings, drives: allDrives }),
