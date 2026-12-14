@@ -10,7 +10,6 @@ import {
 import type { JSONValue } from './value.js';
 import { testStore } from './test-store.js';
 import { core } from './index.js';
-import { Datatype } from './datatypes.js';
 import { LoroLoader } from './loro-loader.js';
 import { LoroList as LoroListClass, LoroMap as LoroMapClass } from 'loro-crdt';
 
