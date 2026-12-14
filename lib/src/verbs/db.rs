@@ -281,6 +281,8 @@ pub struct DbBackend<'a> {
     /// is checked as on the hub, except for who owns the subject and for
     /// writes made at the same time, which a copy expects.
     replica: bool,
+    /// Queue each write here in the same transaction that applies it.
+    outbox: Option<crate::sync::outbox::Outbox>,
 }
 
 impl<'a> DbBackend<'a> {
@@ -297,6 +299,7 @@ impl<'a> DbBackend<'a> {
             exports: None,
             gate: None,
             replica: false,
+            outbox: None,
         }
     }
 
@@ -331,6 +334,13 @@ impl<'a> DbBackend<'a> {
 
     pub fn with_commit_gate(mut self, gate: &'a dyn CommitGate) -> Self {
         self.gate = Some(gate);
+        self
+    }
+
+    /// Queue every commit this backend writes in `outbox`, atomically with
+    /// applying it, for a device that delivers its writes later.
+    pub fn with_outbox(mut self, outbox: crate::sync::outbox::Outbox) -> Self {
+        self.outbox = Some(outbox);
         self
     }
 
@@ -462,6 +472,7 @@ impl<'a> Backend for DbBackend<'a> {
             opts.enforce_subject_ownership = false;
             opts.validate_loro_causality = false;
         }
+        opts.outbox = self.outbox.clone();
         let response = ingest_commit(self.db(), &json, &opts)
             .await
             .map_err(|e| self.readable(e, what, "write"))?;

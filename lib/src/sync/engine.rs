@@ -858,6 +858,10 @@ pub struct CommitIngestOpts {
     /// Origin used to resolve `internal:/` subjects in the response JSON-AD.
     /// `None` falls back to the store's base domain.
     pub response_origin: Option<String>,
+    /// Queue the applied commit in this outbox in the same transaction, so a
+    /// local write that lands is never left undelivered
+    /// (`Db::apply_commit_with_outbox`). `None` for commits from elsewhere.
+    pub outbox: Option<super::outbox::Outbox>,
 }
 
 impl CommitIngestOpts {
@@ -870,6 +874,7 @@ impl CommitIngestOpts {
             enforce_subject_ownership: true,
             validate_constraints: true,
             response_origin,
+            outbox: None,
         }
     }
 
@@ -889,6 +894,7 @@ impl CommitIngestOpts {
             enforce_subject_ownership: false,
             validate_constraints: false,
             response_origin: None,
+            outbox: None,
         }
     }
 }
@@ -1108,7 +1114,9 @@ pub async fn ingest_commit(
             .or_else(super::ws_apply::current_import_source),
     };
 
-    let response = store.apply_commit(incoming_commit, &commit_opts).await?;
+    let response = store
+        .apply_commit_with_outbox(incoming_commit, &commit_opts, opts.outbox.as_ref())
+        .await?;
 
     if needs_agent_resource {
         let mut new_agent = crate::Resource::new_instance(crate::urls::AGENT, store).await?;

@@ -2384,6 +2384,7 @@ mod peer_sync_tests {
                 enforce_subject_ownership: true,
                 validate_constraints: true,
                 response_origin: None,
+                outbox: None,
             },
             CommitIngestOpts {
                 source_id: None,
@@ -2391,6 +2392,7 @@ mod peer_sync_tests {
                 enforce_subject_ownership: false,
                 validate_constraints: false,
                 response_origin: None,
+                outbox: None,
             },
         ]
     }
@@ -2537,6 +2539,7 @@ mod peer_sync_tests {
             enforce_subject_ownership: true,
             validate_constraints: true,
             response_origin: None,
+            outbox: None,
         };
         let hub_err = ingest_commit_json(&db, &commit_json, &hub_opts)
             .await
@@ -2553,6 +2556,7 @@ mod peer_sync_tests {
             enforce_subject_ownership: false,
             validate_constraints: false,
             response_origin: None,
+            outbox: None,
         };
         // With the gate off, the outcome must differ from the hub case above:
         // either the commit fully applies, or it fails for some other reason
@@ -2595,6 +2599,7 @@ mod peer_sync_tests {
             validate_constraints: true,
             enforce_subject_ownership: true,
             response_origin: None,
+            outbox: None,
         };
         let err = ingest_commit_json(&db, &commit_json, &opts)
             .await

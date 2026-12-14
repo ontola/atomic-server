@@ -205,19 +205,14 @@ pub async fn run(
         // async threads: the shell's futures are not `Send`.
         crate::shell::on_stack(|| handle.block_on(run_script(&script_node, script_applied, &call)))
     });
-    // What the script wrote is queued and sent on whether it ended well,
-    // failed or outlived its caller: a commit that is applied but not queued
-    // would never leave the device.
-    let node = node.clone();
+    // What the script wrote was queued as it was applied; send it on whether
+    // the script ended well, failed or outlived its caller.
     let finished = tokio::spawn(async move {
         let _turn = turn;
         let ran = script.await;
         let responses = std::mem::take(&mut *applied.lock().unwrap_or_else(|e| e.into_inner()));
         let mut changed: Vec<String> = Vec::new();
         for response in &responses {
-            if let Err(e) = node.outbox().mark_dirty(response).await {
-                tracing::warn!("[shell] could not queue a script's commit: {e}");
-            }
             pusher.push(response).await;
             let subject = response.commit.subject.to_string();
             if !changed.contains(&subject) {
@@ -255,7 +250,9 @@ async fn run_script(
         .with_drive(call.drive.clone())
         .with_commit_gate(&gate);
     if call.write {
-        backend = backend.with_signer(signer);
+        // Each write is queued with the edit itself, so one that lands is
+        // delivered even if the script fails or the process stops.
+        backend = backend.with_signer(signer).with_outbox(node.outbox());
     }
 
     let files = SCRATCH
