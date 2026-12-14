@@ -5,7 +5,7 @@ import {
   useStore,
   type Resource,
 } from '@tomic/react';
-import { useDriveMembers } from '@tomic/table-page/TablePage/EditorCells/useResourceSearch';
+import { useDriveMembers } from '@tomic/resource-ui/hooks/useAgentOptions';
 import { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { FaUser } from 'react-icons/fa6';
 import { styled } from 'styled-components';
