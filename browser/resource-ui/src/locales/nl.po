@@ -5374,7 +5374,6 @@ msgid "{0} failed: {1}"
 msgstr "{0} mislukt: {1}"
 
 #: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
-#: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
 msgid "Sign in →"
 msgstr "Inloggen →"
 
@@ -5652,8 +5651,10 @@ msgstr "Je back-up wordt bewaard bij je {0}-account. Log daarop in om deze hier 
 msgid "Signing in restores who you are. Your workspace still lives on the device you made it with."
 msgstr "Inloggen herstelt wie je bent. Je werkruimte staat nog op het apparaat waarop je deze hebt gemaakt."
 
+#. 0: PRODUCT_NAME
 #. 0: phase.link.deviceName
 #. 0: PRODUCT_NAME
+#: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
 #: ../data-browser/src/routes/SendIdentityRoute.tsx
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Sign in to {0}"
@@ -14635,6 +14636,10 @@ msgstr "{0} heeft je genoemd in {1}"
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 msgid "{0}: {1} mentions of you in {2}"
 msgstr "{0}: {1} keer genoemd in {2}"
+#. 0: email
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
+msgid "Signed in as {0}"
+msgstr "Ingelogd als {0}"
 
 #: ../data-browser/src/components/LocalNetworkNotice.tsx
 msgid "Allow access"

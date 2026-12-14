@@ -292,6 +292,14 @@ adds only what the portal cannot do, pasting an agent secret. Native builds that
 cannot hold the account cookie link the device with a code instead. Flutter has
 no account sign-in yet.
 
+Signing in to the app with a secret also signs in to the account that identity
+is linked to (`signInAccountWithAgent`, `POST /api/auth/agent`; only a proven
+agent link counts). The desktop and Android apps ask for the session as a token
+(`bearer=true`) and keep it like a device link's. No link: the account stays
+signed out, without an error. The Sync page's account row opens the same
+sign-in dialog (`openSaveWorkDialog('sign-in')`), secret included, rather than
+a form of its own.
+
 ### Registering a Get started identity (2026-12-04)
 
 A "Get started" identity is a real key, stored non-extractable, so its secret
