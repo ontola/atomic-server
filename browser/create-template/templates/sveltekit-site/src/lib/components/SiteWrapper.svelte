@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { core } from '@tomic/lib';
 	import { getResource } from '@tomic/svelte';
-	import { appState } from '$lib/stores/appstate.svelte';
+	import { appState } from '#lib/stores/appstate.svelte.js';
 	import '../../styles/reset.css';
 
 	let page = getResource(() => appState.currentSubject);

@@ -1,4 +1,4 @@
-import { website } from '$lib/ontologies/website';
+import { website } from '#lib/ontologies/website.js';
 import type { Resource } from '@tomic/lib';
 import { getStore } from './getStore';
 

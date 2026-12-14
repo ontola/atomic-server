@@ -21,7 +21,7 @@ import { getStoreFromContext } from './store.js';
  * ```svelte
  * <script lang="ts">
  *   import { getResource } from '@atomic/svelte';
- *   import { type Comment } from '$lib/ontologies/myApp.js';
+ *   import { type Comment } from '#lib/ontologies/myApp.js';
  *
  *   const resource = getResource<Comment>(() => 'https://my-atomic-server.com/my-resource');
  * </script>
@@ -33,7 +33,7 @@ import { getStoreFromContext } from './store.js';
  * ```svelte
  * <script lang="ts">
  *   import { getResource } from '@atomic/svelte';
- *   import { type Comment } from '$lib/ontologies/myApp.js';
+ *   import { type Comment } from '#lib/ontologies/myApp.js';
  *
  *   const resource = getResource<Comment>(() => 'https://my-atomic-server.com/my-resource');
  * </script>

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import Container from './Layout/Container.svelte';
-	import { appState } from '$lib/stores/appstate.svelte';
-	import { getLanguageLinks, type LanguageLink } from '$lib/atomic/i18n';
+	import { appState } from '#lib/stores/appstate.svelte.js';
+	import { getLanguageLinks, type LanguageLink } from '#lib/atomic/i18n.js';
 
 	const year = new Date().getFullYear();
 

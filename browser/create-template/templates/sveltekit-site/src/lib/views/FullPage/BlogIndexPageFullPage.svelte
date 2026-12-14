@@ -1,15 +1,15 @@
 <script lang="ts">
-	import Container from '$lib/components/Layout/Container.svelte';
-	import { website, type BlogIndexPage } from '$lib/ontologies/website';
+	import Container from '#lib/components/Layout/Container.svelte';
+	import { website, type BlogIndexPage } from '#lib/ontologies/website.js';
 	import { core, type Resource } from '@tomic/lib';
 	import ListItemView from '../ListItem/ListItemView.svelte';
-	import VStack from '$lib/components/Layout/VStack.svelte';
-	import HStack from '$lib/components/Layout/HStack.svelte';
-	import Searchbar from '$lib/components/Searchbar.svelte';
-	import { getAllBlogposts } from '$lib/atomic/getAllBlogposts';
+	import VStack from '#lib/components/Layout/VStack.svelte';
+	import HStack from '#lib/components/Layout/HStack.svelte';
+	import Searchbar from '#lib/components/Searchbar.svelte';
+	import { getAllBlogposts } from '#lib/atomic/getAllBlogposts.js';
 	import { getStoreFromContext } from '@tomic/svelte';
-	import { PUBLIC_ATOMIC_DRIVE } from '$env/static/public';
-	import { appState } from '$lib/stores/appstate.svelte';
+	import { PUBLIC_ATOMIC_DRIVE } from '$app/env/public';
+	import { appState } from '#lib/stores/appstate.svelte.js';
 
 	interface Props {
 		resource: Resource<BlogIndexPage>;

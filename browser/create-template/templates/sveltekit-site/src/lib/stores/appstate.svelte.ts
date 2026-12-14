@@ -1,4 +1,4 @@
-import { PUBLIC_WEBSITE_RESOURCE } from '$env/static/public';
+import { PUBLIC_WEBSITE_RESOURCE } from '$app/env/public';
 
 export const appState = $state({
 	currentSubject: PUBLIC_WEBSITE_RESOURCE,

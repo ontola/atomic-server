@@ -1,6 +1,6 @@
-import { PUBLIC_WEBSITE_RESOURCE } from '$env/static/public';
-import { getStore } from '$lib/atomic/getStore';
-import { preloadResources } from '$lib/atomic/preloadResources';
+import { PUBLIC_WEBSITE_RESOURCE } from '$app/env/public';
+import { getStore } from '#lib/atomic/getStore.js';
+import { preloadResources } from '#lib/atomic/preloadResources.js';
 
 // This can be false if you're using a fallback (i.e. SPA mode)
 export const prerender = false;

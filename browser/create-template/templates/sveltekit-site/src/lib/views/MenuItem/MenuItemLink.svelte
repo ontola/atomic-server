@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { unknownSubject, type Resource } from '@tomic/lib';
-	import { type Page, type MenuItem } from '$lib/ontologies/website';
+	import { type Page, type MenuItem } from '#lib/ontologies/website.js';
 	import { getResource } from '@tomic/svelte';
 
 	interface Props {

@@ -1,16 +1,14 @@
 import type { PageLoad } from './$types';
-import { getCurrentResource } from '$lib/atomic/getCurrentResource';
-import { getLanguageAlternates, parseLocalizedPath } from '$lib/atomic/i18n';
+import { getCurrentResource } from '#lib/atomic/getCurrentResource.js';
+import { getLanguageAlternates, parseLocalizedPath } from '#lib/atomic/i18n.js';
 import { error } from '@sveltejs/kit';
-import { preloadResources } from '$lib/atomic/preloadResources';
+import { preloadResources } from '#lib/atomic/preloadResources.js';
 
 export const load = (async ({ fetch, url }) => {
 	const resource = await getCurrentResource(fetch, url);
 
 	if (resource === undefined) {
-		error(404, {
-			message: 'Page not found'
-		});
+		error(404, 'Page not found');
 	}
 
 	await preloadResources(resource);

@@ -1,4 +1,4 @@
-import type { HandleClientError } from '@sveltejs/kit';
+import type { HandleClientError } from '@sveltejs/kit/hooks';
 import { RequestCancelledError } from '@tomic/lib';
 
 export const handleError: HandleClientError = ({ error }) => {

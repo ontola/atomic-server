@@ -1,10 +1,10 @@
 <script lang="ts">
 	import { createAtomicStoreContext } from '@tomic/svelte';
-	import Navbar from '$lib/components/Navbar.svelte';
-	import SiteWrapper from '$lib/components/SiteWrapper.svelte';
-	import Footer from '$lib/components/Footer.svelte';
-	import VStack from '$lib/components/Layout/VStack.svelte';
-	import { getStore } from '$lib/atomic/getStore';
+	import Navbar from '#lib/components/Navbar.svelte';
+	import SiteWrapper from '#lib/components/SiteWrapper.svelte';
+	import Footer from '#lib/components/Footer.svelte';
+	import VStack from '#lib/components/Layout/VStack.svelte';
+	import { getStore } from '#lib/atomic/getStore.js';
 
 	// We set the store on the AtomicStoreContext so it can be accessed by `getResource()`.
 	const store = getStore();

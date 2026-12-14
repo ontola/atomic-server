@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { getResource } from '$lib/stores/getResource.svelte.js';
+  import { getResource } from '#lib/stores/getResource.svelte.js';
   import { type Server } from '@tomic/lib';
   import type { HTMLImgAttributes } from 'svelte/elements';
   import {

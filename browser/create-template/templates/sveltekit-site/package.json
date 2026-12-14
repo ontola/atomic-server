@@ -2,12 +2,6 @@
 	"name": "sveltekit-site",
 	"version": "0.0.1",
 	"private": true,
-	"pnpm": {
-		"overrides": {
-			"@swc/core": "1.15.47",
-			"@swc/wasm": "1.15.47"
-		}
-	},
 	"scripts": {
 		"dev": "vite dev",
 		"build": "vite build",
@@ -20,10 +14,10 @@
 		"update-ontologies": "ad-generate ontologies"
 	},
 	"devDependencies": {
-		"@sveltejs/adapter-auto": "^3.3.1",
-		"@sveltejs/adapter-node": "^5.2.9",
-		"@sveltejs/kit": "^2.7.3",
-		"@sveltejs/vite-plugin-svelte": "^4.0.0-next.6",
+		"@sveltejs/adapter-auto": "^10.0.0",
+		"@sveltejs/adapter-node": "^6.0.7",
+		"@sveltejs/kit": "^3.5.2",
+		"@sveltejs/vite-plugin-svelte": "^7.3.3",
 		"@tomic/cli": "^0.41.4",
 		"@types/eslint": "^9.6.1",
 		"eslint": "^9.13.0",
@@ -32,14 +26,17 @@
 		"globals": "^15.11.0",
 		"prettier": "^3.3.3",
 		"prettier-plugin-svelte": "^3.2.7",
-		"svelte": "^5.1.4",
-		"svelte-check": "^4.0.5",
-		"typescript": "^5.6.3",
+		"svelte": "^5.61.0",
+		"svelte-check": "^4.8.0",
+		"typescript": "^6.0.3",
 		"typescript-eslint": "^8.11.0",
-		"vite": "^5.4.10",
-		"vite-plugin-top-level-await": "^1.6.0",
+		"vite": "^8.2.2",
 		"vite-plugin-wasm": "^3.6.0",
-		"vitest": "^2.1.3"
+		"vitest": "^4.1.7"
+	},
+	"imports": {
+		"#lib": "./src/lib/index.ts",
+		"#lib/*": "./src/lib/*"
 	},
 	"type": "module",
 	"dependencies": {

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { type Blogpost } from '$lib/ontologies/website';
+	import { type Blogpost } from '#lib/ontologies/website.js';
 	import type { Resource } from '@tomic/lib';
 	import { Image } from '@tomic/svelte';
 

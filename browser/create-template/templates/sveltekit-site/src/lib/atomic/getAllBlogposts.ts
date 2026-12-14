@@ -1,8 +1,8 @@
-import { website } from "$lib/ontologies/website";
+import { website } from "#lib/ontologies/website.js";
 import { CollectionBuilder, core, i18n, type Resource } from "@tomic/lib";
 import { driveFilter, getStore } from "./getStore";
 import { getLanguageConfig, getResourceLanguage } from "./i18n";
-import { PUBLIC_ATOMIC_DRIVE } from "$env/static/public";
+import { PUBLIC_ATOMIC_DRIVE } from "$app/env/public";
 
 /**
  * All blogposts in the given language, one per translation group.
