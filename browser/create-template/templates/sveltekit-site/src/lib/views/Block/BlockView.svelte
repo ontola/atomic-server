@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { website } from '$lib/ontologies/website';
+	import { website } from '#lib/ontologies/website.js';
 	import { getResource } from '@tomic/svelte';
 	import DefaultView from '../DefaultView.svelte';
 	import TextBlock from './TextBlock.svelte';

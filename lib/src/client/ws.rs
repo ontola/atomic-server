@@ -201,6 +201,8 @@ impl WsClient {
         // error only means a provider is already installed.
         #[cfg(not(target_os = "android"))]
         let connected = {
+            // rustls 0.23.48 deprecates the ring provider (no post-quantum key exchange); we keep ring on purpose until we choose a replacement.
+            #[allow(deprecated)]
             let _ = rustls::crypto::ring::default_provider().install_default();
             connect_async(url).await
         };
