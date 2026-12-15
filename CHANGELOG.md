@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- atomicdata.dev serves the syncables terms at `https://atomicdata.dev/syncables/v1/...`: the Ontology, Class and Properties of each synced API resource, generated in ontola/atomic-plugins. Only the server whose origin is `atomicdata.dev` publishes them; every other node fetches them from that address.
 - A menu opened from another menu, such as Switch drive from More or search, stays open instead of closing at once. Resources opened by their own address count as recent items too, so search offers the last page of a query you paged through.
 - Cloud Vault: when another tab signs in as a different account while a backup pass is pulling, the pass stops quietly instead of warning "pull failed".
 - Local database reads no longer report an unresponsive worker while earlier queued writes are still completing; stalled reads retain their ten-second watchdog.
