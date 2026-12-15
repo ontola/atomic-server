@@ -155,8 +155,9 @@ class BridgeIdentity implements Identity {
       String name) async {
     final made = await _guard(() => _handle.setup(name: name));
     _secret = made.agentSecret;
-    _store.drive = made.drive;
-    await _onChange(made.agentSecret, made.drive, false, null);
+    _store.clearCache();
+    _store.drive = _handle.drive();
+    await _onChange(made.agentSecret, _store.drive, false, null);
     return (
       secret: made.agentSecret,
       agentSubject: made.agentSubject,
@@ -174,15 +175,18 @@ class BridgeIdentity implements Identity {
         before: before,
         signedInDrive: drive,
         broughtAlong: loaded.broughtAlong);
-    if (stay != null && stay != drive) {
-      // The drive the person was working in came along and the new agent can
-      // write it: stay there, instead of jumping to an empty private drive.
-      await _guard(() async => _handle.switchDrive(drive: stay));
-      drive = stay;
+    try {
+      if (stay != null && stay != drive) {
+        await _guard(() => _handle.switchDrive(drive: stay));
+      }
+    } finally {
+      // Sign-in succeeded even if returning to the previous drive failed.
+      // Publish only the final drive, never the temporary private one.
+      drive = _handle.drive();
+      _store.clearCache();
+      _store.drive = drive;
+      await _onChange(secret, drive, loaded.needsSync, loaded.previousSecret);
     }
-    _store.drive = drive;
-    _store.clearCache();
-    await _onChange(secret, drive, loaded.needsSync, loaded.previousSecret);
     return SignIn(
         agentSubject: loaded.agentSubject,
         drive: drive,

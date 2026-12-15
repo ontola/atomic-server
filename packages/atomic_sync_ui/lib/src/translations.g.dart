@@ -18,13 +18,14 @@ const Map<String, Map<String, String>> kTranslations = {
         'Er is geen drive om voor uit te nodigen.',
     'This device cannot be reached by others right now. {why}':
         'Andere apparaten kunnen dit apparaat nu niet bereiken. {why}',
+    'Invitation accepted.': 'Uitnodiging geaccepteerd.',
+    'It is still loading from the other device.':
+        'Hij wordt nog geladen vanaf het andere apparaat.',
     'the drive': 'de drive',
     'You can now edit {what}, and it is open.':
         'Je kunt {what} nu bewerken en de drive is geopend.',
     'You can now read {what}, and it is open.':
         'Je kunt {what} nu lezen en de drive is geopend.',
-    'It is still loading from the other device.':
-        'Hij wordt nog geladen vanaf het andere apparaat.',
     'Everything was already in sync.': 'Alles was al gesynchroniseerd.',
     'Received {received} and sent {sent} items.':
         '{received} ontvangen en {sent} verstuurd.',
@@ -194,6 +195,7 @@ const Map<String, Map<String, String>> kTranslations = {
   'de': {
     'Account': 'Konto',
     'and': 'und',
+    'Invitation accepted.': 'Einladung angenommen.',
     'Add a device': 'Gerät hinzufügen',
     'Copy code': 'Code kopieren',
     'Close': 'Schließen',
@@ -237,6 +239,7 @@ const Map<String, Map<String, String>> kTranslations = {
   'fr': {
     'Account': 'Compte',
     'and': 'et',
+    'Invitation accepted.': 'Invitation acceptée.',
     'Add a device': 'Ajouter un appareil',
     'Copy code': 'Copier le code',
     'Close': 'Fermer',
@@ -280,6 +283,7 @@ const Map<String, Map<String, String>> kTranslations = {
   'es': {
     'Account': 'Cuenta',
     'and': 'y',
+    'Invitation accepted.': 'Invitación aceptada.',
     'Add a device': 'Añadir un dispositivo',
     'Copy code': 'Copiar código',
     'Close': 'Cerrar',
@@ -323,6 +327,7 @@ const Map<String, Map<String, String>> kTranslations = {
   'id': {
     'Account': 'Akun',
     'and': 'dan',
+    'Invitation accepted.': 'Undangan diterima.',
     'Add a device': 'Tambahkan perangkat',
     'Copy code': 'Salin kode',
     'Close': 'Tutup',

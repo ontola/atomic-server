@@ -21,6 +21,8 @@ pub mod envelope;
 #[cfg(all(test, feature = "db"))]
 mod multi_device_tests;
 #[cfg(feature = "db")]
+pub mod object_key;
+#[cfg(feature = "db")]
 pub mod pack;
 #[cfg(feature = "db")]
 pub mod parts;

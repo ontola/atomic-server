@@ -2180,6 +2180,7 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
       {syncProblem && (
         <SyncProblemBanner
           problem={syncProblem}
+          activeAgent={store.getAgent()?.subject}
           notified={isErrorReportingEnabled()}
           retrying={syncRetrying}
           onTryAgain={() => void tryAgainSync()}
