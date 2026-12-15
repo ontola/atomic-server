@@ -53,3 +53,11 @@ release: reassess the French declaration requirements before that release.
 true, Apple rejects every upload (error 90592) until an approved encryption
 document's `ITSEncryptionExportComplianceCode` is also set. Add both together once
 Apple shows the Key under App Encryption Documentation.
+
+### Selecting an App Store version
+
+For a review candidate, enter the version shown in the editable App Store
+record in `ios_version` when running the workflow manually. For example, enter
+`1.0` for the first 1.0 record. The build number stays automatic and Android
+is unchanged. An empty field preserves the ordinary TestFlight version.
+Check the version and build in App Store Connect after processing.

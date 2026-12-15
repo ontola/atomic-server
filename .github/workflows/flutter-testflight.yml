@@ -18,6 +18,11 @@ on:
         type: string
   workflow_dispatch:
     inputs:
+      ios_version:
+        description: "Optional App Store version, e.g. 1.0. Leave empty for the normal TestFlight version."
+        type: string
+        required: false
+        default: ''
       ref:
         description: "Commit or branch to build (default: the selected ref)"
         required: false
@@ -42,6 +47,17 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.ref || github.sha }}
+      - name: Choose iOS marketing version
+        env:
+          REQUESTED: ${{ inputs.ios_version }}
+        run: |
+          version="${REQUESTED:-$(awk '/^version: / {split($2, v, /[+]/); print v[1]; exit}' flutter/pubspec.yaml)}"
+          if ! [[ "$version" =~ ^[0-9]+[.][0-9]+([.][0-9]+)?$ ]]; then
+            echo "::error::Use a numeric iOS version like 1.0 or 1.0.1"
+            exit 1
+          fi
+          echo "IOS_MARKETING_VERSION=$version" >> "$GITHUB_ENV"
+          echo "iOS marketing version $version" >> "$GITHUB_STEP_SUMMARY"
       - name: Compute build number
         id: build
         # Minutes since the Unix epoch: always increases and beats every earlier
@@ -80,7 +96,7 @@ jobs:
       - name: Build iOS release
         if: env.HAS_APP_STORE_CONNECT_KEY != 'true'
         working-directory: flutter
-        run: flutter build ios --release --no-codesign --build-number=${{ steps.build.outputs.build_number }}
+        run: flutter build ios --release --build-name="$IOS_MARKETING_VERSION" --no-codesign --build-number=${{ steps.build.outputs.build_number }}
       - uses: actions/upload-artifact@v4
         if: env.HAS_APP_STORE_CONNECT_KEY != 'true'
         with:
@@ -124,7 +140,7 @@ jobs:
           else
             echo "Mobile Sentry DSN configured. Verify event delivery after installation." >> "$GITHUB_STEP_SUMMARY"
           fi
-          flutter build ipa --release --dart-define="MOBILE_SENTRY_DSN=$MOBILE_SENTRY_DSN" --dart-define="MOBILE_BUILD=${{ steps.build.outputs.build_number }}" --export-options-plist="$RUNNER_TEMP/ios-signing/ExportOptions.plist" --build-number=${{ steps.build.outputs.build_number }}
+          flutter build ipa --release --build-name="$IOS_MARKETING_VERSION" --dart-define="MOBILE_SENTRY_DSN=$MOBILE_SENTRY_DSN" --dart-define="MOBILE_BUILD=${{ steps.build.outputs.build_number }}" --export-options-plist="$RUNNER_TEMP/ios-signing/ExportOptions.plist" --build-number=${{ steps.build.outputs.build_number }}
       - uses: actions/upload-artifact@v4
         if: steps.signing.outcome == 'success'
         with:
