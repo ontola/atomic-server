@@ -202,6 +202,7 @@ async fn pending_delivery_rechecks_the_inbox_and_the_existing_notification() {
         action_required: false,
         title: None,
         body: None,
+        item: None,
     };
     let accepted = notifier
         .write_notification(&owner, &q, later())
@@ -1633,17 +1634,9 @@ async fn a_mention_in_a_document_tells_the_person_once() {
     let source = text(&items[0], NOTIFICATION_SOURCE).unwrap();
     assert!(source.contains("#mention-"), "{source}");
 
-    // An edit that mentions nobody new tells nobody, also one that names
-    // Anna again; a new mention tells only the one it adds.
+    // An edit that mentions nobody new tells nobody; a new mention tells
+    // only the one it adds.
     add_doc_line(&w, &w.bert, &document, &[Part::Text("More text")], None).await;
-    add_doc_line(
-        &w,
-        &w.bert,
-        &document,
-        &[Part::Text("Again "), Part::At(&anna)],
-        None,
-    )
-    .await;
     assert!(n.tick(later()).await.unwrap().is_empty());
     let carol_id = carol.subject.to_string();
     add_doc_line(&w, &w.bert, &document, &[Part::At(&carol_id)], None).await;
@@ -1652,6 +1645,21 @@ async fn a_mention_in_a_document_tells_the_person_once() {
     assert_eq!(d[0].agent, carol_id);
     assert_eq!(d[0].body, "Bert: @Carol");
     assert_eq!(w.inbox_items().await.len(), 1, "Anna heard once");
+
+    // Per mention, like comments: Anna mentioned again in another section
+    // hears about that line (her unread notification counts it).
+    add_doc_line(
+        &w,
+        &w.bert,
+        &document,
+        &[Part::Text("Section two: "), Part::At(&anna)],
+        None,
+    )
+    .await;
+    let d = n.tick(later()).await.unwrap();
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0].agent, anna);
+    assert_eq!(d[0].body, "Bert: Section two: @Anna");
 }
 
 #[tokio::test]
@@ -1782,4 +1790,115 @@ async fn a_mention_on_a_line_assigned_to_them_is_only_an_assignment() {
     );
     assert_eq!(d[0].body, "call the plumber with");
     assert_eq!(d[1].body, "Bert: @Anna call the plumber with @Carol");
+}
+
+/// The task of a document item, readable by Anna (in the team drive), about
+/// a document only Bert can read: no title or item text reaches her.
+#[tokio::test]
+async fn an_item_of_a_document_they_cannot_read_is_quiet() {
+    let w = World::new().await;
+    let team = team(&w, &[&w.anna, &w.bert]).await;
+    let private = create_as(
+        &w.store,
+        &w.bert,
+        urls::DRIVE,
+        None,
+        "Bert's",
+        vec![
+            (urls::WRITE, agents(&[&w.bert])),
+            (urls::READ, agents(&[&w.bert])),
+        ],
+    )
+    .await;
+    let document = create_as(
+        &w.store,
+        &w.bert,
+        urls::DOCUMENT_V2,
+        Some(&private),
+        "Secret plan",
+        vec![],
+    )
+    .await;
+    let n = w.notifier();
+    n.tick(crate::utils::now()).await.unwrap();
+    // Classless, like the editor's: in the team drive, about the document.
+    let mut builder = CommitBuilder::new("placeholder".into());
+    builder.set(urls::PARENT.into(), Value::AtomicUrl(team.into()));
+    builder.set(urls::ABOUT.into(), Value::AtomicUrl(document.into()));
+    builder.set(ASSIGNEES.into(), agents(&[&w.anna]));
+    let commit = Commit::create_did(builder, &w.bert, &w.store)
+        .await
+        .unwrap();
+    let opts = crate::commit::CommitOpts {
+        validate_signature: true,
+        update_index: true,
+        ..crate::commit::CommitOpts::no_validations_no_index()
+    };
+    w.store.apply_commit(commit, &opts).await.unwrap();
+    assert!(n.tick(later()).await.unwrap().is_empty());
+    assert!(w.inbox_items().await.is_empty());
+}
+
+/// The editor saves the document, then the task. When the notifier's round
+/// falls between the two, a mention in the item waits for the task: its
+/// assignee is told once, as `assigned`; anyone else mentioned there still
+/// hears about the mention.
+#[tokio::test]
+async fn a_mention_in_an_item_whose_task_comes_later_skips_only_the_assignee() {
+    let w = World::new().await;
+    let carol = person(&w.store, "Carol").await;
+    let document = shared_document(&w, &[&w.anna, &w.bert, &carol], "Plan").await;
+    let n = w.notifier();
+    n.tick(crate::utils::now()).await.unwrap();
+
+    let mut builder = CommitBuilder::new("placeholder".into());
+    builder.set(
+        urls::PARENT.into(),
+        Value::AtomicUrl(document.clone().into()),
+    );
+    builder.set(
+        urls::ABOUT.into(),
+        Value::AtomicUrl(document.clone().into()),
+    );
+    builder.set(ASSIGNEES.into(), agents(&[&w.anna]));
+    let task_commit = Commit::create_did(builder, &w.bert, &w.store)
+        .await
+        .unwrap();
+    let task = task_commit.subject.to_string();
+    let anna = w.anna.subject.to_string();
+    let carol_id = carol.subject.to_string();
+    add_doc_line(
+        &w,
+        &w.bert,
+        &document,
+        &[Part::At(&anna), Part::Text(" and "), Part::At(&carol_id)],
+        Some(&crate::identifiers::to_legacy_scheme(&task)),
+    )
+    .await;
+    assert!(
+        n.tick(crate::utils::now()).await.unwrap().is_empty(),
+        "waiting for the task"
+    );
+    let opts = crate::commit::CommitOpts {
+        validate_signature: true,
+        update_index: true,
+        ..crate::commit::CommitOpts::no_validations_no_index()
+    };
+    w.store.apply_commit(task_commit, &opts).await.unwrap();
+
+    let mut d = n.tick(later()).await.unwrap();
+    d.sort_by(|a, b| a.kind.cmp(&b.kind));
+    let got: Vec<(String, String)> = d
+        .iter()
+        .map(|d| (d.agent.clone(), d.kind.clone()))
+        .collect();
+    assert_eq!(
+        got,
+        vec![
+            (anna.clone(), "assigned".to_string()),
+            (carol_id.clone(), "mention".to_string()),
+        ],
+        "{d:?}"
+    );
+    assert_eq!(d[1].body, "Bert: @Anna and @Carol");
 }

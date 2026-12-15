@@ -105,6 +105,20 @@ export const agentMatchesQuery = (
   );
 };
 
+/** The agents in `subjects` that match what was typed (all of them when
+ * nothing is), by subject, name or shortname; `get` gives a loaded one. */
+export const filterAgents = (
+  subjects: string[],
+  query: string,
+  get: (subject: string) => Resource | undefined,
+): string[] => {
+  const needle = query.trim().toLowerCase();
+
+  return needle
+    ? subjects.filter(s => agentMatchesQuery(s, get(s), needle))
+    : subjects;
+};
+
 /**
  * The drive's members (its direct read and write rights) that match what was
  * typed, other than `me`: the people an `@` in a document offers first. An
@@ -117,28 +131,22 @@ export const findDriveMembers = async (
   query: string,
   me?: string,
 ): Promise<Resource[]> => {
-  const needle = query.trim().toLowerCase();
-
-  if (!needle) return [];
+  if (!query.trim()) return [];
 
   const driveResource = await store.getResource(drive);
-
-  const list = (prop: string): string[] => {
-    const value = driveResource.get(prop);
-
-    return Array.isArray(value) ? (value as string[]) : [];
-  };
-
+  const list = (prop: string) =>
+    (driveResource.get(prop) as string[] | undefined) ?? [];
   const subjects = agentChoices(
     undefined,
     list(core.properties.write),
     list(core.properties.read),
   ).filter(subject => !me || !sameAgent(subject, me));
-  const resources = await Promise.all(subjects.map(s => store.getResource(s)));
+  const loaded = await Promise.all(subjects.map(s => store.getResource(s)));
+  const get = (s: string) => loaded[subjects.indexOf(s)];
 
-  return resources.filter(
-    r => !r.error && agentMatchesQuery(r.subject, r, needle),
-  );
+  return filterAgents(subjects, query, get)
+    .map(get)
+    .filter(r => !r.error);
 };
 
 export interface RankedMention {

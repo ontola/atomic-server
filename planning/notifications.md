@@ -35,12 +35,18 @@ on #1859 (toasts, OS notifications, Inbox in the private drive).
 - [x] Kind `mention` in documents (2026-12-15): an `@` person in a document
   body (an `atomic-data-resource(-inline)` node whose `subject` is an agent)
   tells that agent the same way. The body before and after the commit is
-  compared (`DriveEvent::states`), so moving or editing around a mention tells
-  nobody again; mentions of documents or rows tell nobody. The Notification is
-  `about` the document, with the line around the mention (each `@` as its
-  name, at most 280 characters) as body and no source of its own (paragraphs
-  have no id), so it opens the document. A mention on a checklist item that
-  the same commit assigns to that person is told only as `assigned`. Cost:
+  compared (`DriveEvent::states`), per mention like comments: someone
+  mentioned more often than before is told, wherever the new mention is, so
+  a second mention in another section tells them again, and moving or
+  editing around one tells nobody; mentions of documents or rows tell
+  nobody. The Notification is `about` the document, with the line around the
+  new mention (each `@` as its name, at most 280 characters) as body and no
+  source of its own (paragraphs have no id), so it opens the document. A
+  mention on a checklist item assigned to that person is told only as
+  `assigned`; when the item's task is not stored yet (the editor saves the
+  document first), the mention waits a minute for it (`Queued::item`) and
+  the task's `assigned` drops it for its assignees only. An `assigned` about
+  a document item is only delivered when the document is readable too. Cost:
   the body is read only after a commit that wrote a resource node
   (`DriveEvent::resource_nodes`, set from the commit's own ops in
   `with_commit`), not after every keystroke. Not yet: scrolling to the

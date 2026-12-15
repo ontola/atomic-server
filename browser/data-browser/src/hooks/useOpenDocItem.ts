@@ -1,5 +1,5 @@
 import { constructOpenURL } from '../helpers/navigation';
-import { focusDocItem } from '../helpers/tasks/docItemFocus';
+import { focusItem } from '../helpers/focusedItem';
 import { useNavigateWithTransition } from './useNavigateWithTransition';
 
 /**
@@ -13,7 +13,7 @@ export function useOpenDocItem(): (
   const navigate = useNavigateWithTransition();
 
   return async (document, task) => {
-    focusDocItem(task);
+    focusItem(task);
     await navigate(constructOpenURL(document));
   };
 }

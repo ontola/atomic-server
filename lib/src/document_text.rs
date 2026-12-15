@@ -10,12 +10,15 @@ use serde_json::Value;
 
 /// The body of the document whose Loro state is `doc`, from its `doc` map.
 pub fn read_document_text(doc: &loro::LoroDoc) -> String {
-    match doc.try_get_map("doc") {
-        Some(body) => {
-            document_text(&serde_json::to_value(body.get_deep_value()).unwrap_or(Value::Null))
-        }
-        None => String::new(),
-    }
+    document_text(&body_json(doc))
+}
+
+/// The loro-prosemirror tree of a document's Loro state (its `doc` map) as
+/// JSON; Null when it has none.
+pub fn body_json(doc: &loro::LoroDoc) -> Value {
+    doc.try_get_map("doc")
+        .and_then(|body| serde_json::to_value(body.get_deep_value()).ok())
+        .unwrap_or(Value::Null)
 }
 
 /// The body from its loro-prosemirror tree as JSON.

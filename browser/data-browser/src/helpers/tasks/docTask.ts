@@ -1,5 +1,6 @@
 // @wc-ignore-file: node and attribute names, no UI text.
 import type { Node as PMNode } from '@tiptap/pm/model';
+import type { Editor } from '@tiptap/react';
 import { canonicalizeScheme } from '@tomic/lib';
 import {
   dataBrowser,
@@ -10,6 +11,7 @@ import {
 import {
   ITEM_ID_ATTR,
   ITEM_TASK_ATTR,
+  taskOfItem,
 } from '@tomic/resource-ui/chunks/RTE/assignableTaskItem';
 
 /**
@@ -76,13 +78,9 @@ export function assignedItems(doc: PMNode): Map<string, boolean> {
   const items = new Map<string, boolean>();
 
   doc.descendants(node => {
-    const task = node.attrs?.[ITEM_TASK_ATTR];
+    const task = taskOfItem(node);
 
-    if (node.type.name === 'taskItem' && typeof task === 'string' && task) {
-      items.set(task, !!node.attrs.checked);
-    }
-
-    return true;
+    if (task) items.set(task, !!node.attrs.checked);
   });
 
   return items;
@@ -107,11 +105,6 @@ export function checkedChanges(
   }
 
   return changes;
-}
-
-/** The first line of an item: the text of its first paragraph. */
-export function itemText(node: PMNode): string {
-  return node.firstChild?.textContent.trim() ?? '';
 }
 
 /**
@@ -165,27 +158,22 @@ function inlineText(node: unknown): string {
 
 /**
  * The task of a newly assigned document item, not saved yet: a child of the
- * document, `about` it, with its assignees (and due date) from the start, so
+ * document, `about` it, with its assignees from the start, so
  * its one commit is the assignment the server tells them about. Done already
  * when the item was checked. Its subject is known before it is saved, so the
- * item can point at it first (see `assignItem`): the notifier then finds the
+ * item can point at it first (see `assignDocItem`): the notifier then finds the
  * item when it sees the task.
  */
 export async function newDocTask(
   store: Store,
   document: string,
-  {
-    assignees,
-    dueDate,
-    done = false,
-  }: { assignees: string[]; dueDate?: string; done?: boolean },
+  { assignees, done = false }: { assignees: string[]; done?: boolean },
 ): Promise<Resource> {
   const task = await store.newResource({
     parent: document,
     propVals: {
       [dataBrowser.properties.about]: document,
       [taskSchema.properties.assignees]: assignees,
-      ...(dueDate && { [taskSchema.properties.dueDate]: dueDate }),
       ...(done && { [taskSchema.properties.completedAt]: Date.now() }),
     },
   });
@@ -193,9 +181,63 @@ export async function newDocTask(
   return task;
 }
 
-/** Whether a task resource stands for an item of `about`, a document. */
-export function isDocumentItemTask(
-  about: Pick<Resource, 'hasClasses'> | undefined,
-): boolean {
-  return !!about?.hasClasses(dataBrowser.classes.documentV2);
+/** Points the item with `value` (by `by`) at `task`, or at none with null. */
+function setItemTask(
+  editor: Editor,
+  value: string,
+  by: typeof ITEM_TASK_ATTR | typeof ITEM_ID_ATTR,
+  task: string | null,
+) {
+  // Found again each time: the document may have changed meanwhile.
+  const item = findDocTaskItem(editor.state.doc, value, by);
+
+  if (!item) return;
+
+  editor.view.dispatch(
+    editor.state.tr.setNodeMarkup(item.pos, undefined, {
+      ...item.node.attrs,
+      [ITEM_TASK_ATTR]: task,
+    }),
+  );
+}
+
+/**
+ * Assigns the item with `itemId` to `agent`: a new task that the item points
+ * at. The document is saved BEFORE the task: when the server sees the task,
+ * the document already says which item it is, so the notification can quote
+ * it.
+ */
+export async function assignDocItem(
+  editor: Editor,
+  store: Store,
+  document: string,
+  itemId: string,
+  agent: string,
+): Promise<void> {
+  const item = findDocTaskItem(editor.state.doc, itemId, ITEM_ID_ATTR);
+
+  if (!item) throw new Error('This item is no longer in the document');
+
+  const task = await newDocTask(store, document, {
+    assignees: [agent],
+    done: !!item.node.attrs.checked,
+  });
+  setItemTask(editor, itemId, ITEM_ID_ATTR, task.subject);
+
+  try {
+    await (await store.getResource(document)).save();
+    await task.save();
+  } catch (error) {
+    setItemTask(editor, itemId, ITEM_ID_ATTR, null);
+    throw error;
+  }
+}
+
+/** Removes the assignment of an item: it stops pointing at `task`, gone. */
+export async function unassignDocItem(
+  editor: Editor,
+  task: Resource,
+): Promise<void> {
+  setItemTask(editor, task.subject, ITEM_TASK_ATTR, null);
+  await task.destroy();
 }

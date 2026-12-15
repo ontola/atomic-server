@@ -1,5 +1,5 @@
 import { useRouter } from '@tanstack/react-router';
-import { focusComment } from '../../helpers/commentFocus';
+import { focusItem } from '../../helpers/focusedItem';
 import { constructOpenURL } from '../../helpers/navigation';
 import { useNavigateWithTransition } from '../../hooks/useNavigateWithTransition';
 import { useRightPanel } from '../RightPanel/RightPanelContext';
@@ -25,7 +25,7 @@ export function useOpenNotification() {
       showComments &&
       (search.subject === target || pathname + searchStr === url)
     ) {
-      focusComment(comment);
+      focusItem(comment);
       setPanelOpen('comments', true);
     }
   };

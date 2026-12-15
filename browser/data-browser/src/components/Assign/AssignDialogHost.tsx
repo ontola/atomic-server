@@ -8,44 +8,43 @@ import { SearchBox } from '@tomic/resource-ui/components/forms/SearchBox/index';
 import { assignAgent } from '@tomic/resource-ui/components/forms/ValueForm/AssignMeButton';
 import { parseEntryId } from '@tomic/resource-ui/helpers/chatLog';
 import { assignEntry } from '../../helpers/tasks/commentTask';
-import { subscribeAssignDialog } from './assignDialogState';
+import { subscribeAssignDialog, type AssignWith } from './assignDialogState';
 
 /**
  * Shows the agent picker when something calls `openAssignDialog(subject)`.
  * The picker is the Assignees field's own (you, then the people of the
  * resource's drive, which need not be the open one);
  * picking someone adds them to `task/v1/assignees` on that resource, whatever
- * its class. A comment's entry id gets its task resource (`assignEntry`).
+ * its class. A comment's entry id gets its task resource (`assignEntry`), a
+ * document's checklist item its own (`assignDocItem`, as `assign`).
  */
 export function AssignDialogHost(): JSX.Element | null {
-  const [subject, setSubject] = useState<string>();
+  const [open, setOpen] = useState<{ subject: string; assign?: AssignWith }>();
   const [request, setRequest] = useState(0);
 
   useEffect(
     () =>
-      subscribeAssignDialog(next => {
-        setSubject(next);
+      subscribeAssignDialog((subject, assign) => {
+        setOpen({ subject, assign });
         setRequest(r => r + 1);
       }),
     [],
   );
 
-  if (!subject) return null;
+  if (!open) return null;
 
   return (
-    <AssignDialog
-      key={request}
-      subject={subject}
-      onClosed={() => setSubject(undefined)}
-    />
+    <AssignDialog key={request} {...open} onClosed={() => setOpen(undefined)} />
   );
 }
 
 function AssignDialog({
   subject,
+  assign: assignWith,
   onClosed,
 }: {
   subject: string;
+  assign?: AssignWith;
   onClosed: () => void;
 }): JSX.Element {
   const store = useStore();
@@ -70,7 +69,9 @@ function AssignDialog({
     close(true);
 
     try {
-      if (parseEntryId(subject)) {
+      if (assignWith) {
+        await assignWith(agent);
+      } else if (parseEntryId(subject)) {
         // A comment: its task resource holds the assignees.
         await assignEntry(store, subject, agent);
       } else {

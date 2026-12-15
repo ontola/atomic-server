@@ -3,10 +3,9 @@ import type { Editor } from '@tiptap/react';
 
 /** What the editor's React side does for the document's assigned items. */
 export interface DocTaskHandlers {
-  /** Open the picker for the item with this `itemId` (not assigned yet). */
-  assign: (itemId: string) => void;
-  /** Open the picker to change or remove the assignment of `task`. */
-  edit: (task: string) => void;
+  /** Open the picker for the item with this `itemId` in `editor`, assigned
+   *  to `task` already or not yet. */
+  assign: (editor: Editor, itemId: string, task: string | undefined) => void;
   /** An assigned item was checked or unchecked here: its task follows. */
   checkedChanged: (task: string, checked: boolean) => void;
 }

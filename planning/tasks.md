@@ -78,21 +78,25 @@ project-management module.
   "Due 16 Dec" next to its assignees; the chip edits `task/v1/due-date`.
 - **`/assign` in documents** (2026-12-15): the slash menu's Assign (or
   Cmd/Ctrl+J on a line, stopped before the resource menu's document
-  listener) makes the line a checklist item and opens a picker under it:
-  people first (the drive's members, then agents the `@` search finds),
-  then an optional due date typed as a word (`parseDueWords`) or picked.
+  listener) makes the line a checklist item and opens the Assign dialog
+  (`openAssignDialog` with the document's `assignDocItem` as what a pick
+  does), the same people picker as any resource and a comment.
   Like a comment, the item gets a classless task resource, a child of the
   document, `about` the document. The item holds two node attributes
   (`AssignableTaskItem`, stored by loro-prosemirror next to `checked`):
   `itemId`, a random id given on /assign, which the picker follows while it
   is open, and `task`, the task subject. The task's DID is minted before it
   is saved, so the item points at it and the document is saved first; the
-  notifier then finds the item by `task` and quotes it. Neither attribute
-  is kept on Enter (`keepOnSplit: false`) or read from pasted HTML, so a
-  copy or a new line is not the same task. A chip (`DocTaskChip`, a widget
-  decoration keyed by task) at the end of the item's first line shows
-  "Mira · 16 Dec" and opens the picker to change the person or date, or
-  remove the assignment (clears the attribute, deletes the task).
+  notifier then finds the item by `task` and quotes it. One task has one
+  item: Enter does not keep either attribute (`keepOnSplit: false`), and
+  pasted or dropped content keeps `task` only when it moves the item in
+  this editor (a drag that moves it, or a paste of an item this editor cut
+  that is no longer in the document). A copy, a second paste of one cut, or
+  content from another document is a new item. A chip (`DocTaskChip`, a
+  widget decoration keyed by task) at the end of the item's first line
+  shows the assignee (pressing it opens the Assign dialog, which adds
+  someone), the due date (`DueDateChip`), and a cross that removes the
+  assignment (clears the attribute, deletes the task).
   **Done both ways**: the task's done state is the truth. A local checkbox
   change of an assigned item (`docTasks` plugin, `appendTransaction`,
   skipping remote Loro imports) calls `setDone`; the chip, in every open
@@ -101,7 +105,7 @@ project-management module.
   So My tasks' Mark done shows in the document live, or the next time a
   writer opens it. My tasks shows the item's first line and "Document ·
   <title> · <drive>" and opens the document scrolled to the item,
-  highlighted (`focusDocItem`). The notification is about the document,
+  highlighted (`focusItem`, the same store as an opened comment). The notification is about the document,
   with the task as `notificationSource` and the item's text as body:
   "{who} assigned you something in {doc}" (nl "{who} heeft je iets
   toegewezen in {doc}"). Chosen over a task per item inside the document's
@@ -140,13 +144,17 @@ project-management module.
   `assignableTaskItemLoro.test.ts`. Also lost by Loro undo of the
   assignment; undo of a checkbox change is a remote-style import and does
   not move the task (the chip puts the item back on next open).
-- Deleting an assigned item, or its document, leaves its task. A
-  duplicated document points at the same tasks. Enter at the very start of
-  an assigned item leaves the assignment on the (empty) first half.
+- Deleting an assigned item, or its document, leaves its task; so does
+  cutting it from one document and pasting it into another. A duplicated
+  document points at the same tasks. Enter at the very start of an
+  assigned item leaves the assignment on the (empty) first half. The due
+  date is picked with the date chip, not typed as a word as in the chat
+  composer.
 - Doc @mention notifications (2026-12-15, see `planning/notifications.md`):
-  a mention on an item that the same commit assigns to that person is only
-  `assigned`. Typed in one commit and assigned in a later one, it is told
-  twice (`mention`, then `assigned`).
+  a mention on an assigned item is only `assigned` for its assignees (when
+  the notifier sees the document before the task, the mention waits for
+  the task, `Queued::item`). Typed in one commit and assigned in a later
+  one, it is told twice (`mention`, then `assigned`).
 - "This week" is Monday to Sunday.
 - The drive name in a My tasks row comes from the row's `drive` property
   (`driveOfSubject` per row looped).

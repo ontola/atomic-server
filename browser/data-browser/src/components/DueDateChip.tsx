@@ -149,7 +149,7 @@ export const Chip = styled.button`
   }
 `;
 
-const Remove = styled.button`
+export const Remove = styled.button`
   display: inline-flex;
   align-items: center;
   padding: 0.2rem;

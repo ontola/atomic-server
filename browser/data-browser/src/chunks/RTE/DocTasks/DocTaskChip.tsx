@@ -5,17 +5,24 @@ import {
   taskSchema,
   unknownSubject,
   useArray,
+  useCanWrite,
   useNumber,
   useResource,
+  useStore,
   useString,
   useTitle,
 } from '@tomic/react';
-import { FaUser } from 'react-icons/fa6';
+import { FaUser, FaUserXmark } from 'react-icons/fa6';
 import { styled } from 'styled-components';
-import { Chip } from '../../../components/DueDateChip';
-import { dueDateKey, formatDueDate } from '../../../helpers/tasks/myTasks';
-import { findDocTaskItem } from '../../../helpers/tasks/docTask';
-import { docTaskHandlers, FROM_TASK_META } from './handlers';
+import { Chip, DueDateChip, Remove } from '../../../components/DueDateChip';
+import { openAssignDialog } from '../../../components/Assign/assignDialogState';
+import { dueDateKey } from '../../../helpers/tasks/myTasks';
+import { setDueDate } from '../../../helpers/tasks/commentTask';
+import {
+  findDocTaskItem,
+  unassignDocItem,
+} from '../../../helpers/tasks/docTask';
+import { FROM_TASK_META } from './handlers';
 
 export interface DocTaskChipProps {
   editor: Editor;
@@ -24,9 +31,9 @@ export interface DocTaskChipProps {
 }
 
 /**
- * At the end of an assigned checklist item: who it is assigned to and when
- * it is due ("Mira · 16 Dec"). Pressing it opens the picker to change or
- * remove the assignment.
+ * At the end of an assigned checklist item: who it is assigned to (pressing
+ * it opens the Assign dialog to add someone), its due date (`DueDateChip`)
+ * and a cross that removes the assignment.
  *
  * Also keeps the item's checkbox in step with the task: when the task is
  * marked done or reopened somewhere else (My tasks, another device), the
@@ -37,7 +44,9 @@ export function DocTaskChip({
   editor,
   task,
 }: DocTaskChipProps): React.JSX.Element | null {
+  const store = useStore();
   const resource = useResource(task);
+  const canWrite = useCanWrite(resource);
   const [assignees] = useArray(resource, taskSchema.properties.assignees);
   const [dueValue] = useString(resource, taskSchema.properties.dueDate);
   const [completedAt] = useNumber(resource, taskSchema.properties.completedAt);
@@ -76,23 +85,41 @@ export function DocTaskChip({
 
   if (resource.error) return null;
 
+  const run = (action: Promise<void>) =>
+    void action.catch(error => store.notifyError(error as Error));
+
   return (
-    <StyledChip
-      type='button'
-      data-testid='doc-task-chip'
-      title='Change or remove the assignment'
-      onMouseDown={e => e.preventDefault()}
-      onClick={() => docTaskHandlers(editor)?.edit(task)}
-    >
-      <FaUser aria-hidden />
-      <AssigneeNames assignees={assignees} />
-      {due && (
-        <>
-          <span aria-hidden>·</span>
-          <span data-testid='doc-task-due'>{formatDueDate(due)}</span>
-        </>
+    <Line data-testid='doc-task-chip'>
+      <Chip
+        type='button'
+        title='Assign someone'
+        disabled={!canWrite}
+        onMouseDown={e => e.preventDefault()}
+        onClick={() => openAssignDialog(task)}
+      >
+        <FaUser aria-hidden />
+        <AssigneeNames assignees={assignees} />
+      </Chip>
+      <DueDateChip
+        value={due}
+        onChange={
+          canWrite ? next => run(setDueDate(resource, next)) : undefined
+        }
+        subtleWhenEmpty
+      />
+      {canWrite && (
+        <Remove
+          type='button'
+          data-remove
+          aria-label='Remove assignment'
+          title='Remove assignment'
+          onMouseDown={e => e.preventDefault()}
+          onClick={() => run(unassignDocItem(editor, resource))}
+        >
+          <FaUserXmark aria-hidden />
+        </Remove>
       )}
-    </StyledChip>
+    </Line>
   );
 }
 
@@ -113,8 +140,23 @@ function AssigneeNames({
   );
 }
 
-const StyledChip = styled(Chip)`
+const Line = styled.span`
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5ch;
   margin-inline-start: 0.5ch;
-  vertical-align: baseline;
   user-select: none;
+
+  /* "Add date" and the cross only while the item is pointed at. */
+  & [data-empty],
+  & [data-remove] {
+    opacity: 0;
+  }
+
+  li:hover & [data-empty],
+  li:hover & [data-remove],
+  &:focus-within [data-empty],
+  &:focus-within [data-remove] {
+    opacity: 1;
+  }
 `;

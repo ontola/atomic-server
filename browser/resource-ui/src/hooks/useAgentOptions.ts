@@ -6,7 +6,7 @@ import {
   useResources,
 } from '@tomic/react';
 import { useMemo } from 'react';
-import { agentMatchesQuery } from '../helpers/mentionSearch.js';
+import { filterAgents } from '../helpers/mentionSearch.js';
 import { agentChoices, orderAgentOptions } from '../helpers/agentChoices.js';
 
 const stableEmpty: string[] = [];
@@ -38,15 +38,11 @@ export function useDriveMembers(
     [wantsAgents, me, writers, readers],
   );
   const loaded = useResources(members);
-  const needle = searchValue.trim().toLowerCase();
 
-  return useMemo(() => {
-    if (!needle) return members;
-
-    return members.filter(subject => {
-      return agentMatchesQuery(subject, loaded.get(subject), needle);
-    });
-  }, [members, loaded, needle]);
+  return useMemo(
+    () => filterAgents(members, searchValue, s => loaded.get(s)),
+    [members, loaded, searchValue],
+  );
 }
 
 /**

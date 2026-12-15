@@ -9,13 +9,21 @@ import {
   FROM_TASK_META,
   type DocTaskHandlers,
 } from './handlers';
+import { dataBrowser, taskSchema } from '@tomic/react';
+import { assignAgent } from '@tomic/resource-ui/components/forms/ValueForm/AssignMeButton';
 import {
+  assignDocItem,
   assignedItems,
   checkedChanges,
   findDocTaskItem,
   findItemInLoroJson,
-  itemText,
+  unassignDocItem,
 } from '../../../helpers/tasks/docTask';
+import { setDueDate } from '../../../helpers/tasks/commentTask';
+
+// jsdom has no layout; ProseMirror asks text ranges where to scroll.
+Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+Range.prototype.getBoundingClientRect = () => new DOMRect();
 
 let editor: Editor | undefined;
 
@@ -27,7 +35,6 @@ afterEach(() => {
 function setup(html: string) {
   const handlers: DocTaskHandlers = {
     assign: vi.fn(),
-    edit: vi.fn(),
     checkedChanged: vi.fn(),
   };
   const element = document.createElement('div');
@@ -92,7 +99,7 @@ describe('/assign in a document', () => {
     expect(item?.task).toBeUndefined();
     const found = findDocTaskItem(e.state.doc, item!.itemId, 'itemId');
     expect(found?.node.type.name).toBe('taskItem');
-    expect(itemText(found!.node)).toBe('Call the plumber');
+    expect(found!.node.textContent).toBe('Call the plumber');
   });
 
   it('keeps the id and reports the task of an item that has them', () => {
@@ -137,7 +144,11 @@ describe('/assign in a document', () => {
     );
 
     await vi.waitFor(() =>
-      expect(handlers.edit).toHaveBeenCalledWith('did:ad:t1'),
+      expect(handlers.assign).toHaveBeenCalledWith(
+        e,
+        expect.any(String),
+        'did:ad:t1',
+      ),
     );
   });
 
@@ -154,13 +165,50 @@ describe('/assign in a document', () => {
     expect(e.getHTML()).toContain('data-task="did:ad:t1"');
   });
 
-  it('pasted HTML does not carry an assignment', () => {
-    const { editor: e } = setup(
-      '<ul data-type="taskList"><li data-type="taskItem" data-task="did:ad:t1" data-item-id="i1"><p>Copied</p></li></ul>',
-    );
+  it('a copy pasted is a new item, a cut pasted keeps its task once', () => {
+    const { editor: e } = setup(`<p>End</p>${assignedList()}`);
+    assign(e, 'did:ad:t1');
+    const item = findDocTaskItem(e.state.doc, 'did:ad:t1')!;
+    const html = `<ul data-type="taskList"><li data-type="taskItem" data-checked="false" data-task="did:ad:t1" data-item-id="i1"><p>Call the plumber</p></li></ul>`;
 
-    expect(assignedItems(e.state.doc).size).toBe(0);
+    const pasteAtEnd = () => {
+      e.commands.setTextSelection(e.state.doc.content.size - 1);
+      e.view.pasteHTML(html, new Event('paste') as never);
+    };
+
+    const tasks = () => {
+      const found: unknown[] = [];
+      e.state.doc.descendants(node => {
+        if (node.type.name === 'taskItem') found.push(node.attrs.task);
+      });
+
+      return found;
+    };
+
+    // Copied: the item is still here, so the paste is a new item.
+    pasteAtEnd();
+    expect(tasks()).toEqual(['did:ad:t1', null]);
     expect(e.getHTML()).not.toContain('data-item-id');
+
+    // Cut, then pasted: the same item moved, with its task; a second paste
+    // of that cut is a copy.
+    e.commands.setTextSelection({
+      from: item.pos + 1,
+      to: item.pos + item.node.nodeSize - 1,
+    });
+    e.view.someProp('handleDOMEvents', handlers =>
+      handlers.cut?.(e.view, new Event('cut') as never),
+    );
+    // Its whole list: the item was the only one.
+    e.commands.deleteRange({
+      from: item.pos - 1,
+      to: item.pos + item.node.nodeSize + 1,
+    });
+    expect(tasks()).toEqual([null]);
+    pasteAtEnd();
+    expect(tasks()).toEqual([null, 'did:ad:t1']);
+    pasteAtEnd();
+    expect(tasks()).toEqual([null, 'did:ad:t1', null]);
   });
 
   it('checking an assigned item moves its task, once', async () => {
@@ -256,5 +304,71 @@ describe('doc task helpers', () => {
       'Call the plumber',
     );
     expect(findItemInLoroJson(undefined, 'did:ad:t1')).toBeUndefined();
+  });
+});
+
+describe('assigning a document item', () => {
+  const [ANNA, BERT, CAROL] = ['anna', 'bert', 'carol'].map(
+    name => `did:ad:agent:${name}`,
+  );
+
+  it('gives the item a new task, saving the document first', async () => {
+    const { editor: e } = setup('<p>Call the plumber</p>');
+    cursorIn(e, 'Call the plumber');
+    const { itemId } = ensureAssignableItem(e)!;
+    const saved: string[] = [];
+    const task = {
+      subject: 'did:ad:t-new',
+      save: async () => void saved.push('task'),
+    };
+    const store = {
+      newResource: vi.fn(async () => task),
+      getResource: async () => ({
+        save: async () => void saved.push('document'),
+      }),
+    };
+
+    await assignDocItem(e, store as never, 'did:ad:doc', itemId, ANNA);
+
+    expect(store.newResource).toHaveBeenCalledWith({
+      parent: 'did:ad:doc',
+      propVals: {
+        [dataBrowser.properties.about]: 'did:ad:doc',
+        [taskSchema.properties.assignees]: [ANNA],
+      },
+    });
+    expect(saved).toEqual(['document', 'task']);
+    expect([...assignedItems(e.state.doc).keys()]).toEqual(['did:ad:t-new']);
+  });
+
+  it('keeps every assignee when the date changes or someone is added', async () => {
+    const values = new Map<string, unknown>([
+      [taskSchema.properties.assignees, [ANNA, BERT]],
+    ]);
+    const task = {
+      get: (prop: string) => values.get(prop),
+      set: async (prop: string, value: unknown) => void values.set(prop, value),
+      save: async () => undefined,
+    };
+
+    await setDueDate(task as never, '2026-12-20');
+    await assignAgent(task as never, taskSchema.properties.assignees, CAROL);
+
+    expect(values.get(taskSchema.properties.assignees)).toEqual([
+      ANNA,
+      BERT,
+      CAROL,
+    ]);
+  });
+
+  it('removing the assignment clears the item and deletes its task', async () => {
+    const { editor: e } = setup(assignedList());
+    assign(e, 'did:ad:t1');
+    const task = { subject: 'did:ad:t1', destroy: vi.fn(async () => {}) };
+
+    await unassignDocItem(e, task as never);
+
+    expect(assignedItems(e.state.doc).size).toBe(0);
+    expect(task.destroy).toHaveBeenCalledOnce();
   });
 });

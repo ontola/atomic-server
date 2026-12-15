@@ -1298,7 +1298,6 @@ msgstr "Voeg een bijschrift toe..."
 msgid "Alt text"
 msgstr "Alternatieve tekst"
 
-#: ../data-browser/src/chunks/RTE/DocTasks/DocAssignPopover.tsx
 #: ../data-browser/src/components/Settings/IntegrationSettings.tsx
 #: ../data-browser/src/routes/DataRoute.tsx
 #: ../data-browser/src/routes/Share/ShareRoute.tsx
@@ -1876,8 +1875,6 @@ msgid "Pick a resource"
 msgstr "Kies een resource"
 
 #: ../data-browser/src/chunks/RTE/CollaborativeEditor.tsx
-#: ../data-browser/src/chunks/RTE/DocTasks/DocAssignPopover.tsx
-#: ../data-browser/src/chunks/RTE/DocTasks/DocAssignPopover.tsx
 #: ../data-browser/src/components/Assign/AssignDialogHost.tsx
 #: ../data-browser/src/views/Installation/AssignRights.tsx
 msgid "Assign"
@@ -11547,7 +11544,6 @@ msgstr "Adres wijzigen"
 msgid "New web address"
 msgstr "Nieuw webadres"
 
-#: ../data-browser/src/chunks/RTE/DocTasks/DocAssignPopover.tsx
 #: ../data-browser/src/components/Cloud/DriveAddress.tsx
 msgid "Change"
 msgstr "Wijzigen"
@@ -14514,8 +14510,6 @@ msgstr "Overeenkomst"
 msgid "Assigned"
 msgstr "Toegewezen"
 
-#: ../data-browser/src/chunks/RTE/DocTasks/DocAssignPopover.tsx
-#: ../data-browser/src/chunks/RTE/DocTasks/DocAssignPopover.tsx
 #: ../data-browser/src/components/Assign/AssignDialogHost.tsx
 msgid "Search people"
 msgstr "Zoek personen"
@@ -14588,7 +14582,6 @@ msgstr "Toegewezen aan"
 msgid "<0/> Due {0}"
 msgstr "<0/> Deadline {0}"
 
-#: ../data-browser/src/chunks/RTE/DocTasks/DocAssignPopover.tsx
 #: ../data-browser/src/components/DueDateChip.tsx
 msgid "Due date"
 msgstr "Deadline"
@@ -14822,21 +14815,14 @@ msgid "{0} assigned you something in {1}"
 msgstr "{0} heeft je iets toegewezen in {1}"
 
 #: ../data-browser/src/chunks/RTE/DocTasks/DocTaskChip.tsx
-msgid "Change or remove the assignment"
-msgstr "Toewijzing wijzigen of verwijderen"
-
-#: ../data-browser/src/chunks/RTE/DocTasks/DocTaskChip.tsx
 msgid "Nobody"
 msgstr "Niemand"
 
-#: ../data-browser/src/chunks/RTE/DocTasks/DocAssignPopover.tsx
-msgid "Assign to <0/>"
-msgstr "Toewijzen aan <0/>"
-
-#: ../data-browser/src/chunks/RTE/DocTasks/DocAssignPopover.tsx
-msgid "Due: tomorrow, friday, 20 dec…"
-msgstr "Deadline: morgen, vrijdag, 20 dec…"
-
-#: ../data-browser/src/chunks/RTE/DocTasks/DocAssignPopover.tsx
+#: ../data-browser/src/chunks/RTE/DocTasks/DocTaskChip.tsx
+#: ../data-browser/src/chunks/RTE/DocTasks/DocTaskChip.tsx
 msgid "Remove assignment"
 msgstr "Toewijzing verwijderen"
+
+#: ../data-browser/src/chunks/RTE/DocTasks/DocTaskChip.tsx
+msgid "Assign someone"
+msgstr "Iemand toewijzen"

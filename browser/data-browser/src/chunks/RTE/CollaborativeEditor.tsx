@@ -78,12 +78,10 @@ import {
 } from './documentUndoSession';
 import { DocTasks, startDocAssign } from './DocTasks/docTasksExtension';
 import { DocTaskHandlersRef } from './DocTasks/handlers';
-import {
-  DocAssignPopover,
-  type DocAssignTarget,
-} from './DocTasks/DocAssignPopover';
 import { useFocusedDocItem } from './DocTasks/useFocusedDocItem';
 import { setDone } from '../../helpers/tasks/done';
+import { assignDocItem } from '../../helpers/tasks/docTask';
+import { openAssignDialog } from '../../components/Assign/assignDialogState';
 
 export type CollaborativeEditorProps = {
   placeholder?: string;
@@ -157,14 +155,19 @@ export default function CollaborativeEditor({
   const canWrite = useCanWrite(resource);
   const [editorReady, setEditorReady] = useState(false);
 
-  const [assignTarget, setAssignTarget] = useState<DocAssignTarget>();
   // Read by the `docTasks` extension when something happens; the editor is
   // built once, these change with the component.
   const [docTaskHandlers] = useState(() => new DocTaskHandlersRef());
   useEffect(() => {
     docTaskHandlers.set({
-      assign: itemId => setAssignTarget({ itemId }),
-      edit: task => setAssignTarget({ task }),
+      // The Assign dialog: for an assigned item, its task gets someone
+      // added; for a new one, the item gets a task.
+      assign: (target, itemId, task) =>
+        task
+          ? openAssignDialog(task)
+          : openAssignDialog(resource.subject, assignee =>
+              assignDocItem(target, store, resource.subject, itemId, assignee),
+            ),
       checkedChanged: (task, checked) => {
         store
           .getResource(task)
@@ -515,15 +518,6 @@ export default function CollaborativeEditor({
             <FullBubbleMenu />
             <EditorEvents onChange={save} />
           </EditorContent>
-          {editor && assignTarget && (
-            <DocAssignPopover
-              editor={editor}
-              target={assignTarget}
-              document={resource.subject}
-              drive={drive}
-              onClose={() => setAssignTarget(undefined)}
-            />
-          )}
           <ClickUnderHandler onClick={() => editor?.commands.focus('end')} />
         </StyledEditorWrapper>
       </TiptapContextProvider>

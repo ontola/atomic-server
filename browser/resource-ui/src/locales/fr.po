@@ -1298,7 +1298,6 @@ msgstr "Ajouter une légende..."
 msgid "Alt text"
 msgstr "Texte alternatif"
 
-#: ../data-browser/src/chunks/RTE/DocTasks/DocAssignPopover.tsx
 #: ../data-browser/src/components/Settings/IntegrationSettings.tsx
 #: ../data-browser/src/routes/DataRoute.tsx
 #: ../data-browser/src/routes/Share/ShareRoute.tsx
@@ -1876,8 +1875,6 @@ msgid "Pick a resource"
 msgstr "Sélectionnez une ressource"
 
 #: ../data-browser/src/chunks/RTE/CollaborativeEditor.tsx
-#: ../data-browser/src/chunks/RTE/DocTasks/DocAssignPopover.tsx
-#: ../data-browser/src/chunks/RTE/DocTasks/DocAssignPopover.tsx
 #: ../data-browser/src/components/Assign/AssignDialogHost.tsx
 #: ../data-browser/src/views/Installation/AssignRights.tsx
 msgid "Assign"
@@ -11541,7 +11538,6 @@ msgstr "Changer d’adresse"
 msgid "New web address"
 msgstr "Nouvelle adresse web"
 
-#: ../data-browser/src/chunks/RTE/DocTasks/DocAssignPopover.tsx
 #: ../data-browser/src/components/Cloud/DriveAddress.tsx
 msgid "Change"
 msgstr "Modifier"
@@ -14508,8 +14504,6 @@ msgstr "Correspondance"
 msgid "Assigned"
 msgstr "Assigné"
 
-#: ../data-browser/src/chunks/RTE/DocTasks/DocAssignPopover.tsx
-#: ../data-browser/src/chunks/RTE/DocTasks/DocAssignPopover.tsx
 #: ../data-browser/src/components/Assign/AssignDialogHost.tsx
 msgid "Search people"
 msgstr "Rechercher des personnes"
@@ -14582,7 +14576,6 @@ msgstr "Attribué à"
 msgid "<0/> Due {0}"
 msgstr "<0/> Échéance {0}"
 
-#: ../data-browser/src/chunks/RTE/DocTasks/DocAssignPopover.tsx
 #: ../data-browser/src/components/DueDateChip.tsx
 msgid "Due date"
 msgstr "Date d'échéance"
@@ -14816,21 +14809,14 @@ msgid "{0} assigned you something in {1}"
 msgstr "{0} vous a attribué quelque chose dans {1}"
 
 #: ../data-browser/src/chunks/RTE/DocTasks/DocTaskChip.tsx
-msgid "Change or remove the assignment"
-msgstr "Modifier ou retirer l’attribution"
-
-#: ../data-browser/src/chunks/RTE/DocTasks/DocTaskChip.tsx
 msgid "Nobody"
 msgstr "Personne"
 
-#: ../data-browser/src/chunks/RTE/DocTasks/DocAssignPopover.tsx
-msgid "Assign to <0/>"
-msgstr "Attribuer à <0/>"
-
-#: ../data-browser/src/chunks/RTE/DocTasks/DocAssignPopover.tsx
-msgid "Due: tomorrow, friday, 20 dec…"
-msgstr "Échéance : tomorrow, friday, 20 dec…"
-
-#: ../data-browser/src/chunks/RTE/DocTasks/DocAssignPopover.tsx
+#: ../data-browser/src/chunks/RTE/DocTasks/DocTaskChip.tsx
+#: ../data-browser/src/chunks/RTE/DocTasks/DocTaskChip.tsx
 msgid "Remove assignment"
 msgstr "Retirer l’attribution"
+
+#: ../data-browser/src/chunks/RTE/DocTasks/DocTaskChip.tsx
+msgid "Assign someone"
+msgstr "Attribuer à quelqu’un"

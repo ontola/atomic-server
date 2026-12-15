@@ -1,10 +1,10 @@
 /**
  * A line of a document can be assigned (planning/tasks.md): `/assign` (or
- * Cmd/Ctrl+J) makes it a checklist item and opens a people picker, then a
- * due date can be typed as a word. The item gets a chip with the person and
- * date, and a task resource that stands for it: the assignee finds it in My
- * tasks, is notified, and opening either goes to the item. Checking the item
- * marks the task done, and the other way round.
+ * Cmd/Ctrl+J) makes it a checklist item and opens the Assign dialog. The
+ * item gets a chip with the person and a due date, and a task resource that
+ * stands for it: the assignee finds it in My tasks, is notified, and opening
+ * either goes to the item. Checking the item marks the task done, and the
+ * other way round.
  */
 import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures';
@@ -97,29 +97,40 @@ test.describe('assign a line of a document', () => {
     ).toBeVisible();
     await page.keyboard.press('Enter');
 
-    // The line is a checklist item now, and the picker asks who.
+    // The line is a checklist item now, and the Assign dialog asks who.
     const item = editor.locator('li[data-checked]', { hasText: text });
     await expect(item).toBeVisible();
-    const popover = page.getByTestId('doc-assign-popover');
-    await expect(popover.getByLabel('Search people')).toBeFocused();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByRole('heading', { name: 'Assign' })).toBeVisible();
+    await dialog.getByRole('button', { name: 'Search people' }).click();
     await page.keyboard.type('Mira');
-    await popover.getByRole('button', { name }).click({ timeout: 20_000 });
+    await page
+      .getByTestId('searchbox-results')
+      .getByText(name)
+      .first()
+      .click({ timeout: 20_000 });
+    await expect(dialog).toHaveCount(0);
 
-    // Then a due date, as a word.
-    await expect(popover.getByLabel('Due date')).toBeFocused();
-    await page.keyboard.type('tomorrow');
+    // The item shows who; its date chip sets when.
+    const chip = item.getByTestId('doc-task-chip');
+    await expect(chip).toContainText(name, { timeout: 15_000 });
+    await expect(item).toHaveAttribute('data-task', /^(atomic|did:ad):/);
     const tomorrow = new Date();
     tomorrow.setDate(tomorrow.getDate() + 1);
     const due = await shortDate(page, tomorrow);
-    await expect(popover.getByTestId('due-date-chip')).toHaveText(`Due ${due}`);
-    await page.keyboard.press('Enter');
-    await expect(popover).toHaveCount(0);
-
-    // The item shows who and when.
-    const chip = item.getByTestId('doc-task-chip');
-    await expect(chip).toContainText(name, { timeout: 15_000 });
-    await expect(chip).toContainText(due);
-    await expect(item).toHaveAttribute('data-task', /^(atomic|did:ad):/);
+    await chip.getByTestId('due-date-add').click();
+    await chip
+      .getByTestId('due-date-input')
+      .fill(
+        [
+          tomorrow.getFullYear(),
+          String(tomorrow.getMonth() + 1).padStart(2, '0'),
+          String(tomorrow.getDate()).padStart(2, '0'),
+        ].join('-'),
+      );
+    await expect(chip.getByTestId('due-date-chip')).toHaveText(`Due ${due}`, {
+      timeout: 15_000,
+    });
     await waitForSynced(page);
 
     // The member finds it in My tasks, under tomorrow's group: this week,

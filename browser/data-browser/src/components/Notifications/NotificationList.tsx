@@ -33,7 +33,7 @@ import type { ResourcePageProps } from '../../views/ResourcePage';
 import { ContainerNarrow } from '../Containers';
 import { AgentAvatar } from '../Presence/AgentAvatar';
 import { useOpenNotification } from './useOpenNotification';
-import { focusDocItem } from '../../helpers/tasks/docItemFocus';
+import { focusItem } from '../../helpers/focusedItem';
 import { notificationHeadline } from './notificationHeadline';
 
 function reportReadError() {
@@ -141,7 +141,7 @@ function Notification({
     // An assigned document item: the document, scrolled to the item.
     const docItem = documentItemOf(latest);
 
-    if (docItem) focusDocItem(docItem);
+    if (docItem) focusItem(docItem);
 
     void openTarget(
       group.about ?? latest.subject,

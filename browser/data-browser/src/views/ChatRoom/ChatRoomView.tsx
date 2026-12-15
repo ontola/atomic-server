@@ -91,7 +91,7 @@ import {
   taskOfEntry,
   type EntryAssignment,
 } from '../../helpers/tasks/commentTask';
-import { focusComment, useIsFocusedComment } from '../../helpers/commentFocus';
+import { focusItem, useIsFocusedItem } from '../../helpers/focusedItem';
 import {
   useSealedMessage,
   type SealedState,
@@ -689,7 +689,7 @@ function MessageView({
 
     ref.current?.scrollIntoView({ block: 'center' });
     // Highlighted once; the next open of the same comment scrolls again.
-    const timeout = setTimeout(() => focusComment(undefined), 3000);
+    const timeout = setTimeout(() => focusItem(undefined), 3000);
 
     return () => clearTimeout(timeout);
   }, [focused]);
@@ -825,7 +825,7 @@ function LogMessage({
   const [editingText, setEditingText] = useState<string>();
   // Assigning someone else's message changes its entry: a writer's right.
   const canAssign = useCanWrite(useResource(page ?? unknownSubject));
-  const focused = useIsFocusedComment(id);
+  const focused = useIsFocusedItem(id);
 
   if (!entry || !key) {
     return <MessageComponent about={id} />;

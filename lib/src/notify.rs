@@ -56,10 +56,11 @@
 //!
 //! A person `@`-mentioned in a document body (an `atomic-data-resource(-inline)`
 //! node whose `subject` is an agent) is told the same way: the body right
-//! before and right after the commit is compared, so only someone the commit
-//! newly mentions hears about it. The notification is about the document,
-//! with the line around the mention as body. A mention on a checklist item
-//! that the same commit assigns to that person is told once, as `assigned`.
+//! before and right after the commit is compared, and each mention the
+//! commit adds tells that person, wherever in the document it is (moving or
+//! editing around one tells nobody). The notification is about the
+//! document, with the line around the new mention as body. A mention on a
+//! checklist item assigned to that person is told once, as `assigned`.
 //! The body is only read after a commit that wrote such a node
 //! (`DriveEvent::resource_nodes`), not after every keystroke.
 //!
@@ -214,8 +215,8 @@ struct Comment {
 /// A checklist item of a document that was assigned (`/assign` in the
 /// document), as an `assigned` notification names it.
 struct DocItem {
-    /// The document: what the notification opens.
-    document: String,
+    /// The document: what the notification opens, and must be readable.
+    document: Resource,
     /// The item's first line, when the document already points at the task.
     text: String,
 }
@@ -236,6 +237,11 @@ struct Queued {
     action_required: bool,
     title: Option<String>,
     body: Option<String>,
+    /// The task of a document's checklist item: set on an `assigned` about
+    /// that item, and on a `mention` in an item whose task was not stored
+    /// yet, which the item's `assigned` then replaces for its assignees.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    item: Option<String>,
 }
 
 /// One Notification written, for the push and e-mail channels.
@@ -403,11 +409,21 @@ fn plain_text(text: &str) -> String {
     out
 }
 
-/// An `assigned` event about a document item: its source is the item's task,
-/// where a comment's is its entry id (`<page>#<key>`).
-fn is_doc_item(q: &Queued) -> bool {
-    q.source.as_deref().is_some_and(|s| !s.contains('#'))
+/// The body of a document resource as loro-prosemirror JSON (Null if none).
+fn body_of(r: &Resource) -> serde_json::Value {
+    r.build_state_doc()
+        .map(|state| crate::document_text::body_json(state.doc()))
+        .unwrap_or(serde_json::Value::Null)
 }
+
+/// A task subject in one spelling, to compare (`atomic:` or `did:ad:`).
+fn task_key(task: &str) -> String {
+    canonicalize_scheme(&pure(task))
+}
+
+/// How long a mention in an item whose task is not stored yet waits for the
+/// task: the editor saves the task right after the document.
+const PENDING_TASK_MS: i64 = 60_000;
 
 fn name_of(r: &Resource) -> String {
     text(r, urls::NAME)
@@ -781,6 +797,7 @@ impl Notifier {
                 action_required: false,
                 title: None,
                 body: None,
+                item: None,
             })?;
         }
         Ok(())
@@ -896,7 +913,11 @@ impl Notifier {
         let about = comment
             .as_ref()
             .map(|c| c.about.clone())
-            .or_else(|| doc_item.as_ref().map(|d| d.document.clone()))
+            .or_else(|| {
+                doc_item
+                    .as_ref()
+                    .map(|d| pure(&d.document.get_subject().to_string()))
+            })
             .unwrap_or_else(|| subject.clone());
         let mut readable = vec![resource];
         if let Some(c) = &comment {
@@ -909,7 +930,13 @@ impl Notifier {
                 Err(_) => return Ok(()),
             }
         }
+        if let Some(d) = &doc_item {
+            readable.push(d.document.clone());
+        }
         for agent in added {
+            if doc_item.is_some() {
+                self.drop_pending_mention(&agent, &about, &subject)?;
+            }
             // Read rights first: only someone who can see the row (and what
             // a comment is on) gets an Inbox.
             let mut can = true;
@@ -946,6 +973,7 @@ impl Notifier {
                     .as_ref()
                     .map(|c| c.text.clone())
                     .or_else(|| doc_item.as_ref().map(|d| d.text.clone())),
+                item: doc_item.as_ref().map(|_| task_key(&subject)),
             })?;
         }
         Ok(())
@@ -1005,23 +1033,25 @@ impl Notifier {
         if !classes_of(&document).iter().any(|c| c == urls::DOCUMENT_V2) {
             return None;
         }
-        let text = document
-            .build_state_doc()
-            .ok()
-            .and_then(|state| state.doc().try_get_map("doc"))
-            .and_then(|body| serde_json::to_value(body.get_deep_value()).ok())
-            .and_then(|root| {
-                // Either spelling (`atomic:` or the older `did:ad:`).
-                let want = canonicalize_scheme(subject);
-                crate::document_text::task_item_text(&root, &|t| {
-                    canonicalize_scheme(&pure(t)) == want
-                })
-            })
-            .unwrap_or_default();
-        Some(DocItem {
-            document: pure(&about),
-            text,
-        })
+        let want = task_key(subject);
+        let text =
+            crate::document_text::task_item_text(&body_of(&document), &|t| task_key(t) == want)
+                .unwrap_or_default();
+        Some(DocItem { document, text })
+    }
+
+    /// Drops the queued `mention` of `agent` about `about` that waits for
+    /// `task` (see [`Queued::item`]): its `assigned` tells them instead.
+    fn drop_pending_mention(&self, agent: &str, about: &str, task: &str) -> AtomicResult<()> {
+        let key = Self::queue_key(agent, about, "mention");
+        if let Some(bytes) = self.store.kv.get(Tree::PluginMeta, &key)? {
+            let pending = serde_json::from_slice::<Queued>(&bytes)
+                .is_ok_and(|q| q.item.is_some_and(|i| i == task_key(task)));
+            if pending {
+                self.store.kv.remove(Tree::PluginMeta, &key)?;
+            }
+        }
+        Ok(())
     }
 
     /// Tells every agent that an entry this commit added or edited newly
@@ -1118,16 +1148,18 @@ impl Notifier {
                     action_required: false,
                     title: None,
                     body: Some(plain_text(message)),
+                    item: None,
                 })?;
             }
         }
         Ok(())
     }
 
-    /// Tells every agent a document commit newly mentions (an `@` person in
-    /// the body), other than its author. Like a comment mention, the body
-    /// right before and right after the commit is compared, so moving or
-    /// editing around a mention tells nobody again.
+    /// Tells every agent a document commit adds a mention of (an `@` person
+    /// in the body), other than its author. Like a comment mention, the body
+    /// right before and right after the commit is compared: someone is told
+    /// when they are mentioned more often than before, so moving or editing
+    /// around a mention tells nobody again.
     ///
     /// Cost: this loads the document's Loro snapshot, forks it twice and
     /// walks both bodies, which for a long document is real work on a busy
@@ -1152,18 +1184,22 @@ impl Notifier {
         if Some(&actor) == server_agent.as_ref() {
             return Ok(());
         }
-        let body = |r: &Resource| -> serde_json::Value {
-            r.build_state_doc()
-                .ok()
-                .and_then(|state| state.doc().try_get_map("doc"))
-                .and_then(|map| serde_json::to_value(map.get_deep_value()).ok())
-                .unwrap_or(serde_json::Value::Null)
-        };
-        let (before_root, after_root) = (body(&before), body(&after));
-        let already: HashSet<String> = crate::document_text::resource_mentions(&before_root)
-            .iter()
-            .map(|m| self.agent_id(&m.subject))
-            .collect();
+        let (before_root, after_root) = (body_of(&before), body_of(&after));
+        // The lines each agent was mentioned on before the commit.
+        let mut old: HashMap<String, Vec<&serde_json::Value>> = HashMap::new();
+        for m in crate::document_text::resource_mentions(&before_root) {
+            old.entry(self.agent_id(&m.subject))
+                .or_default()
+                .push(m.line);
+        }
+        let mut by_agent: Vec<(String, Vec<_>)> = Vec::new();
+        for m in crate::document_text::resource_mentions(&after_root) {
+            let agent = self.agent_id(&m.subject);
+            match by_agent.iter_mut().find(|(a, _)| *a == agent) {
+                Some((_, list)) => list.push(m),
+                None => by_agent.push((agent, vec![m])),
+            }
+        }
         let document = pure(&event.subject);
         let Ok(resource) = self
             .store
@@ -1172,20 +1208,37 @@ impl Notifier {
         else {
             return Ok(());
         };
-        let mut told = HashSet::new();
-        for mention in crate::document_text::resource_mentions(&after_root) {
-            let agent = self.agent_id(&mention.subject);
-            if agent == actor || already.contains(&agent) || told.contains(&agent) {
+        for (agent, mentions) in by_agent {
+            // Per mention, like comments: told when the commit added a
+            // mention of them anywhere, not when it moved or edited one.
+            let mut was = old.remove(&agent).unwrap_or_default();
+            if agent == actor || mentions.len() <= was.len() {
                 continue;
             }
             // Only people: an `@` document or row tells nobody.
             if !self.is_agent(&agent).await {
                 continue;
             }
-            // Assigned in the same commit (`/assign` on the line the mention
-            // is in): the assignee hears it once, as `assigned`. The editor
-            // saves the document before the task, so a task that is not
-            // stored yet but that this commit gave the item counts too.
+            // The new one: the first on a line they were not on before.
+            let Some(mention) = mentions
+                .iter()
+                .find(|m| match was.iter().position(|l| *l == m.line) {
+                    Some(i) => {
+                        was.swap_remove(i);
+                        false
+                    }
+                    None => true,
+                })
+                .or(mentions.last())
+            else {
+                continue;
+            };
+            // On an assigned item (`/assign` on the line the mention is in):
+            // its assignees hear it once, as `assigned`. The editor saves
+            // the document before the task, so the mention in an item this
+            // commit gave a task that is not stored yet waits for the task
+            // ([`Queued::item`]), which drops it for the assignees only.
+            let mut pending = None;
             if let Some(task) = &mention.task {
                 let stored = self
                     .store
@@ -1197,10 +1250,12 @@ impl Notifier {
                         continue;
                     }
                 } else {
-                    let want = canonicalize_scheme(&pure(task));
-                    let same = |t: &str| canonicalize_scheme(&pure(t)) == want;
-                    if crate::document_text::task_item_text(&before_root, &same).is_none() {
-                        continue;
+                    let want = task_key(task);
+                    let had = crate::document_text::task_item_text(&before_root, &|t| {
+                        task_key(t) == want
+                    });
+                    if had.is_none() {
+                        pending = Some(want);
                     }
                 }
             }
@@ -1210,7 +1265,6 @@ impl Notifier {
             let Some(owner) = self.owner_for(&agent, owners).await else {
                 continue;
             };
-            told.insert(agent.clone());
             if owner.prefs.muted_kinds.iter().any(|k| k == "mention") {
                 continue;
             }
@@ -1232,8 +1286,14 @@ impl Notifier {
                 about: document.clone(),
                 kind: "mention".into(),
                 first_at: event.at_ms,
-                // Due on the next delivery, like a comment mention.
-                last_at: event.at_ms - self.quiet_ms,
+                // Due on the next delivery, like a comment mention, or once
+                // the task had time to arrive.
+                last_at: event.at_ms - self.quiet_ms
+                    + if pending.is_some() {
+                        PENDING_TASK_MS
+                    } else {
+                        0
+                    },
                 count: 1,
                 actors: vec![actor.clone()],
                 props: BTreeSet::new(),
@@ -1242,6 +1302,7 @@ impl Notifier {
                 action_required: false,
                 title: None,
                 body: Some(line),
+                item: pending,
             })?;
         }
         Ok(())
@@ -1343,6 +1404,11 @@ impl Notifier {
                         q.actors.push(a);
                     }
                     q.props.extend(item.props);
+                    // A mention waits for a task only while every part of
+                    // it does; an `assigned` stays about a document item.
+                    if q.kind == "mention" && q.item != item.item {
+                        q.item = None;
+                    }
                     // The latest message, for a mention.
                     if item.body.is_some() {
                         q.body = item.body;
@@ -1437,6 +1503,7 @@ impl Notifier {
                     action_required,
                     title: text(&a, urls::NAME),
                     body: text(&a, urls::DESCRIPTION),
+                    item: None,
                 };
                 // One per announcement, never merged with another.
                 let key = format!("{QUEUE_PREFIX}{agent}\u{1f}{subject}\u{1f}announcement");
@@ -1525,7 +1592,7 @@ impl Notifier {
             "mention" if nl => format!("Genoemd in {what}"),
             "mention" => format!("Mentioned in {what}"),
             // A document item: who, and in which document.
-            "assigned" if is_doc_item(q) => match (who.is_empty(), nl) {
+            "assigned" if q.item.is_some() => match (who.is_empty(), nl) {
                 (false, true) => format!("{who} heeft je iets toegewezen in {what}"),
                 (false, false) => format!("{who} assigned you something in {what}"),
                 (true, true) => format!("Aan jou toegewezen in {what}"),
@@ -1564,7 +1631,7 @@ impl Notifier {
                 }
             }
             // A document item: what it says.
-            "assigned" if is_doc_item(q) => q.body.clone().unwrap_or_default(),
+            "assigned" if q.item.is_some() => q.body.clone().unwrap_or_default(),
             // A comment: who assigned it and what it says, like a mention.
             "assigned" if q.source.is_some() => {
                 let message = q.body.clone().unwrap_or_default();

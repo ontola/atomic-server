@@ -7,6 +7,7 @@ import { loroSyncPluginKey } from 'loro-prosemirror';
 import {
   ITEM_ID_ATTR,
   ITEM_TASK_ATTR,
+  taskOfItem,
 } from '@tomic/resource-ui/chunks/RTE/assignableTaskItem';
 import {
   checkedChanges,
@@ -196,8 +197,7 @@ export function startDocAssign(editor: Editor): void {
 
   if (!item || !handlers) return;
 
-  const open = () =>
-    item.task ? handlers.edit(item.task) : handlers.assign(item.itemId);
+  const open = () => handlers.assign(editor, item.itemId, item.task);
 
   // After the editor's own focus (`focus()` in a command lands on the next
   // frame), so the picker's search box keeps it.
@@ -217,11 +217,9 @@ function buildDecorations(
   const decorations: Decoration[] = [];
 
   doc.descendants((node, pos) => {
-    if (node.type.name !== 'taskItem') return true;
+    const task = taskOfItem(node);
 
-    const task = node.attrs[ITEM_TASK_ATTR];
-
-    if (typeof task !== 'string' || !task) return true;
+    if (!task) return true;
 
     if (focused && sameTask(task, focused)) {
       decorations.push(

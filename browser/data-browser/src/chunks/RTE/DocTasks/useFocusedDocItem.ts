@@ -1,9 +1,6 @@
 import { useEffect } from 'react';
 import type { Editor } from '@tiptap/react';
-import {
-  focusDocItem,
-  useFocusedDocItemTask,
-} from '../../../helpers/tasks/docItemFocus';
+import { focusItem, useFocusedItem } from '../../../helpers/focusedItem';
 import { findDocTaskItem } from '../../../helpers/tasks/docTask';
 import { setFocusedDocTask } from './docTasksExtension';
 
@@ -15,7 +12,7 @@ const HIGHLIGHT_MS = 3_000;
  * editor).
  */
 export function useFocusedDocItem(editor: Editor | null, ready: boolean) {
-  const task = useFocusedDocItemTask();
+  const task = useFocusedItem();
 
   useEffect(() => {
     if (!editor || !ready || !task) return;
@@ -44,7 +41,7 @@ export function useFocusedDocItem(editor: Editor | null, ready: boolean) {
           ?.scrollIntoView({ block: 'center', behavior: 'smooth' });
         timer = setTimeout(() => {
           if (!editor.isDestroyed) setFocusedDocTask(editor, undefined);
-          focusDocItem(undefined);
+          focusItem(undefined);
         }, HIGHLIGHT_MS);
       });
     };

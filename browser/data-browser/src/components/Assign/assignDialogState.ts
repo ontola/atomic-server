@@ -4,13 +4,20 @@
  * `AssignDialogHost` is the one listener, mounted once in the app chrome.
  */
 
-type Listener = (subject: string | undefined) => void;
+/** Assigns the picked agent, in place of the default. */
+export type AssignWith = (agent: string) => Promise<void>;
+
+type Listener = (subject: string, assign?: AssignWith) => void;
 
 const listeners = new Set<Listener>();
 
-/** Opens the agent picker that assigns someone to `subject`. */
-export function openAssignDialog(subject: string): void {
-  listeners.forEach(listener => listener(subject));
+/**
+ * Opens the agent picker that assigns someone to `subject`. With `assign`,
+ * that does the assigning (a document's checklist item, whose task does not
+ * exist yet); `subject` then only says whose drive's people to offer.
+ */
+export function openAssignDialog(subject: string, assign?: AssignWith): void {
+  listeners.forEach(listener => listener(subject, assign));
 }
 
 export function subscribeAssignDialog(listener: Listener): () => void {
