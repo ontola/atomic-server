@@ -2,6 +2,9 @@ import { test, expect } from './fixtures';
 import { before, waitForSynced } from './test-utils';
 import { enableAIForTesting, setupAIRouteMocks } from './ai-mock';
 
+const acknowledgment =
+  'I understand that I’m responsible for getting permission to record and transcribe each meeting.';
+
 declare global {
   interface Window {
     meetingSources: { context: AudioContext; tracks: MediaStreamTrack[] }[];
@@ -72,17 +75,10 @@ test('listen to both sides, review minutes and keep the transcript out of meetin
       },
     });
   });
-  await before({ page });
-  await page.getByRole('button', { name: 'New Meeting' }).first().click();
-  const editor = page.getByLabel('Rich Text Editor');
-  await expect(editor).toHaveAttribute('contenteditable', 'true', {
-    timeout: 30_000,
-  });
-  await editor.fill(agenda);
-
   // Only replace the device pickers. Run the actual browser audio pipeline
   // and stop it before its first full chunk, exercising the final flush.
-  await page.evaluate(() => {
+  await page.addInitScript(() => {
+    if (!navigator.mediaDevices) return;
     window.meetingSources = [];
 
     async function tone(hz: number, video: boolean) {
@@ -110,16 +106,27 @@ test('listen to both sides, review minutes and keep the transcript out of meetin
       getDisplayMedia: () => tone(1000, true),
     });
   });
+  await before({ page });
+  await page.getByRole('button', { name: 'New Meeting' }).first().click();
+  const editor = page.getByLabel('Rich Text Editor');
+  await expect(editor).toHaveAttribute('contenteditable', 'true', {
+    timeout: 30_000,
+  });
+  await editor.fill(agenda);
+
   const button = (name: string) =>
     page.getByRole('button', { name, exact: true });
   await button('Listen').click();
   await expect(button('Start listening')).toBeDisabled();
   expect(await page.evaluate(() => window.meetingSources.length)).toBe(0);
-  await page
-    .getByRole('checkbox', {
-      name: 'Everyone has agreed to recording and transcription.',
-    })
-    .check();
+  const responsibility = page.getByRole('checkbox', { name: acknowledgment });
+  await responsibility.check();
+  await button('Cancel').click();
+  await button('Listen').click();
+  await expect(responsibility).not.toBeChecked();
+  await expect(button('Start listening')).toBeDisabled();
+  await responsibility.check();
+  expect(await page.evaluate(() => window.meetingSources.length)).toBe(0);
   await button('Start listening').click();
   await expect(button('Stop listening')).toBeEnabled();
   await page.waitForFunction(
@@ -157,6 +164,47 @@ test('listen to both sides, review minutes and keep the transcript out of meetin
   await page.reload();
   await expect(editor).toContainText(summary);
   await expect(editor).toContainText(agenda);
+
+  for (const width of [1150, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    // The pinned desktop sidebar slides away when the phone layout takes over.
+    await expect(async () => {
+      const boxes = await Promise.all(
+        ['Listen', 'Transcript', 'Open chat', 'Start meeting'].map(name =>
+          button(name).boundingBox(),
+        ),
+      );
+
+      for (const box of boxes) {
+        expect(box).toBeTruthy();
+        expect(box!.y).toBeCloseTo(boxes[0]!.y, 0);
+        expect(box!.x + box!.width).toBeLessThanOrEqual(width);
+      }
+    }).toPass({ timeout: 5000 });
+  }
+
+  await page.setViewportSize({ width: 1150, height: 844 });
+  await button('Listen').click();
+  await expect(button('Start listening')).toBeEnabled();
+  await expect(responsibility).toHaveCount(0);
+  expect(await page.evaluate(() => window.meetingSources.length)).toBe(0);
+  await button('Cancel').click();
+
+  // Exercise the Mac choices without invoking the OS or touching a microphone.
+  await page.evaluate(() => {
+    Object.defineProperty(window, '__ATOMIC_MAC_MEETING_AUDIO__', {
+      value: true,
+    });
+  });
+  await button('Listen').click();
+  await expect(
+    page.getByRole('radio', { name: 'Mic + all apps' }),
+  ).toBeChecked();
+  await expect(responsibility).toHaveCount(0);
+  await expect(button('Continue')).toBeEnabled();
+  await page.getByRole('radio', { name: 'Mic + one app' }).check();
+  await expect(button('Choose app')).toBeEnabled();
+  await button('Cancel').click();
   await button('Transcript').click();
   await expect(page.getByText(mic)).toBeVisible();
   await expect(page.getByText(shared)).toBeVisible();
@@ -179,6 +227,11 @@ test('record an in-person meeting on a phone without requesting screen sharing',
   );
   await setupAIRouteMocks(page);
   await enableAIForTesting(page);
+  browserDiagnostics.expect(
+    'error',
+    /Recording preference blocked/,
+    'The storage hook reports the simulated failure to save the acknowledgment.',
+  );
   const text = 'We will meet next Thursday.';
   await page.route('https://openrouter.ai/api/v1/audio/transcriptions', route =>
     route.fulfill({ json: { text } }),
@@ -190,6 +243,16 @@ test('record an in-person meeting on a phone without requesting screen sharing',
   });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.evaluate(() => {
+    const setItem = Storage.prototype.setItem;
+
+    Storage.prototype.setItem = function (key, value) {
+      if (key === 'atomic.meeting.recordingResponsibilityAcknowledged') {
+        throw new Error('Recording preference blocked');
+      }
+
+      setItem.call(this, key, value);
+    };
+
     window.meetingSources = [];
     Object.defineProperty(navigator, 'wakeLock', {
       value: {
@@ -227,7 +290,8 @@ test('record an in-person meeting on a phone without requesting screen sharing',
   await button('Listen').click();
   await page.getByRole('radio', { name: 'Microphone only' }).check();
   await expect(page.getByText(/middle of the table/)).toBeVisible();
-  await page.getByRole('checkbox', { name: /Everyone has agreed/ }).check();
+  const responsibility = page.getByRole('checkbox', { name: acknowledgment });
+  await responsibility.check();
   await button('Start listening').click();
   await expect(page.locator('body')).toHaveAttribute('data-awake', 'yes');
   await expect(page.getByText(text)).toBeVisible();
@@ -237,4 +301,7 @@ test('record an in-person meeting on a phone without requesting screen sharing',
   expect(
     await page.evaluate(() => window.meetingSources[0].tracks[0].readyState),
   ).toBe('ended');
+  await button('Listen').click();
+  await expect(responsibility).not.toBeChecked();
+  await expect(button('Start listening')).toBeDisabled();
 });

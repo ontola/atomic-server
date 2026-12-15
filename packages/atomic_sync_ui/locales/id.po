@@ -56,8 +56,8 @@ msgid "Atomic saves only the transcript. Everyone who can read this meeting can 
 msgstr "Atomic hanya menyimpan transkrip. Semua orang yang dapat membaca rapat ini dapat melihat transkripnya."
 
 #: ../../atomic_chat/lib/src/meeting_recorder_sheet.dart
-msgid "Everyone has agreed to recording and transcription."
-msgstr "Semua peserta telah menyetujui perekaman dan transkripsi."
+msgid "I understand that I’m responsible for getting permission to record and transcribe each meeting."
+msgstr "Saya memahami bahwa saya bertanggung jawab untuk mendapatkan izin merekam dan mentranskripsikan setiap rapat."
 
 #: ../../atomic_chat/lib/src/meeting_recorder_sheet.dart
 msgid "Keep this screen open and awake."
@@ -87,6 +87,10 @@ msgstr "Berhenti mendengarkan"
 #: ../../atomic_chat/lib/src/meeting_recorder_sheet.dart
 msgid "Turn on AI and continue"
 msgstr "Aktifkan AI dan lanjutkan"
+
+#: ../../atomic_chat/lib/src/meeting_recorder_sheet.dart
+msgid "Turn on AI and start listening"
+msgstr "Aktifkan AI dan mulai mendengarkan"
 
 #: ../../atomic_chat/lib/src/meeting_recorder_sheet.dart
 msgid "Start listening"

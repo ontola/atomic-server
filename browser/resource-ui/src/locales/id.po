@@ -320,6 +320,7 @@ msgstr "Ollama"
 #: ../data-browser/src/chunks/AI/AISetupPanel.tsx
 #: ../data-browser/src/components/LocalNetworkNotice.tsx
 #: ../data-browser/src/components/UnlockBackupForm.tsx
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 msgid "Continue"
 msgstr "Lanjutkan"
 
@@ -14786,17 +14787,10 @@ msgid "Transcription stopped. Check your connection and AI credits. Retrying may
 msgstr "Transkripsi terhenti. Periksa koneksi dan kredit AI Anda. Mencoba lagi dapat menghabiskan kredit tambahan."
 
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
-msgid "<0/> Listen"
-msgstr "<0/> Dengarkan"
-
-#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
-msgid "<0/> Stop listening"
-msgstr "<0/> Berhenti mendengarkan"
-
-#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 msgid "Microphone and shared audio"
 msgstr "Mikrofon dan audio yang dibagikan"
 
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 msgid "Microphone only"
@@ -14809,14 +14803,6 @@ msgstr "Menyelesaikan transkrip…"
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 msgid "Discard pending audio"
 msgstr "Buang audio yang belum diproses"
-
-#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
-msgid "<0/> Transcript"
-msgstr "<0/> Transkrip"
-
-#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
-msgid "Transcribe a call or an in-person meeting."
-msgstr "Buat transkrip panggilan atau rapat tatap muka."
 
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 msgid "Listening for speech… Keep this page open."
@@ -14876,8 +14862,8 @@ msgid "{0}{1} Atomic saves only the transcript. Everyone who can read this meeti
 msgstr "{0}{1} Atomic hanya menyimpan transkrip. Semua orang yang dapat membaca rapat ini dapat melihat transkripnya. Jika Anda meninggalkan halaman ini, perekaman akan berhenti dan audio yang belum diproses akan dibuang."
 
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
-msgid "<0/> Everyone has agreed to recording and transcription."
-msgstr "<0/> Semua peserta telah menyetujui perekaman dan transkripsi."
+msgid "<0/> I understand that I’m responsible for getting permission to record and transcribe each meeting."
+msgstr "<0/> Saya memahami bahwa saya bertanggung jawab untuk mendapatkan izin merekam dan mentranskripsikan setiap rapat."
 
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 msgid "Shared audio"
@@ -14922,3 +14908,35 @@ msgstr "Atomic menggunakan mikrofon default Mac Anda. Biarkan rapat ini tetap te
 #: ../data-browser/src/views/Meeting/meetingCapture.ts
 msgid "Could not capture audio. Check microphone and screen recording permissions on macOS 15 or later."
 msgstr "Audio tidak dapat direkam. Periksa izin mikrofon dan perekaman layar di macOS 15 atau versi lebih baru."
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Listen"
+msgstr "Dengarkan"
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Stop listening"
+msgstr "Berhenti mendengarkan"
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Transcript"
+msgstr "Transkrip"
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Microphone and all apps"
+msgstr "Mikrofon dan semua aplikasi"
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Mic + all apps"
+msgstr "Mik + semua aplikasi"
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Mic + one app"
+msgstr "Mik + satu aplikasi"
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "You can switch apps while listening. Audio from other calls and notifications can also be transcribed. Use headphones to avoid echoes."
+msgstr "Anda dapat berpindah aplikasi saat mendengarkan. Audio dari panggilan lain dan notifikasi juga dapat ditranskripsikan. Gunakan headphone untuk menghindari gema."
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Choose app"
+msgstr "Pilih aplikasi"

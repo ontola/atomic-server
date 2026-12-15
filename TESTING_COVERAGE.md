@@ -163,15 +163,20 @@ and `meetings.spec.ts` check editor focus, toolbar controls and read-only access
 and sign-out.
 
 `meeting-listener.spec.ts` sends two synthetic pitches through the browser
-audio graph, checks the WAVs and mocks the AI replies. It verifies consent,
-editing and appending minutes, reload, separation from chat and phone capture
+audio graph, checks the WAVs and mocks the AI replies. It checks the first-use acknowledgment,
+cancel before starting, reload and blocked preference writes. It also checks
+editing and appending minutes, separation from chat and phone capture
 without screen sharing. Tests in `views/Meeting/` cover pause detection,
 device cleanup, interrupted requests, retries, transcript sync, undo and long
 drafts. `meetingMac.test.ts` simulates the native PCM channel, picker
 cancellation, menu bar Stop and late audio. `embed/hostActions.test.ts` checks
-the Flutter session boundary.
+the Flutter session boundary. The Playwright journey verifies one row of
+actions at desktop and phone widths and the default all-apps Mac setting.
+Mocked channel tests cover focus changes, three audio modes and ignoring
+unexpected shared audio in microphone-only mode.
 Flutter tests in `packages/atomic_chat/test/` cover PCM capture, the recorder
-sheet, sleep prevention, backgrounding, the Notes bridge and draft generation.
+sheet, remembering the acknowledgment only on start, sleep prevention,
+backgrounding, the Notes bridge and draft generation.
 Physical devices, OS audio sharing and live provider quality need manual checks.
 
 `resource-navigation.spec.ts` covers direct entry and return from Edit, Data,

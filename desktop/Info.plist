@@ -5,6 +5,6 @@
   <key>NSMicrophoneUsageDescription</key>
   <string>Use your microphone to transcribe a meeting when you start listening.</string>
   <key>NSAudioCaptureUsageDescription</key>
-  <string>Transcribe audio from the meeting app you select alongside your microphone.</string>
+  <string>Transcribe your microphone and audio from all apps or one app you choose when you start listening.</string>
 </dict>
 </plist>

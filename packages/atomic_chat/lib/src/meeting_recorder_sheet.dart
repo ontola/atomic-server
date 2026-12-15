@@ -4,6 +4,7 @@ import 'package:atomic_sync_ui/atomic_sync_ui.dart'
     show AtomicSpinner, ErrorText, tOf;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'hosted_ai.dart';
 import 'hosted_voice.dart';
@@ -43,7 +44,13 @@ class _MeetingRecorderSheetState extends State<MeetingRecorderSheet>
   MeetingRecorder? _recorder;
   Timer? _timer;
   String? _error;
-  bool _agreed = false;
+  // This device remembers the recorder's responsibility, never anyone's consent.
+  static const _responsibilityKey =
+      'meeting_recording_responsibility_acknowledged';
+  SharedPreferences? _prefs;
+  bool _checked = false;
+  bool get _acknowledged => _prefs?.get(_responsibilityKey) == true;
+  bool get _canStart => _draft || _acknowledged || _checked;
   bool _closed = false;
   Future<void> _delivered = Future.value();
   bool get _draft => widget.transcript != null;
@@ -65,6 +72,14 @@ class _MeetingRecorderSheetState extends State<MeetingRecorderSheet>
         return;
       }
       _ai = ai;
+      if (!_draft) {
+        try {
+          _prefs = await SharedPreferences.getInstance();
+        } catch (_) {
+          // Ask again when device preferences are unavailable.
+        }
+        if (!mounted || _closed) return;
+      }
       setState(() => _phase = _Phase.ready);
     } catch (_) {
       if (mounted) _fail(tOf(context)('Could not reach your account.'));
@@ -81,10 +96,18 @@ class _MeetingRecorderSheetState extends State<MeetingRecorderSheet>
   }
 
   Future<void> _start() async {
-    if (_phase != _Phase.ready || (!_draft && !_agreed)) return;
+    if (_phase != _Phase.ready || !_canStart) return;
     final ai = _ai!;
     setState(() => _phase = _Phase.starting);
     try {
+      if (_checked) {
+        try {
+          await _prefs?.setBool(_responsibilityKey, true);
+        } catch (_) {
+          // The acknowledgment still applies to this recording.
+        }
+        if (_closed) return;
+      }
       if (!ai.consent) await ai.enable();
       if (_closed) return;
       if (_draft) {
@@ -237,14 +260,16 @@ class _MeetingRecorderSheetState extends State<MeetingRecorderSheet>
               const SizedBox(height: 8),
               Text(t(
                   'Atomic saves only the transcript. Everyone who can read this meeting can see it.')),
-              CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                controlAffinity: ListTileControlAffinity.leading,
-                title: Text(
-                    t('Everyone has agreed to recording and transcription.')),
-                value: _agreed,
-                onChanged: (value) => setState(() => _agreed = value == true),
-              ),
+              if (!_acknowledged)
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: Text(t(
+                      'I understand that I’m responsible for getting permission to record and transcribe each meeting.')),
+                  value: _checked,
+                  onChanged: (value) =>
+                      setState(() => _checked = value == true),
+                ),
             ],
             if (listening) ...[
               const SizedBox(height: 12),
@@ -270,9 +295,11 @@ class _MeetingRecorderSheetState extends State<MeetingRecorderSheet>
                 ),
               if (_phase == _Phase.ready)
                 FilledButton(
-                  onPressed: _draft || _agreed ? _start : null,
+                  onPressed: _canStart ? _start : null,
                   child: Text(ai?.consent == false
-                      ? t('Turn on AI and continue')
+                      ? _draft
+                          ? t('Turn on AI and continue')
+                          : t('Turn on AI and start listening')
                       : _draft
                           ? t('Draft minutes')
                           : t('Start listening')),

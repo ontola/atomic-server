@@ -320,6 +320,7 @@ msgstr "Ollama"
 #: ../data-browser/src/chunks/AI/AISetupPanel.tsx
 #: ../data-browser/src/components/LocalNetworkNotice.tsx
 #: ../data-browser/src/components/UnlockBackupForm.tsx
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 msgid "Continue"
 msgstr "Continuer"
 
@@ -14791,17 +14792,10 @@ msgid "Transcription stopped. Check your connection and AI credits. Retrying may
 msgstr "La transcription s’est arrêtée. Vérifiez votre connexion et vos crédits d’IA. Une nouvelle tentative peut consommer des crédits supplémentaires."
 
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
-msgid "<0/> Listen"
-msgstr "<0/> Écouter"
-
-#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
-msgid "<0/> Stop listening"
-msgstr "<0/> Arrêter l’écoute"
-
-#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 msgid "Microphone and shared audio"
 msgstr "Microphone et son partagé"
 
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 msgid "Microphone only"
@@ -14814,14 +14808,6 @@ msgstr "Finalisation de la transcription…"
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 msgid "Discard pending audio"
 msgstr "Supprimer l’audio en attente"
-
-#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
-msgid "<0/> Transcript"
-msgstr "<0/> Transcription"
-
-#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
-msgid "Transcribe a call or an in-person meeting."
-msgstr "Transcrivez un appel ou une réunion en présentiel."
 
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 msgid "Listening for speech… Keep this page open."
@@ -14881,8 +14867,8 @@ msgid "{0}{1} Atomic saves only the transcript. Everyone who can read this meeti
 msgstr "{0}{1} Atomic conserve uniquement la transcription. Toute personne ayant accès en lecture à cette réunion peut la consulter. Si vous quittez la page, l’écoute s’arrête et l’audio en attente est supprimé."
 
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
-msgid "<0/> Everyone has agreed to recording and transcription."
-msgstr "<0/> Tout le monde a donné son accord pour l’enregistrement et la transcription."
+msgid "<0/> I understand that I’m responsible for getting permission to record and transcribe each meeting."
+msgstr "<0/> Je comprends qu’il m’incombe d’obtenir l’autorisation d’enregistrer et de transcrire chaque réunion."
 
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 msgid "Shared audio"
@@ -14927,3 +14913,35 @@ msgstr "Atomic utilise le microphone par défaut de votre Mac. Gardez cette réu
 #: ../data-browser/src/views/Meeting/meetingCapture.ts
 msgid "Could not capture audio. Check microphone and screen recording permissions on macOS 15 or later."
 msgstr "Impossible de capturer le son. Vérifiez les autorisations du microphone et de l’enregistrement d’écran sous macOS 15 ou ultérieur."
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Listen"
+msgstr "Écouter"
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Stop listening"
+msgstr "Arrêter l’écoute"
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Transcript"
+msgstr "Transcription"
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Microphone and all apps"
+msgstr "Microphone et toutes les applis"
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Mic + all apps"
+msgstr "Micro + toutes les applis"
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Mic + one app"
+msgstr "Micro + une appli"
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "You can switch apps while listening. Audio from other calls and notifications can also be transcribed. Use headphones to avoid echoes."
+msgstr "Vous pouvez changer d’appli pendant l’écoute. Les autres appels et les notifications peuvent aussi être transcrits. Utilisez un casque pour éviter l’écho."
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Choose app"
+msgstr "Choisir une appli"

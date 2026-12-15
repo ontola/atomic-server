@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { Resource } from '@tomic/react';
 import { voiceRequest } from '@chunks/AI/voiceTurn';
 import { HOSTED_AI_USAGE_EVENT } from '@helpers/managed/ai';
-import { startMeetingCapture } from './meetingCapture';
+import { startMeetingCapture, type MeetingAudioMode } from './meetingCapture';
 import { MeetingListener, type ListeningStatus } from './meetingListener';
 import { appendTranscript } from './meetingTranscript';
 
@@ -18,7 +18,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function setup(openRouterApiKey?: string) {
+async function setup(
+  openRouterApiKey?: string,
+  mode: MeetingAudioMode = 'shared',
+) {
   const usage = vi.fn();
   vi.stubGlobal('window', new EventTarget());
   window.addEventListener(HOSTED_AI_USAGE_EVENT, usage);
@@ -30,7 +33,7 @@ async function setup(openRouterApiKey?: string) {
   vi.mocked(startMeetingCapture).mockResolvedValue({ stop });
   const listener = new MeetingListener({
     meeting: { save } as unknown as Resource,
-    shareAudio: true,
+    mode,
     microphoneId: '',
     openRouterApiKey,
     transcriptionModel: 'test-model',
@@ -59,6 +62,17 @@ async function setup(openRouterApiKey?: string) {
     usage,
   };
 }
+
+it.each(['mic', 'shared', 'system'] as const)(
+  'preserves the selected %s mode when starting capture',
+  async mode => {
+    const s = await setup(undefined, mode);
+    expect(startMeetingCapture).toHaveBeenCalledWith(
+      expect.objectContaining({ mode }),
+    );
+    await s.listener.stop();
+  },
+);
 
 it('serializes personal-key requests and drains the shared audio tail on stop', async () => {
   const s = await setup('my-key');

@@ -6,16 +6,20 @@ public typealias MeetingCallback = @convention(c) (UInt32, Int32, UnsafePointer<
 
 // The Rust caller holds its session lock while enqueueing these commands.
 // All state transitions and callbacks happen later, on the main queue.
+private enum AudioMode: Int32 {
+    case mic = 0, shared = 1, system = 2
+}
+
 @_cdecl("atomic_meeting_start")
-public func start(_ id: UInt32, _ shared: Int32, _ callback: @escaping MeetingCallback) {
+public func start(_ id: UInt32, _ rawMode: Int32, _ callback: @escaping MeetingCallback) {
     DispatchQueue.main.async {
-        guard #available(macOS 15, *), MeetingAudio.current == nil else {
+        guard #available(macOS 15, *), let mode = AudioMode(rawValue: rawMode), MeetingAudio.current == nil else {
             callback(id, 4, nil, 0)
             return
         }
         let session = MeetingAudio(id: id, callback: callback)
         MeetingAudio.current = session
-        session.begin(shared: shared != 0)
+        session.begin(mode: mode)
     }
 }
 
@@ -94,6 +98,8 @@ private final class MeetingAudio: NSObject, SCContentSharingPickerObserver, SCSt
     private let mic = AudioChannel(1)
     private let app = AudioChannel(2)
     private var picking = false
+    private var usesPicker = false
+    private var activity: NSObjectProtocol?
     private var alert: NSAlert?
     private var stream: SCStream?
     private var micSession: AVCaptureSession?
@@ -106,8 +112,8 @@ private final class MeetingAudio: NSObject, SCContentSharingPickerObserver, SCSt
         self.callback = callback
     }
 
-    func begin(shared: Bool) {
-        if shared {
+    func begin(mode: AudioMode) {
+        if mode == .shared {
             let picker = SCContentSharingPicker.shared
             var config = SCContentSharingPickerConfiguration()
             config.allowedPickerModes = [.singleApplication]
@@ -115,6 +121,7 @@ private final class MeetingAudio: NSObject, SCContentSharingPickerObserver, SCSt
             config.allowsChangingSelectedContent = false
             picker.defaultConfiguration = config
             picker.add(self)
+            usesPicker = true
             picking = true
             picker.isActive = true
             picker.present(using: .application)
@@ -122,16 +129,36 @@ private final class MeetingAudio: NSObject, SCContentSharingPickerObserver, SCSt
             // Require a native action even after the OS permission is remembered.
             guard let window = NSApp.keyWindow ?? NSApp.mainWindow else { return finish(4) }
             let prompt = NSAlert()
-            prompt.messageText = "Use the microphone for meeting transcription?"
-            prompt.informativeText = "Atomic will send your microphone audio for transcription. Make sure everyone has agreed."
+            if mode == .system {
+                prompt.messageText = "Listen to your microphone and all apps?"
+                prompt.informativeText = "Atomic will send microphone and app audio for transcription, including other calls and alerts. Use Stop in the menu bar to finish."
+            } else {
+                prompt.messageText = "Use the microphone for meeting transcription?"
+                prompt.informativeText = "Atomic will send your microphone audio for transcription."
+            }
             prompt.addButton(withTitle: "Start listening")
             prompt.addButton(withTitle: "Cancel")
             alert = prompt
             prompt.beginSheetModal(for: window) { [weak self] response in
                 guard let self, !self.closed else { return }
                 self.alert = nil
-                if response == .alertFirstButtonReturn { self.authorize(nil) }
-                else { self.finish(3) }
+                guard response == .alertFirstButtonReturn else { return self.finish(3) }
+                if mode == .system { self.selectSystemAudio() }
+                else { self.authorize(nil) }
+            }
+        }
+    }
+
+    // A display filter with no exclusions follows all apps, including new
+    // ones. Only attach audio outputs. No frames are requested by Atomic.
+    private func selectSystemAudio() {
+        SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: true) { [weak self] content, error in
+            DispatchQueue.main.async {
+                guard let self, !self.closed else { return }
+                guard error == nil, let displays = content?.displays,
+                      let display = displays.first(where: { $0.displayID == CGMainDisplayID() }) ?? displays.first
+                else { return self.finish(4) }
+                self.authorize(SCContentFilter(display: display, excludingWindows: []))
             }
         }
     }
@@ -159,7 +186,7 @@ private final class MeetingAudio: NSObject, SCContentSharingPickerObserver, SCSt
                 guard let self, !self.closed else { return }
                 guard granted else { return self.finish(4) }
                 do {
-                    if let filter { try self.captureApplication(filter) }
+                    if let filter { try self.captureStream(filter) }
                     else { try self.captureMicrophone() }
                 } catch {
                     self.finish(4)
@@ -168,10 +195,11 @@ private final class MeetingAudio: NSObject, SCContentSharingPickerObserver, SCSt
         }
     }
 
-    private func captureApplication(_ filter: SCContentFilter) throws {
+    private func captureStream(_ filter: SCContentFilter) throws {
         let config = SCStreamConfiguration()
         config.capturesAudio = true
-        config.excludesCurrentProcessAudio = true
+        // All apps can include an Atomic call. The single-app picker excludes Atomic.
+        config.excludesCurrentProcessAudio = usesPicker
         config.captureMicrophone = true
         config.channelCount = 1
         config.sampleRate = 16_000
@@ -214,6 +242,10 @@ private final class MeetingAudio: NSObject, SCContentSharingPickerObserver, SCSt
 
     private func ready() {
         started = true
+        // Keep processing audio when the meeting window is behind another app.
+        activity = ProcessInfo.processInfo.beginActivity(
+            options: .userInitiatedAllowingIdleSystemSleep, reason: "Transcribing a meeting"
+        )
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = NSImage(systemSymbolName: "stop.circle.fill", accessibilityDescription: "Stop listening")
         item.button?.toolTip = "Stop listening in Atomic"
@@ -248,18 +280,21 @@ private final class MeetingAudio: NSObject, SCContentSharingPickerObserver, SCSt
         }
     }
 
-    func streamDidBecomeInactive(_ stream: SCStream) {
-        DispatchQueue.main.async { [weak self] in self?.finish(3) }
-    }
+    // A temporarily inactive stream can resume when its windows reappear.
+    // Only an explicit stop or didStopWithError ends an open stream.
 
     func finish(_ code: Int32) {
         guard !closed else { return }
         closed = true
         if let stopItem { NSStatusBar.system.removeStatusItem(stopItem) }
         if let alert { alert.window.sheetParent?.endSheet(alert.window, returnCode: .cancel) }
-        let picker = SCContentSharingPicker.shared
-        picker.remove(self)
-        picker.isActive = false
+        if usesPicker {
+            let picker = SCContentSharingPicker.shared
+            picker.remove(self)
+            picker.isActive = false
+        }
+        if let activity { ProcessInfo.processInfo.endActivity(activity) }
+        activity = nil
         micSession?.stopRunning()
         stream?.stopCapture()
         stream = nil

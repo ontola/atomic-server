@@ -320,6 +320,7 @@ msgstr "Ollama"
 #: ../data-browser/src/chunks/AI/AISetupPanel.tsx
 #: ../data-browser/src/components/LocalNetworkNotice.tsx
 #: ../data-browser/src/components/UnlockBackupForm.tsx
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 msgid "Continue"
 msgstr "Continue"
 
@@ -14797,17 +14798,10 @@ msgid "Transcription stopped. Check your connection and AI credits. Retrying may
 msgstr "Transcription stopped. Check your connection and AI credits. Retrying may use more credits."
 
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
-msgid "<0/> Listen"
-msgstr "<0/> Listen"
-
-#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
-msgid "<0/> Stop listening"
-msgstr "<0/> Stop listening"
-
-#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 msgid "Microphone and shared audio"
 msgstr "Microphone and shared audio"
 
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 msgid "Microphone only"
@@ -14820,14 +14814,6 @@ msgstr "Finishing transcript…"
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 msgid "Discard pending audio"
 msgstr "Discard pending audio"
-
-#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
-msgid "<0/> Transcript"
-msgstr "<0/> Transcript"
-
-#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
-msgid "Transcribe a call or an in-person meeting."
-msgstr "Transcribe a call or an in-person meeting."
 
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 msgid "Listening for speech… Keep this page open."
@@ -14887,8 +14873,8 @@ msgid "{0}{1} Atomic saves only the transcript. Everyone who can read this meeti
 msgstr "{0}{1} Atomic saves only the transcript. Everyone who can read this meeting can see it. Leaving the page stops listening and discards pending audio."
 
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
-msgid "<0/> Everyone has agreed to recording and transcription."
-msgstr "<0/> Everyone has agreed to recording and transcription."
+msgid "<0/> I understand that I’m responsible for getting permission to record and transcribe each meeting."
+msgstr "<0/> I understand that I’m responsible for getting permission to record and transcribe each meeting."
 
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 msgid "Shared audio"
@@ -14933,3 +14919,35 @@ msgstr "Atomic uses your Mac’s default microphone. Keep this meeting open."
 #: ../data-browser/src/views/Meeting/meetingCapture.ts
 msgid "Could not capture audio. Check microphone and screen recording permissions on macOS 15 or later."
 msgstr "Could not capture audio. Check microphone and screen recording permissions on macOS 15 or later."
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Listen"
+msgstr "Listen"
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Stop listening"
+msgstr "Stop listening"
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Transcript"
+msgstr "Transcript"
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Microphone and all apps"
+msgstr "Microphone and all apps"
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Mic + all apps"
+msgstr "Mic + all apps"
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Mic + one app"
+msgstr "Mic + one app"
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "You can switch apps while listening. Audio from other calls and notifications can also be transcribed. Use headphones to avoid echoes."
+msgstr "You can switch apps while listening. Audio from other calls and notifications can also be transcribed. Use headphones to avoid echoes."
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Choose app"
+msgstr "Choose app"

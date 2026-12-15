@@ -25,8 +25,8 @@ const Map<String, Map<String, String>> kTranslations = {
         'De audio gaat via OpenRouter naar Whisper voor transcriptie. Dit kost Atomic-tegoed.',
     'Atomic saves only the transcript. Everyone who can read this meeting can see it.':
         'Atomic bewaart alleen het transcript. Iedereen die deze vergadering kan lezen, kan ook het transcript zien.',
-    'Everyone has agreed to recording and transcription.':
-        'Iedereen heeft ingestemd met de opname en transcriptie.',
+    'I understand that I’m responsible for getting permission to record and transcribe each meeting.':
+        'Ik begrijp dat ik zelf toestemming moet krijgen om elke vergadering op te nemen en te transcriberen.',
     'Keep this screen open and awake.':
         'Laat dit scherm open en zorg dat het aan blijft.',
     'Close': 'Sluiten',
@@ -34,6 +34,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Cancel': 'Annuleren',
     'Stop listening': 'Stoppen met luisteren',
     'Turn on AI and continue': 'AI inschakelen en doorgaan',
+    'Turn on AI and start listening':
+        'AI inschakelen en beginnen met luisteren',
     'Start listening': 'Start met luisteren',
     'Account': 'Account',
     'You are signed out.': 'Je bent uitgelogd.',
@@ -242,8 +244,8 @@ const Map<String, Map<String, String>> kTranslations = {
         'Die Audiodaten werden über OpenRouter an Whisper gesendet. Dafür werden Atomic-Credits verwendet.',
     'Atomic saves only the transcript. Everyone who can read this meeting can see it.':
         'Atomic speichert nur das Transkript. Alle, die diese Besprechung lesen können, sehen auch das Transkript.',
-    'Everyone has agreed to recording and transcription.':
-        'Alle haben der Aufnahme und Transkription zugestimmt.',
+    'I understand that I’m responsible for getting permission to record and transcribe each meeting.':
+        'Ich verstehe, dass ich dafür verantwortlich bin, vor jeder Besprechung die Erlaubnis zur Aufnahme und Transkription einzuholen.',
     'Keep this screen open and awake.':
         'Lass diese Ansicht geöffnet und den Bildschirm eingeschaltet.',
     'Close': 'Schließen',
@@ -251,6 +253,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Cancel': 'Abbrechen',
     'Stop listening': 'Zuhören beenden',
     'Turn on AI and continue': 'KI aktivieren und fortfahren',
+    'Turn on AI and start listening': 'KI aktivieren und zuhören',
     'Start listening': 'Zuhören starten',
     'Account': 'Konto',
     'and': 'und',
@@ -315,8 +318,8 @@ const Map<String, Map<String, String>> kTranslations = {
         'L’audio est envoyé à Whisper via OpenRouter. La transcription utilise des crédits Atomic.',
     'Atomic saves only the transcript. Everyone who can read this meeting can see it.':
         'Atomic conserve uniquement la transcription. Toute personne ayant accès en lecture à cette réunion peut la consulter.',
-    'Everyone has agreed to recording and transcription.':
-        'Tout le monde a donné son accord pour l’enregistrement et la transcription.',
+    'I understand that I’m responsible for getting permission to record and transcribe each meeting.':
+        'Je comprends qu’il m’incombe d’obtenir l’autorisation d’enregistrer et de transcrire chaque réunion.',
     'Keep this screen open and awake.':
         'Gardez cet écran ouvert et empêchez sa mise en veille.',
     'Close': 'Fermer',
@@ -324,6 +327,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Cancel': 'Annuler',
     'Stop listening': 'Arrêter l’écoute',
     'Turn on AI and continue': 'Activer l’IA et continuer',
+    'Turn on AI and start listening': 'Activer l’IA et commencer à écouter',
     'Start listening': 'Démarrer l’écoute',
     'Account': 'Compte',
     'and': 'et',
@@ -388,8 +392,8 @@ const Map<String, Map<String, String>> kTranslations = {
         'El audio se envía a Whisper a través de OpenRouter y se usan créditos de Atomic.',
     'Atomic saves only the transcript. Everyone who can read this meeting can see it.':
         'Atomic solo guarda la transcripción. Quienes tengan permiso de lectura en esta reunión podrán verla.',
-    'Everyone has agreed to recording and transcription.':
-        'Todos los participantes han aceptado la grabación y la transcripción.',
+    'I understand that I’m responsible for getting permission to record and transcribe each meeting.':
+        'Entiendo que es mi responsabilidad obtener permiso para grabar y transcribir cada reunión.',
     'Keep this screen open and awake.':
         'Mantén esta pantalla abierta y evita que se apague.',
     'Close': 'Cerrar',
@@ -397,6 +401,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Cancel': 'Cancelar',
     'Stop listening': 'Dejar de escuchar',
     'Turn on AI and continue': 'Activar la IA y continuar',
+    'Turn on AI and start listening': 'Activar la IA y empezar a escuchar',
     'Start listening': 'Empezar a escuchar',
     'Account': 'Cuenta',
     'and': 'y',
@@ -460,8 +465,8 @@ const Map<String, Map<String, String>> kTranslations = {
         'Audio dikirim ke Whisper melalui OpenRouter menggunakan kredit Atomic.',
     'Atomic saves only the transcript. Everyone who can read this meeting can see it.':
         'Atomic hanya menyimpan transkrip. Semua orang yang dapat membaca rapat ini dapat melihat transkripnya.',
-    'Everyone has agreed to recording and transcription.':
-        'Semua peserta telah menyetujui perekaman dan transkripsi.',
+    'I understand that I’m responsible for getting permission to record and transcribe each meeting.':
+        'Saya memahami bahwa saya bertanggung jawab untuk mendapatkan izin merekam dan mentranskripsikan setiap rapat.',
     'Keep this screen open and awake.':
         'Biarkan layar ini terbuka dan tetap aktif.',
     'Close': 'Tutup',
@@ -469,6 +474,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Cancel': 'Batal',
     'Stop listening': 'Berhenti mendengarkan',
     'Turn on AI and continue': 'Aktifkan AI dan lanjutkan',
+    'Turn on AI and start listening': 'Aktifkan AI dan mulai mendengarkan',
     'Start listening': 'Mulai mendengarkan',
     'Account': 'Akun',
     'and': 'dan',

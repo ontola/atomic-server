@@ -6,6 +6,7 @@ import 'package:atomic_chat/src/meeting_recorder_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'hosted_voice_test.dart' show FakeRecorder, pcm;
 import 'resource_view_test.dart' show FakePage;
@@ -16,6 +17,7 @@ const _subject = 'atomic:meeting';
 class _Api extends UnimplementedApi {
   int lookups = 0;
   bool own = false;
+  bool aiConsent = true;
   bool enabled = true;
   late final transcript = Completer<String>();
   final prompts = <String>[];
@@ -24,9 +26,9 @@ class _Api extends UnimplementedApi {
   Future<HostedAi?> hostedAi() async {
     lookups++;
     return HostedAi(
-      status: {'enabled': true, 'consent': true, 'model': 'test'},
+      status: {'enabled': true, 'consent': aiConsent, 'model': 'test'},
       ownKey: own,
-      enable: () async => {},
+      enable: () async => {'enabled': true, 'consent': true, 'model': 'test'},
       voiceStatus: () async => {'enabled': enabled},
       transcribe: (wav, {language}) => transcript.future,
       stream: (messages, model) {
@@ -45,6 +47,7 @@ void main() {
   late _Api api;
 
   setUp(() {
+    SharedPreferences.setMockInitialValues({});
     screen.clear();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async {
@@ -101,6 +104,52 @@ void main() {
     await tester.tap(start);
     await tester.pumpAndSettle();
   }
+
+  testWidgets(
+      'remembers responsibility on this device but still requires an explicit start',
+      (tester) async {
+    await listen(tester);
+    await close(tester);
+    SharedPreferences.resetStatic();
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getKeys(), {'meeting_recording_responsibility_acknowledged'});
+    expect(
+        prefs.getBool('meeting_recording_responsibility_acknowledged'), true);
+
+    api = _Api()..aiConsent = false;
+    mic = FakeRecorder();
+    await open(tester);
+    request(2);
+    await tester.pumpAndSettle();
+    expect(find.byType(Checkbox), findsNothing);
+    expect(find.textContaining('Whisper'), findsOneWidget);
+    expect(find.text('Stop listening'), findsNothing);
+    expect(screen, [true, false]);
+    await tester.tap(find.text('Turn on AI and start listening'));
+    await tester.pumpAndSettle();
+    expect(find.text('Stop listening'), findsOneWidget);
+    expect(screen, [true, false, true]);
+    await close(tester);
+  });
+
+  testWidgets('checking then cancelling does not remember the acknowledgment',
+      (tester) async {
+    await open(tester);
+    request(1);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(Checkbox));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    request(2);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('responsible for getting permission'),
+        findsOneWidget);
+    final start = find.widgetWithText(FilledButton, 'Start listening');
+    expect(tester.widget<FilledButton>(start).onPressed, isNull);
+    expect(screen, isEmpty);
+    await close(tester);
+  });
 
   testWidgets(
       'only visible Notes for the requested meeting can listen or draft',

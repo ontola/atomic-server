@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   useCanWrite,
   useCurrentAgent,
@@ -18,7 +18,8 @@ import { ChatMessagesContainer } from '@components/ChatMessagesContainer';
 import { MicrophoneSelect } from '@components/AI/MicrophoneSelect';
 import { useAISettings } from '@components/AI/AISettingsContext';
 import { onManagedLogout } from '@helpers/managed/session';
-import { hasMacRecorder } from './meetingCapture';
+import { useLocalStorage } from '../../hooks/useLocalStorage';
+import { hasMacRecorder, type MeetingAudioMode } from './meetingCapture';
 import { MeetingListener, type ListeningStatus } from './meetingListener';
 import { isEmbedded } from '@helpers/embedMode';
 import { hasActionsHost, listenOnHost } from '../../embed/hostActions';
@@ -35,7 +36,9 @@ type Panel = 'setup' | 'log' | undefined;
 export function MeetingAudio({
   meeting,
   ended,
+  children,
 }: {
+  children: ReactNode;
   meeting: Resource;
   ended: boolean;
 }) {
@@ -55,9 +58,9 @@ export function MeetingAudio({
   const canListen =
     canWrite &&
     (isEmbedded() ? native : settings.enableAISetting && settings.voiceEnabled);
-  const [sharing, setSharing] = useState(false);
+  const [input, setInput] = useState<MeetingAudioMode>('mic');
 
-  useMeetingWakeLock(status.phase === 'listening' && !sharing);
+  useMeetingWakeLock(status.phase === 'listening' && input === 'mic');
 
   useEffect(() => {
     const cancel = () => {
@@ -147,12 +150,12 @@ export function MeetingAudio({
     setNativeOpen(false);
   }
 
-  function start(shareAudio: boolean) {
+  function start(mode: MeetingAudioMode) {
     if (listener.current) return;
-    setSharing(shareAudio);
+    setInput(mode);
     const session = new MeetingListener({
       meeting,
-      shareAudio,
+      mode,
       microphoneId: settings.microphoneId,
       openRouterApiKey: settings.openRouterApiKey,
       transcriptionModel: settings.transcriptionModel,
@@ -166,7 +169,6 @@ export function MeetingAudio({
     void session.start();
   }
 
-  if (!active && (!canListen || ended) && !lines.length) return null;
   const logOpen = panel === 'log';
   const transcript = lines
     .map(line => `[${time(line.at)}] ${sourceLabel(line)}: ${line.text}`)
@@ -174,7 +176,7 @@ export function MeetingAudio({
 
   return (
     <AudioSection gap='0.8rem'>
-      <Row center wrapItems gap='0.6rem'>
+      <MeetingActions center gap='0.5rem'>
         {!active && canListen && !ended && (
           <Button
             subtle
@@ -185,7 +187,7 @@ export function MeetingAudio({
               setStatus({ phase: 'idle' });
             }}
           >
-            <FaMicrophone /> Listen
+            <FaMicrophone /> <span>Listen</span>
           </Button>
         )}
         {status.phase === 'requesting' && (
@@ -195,17 +197,8 @@ export function MeetingAudio({
         )}
         {status.phase === 'listening' && (
           <Button alert onClick={() => void listener.current?.stop()}>
-            <FaStop /> Stop listening
+            <FaStop /> <span>Stop listening</span>
           </Button>
-        )}
-        {status.phase === 'listening' && <Timer since={status.since} />}
-        {status.phase === 'listening' && (
-          <Hint>
-            {sharing ? 'Microphone and shared audio' : 'Microphone only'}
-          </Hint>
-        )}
-        {status.phase === 'finishing' && (
-          <Hint role='status'>Finishing transcript…</Hint>
         )}
         {status.phase === 'retry' && (
           <Button onClick={() => listener.current?.retry()}>Retry</Button>
@@ -221,13 +214,27 @@ export function MeetingAudio({
             aria-expanded={logOpen}
             onClick={() => setPanel(logOpen ? undefined : 'log')}
           >
-            <FaAlignLeft /> Transcript
+            <FaAlignLeft /> <span>Transcript</span>
           </Button>
         )}
-        {!native && !active && !lines.length && !panel && (
-          <Hint>Transcribe a call or an in-person meeting.</Hint>
-        )}
-      </Row>
+        <Spacer />
+        {children}
+      </MeetingActions>
+      {status.phase === 'listening' && (
+        <Row center gap='0.6rem'>
+          <Timer since={status.since} />
+          <Hint>
+            {input === 'system'
+              ? 'Microphone and all apps'
+              : input === 'shared'
+                ? 'Microphone and shared audio'
+                : 'Microphone only'}
+          </Hint>
+        </Row>
+      )}
+      {status.phase === 'finishing' && (
+        <Hint role='status'>Finishing transcript…</Hint>
+      )}
       {(status.phase === 'idle' || status.phase === 'retry') &&
         status.message && (
           <SimpleErrorBlock role='alert'>{status.message}</SimpleErrorBlock>
@@ -291,17 +298,24 @@ function ListeningSetup({
   start,
   close,
 }: {
-  start: (share: boolean) => void;
+  start: (mode: MeetingAudioMode) => void;
   close: () => void;
 }) {
   const { enableAI, openRouterApiKey, hostedAI } = useAISettings();
-  const [consent, setConsent] = useState(false);
+  const [acknowledged, setAcknowledged] = useLocalStorage(
+    'atomic.meeting.recordingResponsibilityAcknowledged',
+    false,
+  );
+  const [checked, setChecked] = useState(false);
+  const needsAcknowledgment = acknowledged !== true;
   const mac = hasMacRecorder();
   const supportsSharing = mac || !!navigator.mediaDevices?.getDisplayMedia;
-  const [mode, setMode] = useState<'both' | 'mic'>(
-    supportsSharing && !window.matchMedia('(pointer: coarse)').matches
-      ? 'both'
-      : 'mic',
+  const [mode, setMode] = useState<MeetingAudioMode>(
+    mac
+      ? 'system'
+      : supportsSharing && !window.matchMedia('(pointer: coarse)').matches
+        ? 'shared'
+        : 'mic',
   );
 
   if (!enableAI || (!openRouterApiKey && !hostedAI?.enabled)) {
@@ -323,10 +337,18 @@ function ListeningSetup({
       {supportsSharing && (
         <SegmentedControl
           aria-label='Audio sources'
-          options={[
-            { value: 'both', label: 'Microphone + shared audio' },
-            { value: 'mic', label: 'Microphone only' },
-          ]}
+          options={
+            mac
+              ? [
+                  { value: 'system', label: 'Mic + all apps' },
+                  { value: 'shared', label: 'Mic + one app' },
+                  { value: 'mic', label: 'Microphone only' },
+                ]
+              : [
+                  { value: 'shared', label: 'Microphone + shared audio' },
+                  { value: 'mic', label: 'Microphone only' },
+                ]
+          }
           value={mode}
           onChange={setMode}
         />
@@ -337,7 +359,13 @@ function ListeningSetup({
           <MicrophoneSelect id='meeting-mic' />
         </Row>
       )}
-      {mac && mode === 'both' && (
+      {mac && mode === 'system' && (
+        <p>
+          You can switch apps while listening. Audio from other calls and
+          notifications can also be transcribed. Use headphones to avoid echoes.
+        </p>
+      )}
+      {mac && mode === 'shared' && (
         <p>
           Choose the app playing the meeting. All sound from that app can be
           included. Use headphones to avoid echoes. Atomic ignores video.
@@ -348,7 +376,7 @@ function ListeningSetup({
           Atomic uses your Mac’s default microphone. Keep this meeting open.
         </Hint>
       )}
-      {!mac && mode === 'both' && (
+      {!mac && mode === 'shared' && (
         <p>
           Choose your Google Meet tab or a window or screen with audio sharing
           turned on. Use headphones to avoid echoes. Atomic ignores video.
@@ -367,19 +395,29 @@ function ListeningSetup({
         Atomic saves only the transcript. Everyone who can read this meeting can
         see it. Leaving the page stops listening and discards pending audio.
       </Hint>
-      <Checkbox.Label>
-        <Checkbox checked={consent} onChange={setConsent} />
-        Everyone has agreed to recording and transcription.
-      </Checkbox.Label>
+      {needsAcknowledgment && (
+        <Checkbox.Label>
+          <Checkbox checked={checked} onChange={setChecked} />
+          I understand that I’m responsible for getting permission to record and
+          transcribe each meeting.
+        </Checkbox.Label>
+      )}
       {outOfCredits && (
         <SimpleErrorBlock role='alert'>Not enough credits.</SimpleErrorBlock>
       )}
       <Row center wrapItems>
         <Button
-          disabled={!consent || outOfCredits}
-          onClick={() => start(mode === 'both')}
+          disabled={(needsAcknowledgment && !checked) || outOfCredits}
+          onClick={() => {
+            if (needsAcknowledgment) setAcknowledged(true);
+            start(mode);
+          }}
         >
-          Start listening
+          {mac
+            ? mode === 'shared'
+              ? 'Choose app'
+              : 'Continue'
+            : 'Start listening'}
         </Button>
         <Button ghost onClick={close}>
           Cancel
@@ -425,6 +463,47 @@ const AudioSection = styled(Column)`
   @media print {
     display: none;
   }
+`;
+
+const MeetingActions = styled(Row)`
+  padding-bottom: 0.9rem;
+  border-bottom: 1px solid ${p => p.theme.colors.bg2};
+
+  > button {
+    min-height: 2.4rem;
+    padding-inline: 0.85rem;
+    line-height: 1.15;
+  }
+
+  > button[aria-expanded='true'] {
+    color: ${p => p.theme.colors.mainSelectedFg};
+    border-color: currentColor;
+    background: ${p => p.theme.colors.mainSelectedBg};
+  }
+
+  @container (max-width: 39rem) {
+    > button {
+      min-height: 2.75rem;
+      padding-inline: 0.6rem;
+    }
+    > button:has(> svg) {
+      min-width: 2.75rem;
+      flex-shrink: 0;
+    }
+    /* Leave names available to assistive technology on narrow screens. */
+    > button > svg + span {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      clip-path: inset(50%);
+      overflow: hidden;
+      white-space: nowrap;
+    }
+  }
+`;
+
+const Spacer = styled.div`
+  flex: 1;
 `;
 
 const PanelBody = styled(Column)`

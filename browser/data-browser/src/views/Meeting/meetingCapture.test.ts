@@ -50,7 +50,7 @@ function setup() {
   const controller = new AbortController();
   const chunks: MeetingChunk[] = [];
   const options = {
-    shareAudio: true,
+    mode: 'shared' as const,
     microphoneId: 'desk',
     signal: controller.signal,
     onChunk: (chunk: MeetingChunk) => chunks.push(chunk),
@@ -123,7 +123,7 @@ describe('meeting capture', () => {
     const s = setup();
     const capture = await startMeetingCapture({
       ...s.options,
-      shareAudio: false,
+      mode: 'mic',
     });
     expect(s.media.getDisplayMedia).not.toHaveBeenCalled();
     s.frames(700, 0.0001);
@@ -135,6 +135,26 @@ describe('meeting capture', () => {
     await capture.stop();
     expect(s.chunks[1].samples.length).toBe(12 * 512);
     expect(s.options.onEnded).not.toHaveBeenCalled();
+  });
+
+  it('rejects native system mode in a browser without requesting any devices', async () => {
+    const s = setup();
+    await expect(
+      startMeetingCapture({ ...s.options, mode: 'system' }),
+    ).rejects.toThrow('cannot share audio');
+    expect(s.media.getDisplayMedia).not.toHaveBeenCalled();
+    expect(s.media.getUserMedia).not.toHaveBeenCalled();
+  });
+
+  it('does not fall back to another source if browser sharing is unavailable', async () => {
+    const s = setup();
+    vi.stubGlobal('navigator', {
+      mediaDevices: { getUserMedia: s.media.getUserMedia },
+    });
+    await expect(startMeetingCapture(s.options)).rejects.toThrow(
+      'cannot share audio',
+    );
+    expect(s.media.getUserMedia).not.toHaveBeenCalled();
   });
 
   it('rejects a video-only share instead of silently capturing just the microphone', async () => {

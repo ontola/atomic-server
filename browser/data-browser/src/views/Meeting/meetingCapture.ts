@@ -1,3 +1,4 @@
+export type MeetingAudioMode = 'mic' | 'shared' | 'system';
 export type MeetingSource = 'microphone' | 'shared';
 
 export interface MeetingChunk {
@@ -7,7 +8,7 @@ export interface MeetingChunk {
 }
 
 interface Options {
-  shareAudio: boolean;
+  mode: MeetingAudioMode;
   microphoneId: string;
   signal: AbortSignal;
   onChunk: (chunk: MeetingChunk) => void;
@@ -78,7 +79,7 @@ class SpeechBuffer {
 export async function startMeetingCapture(
   options: Options,
 ): Promise<{ stop: () => Promise<void> }> {
-  const { shareAudio, microphoneId, signal, onChunk, onEnded } = options;
+  const { mode, microphoneId, signal, onChunk, onEnded } = options;
   signal.throwIfAborted();
   if (hasMacRecorder()) return startMacCapture(options);
   const errors = {
@@ -91,7 +92,8 @@ export async function startMeetingCapture(
   const media = navigator.mediaDevices;
   if (!media?.getUserMedia || !globalThis.AudioContext)
     throw new Error(errors.unavailable);
-  if (shareAudio && !media.getDisplayMedia) throw new Error(errors.unsupported);
+  if (mode === 'system' || (mode === 'shared' && !media.getDisplayMedia))
+    throw new Error(errors.unsupported);
 
   const tracks: MediaStreamTrack[] = [];
   const buffers = [new SpeechBuffer('microphone', onChunk)];
@@ -148,7 +150,7 @@ export async function startMeetingCapture(
   try {
     let shared: MediaStream | undefined;
 
-    if (shareAudio) {
+    if (mode === 'shared') {
       // The chooser requires both a user gesture and video. Only audio enters
       // the graph. Keep the disabled video track for the browser's Stop button.
       const displayOptions = {
@@ -170,8 +172,8 @@ export async function startMeetingCapture(
     const mic = await media.getUserMedia({
       audio: {
         // For a conversation around a phone, keep voices farther from the mic.
-        echoCancellation: shareAudio,
-        noiseSuppression: shareAudio,
+        echoCancellation: mode === 'shared',
+        noiseSuppression: mode === 'shared',
         autoGainControl: true,
         ...(microphoneId && { deviceId: { ideal: microphoneId } }),
       },
@@ -253,19 +255,14 @@ function macInput(source: MeetingSource, send: Options['onChunk']) {
   };
 }
 
-async function startMacCapture({
-  signal,
-  shareAudio,
-  onChunk,
-  onEnded,
-}: Options) {
+async function startMacCapture({ signal, mode, onChunk, onEnded }: Options) {
   const { Channel, invoke } = await import('@tauri-apps/api/core');
   signal.throwIfAborted();
   const id = crypto.getRandomValues(new Uint32Array(1))[0] || 1;
   const opened = Promise.withResolvers<void>();
   const closed = Promise.withResolvers<void>();
   const mic = macInput('microphone', onChunk);
-  const app = macInput('shared', onChunk);
+  const output = mode === 'mic' ? undefined : macInput('shared', onChunk);
   let since: number | undefined;
   let stopping = false;
   let finished = false;
@@ -283,7 +280,7 @@ async function startMacCapture({
       );
     } else if (!signal.aborted) {
       mic.finish();
-      app.finish();
+      output?.finish();
       if (!stopping) onEnded(error);
     }
 
@@ -309,15 +306,15 @@ async function startMacCapture({
       opened.resolve();
     } else if (kind === 1 || kind === 2) {
       if (!signal.aborted && since !== undefined && samples?.length)
-        (kind === 1 ? mic : app).add(samples, performance.now() - since);
+        (kind === 1 ? mic : output)?.add(samples, performance.now() - since);
     } else {
       finish(kind === 4 ? new Error(failure) : undefined);
     }
   });
 
   signal.addEventListener('abort', stop, { once: true });
-  void invoke('start_meeting_audio', { id, shared: shareAudio, channel }).catch(
-    () => finish(new Error(failure)),
+  void invoke('start_meeting_audio', { id, mode, channel }).catch(() =>
+    finish(new Error(failure)),
   );
   await opened.promise;
 

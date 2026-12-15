@@ -1,7 +1,11 @@
 import type { Resource } from '@tomic/react';
 import { encodeRecording, voiceRequest } from '@chunks/AI/voiceTurn';
 import { HOSTED_AI_USAGE_EVENT } from '@helpers/managed/ai';
-import { startMeetingCapture, type MeetingChunk } from './meetingCapture';
+import {
+  startMeetingCapture,
+  type MeetingAudioMode,
+  type MeetingChunk,
+} from './meetingCapture';
 import { appendTranscript } from './meetingTranscript';
 
 export type ListeningStatus =
@@ -13,7 +17,7 @@ export type ListeningStatus =
 
 interface Options {
   meeting: Resource;
-  shareAudio: boolean;
+  mode: MeetingAudioMode;
   microphoneId: string;
   openRouterApiKey?: string;
   transcriptionModel: string;
@@ -39,13 +43,13 @@ export class MeetingListener {
   public constructor(private options: Options) {}
 
   public async start() {
-    const { shareAudio, microphoneId, update } = this.options;
+    const { mode, microphoneId, update } = this.options;
     const { signal } = this.controller;
     update({ phase: 'requesting' });
 
     try {
       this.capture = await startMeetingCapture({
-        shareAudio,
+        mode,
         microphoneId,
         signal,
         onChunk: chunk => {

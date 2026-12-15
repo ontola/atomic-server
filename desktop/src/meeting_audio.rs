@@ -4,7 +4,7 @@ use std::sync::{Mutex, MutexGuard};
 use tauri::{ipc::Channel, WebviewWindow};
 
 extern "C" {
-  fn atomic_meeting_start(id: u32, shared: i32, callback: extern "C" fn(u32, i32, *const f32, i32));
+  fn atomic_meeting_start(id: u32, mode: i32, callback: extern "C" fn(u32, i32, *const f32, i32));
   fn atomic_meeting_stop(id: u32);
 }
 
@@ -36,11 +36,22 @@ fn recorder() -> MutexGuard<'static, Recorder> {
   STATE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+// Match the native recorder's AudioMode. Reject unknown modes before
+// acquiring a session, so a client can never opt into broader audio by typo.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+#[repr(i32)]
+pub(super) enum AudioMode {
+  Mic = 0,
+  Shared = 1,
+  System = 2,
+}
+
 #[tauri::command]
 pub(super) fn start_meeting_audio(
   window: WebviewWindow,
   id: u32,
-  shared: bool,
+  mode: AudioMode,
   channel: Channel<AudioEvent>,
 ) -> Result<(), &'static str> {
   if window.label() != "main" || id == 0 {
@@ -68,7 +79,7 @@ pub(super) fn start_meeting_audio(
   });
   // SAFETY: Both Swift entry points only enqueue work on the main queue.
   // They never call back under this lock. The callback has static lifetime.
-  unsafe { atomic_meeting_start(id, i32::from(shared), deliver) };
+  unsafe { atomic_meeting_start(id, mode as i32, deliver) };
   Ok(())
 }
 

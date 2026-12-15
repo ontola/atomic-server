@@ -14,15 +14,19 @@
 
 ## Listening and drafting minutes (December 2026)
 
-- [x] Let an editor start listening on a prepared or live meeting after
-  confirming everyone agrees. Listening alone leaves follow mode and the
-  meeting lifecycle unchanged.
+- [x] On the first start in each app or browser profile, ask the editor to
+  acknowledge responsibility for getting permission to record and transcribe
+  each meeting. Remember the acknowledgment locally. Every session still
+  needs an explicit start. Listening leaves follow mode and the meeting
+  lifecycle unchanged.
 - [x] Use microphone only for a phone on the table. The Flutter Notes view
   opens a foreground recorder. On desktop browsers, optionally include the
   audio track from a shared tab, window or screen. Audio availability depends
   on the browser and OS. The video track stays disabled. On macOS 15 and
-  later, use the system application picker and ScreenCaptureKit audio outputs.
-  The selected app may play several tabs. The Flutter recorder keeps the
+  later, default to the microphone and system audio across apps, with an
+  optional single-application picker. Subscribe only to the audio outputs
+  of ScreenCaptureKit. A temporarily inactive stream can resume. Other
+  calls, tabs and notifications may be audible. The Flutter recorder keeps the
   phone awake while listening in the foreground.
 - [x] Transcribe each input separately through the existing voice service.
   Send short mono WAV segments on pauses or after 20 seconds. Bound the queue
