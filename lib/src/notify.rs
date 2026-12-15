@@ -54,6 +54,15 @@
 //! when it is sent as an assignment) does not mention the task's assignees:
 //! they are told once, as `assigned`.
 //!
+//! A person `@`-mentioned in a document body (an `atomic-data-resource(-inline)`
+//! node whose `subject` is an agent) is told the same way: the body right
+//! before and right after the commit is compared, so only someone the commit
+//! newly mentions hears about it. The notification is about the document,
+//! with the line around the mention as body. A mention on a checklist item
+//! that the same commit assigns to that person is told once, as `assigned`.
+//! The body is only read after a commit that wrote such a node
+//! (`DriveEvent::resource_nodes`), not after every keystroke.
+//!
 //! For these two kinds someone without an Inbox yet gets one in their private
 //! drive (`personalDrive`), when this server holds that drive: their app only
 //! makes one when it first records a notification itself.
@@ -662,6 +671,9 @@ impl Notifier {
         if event.classes.iter().any(|c| c == urls::CHAT_LOG) {
             self.handle_mentions(event, owners).await?;
         }
+        if event.resource_nodes && event.classes.iter().any(|c| c == urls::DOCUMENT_V2) {
+            self.handle_doc_mentions(event, owners).await?;
+        }
         // A drive watched only for assignments (shared, nothing followed in
         // it) costs one event row per commit and this check: every other
         // event stops here, before the parent walk and resource reads below.
@@ -1110,6 +1122,145 @@ impl Notifier {
             }
         }
         Ok(())
+    }
+
+    /// Tells every agent a document commit newly mentions (an `@` person in
+    /// the body), other than its author. Like a comment mention, the body
+    /// right before and right after the commit is compared, so moving or
+    /// editing around a mention tells nobody again.
+    ///
+    /// Cost: this loads the document's Loro snapshot, forks it twice and
+    /// walks both bodies, which for a long document is real work on a busy
+    /// node (node1 runs the notifier for every shared drive). Only commits
+    /// that wrote an `@` resource node pay it (`DriveEvent::resource_nodes`,
+    /// read from the commit's own ops), not every keystroke.
+    async fn handle_doc_mentions(
+        &self,
+        event: &DriveEvent,
+        owners: &mut HashMap<String, Owner>,
+    ) -> AtomicResult<()> {
+        let (Some((before, after)), Some(signer)) = (event.states(&self.store), &event.signer)
+        else {
+            return Ok(());
+        };
+        let actor = self.agent_id(signer);
+        let server_agent = self
+            .store
+            .get_default_agent()
+            .ok()
+            .map(|a| self.agent_id(&a.subject.to_string()));
+        if Some(&actor) == server_agent.as_ref() {
+            return Ok(());
+        }
+        let body = |r: &Resource| -> serde_json::Value {
+            r.build_state_doc()
+                .ok()
+                .and_then(|state| state.doc().try_get_map("doc"))
+                .and_then(|map| serde_json::to_value(map.get_deep_value()).ok())
+                .unwrap_or(serde_json::Value::Null)
+        };
+        let (before_root, after_root) = (body(&before), body(&after));
+        let already: HashSet<String> = crate::document_text::resource_mentions(&before_root)
+            .iter()
+            .map(|m| self.agent_id(&m.subject))
+            .collect();
+        let document = pure(&event.subject);
+        let Ok(resource) = self
+            .store
+            .get_resource(&Subject::from(document.clone()))
+            .await
+        else {
+            return Ok(());
+        };
+        let mut told = HashSet::new();
+        for mention in crate::document_text::resource_mentions(&after_root) {
+            let agent = self.agent_id(&mention.subject);
+            if agent == actor || already.contains(&agent) || told.contains(&agent) {
+                continue;
+            }
+            // Only people: an `@` document or row tells nobody.
+            if !self.is_agent(&agent).await {
+                continue;
+            }
+            // Assigned in the same commit (`/assign` on the line the mention
+            // is in): the assignee hears it once, as `assigned`. The editor
+            // saves the document before the task, so a task that is not
+            // stored yet but that this commit gave the item counts too.
+            if let Some(task) = &mention.task {
+                let stored = self
+                    .store
+                    .get_resource(&Subject::from(task.clone()))
+                    .await
+                    .is_ok();
+                if stored {
+                    if self.assignees_of(task).await.contains(&agent) {
+                        continue;
+                    }
+                } else {
+                    let want = canonicalize_scheme(&pure(task));
+                    let same = |t: &str| canonicalize_scheme(&pure(t)) == want;
+                    if crate::document_text::task_item_text(&before_root, &same).is_none() {
+                        continue;
+                    }
+                }
+            }
+            if !can_read(&self.store, &resource, &agent).await {
+                continue;
+            }
+            let Some(owner) = self.owner_for(&agent, owners).await else {
+                continue;
+            };
+            told.insert(agent.clone());
+            if owner.prefs.muted_kinds.iter().any(|k| k == "mention") {
+                continue;
+            }
+            // The line around the mention, with each `@` as its name.
+            let mut labels = HashMap::new();
+            for m in crate::document_text::resource_mentions(mention.line) {
+                if let std::collections::hash_map::Entry::Vacant(slot) = labels.entry(m.subject) {
+                    let name = self.label(slot.key()).await;
+                    slot.insert(name);
+                }
+            }
+            let line = crate::document_text::line_text(
+                mention.line,
+                &|s| labels.get(s).cloned().unwrap_or_default(),
+                280,
+            );
+            self.enqueue(Queued {
+                agent,
+                about: document.clone(),
+                kind: "mention".into(),
+                first_at: event.at_ms,
+                // Due on the next delivery, like a comment mention.
+                last_at: event.at_ms - self.quiet_ms,
+                count: 1,
+                actors: vec![actor.clone()],
+                props: BTreeSet::new(),
+                // No locator for a line of a document: it opens the document.
+                source: None,
+                action_required: false,
+                title: None,
+                body: Some(line),
+            })?;
+        }
+        Ok(())
+    }
+
+    /// Whether `agent` (as [`Self::agent_id`] spells it) is an Agent: an
+    /// agent DID, or a stored resource of class Agent (an older URL agent).
+    async fn is_agent(&self, agent: &str) -> bool {
+        if crate::identifiers::is_agent_id(agent) {
+            return true;
+        }
+        match self
+            .store
+            .get_resource(&Subject::from(agent.to_string()))
+            .await
+        {
+            Ok(r) => classes_of(&r).iter().any(|c| c == urls::AGENT),
+            Err(_) => false,
+        }
     }
 
     /// The assignees of task resource `task`, spelled as [`Self::agent_id`]

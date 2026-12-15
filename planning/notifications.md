@@ -32,6 +32,20 @@ on #1859 (toasts, OS notifications, Inbox in the private drive).
   The Notification is `about` the commented resource (or the chat), its
   `notificationSource` is `<page>#<entry key>`. Muted with `mention` in
   `mutedNotificationKinds`.
+- [x] Kind `mention` in documents (2026-12-15): an `@` person in a document
+  body (an `atomic-data-resource(-inline)` node whose `subject` is an agent)
+  tells that agent the same way. The body before and after the commit is
+  compared (`DriveEvent::states`), so moving or editing around a mention tells
+  nobody again; mentions of documents or rows tell nobody. The Notification is
+  `about` the document, with the line around the mention (each `@` as its
+  name, at most 280 characters) as body and no source of its own (paragraphs
+  have no id), so it opens the document. A mention on a checklist item that
+  the same commit assigns to that person is told only as `assigned`. Cost:
+  the body is read only after a commit that wrote a resource node
+  (`DriveEvent::resource_nodes`, set from the commit's own ops in
+  `with_commit`), not after every keystroke. Not yet: scrolling to the
+  mentioned line, and a mention typed in one commit and assigned in a later
+  one is told twice (as `mention`, then `assigned`).
 - Owner rule: the server only delivers to an Inbox in a drive that exactly one
   agent reads and writes. The destination and every parent or drive granting access must also be private to that agent. So the private drive has to live on (sync to) the
   server; that is the "only Inboxes this server hosts" decision below.

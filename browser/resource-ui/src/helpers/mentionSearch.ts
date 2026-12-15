@@ -1,4 +1,11 @@
-import { core, isAgentSubject, type Resource, type Store } from '@tomic/react';
+import {
+  core,
+  isAgentSubject,
+  sameAgent,
+  type Resource,
+  type Store,
+} from '@tomic/react';
+import { agentChoices } from './agentChoices.js';
 import { getRecentResources } from './recentResources.js';
 import { isUnavailableResource } from './unavailableResources.js';
 
@@ -95,6 +102,42 @@ export const agentMatchesQuery = (
     subject.toLowerCase().includes(needle) ||
     name.toLowerCase().includes(needle) ||
     shortname.toLowerCase().includes(needle)
+  );
+};
+
+/**
+ * The drive's members (its direct read and write rights) that match what was
+ * typed, other than `me`: the people an `@` in a document offers first. An
+ * agent's own data is not in the drive, so the drive-scoped search never
+ * finds them. Nothing before anything is typed, like the chat composer.
+ */
+export const findDriveMembers = async (
+  store: Store,
+  drive: string,
+  query: string,
+  me?: string,
+): Promise<Resource[]> => {
+  const needle = query.trim().toLowerCase();
+
+  if (!needle) return [];
+
+  const driveResource = await store.getResource(drive);
+
+  const list = (prop: string): string[] => {
+    const value = driveResource.get(prop);
+
+    return Array.isArray(value) ? (value as string[]) : [];
+  };
+
+  const subjects = agentChoices(
+    undefined,
+    list(core.properties.write),
+    list(core.properties.read),
+  ).filter(subject => !me || !sameAgent(subject, me));
+  const resources = await Promise.all(subjects.map(s => store.getResource(s)));
+
+  return resources.filter(
+    r => !r.error && agentMatchesQuery(r.subject, r, needle),
   );
 };
 

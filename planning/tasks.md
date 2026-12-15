@@ -143,7 +143,10 @@ project-management module.
 - Deleting an assigned item, or its document, leaves its task. A
   duplicated document points at the same tasks. Enter at the very start of
   an assigned item leaves the assignment on the (empty) first half.
-- Doc @mention notifications are not built (pending decision).
+- Doc @mention notifications (2026-12-15, see `planning/notifications.md`):
+  a mention on an item that the same commit assigns to that person is only
+  `assigned`. Typed in one commit and assigned in a later one, it is told
+  twice (`mention`, then `assigned`).
 - "This week" is Monday to Sunday.
 - The drive name in a My tasks row comes from the row's `drive` property
   (`driveOfSubject` per row looped).
