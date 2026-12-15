@@ -42,7 +42,12 @@ for (const example of [
           propVals: {
             [name]: item.stored,
             [props.notificationKind]: item.kind,
-            [props.notificationSource]: parent,
+            // The notifier's own source for a row: `<about>#<kind>-<time>`.
+            // A source without `#` that is not the target marks an assigned
+            // document item (`documentItemOf`).
+            [props.notificationSource]: item.hasTarget
+              ? `${resource.subject}#${item.kind}-${Date.now()}`
+              : parent,
             [props.actor]: store.getAgent()!.subject!,
             [props.occurredAt]: Date.now(),
             ...(item.hasTarget && { [about]: resource.subject }),
