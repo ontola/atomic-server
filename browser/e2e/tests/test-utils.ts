@@ -200,9 +200,13 @@ export const sidebarNewResourceButton = (page: Page) =>
 /**
  * Top bar Share control. `getByRole('button', { name: 'Share' })` matches twice because
  * ShareDialog wraps the trigger in a `div[role="button"]` around the real `<button>`.
+ * The text must be exactly "Share": the current-page breadcrumb is a button too,
+ * and a title such as "Shared Log" contains it.
  */
 export const topBarShareButton = (page: Page) =>
-  page.locator('[aria-label="navigation"] button').filter({ hasText: 'Share' });
+  page
+    .locator('[aria-label="navigation"] button')
+    .filter({ hasText: /^Share$/ });
 export const editableTitle = (page: Page) => page.getByTestId('editable-title');
 export const currentDriveTitle = (page: Page) =>
   page.getByTestId('current-drive-title');

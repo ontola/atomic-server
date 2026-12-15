@@ -5,6 +5,7 @@ import {
   expandAdvancedMenu,
   getCurrentSubject,
   getDevDriveSecret,
+  sidebarResourceLink,
   signIn,
   FRONTEND_URL,
   smoke,
@@ -206,7 +207,7 @@ test('start a meeting, join it, follow along, and end it', async ({
   });
 
   // 3. A navigates; B follows along and the trail logs the visit.
-  await pageA.getByRole('button', { name: 'MeetingTarget' }).first().click();
+  await sidebarResourceLink(pageA, 'MeetingTarget').click();
   await expect(pageB).toHaveURL(
     new RegExp(
       encodeURIComponent(folder).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),

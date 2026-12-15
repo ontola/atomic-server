@@ -74,7 +74,8 @@ test.describe('JSON prop', () => {
     ).toBeVisible();
 
     const name = `Instance: ${Date.now()}`;
-    await page.getByLabel('Name').fill(name);
+    // Not `getByLabel('Name')`: the breadcrumb's "Rename …" button matches too.
+    await page.locator('[data-test="input-name"]').fill(name);
 
     const jsonEditor = page.getByLabel('Test-Json-Prop');
     await expect(jsonEditor).toBeVisible();
