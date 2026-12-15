@@ -145,6 +145,30 @@ void main() {
       await _done(tester);
     });
 
+    testWidgets('a task marked done on the "Show all" page leaves that page',
+        (tester) async {
+      final api = TasksApi([task('a'), task('b')]);
+      await tester.pumpWidget(_shell(api));
+      await tester.pumpAndSettle();
+      _controller(tester).openHomeSection(HomeSection.tasks);
+      await tester.pumpAndSettle();
+      expect(_controller(tester).topKind, ShellPage.listOf('tasks'));
+      final page = find.byType(ListView).last;
+      expect(find.descendant(of: page, matching: find.text('Task a')),
+          findsOneWidget);
+      await tester.tap(find
+          .descendant(
+              of: page, matching: find.byKey(const ValueKey('task-done-a')))
+          .first);
+      await tester.pumpAndSettle();
+      expect(api.done, [('a', true)]);
+      expect(find.descendant(of: page, matching: find.text('Task a')),
+          findsNothing);
+      expect(find.descendant(of: page, matching: find.text('Task b')),
+          findsOneWidget);
+      await _done(tester);
+    });
+
     testWidgets('a tap opens what the task is (a message: what it is about)',
         (tester) async {
       _tablet(tester);

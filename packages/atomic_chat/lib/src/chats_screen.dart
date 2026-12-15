@@ -111,7 +111,17 @@ class _ChatsScreenState extends State<ChatsScreen> {
       _timed('activity', _loadActivity());
   late Future<List<NotificationItem>> _notifications =
       _timed('notifications', _loadNotifications());
-  late Future<List<TaskItem>> _tasks = _timed('tasks', widget.api.myTasks());
+  late Future<List<TaskItem>> _tasks = _timed('tasks', _loadTasks());
+
+  /// My tasks as last read, for the "Show all" page, which stays open while
+  /// a task is marked done and must drop it too.
+  final _taskList = ValueNotifier<List<TaskItem>>(const []);
+
+  Future<List<TaskItem>> _loadTasks() async {
+    final list = await widget.api.myTasks();
+    if (mounted) _taskList.value = list;
+    return list;
+  }
 
   Future<List<NotificationItem>> _loadNotifications() async =>
       widget.api.notifications();
@@ -214,7 +224,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
       _conversations = widget.api.conversations();
       _favorites = widget.api.favorites();
       // Assigned or unassigned here or on another device.
-      _tasks = widget.api.myTasks();
+      _tasks = _loadTasks();
     });
   }
 
@@ -362,9 +372,8 @@ class _ChatsScreenState extends State<ChatsScreen> {
           _openAll(id, list.length, (i) => _notificationRow(list[i]),
               empty: 'No notifications');
         case HomeSection.tasks:
-          final list = await _tasks;
-          _openAll(id, list.length, (i) => _taskRow(list[i]),
-              empty: _noTasks);
+          await _tasks;
+          _openAllTasks(id);
         case HomeSection.favorites:
           final list = await _favorites;
           _openAll(id, list.length, (i) => _homeRow(list[i]),
@@ -508,6 +517,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
     _shell?.activity.value = null;
     if (_shell?.onUser == _settings) _shell?.onUser = null;
     _feedChanged.dispose();
+    _taskList.dispose();
     _ownSwitcher.dispose();
     super.dispose();
   }
@@ -600,7 +610,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
         _conversations = widget.api.conversations();
         _activity = _loadActivity();
         _notifications = _loadNotifications();
-        _tasks = widget.api.myTasks();
+        _tasks = _loadTasks();
       });
       _feedChanged.notifyListeners();
       _publishActivity();
@@ -663,6 +673,18 @@ class _ChatsScreenState extends State<ChatsScreen> {
           id,
           (_) => _ListPage(
               title: id.title, count: count, item: item, empty: empty));
+
+  /// My tasks' full list, which follows [_taskList]: a task marked done on
+  /// the page leaves it, as it leaves the home.
+  void _openAllTasks(HomeSection id) => _openPage(
+      id,
+      (_) => ValueListenableBuilder<List<TaskItem>>(
+          valueListenable: _taskList,
+          builder: (_, list, __) => _ListPage(
+              title: id.title,
+              count: list.length,
+              item: (i) => _taskRow(list[i]),
+              empty: _noTasks)));
 
   Widget? _driveStatus(AsyncSnapshot<List<DriveInfo>> snapshot) {
     if (_syncingDrives) return const DriveProgress('Syncing drives…');
@@ -882,6 +904,10 @@ class _ChatsScreenState extends State<ChatsScreen> {
           showInitial: lead.initial,
           title: task.title.isEmpty ? t('Untitled') : task.title,
           detail: where,
+          // One line, so long table or drive names don't make rows uneven.
+          detailWidget: where.isEmpty
+              ? null
+              : Text(where, maxLines: 1, overflow: TextOverflow.ellipsis),
           trailing: Row(mainAxisSize: MainAxisSize.min, children: [
             if (due.isNotEmpty)
               Text(due,
@@ -919,10 +945,16 @@ class _ChatsScreenState extends State<ChatsScreen> {
   /// it is no longer.
   void _markTaskDone(TaskItem task) {
     HapticFeedback.lightImpact();
+    // Gone at once from the home and the "Show all" page; the reload below
+    // confirms it.
+    _taskList.value = [
+      for (final t in _taskList.value)
+        if (t.subject != task.subject) t
+    ];
     widget.api.setTaskDone(task.subject, true).then((_) {
       if (!mounted) return;
       setState(() {
-        _tasks = widget.api.myTasks();
+        _tasks = _loadTasks();
       });
     }, onError: (Object e) {
       debugPrint('Task ${task.subject} not marked done: $e');
@@ -1093,8 +1125,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
           // nothing assigned; the Home menu still opens its empty page.
           hideEmpty: true,
           rows: (list) => [for (final task in list) _taskRow(task)],
-          onShowAll: (list) => _openAll(id, list.length, (i) => _taskRow(list[i]),
-              empty: _noTasks),
+          onShowAll: (_) => _openAllTasks(id),
         );
       case HomeSection.drives:
         return _Section<DriveInfo>(
