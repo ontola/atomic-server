@@ -76,6 +76,37 @@ project-management module.
   Chosen over deduping queued notifications, which fails when the mention
   and the assignment are seen in different rounds. An assigned comment shows
   "Due 16 Dec" next to its assignees; the chip edits `task/v1/due-date`.
+- **`/assign` in documents** (2026-12-15): the slash menu's Assign (or
+  Cmd/Ctrl+J on a line, stopped before the resource menu's document
+  listener) makes the line a checklist item and opens a picker under it:
+  people first (the drive's members, then agents the `@` search finds),
+  then an optional due date typed as a word (`parseDueWords`) or picked.
+  Like a comment, the item gets a classless task resource, a child of the
+  document, `about` the document. The item holds two node attributes
+  (`AssignableTaskItem`, stored by loro-prosemirror next to `checked`):
+  `itemId`, a random id given on /assign, which the picker follows while it
+  is open, and `task`, the task subject. The task's DID is minted before it
+  is saved, so the item points at it and the document is saved first; the
+  notifier then finds the item by `task` and quotes it. Neither attribute
+  is kept on Enter (`keepOnSplit: false`) or read from pasted HTML, so a
+  copy or a new line is not the same task. A chip (`DocTaskChip`, a widget
+  decoration keyed by task) at the end of the item's first line shows
+  "Mira · 16 Dec" and opens the picker to change the person or date, or
+  remove the assignment (clears the attribute, deletes the task).
+  **Done both ways**: the task's done state is the truth. A local checkbox
+  change of an assigned item (`docTasks` plugin, `appendTransaction`,
+  skipping remote Loro imports) calls `setDone`; the chip, in every open
+  editor that may write, checks or unchecks the item when the task's done
+  state changes or first loads and differs (marked so it is not sent back).
+  So My tasks' Mark done shows in the document live, or the next time a
+  writer opens it. My tasks shows the item's first line and "Document ·
+  <title> · <drive>" and opens the document scrolled to the item,
+  highlighted (`focusDocItem`). The notification is about the document,
+  with the task as `notificationSource` and the item's text as body:
+  "{who} assigned you something in {doc}" (nl "{who} heeft je iets
+  toegewezen in {doc}"). Chosen over a task per item inside the document's
+  Loro state, which My tasks, the picker, Mark done and the notifier could
+  not see.
 - **New task** (Cmd+K, More menu): the drive's table whose class has
   `task/v1/status` (preferring one with Assignees), else a new "Project
   tasks" table; adds the Assignees column when the class is writable.
@@ -100,6 +131,19 @@ project-management module.
 - If saving the task fails (no write rights on the chat), the message is
   still sent, with ordinary mention notifications, and the error is shown.
 
+- Document items: a client from before assignable items opens such a
+  document fine (unknown attributes are dropped from its view, kept in the
+  Loro state when it types, also in the item), but when it changes the
+  item's own attributes (checks it), loro-prosemirror writes them as its
+  schema has them and the `itemId` and `task` link is lost: the task and My
+  tasks keep working, the chip is gone. Tested in
+  `assignableTaskItemLoro.test.ts`. Also lost by Loro undo of the
+  assignment; undo of a checkbox change is a remote-style import and does
+  not move the task (the chip puts the item back on next open).
+- Deleting an assigned item, or its document, leaves its task. A
+  duplicated document points at the same tasks. Enter at the very start of
+  an assigned item leaves the assignment on the (empty) first half.
+- Doc @mention notifications are not built (pending decision).
 - "This week" is Monday to Sunday.
 - The drive name in a My tasks row comes from the row's `drive` property
   (`driveOfSubject` per row looped).

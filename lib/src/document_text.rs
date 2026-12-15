@@ -99,6 +99,31 @@ fn walk(node: &Value, lines: &mut Vec<String>, indent: &str) {
     }
 }
 
+/// The first line of the checklist item that points at `task` (its `task`
+/// attribute, set when the item is assigned in the app), with `same` deciding
+/// whether an attribute names that task. None when no item does.
+pub fn task_item_text(root: &Value, same: &dyn Fn(&str) -> bool) -> Option<String> {
+    if root.get("nodeName").and_then(Value::as_str) == Some("taskItem")
+        && root
+            .pointer("/attributes/task")
+            .and_then(Value::as_str)
+            .is_some_and(same)
+    {
+        let first = children(root)
+            .first()
+            .map(|first| match first {
+                Value::String(s) => s.clone(),
+                other => inline_text(other),
+            })
+            .unwrap_or_default();
+        return Some(first.trim().to_string());
+    }
+    children(root)
+        .iter()
+        .filter(|c| !c.is_string())
+        .find_map(|c| task_item_text(c, same))
+}
+
 /// The first child is the item's own line; later ones (nested lists) indent.
 fn list_item(node: &Value, lines: &mut Vec<String>, indent: &str, checkbox: &str) {
     let kids = children(node);
@@ -122,6 +147,26 @@ fn list_item(node: &Value, lines: &mut Vec<String>, indent: &str, checkbox: &str
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn finds_the_assigned_item_by_its_task() {
+        let root = json!({"nodeName": "doc", "children": [
+            {"nodeName": "taskList", "children": [
+                {"nodeName": "taskItem", "attributes": {"checked": false}, "children": [
+                    {"nodeName": "paragraph", "children": ["Not this"]}
+                ]},
+                {"nodeName": "taskItem", "attributes": {"checked": false, "task": "did:ad:t1"}, "children": [
+                    {"nodeName": "paragraph", "children": ["Call ", "the plumber "]},
+                    {"nodeName": "taskList", "children": []}
+                ]}
+            ]}
+        ]});
+        assert_eq!(
+            task_item_text(&root, &|t| t == "did:ad:t1").as_deref(),
+            Some("Call the plumber")
+        );
+        assert_eq!(task_item_text(&root, &|t| t == "did:ad:t2"), None);
+    }
 
     #[test]
     fn reads_headings_lists_and_tasks() {

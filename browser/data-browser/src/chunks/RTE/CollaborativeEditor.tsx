@@ -8,7 +8,8 @@ import {
   undo as loroUndo,
   type LoroDocType,
 } from 'loro-prosemirror';
-import { TaskList, TaskItem } from '@tiptap/extension-list';
+import { TaskList } from '@tiptap/extension-list';
+import { AssignableTaskItem } from '@tomic/resource-ui/chunks/RTE/assignableTaskItem';
 import { TextStyle } from '@tiptap/extension-text-style';
 import { TableKit } from '@tiptap/extension-table';
 import {
@@ -29,6 +30,8 @@ import {
 import type { LoroDoc } from 'loro-crdt';
 import {
   dataBrowser,
+  isResourceDone,
+  taskSchema,
   useCanWrite,
   useDebouncedSave,
   useResource,
@@ -46,7 +49,13 @@ import { useSettings } from '@helpers/AppSettings';
 import { FullBubbleMenu } from './FullBubbleMenu';
 import { FormattingToolbar } from './FormattingToolbar';
 import { IsInRTEContex } from '@tomic/resource-ui/hooks/useIsInRTE';
-import { FaCircleInfo, FaGripVertical, FaLink, FaTable } from 'react-icons/fa6';
+import {
+  FaCircleInfo,
+  FaGripVertical,
+  FaLink,
+  FaTable,
+  FaUserPlus,
+} from 'react-icons/fa6';
 import { useUpload } from '@tomic/resource-ui/hooks/useUpload';
 import FileHandler from '@tiptap/extension-file-handler';
 import { supportedImageTypes } from '@tomic/resource-ui/views/File/fileTypeUtils';
@@ -67,6 +76,14 @@ import {
   getDocumentUndoManager,
   subscribeDocumentUndoSession,
 } from './documentUndoSession';
+import { DocTasks, startDocAssign } from './DocTasks/docTasksExtension';
+import { DocTaskHandlersRef } from './DocTasks/handlers';
+import {
+  DocAssignPopover,
+  type DocAssignTarget,
+} from './DocTasks/DocAssignPopover';
+import { useFocusedDocItem } from './DocTasks/useFocusedDocItem';
+import { setDone } from '../../helpers/tasks/done';
 
 export type CollaborativeEditorProps = {
   placeholder?: string;
@@ -140,6 +157,32 @@ export default function CollaborativeEditor({
   const canWrite = useCanWrite(resource);
   const [editorReady, setEditorReady] = useState(false);
 
+  const [assignTarget, setAssignTarget] = useState<DocAssignTarget>();
+  // Read by the `docTasks` extension when something happens; the editor is
+  // built once, these change with the component.
+  const [docTaskHandlers] = useState(() => new DocTaskHandlersRef());
+  useEffect(() => {
+    docTaskHandlers.set({
+      assign: itemId => setAssignTarget({ itemId }),
+      edit: task => setAssignTarget({ task }),
+      checkedChanged: (task, checked) => {
+        store
+          .getResource(task)
+          .then(async taskResource => {
+            if (taskResource.error) return;
+
+            const done = isResourceDone(
+              taskResource.get(taskSchema.properties.completedAt),
+              taskResource.get(taskSchema.properties.status),
+            );
+
+            if (done !== checked) await setDone(taskResource, checked);
+          })
+          .catch(error => store.notifyError(error as Error));
+      },
+    });
+  });
+
   const { oldDocumentSnapshots, hasAIChanges } = useAIChanges();
   const comparisonBaseline = oldDocumentSnapshots[resource.subject];
 
@@ -193,6 +236,15 @@ export default function CollaborativeEditor({
                   .deleteRange(range)
                   .toggleNote()
                   .run();
+              },
+            },
+            {
+              title: 'Assign',
+              id: 'assign',
+              icon: FaUserPlus,
+              command: ({ range, editor: internalEditor }) => {
+                internalEditor.chain().focus().deleteRange(range).run();
+                startDocAssign(internalEditor);
               },
             },
             {
@@ -286,9 +338,10 @@ export default function CollaborativeEditor({
           },
         }),
         TaskList,
-        TaskItem.configure({
+        AssignableTaskItem.configure({
           nested: true,
         }),
+        DocTasks.configure({ handlers: docTaskHandlers }),
         TextStyle,
         TableKit,
         FileHandler.configure({
@@ -375,6 +428,8 @@ export default function CollaborativeEditor({
     };
   }, [editor]);
 
+  useFocusedDocItem(editor, editorReady);
+
   useEffect(() => {
     if (editor && editor.isEditable !== canWrite) {
       editor.setOptions(editorAccess(canWrite, id, placeholder));
@@ -460,6 +515,15 @@ export default function CollaborativeEditor({
             <FullBubbleMenu />
             <EditorEvents onChange={save} />
           </EditorContent>
+          {editor && assignTarget && (
+            <DocAssignPopover
+              editor={editor}
+              target={assignTarget}
+              document={resource.subject}
+              drive={drive}
+              onClose={() => setAssignTarget(undefined)}
+            />
+          )}
           <ClickUnderHandler onClick={() => editor?.commands.focus('end')} />
         </StyledEditorWrapper>
       </TiptapContextProvider>
@@ -505,6 +569,15 @@ export const StyledEditorWrapper = styled(EditorWrapperBase)<{
       left: 0;
       color: ${p => p.theme.colors.textLight2};
       pointer-events: none;
+    }
+
+    /* An assigned item opened from My tasks or a notification. */
+    li.doc-task-focused {
+      border-radius: ${p => p.theme.radius};
+      background-color: ${p => p.theme.colors.bg1};
+      outline: 2px solid ${p => p.theme.colors.main};
+      outline-offset: 2px;
+      transition: background-color 0.3s;
     }
 
     ::spelling-error {

@@ -1233,6 +1233,7 @@ msgstr "Folder"
 msgid "ChatRoom"
 msgstr "ChatRoom"
 
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/BasicInstanceHandlers.ts
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/BasicInstanceHandlers.ts
 msgid "Document"
@@ -1297,6 +1298,7 @@ msgstr "Add a caption..."
 msgid "Alt text"
 msgstr "Alt text"
 
+#: ../data-browser/src/chunks/RTE/DocTasks/DocAssignPopover.tsx
 #: ../data-browser/src/components/Settings/IntegrationSettings.tsx
 #: ../data-browser/src/routes/DataRoute.tsx
 #: ../data-browser/src/routes/Share/ShareRoute.tsx
@@ -1873,6 +1875,9 @@ msgstr "folder"
 msgid "Pick a resource"
 msgstr "Pick a resource"
 
+#: ../data-browser/src/chunks/RTE/CollaborativeEditor.tsx
+#: ../data-browser/src/chunks/RTE/DocTasks/DocAssignPopover.tsx
+#: ../data-browser/src/chunks/RTE/DocTasks/DocAssignPopover.tsx
 #: ../data-browser/src/components/Assign/AssignDialogHost.tsx
 #: ../data-browser/src/views/Installation/AssignRights.tsx
 msgid "Assign"
@@ -11542,6 +11547,7 @@ msgstr "Change address"
 msgid "New web address"
 msgstr "New web address"
 
+#: ../data-browser/src/chunks/RTE/DocTasks/DocAssignPopover.tsx
 #: ../data-browser/src/components/Cloud/DriveAddress.tsx
 msgid "Change"
 msgstr "Change"
@@ -14508,6 +14514,8 @@ msgstr "Match"
 msgid "Assigned"
 msgstr "Assigned"
 
+#: ../data-browser/src/chunks/RTE/DocTasks/DocAssignPopover.tsx
+#: ../data-browser/src/chunks/RTE/DocTasks/DocAssignPopover.tsx
 #: ../data-browser/src/components/Assign/AssignDialogHost.tsx
 msgid "Search people"
 msgstr "Search people"
@@ -14580,6 +14588,7 @@ msgstr "Assigned to"
 msgid "<0/> Due {0}"
 msgstr "<0/> Due {0}"
 
+#: ../data-browser/src/chunks/RTE/DocTasks/DocAssignPopover.tsx
 #: ../data-browser/src/components/DueDateChip.tsx
 msgid "Due date"
 msgstr "Due date"
@@ -14802,3 +14811,32 @@ msgstr "{0}: {1} messages in {2}"
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 msgid "<0/> All notifications"
 msgstr "<0/> All notifications"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Checklist item"
+msgstr "Checklist item"
+
+#. 0: who; 1: on
+#: ../data-browser/src/components/Notifications/notificationHeadline.ts
+msgid "{0} assigned you something in {1}"
+msgstr "{0} assigned you something in {1}"
+
+#: ../data-browser/src/chunks/RTE/DocTasks/DocTaskChip.tsx
+msgid "Change or remove the assignment"
+msgstr "Change or remove the assignment"
+
+#: ../data-browser/src/chunks/RTE/DocTasks/DocTaskChip.tsx
+msgid "Nobody"
+msgstr "Nobody"
+
+#: ../data-browser/src/chunks/RTE/DocTasks/DocAssignPopover.tsx
+msgid "Assign to <0/>"
+msgstr "Assign to <0/>"
+
+#: ../data-browser/src/chunks/RTE/DocTasks/DocAssignPopover.tsx
+msgid "Due: tomorrow, friday, 20 dec…"
+msgstr "Due: tomorrow, friday, 20 dec…"
+
+#: ../data-browser/src/chunks/RTE/DocTasks/DocAssignPopover.tsx
+msgid "Remove assignment"
+msgstr "Remove assignment"

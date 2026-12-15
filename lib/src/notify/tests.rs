@@ -1340,3 +1340,174 @@ async fn a_comment_sent_as_an_assignment_tells_the_assignee_once() {
         .collect();
     assert_eq!(kinds, vec![Some("assigned".to_string())], "Anna's Inbox");
 }
+
+/// Sets attribute `key` of the first `taskItem` in a document body.
+fn set_task_item_attr(map: &loro::LoroMap, key: &str, value: &str) -> bool {
+    use loro::{Container, ValueOrContainer};
+    let is_item = matches!(
+        map.get("nodeName"),
+        Some(ValueOrContainer::Value(v)) if v.as_string().map(|s| s.as_str()) == Some("taskItem")
+    );
+    if is_item {
+        if let Some(ValueOrContainer::Container(Container::Map(attrs))) = map.get("attributes") {
+            attrs.insert(key, value).unwrap();
+            return true;
+        }
+    }
+    let Some(ValueOrContainer::Container(Container::List(children))) = map.get("children") else {
+        return false;
+    };
+    for i in 0..children.len() {
+        if let Some(ValueOrContainer::Container(Container::Map(child))) = children.get(i) {
+            if set_task_item_attr(&child, key, value) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// What the document editor does for `/assign`: the task's subject is known
+/// before it is saved, the item points at it and the document is saved,
+/// then the task is saved with its assignees and `about` the document.
+async fn assign_doc_item(
+    w: &World,
+    agent: &Agent,
+    document: &str,
+    body: &str,
+    assignees: &[&Agent],
+    legacy_spelling: bool,
+) -> String {
+    let mut builder = CommitBuilder::new("placeholder".into());
+    builder.set(urls::PARENT.into(), Value::AtomicUrl(document.into()));
+    builder.set(urls::ABOUT.into(), Value::AtomicUrl(document.into()));
+    builder.set(ASSIGNEES.into(), agents(assignees));
+    let task_commit = Commit::create_did(builder, agent, &w.store).await.unwrap();
+    let task = task_commit.subject.to_string();
+    let opts = crate::commit::CommitOpts {
+        validate_signature: true,
+        update_index: true,
+        ..crate::commit::CommitOpts::no_validations_no_index()
+    };
+
+    let subject = Subject::from(document.to_string());
+    let resource = w.store.get_resource(&subject).await.unwrap();
+    let doc = resource.build_state_doc().unwrap();
+    let vv = doc.oplog_vv();
+    crate::document_markdown::write_document_text(doc.doc(), body).unwrap();
+    // The app writes the subject as it has it, in either spelling.
+    let attr = if legacy_spelling {
+        crate::identifiers::to_legacy_scheme(&task)
+    } else {
+        crate::identifiers::canonicalize_scheme(&task)
+    };
+    assert!(set_task_item_attr(&doc.doc().get_map("doc"), "task", &attr));
+    doc.commit();
+    let mut builder = CommitBuilder::new(subject);
+    builder.set_loro_update(doc.export_updates_since(&vv));
+    let commit = builder.sign(agent, &w.store, &resource).await.unwrap();
+    w.store.apply_commit(commit, &opts).await.unwrap();
+
+    w.store.apply_commit(task_commit, &opts).await.unwrap();
+    task
+}
+
+#[tokio::test]
+async fn an_assigned_document_item_names_the_document_and_the_item() {
+    let w = World::new().await;
+    let team = team(&w, &[&w.anna, &w.bert]).await;
+    let document = create_as(
+        &w.store,
+        &w.bert,
+        urls::DOCUMENT_V2,
+        Some(&team),
+        "Plan",
+        vec![],
+    )
+    .await;
+    let n = w.notifier();
+    assert!(n.tick(crate::utils::now()).await.unwrap().is_empty());
+
+    let task = assign_doc_item(
+        &w,
+        &w.bert,
+        &document,
+        "Intro\n\n- [ ] Call the plumber\n- [ ] Not this one",
+        &[&w.anna],
+        false,
+    )
+    .await;
+    let d = n.tick(later()).await.unwrap();
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0].agent, w.anna.subject.to_string());
+    assert_eq!(d[0].kind, "assigned");
+    assert_eq!(pure(&d[0].about), pure(&document), "opens the document");
+    assert_eq!(d[0].title, "Bert assigned you something in Plan");
+    assert_eq!(d[0].body, "Call the plumber");
+    let items = w.inbox_items().await;
+    assert_eq!(items.len(), 1);
+    assert_eq!(
+        text(&items[0], NOTIFICATION_SOURCE).map(|s| pure(&s)),
+        Some(pure(&task)),
+        "the task is the source, so the app opens the item"
+    );
+}
+
+#[tokio::test]
+async fn an_assigned_document_item_in_dutch() {
+    let w = World::new().await;
+    edit_as(
+        &w.store,
+        &w.anna,
+        &w.inbox,
+        NOTIFY_LANGUAGE,
+        Value::String("nl".into()),
+    )
+    .await;
+    let team = team(&w, &[&w.anna, &w.bert]).await;
+    let document = create_as(
+        &w.store,
+        &w.bert,
+        urls::DOCUMENT_V2,
+        Some(&team),
+        "Plan",
+        vec![],
+    )
+    .await;
+    let n = w.notifier();
+    assert!(n.tick(crate::utils::now()).await.unwrap().is_empty());
+
+    assign_doc_item(
+        &w,
+        &w.bert,
+        &document,
+        "- [ ] Bel de loodgieter",
+        &[&w.anna],
+        true,
+    )
+    .await;
+    let d = n.tick(later()).await.unwrap();
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0].title, "Bert heeft je iets toegewezen in Plan");
+    assert_eq!(d[0].body, "Bel de loodgieter");
+}
+
+#[tokio::test]
+async fn taking_a_document_item_yourself_is_quiet() {
+    let w = World::new().await;
+    let team = team(&w, &[&w.anna, &w.bert]).await;
+    let document = create_as(
+        &w.store,
+        &w.anna,
+        urls::DOCUMENT_V2,
+        Some(&team),
+        "Plan",
+        vec![],
+    )
+    .await;
+    let n = w.notifier();
+    n.tick(crate::utils::now()).await.unwrap();
+    assign_doc_item(&w, &w.anna, &document, "- [ ] Mine", &[&w.anna], false).await;
+    assert!(n.tick(later()).await.unwrap().is_empty());
+    assert!(w.inbox_items().await.is_empty());
+}

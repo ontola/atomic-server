@@ -39,7 +39,11 @@
 //! for every kind. A comment (a chat log entry) is assigned through a task
 //! resource `about` the entry (`<page>#<key>`); its notification is about
 //! what the comment is on, with the entry as `notificationSource` and the
-//! message as text, so it opens like a mention.
+//! message as text, so it opens like a mention. A checklist item of a
+//! document is assigned through a task resource `about` the document, which
+//! the item points at with its `task` attribute; its notification is about
+//! the document, with the task as `notificationSource` and the item's text as
+//! body ("Bert assigned you something in Plan").
 //!
 //! **`mention`**: when a chat or comment entry (a `ChatLog` page's
 //! `entries`, see `chat_log`) gains an `[@ id="<agent>" label="..."]` mention,
@@ -198,6 +202,15 @@ struct Comment {
     text: String,
 }
 
+/// A checklist item of a document that was assigned (`/assign` in the
+/// document), as an `assigned` notification names it.
+struct DocItem {
+    /// The document: what the notification opens.
+    document: String,
+    /// The item's first line, when the document already points at the task.
+    text: String,
+}
+
 /// One event waiting to be delivered, merged with the ones after it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct Queued {
@@ -260,6 +273,10 @@ fn subjects(r: &Resource, prop: &str) -> Vec<String> {
         .ok()
         .and_then(|v| v.to_subjects(None).ok())
         .unwrap_or_default()
+}
+
+fn canonicalize_scheme(s: &str) -> String {
+    crate::identifiers::canonicalize_scheme(s)
 }
 
 fn pure(s: &str) -> String {
@@ -375,6 +392,12 @@ fn plain_text(text: &str) -> String {
     }
     out.push_str(&text[last..]);
     out
+}
+
+/// An `assigned` event about a document item: its source is the item's task,
+/// where a comment's is its entry id (`<page>#<key>`).
+fn is_doc_item(q: &Queued) -> bool {
+    q.source.as_deref().is_some_and(|s| !s.contains('#'))
 }
 
 fn name_of(r: &Resource) -> String {
@@ -851,11 +874,17 @@ impl Notifier {
         else {
             return Ok(());
         };
-        // A comment's task: the notification is about the comment.
+        // A comment's task: the notification is about the comment. A
+        // document item's task: about the document, naming the item.
         let comment = self.comment_of(&resource).await;
+        let doc_item = match comment {
+            Some(_) => None,
+            None => self.doc_item_of(&resource, &subject).await,
+        };
         let about = comment
             .as_ref()
             .map(|c| c.about.clone())
+            .or_else(|| doc_item.as_ref().map(|d| d.document.clone()))
             .unwrap_or_else(|| subject.clone());
         let mut readable = vec![resource];
         if let Some(c) = &comment {
@@ -894,10 +923,17 @@ impl Notifier {
                 count: 1,
                 actors: vec![actor.clone()],
                 props: BTreeSet::new(),
-                source: comment.as_ref().map(|c| c.entry.clone()),
+                // A comment's entry id, or a document item's task.
+                source: comment
+                    .as_ref()
+                    .map(|c| c.entry.clone())
+                    .or_else(|| doc_item.as_ref().map(|_| subject.clone())),
                 action_required: false,
                 title: None,
-                body: comment.as_ref().map(|c| c.text.clone()),
+                body: comment
+                    .as_ref()
+                    .map(|c| c.text.clone())
+                    .or_else(|| doc_item.as_ref().map(|d| d.text.clone())),
             })?;
         }
         Ok(())
@@ -932,6 +968,47 @@ impl Notifier {
             about,
             entry: format!("{}#{key}", pure(&page.get_subject().to_string())),
             text: message,
+        })
+    }
+
+    /// The document item a task resource stands for: one `about` a
+    /// document (made when someone assigns a checklist item there), which the
+    /// item points back at with its `task` attribute. The item's text is
+    /// empty when the document does not point at the task (yet).
+    async fn doc_item_of(&self, task: &Resource, subject: &str) -> Option<DocItem> {
+        // Classless, like a comment's task: an assigned Message about a
+        // document is not one of its items.
+        if !classes_of(task).is_empty() {
+            return None;
+        }
+        let about = text(task, urls::ABOUT)?;
+        if about.contains('#') {
+            return None;
+        }
+        let document = self
+            .store
+            .get_resource(&Subject::from(about.clone()))
+            .await
+            .ok()?;
+        if !classes_of(&document).iter().any(|c| c == urls::DOCUMENT_V2) {
+            return None;
+        }
+        let text = document
+            .build_state_doc()
+            .ok()
+            .and_then(|state| state.doc().try_get_map("doc"))
+            .and_then(|body| serde_json::to_value(body.get_deep_value()).ok())
+            .and_then(|root| {
+                // Either spelling (`atomic:` or the older `did:ad:`).
+                let want = canonicalize_scheme(subject);
+                crate::document_text::task_item_text(&root, &|t| {
+                    canonicalize_scheme(&pure(t)) == want
+                })
+            })
+            .unwrap_or_default();
+        Some(DocItem {
+            document: pure(&about),
+            text,
         })
     }
 
@@ -1296,6 +1373,13 @@ impl Notifier {
             }
             "mention" if nl => format!("Genoemd in {what}"),
             "mention" => format!("Mentioned in {what}"),
+            // A document item: who, and in which document.
+            "assigned" if is_doc_item(q) => match (who.is_empty(), nl) {
+                (false, true) => format!("{who} heeft je iets toegewezen in {what}"),
+                (false, false) => format!("{who} assigned you something in {what}"),
+                (true, true) => format!("Aan jou toegewezen in {what}"),
+                (true, false) => format!("Assigned to you in {what}"),
+            },
             "assigned" if nl && q.source.is_some() => {
                 format!("Aan jou toegewezen: opmerking bij {what}")
             }
@@ -1328,6 +1412,8 @@ impl Notifier {
                     format!("{who}: {message}")
                 }
             }
+            // A document item: what it says.
+            "assigned" if is_doc_item(q) => q.body.clone().unwrap_or_default(),
             // A comment: who assigned it and what it says, like a mention.
             "assigned" if q.source.is_some() => {
                 let message = q.body.clone().unwrap_or_default();

@@ -1,6 +1,7 @@
 import type { Extensions } from '@tiptap/core';
 import { Link } from './Link.js';
-import { TaskList, TaskItem } from '@tiptap/extension-list';
+import { TaskList } from '@tiptap/extension-list';
+import { AssignableTaskItem } from './assignableTaskItem.js';
 import TextAlign from '@tiptap/extension-text-align';
 import { TextStyle } from '@tiptap/extension-text-style';
 import Typography from '@tiptap/extension-typography';
@@ -91,7 +92,7 @@ export function getDocumentCollaborationResourceAndFormattingExtensions(
       types: ['heading', 'paragraph'],
     }),
     TaskList,
-    TaskItem.configure({
+    AssignableTaskItem.configure({
       nested: true,
     }),
     TextStyle,

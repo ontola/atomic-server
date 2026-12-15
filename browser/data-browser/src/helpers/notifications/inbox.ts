@@ -319,3 +319,27 @@ export function commentOf(notification: Resource): string | undefined {
     ? source
     : undefined;
 }
+
+/**
+ * The task of an assigned document item a Notification is about: an
+ * `assigned` Notification about a document whose source is the item's task
+ * resource (not a chat log entry). Undefined for anything else.
+ */
+export function documentItemOf(notification: Resource): string | undefined {
+  if (
+    notification.get(notifications.properties.notificationKind) !== 'assigned'
+  ) {
+    return undefined;
+  }
+
+  const source = notification.get(notifications.properties.notificationSource);
+  const about = notification.get(dataBrowser.properties.about);
+
+  return typeof source === 'string' &&
+    source &&
+    source !== about &&
+    // A comment's entry id is `<page>#<key>`, as the notifier tells them.
+    !source.includes('#')
+    ? source
+    : undefined;
+}

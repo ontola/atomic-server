@@ -1,7 +1,8 @@
 /**
  * Keep the same wording for live messages, the inbox and individual
  * notifications. `comment`: the notification is about a comment (an assigned
- * comment rather than an assigned row).
+ * comment rather than an assigned row). `documentItem`: an assigned
+ * checklist item of the document `on`.
  */
 export function notificationHeadline(
   kind: string | undefined,
@@ -9,6 +10,7 @@ export function notificationHeadline(
   on: string,
   count = 1,
   comment = false,
+  documentItem = false,
 ) {
   switch (kind) {
     case 'chat':
@@ -28,6 +30,8 @@ export function notificationHeadline(
         ? `${who} mentioned you in ${on}`
         : `${who}: ${count} mentions of you in ${on}`;
     case 'assigned':
+      if (documentItem) return `${who} assigned you something in ${on}`;
+
       return comment
         ? `${who} assigned you a comment on ${on}`
         : `${who} assigned ${on} to you`;
