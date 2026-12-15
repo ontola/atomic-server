@@ -56,6 +56,7 @@ const Segmented = styled.div`
   flex-shrink: 0;
   width: fit-content;
   max-width: 100%;
+  flex-wrap: wrap;
   box-sizing: border-box;
   padding: 0.2rem;
   border-radius: ${p => p.theme.radius};

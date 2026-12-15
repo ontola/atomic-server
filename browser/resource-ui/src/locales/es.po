@@ -1442,7 +1442,6 @@ msgstr "Este dispositivo"
 msgid "Add"
 msgstr "Añadir"
 
-#: ../data-browser/src/chunks/AI/LetAgentsUseAtomic.tsx
 #: ../data-browser/src/components/PairingCode.tsx
 #: ../data-browser/src/components/Toaster.tsx
 msgid "Copy"
@@ -12799,7 +12798,6 @@ msgstr "Enlace de invitación"
 msgid "Copied {0}"
 msgstr "Copiado el {0}"
 
-#: ../data-browser/src/chunks/AI/LetAgentsUseAtomic.tsx
 #: ../data-browser/src/components/Share/PeopleWithAccess.tsx
 msgid "Copied"
 msgstr "Copiado"
@@ -13780,6 +13778,7 @@ msgid "Command on this computer"
 msgstr "Comando en este equipo"
 
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
+#: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
 msgid "Command"
 msgstr "Comando"
 
@@ -13836,31 +13835,6 @@ msgstr "{0} {1}: nombre"
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
 msgid "{0} {1} value"
 msgstr "{0} {1}: valor"
-
-#: ../data-browser/src/chunks/AI/AIConfigurationSections.tsx
-msgid "Let other agents use Atomic"
-msgstr "Permitir que otros agentes usen Atomic"
-
-#: ../data-browser/src/chunks/AI/LetAgentsUseAtomic.tsx
-msgid "Could not copy. Select the text and copy it by hand."
-msgstr "No se pudo copiar. Selecciona el texto y cópialo manualmente."
-
-#: ../data-browser/src/chunks/AI/LetAgentsUseAtomic.tsx
-msgid "Codex"
-msgstr "Codex"
-
-#: ../data-browser/src/chunks/AI/LetAgentsUseAtomic.tsx
-msgid "Claude Code"
-msgstr "Claude Code"
-
-#: ../data-browser/src/chunks/AI/LetAgentsUseAtomic.tsx
-msgid "Cursor and Claude Desktop (mcpServers)"
-msgstr "Cursor y Claude Desktop (mcpServers)"
-
-#. 0: ' '; 1: ' '
-#: ../data-browser/src/chunks/AI/LetAgentsUseAtomic.tsx
-msgid "Other agents on this computer can read your drives through Atomic at{0} <0/>. The first time one connects, an approval screen opens in this app where you pick which drives it may reach and whether it may only read or also edit. You can revoke it at any time under Connected apps in your account settings.{1} <1>How it works</1>"
-msgstr "Otros agentes de este equipo pueden leer tus unidades a través de Atomic en{0} <0/>. La primera vez que uno se conecta, se abre en esta aplicación una pantalla de aprobación donde eliges a qué unidades puede acceder y si solo puede leer o también editar. Puedes revocarlo en cualquier momento en «Aplicaciones conectadas», dentro de los ajustes de tu cuenta.{1} <1>Cómo funciona</1>"
 
 #: ../data-browser/src/routes/AuthorizeMcpRoute.tsx
 msgid "<0/> asks to connect to Atomic on this computer. Approve it in the Atomic desktop app, where you are signed in."
@@ -14832,3 +14806,105 @@ msgstr "Quitar asignación"
 #: ../data-browser/src/chunks/RTE/DocTasks/DocTaskChip.tsx
 msgid "Assign someone"
 msgstr "Asignar a alguien"
+#: ../data-browser/src/chunks/AI/AIConfigurationSections.tsx
+msgid "Let Claude, ChatGPT, Claude Code, Codex and other agents read and edit your drives. You approve each one and can revoke it under Connected apps."
+msgstr ""
+
+#: ../data-browser/src/chunks/AI/AIConfigurationSections.tsx
+msgid "Connect other agents"
+msgstr ""
+
+#: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
+msgid "<0/> Connect an app or agent"
+msgstr ""
+
+#: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
+msgid "Connect an app or agent"
+msgstr ""
+
+#: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
+msgid "Apps and agents"
+msgstr ""
+
+#: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
+msgid "Chat agents can reach drives that a server hosts, and no server hosts this drive."
+msgstr ""
+
+#. 0: client.name; 1: ' '
+#: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
+msgid "{0} connects from the internet, so it cannot reach{1} <0/>. Connect it from the web app, to a drive that a server hosts."
+msgstr ""
+
+#. 0: client.name
+#: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
+msgid "Add Atomic to {0}"
+msgstr ""
+
+#. 0: client.name
+#: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
+msgid "{0} opens Atomic in your browser. Choose the drives it may use and whether it may edit them. You can revoke it at any time under Connected apps."
+msgstr ""
+
+#: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
+msgid "Sign in and approve"
+msgstr ""
+
+#: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
+msgid "Check it works"
+msgstr ""
+
+#: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
+msgid "In Claude, open Settings, Connectors and choose Add custom connector. Name it Atomic and paste this URL."
+msgstr ""
+
+#: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
+msgid "In ChatGPT, open Settings, Apps and connectors, Advanced settings and turn on Developer mode. Then create a connector named Atomic, paste this URL and choose OAuth."
+msgstr ""
+
+#. 0: ' '
+#: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
+msgid "Add a server with this URL. It speaks Streamable HTTP and signs in with OAuth.{0} <0>Setup guide</0>"
+msgstr ""
+
+#: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
+msgid "How to add it"
+msgstr ""
+
+#: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
+msgid "Prompt"
+msgstr ""
+
+#: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
+msgid "Add this to <0/>, then choose Connect next to atomic in Cursor's MCP settings."
+msgstr ""
+
+#: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
+msgid "Run this in a terminal."
+msgstr ""
+
+#: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
+msgid "Then run <0/> in Claude Code and choose atomic to sign in."
+msgstr ""
+
+#: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
+msgid "Then run <0/> in Gemini CLI to sign in."
+msgstr ""
+
+#. 0: client.name
+#: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
+msgid "Paste this into {0}. It sets itself up."
+msgstr ""
+
+#. 0: name
+#: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
+msgid "<0/> Connected: {0} made its first request."
+msgstr ""
+
+#: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
+msgid "Your agent"
+msgstr ""
+
+#. 0: clientName
+#: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
+msgid "<0/> Listening for a request from {0}…"
+msgstr ""

@@ -16,6 +16,7 @@
 //! The node signs nothing as the person (only as the issued agent), and no bearer token is accepted on
 //! `/commit` or on the WebSocket: a token is proof to this handler only.
 
+pub mod activity;
 pub mod compact;
 pub mod endpoint;
 #[cfg(feature = "wasm-plugins")]

@@ -93,6 +93,7 @@
   - [Meetings](app/meetings.md)
   - [Chat and messages](app/chat.md)
   - [AI chat](app/ai-chat.md)
+  - [Connect AI agents (MCP)](app/connect-ai-agents.md)
   - [Canvas](app/canvas.md)
   - [Folders and drives](app/folders-and-drives.md)
   - [Sharing](app/sharing.md)
