@@ -7918,6 +7918,7 @@ msgstr "<0/> Copiar enlace"
 #: ../data-browser/src/chunks/FormBuilder/ConditionsEditor.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
+#: ../data-browser/src/views/ChatRoom/CommentTask.tsx
 #: ../data-browser/src/views/Installation/InstallationPage.tsx
 msgid "Done"
 msgstr "Hecho"
@@ -14202,7 +14203,7 @@ msgstr "Más adelante"
 msgid "No date"
 msgstr "Sin fecha"
 
-#. 0: formatDue(due)
+#. 0: formatDueDate(due)
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 msgid "Due {0}"
 msgstr "Vence {0}"
@@ -14447,6 +14448,7 @@ msgid "Something here lives on a server on your own computer or home network. To
 msgstr "Algo de aquí está en un servidor de tu propio ordenador o de tu red doméstica. Para mostrarlo, tu navegador preguntará si este sitio puede acceder a otras aplicaciones y servicios de este dispositivo. Solo se contactará con {0}; no se explora nada más de tu red."
 
 #: ../data-browser/src/actions/resourceActions.tsx
+#: ../data-browser/src/views/ChatRoom/CommentTask.tsx
 msgid "Assign…"
 msgstr "Asignar…"
 
@@ -14455,6 +14457,7 @@ msgid "Make someone responsible for this. It shows up in their My tasks."
 msgstr "Haz a alguien responsable de esto. Aparece en sus Mis tareas."
 
 #: ../data-browser/src/actions/resourceActions.tsx
+#: ../data-browser/src/views/ChatRoom/CommentTask.tsx
 msgid "Assign to me"
 msgstr "Asignarme"
 
@@ -14463,6 +14466,7 @@ msgid "Add yourself to the assignees. It shows up in My tasks."
 msgstr "Añádete a las personas asignadas. Aparece en Mis tareas."
 
 #: ../data-browser/src/actions/resourceActions.tsx
+#: ../data-browser/src/views/ChatRoom/CommentTask.tsx
 msgid "Mark done"
 msgstr "Marcar como hecho"
 
@@ -14544,6 +14548,73 @@ msgstr "Revisar o cambiar de identidad"
 #: ../data-browser/src/helpers/syncProblem.ts
 msgid "Your changes stay on this device under the identity that signed them. Ask the drive owner to grant that identity write access, then try again."
 msgstr "Tus cambios se quedan en este dispositivo con la identidad que los firmó. Pide al propietario del drive que dé acceso de escritura a esa identidad y vuelve a intentarlo."
+
+#. 0: who; 1: on
+#: ../data-browser/src/components/Notifications/notificationHeadline.ts
+msgid "{0} assigned you a comment on {1}"
+msgstr "{0} te asignó un comentario en {1}"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Comment"
+msgstr "Comentario"
+
+#: ../data-browser/src/views/ChatRoom/CommentTask.tsx
+msgid "Done. Press to reopen."
+msgstr "Hecho. Pulsa para reabrir."
+
+#: ../data-browser/src/views/ChatRoom/CommentTask.tsx
+msgid "Assigned to"
+msgstr "Asignado a"
+
+#. 0: formatDueDate(value)
+#. 0: formatDueDate(value)
+#: ../data-browser/src/components/DueDateChip.tsx
+#: ../data-browser/src/components/DueDateChip.tsx
+msgid "<0/> Due {0}"
+msgstr "<0/> Vence {0}"
+
+#: ../data-browser/src/components/DueDateChip.tsx
+msgid "Due date"
+msgstr "Fecha de vencimiento"
+
+#: ../data-browser/src/components/DueDateChip.tsx
+msgid "<0/> Add date"
+msgstr "<0/> Añadir fecha"
+
+#: ../data-browser/src/components/DueDateChip.tsx
+msgid "Change the due date"
+msgstr "Cambiar la fecha de vencimiento"
+
+#: ../data-browser/src/components/DueDateChip.tsx
+#: ../data-browser/src/components/DueDateChip.tsx
+msgid "Remove due date"
+msgstr "Quitar la fecha de vencimiento"
+
+#: ../data-browser/src/views/ChatRoom/ChatRoomView.tsx
+msgid "Type @ and pick who to assign this to"
+msgstr "Escribe @ y elige a quién asignarlo"
+
+#. 0: command.labels.join(', ')
+#: ../data-browser/src/views/ChatRoom/ComposerAssign.tsx
+msgid "Assign to {0}"
+msgstr "Asignar a {0}"
+
+#: ../data-browser/src/views/ChatRoom/ComposerAssign.tsx
+msgid "Assign to… type @ and a name"
+msgstr "Asignar a… escribe @ y un nombre"
+
+#: ../data-browser/src/views/ChatRoom/ComposerAssign.tsx
+msgid "Cancel assigning"
+msgstr "Cancelar la asignación"
+
+#: ../data-browser/src/views/ChatRoom/ComposerAssign.tsx
+msgid "Cancel assigning [esc]"
+msgstr "Cancelar la asignación [esc]"
+
+#: ../data-browser/src/views/ChatRoom/ComposerAssign.tsx
+msgid "Assign this message to someone"
+msgstr "Asignar este mensaje a alguien"
 
 #: ../data-browser/src/components/Drives/DriveLoading.tsx
 msgid "Syncing drives…"

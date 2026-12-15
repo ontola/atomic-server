@@ -1,9 +1,14 @@
-/** Keep the same wording for live messages, the inbox and individual notifications. */
+/**
+ * Keep the same wording for live messages, the inbox and individual
+ * notifications. `comment`: the notification is about a comment (an assigned
+ * comment rather than an assigned row).
+ */
 export function notificationHeadline(
   kind: string | undefined,
   who: string,
   on: string,
   count = 1,
+  comment = false,
 ) {
   switch (kind) {
     case 'chat':
@@ -23,7 +28,9 @@ export function notificationHeadline(
         ? `${who} mentioned you in ${on}`
         : `${who}: ${count} mentions of you in ${on}`;
     case 'assigned':
-      return `${who} assigned ${on} to you`;
+      return comment
+        ? `${who} assigned you a comment on ${on}`
+        : `${who} assigned ${on} to you`;
     default:
       return undefined;
   }

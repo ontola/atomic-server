@@ -1,4 +1,5 @@
 import { useRouter } from '@tanstack/react-router';
+import { focusComment } from '../../helpers/commentFocus';
 import { constructOpenURL } from '../../helpers/navigation';
 import { useNavigateWithTransition } from '../../hooks/useNavigateWithTransition';
 import { useRightPanel } from '../RightPanel/RightPanelContext';
@@ -8,7 +9,12 @@ export function useOpenNotification() {
   const router = useRouter();
   const { setPanelOpen } = useRightPanel();
 
-  return async (target: string, comments: boolean | Promise<boolean>) => {
+  /** `comment`: the entry (`<page>#<key>`) to scroll to in the comments. */
+  return async (
+    target: string,
+    comments: boolean | Promise<boolean>,
+    comment?: string,
+  ) => {
     const url = constructOpenURL(target);
     // A contextual panel opened before navigation closes on subjectless
     // routes like Settings and Notifications. Never open it on a later page.
@@ -19,6 +25,7 @@ export function useOpenNotification() {
       showComments &&
       (search.subject === target || pathname + searchStr === url)
     ) {
+      focusComment(comment);
       setPanelOpen('comments', true);
     }
   };

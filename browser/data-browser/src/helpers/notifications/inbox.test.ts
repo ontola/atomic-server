@@ -6,6 +6,7 @@ import {
   type Store,
 } from '@tomic/react';
 import {
+  commentOf,
   dedupeBySource,
   groupNotifications,
   isUnread,
@@ -71,6 +72,26 @@ describe('opensComments', () => {
     expect(await opensComments(store, mention)).toBe(true);
     expect(getResource).toHaveBeenCalledWith('page');
     expect(await opensComments(store, mention)).toBe(false);
+  });
+
+  it('opens the comments at an assigned comment, not for an assigned row', async () => {
+    const entry = 'page#a1b-1234abcd';
+    const [comment] = groupNotifications([
+      fake('n', { about: 'target', kind: 'assigned', source: entry }),
+    ]);
+    const [row] = groupNotifications([
+      fake('n', { about: 'row', kind: 'assigned' }),
+    ]);
+    const getResource = vi
+      .fn()
+      .mockResolvedValueOnce(fake('page', { about: 'target' }));
+    const store = { getResource } as unknown as Store;
+    expect(commentOf(comment.items[0])).toBe(entry);
+    expect(await opensComments(store, comment)).toBe(true);
+    expect(getResource).toHaveBeenCalledWith('page');
+    expect(commentOf(row.items[0])).toBeUndefined();
+    expect(await opensComments(store, row)).toBe(false);
+    expect(getResource).toHaveBeenCalledTimes(1);
   });
 
   it('recognizes a legacy reply only when it belongs to this thread', async () => {

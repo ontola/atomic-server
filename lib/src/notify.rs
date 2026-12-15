@@ -36,14 +36,19 @@
 //! round on it still sees an assignment or mention made right after an
 //! invite; for follows, that backlog is old. What the log holds from before
 //! the drive was shared (an installation may have enabled it earlier) is old
-//! for every kind.
+//! for every kind. A comment (a chat log entry) is assigned through a task
+//! resource `about` the entry (`<page>#<key>`); its notification is about
+//! what the comment is on, with the entry as `notificationSource` and the
+//! message as text, so it opens like a mention.
 //!
 //! **`mention`**: when a chat or comment entry (a `ChatLog` page's
 //! `entries`, see `chat_log`) gains an `[@ id="<agent>" label="..."]` mention,
 //! that agent is told, follow or not, if they can read the message and what it
 //! is about. Like `assigned`, the entries right before and right after the
 //! commit are compared, so editing a message only tells someone it newly
-//! names.
+//! names. An entry that points at its task (`task`, written with the message
+//! when it is sent as an assignment) does not mention the task's assignees:
+//! they are told once, as `assigned`.
 //!
 //! For these two kinds someone without an Inbox yet gets one in their private
 //! drive (`personalDrive`), when this server holds that drive: their app only
@@ -181,6 +186,16 @@ struct FollowRow {
     level: Level,
     classes: Vec<String>,
     properties: Vec<String>,
+}
+
+/// A chat log entry that was assigned, as an `assigned` notification names it.
+struct Comment {
+    /// What the comment is on (or the chat it is in): what the notification opens.
+    about: String,
+    /// `<page>#<entry key>`.
+    entry: String,
+    /// The message, without mention markup.
+    text: String,
 }
 
 /// One event waiting to be delivered, merged with the ones after it.
@@ -836,9 +851,31 @@ impl Notifier {
         else {
             return Ok(());
         };
+        // A comment's task: the notification is about the comment.
+        let comment = self.comment_of(&resource).await;
+        let about = comment
+            .as_ref()
+            .map(|c| c.about.clone())
+            .unwrap_or_else(|| subject.clone());
+        let mut readable = vec![resource];
+        if let Some(c) = &comment {
+            match self
+                .store
+                .get_resource(&Subject::from(c.about.clone()))
+                .await
+            {
+                Ok(r) => readable.push(r),
+                Err(_) => return Ok(()),
+            }
+        }
         for agent in added {
-            // Read rights first: only someone who can see the row gets an Inbox.
-            if !can_read(&self.store, &resource, &agent).await {
+            // Read rights first: only someone who can see the row (and what
+            // a comment is on) gets an Inbox.
+            let mut can = true;
+            for r in &readable {
+                can &= can_read(&self.store, r, &agent).await;
+            }
+            if !can {
                 continue;
             }
             let Some(owner) = self.owner_for(&agent, owners).await else {
@@ -849,7 +886,7 @@ impl Notifier {
             }
             self.enqueue(Queued {
                 agent,
-                about: subject.clone(),
+                about: about.clone(),
                 kind: "assigned".into(),
                 first_at: event.at_ms,
                 // Due on the next delivery, like an announcement.
@@ -857,13 +894,45 @@ impl Notifier {
                 count: 1,
                 actors: vec![actor.clone()],
                 props: BTreeSet::new(),
-                source: None,
+                source: comment.as_ref().map(|c| c.entry.clone()),
                 action_required: false,
                 title: None,
-                body: None,
+                body: comment.as_ref().map(|c| c.text.clone()),
             })?;
         }
         Ok(())
+    }
+
+    /// The comment a task resource stands for: one `about` a chat log entry
+    /// (`<page>#<entry key>`, see `chat_log`), made when someone assigns a
+    /// comment, since an entry cannot hold assignees itself.
+    async fn comment_of(&self, task: &Resource) -> Option<Comment> {
+        let entry = text(task, urls::ABOUT)?;
+        let (page, key) = entry.split_once('#')?;
+        let page = self
+            .store
+            .get_resource(&Subject::from(page.to_string()))
+            .await
+            .ok()?;
+        if !classes_of(&page).iter().any(|c| c == urls::CHAT_LOG) {
+            return None;
+        }
+        let message = page
+            .build_state_doc()
+            .ok()?
+            .get_entry(key)
+            .as_ref()
+            .and_then(crate::chat_log::entry_text)
+            .map(plain_text)
+            .unwrap_or_default();
+        let about = text(&page, urls::ABOUT)
+            .or_else(|| text(&page, urls::PARENT))
+            .map(|s| pure(&s))?;
+        Some(Comment {
+            about,
+            entry: format!("{}#{key}", pure(&page.get_subject().to_string())),
+            text: message,
+        })
     }
 
     /// Tells every agent that an entry this commit added or edited newly
@@ -916,9 +985,21 @@ impl Notifier {
                 continue;
             };
             let already = mentioned(&change.before);
+            // An entry sent as an assignment (`/assign @Anna` in the
+            // composer) points at its task in the same commit, and the task
+            // was saved first: its assignees hear about it as `assigned`,
+            // not a second time as a mention.
+            let assigned = match change.after.as_ref().and_then(crate::chat_log::entry_task) {
+                Some(task) => self.assignees_of(task).await,
+                None => Vec::new(),
+            };
             let mut told = HashSet::new();
             for agent in mentioned(&change.after) {
-                if agent == actor || already.contains(&agent) || !told.insert(agent.clone()) {
+                if agent == actor
+                    || already.contains(&agent)
+                    || assigned.contains(&agent)
+                    || !told.insert(agent.clone())
+                {
                     continue;
                 }
                 let mut can = true;
@@ -952,6 +1033,22 @@ impl Notifier {
             }
         }
         Ok(())
+    }
+
+    /// The assignees of task resource `task`, spelled as [`Self::agent_id`]
+    /// does; none when it is not stored here.
+    async fn assignees_of(&self, task: &str) -> Vec<String> {
+        match self
+            .store
+            .get_resource(&Subject::from(task.to_string()))
+            .await
+        {
+            Ok(r) => subjects(&r, ASSIGNEES)
+                .iter()
+                .map(|a| self.agent_id(a))
+                .collect(),
+            Err(_) => Vec::new(),
+        }
     }
 
     /// The Inbox owner `agent` is, giving them an Inbox in their private drive
@@ -1199,6 +1296,10 @@ impl Notifier {
             }
             "mention" if nl => format!("Genoemd in {what}"),
             "mention" => format!("Mentioned in {what}"),
+            "assigned" if nl && q.source.is_some() => {
+                format!("Aan jou toegewezen: opmerking bij {what}")
+            }
+            "assigned" if q.source.is_some() => format!("Assigned to you: comment on {what}"),
             "assigned" if nl => format!("Aan jou toegewezen: {what}"),
             "assigned" => format!("Assigned to you: {what}"),
             "created" if nl => format!("Nieuw: {what}"),
@@ -1220,6 +1321,15 @@ impl Notifier {
                 b
             }
             "mention" => {
+                let message = q.body.clone().unwrap_or_default();
+                if who.is_empty() {
+                    message
+                } else {
+                    format!("{who}: {message}")
+                }
+            }
+            // A comment: who assigned it and what it says, like a mention.
+            "assigned" if q.source.is_some() => {
                 let message = q.body.clone().unwrap_or_default();
                 if who.is_empty() {
                     message

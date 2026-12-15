@@ -9,6 +9,7 @@ import { useLastSeenComments } from '@tomic/resource-ui/hooks/useLastSeenComment
 import { getResourcesDrive } from '../../helpers/getResourcesDrive';
 import { getOrCreateCommentsFolder } from '../../helpers/standardLocations';
 import { ChatView, useChatMessages } from '../../views/ChatRoom/ChatRoomView';
+import type { EntryAssignment } from '../../helpers/tasks/commentTask';
 import { Column } from '@tomic/ui/components/Row';
 
 /**
@@ -84,16 +85,21 @@ function Comments({ subject }: { subject: string }) {
     }
   }, [seenCount, markSeen]);
 
-  const handleSend = async (text: string, replyTo?: string) => {
+  const handleSend = async (
+    text: string,
+    replyTo?: string,
+    assign?: EntryAssignment,
+  ) => {
     // Comments live in the drive's Comments folder (a standard location) so
     // their read rights can differ from the commented resource itself.
     const drive = await getResourcesDrive(resource, store);
     const commentsFolder = await getOrCreateCommentsFolder(store, drive);
-    await send(text, { parent: commentsFolder, replyTo });
+    await send(text, { parent: commentsFolder, replyTo, assign });
   };
 
   return (
     <ChatView
+      assignable
       messages={messages}
       loading={loading}
       olderCount={olderCount}

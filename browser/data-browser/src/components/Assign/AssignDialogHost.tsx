@@ -6,6 +6,8 @@ import { Button } from '@tomic/ui/components/Button';
 import { Dialog, useDialog } from '@tomic/resource-ui/components/Dialog/index';
 import { SearchBox } from '@tomic/resource-ui/components/forms/SearchBox/index';
 import { assignAgent } from '@tomic/resource-ui/components/forms/ValueForm/AssignMeButton';
+import { parseEntryId } from '@tomic/resource-ui/helpers/chatLog';
+import { assignEntry } from '../../helpers/tasks/commentTask';
 import { subscribeAssignDialog } from './assignDialogState';
 
 /**
@@ -13,7 +15,7 @@ import { subscribeAssignDialog } from './assignDialogState';
  * The picker is the Assignees field's own (you, then the people of the
  * resource's drive, which need not be the open one);
  * picking someone adds them to `task/v1/assignees` on that resource, whatever
- * its class.
+ * its class. A comment's entry id gets its task resource (`assignEntry`).
  */
 export function AssignDialogHost(): JSX.Element | null {
   const [subject, setSubject] = useState<string>();
@@ -68,8 +70,14 @@ function AssignDialog({
     close(true);
 
     try {
-      const resource = await store.getResource(subject);
-      await assignAgent(resource, taskSchema.properties.assignees, agent);
+      if (parseEntryId(subject)) {
+        // A comment: its task resource holds the assignees.
+        await assignEntry(store, subject, agent);
+      } else {
+        const resource = await store.getResource(subject);
+        await assignAgent(resource, taskSchema.properties.assignees, agent);
+      }
+
       toast.success('Assigned');
     } catch (error) {
       store.notifyError(error as Error);
@@ -113,8 +121,9 @@ function useDriveOf(subject: string): string | undefined {
   useEffect(() => {
     let live = true;
 
+    // A comment (`<page>#<key>`) is in its page's drive.
     store
-      .getResource(subject)
+      .getResource(parseEntryId(subject)?.page ?? subject)
       .then(resource => store.getResourceAncestry(resource))
       .then(ancestry => {
         if (live) setDrive(ancestry.at(-1));

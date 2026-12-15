@@ -36,6 +36,16 @@ export function dueDateKey(value: unknown): string | undefined {
   return /^\d{4}-\d{2}-\d{2}$/.test(key) ? key : undefined;
 }
 
+/** `2026-12-12` as the reader's short date (`12 Dec`). */
+export function formatDueDate(key: string): string {
+  const [y, m, d] = key.split('-').map(Number);
+
+  return new Date(y, m - 1, d).toLocaleDateString(undefined, {
+    day: 'numeric',
+    month: 'short',
+  });
+}
+
 /** Which group a due date falls in, seen from `today`. */
 export function dueGroup(due: unknown, today: Date): DueGroup {
   const key = dueDateKey(due);
@@ -118,6 +128,9 @@ export function textSnippet(text: unknown, max = 80): string | undefined {
   if (typeof text !== 'string') return undefined;
 
   const line = text
+    // A mention as it reads: `@Label` (markup by `formatMention`).
+    .replace(/\[@ [^\]]*?label="([^"]*)"[^\]]*\]/g, '@$1')
+    .replaceAll('&quot;', '"')
     .replace(/[#*_`>~[\]]/g, '')
     .replace(/\s+/g, ' ')
     .trim();

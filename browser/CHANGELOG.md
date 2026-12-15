@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Comments and chat messages can be assigned: a message's "More actions" menu has Assign… and Assign to me (the same picker as any resource), the message then shows its assignees and a done checkbox, and My tasks lists it and opens the comments at it. `assignEntry` makes the comment's task resource; an assignment notification of a comment reads "... assigned you a comment on ...".
+- Chat composer: `/assign` (or Cmd/Ctrl+J) with `@` mentions and an optional plain date (`tomorrow`, `vrijdag`, `20 dec`) sends a message as an assignment with a due date (`findAssignCommand`, `parseDueWords`). `appendToChatLog` takes `prepareEntry`, whose fields are written into the entry in the same commit; `saveEntryTask` uses it to link the comment's task. An assigned comment's due date is shown and edited with `DueDateChip`.
 - A menu opened from another menu, such as Switch drive from More or search, stays open instead of closing at once. Resources opened by their own address count as recent items too, so search offers the last page of a query you paged through.
 - Cloud Vault: when another tab signs in as a different account while a backup pass is pulling, the pass stops quietly instead of warning "pull failed".
 - Local database reads no longer report an unresponsive worker while earlier queued writes are still completing; stalled reads retain their ten-second watchdog.
