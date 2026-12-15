@@ -908,7 +908,7 @@ msgstr "Ya tengo una cuenta"
 msgid "Retry"
 msgstr "Reintentar"
 
-#. 0: resource.subject
+#. 0: label
 #: ../data-browser/src/views/ErrorPage.tsx
 msgid "Could not open {0}"
 msgstr "No se pudo abrir {0}"
@@ -9983,9 +9983,11 @@ msgid "The server isn't reachable."
 msgstr "No se puede acceder al servidor."
 
 #: ../data-browser/src/views/DriveUnavailable.tsx
+#: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "Retrying…"
 msgstr "Reintentando…"
 
+#: ../data-browser/src/views/DriveUnavailable.tsx
 #: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "Retry now"
 msgstr "Reintentar ahora"
@@ -14338,6 +14340,8 @@ msgid "Checking atomic.place for a cloud server or backup."
 msgstr "Comprobando en atomic.place si hay un servidor en la nube o una copia de seguridad."
 
 #: ../data-browser/src/components/Drives/DriveRow.tsx
+#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
+#: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "This drive could not be loaded."
 msgstr "No se pudo cargar esta unidad."
 
@@ -14734,3 +14738,7 @@ msgstr "Cloud Vault está activado en {0}. Este dispositivo usa una copia local 
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Merge latest backup"
 msgstr "Combinar la última copia de seguridad"
+
+#: ../data-browser/src/views/DriveUnavailable.tsx
+msgid "Retrying automatically every 10 seconds."
+msgstr "Se reintenta automáticamente cada 10 segundos."

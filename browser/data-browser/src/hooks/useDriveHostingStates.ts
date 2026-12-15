@@ -9,6 +9,7 @@ import {
   type VaultEnrollment,
 } from '../helpers/managed/vault';
 import { getManagedAccount } from '../helpers/managed/session';
+import { rememberDesktopHosting } from '../helpers/managed/desktopDrive';
 import { driveHostingState } from '../helpers/managed/driveHostingState';
 
 type Services = {
@@ -39,19 +40,26 @@ export function useDriveHostingStates() {
         return;
       }
 
-      const [response, vaults] = await Promise.all([
+      const [servers, vaults] = await Promise.all([
         // Opening the menu is an explicit refresh. A short metadata cache
         // can still hold the empty placement from before the first upload.
-        managedFetch('/sync-enrollments', { cache: 'no-store' }),
+        managedFetch('/sync-enrollments', { cache: 'no-store' }).then(
+          async response => {
+            if (!response.ok) throw new Error('Hosting status unavailable');
+            const body = await response.json();
+            const list = Array.isArray(body) ? body : body.enrollments;
+
+            if (!Array.isArray(list)) throw new Error('Invalid hosting status');
+            // Routing must not wait for the encrypted backup list.
+            if (request === generation.current)
+              rememberDesktopHosting(store, agent, list);
+
+            return list;
+          },
+        ),
         listVaultDrives(),
       ]);
 
-      if (!response.ok) throw new Error('Hosting status unavailable');
-
-      const body = await response.json();
-      const servers = Array.isArray(body) ? body : body.enrollments;
-
-      if (!Array.isArray(servers)) throw new Error('Invalid hosting status');
       if (request !== generation.current) return;
 
       setServices({ servers, vaults, agent });
@@ -62,7 +70,7 @@ export function useDriveHostingStates() {
       setServices(null);
       setUnavailable(true);
     }
-  }, [offered, agent]);
+  }, [offered, agent, store]);
 
   useEffect(() => {
     void refresh();

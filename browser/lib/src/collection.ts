@@ -1002,6 +1002,29 @@ export class Collection {
       return;
     }
 
+    // On desktop the drive's node can answer a signed HTTP query while
+    // the new socket is still authenticating. Nested pages also need HTTP
+    // once connected: a socket GET carries only the query's own snapshot,
+    // without the referenced children. Keep the socket fallback on failure.
+    if (
+      this.store.requireOnlineWrites &&
+      (!this.store.serverConnected || this.params.include_nested) &&
+      !this.store.getClientDb() &&
+      this.params.property === core.properties.parent &&
+      this.params.drive &&
+      canonicalizeScheme(this.params.drive) ===
+        canonicalizeScheme(this.params.value) &&
+      !this.store.isUnhostedSubject(this.params.value)
+    ) {
+      try {
+        await this.fetchPageFromServer(page, { noWebSocket: true });
+
+        return;
+      } catch {
+        // The socket may still come up.
+      }
+    }
+
     // A list that grows large is cheaper for the server to sort and page than
     // for this client to build every member of. Wait briefly for the
     // connection; without one the local database answers as usual.
@@ -1703,7 +1726,10 @@ export class Collection {
     this._syncRetry = this.store.onceDriveSynced(drive, retry);
   }
 
-  private async fetchPageFromServer(page: number): Promise<void> {
+  private async fetchPageFromServer(
+    page: number,
+    options?: { noWebSocket: boolean },
+  ): Promise<void> {
     if (
       this.legacyQuery ||
       (/^https?:\/\//.test(this.params.drive ?? '') &&
@@ -1712,7 +1738,10 @@ export class Collection {
       return this.fetchLegacyPage(page);
     const subject = this.buildSubject(page);
     const resource =
-      await this.store.fetchResourceFromServer<Collections.Collection>(subject);
+      await this.store.fetchResourceFromServer<Collections.Collection>(
+        subject,
+        options,
+      );
 
     if (!resource) {
       throw new Error('Invalid collection: resource does not exist');

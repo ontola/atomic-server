@@ -1,6 +1,7 @@
 import { styled } from 'styled-components';
 import { type JSX, type MouseEvent } from 'react';
 import { core, useResources, useStore } from '@tomic/react';
+import { isRunningInTauri } from '../../helpers/tauri';
 import { sameDrive } from '../../helpers/driveSubjects';
 import {
   FaCheck,
@@ -38,8 +39,19 @@ export function useDriveEntries(opened = true, fetchFirst = Infinity) {
     useAllDrives();
   const { syncing } = useDriveActivity();
   const hosting = useDriveHostingStates();
+  // A named catalog entry needs no speculative GET on the current node.
+  // That node may be the embedded server or another team's Cloud Server.
+  const visible = drives
+    .slice(0, fetchFirst)
+    .filter(
+      subject =>
+        !isRunningInTauri() ||
+        sameDrive(subject, drive) ||
+        !catalogName(subject) ||
+        store.resources.get(store.normalizeSubject(subject))?.isReady(),
+    );
   const fetchable = useStableSubjects(
-    lazyDriveSubjects(drives.slice(0, fetchFirst), {
+    lazyDriveSubjects(visible, {
       opened,
       isLocal: s => store.isUnhostedDrive(s),
       isLoaded: s => store.resources.has(store.normalizeSubject(s)),

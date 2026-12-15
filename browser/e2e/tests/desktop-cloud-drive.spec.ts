@@ -1,0 +1,187 @@
+import { collections, core, dataBrowser, server } from '@tomic/lib';
+import { managedDriveTest as test, expect } from './deployment-fixtures';
+import {
+  currentDriveTitle,
+  nodeReachableServerUrl,
+  pretendToBeTheApp,
+  SERVER_URL,
+  sideBarDriveSwitcher,
+  smoke,
+  waitForSynced,
+} from './test-utils';
+
+const embedded = 'http://localhost:9883';
+const cloud = 'http://localhost:9897';
+const project = 'atomic:cloud-project';
+const folder = 'atomic:cloud-folder';
+const child = {
+  '@id': folder,
+  [core.properties.isA]: [dataBrowser.classes.folder],
+  [core.properties.parent]: project,
+  [core.properties.name]: 'Folder only on the Cloud Server',
+};
+
+for (const placement of ['enrolled', 'shared']) {
+  test(
+    `desktop opens a Cloud Server drive (${placement}) after a local miss and returns to the embedded drive`,
+    placement === 'enrolled' ? smoke : {},
+    async ({ page, browserDiagnostics }) => {
+      await waitForSynced(page);
+      const { agent, home } = await page.evaluate(() => ({
+        agent: window.store.getAgent()!.subject,
+        home: window.store.getDrive()!,
+      }));
+      await pretendToBeTheApp(page);
+      // In Dagger the embedded node is an HTTP-only proxy. On a developer
+      // machine the real node's socket should stay connected until the switch.
+      const proxied = nodeReachableServerUrl(SERVER_URL) !== embedded;
+      await page.addInitScript(proxy => {
+        // devDrive records an explicit choice of test server. A new desktop
+        // install uses the embedded node by default, with no user override.
+        localStorage.removeItem('serverUrlExplicit');
+        if (proxy) localStorage.setItem('ws-disconnected', '1');
+      }, proxied);
+
+      const enrollment = {
+        drive_subject: project,
+        agent_subject: agent,
+        http_origin: cloud,
+        status: 'Active',
+        resource_count: 3,
+      };
+      const portal: Record<string, unknown> = {
+        '/api/me': { email: 'desktop@example.com' },
+        '/api/recovery-secret': {
+          agent_subject: agent,
+          drive_subject: home,
+          wrappers: [],
+        },
+        '/api/cloud-vault/eligibility': { can_enroll: false },
+        '/api/sync-enrollments': placement === 'enrolled' ? [enrollment] : [],
+        '/api/drives/catalog': {
+          drives: [{ drive_subject: project, drive_name: 'Cloud project' }],
+          removed: [],
+        },
+      };
+      await page.route('**/api/**', route => {
+        const { pathname, searchParams } = new URL(route.request().url());
+
+        if (pathname === '/api/drives/host') {
+          return placement === 'shared' && searchParams.get('drive') === project
+            ? route.fulfill({ json: { http_origin: cloud } })
+            : route.fulfill({ status: 204 });
+        }
+
+        return route.fulfill({ json: portal[pathname] ?? [] });
+      });
+
+      // Opening the switcher can cache a missing DID on the embedded node
+      // before the account's Cloud Server is selected.
+      await page.route(
+        `${embedded}/resource?subject=${encodeURIComponent(project)}`,
+        route => route.fulfill({ status: 404, body: 'Not found' }),
+      );
+      browserDiagnostics.expect(
+        'error',
+        /^Failed to load resource: the server responded with a status of 404 \(Not Found\)$/,
+        'Only the Cloud Server knows this drive.',
+        1,
+        /^http:\/\/localhost:9883\/resource\?subject=atomic%3Acloud-project$/,
+        { optional: true },
+      );
+      browserDiagnostics.expect(
+        'error',
+        /^atomic:cloud-project .*?: Not found/,
+        'The SDK reports the deliberate local 404 once.',
+      );
+
+      const reads = { root: 0, children: 0, individual: 0 };
+      await page.route(`${cloud}/**`, route => {
+        const url = new URL(route.request().url());
+        const subject = url.searchParams.get('subject') ?? url.href;
+        const json: Record<string, unknown> = { '@id': subject };
+
+        if (subject === project) {
+          reads.root++;
+          json[core.properties.isA] = [server.classes.drive];
+          json[core.properties.parent] = agent;
+          json[core.properties.name] = 'Cloud project';
+        } else if (subject === folder) {
+          reads.individual++;
+          Object.assign(json, child);
+        } else if (url.pathname === '/query') {
+          const children =
+            url.searchParams.get('property') === core.properties.parent &&
+            url.searchParams.get('value') === project;
+          if (children) reads.children++;
+          const nested = url.searchParams.get('include_nested') === 'true';
+          json[core.properties.isA] = [collections.classes.collection];
+          json[collections.properties.members] = children
+            ? [nested ? child : folder]
+            : [];
+          json[collections.properties.totalMembers] = children ? 1 : 0;
+        }
+
+        return route.fulfill({ contentType: 'application/ad+json', json });
+      });
+
+      // Hold the cloud handshake open. The root and nested children must
+      // render over HTTP without waiting for the socket to authenticate.
+      await page.routeWebSocket(`${cloud.replace('http', 'ws')}/ws`, () => {});
+      await page.reload();
+      await expect(currentDriveTitle(page)).toHaveText('Dev drive', {
+        timeout: 15_000,
+      });
+      expect(await page.evaluate(() => !!window.store.getClientDb())).toBe(
+        false,
+      );
+      const localMiss = await page.evaluate(async did => {
+        const resource = await window.store.fetchResourceFromServer(did, {
+          noWebSocket: true,
+        });
+
+        return !!resource.error;
+      }, project);
+      expect(localMiss).toBe(true);
+
+      await sideBarDriveSwitcher(page).click();
+      const menu = page.getByRole('menu');
+      const remote = menu.getByRole('menuitem', { name: /Cloud project/ });
+      await expect(remote).toBeVisible();
+      expect(await page.evaluate(() => window.store.getServerUrl())).toBe(
+        embedded,
+      );
+      await remote.click();
+      const main = page.getByRole('main');
+      await expect(main).toHaveAttribute('about', project);
+      await expect(
+        main.getByText('Folder only on the Cloud Server').first(),
+      ).toBeVisible();
+      expect(reads.root).toBe(1);
+      // The sidebar and drive page can ask for different page sizes.
+      expect(reads.children).toBeGreaterThan(0);
+      expect(reads.children).toBeLessThanOrEqual(2);
+      expect(reads.individual).toBe(0);
+
+      // A restart forgets the in-memory node. Restore the selected drive
+      // from its DID even when the switcher was never opened this session.
+      if (placement === 'enrolled') {
+        await page.reload();
+        await expect(
+          main.getByText('Folder only on the Cloud Server').first(),
+        ).toBeVisible();
+        expect(await page.evaluate(() => window.store.getServerUrl())).toBe(
+          cloud,
+        );
+      }
+
+      await sideBarDriveSwitcher(page).click();
+      await menu.getByRole('menuitem', { name: /Dev drive/ }).click();
+      await expect(main).toHaveAttribute('about', home);
+      await expect(currentDriveTitle(page)).toHaveText('Dev drive');
+      expect(await page.evaluate(() => window.store.getServerUrl())).toBe(
+        embedded,
+      );
+    },
+  );
+}

@@ -4,6 +4,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Desktop opens Cloud Server drives on the server that hosts them, including shared drives. The first page includes the contents of the drive. The app keeps the local server available when you switch back and shows a retry option if it cannot load a drive.
 - Desktop uses its embedded database by default and avoids an unnecessary browser storage error. Sync & devices shows the Cloud Vault host and lets you merge the latest backup into the local drive.
 
 ## [v0.41.5] - 2026-12-15

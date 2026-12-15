@@ -1,3 +1,13 @@
+Desktop Cloud Server routing. The previous desktop tests seeded and read the
+same node, and the managed catalog test stopped at the drive list.
+`desktop-cloud-drive.spec.ts` switches from a real embedded test node with
+a cached missing drive to a separate simulated host with the socket handshake
+held open. It asserts a real child is visible after at most one root and two
+nested page reads, zero per-child requests, and a working switch back. It
+covers a subscription owner, a member, and restarting on the hosted drive.
+`desktopDrive.test.ts` verifies signed genesis certificates for pkarr
+candidates, ignores stale answers and respects explicitly selected servers.
+
 The Cloud Vault sync tests restore two distinct records with the same import identity twice, check that both survive and ensure a new duplicate is rejected. Desktop storage selection, the Cloud Vault host summary and merging the latest backup without a browser snapshot request are covered by `clientDbMode.test.ts`, `syncPresentation.test.ts` and `VaultPanel.test.tsx`.
 
 Row actions (#2552): `ConfiguredViewDialogs.test.tsx` verifies that removing the last or selected tag disables Save and restoring the tag recovers the open draft and edited label. Integer/float cases retain unfinished text, enforce the existing parsers, and accept zero after repair. `RowActionFields.test.tsx` covers raw numeric input even with legacy empty or stale options, and unrestricted literals.

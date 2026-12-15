@@ -2,7 +2,7 @@ import { useWebsiteClass } from '@chunks/Website/useWebsiteClass';
 import { useEffect, useState, lazy, Suspense } from 'react';
 import {
   useResource,
-  useStore,
+  useResourceSnapshot,
   dataBrowser,
   collections,
   server,
@@ -16,6 +16,8 @@ import {
 } from '@tomic/react';
 import { useNavigate } from '@tanstack/react-router';
 import { paths } from '../routes/paths';
+import { useSettings } from '../helpers/AppSettings';
+import { isDrivePlaceholder } from '../components/Drives/useDrivePresentation';
 
 import { ContainerNarrow } from '../components/Containers';
 import Collection from '../views/CollectionPage';
@@ -121,13 +123,18 @@ type Props = {
  * particular Class, it will render a different Component.
  */
 const ResourcePage: React.FC<Props> = ({ subject, websiteVersion }) => {
-  const resource = useResource(subject);
+  const {
+    resource,
+    loading: resourceLoading,
+    error,
+  } = useResourceSnapshot(subject);
   const { getPluginForClass, loading } = useCustomViews();
   const [isAList] = useArray(resource, core.properties.isA);
   const isA = isAList[0];
   const isPlugin = useIsPlugin(resource);
-  const store = useStore();
-  const drive = store.getDrive();
+  const { drive } = useSettings();
+  const placeholder = isDrivePlaceholder(subject, drive, isAList);
+  const waiting = !error && (resourceLoading || placeholder);
   const appClass = useAppClass(drive);
   // The drive's schema can be unread on a device that has only part of the
   // drive (the embedded app has no server to ask), so an app is also known
@@ -153,7 +160,7 @@ const ResourcePage: React.FC<Props> = ({ subject, websiteVersion }) => {
   const [loadingExceeded, setLoadingExceeded] = useState(false);
 
   useEffect(() => {
-    if (!resource.loading) {
+    if (!waiting) {
       setLoadingExceeded(false);
 
       return;
@@ -162,7 +169,7 @@ const ResourcePage: React.FC<Props> = ({ subject, websiteVersion }) => {
     const id = setTimeout(() => setLoadingExceeded(true), 15000);
 
     return () => clearTimeout(id);
-  }, [resource.loading, subject]);
+  }, [waiting, subject]);
 
   // Once a subject has rendered its real view, a later `loading` flip (a
   // background refetch of the SAME subject — e.g. a POST that touches its
@@ -178,14 +185,14 @@ const ResourcePage: React.FC<Props> = ({ subject, websiteVersion }) => {
   );
 
   useEffect(() => {
-    if (!resource.loading) {
+    if (!waiting && !error) {
       setLoadedSubject(subject);
     }
-  }, [resource.loading, subject]);
+  }, [waiting, error, subject]);
 
   const hasLoadedThisSubject = loadedSubject === subject;
 
-  if (resource.loading && !loadingExceeded && !hasLoadedThisSubject) {
+  if (waiting && !loadingExceeded && (placeholder || !hasLoadedThisSubject)) {
     return (
       <Main subject={subject}>
         <Spinner centered />
@@ -193,7 +200,15 @@ const ResourcePage: React.FC<Props> = ({ subject, websiteVersion }) => {
     );
   }
 
-  if (resource.loading && loadingExceeded) {
+  if (error || (placeholder && loadingExceeded)) {
+    return (
+      <Main subject={subject}>
+        <ErrorPage resource={resource} error={error} />
+      </Main>
+    );
+  }
+
+  if (resourceLoading && loadingExceeded) {
     return (
       <Main subject={subject}>
         <ContainerNarrow>
@@ -204,14 +219,6 @@ const ResourcePage: React.FC<Props> = ({ subject, websiteVersion }) => {
           </p>
           <p>Check the browser console for details, or try navigating back.</p>
         </ContainerNarrow>
-      </Main>
-    );
-  }
-
-  if (resource.error) {
-    return (
-      <Main subject={subject}>
-        <ErrorPage resource={resource} />
       </Main>
     );
   }

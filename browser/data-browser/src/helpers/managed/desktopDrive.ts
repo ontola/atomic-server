@@ -1,0 +1,347 @@
+// @wc-ignore-file
+import {
+  canonicalizeScheme,
+  Client,
+  isAtomicIdentifier,
+  isLoopbackHost,
+  schemeAlias,
+  StoreEvents,
+  server,
+  toPublicHttpsOrigin,
+  withDeadline,
+  type Store,
+} from '@tomic/lib';
+import { publicNodeOrigin, verifiedDriveOrigin } from '../discoverHomeServer';
+import { getLocalServerOrigin } from '../tauri';
+import { serverURLStorage } from '../serverURLStorage';
+import { getManagedApiBase, hasManagedApi } from './api';
+import {
+  getManagedEnrollments,
+  type ManagedEnrollmentSummary,
+} from './enrollmentApi';
+import {
+  getManagedAccount,
+  onManagedLogout,
+  onManagedSessionChanged,
+} from './session';
+
+// The picker already asks for these. Keep the answer in this session only,
+// scoped to the agent and the account service that supplied it.
+const routers = new WeakMap<Store, ReturnType<typeof desktopRouter>>();
+const FRESH_MS = 30_000;
+
+function nodeOrigin(value: unknown, api: string): string | undefined {
+  if (typeof value !== 'string') return;
+
+  try {
+    const url = new URL(value);
+    if (
+      url.username ||
+      url.password ||
+      url.pathname !== '/' ||
+      url.search ||
+      url.hash
+    )
+      return;
+
+    if (isLoopbackHost(url.hostname)) {
+      if (!isLoopbackHost(new URL(api).hostname)) return;
+    } else {
+      const origin = toPublicHttpsOrigin(value);
+
+      return origin && publicNodeOrigin(origin);
+    }
+
+    if (url.protocol === 'https:' || url.protocol === 'http:')
+      return url.origin;
+  } catch {
+    // A malformed placement cannot be used as the session's server.
+  }
+}
+
+// A team member need not own the subscription. The public directory only
+// returns an origin; the node authenticates reads with the current agent.
+async function sharedHost(api: string, drive: string) {
+  const signal = AbortSignal.timeout(1800);
+
+  for (const id of [drive, schemeAlias(drive)]) {
+    if (!id) break;
+    const url = new URL(api + '/drives/host');
+    url.searchParams.set('drive', id);
+    const response = await fetch(url, {
+      credentials: 'omit',
+      redirect: 'error',
+      signal,
+    });
+    if (response.status === 204) continue;
+    if (!response.ok) return;
+
+    return nodeOrigin((await response.json()).http_origin, api);
+  }
+}
+
+type Route = {
+  drive: string;
+  origin?: string;
+  pending?: Promise<void>;
+};
+
+function desktopRouter(store: Store) {
+  let placements:
+    | {
+        agent: string;
+        api: string;
+        at: number;
+        servers: ManagedEnrollmentSummary[];
+      }
+    | undefined;
+  let active: Route | undefined;
+  const shared = new Map<string, { origin: string; at: number }>();
+  const listeners = new Set<() => void>();
+  const notify = () => listeners.forEach(fn => fn());
+
+  function home() {
+    return serverURLStorage.chosenOverEmbeddedNode() ?? getLocalServerOrigin();
+  }
+
+  function reset() {
+    placements = undefined;
+    shared.clear();
+    if (active?.origin && store.getServerUrl() === active.origin)
+      store.setServerUrl(home());
+    active = undefined;
+    notify();
+  }
+
+  function select(drive: string) {
+    const previous = active;
+    if (previous?.drive === drive) return;
+    const route: Route = { drive };
+    active = route;
+    if (drive && Client.isBareHttpOrigin(drive)) return;
+    const agent = store.getAgent();
+    const chosen = serverURLStorage.chosenOverEmbeddedNode();
+
+    const local = () => {
+      if (
+        store.getServerUrl() !== home() &&
+        (previous?.origin || isAtomicIdentifier(drive))
+      )
+        store.setServerUrl(home());
+    };
+
+    if (!drive || !isAtomicIdentifier(drive) || !agent?.subject || chosen) {
+      local();
+
+      return;
+    }
+
+    const api = hasManagedApi() ? getManagedApiBase() : '';
+    const key = canonicalizeScheme(drive);
+    const remembered = shared.get(key);
+
+    const cachedDrive = () => {
+      const root = store.resources.get(store.normalizeSubject(drive));
+
+      return !!root?.isReady() && root.hasClasses(server.classes.drive);
+    };
+
+    const current = () =>
+      active === route &&
+      store.getAgent() === agent &&
+      (!api || getManagedApiBase() === api) &&
+      !serverURLStorage.chosenOverEmbeddedNode();
+
+    const connect = (origin: string) => {
+      if (!current()) return;
+      shared.set(key, { origin, at: Date.now() });
+      route.origin = origin;
+      store.unregisterUnhostedDrive(drive);
+      if (store.getServerUrl() !== origin) store.setServerUrl(origin);
+
+      // Bypass a cached local miss and any in-flight request against the
+      // previous node. HTTP works while the live socket is still connecting.
+      return store
+        .fetchResourceFromServer(drive, {
+          noWebSocket: true,
+          setLoading: !cachedDrive(),
+        })
+        .then(
+          () => undefined,
+          () => undefined,
+        );
+    };
+
+    const placement = (list: ManagedEnrollmentSummary[]) =>
+      list.find(
+        e =>
+          typeof e?.drive_subject === 'string' &&
+          canonicalizeScheme(e.drive_subject) === key,
+      );
+    const host = (e: ManagedEnrollmentSummary) =>
+      (e.status === 'Active' || e.status === 'Error') && e.resource_count !== 0
+        ? nodeOrigin(e.http_origin, api)
+        : undefined;
+    const cached =
+      placements?.agent === agent.subject &&
+      placements.api === api &&
+      Date.now() - placements.at < FRESH_MS
+        ? placements.servers
+        : undefined;
+    const known = cached && placement(cached);
+    const origin = known
+      ? host(known)
+      : remembered && Date.now() - remembered.at < FRESH_MS
+        ? remembered.origin
+        : undefined;
+
+    if (origin) {
+      void connect(origin);
+
+      return;
+    }
+
+    local();
+    // A cached root from a previous cloud visit says nothing about whether
+    // this device has the drive. Re-resolve expired routes before using it.
+    const availableLocally = () => !remembered && cachedDrive();
+    if (known || (availableLocally() && cached) || store.isUnhostedDrive(drive))
+      return;
+
+    async function discover() {
+      const account =
+        api && (cached || (await getManagedAccount().catch(() => null)));
+      if (!current()) return;
+
+      if (account) {
+        const owned = placement(
+          cached ?? (await getManagedEnrollments(true).catch(() => [])),
+        );
+        if (owned) return host(owned);
+      }
+
+      // Never publish the saved-drive list to a resolver. Only a missing
+      // selected drive needs discovery. A local drive can open offline.
+      if (!current() || availableLocally()) return;
+
+      if (account) {
+        const memberHost = await sharedHost(api, drive).catch(() => undefined);
+        if (memberHost) return memberHost;
+      }
+
+      // A standalone session without account metadata can reach here in
+      // the same tick as setDrive. Give the embedded read the first chance.
+      if (
+        !account &&
+        !remembered &&
+        !store.resources.get(store.normalizeSubject(drive))
+      )
+        await withDeadline(store.getResource(drive), 500, undefined);
+      if (!current() || availableLocally()) return;
+
+      return verifiedDriveOrigin(drive, home());
+    }
+
+    route.pending = withDeadline(discover(), 6500, undefined)
+      .then(found => {
+        if (!found || !current()) return;
+
+        return connect(found);
+      })
+      .finally(() => {
+        route.pending = undefined;
+        if (active === route) notify();
+      });
+    notify();
+  }
+
+  return {
+    select,
+    reset,
+    route: (drive: string) => (active?.drive === drive ? active : undefined),
+    subscribe(fn: () => void) {
+      listeners.add(fn);
+
+      return () => {
+        listeners.delete(fn);
+      };
+    },
+    remember(agent: string, servers: ManagedEnrollmentSummary[]) {
+      placements = { agent, api: getManagedApiBase(), at: Date.now(), servers };
+    },
+  };
+}
+
+export function rememberDesktopHosting(
+  store: Store,
+  agent: string | undefined,
+  servers: ManagedEnrollmentSummary[],
+) {
+  if (agent && agent === store.getAgent()?.subject)
+    routers.get(store)?.remember(agent, servers);
+}
+
+/** Set the temporary destination before React builds the next drive's queries. */
+export function selectDesktopDrive(store: Store, drive: string) {
+  routers.get(store)?.select(drive);
+}
+
+export function desktopDriveRoute(store: Store, drive: string) {
+  return routers.get(store)?.route(drive);
+}
+
+export function subscribeDesktopDrives(store: Store, listener: () => void) {
+  return routers.get(store)?.subscribe(listener) ?? (() => undefined);
+}
+
+// A restart can land directly on a team drive. Start the private index on
+// the embedded node while resolving the team host, before subscribing to
+// either one. Local workspaces never have to wait for the account service.
+export async function prepareDesktopDrive(store: Store, drive: string) {
+  const agent = store.getAgent();
+  if (
+    !agent?.subject ||
+    !isAtomicIdentifier(drive) ||
+    serverURLStorage.chosenOverEmbeddedNode()
+  )
+    return;
+  const personal = await agent.privateDriveSubject().catch(() => undefined);
+  if (!personal || canonicalizeScheme(personal) === canonicalizeScheme(drive))
+    return;
+
+  // These are local-only reads. A later switch must not route them to the
+  // team server or delay its first page on the personal index.
+  for (const id of [personal, agent.subject]) {
+    void store
+      .fetchResourceFromServer(id, { noWebSocket: true })
+      .catch(() => undefined);
+  }
+
+  const local = store.getResource(drive);
+  selectDesktopDrive(store, drive);
+  const route = desktopDriveRoute(store, drive);
+  if (!route?.pending) return;
+  const ready = local.then(root =>
+    root.isReady() && root.hasClasses(server.classes.drive)
+      ? undefined
+      : route.pending,
+  );
+  await withDeadline(Promise.race([ready, route.pending]), 750, undefined);
+}
+
+export function installDesktopDriveRouting(store: Store) {
+  const router = desktopRouter(store);
+  routers.set(store, router);
+  const cleanup = [
+    store.on(StoreEvents.DriveChanged, router.select),
+    store.on(StoreEvents.AgentChanged, router.reset),
+    onManagedLogout(router.reset),
+    onManagedSessionChanged(router.reset),
+  ];
+
+  return () => {
+    routers.delete(store);
+    cleanup.forEach(stop => stop());
+    router.reset();
+  };
+}

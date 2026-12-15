@@ -19,6 +19,8 @@ import { DriveUnavailable } from './DriveUnavailable';
 import { usePrivateDrive } from '../hooks/usePrivateDrive';
 import { isPrivateDrive } from '../helpers/isPrivateDrive';
 import { isDriveNotOnThisDevice } from '../helpers/isDriveNotOnThisDevice';
+import { driveDisplayName } from '../helpers/driveDisplayName';
+import { sameDrive } from '../helpers/driveSubjects';
 
 import type { JSX } from 'react';
 
@@ -26,7 +28,13 @@ import type { JSX } from 'react';
  * A View for Resource Errors. Not to be confused with the CrashPage, which is
  * for App wide errors.
  */
-function ErrorPage({ resource }: ResourcePageProps): JSX.Element {
+function ErrorPage({
+  resource,
+  error,
+}: ResourcePageProps & {
+  /** The snapshot's error. Absent for a drive placeholder that timed out. */
+  error: Error | undefined;
+}): JSX.Element {
   const { agent, baseURL, drive } = useSettings();
   const store = useStore();
   const { privateDrive, loading: privateDriveLoading } = usePrivateDrive();
@@ -71,7 +79,7 @@ function ErrorPage({ resource }: ResourcePageProps): JSX.Element {
     return <RootWelcomeGate subject={baseURL || resource.subject} />;
   }
 
-  if (isUnauthorized(resource.error)) {
+  if (isUnauthorized(error)) {
     if (!agent) {
       // Redirect effect above will handle the URL.
       return <RootWelcomeGate subject={baseURL || resource.subject} />;
@@ -139,7 +147,7 @@ function ErrorPage({ resource }: ResourcePageProps): JSX.Element {
 
   // No copy here and nothing to fetch it from right now: an explanation that
   // keeps retrying (or restores from the vault), not a raw error.
-  if (isDriveNotOnThisDevice(resource.subject, resource.error, store, drive)) {
+  if (!error || isDriveNotOnThisDevice(resource.subject, error, store, drive)) {
     // The private drive and what is in it is the person's own vault: never
     // "not on this device", whichever item is open.
     const vault =
@@ -149,17 +157,21 @@ function ErrorPage({ resource }: ResourcePageProps): JSX.Element {
     return (
       <DriveUnavailable
         subject={resource.subject}
-        error={resource.error!}
+        error={error}
         vault={vault}
       />
     );
   }
 
+  const label = sameDrive(resource.subject, drive)
+    ? driveDisplayName(undefined, resource.subject)
+    : resource.subject;
+
   return (
     <ContainerWide>
       <Column>
-        <h1>Could not open {resource.subject}</h1>
-        <ErrorBlock error={resource.error!} />
+        <h1>Could not open {label}</h1>
+        <ErrorBlock error={error} />
         {/* A drive this device never held may be in the account's vault. */}
         {agent && <VaultRestoreAction subject={resource.subject} />}
         {resource.subject === baseURL && (

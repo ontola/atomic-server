@@ -908,7 +908,7 @@ msgstr "Saya sudah memiliki akun"
 msgid "Retry"
 msgstr "Coba lagi"
 
-#. 0: resource.subject
+#. 0: label
 #: ../data-browser/src/views/ErrorPage.tsx
 msgid "Could not open {0}"
 msgstr "Tidak dapat membuka {0}"
@@ -9986,9 +9986,11 @@ msgid "The server isn't reachable."
 msgstr "Server tidak dapat dihubungi."
 
 #: ../data-browser/src/views/DriveUnavailable.tsx
+#: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "Retrying…"
 msgstr "Mencoba lagi…"
 
+#: ../data-browser/src/views/DriveUnavailable.tsx
 #: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "Retry now"
 msgstr "Coba lagi sekarang"
@@ -14333,6 +14335,8 @@ msgid "Checking atomic.place for a cloud server or backup."
 msgstr "Memeriksa atomic.place untuk server cloud atau cadangan."
 
 #: ../data-browser/src/components/Drives/DriveRow.tsx
+#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
+#: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "This drive could not be loaded."
 msgstr "Drive ini tidak dapat dimuat."
 
@@ -14729,3 +14733,7 @@ msgstr "Cloud Vault aktif di {0}. Perangkat ini menggunakan salinan lokal drive.
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Merge latest backup"
 msgstr "Gabungkan cadangan terbaru"
+
+#: ../data-browser/src/views/DriveUnavailable.tsx
+msgid "Retrying automatically every 10 seconds."
+msgstr "Mencoba lagi secara otomatis setiap 10 detik."

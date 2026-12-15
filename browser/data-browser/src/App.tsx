@@ -28,6 +28,10 @@ import { ProxyConnectReturn } from './chunks/AppPage/ProxyConnectReturn';
 import { router } from './routes/Router';
 
 import { errorHandler } from './handlers/errorHandler';
+import {
+  installDesktopDriveRouting,
+  prepareDesktopDrive,
+} from './helpers/managed/desktopDrive';
 import { registerRefusedDriveHealing } from './helpers/managed/refusedDrive';
 import { PerformanceProfiler, attachStoreToProfiler } from './helpers/profiler';
 
@@ -162,6 +166,11 @@ const store = new Store({
   requireOnlineWrites: isRunningInTauri(),
 });
 
+if (isRunningInTauri()) {
+  const stop = installDesktopDriveRouting(store);
+  if (import.meta.hot) import.meta.hot.dispose(stop);
+}
+
 const initialDrive = driveStorage.get();
 
 if (initialDrive) {
@@ -173,6 +182,7 @@ if (initialDrive) {
   if (Client.isBareHttpOrigin(initialDrive)) {
     driveStorage.set('');
   } else {
+    if (isRunningInTauri()) await prepareDesktopDrive(store, initialDrive);
     store.setDrive(initialDrive);
   }
 }
