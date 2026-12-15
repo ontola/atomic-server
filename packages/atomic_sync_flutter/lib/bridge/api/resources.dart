@@ -228,6 +228,14 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// Favorites that are gone or unreadable are left out.
   Future<String> listFavorites({required int limit});
 
+  /// My tasks: the open resources whose `task/v1/assignees` name this
+  /// device's agent, in every drive on this device, by due date (none last)
+  /// then oldest first, as the web app's My tasks lists them. JSON
+  /// `[{subject, title, class_name, class_url, status, due, created_at, open,
+  /// drive, drive_name, parent_name, emoji?, icon_file?, image_url?}]`.
+  /// Empty without an agent.
+  Future<String> listMyTasks();
+
   /// The notifications in the Inbox of the person's private drive (what the web
   /// app recorded there), newest first, one per source, as JSON `[{subject,
   /// title, body, about, kind, actor, source, occurred_at, read}]`. Read from the
@@ -418,6 +426,10 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// Save the signing agent's name and description (empty removes the
   /// description) as a signed commit, synced like any edit.
   Future<void> setProfile({required String name, required String description});
+
+  /// Marks a resource done (task status Done, `completed-at` stamped) or open
+  /// again, as the web app does. Synced like any other edit.
+  Future<void> setTaskDone({required String subject, required bool done});
 
   /// Create an agent named `name` and its private drive in this store, and
   /// sign with that agent from now on, working in the new drive. Returns

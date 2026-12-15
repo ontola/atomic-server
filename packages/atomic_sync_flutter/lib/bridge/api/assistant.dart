@@ -26,6 +26,15 @@ Future<void> markNotificationRead({required String subject}) =>
     RustLib.instance.api
         .crateApiAssistantMarkNotificationRead(subject: subject);
 
+/// [`AtomicStore::list_my_tasks`] on the default store.
+Future<String> listMyTasks() =>
+    RustLib.instance.api.crateApiAssistantListMyTasks();
+
+/// [`AtomicStore::set_task_done`] on the default store.
+Future<void> setTaskDone({required String subject, required bool done}) =>
+    RustLib.instance.api
+        .crateApiAssistantSetTaskDone(subject: subject, done: done);
+
 /// [`AtomicStore::list_activity`] on the default store.
 Future<List<ActivityEntry>> listActivity(
         {required int limit, required bool includeOwn}) =>

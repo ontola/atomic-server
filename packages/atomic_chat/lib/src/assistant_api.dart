@@ -80,6 +80,14 @@ abstract class AssistantApi {
   /// Marks a notification read, as the web app does.
   Future<void> markNotificationRead(String subject);
 
+  /// My tasks: the open things assigned to this device's agent in every
+  /// drive on the device, by due date (none last), then oldest first, as the
+  /// web app lists them. A host without tasks lists none.
+  Future<List<TaskItem>> myTasks() async => const [];
+
+  /// Marks [subject] done (or open again), as the web app's My tasks does.
+  Future<void> setTaskDone(String subject, bool done) async {}
+
   /// The person's conversations (DMs and group chats), newest message first.
   Future<List<ConversationRow>> conversations();
 

@@ -76,6 +76,11 @@ class AtomicAssistantApi extends AssistantApi {
   Future<void> markNotificationRead(String subject) =>
       AtomicClient.markNotificationRead(subject);
   @override
+  Future<List<TaskItem>> myTasks() => AtomicClient.myTasks();
+  @override
+  Future<void> setTaskDone(String subject, bool done) =>
+      AtomicClient.setTaskDone(subject, done);
+  @override
   Future<List<ConversationRow>> conversations() => AtomicClient.conversations();
   @override
   Future<List<ConversationMessage>> conversationMessages(String subject) =>

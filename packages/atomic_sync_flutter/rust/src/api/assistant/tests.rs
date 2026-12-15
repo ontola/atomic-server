@@ -497,6 +497,41 @@ async fn the_inbox_is_listed_and_a_notification_marked_read_through_the_bridge()
 }
 
 #[tokio::test]
+async fn my_tasks_are_listed_and_marked_done_through_the_bridge() {
+    let _one_at_a_time = crate::api::simple::tests::PRIVATE_DRIVE.lock().await;
+    let drive = shared_drive().await;
+    let store = db().unwrap();
+    let me = store.get_default_agent().unwrap().subject.to_string();
+    let subject = store
+        .create_resource(
+            atomic_lib::urls::DOCUMENT_V2,
+            drive,
+            "Bridge task",
+            Some(vec![
+                (
+                    tasks::ASSIGNEES,
+                    Value::ResourceArray(vec![me.as_str().into()]),
+                ),
+                (
+                    tasks::STATUS,
+                    Value::ResourceArray(vec![tasks::DOING.into()]),
+                ),
+            ]),
+        )
+        .await
+        .unwrap();
+
+    let list: Vec<Json> = serde_json::from_str(&list_my_tasks().await.unwrap()).unwrap();
+    let found = list.iter().find(|t| t["subject"] == subject).unwrap();
+    assert_eq!(found["title"], "Bridge task");
+    assert_eq!(found["status"], tasks::DOING);
+
+    set_task_done(subject.clone(), true).await.unwrap();
+    let list: Vec<Json> = serde_json::from_str(&list_my_tasks().await.unwrap()).unwrap();
+    assert!(list.iter().all(|t| t["subject"] != subject));
+}
+
+#[tokio::test]
 async fn an_imported_chat_reads_back_in_order() {
     shared_drive().await;
     let entries = json!([

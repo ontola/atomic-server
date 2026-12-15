@@ -1,0 +1,484 @@
+//! My tasks: everything assigned to this device's agent, in every drive the
+//! device stores, and marking one done. The twin of the web app's My tasks
+//! (`browser/data-browser/src/hooks/useMyTasks.ts`,
+//! `src/helpers/tasks/myTasks.ts` and `src/helpers/tasks/done.ts`), so both
+//! list the same things in the same order.
+//!
+//! Any resource is a task through the shared `task/v1` vocabulary: a table
+//! row, a document, a message. It is assigned when its `task/v1/assignees`
+//! names the agent (in either spelling of its scheme). The legacy free-text
+//! `assignee` is not read, as on the web.
+
+use super::{
+    rows::{name_of, row_resource, with_icon, DriveCache},
+    LocalWritePusher,
+};
+use crate::{
+    errors::AtomicResult,
+    identifiers::{canonicalize_scheme, to_legacy_scheme},
+    runtime::AtomicNode,
+    storelike::Query,
+    urls, Db, Resource, Storelike, Subject, Value,
+};
+use serde_json::{json, Value as Json};
+use std::collections::{HashMap, HashSet};
+
+/// The Agents responsible for a resource.
+pub const ASSIGNEES: &str = "https://atomicdata.dev/task/v1/assignees";
+/// The task's status: one of the four tags below.
+pub const STATUS: &str = "https://atomicdata.dev/task/v1/status";
+/// When it is due, a `date` (`YYYY-MM-DD`).
+pub const DUE_DATE: &str = "https://atomicdata.dev/task/v1/due-date";
+/// When it was marked done (ms).
+pub const COMPLETED_AT: &str = "https://atomicdata.dev/task/v1/completed-at";
+pub const TODO: &str = "https://atomicdata.dev/task/v1/todo";
+pub const DOING: &str = "https://atomicdata.dev/task/v1/doing";
+pub const BLOCKED: &str = "https://atomicdata.dev/task/v1/blocked";
+pub const DONE: &str = "https://atomicdata.dev/task/v1/done";
+
+/// The web's query page for My tasks: a person's open tasks are more than the
+/// default page.
+pub const MY_TASKS_LIMIT: usize = 1000;
+
+/// Both spellings of an agent subject (`atomic:` and `did:ad:`), to query by
+/// (`agentSpellings`).
+pub fn agent_spellings(agent: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for s in [
+        agent.to_string(),
+        canonicalize_scheme(agent),
+        to_legacy_scheme(agent),
+    ] {
+        if !out.contains(&s) {
+            out.push(s);
+        }
+    }
+    out
+}
+
+/// Whether `resource`'s assignees name `agent`, in either spelling
+/// (`isAssignedTo`).
+pub fn is_assigned_to(resource: &Resource, agent: &str) -> bool {
+    let me = canonicalize_scheme(agent);
+    resource
+        .get_subjects(ASSIGNEES)
+        .iter()
+        .any(|a| canonicalize_scheme(a) == me)
+}
+
+/// Whether a resource is done (`isResourceDone`): its task status decides
+/// when it has one, so a reopened task is open even with a stale
+/// `completed-at`; without a status it is done once it has `completed-at`.
+pub fn is_done(resource: &Resource) -> bool {
+    let statuses = resource.get_subjects(STATUS);
+    if !statuses.is_empty() {
+        return statuses.iter().any(|s| s == DONE);
+    }
+    resource.get(COMPLETED_AT).is_ok()
+}
+
+/// A due date as `YYYY-MM-DD`, "" when it is not a date (`dueDateKey`).
+fn due_key(resource: &Resource) -> String {
+    let Ok(value) = resource.get(DUE_DATE) else {
+        return String::new();
+    };
+    let text = value.to_string();
+    let key: String = text.chars().take(10).collect();
+    let b = key.as_bytes();
+    let is_date = b.len() == 10
+        && b[4] == b'-'
+        && b[7] == b'-'
+        && b.iter()
+            .enumerate()
+            .all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit());
+    if is_date {
+        key
+    } else {
+        String::new()
+    }
+}
+
+/// A one-line title for something assigned that has no name, such as a
+/// message: the start of its text without Markdown marks (`textSnippet`).
+fn text_snippet(text: &str, max: usize) -> String {
+    let stripped: String = text
+        .chars()
+        .filter(|c| !matches!(c, '#' | '*' | '_' | '`' | '>' | '~' | '[' | ']'))
+        .collect();
+    let line = stripped.split_whitespace().collect::<Vec<_>>().join(" ");
+    if line.chars().count() <= max {
+        return line;
+    }
+    let cut: String = line.chars().take(max - 1).collect();
+    format!("{}…", cut.trim_end())
+}
+
+fn text(resource: &Resource, property: &str) -> String {
+    resource
+        .get(property)
+        .map(|v| v.to_string())
+        .unwrap_or_default()
+}
+
+/// The subjects of every resource on this device whose assignees name
+/// `agent`, in every drive: one indexed property/value lookup per spelling,
+/// as the web asks its local database. Trashed ones are left out.
+async fn assigned_subjects(store: &Db, agent: &str) -> AtomicResult<Vec<String>> {
+    let mut found: Vec<String> = Vec::new();
+    let mut seen = HashSet::new();
+    for value in agent_spellings(agent) {
+        let mut query = Query::new_prop_val(ASSIGNEES, &value);
+        query.limit = Some(MY_TASKS_LIMIT);
+        query.include_nested = false;
+        query.exclude_trashed = true;
+        for subject in store.query(&query).await?.subjects {
+            let subject = subject.to_string();
+            if seen.insert(canonicalize_scheme(&subject)) {
+                found.push(subject);
+            }
+        }
+    }
+    Ok(found)
+}
+
+/// The open tasks of `agent` across every drive on this device, in the web's
+/// order: by due date (none last), then the oldest first. Each is
+/// `{subject, title, class_name, class_url, status, due, created_at, open,
+/// drive, drive_name, parent_name, emoji?, icon_file?, image_url?}`:
+/// `status` the tag's subject ("" without one), `due` `YYYY-MM-DD` ("" without
+/// one), `open` what a tap shows (a message opens its chat or the resource it
+/// comments on), `parent_name` the name of its parent when that is not the
+/// drive (the table of a row). Done ones are left out, as on the web.
+pub async fn my_tasks(store: &Db, agent: &str) -> AtomicResult<Vec<Json>> {
+    let mut drives = DriveCache::default();
+    let mut names: HashMap<String, String> = HashMap::new();
+    let mut tasks: Vec<(String, i64, Json)> = Vec::new();
+    for subject in assigned_subjects(store, agent).await? {
+        let Some(resource) = row_resource(store, &Subject::from(subject.as_str())).await else {
+            continue;
+        };
+        // The index can lag a change that unassigned it.
+        if !is_assigned_to(&resource, agent) || is_done(&resource) {
+            continue;
+        }
+        let mut name = name_of(&resource);
+        if name.is_empty() {
+            name = text_snippet(&text(&resource, urls::DESCRIPTION), 80);
+        }
+        let parent = text(&resource, urls::PARENT);
+        let open = if resource.has_class(urls::MESSAGE) {
+            let about = text(&resource, urls::ABOUT);
+            if about.is_empty() {
+                parent.clone()
+            } else {
+                about
+            }
+        } else {
+            subject.clone()
+        };
+        let drive = drives.of(store, &resource);
+        let mut name_of_subject = |s: &str| -> String {
+            if s.is_empty() {
+                return String::new();
+            }
+            names
+                .entry(s.to_string())
+                .or_insert_with(|| {
+                    store
+                        .get_resource_shallow(&Subject::from(s))
+                        .map(|r| name_of(&r))
+                        .unwrap_or_default()
+                })
+                .clone()
+        };
+        let drive_name = name_of_subject(&drive);
+        let parent_name = if parent.is_empty() || parent == drive {
+            String::new()
+        } else {
+            name_of_subject(&parent)
+        };
+        let due = due_key(&resource);
+        let created_at = resource
+            .get(urls::CREATED_AT)
+            .ok()
+            .and_then(|v| v.to_int().ok())
+            .unwrap_or(0);
+        let status = resource
+            .get_subjects(STATUS)
+            .into_iter()
+            .next()
+            .unwrap_or_default();
+        let row = with_icon(
+            store,
+            json!({
+                "subject": subject,
+                "title": name,
+                "class_name": super::rows::class_name_of(store, &resource).await,
+                "class_url": super::rows::first_class(&resource),
+                "status": status,
+                "due": due,
+                "created_at": created_at,
+                "open": open,
+                "drive": drive,
+                "drive_name": drive_name,
+                "parent_name": parent_name,
+            }),
+            &resource,
+        );
+        tasks.push((due, created_at, row));
+    }
+    // By due date with undated ones last, then the oldest first: the web's
+    // groups (overdue, today, this week, later, no date) in its order.
+    tasks.sort_by(|a, b| {
+        (a.0.is_empty(), &a.0, a.1, a.2["subject"].as_str()).cmp(&(
+            b.0.is_empty(),
+            &b.0,
+            b.1,
+            b.2["subject"].as_str(),
+        ))
+    });
+    Ok(tasks.into_iter().map(|t| t.2).collect())
+}
+
+/// Marks `subject` done or open again and saves it (`setDone`). A resource
+/// with a task status gets Done, or Todo when reopened; `completed-at` is
+/// stamped (once) when done and cleared when reopened. One without a status
+/// is done by `completed-at` alone. Returns whether anything was written.
+pub async fn set_done(
+    node: &AtomicNode,
+    pusher: &dyn LocalWritePusher,
+    subject: &str,
+    done: bool,
+    now: i64,
+) -> AtomicResult<bool> {
+    let store = node.db();
+    let mut resource = store.get_resource(&Subject::from(subject)).await?;
+    let mut changed = false;
+    let statuses = resource.get_subjects(STATUS);
+    let is_done_status = statuses.iter().any(|s| s == DONE);
+    if !statuses.is_empty() && is_done_status != done {
+        let tag = if done { DONE } else { TODO };
+        resource.set_unsafe(STATUS.into(), Value::ResourceArray(vec![tag.into()]))?;
+        changed = true;
+    }
+    let stamped = resource.get(COMPLETED_AT).is_ok();
+    if done && !stamped {
+        resource.set_unsafe(COMPLETED_AT.into(), Value::Timestamp(now))?;
+        changed = true;
+    } else if !done && stamped {
+        resource.remove_propval(COMPLETED_AT)?;
+        changed = true;
+    }
+    if changed {
+        super::save_and_push(node, pusher, &mut resource).await?;
+    }
+    Ok(changed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::host::{test_support::Device, NoPush};
+
+    fn me(d: &Device) -> String {
+        d.store.get_default_agent().unwrap().subject.to_string()
+    }
+
+    /// A resource under `parent` assigned to `assignees`, with optional task
+    /// fields.
+    async fn task(
+        d: &Device,
+        parent: &str,
+        name: &str,
+        assignees: &[&str],
+        status: Option<&str>,
+        due: Option<&str>,
+    ) -> String {
+        let mut props = vec![(
+            ASSIGNEES,
+            Value::ResourceArray(assignees.iter().map(|a| (*a).into()).collect()),
+        )];
+        if let Some(s) = status {
+            props.push((STATUS, Value::ResourceArray(vec![s.into()])));
+        }
+        if let Some(due) = due {
+            props.push((DUE_DATE, Value::Date(due.into())));
+        }
+        d.store
+            .create_resource(urls::DOCUMENT_V2, parent, name, Some(props))
+            .await
+            .unwrap()
+    }
+
+    fn titles(list: &[Json]) -> Vec<&str> {
+        list.iter().map(|t| t["title"].as_str().unwrap()).collect()
+    }
+
+    #[test]
+    fn both_spellings_of_an_agent_are_asked() {
+        let s = agent_spellings("did:ad:agent:abc");
+        assert_eq!(s, vec!["did:ad:agent:abc", "atomic:agent:abc"]);
+        assert_eq!(
+            agent_spellings("https://x.test/a"),
+            vec!["https://x.test/a"]
+        );
+    }
+
+    #[test]
+    fn a_message_without_a_name_gets_the_start_of_its_text() {
+        assert_eq!(text_snippet("  **Fix** the\n `door` ", 80), "Fix the door");
+        assert_eq!(text_snippet("abcdefghij", 5), "abcd…");
+    }
+
+    #[tokio::test]
+    async fn open_tasks_of_the_agent_are_listed_by_due_date_then_age() {
+        let d = Device::new().await;
+        let me = me(&d);
+        let other = "did:ad:agent:someoneelse";
+        let table = d
+            .store
+            .create_resource(urls::TABLE, &d.drive, "Sprint", None)
+            .await
+            .unwrap();
+        let undated = task(&d, &table, "Undated", &[&me], Some(TODO), None).await;
+        task(&d, &table, "Later", &[&me], Some(DOING), Some("2030-01-02")).await;
+        task(
+            &d,
+            &d.drive,
+            "Soon",
+            &[other, &me],
+            None,
+            Some("2020-05-01"),
+        )
+        .await;
+        // Not mine, and done ones: left out.
+        task(&d, &table, "Theirs", &[other], Some(TODO), None).await;
+        task(&d, &table, "Finished", &[&me], Some(DONE), None).await;
+
+        let list = my_tasks(&d.store, &me).await.unwrap();
+        assert_eq!(titles(&list), vec!["Soon", "Later", "Undated"], "{list:?}");
+        let undated_row = &list[2];
+        assert_eq!(undated_row["subject"], undated);
+        assert_eq!(undated_row["status"], TODO);
+        assert_eq!(undated_row["due"], "");
+        assert_eq!(undated_row["open"], undated);
+        assert_eq!(undated_row["drive"], d.drive);
+        assert_eq!(undated_row["parent_name"], "Sprint");
+        assert_eq!(list[1]["status"], DOING);
+        assert_eq!(list[1]["due"], "2030-01-02");
+        // Straight in the drive: the drive names where it is.
+        assert_eq!(list[0]["parent_name"], "");
+        assert_eq!(list[0]["status"], "");
+    }
+
+    #[tokio::test]
+    async fn the_other_spelling_of_the_agent_is_found_too() {
+        let d = Device::new().await;
+        let me = me(&d);
+        let other_spelling = if me.starts_with("did:ad:") {
+            canonicalize_scheme(&me)
+        } else {
+            to_legacy_scheme(&me)
+        };
+        assert_ne!(other_spelling, me);
+        task(&d, &d.drive, "Spelled", &[&other_spelling], None, None).await;
+        let list = my_tasks(&d.store, &me).await.unwrap();
+        assert_eq!(titles(&list), vec!["Spelled"]);
+    }
+
+    #[tokio::test]
+    async fn an_assigned_message_shows_its_text_and_opens_what_it_is_about() {
+        let d = Device::new().await;
+        let me = me(&d);
+        let doc = d
+            .store
+            .create_resource(urls::DOCUMENT_V2, &d.drive, "Plan", None)
+            .await
+            .unwrap();
+        // A message has no name: its text says what it is.
+        d.store
+            .create_resource(
+                urls::MESSAGE,
+                &doc,
+                "",
+                Some(vec![
+                    (
+                        urls::DESCRIPTION,
+                        Value::Markdown("Please **check** the numbers".into()),
+                    ),
+                    (ASSIGNEES, Value::ResourceArray(vec![me.as_str().into()])),
+                ]),
+            )
+            .await
+            .unwrap();
+
+        let list = my_tasks(&d.store, &me).await.unwrap();
+        assert_eq!(titles(&list), vec!["Please check the numbers"]);
+        assert_eq!(list[0]["open"], doc);
+        assert_eq!(list[0]["parent_name"], "Plan");
+    }
+
+    #[tokio::test]
+    async fn marking_done_sets_the_status_and_stamps_completed_at_once() {
+        let d = Device::new().await;
+        let me = me(&d);
+        let with_status = task(&d, &d.drive, "Row", &[&me], Some(DOING), None).await;
+        let without = task(&d, &d.drive, "Doc", &[&me], None, None).await;
+
+        assert!(set_done(&d.node, &NoPush, &with_status, true, 5_000)
+            .await
+            .unwrap());
+        assert!(set_done(&d.node, &NoPush, &without, true, 6_000)
+            .await
+            .unwrap());
+        let read = |s: String| {
+            let store = d.store.clone();
+            async move {
+                store
+                    .get_resource(&Subject::from(s.as_str()))
+                    .await
+                    .unwrap()
+            }
+        };
+        let row = read(with_status.clone()).await;
+        assert_eq!(row.get_subjects(STATUS), vec![DONE]);
+        assert_eq!(row.get(COMPLETED_AT).unwrap().to_int().unwrap(), 5_000);
+        let doc = read(without.clone()).await;
+        assert!(doc.get(STATUS).is_err());
+        assert_eq!(doc.get(COMPLETED_AT).unwrap().to_int().unwrap(), 6_000);
+        assert!(my_tasks(&d.store, &me).await.unwrap().is_empty());
+
+        // Again: nothing to write, the first stamp stays.
+        assert!(!set_done(&d.node, &NoPush, &with_status, true, 9_000)
+            .await
+            .unwrap());
+
+        // Reopened: Todo, and the stamp is gone.
+        assert!(set_done(&d.node, &NoPush, &with_status, false, 10_000)
+            .await
+            .unwrap());
+        let row = read(with_status.clone()).await;
+        assert_eq!(row.get_subjects(STATUS), vec![TODO]);
+        assert!(row.get(COMPLETED_AT).is_err());
+        assert_eq!(titles(&my_tasks(&d.store, &me).await.unwrap()), vec!["Row"]);
+    }
+
+    #[tokio::test]
+    async fn a_status_decides_over_a_stale_completed_at() {
+        let d = Device::new().await;
+        let me = me(&d);
+        let s = task(&d, &d.drive, "Reopened", &[&me], Some(TODO), None).await;
+        let mut r = d
+            .store
+            .get_resource(&Subject::from(s.as_str()))
+            .await
+            .unwrap();
+        r.set_unsafe(COMPLETED_AT.into(), Value::Timestamp(1))
+            .unwrap();
+        d.node.save_locally(&mut r).await.unwrap();
+        assert_eq!(
+            titles(&my_tasks(&d.store, &me).await.unwrap()),
+            vec!["Reopened"]
+        );
+    }
+}
