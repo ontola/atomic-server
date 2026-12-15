@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Meetings can transcribe a conversation from your phone’s microphone or a call from your microphone and shared audio. Choose an app on macOS 15 or later, or a tab in a supported browser. Review the draft minutes before adding them to your notes.
+
 ## [v0.41.5] - 2026-12-15
 
 - A menu opened from another menu, such as Switch drive from More or search, stays open instead of closing at once. Resources opened by their own address count as recent items too, so search offers the last page of a query you paged through.

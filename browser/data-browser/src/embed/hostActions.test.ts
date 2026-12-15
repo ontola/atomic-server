@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   askAssistant,
+  draftMinutesOnHost,
+  listenOnHost,
+  meetingTranscript,
   driveUsageOnHost,
   hasActionsHost,
   hostFollow,
@@ -248,4 +251,43 @@ describe('calls', () => {
     leaveCall();
     expect(call).toHaveBeenCalledWith('leaveCall', []);
   });
+});
+
+it('accepts native speech only for the open meeting and active request', async () => {
+  const done = Promise.withResolvers<boolean>();
+  const call = vi.fn(() => done.promise);
+  setActionsHost({ call });
+  const controller = new AbortController();
+  const onLine = vi.fn();
+  const listening = listenOnHost('meeting', controller.signal, onLine);
+  expect(call).toHaveBeenCalledWith('listenToMeeting', ['meeting']);
+  meetingTranscript('other', 'wrong', 1);
+  meetingTranscript('meeting', '   ', 2);
+  meetingTranscript('meeting', ' speech ', 3);
+  controller.abort();
+  expect(call).toHaveBeenCalledWith('stopMeetingRecording', ['meeting']);
+  meetingTranscript('meeting', 'cancelled', 4);
+  done.resolve(true);
+  await listening;
+  meetingTranscript('meeting', 'late', 5);
+  expect(onLine.mock.calls).toEqual([['speech', 3]]);
+});
+
+it('hands the transcript and notes to the native provider only on request', async () => {
+  const call = vi
+    .fn()
+    .mockResolvedValueOnce('Minutes')
+    .mockResolvedValueOnce(false);
+  setActionsHost({ call });
+  expect(await draftMinutesOnHost('meeting', 'speech', 'agenda')).toBe(
+    'Minutes',
+  );
+  expect(call).toHaveBeenCalledWith('draftMeetingMinutes', [
+    'meeting',
+    'speech',
+    'agenda',
+  ]);
+  expect(
+    await draftMinutesOnHost('meeting', 'speech', 'agenda'),
+  ).toBeUndefined();
 });

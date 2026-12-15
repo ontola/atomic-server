@@ -133,6 +133,9 @@ msgstr "Agents IA"
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.tsx
 #: ../data-browser/src/views/Conversation/NewMessageDialog.tsx
 #: ../data-browser/src/views/Installation/AssignRights.tsx
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+#: ../data-browser/src/views/Meeting/MinutesDraft.tsx
 #: ../data-browser/src/views/OntologyPage/NewClassButton.tsx
 #: ../data-browser/src/views/OntologyPage/NewPropertyButton.tsx
 #: ../data-browser/src/views/PluginView/useResourcePicker.tsx
@@ -904,6 +907,7 @@ msgstr "J'ai déjà un compte"
 #: ../data-browser/src/views/ErrorPage.tsx
 #: ../data-browser/src/views/ErrorPage.tsx
 #: ../data-browser/src/views/File/ConvertToDocumentButton.tsx
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 #: ../data-browser/src/views/PeerInvitePage.tsx
 msgid "Retry"
 msgstr "Réessayer"
@@ -6750,6 +6754,7 @@ msgid "Provider returned an error — action was not retried"
 msgstr "Le fournisseur a renvoyé une erreur — l’action n’a pas été retentée"
 
 #: ../data-browser/src/chunks/PluginRuns/ActionActivity.tsx
+#: ../data-browser/src/views/Meeting/meetingCapture.ts
 msgid "Cancelled"
 msgstr "Annulé"
 
@@ -7707,6 +7712,7 @@ msgstr "Agent"
 
 #: ../data-browser/src/actions/appActions.ts
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 msgid "AI settings"
 msgstr "Paramètres de l’IA"
 
@@ -7760,6 +7766,7 @@ msgid "Microphone recording failed."
 msgstr "Échec de l’enregistrement du microphone."
 
 #: ../data-browser/src/chunks/AI/LiveConversation.tsx
+#: ../data-browser/src/views/Meeting/meetingCapture.ts
 msgid "Microphone unavailable."
 msgstr "Microphone indisponible."
 
@@ -7780,6 +7787,7 @@ msgid "Voice is unavailable: configure OpenRouter on the Atomic service."
 msgstr "La voix est indisponible : configurez OpenRouter sur le service Atomic."
 
 #: ../data-browser/src/chunks/AI/LiveConversation.tsx
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 msgid "Not enough credits."
 msgstr "Crédits insuffisants."
 
@@ -8050,6 +8058,8 @@ msgstr "Mise en forme"
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 #: ../data-browser/src/components/AI/MicrophoneSelect.tsx
 #: ../data-browser/src/components/AI/SpeechSettings.tsx
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 msgid "Microphone"
 msgstr "Microphone"
 
@@ -14725,3 +14735,195 @@ msgstr "{0} : {1} messages dans {2}"
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 msgid "<0/> All notifications"
 msgstr "<0/> Toutes les notifications"
+
+#: ../data-browser/src/views/Meeting/MinutesDraft.tsx
+msgid "Could not draft minutes. Check your AI settings and try again."
+msgstr "Impossible de rédiger le compte rendu. Vérifiez vos paramètres d’IA et réessayez."
+
+#: ../data-browser/src/views/Meeting/MinutesDraft.tsx
+msgid "Could not add the minutes. Check that you can edit this meeting."
+msgstr "Impossible d’ajouter le compte rendu. Vérifiez que vous pouvez modifier cette réunion."
+
+#: ../data-browser/src/views/Meeting/MinutesDraft.tsx
+msgid "Drafting…"
+msgstr "Rédaction en cours…"
+
+#: ../data-browser/src/views/Meeting/MinutesDraft.tsx
+msgid "<0/> Draft minutes"
+msgstr "<0/> Rédiger le compte rendu"
+
+#: ../data-browser/src/views/Meeting/MinutesDraft.tsx
+msgid "Your AI model will receive the transcript and meeting notes."
+msgstr "Votre modèle d’IA recevra la transcription et les notes de la réunion."
+
+#: ../data-browser/src/views/Meeting/MinutesDraft.tsx
+msgid "Add to notes"
+msgstr "Ajouter aux notes"
+
+#: ../data-browser/src/views/Meeting/MinutesDraft.tsx
+msgid "Discard draft"
+msgstr "Supprimer le brouillon"
+
+#: ../data-browser/src/views/Meeting/MinutesDraft.tsx
+msgid "Review the draft before adding it below your notes."
+msgstr "Relisez le brouillon avant de l’ajouter à la suite de vos notes."
+
+#: ../data-browser/src/views/Meeting/meetingListener.ts
+msgid "Listening stopped because transcription fell behind."
+msgstr "L’écoute s’est arrêtée car la transcription a pris trop de retard."
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+#: ../data-browser/src/views/Meeting/meetingListener.ts
+msgid "Could not start listening."
+msgstr "Impossible de démarrer l’écoute."
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+#: ../data-browser/src/views/Meeting/meetingListener.ts
+msgid "No speech detected."
+msgstr "Aucune voix détectée."
+
+#: ../data-browser/src/views/Meeting/meetingListener.ts
+msgid "Could not save the transcript. Retry before leaving."
+msgstr "Impossible d’enregistrer la transcription. Réessayez avant de quitter la page."
+
+#: ../data-browser/src/views/Meeting/meetingListener.ts
+msgid "Transcription stopped. Check your connection and AI credits. Retrying may use more credits."
+msgstr "La transcription s’est arrêtée. Vérifiez votre connexion et vos crédits d’IA. Une nouvelle tentative peut consommer des crédits supplémentaires."
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "<0/> Listen"
+msgstr "<0/> Écouter"
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "<0/> Stop listening"
+msgstr "<0/> Arrêter l’écoute"
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Microphone and shared audio"
+msgstr "Microphone et son partagé"
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Microphone only"
+msgstr "Microphone seul"
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Finishing transcript…"
+msgstr "Finalisation de la transcription…"
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Discard pending audio"
+msgstr "Supprimer l’audio en attente"
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "<0/> Transcript"
+msgstr "<0/> Transcription"
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Transcribe a call or an in-person meeting."
+msgstr "Transcrivez un appel ou une réunion en présentiel."
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Listening for speech… Keep this page open."
+msgstr "En attente d’une voix… Gardez cette page ouverte."
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Meeting transcript"
+msgstr "Transcription de la réunion"
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Transcript copied."
+msgstr "Transcription copiée."
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Could not copy the transcript."
+msgstr "Impossible de copier la transcription."
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "<0/> Copy transcript"
+msgstr "<0/> Copier la transcription"
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Visible to everyone who can read this meeting."
+msgstr "Visible par toutes les personnes ayant accès en lecture à cette réunion."
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Sign in with Atomic credits or add an OpenRouter key to transcribe audio."
+msgstr "Pour transcrire l’audio, connectez-vous avec un compte disposant de crédits Atomic ou ajoutez une clé OpenRouter."
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Audio sources"
+msgstr "Sources audio"
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Microphone + shared audio"
+msgstr "Microphone + son partagé"
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Choose your Google Meet tab or a window or screen with audio sharing turned on. Use headphones to avoid echoes. Atomic ignores video."
+msgstr "Sélectionnez votre onglet Google Meet, une fenêtre ou un écran et activez le partage du son. Utilisez un casque pour éviter l’écho. Atomic ignore la vidéo."
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Audio goes to OpenRouter for transcription using your key."
+msgstr "L’audio est envoyé à OpenRouter pour transcription avec votre clé."
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Audio goes to Whisper via OpenRouter using Atomic credits."
+msgstr "L’audio est envoyé à Whisper via OpenRouter. La transcription utilise des crédits Atomic."
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Start listening"
+msgstr "Démarrer l’écoute"
+
+#. 0: openRouterApiKey ? 'Audio goes to OpenRouter for transcription using your key.' \\: 'Audio goes to Whisper via OpenRouter using Atomic credits.'; 1: ' '
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "{0}{1} Atomic saves only the transcript. Everyone who can read this meeting can see it. Leaving the page stops listening and discards pending audio."
+msgstr "{0}{1} Atomic conserve uniquement la transcription. Toute personne ayant accès en lecture à cette réunion peut la consulter. Si vous quittez la page, l’écoute s’arrête et l’audio en attente est supprimé."
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "<0/> Everyone has agreed to recording and transcription."
+msgstr "<0/> Tout le monde a donné son accord pour l’enregistrement et la transcription."
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Shared audio"
+msgstr "Son partagé"
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Place your phone near the middle of the table. Keep this page open and the screen on."
+msgstr "Posez votre téléphone au milieu de la table. Gardez cette page ouverte et l’écran allumé."
+
+#: ../data-browser/src/views/Meeting/meetingListener.ts
+msgid "Allow access to the selected audio sources to start listening."
+msgstr "Autorisez l’accès aux sources audio sélectionnées pour commencer l’écoute."
+
+#: ../data-browser/src/views/Meeting/meetingCapture.ts
+msgid "Listening needs microphone access in a secure browser."
+msgstr "L’écoute nécessite un accès au microphone dans un navigateur sécurisé."
+
+#: ../data-browser/src/views/Meeting/meetingCapture.ts
+msgid "This browser cannot share audio. Choose microphone only."
+msgstr "Ce navigateur ne permet pas de partager le son. Choisissez « Microphone uniquement »."
+
+#: ../data-browser/src/views/Meeting/meetingCapture.ts
+msgid "Audio sharing ended before listening could start."
+msgstr "Le partage du son a pris fin avant le début de l’écoute."
+
+#: ../data-browser/src/views/Meeting/meetingCapture.ts
+msgid "Select a tab or screen with audio sharing turned on."
+msgstr "Sélectionnez un onglet ou un écran et activez le partage du son."
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Could not save the transcript. Copy it before leaving."
+msgstr "Impossible d’enregistrer la transcription. Copiez-la avant de quitter cette page."
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Choose the app playing the meeting. All sound from that app can be included. Use headphones to avoid echoes. Atomic ignores video."
+msgstr "Choisissez l’application où se déroule la réunion. Tous les sons de cette application peuvent être inclus. Utilisez un casque pour éviter l’écho. Atomic ignore la vidéo."
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Atomic uses your Mac’s default microphone. Keep this meeting open."
+msgstr "Atomic utilise le microphone par défaut de votre Mac. Gardez cette réunion ouverte."
+
+#: ../data-browser/src/views/Meeting/meetingCapture.ts
+msgid "Could not capture audio. Check microphone and screen recording permissions on macOS 15 or later."
+msgstr "Impossible de capturer le son. Vérifiez les autorisations du microphone et de l’enregistrement d’écran sous macOS 15 ou ultérieur."

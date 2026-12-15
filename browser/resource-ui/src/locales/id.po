@@ -133,6 +133,9 @@ msgstr "Agen AI"
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.tsx
 #: ../data-browser/src/views/Conversation/NewMessageDialog.tsx
 #: ../data-browser/src/views/Installation/AssignRights.tsx
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+#: ../data-browser/src/views/Meeting/MinutesDraft.tsx
 #: ../data-browser/src/views/OntologyPage/NewClassButton.tsx
 #: ../data-browser/src/views/OntologyPage/NewPropertyButton.tsx
 #: ../data-browser/src/views/PluginView/useResourcePicker.tsx
@@ -904,6 +907,7 @@ msgstr "Saya sudah memiliki akun"
 #: ../data-browser/src/views/ErrorPage.tsx
 #: ../data-browser/src/views/ErrorPage.tsx
 #: ../data-browser/src/views/File/ConvertToDocumentButton.tsx
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 #: ../data-browser/src/views/PeerInvitePage.tsx
 msgid "Retry"
 msgstr "Coba lagi"
@@ -6754,6 +6758,7 @@ msgid "Provider returned an error — action was not retried"
 msgstr "Penyedia mengembalikan kesalahan — tindakan tidak dicoba ulang"
 
 #: ../data-browser/src/chunks/PluginRuns/ActionActivity.tsx
+#: ../data-browser/src/views/Meeting/meetingCapture.ts
 msgid "Cancelled"
 msgstr "Dibatalkan"
 
@@ -7711,6 +7716,7 @@ msgstr "Agen"
 
 #: ../data-browser/src/actions/appActions.ts
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 msgid "AI settings"
 msgstr "Pengaturan AI"
 
@@ -7764,6 +7770,7 @@ msgid "Microphone recording failed."
 msgstr "Perekaman mikrofon gagal."
 
 #: ../data-browser/src/chunks/AI/LiveConversation.tsx
+#: ../data-browser/src/views/Meeting/meetingCapture.ts
 msgid "Microphone unavailable."
 msgstr "Mikrofon tidak tersedia."
 
@@ -7784,6 +7791,7 @@ msgid "Voice is unavailable: configure OpenRouter on the Atomic service."
 msgstr "Suara tidak tersedia: konfigurasikan OpenRouter pada layanan Atomic."
 
 #: ../data-browser/src/chunks/AI/LiveConversation.tsx
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 msgid "Not enough credits."
 msgstr "Kredit tidak cukup."
 
@@ -8054,6 +8062,8 @@ msgstr "Pemformatan"
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 #: ../data-browser/src/components/AI/MicrophoneSelect.tsx
 #: ../data-browser/src/components/AI/SpeechSettings.tsx
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 msgid "Microphone"
 msgstr "Mikrofon"
 
@@ -14720,3 +14730,195 @@ msgstr "{0}: {1} pesan di {2}"
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 msgid "<0/> All notifications"
 msgstr "<0/> Semua notifikasi"
+
+#: ../data-browser/src/views/Meeting/MinutesDraft.tsx
+msgid "Could not draft minutes. Check your AI settings and try again."
+msgstr "Tidak dapat membuat draf notulen. Periksa pengaturan AI Anda dan coba lagi."
+
+#: ../data-browser/src/views/Meeting/MinutesDraft.tsx
+msgid "Could not add the minutes. Check that you can edit this meeting."
+msgstr "Tidak dapat menambahkan notulen. Pastikan Anda dapat menyunting rapat ini."
+
+#: ../data-browser/src/views/Meeting/MinutesDraft.tsx
+msgid "Drafting…"
+msgstr "Membuat draf…"
+
+#: ../data-browser/src/views/Meeting/MinutesDraft.tsx
+msgid "<0/> Draft minutes"
+msgstr "<0/> Buat draf notulen"
+
+#: ../data-browser/src/views/Meeting/MinutesDraft.tsx
+msgid "Your AI model will receive the transcript and meeting notes."
+msgstr "Model AI Anda akan menerima transkrip dan catatan rapat."
+
+#: ../data-browser/src/views/Meeting/MinutesDraft.tsx
+msgid "Add to notes"
+msgstr "Tambahkan ke catatan"
+
+#: ../data-browser/src/views/Meeting/MinutesDraft.tsx
+msgid "Discard draft"
+msgstr "Buang draf"
+
+#: ../data-browser/src/views/Meeting/MinutesDraft.tsx
+msgid "Review the draft before adding it below your notes."
+msgstr "Tinjau draf sebelum menambahkannya di bawah catatan Anda."
+
+#: ../data-browser/src/views/Meeting/meetingListener.ts
+msgid "Listening stopped because transcription fell behind."
+msgstr "Perekaman dihentikan karena proses transkripsi tertinggal."
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+#: ../data-browser/src/views/Meeting/meetingListener.ts
+msgid "Could not start listening."
+msgstr "Tidak dapat memulai perekaman."
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+#: ../data-browser/src/views/Meeting/meetingListener.ts
+msgid "No speech detected."
+msgstr "Tidak ada ucapan yang terdeteksi."
+
+#: ../data-browser/src/views/Meeting/meetingListener.ts
+msgid "Could not save the transcript. Retry before leaving."
+msgstr "Tidak dapat menyimpan transkrip. Coba lagi sebelum meninggalkan halaman ini."
+
+#: ../data-browser/src/views/Meeting/meetingListener.ts
+msgid "Transcription stopped. Check your connection and AI credits. Retrying may use more credits."
+msgstr "Transkripsi terhenti. Periksa koneksi dan kredit AI Anda. Mencoba lagi dapat menghabiskan kredit tambahan."
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "<0/> Listen"
+msgstr "<0/> Dengarkan"
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "<0/> Stop listening"
+msgstr "<0/> Berhenti mendengarkan"
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Microphone and shared audio"
+msgstr "Mikrofon dan audio yang dibagikan"
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Microphone only"
+msgstr "Hanya mikrofon"
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Finishing transcript…"
+msgstr "Menyelesaikan transkrip…"
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Discard pending audio"
+msgstr "Buang audio yang belum diproses"
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "<0/> Transcript"
+msgstr "<0/> Transkrip"
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Transcribe a call or an in-person meeting."
+msgstr "Buat transkrip panggilan atau rapat tatap muka."
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Listening for speech… Keep this page open."
+msgstr "Menunggu ucapan… Biarkan halaman ini tetap terbuka."
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Meeting transcript"
+msgstr "Transkrip rapat"
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Transcript copied."
+msgstr "Transkrip disalin."
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Could not copy the transcript."
+msgstr "Tidak dapat menyalin transkrip."
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "<0/> Copy transcript"
+msgstr "<0/> Salin transkrip"
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Visible to everyone who can read this meeting."
+msgstr "Terlihat oleh semua orang yang dapat membaca rapat ini."
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Sign in with Atomic credits or add an OpenRouter key to transcribe audio."
+msgstr "Untuk mentranskripsikan audio, masuk dengan akun yang memiliki kredit Atomic atau tambahkan kunci OpenRouter."
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Audio sources"
+msgstr "Sumber audio"
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Microphone + shared audio"
+msgstr "Mikrofon + audio yang dibagikan"
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Choose your Google Meet tab or a window or screen with audio sharing turned on. Use headphones to avoid echoes. Atomic ignores video."
+msgstr "Pilih tab Google Meet, jendela, atau layar dan aktifkan berbagi audio. Gunakan headphone agar suara tidak bergema. Atomic mengabaikan video."
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Audio goes to OpenRouter for transcription using your key."
+msgstr "Audio dikirim ke OpenRouter untuk ditranskripsikan menggunakan kunci Anda."
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Audio goes to Whisper via OpenRouter using Atomic credits."
+msgstr "Audio dikirim ke Whisper melalui OpenRouter menggunakan kredit Atomic."
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Start listening"
+msgstr "Mulai mendengarkan"
+
+#. 0: openRouterApiKey ? 'Audio goes to OpenRouter for transcription using your key.' \\: 'Audio goes to Whisper via OpenRouter using Atomic credits.'; 1: ' '
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "{0}{1} Atomic saves only the transcript. Everyone who can read this meeting can see it. Leaving the page stops listening and discards pending audio."
+msgstr "{0}{1} Atomic hanya menyimpan transkrip. Semua orang yang dapat membaca rapat ini dapat melihat transkripnya. Jika Anda meninggalkan halaman ini, perekaman akan berhenti dan audio yang belum diproses akan dibuang."
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "<0/> Everyone has agreed to recording and transcription."
+msgstr "<0/> Semua peserta telah menyetujui perekaman dan transkripsi."
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Shared audio"
+msgstr "Audio yang dibagikan"
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Place your phone near the middle of the table. Keep this page open and the screen on."
+msgstr "Letakkan ponsel di tengah meja. Biarkan halaman ini terbuka dan layar tetap menyala."
+
+#: ../data-browser/src/views/Meeting/meetingListener.ts
+msgid "Allow access to the selected audio sources to start listening."
+msgstr "Izinkan akses ke sumber audio yang dipilih untuk mulai mendengarkan."
+
+#: ../data-browser/src/views/Meeting/meetingCapture.ts
+msgid "Listening needs microphone access in a secure browser."
+msgstr "Untuk mulai mendengarkan, izinkan akses mikrofon di browser yang aman."
+
+#: ../data-browser/src/views/Meeting/meetingCapture.ts
+msgid "This browser cannot share audio. Choose microphone only."
+msgstr "Browser ini tidak dapat membagikan audio. Pilih “Hanya mikrofon”."
+
+#: ../data-browser/src/views/Meeting/meetingCapture.ts
+msgid "Audio sharing ended before listening could start."
+msgstr "Berbagi audio berakhir sebelum perekaman dapat dimulai."
+
+#: ../data-browser/src/views/Meeting/meetingCapture.ts
+msgid "Select a tab or screen with audio sharing turned on."
+msgstr "Pilih tab atau layar dan aktifkan berbagi audio."
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Could not save the transcript. Copy it before leaving."
+msgstr "Transkrip tidak dapat disimpan. Salin sebelum meninggalkan halaman ini."
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Choose the app playing the meeting. All sound from that app can be included. Use headphones to avoid echoes. Atomic ignores video."
+msgstr "Pilih aplikasi yang memutar audio rapat. Semua suara dari aplikasi itu dapat ikut direkam. Gunakan headphone untuk menghindari gema. Atomic mengabaikan video."
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Atomic uses your Mac’s default microphone. Keep this meeting open."
+msgstr "Atomic menggunakan mikrofon default Mac Anda. Biarkan rapat ini tetap terbuka."
+
+#: ../data-browser/src/views/Meeting/meetingCapture.ts
+msgid "Could not capture audio. Check microphone and screen recording permissions on macOS 15 or later."
+msgstr "Audio tidak dapat direkam. Periksa izin mikrofon dan perekaman layar di macOS 15 atau versi lebih baru."

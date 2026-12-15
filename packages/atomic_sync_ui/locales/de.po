@@ -7,6 +7,91 @@ msgstr ""
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
+#: ../../atomic_chat/lib/src/meeting_recorder_sheet.dart
+msgid "Sign in or add an OpenRouter key in AI settings."
+msgstr "Melde dich an oder füge in den KI-Einstellungen einen OpenRouter-Schlüssel hinzu."
+
+#: ../../atomic_chat/lib/src/meeting_recorder_sheet.dart
+msgid "Could not reach your account."
+msgstr "Dein Konto ist nicht erreichbar."
+
+#: ../../atomic_chat/lib/src/meeting_recorder_sheet.dart
+msgid "Could not save the transcript."
+msgstr "Das Transkript konnte nicht gespeichert werden."
+
+#: ../../atomic_chat/lib/src/meeting_recorder_sheet.dart
+msgid "Could not draft minutes. Check your AI settings and try again."
+msgstr "Das Protokoll konnte nicht erstellt werden. Prüfe deine KI-Einstellungen und versuche es erneut."
+
+#: ../../atomic_chat/lib/src/meeting_recorder_sheet.dart
+msgid "Draft minutes"
+msgstr "Protokoll entwerfen"
+
+#: ../../atomic_chat/lib/src/meeting_recorder_sheet.dart
+msgid "Microphone only"
+msgstr "Nur Mikrofon"
+
+#: ../../atomic_chat/lib/src/meeting_recorder_sheet.dart
+msgid "Finishing transcript…"
+msgstr "Transkript wird fertiggestellt …"
+
+#: ../../atomic_chat/lib/src/meeting_recorder_sheet.dart
+msgid "Send the transcript and meeting notes to your AI model using your OpenRouter key?"
+msgstr "Das Transkript und die Besprechungsnotizen mit deinem OpenRouter-Schlüssel an dein KI-Modell senden?"
+
+#: ../../atomic_chat/lib/src/meeting_recorder_sheet.dart
+msgid "Send the transcript and meeting notes to your AI model using Atomic credits?"
+msgstr "Das Transkript und die Besprechungsnotizen mit Atomic-Credits an dein KI-Modell senden?"
+
+#: ../../atomic_chat/lib/src/meeting_recorder_sheet.dart
+msgid "Audio goes to OpenRouter for transcription using your key."
+msgstr "Die Audiodaten werden mit deinem Schlüssel zur Transkription an OpenRouter gesendet."
+
+#: ../../atomic_chat/lib/src/meeting_recorder_sheet.dart
+msgid "Audio goes to Whisper via OpenRouter using Atomic credits."
+msgstr "Die Audiodaten werden über OpenRouter an Whisper gesendet. Dafür werden Atomic-Credits verwendet."
+
+#: ../../atomic_chat/lib/src/meeting_recorder_sheet.dart
+msgid "Atomic saves only the transcript. Everyone who can read this meeting can see it."
+msgstr "Atomic speichert nur das Transkript. Alle, die diese Besprechung lesen können, sehen auch das Transkript."
+
+#: ../../atomic_chat/lib/src/meeting_recorder_sheet.dart
+msgid "Everyone has agreed to recording and transcription."
+msgstr "Alle haben der Aufnahme und Transkription zugestimmt."
+
+#: ../../atomic_chat/lib/src/meeting_recorder_sheet.dart
+msgid "Keep this screen open and awake."
+msgstr "Lass diese Ansicht geöffnet und den Bildschirm eingeschaltet."
+
+#: ../../atomic_chat/lib/src/meeting_recorder_sheet.dart
+#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
+#: ../lib/src/user_panel.dart
+msgid "Close"
+msgstr "Schließen"
+
+#: ../../atomic_chat/lib/src/meeting_recorder_sheet.dart
+msgid "Discard pending audio"
+msgstr "Ausstehende Audiodaten verwerfen"
+
+#: ../../atomic_chat/lib/src/meeting_recorder_sheet.dart
+#: ../lib/src/account/link_dialog.dart
+#: ../lib/src/server_settings_section.dart
+#: ../lib/src/user_panel.dart
+msgid "Cancel"
+msgstr "Abbrechen"
+
+#: ../../atomic_chat/lib/src/meeting_recorder_sheet.dart
+msgid "Stop listening"
+msgstr "Zuhören beenden"
+
+#: ../../atomic_chat/lib/src/meeting_recorder_sheet.dart
+msgid "Turn on AI and continue"
+msgstr "KI aktivieren und fortfahren"
+
+#: ../../atomic_chat/lib/src/meeting_recorder_sheet.dart
+msgid "Start listening"
+msgstr "Zuhören starten"
+
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 msgid "Account"
 msgstr "Konto"
@@ -100,11 +185,6 @@ msgid "Code from another device"
 msgstr ""
 
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
-#: ../lib/src/user_panel.dart
-msgid "Close"
-msgstr "Schließen"
-
-#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 msgid "Add device"
 msgstr ""
 
@@ -144,12 +224,6 @@ msgstr ""
 #: ../lib/src/user_panel.dart
 msgid "Try again"
 msgstr "Erneut versuchen"
-
-#: ../lib/src/account/link_dialog.dart
-#: ../lib/src/server_settings_section.dart
-#: ../lib/src/user_panel.dart
-msgid "Cancel"
-msgstr "Abbrechen"
 
 #: ../lib/src/atomic_spinner.dart
 #: ../lib/src/user_panel.dart

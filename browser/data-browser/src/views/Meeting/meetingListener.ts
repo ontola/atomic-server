@@ -1,0 +1,183 @@
+import type { Resource } from '@tomic/react';
+import { encodeRecording, voiceRequest } from '@chunks/AI/voiceTurn';
+import { HOSTED_AI_USAGE_EVENT } from '@helpers/managed/ai';
+import { startMeetingCapture, type MeetingChunk } from './meetingCapture';
+import { appendTranscript } from './meetingTranscript';
+
+export type ListeningStatus =
+  | { phase: 'requesting' }
+  | { phase: 'listening'; since: number }
+  | { phase: 'finishing' }
+  | { phase: 'retry'; message: string }
+  | { phase: 'idle'; message?: string };
+
+interface Options {
+  meeting: Resource;
+  shareAudio: boolean;
+  microphoneId: string;
+  openRouterApiKey?: string;
+  transcriptionModel: string;
+  update: (status: ListeningStatus) => void;
+}
+
+// Serialise metered requests. If the provider falls behind, stop the devices
+// and drain the backlog instead of accumulating an entire meeting in memory.
+const MAX_PENDING = 10;
+
+export class MeetingListener {
+  private controller = new AbortController();
+  private capture?: Awaited<ReturnType<typeof startMeetingCapture>>;
+  private queue: MeetingChunk[] = [];
+  private busy = false;
+  private stopping = false;
+  private since = 0;
+  private message?: string;
+  private hasText = false;
+  private needsSave = false;
+  private needsRetry = false;
+
+  public constructor(private options: Options) {}
+
+  public async start() {
+    const { shareAudio, microphoneId, update } = this.options;
+    const { signal } = this.controller;
+    update({ phase: 'requesting' });
+
+    try {
+      this.capture = await startMeetingCapture({
+        shareAudio,
+        microphoneId,
+        signal,
+        onChunk: chunk => {
+          if (signal.aborted) return;
+          this.queue.push(chunk);
+          if (this.stopping) return;
+
+          if (this.queue.length >= MAX_PENDING) {
+            void this.stop(
+              'Listening stopped because transcription fell behind.',
+            );
+          }
+
+          void this.drain();
+        },
+        onEnded: error => void this.stop(error?.message),
+      });
+      if (signal.aborted) return;
+      this.since = Date.now();
+      update({ phase: 'listening', since: this.since });
+    } catch (error) {
+      if (signal.aborted) return;
+
+      if (
+        error instanceof DOMException &&
+        error.name === /* @wc-ignore */ 'AbortError'
+      ) {
+        this.cancel();
+
+        return;
+      }
+
+      update({
+        phase: 'idle',
+        message:
+          error instanceof DOMException &&
+          error.name === /* @wc-ignore */ 'NotAllowedError'
+            ? 'Allow access to the selected audio sources to start listening.'
+            : error instanceof Error
+              ? error.message
+              : 'Could not start listening.',
+      });
+    }
+  }
+
+  public cancel() {
+    this.controller.abort();
+    this.queue = [];
+    this.options.update({ phase: 'idle' });
+  }
+
+  // Stop input immediately. Capture flushes both trailing utterances before
+  // resolving, even if a previous transcription request is still in flight.
+  public async stop(message?: string) {
+    if (this.stopping) return;
+    if (!this.capture) return this.cancel();
+    this.stopping = true;
+    this.message = message;
+    this.options.update({ phase: 'finishing' });
+    await this.capture.stop();
+    this.capture = undefined;
+    await this.drain();
+  }
+
+  public retry() {
+    this.needsRetry = false;
+    this.options.update({ phase: 'finishing' });
+    void this.drain();
+  }
+
+  private async drain() {
+    const { meeting, openRouterApiKey, transcriptionModel, update } =
+      this.options;
+    const { signal } = this.controller;
+    if (this.busy || this.needsRetry || signal.aborted) return;
+    this.busy = true;
+
+    try {
+      while (this.queue.length || this.needsSave) {
+        if (this.needsSave) {
+          await meeting.save();
+          this.needsSave = false;
+          continue;
+        }
+
+        const { samples, startMs, source } = this.queue[0];
+        const response = await voiceRequest(
+          'transcribe',
+          encodeRecording(samples),
+          AbortSignal.any([signal, AbortSignal.timeout(90_000)]),
+          openRouterApiKey,
+          transcriptionModel,
+        );
+        const { text } = await response.json();
+        if (signal.aborted) return;
+        if (typeof text !== 'string') throw new Error('Missing transcript');
+
+        if (text.trim()) {
+          appendTranscript(meeting, source, this.since + startMs, text.trim());
+          this.needsSave = true;
+          this.hasText = true;
+        }
+
+        this.queue.shift();
+      }
+
+      if (!this.capture && this.stopping && !signal.aborted) {
+        update({
+          phase: 'idle',
+          message:
+            this.message ?? (this.hasText ? undefined : 'No speech detected.'),
+        });
+        if (!openRouterApiKey)
+          window.dispatchEvent(new Event(HOSTED_AI_USAGE_EVENT));
+      }
+    } catch {
+      if (signal.aborted) return;
+      // Preserve the unsent tail in memory. A retry is always explicit since
+      // the provider may already have billed an interrupted request.
+      this.needsRetry = true;
+      await this.stop();
+
+      if (!signal.aborted) {
+        update({
+          phase: 'retry',
+          message: this.needsSave
+            ? 'Could not save the transcript. Retry before leaving.'
+            : 'Transcription stopped. Check your connection and AI credits. Retrying may use more credits.',
+        });
+      }
+    } finally {
+      this.busy = false;
+    }
+  }
+}

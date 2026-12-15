@@ -13,6 +13,7 @@ import { useFollow } from '../../components/Presence/FollowContext';
 import { useRightPanel } from '../../components/RightPanel/RightPanelContext';
 import { DocumentEditor } from '../Document/DocumentEditor';
 import { MeetingAttendees } from '../../components/Presence/MeetingAttendees';
+import { MeetingAudio } from './MeetingAudio';
 import { getMeetingPhase } from './meetingLifecycle';
 
 export function MeetingPage({
@@ -74,6 +75,11 @@ export function MeetingPage({
             </MeetingActions>
           </MeetingHeader>
 
+          <MeetingAudio
+            key={resource.subject}
+            meeting={resource.stable}
+            ended={!!endedAt}
+          />
           {editor}
         </Page>
       )}

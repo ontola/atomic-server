@@ -18,6 +18,7 @@ import 'embed_server.dart';
 import 'follow_controller.dart';
 import 'live_meeting_banner.dart';
 import 'meeting_lead.dart';
+import 'meeting_recorder_sheet.dart';
 import 'models.dart';
 import 'native_views.dart';
 import 'page_swipe.dart';
@@ -169,6 +170,12 @@ class _ResourceViewState extends State<ResourceView>
 
   /// The avatar sheet is open: it covers this page without leaving it.
   bool _sheetOpen = false;
+
+  /// The Notes page can navigate within its web view. A recording belongs
+  /// only to the meeting shown when the person started it.
+  String? _shownSubject;
+  Completer<void>? _meetingClosed;
+  bool _meetingRecording = false;
 
   /// The page is being replaced by the one a followed agent opened; that is
   /// not leaving by hand, so following goes on.
@@ -710,6 +717,7 @@ class _ResourceViewState extends State<ResourceView>
 
   /// The watched presence changed: while following, go where the leader is.
   void _leaderMoved() {
+    if (_meetingClosed != null) return;
     final leader = _follow.agent;
     if (leader == null || _announcer != this || _replacing) return;
     final items = _watch!.items.where((i) => i.agent == leader).toList();
@@ -817,6 +825,7 @@ class _ResourceViewState extends State<ResourceView>
 
   @override
   void dispose() {
+    _closeMeetingSheet();
     _revealCap?.cancel();
     unawaited(_changes?.cancel());
     widget.api.storeChanges?.removeListener(_storeChanged);
@@ -961,8 +970,28 @@ class _ResourceViewState extends State<ResourceView>
     if (method == 'opened') {
       final args = request['args'];
       if (args is List && args.isNotEmpty) {
+        _shownSubject = '${args[0]}';
+        if (_shownSubject != widget.subject) _closeMeetingSheet();
         unawaited(_followDrive('${args[0]}'));
       }
+    }
+    if (method == 'listenToMeeting' || method == 'draftMeetingMinutes') {
+      await _answerMeeting(id, request['args'],
+          draft: method == 'draftMeetingMinutes');
+      return;
+    }
+    if (method == 'stopMeetingRecording') {
+      final args = request['args'];
+      if (mounted &&
+          _meetingRecording &&
+          args is List &&
+          args.firstOrNull == widget.subject) {
+        _closeMeetingSheet();
+      }
+      try {
+        await _page?.runJavaScript('window.__atomicReply($id,true,"null")');
+      } catch (_) {}
+      return;
     }
     if (method == 'openNative') {
       await _answerOpenNative(id, request['args']);
@@ -1197,6 +1226,73 @@ class _ResourceViewState extends State<ResourceView>
     } catch (e) {
       debugPrint('[embed] reply to askAssistant not delivered: $e');
     }
+  }
+
+  void _closeMeetingSheet() {
+    final closed = _meetingClosed;
+    if (closed != null && !closed.isCompleted) closed.complete();
+  }
+
+  bool get _showingNotes =>
+      mounted &&
+      widget.webPage &&
+      _announces &&
+      _inTree &&
+      _revealed &&
+      !_leaving &&
+      (_shownSubject ?? widget.subject) == widget.subject &&
+      ModalRoute.of(context)?.isCurrent == true &&
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+
+  /// The native meeting's Notes view asks for an explicit, single-use
+  /// recording or draft. Only the resulting text goes back to the page.
+  Future<void> _answerMeeting(int id, Object? args,
+      {required bool draft}) async {
+    final page = _page;
+    if (page == null) return;
+    Object? result = false;
+    if (_showingNotes &&
+        _meetingClosed == null &&
+        args is List &&
+        args.length == (draft ? 3 : 1) &&
+        args.every((value) => value is String) &&
+        args.first == widget.subject) {
+      final subject = widget.subject;
+      final getAi = widget.api.hostedAi;
+      final closed = _meetingClosed = Completer<void>();
+      _meetingRecording = !draft;
+      try {
+        result = await showModalBottomSheet<Object>(
+          context: context,
+          useRootNavigator: true,
+          isDismissible: false,
+          enableDrag: false,
+          isScrollControlled: true,
+          useSafeArea: true,
+          builder: (_) => MeetingRecorderSheet(
+            getAi: getAi,
+            closed: closed.future,
+            transcript: draft ? args[1] as String : null,
+            notes: draft ? args[2] as String : '',
+            onLine: (text, at) async {
+              if (!mounted || closed.isCompleted) return;
+              await page
+                  .runJavaScript('window.atomicEmbed?.meetingTranscript?.('
+                      '${jsonEncode(subject)},${jsonEncode(text)},$at)');
+            },
+          ),
+        );
+        if (!mounted) return;
+        if (closed.isCompleted) result = false;
+      } finally {
+        _meetingClosed = null;
+        _meetingRecording = false;
+      }
+    }
+    try {
+      await page.runJavaScript('window.__atomicReply($id,true,'
+          '${jsonEncode(jsonEncode(result))})');
+    } catch (_) {}
   }
 
   /// The page asks for the call of a meeting (`joinCall(meeting)`). The call

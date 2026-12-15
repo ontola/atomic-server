@@ -208,3 +208,62 @@ export async function joinCall(meeting: string): Promise<boolean> {
 export function leaveCall(): void {
   host?.call('leaveCall', []).catch(() => undefined);
 }
+
+// A warm page can show different meetings. Only the session that opened
+// the native sheet can receive its final utterances.
+type LineHandler = (subject: string, text: string, at: number) => void;
+let receiveLine: LineHandler | undefined;
+
+export function meetingTranscript(subject: string, text: string, at: number) {
+  receiveLine?.(subject, text, at);
+}
+
+export async function listenOnHost(
+  subject: string,
+  signal: AbortSignal,
+  onLine: (text: string, at: number) => void,
+): Promise<boolean> {
+  if (!host || receiveLine || signal.aborted) return false;
+  const channel = host;
+
+  const stop = () => {
+    void channel.call('stopMeetingRecording', [subject]).catch(() => undefined);
+  };
+
+  signal.addEventListener('abort', stop, { once: true });
+
+  receiveLine = (target, text, at) => {
+    if (
+      !signal.aborted &&
+      channel === host &&
+      target === subject &&
+      typeof text === 'string' &&
+      text.trim() &&
+      Number.isSafeInteger(at)
+    )
+      onLine(text.trim(), at);
+  };
+
+  try {
+    return (await channel.call('listenToMeeting', [subject])) === true;
+  } finally {
+    signal.removeEventListener('abort', stop);
+    receiveLine = undefined;
+  }
+}
+
+export async function draftMinutesOnHost(
+  subject: string,
+  transcript: string,
+  notes: string,
+): Promise<string | undefined> {
+  const result = await host?.call('draftMeetingMinutes', [
+    subject,
+    transcript,
+    notes,
+  ]);
+  if (result === false) return;
+  if (typeof result !== 'string' || !result.trim()) throw new Error('No draft');
+
+  return result;
+}

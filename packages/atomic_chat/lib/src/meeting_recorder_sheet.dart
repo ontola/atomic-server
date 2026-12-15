@@ -1,0 +1,286 @@
+import 'dart:async';
+
+import 'package:atomic_sync_ui/atomic_sync_ui.dart'
+    show AtomicSpinner, ErrorText, tOf;
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import 'hosted_ai.dart';
+import 'hosted_voice.dart';
+import 'meeting_recorder.dart';
+
+/// One confirmed action on the meeting's Notes page. A transcript requests
+/// a draft instead of the microphone. The native account never leaves Dart.
+class MeetingRecorderSheet extends StatefulWidget {
+  final Future<HostedAi?> Function() getAi;
+  final Future<void> closed;
+  final Future<void> Function(String text, int at) onLine;
+  final String? transcript;
+  final String notes;
+
+  @visibleForTesting
+  static PcmRecorder Function()? recorderFactory;
+
+  const MeetingRecorderSheet({
+    super.key,
+    required this.getAi,
+    required this.closed,
+    required this.onLine,
+    required this.transcript,
+    required this.notes,
+  });
+
+  @override
+  State<MeetingRecorderSheet> createState() => _MeetingRecorderSheetState();
+}
+
+enum _Phase { checking, ready, starting, listening, finishing, failed }
+
+class _MeetingRecorderSheetState extends State<MeetingRecorderSheet>
+    with WidgetsBindingObserver {
+  _Phase _phase = _Phase.checking;
+  HostedAi? _ai;
+  MeetingRecorder? _recorder;
+  Timer? _timer;
+  String? _error;
+  bool _agreed = false;
+  bool _closed = false;
+  Future<void> _delivered = Future.value();
+  bool get _draft => widget.transcript != null;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    widget.closed.then((_) => _finish(false));
+    _check();
+  }
+
+  Future<void> _check() async {
+    try {
+      final ai = await widget.getAi();
+      if (!mounted || _closed) return;
+      if (ai == null || !ai.available) {
+        _fail(tOf(context)('Sign in or add an OpenRouter key in AI settings.'));
+        return;
+      }
+      _ai = ai;
+      setState(() => _phase = _Phase.ready);
+    } catch (_) {
+      if (mounted) _fail(tOf(context)('Could not reach your account.'));
+    }
+  }
+
+  void _fail(String message) {
+    if (_closed) return;
+    _endTimer();
+    setState(() {
+      _phase = _Phase.failed;
+      _error = message;
+    });
+  }
+
+  Future<void> _start() async {
+    if (_phase != _Phase.ready || (!_draft && !_agreed)) return;
+    final ai = _ai!;
+    setState(() => _phase = _Phase.starting);
+    try {
+      if (!ai.consent) await ai.enable();
+      if (_closed) return;
+      if (_draft) {
+        final minutes = await ai.draftMeetingMinutes(
+            widget.transcript!.trim(), widget.notes.trim(),
+            cancelled: () => _closed);
+        _finish(minutes);
+        return;
+      }
+      final availability = await accountVoiceAvailability(ai);
+      if (_closed) return;
+      if (!availability.ok) {
+        _fail(availability.reason!);
+        return;
+      }
+      final recorder = _recorder = MeetingRecorder(
+        ai: ai,
+        recorder: MeetingRecorderSheet.recorderFactory?.call(),
+        onError: _fail,
+        onLine: (text, at) {
+          _delivered = _delivered.then((_) async {
+            if (!_closed) await widget.onLine(text, at);
+          }).catchError((_) {
+            if (!mounted || _closed) return;
+            _fail(tOf(context)('Could not save the transcript.'));
+            unawaited(_recorder?.dispose());
+          });
+        },
+      );
+      await recorder.start();
+      if (_closed || _phase != _Phase.starting) return;
+      unawaited(_keepScreenOn(true));
+      _timer =
+          Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
+      setState(() => _phase = _Phase.listening);
+    } catch (e) {
+      if (!mounted || _closed) return;
+      _fail(_draft
+          ? tOf(context)(
+              'Could not draft minutes. Check your AI settings and try again.')
+          : hostedVoiceMessage(e));
+    }
+  }
+
+  // Keep the live timer visible when the phone is on a meeting table.
+  // Other hosts of atomic_chat can omit this channel.
+  Future<void> _keepScreenOn(bool enabled) async {
+    const channel = OptionalMethodChannel('atomic_chat/meeting');
+    try {
+      await channel.invokeMethod<void>('setKeepScreenOn', enabled);
+    } on PlatformException {
+      // Recording can continue without an idle timer override.
+    }
+  }
+
+  void _endTimer() {
+    if (_timer == null) return;
+    _timer!.cancel();
+    _timer = null;
+    unawaited(_keepScreenOn(false));
+  }
+
+  Future<void> _stop() async {
+    if (_closed || _phase != _Phase.listening) return;
+    _endTimer();
+    setState(() => _phase = _Phase.finishing);
+    try {
+      await _recorder!.stop();
+      await _delivered;
+      if (_phase == _Phase.finishing) _finish(true);
+    } catch (e) {
+      _fail(hostedVoiceMessage(e));
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused) {
+      if (_phase == _Phase.starting && !_draft) _finish(false);
+      unawaited(_stop());
+    }
+  }
+
+  void _finish(Object? result) {
+    if (_closed) return;
+    _closed = true;
+    _endTimer();
+    unawaited(_recorder?.dispose());
+    _recorder = null;
+    Navigator.of(context).pop(result);
+  }
+
+  @override
+  void dispose() {
+    _closed = true;
+    _endTimer();
+    WidgetsBinding.instance.removeObserver(this);
+    unawaited(_recorder?.dispose());
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = tOf(context);
+    final ai = _ai;
+    final seconds = _timer?.tick ?? 0;
+    final listening = _phase == _Phase.listening;
+    final finishing = _phase == _Phase.finishing;
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && !listening && !finishing) _finish(false);
+      },
+      child: SafeArea(
+        top: false,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            SizedBox(
+                width: double.infinity,
+                child: Text(
+                  _draft ? t('Draft minutes') : t('Microphone only'),
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.titleLarge,
+                )),
+            const SizedBox(height: 16),
+            if (_error != null)
+              ErrorText(t(_error!))
+            else if (listening)
+              Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                Icon(Icons.mic, color: Theme.of(context).colorScheme.error),
+                const SizedBox(width: 8),
+                Text(
+                    '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}',
+                    style: Theme.of(context).textTheme.headlineMedium),
+              ])
+            else if (finishing)
+              Text(t('Finishing transcript…'))
+            else if (_phase != _Phase.ready || ai == null)
+              const AtomicSpinner()
+            else if (_draft)
+              Text(ai.ownKey
+                  ? t('Send the transcript and meeting notes to your AI model using your OpenRouter key?')
+                  : t('Send the transcript and meeting notes to your AI model using Atomic credits?'))
+            else ...[
+              Text(ai.ownKey
+                  ? t('Audio goes to OpenRouter for transcription using your key.')
+                  : t('Audio goes to Whisper via OpenRouter using Atomic credits.')),
+              const SizedBox(height: 8),
+              Text(t(
+                  'Atomic saves only the transcript. Everyone who can read this meeting can see it.')),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                title: Text(
+                    t('Everyone has agreed to recording and transcription.')),
+                value: _agreed,
+                onChanged: (value) => setState(() => _agreed = value == true),
+              ),
+            ],
+            if (listening) ...[
+              const SizedBox(height: 12),
+              Text(t('Keep this screen open and awake.')),
+            ],
+            const SizedBox(height: 16),
+            Wrap(alignment: WrapAlignment.center, spacing: 8, children: [
+              if (!listening)
+                TextButton(
+                  onPressed: () =>
+                      _finish(_error != null && _draft ? null : false),
+                  child: Text(_error != null
+                      ? t('Close')
+                      : finishing
+                          ? t('Discard pending audio')
+                          : t('Cancel')),
+                ),
+              if (listening)
+                FilledButton.icon(
+                  onPressed: _stop,
+                  icon: const Icon(Icons.stop),
+                  label: Text(t('Stop listening')),
+                ),
+              if (_phase == _Phase.ready)
+                FilledButton(
+                  onPressed: _draft || _agreed ? _start : null,
+                  child: Text(ai?.consent == false
+                      ? t('Turn on AI and continue')
+                      : _draft
+                          ? t('Draft minutes')
+                          : t('Start listening')),
+                ),
+            ]),
+          ]),
+        ),
+      ),
+    );
+  }
+}

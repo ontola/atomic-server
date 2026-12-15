@@ -162,6 +162,18 @@ and `meetings.spec.ts` check editor focus, toolbar controls and read-only access
 `useLoroSync.test.tsx` checks document and cursor subscriptions across sign-in
 and sign-out.
 
+`meeting-listener.spec.ts` sends two synthetic pitches through the browser
+audio graph, checks the WAVs and mocks the AI replies. It verifies consent,
+editing and appending minutes, reload, separation from chat and phone capture
+without screen sharing. Tests in `views/Meeting/` cover pause detection,
+device cleanup, interrupted requests, retries, transcript sync, undo and long
+drafts. `meetingMac.test.ts` simulates the native PCM channel, picker
+cancellation, menu bar Stop and late audio. `embed/hostActions.test.ts` checks
+the Flutter session boundary.
+Flutter tests in `packages/atomic_chat/test/` cover PCM capture, the recorder
+sheet, sleep prevention, backgrounding, the Notes bridge and draft generation.
+Physical devices, OS audio sharing and live provider quality need manual checks.
+
 `resource-navigation.spec.ts` covers direct entry and return from Edit, Data,
 History and Permissions, keyboard access to permission checkboxes, changing
 preview formats during a request, breadcrumb renames and narrow standalone

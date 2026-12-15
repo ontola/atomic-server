@@ -24,6 +24,21 @@ cargo tauri dev
 cargo tauri build
 ```
 
+## Transcribing meetings on macOS
+
+Build with Xcode 16 or newer. On macOS 15 or newer, open a Meeting and choose
+**Listen**. Confirm that everyone agrees, then choose the app that plays the
+call in the macOS picker. This includes sound from other tabs in the same
+browser. Use headphones and mute unrelated tabs. The app uses the default
+microphone. **Microphone only** asks for a separate native confirmation.
+
+The recorder in `src/MeetingAudio.swift` sends two separate mono PCM streams
+to the requesting page. It registers no video output. The menu bar stop
+button and the Meeting page both finish the transcript. Closing the page
+discards unsent audio. The existing Atomic voice service or your configured
+OpenRouter account transcribes each segment. Only the transcript is stored
+in the meeting. Anyone who can read the meeting can read the transcript.
+
 ## Self-update
 
 Release builds update themselves. A few seconds after launch, and then every few

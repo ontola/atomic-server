@@ -2,6 +2,8 @@ mod launcher;
 mod mcp_import;
 mod mcp_stdio;
 mod mcp_store;
+#[cfg(target_os = "macos")]
+mod meeting_audio;
 mod menu;
 mod system_tray;
 mod updates;
@@ -551,7 +553,34 @@ pub fn run() {
 
   // The launcher window is an NSPanel (see `launcher.rs`).
   #[cfg(target_os = "macos")]
-  let builder = builder.plugin(tauri_nspanel::init());
+  let builder = builder
+    // Tauri sets currentWindow after the invoke script, before page scripts.
+    .append_invoke_initialization_script(
+      "Object.defineProperty(window, '__ATOMIC_MAC_MEETING_AUDIO__', {
+         get: () => window.__TAURI_INTERNALS__.metadata?.currentWindow?.label === 'main'
+       });",
+    )
+    .plugin(tauri_nspanel::init())
+    .on_window_event(|window, event| {
+      if window.label() == "main"
+        && matches!(
+          event,
+          tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed
+        )
+      {
+        meeting_audio::disconnect();
+      }
+    })
+    .on_page_load(|view, load| {
+      if view.label() == "main" && load.event() == tauri::webview::PageLoadEvent::Started {
+        meeting_audio::disconnect();
+      }
+    })
+    .on_web_content_process_terminate(|view| {
+      if view.label() == "main" {
+        meeting_audio::disconnect();
+      }
+    });
 
   // Lets an agent drive this window over a WebSocket — open a document, type,
   // read back the DOM — so collaborative editing can be tested end to end
@@ -604,6 +633,10 @@ pub fn run() {
       virtual_drive_stop,
       virtual_drive_status,
       virtual_drive_open,
+      #[cfg(target_os = "macos")]
+      meeting_audio::start_meeting_audio,
+      #[cfg(target_os = "macos")]
+      meeting_audio::stop_meeting_audio,
       mcp_stdio::mcp_stdio_list,
       mcp_stdio::mcp_stdio_add,
       mcp_stdio::mcp_stdio_add_many,
@@ -738,6 +771,8 @@ pub fn run() {
     .run(move |_app, event| {
       // Local MCP servers must not outlive the app.
       if let tauri::RunEvent::Exit = event {
+        #[cfg(target_os = "macos")]
+        meeting_audio::disconnect();
         mcp_stdio_for_exit.kill_all();
       }
     });

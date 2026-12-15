@@ -7,6 +7,91 @@ msgstr ""
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
+#: ../../atomic_chat/lib/src/meeting_recorder_sheet.dart
+msgid "Sign in or add an OpenRouter key in AI settings."
+msgstr "Masuk atau tambahkan kunci OpenRouter di pengaturan AI."
+
+#: ../../atomic_chat/lib/src/meeting_recorder_sheet.dart
+msgid "Could not reach your account."
+msgstr "Tidak dapat mengakses akun Anda."
+
+#: ../../atomic_chat/lib/src/meeting_recorder_sheet.dart
+msgid "Could not save the transcript."
+msgstr "Tidak dapat menyimpan transkrip."
+
+#: ../../atomic_chat/lib/src/meeting_recorder_sheet.dart
+msgid "Could not draft minutes. Check your AI settings and try again."
+msgstr "Tidak dapat membuat draf notulen. Periksa pengaturan AI Anda dan coba lagi."
+
+#: ../../atomic_chat/lib/src/meeting_recorder_sheet.dart
+msgid "Draft minutes"
+msgstr "Buat draf notulen"
+
+#: ../../atomic_chat/lib/src/meeting_recorder_sheet.dart
+msgid "Microphone only"
+msgstr "Hanya mikrofon"
+
+#: ../../atomic_chat/lib/src/meeting_recorder_sheet.dart
+msgid "Finishing transcript…"
+msgstr "Menyelesaikan transkrip…"
+
+#: ../../atomic_chat/lib/src/meeting_recorder_sheet.dart
+msgid "Send the transcript and meeting notes to your AI model using your OpenRouter key?"
+msgstr "Kirim transkrip dan catatan rapat ke model AI Anda menggunakan kunci OpenRouter Anda?"
+
+#: ../../atomic_chat/lib/src/meeting_recorder_sheet.dart
+msgid "Send the transcript and meeting notes to your AI model using Atomic credits?"
+msgstr "Kirim transkrip dan catatan rapat ke model AI Anda menggunakan kredit Atomic?"
+
+#: ../../atomic_chat/lib/src/meeting_recorder_sheet.dart
+msgid "Audio goes to OpenRouter for transcription using your key."
+msgstr "Audio dikirim ke OpenRouter untuk ditranskripsikan menggunakan kunci Anda."
+
+#: ../../atomic_chat/lib/src/meeting_recorder_sheet.dart
+msgid "Audio goes to Whisper via OpenRouter using Atomic credits."
+msgstr "Audio dikirim ke Whisper melalui OpenRouter menggunakan kredit Atomic."
+
+#: ../../atomic_chat/lib/src/meeting_recorder_sheet.dart
+msgid "Atomic saves only the transcript. Everyone who can read this meeting can see it."
+msgstr "Atomic hanya menyimpan transkrip. Semua orang yang dapat membaca rapat ini dapat melihat transkripnya."
+
+#: ../../atomic_chat/lib/src/meeting_recorder_sheet.dart
+msgid "Everyone has agreed to recording and transcription."
+msgstr "Semua peserta telah menyetujui perekaman dan transkripsi."
+
+#: ../../atomic_chat/lib/src/meeting_recorder_sheet.dart
+msgid "Keep this screen open and awake."
+msgstr "Biarkan layar ini terbuka dan tetap aktif."
+
+#: ../../atomic_chat/lib/src/meeting_recorder_sheet.dart
+#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
+#: ../lib/src/user_panel.dart
+msgid "Close"
+msgstr "Tutup"
+
+#: ../../atomic_chat/lib/src/meeting_recorder_sheet.dart
+msgid "Discard pending audio"
+msgstr "Buang audio yang belum diproses"
+
+#: ../../atomic_chat/lib/src/meeting_recorder_sheet.dart
+#: ../lib/src/account/link_dialog.dart
+#: ../lib/src/server_settings_section.dart
+#: ../lib/src/user_panel.dart
+msgid "Cancel"
+msgstr "Batal"
+
+#: ../../atomic_chat/lib/src/meeting_recorder_sheet.dart
+msgid "Stop listening"
+msgstr "Berhenti mendengarkan"
+
+#: ../../atomic_chat/lib/src/meeting_recorder_sheet.dart
+msgid "Turn on AI and continue"
+msgstr "Aktifkan AI dan lanjutkan"
+
+#: ../../atomic_chat/lib/src/meeting_recorder_sheet.dart
+msgid "Start listening"
+msgstr "Mulai mendengarkan"
+
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 msgid "Account"
 msgstr "Akun"
@@ -100,11 +185,6 @@ msgid "Code from another device"
 msgstr ""
 
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
-#: ../lib/src/user_panel.dart
-msgid "Close"
-msgstr "Tutup"
-
-#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 msgid "Add device"
 msgstr ""
 
@@ -144,12 +224,6 @@ msgstr ""
 #: ../lib/src/user_panel.dart
 msgid "Try again"
 msgstr "Coba lagi"
-
-#: ../lib/src/account/link_dialog.dart
-#: ../lib/src/server_settings_section.dart
-#: ../lib/src/user_panel.dart
-msgid "Cancel"
-msgstr "Batal"
 
 #: ../lib/src/atomic_spinner.dart
 #: ../lib/src/user_panel.dart

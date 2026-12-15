@@ -59,7 +59,7 @@
       "minimumSystemVersion": "",
       "exceptionDomain": "",
       "signingIdentity": "Developer ID Application: Argu B.V. (Q9WPWRTU7G)",
-      "entitlements": null
+      "entitlements": "Entitlements.plist"
     },
     "windows": {
       "certificateThumbprint": null,

@@ -12,6 +12,34 @@
 > ending; attendance events; and choosing among several simultaneous live
 > meetings in the banner.
 
+## Listening and drafting minutes (December 2026)
+
+- [x] Let an editor start listening on a prepared or live meeting after
+  confirming everyone agrees. Listening alone leaves follow mode and the
+  meeting lifecycle unchanged.
+- [x] Use microphone only for a phone on the table. The Flutter Notes view
+  opens a foreground recorder. On desktop browsers, optionally include the
+  audio track from a shared tab, window or screen. Audio availability depends
+  on the browser and OS. The video track stays disabled. On macOS 15 and
+  later, use the system application picker and ScreenCaptureKit audio outputs.
+  The selected app may play several tabs. The Flutter recorder keeps the
+  phone awake while listening in the foreground.
+- [x] Transcribe each input separately through the existing voice service.
+  Send short mono WAV segments on pauses or after 20 seconds. Bound the queue
+  in memory and release the devices when capture ends. The meeting stores
+  text, time and input source. A source may include several speakers.
+- [x] Reuse the compact log entry format in the meeting's Loro document.
+  Meeting readers see the transcript. Its entries stay out of chat, unread
+  counts and editor undo. Editing rights follow the meeting document.
+- [x] Generate a draft from the transcript and current notes on request.
+  Let the editor revise or discard it before appending it to the latest
+  version of the notes.
+
+The existing LiveKit call and recording paths remain independent. External
+calls and in-person conversations need no bot or LiveKit room. Hosted speech
+uses Whisper via OpenRouter and Atomic credits. An OpenRouter key uses the
+configured transcription model.
+
 ## Agenda, notes, and minutes build plan
 
 ### Decided model
@@ -20,6 +48,7 @@
 Meeting (isA: Meeting only)
 ├── name
 ├── documentContent       Agenda → Notes → Minutes
+├── entries               optional transcript log in the meeting Loro document
 ├── meetingStartedAt      absent while preparing
 ├── meetingEndedAt        absent until ended
 ├── meetingLeader         persisted agent reference

@@ -5,6 +5,36 @@
 /// without an entry stays English.
 const Map<String, Map<String, String>> kTranslations = {
   'nl': {
+    'Sign in or add an OpenRouter key in AI settings.':
+        'Log in of voeg een OpenRouter-sleutel toe in de AI-instellingen.',
+    'Could not reach your account.': 'Je account is niet bereikbaar.',
+    'Could not save the transcript.':
+        'Het opslaan van het transcript is mislukt.',
+    'Could not draft minutes. Check your AI settings and try again.':
+        'Kon geen notulen opstellen. Controleer je AI-instellingen en probeer het opnieuw.',
+    'Draft minutes': 'Notulen opstellen',
+    'Microphone only': 'Alleen microfoon',
+    'Finishing transcript…': 'Transcript afronden…',
+    'Send the transcript and meeting notes to your AI model using your OpenRouter key?':
+        'Wil je het transcript en de vergadernotities met je OpenRouter-sleutel naar je AI-model sturen?',
+    'Send the transcript and meeting notes to your AI model using Atomic credits?':
+        'Wil je het transcript en de vergadernotities met je Atomic-tegoed naar je AI-model sturen?',
+    'Audio goes to OpenRouter for transcription using your key.':
+        'De audio gaat met je eigen sleutel naar OpenRouter voor transcriptie.',
+    'Audio goes to Whisper via OpenRouter using Atomic credits.':
+        'De audio gaat via OpenRouter naar Whisper voor transcriptie. Dit kost Atomic-tegoed.',
+    'Atomic saves only the transcript. Everyone who can read this meeting can see it.':
+        'Atomic bewaart alleen het transcript. Iedereen die deze vergadering kan lezen, kan ook het transcript zien.',
+    'Everyone has agreed to recording and transcription.':
+        'Iedereen heeft ingestemd met de opname en transcriptie.',
+    'Keep this screen open and awake.':
+        'Laat dit scherm open en zorg dat het aan blijft.',
+    'Close': 'Sluiten',
+    'Discard pending audio': 'Onverwerkte audio verwijderen',
+    'Cancel': 'Annuleren',
+    'Stop listening': 'Stoppen met luisteren',
+    'Turn on AI and continue': 'AI inschakelen en doorgaan',
+    'Start listening': 'Start met luisteren',
     'Account': 'Account',
     'You are signed out.': 'Je bent uitgelogd.',
     'Could not open the browser.': 'Kon de browser niet openen.',
@@ -37,7 +67,6 @@ const Map<String, Map<String, String>> kTranslations = {
         'Typ deze code op je andere apparaat, of scan hem, om zonder server te synchroniseren.',
     'Copy code': 'Code kopiëren',
     'Code from another device': 'Code van een ander apparaat',
-    'Close': 'Sluiten',
     'Add device': 'Apparaat toevoegen',
     'That code expired. Start again.': 'Deze code is verlopen. Begin opnieuw.',
     'Too many attempts. Wait a minute, then try again.':
@@ -50,7 +79,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Waiting for approval…': 'Wachten op goedkeuring…',
     'Open in your browser': 'Open in je browser',
     'Try again': 'Opnieuw proberen',
-    'Cancel': 'Annuleren',
     'Loading': 'Laden',
     'Show less': 'Minder tonen',
     'Show more': 'Meer tonen',
@@ -194,14 +222,42 @@ const Map<String, Map<String, String>> kTranslations = {
     'User': 'Gebruiker',
   },
   'de': {
+    'Sign in or add an OpenRouter key in AI settings.':
+        'Melde dich an oder füge in den KI-Einstellungen einen OpenRouter-Schlüssel hinzu.',
+    'Could not reach your account.': 'Dein Konto ist nicht erreichbar.',
+    'Could not save the transcript.':
+        'Das Transkript konnte nicht gespeichert werden.',
+    'Could not draft minutes. Check your AI settings and try again.':
+        'Das Protokoll konnte nicht erstellt werden. Prüfe deine KI-Einstellungen und versuche es erneut.',
+    'Draft minutes': 'Protokoll entwerfen',
+    'Microphone only': 'Nur Mikrofon',
+    'Finishing transcript…': 'Transkript wird fertiggestellt …',
+    'Send the transcript and meeting notes to your AI model using your OpenRouter key?':
+        'Das Transkript und die Besprechungsnotizen mit deinem OpenRouter-Schlüssel an dein KI-Modell senden?',
+    'Send the transcript and meeting notes to your AI model using Atomic credits?':
+        'Das Transkript und die Besprechungsnotizen mit Atomic-Credits an dein KI-Modell senden?',
+    'Audio goes to OpenRouter for transcription using your key.':
+        'Die Audiodaten werden mit deinem Schlüssel zur Transkription an OpenRouter gesendet.',
+    'Audio goes to Whisper via OpenRouter using Atomic credits.':
+        'Die Audiodaten werden über OpenRouter an Whisper gesendet. Dafür werden Atomic-Credits verwendet.',
+    'Atomic saves only the transcript. Everyone who can read this meeting can see it.':
+        'Atomic speichert nur das Transkript. Alle, die diese Besprechung lesen können, sehen auch das Transkript.',
+    'Everyone has agreed to recording and transcription.':
+        'Alle haben der Aufnahme und Transkription zugestimmt.',
+    'Keep this screen open and awake.':
+        'Lass diese Ansicht geöffnet und den Bildschirm eingeschaltet.',
+    'Close': 'Schließen',
+    'Discard pending audio': 'Ausstehende Audiodaten verwerfen',
+    'Cancel': 'Abbrechen',
+    'Stop listening': 'Zuhören beenden',
+    'Turn on AI and continue': 'KI aktivieren und fortfahren',
+    'Start listening': 'Zuhören starten',
     'Account': 'Konto',
     'and': 'und',
     'Invitation accepted.': 'Einladung angenommen.',
     'Add a device': 'Gerät hinzufügen',
     'Copy code': 'Code kopieren',
-    'Close': 'Schließen',
     'Try again': 'Erneut versuchen',
-    'Cancel': 'Abbrechen',
     'Loading': 'Wird geladen',
     'Show less': 'Weniger anzeigen',
     'Copied': 'Kopiert',
@@ -239,14 +295,42 @@ const Map<String, Map<String, String>> kTranslations = {
     'User': 'Benutzer',
   },
   'fr': {
+    'Sign in or add an OpenRouter key in AI settings.':
+        'Connectez-vous ou ajoutez une clé OpenRouter dans les paramètres d’IA.',
+    'Could not reach your account.': 'Impossible d’accéder à votre compte.',
+    'Could not save the transcript.':
+        'Impossible d’enregistrer la transcription.',
+    'Could not draft minutes. Check your AI settings and try again.':
+        'Impossible de rédiger le compte rendu. Vérifiez vos paramètres d’IA et réessayez.',
+    'Draft minutes': 'Rédiger le compte rendu',
+    'Microphone only': 'Microphone seul',
+    'Finishing transcript…': 'Finalisation de la transcription…',
+    'Send the transcript and meeting notes to your AI model using your OpenRouter key?':
+        'Envoyer la transcription et les notes de réunion à votre modèle d’IA avec votre clé OpenRouter ?',
+    'Send the transcript and meeting notes to your AI model using Atomic credits?':
+        'Envoyer la transcription et les notes de réunion à votre modèle d’IA en utilisant vos crédits Atomic ?',
+    'Audio goes to OpenRouter for transcription using your key.':
+        'L’audio est envoyé à OpenRouter pour transcription avec votre clé.',
+    'Audio goes to Whisper via OpenRouter using Atomic credits.':
+        'L’audio est envoyé à Whisper via OpenRouter. La transcription utilise des crédits Atomic.',
+    'Atomic saves only the transcript. Everyone who can read this meeting can see it.':
+        'Atomic conserve uniquement la transcription. Toute personne ayant accès en lecture à cette réunion peut la consulter.',
+    'Everyone has agreed to recording and transcription.':
+        'Tout le monde a donné son accord pour l’enregistrement et la transcription.',
+    'Keep this screen open and awake.':
+        'Gardez cet écran ouvert et empêchez sa mise en veille.',
+    'Close': 'Fermer',
+    'Discard pending audio': 'Supprimer l’audio en attente',
+    'Cancel': 'Annuler',
+    'Stop listening': 'Arrêter l’écoute',
+    'Turn on AI and continue': 'Activer l’IA et continuer',
+    'Start listening': 'Démarrer l’écoute',
     'Account': 'Compte',
     'and': 'et',
     'Invitation accepted.': 'Invitation acceptée.',
     'Add a device': 'Ajouter un appareil',
     'Copy code': 'Copier le code',
-    'Close': 'Fermer',
     'Try again': 'Réessayer',
-    'Cancel': 'Annuler',
     'Loading': 'Chargement',
     'Show less': 'Afficher moins',
     'Copied': 'Copié',
@@ -284,14 +368,42 @@ const Map<String, Map<String, String>> kTranslations = {
     'User': 'Utilisateur',
   },
   'es': {
+    'Sign in or add an OpenRouter key in AI settings.':
+        'Inicia sesión o añade una clave de OpenRouter en los ajustes de IA.',
+    'Could not reach your account.': 'No se ha podido acceder a tu cuenta.',
+    'Could not save the transcript.':
+        'No se ha podido guardar la transcripción.',
+    'Could not draft minutes. Check your AI settings and try again.':
+        'No se ha podido redactar el acta. Revisa los ajustes de IA y vuelve a intentarlo.',
+    'Draft minutes': 'Redactar acta',
+    'Microphone only': 'Solo micrófono',
+    'Finishing transcript…': 'Finalizando la transcripción…',
+    'Send the transcript and meeting notes to your AI model using your OpenRouter key?':
+        '¿Enviar la transcripción y las notas de la reunión a tu modelo de IA con tu clave de OpenRouter?',
+    'Send the transcript and meeting notes to your AI model using Atomic credits?':
+        '¿Enviar la transcripción y las notas de la reunión a tu modelo de IA con créditos de Atomic?',
+    'Audio goes to OpenRouter for transcription using your key.':
+        'El audio se envía a OpenRouter para transcribirlo con tu clave.',
+    'Audio goes to Whisper via OpenRouter using Atomic credits.':
+        'El audio se envía a Whisper a través de OpenRouter y se usan créditos de Atomic.',
+    'Atomic saves only the transcript. Everyone who can read this meeting can see it.':
+        'Atomic solo guarda la transcripción. Quienes tengan permiso de lectura en esta reunión podrán verla.',
+    'Everyone has agreed to recording and transcription.':
+        'Todos los participantes han aceptado la grabación y la transcripción.',
+    'Keep this screen open and awake.':
+        'Mantén esta pantalla abierta y evita que se apague.',
+    'Close': 'Cerrar',
+    'Discard pending audio': 'Descartar audio pendiente',
+    'Cancel': 'Cancelar',
+    'Stop listening': 'Dejar de escuchar',
+    'Turn on AI and continue': 'Activar la IA y continuar',
+    'Start listening': 'Empezar a escuchar',
     'Account': 'Cuenta',
     'and': 'y',
     'Invitation accepted.': 'Invitación aceptada.',
     'Add a device': 'Añadir un dispositivo',
     'Copy code': 'Copiar código',
-    'Close': 'Cerrar',
     'Try again': 'Volver a intentarlo',
-    'Cancel': 'Cancelar',
     'Loading': 'Cargando',
     'Show less': 'Mostrar menos',
     'Copied': 'Copiado',
@@ -329,14 +441,41 @@ const Map<String, Map<String, String>> kTranslations = {
     'User': 'Usuario',
   },
   'id': {
+    'Sign in or add an OpenRouter key in AI settings.':
+        'Masuk atau tambahkan kunci OpenRouter di pengaturan AI.',
+    'Could not reach your account.': 'Tidak dapat mengakses akun Anda.',
+    'Could not save the transcript.': 'Tidak dapat menyimpan transkrip.',
+    'Could not draft minutes. Check your AI settings and try again.':
+        'Tidak dapat membuat draf notulen. Periksa pengaturan AI Anda dan coba lagi.',
+    'Draft minutes': 'Buat draf notulen',
+    'Microphone only': 'Hanya mikrofon',
+    'Finishing transcript…': 'Menyelesaikan transkrip…',
+    'Send the transcript and meeting notes to your AI model using your OpenRouter key?':
+        'Kirim transkrip dan catatan rapat ke model AI Anda menggunakan kunci OpenRouter Anda?',
+    'Send the transcript and meeting notes to your AI model using Atomic credits?':
+        'Kirim transkrip dan catatan rapat ke model AI Anda menggunakan kredit Atomic?',
+    'Audio goes to OpenRouter for transcription using your key.':
+        'Audio dikirim ke OpenRouter untuk ditranskripsikan menggunakan kunci Anda.',
+    'Audio goes to Whisper via OpenRouter using Atomic credits.':
+        'Audio dikirim ke Whisper melalui OpenRouter menggunakan kredit Atomic.',
+    'Atomic saves only the transcript. Everyone who can read this meeting can see it.':
+        'Atomic hanya menyimpan transkrip. Semua orang yang dapat membaca rapat ini dapat melihat transkripnya.',
+    'Everyone has agreed to recording and transcription.':
+        'Semua peserta telah menyetujui perekaman dan transkripsi.',
+    'Keep this screen open and awake.':
+        'Biarkan layar ini terbuka dan tetap aktif.',
+    'Close': 'Tutup',
+    'Discard pending audio': 'Buang audio yang belum diproses',
+    'Cancel': 'Batal',
+    'Stop listening': 'Berhenti mendengarkan',
+    'Turn on AI and continue': 'Aktifkan AI dan lanjutkan',
+    'Start listening': 'Mulai mendengarkan',
     'Account': 'Akun',
     'and': 'dan',
     'Invitation accepted.': 'Undangan diterima.',
     'Add a device': 'Tambahkan perangkat',
     'Copy code': 'Salin kode',
-    'Close': 'Tutup',
     'Try again': 'Coba lagi',
-    'Cancel': 'Batal',
     'Loading': 'Memuat',
     'Show less': 'Tampilkan lebih sedikit',
     'Copied': 'Disalin',

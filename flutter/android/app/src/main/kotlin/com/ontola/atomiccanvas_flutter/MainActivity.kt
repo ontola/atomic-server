@@ -8,6 +8,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.wifi.WifiManager
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.core.view.WindowCompat
 import android.os.Build
 import io.flutter.embedding.android.FlutterActivity
@@ -24,6 +25,7 @@ class MainActivity: FlutterActivity() {
     private var networkChannel: MethodChannel? = null
     private var multicastLock: WifiManager.MulticastLock? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var meetingKeepsScreenOn = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -49,6 +51,15 @@ class MainActivity: FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         holdBackTts(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "atomic_chat/meeting")
+            .setMethodCallHandler { call, result ->
+                val enabled = call.arguments as? Boolean
+                if (call.method != "setKeepScreenOn" || enabled == null) {
+                    return@setMethodCallHandler result.notImplemented()
+                }
+                keepMeetingScreenOn(enabled)
+                result.success(null)
+            }
         networkChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, NETWORK_CHANNEL)
         dartListening = false
         channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
@@ -122,7 +133,20 @@ class MainActivity: FlutterActivity() {
         }
     }
 
+    // Leave the flag alone when it was already set before the meeting.
+    private fun keepMeetingScreenOn(enabled: Boolean) {
+        val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        if (enabled && (window.attributes.flags and flag) == 0) {
+            window.addFlags(flag)
+            meetingKeepsScreenOn = true
+        } else if (!enabled && meetingKeepsScreenOn) {
+            window.clearFlags(flag)
+            meetingKeepsScreenOn = false
+        }
+    }
+
     override fun onStop() {
+        keepMeetingScreenOn(false)
         try { multicastLock?.release() } catch (_: Exception) {}
         multicastLock = null
         networkCallback?.let {
