@@ -5,6 +5,9 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 ## UNRELEASED
 
 - Custom views can read the integration proxy's public API document for a service with `store.proxy.document({ platform })`, so a view can describe a service without a connection.
+
+## [v0.41.5] - 2026-12-15
+
 - A menu opened from another menu, such as Switch drive from More or search, stays open instead of closing at once. Resources opened by their own address count as recent items too, so search offers the last page of a query you paged through.
 - Cloud Vault: when another tab signs in as a different account while a backup pass is pulling, the pass stops quietly instead of warning "pull failed".
 - Local database reads no longer report an unresponsive worker while earlier queued writes are still completing; stalled reads retain their ten-second watchdog.
@@ -32,8 +35,6 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - Escape cancels a breadcrumb rename. Narrow desktop windows keep Back and Forward. Switch drive works in all languages and the drive switcher, settings and search group alternate addresses for the same drive.
 - Drive settings accept copied Atomic links, flag invalid addresses and keep saving or forgetting a drive separate from opening it. The private drive keeps its name in the breadcrumb. The narrow sidebar closes when opening drive settings.
 - Sidebar links, folder toggles and keyboard drag handles work independently. Escape restores expanded folders after a cancelled move. Opening the current resource dismisses its preview without repeating navigation.
-
-## [v0.41.5] - 2026-12-14
 
 - Property names in the row dialog and on a resource page are muted links to the property, without the extra open-in-new-tab icon after each name.
 - Right-click on a Kanban card opens the resource menu again. The board on the web is now a sandboxed catalog view, which had no way to ask for the menu; collection views get `collection.openMenu(subject, at)`, and a right-click on a row marked `data-atomic-subject` opens it.
