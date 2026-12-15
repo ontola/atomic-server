@@ -22,6 +22,7 @@ interface Options {
   openRouterApiKey?: string;
   transcriptionModel: string;
   update: (status: ListeningStatus) => void;
+  onRecordingChange: (recording: boolean) => void;
 }
 
 // Serialise metered requests. If the provider falls behind, stop the devices
@@ -69,6 +70,7 @@ export class MeetingListener {
       });
       if (signal.aborted) return;
       this.since = Date.now();
+      this.options.onRecordingChange(true);
       update({ phase: 'listening', since: this.since });
     } catch (error) {
       if (signal.aborted) return;
@@ -97,8 +99,17 @@ export class MeetingListener {
 
   public cancel() {
     this.controller.abort();
+    this.markStopped();
     this.queue = [];
     this.options.update({ phase: 'idle' });
+  }
+
+  // A device stop, page teardown and a pending transcription retry can
+  // overlap. Only the first stop of an open capture belongs in the log.
+  private markStopped() {
+    if (this.stopping) return;
+    this.stopping = true;
+    if (this.capture) this.options.onRecordingChange(false);
   }
 
   // Stop input immediately. Capture flushes both trailing utterances before
@@ -106,7 +117,7 @@ export class MeetingListener {
   public async stop(message?: string) {
     if (this.stopping) return;
     if (!this.capture) return this.cancel();
-    this.stopping = true;
+    this.markStopped();
     this.message = message;
     this.options.update({ phase: 'finishing' });
     await this.capture.stop();

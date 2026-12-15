@@ -18,6 +18,7 @@ import {
   type PresenceItem,
   type Store,
 } from '@tomic/react';
+import toast from 'react-hot-toast';
 import { useNavigateWithTransition } from '../../hooks/useNavigateWithTransition';
 import { constructOpenURL } from '../../helpers/navigation';
 import { useLocalStorage } from '../../hooks/useLocalStorage';
@@ -63,6 +64,11 @@ interface FollowContextValue {
   createMeeting: (name?: string) => Promise<string>;
   /** Start a prepared Meeting, or create one for quick-start. */
   startMeeting: (name?: string, subject?: string) => Promise<string>;
+  /** Bind one capture session to its meeting, including stops from the panel. */
+  recordingEvents: (
+    subject: string,
+    stop: () => void,
+  ) => (active: boolean) => void;
   /** Stop leading: de-lists the meeting (the resource remains as
    *  minutes). */
   endMeeting: () => Promise<void>;
@@ -82,6 +88,7 @@ const FollowContext = createContext<FollowContextValue>({
   activeMeeting: undefined,
   createMeeting: async () => '',
   startMeeting: async () => '',
+  recordingEvents: () => () => undefined,
   endMeeting: async () => undefined,
 } satisfies FollowContextValue);
 
@@ -274,6 +281,8 @@ export function FollowProvider({
   const trailedRef = useRef<Set<string>>(new Set());
   const trailMeetingRef = useRef<string>(undefined);
   const meetingNarrationRef = useRef<Promise<void>>(Promise.resolve());
+  const recordingLog = useRef(Promise.resolve());
+  const recorder = useRef<{ subject: string; stop: () => void }>(undefined);
 
   // Restore the meeting we're leading on this drive from sessionStorage: it
   // survives a page refresh (so a refreshed leader keeps their meeting going)
@@ -419,7 +428,11 @@ export function FollowProvider({
   );
 
   const startMeeting = useCallback(
-    async (name?: string, preparedSubject?: string): Promise<string> => {
+    async (
+      name?: string,
+      preparedSubject?: string,
+      fromRecording = false,
+    ): Promise<string> => {
       if (!drive || !agentSubject) {
         throw new Error('Cannot start a meeting without a drive and agent.');
       }
@@ -429,6 +442,14 @@ export function FollowProvider({
       const startedAt = meeting.get(dataBrowser.properties.meetingStartedAt) as
         | number
         | undefined;
+
+      // Recording in an existing meeting must leave its leader and presence
+      // alone. Re-check here because the permission prompt can stay open.
+      if (fromRecording) {
+        if (meeting.get(dataBrowser.properties.meetingEndedAt))
+          throw new Error('The meeting has ended.');
+        if (startedAt) return subject;
+      }
 
       if (!startedAt) {
         await meeting.set(
@@ -468,7 +489,8 @@ export function FollowProvider({
         sessionStorage.setItem(meetingStorageKey(drive), subject);
       }
 
-      navigate(constructOpenURL(subject));
+      // Navigating away tears down the recorder, including in an embedded page.
+      if (!fromRecording) navigate(constructOpenURL(subject));
 
       // Chat narration is useful history, but it must not block the visible
       // start transition or make the top-bar button appear unresponsive.
@@ -492,10 +514,57 @@ export function FollowProvider({
     [agentSubject, createMeeting, drive, embedded, navigate, store],
   );
 
+  // The recorder can stop before the meeting's first save finishes. Queue
+  // both edges independently of speech delivery and keep the queue alive
+  // when the editor unmounts. Retrying transcription never replays events.
+  const recordingEvents = useCallback(
+    (subject: string, stop: () => void) => {
+      const session = { subject, stop };
+      let loggedStart = false;
+
+      return (active: boolean) => {
+        if (active) recorder.current = session;
+        else if (recorder.current === session) recorder.current = undefined;
+
+        recordingLog.current = recordingLog.current
+          .then(async () => {
+            if (store.getAgent()?.subject !== agentSubject) return;
+            if (active) {
+              await startMeeting(undefined, subject, true);
+              await meetingNarrationRef.current;
+            } else if (!loggedStart) return;
+
+            if (store.getAgent()?.subject !== agentSubject) return;
+            await sendChatMessage(store, {
+              parent: subject,
+              text: active
+                ? /* @wc-ignore */ 'Started recording.'
+                : /* @wc-ignore */ 'Stopped recording.',
+              extraClasses: [dataBrowser.classes.followEvent],
+            });
+            loggedStart = active;
+          })
+          .catch(() => {
+            if (active && recorder.current === session) stop();
+            toast.error(
+              active
+                ? 'Could not start the meeting or log the recording. Listening stopped.'
+                : 'Could not log that recording stopped.',
+            );
+          });
+      };
+    },
+    [agentSubject, startMeeting, store],
+  );
+
   const endMeeting = useCallback(async (): Promise<void> => {
     if (!activeMeeting) return;
 
     const endingMeeting = activeMeeting;
+    // Both End buttons come through here. Stopping synchronously queues the
+    // last marker, even when the recorder still has audio to transcribe.
+    if (recorder.current?.subject === endingMeeting) recorder.current.stop();
+    await recordingLog.current;
     const meeting = await store.getResource(endingMeeting);
     const endedAt = meeting.get(dataBrowser.properties.meetingEndedAt) as
       | number
@@ -566,6 +635,7 @@ export function FollowProvider({
       activeMeeting,
       createMeeting,
       startMeeting,
+      recordingEvents,
       endMeeting,
     }),
     [
@@ -582,6 +652,7 @@ export function FollowProvider({
       activeMeeting,
       createMeeting,
       startMeeting,
+      recordingEvents,
       endMeeting,
     ],
   );

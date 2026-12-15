@@ -1245,7 +1245,7 @@ class _ResourceViewState extends State<ResourceView>
       WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
 
   /// The native meeting's Notes view asks for an explicit, single-use
-  /// recording or draft. Only the resulting text goes back to the page.
+  /// recording or draft. Send microphone state and text to the page.
   Future<void> _answerMeeting(int id, Object? args,
       {required bool draft}) async {
     final page = _page;
@@ -1274,6 +1274,12 @@ class _ResourceViewState extends State<ResourceView>
             closed: closed.future,
             transcript: draft ? args[1] as String : null,
             notes: draft ? args[2] as String : '',
+            onRecordingChange: (active) async {
+              if (!mounted || closed.isCompleted) return;
+              await page.runJavaScript(
+                  'window.atomicEmbed?.meetingRecordingChanged?.('
+                  '${jsonEncode(subject)},$active)');
+            },
             onLine: (text, at) async {
               if (!mounted || closed.isCompleted) return;
               await page

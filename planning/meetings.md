@@ -17,8 +17,11 @@
 - [x] On the first start in each app or browser profile, ask the editor to
   acknowledge responsibility for getting permission to record and transcribe
   each meeting. Remember the acknowledgment locally. Every session still
-  needs an explicit start. Listening leaves follow mode and the meeting
-  lifecycle unchanged.
+  needs an explicit start.
+- [x] Start a prepared meeting once capture succeeds. Preserve the current
+  leader of a live meeting. Post the recording start and stop to its chat
+  as follow events, including for a silent recording. Stopping leaves the
+  meeting live. Ending the meeting stops the local recorder first.
 - [x] Use microphone only for a phone on the table. The Flutter Notes view
   opens a foreground recorder. On desktop browsers, optionally include the
   audio track from a shared tab, window or screen. Audio availability depends

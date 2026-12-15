@@ -28,6 +28,7 @@ async function setup(
   const stop = vi.fn(async () => {});
   const save = vi.fn(async () => {});
   const update = vi.fn<(status: ListeningStatus) => void>();
+  const onRecordingChange = vi.fn<(recording: boolean) => void>();
   const request = vi.mocked(voiceRequest);
   request.mockImplementation(async (_, data) => Response.json({ text: data }));
   vi.mocked(startMeetingCapture).mockResolvedValue({ stop });
@@ -38,9 +39,11 @@ async function setup(
     openRouterApiKey,
     transcriptionModel: 'test-model',
     update,
+    onRecordingChange,
   });
   await listener.start();
-  const { onChunk, signal } = vi.mocked(startMeetingCapture).mock.calls[0][0];
+  const { onChunk, onEnded, signal } =
+    vi.mocked(startMeetingCapture).mock.calls[0][0];
   const emit = (
     startMs: number,
     source: 'microphone' | 'shared' = 'microphone',
@@ -57,6 +60,8 @@ async function setup(
     request,
     save,
     update,
+    onRecordingChange,
+    onEnded,
     phase,
     until,
     usage,
@@ -70,9 +75,36 @@ it.each(['mic', 'shared', 'system'] as const)(
     expect(startMeetingCapture).toHaveBeenCalledWith(
       expect.objectContaining({ mode }),
     );
+    expect(s.onRecordingChange.mock.calls).toEqual([[true]]);
     await s.listener.stop();
+    expect(s.onRecordingChange.mock.calls).toEqual([[true], [false]]);
   },
 );
+
+it.each(['AbortError', 'NotAllowedError'])(
+  'does not announce a recording when capture fails with %s',
+  async name => {
+    vi.mocked(startMeetingCapture).mockRejectedValueOnce(
+      new DOMException('No capture', name),
+    );
+    const s = await setup();
+    expect(s.phase()).toBe('idle');
+    s.listener.cancel();
+    expect(s.onRecordingChange).not.toHaveBeenCalled();
+  },
+);
+
+it('announces one stop if the device disconnects and the page closes during shutdown', async () => {
+  const s = await setup();
+  const closed = Promise.withResolvers<void>();
+  s.stop.mockReturnValueOnce(closed.promise);
+  s.onEnded(new Error('Device disconnected'));
+  expect(s.onRecordingChange.mock.calls).toEqual([[true], [false]]);
+  s.listener.cancel();
+  closed.resolve();
+  await s.listener.stop();
+  expect(s.onRecordingChange.mock.calls).toEqual([[true], [false]]);
+});
 
 it('serializes personal-key requests and drains the shared audio tail on stop', async () => {
   const s = await setup('my-key');
@@ -82,6 +114,7 @@ it('serializes personal-key requests and drains the shared audio tail on stop', 
   s.emit(10);
   const stopped = s.listener.stop();
   expect(s.phase()).toBe('finishing');
+  expect(s.onRecordingChange.mock.calls).toEqual([[true], [false]]);
   expect(s.request).toHaveBeenCalledOnce();
   expect(s.request).toHaveBeenCalledWith(
     'transcribe',
@@ -131,6 +164,7 @@ it.each(['in flight', 'flushed on stop'])(
       ['42', undefined],
     ]);
     expect(s.usage).toHaveBeenCalledOnce();
+    expect(s.onRecordingChange.mock.calls).toEqual([[true], [false]]);
   },
 );
 
@@ -159,6 +193,7 @@ it('aborts capture and transcription and ignores late replies and queued audio',
   s.emit(2);
   s.listener.cancel();
   expect(s.signal.aborted).toBe(true);
+  expect(s.onRecordingChange.mock.calls).toEqual([[true], [false]]);
   expect(s.request.mock.calls[0][2].aborted).toBe(true);
   reply.resolve(Response.json({ text: 'late' }));
   await new Promise(resolve => setTimeout(resolve, 0));

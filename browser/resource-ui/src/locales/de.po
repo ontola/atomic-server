@@ -14948,3 +14948,11 @@ msgstr "Du kannst beim Zuhören die App wechseln. Auch andere Anrufe und Benachr
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 msgid "Choose app"
 msgstr "App auswählen"
+
+#: ../data-browser/src/components/Presence/FollowContext.tsx
+msgid "Could not start the meeting or log the recording. Listening stopped."
+msgstr "Die Besprechung konnte nicht gestartet oder die Aufnahme nicht protokolliert werden. Das Zuhören wurde beendet."
+
+#: ../data-browser/src/components/Presence/FollowContext.tsx
+msgid "Could not log that recording stopped."
+msgstr "Das Ende der Aufnahme konnte nicht protokolliert werden."

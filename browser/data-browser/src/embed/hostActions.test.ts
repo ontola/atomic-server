@@ -3,6 +3,7 @@ import {
   askAssistant,
   draftMinutesOnHost,
   listenOnHost,
+  meetingRecordingChanged,
   meetingTranscript,
   driveUsageOnHost,
   hasActionsHost,
@@ -259,18 +260,66 @@ it('accepts native speech only for the open meeting and active request', async (
   setActionsHost({ call });
   const controller = new AbortController();
   const onLine = vi.fn();
-  const listening = listenOnHost('meeting', controller.signal, onLine);
+  const changed = vi.fn();
+  const listening = listenOnHost('meeting', controller.signal, onLine, changed);
   expect(call).toHaveBeenCalledWith('listenToMeeting', ['meeting']);
+  meetingRecordingChanged('other', true);
+  expect(changed).not.toHaveBeenCalled();
+  meetingRecordingChanged('meeting', true);
   meetingTranscript('other', 'wrong', 1);
   meetingTranscript('meeting', '   ', 2);
   meetingTranscript('meeting', ' speech ', 3);
   controller.abort();
   expect(call).toHaveBeenCalledWith('stopMeetingRecording', ['meeting']);
+  expect(changed.mock.calls).toEqual([[true], [false]]);
+  meetingRecordingChanged('meeting', true);
   meetingTranscript('meeting', 'cancelled', 4);
   done.resolve(true);
   await listening;
+  meetingRecordingChanged('meeting', true);
+  expect(changed.mock.calls).toEqual([[true], [false]]);
   meetingTranscript('meeting', 'late', 5);
   expect(onLine.mock.calls).toEqual([['speech', 3]]);
+});
+
+it('reports one native start and stop even when the last words arrive later', async () => {
+  const done = Promise.withResolvers<boolean>();
+  setActionsHost({ call: vi.fn(() => done.promise) });
+  const changed = vi.fn();
+  const onLine = vi.fn();
+  const listening = listenOnHost(
+    'meeting',
+    new AbortController().signal,
+    onLine,
+    changed,
+  );
+  meetingRecordingChanged('meeting', false);
+  meetingRecordingChanged('meeting', true);
+  meetingRecordingChanged('meeting', true);
+  meetingRecordingChanged('other', false);
+  expect(changed.mock.calls).toEqual([[true]]);
+  meetingRecordingChanged('meeting', false);
+  expect(changed.mock.calls).toEqual([[true], [false]]);
+  meetingRecordingChanged('meeting', false);
+  meetingRecordingChanged('meeting', true);
+  meetingTranscript('meeting', 'last words', 4);
+  done.resolve(true);
+  await listening;
+  expect(onLine.mock.calls).toEqual([['last words', 4]]);
+  expect(changed.mock.calls).toEqual([[true], [false]]);
+});
+
+it('reports a stop on sheet dismissal only when capture actually started', async () => {
+  const changed = vi.fn();
+  setActionsHost({ call: vi.fn().mockResolvedValue(false) });
+  const open = () =>
+    listenOnHost('meeting', new AbortController().signal, vi.fn(), changed);
+  await open();
+  expect(changed).not.toHaveBeenCalled();
+  const listening = open();
+  meetingRecordingChanged('meeting', true);
+  await listening;
+  expect(changed.mock.calls).toEqual([[true], [false]]);
 });
 
 it('hands the transcript and notes to the native provider only on request', async () => {

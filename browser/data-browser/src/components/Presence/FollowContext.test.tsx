@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // @wc-ignore-file
 import React from 'react';
+import { dataBrowser } from '@tomic/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, cleanup, render } from '@testing-library/react';
 import { FollowProvider, useFollow } from './FollowContext';
@@ -8,13 +9,17 @@ import { setHostFollow, setHostMeeting } from '../../embed/presenceBridge';
 
 const state = vi.hoisted(() => ({
   embedded: false,
+  started: false,
+  ended: false,
   presence: [] as Array<Record<string, unknown>>,
   navigate: vi.fn(),
   hostFollow: vi.fn(),
   hostUnfollow: vi.fn(),
   hostMeetingStarted: vi.fn(),
   hostMeetingEnded: vi.fn(),
-  sendChatMessage: vi.fn(async () => undefined),
+  sendChatMessage: vi.fn(
+    async (_store: unknown, _event: { text: string }) => {},
+  ),
   patchLocal: vi.fn(),
   subject: 'did:ad:here' as string | undefined,
 }));
@@ -43,9 +48,23 @@ vi.mock('../../views/ChatRoom/ChatRoomView', () => ({
 vi.mock('@tomic/react', async importOriginal => ({
   ...(await importOriginal<typeof import('@tomic/react')>()),
   useStore: () => ({
+    getAgent: () => ({ subject: 'did:ad:agent:me' }),
     getResource: async () => ({
-      get: () => undefined,
-      set: async () => {},
+      get: (property: string) => {
+        if (
+          property === dataBrowser.properties.meetingStartedAt &&
+          state.started
+        )
+          return 1;
+        if (property === dataBrowser.properties.meetingEndedAt && state.ended)
+          return 2;
+      },
+      set: async (property: string) => {
+        if (property === dataBrowser.properties.meetingStartedAt)
+          state.started = true;
+        if (property === dataBrowser.properties.meetingEndedAt)
+          state.ended = true;
+      },
       save: async () => {},
       title: 'T',
     }),
@@ -83,6 +102,8 @@ const mount = () =>
   );
 
 beforeEach(() => {
+  state.started = false;
+  state.ended = false;
   state.presence = [
     { sessionId: 's1', agent: leader, resource: 'did:ad:there', updatedAt: 1 },
   ];
@@ -230,4 +251,93 @@ it('on the web: starting a meeting stays in the tab, the app is not told', async
   expect(sessionStorage.getItem('atomic.activeMeeting:did:ad:drive')).toBe(
     'did:ad:meeting',
   );
+});
+
+const markerTexts = () =>
+  state.sendChatMessage.mock.calls.map(([, event]) => event.text);
+
+it('serializes a quick recording behind the meeting start, even without speech', async () => {
+  state.embedded = true;
+  const first = Promise.withResolvers<void>();
+  state.sendChatMessage.mockImplementationOnce(() => first.promise);
+  mount();
+  const subject = 'did:ad:meeting';
+  const record = probe.follow.recordingEvents(subject, vi.fn());
+
+  await act(async () => {
+    record(true);
+    record(false);
+  });
+  expect(markerTexts()).toEqual(['Started the meeting.']);
+  expect(state.hostMeetingStarted).toHaveBeenCalledWith(subject);
+  expect(state.navigate).not.toHaveBeenCalled();
+  await act(async () => first.resolve());
+  expect(markerTexts()).toEqual([
+    'Started the meeting.',
+    'Started recording.',
+    'Stopped recording.',
+  ]);
+  expect(state.ended).toBe(false);
+  expect(probe.follow.activeMeeting).toBe(subject);
+  expect(state.sendChatMessage).toHaveBeenLastCalledWith(expect.anything(), {
+    parent: subject,
+    text: 'Stopped recording.',
+    extraClasses: [dataBrowser.classes.followEvent],
+  });
+});
+
+it('records in a live meeting without taking over leadership or posting a second start', async () => {
+  state.started = true;
+  mount();
+  const record = probe.follow.recordingEvents('did:ad:meeting', vi.fn());
+
+  await act(async () => {
+    record(true);
+    record(false);
+  });
+  expect(markerTexts()).toEqual(['Started recording.', 'Stopped recording.']);
+  expect(probe.follow.activeMeeting).toBeUndefined();
+  expect(state.navigate).not.toHaveBeenCalled();
+});
+
+it('stops the current capture before the meeting ends, including on a second recording', async () => {
+  const subject = 'did:ad:meeting';
+  state.subject = subject;
+  mount();
+  const first = probe.follow.recordingEvents(subject, vi.fn());
+
+  await act(async () => {
+    first(true);
+    first(false);
+  });
+  const stop = vi.fn(() => second(false));
+  const second = probe.follow.recordingEvents(subject, stop);
+
+  await act(async () => {
+    second(true);
+    await probe.follow.endMeeting();
+  });
+  expect(stop).toHaveBeenCalledOnce();
+  expect(markerTexts().filter(text => !text.startsWith('Viewing'))).toEqual([
+    'Started the meeting.',
+    'Started recording.',
+    'Stopped recording.',
+    'Started recording.',
+    'Stopped recording.',
+    'The meeting has ended.',
+  ]);
+  expect(state.ended).toBe(true);
+});
+
+it('does not reopen a meeting that ended while permission was pending', async () => {
+  state.started = true;
+  state.ended = true;
+  mount();
+  const stop = vi.fn(() => record(false));
+  const record = probe.follow.recordingEvents('did:ad:meeting', stop);
+
+  await act(async () => record(true));
+  expect(stop).toHaveBeenCalledOnce();
+  expect(state.sendChatMessage).not.toHaveBeenCalled();
+  expect(probe.follow.activeMeeting).toBeUndefined();
 });

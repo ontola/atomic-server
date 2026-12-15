@@ -14940,3 +14940,11 @@ msgstr "Anda dapat berpindah aplikasi saat mendengarkan. Audio dari panggilan la
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 msgid "Choose app"
 msgstr "Pilih aplikasi"
+
+#: ../data-browser/src/components/Presence/FollowContext.tsx
+msgid "Could not start the meeting or log the recording. Listening stopped."
+msgstr "Rapat tidak dapat dimulai atau perekaman tidak dapat dicatat. Proses mendengarkan dihentikan."
+
+#: ../data-browser/src/components/Presence/FollowContext.tsx
+msgid "Could not log that recording stopped."
+msgstr "Berakhirnya perekaman tidak dapat dicatat."

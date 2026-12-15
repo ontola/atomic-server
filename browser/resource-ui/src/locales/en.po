@@ -14951,3 +14951,11 @@ msgstr "You can switch apps while listening. Audio from other calls and notifica
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 msgid "Choose app"
 msgstr "Choose app"
+
+#: ../data-browser/src/components/Presence/FollowContext.tsx
+msgid "Could not start the meeting or log the recording. Listening stopped."
+msgstr "Could not start the meeting or log the recording. Listening stopped."
+
+#: ../data-browser/src/components/Presence/FollowContext.tsx
+msgid "Could not log that recording stopped."
+msgstr "Could not log that recording stopped."

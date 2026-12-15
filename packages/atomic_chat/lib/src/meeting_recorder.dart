@@ -7,17 +7,19 @@ import 'hosted_ai.dart';
 import 'hosted_voice.dart';
 
 /// One foreground meeting. Keep the mic running while the previous utterance
-/// is transcribed. Only final text and its capture time leave this controller.
+/// is transcribed. Report microphone activity separately from final text.
 class MeetingRecorder {
   MeetingRecorder({
     required this.ai,
     required this.onLine,
+    required this.onRecordingChange,
     required this.onError,
     PcmRecorder? recorder,
   }) : _recorder = recorder ?? PluginPcmRecorder();
 
   final HostedAi ai;
   final void Function(String text, int at) onLine;
+  final void Function(bool recording) onRecordingChange;
   final void Function(String message) onError;
   final PcmRecorder _recorder;
 
@@ -59,6 +61,7 @@ class MeetingRecorder {
           if (_closing == null) _interrupt('The microphone stopped.');
         },
       );
+      onRecordingChange(true);
     } catch (e) {
       if (_closing != null) return;
       await dispose();
@@ -150,6 +153,9 @@ class MeetingRecorder {
     } catch (_) {
       _error ??= 'Could not stop the microphone normally.';
     }
+    // Only a completed start acquired a subscription. Report its stop once,
+    // even when a pending transcript still needs time to arrive.
+    if (_subscription != null) onRecordingChange(false);
     try {
       await _subscription?.cancel();
     } finally {

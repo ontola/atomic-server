@@ -14951,3 +14951,11 @@ msgstr "Je kunt tijdens het luisteren van app wisselen. Ook andere gesprekken en
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 msgid "Choose app"
 msgstr "App kiezen"
+
+#: ../data-browser/src/components/Presence/FollowContext.tsx
+msgid "Could not start the meeting or log the recording. Listening stopped."
+msgstr "De vergadering kon niet worden gestart of de opname kon niet in het logboek worden gezet. Het luisteren is gestopt."
+
+#: ../data-browser/src/components/Presence/FollowContext.tsx
+msgid "Could not log that recording stopped."
+msgstr "Het stoppen van de opname kon niet in het logboek worden gezet."

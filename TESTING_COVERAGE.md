@@ -177,6 +177,12 @@ unexpected shared audio in microphone-only mode.
 Flutter tests in `packages/atomic_chat/test/` cover PCM capture, the recorder
 sheet, remembering the acknowledgment only on start, sleep prevention,
 backgrounding, the Notes bridge and draft generation.
+Recording tests cover starting the meeting after capture succeeds, stopping
+on interruption and leaving transcript lines out of the meeting chat.
+`FollowContext.test.tsx` checks quick stops during startup, repeated
+recordings, the existing leader of a live meeting and a meeting that ended
+while permission was pending. Playwright verifies both log entries after
+reload and the order of the final markers when End stops a silent recording.
 Physical devices, OS audio sharing and live provider quality need manual checks.
 
 `resource-navigation.spec.ts` covers direct entry and return from Edit, Data,

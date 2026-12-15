@@ -16,6 +16,7 @@ class MeetingRecorderSheet extends StatefulWidget {
   final Future<HostedAi?> Function() getAi;
   final Future<void> closed;
   final Future<void> Function(String text, int at) onLine;
+  final Future<void> Function(bool recording) onRecordingChange;
   final String? transcript;
   final String notes;
 
@@ -27,6 +28,7 @@ class MeetingRecorderSheet extends StatefulWidget {
     required this.getAi,
     required this.closed,
     required this.onLine,
+    required this.onRecordingChange,
     required this.transcript,
     required this.notes,
   });
@@ -95,6 +97,16 @@ class _MeetingRecorderSheetState extends State<MeetingRecorderSheet>
     });
   }
 
+  void _deliver(Future<void> Function() send) {
+    _delivered = _delivered.then((_) async {
+      if (!_closed) await send();
+    }).catchError((_) {
+      if (!mounted || _closed) return;
+      _fail(tOf(context)('Could not save the transcript.'));
+      unawaited(_recorder?.dispose());
+    });
+  }
+
   Future<void> _start() async {
     if (_phase != _Phase.ready || !_canStart) return;
     final ai = _ai!;
@@ -127,15 +139,9 @@ class _MeetingRecorderSheetState extends State<MeetingRecorderSheet>
         ai: ai,
         recorder: MeetingRecorderSheet.recorderFactory?.call(),
         onError: _fail,
-        onLine: (text, at) {
-          _delivered = _delivered.then((_) async {
-            if (!_closed) await widget.onLine(text, at);
-          }).catchError((_) {
-            if (!mounted || _closed) return;
-            _fail(tOf(context)('Could not save the transcript.'));
-            unawaited(_recorder?.dispose());
-          });
-        },
+        onLine: (text, at) => _deliver(() => widget.onLine(text, at)),
+        onRecordingChange: (active) =>
+            _deliver(() => widget.onRecordingChange(active)),
       );
       await recorder.start();
       if (_closed || _phase != _Phase.starting) return;

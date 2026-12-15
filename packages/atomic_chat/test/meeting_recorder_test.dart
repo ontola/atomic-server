@@ -46,6 +46,7 @@ void main() {
   late MeetingRecorder session;
   late List<Uint8List> requests;
   late List<(String, int)> lines;
+  late List<bool> recording;
   late List<String> errors;
   late Future<String> Function() transcribe;
 
@@ -53,6 +54,7 @@ void main() {
     mic = _Mic();
     requests = [];
     lines = [];
+    recording = [];
     errors = [];
     transcribe = () async => ' line ${requests.length} ';
     session = MeetingRecorder(
@@ -66,6 +68,7 @@ void main() {
         },
       ),
       recorder: mic,
+      onRecordingChange: recording.add,
       onLine: (text, at) => lines.add((text, at)),
       onError: errors.add,
     );
@@ -79,6 +82,7 @@ void main() {
         () => requests.length == 1 ? first.future : Future.value('two');
     final before = DateTime.now().millisecondsSinceEpoch;
     await session.start();
+    expect(recording, [true]);
     mic.audio.add(_frames(15, silent: true));
     final voice = _frames(8);
     // Platform chunks need not be multiples of our frame size.
@@ -90,10 +94,12 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(mic.disposed, isTrue);
     expect(requests, hasLength(1));
+    expect(recording, [true, false]);
     first.complete('  one  ');
     await drained;
     await session.stop();
     expect(mic.stops, 1);
+    expect(recording, [true, false]);
     expect(lines.map((line) => line.$1), ['one', 'two']);
     expect(lines.first.$2, greaterThanOrEqualTo(before + 15 * 32));
     expect(lines.last.$2 - lines.first.$2, (8 + 25) * 32);
@@ -120,6 +126,7 @@ void main() {
     mic.permission = Future.value(false);
     await expectLater(session.start(), throwsA(isA<VoiceTranscribeError>()));
     expect(mic.opened, isFalse);
+    expect(recording, isEmpty);
     expect(mic.disposed, isTrue);
   });
 
@@ -130,6 +137,7 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     opening.completeError(StateError('Device busy'));
     await expectLater(started, throwsA(isA<VoiceTranscribeError>()));
+    expect(recording, isEmpty);
     expect(mic.disposed, isTrue);
     expect(requests, isEmpty);
   });
@@ -143,6 +151,7 @@ void main() {
     expect(mic.disposed, isTrue);
     expect(lines.single.$1, 'line 1');
     expect(errors.single, contains('microphone stopped'));
+    expect(recording, [true, false]);
   });
 
   test('leaving during the permission prompt prevents a late start', () async {
@@ -164,6 +173,7 @@ void main() {
     final cancelled = session.dispose();
     opening.complete();
     await Future.wait([start, cancelled]);
+    expect(recording, isEmpty);
     expect(mic.stops, 1);
     expect(mic.disposed, isTrue);
     expect(requests, isEmpty);
@@ -176,6 +186,7 @@ void main() {
     mic.audio.add(_frames(625 * 2));
     await session.dispose();
     expect(mic.stops, 1);
+    expect(recording, [true, false]);
     reply.complete('late');
     await Future<void>.delayed(Duration.zero);
     expect(requests, hasLength(1));
@@ -193,6 +204,7 @@ void main() {
     await session.stop();
     expect(requests, hasLength(1));
     expect(errors, ['No credits.']);
+    expect(recording, [true, false]);
   });
 
   test('stops at a bounded backlog and drains serially', () async {

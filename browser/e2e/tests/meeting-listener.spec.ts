@@ -122,6 +122,7 @@ test('listen to both sides, review minutes and keep the transcript out of meetin
   const responsibility = page.getByRole('checkbox', { name: acknowledgment });
   await responsibility.check();
   await button('Cancel').click();
+  await expect(button('Start meeting')).toBeEnabled();
   await button('Listen').click();
   await expect(responsibility).not.toBeChecked();
   await expect(button('Start listening')).toBeDisabled();
@@ -129,6 +130,7 @@ test('listen to both sides, review minutes and keep the transcript out of meetin
   expect(await page.evaluate(() => window.meetingSources.length)).toBe(0);
   await button('Start listening').click();
   await expect(button('Stop listening')).toBeEnabled();
+  await expect(button('End meeting')).toBeEnabled();
   await page.waitForFunction(
     () =>
       window.meetingSources.length === 2 &&
@@ -170,7 +172,7 @@ test('listen to both sides, review minutes and keep the transcript out of meetin
     // The pinned desktop sidebar slides away when the phone layout takes over.
     await expect(async () => {
       const boxes = await Promise.all(
-        ['Listen', 'Transcript', 'Open chat', 'Start meeting'].map(name =>
+        ['Listen', 'Transcript', 'Open chat', 'End meeting'].map(name =>
           button(name).boundingBox(),
         ),
       );
@@ -210,7 +212,12 @@ test('listen to both sides, review minutes and keep the transcript out of meetin
   await expect(page.getByText(shared)).toBeVisible();
   await button('Open chat').click();
   const chat = page.getByTestId('follow-session-panel');
-  await expect(chat.getByText('No messages yet')).toBeVisible();
+  await expect(chat.getByText('Started the meeting.')).toHaveCount(1);
+  await expect(chat.getByText('Started recording.')).toHaveCount(1);
+  await expect(chat.getByText('Stopped recording.')).toHaveCount(1);
+  await expect(chat).not.toContainText(mic);
+  await expect(chat).not.toContainText(shared);
+  await expect(button('End meeting')).toBeEnabled();
 });
 
 test('record an in-person meeting on a phone without requesting screen sharing', async ({
@@ -304,4 +311,56 @@ test('record an in-person meeting on a phone without requesting screen sharing',
   await button('Listen').click();
   await expect(responsibility).not.toBeChecked();
   await expect(button('Start listening')).toBeDisabled();
+});
+
+test('ending a silent recording from the meeting panel closes the log in order', async ({
+  page,
+  browserDiagnostics,
+}) => {
+  browserDiagnostics.expect(
+    'warning',
+    /The ScriptProcessorNode is deprecated/,
+    'The meeting recorder processes PCM in the page under the app script policy.',
+    1,
+    undefined,
+    { optional: true },
+  );
+  await setupAIRouteMocks(page);
+  await enableAIForTesting(page);
+  await before({ page });
+  await page.getByRole('button', { name: 'New Meeting' }).first().click();
+  const button = (name: string) =>
+    page.getByRole('button', { name, exact: true });
+  await expect(button('Listen')).toBeVisible({ timeout: 30_000 });
+  await page.evaluate(() => {
+    window.meetingSources = [];
+
+    navigator.mediaDevices.getUserMedia = async () => {
+      const context = new AudioContext();
+      const { stream } = context.createMediaStreamDestination();
+      window.meetingSources.push({ context, tracks: stream.getTracks() });
+
+      return stream;
+    };
+  });
+
+  await button('Listen').click();
+  await page.getByRole('radio', { name: 'Microphone only' }).check();
+  await page.getByRole('checkbox', { name: acknowledgment }).check();
+  await button('Start listening').click();
+  await expect(button('Stop listening')).toBeVisible();
+  await button('Open chat').click();
+  const chat = page.getByTestId('follow-session-panel');
+  await expect(chat.getByText('Started recording.')).toBeVisible();
+  await expect(chat.getByText('Stopped recording.')).toHaveCount(0);
+  await chat.getByRole('button', { name: 'End', exact: true }).click();
+  await expect(chat.getByText('The meeting has ended.')).toBeVisible();
+  await expect(chat.getByText('Stopped recording.')).toHaveCount(1);
+  await expect(chat).toHaveText(
+    /Started the meeting\..*Started recording\..*Stopped recording\..*The meeting has ended\./s,
+  );
+  await expect(button('Stop listening')).toHaveCount(0);
+  expect(
+    await page.evaluate(() => window.meetingSources[0].tracks[0].readyState),
+  ).toBe('ended');
 });

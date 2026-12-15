@@ -45,6 +45,12 @@ void main() {
   late FakePage page;
   late FakeRecorder mic;
   late _Api api;
+  const started =
+      'window.atomicEmbed?.meetingRecordingChanged?.("$_subject",true)';
+  const stopped =
+      'window.atomicEmbed?.meetingRecordingChanged?.("$_subject",false)';
+  Iterable<String> recordingEvents() =>
+      page.scripts.where((s) => s.contains('meetingRecordingChanged'));
 
   setUp(() {
     SharedPreferences.setMockInitialValues({});
@@ -101,6 +107,7 @@ void main() {
     await tester.tap(find.byType(Checkbox));
     await tester.pumpAndSettle();
     expect(screen, isEmpty);
+    expect(recordingEvents(), isEmpty);
     await tester.tap(start);
     await tester.pumpAndSettle();
   }
@@ -161,6 +168,7 @@ void main() {
     expect(api.lookups, 0);
     expect(page.scripts, contains('window.__atomicReply(1,true,"false")'));
     expect(page.scripts, contains('window.__atomicReply(2,true,"false")'));
+    expect(recordingEvents(), isEmpty);
     await close(tester);
   });
 
@@ -186,6 +194,7 @@ void main() {
       (tester) async {
     await listen(tester);
     expect(screen, [true]);
+    expect(recordingEvents(), [started]);
     await tester.pump(const Duration(seconds: 2));
     expect(find.text('0:02'), findsOneWidget);
     await tester.binding.handlePopRoute();
@@ -197,6 +206,7 @@ void main() {
     expect(screen, [true, false]);
     expect(find.text('Finishing transcript…'), findsOneWidget);
     expect(page.scripts.where((s) => s.contains('__atomicReply')), isEmpty);
+    expect(recordingEvents(), [started, stopped]);
     const text = 'She said "test".\nNext line.';
     await drain(tester);
     api.transcript.complete(text);
@@ -223,6 +233,7 @@ void main() {
     expect(screen, [true, false]);
     await drain(tester);
     api.transcript.complete('Last phrase');
+    expect(recordingEvents(), [started, stopped]);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pumpAndSettle();
     expect(page.scripts.any((s) => s.contains('Last phrase')), isTrue);
@@ -250,6 +261,14 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('denied permission leaves the meeting untouched', (tester) async {
+    mic.allowed = false;
+    await listen(tester);
+    expect(find.text('Microphone permission is needed.'), findsOneWidget);
+    expect(recordingEvents(), isEmpty);
+    await close(tester);
+  });
+
   testWidgets('refuses unavailable voice before opening a microphone',
       (tester) async {
     api.enabled = false;
@@ -266,6 +285,7 @@ void main() {
     mic.chunks.addError(StateError('microphone disconnected'));
     await drain(tester);
     await tester.pumpAndSettle();
+    expect(recordingEvents(), [started, stopped]);
     expect(screen, [true, false]);
     await close(tester);
     expect(screen, [true, false]);
@@ -303,6 +323,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(api.prompts.single, contains('Speech'));
     expect(api.prompts.single, contains('Notes'));
+    expect(recordingEvents(), isEmpty);
     expect(screen, isEmpty);
     const draft = '## Decisions\n- Ship "today".';
     expect(

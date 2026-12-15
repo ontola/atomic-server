@@ -16,6 +16,7 @@ import { SimpleErrorBlock } from '@components/ErrorLook';
 import { SegmentedControl } from '@components/SegmentedControl';
 import { ChatMessagesContainer } from '@components/ChatMessagesContainer';
 import { MicrophoneSelect } from '@components/AI/MicrophoneSelect';
+import { useFollow } from '@components/Presence/FollowContext';
 import { useAISettings } from '@components/AI/AISettingsContext';
 import { onManagedLogout } from '@helpers/managed/session';
 import { useLocalStorage } from '../../hooks/useLocalStorage';
@@ -43,6 +44,7 @@ export function MeetingAudio({
   ended: boolean;
 }) {
   const settings = useAISettings();
+  const { recordingEvents } = useFollow();
   const canWrite = useCanWrite(meeting);
   const [agent] = useCurrentAgent();
   const lines = useTranscript(meeting, useLoroDoc(meeting));
@@ -133,6 +135,7 @@ export function MeetingAudio({
               controller.abort();
             });
         },
+        recordingEvents(meeting.subject, () => controller.abort()),
       );
       await pending;
       if (stopped && !received)
@@ -156,6 +159,10 @@ export function MeetingAudio({
     const session = new MeetingListener({
       meeting,
       mode,
+      onRecordingChange: recordingEvents(
+        meeting.subject,
+        () => void session.stop(),
+      ),
       microphoneId: settings.microphoneId,
       openRouterApiKey: settings.openRouterApiKey,
       transcriptionModel: settings.transcriptionModel,

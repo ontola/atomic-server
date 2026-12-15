@@ -210,33 +210,60 @@ export function leaveCall(): void {
 }
 
 // A warm page can show different meetings. Only the session that opened
-// the native sheet can receive its final utterances.
+// the native sheet can receive its microphone state and final utterances.
 type LineHandler = (subject: string, text: string, at: number) => void;
 let receiveLine: LineHandler | undefined;
+let receiveRecording:
+  | ((subject: string, recording: boolean) => void)
+  | undefined;
 
 export function meetingTranscript(subject: string, text: string, at: number) {
   receiveLine?.(subject, text, at);
+}
+
+export function meetingRecordingChanged(subject: string, recording: boolean) {
+  receiveRecording?.(subject, recording);
 }
 
 export async function listenOnHost(
   subject: string,
   signal: AbortSignal,
   onLine: (text: string, at: number) => void,
+  onRecordingChange: (recording: boolean) => void,
 ): Promise<boolean> {
   if (!host || receiveLine || signal.aborted) return false;
   const channel = host;
+  const active = (target: string) =>
+    !signal.aborted && channel === host && target === subject;
+
+  // The sheet can stay open after the microphone stops to finish sending
+  // lines. Closing it before the microphone opens is never a recording.
+  let recording: boolean | undefined;
+
+  const stopped = () => {
+    if (!recording) return;
+    recording = false;
+    onRecordingChange(false);
+  };
 
   const stop = () => {
     void channel.call('stopMeetingRecording', [subject]).catch(() => undefined);
+    stopped();
   };
 
   signal.addEventListener('abort', stop, { once: true });
 
+  receiveRecording = (target, value) => {
+    if (!active(target)) return;
+    if (value === false) return stopped();
+    if (value !== true || recording !== undefined) return;
+    recording = true;
+    onRecordingChange(true);
+  };
+
   receiveLine = (target, text, at) => {
     if (
-      !signal.aborted &&
-      channel === host &&
-      target === subject &&
+      active(target) &&
       typeof text === 'string' &&
       text.trim() &&
       Number.isSafeInteger(at)
@@ -249,6 +276,8 @@ export async function listenOnHost(
   } finally {
     signal.removeEventListener('abort', stop);
     receiveLine = undefined;
+    receiveRecording = undefined;
+    stopped();
   }
 }
 

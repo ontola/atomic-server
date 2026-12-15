@@ -4,7 +4,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
-- Meetings can transcribe a conversation from your phone’s microphone or a call from your microphone and shared audio. On macOS 15 or later, listen across apps by default or choose a single app. Meeting controls now share one row. A one-time prompt reminds you to get permission for each recording. Review the draft minutes before adding them to your notes.
+- Meetings can transcribe a conversation from your phone’s microphone or a call from your microphone and shared audio. On macOS 15 or later, listen across apps by default or choose a single app. Starting a recording starts the meeting and adds an entry to the meeting log. Stopping adds another entry and leaves the meeting open. Meeting controls now share one row. A one-time prompt reminds you to get permission for each recording. Review the draft minutes before adding them to your notes.
 
 ## [v0.41.5] - 2026-12-15
 

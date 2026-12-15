@@ -14945,3 +14945,11 @@ msgstr "Puedes cambiar de aplicación durante la escucha. También se pueden tra
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 msgid "Choose app"
 msgstr "Elegir aplicación"
+
+#: ../data-browser/src/components/Presence/FollowContext.tsx
+msgid "Could not start the meeting or log the recording. Listening stopped."
+msgstr "No se pudo iniciar la reunión o registrar la grabación. Se ha detenido la escucha."
+
+#: ../data-browser/src/components/Presence/FollowContext.tsx
+msgid "Could not log that recording stopped."
+msgstr "No se pudo registrar el fin de la grabación."

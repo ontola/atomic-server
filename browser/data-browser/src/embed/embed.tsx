@@ -82,6 +82,7 @@ import {
 import { installTouchGestures, setGestures } from './gestures';
 import { closeAllOverlays, closeTopOverlay } from './overlayBack';
 import {
+  meetingRecordingChanged,
   meetingTranscript,
   reportPresence,
   reportShown,
@@ -173,6 +174,7 @@ declare global {
       show(subject: string, hint?: CrumbHint): void;
       open(subject: string, hint?: CrumbHint): void;
       changed(subjects: string[]): void;
+      meetingRecordingChanged(subject: string, recording: boolean): void;
       meetingTranscript(subject: string, text: string, at: number): void;
       /** The other sessions in `drive`, as the app's presence channel has
        * them (`presenceBridge.ts`). The whole list, every time. */
@@ -485,6 +487,7 @@ const router = createRouter({
 });
 
 window.atomicEmbed = {
+  meetingRecordingChanged,
   meetingTranscript,
   post(message) {
     flutterChannel()?.postMessage(message);
