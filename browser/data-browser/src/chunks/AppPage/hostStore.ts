@@ -349,6 +349,19 @@ export async function handleRequest(
         ? await proxy.connections(required(request.platform, 'platform'))
         : [];
 
+    // The public OpenAPI document the configured proxy serves for a platform,
+    // as text. It holds no credential and needs no connection; the frame
+    // cannot fetch it itself (`connect-src 'none'`).
+    case 'proxyDocument': {
+      if (!proxy)
+        throw new Error('This host cannot reach the integration proxy.');
+
+      return await proxyDocument(
+        proxy.origin,
+        required(request.platform, 'platform'),
+      );
+    }
+
     // Subscriptions are wired by the caller, which owns the frame it has to
     // post back to.
     case 'subscribe':
@@ -796,6 +809,47 @@ async function proxyFetch(
   }
 
   return { status: response.status, headers: out, text };
+}
+
+const PLATFORM_ID = /^[a-z0-9-]{1,80}$/;
+
+/**
+ * `GET /catalog/<platform>.yaml` from the proxy at `origin`, and the optional
+ * `<platform>.selection.json` next to it. Text only: the frame parses it.
+ */
+export async function proxyDocument(
+  origin: string,
+  platform: string,
+): Promise<{ text: string; selection?: string }> {
+  if (!PLATFORM_ID.test(platform)) throw new Error('Invalid platform');
+
+  const read = async (file: string) => {
+    const response = await fetch(new URL(`/catalog/${file}`, origin).href, {
+      credentials: 'omit',
+      redirect: 'error',
+      referrerPolicy: 'no-referrer',
+      signal: AbortSignal.timeout(PROXY_TIMEOUT),
+    });
+
+    if (response.status === 404) return undefined;
+
+    if (!response.ok)
+      throw new Error(
+        `The integration catalog answered HTTP ${response.status}`,
+      );
+
+    return await limitedText(response);
+  };
+
+  const [text, selection] = await Promise.all([
+    read(`${platform}.yaml`),
+    read(`${platform}.selection.json`),
+  ]);
+
+  if (text === undefined)
+    throw new Error(`The integration catalog has no platform ${platform}`);
+
+  return { text, ...(selection === undefined ? {} : { selection }) };
 }
 
 async function limitedText(response: Response): Promise<string> {

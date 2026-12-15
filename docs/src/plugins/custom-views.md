@@ -172,6 +172,17 @@ Request them after the view has loaded, ideally from a person's action.
 Calls that wait on the person (`confirm`, `menu`, `share`, the pickers, `form`,
 `openExternal`, `fetchPublicDocument`, `download`) have no timeout. Every other call fails after 60 seconds without an answer.
 
+### Integration proxy
+
+A view can call third-party APIs through the [integration proxy](../app/apps.md) the person uses. The frame never gets the person's credentials: the host checks each call and adds a short-lived capability.
+
+| Call | Resolves to | Notes |
+| --- | --- | --- |
+| `store.proxy.connections({ platform })` | `[{ connectionId, platform }]` | Connections for `platform` delegated to this app. |
+| `store.proxy.connect({ platform })` | `{ status, connectionId?, platform? }` | Asks the person to connect, in the host's own UI. |
+| `store.proxy.request({ platform, connectionId, path, method?, query?, body?, ifMatch? })` | `{ status, headers, body }` | One provider call. `body` is parsed when it is JSON. |
+| `store.proxy.document({ platform })` | `{ text, selection? }` | The proxy's public OpenAPI document for `platform` as YAML text, and its optional query selection as JSON text. Needs no connection. `platform` is a catalog id such as `github`. |
+
 ### Keyboard
 
 Keys your view does not handle are passed to the Data Browser, so its shortcuts (search, Escape to close) keep working while focus is in your view. Only Escape and keys held with Ctrl, Cmd or Alt are passed on, and never the text editing ones (select all, copy, paste, cut, undo, redo). Call `event.preventDefault()` on a key your view handles itself and the Data Browser will not see it.

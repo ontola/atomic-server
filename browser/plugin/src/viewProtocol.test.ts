@@ -184,6 +184,7 @@ it('carries the proxy ops; the relay op is gone', () => {
     'proxyFetch',
     'proxyConnections',
     'proxyConnect',
+    'proxyDocument',
   ] as const)
     expect(isViewRequest(viewRequest(1, op, { platform: 'pets' }))).toBe(true);
   expect(isViewRequest({ ...viewRequest(1, 'get'), op: 'proxy' })).toBe(false);
@@ -192,11 +193,13 @@ it('carries the proxy ops; the relay op is gone', () => {
   const store = generatedStore(f);
   void store.proxy.connections({ platform: 'pets' });
   void store.proxy.connect({ platform: 'pets' });
+  void store.proxy.document({ platform: 'pets' });
   const sent = f.parent.postMessage.mock.calls.map(([m]) => m);
   expect(sent.every(isViewRequest)).toBe(true);
   expect(sent.map(m => [m.op, m.args.platform])).toEqual([
     ['proxyConnections', 'pets'],
     ['proxyConnect', 'pets'],
+    ['proxyDocument', 'pets'],
   ]);
 });
 

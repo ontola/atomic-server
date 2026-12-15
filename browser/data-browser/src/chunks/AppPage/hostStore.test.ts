@@ -681,6 +681,86 @@ describe('proxyFetch', () => {
   });
 });
 
+describe('proxyDocument', () => {
+  const proxy = {
+    capability: vi.fn(),
+    connections: vi.fn(),
+    origin: 'https://proxy.example',
+  };
+  const call = (platform: unknown, withProxy = true) =>
+    handleRequest(
+      fakeStore(),
+      APP,
+      DRIVE,
+      req('proxyDocument', { platform }),
+      undefined,
+      withProxy ? proxy : undefined,
+    );
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('reads the API document and its selection from the catalog', async () => {
+    const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+      expect(init.credentials).toBe('omit');
+      expect(init.redirect).toBe('error');
+
+      return url.endsWith('.yaml')
+        ? new Response('openapi: 3.1.0')
+        : new Response('{"paths":[]}');
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(call('pets')).resolves.toEqual({
+      text: 'openapi: 3.1.0',
+      selection: '{"paths":[]}',
+    });
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      'https://proxy.example/catalog/pets.yaml',
+      'https://proxy.example/catalog/pets.selection.json',
+    ]);
+  });
+
+  it('leaves the selection out when the catalog has none', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) =>
+        url.endsWith('.yaml')
+          ? new Response('openapi: 3.1.0')
+          : new Response('', { status: 404 }),
+      ),
+    );
+
+    await expect(call('pets')).resolves.toEqual({ text: 'openapi: 3.1.0' });
+  });
+
+  it('refuses a platform that is not a catalog id, before fetching', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    for (const platform of ['../secrets', 'Pets', 'a/b', '', 'x'.repeat(81)])
+      await expect(call(platform)).rejects.toThrow();
+
+    await expect(call('pets', false)).rejects.toThrow(
+      'cannot reach the integration proxy',
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('reports a missing platform and a failing catalog', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('', { status: 404 })),
+    );
+    await expect(call('pets')).rejects.toThrow('has no platform pets');
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('', { status: 502 })),
+    );
+    await expect(call('pets')).rejects.toThrow('HTTP 502');
+  });
+});
+
 describe('getMany', () => {
   /** A store holding `rows` in memory; anything else cannot be read. */
   function rowStore(rows: Record<string, Record<string, unknown>>) {
