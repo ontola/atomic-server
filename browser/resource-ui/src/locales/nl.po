@@ -558,12 +558,10 @@ msgid "Required field."
 msgstr "Verplicht veld."
 
 #. 0: e instanceof PairingEnvelopeError ? e.message \\: e
-#. 0: data.error
-#. 0: e
+#. 0: e instanceof Error ? e.message \\: e
 #. 0: JSON.stringify(error)
 #. 0: searchError.message
 #. 0: resource.error.message
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: src/components/forms/Field.tsx
