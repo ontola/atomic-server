@@ -48,6 +48,14 @@ msgid "This device cannot be reached by others right now. {why}"
 msgstr "Andere apparaten kunnen dit apparaat nu niet bereiken. {why}"
 
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
+msgid "Invitation accepted."
+msgstr "Uitnodiging geaccepteerd."
+
+#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
+msgid "It is still loading from the other device."
+msgstr "Hij wordt nog geladen vanaf het andere apparaat."
+
+#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 msgid "the drive"
 msgstr "de drive"
 
@@ -58,10 +66,6 @@ msgstr "Je kunt {what} nu bewerken en de drive is geopend."
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 msgid "You can now read {what}, and it is open."
 msgstr "Je kunt {what} nu lezen en de drive is geopend."
-
-#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
-msgid "It is still loading from the other device."
-msgstr "Hij wordt nog geladen vanaf het andere apparaat."
 
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 msgid "Everything was already in sync."
@@ -137,6 +141,7 @@ msgid "Open in your browser"
 msgstr "Open in je browser"
 
 #: ../lib/src/account/link_dialog.dart
+#: ../lib/src/user_panel.dart
 msgid "Try again"
 msgstr "Opnieuw proberen"
 
@@ -147,6 +152,7 @@ msgid "Cancel"
 msgstr "Annuleren"
 
 #: ../lib/src/atomic_spinner.dart
+#: ../lib/src/user_panel.dart
 msgid "Loading"
 msgstr "Laden"
 
@@ -265,6 +271,7 @@ msgid "Drives"
 msgstr "Drives"
 
 #: ../lib/src/peer_details_sheet.dart
+#: ../lib/src/user_panel.dart
 msgid "Syncing…"
 msgstr "Synchroniseren…"
 
@@ -660,6 +667,10 @@ msgstr "Inloggen"
 #: ../lib/src/user_panel.dart
 msgid "No drive"
 msgstr "Geen drive"
+
+#: ../lib/src/user_panel.dart
+msgid "Could not load drives"
+msgstr "Kon de drives niet laden"
 
 #: ../lib/src/user_panel.dart
 msgid "Invite someone"

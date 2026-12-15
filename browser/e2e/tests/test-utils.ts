@@ -200,9 +200,13 @@ export const sidebarNewResourceButton = (page: Page) =>
 /**
  * Top bar Share control. `getByRole('button', { name: 'Share' })` matches twice because
  * ShareDialog wraps the trigger in a `div[role="button"]` around the real `<button>`.
+ * The text must be exactly "Share": the current-page breadcrumb is a button too,
+ * and a title such as "Shared Log" contains it.
  */
 export const topBarShareButton = (page: Page) =>
-  page.locator('[aria-label="navigation"] button').filter({ hasText: 'Share' });
+  page
+    .locator('[aria-label="navigation"] button')
+    .filter({ hasText: /^Share$/ });
 export const editableTitle = (page: Page) => page.getByTestId('editable-title');
 export const currentDriveTitle = (page: Page) =>
   page.getByTestId('current-drive-title');
@@ -2222,9 +2226,14 @@ export async function clickSignOut(page: Page) {
   await anyway.click({ timeout: 3000 }).catch(() => {});
 }
 
-export async function clickSidebarItem(text: string, page: Page) {
-  await page.getByTestId('sidebar').getByRole('link', { name: text }).click();
-}
+/** Match the resource's own row, excluding its nested children and other sidebar panels. */
+export const sidebarResourceRow = (page: Page, name: string) =>
+  page.getByTestId('sidebar').locator('[data-sidebar-id]', {
+    has: page.getByRole('link', { name, exact: true }),
+  });
+
+export const sidebarResourceLink = (page: Page, name: string) =>
+  sidebarResourceRow(page, name).getByRole('link');
 
 /**
  * Reveal the actions behind the "Advanced" toggle of the open resource context

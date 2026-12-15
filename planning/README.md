@@ -216,6 +216,7 @@ the document itself.
 | [`cloud-sync-managed-node.md`](./cloud-sync-managed-node.md) | Onboarding, managed-node detection, enrollment, heartbeat and replication pull. Verified against the SaaS `LocalProcessNodeProvider` only; the sync-path admission gate and reaper are not built. |
 | [`completed/commit-fanout-drive-isolation.md`](./completed/commit-fanout-drive-isolation.md) | Drive-scoped WS commit fan-out + server-side drive safety net. |
 | [`completed/cleanup-update-encoding.md`](./completed/cleanup-update-encoding.md) | Unified `decode_update`; TS client exports compact Loro deltas. |
+| [`completed/save-boundary-audit.md`](./completed/save-boundary-audit.md) | Historical tests of save receipts, recovery after failed writes and delivery to a peer. |
 | [`completed/sign-at-drain.md`](./completed/sign-at-drain.md) | One signed commit per dirty subject per drain pass. |
 | [`completed/opfs-per-agent-encryption.md`](./completed/opfs-per-agent-encryption.md) | One encrypted OPFS database per agent. Session isolation on sign-out. |
 | [`completed/node-did-canonicalization.md`](./completed/node-did-canonicalization.md) | `did:ad:node:<hex>` is the only user-facing node ID form. |

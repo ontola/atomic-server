@@ -14,8 +14,8 @@ import { AgentAvatar } from '../Presence/AgentAvatar';
 import { useRightPanel } from '../RightPanel/RightPanelContext';
 import { useFollow } from '../Presence/FollowContext';
 import { useCurrentSubject } from '../../helpers/useCurrentSubject';
-import { useNavigateWithTransition } from '../../hooks/useNavigateWithTransition';
-import { constructOpenURL } from '../../helpers/navigation';
+import { useOpenNotification } from './useOpenNotification';
+import { notificationHeadline } from './notificationHeadline';
 import { parseEntryId } from '@tomic/resource-ui/helpers/chatLog';
 import {
   bubbleId,
@@ -85,21 +85,6 @@ async function loadAll(store: Store, subjects: (string | undefined)[]) {
   return loaded;
 }
 
-function headline(
-  kind: MessageNotification['kind'],
-  author: string,
-  on: string,
-) {
-  switch (kind) {
-    case 'reply':
-      return `${author} replied to you`;
-    case 'comment':
-      return `${author} commented on ${on}`;
-    case 'chat':
-      return `${author} in ${on}`;
-  }
-}
-
 /**
  * Tells you about new chat messages, comments on things you made and replies
  * to you, while the app is open. A toast when you're looking at the app, an
@@ -111,14 +96,14 @@ export function MessageNotifier(): null {
   const store = useStore();
   const [agent] = useCurrentAgent();
   const [currentSubject] = useCurrentSubject();
-  const { activePanel, selectedMeeting, setPanelOpen } = useRightPanel();
+  const { activePanel, selectedMeeting } = useRightPanel();
   const { followedSession, activeMeeting } = useFollow();
   // The meeting chat in the right panel, when it is open (as the panel picks it).
   const panelChat =
     activePanel === 'followSession'
       ? (selectedMeeting ?? followedSession ?? activeMeeting)
       : undefined;
-  const navigate = useNavigateWithTransition();
+  const openTarget = useOpenNotification();
   const { privateDrive } = usePrivateDrive();
   const [sharedWithMe] = usePrivateDriveList(core.properties.sharedWithMe);
 
@@ -150,8 +135,7 @@ export function MessageNotifier(): null {
   });
 
   const open = useEffectEvent((n: MessageNotification) => {
-    navigate(constructOpenURL(n.target));
-    if (n.openComments) setPanelOpen('comments', true);
+    void openTarget(n.target, n.openComments);
     readAbout(n.target);
   });
 
@@ -299,7 +283,8 @@ export function MessageNotifier(): null {
       const authorName =
         actorName(related.get(n.author)?.title, n.author) ?? 'Someone';
       const targetTitle = related.get(n.target)?.title ?? '';
-      const title = headline(n.kind, authorName, targetTitle);
+      const title =
+        notificationHeadline(n.kind, authorName, targetTitle) ?? authorName;
       const body =
         text.length > TEXT_MAX ? `${text.slice(0, TEXT_MAX)}…` : text;
 

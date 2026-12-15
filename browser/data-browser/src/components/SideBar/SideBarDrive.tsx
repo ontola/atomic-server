@@ -1,3 +1,4 @@
+import { sameDrive } from '../../helpers/driveSubjects';
 import { driveDisplayName } from '../../helpers/driveDisplayName';
 import {
   dataBrowser,
@@ -17,6 +18,7 @@ import { ResourceSideBar } from './ResourceSideBar/ResourceSideBar';
 import { SidebarSelectionProvider } from './ResourceSideBar/SidebarSelection';
 import { SideBarHeader } from './SideBarHeader';
 import { SimpleErrorBlock } from '../ErrorLook';
+import { DriveLoading, useDriveActivity } from '../Drives/DriveLoading';
 import { DriveSwitcher } from './DriveSwitcher';
 import { Row } from '@tomic/ui/components/Row';
 import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
@@ -34,7 +36,6 @@ import { UiHint } from '../UiHint';
 import { useIsPrivateDrive } from '../../hooks/useIsPrivateDrive';
 import { useVisibleDriveChildren } from '../../hooks/useVisibleDriveChildren';
 import { paths } from '../../routes/paths';
-import { useSyncStatus } from './syncStatus';
 import { useHasPairedDevice } from '../../hooks/useHasPairedDevice';
 import { useVaultBackedUp } from '../../helpers/managed/useVaultBackedUp';
 
@@ -65,7 +66,7 @@ export function SideBarDrive({ onItemClick }: SideBarDriveProps): JSX.Element {
   const driveHierarchy = useMemo(() => [drive], [drive]);
   const navigate = useNavigateWithTransition();
   // Read through the status so the label follows sync turning on or off.
-  const syncStatus = useSyncStatus();
+  const { status: syncStatus, syncing } = useDriveActivity(drive);
   const onlyOnThisDevice =
     !!syncStatus.drive && store.isUnhostedDrive(syncStatus.drive);
   // "Only on this device" is a data-loss warning, so it shows only when it is
@@ -142,6 +143,8 @@ export function SideBarDrive({ onItemClick }: SideBarDriveProps): JSX.Element {
                   </Fragment>
                 );
               })
+            ) : syncing && !driveResource.error ? (
+              <DriveLoading syncing />
             ) : childrenLoading ? (
               <SideBarLoader />
             ) : driveResource.error ? (
@@ -242,7 +245,9 @@ const TitleButton = styled(Button)<{ current?: boolean }>`
   }
 `;
 
-const SwitcherButton = styled(IconButton)`
+const SwitcherButton = styled(IconButton).attrs<{
+  'data-sidebar-drive-switcher'?: string;
+}>({ 'data-sidebar-drive-switcher': '' })`
   align-self: stretch;
   height: auto;
   width: auto;
@@ -298,7 +303,7 @@ function DriveTitleLink({
   return (
     <TitleButton
       clean
-      current={drive === currentSubject}
+      current={sameDrive(drive, currentSubject)}
       title={`Open ${driveName}`}
       aria-label={`Open ${driveName}`}
       data-testid='sidebar-drive-open'

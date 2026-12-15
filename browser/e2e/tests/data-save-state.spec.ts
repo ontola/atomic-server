@@ -1,5 +1,12 @@
 import { test, expect } from './fixtures';
-import { before, FRONTEND_URL, goOffline, waitForSynced } from './test-utils';
+import {
+  before,
+  FRONTEND_URL,
+  goOffline,
+  waitForClientDbReady,
+  waitForServerConnected,
+  waitForSynced,
+} from './test-utils';
 
 test('data inspector reacts to an unsaved edit without replacing its resource', async ({
   page,
@@ -25,6 +32,14 @@ test('data inspector reacts to an unsaved edit without replacing its resource', 
   await expect(
     page.getByRole('heading', { name: /Save-state inspection/ }).first(),
   ).toBeVisible();
+  // Going offline in Chromium alone can leave a live socket until its first
+  // commit times out. Wait for the local store and its offline save path.
+  await waitForClientDbReady(page);
+  await waitForServerConnected(page);
+  await page.evaluate(() => window.store.disconnect());
+  await page.waitForFunction(
+    () => !window.store.getSyncStatus().serverConnected,
+  );
   await goOffline(context, browserDiagnostics);
   await page.evaluate(async rowSubject => {
     const resource = window.store.getResourceLoading(rowSubject);
@@ -34,13 +49,17 @@ test('data inspector reacts to an unsaved edit without replacing its resource', 
       false,
     );
   }, subject);
-  const warning = page.getByRole('heading', {
-    name: /contains uncommitted changes/,
-  });
+  const main = page.getByRole('main');
+  const warning = main.getByText('Unsaved changes', { exact: true });
+  const queued = main.getByText('Saved locally. Waiting to sync.');
   await expect(warning).toBeVisible();
-  await page.getByRole('button', { name: 'save', exact: true }).click();
-  await expect(warning).toBeVisible();
+  await main.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(queued).toBeVisible();
+  await expect(warning).not.toBeVisible();
   await context.setOffline(false);
+  await page.evaluate(() => window.store.reconnect());
+  await waitForServerConnected(page);
   await waitForSynced(page);
   await expect(warning).not.toBeVisible();
+  await expect(queued).not.toBeVisible();
 });

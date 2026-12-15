@@ -13,6 +13,7 @@ import {
   signRequest,
   type Agent,
 } from '@tomic/lib';
+import { startDriveTransfer } from './driveTransfers';
 import { upsertKnownPeer } from './knownPeers';
 import { getLocalServerOrigin } from './tauri';
 
@@ -52,40 +53,58 @@ export async function pairAndSync(
     return undefined;
   }
 
-  // Absolute origin: a bare path hits `tauri.localhost`, not the embedded
-  // server, inside the desktop/mobile webview.
-  const url = `${getLocalServerOrigin()}/iroh-sync`;
-  const baseHeaders = { 'Content-Type': 'application/json' };
-  const headers = agent
-    ? await signRequest(url, agent, baseHeaders)
-    : baseHeaders;
+  const { count, peerName } = await syncPeer(nodeDid, drive, agent);
+  // Replace the truncated-DID placeholder after the peer introduces itself.
+  if (peerName) upsertKnownPeer(nodeDid, peerName);
 
-  const response = await fetch(url, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({ nodeId: nodeDid, drive }),
-  });
-  // A refusal (401/403) may not carry JSON; still say what happened.
-  const data = await response.json().catch(() => ({
-    error: `${response.status} ${response.statusText}`.trim(),
-  }));
+  return { count, peerName };
+}
 
-  if (data.error) {
-    throw new Error(String(data.error));
+/** The same tracked transfer for pairing, auto-connect and Sync now.
+ * The caller decides when to remember a peer. */
+export async function syncPeer(
+  nodeDid: string,
+  drive: string,
+  agent: Agent | undefined,
+) {
+  const finish = startDriveTransfer(agent?.subject, drive);
+
+  try {
+    // Absolute origin: a bare path hits `tauri.localhost`, not the embedded
+    // server, inside the desktop/mobile webview.
+    const url = `${getLocalServerOrigin()}/iroh-sync`;
+    const baseHeaders = { 'Content-Type': 'application/json' };
+    const headers = agent
+      ? await signRequest(url, agent, baseHeaders)
+      : baseHeaders;
+
+    const response = await fetch(url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ nodeId: nodeDid, drive }),
+    });
+    // A refusal (401/403) may not carry JSON; still say what happened.
+    const data = await response.json().catch(() => ({
+      error: `${response.status} ${response.statusText}`.trim(),
+    }));
+
+    if (data.error) {
+      throw new Error(String(data.error));
+    }
+
+    const peerName: string | undefined =
+      typeof data.peerName === 'string' && data.peerName.trim()
+        ? data.peerName.trim()
+        : undefined;
+
+    return {
+      count: Number(data.count) || 0,
+      pushed: Number(data.pushed) || 0,
+      peerName,
+    };
+  } finally {
+    finish();
   }
-
-  const peerName: string | undefined =
-    typeof data.peerName === 'string' && data.peerName.trim()
-      ? data.peerName.trim()
-      : undefined;
-
-  // Now that the peer has introduced itself, replace the truncated-DID
-  // placeholder label with its name.
-  if (peerName) {
-    upsertKnownPeer(nodeDid, peerName);
-  }
-
-  return { count: Number(data.count) || 0, peerName };
 }
 
 export type PairingRunResult =

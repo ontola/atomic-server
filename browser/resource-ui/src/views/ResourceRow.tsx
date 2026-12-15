@@ -4,6 +4,9 @@ import { ResourceInline } from './ResourceInline/ResourceInline.js';
 import { ErrorLook } from '../components/ErrorLook.js';
 import { styled } from 'styled-components';
 import { ResourceGlyph } from '../components/ResourceGlyph.js';
+import { AtomicLink } from '../components/AtomicLink.js';
+import { queryUrl } from '../helpers/queryUrl.js';
+import { useQueryTitle } from '../hooks/useQueryTitle.js';
 import { useResourceNavigation } from '../ResourceUIHost.js';
 import { useNavigateWithTransition } from '../ResourceUIHost.js';
 
@@ -77,7 +80,13 @@ function ResourceRow({
         <ResourceGlyph resource={resource} />
       </IconWrapper>
       <Content>
-        {clickable ? (
+        {queryUrl(subject) ? (
+          <QueryLabel
+            subject={subject}
+            clickable={clickable}
+            tabbable={tabbable}
+          />
+        ) : clickable ? (
           <ResourceInline
             untabbable={!tabbable}
             subject={subject}
@@ -93,6 +102,19 @@ function ResourceRow({
       </Content>
       {trailing}
     </RootDiv>
+  );
+}
+
+// Plain rows need no subscriptions to a query's parent or class.
+function QueryLabel({ subject, clickable, tabbable }: Props) {
+  const title = useQueryTitle({ subject });
+
+  return clickable ? (
+    <AtomicLink subject={subject} untabbable={!tabbable}>
+      {title}
+    </AtomicLink>
+  ) : (
+    <b>{title}</b>
   );
 }
 

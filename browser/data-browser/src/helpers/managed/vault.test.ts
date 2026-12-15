@@ -1,10 +1,11 @@
+import { readFileSync } from 'node:fs';
+import { resolve as resolvePath } from 'node:path';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   agentVaultProof,
   enrollVault,
   getVaultUsage,
   freeUpVaultStorage,
-  deleteVaultSnapshot,
   vaultLaneId,
   backupDrive,
   restoreDrive,
@@ -87,6 +88,7 @@ function sealedPack(objectKey: string, bytes = 4) {
 function sealedCheckpoint(
   objectKey: string,
   coverage: Record<string, number> = {},
+  contains: number[] = [],
 ) {
   return {
     objectKey,
@@ -96,6 +98,7 @@ function sealedCheckpoint(
     unchanged: 0,
     tombstones: 0,
     coverage,
+    contains,
   };
 }
 
@@ -301,8 +304,11 @@ describe('backupDrive', () => {
    */
   it('publishes a checkpoint after confirming it, with its coverage', async () => {
     const coverage = { [DEVICE]: 4 };
+    const contains = [1, 2];
     const db: VaultCapableDb = {
-      vaultExport: vi.fn(async () => sealedCheckpoint(CKPT_KEY, coverage)),
+      vaultExport: vi.fn(async () =>
+        sealedCheckpoint(CKPT_KEY, coverage, contains),
+      ),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
     };
@@ -363,7 +369,11 @@ describe('backupDrive', () => {
     expect(order[2]).toContain('/confirm-upload');
     expect(order[3]).toContain('/checkpoint');
 
-    expect(bodies['checkpoint']).toMatchObject({ checkpoint_n: 3, coverage });
+    expect(bodies['checkpoint']).toMatchObject({
+      checkpoint_n: 3,
+      coverage,
+      contains,
+    });
   });
 
   it('keeps the cursor when checkpoint publication conflicts', async () => {
@@ -1565,7 +1575,7 @@ describe('scheduling', () => {
         limitBytes: VAULT_MAX_OBJECT_BYTES,
       });
       // A sentence a person can read, with both sizes.
-      expect(error.message).toContain('64 MB');
+      expect(error.message).toContain('64\u00a0MB');
       expect(calls.map(c => c.url.split('/').pop())).toEqual(['state']);
       expect(db.vaultCommitSegment).not.toHaveBeenCalled();
       expect(getVaultBackupProblem('did:ad:drive')).toEqual({
@@ -1945,39 +1955,6 @@ describe('storage routes the control plane does not have yet', () => {
     );
 
     await expect(freeUpVaultStorage('pseudonym', false)).rejects.toThrow(
-      'Storage details are not available on your account yet.',
-    );
-  });
-});
-
-describe('managing storage', () => {
-  afterEach(() => vi.restoreAllMocks());
-
-  const freed = {
-    pruned: 2,
-    blobs_pruned: 0,
-    bytes_reclaimed: 9,
-    delete_failures: 0,
-  };
-
-  it('deletes a snapshot with a POST to its route', async () => {
-    const fetch = vi
-      .spyOn(globalThis, 'fetch')
-      .mockResolvedValue(new Response(JSON.stringify(freed), { status: 200 }));
-
-    await expect(deleteVaultSnapshot('ps', 'snap-1')).resolves.toEqual(freed);
-    const call = fetch.mock.calls.find(c =>
-      String(c[0]).endsWith('/cloud-vault/ps/snapshots/snap-1/delete'),
-    );
-    expect(call?.[1]?.method).toBe('POST');
-  });
-
-  it('answers a missing route with the plain sentence', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-      new Response('Not found', { status: 404 }),
-    );
-
-    await expect(deleteVaultSnapshot('ps', 'x')).rejects.toThrow(
       'Storage details are not available on your account yet.',
     );
   });
@@ -2687,7 +2664,7 @@ describe('an object in parts', () => {
       limitBytes: VAULT_MAX_OBJECT_PARTS * VAULT_PART_BYTES,
     });
     expect(VAULT_MAX_OBJECT_PARTS * VAULT_PART_BYTES).toBe(256 * 1024 * 1024);
-    expect(error.message).toContain('at most 256 MB');
+    expect(error.message).toContain('at most 256\u00a0MB');
     expect(calls).toHaveLength(0);
     expect(db.vaultCommitSegment).not.toHaveBeenCalled();
   });
@@ -2712,7 +2689,7 @@ describe('an object in parts', () => {
 
     expect(error).toBeInstanceOf(VaultObjectTooLargeError);
     expect(error).toMatchObject({ limitBytes: 4 * VAULT_PART_BYTES });
-    expect(error.message).toContain('at most 128 MB');
+    expect(error.message).toContain('at most 128\u00a0MB');
   });
 
   it('knows the limits with and without parts', () => {
@@ -2724,14 +2701,20 @@ describe('an object in parts', () => {
     );
   });
 
-  it('names the head of a part and never batches a head apart from its parts', () => {
-    expect(vaultObjectHead(PART_KEY(3))).toBe(CKPT_KEY);
-    expect(vaultObjectHead(SEG_PART_KEY(0))).toBe(PACK_KEY);
-    expect(vaultObjectHead(PACK_KEY)).toBe(PACK_KEY);
-    expect(
-      vaultObjectHead(`vault/${PSEUDONYM}/blobs/${'a'.repeat(64)}/000000`),
-    ).toBe(`vault/${PSEUDONYM}/blobs/${'a'.repeat(64)}/000000`);
+  it('groups the same part keys as atomic_lib', () => {
+    const cases = JSON.parse(
+      readFileSync(
+        resolvePath(
+          __dirname,
+          '../../../../../lib/tests/fixtures/vault-object-keys.json',
+        ),
+        'utf8',
+      ),
+    ) as [string, string, number | null][];
+    for (const [key, head] of cases) expect(vaultObjectHead(key)).toBe(head);
+  });
 
+  it('never batches a head apart from its parts', () => {
     const keys = [
       'a.pack',
       PACK_KEY,

@@ -352,16 +352,13 @@ function Steps({
     </>
   );
 
+  const panelTitle = advanced ? 'Next steps' : 'Getting started';
+
   if (placement === 'page') {
     return (
-      <section
-        aria-label={advanced ? 'Next steps' : 'Getting started'}
-        data-testid='getting-started-page'
-      >
+      <section aria-label={panelTitle} data-testid='getting-started-page'>
         <SectionHeading>
-          <SectionTitle>
-            {advanced ? 'Next steps' : 'Getting started'}
-          </SectionTitle>
+          <SectionTitle>{panelTitle}</SectionTitle>
           {count}
         </SectionHeading>
         <PageSteps>{rows}</PageSteps>
@@ -371,7 +368,7 @@ function Steps({
 
   return (
     <SideBarPanel
-      title={advanced ? 'Next steps' : 'Getting started'}
+      title={panelTitle}
       panel={Panel.GettingStarted}
       heightStorageKey='gettingStartedPanelHeight'
       initialHeight={280}

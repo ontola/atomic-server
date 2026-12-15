@@ -1,6 +1,6 @@
 <script lang="ts">
-	import Container from '$lib/components/Layout/Container.svelte';
-	import type { Blogpost } from '$lib/ontologies/website';
+	import Container from '#lib/components/Layout/Container.svelte';
+	import type { Blogpost } from '#lib/ontologies/website.js';
 	import type { Resource } from '@tomic/lib';
 	import { Image } from '@tomic/svelte';
 	import SvelteMarkdown from 'svelte-markdown';

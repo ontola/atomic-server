@@ -126,7 +126,7 @@ void main() {
     }
   });
 
-  testWidgets('picking a hidden section opens its page and keeps it hidden',
+  testWidgets('picking Drives opens the switcher and keeps the panel hidden',
       (tester) async {
     SharedPreferences.setMockInitialValues({
       homeHiddenKey: ['drives'],
@@ -136,7 +136,8 @@ void main() {
     expect(find.text('Work'), findsNothing);
     _controller(tester).openHomeSection(HomeSection.drives);
     await tester.pumpAndSettle();
-    expect(_controller(tester).topKind, ShellPage.listOf('drives'));
+    expect(_controller(tester).driveSwitcher.value, isTrue);
+    expect(find.byKey(const Key('drive-switcher-search')), findsOneWidget);
     expect(find.text('Work'), findsOneWidget);
     expect((await SharedPreferences.getInstance()).getStringList(homeHiddenKey),
         ['drives'],
@@ -235,7 +236,7 @@ void main() {
     expect(find.byKey(const ValueKey('hold-fan-menu')), findsNothing);
   });
 
-  testWidgets('on a tablet the pick opens the list in the detail pane',
+  testWidgets('on a tablet picking Drives opens the same sidebar list',
       (tester) async {
     tester.view.devicePixelRatio = 2;
     tester.view.physicalSize = const Size(1280, 800) * 2;
@@ -248,6 +249,7 @@ void main() {
     await tester.pump();
     await gesture.up();
     await tester.pumpAndSettle();
-    expect(_controller(tester).topKind, ShellPage.listOf('drives'));
+    expect(_controller(tester).driveSwitcher.value, isTrue);
+    expect(find.byKey(const Key('drive-switcher-search')), findsOneWidget);
   });
 }

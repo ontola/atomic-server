@@ -53,6 +53,7 @@ import {
 import { datatypeFromUrl, type Datatype } from './datatypes.js';
 import {
   AtomicError,
+  OutboxPermissionError,
   asError,
   RequestCancelledError,
   ErrorType,
@@ -351,6 +352,8 @@ export interface StoreSyncStatus {
   /** True iff EITHER the WS-driven drive sync is mid-handshake OR
    * the outbox is currently draining. */
   syncInProgress: boolean;
+  /** Drives being reconciled with the server, excluding ordinary saves. */
+  syncingDrives?: readonly string[];
   /** Everything locally edited but not yet acked by the server: outbox
    *  entries (minus blocked), in-flight `save()`s, AND saves still parked
    *  in a UI debounce timer (`startScheduledSave`). `0` means "safe to
@@ -953,7 +956,7 @@ export class Store {
   readonly collectionPagesAnsweredByServer = new Set<string>();
   private _serverConnected = false;
   private _serverConnectionError: string | undefined;
-  private _driveSyncInProgress = false;
+  private readonly syncingDrives = new Map<string, symbol>();
   private _driveSyncPulling = false;
   /**
    * Saves that a UI layer has scheduled (e.g. `useValue`'s commit
@@ -2245,7 +2248,12 @@ export class Store {
     const agentAtStart = this.getAgent();
     const transportAtStart = this.commitTransport;
     const boundary = transportAtStart ? 'host-accepted' : 'server-accepted';
-    const durable = db?.supportsDurablePersistence === true;
+    // A database that failed for good (a worker that kept trapping) stays
+    // closed until the page reloads. Waiting to checkpoint in it would keep
+    // this save in memory only, and lose it on reload; the server is now the
+    // only place it can be kept.
+    const durable =
+      db?.supportsDurablePersistence === true && db.openState !== 'unavailable';
 
     const assertCurrent = () => {
       if (
@@ -6200,7 +6208,8 @@ export class Store {
         : 'edit this';
 
       this.notifyError(
-        new Error(
+        new OutboxPermissionError(
+          this.driveOfSubject(subject) ?? subject,
           `You are not allowed to ${action}, so ${what} was not synced. ` +
             `It is kept on this device. Ask the owner of the drive for ` +
             `access, or move it somewhere you can edit. Review it on the ` +
@@ -6306,7 +6315,7 @@ export class Store {
     }
 
     if (!connected) {
-      this._driveSyncInProgress = false;
+      this.syncingDrives.clear();
       this._driveSyncPulling = false;
     }
 
@@ -6454,9 +6463,25 @@ export class Store {
     return this.saveStatus.subscribe(resource, callback);
   }
 
-  public startDriveSync(): void {
-    this._driveSyncInProgress = true;
+  /** Show progress while computing the probe as well as waiting for the
+   * reply. A cancelled computation must not clear a newer one. */
+  public startDriveSync(drive = this.drive): () => void {
+    const key = drive ? this.normalizeSubject(drive) : '';
+    const round = Symbol();
+    this.syncingDrives.set(key, round);
     this.emitSyncStatus();
+
+    return () => {
+      if (this.syncingDrives.get(key) !== round) return;
+      this.endDriveSync(key);
+      this.emitSyncStatus();
+    };
+  }
+
+  private endDriveSync(drive: string): void {
+    this.syncingDrives.delete('');
+    if (drive) this.syncingDrives.delete(this.normalizeSubject(drive));
+    if (!this.syncingDrives.size) this._driveSyncPulling = false;
   }
 
   /**
@@ -6483,8 +6508,7 @@ export class Store {
     count: number,
     timestamp: number,
   ): void {
-    this._driveSyncInProgress = false;
-    this._driveSyncPulling = false;
+    this.endDriveSync(drive);
     this._lastDriveSync = { drive, count, timestamp };
 
     if (drive) {
@@ -6526,8 +6550,7 @@ export class Store {
    * refused" instead of a green check.
    */
   public failDriveSync(drive: string, message: string, code?: number): void {
-    this._driveSyncInProgress = false;
-    this._driveSyncPulling = false;
+    this.endDriveSync(drive);
     this._lastDriveSyncError = { drive, message, code, timestamp: Date.now() };
 
     if (drive) {
@@ -6551,7 +6574,7 @@ export class Store {
   /** How long a read waits for the local database before asking the
    *  connected server instead. */
   public localReadDeadlineMs(): number {
-    return this._driveSyncInProgress
+    return this.syncingDrives.size
       ? LOCAL_READ_DEADLINE_DURING_SYNC_MS
       : LOCAL_READ_DEADLINE_MS;
   }
@@ -6632,8 +6655,9 @@ export class Store {
     return {
       serverConnected: this._serverConnected,
       serverConnectionError: this._serverConnectionError,
+      syncingDrives: [...this.syncingDrives.keys()],
       syncInProgress:
-        this._driveSyncInProgress ||
+        this.syncingDrives.size > 0 ||
         this.outbox.isDraining ||
         inFlightSaves > 0 ||
         this._scheduledSaves > 0,
@@ -7354,6 +7378,8 @@ export class Store {
    *  so AppSettings-style UI mirrors stay in sync.
    */
   public setDrive(drive: string): void {
+    const previous = this.drive;
+
     if (!drive) {
       this.drive = undefined;
     } else if (Client.isBareHttpOrigin(drive)) {
@@ -7371,6 +7397,13 @@ export class Store {
         // not unwind the effect that selected it.
         console.warn('[Store] could not persist the current drive:', e);
       }
+    }
+
+    // The socket abandons pending probes when changing workspaces.
+    if (previous !== this.drive && this.syncingDrives.size) {
+      this.syncingDrives.clear();
+      this._driveSyncPulling = false;
+      this.emitSyncStatus();
     }
 
     this.eventManager.emit(StoreEvents.DriveChanged, drive);

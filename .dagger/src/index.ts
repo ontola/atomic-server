@@ -942,7 +942,9 @@ export class AtomicServer {
     // (see the symlinks below). A fresh name keeps older branches, which
     // mount it with private locks, out of this cache.
     const flutterCargoCache = dag.cacheVolume('flutter-cargo-shared-locks-v1');
-    const flutterRustTarget = this.targetCache('flutter-plugin-rust-target');
+    // v2: the v1 volume on Hetzner-CPX42 held a corrupt atomic_lib rlib
+    // (rust-lld undefined symbols); a new name starts every runner clean.
+    const flutterRustTarget = this.targetCache('flutter-plugin-rust-target-v2');
     const flutterPubCache = dag.cacheVolume('flutter-pub-cache');
     const flutterRustup = dag.cacheVolume('flutter-rustup');
     const pathPrefix = 'export PATH="$HOME/.cargo/bin:$PATH"';

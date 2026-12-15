@@ -7,10 +7,6 @@ import { usePrivateDriveList } from './usePrivateDriveList';
  * user's PRIVATE DRIVE (home index), not on the Agent. See
  * {@link usePrivateDriveList}.
  */
-export function useFavorites(): [
-  favorites: string[],
-  add: (subject: string) => void,
-  remove: (subject: string) => void,
-] {
+export function useFavorites() {
   return usePrivateDriveList(urls.properties.favorites);
 }

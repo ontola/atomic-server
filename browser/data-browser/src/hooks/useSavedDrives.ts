@@ -6,10 +6,6 @@ import { usePrivateDriveList } from './usePrivateDriveList';
  * ResourceArray on the user's PRIVATE DRIVE — the per-user home index — not on
  * the Agent. See {@link usePrivateDriveList}.
  */
-export function useSavedDrives(): [
-  savedDrives: string[],
-  add: (drive: string) => void,
-  remove: (drive: string) => void,
-] {
+export function useSavedDrives() {
   return usePrivateDriveList(urls.properties.drives);
 }

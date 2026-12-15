@@ -139,9 +139,13 @@ test.describe('onboarding', signInJourney, () => {
     // test, on what was its shortest budget. Measured at 0.6s, 2.1s and 3.3s,
     // and observed failing outright on a loaded box. The assertions either
     // side of it already carry 10s.
-    await expect(page2.getByLabel('Name')).toHaveValue('Test User', {
-      timeout: 30000,
-    });
+    // The name input, not the breadcrumb's "Rename Test User" button.
+    await expect(page2.locator('[data-test="input-name"]')).toHaveValue(
+      'Test User',
+      {
+        timeout: 30000,
+      },
+    );
 
     await context2.close();
   });

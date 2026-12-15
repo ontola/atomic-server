@@ -18,13 +18,14 @@ const Map<String, Map<String, String>> kTranslations = {
         'Er is geen drive om voor uit te nodigen.',
     'This device cannot be reached by others right now. {why}':
         'Andere apparaten kunnen dit apparaat nu niet bereiken. {why}',
+    'Invitation accepted.': 'Uitnodiging geaccepteerd.',
+    'It is still loading from the other device.':
+        'Hij wordt nog geladen vanaf het andere apparaat.',
     'the drive': 'de drive',
     'You can now edit {what}, and it is open.':
         'Je kunt {what} nu bewerken en de drive is geopend.',
     'You can now read {what}, and it is open.':
         'Je kunt {what} nu lezen en de drive is geopend.',
-    'It is still loading from the other device.':
-        'Hij wordt nog geladen vanaf het andere apparaat.',
     'Everything was already in sync.': 'Alles was al gesynchroniseerd.',
     'Received {received} and sent {sent} items.':
         '{received} ontvangen en {sent} verstuurd.',
@@ -184,6 +185,7 @@ const Map<String, Map<String, String>> kTranslations = {
         'Je werk op dit apparaat wordt toegevoegd.',
     'Sign in': 'Inloggen',
     'No drive': 'Geen drive',
+    'Could not load drives': 'Kon de drives niet laden',
     'Invite someone': 'Iemand uitnodigen',
     '1 more drive not on this device yet':
         '1 andere drive staat nog niet op dit apparaat',
@@ -194,6 +196,7 @@ const Map<String, Map<String, String>> kTranslations = {
   'de': {
     'Account': 'Konto',
     'and': 'und',
+    'Invitation accepted.': 'Einladung angenommen.',
     'Add a device': 'Gerät hinzufügen',
     'Copy code': 'Code kopieren',
     'Close': 'Schließen',
@@ -231,12 +234,14 @@ const Map<String, Map<String, String>> kTranslations = {
     'You': 'Du',
     'Edit profile': 'Profil bearbeiten',
     'Sign in': 'Anmelden',
+    'Could not load drives': 'Laufwerke konnten nicht geladen werden',
     'Invite someone': 'Jemanden einladen',
     'User': 'Benutzer',
   },
   'fr': {
     'Account': 'Compte',
     'and': 'et',
+    'Invitation accepted.': 'Invitation acceptée.',
     'Add a device': 'Ajouter un appareil',
     'Copy code': 'Copier le code',
     'Close': 'Fermer',
@@ -274,12 +279,14 @@ const Map<String, Map<String, String>> kTranslations = {
     'You': 'Vous',
     'Edit profile': 'Modifier le profil',
     'Sign in': 'Se connecter',
+    'Could not load drives': 'Impossible de charger les lecteurs',
     'Invite someone': 'Inviter quelqu’un',
     'User': 'Utilisateur',
   },
   'es': {
     'Account': 'Cuenta',
     'and': 'y',
+    'Invitation accepted.': 'Invitación aceptada.',
     'Add a device': 'Añadir un dispositivo',
     'Copy code': 'Copiar código',
     'Close': 'Cerrar',
@@ -317,12 +324,14 @@ const Map<String, Map<String, String>> kTranslations = {
     'You': 'Tú',
     'Edit profile': 'Editar perfil',
     'Sign in': 'Iniciar sesión',
+    'Could not load drives': 'No se pudieron cargar las unidades',
     'Invite someone': 'Invitar a alguien',
     'User': 'Usuario',
   },
   'id': {
     'Account': 'Akun',
     'and': 'dan',
+    'Invitation accepted.': 'Undangan diterima.',
     'Add a device': 'Tambahkan perangkat',
     'Copy code': 'Salin kode',
     'Close': 'Tutup',
@@ -360,6 +369,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'You': 'Anda',
     'Edit profile': 'Edit profil',
     'Sign in': 'Masuk',
+    'Could not load drives': 'Gagal memuat drive',
     'Invite someone': 'Undang seseorang',
     'User': 'Pengguna',
   },

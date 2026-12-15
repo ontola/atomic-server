@@ -3,8 +3,8 @@ import { styled } from 'styled-components';
 import toast from 'react-hot-toast';
 import { useResource, useTitle } from '@tomic/react';
 import { FaCheck, FaRegCircle } from 'react-icons/fa6';
-import type { ShareRole } from './RoleSelect';
-import { SegmentedControl } from './SegmentedControl';
+import { shareRoleOptions, type ShareRole } from './RoleSelect';
+import { SegmentedControl } from '../SegmentedControl';
 
 type PublicLevel = 'off' | ShareRole;
 
@@ -16,12 +16,6 @@ interface PublicAccessProps {
   classLabel: string;
   onChange?: (level: PublicLevel) => Promise<void>;
 }
-
-const OPTIONS: { value: PublicLevel; label: string }[] = [
-  { value: 'off', label: 'Off' },
-  { value: 'read', label: 'Read' },
-  { value: 'write', label: 'Write' },
-];
 
 /** Whether anyone, without an account or invite, can open the resource. */
 export function PublicAccess({
@@ -60,7 +54,7 @@ export function PublicAccess({
         />
       </Text>
       <SegmentedControl
-        options={OPTIONS}
+        options={[{ value: 'off', label: 'Off' }, ...shareRoleOptions()]}
         value={level}
         onChange={handleChange}
         disabled={!onChange || busy}

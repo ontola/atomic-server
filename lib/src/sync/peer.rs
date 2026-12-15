@@ -3,7 +3,8 @@
 //! Any device running atomic-lib with the `iroh` feature becomes a peer node.
 //! Peers connect via NodeID — no port forwarding, DNS, or TLS needed.
 //!
-//! Addressing (relay URL, direct addresses) is handled by Iroh's `discovery_n0()`.
+//! Addressing (relay URL, direct addresses) is handled by Iroh's n0 address
+//! lookup (`presets::N0`) and mDNS on the local network.
 //! Peer discovery (agent → NodeID) is handled by pkarr in `discovery.rs`.
 //!
 //! Wire format is the same v2 protocol used over WebSocket; see
@@ -14,7 +15,7 @@
 //! [`super::protocol`].
 
 use crate::{agents::ForAgent, Db, Storelike};
-use iroh::{protocol::Router, Endpoint, NodeId};
+use iroh::{protocol::Router, Endpoint, EndpointId as NodeId, Watcher};
 use std::sync::OnceLock;
 use tokio::io::AsyncReadExt;
 
@@ -109,6 +110,8 @@ fn load_or_create_secret_key(store: &Db) -> iroh::SecretKey {
         if bytes.len() == 32 {
             let mut arr = [0u8; 32];
             arr.copy_from_slice(&bytes);
+            // Same 32-byte Ed25519 seed as iroh 0.35 wrote, so the NodeID
+            // (its public key) is unchanged across the upgrade.
             return iroh::SecretKey::from_bytes(&arr);
         }
     }
@@ -118,7 +121,7 @@ fn load_or_create_secret_key(store: &Db) -> iroh::SecretKey {
     // and must survive the very next app kill — otherwise every restart mints a
     // new NodeID, the paired server is effectively a stranger again, and the
     // user has to re-scan the QR. A one-time fsync here is well worth that.
-    let key = iroh::SecretKey::generate(rand::rngs::OsRng);
+    let key = iroh::SecretKey::generate();
     let _ = store.kv.insert(
         crate::db::trees::Tree::PluginMeta,
         IROH_SECRET_KEY,
@@ -136,7 +139,12 @@ fn load_or_create_secret_key(store: &Db) -> iroh::SecretKey {
 pub async fn start(store: Db) -> anyhow::Result<(NodeId, Router)> {
     crate::client::install_default_crypto_provider();
     let secret_key = load_or_create_secret_key(&store);
-    let endpoint: Endpoint = Endpoint::builder()
+    // mDNS lookup is built here rather than handed to the builder, so
+    // `local_directory::listen` can subscribe to what it hears.
+    let mdns = iroh_mdns_address_lookup::MdnsAddressLookup::builder()
+        .build(secret_key.public())
+        .map_err(|e| anyhow::anyhow!("mDNS address lookup: {e}"))?;
+    let endpoint: Endpoint = Endpoint::builder(iroh::endpoint::presets::N0)
         .secret_key(secret_key)
         // n0 discovery (relay + pkarr) reaches devices across networks, but two
         // devices on the same Wi-Fi should not have to round-trip through a
@@ -144,21 +152,20 @@ pub async fn start(store: Db) -> anyhow::Result<(NodeId, Router)> {
         // restrictive/mobile networks (a tablet dialing a phone by the QR's node
         // id timed out). Local mDNS discovery lets same-LAN peers find and dial
         // each other directly.
-        .discovery_n0()
-        .discovery_local_network()
+        .address_lookup(mdns.clone())
         .bind()
         .await?;
 
-    let node_id = endpoint.node_id();
+    let node_id = endpoint.id();
     NODE_ID.set(node_id.to_string()).ok();
     ENDPOINT.set(endpoint.clone()).ok();
     // Offline discovery of the devices that hold a drive: listen to the tags
     // other devices advertise on the local network, and advertise ours.
-    super::local_directory::listen(&endpoint);
+    super::local_directory::listen(&mdns);
     super::local_directory::advertise_on(&endpoint, &super::local_directory::advertised_drives());
 
-    // Wait for relay connection so discovery_n0 can find us
-    let relay = endpoint.home_relay();
+    // Wait for relay connection so the n0 address lookup can find us
+    let relay = endpoint.home_relay_status();
     tracing::info!("Iroh NodeID: {node_id}, waiting for relay...");
     let relay_url =
         tokio::time::timeout(std::time::Duration::from_secs(10), wait_for_relay(relay)).await;
@@ -261,21 +268,29 @@ pub async fn start(store: Db) -> anyhow::Result<(NodeId, Router)> {
     Ok((node_id, router))
 }
 
-/// Wait until the relay watcher emits a Some(url).
+/// Wait until a home relay is connected, and return its url.
 async fn wait_for_relay(
-    mut watcher: iroh::watchable::Watcher<Option<iroh::RelayUrl>>,
+    mut watcher: impl Watcher<Value = Vec<iroh::endpoint::RelayStatus>>,
 ) -> Option<iroh::RelayUrl> {
+    let connected = |relays: Vec<iroh::endpoint::RelayStatus>| {
+        relays
+            .into_iter()
+            .find(|r| r.is_connected())
+            .map(|r| r.url().clone())
+    };
     // Check current value first
-    if let Ok(Some(url)) = watcher.get() {
+    if let Some(url) = connected(watcher.get()) {
         return Some(url);
     }
     // Wait for next update
     loop {
-        if watcher.updated().await.is_err() {
-            return None;
-        }
-        if let Ok(Some(url)) = watcher.get() {
-            return Some(url);
+        match watcher.updated().await {
+            Err(_) => return None,
+            Ok(relays) => {
+                if let Some(url) = connected(relays) {
+                    return Some(url);
+                }
+            }
         }
     }
 }
@@ -291,11 +306,11 @@ impl iroh::protocol::ProtocolHandler for AtomicHandler {
     fn accept(
         &self,
         connection: iroh::endpoint::Connection,
-    ) -> futures::future::BoxFuture<'static, anyhow::Result<()>> {
+    ) -> impl std::future::Future<Output = Result<(), iroh::protocol::AcceptError>> + Send {
         let store = self.store.clone();
         let my_node_id = self.my_node_id.clone();
-        Box::pin(async move {
-            let remote = connection.remote_node_id()?;
+        async move {
+            let remote = connection.remote_id();
             let remote_str = normalize_node_id(&remote.to_string());
             tracing::info!("[accept] incoming connection from {remote_str}");
 
@@ -321,7 +336,7 @@ impl iroh::protocol::ProtocolHandler for AtomicHandler {
             }
 
             Ok(())
-        })
+        }
     }
 }
 
@@ -331,6 +346,23 @@ static ENDPOINT: OnceLock<Endpoint> = OnceLock::new();
 /// The endpoint started by [`start`], for dialing out.
 pub fn endpoint() -> Option<&'static Endpoint> {
     ENDPOINT.get()
+}
+
+/// Tell `endpoint` where `addr` lives (relay url, direct addresses), so a
+/// later dial by bare node id needs no discovery. This was
+/// `Endpoint::add_node_addr` in iroh 0.35; iroh 1.x does it with a
+/// [`iroh::address_lookup::MemoryLookup`].
+pub fn add_endpoint_addr(
+    endpoint: &Endpoint,
+    addr: iroh::EndpointAddr,
+) -> crate::errors::AtomicResult<()> {
+    let lookup = iroh::address_lookup::MemoryLookup::new();
+    lookup.add_endpoint_info(addr);
+    endpoint
+        .address_lookup()
+        .map_err(|e| format!("Iroh endpoint closed: {e}"))?
+        .add(lookup);
+    Ok(())
 }
 
 /// Global router, must be kept alive or incoming connections stop working.
@@ -2043,12 +2075,12 @@ pub async fn sync_drive_with_peer_using_outcome(
         remove_live_peer_any_quiet(&remote_key);
     }
 
-    let my_node_id = endpoint.node_id();
-    let my_relay = endpoint.home_relay();
+    let my_node_id = endpoint.id();
+    let my_relay = endpoint.addr().relay_urls().next().cloned();
     tracing::info!(
         "[sync] my NodeID: {}, relay: {:?}, connecting to: {}, drive: {}",
         &my_node_id.to_string()[..16],
-        my_relay.get(),
+        my_relay,
         &node_id.to_string()[..node_id.to_string().len().min(16)],
         &drive[..drive.len().min(20)],
     );
@@ -2598,16 +2630,14 @@ pub async fn sync_drive_with_peer_using_outcome(
         Some(total_pushed as u32),
         Some(total_imported as u32),
     );
-    if let Some(info) = endpoint.remote_info(node_id) {
-        let addr: iroh::NodeAddr = info.into();
+    if let Some(info) = endpoint.remote_info(node_id).await {
+        let addr =
+            iroh::EndpointAddr::from_parts(info.id(), info.into_addrs().map(|a| a.into_addr()));
         remember_peer_addr(
             store,
             &remote_key,
-            addr.relay_url.map(|u| u.to_string()),
-            addr.direct_addresses
-                .iter()
-                .map(|a| a.to_string())
-                .collect(),
+            addr.relay_urls().next().map(|u| u.to_string()),
+            addr.ip_addrs().map(|a| a.to_string()).collect(),
         );
     }
 
@@ -2807,27 +2837,26 @@ pub fn remember_peer_addr(
 /// bare node id. The bare id forces Iroh to discover the address via pkarr,
 /// which is exactly what fails on restrictive networks; a stored relay url lets
 /// the connection go straight through the relay.
-pub(crate) fn dial_target(store: &Db, node_id: NodeId) -> iroh::NodeAddr {
+pub(crate) fn dial_target(store: &Db, node_id: NodeId) -> iroh::EndpointAddr {
     let key = node_id.to_string();
     for peer in get_known_peers(store) {
         if normalize_node_id(&peer.node_id) != normalize_node_id(&key) {
             continue;
         }
-        let mut addr = iroh::NodeAddr::new(node_id);
+        let mut addr = iroh::EndpointAddr::new(node_id);
         if let Some(relay) = peer.relay_url.as_deref().and_then(|s| s.parse().ok()) {
             addr = addr.with_relay_url(relay);
         }
-        let socks: Vec<std::net::SocketAddr> = peer
+        let socks = peer
             .direct_addrs
             .iter()
-            .filter_map(|s| s.parse().ok())
-            .collect();
-        if !socks.is_empty() {
-            addr = addr.with_direct_addresses(socks);
+            .filter_map(|s| s.parse::<std::net::SocketAddr>().ok());
+        for sock in socks {
+            addr = addr.with_ip_addr(sock);
         }
         return addr;
     }
-    iroh::NodeAddr::new(node_id)
+    iroh::EndpointAddr::new(node_id)
 }
 
 /// Stamp a peer's `last_synced` to now, upserting it if unknown. Called when a
@@ -4030,9 +4059,13 @@ mod accept_gate_tests {
         iroh::endpoint::SendStream,
         iroh::endpoint::RecvStream,
     ) {
-        let ep = iroh::Endpoint::builder().bind().await.unwrap();
-        let addr = router.endpoint().node_addr().await.unwrap();
-        ep.add_node_addr(addr).unwrap();
+        let ep = iroh::Endpoint::builder(iroh::endpoint::presets::Minimal)
+            .relay_mode(iroh::RelayMode::Default)
+            .bind()
+            .await
+            .unwrap();
+        let addr = router.endpoint().addr();
+        crate::sync::peer::add_endpoint_addr(&ep, addr).unwrap();
         let conn = ep.connect(*node_id, ATOMIC_ALPN).await.unwrap();
         let (send, recv) = conn.open_bi().await.unwrap();
         (ep, send, recv)
@@ -4579,19 +4612,23 @@ mod dialer_verdict_tests {
     }
 
     async fn scripted_acceptor() -> Scripted {
-        let ep = iroh::Endpoint::builder()
+        let ep = iroh::Endpoint::builder(iroh::endpoint::presets::Minimal)
+            .relay_mode(iroh::RelayMode::Default)
             .alpns(vec![ATOMIC_ALPN.to_vec()])
             .bind()
             .await
             .unwrap();
-        let node_id = ep.node_id().to_string();
+        let node_id = ep.id().to_string();
         Scripted { ep, node_id }
     }
 
     async fn dialer_for(acceptor: &Scripted) -> iroh::Endpoint {
-        let ep = iroh::Endpoint::builder().bind().await.unwrap();
-        ep.add_node_addr(acceptor.ep.node_addr().await.unwrap())
+        let ep = iroh::Endpoint::builder(iroh::endpoint::presets::Minimal)
+            .relay_mode(iroh::RelayMode::Default)
+            .bind()
+            .await
             .unwrap();
+        crate::sync::peer::add_endpoint_addr(&ep, acceptor.ep.addr()).unwrap();
         ep
     }
 
@@ -4659,7 +4696,7 @@ mod dialer_verdict_tests {
 
         let acceptor = scripted_acceptor().await;
         let dialer = dialer_for(&acceptor).await;
-        let dialer_id = dialer.node_id().to_string();
+        let dialer_id = dialer.id().to_string();
         let script = {
             let ep = acceptor.ep.clone();
             let drive = drive.clone();
@@ -4718,7 +4755,7 @@ mod dialer_verdict_tests {
 
         let acceptor = scripted_acceptor().await;
         let dialer = dialer_for(&acceptor).await;
-        let dialer_id = dialer.node_id().to_string();
+        let dialer_id = dialer.id().to_string();
         let script = {
             let ep = acceptor.ep.clone();
             let drive = drive.clone();
@@ -4791,7 +4828,7 @@ mod dialer_verdict_tests {
 
         let acceptor = scripted_acceptor().await;
         let dialer = dialer_for(&acceptor).await;
-        let dialer_id = dialer.node_id().to_string();
+        let dialer_id = dialer.id().to_string();
         let script = {
             let ep = acceptor.ep.clone();
             let drive = drive.clone();
@@ -4832,5 +4869,68 @@ mod dialer_verdict_tests {
         assert!(error.contains("not confirmed"), "{error}");
         remove_live_peer_any_quiet(&acceptor.node_id);
         script.abort();
+    }
+}
+
+#[cfg(test)]
+mod identity_format_tests {
+    //! The secret key and the known peers are stored as iroh 0.35 wrote them.
+    //! An install that upgrades must come up as the same node and still reach
+    //! its peers, so the stored bytes must read back to the same identity.
+    use super::*;
+
+    /// A 32-byte seed as iroh 0.35 stored it under `_iroh_secret_key`.
+    const SEED: [u8; 32] = [0x42; 32];
+    /// The NodeID iroh 0.35 derived from [`SEED`] (Ed25519 public key, hex).
+    const NODE_ID: &str = "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12";
+
+    #[tokio::test]
+    async fn a_stored_secret_key_keeps_its_node_id() {
+        let db = Db::init_temp("identity_format_secret").await.unwrap();
+        db.kv
+            .insert(crate::db::trees::Tree::PluginMeta, IROH_SECRET_KEY, &SEED)
+            .unwrap();
+        let key = load_or_create_secret_key(&db);
+        assert_eq!(key.to_bytes(), SEED, "the stored seed is used as is");
+        assert_eq!(key.public().to_string(), NODE_ID);
+        // The same public key ed25519-dalek 2 (iroh 0.35's) derives.
+        let dalek = ed25519_dalek::SigningKey::from_bytes(&SEED);
+        assert_eq!(key.public().as_bytes(), dalek.verifying_key().as_bytes());
+        // And the `did:ad:node:` form still parses back to it.
+        let parsed: NodeId = normalize_node_id(&format!("did:ad:node:{NODE_ID}"))
+            .parse()
+            .unwrap();
+        assert_eq!(parsed, key.public());
+    }
+
+    #[tokio::test]
+    async fn a_known_peer_stored_by_iroh_0_35_still_dials() {
+        let db = Db::init_temp("identity_format_peers").await.unwrap();
+        let stored = serde_json::json!([{
+            "node_id": NODE_ID,
+            "name": "phone",
+            "relay_url": "https://euw1-1.relay.iroh.network./",
+            "direct_addrs": ["192.168.1.8:4433", "[fe80::1]:4433"]
+        }]);
+        db.kv
+            .insert(
+                crate::db::trees::Tree::PluginMeta,
+                KNOWN_PEERS_KEY,
+                &serde_json::to_vec(&stored).unwrap(),
+            )
+            .unwrap();
+        let peers = get_known_peers(&db);
+        assert_eq!(peers.len(), 1);
+        assert_eq!(peers[0].node_id, NODE_ID);
+        let addr = dial_target(&db, NODE_ID.parse().unwrap());
+        assert_eq!(addr.id.to_string(), NODE_ID);
+        assert_eq!(
+            addr.relay_urls().map(|u| u.to_string()).collect::<Vec<_>>(),
+            vec!["https://euw1-1.relay.iroh.network./"]
+        );
+        let ips: Vec<String> = addr.ip_addrs().map(|a| a.to_string()).collect();
+        assert_eq!(ips.len(), 2);
+        assert!(ips.contains(&"192.168.1.8:4433".to_string()));
+        assert!(ips.contains(&"[fe80::1]:4433".to_string()));
     }
 }

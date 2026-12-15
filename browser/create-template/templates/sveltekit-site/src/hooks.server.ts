@@ -1,5 +1,5 @@
-import type { Handle } from '@sveltejs/kit';
-import { getLanguageConfig } from '$lib/atomic/i18n';
+import type { Handle } from '@sveltejs/kit/hooks';
+import { getLanguageConfig } from '#lib/atomic/i18n.js';
 
 export const handle: Handle = async ({ event, resolve }) => {
 	// Derive the language of the request from the URL's first path segment,

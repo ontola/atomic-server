@@ -376,8 +376,9 @@ test.describe('table filtering + views', () => {
       animations: 'disabled',
     });
     await page.keyboard.press('Escape');
+    // The narrow layout starts with its drawer closed; the desktop sidebar
+    // preference does not carry over.
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.getByRole('button', { name: /Show \/ hide sidebar/ }).click();
     await expect(page.getByTestId('sidebar')).toHaveCSS('opacity', '0');
     await filterChip(page, 'Age').click();
     await expect(value).toBeVisible();
@@ -524,8 +525,9 @@ test.describe('table filtering + views', () => {
       fullPage: true,
       animations: 'disabled',
     });
+    // The narrow layout starts with its drawer closed; the desktop sidebar
+    // preference does not carry over.
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.getByRole('button', { name: /Show \/ hide sidebar/ }).click();
     await expect(page.getByTestId('sidebar')).toHaveCSS('opacity', '0');
     await expect(
       page.getByRole('tab', { name: 'Filtered people', exact: true }),

@@ -324,6 +324,8 @@ where
     // already installed, which is the outcome we want anyway.
     #[cfg(feature = "rustls")]
     {
+        // rustls 0.23.48 deprecates the ring provider (no post-quantum key exchange); we keep ring on purpose until we choose a replacement.
+        #[allow(deprecated)]
         let _ = rustls::crypto::ring::default_provider().install_default();
     }
 
