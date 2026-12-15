@@ -13,6 +13,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - Custom views can list the services the integration proxy offers with `store.proxy.platforms()`, and read a service's public API document with `store.proxy.document({ platform })`, both without a connection.
 - Desktop settings offer retry and remount after a virtual-drive final save fails.
 - Connect an app or agent: a dialog in the AI settings and under Connected apps, in the web app as well as the desktop app, with the steps to connect Claude, ChatGPT, Claude Code, Codex, Cursor, Gemini CLI or another MCP client to the server that hosts your drive, a prompt to paste into the agent, and a live check that turns to Connected when the agent makes its first request. The server marks an issued MCP agent with `used-at` on its first call to `/mcp`. New guide: [Connect AI agents (MCP)](https://docs.atomicdata.dev/app/connect-ai-agents.html).
+- Connect an app or agent: a dialog in the AI settings, in the web app as well as the desktop app, with the steps to connect Claude, ChatGPT, Claude Code, Codex, Cursor, Gemini CLI or another MCP client to the server that hosts your drive, a prompt to paste into the agent, and a live check that turns to Connected when the agent makes its first request. The server marks an issued MCP agent with `used-at` on its first call to `/mcp`. New guide: [Connect AI agents (MCP)](https://docs.atomicdata.dev/app/connect-ai-agents.html).
 
 ## [v0.41.5] - 2026-12-15
 

@@ -11,7 +11,6 @@ import { styled } from 'styled-components';
 import { Button } from '@tomic/ui/components/Button';
 import { Card } from '@tomic/ui/components/Card';
 import { ErrorLook } from '@tomic/resource-ui/components/ErrorLook';
-import { ConnectAgentsButton } from './ConnectAgents/ConnectAgentsDialog';
 import {
   forgetConnectedApp,
   listConnectedApps,
@@ -59,9 +58,6 @@ export function ConnectedAppsCard({ home }: { home: string }) {
           </List>
         </Card>
       )}
-      <div>
-        <ConnectAgentsButton subtle onClosed={refresh} />
-      </div>
     </List>
   );
 }

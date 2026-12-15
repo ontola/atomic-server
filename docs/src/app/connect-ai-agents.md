@@ -15,7 +15,7 @@ https://<your server>/mcp
 ```
 
 For example `https://atomicdata.dev/mcp`.
-In the app, open **Settings → AI → Connect other agents** (or **Account → Connected apps**) and choose **Connect an app or agent**: it shows the URL for the drive you have open, with the steps below filled in.
+In the app, open **Settings → AI → Connect other agents** and choose **Connect an app or agent**: it shows the URL for the drive you have open, with the steps below filled in.
 
 - **Transport:** Streamable HTTP.
 - **Sign-in:** OAuth 2.1 with PKCE and dynamic client registration. No API key, nothing to copy besides the URL.
