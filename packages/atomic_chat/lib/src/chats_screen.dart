@@ -3,7 +3,13 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:atomic_sync_ui/atomic_sync_ui.dart'
-    show AppColors, AppColorsExt, AppScrollPhysics, Perf, SectionHeaderStyle;
+    show
+        AppColors,
+        AppColorsExt,
+        AppScrollPhysics,
+        Perf,
+        SectionHeaderStyle,
+        tOf;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderAbstractViewport;
@@ -13,6 +19,7 @@ import 'app_sidebar_icons.dart';
 import 'app_top_bar.dart';
 import 'home_sections.dart';
 import 'home_sections_dialog.dart';
+import 'my_tasks.dart';
 import 'live_meeting_banner.dart';
 
 import 'models.dart';
@@ -104,6 +111,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
       _timed('activity', _loadActivity());
   late Future<List<NotificationItem>> _notifications =
       _timed('notifications', _loadNotifications());
+  late Future<List<TaskItem>> _tasks = _timed('tasks', widget.api.myTasks());
 
   Future<List<NotificationItem>> _loadNotifications() async =>
       widget.api.notifications();
@@ -205,6 +213,8 @@ class _ChatsScreenState extends State<ChatsScreen> {
     setState(() {
       _conversations = widget.api.conversations();
       _favorites = widget.api.favorites();
+      // Assigned or unassigned here or on another device.
+      _tasks = widget.api.myTasks();
     });
   }
 
@@ -250,6 +260,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
         _conversations,
         _activity,
         _notifications,
+        _tasks,
       ])
         f.then((_) => null, onError: (Object _) => null),
     ]).then((_) {
@@ -350,6 +361,10 @@ class _ChatsScreenState extends State<ChatsScreen> {
           final list = await _notifications;
           _openAll(id, list.length, (i) => _notificationRow(list[i]),
               empty: 'No notifications');
+        case HomeSection.tasks:
+          final list = await _tasks;
+          _openAll(id, list.length, (i) => _taskRow(list[i]),
+              empty: _noTasks);
         case HomeSection.favorites:
           final list = await _favorites;
           _openAll(id, list.length, (i) => _homeRow(list[i]),
@@ -585,6 +600,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
         _conversations = widget.api.conversations();
         _activity = _loadActivity();
         _notifications = _loadNotifications();
+        _tasks = widget.api.myTasks();
       });
       _feedChanged.notifyListeners();
       _publishActivity();
@@ -832,6 +848,87 @@ class _ChatsScreenState extends State<ChatsScreen> {
         subject: n.about);
   }
 
+  /// What My tasks says while nothing is assigned: one line, as the other
+  /// sections' empty text (the web app's first sentence).
+  String get _noTasks => tOf(context)('Nothing assigned to you');
+
+  /// One of My tasks, as the web app's list shows it: the resource's icon
+  /// and title, under it its status and where it is, at the right when it is
+  /// due and a check that marks it done. A tap opens it (a message opens
+  /// what it belongs to).
+  Widget _taskRow(TaskItem task) => Builder(builder: (context) {
+        final t = tOf(context);
+        final c = context.appColors;
+        final lead = leadingOf(task.picture, task.emoji, task.className);
+        final status = switch (task.status) {
+          taskTodo => t('Todo'),
+          taskDoing => t('Doing'),
+          taskBlocked => t('Blocked'),
+          _ => '',
+        };
+        final where = [
+          status,
+          task.parentName,
+          task.driveName,
+        ].where((s) => s.isNotEmpty).join(' · ');
+        final due = dueLabel(task.due, DateTime.now(),
+            t: t, localizations: MaterialLocalizations.of(context));
+        return ResourceRow(
+          key: ValueKey('task-${task.subject}'),
+          subject: task.open.isEmpty ? null : task.open,
+          icon: lead.icon,
+          image: lead.image,
+          shape: lead.shape,
+          showInitial: lead.initial,
+          title: task.title.isEmpty ? t('Untitled') : task.title,
+          detail: where,
+          trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+            if (due.isNotEmpty)
+              Text(due,
+                  key: const Key('task-due'),
+                  style: TextStyle(color: c.textSecondary, fontSize: 12)),
+            IconButton(
+              key: ValueKey('task-done-${task.subject}'),
+              tooltip: t('Mark done'),
+              visualDensity: VisualDensity.compact,
+              icon: Icon(Icons.radio_button_unchecked,
+                  size: 20, color: c.textSecondary),
+              onPressed: () => _markTaskDone(task),
+            ),
+          ]),
+          onTap: task.open.isEmpty
+              ? null
+              : () {
+                  final drive = task.drive.isEmpty ? _drive : task.drive;
+                  _visit(
+                      openResourceView(
+                          api: widget.api,
+                          drive: drive,
+                          subject: task.open,
+                          title: task.open == task.subject ? task.title : '',
+                          classUrl: task.open == task.subject
+                              ? task.classUrl
+                              : ''),
+                      drive: drive,
+                      subject: task.open);
+                },
+        );
+      });
+
+  /// Marks [task] done (as the web app does) and lists My tasks again, where
+  /// it is no longer.
+  void _markTaskDone(TaskItem task) {
+    HapticFeedback.lightImpact();
+    widget.api.setTaskDone(task.subject, true).then((_) {
+      if (!mounted) return;
+      setState(() {
+        _tasks = widget.api.myTasks();
+      });
+    }, onError: (Object e) {
+      debugPrint('Task ${task.subject} not marked done: $e');
+    });
+  }
+
   /// A conversation: who is in it, the newest message and when it was sent.
   Widget _conversationRow(ConversationRow c) {
     final r = c.resource;
@@ -983,6 +1080,22 @@ class _ChatsScreenState extends State<ChatsScreen> {
           onShowAll: (list) =>
               _openAll(id, list.length, (i) => _notificationRow(list[i])),
         );
+      case HomeSection.tasks:
+        return _Section<TaskItem>(
+          key: key,
+          divider: divider,
+          bodyMax: _bodyMaxes[id] ?? 200,
+          title: id.title,
+          fold: fold,
+          future: _tasks,
+          empty: _noTasks,
+          // Like Messages and Favorites: no panel for someone who has
+          // nothing assigned; the Home menu still opens its empty page.
+          hideEmpty: true,
+          rows: (list) => [for (final task in list) _taskRow(task)],
+          onShowAll: (list) => _openAll(id, list.length, (i) => _taskRow(list[i]),
+              empty: _noTasks),
+        );
       case HomeSection.drives:
         return _Section<DriveInfo>(
           key: key,
@@ -1052,9 +1165,10 @@ class _ChatsScreenState extends State<ChatsScreen> {
     }
   }
 
-  /// Whether the panel is on screen: these two are left out while empty.
+  /// Whether the panel is on screen: these are left out while empty.
   bool _takesRoom(HomeSection id) =>
       !const {
+        HomeSection.tasks,
         HomeSection.favorites,
         HomeSection.messages
       }.contains(id) ||

@@ -31,6 +31,7 @@
 //! - `shell`: one script of the assistant in the agent shell, as this
 //!   device's agent (feature `shell`).
 //! - [`store_stats`]: how much data this device holds (disk, per drive).
+//! - [`tasks`]: My tasks: what is assigned to this agent in every drive; mark done.
 //! - [`recents`]: the event-driven, persisted index behind the home lists.
 //! - [`embed`]: the dispatcher the embedded web renderer's `NativeClientDb`
 //!   talks to, with its signing policy.
@@ -69,6 +70,7 @@ pub mod rows;
 #[cfg(feature = "shell")]
 pub mod shell;
 pub mod store_stats;
+pub mod tasks;
 
 #[cfg(test)]
 pub(crate) mod test_support;

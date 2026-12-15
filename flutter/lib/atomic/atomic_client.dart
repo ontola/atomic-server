@@ -17,7 +17,8 @@ import 'package:atomic_chat/atomic_chat.dart'
         DriveInfo,
         NotificationItem,
         RecentResource,
-        SearchHit;
+        SearchHit,
+        TaskItem;
 import 'package:atomic_chat/atomic_chat.dart' as chat show driveKey;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
@@ -224,6 +225,15 @@ class AtomicClient {
   /// Marks a notification read (and its copies), synced like any other edit.
   static Future<void> markNotificationRead(String subject) =>
       assistant.markNotificationRead(subject: subject);
+
+  /// My tasks: the open things assigned to this agent, in every drive on
+  /// this device, in the web app's order.
+  static Future<List<TaskItem>> myTasks() async =>
+      AssistantJson.parseTasks(await assistant.listMyTasks());
+
+  /// Marks a resource done or open again, synced like any other edit.
+  static Future<void> setTaskDone(String subject, bool done) =>
+      assistant.setTaskDone(subject: subject, done: done);
 
   /// The person's conversations (DMs and group chats), titled by who is in
   /// them, newest message first.

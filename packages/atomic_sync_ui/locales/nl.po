@@ -7,6 +7,38 @@ msgstr ""
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Nothing assigned to you"
+msgstr "Niets aan jou toegewezen"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Todo"
+msgstr "Te doen"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Doing"
+msgstr "Bezig"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Blocked"
+msgstr "Geblokkeerd"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Untitled"
+msgstr "Naamloos"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Mark done"
+msgstr "Markeer als afgerond"
+
+#: ../../atomic_chat/lib/src/my_tasks.dart
+msgid "Overdue"
+msgstr "Te laat"
+
+#: ../../atomic_chat/lib/src/my_tasks.dart
+msgid "Today"
+msgstr "Vandaag"
+
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 msgid "Account"
 msgstr "Account"

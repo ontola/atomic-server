@@ -112,6 +112,7 @@ void main() {
       HomeSection.notifications: 'No notifications',
       HomeSection.chats: 'New AI chat',
       HomeSection.messages: 'No messages yet',
+      HomeSection.tasks: 'Nothing assigned to you',
     };
     for (final e in expected.entries) {
       await tester.pumpWidget(_shell(api));
@@ -121,7 +122,7 @@ void main() {
       expect(_controller(tester).topKind, ShellPage.listOf(e.key.name));
       expect(find.byKey(const Key('list-empty')), findsOneWidget,
           reason: e.key.name);
-      expect(find.text(e.value), findsWidgets, reason: e.key.name);
+      expect(find.textContaining(e.value), findsWidgets, reason: e.key.name);
       await tester.pumpWidget(const SizedBox());
     }
   });

@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Flutter app: a My tasks section on Home lists everything assigned to you in the drives on this device, by due date, as the web app's My tasks does. A tap opens the task (an assigned message opens its chat or the page it comments on), and the check next to it marks it done. With nothing assigned the section stays out of the way, as Messages and Favorites do.
+
 ## [v0.41.5] - 2026-12-15
 
 - A menu opened from another menu, such as Switch drive from More or search, stays open instead of closing at once. Resources opened by their own address count as recent items too, so search offers the last page of a query you paged through.

@@ -72,5 +72,13 @@ project-management module.
 - [ ] Playwright spec for My tasks and New task.
 - [ ] Due-date reminders (`due` kind).
 - [ ] Assignment notifications for drives no server hosts.
-- [ ] Flutter: assignee picker and My tasks.
+- [x] Flutter: My tasks (2026-12-15). A Home section (`HomeSection.tasks`,
+  after Notifications) lists the open tasks from `atomic_lib::host::tasks`
+  (`my_tasks`: the same `assignees` lookup per agent spelling, limit 1000,
+  done ones left out, by due date then age), with status, where it is and a
+  check that marks it done (`set_done`, the web's `setDone`). Due dates show
+  as "Overdue", "Today" or a short date; the section has no group headings.
+  Like Messages and Favorites the panel is left out while empty; the Home
+  menu still opens its page with the empty text.
+- [ ] Flutter: assignee picker.
 - [ ] My tasks for drives not yet stored on this device (#2472).
