@@ -1466,6 +1466,11 @@ pub struct VfsStatus {
 }
 
 type StopReply = std::sync::mpsc::Sender<Result<(), String>>;
+type StopResult = std::sync::mpsc::Receiver<Result<(), String>>;
+
+/// How long `stop` waits for the final flush before it gives control back to
+/// Settings. The flush keeps running; a later stop or status call collects it.
+const STOP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
 
 /// Keep serving and retrying writes if an explicit stop cannot finish its
 /// final flush. On success return the reply channel so the caller can signal
@@ -1780,14 +1785,67 @@ pub struct VfsController {
     )>,
   >,
   mount_path: Mutex<Option<String>>,
+  /// The reply of a stop whose final flush outlived `STOP_TIMEOUT`.
+  pending_stop: Mutex<Option<StopResult>>,
 }
 
+/// What became of a stop request's final flush.
+enum StopOutcome {
+  /// Still flushing; the server is alive and owns the reply.
+  Pending(StopResult),
+  /// The flush finished and the server exited.
+  Stopped,
+  /// The flush failed; the server keeps serving so the bytes can be retried.
+  Failed(String),
+  /// The server exited without answering.
+  Lost,
+}
+
+impl StopOutcome {
+  fn wait(result: StopResult, timeout: std::time::Duration) -> Self {
+    use std::sync::mpsc::RecvTimeoutError;
+    match result.recv_timeout(timeout) {
+      Ok(Ok(())) => StopOutcome::Stopped,
+      Ok(Err(error)) => StopOutcome::Failed(error),
+      Err(RecvTimeoutError::Timeout) => StopOutcome::Pending(result),
+      Err(RecvTimeoutError::Disconnected) => StopOutcome::Lost,
+    }
+  }
+}
+
+const STILL_SAVING: &str = "The virtual drive is still saving files. Try again in a moment.";
+
 impl VfsController {
+  /// Collect a stop that timed out earlier, without waiting. Returns an error
+  /// while its final flush is still running.
+  fn settle_pending_stop(&self) -> Result<(), String> {
+    let Some(result) = self.pending_stop.lock().unwrap().take() else {
+      return Ok(());
+    };
+    match StopOutcome::wait(result, std::time::Duration::ZERO) {
+      StopOutcome::Pending(result) => {
+        *self.pending_stop.lock().unwrap() = Some(result);
+        Err(STILL_SAVING.into())
+      }
+      StopOutcome::Stopped | StopOutcome::Lost => {
+        self.running.lock().unwrap().take();
+        Ok(())
+      }
+      // The server stays up for a retry; the next stop reports a new failure.
+      StopOutcome::Failed(error) => {
+        eprintln!("[vfs] final flush failed after stop returned: {error}");
+        Ok(())
+      }
+    }
+  }
+
   /// Start the NFS server (if needed) and mount it into the filesystem. The
   /// server runs on its own thread + runtime, independent of the embedded
   /// server's actix reactor.
   pub fn start(&self, store: Db) -> Result<(), String> {
     let _lifecycle = self.lifecycle.lock().unwrap();
+    // Don't mount a server that is about to exit after its final flush.
+    self.settle_pending_stop()?;
     let access = {
       let mut running = self.running.lock().unwrap();
 
@@ -1857,8 +1915,14 @@ impl VfsController {
   }
 
   /// Unmount and wait for staged writes. A failed flush leaves the server
-  /// alive with its staged bytes so a subsequent pass can retry.
+  /// alive with its staged bytes so a subsequent pass can retry. A flush that
+  /// takes longer than `STOP_TIMEOUT` keeps running in the background and this
+  /// returns an error, so Settings and `start` are never blocked by it.
   pub fn stop(&self) -> Result<(), String> {
+    self.stop_within(STOP_TIMEOUT)
+  }
+
+  fn stop_within(&self, timeout: std::time::Duration) -> Result<(), String> {
     let _lifecycle = self.lifecycle.lock().unwrap();
     let mount_path = self.mount_path.lock().unwrap().clone();
     if let Some(path) = mount_path {
@@ -1866,22 +1930,44 @@ impl VfsController {
       self.mount_path.lock().unwrap().take();
     }
 
-    let Some((shutdown, _)) = self.running.lock().unwrap().clone() else {
-      return Ok(());
+    // A retry waits for the flush that is already running instead of queueing
+    // a second one behind it.
+    let pending = self.pending_stop.lock().unwrap().take();
+    let result = match pending {
+      Some(result) => result,
+      None => {
+        let Some((shutdown, _)) = self.running.lock().unwrap().clone() else {
+          return Ok(());
+        };
+        let (reply, result) = std::sync::mpsc::channel();
+        if shutdown.send(reply).is_err() {
+          self.running.lock().unwrap().take();
+          return Err("The virtual drive stopped before confirming its final flush.".into());
+        }
+        result
+      }
     };
-    let (reply, result) = std::sync::mpsc::channel();
-    if shutdown.send(reply).is_ok() {
-      if let Ok(result) = result.recv() {
-        result?;
+
+    match StopOutcome::wait(result, timeout) {
+      StopOutcome::Stopped => {
         self.running.lock().unwrap().take();
-        return Ok(());
+        Ok(())
+      }
+      StopOutcome::Failed(error) => Err(error),
+      StopOutcome::Pending(result) => {
+        *self.pending_stop.lock().unwrap() = Some(result);
+        Err(STILL_SAVING.into())
+      }
+      StopOutcome::Lost => {
+        self.running.lock().unwrap().take();
+        Err("The virtual drive stopped before confirming its final flush.".into())
       }
     }
-    self.running.lock().unwrap().take();
-    Err("The virtual drive stopped before confirming its final flush.".into())
   }
 
   pub fn status(&self) -> VfsStatus {
+    // A stop that finished in the background leaves `running` stale.
+    let _ = self.settle_pending_stop();
     let mount_path = self.mount_path.lock().unwrap().clone();
 
     VfsStatus {
@@ -2564,6 +2650,66 @@ mod tests {
 
     // And the edit is reflected on read.
     assert_eq!(read_blob(&store, &resource).unwrap(), data);
+  }
+
+  /// A controller whose "server" is a channel the test answers by hand.
+  fn controller_with_fake_server() -> (
+    VfsController,
+    tokio::sync::mpsc::UnboundedReceiver<StopReply>,
+  ) {
+    let controller = VfsController::default();
+    let (shutdown, requests) = tokio::sync::mpsc::unbounded_channel();
+    *controller.running.lock().unwrap() = Some((shutdown, Arc::new(MountAccess::new().unwrap())));
+    (controller, requests)
+  }
+
+  #[test]
+  fn a_hung_final_flush_does_not_block_stop_or_start() {
+    let short = std::time::Duration::from_millis(50);
+    let (controller, mut requests) = controller_with_fake_server();
+
+    let started = std::time::Instant::now();
+    assert_eq!(controller.stop_within(short).unwrap_err(), STILL_SAVING);
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    let reply = requests.try_recv().expect("stop asks for a final flush");
+    assert!(controller.status().running);
+    // `start` checks this before it touches the store or mounts.
+    assert_eq!(controller.settle_pending_stop().unwrap_err(), STILL_SAVING);
+
+    // The lifecycle lock was released, and a retry waits on the same flush
+    // instead of queueing another one.
+    assert_eq!(controller.stop_within(short).unwrap_err(), STILL_SAVING);
+    assert!(requests.try_recv().is_err());
+
+    // The flush finishes in the background and the server exits.
+    reply.send(Ok(())).unwrap();
+    drop(requests);
+    let status = controller.status();
+    assert!(!status.running && !status.mounted);
+    assert!(controller.settle_pending_stop().is_ok());
+    assert!(controller.stop_within(short).is_ok());
+  }
+
+  #[test]
+  fn a_late_failed_flush_keeps_the_server_for_another_stop() {
+    let short = std::time::Duration::from_millis(50);
+    let (controller, mut requests) = controller_with_fake_server();
+
+    assert_eq!(controller.stop_within(short).unwrap_err(), STILL_SAVING);
+    let reply = requests.try_recv().unwrap();
+    reply.send(Err("disk full".into())).unwrap();
+    assert!(controller.status().running, "staged bytes stay served");
+
+    // The next stop asks for a fresh final flush and reports its result.
+    let retry = std::thread::spawn(move || {
+      let reply = requests.blocking_recv().unwrap();
+      reply.send(Ok(())).unwrap();
+    });
+    assert!(controller
+      .stop_within(std::time::Duration::from_secs(5))
+      .is_ok());
+    retry.join().unwrap();
+    assert!(!controller.status().running);
   }
 }
 

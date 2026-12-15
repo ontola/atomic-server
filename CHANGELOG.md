@@ -7,7 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
-- The desktop virtual drive preserves staged file edits after failed saves and lets Settings retry the final flush or remount. Full overwrites of uncached files no longer require reading the original blob.
+- The desktop virtual drive preserves staged file edits after failed saves and lets Settings retry the final flush or remount. A final flush that hangs no longer freezes Settings: stopping gives up waiting after 20 seconds and can be retried. Full overwrites of uncached files no longer require reading the original blob.
 
 ## [v0.41.5] - 2026-12-14
 
