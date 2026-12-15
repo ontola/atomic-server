@@ -11,7 +11,11 @@ import {
   type Resource,
   type Store,
 } from '@tomic/react';
-import { migratedEntryKey, type ChatLogEntry } from '@tomic/react';
+import {
+  migratedEntryKey,
+  type ChatLogEntry,
+  type JSONValue,
+} from '@tomic/react';
 
 /** The `drive` stamp of a resource. */
 const DRIVE_PROP = 'https://atomicdata.dev/properties/drive';
@@ -207,6 +211,16 @@ export interface SendLogMessage {
   /** Called with a page this send creates, before it is saved, so the chat
    *  can list it (and the message) without waiting for the server. */
   onNewPage?: (page: string) => void;
+  /**
+   * Called once the entry has its id, before the page is saved: the fields
+   * it returns are written into the entry, in the same commit as the
+   * message. `pageIsNew` says the page is not on the server yet. Sending a
+   * comment as an assignment saves its task here and links it (`task`).
+   */
+  prepareEntry?: (
+    id: string,
+    pageIsNew: boolean,
+  ) => Promise<Record<string, JSONValue> | undefined>;
 }
 
 const queues = new WeakMap<Store, Map<string, Promise<unknown>>>();
@@ -243,6 +257,7 @@ async function append(
     pages,
     scope,
     onNewPage,
+    prepareEntry,
   }: SendLogMessage,
 ): Promise<string> {
   const candidates = mergePages(store, scope, pages);
@@ -273,6 +288,7 @@ async function append(
     const key = page.addChatLogEntry(entry);
 
     if (!key) throw new Error('Could not add the message to the chat');
+    await addFields(page, key, false, prepareEntry);
     await page.save();
 
     return toEntryId(page.subject, key);
@@ -287,11 +303,27 @@ async function append(
   const key = page.addChatLogEntry(entry);
 
   if (!key) throw new Error('Could not add the message to the chat');
+  await addFields(page, key, true, prepareEntry);
   onNewPage?.(page.subject);
   await page.save();
   store.notifyResourceManuallyCreated(page);
 
   return toEntryId(page.subject, key);
+}
+
+/** Writes the fields `prepareEntry` gives into entry `key`. */
+async function addFields(
+  page: Resource,
+  key: string,
+  pageIsNew: boolean,
+  prepareEntry: SendLogMessage['prepareEntry'],
+) {
+  if (!prepareEntry) return;
+
+  const fields = await prepareEntry(toEntryId(page.subject, key), pageIsNew);
+  const entry = page.getChatLogEntry(key);
+
+  if (fields && entry) page.putChatLogEntry(key, { ...entry, ...fields });
 }
 
 // --- Reading and changing one entry ----------------------------------------

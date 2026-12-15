@@ -41,6 +41,7 @@ import { useTableHost } from '../../host.js';
 import { useClickAwayListener } from '@tomic/ui/hooks/useClickAwayListener';
 import { KeyboardInteraction } from './helpers/keyboardHandlers.js';
 import { useAvailableHeight } from './hooks/useAvailableHeight.js';
+import { keepActiveRowInView } from './helpers/keepActiveRowInView.js';
 
 /**
  * Stable no-op defaults avoid telling every row that its callbacks changed
@@ -473,6 +474,20 @@ function FancyTableInner<T>({
   // screen, where it's virtualized out and stops receiving keystrokes (so
   // rapid Enter-entry silently stops adding rows). Rendering the stable
   // `StyledList` type means only its props update; scroll position is kept.
+  // The grid shrinks for a phone's on-screen keyboard; keep the edited row
+  // rendered, or its editor unmounts and the keyboard closes again (#2943).
+  const handleListResize = useCallback(
+    (size: { height: number }, prevSize: { height: number }) =>
+      keepActiveRowInView(listRef.current?.element, {
+        editing: cursorMode === CursorMode.Edit,
+        selectedRow,
+        rowHeight: rowHeight!,
+        height: size.height,
+        previousHeight: prevSize.height,
+      }),
+    [listRef, cursorMode, selectedRow, rowHeight],
+  );
+
   const renderList = useCallback(
     ({ height }: { height: number | undefined }) => (
       <StyledList
@@ -486,10 +501,11 @@ function FancyTableInner<T>({
           onScroll({ scrollUpdateWasRequested: false });
         }}
         listRef={listRef}
+        onResize={handleListResize}
         rowComponent={VirtualTableRow}
       />
     ),
-    [rowHeight, itemCount, rowProps, listRef, onScroll],
+    [rowHeight, itemCount, rowProps, listRef, onScroll, handleListResize],
   );
 
   useEffect(() => {

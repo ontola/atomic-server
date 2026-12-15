@@ -1,4 +1,11 @@
-import { core, isAgentSubject, type Resource, type Store } from '@tomic/react';
+import {
+  core,
+  isAgentSubject,
+  sameAgent,
+  type Resource,
+  type Store,
+} from '@tomic/react';
+import { agentChoices } from './agentChoices.js';
 import { getRecentResources } from './recentResources.js';
 import { isUnavailableResource } from './unavailableResources.js';
 
@@ -96,6 +103,50 @@ export const agentMatchesQuery = (
     name.toLowerCase().includes(needle) ||
     shortname.toLowerCase().includes(needle)
   );
+};
+
+/** The agents in `subjects` that match what was typed (all of them when
+ * nothing is), by subject, name or shortname; `get` gives a loaded one. */
+export const filterAgents = (
+  subjects: string[],
+  query: string,
+  get: (subject: string) => Resource | undefined,
+): string[] => {
+  const needle = query.trim().toLowerCase();
+
+  return needle
+    ? subjects.filter(s => agentMatchesQuery(s, get(s), needle))
+    : subjects;
+};
+
+/**
+ * The drive's members (its direct read and write rights) that match what was
+ * typed, other than `me`: the people an `@` in a document offers first. An
+ * agent's own data is not in the drive, so the drive-scoped search never
+ * finds them. Nothing before anything is typed, like the chat composer.
+ */
+export const findDriveMembers = async (
+  store: Store,
+  drive: string,
+  query: string,
+  me?: string,
+): Promise<Resource[]> => {
+  if (!query.trim()) return [];
+
+  const driveResource = await store.getResource(drive);
+  const list = (prop: string) =>
+    (driveResource.get(prop) as string[] | undefined) ?? [];
+  const subjects = agentChoices(
+    undefined,
+    list(core.properties.write),
+    list(core.properties.read),
+  ).filter(subject => !me || !sameAgent(subject, me));
+  const loaded = await Promise.all(subjects.map(s => store.getResource(s)));
+  const get = (s: string) => loaded[subjects.indexOf(s)];
+
+  return filterAgents(subjects, query, get)
+    .map(get)
+    .filter(r => !r.error);
 };
 
 export interface RankedMention {

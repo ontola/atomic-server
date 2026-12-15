@@ -45,20 +45,116 @@ project-management module.
   the viewer when the query is compiled (`splitFilters`), so a view is per
   viewer. The task templates ship an "Assigned to me" table view next to
   Board; existing tables are untouched.
+- **Comments** (2026-12-15): a chat log entry (`page#key`) is not a
+  resource and is not indexed, so it cannot hold assignees itself. Assigning
+  one (the message's More menu: Assign…, Assign to me) makes a classless
+  task resource, a child of the page, `about` the entry id, holding
+  `task/v1/assignees` (and later `completed-at`); the entry points back with
+  its `task` field (`assignEntry`, `helpers/tasks/commentTask.ts`). The
+  picker, Mark done, My tasks and the `assigned` notification are #2870's,
+  unchanged; My tasks shows the entry's text and opens the comments at it,
+  and the notifier names the comment (`about` the commented item,
+  `notificationSource` the entry id, the message as body), so it opens like
+  a mention. Old Message resources in a thread get the same menu on
+  themselves. Chosen over task fields inside the entry, which would need an
+  entry index for My tasks and entry-aware versions of the picker, Mark
+  done, the task rows and the notifier.
+- **`/assign` in the composer** (2026-12-15): `/assign @Michiel tomorrow
+  can you check?` sends the message as an assignment. The text keeps what
+  was typed; chips above the input show the assignees (the picked mentions
+  right after `/assign`) and the due date (one plain date phrase right after
+  them: today, tomorrow, a weekday's next occurrence, `20 dec`, `20-12`,
+  English and Dutch, `helpers/dates/dueWords.ts`, the local civil day). The
+  date chip opens the native date input; Escape or the cross cancels.
+  Cmd/Ctrl+J in the composer inserts `/assign @` instead of opening the
+  resource menu, and typing `/as` offers the command. On send the command
+  and the date word leave the text, the mentions stay. One send, one
+  notification: `appendToChatLog`'s `prepareEntry` saves the task first
+  (`saveEntryTask`, child of the page, or of the chat while the page is new)
+  and writes its `task` link into the entry in the same commit as the
+  message, and `handle_mentions` skips the agents the linked task assigns.
+  Chosen over deduping queued notifications, which fails when the mention
+  and the assignment are seen in different rounds. An assigned comment shows
+  "Due 16 Dec" next to its assignees; the chip edits `task/v1/due-date`.
+- **`/assign` in documents** (2026-12-15): the slash menu's Assign (or
+  Cmd/Ctrl+J on a line, stopped before the resource menu's document
+  listener) makes the line a checklist item and opens the Assign dialog
+  (`openAssignDialog` with the document's `assignDocItem` as what a pick
+  does), the same people picker as any resource and a comment.
+  Like a comment, the item gets a classless task resource, a child of the
+  document, `about` the document. The item holds two node attributes
+  (`AssignableTaskItem`, stored by loro-prosemirror next to `checked`):
+  `itemId`, a random id given on /assign, which the picker follows while it
+  is open, and `task`, the task subject. The task's DID is minted before it
+  is saved, so the item points at it and the document is saved first; the
+  notifier then finds the item by `task` and quotes it. One task has one
+  item: Enter does not keep either attribute (`keepOnSplit: false`), and
+  pasted or dropped content keeps `task` only when it moves the item in
+  this editor (a drag that moves it, or a paste of an item this editor cut
+  that is no longer in the document). A copy, a second paste of one cut, or
+  content from another document is a new item. A chip (`DocTaskChip`, a
+  widget decoration keyed by task) at the end of the item's first line
+  shows the assignee (pressing it opens the Assign dialog, which adds
+  someone), the due date (`DueDateChip`), and a cross that removes the
+  assignment (clears the attribute, deletes the task).
+  **Done both ways**: the task's done state is the truth. A local checkbox
+  change of an assigned item (`docTasks` plugin, `appendTransaction`,
+  skipping remote Loro imports) calls `setDone`; the chip, in every open
+  editor that may write, checks or unchecks the item when the task's done
+  state changes or first loads and differs (marked so it is not sent back).
+  So My tasks' Mark done shows in the document live, or the next time a
+  writer opens it. My tasks shows the item's first line and "Document ·
+  <title> · <drive>" and opens the document scrolled to the item,
+  highlighted (`focusItem`, the same store as an opened comment). The notification is about the document,
+  with the task as `notificationSource` and the item's text as body:
+  "{who} assigned you something in {doc}" (nl "{who} heeft je iets
+  toegewezen in {doc}"). Chosen over a task per item inside the document's
+  Loro state, which My tasks, the picker, Mark done and the notifier could
+  not see.
 - **New task** (Cmd+K, More menu): the drive's table whose class has
   `task/v1/status` (preferring one with Assignees), else a new "Project
   tasks" table; adds the Assignees column when the class is writable.
 
 ## Known limits
 
-- Chat messages and comments written since the chat log are entries of a
-  ChatLog page (`page#key`), not resources, so they cannot carry assignees;
-  only Message resources (older messages) and every other resource can.
+- A comment's task can drift from the comment: the entry's `task` link is
+  written with the whole entry, so an edit by its author that races the
+  first assignment can drop the link (the task, and My tasks, keep working;
+  the comment no longer shows its assignees). Deleting the comment leaves its
+  task.
+- Only a writer of the chat log page can assign a comment (the server lets
+  others change only their own entries), as `canAssign` needs write rights
+  for any resource.
 - "me" resolves to the viewer's subject as spelled by their agent; a row that
   names them in the other scheme spelling (`atomic:` / `did:ad:`) is not
   matched by the table filter (My tasks queries both).
 - Template view names ("Assigned to me") are stored data, not translated.
+- `/assign` takes only mentions picked from the list, right after the
+  command; a typed `@name` or a date later in the text stays plain text.
+  "next monday" or "in 3 days" are not read.
+- If saving the task fails (no write rights on the chat), the message is
+  still sent, with ordinary mention notifications, and the error is shown.
 
+- Document items: a client from before assignable items opens such a
+  document fine (unknown attributes are dropped from its view, kept in the
+  Loro state when it types, also in the item), but when it changes the
+  item's own attributes (checks it), loro-prosemirror writes them as its
+  schema has them and the `itemId` and `task` link is lost: the task and My
+  tasks keep working, the chip is gone. Tested in
+  `assignableTaskItemLoro.test.ts`. Also lost by Loro undo of the
+  assignment; undo of a checkbox change is a remote-style import and does
+  not move the task (the chip puts the item back on next open).
+- Deleting an assigned item, or its document, leaves its task; so does
+  cutting it from one document and pasting it into another. A duplicated
+  document points at the same tasks. Enter at the very start of an
+  assigned item leaves the assignment on the (empty) first half. The due
+  date is picked with the date chip, not typed as a word as in the chat
+  composer.
+- Doc @mention notifications (2026-12-15, see `planning/notifications.md`):
+  a mention on an assigned item is only `assigned` for its assignees (when
+  the notifier sees the document before the task, the mention waits for
+  the task, `Queued::item`). Typed in one commit and assigned in a later
+  one, it is told twice (`mention`, then `assigned`).
 - "This week" is Monday to Sunday.
 - The drive name in a My tasks row comes from the row's `drive` property
   (`driveOfSubject` per row looped).

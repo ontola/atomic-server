@@ -20,6 +20,7 @@ import { LoaderBlock } from '@tomic/ui/components/Loader';
 import { useMyTasks } from '../../hooks/useMyTasks';
 import {
   dueDateKey,
+  formatDueDate,
   groupTasks,
   isAssignedTo,
   textSnippet,
@@ -27,6 +28,12 @@ import {
 } from '../../helpers/tasks/myTasks';
 import { setDone } from '../../helpers/tasks/done';
 import { driveDisplayName } from '../../helpers/driveDisplayName';
+import { entryOfTask } from '../../helpers/tasks/commentTask';
+import { useChatLogEntry } from '../../hooks/useChatLog';
+import { useOpenComment } from '../../hooks/useOpenComment';
+import { useOpenDocItem } from '../../hooks/useOpenDocItem';
+import { useDocItem } from '../../hooks/useDocItem';
+import { ResourceLinkNavigationContext } from '../ResourceLinkNavigationContext';
 
 const { Todo, Doing, Blocked, Done } = taskSchema.tags;
 /** The drive a stored row belongs to, stamped by the store. */
@@ -154,19 +161,55 @@ function MyTaskRow({
   const [name] = useString(resource, core.properties.name);
   const [description] = useString(resource, core.properties.description);
   const [about] = useString(resource, dataBrowser.properties.about);
-  const title = name === undefined ? textSnippet(description) : undefined;
-  const linkTo = isA.includes(dataBrowser.classes.message)
-    ? (about ?? parent)
-    : undefined;
-  // A row straight in the drive: the drive names where it is once.
+  // A comment's task stands for a chat log entry: its text, opened in the
+  // Comments panel on the item it is on.
+  const comment = entryOfTask(about);
+  const { entry, page: pageSubject } = useChatLogEntry(comment ?? '');
+  const commentPage = useResource(pageSubject ?? unknownSubject);
+  // Hooks, so the link follows the page as it loads (see above).
+  const [commentOn] = useString(commentPage, dataBrowser.properties.about);
+  const [commentChat] = useString(commentPage, core.properties.parent);
+  const openComment = useOpenComment();
+  // A document item's task: the item's text, opened in the document.
+  // Classless, like a comment's task (an assigned Message is not an item).
+  const aboutResource = useResource(
+    !comment && about && isA.length === 0 ? about : unknownSubject,
+  );
+  const [aboutTitle] = useTitle(aboutResource);
+  const docItem = useDocItem(aboutResource, subject);
+  const openDocItem = useOpenDocItem();
+  const title =
+    name !== undefined
+      ? undefined
+      : comment
+        ? (textSnippet(entry?.t) ?? 'Comment')
+        : docItem
+          ? (textSnippet(docItem.text) ?? 'Checklist item')
+          : textSnippet(description);
+  const linkTo = comment
+    ? (commentOn ?? commentChat)
+    : docItem
+      ? about
+      : isA.includes(dataBrowser.classes.message)
+        ? (about ?? parent)
+        : undefined;
+  const [commentedTitle] = useTitle(useResource(linkTo ?? unknownSubject));
+  // A row straight in the drive: the drive names where it is once. A comment
+  // names what it is on (its parent is a page of the comment log).
   const where = [
-    parent && parent !== driveSubject ? tableTitle : undefined,
+    comment
+      ? linkTo && commentedTitle
+      : docItem
+        ? aboutTitle
+        : parent && parent !== driveSubject
+          ? tableTitle
+          : undefined,
     driveSubject ? driveDisplayName(driveTitle, driveSubject) : undefined,
   ]
     .filter(Boolean)
     .join(' · ');
 
-  return (
+  const row = (
     <IssueRow
       subject={subject}
       model={model}
@@ -178,22 +221,36 @@ function MyTaskRow({
       linkTo={linkTo}
       meta={
         <>
-          {due && <span>Due {formatDue(due)}</span>}
+          {comment && <span>Comment</span>}
+          {docItem && <span>Document</span>}
+          {due && <span>Due {formatDueDate(due)}</span>}
           {where && <span>{where}</span>}
         </>
       }
     />
   );
-}
 
-/** `2026-12-12` as the reader's short date. */
-function formatDue(key: string): string {
-  const [y, m, d] = key.split('-').map(Number);
+  if (docItem && about) {
+    // The title link goes to the document, scrolled to the item.
+    return (
+      <ResourceLinkNavigationContext
+        value={() => void openDocItem(about, subject)}
+      >
+        {row}
+      </ResourceLinkNavigationContext>
+    );
+  }
 
-  return new Date(y, m - 1, d).toLocaleDateString(undefined, {
-    day: 'numeric',
-    month: 'short',
-  });
+  if (!comment) return row;
+
+  // The title link goes to the item; then the panel opens at the comment.
+  return (
+    <ResourceLinkNavigationContext
+      value={() => void openComment(comment, { navigated: true })}
+    >
+      {row}
+    </ResourceLinkNavigationContext>
+  );
 }
 
 function Skeleton(): React.JSX.Element {

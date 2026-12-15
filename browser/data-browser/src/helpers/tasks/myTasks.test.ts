@@ -119,6 +119,14 @@ describe('textSnippet', () => {
     );
   });
 
+  it('shows a mention as @name', () => {
+    expect(
+      textSnippet(
+        '[@ id="did:ad:agent:m" label="Michiel &quot;M&quot;"] please check',
+      ),
+    ).toBe('@Michiel "M" please check');
+  });
+
   it('shortens long text and skips empty text', () => {
     expect(textSnippet('a'.repeat(100), 10)).toBe(`${'a'.repeat(9)}…`);
     expect(textSnippet('  ')).toBeUndefined();

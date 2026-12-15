@@ -43,7 +43,8 @@ export interface RecordedMention {
 }
 
 /** The label as shown in the composer: one line, no brackets. */
-const plainLabel = (label: string) => label.replaceAll(/[\][\n\r]+/g, ' ');
+export const plainLabel = (label: string) =>
+  label.replaceAll(/[\][\n\r]+/g, ' ');
 
 /** Replaces the trigger token with `@Label ` (the stored markup is made by
  * `serializeMentions` on send). Returns the new text and the caret. */

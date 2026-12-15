@@ -18,6 +18,8 @@ import { Column, Row } from '@tomic/ui/components/Row';
 import { LoaderBlock } from '@tomic/ui/components/Loader';
 import { useInbox } from '../../hooks/useInbox';
 import {
+  commentOf,
+  documentItemOf,
   groupNotifications,
   isUnread,
   markRead,
@@ -31,6 +33,7 @@ import type { ResourcePageProps } from '../../views/ResourcePage';
 import { ContainerNarrow } from '../Containers';
 import { AgentAvatar } from '../Presence/AgentAvatar';
 import { useOpenNotification } from './useOpenNotification';
+import { focusItem } from '../../helpers/focusedItem';
 import { notificationHeadline } from './notificationHeadline';
 
 function reportReadError() {
@@ -135,7 +138,16 @@ function Notification({
       ).catch(reportReadError);
     }
 
-    void openTarget(group.about ?? latest.subject, opensComments(store, group));
+    // An assigned document item: the document, scrolled to the item.
+    const docItem = documentItemOf(latest);
+
+    if (docItem) focusItem(docItem);
+
+    void openTarget(
+      group.about ?? latest.subject,
+      docItem ? false : opensComments(store, group),
+      commentOf(latest),
+    );
   };
 
   if (detail) {
@@ -143,7 +155,8 @@ function Notification({
       group.kind === 'chat' ||
       group.kind === 'comment' ||
       group.kind === 'reply' ||
-      group.kind === 'mention';
+      group.kind === 'mention' ||
+      (group.kind === 'assigned' && !!commentOf(latest));
 
     return (
       <Column gap='1.5rem' align='flex-start'>
@@ -199,7 +212,14 @@ function useHeadline(group: NotificationGroup) {
   }
 
   return (
-    notificationHeadline(group.kind, who, on, group.items.length) ?? stored
+    notificationHeadline(
+      group.kind,
+      who,
+      on,
+      group.items.length,
+      !!commentOf(group.items[0]),
+      !!documentItemOf(group.items[0]),
+    ) ?? stored
   );
 }
 
