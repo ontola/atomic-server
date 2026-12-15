@@ -11,6 +11,9 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Comments and chat: `/assign @someone tomorrow …` in the composer sends the message as an assignment, with an optional due date (today, tomorrow, a weekday, `20 dec`, `20-12`, in English or Dutch). Chips above the input show who and when; the date chip opens a date input, and Cmd/Ctrl+J in the composer starts `/assign`. The stored message keeps its mentions without the command or the date word. The task is saved before the message and the message links to it in the same commit, so the server's notifier tells each assignee once, as `assigned`, and skips the `mention` it would otherwise send them. An assigned comment shows its due date next to its assignees and can set, change or clear it.
 - Documents: `/assign` (or Cmd/Ctrl+J on a line) makes the line a checklist item and assigns it to someone, with an optional due date typed as a word (`tomorrow`, `vrijdag`, `20 dec`) or picked. The item shows a chip with the person and date that changes or removes the assignment. It gets a task resource like an assigned comment (a child of the document, `about` it), which the item points at with a `task` node attribute (plus a stable `itemId`); checking the item marks the task done and marking it done in My tasks checks the item. My tasks lists it with its text and opens the document at the item. The server's `assigned` notification for it names the document ("Bert assigned you something in Plan", Dutch "Bert heeft je iets toegewezen in Plan") with the item's text as body.
 - Documents: mentioning a person with `@` now tells them, like a mention in a comment. The `@` menu offers the drive's members first. The server's `mention` Notification is about the document ("Mentioned in Plan", Dutch "Genoemd in Plan") with the line around the mention as text, and opens the document. Only people a commit newly mentions are told, if they can read the document; mentioning yourself, a document or a row tells nobody, and a mention on a line assigned to that person in the same commit is told once, as `assigned`. The server reads a document's body for this only after a commit that wrote an `@` node.
+
+## [v0.41.5] - 2026-12-15
+
 - A menu opened from another menu, such as Switch drive from More or search, stays open instead of closing at once. Resources opened by their own address count as recent items too, so search offers the last page of a query you paged through.
 - Cloud Vault: when another tab signs in as a different account while a backup pass is pulling, the pass stops quietly instead of warning "pull failed".
 - Local database reads no longer report an unresponsive worker while earlier queued writes are still completing; stalled reads retain their ten-second watchdog.
@@ -19,6 +22,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - The class picker (for example "Resource type" of a new Relation column) also searches your other drives, so a table's row class is found when it lives in another drive than the one selected in the sidebar. Your own classes are listed before the built-in atomicdata.dev classes, and with nothing typed they come first in the order of your drives.
 - Comments and chat: mentioning someone with `@` now tells them. The server writes a `mention` Notification into the mentioned person's Inbox ("Mentioned in ...", Dutch "Genoemd in ...", with the message as text) when they can read the message and what it is about, whether or not their app is open; an edit only tells someone it newly names, and `mention` in `mutedNotificationKinds` turns it off. Someone who has no Inbox yet gets one in their private drive, when this server holds it. A drive's events are logged from the commit that shares it, so a mention or an assignment right after an invite is no longer missed before the notifier's next round, and the notifier watches every drive with more than one member.
 - Desktop and Android apps: signing in with your secret also signs you in to the atomic.place account that identity is linked to, as it already did in the browser (needs the matching atomic.place update). The Sign in button on the account row in Settings, Sync & devices opens the regular sign-in dialog, with Sign in with secret, instead of a form inside the card.
+- After the local database gives up on a crashing worker, saves go straight to the server instead of waiting forever for a local copy: a new resource no longer stays queued in the tab only (and lost on reload), and creating one no longer shows "SaveQueuedError: Save is still queued" as an error. A queued save is never reported as an error, and creating a form carries on past one.
 - Flutter restores subscriptions and sends offline edits when a previously connected server comes back. Disconnecting or signing out cancels pending connections and retries.
 - Flutter starts listening before subscribing. Saving an edit leaves peer discovery and reconnects to the background peer task.
 - Cloud Vault keeps backing up local and already enrolled drives when it cannot check another drive’s enrollment. It retries the check automatically.
@@ -32,8 +36,6 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Query pages and previews show short titles that describe the selected folder or type. Recent items list each query once and reopen the last page you visited.
 - Drive settings, Edit, Data, History and Permissions accept copied Atomic links. Switching drives works in every interface language. Settings, search and the sidebar recognize alternate addresses for the same drive.
 - Escape cancels a rename in the navigation bar. The private drive keeps its name. In the sidebar, keyboard users can expand a folder, follow its link or move it separately. Cancelling a move restores the expanded folder.
-
-## [v0.41.5] - 2026-12-14
 
 - Removed an unused duplicate lockfile for the desktop app.
 - Property names in the row dialog and on a resource page are muted links to the property, without the extra open-in-new-tab icon after each name.
@@ -72,6 +74,11 @@ Merged pull requests:
 - Desktop: stay on the embedded node after sign-in (drives read as not found in 0.41.4) #2920
 - Fix bullet gaps, copied text and list indent in documents; dark Android nav buttons #2917
 - The agent shell for the in-app assistant, in the browser and Flutter #2915
+- Batch: #2945, #2942 #2948
+- Batch: drive sync progress and unified Flutter drive management, simplified browser views (#2906, #2894) #2946
+- Batch: #2842, #2843, #2847, #2876, #2936, #2927, #2933, #2815, #2931, #2934, #2926, #2925, #2932 #2938
+- Batch: confirmed active drive, shared Vault object keys, TestFlight flag, #2775 port, drive inventory reuse (#2899, #2900, #2869, #2802, #2893) #2940
+- Batch: Flutter sync session and drive follow, Vault discovery retry, table loader (#2882, #2884, #2904, #2914, #2922) #2939
 
 ## [v0.41.4] - 2026-12-13
 

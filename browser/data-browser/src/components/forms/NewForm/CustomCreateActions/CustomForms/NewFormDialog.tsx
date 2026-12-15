@@ -18,7 +18,10 @@ import {
 } from '@tomic/ui/components/forms/InputStyles';
 import type { CustomResourceDialogProps } from '../../useNewResourceUI';
 import { singularize } from '../../../../../helpers/singularize';
-import { useCreateAndNavigate } from '../../../../../hooks/useCreateAndNavigate';
+import {
+  keepQueued,
+  useCreateAndNavigate,
+} from '../../../../../hooks/useCreateAndNavigate';
 import { useAddToOntology } from '../../../../../hooks/useAddToOntology';
 import {
   createRowClass,
@@ -62,7 +65,8 @@ export const NewFormDialog: FC<CustomResourceDialogProps> = ({
       tableName: name,
       rowName,
     });
-    await addToOntology(dataClass);
+    // A queued save is not a failure: the form still gets its table and page.
+    await addToOntology(dataClass).catch(keepQueued);
 
     // `form-target-table` is a required property on the Form class, so it
     // must be present in the Form's genesis commit — the server rejects a
@@ -79,7 +83,7 @@ export const NewFormDialog: FC<CustomResourceDialogProps> = ({
         [core.properties.classtype]: dataClass.subject,
       },
     });
-    await table.save();
+    await table.save().catch(keepQueued);
 
     await createResourceAndNavigate(
       forms.classes.form,
@@ -95,7 +99,7 @@ export const NewFormDialog: FC<CustomResourceDialogProps> = ({
         skipNavigation,
         onCreated: async formResource => {
           await table.set(core.properties.parent, formResource.subject);
-          await table.save();
+          await table.save().catch(keepQueued);
 
           const page = await store.newResource({
             parent: formResource.subject,
@@ -105,10 +109,10 @@ export const NewFormDialog: FC<CustomResourceDialogProps> = ({
               [forms.properties.formFields]: [],
             },
           });
-          await page.save();
+          await page.save().catch(keepQueued);
 
           await formResource.set(forms.properties.formPages, [page.subject]);
-          await formResource.save();
+          await formResource.save().catch(keepQueued);
 
           onCreated?.(formResource);
         },
