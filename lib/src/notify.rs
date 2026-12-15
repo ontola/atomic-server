@@ -104,8 +104,9 @@ pub const NOTIFY_LANGUAGE: &str = "https://atomicdata.dev/properties/notifyLangu
 pub const PUSH_REGISTRATION: &str = "https://atomicdata.dev/classes/PushRegistration";
 pub const PUSH_ENDPOINT: &str = "https://atomicdata.dev/properties/pushEndpoint";
 /// The shared task vocabulary's Agents responsible for a row
-/// (`lib/defaults/tasks.json`).
-pub const ASSIGNEES: &str = "https://atomicdata.dev/task/v1/assignees";
+/// (`lib/defaults/tasks.json`), defined with the rest of `task/v1` in
+/// `host/tasks.rs`.
+pub use crate::host::tasks::ASSIGNEES;
 
 /// The notifier's name as a consumer of drive events.
 pub const CONSUMER: &str = "notifier";
@@ -241,10 +242,7 @@ fn text(r: &Resource, prop: &str) -> Option<String> {
 }
 
 fn subjects(r: &Resource, prop: &str) -> Vec<String> {
-    r.get(prop)
-        .ok()
-        .and_then(|v| v.to_subjects(None).ok())
-        .unwrap_or_default()
+    r.get_subjects(prop)
 }
 
 fn pure(s: &str) -> String {

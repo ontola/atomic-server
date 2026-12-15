@@ -56,20 +56,12 @@ pub fn agent_spellings(agent: &str) -> Vec<String> {
     out
 }
 
-/// The subjects in a link or list value.
-fn subjects(resource: &Resource, property: &str) -> Vec<String> {
-    resource
-        .get(property)
-        .ok()
-        .and_then(|v| v.to_subjects(None).ok())
-        .unwrap_or_default()
-}
-
 /// Whether `resource`'s assignees name `agent`, in either spelling
 /// (`isAssignedTo`).
 pub fn is_assigned_to(resource: &Resource, agent: &str) -> bool {
     let me = canonicalize_scheme(agent);
-    subjects(resource, ASSIGNEES)
+    resource
+        .get_subjects(ASSIGNEES)
         .iter()
         .any(|a| canonicalize_scheme(a) == me)
 }
@@ -78,7 +70,7 @@ pub fn is_assigned_to(resource: &Resource, agent: &str) -> bool {
 /// when it has one, so a reopened task is open even with a stale
 /// `completed-at`; without a status it is done once it has `completed-at`.
 pub fn is_done(resource: &Resource) -> bool {
-    let statuses = subjects(resource, STATUS);
+    let statuses = resource.get_subjects(STATUS);
     if !statuses.is_empty() {
         return statuses.iter().any(|s| s == DONE);
     }
@@ -211,7 +203,8 @@ pub async fn my_tasks(store: &Db, agent: &str) -> AtomicResult<Vec<Json>> {
             .ok()
             .and_then(|v| v.to_int().ok())
             .unwrap_or(0);
-        let status = subjects(&resource, STATUS)
+        let status = resource
+            .get_subjects(STATUS)
             .into_iter()
             .next()
             .unwrap_or_default();
@@ -261,7 +254,7 @@ pub async fn set_done(
     let store = node.db();
     let mut resource = store.get_resource(&Subject::from(subject)).await?;
     let mut changed = false;
-    let statuses = subjects(&resource, STATUS);
+    let statuses = resource.get_subjects(STATUS);
     let is_done_status = statuses.iter().any(|s| s == DONE);
     if !statuses.is_empty() && is_done_status != done {
         let tag = if done { DONE } else { TODO };
@@ -448,7 +441,7 @@ mod tests {
             }
         };
         let row = read(with_status.clone()).await;
-        assert_eq!(subjects(&row, STATUS), vec![DONE]);
+        assert_eq!(row.get_subjects(STATUS), vec![DONE]);
         assert_eq!(row.get(COMPLETED_AT).unwrap().to_int().unwrap(), 5_000);
         let doc = read(without.clone()).await;
         assert!(doc.get(STATUS).is_err());
@@ -465,7 +458,7 @@ mod tests {
             .await
             .unwrap());
         let row = read(with_status.clone()).await;
-        assert_eq!(subjects(&row, STATUS), vec![TODO]);
+        assert_eq!(row.get_subjects(STATUS), vec![TODO]);
         assert!(row.get(COMPLETED_AT).is_err());
         assert_eq!(titles(&my_tasks(&d.store, &me).await.unwrap()), vec!["Row"]);
     }

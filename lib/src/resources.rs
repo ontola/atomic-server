@@ -1018,6 +1018,15 @@ impl Resource {
         Ok(parents)
     }
 
+    /// The subjects in `property`'s link or list value; empty when the
+    /// property is missing or holds something else.
+    pub fn get_subjects(&self, property: &str) -> Vec<String> {
+        self.get(property)
+            .ok()
+            .and_then(|v| v.to_subjects(None).ok())
+            .unwrap_or_default()
+    }
+
     /// Returns all PropVals.
     /// Useful if you want to iterate over all Atoms / Properties.
     pub fn get_propvals(&self) -> &PropVals {
