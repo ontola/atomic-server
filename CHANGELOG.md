@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+## [v0.41.5] - 2026-12-15
+
 - A menu opened from another menu, such as Switch drive from More or search, stays open instead of closing at once. Resources opened by their own address count as recent items too, so search offers the last page of a query you paged through.
 - Cloud Vault: when another tab signs in as a different account while a backup pass is pulling, the pass stops quietly instead of warning "pull failed".
 - Local database reads no longer report an unresponsive worker while earlier queued writes are still completing; stalled reads retain their ten-second watchdog.
@@ -29,8 +31,6 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Query pages and previews show short titles that describe the selected folder or type. Recent items list each query once and reopen the last page you visited.
 - Drive settings, Edit, Data, History and Permissions accept copied Atomic links. Switching drives works in every interface language. Settings, search and the sidebar recognize alternate addresses for the same drive.
 - Escape cancels a rename in the navigation bar. The private drive keeps its name. In the sidebar, keyboard users can expand a folder, follow its link or move it separately. Cancelling a move restores the expanded folder.
-
-## [v0.41.5] - 2026-12-14
 
 - Removed an unused duplicate lockfile for the desktop app.
 - Property names in the row dialog and on a resource page are muted links to the property, without the extra open-in-new-tab icon after each name.
@@ -69,6 +69,11 @@ Merged pull requests:
 - Desktop: stay on the embedded node after sign-in (drives read as not found in 0.41.4) #2920
 - Fix bullet gaps, copied text and list indent in documents; dark Android nav buttons #2917
 - The agent shell for the in-app assistant, in the browser and Flutter #2915
+- Batch: #2945, #2942 #2948
+- Batch: drive sync progress and unified Flutter drive management, simplified browser views (#2906, #2894) #2946
+- Batch: #2842, #2843, #2847, #2876, #2936, #2927, #2933, #2815, #2931, #2934, #2926, #2925, #2932 #2938
+- Batch: confirmed active drive, shared Vault object keys, TestFlight flag, #2775 port, drive inventory reuse (#2899, #2900, #2869, #2802, #2893) #2940
+- Batch: Flutter sync session and drive follow, Vault discovery retry, table loader (#2882, #2884, #2904, #2914, #2922) #2939
 
 ## [v0.41.4] - 2026-12-13
 
