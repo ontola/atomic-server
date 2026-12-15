@@ -7170,3 +7170,70 @@ async fn destroying_resources_whose_parents_loop_ends() {
         assert!(crate::sync::tombstones::is_tombstoned(&store, subject));
     }
 }
+
+/// A single property/value query (the basic path, no `sort_by`, no extra
+/// filters) with a `drive` set must only list that drive's members. The
+/// basic path ignored `drive`, so an app installed in one drive showed up as
+/// installed in every drive the client had synced (issue #2944).
+#[tokio::test]
+async fn unsorted_prop_val_query_is_scoped_to_its_drive() {
+    use crate::commit::{CommitBuilder, CommitOpts};
+
+    let store = Db::init_temp("prop_val_drive_scope").await.unwrap();
+    let agent = store.create_agent(Some("test-agent")).await.unwrap();
+    store.set_default_agent(agent.clone());
+
+    let drive_a = store.create_drive("Drive A").await.unwrap();
+    let drive_b = store.create_drive("Drive B").await.unwrap();
+    let class = "https://example.com/classes/Installation";
+
+    let opts = CommitOpts {
+        update_index: true,
+        ..CommitOpts::no_validations_no_index()
+    };
+    let mut in_a = Vec::new();
+    for (drive, name) in [(&drive_a, "a1"), (&drive_a, "a2"), (&drive_b, "b1")] {
+        let mut b = CommitBuilder::new("placeholder".into());
+        b.set(urls::PARENT.into(), Value::AtomicUrl(drive.clone().into()));
+        b.set(
+            urls::IS_A.into(),
+            Value::ResourceArray(vec![class.to_string().into()]),
+        );
+        b.set(urls::NAME.into(), Value::String(name.to_string()));
+        let commit = crate::commit::Commit::create_did(b, &agent, &store)
+            .await
+            .unwrap();
+        let subject = commit.subject.to_string();
+        store.apply_commit(commit, &opts).await.unwrap();
+        if drive == &drive_a {
+            in_a.push(subject);
+        }
+    }
+
+    let mut query = crate::storelike::Query::new_prop_val(urls::IS_A, class);
+    query.drive = Some(drive_a.clone().into());
+    query.include_nested = true;
+
+    let result = store.query(&query).await.unwrap();
+    let mut got: Vec<String> = result.subjects.iter().map(|s| s.to_string()).collect();
+    got.sort();
+    in_a.sort();
+    assert_eq!(got, in_a, "only drive A's members");
+    assert_eq!(result.count, 2);
+    assert_eq!(result.resources.len(), 2);
+
+    // Without a drive the query still spans every drive.
+    query.drive = None;
+    assert_eq!(store.query(&query).await.unwrap().count, 3);
+
+    // The sorted (indexed) path agrees.
+    query.drive = Some(drive_b.clone().into());
+    query.sort_by = Some(urls::NAME.to_string());
+    assert_eq!(store.query(&query).await.unwrap().count, 1);
+
+    // A parent scopes its own children. Clients default `drive` to the active
+    // drive, so a shared folder in another drive must still list them.
+    let mut children = crate::storelike::Query::new_prop_val(urls::PARENT, &drive_a);
+    children.drive = Some(drive_b.clone().into());
+    assert_eq!(store.query(&children).await.unwrap().count, 2);
+}

@@ -4529,6 +4529,51 @@ impl Db {
         .is_ok()
     }
 
+    /// The drive a basic (unindexed) query is scoped to, when it must be
+    /// checked row by row: only for a DID drive. The prop/val index the basic
+    /// path reads is not keyed by drive, so without this a `drive`-scoped
+    /// single-filter query listed every drive's matches (issue #2944). HTTP
+    /// and `internal:` scopes are left as they were: their subjects already
+    /// sit under their drive's prefix, and the server passes such a prefix as
+    /// the default scope of every collection. A `parent=` query is left alone
+    /// too: children live in their parent's drive, so the parent already
+    /// scopes it, and clients default `drive` to the *active* drive, which
+    /// need not be the one a shared folder lives in.
+    fn basic_query_drive_root(&self, q: &Query) -> Option<Subject> {
+        let drive = q.drive.as_ref()?;
+        if !crate::identifiers::is_atomic_identifier(drive.as_str())
+            || q.property.as_deref() == Some(urls::PARENT)
+        {
+            return None;
+        }
+        // A drive root is its own drive; the lookup also maps a non-root
+        // scope to the drive it lives in.
+        Some(
+            self.get_resource_shallow(drive)
+                .ok()
+                .and_then(|resource| resource.get_drive())
+                .unwrap_or_else(|| drive.clone()),
+        )
+    }
+
+    /// Whether `subject` belongs to the DID drive `root`, by the same rule
+    /// the indexed path uses (`filter_accepts_resource_drive`): a DID row's
+    /// `drive` stamp must name the root. A non-DID row, or one without a
+    /// stamp, is not excluded: a missing stamp is no proof of a leak, and read
+    /// rights still apply. The drive root itself is a member of its drive.
+    fn subject_in_drive(&self, subject: &Subject, root: &Subject) -> bool {
+        if !crate::identifiers::is_atomic_identifier(subject.as_str()) {
+            return true;
+        }
+        let Ok(resource) = self.get_resource_shallow(subject) else {
+            return true;
+        };
+        match resource.get_drive() {
+            Some(stamp) => stamp.pure_id() == root.pure_id(),
+            None => true,
+        }
+    }
+
     async fn query_basic(&self, q: &Query) -> AtomicResult<QueryResult> {
         let mut subjects: Vec<Subject> = vec![];
         let mut resources: Vec<Resource> = vec![];
@@ -4537,6 +4582,9 @@ impl Db {
         let rights_cache = std::sync::Mutex::new(RightsCache::default());
         let trash = crate::trash::filter_for_query(self, q).map(std::sync::Mutex::new);
         let base_domain = self.get_base_domain();
+        let drive_root = self.basic_query_drive_root(q);
+        // Position among the rows that passed the drive scope, for paging.
+        let mut matched = 0;
 
         let atoms = self.get_index_iterator_for_query(q);
 
@@ -4550,7 +4598,13 @@ impl Db {
                 continue;
             }
             let subject = Subject::from_raw(&identity, base_domain.as_deref());
-            let index = seen.len() - 1;
+            if let Some(root) = &drive_root {
+                if !self.subject_in_drive(&subject, root) {
+                    continue;
+                }
+            }
+            let index = matched;
+            matched += 1;
 
             // Rows outside the returned page still count towards the total,
             // but only when the requesting agent may read them: a total must
