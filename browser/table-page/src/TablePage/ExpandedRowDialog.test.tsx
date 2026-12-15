@@ -52,7 +52,8 @@ vi.mock(
       DialogContent: ({ children }: { children?: ReactNode }) => (
         <div>{children}</div>
       ),
-      useDialog: (() => [{}, () => undefined]) as never,
+      // An open dialog: a closed one renders nothing.
+      useDialog: (() => [{}, () => undefined, () => undefined, true]) as never,
     };
   },
 );

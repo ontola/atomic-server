@@ -49,6 +49,7 @@ import {
   useRef,
 } from 'react';
 import { FancyTable } from '@tomic/resource-ui/chunks/TableEditor/TableEditor';
+import { Spinner } from '@tomic/resource-ui/components/Spinner';
 import { DEFAULT_SIZE_PX } from '@tomic/table';
 import { NewColumnButton } from './NewColumnButton.js';
 import { ColumnRemovalDialog } from './ColumnRemovalDialog.js';
@@ -127,6 +128,9 @@ const columnToKey = (column: TableColumn) => column.key;
 
 /** Draft rows minted ahead, so adding a row never waits on a signature. */
 const DRAFT_POOL_SIZE = 2;
+
+/** The longest the page loader waits for the class, its columns and views. */
+const SCHEMA_WAIT_MS = 3000;
 
 const NO_ROWS: string[] = [];
 
@@ -225,6 +229,7 @@ export const TableResource: React.FC<TableResourceProps> = ({
     allColumns,
     hideColumn,
     showColumn,
+    schemaLoading,
   } = useTableData(resource, viewSubject, embedded);
 
   const [catalog, setCatalog] = useState<{
@@ -1658,6 +1663,34 @@ export const TableResource: React.FC<TableResourceProps> = ({
     viewKey: collectionFrameKey,
   });
 
+  // Until the row class, its columns and the views are known, the grid has no
+  // columns and the tabs no names. Show one loader until then, for at most
+  // SCHEMA_WAIT_MS, so a read that never lands (offline, a server that is
+  // gone) does not hold it forever. The rows are not waited for (see
+  // `itemCount`). Once the table is up it stays up: adding a column, a view
+  // or a filter must not swap it out.
+  const [shownFor, setShownFor] = useState<string>();
+  const [waitedFor, setWaitedFor] = useState<string>();
+  const loading = schemaLoading && waitedFor !== resource.subject;
+
+  useEffect(() => {
+    if (!loading) return;
+    const giveUp = setTimeout(
+      () => setWaitedFor(resource.subject),
+      SCHEMA_WAIT_MS,
+    );
+
+    return () => clearTimeout(giveUp);
+  }, [loading, resource.subject]);
+
+  if (shownFor !== resource.subject && !loading) {
+    setShownFor(resource.subject);
+  }
+
+  if (shownFor !== resource.subject && loading) {
+    return <Spinner centered />;
+  }
+
   return (
     <TablePageContext value={tablePageContext}>
       {columnRemoval && (
@@ -1842,6 +1875,13 @@ export const TableResource: React.FC<TableResourceProps> = ({
                       setExpandedRowSubject(subject);
                       setShowExpandedRowDialog(true);
                     },
+                    openMenu: (subject, { x, y }) =>
+                      openResourceMenu(subject, {
+                        clientX: x,
+                        clientY: y,
+                        preventDefault: () => undefined,
+                        stopPropagation: () => undefined,
+                      } as React.MouseEvent),
                   }}
                   onFallback={() => setNativeFallback(collectionFrameKey)}
                   overlay={dashboardFrame.overlay}
@@ -1930,14 +1970,15 @@ export const TableResource: React.FC<TableResourceProps> = ({
                 columns={gridColumns}
                 columnSizes={gridColumnSizes}
                 // The session's empty entry row is local state: it needs
-                // nothing from the collection, so it is not gated on `ready`.
-                // Gating it made a fresh table wait for the collection's first
-                // fetch, and when the socket is not authenticated yet that fetch
-                // sits out a 3s `waitForServerConnected` grace period
-                // (`Collection.fetchPage`) before an empty page lands — five
-                // seconds with no row to type into. Members that arrive during
-                // load shift the row's index, not its key (`itemKey` offsets by
-                // `memberCount`), so nothing remounts.
+                // nothing from the collection, so neither it nor the page
+                // loader above is gated on `ready`. Gating it made a fresh
+                // table wait for the collection's first fetch, and when the
+                // socket is not authenticated yet that fetch sits out a 3s
+                // `waitForServerConnected` grace period (`Collection.fetchPage`)
+                // before an empty page lands: five seconds with no row to type
+                // into. Members that arrive during load shift the row's index,
+                // not its key (`itemKey` offsets by `memberCount`), so nothing
+                // remounts.
                 itemCount={gridMemberCount + gridNewRowSubjects.length}
                 itemKey={itemKey}
                 columnToKey={columnToKey}

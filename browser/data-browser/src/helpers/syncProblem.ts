@@ -6,6 +6,7 @@ export type SyncProblemAction =
   | 'try-again'
   | 'connect-device'
   | 'review-sync'
+  | 'review-identity'
   | 'discard'
   | 'storage';
 
@@ -123,8 +124,8 @@ function fromMessage(
       key: 'no-access',
       cause: 'you',
       title: 'You can’t change this drive on the server',
-      body: 'Your account has no write access there. Your changes stay on this device. Ask the owner to give you access.',
-      actions: [],
+      body: 'Your changes stay on this device under the identity that signed them. Ask the drive owner to grant that identity write access, then try again.',
+      actions: ['review-identity', 'try-again'],
       detail: message,
       reported,
     };

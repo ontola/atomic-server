@@ -3,7 +3,9 @@ import 'dart:convert';
 import 'package:atomic_sync/atomic_sync.dart';
 import 'package:atomic_sync/testing.dart';
 import 'package:atomic_sync_flutter/atomic_sync_flutter.dart';
+import 'package:atomic_sync_flutter/bridge/api/error.dart' as bridge;
 import 'package:atomic_sync_flutter/bridge/api/node.dart' as bridge;
+import 'package:atomic_sync_flutter/bridge/api/resources.dart' as bridge;
 import 'package:atomic_sync_flutter/src/identity.dart' show driveAfterSignIn;
 import 'package:atomic_sync_flutter/testing.dart';
 import 'package:http/http.dart' as http;
@@ -16,6 +18,29 @@ final _b = 'b2' * 32;
 Store _store() {
   final backend = InMemoryBackend();
   return Store(backend: backend);
+}
+
+class _DriveHandle extends Fake implements bridge.AtomicStore {
+  String active = 'home';
+
+  @override
+  String drive() => active;
+
+  @override
+  Future<void> switchDrive({required String drive}) async {
+    if (drive == 'home') {
+      throw const bridge.AtomicError(
+          kind: bridge.ErrorKind.storage, message: 'Cannot switch');
+    }
+    active = drive;
+  }
+
+  @override
+  Future<bridge.StoreSignIn> signIn({required String secret}) async {
+    active = 'private';
+    return const bridge.StoreSignIn(
+        agentSubject: 'alice', needsSync: false, broughtAlong: ['home']);
+  }
 }
 
 void main() {
@@ -152,9 +177,32 @@ void main() {
       await sub.cancel();
     });
 
+    test('only the final native drive is published on a failed switch', () async {
+      final handle = _DriveHandle();
+      final store = _store()..drive = handle.drive();
+      final drives = BridgeDrives(handle, store);
+      final identity =
+          BridgeIdentity(handle, store, (s, d, needs, old) async {}, null);
+      final changes = <String?>[];
+      final sub = drives.watchCurrent().listen(changes.add);
+      // The new agent loaded, but switching back to 'home' failed.
+      await expectLater(
+          identity.signIn('alice'), throwsA(isA<StoreException>()));
+      expect(store.drive, 'private');
+      await drives.switchTo('work');
+      await expectLater(drives.switchTo('home'), throwsA(isA<StoreException>()));
+      await Future<void>.delayed(Duration.zero);
+      expect(changes, ['home', 'private', 'work']);
+      expect(store.newResource().parent, handle.drive());
+      await sub.cancel();
+    });
+
     test('identity: create, sign out, sign in', () async {
       final store = _store();
-      final id = FakeIdentity(store);
+      final node = FakeNode(store);
+      final id = node.identity;
+      final changes = <String?>[];
+      final sub = node.drives.watchCurrent().listen(changes.add);
       final made = await id.create('Alice');
       expect(store.drive, made.drive);
       await id.updateProfile(name: 'Alice B', description: 'hi');
@@ -166,12 +214,17 @@ void main() {
       expect(found.needsSync, isTrue);
       expect(store.drive, 'did:ad:other');
       await expectLater(id.signIn('bad'), throwsA(isA<StoreException>()));
+      await Future<void>.delayed(Duration.zero);
+      expect(changes, [null, made.drive, 'did:ad:other']);
+      await sub.cancel();
     });
 
     test('signing in keeps working in the drive that came along', () async {
       final store = _store();
       final id = FakeIdentity(store);
       final made = await id.create('Guest');
+      final changes = <String?>[];
+      final sub = FakeDrives(store).watchCurrent().listen(changes.add);
       // The drive the person works in is brought along to the new account.
       id.work = [made.drive];
       id.known['bob'] = (drive: 'did:ad:bob', needsSync: false);
@@ -180,6 +233,9 @@ void main() {
       expect(found.broughtAlong, [made.drive]);
       expect(found.drive, made.drive, reason: 'SignIn.drive is truthful');
       expect(store.drive, made.drive);
+      await Future<void>.delayed(Duration.zero);
+      expect(changes, [made.drive]);
+      await sub.cancel();
     });
 
     test('a plain sign-in goes to the account drive', () async {

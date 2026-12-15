@@ -33,6 +33,8 @@ export interface CollectionViewHost {
   };
   openRow(subject: string): void;
   navigate(subject: string): void;
+  /** The resource menu for a row, at a point in the host's viewport. */
+  openMenu?(subject: string, point: FramePoint): void;
   createRow(properties: Record<string, JSONValue | null>): Promise<Resource>;
   setDefault(property: string, value: JSONValue): Promise<void>;
   timer?: {

@@ -10,7 +10,7 @@ export const DropdownContainer: React.FC<React.PropsWithChildren<unknown>> = ({
   return (
     <DropdownPortalContext value={portalRef}>
       {children}
-      <DropdownContainerDiv ref={portalRef}></DropdownContainerDiv>
+      <DropdownContainerDiv ref={portalRef} data-dropdown-portal />
     </DropdownPortalContext>
   );
 };

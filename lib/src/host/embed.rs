@@ -574,16 +574,7 @@ impl EmbedHost {
             "signBytes" => json!(sign_genesis_cert(store, str_arg(&args, 0)?)?),
             "applyCommit" => {
                 let commit = with_commit_id(str_arg(&args, 0)?)?;
-                let response = self
-                    .node
-                    .apply_commit(&commit, crate::runtime::IngestPolicy::LocalCache)
-                    .await
-                    .map_err(err)?;
-                self.node
-                    .outbox()
-                    .mark_dirty(&response)
-                    .await
-                    .map_err(err)?;
+                let response = self.node.apply_local_json(&commit).await.map_err(err)?;
                 // Applied and queued: that is what the page waits for (its
                 // save, and leaving the page, wait on this answer). Sending it
                 // on to the server and peers can take a network round trip, so
@@ -621,10 +612,6 @@ impl EmbedHost {
                 .await?;
                 // Nothing changed: nothing was signed, so nothing to deliver.
                 if outcome.commit.commit.signature.is_some() {
-                    crate::sync::outbox::Outbox::for_signer(store.clone(), outcome.signer)
-                        .mark_dirty(&outcome.commit)
-                        .await
-                        .map_err(err)?;
                     let pusher = self.pusher.clone();
                     let response = outcome.commit;
                     tokio::spawn(async move {
