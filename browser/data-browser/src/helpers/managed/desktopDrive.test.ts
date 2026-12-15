@@ -20,6 +20,7 @@ import { noteManagedSessionChanged } from './session';
 import {
   desktopDriveRoute,
   installDesktopDriveRouting,
+  prepareDesktopDrive,
   rememberDesktopHosting,
 } from './desktopDrive';
 
@@ -98,8 +99,11 @@ beforeEach(async () => {
   vi.mocked(resolveDriveOrigins).mockReset().mockResolvedValue([]);
   requests.mockReset().mockResolvedValue(new Response(null, { status: 204 }));
   origins.length = 0;
+  const keys = await Agent.generateKeyPair();
   store = new Store({
-    agent: await Agent.generateNonExtractable(),
+    agent: await Agent.fromSecret(
+      Agent.buildSecret(keys.privateKey, `did:ad:agent:${keys.publicKey}`),
+    ),
     serverUrl: LOCAL,
     connect: false,
     requireOnlineWrites: true,
@@ -123,6 +127,105 @@ afterEach(() => {
 });
 
 describe('desktop drive routing', () => {
+  it.each([false, true])(
+    'keeps a loading personal drive on the embedded node (managed %s)',
+    async managed => {
+      const home = await store.privateDriveSubject();
+      const local = Promise.withResolvers<Response>();
+      const lookup = Promise.withResolvers<Response>();
+      const accountRead = Promise.withResolvers<void>();
+      const reads: string[] = [];
+      store.injectFetch(async input => {
+        const url = new URL(String(input));
+        if (url.searchParams.get('subject') !== home)
+          return new Response(null, { status: 404 });
+        reads.push(url.origin);
+
+        return url.origin === LOCAL ? local.promise : Response.json(root(home));
+      });
+      requests.mockImplementation(async input => {
+        const url = new URL(String(input));
+
+        if (url.pathname === '/api/me') {
+          accountRead.resolve();
+
+          return managed
+            ? Response.json({ email: 'desktop@example.com' })
+            : new Response(null, { status: 401 });
+        }
+
+        if (url.pathname === '/api/sync-enrollments') return Response.json([]);
+        if (url.pathname === '/api/drives/host') return lookup.promise;
+
+        return new Response(null, { status: 204 });
+      });
+
+      await prepareDesktopDrive(store, home);
+      store.setDrive(home);
+      const localRoot = store.getResource(home);
+      await accountRead.promise;
+      await vi.waitFor(() => expect(reads).toEqual([LOCAL]));
+      // /me can settle while the node is still opening its database. Even
+      // though the resource already has a handle it isn't a confirmed miss.
+      await new Promise(resolve => setTimeout(resolve, 0));
+      local.resolve(Response.json(root(home)));
+      await localRoot;
+      lookup.resolve(Response.json({ http_origin: HOST }));
+      await desktopDriveRoute(store, home)?.pending;
+      noteManagedSessionChanged();
+      expect(origins).toEqual([]);
+      expect(reads).toEqual([LOCAL]);
+      expect(
+        requests.mock.calls.some(
+          ([input]) => new URL(String(input)).pathname === '/api/drives/host',
+        ),
+      ).toBe(false);
+      expect(resolveDriveOrigins).not.toHaveBeenCalled();
+    },
+  );
+
+  it('does not ask public replicas to replace a personal drive while its local node is unreachable', async () => {
+    const home = await store.privateDriveSubject();
+    store.injectFetch(async () => new Response('unavailable', { status: 503 }));
+    await prepareDesktopDrive(store, home);
+    store.setDrive(home);
+    await desktopDriveRoute(store, home)?.pending;
+    expect(resolveDriveOrigins).not.toHaveBeenCalled();
+    expect(origins).toEqual([]);
+  });
+
+  it('still discovers a personal drive after a confirmed embedded miss', async () => {
+    const home = await store.privateDriveSubject();
+    requests.mockImplementation(async input => {
+      const url = new URL(String(input));
+      if (url.pathname === '/api/me')
+        return Response.json({ email: 'desktop@example.com' });
+      if (url.pathname === '/api/sync-enrollments') return Response.json([]);
+      if (url.pathname === '/api/drives/host')
+        return Response.json({ http_origin: HOST });
+
+      return new Response(null, { status: 204 });
+    });
+    await prepareDesktopDrive(store, home);
+    store.setDrive(home);
+    await desktopDriveRoute(store, home)?.pending;
+    expect(origins).toEqual([HOST]);
+    expect(store.resources.get(home)?.isReady()).toBe(true);
+  });
+
+  it('ignores a directory reply when the embedded root arrived meanwhile', async () => {
+    const lookup = Promise.withResolvers<Response>();
+    rememberDesktopHosting(store, store.getAgent()!.subject, []);
+    requests.mockImplementation(() => lookup.promise);
+    store.setDrive(DRIVE);
+    await vi.waitFor(() => expect(requests).toHaveBeenCalled());
+    store.hydrateResourceFromJsonAd(DRIVE, JSON.stringify(root(DRIVE)));
+    lookup.resolve(Response.json({ http_origin: HOST }));
+    await desktopDriveRoute(store, DRIVE)?.pending;
+    expect(origins).toEqual([]);
+    expect(resolveDriveOrigins).not.toHaveBeenCalled();
+  });
+
   it('tries pkarr after local and directory misses and only opens the node with the right genesis', async () => {
     const drive = await signedDrive();
     const other = await signedDrive();

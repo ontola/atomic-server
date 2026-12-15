@@ -224,6 +224,140 @@ describe('WSClient handshake', () => {
     }
   });
 
+  it.each(['single', 'get-many', 'fallback'] as const)(
+    'retires the %s read without a resource error when switching nodes',
+    async kind => {
+      const { client, socket, store } = await connectedClient();
+      vi.spyOn(client, 'authenticate').mockResolvedValue(undefined);
+      vi.spyOn(store, 'getWebSocketForSubject').mockReturnValue(client);
+      if (kind === 'get-many') socket.receive(encodeAuthOk(['get-many']));
+
+      const subject = 'atomic:sidebar-child';
+      const first =
+        kind === 'single'
+          ? store.getResource(subject)
+          : store.getResources([subject]);
+      const tag = kind === 'get-many' ? Tag.GET_MANY : Tag.GET;
+      await vi.waitFor(() =>
+        assert(framesWithTag(socket, tag)).toHaveLength(1),
+      );
+
+      // The sidebar and the activity list can both be waiting on the same
+      // read. Neither should ever render the cancelled socket as an error.
+      const fetch = vi.spyOn(store, 'fetchResourceFromServer');
+      const pending = store.getResourceLoading(subject);
+
+      if (kind !== 'single') {
+        await vi.waitFor(() => assert(fetch).toHaveBeenCalledOnce());
+      }
+
+      const errors: Error[] = [];
+      const unsubscribe = store.subscribe(subject, resource => {
+        if (resource.error) errors.push(resource.error);
+      });
+      const second = store.getResource(subject);
+      const results = Promise.allSettled([first, second]);
+
+      client.close();
+
+      for (const result of await results) {
+        assert(result).toMatchObject({
+          status: 'rejected',
+          reason: assert.any(RequestCancelledError),
+        });
+      }
+
+      assert(errors).toEqual([]);
+      assert(pending.error).toBeUndefined();
+      assert(store.resources.has(subject)).toBe(false);
+      assert(store.isDestroyed(subject)).toBe(false);
+      unsubscribe();
+
+      // No automatic replay of a departed drive's children. Only a fresh
+      // lookup may ask the current node for this subject.
+      store.refetchOfflineErroredResources();
+      assert(fetch).toHaveBeenCalledTimes(kind === 'single' ? 0 : 1);
+      store.setServerConnected(true);
+      store.injectFetch(
+        async () =>
+          new Response(
+            JSON.stringify({
+              '@id': subject,
+              'https://atomicdata.dev/properties/name': 'Current',
+            }),
+            { headers: { 'Content-Type': 'application/ad+json' } },
+          ),
+      );
+      const fresh = await store.getResource(subject);
+      assert(fresh.get('https://atomicdata.dev/properties/name')).toBe(
+        'Current',
+      );
+    },
+  );
+
+  it.each([false, true])(
+    'the new host can start a GET immediately on handoff (setLoading: %s)',
+    async setLoading => {
+      const { client, socket, store } = await connectedClient();
+      vi.spyOn(client, 'authenticate').mockResolvedValue(undefined);
+      const sockets = (
+        store as unknown as { webSockets: Map<string, WSClient> }
+      ).webSockets;
+      sockets.set(store.getServerUrl(), client);
+      const subject = 'atomic:team-drive';
+      const pending = store.getResourceLoading(subject);
+      await vi.waitFor(() =>
+        assert(framesWithTag(socket, Tag.GET)).toHaveLength(1),
+      );
+
+      const reply = Promise.withResolvers<Response>();
+      const fetch = vi.fn(async () => reply.promise);
+      store.injectFetch(fetch);
+      store.setServerUrl('https://new.example');
+      const fresh = store.fetchResourceFromServer(subject, {
+        noWebSocket: true,
+        setLoading,
+      });
+      const result = Promise.allSettled([fresh]);
+      await vi.waitFor(() => assert(fetch).toHaveBeenCalledOnce());
+      assert(store.resources.get(subject)).toBe(pending);
+      assert(pending.error).toBeUndefined();
+      reply.resolve(
+        new Response(
+          JSON.stringify({
+            '@id': subject,
+            'https://atomicdata.dev/properties/name': 'Current',
+          }),
+          { headers: { 'Content-Type': 'application/ad+json' } },
+        ),
+      );
+      assert((await result)[0]).toEqual({
+        status: 'fulfilled',
+        value: pending,
+      });
+      assert(pending.isReady()).toBe(true);
+    },
+  );
+
+  it('does not replace a fresh collection member with a late cancelled GET', async () => {
+    const { client, socket, store } = await connectedClient();
+    vi.spyOn(client, 'authenticate').mockResolvedValue(undefined);
+    vi.spyOn(store, 'getWebSocketForSubject').mockReturnValue(client);
+    const subject = 'atomic:preloaded';
+    const pending = store.getResourceLoading(subject);
+    await vi.waitFor(() =>
+      assert(framesWithTag(socket, Tag.GET)).toHaveLength(1),
+    );
+    client.close();
+    const current = new Resource(subject);
+    current.loading = false;
+    store.addResource(current, { skipCommitCompare: true });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert(store.getResourceLoading(subject)).toBe(pending);
+    assert(pending.isReady()).toBe(true);
+    assert(pending.error).toBeUndefined();
+  });
+
   it('cancels authentication when closed while awaiting the server challenge', async ({
     expect,
   }) => {

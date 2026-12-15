@@ -7,6 +7,11 @@ nested page reads, zero per-child requests, and a working switch back. It
 covers a subscription owner, a member, and restarting on the hosted drive.
 `desktopDrive.test.ts` verifies signed genesis certificates for pkarr
 candidates, ignores stale answers and respects explicitly selected servers.
+The startup case holds a real private home read open until the enrollment
+response arrives. It checks the first child, listens for transient errors
+throughout startup and rejects requests to a stale replica. WebSocket tests
+cover intentional close during single and batched reads, an arriving member,
+and the same subject being read immediately on a replacement node.
 
 The Cloud Vault sync tests restore two distinct records with the same import identity twice, check that both survive and ensure a new duplicate is rejected. Desktop storage selection, the Cloud Vault host summary and merging the latest backup without a browser snapshot request are covered by `clientDbMode.test.ts`, `syncPresentation.test.ts` and `VaultPanel.test.tsx`.
 

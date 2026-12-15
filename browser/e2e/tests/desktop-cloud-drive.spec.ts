@@ -185,3 +185,123 @@ for (const placement of ['enrolled', 'shared']) {
     },
   );
 }
+
+test('desktop keeps a slow private home on the embedded node throughout startup', async ({
+  page,
+}) => {
+  const { home, agent } = await page.evaluate(
+    async ({ isA, name }) => {
+      const store = window.store;
+      const parent = await store.privateDriveSubject();
+      const item = await store.newResource({
+        parent,
+        isA,
+        propVals: { [name]: 'Folder on this device' },
+      });
+      await item.save();
+
+      return { home: parent, agent: store.getAgent()!.subject };
+    },
+    { isA: dataBrowser.classes.folder, name: core.properties.name },
+  );
+  await waitForSynced(page);
+  await pretendToBeTheApp(page);
+  await page.addInitScript(
+    proxy => {
+      localStorage.removeItem('serverUrlExplicit');
+      if (proxy) localStorage.setItem('ws-disconnected', '1');
+
+      // Polling the settled page missed errors which disappeared on their own.
+      const observer = new MutationObserver(() => {
+        const error = document.body?.innerText.match(
+          /WebSocket closed by client|Resource with error|Stale replica/,
+        );
+
+        if (error) {
+          document.documentElement.dataset.startupError = error[0];
+          observer.disconnect();
+        }
+      });
+      observer.observe(document, {
+        subtree: true,
+        childList: true,
+        characterData: true,
+      });
+    },
+    nodeReachableServerUrl(SERVER_URL) !== embedded,
+  );
+
+  const localRead = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const unexpected: string[] = [];
+  await page.route(
+    `${embedded}/resource?subject=${encodeURIComponent(home)}`,
+    async route => {
+      localRead.resolve();
+      await release.promise;
+
+      // Preserve the embedded node proxy on CI.
+      return route.fallback();
+    },
+  );
+  await page.route('**/api/me', async route => {
+    await localRead.promise;
+
+    return route.fulfill({ json: { email: 'desktop@example.com' } });
+  });
+  await page.route('**/api/recovery-secret', route =>
+    route.fulfill({
+      json: { agent_subject: agent, drive_subject: home, wrappers: [] },
+    }),
+  );
+  // The account owns no Cloud Server. A directory can still name an old
+  // replica, but a pending read is not evidence that the home is missing.
+  await page.route('**/api/drives/host?*', route => {
+    unexpected.push(route.request().url());
+
+    return route.fulfill({ json: { http_origin: cloud } });
+  });
+  await page.route(`${cloud}/**`, route => {
+    unexpected.push(route.request().url());
+
+    return route.fulfill({
+      contentType: 'application/ad+json',
+      json: {
+        '@id': home,
+        [core.properties.isA]: [server.classes.drive],
+        [core.properties.name]: 'Stale replica',
+      },
+    });
+  });
+  await page.routeWebSocket(`${cloud.replace('http', 'ws')}/ws`, socket => {
+    unexpected.push(socket.url());
+  });
+
+  // Let the empty enrollment result reach the app before the drive arrives.
+  const enrolled = page.waitForResponse('**/api/sync-enrollments');
+
+  try {
+    await page.reload({ waitUntil: 'commit' });
+    await (await enrolled).finished();
+    await page.evaluate(
+      () => new Promise<number>(resolve => requestAnimationFrame(resolve)),
+    );
+  } finally {
+    localRead.resolve();
+    release.resolve();
+  }
+
+  await expect(currentDriveTitle(page)).toHaveText('Dev drive', {
+    timeout: 15_000,
+  });
+  const main = page.getByRole('main');
+  await expect(main).toHaveAttribute('about', home);
+  await expect(main.getByText('Folder on this device').first()).toBeVisible();
+  expect(await page.evaluate(() => window.store.getServerUrl())).toBe(embedded);
+  await expect(main.getByTestId('drive-hosting-tag')).toHaveText('Local');
+  expect(unexpected).toEqual([]);
+  await expect(page.locator('html')).not.toHaveAttribute(
+    'data-startup-error',
+    /./,
+  );
+});

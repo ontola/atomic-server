@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useStore } from '@tomic/react';
+import { useServerURL, useStore } from '@tomic/react';
+import { getLocalServerOrigin, isRunningInTauri } from '../helpers/tauri';
 import { canonicalizeScheme } from '@tomic/lib';
 import { hasManagedApi, managedFetch } from '../helpers/managed/api';
 import type { ManagedEnrollmentSummary } from '../helpers/managed/enrollmentApi';
@@ -21,7 +22,20 @@ type Services = {
 /** Fetch once per menu opening, never once per drive. Unknown is not Off. */
 export function useDriveHostingStates() {
   const store = useStore();
+  const [origin] = useServerURL();
   const agent = store.getAgent()?.subject;
+  // A desktop Vault home is served by this device's embedded HTTP node.
+  // The unhosted registry only tracks drives in browser storage.
+  const personal = store.getAgent()?.privateDrive;
+  const active = store.getDrive();
+  const embeddedHome =
+    personal &&
+    isRunningInTauri() &&
+    origin === getLocalServerOrigin() &&
+    active &&
+    canonicalizeScheme(active) === canonicalizeScheme(personal)
+      ? canonicalizeScheme(personal)
+      : undefined;
   const [services, setServices] = useState<Services | null>(null);
   const [unavailable, setUnavailable] = useState(false);
   const generation = useRef(0);
@@ -90,7 +104,7 @@ export function useDriveHostingStates() {
     state: (subject: string) => {
       const canonical = canonicalizeScheme(subject);
       const { kind, labels, hints } = driveHostingState(
-        store.isUnhostedDrive(subject),
+        store.isUnhostedDrive(subject) || embeddedHome === canonical,
         current?.servers.find(
           e => canonicalizeScheme(e.drive_subject) === canonical,
         ),

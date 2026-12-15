@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Desktop keeps a personal drive on its local node during startup and labels it Local. Switching nodes no longer leaves cancelled requests as red errors in the sidebar and drive lists.
+
 - Desktop opens Cloud Server drives on the server that hosts them, including shared drives. The first page includes the contents of the drive. The app keeps the local server available when you switch back and shows a retry option if it cannot load a drive.
 - Cloud Vault restore keeps both resources when separate records share an import identity. You can review the conflict after the rest of the drive has loaded.
 

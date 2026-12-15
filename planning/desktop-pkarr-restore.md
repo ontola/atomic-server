@@ -9,6 +9,9 @@ Trimmed 2026-09-15 from a live-session transcript to the open items only.
       pkarr candidates against the drive genesis if the directory has no
       answer. Keep these choices scoped to the session. Exercise switching,
       reloading and reading a child with the socket handshake held open.
+- [x] On restart, check the personal drive on the embedded node in parallel
+      with account enrollment. Only a confirmed missing home should trigger
+      directory or PKARR fallback. Keep cancelled reads out of resource errors.
 - [ ] Resolve private-drive hosting policy: a restored private drive is not
       enrolled for sync on the managed node, so `SYNC_PUSH` is rejected and the
       browser can show "In sync" while its `lastDriveSync` belongs to another

@@ -4,6 +4,8 @@ import {
   Client,
   isAtomicIdentifier,
   isLoopbackHost,
+  isNotFound,
+  isTransportError,
   schemeAlias,
   StoreEvents,
   server,
@@ -208,6 +210,42 @@ function desktopRouter(store: Store) {
     if (known || (availableLocally() && cached) || store.isUnhostedDrive(drive))
       return;
 
+    // A personal drive can have an old public replica even when this
+    // device holds the current Vault copy. Start the signed embedded read
+    // alongside the enrollment check. Do not wait for a socket handshake
+    // or treat a loading handle in the store as evidence of a local miss.
+    async function personalHomeMissing() {
+      const root = store.resources.get(store.normalizeSubject(drive));
+      const fetchHome = () =>
+        store.fetchResourceFromServer(drive, {
+          noWebSocket: true,
+          setLoading: true,
+        });
+      let result = await (root ? store.getResource(drive) : fetchHome());
+
+      // The WebView and embedded node start concurrently. Retry a cold
+      // listener once it comes up, only while this route is still current.
+      if (
+        isTransportError(result.error) &&
+        current() &&
+        (await store.waitForServerConnected(3000)) &&
+        current() &&
+        store.getServerUrl() === home() &&
+        !cachedDrive()
+      ) {
+        result = await fetchHome();
+      }
+
+      return isNotFound(result.error);
+    }
+
+    const missingHome =
+      !remembered &&
+      agent.privateDrive &&
+      canonicalizeScheme(agent.privateDrive) === key
+        ? personalHomeMissing().catch(() => false)
+        : undefined;
+
     async function discover() {
       const account =
         api && (cached || (await getManagedAccount().catch(() => null)));
@@ -222,24 +260,23 @@ function desktopRouter(store: Store) {
 
       // Never publish the saved-drive list to a resolver. Only a missing
       // selected drive needs discovery. A local drive can open offline.
+      if (missingHome && !(await missingHome)) return;
       if (!current() || availableLocally()) return;
 
       if (account) {
         const memberHost = await sharedHost(api, drive).catch(() => undefined);
-        if (memberHost) return memberHost;
+        if (memberHost && !availableLocally()) return memberHost;
       }
 
       // A standalone session without account metadata can reach here in
       // the same tick as setDrive. Give the embedded read the first chance.
-      if (
-        !account &&
-        !remembered &&
-        !store.resources.get(store.normalizeSubject(drive))
-      )
+      if (!account && !remembered && !missingHome)
         await withDeadline(store.getResource(drive), 500, undefined);
       if (!current() || availableLocally()) return;
 
-      return verifiedDriveOrigin(drive, home());
+      const verified = await verifiedDriveOrigin(drive, home());
+
+      return availableLocally() ? undefined : verified;
     }
 
     route.pending = withDeadline(discover(), 6500, undefined)
