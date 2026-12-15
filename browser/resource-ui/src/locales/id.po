@@ -8065,6 +8065,7 @@ msgstr "Pemformatan"
 #: ../data-browser/src/components/AI/SpeechSettings.tsx
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+#: ../data-browser/src/views/Meeting/MeetingMeters.tsx
 msgid "Microphone"
 msgstr "Mikrofon"
 
@@ -14787,11 +14788,6 @@ msgid "Transcription stopped. Check your connection and AI credits. Retrying may
 msgstr "Transkripsi terhenti. Periksa koneksi dan kredit AI Anda. Mencoba lagi dapat menghabiskan kredit tambahan."
 
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
-msgid "Microphone and shared audio"
-msgstr "Mikrofon dan audio yang dibagikan"
-
-#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
-#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 msgid "Microphone only"
 msgstr "Hanya mikrofon"
@@ -14803,10 +14799,6 @@ msgstr "Menyelesaikan transkrip…"
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 msgid "Discard pending audio"
 msgstr "Buang audio yang belum diproses"
-
-#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
-msgid "Listening for speech… Keep this page open."
-msgstr "Menunggu ucapan… Biarkan halaman ini tetap terbuka."
 
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 msgid "Meeting transcript"
@@ -14866,6 +14858,7 @@ msgid "<0/> I understand that I’m responsible for getting permission to record
 msgstr "<0/> Saya memahami bahwa saya bertanggung jawab untuk mendapatkan izin merekam dan mentranskripsikan setiap rapat."
 
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+#: ../data-browser/src/views/Meeting/MeetingMeters.tsx
 msgid "Shared audio"
 msgstr "Audio yang dibagikan"
 
@@ -14922,10 +14915,6 @@ msgid "Transcript"
 msgstr "Transkrip"
 
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
-msgid "Microphone and all apps"
-msgstr "Mikrofon dan semua aplikasi"
-
-#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 msgid "Mic + all apps"
 msgstr "Mik + semua aplikasi"
 
@@ -14948,3 +14937,35 @@ msgstr "Rapat tidak dapat dimulai atau perekaman tidak dapat dicatat. Proses men
 #: ../data-browser/src/components/Presence/FollowContext.tsx
 msgid "Could not log that recording stopped."
 msgstr "Berakhirnya perekaman tidak dapat dicatat."
+
+#: ../data-browser/src/views/Meeting/MeetingMeters.tsx
+msgid "No microphone data. Check your audio input and restart listening."
+msgstr "Tidak ada sinyal mikrofon. Periksa input audio dan mulai ulang perekaman."
+
+#: ../data-browser/src/views/Meeting/MeetingMeters.tsx
+msgid "No microphone sound. Check that your microphone is on."
+msgstr "Tidak ada suara dari mikrofon. Pastikan mikrofon aktif."
+
+#: ../data-browser/src/views/Meeting/MeetingMeters.tsx
+msgid "Microphone too quiet. Move closer or raise the input volume."
+msgstr "Suara mikrofon terlalu pelan. Dekati mikrofon atau naikkan volume input."
+
+#: ../data-browser/src/views/Meeting/MeetingMeters.tsx
+msgid "No app audio detected yet."
+msgstr "Belum ada audio aplikasi yang terdeteksi."
+
+#: ../data-browser/src/views/Meeting/MeetingMeters.tsx
+msgid "No shared audio detected yet. Check the audio source."
+msgstr "Belum ada audio yang dibagikan terdeteksi. Periksa sumber audio."
+
+#: ../data-browser/src/views/Meeting/MeetingMeters.tsx
+msgid "All apps"
+msgstr "Semua aplikasi"
+
+#: ../data-browser/src/views/Meeting/MeetingMeters.tsx
+msgid "Transcribing…"
+msgstr "Mentranskripsikan…"
+
+#: ../data-browser/src/views/Meeting/MeetingMeters.tsx
+msgid "Text appears after a pause. Keep this page open."
+msgstr "Teks muncul setelah jeda. Biarkan halaman ini tetap terbuka."

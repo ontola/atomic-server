@@ -30,6 +30,7 @@ import {
   useTranscript,
   type TranscriptLine,
 } from './meetingTranscript';
+import { MeetingMeters } from './MeetingMeters';
 import { MinutesDraft } from './MinutesDraft';
 
 type Panel = 'setup' | 'log' | undefined;
@@ -228,16 +229,11 @@ export function MeetingAudio({
         {children}
       </MeetingActions>
       {status.phase === 'listening' && (
-        <Row center gap='0.6rem'>
-          <Timer since={status.since} />
-          <Hint>
-            {input === 'system'
-              ? 'Microphone and all apps'
-              : input === 'shared'
-                ? 'Microphone and shared audio'
-                : 'Microphone only'}
-          </Hint>
-        </Row>
+        <MeetingMeters
+          status={status}
+          mode={input}
+          hasText={lines.length > 0}
+        />
       )}
       {status.phase === 'finishing' && (
         <Hint role='status'>Finishing transcript…</Hint>
@@ -248,9 +244,6 @@ export function MeetingAudio({
         )}
       {panel === 'setup' && canListen && !ended && !active && (
         <ListeningSetup start={start} close={() => setPanel(undefined)} />
-      )}
-      {status.phase === 'listening' && !lines.length && (
-        <Hint role='status'>Listening for speech… Keep this page open.</Hint>
       )}
       {logOpen && lines.length > 0 && (
         <PanelBody gap='0.9rem'>
@@ -431,22 +424,6 @@ function ListeningSetup({
         </Button>
       </Row>
     </PanelBody>
-  );
-}
-
-function Timer({ since }: { since: number }) {
-  const [now, setNow] = useState(since);
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-
-    return () => clearInterval(timer);
-  }, []);
-  const seconds = Math.max(0, Math.floor((now - since) / 1000));
-
-  return (
-    <strong>
-      {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}
-    </strong>
   );
 }
 

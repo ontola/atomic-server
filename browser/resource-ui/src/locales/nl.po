@@ -8067,6 +8067,7 @@ msgstr "Opmaak"
 #: ../data-browser/src/components/AI/SpeechSettings.tsx
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+#: ../data-browser/src/views/Meeting/MeetingMeters.tsx
 msgid "Microphone"
 msgstr "Microfoon"
 
@@ -14798,11 +14799,6 @@ msgid "Transcription stopped. Check your connection and AI credits. Retrying may
 msgstr "De transcriptie is gestopt. Controleer je verbinding en AI-tegoed. Opnieuw proberen kan extra tegoed kosten."
 
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
-msgid "Microphone and shared audio"
-msgstr "Microfoon en gedeelde audio"
-
-#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
-#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 msgid "Microphone only"
 msgstr "Alleen microfoon"
@@ -14814,10 +14810,6 @@ msgstr "Transcript afronden…"
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 msgid "Discard pending audio"
 msgstr "Onverwerkte audio verwijderen"
-
-#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
-msgid "Listening for speech… Keep this page open."
-msgstr "Wachten op spraak… Houd deze pagina open."
 
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 msgid "Meeting transcript"
@@ -14877,6 +14869,7 @@ msgid "<0/> I understand that I’m responsible for getting permission to record
 msgstr "<0/> Ik begrijp dat ik zelf toestemming moet krijgen om elke vergadering op te nemen en te transcriberen."
 
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+#: ../data-browser/src/views/Meeting/MeetingMeters.tsx
 msgid "Shared audio"
 msgstr "Gedeelde audio"
 
@@ -14933,10 +14926,6 @@ msgid "Transcript"
 msgstr "Transcript"
 
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
-msgid "Microphone and all apps"
-msgstr "Microfoon en alle apps"
-
-#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 msgid "Mic + all apps"
 msgstr "Mic + alle apps"
 
@@ -14959,3 +14948,35 @@ msgstr "De vergadering kon niet worden gestart of de opname kon niet in het logb
 #: ../data-browser/src/components/Presence/FollowContext.tsx
 msgid "Could not log that recording stopped."
 msgstr "Het stoppen van de opname kon niet in het logboek worden gezet."
+
+#: ../data-browser/src/views/Meeting/MeetingMeters.tsx
+msgid "No microphone data. Check your audio input and restart listening."
+msgstr "Geen microfoonsignaal. Controleer je geluidsinvoer en start de opname opnieuw."
+
+#: ../data-browser/src/views/Meeting/MeetingMeters.tsx
+msgid "No microphone sound. Check that your microphone is on."
+msgstr "Geen geluid van de microfoon. Controleer of je microfoon aanstaat."
+
+#: ../data-browser/src/views/Meeting/MeetingMeters.tsx
+msgid "Microphone too quiet. Move closer or raise the input volume."
+msgstr "Het microfoongeluid is te zacht. Ga dichterbij zitten of verhoog het invoervolume."
+
+#: ../data-browser/src/views/Meeting/MeetingMeters.tsx
+msgid "No app audio detected yet."
+msgstr "Nog geen geluid uit apps gedetecteerd."
+
+#: ../data-browser/src/views/Meeting/MeetingMeters.tsx
+msgid "No shared audio detected yet. Check the audio source."
+msgstr "Nog geen gedeeld geluid gedetecteerd. Controleer de audiobron."
+
+#: ../data-browser/src/views/Meeting/MeetingMeters.tsx
+msgid "All apps"
+msgstr "Alle apps"
+
+#: ../data-browser/src/views/Meeting/MeetingMeters.tsx
+msgid "Transcribing…"
+msgstr "Bezig met transcriberen…"
+
+#: ../data-browser/src/views/Meeting/MeetingMeters.tsx
+msgid "Text appears after a pause. Keep this page open."
+msgstr "De tekst verschijnt na een pauze. Houd deze pagina open."

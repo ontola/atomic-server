@@ -113,6 +113,50 @@ void main() {
   }
 
   testWidgets(
+      'a real input waveform distinguishes stalled and quiet microphones',
+      (tester) async {
+    await listen(tester);
+    final waveform = find.byKey(const Key('mic-waveform'));
+    final bars =
+        find.descendant(of: waveform, matching: find.byType(AnimatedContainer));
+    const tick = Duration(milliseconds: 100);
+    expect(waveform, findsOneWidget);
+    final quiet = tester.getSize(bars.last).height;
+    await tester.pump(const Duration(seconds: 5));
+    expect(find.textContaining('No microphone input'), findsOneWidget);
+    expect(tester.getSize(bars.last).height, quiet);
+
+    mic.chunks.add(pcm(96, amplitude: 0));
+    await tester.pump(tick);
+    expect(find.textContaining('No microphone input'), findsNothing);
+    expect(find.textContaining('No sound detected'), findsOneWidget);
+
+    // Both levels fit into one second, before the first transcription.
+    mic.chunks.add(pcm(96, amplitude: 0.02));
+    await tester.pump(tick);
+    expect(find.textContaining('No sound detected'), findsNothing);
+    mic.chunks.add(pcm(96, amplitude: 0.25));
+    await tester.pump(tick);
+    final soft = tester.getSize(bars.last).height;
+    expect(soft, greaterThan(quiet));
+    await tester.pump(tick);
+    expect(tester.getSize(bars.last).height, greaterThan(soft));
+    expect(recordingEvents(), [started]);
+
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pump(tick);
+    expect(find.textContaining('No microphone input'), findsOneWidget);
+    expect(tester.getSize(bars.last).height, quiet);
+    await tester.tap(find.text('Stop listening'));
+    await tester.pump();
+    expect(waveform, findsNothing);
+    await drain(tester);
+    api.transcript.complete('');
+    await tester.pumpAndSettle();
+    await close(tester);
+  });
+
+  testWidgets(
       'remembers responsibility on this device but still requires an explicit start',
       (tester) async {
     await listen(tester);
@@ -282,11 +326,17 @@ void main() {
   testWidgets('a microphone failure restores normal screen timeout',
       (tester) async {
     await listen(tester);
+    mic.chunks.add(pcm(900));
     mic.chunks.addError(StateError('microphone disconnected'));
     await drain(tester);
     await tester.pumpAndSettle();
     expect(recordingEvents(), [started, stopped]);
     expect(screen, [true, false]);
+    expect(find.byKey(const Key('mic-waveform')), findsNothing);
+    expect(find.text('Finishing transcript…'), findsOneWidget);
+    api.transcript.complete('Last phrase');
+    await tester.pumpAndSettle();
+    expect(find.text('Microphone input failed.'), findsOneWidget);
     await close(tester);
     expect(screen, [true, false]);
   });

@@ -33,11 +33,20 @@ class MeetingRecorder {
   final _pending = Queue<({Uint8List wav, int at})>();
   int _started = 0, _elapsedBytes = 0, _at = 0;
   int _length = 0, _speech = 0, _quiet = 0;
+  double? _peak;
   bool _used = false, _cancelled = false;
   String? _error;
   Future<Stream<Uint8List>>? _opening;
   StreamSubscription<Uint8List>? _subscription;
   Future<void>? _closing, _sending, _finished;
+
+  /// Loudest 32 ms RMS level since the previous read. Zero means quiet
+  /// frames arrived, null means the microphone supplied no frames.
+  double? takeInputLevel() {
+    final level = _peak;
+    _peak = null;
+    return level;
+  }
 
   /// The host checks account availability and obtains consent before start.
   Future<void> start() async {
@@ -81,7 +90,9 @@ class MeetingRecorder {
       if (_length % _frame != 0) continue;
 
       final frame = Uint8List.sublistView(_pcm, _length - _frame, _length);
-      if (pcmLevel(frame) > 0) {
+      final level = pcmLevel(frame);
+      _peak = math.max(_peak ?? 0, level);
+      if (level > 0) {
         if (_speech == 0) {
           _at = _started + (_elapsedBytes - _frame) * 1000 ~/ _second;
         }

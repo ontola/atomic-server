@@ -37,6 +37,7 @@ import 'ai_usage.dart';
 import 'ai_sign_up_dialog.dart';
 import 'hosted_ai.dart';
 import 'hosted_voice.dart';
+import 'mic_waveform.dart';
 import 'voice.dart';
 import 'list_and_field.dart';
 import 'resource_chrome.dart';
@@ -829,7 +830,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         setState(() {
           _level = level.clamp(0.0, 1.0);
           _levels.add(_level);
-          if (_levels.length > 24) _levels.removeAt(0);
+          if (_levels.length > MicWaveform.count) _levels.removeAt(0);
         });
       },
     );
@@ -2433,7 +2434,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                       _attached.any((a) => _fromDrive.contains(a.subject)))))
             _chips(c),
           if (widget.voiceMode) _voiceBar(c),
-          if (_listening) _Waveform(levels: _levels),
+          if (_listening) MicWaveform(levels: _levels),
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
@@ -2718,52 +2719,6 @@ class _MicButtonState extends State<_MicButton>
               ),
             ),
         ],
-      ),
-    );
-  }
-}
-
-/// A compact strip of thin rounded bars, one per recent input level.
-class _Waveform extends StatelessWidget {
-  final List<double> levels;
-
-  const _Waveform({required this.levels});
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.appColors;
-    const count = 24;
-    const maxH = 28.0;
-    const minH = 3.0;
-    // Pad on the left so the newest bar is always at the right.
-    final shown = [
-      for (var i = 0; i < count - levels.length; i++) 0.0,
-      ...levels,
-    ];
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: SizedBox(
-        key: const Key('mic-waveform'),
-        height: maxH,
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            for (final l in shown)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 1.5),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 100),
-                  width: 3,
-                  height: minH + (maxH - minH) * l.clamp(0.0, 1.0),
-                  decoration: BoxDecoration(
-                    color: c.main,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-          ],
-        ),
       ),
     );
   }

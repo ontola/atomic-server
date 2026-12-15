@@ -1,3 +1,5 @@
+import { speechRms } from './meetingLevels';
+
 export type MeetingAudioMode = 'mic' | 'shared' | 'system';
 export type MeetingSource = 'microphone' | 'shared';
 
@@ -12,6 +14,7 @@ interface Options {
   microphoneId: string;
   signal: AbortSignal;
   onChunk: (chunk: MeetingChunk) => void;
+  onLevel?: (source: MeetingSource, rms: number, at: number) => void;
   onEnded: (error?: Error) => void;
 }
 
@@ -31,14 +34,17 @@ class SpeechBuffer {
   constructor(
     private source: MeetingSource,
     private send: Options['onChunk'],
+    private onLevel?: Options['onLevel'],
   ) {}
 
-  push(frame: Float32Array, elapsedMs: number) {
+  push(frame: Float32Array, elapsedMs: number, at = Date.now()) {
     this.samples.set(frame, this.length);
     this.length += frame.length;
     const power = frame.reduce((sum, value) => sum + value * value, 0);
+    const rms = Math.sqrt(power / frame.length);
+    this.onLevel?.(this.source, rms, at);
 
-    if (power / frame.length > 0.003 ** 2) {
+    if (rms > speechRms) {
       if (!this.speech) this.startMs = elapsedMs;
       this.speech += frame.length;
       this.quiet = 0;
@@ -96,7 +102,7 @@ export async function startMeetingCapture(
     throw new Error(errors.unsupported);
 
   const tracks: MediaStreamTrack[] = [];
-  const buffers = [new SpeechBuffer('microphone', onChunk)];
+  const buffers = [new SpeechBuffer('microphone', onChunk, options.onLevel)];
   let context: AudioContext | undefined;
   let processor: ScriptProcessorNode | undefined;
   let closing: Promise<void> | undefined;
@@ -166,7 +172,7 @@ export async function startMeetingCapture(
       });
       if (!shared.getAudioTracks().length)
         throw new Error(errors.noSharedAudio);
-      buffers.push(new SpeechBuffer('shared', onChunk));
+      buffers.push(new SpeechBuffer('shared', onChunk, options.onLevel));
     }
 
     const mic = await media.getUserMedia({
@@ -229,14 +235,30 @@ interface MacAudioEvent {
 
 // macOS delivers variable-size batches. Keep a partial frame across messages
 // so silence detection and the hard time limit are identical to the web.
-function macInput(source: MeetingSource, send: Options['onChunk']) {
-  const speech = new SpeechBuffer(source, send);
+function macInput(source: MeetingSource, options: Options) {
+  const speech = new SpeechBuffer(source, options.onChunk, options.onLevel);
   const frame = new Float32Array(frameSize);
   let length = 0;
   let frameStart = 0;
+  let receivedAt = 0;
+  let gap: ReturnType<typeof setTimeout> | undefined;
+
+  function flush() {
+    clearTimeout(gap);
+
+    if (!options.signal.aborted) {
+      if (length)
+        speech.push(frame.subarray(0, length), frameStart, receivedAt);
+      speech.flush();
+    }
+
+    length = 0;
+  }
 
   return {
     add(samples: number[], now: number) {
+      receivedAt = Date.now();
+
       for (let i = 0; i < samples.length; i++) {
         if (!length)
           frameStart = Math.max(0, now - ((samples.length - i) * 1000) / rate);
@@ -244,25 +266,29 @@ function macInput(source: MeetingSource, send: Options['onChunk']) {
 
         if (length === frameSize) {
           length = 0;
-          speech.push(frame, frameStart);
+          const ageMs = ((samples.length - i - 1) * 1000) / rate;
+          speech.push(frame, frameStart, receivedAt - ageMs);
         }
       }
+
+      // ScreenCaptureKit may stop delivering samples instead of sending
+      // silence when an app goes quiet. Finish its turn, not the recording.
+      clearTimeout(gap);
+      gap = setTimeout(flush, 1200);
     },
-    finish() {
-      if (length) speech.push(frame.subarray(0, length), frameStart);
-      speech.flush();
-    },
+    finish: flush,
   };
 }
 
-async function startMacCapture({ signal, mode, onChunk, onEnded }: Options) {
+async function startMacCapture(options: Options) {
+  const { signal, mode, onEnded } = options;
   const { Channel, invoke } = await import('@tauri-apps/api/core');
   signal.throwIfAborted();
   const id = crypto.getRandomValues(new Uint32Array(1))[0] || 1;
   const opened = Promise.withResolvers<void>();
   const closed = Promise.withResolvers<void>();
-  const mic = macInput('microphone', onChunk);
-  const output = mode === 'mic' ? undefined : macInput('shared', onChunk);
+  const mic = macInput('microphone', options);
+  const output = mode === 'mic' ? undefined : macInput('shared', options);
   let since: number | undefined;
   let stopping = false;
   let finished = false;
@@ -278,10 +304,10 @@ async function startMacCapture({ signal, mode, onChunk, onEnded }: Options) {
       opened.reject(
         error ?? new DOMException('Cancelled', /* @wc-ignore */ 'AbortError'),
       );
-    } else if (!signal.aborted) {
+    } else {
       mic.finish();
       output?.finish();
-      if (!stopping) onEnded(error);
+      if (!stopping && !signal.aborted) onEnded(error);
     }
 
     closed.resolve();

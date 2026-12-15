@@ -235,9 +235,18 @@ private final class MeetingAudio: NSObject, SCContentSharingPickerObserver, SCSt
         session.addOutput(output)
         output.setSampleBufferDelegate(self, queue: .main)
         micSession = session
+        for name in [AVCaptureSession.runtimeErrorNotification, AVCaptureSession.didStopRunningNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(microphoneStopped(_:)),
+                                                   name: name, object: session)
+        }
         session.startRunning()
         guard session.isRunning else { throw CaptureError.format }
         ready()
+    }
+
+    @objc private func microphoneStopped(_ notification: Notification) {
+        // AVFoundation can notify on its own queue during a blocking session call.
+        DispatchQueue.main.async { [weak self] in self?.finish(4) }
     }
 
     private func ready() {
@@ -295,7 +304,10 @@ private final class MeetingAudio: NSObject, SCContentSharingPickerObserver, SCSt
         }
         if let activity { ProcessInfo.processInfo.endActivity(activity) }
         activity = nil
-        micSession?.stopRunning()
+        if let micSession {
+            NotificationCenter.default.removeObserver(self, name: nil, object: micSession)
+            micSession.stopRunning()
+        }
         stream?.stopCapture()
         stream = nil
         micSession = nil

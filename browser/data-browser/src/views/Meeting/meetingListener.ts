@@ -6,11 +6,20 @@ import {
   type MeetingAudioMode,
   type MeetingChunk,
 } from './meetingCapture';
+import { InputLevels } from './meetingLevels';
 import { appendTranscript } from './meetingTranscript';
 
 export type ListeningStatus =
   | { phase: 'requesting' }
-  | { phase: 'listening'; since: number }
+  | {
+      phase: 'listening';
+      since: number;
+      readLevels: (now: number) => {
+        microphone: ReturnType<InputLevels['read']>;
+        shared?: ReturnType<InputLevels['read']>;
+        transcribing: boolean;
+      };
+    }
   | { phase: 'finishing' }
   | { phase: 'retry'; message: string }
   | { phase: 'idle'; message?: string };
@@ -46,6 +55,10 @@ export class MeetingListener {
   public async start() {
     const { mode, microphoneId, update } = this.options;
     const { signal } = this.controller;
+    const inputs = {
+      microphone: new InputLevels(),
+      shared: mode === 'mic' ? undefined : new InputLevels(),
+    };
     update({ phase: 'requesting' });
 
     try {
@@ -53,6 +66,7 @@ export class MeetingListener {
         mode,
         microphoneId,
         signal,
+        onLevel: (source, rms, at) => inputs[source]?.push(rms, at),
         onChunk: chunk => {
           if (signal.aborted) return;
           this.queue.push(chunk);
@@ -71,7 +85,15 @@ export class MeetingListener {
       if (signal.aborted) return;
       this.since = Date.now();
       this.options.onRecordingChange(true);
-      update({ phase: 'listening', since: this.since });
+      update({
+        phase: 'listening',
+        since: this.since,
+        readLevels: now => ({
+          microphone: inputs.microphone.read(this.since, now),
+          shared: inputs.shared?.read(this.since, now),
+          transcribing: this.queue.length > 0,
+        }),
+      });
     } catch (error) {
       if (signal.aborted) return;
 

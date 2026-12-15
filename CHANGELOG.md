@@ -7,7 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
-- Meetings can transcribe a conversation from your phone’s microphone or a call from your microphone and shared audio. On macOS 15 or later, listen across apps by default or choose a single app. Starting a recording starts the meeting and adds an entry to the meeting log. Stopping adds another entry and leaves the meeting open. Meeting controls now share one row. A one-time prompt reminds you to get permission for each recording. Review the draft minutes before adding them to your notes.
+- Meetings can transcribe a conversation from your phone’s microphone or a call from your microphone and shared audio. On macOS 15 or later, listen across apps by default or choose a single app. Starting a recording starts the meeting and adds an entry to the meeting log. Stopping adds another entry and leaves the meeting open. Live waveforms show the volume of each input, with guidance if the microphone stays silent. Meeting controls now share one row. A one-time prompt reminds you to get permission for each recording. Review the draft minutes before adding them to your notes.
 
 ## [v0.41.5] - 2026-12-15
 

@@ -8061,6 +8061,7 @@ msgstr "Formato"
 #: ../data-browser/src/components/AI/SpeechSettings.tsx
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+#: ../data-browser/src/views/Meeting/MeetingMeters.tsx
 msgid "Microphone"
 msgstr "Micrófono"
 
@@ -14792,11 +14793,6 @@ msgid "Transcription stopped. Check your connection and AI credits. Retrying may
 msgstr "Se ha detenido la transcripción. Comprueba tu conexión y tus créditos de IA. Si vuelves a intentarlo, podrías consumir más créditos."
 
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
-msgid "Microphone and shared audio"
-msgstr "Micrófono y audio compartido"
-
-#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
-#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 msgid "Microphone only"
 msgstr "Solo micrófono"
@@ -14808,10 +14804,6 @@ msgstr "Finalizando la transcripción…"
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 msgid "Discard pending audio"
 msgstr "Descartar audio pendiente"
-
-#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
-msgid "Listening for speech… Keep this page open."
-msgstr "Esperando a que alguien hable… Mantén esta página abierta."
 
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 msgid "Meeting transcript"
@@ -14871,6 +14863,7 @@ msgid "<0/> I understand that I’m responsible for getting permission to record
 msgstr "<0/> Entiendo que es mi responsabilidad obtener permiso para grabar y transcribir cada reunión."
 
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+#: ../data-browser/src/views/Meeting/MeetingMeters.tsx
 msgid "Shared audio"
 msgstr "Audio compartido"
 
@@ -14927,10 +14920,6 @@ msgid "Transcript"
 msgstr "Transcripción"
 
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
-msgid "Microphone and all apps"
-msgstr "Micrófono y todas las apps"
-
-#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 msgid "Mic + all apps"
 msgstr "Micrófono + todas las apps"
 
@@ -14953,3 +14942,35 @@ msgstr "No se pudo iniciar la reunión o registrar la grabación. Se ha detenido
 #: ../data-browser/src/components/Presence/FollowContext.tsx
 msgid "Could not log that recording stopped."
 msgstr "No se pudo registrar el fin de la grabación."
+
+#: ../data-browser/src/views/Meeting/MeetingMeters.tsx
+msgid "No microphone data. Check your audio input and restart listening."
+msgstr "No llega señal del micrófono. Comprueba la entrada de audio y reinicia la grabación."
+
+#: ../data-browser/src/views/Meeting/MeetingMeters.tsx
+msgid "No microphone sound. Check that your microphone is on."
+msgstr "No se oye el micrófono. Comprueba que esté encendido."
+
+#: ../data-browser/src/views/Meeting/MeetingMeters.tsx
+msgid "Microphone too quiet. Move closer or raise the input volume."
+msgstr "El volumen del micrófono es muy bajo. Acércate o sube el volumen de entrada."
+
+#: ../data-browser/src/views/Meeting/MeetingMeters.tsx
+msgid "No app audio detected yet."
+msgstr "Aún no se ha detectado audio de las aplicaciones."
+
+#: ../data-browser/src/views/Meeting/MeetingMeters.tsx
+msgid "No shared audio detected yet. Check the audio source."
+msgstr "Aún no se ha detectado audio compartido. Comprueba la fuente de audio."
+
+#: ../data-browser/src/views/Meeting/MeetingMeters.tsx
+msgid "All apps"
+msgstr "Todas las aplicaciones"
+
+#: ../data-browser/src/views/Meeting/MeetingMeters.tsx
+msgid "Transcribing…"
+msgstr "Transcribiendo…"
+
+#: ../data-browser/src/views/Meeting/MeetingMeters.tsx
+msgid "Text appears after a pause. Keep this page open."
+msgstr "El texto aparecerá tras una pausa. Mantén esta página abierta."

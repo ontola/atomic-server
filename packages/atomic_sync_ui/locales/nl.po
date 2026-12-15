@@ -60,10 +60,6 @@ msgid "I understand that I’m responsible for getting permission to record and 
 msgstr "Ik begrijp dat ik zelf toestemming moet krijgen om elke vergadering op te nemen en te transcriberen."
 
 #: ../../atomic_chat/lib/src/meeting_recorder_sheet.dart
-msgid "Keep this screen open and awake."
-msgstr "Laat dit scherm open en zorg dat het aan blijft."
-
-#: ../../atomic_chat/lib/src/meeting_recorder_sheet.dart
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 #: ../lib/src/user_panel.dart
 msgid "Close"
@@ -95,6 +91,18 @@ msgstr "AI inschakelen en beginnen met luisteren"
 #: ../../atomic_chat/lib/src/meeting_recorder_sheet.dart
 msgid "Start listening"
 msgstr "Start met luisteren"
+
+#: ../../atomic_chat/lib/src/meeting_recorder_sheet.dart
+msgid "Keep this screen open and awake."
+msgstr "Laat dit scherm open en zorg dat het aan blijft."
+
+#: ../../atomic_chat/lib/src/meeting_recorder_sheet.dart
+msgid "No sound detected. Check your microphone."
+msgstr "Geen geluid gedetecteerd. Controleer je microfoon."
+
+#: ../../atomic_chat/lib/src/meeting_recorder_sheet.dart
+msgid "No microphone input. Stop and start listening again."
+msgstr "Geen microfoonsignaal. Stop en start de opname opnieuw."
 
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 msgid "Account"

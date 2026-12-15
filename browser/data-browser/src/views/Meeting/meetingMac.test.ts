@@ -16,6 +16,7 @@ vi.mock('@tauri-apps/api/core', () => ({
 }));
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   invoke.mockReset();
 });
@@ -31,6 +32,7 @@ async function setup(mode: MeetingAudioMode) {
   const controller = new AbortController();
   const chunks: MeetingChunk[] = [];
   const onEnded = vi.fn();
+  const onLevel = vi.fn();
   invoke.mockImplementation(async (command, args) => {
     if (command === 'start_meeting_audio')
       called.resolve(args.channel.onmessage);
@@ -41,6 +43,7 @@ async function setup(mode: MeetingAudioMode) {
     signal: controller.signal,
     onChunk: chunk => chunks.push(chunk),
     onEnded,
+    onLevel,
   });
   const send = await called.promise;
   expect(invoke).toHaveBeenCalledWith('start_meeting_audio', {
@@ -49,7 +52,7 @@ async function setup(mode: MeetingAudioMode) {
     channel: expect.anything(),
   });
 
-  return { send, opening, controller, chunks, onEnded };
+  return { send, opening, controller, chunks, onEnded, onLevel };
 }
 
 it('keeps one system capture running through Mac app switches', async () => {
@@ -124,4 +127,45 @@ it('discards late native audio on leaving the meeting', async () => {
   send({ kind: 5 });
   expect(chunks).toHaveLength(0);
   expect(invoke).toHaveBeenCalledTimes(2);
+});
+
+it('reports actual input before any transcript, including silence, across native batches', async () => {
+  const { send, opening, chunks, onLevel } = await setup('system');
+  send({ kind: 0 });
+  await opening;
+  send({ kind: 1, samples: Array(256).fill(-0.25) });
+  send({ kind: 2, samples: Array(512).fill(0) });
+  send({ kind: 1, samples: Array(256).fill(0.25) });
+  expect(onLevel.mock.calls).toEqual([
+    ['shared', 0, expect.any(Number)],
+    ['microphone', 0.25, expect.any(Number)],
+  ]);
+  expect(chunks).toHaveLength(0);
+  send({ kind: 3 });
+  send({ kind: 1, samples: Array(512).fill(1) });
+  expect(onLevel).toHaveBeenCalledTimes(2);
+});
+
+it('flushes a turn when the app stops sending samples and keeps listening for the next one', async () => {
+  vi.useFakeTimers();
+  const { send, opening, chunks, onEnded, controller } = await setup('system');
+  send({ kind: 0 });
+  await opening;
+  send({ kind: 2, samples: Array(2500).fill(0.2) });
+  vi.advanceTimersByTime(600);
+  send({ kind: 2, samples: Array(2500).fill(0.2) });
+  vi.advanceTimersByTime(700);
+  expect(chunks).toHaveLength(0);
+  send({ kind: 1, samples: Array(3000).fill(0.1) });
+  vi.advanceTimersByTime(600);
+  expect(chunks.map(c => [c.source, c.samples.length])).toEqual([
+    ['shared', 5000],
+  ]);
+  expect(onEnded).not.toHaveBeenCalled();
+  send({ kind: 2, samples: Array(2000).fill(0.3) });
+  controller.abort();
+  vi.advanceTimersByTime(2000);
+  send({ kind: 5 });
+  expect(chunks).toHaveLength(1);
+  expect(vi.getTimerCount()).toBe(0);
 });

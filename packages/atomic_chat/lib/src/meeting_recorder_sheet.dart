@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'hosted_ai.dart';
 import 'hosted_voice.dart';
 import 'meeting_recorder.dart';
+import 'mic_waveform.dart';
 
 /// One confirmed action on the meeting's Notes page. A transcript requests
 /// a draft instead of the microphone. The native account never leaves Dart.
@@ -140,8 +141,14 @@ class _MeetingRecorderSheetState extends State<MeetingRecorderSheet>
         recorder: MeetingRecorderSheet.recorderFactory?.call(),
         onError: _fail,
         onLine: (text, at) => _deliver(() => widget.onLine(text, at)),
-        onRecordingChange: (active) =>
-            _deliver(() => widget.onRecordingChange(active)),
+        onRecordingChange: (active) {
+          // A disconnected mic can stop before the last transcript arrives.
+          if (!active && !_closed && _phase == _Phase.listening) {
+            _endTimer();
+            setState(() => _phase = _Phase.finishing);
+          }
+          _deliver(() => widget.onRecordingChange(active));
+        },
       );
       await recorder.start();
       if (_closed || _phase != _Phase.starting) return;
@@ -277,9 +284,9 @@ class _MeetingRecorderSheetState extends State<MeetingRecorderSheet>
                       setState(() => _checked = value == true),
                 ),
             ],
-            if (listening) ...[
+            if (listening && _recorder != null) ...[
               const SizedBox(height: 12),
-              Text(t('Keep this screen open and awake.')),
+              _MeetingInput(recorder: _recorder!),
             ],
             const SizedBox(height: 16),
             Wrap(alignment: WrapAlignment.center, spacing: 8, children: [
@@ -315,5 +322,80 @@ class _MeetingRecorderSheetState extends State<MeetingRecorderSheet>
         ),
       ),
     );
+  }
+}
+
+enum _Signal { listening, quiet, stalled }
+
+/// Read from the same PCM frames used for transcription. A wall clock also
+/// advances the waveform when the device stops delivering frames entirely.
+class _MeetingInput extends StatefulWidget {
+  const _MeetingInput({required this.recorder});
+
+  final MeetingRecorder recorder;
+
+  @override
+  State<_MeetingInput> createState() => _MeetingInputState();
+}
+
+class _MeetingInputState extends State<_MeetingInput> {
+  static const _period = Duration(milliseconds: 100);
+  static const _timeout = Duration(seconds: 5);
+  final _levels = <double>[];
+  late final Timer _timer;
+  Duration _lastFrame = Duration.zero, _lastSound = Duration.zero;
+  _Signal _signal = _Signal.listening;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(_period, _sample);
+  }
+
+  @override
+  void dispose() {
+    _timer.cancel();
+    super.dispose();
+  }
+
+  void _sample(Timer timer) {
+    final elapsed = _period * timer.tick;
+    final level = widget.recorder.takeInputLevel();
+    if (level != null) _lastFrame = elapsed;
+    if ((level ?? 0) > 0) _lastSound = elapsed;
+    final signal = elapsed - _lastFrame >= _timeout
+        ? _Signal.stalled
+        : elapsed - _lastSound >= _timeout
+            ? _Signal.quiet
+            : _Signal.listening;
+    // Let recent sound scroll off, then skip redraws in a quiet room.
+    if (signal == _signal && (level ?? 0) == 0 && !_levels.any((v) => v > 0)) {
+      return;
+    }
+    setState(() {
+      _signal = signal;
+      _levels.add(level ?? 0);
+      if (_levels.length > MicWaveform.count) _levels.removeAt(0);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = tOf(context);
+    return Column(mainAxisSize: MainAxisSize.min, children: [
+      RepaintBoundary(child: MicWaveform(levels: _levels)),
+      Semantics(
+        liveRegion: _signal != _Signal.listening,
+        child: Text(
+          switch (_signal) {
+            _Signal.listening => t('Keep this screen open and awake.'),
+            _Signal.quiet => t('No sound detected. Check your microphone.'),
+            _Signal.stalled =>
+              t('No microphone input. Stop and start listening again.'),
+          },
+          textAlign: TextAlign.center,
+        ),
+      ),
+    ]);
   }
 }

@@ -75,6 +75,23 @@ void main() {
   });
   tearDown(() => session.dispose());
 
+  test('meter retains brief peaks across chunks separately from silence',
+      () async {
+    await session.start();
+    expect(session.takeInputLevel(), isNull);
+    final voice = _frames(1);
+    mic.audio.add(voice.sublist(0, 77));
+    expect(session.takeInputLevel(), isNull);
+    mic.audio.add(voice.sublist(77));
+    mic.audio.add(_frames(2, silent: true));
+    expect(session.takeInputLevel(), pcmLevel(voice));
+    expect(session.takeInputLevel(), isNull);
+    mic.audio.add(_frames(2, silent: true));
+    expect(session.takeInputLevel(), 0);
+    await session.stop();
+    expect(requests, isEmpty);
+  });
+
   test('splits on pauses, times by samples and drains the microphone tail',
       () async {
     final first = Completer<String>();

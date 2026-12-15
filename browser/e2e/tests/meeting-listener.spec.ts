@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures';
+import { test, expect, type Locator } from './fixtures';
 import { before, waitForSynced } from './test-utils';
 import { enableAIForTesting, setupAIRouteMocks } from './ai-mock';
 
@@ -8,7 +8,18 @@ const acknowledgment =
 declare global {
   interface Window {
     meetingSources: { context: AudioContext; tracks: MediaStreamTrack[] }[];
+    sharedVolume: GainNode;
   }
+}
+
+async function expectLouder(louder: Locator, quieter: Locator) {
+  await expect(async () => {
+    const high = Number(await louder.getAttribute('aria-valuenow'));
+    const low = Number(await quieter.getAttribute('aria-valuenow'));
+    expect(low).toBeGreaterThan(0);
+    expect(high).toBeGreaterThan(low);
+    expect(high).toBeLessThanOrEqual(100);
+  }).toPass({ timeout: 5000 });
 }
 
 test('listen to both sides, review minutes and keep the transcript out of meeting chat', async ({
@@ -29,10 +40,12 @@ test('listen to both sides, review minutes and keep the transcript out of meetin
   const shared = 'The team approved a Friday launch.';
   const summary = 'Launch is confirmed for Friday.';
   const api = 'https://openrouter.ai/api/v1';
+  let transcriptionRequests = 0;
 
   await setupAIRouteMocks(page);
   await enableAIForTesting(page);
   await page.route(`${api}/audio/transcriptions`, async route => {
+    transcriptionRequests++;
     const request = route.request();
     expect(request.headers().authorization).toBe('Bearer test-e2e-key');
     const { input_audio } = request.postDataJSON();
@@ -87,10 +100,13 @@ test('listen to both sides, review minutes and keep the transcript out of meetin
       oscillator.frequency.value = hz;
       const output = context.createMediaStreamDestination();
       const { stream } = output;
-      oscillator.connect(output);
+      const gain = context.createGain();
+      gain.gain.value = video ? 0.01 : 0.08;
+      oscillator.connect(gain).connect(output);
       oscillator.start();
 
       if (video) {
+        window.sharedVolume = gain;
         const canvas = document.createElement('canvas');
         stream.addTrack(canvas.captureStream().getVideoTracks()[0]);
       }
@@ -131,12 +147,25 @@ test('listen to both sides, review minutes and keep the transcript out of meetin
   await button('Start listening').click();
   await expect(button('Stop listening')).toBeEnabled();
   await expect(button('End meeting')).toBeEnabled();
+  const micMeter = page.getByRole('meter', { name: 'Microphone' });
+  const sharedMeter = page.getByRole('meter', { name: 'Shared audio' });
+  await expect(micMeter).toBeVisible();
+  await expect(sharedMeter).toBeVisible();
+  // Change only the shared input. The levels must follow the actual PCM
+  // before either continuous tone has been sent for transcription.
+  await expectLouder(micMeter, sharedMeter);
+  await page.evaluate(() => {
+    window.sharedVolume.gain.value = 0.8;
+  });
+  await expectLouder(sharedMeter, micMeter);
+  expect(transcriptionRequests).toBe(0);
   await page.waitForFunction(
     () =>
       window.meetingSources.length === 2 &&
       window.meetingSources.every(({ context }) => context.currentTime >= 2),
   );
   await button('Stop listening').click();
+  await expect(page.getByRole('meter')).toHaveCount(0);
   await expect(page.getByText(mic)).toBeVisible();
   await expect(page.getByText(shared)).toBeVisible();
   await expect(page.getByText('Microphone', { exact: true })).toBeVisible();
@@ -301,7 +330,11 @@ test('record an in-person meeting on a phone without requesting screen sharing',
   await responsibility.check();
   await button('Start listening').click();
   await expect(page.locator('body')).toHaveAttribute('data-awake', 'yes');
+  const micMeter = page.getByRole('meter', { name: 'Microphone' });
+  await expect(micMeter).toBeVisible();
+  await expect(page.getByRole('meter')).toHaveCount(1);
   await expect(page.getByText(text)).toBeVisible();
+  await expect(micMeter).toHaveAttribute('aria-valuenow', '0');
   await button('Stop listening').click();
   await expect(page.locator('body')).not.toHaveAttribute('data-awake', 'yes');
   await expect(button('Draft minutes')).toBeEnabled();
@@ -339,6 +372,7 @@ test('ending a silent recording from the meeting panel closes the log in order',
       const context = new AudioContext();
       const { stream } = context.createMediaStreamDestination();
       window.meetingSources.push({ context, tracks: stream.getTracks() });
+      await context.resume();
 
       return stream;
     };
@@ -349,6 +383,12 @@ test('ending a silent recording from the meeting panel closes the log in order',
   await page.getByRole('checkbox', { name: acknowledgment }).check();
   await button('Start listening').click();
   await expect(button('Stop listening')).toBeVisible();
+  const silence = page.getByText(/No microphone sound/);
+  await expect(silence).toBeVisible({ timeout: 12_000 });
+  await expect(page.getByRole('meter', { name: 'Microphone' })).toHaveAttribute(
+    'aria-valuenow',
+    '0',
+  );
   await button('Open chat').click();
   const chat = page.getByTestId('follow-session-panel');
   await expect(chat.getByText('Started recording.')).toBeVisible();
@@ -360,6 +400,8 @@ test('ending a silent recording from the meeting panel closes the log in order',
     /Started the meeting\..*Started recording\..*Stopped recording\..*The meeting has ended\./s,
   );
   await expect(button('Stop listening')).toHaveCount(0);
+  await expect(silence).toHaveCount(0);
+  await expect(page.getByRole('meter')).toHaveCount(0);
   expect(
     await page.evaluate(() => window.meetingSources[0].tracks[0].readyState),
   ).toBe('ended');

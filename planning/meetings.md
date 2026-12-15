@@ -31,6 +31,9 @@
   of ScreenCaptureKit. A temporarily inactive stream can resume. Other
   calls, tabs and notifications may be audible. The Flutter recorder keeps the
   phone awake while listening in the foreground.
+- [x] Show the input level per source before transcription starts, using the
+  same frames as speech detection. Distinguish quiet input from missing frames.
+  On macOS, flush a turn if app audio stops arriving without a silent tail.
 - [x] Transcribe each input separately through the existing voice service.
   Send short mono WAV segments on pauses or after 20 seconds. Bound the queue
   in memory and release the devices when capture ends. The meeting stores

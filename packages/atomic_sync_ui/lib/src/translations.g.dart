@@ -27,8 +27,6 @@ const Map<String, Map<String, String>> kTranslations = {
         'Atomic bewaart alleen het transcript. Iedereen die deze vergadering kan lezen, kan ook het transcript zien.',
     'I understand that I’m responsible for getting permission to record and transcribe each meeting.':
         'Ik begrijp dat ik zelf toestemming moet krijgen om elke vergadering op te nemen en te transcriberen.',
-    'Keep this screen open and awake.':
-        'Laat dit scherm open en zorg dat het aan blijft.',
     'Close': 'Sluiten',
     'Discard pending audio': 'Onverwerkte audio verwijderen',
     'Cancel': 'Annuleren',
@@ -37,6 +35,12 @@ const Map<String, Map<String, String>> kTranslations = {
     'Turn on AI and start listening':
         'AI inschakelen en beginnen met luisteren',
     'Start listening': 'Start met luisteren',
+    'Keep this screen open and awake.':
+        'Laat dit scherm open en zorg dat het aan blijft.',
+    'No sound detected. Check your microphone.':
+        'Geen geluid gedetecteerd. Controleer je microfoon.',
+    'No microphone input. Stop and start listening again.':
+        'Geen microfoonsignaal. Stop en start de opname opnieuw.',
     'Account': 'Account',
     'You are signed out.': 'Je bent uitgelogd.',
     'Could not open the browser.': 'Kon de browser niet openen.',
@@ -246,8 +250,6 @@ const Map<String, Map<String, String>> kTranslations = {
         'Atomic speichert nur das Transkript. Alle, die diese Besprechung lesen können, sehen auch das Transkript.',
     'I understand that I’m responsible for getting permission to record and transcribe each meeting.':
         'Ich verstehe, dass ich dafür verantwortlich bin, vor jeder Besprechung die Erlaubnis zur Aufnahme und Transkription einzuholen.',
-    'Keep this screen open and awake.':
-        'Lass diese Ansicht geöffnet und den Bildschirm eingeschaltet.',
     'Close': 'Schließen',
     'Discard pending audio': 'Ausstehende Audiodaten verwerfen',
     'Cancel': 'Abbrechen',
@@ -255,6 +257,12 @@ const Map<String, Map<String, String>> kTranslations = {
     'Turn on AI and continue': 'KI aktivieren und fortfahren',
     'Turn on AI and start listening': 'KI aktivieren und zuhören',
     'Start listening': 'Zuhören starten',
+    'Keep this screen open and awake.':
+        'Lass diese Ansicht geöffnet und den Bildschirm eingeschaltet.',
+    'No sound detected. Check your microphone.':
+        'Kein Ton erkannt. Prüfe dein Mikrofon.',
+    'No microphone input. Stop and start listening again.':
+        'Kein Mikrofonsignal. Stoppe die Aufnahme und starte sie erneut.',
     'Account': 'Konto',
     'and': 'und',
     'Invitation accepted.': 'Einladung angenommen.',
@@ -320,8 +328,6 @@ const Map<String, Map<String, String>> kTranslations = {
         'Atomic conserve uniquement la transcription. Toute personne ayant accès en lecture à cette réunion peut la consulter.',
     'I understand that I’m responsible for getting permission to record and transcribe each meeting.':
         'Je comprends qu’il m’incombe d’obtenir l’autorisation d’enregistrer et de transcrire chaque réunion.',
-    'Keep this screen open and awake.':
-        'Gardez cet écran ouvert et empêchez sa mise en veille.',
     'Close': 'Fermer',
     'Discard pending audio': 'Supprimer l’audio en attente',
     'Cancel': 'Annuler',
@@ -329,6 +335,12 @@ const Map<String, Map<String, String>> kTranslations = {
     'Turn on AI and continue': 'Activer l’IA et continuer',
     'Turn on AI and start listening': 'Activer l’IA et commencer à écouter',
     'Start listening': 'Démarrer l’écoute',
+    'Keep this screen open and awake.':
+        'Gardez cet écran ouvert et empêchez sa mise en veille.',
+    'No sound detected. Check your microphone.':
+        'Aucun son détecté. Vérifiez votre micro.',
+    'No microphone input. Stop and start listening again.':
+        'Aucun signal du micro. Arrêtez puis relancez l’enregistrement.',
     'Account': 'Compte',
     'and': 'et',
     'Invitation accepted.': 'Invitation acceptée.',
@@ -394,8 +406,6 @@ const Map<String, Map<String, String>> kTranslations = {
         'Atomic solo guarda la transcripción. Quienes tengan permiso de lectura en esta reunión podrán verla.',
     'I understand that I’m responsible for getting permission to record and transcribe each meeting.':
         'Entiendo que es mi responsabilidad obtener permiso para grabar y transcribir cada reunión.',
-    'Keep this screen open and awake.':
-        'Mantén esta pantalla abierta y evita que se apague.',
     'Close': 'Cerrar',
     'Discard pending audio': 'Descartar audio pendiente',
     'Cancel': 'Cancelar',
@@ -403,6 +413,12 @@ const Map<String, Map<String, String>> kTranslations = {
     'Turn on AI and continue': 'Activar la IA y continuar',
     'Turn on AI and start listening': 'Activar la IA y empezar a escuchar',
     'Start listening': 'Empezar a escuchar',
+    'Keep this screen open and awake.':
+        'Mantén esta pantalla abierta y evita que se apague.',
+    'No sound detected. Check your microphone.':
+        'No se detecta sonido. Comprueba el micrófono.',
+    'No microphone input. Stop and start listening again.':
+        'No hay señal del micrófono. Detén la grabación y vuelve a iniciarla.',
     'Account': 'Cuenta',
     'and': 'y',
     'Invitation accepted.': 'Invitación aceptada.',
@@ -467,8 +483,6 @@ const Map<String, Map<String, String>> kTranslations = {
         'Atomic hanya menyimpan transkrip. Semua orang yang dapat membaca rapat ini dapat melihat transkripnya.',
     'I understand that I’m responsible for getting permission to record and transcribe each meeting.':
         'Saya memahami bahwa saya bertanggung jawab untuk mendapatkan izin merekam dan mentranskripsikan setiap rapat.',
-    'Keep this screen open and awake.':
-        'Biarkan layar ini terbuka dan tetap aktif.',
     'Close': 'Tutup',
     'Discard pending audio': 'Buang audio yang belum diproses',
     'Cancel': 'Batal',
@@ -476,6 +490,12 @@ const Map<String, Map<String, String>> kTranslations = {
     'Turn on AI and continue': 'Aktifkan AI dan lanjutkan',
     'Turn on AI and start listening': 'Aktifkan AI dan mulai mendengarkan',
     'Start listening': 'Mulai mendengarkan',
+    'Keep this screen open and awake.':
+        'Biarkan layar ini terbuka dan tetap aktif.',
+    'No sound detected. Check your microphone.':
+        'Tidak ada suara yang terdeteksi. Periksa mikrofon Anda.',
+    'No microphone input. Stop and start listening again.':
+        'Tidak ada sinyal dari mikrofon. Hentikan dan mulai ulang rekaman.',
     'Account': 'Akun',
     'and': 'dan',
     'Invitation accepted.': 'Undangan diterima.',
