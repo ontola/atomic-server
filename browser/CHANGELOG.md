@@ -4,6 +4,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Cloud Vault: when another tab signs in as a different account while a backup pass is pulling, the pass stops quietly instead of warning "pull failed".
 - Local database reads no longer report an unresponsive worker while earlier queued writes are still completing; stalled reads retain their ten-second watchdog.
 - New Article preserves failed drafts and retries renamed HTTP children at the corrected subject.
 - Opening a drive before it becomes active now lists its children and counts its standard folders in the displayed drive.

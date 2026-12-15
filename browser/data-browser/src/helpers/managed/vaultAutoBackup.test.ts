@@ -240,6 +240,27 @@ describe('ensureVaultBackup', () => {
     warn.mockRestore();
   });
 
+  it('stays quiet when another tab signs in as a different account mid-pull', async () => {
+    const store = await signedInStore();
+    const identityMatches = vi.fn(async () => true);
+    const deps = fakeDeps({
+      identityMatches,
+      pullDrive: vi.fn(async () => {
+        identityMatches.mockResolvedValue(false);
+        throw new Error('Cloud Vault enrollment not found');
+      }),
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    expect(await ensureVaultBackup(store, DRIVE, deps)).toEqual({
+      status: 'skipped',
+      reason: 'backup cancelled by account change',
+    });
+    expect(deps.runVaultBackup).not.toHaveBeenCalled();
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
   /**
    * The other tab's account is still onboarding: no recovery secret and no
    * enrollment yet, so the identity check finds nothing to disagree with.
