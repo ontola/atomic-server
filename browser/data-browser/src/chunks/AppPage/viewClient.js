@@ -665,8 +665,9 @@ export const store = {
     },
 
     /**
-     * The services the integration proxy offers:
-     * `[{ id, name, description? }]`. Needs no connection.
+     * The integration proxy in use and the services it offers:
+     * `{ origin, platforms: [{ id, name, description? }] }`. Needs no
+     * connection.
      */
     async platforms() {
       return send('proxyPlatforms', {});

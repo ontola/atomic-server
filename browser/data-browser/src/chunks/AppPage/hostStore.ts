@@ -356,7 +356,10 @@ export async function handleRequest(
       if (!proxy)
         throw new Error('This host cannot reach the integration proxy.');
 
-      return await proxyPlatforms(proxy.origin);
+      return {
+        origin: proxy.origin,
+        platforms: await proxyPlatforms(proxy.origin),
+      };
     }
 
     case 'proxyDocument': {

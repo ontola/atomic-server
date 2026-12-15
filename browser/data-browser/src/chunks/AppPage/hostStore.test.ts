@@ -794,10 +794,13 @@ describe('proxyPlatforms', () => {
     );
     vi.stubGlobal('fetch', fetchMock);
 
-    await expect(call()).resolves.toEqual([
-      { id: 'github', name: 'GitHub', description: 'Issues and PRs' },
-      { id: 'pets', name: 'pets' },
-    ]);
+    await expect(call()).resolves.toEqual({
+      origin: 'https://proxy.example',
+      platforms: [
+        { id: 'github', name: 'GitHub', description: 'Issues and PRs' },
+        { id: 'pets', name: 'pets' },
+      ],
+    });
     expect(fetchMock).toHaveBeenCalledWith(
       'https://proxy.example/catalog/apps',
       expect.objectContaining({ credentials: 'omit', redirect: 'error' }),
@@ -814,10 +817,12 @@ describe('proxyPlatforms', () => {
       ),
     );
 
-    await expect(call()).resolves.toEqual([
-      { id: 'pets', name: 'pets' },
-      { id: 'github', name: 'github' },
-    ]);
+    await expect(call()).resolves.toMatchObject({
+      platforms: [
+        { id: 'pets', name: 'pets' },
+        { id: 'github', name: 'github' },
+      ],
+    });
   });
 
   it('reports a failing catalog', async () => {

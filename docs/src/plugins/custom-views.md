@@ -181,7 +181,7 @@ A view can call third-party APIs through the [integration proxy](../app/apps.md)
 | `store.proxy.connections({ platform })` | `[{ connectionId, platform }]` | Connections for `platform` delegated to this app. |
 | `store.proxy.connect({ platform })` | `{ status, connectionId?, platform? }` | Asks the person to connect, in the host's own UI. |
 | `store.proxy.request({ platform, connectionId, path, method?, query?, body?, ifMatch? })` | `{ status, headers, body }` | One provider call. `body` is parsed when it is JSON. |
-| `store.proxy.platforms()` | `[{ id, name, description? }]` | The services the proxy offers, from its `/catalog/apps` index (or the ids in `/catalog` on an older proxy). Needs no connection. |
+| `store.proxy.platforms()` | `{ origin, platforms: [{ id, name, description? }] }` | The proxy in use and the services it offers, from its `/catalog/apps` index (or the ids in `/catalog` on an older proxy). Needs no connection. |
 | `store.proxy.document({ platform })` | `{ text, selection? }` | The proxy's public OpenAPI document for `platform` as YAML text, and its optional query selection as JSON text. Needs no connection. `platform` is a catalog id such as `github`. |
 
 ### Keyboard
