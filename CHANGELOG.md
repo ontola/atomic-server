@@ -12,6 +12,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Cloud Vault keeps backing up local and already enrolled drives when it cannot check another drive’s enrollment. It retries the check automatically.
 - Tables: while a table loads, the page shows one loader instead of an empty grid with no columns, an empty row, a "Loading" row and view tabs named "...". The table appears once its columns and view names are known (at most after 3 seconds), and stays up when a column, view or filter changes later.
 - A tab notices an account sign-in from another tab (such as the email verification link) when you return to it. Device linking names the account by its email and explains why automatic unlock failed above the secret field. The Sync panel shows which identity signed refused changes, groups those notifications per drive and offers a retry once access is granted.
+- Flutter now has one searchable Drives view. Hold the drive name or selector and drag to “List all drives” or “Search drives”. The list shows sync progress, marks the current drive, distinguishes drives with the same name and lets you remove a drive from the list without deleting its contents.
 
 ## [v0.41.5] - 2026-12-14
 

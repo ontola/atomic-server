@@ -3872,6 +3872,7 @@ msgstr "Nur auf dem Server · kein lokaler Cache"
 msgid "{0}% used"
 msgstr "{0}% belegt"
 
+#: ../data-browser/src/components/Drives/DriveLoading.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
@@ -6280,6 +6281,7 @@ msgstr "Vorlage {0} verwenden"
 #: ../data-browser/src/chunks/PluginRuns/PluginPage.tsx
 #: ../data-browser/src/chunks/PluginRuns/PluginRunHistory.tsx
 #: ../data-browser/src/components/AppSetup/AppSetupForm.tsx
+#: ../data-browser/src/components/Drives/DriveLoading.tsx
 #: ../data-browser/src/routes/NewResource/NewRoute.tsx
 #: ../data-browser/src/routes/SendIdentityRoute.tsx
 msgid "Loading…"
@@ -14712,3 +14714,11 @@ msgstr "Identität prüfen oder wechseln"
 #: ../data-browser/src/helpers/syncProblem.ts
 msgid "Your changes stay on this device under the identity that signed them. Ask the drive owner to grant that identity write access, then try again."
 msgstr "Deine Änderungen bleiben auf diesem Gerät, unter der Identität, die sie signiert hat. Bitte den Eigentümer des Drives, dieser Identität Schreibzugriff zu geben, und versuche es dann erneut."
+
+#: ../data-browser/src/components/Drives/DriveLoading.tsx
+msgid "Syncing drives…"
+msgstr "Laufwerke werden synchronisiert …"
+
+#: ../data-browser/src/components/Drives/DriveLoading.tsx
+msgid "Loading drives…"
+msgstr "Laufwerke werden geladen …"

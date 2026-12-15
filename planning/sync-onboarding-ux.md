@@ -402,6 +402,35 @@ Flutter Sync screen (`flutter/lib/screens/sync_screen.dart`,
 - **Pairing camera** (`scanner_frame.dart`): preview at the camera's aspect
   ratio, portrait on a portrait screen.
 
+### Flutter drive picker
+
+The drive header, the Home menu, the Drives panel’s full list and the profile
+all open the same sidebar view. On a phone it fills the screen above the bar.
+Hold the drive title or selector to switch to a recent drive, list all drives,
+start typing in search, or create a drive. Standalone settings panels without
+the app shell retain their own picker.
+
+The current drive has a check mark. A row changes the current drive. Its menu
+can open the drive page or remove the drive from the list. A confirmation
+shows the exact drive address. The private drive always stays listed. Switch
+away from the active drive before removing it. The host queues signed edits
+to the private drive and legacy agent lists and clears this device’s opened
+entry. The drive, resources and backups stay intact.
+
+### Drive list loading
+
+The picker and drive settings show “Loading drives…” while reading the list
+and “Syncing drives…” while a sync can add entries. Keep search and any
+available rows usable. Hold back empty results and starter content until the
+relevant work settles. An offline device can still show its local drives.
+
+Flutter watches the host's `sync` and `drives` jobs and reads the list again
+when the last job finishes. A failed list read offers a retry. Web and
+desktop wait for both the private drive and its saved list. They track
+WebSocket sync per drive, desktop pairing and manual sync, and Cloud Vault
+restores. Background reconnects inside the native daemon have no webview
+event. Ordinary saves and avatar loads do not start a drive spinner.
+
 ### Background sync on the phone (2026-12-03)
 
 The Flutter app registers one periodic task (`flutter/lib/atomic/background_sync.dart`,

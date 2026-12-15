@@ -30,6 +30,11 @@ class AtomicAssistantApi extends AssistantApi {
   @override
   Future<List<DriveInfo>> drives() => AtomicClient.listDrivesWithNames();
   @override
+  Future<String> privateDriveSubject() => ffi_simple.privateDriveSubject();
+  @override
+  Future<void> forgetDrive(String subject) =>
+      ffi_simple.forgetDrive(subject: subject);
+  @override
   Future<DriveChildren> driveChildren(String parent) async =>
       AssistantJson.parseDriveChildren(
           await ffi_assistant.listChildren(parent: parent, limit: 200));

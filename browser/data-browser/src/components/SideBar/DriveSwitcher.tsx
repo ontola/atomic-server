@@ -16,6 +16,7 @@ import type { DropdownTriggerComponent } from '@tomic/ui/components/Dropdown/Dro
 import { useNewResourceUI } from '../forms/NewForm/useNewResourceUI';
 import { useNavigateWithTransition } from '../../hooks/useNavigateWithTransition';
 import { DriveGlyph, DriveSuffix, useDriveEntries } from '../Drives/DriveRow';
+import { DriveLoading } from '../Drives/DriveLoading';
 import { useDriveMenu } from '../Drives/DriveMenu';
 
 const MAX_SHOWN_DRIVES = 10;
@@ -51,7 +52,10 @@ export function DriveSwitcher({
   // The switcher is always mounted: fetch its drives only once it has been
   // opened, and never the ones past the top 10 (shown only when filtering).
   const [opened, setOpened] = useState(false);
-  const { entries, refreshHosting } = useDriveEntries(opened, MAX_SHOWN_DRIVES);
+  const { entries, refreshHosting, loading, syncing } = useDriveEntries(
+    opened,
+    MAX_SHOWN_DRIVES,
+  );
   const { openMenu, menu } = useDriveMenu();
 
   const switchTo = (subject: string) => {
@@ -110,6 +114,9 @@ export function DriveSwitcher({
       <DropdownMenu
         Trigger={Trigger}
         items={items}
+        loadingStatus={
+          (loading || syncing) && <DriveLoading list syncing={syncing} />
+        }
         bindActive={active => {
           if (active) {
             setOpened(true);

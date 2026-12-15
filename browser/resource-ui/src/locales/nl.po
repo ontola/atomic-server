@@ -3875,6 +3875,7 @@ msgstr "Alleen server · geen lokale cache"
 msgid "{0}% used"
 msgstr "{0}% gebruikt"
 
+#: ../data-browser/src/components/Drives/DriveLoading.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
@@ -6283,6 +6284,7 @@ msgstr "Sjabloon {0} gebruiken"
 #: ../data-browser/src/chunks/PluginRuns/PluginPage.tsx
 #: ../data-browser/src/chunks/PluginRuns/PluginRunHistory.tsx
 #: ../data-browser/src/components/AppSetup/AppSetupForm.tsx
+#: ../data-browser/src/components/Drives/DriveLoading.tsx
 #: ../data-browser/src/routes/NewResource/NewRoute.tsx
 #: ../data-browser/src/routes/SendIdentityRoute.tsx
 msgid "Loading…"
@@ -14715,3 +14717,11 @@ msgstr "Identiteit bekijken of wisselen"
 #: ../data-browser/src/helpers/syncProblem.ts
 msgid "Your changes stay on this device under the identity that signed them. Ask the drive owner to grant that identity write access, then try again."
 msgstr "Je wijzigingen blijven op dit apparaat bij de identiteit die ze heeft ondertekend. Vraag de eigenaar van de drive om die identiteit schrijfrechten te geven en probeer het opnieuw."
+
+#: ../data-browser/src/components/Drives/DriveLoading.tsx
+msgid "Syncing drives…"
+msgstr "Schijven synchroniseren…"
+
+#: ../data-browser/src/components/Drives/DriveLoading.tsx
+msgid "Loading drives…"
+msgstr "Schijven laden…"

@@ -2,7 +2,6 @@ import { canonicalizeScheme } from '@tomic/lib';
 import { useAccountDriveCatalog } from './useAccountDriveCatalog';
 import { useDriveHistory } from './useDriveHistory';
 import { useDriveVisits } from './useDriveVisits';
-import { usePrivateDrive } from './usePrivateDrive';
 import { useSavedDrives } from './useSavedDrives';
 
 /**
@@ -39,8 +38,7 @@ export function orderDrives(
  * settings all of them.
  */
 export function useAllDrives() {
-  const { privateDrive } = usePrivateDrive();
-  const [savedDrives] = useSavedDrives();
+  const [savedDrives, , , { privateDrive, loading }] = useSavedDrives();
   const [history] = useDriveHistory(savedDrives);
   const [visits] = useDriveVisits();
   const catalog = useAccountDriveCatalog(
@@ -51,5 +49,7 @@ export function useAllDrives() {
   return {
     drives: orderDrives(drives, privateDrive, catalog.removed, visits),
     catalog: catalog.entries,
+    privateDrive,
+    loading: loading || catalog.loading,
   };
 }

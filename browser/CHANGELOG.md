@@ -8,6 +8,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - `@tomic/table-page`: `TableResource` shows a single centered `Spinner` until the row class, its columns and the view resources have loaded (capped at 3 s), instead of the grid with no columns and tabs named "...". `useTableColumns` returns `columnsLoading` and `useTableData` returns `schemaLoading`.
 - A tab notices an account sign-in from another tab (such as the email verification link) when you return to it. Device linking names the account by its email and explains why automatic unlock failed above the secret field. The Sync panel shows which identity signed refused changes, groups those notifications per drive and offers a retry once access is granted.
 - The peer-limit message also appears on drives without a hosting service. Picking a category in the assistant's `@` menu keeps the editor focused. Starting a conversation while offline now says the recipient could not be looked up instead of claiming they have no key.
+- Web and desktop drive pickers and settings show when drives are loading or syncing. You can open drives as they arrive, and empty lists and search results wait for the sync to finish.
 
 ## [v0.41.5] - 2026-12-14
 

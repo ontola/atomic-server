@@ -15,7 +15,7 @@ import { driveDisplayName } from '../../helpers/driveDisplayName';
 import { lazyDriveSubjects } from '../../helpers/lazyDriveSubjects';
 import { useAllDrives } from '../../hooks/useAllDrives';
 import { useDriveHostingStates } from '../../hooks/useDriveHostingStates';
-import { usePrivateDrive } from '../../hooks/usePrivateDrive';
+import { useDriveActivity } from './DriveLoading';
 import { FavoriteButton } from './FavoriteButton';
 import { HostingTag } from './HostingTag';
 import { PrivateDriveBadge } from './PrivateDriveBadge';
@@ -32,19 +32,18 @@ export type DriveEntry = ReturnType<typeof useDriveEntries>['entries'][number];
 export function useDriveEntries(opened = true, fetchFirst = Infinity) {
   const store = useStore();
   const { drive } = useSettings();
-  const { privateDrive } = usePrivateDrive();
-  const { drives, catalog } = useAllDrives();
+  const { drives, catalog, privateDrive, loading } = useAllDrives();
+  const { syncing } = useDriveActivity();
   const hosting = useDriveHostingStates();
   const firstKey = drives.slice(0, fetchFirst).join('\n');
   // Memoized: `useResources` needs a stable array.
   const fetchable = useMemo(
     () =>
-      lazyDriveSubjects(drives.slice(0, fetchFirst), {
+      lazyDriveSubjects(firstKey ? firstKey.split('\n') : [], {
         opened,
         isLocal: s => store.isUnhostedDrive(s),
         isLoaded: s => store.resources.has(store.normalizeSubject(s)),
       }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [firstKey, opened, store],
   );
   const resources = useResources(fetchable);
@@ -80,7 +79,12 @@ export function useDriveEntries(opened = true, fetchFirst = Infinity) {
     };
   });
 
-  return { entries, refreshHosting: hosting.refresh };
+  return {
+    entries,
+    syncing,
+    loading: loading || entries.some(entry => entry.resource?.loading),
+    refreshHosting: hosting.refresh,
+  };
 }
 
 /** The drive's own logo or emoji, else a drive (or, for the private drive, a
