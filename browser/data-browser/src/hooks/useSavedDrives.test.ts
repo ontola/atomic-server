@@ -11,7 +11,10 @@ vi.mock('./usePrivateDrive', () => ({
 vi.mock('@tomic/react', () => ({
   urls: { properties: { drives: 'drives' } },
   useStore: () => ({}),
-  useResource: () => ({ stable: { save: vi.fn() } }),
+  useResourceSnapshot: () => ({
+    resource: { stable: { save: vi.fn() } },
+    loading: false,
+  }),
   useArray: () => [
     ['atomic:keep', 'atomic:project', 'did:ad:project', 'did:ad:older'],
     setList,

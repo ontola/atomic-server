@@ -11,11 +11,13 @@ const unsave = vi.fn();
 vi.mock('../helpers/AppSettings', () => ({
   useSettings: () => ({ agent: { subject: 'atomic:agent' } }),
 }));
-vi.mock('./usePrivateDrive', () => ({
-  usePrivateDrive: () => ({ privateDrive: 'atomic:home' }),
-}));
 vi.mock('./useSavedDrives', () => ({
-  useSavedDrives: () => [['did:ad:project'], vi.fn(), unsave],
+  useSavedDrives: () => [
+    ['did:ad:project'],
+    vi.fn(),
+    unsave,
+    { privateDrive: 'atomic:home', loading: false },
+  ],
 }));
 vi.mock('./useAccountDriveCatalog', () => ({
   useAccountDriveCatalog: (local: string[]) => {
