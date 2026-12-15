@@ -12,6 +12,8 @@ Trimmed 2026-09-15 from a live-session transcript to the open items only.
 - [x] On restart, check the personal drive on the embedded node in parallel
       with account enrollment. Only a confirmed missing home should trigger
       directory or PKARR fallback. Keep cancelled reads out of resource errors.
+- [x] Keep early embedded reads pending when the local listener is starting.
+      Test a refused connection without relying on a socket reconnect.
 - [ ] Resolve private-drive hosting policy: a restored private drive is not
       enrolled for sync on the managed node, so `SYNC_PUSH` is rejected and the
       browser can show "In sync" while its `lastDriveSync` belongs to another

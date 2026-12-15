@@ -1,4 +1,5 @@
 import { collections, core, dataBrowser, server } from '@tomic/lib';
+import type { Page } from '@playwright/test';
 import { managedDriveTest as test, expect } from './deployment-fixtures';
 import {
   currentDriveTitle,
@@ -186,9 +187,7 @@ for (const placement of ['enrolled', 'shared']) {
   );
 }
 
-test('desktop keeps a slow private home on the embedded node throughout startup', async ({
-  page,
-}) => {
+async function preparePrivateHome(page: Page, httpOnly = false) {
   const { home, agent } = await page.evaluate(
     async ({ isA, name }) => {
       const store = window.store;
@@ -207,14 +206,14 @@ test('desktop keeps a slow private home on the embedded node throughout startup'
   await waitForSynced(page);
   await pretendToBeTheApp(page);
   await page.addInitScript(
-    proxy => {
+    disableSocket => {
       localStorage.removeItem('serverUrlExplicit');
-      if (proxy) localStorage.setItem('ws-disconnected', '1');
+      if (disableSocket) localStorage.setItem('ws-disconnected', '1');
 
       // Polling the settled page missed errors which disappeared on their own.
       const observer = new MutationObserver(() => {
         const error = document.body?.innerText.match(
-          /WebSocket closed by client|Resource with error|Stale replica/,
+          /WebSocket closed by client|Resource with error|Stale replica|Could not open Drive|Could not reach|Restore from Cloud Vault|not retrying until/i,
         );
 
         if (error) {
@@ -228,8 +227,36 @@ test('desktop keeps a slow private home on the embedded node throughout startup'
         characterData: true,
       });
     },
-    nodeReachableServerUrl(SERVER_URL) !== embedded,
+    httpOnly || nodeReachableServerUrl(SERVER_URL) !== embedded,
   );
+  await page.route('**/api/recovery-secret', route =>
+    route.fulfill({
+      json: { agent_subject: agent, drive_subject: home, wrappers: [] },
+    }),
+  );
+
+  return home;
+}
+
+async function expectPrivateHome(page: Page, home: string) {
+  await expect(currentDriveTitle(page)).toHaveText('Dev drive', {
+    timeout: 15_000,
+  });
+  const main = page.getByRole('main');
+  await expect(main).toHaveAttribute('about', home);
+  await expect(main.getByText('Folder on this device').first()).toBeVisible();
+  expect(await page.evaluate(() => window.store.getServerUrl())).toBe(embedded);
+  await expect(main.getByTestId('drive-hosting-tag')).toHaveText('Local');
+  await expect(page.locator('html')).not.toHaveAttribute(
+    'data-startup-error',
+    /./,
+  );
+}
+
+test('desktop keeps a slow private home on the embedded node throughout startup', async ({
+  page,
+}) => {
+  const home = await preparePrivateHome(page);
 
   const localRead = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
@@ -249,11 +276,6 @@ test('desktop keeps a slow private home on the embedded node throughout startup'
 
     return route.fulfill({ json: { email: 'desktop@example.com' } });
   });
-  await page.route('**/api/recovery-secret', route =>
-    route.fulfill({
-      json: { agent_subject: agent, drive_subject: home, wrappers: [] },
-    }),
-  );
   // The account owns no Cloud Server. A directory can still name an old
   // replica, but a pending read is not evidence that the home is missing.
   await page.route('**/api/drives/host?*', route => {
@@ -291,17 +313,62 @@ test('desktop keeps a slow private home on the embedded node throughout startup'
     release.resolve();
   }
 
-  await expect(currentDriveTitle(page)).toHaveText('Dev drive', {
-    timeout: 15_000,
-  });
-  const main = page.getByRole('main');
-  await expect(main).toHaveAttribute('about', home);
-  await expect(main.getByText('Folder on this device').first()).toBeVisible();
-  expect(await page.evaluate(() => window.store.getServerUrl())).toBe(embedded);
-  await expect(main.getByTestId('drive-hosting-tag')).toHaveText('Local');
+  await expectPrivateHome(page, home);
   expect(unexpected).toEqual([]);
-  await expect(page.locator('html')).not.toHaveAttribute(
-    'data-startup-error',
-    /./,
-  );
 });
+
+test(
+  'desktop opens a private home without flashing an error when the embedded node starts late',
+  smoke,
+  async ({ page, browserDiagnostics }) => {
+    // Keep the socket disconnected. A reconnect would clear the HTTP
+    // backoff and could hide the startup race even before the fix.
+    const home = await preparePrivateHome(page, true);
+    await page.route('**/api/me', route =>
+      route.fulfill({ json: { email: 'desktop@example.com' } }),
+    );
+    let listening = false;
+    let refused = 0;
+    let homeReads = 0;
+    const nodeRead =
+      /^http:\/\/localhost:9883\/(?:server|health|resource)(?:\?|$)/;
+    browserDiagnostics.expect(
+      'error',
+      /^Failed to load resource: net::ERR_CONNECTION_REFUSED$/,
+      'The embedded node has not yet started listening.',
+      6,
+      nodeRead,
+      { optional: true },
+    );
+    await page.route(nodeRead, route => {
+      if (!listening) {
+        refused++;
+
+        return route.abort('connectionrefused');
+      }
+
+      const url = new URL(route.request().url());
+      if (url.searchParams.get('subject') === home) homeReads++;
+
+      return route.fallback();
+    });
+
+    // Make a real fetch reject before the node is available. Holding the
+    // request open instead would never exercise the per-origin backoff.
+    const failure = page.waitForEvent('requestfailed', request =>
+      nodeRead.test(request.url()),
+    );
+    await page.reload({ waitUntil: 'commit' });
+    await failure;
+    await page.evaluate(
+      () => new Promise<number>(resolve => requestAnimationFrame(resolve)),
+    );
+    listening = true;
+
+    await expectPrivateHome(page, home);
+    expect(refused).toBeGreaterThan(0);
+    expect(refused).toBeLessThanOrEqual(6);
+    expect(homeReads).toBeGreaterThan(0);
+    expect(homeReads).toBeLessThanOrEqual(2);
+  },
+);

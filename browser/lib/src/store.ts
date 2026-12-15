@@ -6352,6 +6352,9 @@ export class Store {
     this._serverConnectionError = nextError;
 
     if (connected) {
+      // Listeners may retry HTTP reads immediately on ConnectionChanged,
+      // before the outbox drain and the automatic resource refetch.
+      if (this.serverUrl) noteOriginReachable(this.serverUrl);
       this.collectionPagesAnsweredByServer.clear();
     }
 
@@ -6423,9 +6426,6 @@ export class Store {
    * Called from `WSClient.handleOpen` AFTER the outbox drain completes.
    */
   public refetchOfflineErroredResources(): void {
-    // The server is back, so its HTTP fetches may go out again.
-    if (this.serverUrl) noteOriginReachable(this.serverUrl);
-
     for (const [subject, resource] of this.resources.entries()) {
       if (resource.hasPendingCommits) continue;
       const erroredOffline = isTransportError(resource.error);

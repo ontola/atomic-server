@@ -4,7 +4,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
-- Desktop keeps a personal drive on its local node during startup and labels it Local. Switching nodes no longer leaves cancelled requests as red errors in the sidebar and drive lists.
+- Desktop keeps a personal drive on its local node during startup and labels it Local. When the local server is still starting, the drive waits for it without flashing a connection error or a restore prompt. Switching nodes no longer leaves cancelled requests as red errors in the sidebar and drive lists.
 
 - Desktop opens Cloud Server drives on the server that hosts them, including shared drives. The first page includes the contents of the drive. The app keeps the local server available when you switch back and shows a retry option if it cannot load a drive.
 - Desktop uses its embedded database by default and avoids an unnecessary browser storage error. Sync & devices shows the Cloud Vault host and lets you merge the latest backup into the local drive.

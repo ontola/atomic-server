@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { isUnauthorized, useStore } from '@tomic/react';
+import { isTransportError, isUnauthorized, useStore } from '@tomic/react';
 import { useLocation, useNavigate } from '@tanstack/react-router';
 import { ContainerWide } from '../components/Containers';
 import { ErrorBlock } from '../components/ErrorLook';
@@ -16,6 +16,8 @@ import { RootWelcomeGate } from './RootWelcomeGate';
 import { VaultRestoreAction } from '../components/Vault/VaultRestoreAction';
 import { constructOpenURL } from '../helpers/navigation';
 import { DriveUnavailable } from './DriveUnavailable';
+import { DriveLoading } from '../components/Drives/DriveLoading';
+import { useDesktopDriveRoute } from '../hooks/useDesktopDriveRoute';
 import { usePrivateDrive } from '../hooks/usePrivateDrive';
 import { isPrivateDrive } from '../helpers/isPrivateDrive';
 import { isDriveNotOnThisDevice } from '../helpers/isDriveNotOnThisDevice';
@@ -38,6 +40,7 @@ function ErrorPage({
   const { agent, baseURL, drive } = useSettings();
   const store = useStore();
   const { privateDrive, loading: privateDriveLoading } = usePrivateDrive();
+  const route = useDesktopDriveRoute(resource.subject);
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -144,6 +147,11 @@ function ErrorPage({
       </ContainerWide>
     );
   }
+
+  // The desktop router may still be opening the node or resolving a
+  // hosted copy. A transient connection failure is no reason to restore.
+  if (route === 'checking' && isTransportError(error))
+    return <DriveLoading syncing={false} />;
 
   // No copy here and nothing to fetch it from right now: an explanation that
   // keeps retrying (or restores from the vault), not a raw error.

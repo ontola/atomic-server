@@ -8,6 +8,7 @@ import { registerCustomCreateActions } from './components/forms/NewForm/CustomCr
 import { registerCustomDeleteDialogs } from './components/ResourceContextMenu/customDeleteDialogs';
 import { serverURLStorage } from './helpers/serverURLStorage';
 import { driveStorage } from './helpers/driveStorage';
+import { embeddedNodeFetch } from './helpers/embeddedNodeFetch';
 import { getLocalServerOrigin, isRunningInTauri } from './helpers/tauri';
 import {
   isOriginWithoutNode,
@@ -167,6 +168,7 @@ const store = new Store({
 });
 
 if (isRunningInTauri()) {
+  store.injectFetch(embeddedNodeFetch(getLocalServerOrigin()));
   const stop = installDesktopDriveRouting(store);
   if (import.meta.hot) import.meta.hot.dispose(stop);
 }

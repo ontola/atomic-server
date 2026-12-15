@@ -9,7 +9,11 @@ covers a subscription owner, a member, and restarting on the hosted drive.
 candidates, ignores stale answers and respects explicitly selected servers.
 The startup case holds a real private home read open until the enrollment
 response arrives. It checks the first child, listens for transient errors
-throughout startup and rejects requests to a stale replica. WebSocket tests
+throughout startup and rejects requests to a stale replica. A second cold start
+refuses the first HTTP requests with the socket disconnected. The home and
+its child must load automatically without a transient error or restore action.
+`embeddedNodeFetch.test.ts` covers shared readiness probes, cancellation,
+timeout, writes and remote origins. WebSocket tests
 cover intentional close during single and batched reads, an arriving member,
 and the same subject being read immediately on a replacement node.
 
