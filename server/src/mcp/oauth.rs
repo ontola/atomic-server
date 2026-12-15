@@ -53,7 +53,7 @@ pub async fn protected_resource_metadata(
     appstate: web::Data<AppState>,
     req: HttpRequest,
 ) -> HttpResponse {
-    let origin = crate::context::RequestContext::new(&req, &appstate).origin;
+    let origin = crate::context::RequestContext::for_mcp(&req, &appstate).origin;
 
     HttpResponse::Ok().json(json!({
         "resource": resource_url(&origin),
@@ -68,7 +68,7 @@ pub async fn authorization_server_metadata(
     appstate: web::Data<AppState>,
     req: HttpRequest,
 ) -> HttpResponse {
-    let origin = crate::context::RequestContext::new(&req, &appstate).origin;
+    let origin = crate::context::RequestContext::for_mcp(&req, &appstate).origin;
 
     HttpResponse::Ok().json(json!({
         "issuer": origin,
@@ -200,7 +200,7 @@ pub async fn authorize(
     query: web::Query<AuthorizeQuery>,
     req: HttpRequest,
 ) -> HttpResponse {
-    let origin = crate::context::RequestContext::new(&req, &appstate).origin;
+    let origin = crate::context::RequestContext::for_mcp(&req, &appstate).origin;
     let q = query.into_inner();
     let (Some(client_id), Some(redirect_uri)) = (q.client_id.as_deref(), q.redirect_uri.as_deref())
     else {
@@ -310,8 +310,8 @@ pub async fn issue_agent(
     appstate: web::Data<AppState>,
     raw: web::Bytes,
     req: HttpRequest,
-    context: crate::context::RequestContext,
 ) -> AtomicServerResult<HttpResponse> {
+    let context = crate::context::RequestContext::for_mcp(&req, &appstate);
     let person = person(&appstate, &req, &raw, &context.origin).await?;
     let body: AgentBody = parse(&raw)?;
     client_of(&appstate, &body.client_id)?;
@@ -350,8 +350,8 @@ pub async fn approve(
     appstate: web::Data<AppState>,
     raw: web::Bytes,
     req: HttpRequest,
-    context: crate::context::RequestContext,
 ) -> AtomicServerResult<HttpResponse> {
+    let context = crate::context::RequestContext::for_mcp(&req, &appstate);
     let person = person(&appstate, &req, &raw, &context.origin).await?;
     let body: ApproveBody = parse(&raw)?;
     let client = client_of(&appstate, &body.client_id)?;
@@ -470,7 +470,7 @@ pub async fn token(
     req: HttpRequest,
 ) -> HttpResponse {
     let f = form.into_inner();
-    let origin = crate::context::RequestContext::new(&req, &appstate).origin;
+    let origin = crate::context::RequestContext::for_mcp(&req, &appstate).origin;
 
     if let Some(resource) = f.resource.as_deref() {
         if resource != resource_url(&origin) {

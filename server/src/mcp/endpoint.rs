@@ -35,7 +35,7 @@ pub async fn mcp(
     body: web::Bytes,
     req: HttpRequest,
 ) -> HttpResponse {
-    let origin = crate::context::RequestContext::new(&req, &appstate).origin;
+    let origin = crate::context::RequestContext::for_mcp(&req, &appstate).origin;
 
     let bearer = req
         .headers()
