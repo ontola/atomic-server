@@ -14804,103 +14804,103 @@ msgstr "Tugaskan seseorang"
 #: ../data-browser/src/chunks/AI/AIConfigurationSections.tsx
 #: ../data-browser/src/components/AI/AISettings.tsx
 msgid "Let Claude, ChatGPT, Claude Code, Codex and other agents read and edit your drives. You approve each one and can revoke it under Connected apps."
-msgstr ""
+msgstr "Izinkan Claude, ChatGPT, Claude Code, Codex, dan agen lain membaca dan mengedit drive Anda. Anda menyetujui masing-masing dan dapat mencabutnya di Aplikasi terhubung."
 
 #: ../data-browser/src/components/AI/AISettings.tsx
 msgid "Connect other agents"
-msgstr ""
+msgstr "Hubungkan agen lain"
 
 #: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
 msgid "<0/> Connect an app or agent"
-msgstr ""
+msgstr "<0/> Hubungkan aplikasi atau agen"
 
 #: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
 msgid "Connect an app or agent"
-msgstr ""
+msgstr "Hubungkan aplikasi atau agen"
 
 #: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
 msgid "Apps and agents"
-msgstr ""
+msgstr "Aplikasi dan agen"
 
 #: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
 msgid "Chat agents can reach drives that a server hosts, and no server hosts this drive."
-msgstr ""
+msgstr "Agen chat dapat menjangkau drive yang di-host oleh server, dan tidak ada server yang meng-host drive ini."
 
 #. 0: client.name; 1: ' '
 #: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
 msgid "{0} connects from the internet, so it cannot reach{1} <0/>. Connect it from the web app, to a drive that a server hosts."
-msgstr ""
+msgstr "{0} terhubung dari internet, jadi tidak dapat menjangkau{1} <0/>. Hubungkan dari aplikasi web, ke drive yang di-host oleh server."
 
 #. 0: client.name
 #: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
 msgid "Add Atomic to {0}"
-msgstr ""
+msgstr "Tambahkan Atomic ke {0}"
 
 #. 0: client.name
 #: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
 msgid "{0} opens Atomic in your browser. Choose the drives it may use and whether it may edit them. You can revoke it at any time under Connected apps."
-msgstr ""
+msgstr "{0} membuka Atomic di browser Anda. Pilih drive yang boleh digunakannya dan apakah boleh mengeditnya. Anda dapat mencabutnya kapan saja di Aplikasi terhubung."
 
 #: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
 msgid "Sign in and approve"
-msgstr ""
+msgstr "Masuk dan setujui"
 
 #: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
 msgid "Check it works"
-msgstr ""
+msgstr "Periksa apakah berfungsi"
 
 #: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
 msgid "In Claude, open Settings, Connectors and choose Add custom connector. Name it Atomic and paste this URL."
-msgstr ""
+msgstr "Di Claude, buka Settings, Connectors, lalu pilih Add custom connector. Beri nama Atomic dan tempel URL ini."
 
 #: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
 msgid "In ChatGPT, open Settings, Apps and connectors, Advanced settings and turn on Developer mode. Then create a connector named Atomic, paste this URL and choose OAuth."
-msgstr ""
+msgstr "Di ChatGPT, buka Settings, Apps and connectors, Advanced settings, lalu aktifkan Developer mode. Kemudian buat konektor bernama Atomic, tempel URL ini, dan pilih OAuth."
 
 #. 0: ' '
 #: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
 msgid "Add a server with this URL. It speaks Streamable HTTP and signs in with OAuth.{0} <0>Setup guide</0>"
-msgstr ""
+msgstr "Tambahkan server dengan URL ini. Server ini memakai Streamable HTTP dan masuk dengan OAuth.{0} <0>Panduan penyiapan</0>"
 
 #: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
 msgid "How to add it"
-msgstr ""
+msgstr "Cara menambahkannya"
 
 #: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
 msgid "Prompt"
-msgstr ""
+msgstr "Prompt"
 
 #: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
 msgid "Add this to <0/>, then choose Connect next to atomic in Cursor's MCP settings."
-msgstr ""
+msgstr "Tambahkan ini ke <0/>, lalu pilih Connect di samping atomic di pengaturan MCP Cursor."
 
 #: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
 msgid "Run this in a terminal."
-msgstr ""
+msgstr "Jalankan ini di terminal."
 
 #: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
 msgid "Then run <0/> in Claude Code and choose atomic to sign in."
-msgstr ""
+msgstr "Lalu jalankan <0/> di Claude Code dan pilih atomic untuk masuk."
 
 #: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
 msgid "Then run <0/> in Gemini CLI to sign in."
-msgstr ""
+msgstr "Lalu jalankan <0/> di Gemini CLI untuk masuk."
 
 #. 0: client.name
 #: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
 msgid "Paste this into {0}. It sets itself up."
-msgstr ""
+msgstr "Tempel ini ke {0}. Ia akan menyiapkan dirinya sendiri."
 
 #. 0: name
 #: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
 msgid "<0/> Connected: {0} made its first request."
-msgstr ""
+msgstr "<0/> Terhubung: {0} membuat permintaan pertamanya."
 
 #: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
 msgid "Your agent"
-msgstr ""
+msgstr "Agen Anda"
 
 #. 0: clientName
 #: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
 msgid "<0/> Listening for a request from {0}…"
-msgstr ""
+msgstr "<0/> Menunggu permintaan dari {0}…"
