@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Cloud Vault: when another tab signs in as a different account while a backup pass is pulling, the pass stops quietly instead of warning "pull failed".
 - Iroh sync: upgraded iroh from 0.35 to 1.7 (local-network discovery now comes from `iroh-mdns-address-lookup`), and pkarr from 3.10 to 5.0.3. This clears the hickory-proto/-resolver 0.25, rustls-webpki 0.102 and lru 0.13 advisories. A device keeps its node id and its paired devices. Devices on this version use the iroh 1.x relays, which devices on an older release cannot reach; an older device can still reach a newer one directly on the same network, but not the other way round, so update every paired device.
 - Svelte: `@tomic/svelte` and the `sveltekit-site` template (`npm create @tomic/template -- --template sveltekit-site`) are on SvelteKit 3 (with Svelte 5.61, Vite 8 and adapter-node 6). A site made from the template needs Node 22.17 or later; its config lives in `vite.config.ts`, it imports `#lib/...` instead of `$lib/...` and reads its settings from `$app/env/public`.
 - Desktop app: the updater plugin is on tauri-plugin-updater 2.14.1 (Tauri 2.12), which drops the vulnerable `zip` 4.6.1.
