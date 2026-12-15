@@ -241,6 +241,29 @@ POST /oauth/token          code + PKCE verifier -> access (1 h) + refresh (90 d)
   not rotated server-side; the compact `#ref` form is not in the hosted tool
   list yet (step 3 makes it cheap).
 
+## Behind a gateway: one address for a provider
+
+A hosting provider wants one MCP address for every customer (directory
+listings need one stable HTTPS URL), while each drive lives on one of its
+servers. `--mcp-public-origin` (`ATOMIC_MCP_PUBLIC_ORIGIN`) names the origin of
+a gateway that forwards `/mcp`, `/oauth/*` and `/.well-known/oauth-*` to this
+server with `X-Forwarded-Host` set to the gateway's host.
+
+- That host counts as one of this server's names (`context::host_is_served_here`),
+  so the request origin is the gateway's: issuer, resource, the `iss` on the
+  code, the `server` the consent page signs `/oauth/agent` and
+  `/oauth/approve` for. Nothing else changes; tokens and client ids are signed
+  with the same derived key, so they work at both addresses.
+- `/server` advertises `<origin>/mcp` as `mcpUrl`. The Connect dialog shows
+  it for a drive this server hosts, and `/app/authorize-mcp` trusts a
+  `server` equal to the advertised origin of the server the app talks to. The
+  app never hardcodes a provider's address.
+- One gateway, one upstream server. With several servers behind one address,
+  the gateway would have to pick the server per request, and a client id or
+  token signed by one server means nothing to another; that is the
+  provider's problem to solve (a shared signing key, or the token naming its
+  server), not this flag's.
+
 ## Allowed and forbidden
 
 Allowed: local MCP that signs as the user; remote MCP that reads under

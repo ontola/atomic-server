@@ -315,6 +315,21 @@ pub struct Opts {
     #[clap(long, env = "ATOMIC_SERVED_DOMAIN_SUFFIX")]
     pub served_domain_suffix: Option<String>,
 
+    /// The public origin of a gateway that serves this server's MCP endpoint
+    /// and its OAuth authorization server under its own name, such as a
+    /// hosting provider's one address for every customer node
+    /// (`https://mcp.example.com`).
+    ///
+    /// The gateway forwards `/mcp`, `/oauth/*` and
+    /// `/.well-known/oauth-*` here with `X-Forwarded-Host` set to its own
+    /// host. Requests for that host are then answered as that origin (issuer,
+    /// resource and the `server` the consent page signs for), and `/server`
+    /// advertises `<origin>/mcp` so the app shows that address under "Connect
+    /// an app or agent". The server's own `/mcp` keeps working. Unset by
+    /// default.
+    #[clap(long, env = "ATOMIC_MCP_PUBLIC_ORIGIN")]
+    pub mcp_public_origin: Option<String>,
+
     /// Other sites that may show this server's app inside a frame, as a
     /// comma-separated list of origins (`https://portal.example.com`,
     /// `http://homeassistant.local:8123`).
@@ -741,6 +756,14 @@ pub fn build_config(opts: Opts) -> AtomicServerResult<Config> {
         origin_list(value.as_deref()).map_err(|e| format!("{flag}: {e}"))?;
     }
 
+    if origin_list(opts.mcp_public_origin.as_deref())
+        .map_err(|e| format!("--mcp-public-origin: {e}"))?
+        .len()
+        > 1
+    {
+        return Err("--mcp-public-origin takes one origin, not a list.".into());
+    }
+
     // Resolved before anything binds: Owner mode with an unusable owner must
     // fail here, not after the socket is open. Mirrors the `--https` without
     // `--email` refusal above.
@@ -814,6 +837,14 @@ pub fn build_config(opts: Opts) -> AtomicServerResult<Config> {
         uploads_path,
         base_domain,
     })
+}
+
+/// The origin a gateway serves this server's MCP endpoint under
+/// (`--mcp-public-origin`), in its normal form. Validated at startup.
+pub fn mcp_public_origin(opts: &Opts) -> Option<String> {
+    origin_list(opts.mcp_public_origin.as_deref())
+        .ok()
+        .and_then(|origins| origins.into_iter().next())
 }
 
 /// Reads a comma-separated list of origins (`--frame-ancestors`,

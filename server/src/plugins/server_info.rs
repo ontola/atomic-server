@@ -45,6 +45,10 @@ pub struct ServerInfo {
     /// whether offering "create account" would be offering something that
     /// works.
     pub host_mode: crate::host_mode::HostModeConfig,
+    /// Where MCP clients should connect: a gateway's `/mcp` when one serves
+    /// this node under its own name (`--mcp-public-origin`). Absent otherwise,
+    /// and the app falls back to this server's own `/mcp`.
+    pub mcp_url: Option<String>,
 }
 
 pub fn server_info_endpoint(info: ServerInfo) -> Endpoint {
@@ -238,6 +242,10 @@ fn handle_get(
 
         if let Some(portal_url) = portal_url {
             resource.set_unsafe(urls::SERVER_PORTAL_URL.into(), Value::String(portal_url))?;
+        }
+
+        if let Some(mcp_url) = info.mcp_url.clone() {
+            resource.set_unsafe(urls::SERVER_MCP_URL.into(), Value::String(mcp_url))?;
         }
 
         if let Some(home_drive) = info.home_drive.clone() {

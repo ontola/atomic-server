@@ -21,6 +21,10 @@ In the app, open **Settings → AI → Connect other agents** and choose **Conne
 - **Sign-in:** OAuth 2.1 with PKCE and dynamic client registration. No API key, nothing to copy besides the URL.
 - **Scopes:** `read`, or `read write` to also edit. The person decides on the approval page.
 
+A hosting provider can serve one address for all its servers, through a gateway that forwards `/mcp`, `/oauth/*` and `/.well-known/oauth-*` to the server that hosts your drive.
+The server then runs with `ATOMIC_MCP_PUBLIC_ORIGIN` (`--mcp-public-origin`) set to the gateway's origin: it answers requests for that host as the gateway, and the app shows the gateway's address.
+The server's own `/mcp` keeps working.
+
 ### Which drives an agent can reach
 
 An agent reaches drives that a server hosts.

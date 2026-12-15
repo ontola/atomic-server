@@ -69,6 +69,23 @@ pub(crate) fn host_is_served_here(host: &str, opts: &crate::config::Opts) -> boo
     if domain.is_empty() || domain == "localhost" {
         return true;
     }
+    // The gateway that serves this server's `/mcp` under its own name
+    // (`--mcp-public-origin`): its host, port included, exactly.
+    if let Some(gateway) = crate::config::mcp_public_origin(opts)
+        .and_then(|origin| url::Url::parse(&origin).ok())
+        .and_then(|url| {
+            url.host_str().map(|h| match url.port() {
+                Some(port) => format!("{h}:{port}"),
+                None => h.to_string(),
+            })
+        })
+    {
+        let gateway = gateway.to_ascii_lowercase();
+        let host = host.to_ascii_lowercase();
+        if host == gateway || strip_port(&host) == gateway {
+            return true;
+        }
+    }
     // `*.localhost` is loopback by definition (RFC 6761; browsers resolve it
     // without DNS), which is how the e2e suite and local multi-tenant setups
     // reach one server under several names.
@@ -188,6 +205,33 @@ mod tests {
         assert!(!host_is_served_here("notatomic.place", &o));
         assert!(!host_is_served_here("atomic.place.evil.example", &o));
         assert!(!host_is_served_here("evil.example", &o));
+    }
+
+    /// A gateway that serves this node's `/mcp` under its own name is one of
+    /// the node's names, and nothing else under that name's domain is.
+    #[test]
+    fn the_mcp_gateway_host_is_served_here() {
+        let o = crate::config::Opts::parse_from([
+            "atomic-server",
+            "--domain",
+            "node1.atomic.place",
+            "--mcp-public-origin",
+            "https://atomic.place",
+        ]);
+        assert!(host_is_served_here("atomic.place", &o));
+        assert!(host_is_served_here("Atomic.Place:443", &o));
+        assert!(!host_is_served_here("evil.atomic.place", &o));
+        assert!(!host_is_served_here("atomic.place.evil.example", &o));
+
+        let o = crate::config::Opts::parse_from([
+            "atomic-server",
+            "--domain",
+            "node1.example.com",
+            "--mcp-public-origin",
+            "http://gateway.test:3030",
+        ]);
+        assert!(host_is_served_here("gateway.test:3030", &o));
+        assert!(!host_is_served_here("other.test:3030", &o));
     }
 
     #[test]
