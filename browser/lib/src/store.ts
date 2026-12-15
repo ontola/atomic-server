@@ -2245,7 +2245,12 @@ export class Store {
     const agentAtStart = this.getAgent();
     const transportAtStart = this.commitTransport;
     const boundary = transportAtStart ? 'host-accepted' : 'server-accepted';
-    const durable = db?.supportsDurablePersistence === true;
+    // A database that failed for good (a worker that kept trapping) stays
+    // closed until the page reloads. Waiting to checkpoint in it would keep
+    // this save in memory only, and lose it on reload; the server is now the
+    // only place it can be kept.
+    const durable =
+      db?.supportsDurablePersistence === true && db.openState !== 'unavailable';
 
     const assertCurrent = () => {
       if (

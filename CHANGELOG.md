@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- After the local database gives up on a crashing worker, saves go straight to the server instead of waiting forever for a local copy: a new resource no longer stays queued in the tab only (and lost on reload), and creating one no longer shows "SaveQueuedError: Save is still queued" as an error. A queued save is never reported as an error, and creating a form carries on past one.
 - Flutter restores subscriptions and sends offline edits when a previously connected server comes back. Disconnecting or signing out cancels pending connections and retries.
 - Flutter starts listening before subscribing. Saving an edit leaves peer discovery and reconnects to the background peer task.
 - Cloud Vault keeps backing up local and already enrolled drives when it cannot check another drive’s enrollment. It retries the check automatically.

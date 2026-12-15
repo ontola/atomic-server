@@ -4,6 +4,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- After the local database gives up on a crashing worker, saves go straight to the server instead of waiting forever for a local copy: a new resource no longer stays queued in the tab only (and lost on reload), and creating one no longer shows "SaveQueuedError: Save is still queued" as an error. A queued save is never reported as an error, and creating a form carries on past one.
 - Cloud Vault keeps backing up local and already enrolled drives when it cannot check another drive’s enrollment. It retries the check automatically.
 - `@tomic/table-page`: `TableResource` shows a single centered `Spinner` until the row class, its columns and the view resources have loaded (capped at 3 s), instead of the grid with no columns and tabs named "...". `useTableColumns` returns `columnsLoading` and `useTableData` returns `schemaLoading`.
 
