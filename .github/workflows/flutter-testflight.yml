@@ -1,5 +1,9 @@
 name: Atomic Flutter iOS
 on:
+  pull_request:
+    paths:
+      - 'packages/atomic_sync_flutter/ios/**'
+      - '.github/workflows/flutter-testflight.yml'
   push:
     branches: [codex/atomic-flutter-testflight]
     paths-ignore:
@@ -35,6 +39,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   ios:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     # Apple requires the iOS 27 SDK (Xcode 27) for uploads from April 2027
     # (ITMS-90725). macos-latest is macOS 26 with Xcode 26.x; the xcode-27
     # image carries Xcode 27.
@@ -42,7 +47,7 @@ jobs:
     timeout-minutes: 60
     env:
       ATOMIC_CARGO_TARGET_DIR: ${{ github.workspace }}/packages/atomic_sync_flutter/rust/target
-      HAS_APP_STORE_CONNECT_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY != '' }}
+      HAS_APP_STORE_CONNECT_KEY: ${{ github.event_name != 'pull_request' && secrets.APP_STORE_CONNECT_PRIVATE_KEY != '' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -98,7 +103,7 @@ jobs:
         working-directory: flutter
         run: flutter build ios --release --build-name="$IOS_MARKETING_VERSION" --no-codesign --build-number=${{ steps.build.outputs.build_number }}
       - uses: actions/upload-artifact@v4
-        if: env.HAS_APP_STORE_CONNECT_KEY != 'true'
+        if: github.event_name != 'pull_request' && env.HAS_APP_STORE_CONNECT_KEY != 'true'
         with:
           name: atomic-ios-unsigned
           path: flutter/build/ios/iphoneos/Runner.app
@@ -164,7 +169,7 @@ jobs:
           APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
-        if: always() && steps.signing.outcome != 'skipped'
+        if: always() && github.event_name != 'pull_request' && steps.signing.outcome != 'skipped'
         working-directory: flutter
         run: |
           if [ -d "$RUNNER_TEMP/ios-signing" ]; then

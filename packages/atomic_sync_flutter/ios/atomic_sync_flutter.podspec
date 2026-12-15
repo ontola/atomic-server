@@ -23,6 +23,11 @@ linked into this pod by cargokit.
   s.dependency 'Flutter'
   s.platform = :ios, '15.0'
 
+  # The force-loaded Rust archive uses the Apple path monitor, dynamic
+  # store and DNS resolver. The pod itself must resolve these symbols.
+  s.frameworks = 'Network', 'SystemConfiguration'
+  s.libraries = 'resolv'
+
   # Flutter.framework does not contain a i386 slice.
   s.pod_target_xcconfig = { 'DEFINES_MODULE' => 'YES', 'EXCLUDED_ARCHS[sdk=iphonesimulator*]' => 'i386' }
   s.swift_version = '5.0'
