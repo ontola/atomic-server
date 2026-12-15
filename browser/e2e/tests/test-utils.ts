@@ -2546,7 +2546,14 @@ export async function acceptInvite(
   });
   await acceptBtn.click();
 
-  await page.getByLabel('Full name', { exact: true }).fill(name);
+  // The form only appears once the new agent's genesis commit is saved, and
+  // that save waits for the browser's local database (OPFS) to open. On a
+  // fresh context under CI load the open alone takes ~14 s, so the 10 s
+  // default action timeout on `fill` expired while the page still said
+  // "Creating your account…" (notifications.spec.ts, 29 Nov).
+  const fullName = page.getByLabel('Full name', { exact: true });
+  await expect(fullName).toBeVisible({ timeout: 45000 });
+  await fullName.fill(name);
   await page
     .getByRole('button', { name: 'Save and continue', exact: true })
     .click();

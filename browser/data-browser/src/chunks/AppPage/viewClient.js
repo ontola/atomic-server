@@ -663,6 +663,24 @@ export const store = {
     async connect({ platform }) {
       return send('proxyConnect', { platform });
     },
+
+    /**
+     * The integration proxy in use and the services it offers:
+     * `{ origin, platforms: [{ id, name, description? }] }`. Needs no
+     * connection.
+     */
+    async platforms() {
+      return send('proxyPlatforms', {});
+    },
+
+    /**
+     * The public OpenAPI document the integration proxy serves for
+     * `platform`: `{ text, selection? }`, both as text (YAML, and JSON for
+     * the optional query selection). Needs no connection.
+     */
+    async document({ platform }) {
+      return send('proxyDocument', { platform });
+    },
   },
 };
 

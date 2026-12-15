@@ -1442,7 +1442,6 @@ msgstr "Dieses Gerät"
 msgid "Add"
 msgstr "Hinzufügen"
 
-#: ../data-browser/src/chunks/AI/LetAgentsUseAtomic.tsx
 #: ../data-browser/src/components/PairingCode.tsx
 #: ../data-browser/src/components/Toaster.tsx
 msgid "Copy"
@@ -12802,7 +12801,6 @@ msgstr "Einladungslink"
 msgid "Copied {0}"
 msgstr "Kopiert am {0}"
 
-#: ../data-browser/src/chunks/AI/LetAgentsUseAtomic.tsx
 #: ../data-browser/src/components/Share/PeopleWithAccess.tsx
 msgid "Copied"
 msgstr "Kopiert"
@@ -13783,6 +13781,7 @@ msgid "Command on this computer"
 msgstr "Befehl auf diesem Computer"
 
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
+#: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
 msgid "Command"
 msgstr "Befehl"
 
@@ -13839,31 +13838,6 @@ msgstr "{0} {1} Name"
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
 msgid "{0} {1} value"
 msgstr "{0} {1} Wert"
-
-#: ../data-browser/src/chunks/AI/AIConfigurationSections.tsx
-msgid "Let other agents use Atomic"
-msgstr "Andere Agenten Atomic nutzen lassen"
-
-#: ../data-browser/src/chunks/AI/LetAgentsUseAtomic.tsx
-msgid "Could not copy. Select the text and copy it by hand."
-msgstr "Kopieren nicht möglich. Markiere den Text und kopiere ihn von Hand."
-
-#: ../data-browser/src/chunks/AI/LetAgentsUseAtomic.tsx
-msgid "Codex"
-msgstr "Codex"
-
-#: ../data-browser/src/chunks/AI/LetAgentsUseAtomic.tsx
-msgid "Claude Code"
-msgstr "Claude Code"
-
-#: ../data-browser/src/chunks/AI/LetAgentsUseAtomic.tsx
-msgid "Cursor and Claude Desktop (mcpServers)"
-msgstr "Cursor und Claude Desktop (mcpServers)"
-
-#. 0: ' '; 1: ' '
-#: ../data-browser/src/chunks/AI/LetAgentsUseAtomic.tsx
-msgid "Other agents on this computer can read your drives through Atomic at{0} <0/>. The first time one connects, an approval screen opens in this app where you pick which drives it may reach and whether it may only read or also edit. You can revoke it at any time under Connected apps in your account settings.{1} <1>How it works</1>"
-msgstr "Andere Agenten auf diesem Computer können deine Drives über Atomic unter{0} <0/> lesen. Beim ersten Verbinden öffnet sich in dieser App ein Genehmigungsbildschirm, in dem du auswählst, auf welche Drives der Agent zugreifen darf und ob er nur lesen oder auch bearbeiten darf. Du kannst den Zugriff jederzeit unter „Verbundene Apps“ in deinen Kontoeinstellungen widerrufen.{1} <1>So funktioniert es</1>"
 
 #: ../data-browser/src/routes/AuthorizeMcpRoute.tsx
 msgid "<0/> asks to connect to Atomic on this computer. Approve it in the Atomic desktop app, where you are signed in."
@@ -14527,6 +14501,18 @@ msgstr "Dir ist nichts zugewiesen. Weise dich einer Zeile, einem Dokument oder e
 msgid "<0/> Assign me"
 msgstr "<0/> Mir zuweisen"
 
+#: ../data-browser/src/components/Settings/VirtualDriveSettings.tsx
+msgid "The folder is unmounted. The virtual drive service is still running."
+msgstr "Der Ordner ist ausgehängt. Der Dienst für das virtuelle Laufwerk läuft noch."
+
+#: ../data-browser/src/components/Settings/VirtualDriveSettings.tsx
+msgid "Stop service"
+msgstr "Dienst beenden"
+
+#: ../data-browser/src/components/Settings/VirtualDriveSettings.tsx
+msgid "Mount folder"
+msgstr "Ordner einhängen"
+
 #. 0: latestDate
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
 msgid ", latest {0}"
@@ -14823,3 +14809,106 @@ msgstr "Zuweisung entfernen"
 #: ../data-browser/src/chunks/RTE/DocTasks/DocTaskChip.tsx
 msgid "Assign someone"
 msgstr "Jemanden zuweisen"
+#: ../data-browser/src/chunks/AI/AIConfigurationSections.tsx
+#: ../data-browser/src/components/AI/AISettings.tsx
+msgid "Let Claude, ChatGPT, Claude Code, Codex and other agents read and edit your drives. You approve each one and can revoke it under Connected apps."
+msgstr "Lass Claude, ChatGPT, Claude Code, Codex und andere Agenten deine Drives lesen und bearbeiten. Du genehmigst jeden einzeln und kannst ihn unter Verbundene Apps widerrufen."
+
+#: ../data-browser/src/components/AI/AISettings.tsx
+msgid "Connect other agents"
+msgstr "Andere Agenten verbinden"
+
+#: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
+msgid "<0/> Connect an app or agent"
+msgstr "<0/> Eine App oder einen Agenten verbinden"
+
+#: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
+msgid "Connect an app or agent"
+msgstr "Eine App oder einen Agenten verbinden"
+
+#: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
+msgid "Apps and agents"
+msgstr "Apps und Agenten"
+
+#: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
+msgid "Chat agents can reach drives that a server hosts, and no server hosts this drive."
+msgstr "Chat-Agenten erreichen Drives, die ein Server hostet, und diesen Drive hostet kein Server."
+
+#. 0: client.name; 1: ' '
+#: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
+msgid "{0} connects from the internet, so it cannot reach{1} <0/>. Connect it from the web app, to a drive that a server hosts."
+msgstr "{0} verbindet sich aus dem Internet und kann daher{1} <0/> nicht erreichen. Verbinde ihn in der Web-App mit einem Drive, den ein Server hostet."
+
+#. 0: client.name
+#: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
+msgid "Add Atomic to {0}"
+msgstr "Atomic zu {0} hinzufügen"
+
+#. 0: client.name
+#: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
+msgid "{0} opens Atomic in your browser. Choose the drives it may use and whether it may edit them. You can revoke it at any time under Connected apps."
+msgstr "{0} öffnet Atomic in deinem Browser. Wähle die Drives, die er nutzen darf, und ob er sie bearbeiten darf. Du kannst das jederzeit unter Verbundene Apps widerrufen."
+
+#: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
+msgid "Sign in and approve"
+msgstr "Anmelden und genehmigen"
+
+#: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
+msgid "Check it works"
+msgstr "Prüfen, ob es funktioniert"
+
+#: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
+msgid "In Claude, open Settings, Connectors and choose Add custom connector. Name it Atomic and paste this URL."
+msgstr "Öffne in Claude Settings, Connectors und wähle Add custom connector. Nenne ihn Atomic und füge diese URL ein."
+
+#: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
+msgid "In ChatGPT, open Settings, Apps and connectors, Advanced settings and turn on Developer mode. Then create a connector named Atomic, paste this URL and choose OAuth."
+msgstr "Öffne in ChatGPT Settings, Apps and connectors, Advanced settings und schalte Developer mode ein. Erstelle dann einen Connector namens Atomic, füge diese URL ein und wähle OAuth."
+
+#. 0: ' '
+#: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
+msgid "Add a server with this URL. It speaks Streamable HTTP and signs in with OAuth.{0} <0>Setup guide</0>"
+msgstr "Füge einen Server mit dieser URL hinzu. Er spricht Streamable HTTP und meldet sich mit OAuth an.{0} <0>Einrichtungsanleitung</0>"
+
+#: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
+msgid "How to add it"
+msgstr "So fügst du ihn hinzu"
+
+#: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
+msgid "Prompt"
+msgstr "Prompt"
+
+#: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
+msgid "Add this to <0/>, then choose Connect next to atomic in Cursor's MCP settings."
+msgstr "Füge dies zu <0/> hinzu und wähle dann Connect neben atomic in den MCP-Einstellungen von Cursor."
+
+#: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
+msgid "Run this in a terminal."
+msgstr "Führe dies in einem Terminal aus."
+
+#: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
+msgid "Then run <0/> in Claude Code and choose atomic to sign in."
+msgstr "Führe dann <0/> in Claude Code aus und wähle atomic, um dich anzumelden."
+
+#: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
+msgid "Then run <0/> in Gemini CLI to sign in."
+msgstr "Führe dann <0/> in Gemini CLI aus, um dich anzumelden."
+
+#. 0: client.name
+#: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
+msgid "Paste this into {0}. It sets itself up."
+msgstr "Füge dies in {0} ein. Es richtet sich selbst ein."
+
+#. 0: name
+#: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
+msgid "<0/> Connected: {0} made its first request."
+msgstr "<0/> Verbunden: {0} hat seine erste Anfrage gestellt."
+
+#: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
+msgid "Your agent"
+msgstr "Dein Agent"
+
+#. 0: clientName
+#: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
+msgid "<0/> Listening for a request from {0}…"
+msgstr "<0/> Warte auf eine Anfrage von {0}…"

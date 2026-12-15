@@ -17,8 +17,17 @@
 > own stdio MCP servers (the list is kept in Rust and an add or edit needs a native
 > confirmation showing the exact command, `desktop/src/mcp_stdio.rs`; the webview
 > can only start a listed entry, never pass a command; importing from other apps
-> is done in Rust too, so their env secrets never reach the page), and Settings shows how to point Codex,
-> Claude Code and Cursor at the embedded node's `/mcp`. A browser on the same
+> is done in Rust too, so their env secrets never reach the page).
+> **Connect an app or agent** (a dialog in AI settings and Connected apps,
+> web and desktop, `components/ConnectAgents/`) gives per-client steps for
+> Claude, ChatGPT, Claude Code, Codex, Cursor, Gemini CLI and other clients:
+> the `/mcp` of the server that hosts the current drive (the embedded node's
+> on desktop; none for a drive no server hosts), a paste-in prompt pointing at
+> the public guide `docs/src/app/connect-ai-agents.md`, and a live "Check it
+> works". For that the node sets `used-at` on the issued Agent resource on the
+> agent's first `/mcp` call (`mcp/activity.rs`, one commit per agent); the
+> dialog watches agents that join the home drive's connected-apps list while
+> it is open. It records first use only, not last use. A browser on the same
 > machine has no identity, so `/app/authorize-mcp` there hands the request to the
 > app with the `atomic://authorize-mcp` deep link. Not done: `semantic_search` on `/mcp`, `format=compact`
 > short refs, refresh-token rotation, a per-process-independent one-time code
