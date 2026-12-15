@@ -10,6 +10,7 @@ import {
 } from '@testing-library/react';
 import { ThemeProvider } from 'styled-components';
 import { DropdownContainer } from '@tomic/ui/components/Dropdown/DropdownContainer';
+import { buildDefaultTrigger } from '@tomic/resource-ui/components/Dropdown/DefaultTrigger';
 import { Store } from '@tomic/lib';
 import { buildTheme } from '../../styling';
 import { startDriveTransfer } from '../../helpers/driveTransfers';
@@ -53,7 +54,6 @@ vi.mock('../../hooks/useDriveHostingStates', () => ({
   }),
 }));
 vi.mock('../Drives/DriveMenu', () => ({ useDriveMenu: () => ({}) }));
-vi.mock('../Drives/FavoriteButton', () => ({ FavoriteButton: () => null }));
 vi.mock('../../hooks/useDriveHistory', () => ({
   useDriveHistory: () => [[], vi.fn()],
 }));
@@ -73,6 +73,8 @@ vi.mock('@tomic/resource-ui/components/ResourceGlyph', () => ({
   ResourceGlyph: () => null,
 }));
 
+const Trigger = buildDefaultTrigger(null, () => 'Switch Drive');
+
 afterEach(() => {
   cleanup();
   store.setServerConnected(false);
@@ -87,7 +89,7 @@ function picker() {
   return (
     <ThemeProvider theme={buildTheme(false, '#1b50d8')}>
       <DropdownContainer>
-        <DriveSwitcher />
+        <DriveSwitcher Trigger={Trigger} onSwitch={vi.fn()} />
       </DropdownContainer>
     </ThemeProvider>
   );
