@@ -12,6 +12,11 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Drive settings list only the apps installed in that drive, instead of every drive's installations. A query on one property and value with a drive scope (`isA = Installation` in drive A, say) no longer returns matches from other drives, on the server or from the local database (#2944).
 - Tables on phones: editing a cell in a row near the bottom of a long table no longer makes the on-screen keyboard open and close in a loop. When the grid shrinks for the keyboard, the row being edited is scrolled back into view (#2943).
 - atomicdata.dev serves the syncables terms at `https://atomicdata.dev/syncables/v1/...`: the Ontology, Class and Properties of each synced API resource, generated in ontola/atomic-plugins. Only the server whose origin is `atomicdata.dev` publishes them; every other node fetches them from that address.
+- Documents: `/assign` (or Cmd/Ctrl+J on a line) makes the line a checklist item and opens the Assign dialog to assign it to someone. The item shows the person (pressing it adds someone), a due date chip, and a button that removes the assignment. Cutting and pasting an assigned item keeps it; a copy is a new, unassigned item. It gets a task resource like an assigned comment (a child of the document, `about` it), which the item points at with a `task` node attribute (plus a stable `itemId`); checking the item marks the task done and marking it done in My tasks checks the item. My tasks lists it with its text and opens the document at the item. The server's `assigned` notification for it names the document ("Bert assigned you something in Plan", Dutch "Bert heeft je iets toegewezen in Plan") with the item's text as body.
+- Documents: mentioning a person with `@` now tells them, like a mention in a comment. The `@` menu offers the drive's members first. The server's `mention` Notification is about the document ("Mentioned in Plan", Dutch "Genoemd in Plan") with the line around the mention as text, and opens the document. Each new mention tells the person, also a second one in another section, if they can read the document; mentioning yourself, a document or a row tells nobody, and a mention on a line assigned to that person is told once, as `assigned`. The server reads a document's body for this only after a commit that wrote an `@` node.
+
+## [v0.41.5] - 2026-12-15
+
 - A menu opened from another menu, such as Switch drive from More or search, stays open instead of closing at once. Resources opened by their own address count as recent items too, so search offers the last page of a query you paged through.
 - Cloud Vault: when another tab signs in as a different account while a backup pass is pulling, the pass stops quietly instead of warning "pull failed".
 - Local database reads no longer report an unresponsive worker while earlier queued writes are still completing; stalled reads retain their ten-second watchdog.
@@ -34,8 +39,6 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Query pages and previews show short titles that describe the selected folder or type. Recent items list each query once and reopen the last page you visited.
 - Drive settings, Edit, Data, History and Permissions accept copied Atomic links. Switching drives works in every interface language. Settings, search and the sidebar recognize alternate addresses for the same drive.
 - Escape cancels a rename in the navigation bar. The private drive keeps its name. In the sidebar, keyboard users can expand a folder, follow its link or move it separately. Cancelling a move restores the expanded folder.
-
-## [v0.41.5] - 2026-12-14
 
 - Removed an unused duplicate lockfile for the desktop app.
 - Property names in the row dialog and on a resource page are muted links to the property, without the extra open-in-new-tab icon after each name.
@@ -74,6 +77,11 @@ Merged pull requests:
 - Desktop: stay on the embedded node after sign-in (drives read as not found in 0.41.4) #2920
 - Fix bullet gaps, copied text and list indent in documents; dark Android nav buttons #2917
 - The agent shell for the in-app assistant, in the browser and Flutter #2915
+- Batch: #2945, #2942 #2948
+- Batch: drive sync progress and unified Flutter drive management, simplified browser views (#2906, #2894) #2946
+- Batch: #2842, #2843, #2847, #2876, #2936, #2927, #2933, #2815, #2931, #2934, #2926, #2925, #2932 #2938
+- Batch: confirmed active drive, shared Vault object keys, TestFlight flag, #2775 port, drive inventory reuse (#2899, #2900, #2869, #2802, #2893) #2940
+- Batch: Flutter sync session and drive follow, Vault discovery retry, table loader (#2882, #2884, #2904, #2914, #2922) #2939
 
 ## [v0.41.4] - 2026-12-13
 

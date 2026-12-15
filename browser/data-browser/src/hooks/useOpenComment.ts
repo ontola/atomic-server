@@ -1,7 +1,7 @@
 import { useStore } from '@tomic/react';
 import { parseEntryId } from '@tomic/resource-ui/helpers/chatLog';
 import { useRightPanel } from '../components/RightPanel/RightPanelContext';
-import { focusComment } from '../helpers/commentFocus';
+import { focusItem } from '../helpers/focusedItem';
 import { constructOpenURL } from '../helpers/navigation';
 import { commentTarget } from '../helpers/tasks/commentTask';
 import { useNavigateWithTransition } from './useNavigateWithTransition';
@@ -30,7 +30,7 @@ export function useOpenComment(): (
 
     if (!target) return;
 
-    focusComment(id);
+    focusItem(id);
     if (!navigated) await navigate(constructOpenURL(target.subject));
 
     if (target.comments) setPanelOpen('comments', true);

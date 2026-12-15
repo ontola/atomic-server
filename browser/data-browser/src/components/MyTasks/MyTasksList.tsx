@@ -31,6 +31,8 @@ import { driveDisplayName } from '../../helpers/driveDisplayName';
 import { entryOfTask } from '../../helpers/tasks/commentTask';
 import { useChatLogEntry } from '../../hooks/useChatLog';
 import { useOpenComment } from '../../hooks/useOpenComment';
+import { useOpenDocItem } from '../../hooks/useOpenDocItem';
+import { useDocItem } from '../../hooks/useDocItem';
 import { ResourceLinkNavigationContext } from '../ResourceLinkNavigationContext';
 
 const { Todo, Doing, Blocked, Done } = taskSchema.tags;
@@ -168,26 +170,40 @@ function MyTaskRow({
   const [commentOn] = useString(commentPage, dataBrowser.properties.about);
   const [commentChat] = useString(commentPage, core.properties.parent);
   const openComment = useOpenComment();
+  // A document item's task: the item's text, opened in the document.
+  // Classless, like a comment's task (an assigned Message is not an item).
+  const aboutResource = useResource(
+    !comment && about && isA.length === 0 ? about : unknownSubject,
+  );
+  const [aboutTitle] = useTitle(aboutResource);
+  const docItem = useDocItem(aboutResource, subject);
+  const openDocItem = useOpenDocItem();
   const title =
     name !== undefined
       ? undefined
       : comment
         ? (textSnippet(entry?.t) ?? 'Comment')
-        : textSnippet(description);
+        : docItem
+          ? (textSnippet(docItem.text) ?? 'Checklist item')
+          : textSnippet(description);
   const linkTo = comment
     ? (commentOn ?? commentChat)
-    : isA.includes(dataBrowser.classes.message)
-      ? (about ?? parent)
-      : undefined;
+    : docItem
+      ? about
+      : isA.includes(dataBrowser.classes.message)
+        ? (about ?? parent)
+        : undefined;
   const [commentedTitle] = useTitle(useResource(linkTo ?? unknownSubject));
   // A row straight in the drive: the drive names where it is once. A comment
   // names what it is on (its parent is a page of the comment log).
   const where = [
     comment
       ? linkTo && commentedTitle
-      : parent && parent !== driveSubject
-        ? tableTitle
-        : undefined,
+      : docItem
+        ? aboutTitle
+        : parent && parent !== driveSubject
+          ? tableTitle
+          : undefined,
     driveSubject ? driveDisplayName(driveTitle, driveSubject) : undefined,
   ]
     .filter(Boolean)
@@ -206,12 +222,24 @@ function MyTaskRow({
       meta={
         <>
           {comment && <span>Comment</span>}
+          {docItem && <span>Document</span>}
           {due && <span>Due {formatDueDate(due)}</span>}
           {where && <span>{where}</span>}
         </>
       }
     />
   );
+
+  if (docItem && about) {
+    // The title link goes to the document, scrolled to the item.
+    return (
+      <ResourceLinkNavigationContext
+        value={() => void openDocItem(about, subject)}
+      >
+        {row}
+      </ResourceLinkNavigationContext>
+    );
+  }
 
   if (!comment) return row;
 

@@ -19,6 +19,7 @@ import { LoaderBlock } from '@tomic/ui/components/Loader';
 import { useInbox } from '../../hooks/useInbox';
 import {
   commentOf,
+  documentItemOf,
   groupNotifications,
   isUnread,
   markRead,
@@ -32,6 +33,7 @@ import type { ResourcePageProps } from '../../views/ResourcePage';
 import { ContainerNarrow } from '../Containers';
 import { AgentAvatar } from '../Presence/AgentAvatar';
 import { useOpenNotification } from './useOpenNotification';
+import { focusItem } from '../../helpers/focusedItem';
 import { notificationHeadline } from './notificationHeadline';
 
 function reportReadError() {
@@ -136,9 +138,14 @@ function Notification({
       ).catch(reportReadError);
     }
 
+    // An assigned document item: the document, scrolled to the item.
+    const docItem = documentItemOf(latest);
+
+    if (docItem) focusItem(docItem);
+
     void openTarget(
       group.about ?? latest.subject,
-      opensComments(store, group),
+      docItem ? false : opensComments(store, group),
       commentOf(latest),
     );
   };
@@ -211,6 +218,7 @@ function useHeadline(group: NotificationGroup) {
       on,
       group.items.length,
       !!commentOf(group.items[0]),
+      !!documentItemOf(group.items[0]),
     ) ?? stored
   );
 }

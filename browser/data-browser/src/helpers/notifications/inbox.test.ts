@@ -8,6 +8,7 @@ import {
 import {
   commentOf,
   dedupeBySource,
+  documentItemOf,
   groupNotifications,
   isUnread,
   opensComments,
@@ -92,6 +93,30 @@ describe('opensComments', () => {
     expect(commentOf(row.items[0])).toBeUndefined();
     expect(await opensComments(store, row)).toBe(false);
     expect(getResource).toHaveBeenCalledTimes(1);
+  });
+
+  it('tells an assigned document item from a comment and a row', () => {
+    const item = fake('n', {
+      about: 'doc',
+      kind: 'assigned',
+      source: 'did:ad:task1',
+    });
+
+    expect(documentItemOf(item)).toBe('did:ad:task1');
+    expect(commentOf(item)).toBeUndefined();
+    expect(
+      documentItemOf(
+        fake('n', { about: 'x', kind: 'assigned', source: 'page#a1b-1' }),
+      ),
+    ).toBeUndefined();
+    expect(
+      documentItemOf(fake('n', { about: 'row', kind: 'assigned' })),
+    ).toBeUndefined();
+    expect(
+      documentItemOf(
+        fake('n', { about: 'doc', kind: 'mention', source: 'did:ad:x' }),
+      ),
+    ).toBeUndefined();
   });
 
   it('recognizes a legacy reply only when it belongs to this thread', async () => {

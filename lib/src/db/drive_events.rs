@@ -54,6 +54,11 @@ pub struct DriveEvent {
     /// both states from the resource's history ([`DriveEvent::states`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub versions: Option<(String, String)>,
+    /// A document commit that wrote an `@` resource node into the body (a
+    /// possible new mention). The notifier reads a document's body only
+    /// after such a commit, not after every keystroke.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub resource_nodes: bool,
 }
 
 impl DriveEvent {
@@ -231,6 +236,7 @@ impl PendingEvent {
                 edges: Vec::new(),
                 signer: None,
                 versions: None,
+                resource_nodes: false,
             },
         })
     }
@@ -254,6 +260,23 @@ impl PendingEvent {
             .and_then(|r| r.loaded_oplog_vv());
         if let (Some(before), Some(after)) = (&response.vv_before, after) {
             self.event.versions = Some((b64(before), b64(&after)));
+        }
+        if self
+            .event
+            .classes
+            .iter()
+            .any(|c| c == crate::urls::DOCUMENT_V2)
+        {
+            if let (Some(before), Some(doc)) = (
+                &response.vv_before,
+                response
+                    .resource_new
+                    .as_ref()
+                    .and_then(|r| r.loaded_state_doc()),
+            ) {
+                self.event.resource_nodes =
+                    crate::document_text::writes_resource_node(doc.doc(), before);
+            }
         }
         self
     }

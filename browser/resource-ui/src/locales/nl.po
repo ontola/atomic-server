@@ -1233,6 +1233,7 @@ msgstr "Map"
 msgid "ChatRoom"
 msgstr "Chatruimte"
 
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/BasicInstanceHandlers.ts
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/BasicInstanceHandlers.ts
 msgid "Document"
@@ -1873,6 +1874,7 @@ msgstr "map"
 msgid "Pick a resource"
 msgstr "Kies een resource"
 
+#: ../data-browser/src/chunks/RTE/CollaborativeEditor.tsx
 #: ../data-browser/src/components/Assign/AssignDialogHost.tsx
 #: ../data-browser/src/views/Installation/AssignRights.tsx
 msgid "Assign"
@@ -14802,3 +14804,25 @@ msgstr "{0}: {1} berichten in {2}"
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 msgid "<0/> All notifications"
 msgstr "<0/> Alle meldingen"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Checklist item"
+msgstr "Checklistitem"
+
+#. 0: who; 1: on
+#: ../data-browser/src/components/Notifications/notificationHeadline.ts
+msgid "{0} assigned you something in {1}"
+msgstr "{0} heeft je iets toegewezen in {1}"
+
+#: ../data-browser/src/chunks/RTE/DocTasks/DocTaskChip.tsx
+msgid "Nobody"
+msgstr "Niemand"
+
+#: ../data-browser/src/chunks/RTE/DocTasks/DocTaskChip.tsx
+#: ../data-browser/src/chunks/RTE/DocTasks/DocTaskChip.tsx
+msgid "Remove assignment"
+msgstr "Toewijzing verwijderen"
+
+#: ../data-browser/src/chunks/RTE/DocTasks/DocTaskChip.tsx
+msgid "Assign someone"
+msgstr "Iemand toewijzen"
