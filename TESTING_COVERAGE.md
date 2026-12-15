@@ -134,6 +134,55 @@ its context menu. The tablet composer check simulates a
 shorter visual viewport with zero keyboard inset; physical Firefox Android
 keyboard behavior still needs device verification.
 
+The panel preferences in `embed/settings.test.tsx` exercise both hiding a
+default panel and enabling an optional one. For the shared creation dialog,
+`dashboard.spec.ts` checks that Enter leaves a blank name in the form and that
+the button submits a trimmed name. `ontology.spec.ts` types a hyphenated
+shortname one key at a time and submits with Enter. `new-resource-catalog.spec.ts`
+creates an article from its class URL and checks for a standalone Atomic identifier.
+
+`folder-layout.spec.ts` covers the default list, keyboard switching, persistence,
+grid context menus and the parent of new items. `settings.spec.ts` covers
+filtering and saving appearance choices. The tag search in `search.spec.ts`
+checks card titles, tag links and the menu in screen and print media.
+
+The history cases in `e2e.spec.ts` verify a read-only document preview, text
+changes across a rename, the selected version and tab after narrowing the window,
+and property restore. `browser/lib/src/resource.test.ts` checks that the editor's
+untagged changes stay in order around a named commit while typing remains grouped.
+
+`notifications.spec.ts` checks the bell count, opening chat messages and reaching
+the same comment thread from the toast and the inbox. `notification-details.spec.ts`
+checks assignments, unknown notification kinds, missing targets and read status.
+`inbox.test.ts` covers both individual replies and chat log entries.
+
+`sidebar-layout.spec.ts` checks the desktop pin across the 600 px breakpoint,
+including the keyboard shortcut and a reload on a narrow screen. `documents.spec.ts`
+and `meetings.spec.ts` check editor focus, toolbar controls and read-only access.
+`useLoroSync.test.tsx` checks document and cursor subscriptions across sign-in
+and sign-out.
+
+`resource-navigation.spec.ts` covers direct entry and return from Edit, Data,
+History and Permissions, keyboard access to permission checkboxes, changing
+preview formats during a request, breadcrumb renames and narrow standalone
+navigation. `data-save-state.spec.ts` checks saving offline and reconnecting.
+
+`collection-layout.spec.ts` covers query titles, empty results, switching layouts,
+paging by keyboard and sorting a wide table in a narrow window. It checks that a
+query has one recent item, previews the last page and reopens it with Enter
+(the pages open by their own same-origin address, not `/app/show`).
+`switch-drive.spec.ts` opens the Dutch drive switcher from the menu and search
+palette and checks that managing drives in a narrow window closes the drawer.
+`useBackToClose.test.tsx` covers a layer that opens while the previous layer's
+Back is still pending, the race that closed that switcher at once.
+`drive-navigation.spec.ts` covers pasted links, address validation, keyboard
+selection, private drive names and saving or forgetting without switching.
+`saved-drives.spec.ts` and `useAllDrives.test.tsx` cover alternate addresses.
+`folder-layout.spec.ts` and `ResourceSideBar.test.tsx` exercise separate folder
+links, expand controls and drag handles, including restoration after Escape.
+`AtomicLink.test.tsx` checks current-page activation, modified clicks, anchors,
+overlay dismissal and printing links in rich text.
+
 Creation catalog/context menus: browser checks cover the embedded sidebar filter,
 keyboard filtering, removal of plugin/website/app creation actions from menus,
 discovery of their blank starters on a fresh drive, and file/upload searches.
@@ -950,6 +999,16 @@ Two things worth knowing about the runners:
 ---
 
 ## Sync and pairing
+
+### Drive lists and loading
+
+| Flow | Where |
+|---|---|
+| Drag from the header to list or search, preserve recent drives in short menus, open the same list from Home and the profile, keep the current drive visible on phones and tablets | `packages/atomic_chat/test/drive_follow_test.dart`, `home_hold_menu_test.dart`, `tablet_layout_test.dart`, `flutter/test/screens/sync_screen_test.dart` |
+| Disambiguate names, cancel or retry a removal, forget only the selected drive across both saved lists and local history, protect active and private drives, preserve resources | `packages/atomic_chat/test/drive_home_test.dart`, `lib/src/host/lists.rs`, `packages/atomic_sync_flutter/rust/src/api/simple/tests.rs` |
+| Search during an initial read, select partial results during sync, retry after a timeout and ignore stale replies | `packages/atomic_chat/test/drive_home_test.dart`, `packages/atomic_sync_ui/test/settings_test.dart` |
+| Wait for the saved list and drive names, keep partial results usable, defer empty content and settle on error or sign-out | `browser/data-browser/src/components/SideBar/DriveSwitcher.test.tsx`, `browser/data-browser/src/views/Drive/DrivePage.test.tsx` |
+| Concurrent drive syncs, cancelled and refused probes, desktop pairing cleanup | `browser/lib/src/store.test.ts`, `browser/lib/src/websockets.test.ts`, `browser/data-browser/src/helpers/pairing.test.ts` |
 
 ### Protocol — well covered
 
@@ -3332,6 +3391,8 @@ Not covered: builder UI for adding/removing conditions (the e2e walks it once as
 | `/download/files/{hash}` answers with the File's real mimetype, not `application/octet-stream` | `server/src/tests.rs::upload_download_test` |
 | An uploaded SVG actually decodes in the preview (local `blob:` URL **and** the server `downloadURL`) | `browser/e2e/tests/filePicker.spec.ts` ("uploaded SVG renders in the preview") |
 | File picker lists files, filters by name, previews text | `browser/e2e/tests/filePicker.spec.ts` |
+| Reduced-data mode asks before loading each large file, including after switching files | `browser/e2e/tests/filePicker.spec.ts`, `FilePreview.test.tsx` |
+| Size boundaries, supported formats per view, stale responses and failed text previews | `browser/resource-ui/src/views/File/{fileTypeUtils.test.ts,TextPreview.test.tsx}` |
 | Upload while offline, then reconnect | `browser/e2e/tests/file-upload-offline.spec.ts`, `browser/lib/tests/upload-offline-reconnect.integration.test.ts` |
 
 Drive-app files: `AppPage/viewFiles.test.ts` checks local-first bytes, the exact

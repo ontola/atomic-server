@@ -170,6 +170,22 @@ describe('WSClient handshake', () => {
     client.close();
   });
 
+  it('ends the matching sync on a refused probe, but not a refused subscription', async ({
+    expect,
+  }) => {
+    const { client, socket, store } = await connectedClient();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    store.startDriveSync('atomic:drive');
+    const refuse = (message: string) =>
+      socket.receive(encodeError(0, ErrorCode.UNAUTHORIZED_READ, message));
+    refuse('SUBSCRIBE refused for did:ad:drive: denied');
+    expect(store.getSyncStatus().syncingDrives).toEqual(['atomic:drive']);
+    refuse('SYNC refused for did:ad:drive: denied');
+    expect(store.getSyncStatus().syncingDrives).toEqual([]);
+    expect(store.getSyncStatus().syncInProgress).toBe(false);
+    client.close();
+  });
+
   it('merges unsolicited snapshots as subscription pushes', async ({
     expect,
   }) => {
@@ -703,6 +719,7 @@ describe('WSClient drive sync probe', () => {
   }) => {
     const { client, socket, store } = await connectedClient();
     vi.spyOn(store, 'computeDriveSyncState').mockImplementation(async () => {
+      expect(store.getSyncStatus().syncingDrives).toEqual(['atomic:drive']);
       socket.readyState = 3;
 
       return {
@@ -716,6 +733,7 @@ describe('WSClient drive sync probe', () => {
       client as unknown as { startVVSync: (drive: string) => Promise<void> }
     ).startVVSync('did:ad:drive');
     expect(framesWithTag(socket, Tag.SYNC)).toHaveLength(0);
+    expect(store.getSyncStatus().syncingDrives).toEqual([]);
     client.close();
   });
 
@@ -810,6 +828,7 @@ describe('WSClient drive sync probe', () => {
       client as unknown as { startVVSync: (d: string) => Promise<void> }
     ).startVVSync('did:ad:drive');
 
+    expect(store.getSyncStatus().syncingDrives).toEqual(['atomic:drive']);
     const syncs = framesWithTag(socket, Tag.SYNC);
     expect(syncs).toHaveLength(1);
     const frame = syncs[0];

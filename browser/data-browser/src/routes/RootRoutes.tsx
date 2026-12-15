@@ -25,6 +25,7 @@ import { getLocalServerOrigin, isRunningInTauri } from '../helpers/tauri';
 import { fetchPrivateDriveSubject } from '../helpers/privateDrive';
 import { constructOpenURL } from '../helpers/navigation';
 import { getHomeDrive } from '../helpers/homeDrive';
+import { addRecentResource } from '../helpers/recentResources';
 import { useNavigateWithTransition } from '../hooks/useNavigateWithTransition';
 
 export const appRoute = createRoute({
@@ -211,10 +212,19 @@ const TopRouteComponent: React.FC = () => {
         : window.location.origin;
 
   const subject = `${origin}${pathname}${window.location.search}`;
+  const isAppPath = pathname.startsWith('/app/');
+
+  // Same-origin resources open here rather than on /app/show. Feed the same
+  // recent list, so search offers them too (e.g. the last page of a query).
+  useEffect(() => {
+    if (resolvingRoot || isAppPath || !drive) return;
+
+    addRecentResource(agent?.subject, drive, subject);
+  }, [resolvingRoot, isAppPath, agent, drive, subject]);
 
   // During a route transition this outgoing component can observe the new
   // location before it unmounts. App routes are screens, not data subjects.
-  if (resolvingRoot || pathname.startsWith('/app/')) return null;
+  if (resolvingRoot || isAppPath) return null;
 
   return <ResourcePage subject={subject} key={subject} />;
 };

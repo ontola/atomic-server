@@ -1,5 +1,5 @@
 import { test, expect, type Page } from './fixtures';
-import { before, FRONTEND_URL } from './test-utils';
+import { before, FRONTEND_URL, sidebarResourceLink } from './test-utils';
 
 /**
  * Drive presence + follow mode (#1229), driven as two sessions (browser
@@ -107,7 +107,7 @@ test('presence avatars and follow mode across two sessions', async ({
   // along. A full-page goto would start a NEW presence session and leave
   // the old one lingering until its TTL — in-app navigation is also what
   // a real leader does.
-  await pageA.getByRole('button', { name: 'FollowTarget' }).first().click();
+  await sidebarResourceLink(pageA, 'FollowTarget').click();
   await expect(pageA).toHaveURL(
     new RegExp(
       encodeURIComponent(folder).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),

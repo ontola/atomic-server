@@ -1159,12 +1159,12 @@ void main() {
       await tester.pumpWidget(app(ChatsScreen(drive: 'did:ad:a', api: api)));
       await tester.pumpAndSettle();
       ResourceView.serverFactory = () async => throw 'no server in a test';
-      // "Manage drives…" in the switcher lists them; a drive opens as its page.
+      // The current drive's own page is available from the row menu.
       await tester.tap(find.byKey(const Key('current-drive-switch')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('drive-switcher-manage')));
+      await tester.tap(find.byTooltip('Actions for Alpha'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Alpha').last);
+      await tester.tap(find.text('Open drive'));
       await tester.pumpAndSettle();
       final page = tester.widget<ResourceView>(find.byType(ResourceView));
       expect(page.subject, 'did:ad:a');

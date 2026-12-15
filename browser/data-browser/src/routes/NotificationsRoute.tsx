@@ -1,5 +1,4 @@
 import { createRoute } from '@tanstack/react-router';
-import { ContainerNarrow } from '../components/Containers';
 import { Main } from '../components/Main';
 import { NotificationList } from '../components/Notifications/NotificationList';
 import { pathNames } from './paths';
@@ -9,9 +8,7 @@ export const NotificationsRoute = createRoute({
   path: pathNames.notifications,
   component: () => (
     <Main>
-      <ContainerNarrow>
-        <NotificationList />
-      </ContainerNarrow>
+      <NotificationList />
     </Main>
   ),
   getParentRoute: () => appRoute,

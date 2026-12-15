@@ -1,3 +1,5 @@
+import { sameDrive } from './driveSubjects';
+
 /**
  * Whether a subject is the agent's own home drive.
  *
@@ -32,5 +34,5 @@ export function isPrivateDrive(
     return false;
   }
 
-  return subject === privateDrive;
+  return sameDrive(subject, privateDrive);
 }

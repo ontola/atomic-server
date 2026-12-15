@@ -50,30 +50,6 @@ export const getOrCreateInbox = (
     { isA: notifications.classes.inbox, name: 'Inbox' },
   );
 
-/**
- * Whether opening a Notification also opens the comments panel: a comment, or
- * a mention (the server's `mention` kind) in a comment rather than a chat. A
- * mention's source is `<ChatLog page>#<entry key>`; comment pages are `about`
- * the commented resource.
- */
-export async function opensComments(
-  store: Store,
-  notification: Resource,
-): Promise<boolean> {
-  const kind = notification.get(notifications.properties.notificationKind);
-
-  if (kind === 'comment') return true;
-  if (kind !== 'mention') return false;
-  const source = notification.get(
-    notifications.properties.notificationSource,
-  ) as string | undefined;
-  const page = source ? parseEntryId(source)?.page : undefined;
-
-  if (!page) return false;
-
-  return !!(await store.getResource(page)).get(dataBrowser.properties.about);
-}
-
 /** The Notifications recorded for a source, in this private drive. */
 export async function findNotificationsFor(
   store: Store,
@@ -294,4 +270,35 @@ export function groupNotifications(list: Resource[]): NotificationGroup[] {
   }
 
   return [...groups.values()];
+}
+
+/**
+ * Whether opening a Notification also opens the comments panel: a comment, or
+ * a reply or mention (the server's `mention` kind) in a comment thread rather
+ * than a chat. Both chat replies and comment replies are recorded as "reply".
+ * A mention's source is `<ChatLog page>#<entry key>`; comment pages are
+ * `about` the commented resource, chat pages are not.
+ */
+export async function opensComments(store: Store, group: NotificationGroup) {
+  if (group.kind === 'comment') return true;
+  if (group.kind !== 'reply' && group.kind !== 'mention') return false;
+  const source = group.items[0].get(
+    notifications.properties.notificationSource,
+  );
+  if (!group.about || typeof source !== 'string') return false;
+
+  try {
+    // Older replies are individual resources. New ones live inside a chat log.
+    const message = await store.getResource(
+      parseEntryId(source)?.page ?? source,
+    );
+
+    return (
+      !message.error &&
+      message.get(dataBrowser.properties.about) === group.about
+    );
+  } catch {
+    // The target can still be opened when the original message is unavailable.
+    return false;
+  }
 }

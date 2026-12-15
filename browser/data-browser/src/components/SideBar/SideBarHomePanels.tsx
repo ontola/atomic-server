@@ -5,7 +5,7 @@ import { usePrivateDriveList } from '../../hooks/usePrivateDriveList';
 import { SideBarPanel } from './SideBarPanel';
 import { SharedWithMeLink } from './SharedWithMeLink';
 import { MessagesPanel } from './MessagesPanel';
-import { Panel, panelTitle, usePanelList } from './usePanelList';
+import { Panel, usePanelList } from './usePanelList';
 
 interface SideBarHomePanelsProps {
   onItemClick: () => void;
@@ -37,12 +37,11 @@ export function SideBarHomePanels({
       )}
       {enabledPanels.has(Panel.Favorites) && favorites.length > 0 && (
         <SideBarPanel
-          title={panelTitle(Panel.Favorites)}
           panel={Panel.Favorites}
           heightStorageKey='favoritesPanelHeight'
           data-testid='favorites'
         >
-          {favorites.map((subject: string) => (
+          {favorites.map(subject => (
             <SharedWithMeLink
               key={subject}
               subject={subject}
@@ -54,12 +53,11 @@ export function SideBarHomePanels({
       )}
       {enabledPanels.has(Panel.SharedWithMe) && sharedWithMe.length > 0 && (
         <SideBarPanel
-          title={panelTitle(Panel.SharedWithMe)}
           panel={Panel.SharedWithMe}
           heightStorageKey='sharedWithMePanelHeight'
           data-testid='shared-with-me'
         >
-          {sharedWithMe.map((subject: string) => (
+          {sharedWithMe.map(subject => (
             <SharedWithMeLink
               key={subject}
               subject={subject}
