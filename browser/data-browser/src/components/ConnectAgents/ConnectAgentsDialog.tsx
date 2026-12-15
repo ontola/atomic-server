@@ -1,5 +1,5 @@
 import { useEffect, useState, type JSX } from 'react';
-import { css, styled, keyframes } from 'styled-components';
+import { styled, useTheme } from 'styled-components';
 import {
   core,
   dataBrowser,
@@ -11,7 +11,8 @@ import {
   useString,
   useValue,
 } from '@tomic/react';
-import { FaPlug } from 'react-icons/fa6';
+import { FaCircleCheck, FaPlug } from 'react-icons/fa6';
+import { Spinner } from '@tomic/ui/components/Spinner';
 import { Button } from '@tomic/ui/components/Button';
 import { Column, Row } from '@tomic/ui/components/Row';
 import { CodeBlock } from '@tomic/resource-ui/components/CodeBlock';
@@ -104,76 +105,61 @@ function ConnectAgentsContent(): JSX.Element {
         <h1 id='connect-agents-title'>Connect an app or agent</h1>
       </DialogTitle>
       <DialogContent>
-        <Layout>
-          <ClientList role='tablist' aria-label='Apps and agents'>
-            {AGENT_CLIENTS.map(c => (
-              <ClientButton
-                key={c.id}
-                role='tab'
-                aria-selected={c.id === clientId}
-                data-test={`connect-agents-client-${c.id}`}
-                onClick={() => setClientId(c.id)}
-              >
-                {c.name}
-              </ClientButton>
-            ))}
-          </ClientList>
-          <Steps role='tabpanel' aria-label={client.name}>
-            {!url ? (
-              <Column gap='0.5rem'>
-                <p>
-                  Chat agents can reach drives that a server hosts, and no
-                  server hosts this drive.
-                </p>
-                <HostingHint reason='own-server' drive={drive} />
-              </Column>
-            ) : client.cloud && local ? (
+        <Column gap='1.5rem'>
+          <SegmentedControl
+            aria-label='Apps and agents'
+            value={clientId}
+            onChange={setClientId}
+            options={AGENT_CLIENTS.map(c => ({ value: c.id, label: c.name }))}
+          />
+          {!url ? (
+            <Column gap='0.5rem'>
               <p>
-                {client.name} connects from the internet, so it cannot reach{' '}
-                <code>{url}</code>. Connect it from the web app, to a drive that
-                a server hosts.
+                Chat agents can reach drives that a server hosts, and no server
+                hosts this drive.
               </p>
-            ) : (
-              <>
-                <Step n={1} title={`Add Atomic to ${client.name}`}>
-                  <AddStep client={client} url={url} />
-                </Step>
-                <Step n={2} title='Sign in and approve'>
-                  <p>
-                    {client.name} opens Atomic in your browser. Choose the
-                    drives it may use and whether it may edit them. You can
-                    revoke it at any time under Connected apps.
-                  </p>
-                  <Row gap='0.5rem'>
-                    <Chip>Read</Chip>
-                    <Chip>Edit</Chip>
-                  </Row>
-                </Step>
-                <Step n={3} title='Check it works'>
-                  <FirstRequest clientName={client.name} />
-                </Step>
-              </>
-            )}
-          </Steps>
-        </Layout>
+              <HostingHint reason='own-server' drive={drive} />
+            </Column>
+          ) : client.cloud && local ? (
+            <p>
+              {client.name} connects from the internet, so it cannot reach{' '}
+              <code>{url}</code>. Connect it from the web app, to a drive that a
+              server hosts.
+            </p>
+          ) : (
+            <Steps>
+              <Step title={`Add Atomic to ${client.name}`}>
+                <AddStep client={client} url={url} />
+              </Step>
+              <Step title='Sign in and approve'>
+                <p>
+                  {client.name} opens Atomic in your browser. Choose the drives
+                  it may use and whether it may edit them. You can revoke it at
+                  any time under Connected apps.
+                </p>
+              </Step>
+              <Step title='Check it works'>
+                <FirstRequest clientName={client.name} />
+              </Step>
+            </Steps>
+          )}
+        </Column>
       </DialogContent>
     </>
   );
 }
 
 function Step({
-  n,
   title,
   children,
-}: React.PropsWithChildren<{ n: number; title: string }>): JSX.Element {
+}: React.PropsWithChildren<{ title: string }>): JSX.Element {
   return (
-    <StepRow>
-      <StepNumber aria-hidden>{n}</StepNumber>
-      <Column gap='0.5rem' style={{ minWidth: 0, flex: 1 }}>
+    <li>
+      <Column gap='0.5rem'>
         <h2>{title}</h2>
         {children}
       </Column>
-    </StepRow>
+    </li>
   );
 }
 
@@ -271,35 +257,71 @@ function FirstRequest({ clientName }: { clientName: string }): JSX.Element {
   const { privateDrive } = usePrivateDrive();
   const home = useResource(privateDrive ?? drive);
   const [apps] = useArray(home, dataBrowser.properties.resources);
-  const [before, setBefore] = useState<string[]>();
-  const [connected, setConnected] = useState<string>();
 
-  // What was connected before the dialog opened does not count.
-  if (before === undefined && !home.loading) {
-    setBefore(apps);
+  // Mounted once the list has loaded, so it sees what was there before.
+  if (home.loading) {
+    return <Listening clientName={clientName} />;
   }
 
-  const fresh = before ? apps.filter(app => !before.includes(app)) : [];
+  return <NewAgents apps={apps} clientName={clientName} />;
+}
+
+function NewAgents({
+  apps,
+  clientName,
+}: {
+  apps: string[];
+  clientName: string;
+}): JSX.Element {
+  // What was connected before the dialog opened does not count.
+  const [before] = useState(apps);
+  const [connected, setConnected] = useState<string>();
 
   if (connected !== undefined) {
-    return (
-      <Status role='status' data-test='connect-agents-connected'>
-        <Dot $live={false} />
-        Connected: {connected} made its first request.
-      </Status>
-    );
+    return <Connected name={connected} />;
   }
 
   return (
     <>
-      <Status role='status' data-test='connect-agents-listening'>
-        <Dot $live />
-        Listening for a request from {clientName}…
-      </Status>
-      {fresh.map(agent => (
-        <WatchAgent key={agent} subject={agent} onUsed={setConnected} />
-      ))}
+      <Listening clientName={clientName} />
+      {apps
+        .filter(app => !before.includes(app))
+        .map(agent => (
+          <WatchAgent key={agent} subject={agent} onUsed={setConnected} />
+        ))}
     </>
+  );
+}
+
+function Listening({ clientName }: { clientName: string }): JSX.Element {
+  return (
+    <Row
+      as='p'
+      gap='1ch'
+      align='center'
+      role='status'
+      data-test='connect-agents-listening'
+    >
+      <Spinner size='1em' />
+      Listening for a request from {clientName}…
+    </Row>
+  );
+}
+
+function Connected({ name }: { name: string }): JSX.Element {
+  const theme = useTheme();
+
+  return (
+    <Row
+      as='p'
+      gap='1ch'
+      align='center'
+      role='status'
+      data-test='connect-agents-connected'
+    >
+      <FaCircleCheck color={theme.colors.success} />
+      Connected: {name} made its first request.
+    </Row>
   );
 }
 
@@ -323,65 +345,17 @@ function WatchAgent({
   return null;
 }
 
-const pulse = keyframes`
-  0% { box-shadow: 0 0 0 0 currentColor; }
-  70% { box-shadow: 0 0 0 0.4rem transparent; }
-  100% { box-shadow: 0 0 0 0 transparent; }
-`;
-
-const Layout = styled.div`
-  display: grid;
-  grid-template-columns: minmax(10rem, 13rem) 1fr;
-  gap: ${p => p.theme.size(6)};
-
-  @container (max-width: 560px) {
-    grid-template-columns: 1fr;
-    gap: ${p => p.theme.size(4)};
-  }
-`;
-
-const ClientList = styled.div`
+const Steps = styled.ol`
   display: flex;
   flex-direction: column;
-  gap: ${p => p.theme.size(1)};
+  gap: ${p => p.theme.size(6)};
+  margin: 0;
+  padding-inline-start: 1.5rem;
+  min-width: 0;
 
-  @container (max-width: 560px) {
-    flex-direction: row;
-    flex-wrap: wrap;
-  }
-`;
-
-const ClientButton = styled.button`
-  appearance: none;
-  border: none;
-  background: none;
-  font: inherit;
-  color: ${p => p.theme.colors.text};
-  text-align: start;
-  padding: ${p => p.theme.size(2)} ${p => p.theme.size(3)};
-  border-radius: ${p => p.theme.radius};
-  cursor: pointer;
-
-  &:hover {
-    background-color: ${p => p.theme.colors.bg1};
-  }
-
-  &[aria-selected='true'] {
-    background-color: ${p => p.theme.colors.mainSelectedBg};
-    color: ${p => p.theme.colors.mainSelectedFg};
+  li::marker {
     font-weight: 600;
   }
-
-  @container (max-width: 560px) {
-    border: 1px solid ${p => p.theme.colors.bg2};
-  }
-`;
-
-const Steps = styled.div`
-  display: flex;
-  flex-direction: column;
-  gap: ${p => p.theme.size(6)};
-  min-width: 0;
 
   h2 {
     font-size: 1rem;
@@ -393,56 +367,8 @@ const Steps = styled.div`
   }
 `;
 
-const StepRow = styled.section`
-  display: flex;
-  gap: ${p => p.theme.size(3)};
-`;
-
-const StepNumber = styled.span`
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 1.6rem;
-  height: 1.6rem;
-  border-radius: 50%;
-  font-size: 0.85rem;
-  font-weight: 600;
-  background-color: ${p => p.theme.colors.bg1};
-`;
-
 /** Keeps the last characters of a line clear of the copy button. */
 const Code = styled(CodeBlock)`
   padding-inline-end: 3.5rem;
   overflow-wrap: anywhere;
-`;
-
-const Chip = styled.span`
-  padding: 0.125rem ${p => p.theme.size(3)};
-  border-radius: 999px;
-  border: 1px solid ${p => p.theme.colors.bg2};
-  font-size: 0.85rem;
-  color: ${p => p.theme.colors.textLight};
-`;
-
-const Status = styled.p`
-  display: flex;
-  align-items: center;
-  gap: 1ch;
-`;
-
-const Dot = styled.span<{ $live: boolean }>`
-  flex: none;
-  width: 0.6rem;
-  height: 0.6rem;
-  border-radius: 50%;
-  color: ${p => (p.$live ? p.theme.colors.main : p.theme.colors.success)};
-  background-color: currentColor;
-
-  @media (prefers-reduced-motion: no-preference) {
-    ${p =>
-      p.$live &&
-      css`
-        animation: ${pulse} 1.6s infinite;
-      `}
-  }
 `;

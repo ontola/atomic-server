@@ -469,7 +469,6 @@ msgstr "Header HTTP opsional yang dikirim saat menghubungkan ke server MCP ini"
 
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/chunks/AI/AgentConfigItem.tsx
-#: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
 #: ../data-browser/src/components/MetaSetter.tsx
 #: ../data-browser/src/routes/ResourceActionPage.tsx
 #: ../table-page/src/TablePage/ColumnSpecHeading.tsx
@@ -1512,7 +1511,6 @@ msgid "Inherited permissions:"
 msgstr "Izin yang diwarisi:"
 
 #: ../data-browser/src/chunks/AI/AgentConfig.tsx
-#: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
 #: ../data-browser/src/components/Share/RoleSelect.tsx
 #: ../data-browser/src/routes/Share/PermissionsTable.tsx
 #: ../data-browser/src/views/Installation/AssignRights.tsx
@@ -14786,7 +14784,7 @@ msgstr ""
 msgid "Paste this into {0}. It sets itself up."
 msgstr ""
 
-#. 0: connected
+#. 0: name
 #: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
 msgid "<0/> Connected: {0} made its first request."
 msgstr ""
