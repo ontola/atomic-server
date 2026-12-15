@@ -16,6 +16,8 @@ import 'package:atomic_chat/atomic_chat.dart'
         ToastController,
         ToastHost,
         defaultAttachmentPicker;
+import 'mobile_sentry_stub.dart'
+    if (dart.library.io) 'mobile_sentry_io.dart';
 import 'assistant/atomic_assistant_api.dart';
 import 'assistant/file_attachment_picker.dart';
 import 'atomic/account_store.dart';
@@ -43,6 +45,7 @@ import 'atomic/sync_notice_policy.dart';
 void main() async {
   Perf.start();
   WidgetsFlutterBinding.ensureInitialized();
+  installMobileSentry();
   Perf.watchFrames();
   Perf.watchTaps();
   // Android and iOS only; registers the entry point the OS starts to sync
