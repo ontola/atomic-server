@@ -1875,6 +1875,21 @@ re-creation clears the remembered deletion.
 
 The unit tests in `lib/src/vault/used_property_tests.rs` cover checkpoint and delta restore, private ontologies, and forwarding cached definitions from a peer or a different Vault.
 
+### Cloud Vault restore of a Syncable Collection
+
+`lib/src/vault/multi_device_tests.rs`
+`a_syncable_collection_and_its_rows_survive_a_restore`: a Table with the
+Syncables JSON source binding and column layout, three synced rows under it,
+and an Installation of the view plugin are backed up on one device and restored
+on a new one. The table's JSON values come back as JSON, the rows keep their
+parent and class, and the Installation keeps its pinned release id. The
+Release itself is not restored when it only sits in the node's release cache
+(`publish_plugin_release`, KV): the vault reads drive resources only. A
+Release written into the drive as a resource is restored and hashes to the same
+id. Gap: a restored drive whose Installation names a release by id only cannot
+show its plugin view until the release is fetched again, and nothing tests that
+refetch.
+
 ### Cloud Vault as a sync method (pull)
 
 A device that already holds a drive pulls what other devices backed up before
