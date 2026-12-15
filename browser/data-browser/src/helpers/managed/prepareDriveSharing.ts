@@ -16,11 +16,8 @@ export async function prepareDriveSharing(
     enrollments.some(e => e.drive_subject === drive && e.status !== 'Disabled')
   )
     return false;
-  // A self-built desktop app keeps no browser copy: its embedded node already
-  // holds the drive, so there is nothing to move and nothing to wait for.
-  // Asking for a local copy there failed every new drive with "needs local
-  // storage in this browser". The hosted desktop build does keep one
-  // (`isClientDbEnabled`), and moves the drive like the web app.
+  // The desktop app normally keeps its drive in the embedded node.
+  // Moving it into an unavailable browser database would fail sharing.
   if (!isClientDbEnabled()) return false;
   await store.makeDriveLocal(drive);
 

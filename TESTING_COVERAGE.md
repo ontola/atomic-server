@@ -1,3 +1,5 @@
+The Cloud Vault sync tests restore two distinct records with the same import identity twice, check that both survive and ensure a new duplicate is rejected. Desktop storage selection, the Cloud Vault host summary and merging the latest backup without a browser snapshot request are covered by `clientDbMode.test.ts`, `syncPresentation.test.ts` and `VaultPanel.test.tsx`.
+
 Row actions (#2552): `ConfiguredViewDialogs.test.tsx` verifies that removing the last or selected tag disables Save and restoring the tag recovers the open draft and edited label. Integer/float cases retain unfinished text, enforce the existing parsers, and accept zero after repair. `RowActionFields.test.tsx` covers raw numeric input even with legacy empty or stale options, and unrestricted literals.
 
 Grid extraction and shared helpers: `browser/table/src` retains the existing grid,

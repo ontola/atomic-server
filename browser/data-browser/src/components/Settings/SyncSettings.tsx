@@ -1347,6 +1347,14 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
   /** Evaluated once: three JSX call sites want the same answer. */
   const cloudServerBlocked = cloudServerBlocker();
 
+  const desktopVaultHost =
+    embeddedActive &&
+    managedAccount &&
+    accountPortalUrl &&
+    vault.status.state === 'on'
+      ? serverLabel(accountPortalUrl)
+      : undefined;
+
   function summaryLine(): string {
     return syncSummary({
       missing: driveMissing,
@@ -1355,6 +1363,7 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
       hosting: cloudEnrolled,
       managed: hostedBuild,
       vaultOn: vault.status.state === 'on' || vault.status.state === 'other',
+      desktopVaultHost,
     });
   }
 
@@ -2116,6 +2125,7 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
       <ServiceRows>
         <VaultPanel
           vault={vault}
+          mergeOnly={isNode}
           included={serverRow.standing === 'current'}
           onRestored={() => window.location.reload()}
         />
@@ -2285,6 +2295,7 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
               services are listed above, so the old "not syncing anywhere"
               wording now sat under entries proving otherwise. */}
         {!driveMissing &&
+          !desktopVaultHost &&
           connectionCount === 0 &&
           connectionServers.length === 0 && (
             <EmptyConnections>

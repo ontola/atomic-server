@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Desktop uses its embedded database by default and avoids an unnecessary browser storage error. Sync & devices shows the Cloud Vault host and lets you merge the latest backup into the local drive.
+
 ## [v0.41.5] - 2026-12-15
 
 - A menu opened from another menu, such as Switch drive from More or search, stays open instead of closing at once. Resources opened by their own address count as recent items too, so search offers the last page of a query you paged through.

@@ -216,8 +216,8 @@ bootstrap(store);
 
 // Initialize the WASM ClientDb in a background worker.
 // Non-blocking — the app works without it.
-// Skipped under Tauri (embedded server makes OPFS redundant) or when the
-// user explicitly opted out via the Sync page toggle.
+// Tauri defaults to the embedded node, including after account sign-in.
+// The Sync page's local database toggle overrides the platform default.
 import { initClientDb } from './helpers/initClientDb';
 import { isClientDbEnabled } from './helpers/clientDbMode';
 

@@ -14728,3 +14728,12 @@ msgstr "{0}: {1} Nachrichten in {2}"
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 msgid "<0/> All notifications"
 msgstr "<0/> Alle Benachrichtigungen"
+
+#. 0: input.desktopVaultHost
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "Cloud Vault is enabled at {0}. This device uses a local copy of the drive."
+msgstr "Cloud Vault ist auf {0} aktiviert. Dieses Gerät verwendet eine lokale Kopie des Laufwerks."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Merge latest backup"
+msgstr "Neuestes Backup zusammenführen"
