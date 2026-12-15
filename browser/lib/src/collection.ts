@@ -1267,10 +1267,9 @@ export class Collection {
       return 'no-db';
     }
 
-    // Query without sort — sorted queries with DID drives don't work in the
-    // WASM DB yet (drive-scoped index keys don't match DID subjects).
-    // We fetch all matching subjects with their JSON-AD payloads, hydrate
-    // them into the store, and sort client-side. Hydrating up front matters:
+    // Query without sort: we fetch all matching subjects with their JSON-AD
+    // payloads, hydrate them into the store, and sort client-side. Hydrating
+    // up front matters:
     // immediately after a page reload `store.resources` is empty, so without
     // it the sort key lookup returns `undefined` for every member and the
     // sort silently degrades to the index's natural order.
@@ -1318,11 +1317,12 @@ export class Collection {
       property: this.params.property,
       value: this.params.value,
       filters: this.params.filters,
-      // Single property/value queries use the basic path and intentionally
-      // omit `drive` (see the sort note above). We still don't pass
-      // `sort_by`, so the indexed query stays drive-scoped without the
-      // DID-sort issue.
-      drive: hasExtraFilters ? drive : undefined,
+      // Always scoped. Without `filters` (and without `sort_by`) the WASM DB
+      // answers from its basic prop/val index, which checks each row's
+      // `drive` stamp against a DID drive. Leaving the drive out listed every
+      // synced drive's matches (#2944: apps installed in one drive showed as
+      // installed in all of them).
+      drive,
       includeResources: true,
       // Aggregated in WASM over the whole matching set, exactly as the server
       // would — the local DB is not a lesser source here.
