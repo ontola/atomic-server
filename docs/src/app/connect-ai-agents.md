@@ -24,6 +24,7 @@ In the app, open **Settings → AI → Connect other agents** and choose **Conne
 A hosting provider can serve one address for all its servers, through a gateway that forwards `/mcp`, `/oauth/*` and `/.well-known/oauth-*` to the server that hosts your drive.
 The server then runs with `ATOMIC_MCP_PUBLIC_ORIGIN` (`--mcp-public-origin`) set to the gateway's origin: it answers requests for that host as the gateway, and the app shows the gateway's address.
 The server's own `/mcp` keeps working.
+A token issued for the gateway's `/mcp` is also accepted on the server's own `/mcp`: the resource indicator does not separate the two addresses.
 
 ### Which drives an agent can reach
 

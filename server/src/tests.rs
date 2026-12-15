@@ -2878,6 +2878,22 @@ async fn mcp_through_a_gateway_origin() {
     assert_eq!(meta["issuer"], "https://gateway.test");
     assert_eq!(meta["token_endpoint"], "https://gateway.test/oauth/token");
 
+    // Only the MCP and OAuth handlers answer as the gateway: any other
+    // route that gets the gateway's host is answered as the node itself.
+    let resp = test::call_service(
+        &app,
+        gateway(TestRequest::with_uri("/server"))
+            .insert_header(("Accept", "application/ad+json"))
+            .to_request(),
+    )
+    .await;
+    let body = get_body(resp);
+    assert_eq!(
+        json_of(&body)["@id"].as_str(),
+        Some(format!("{}/server", appstate.config.get_origin()).as_str()),
+        "{body}"
+    );
+
     // A host the node does not serve is not taken from the header.
     let resp = test::call_service(
         &app,
