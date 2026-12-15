@@ -25,6 +25,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Connect an app or agent: a dialog in the AI settings, in the web app as well as the desktop app, with the steps to connect Claude, ChatGPT, Claude Code, Codex, Cursor, Gemini CLI or another MCP client to the server that hosts your drive, a prompt to paste into the agent, and a live check that turns to Connected when the agent makes its first request. The server marks an issued MCP agent with `used-at` on its first call to `/mcp`. New guide: [Connect AI agents (MCP)](https://docs.atomicdata.dev/app/connect-ai-agents.html).
 - Flutter app: a My tasks section on Home lists everything assigned to you in the drives on this device, by due date, as the web app's My tasks does. A tap opens the task (an assigned message opens its chat or the page it comments on), and the check next to it marks it done. With nothing assigned the section stays out of the way, as Messages and Favorites do.
 - A drive app shown as a table tab learns which saved View that tab is: `store.getData()` returns `view` next to `table`, so an app can keep settings per tab.
+- Docs: specify how drive sync and Cloud Vault carry the schema of a Drive (hashed Property identities) for offline use, and that hashed Properties are readable without rights checks.
 
 ## [v0.41.5] - 2026-12-15
 
