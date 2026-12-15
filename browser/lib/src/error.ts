@@ -42,6 +42,19 @@ export function getMessageForErrorType(error: Error) {
   }
 }
 
+/**
+ * A queued change the server keeps refusing for lack of write access.
+ * The Sync page lists every item; notifications can group them by drive.
+ */
+export class OutboxPermissionError extends Error {
+  constructor(
+    public readonly drive: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
 export enum ErrorType {
   Unauthorized = 'Unauthorized',
   NotFound = 'NotFound',

@@ -43,6 +43,12 @@ const PUBLISHED: Record<string, string> = {
 };
 const published = (property: string) => PUBLISHED[property];
 
+/** What the other person has published on the server. */
+const THEIRS: Record<string, string> = {
+  [conversations.properties.encryptionKey]: 'their-key',
+  [conversations.properties.hybridEncryptionKey]: 'their-hybrid-key',
+};
+
 /**
  * A store that models the one rule these tests are about: a save of a resource
  * in an unhosted drive stays on this device, any other save is queued for the
@@ -69,7 +75,10 @@ function setup() {
     getAgent: () => ({ subject: ME }),
     getServerUrl: () => 'https://example.com',
     serverConnected: true,
-    readServerSnapshot: async () => PUBLISHED,
+    readServerSnapshot: vi.fn(
+      async (subject: string): Promise<Record<string, string>> =>
+        subject === OTHER ? THEIRS : PUBLISHED,
+    ),
     outbox: { hasPending: () => false },
     registerUnhostedDrive: vi.fn((drive: string) => {
       events.push('register');
@@ -83,14 +92,9 @@ function setup() {
       set: vi.fn(),
       save: vi.fn(),
     })),
-    fetchResourceFromServer: vi.fn(async (subject: string) => ({
-      subject,
-      get: (property: string) =>
-        ({
-          [conversations.properties.encryptionKey]: 'their-key',
-          [conversations.properties.hybridEncryptionKey]: 'their-hybrid-key',
-        })[property],
-    })),
+    // Recipients are read with readServerSnapshot; an ordinary refresh may
+    // answer from the cache while offline.
+    fetchResourceFromServer: vi.fn(),
     newResource: vi.fn(async ({ propVals }: { propVals: object }) => {
       for (const [property, value] of Object.entries(propVals)) {
         props.set(property, value);
@@ -154,41 +158,55 @@ describe('startConversation', () => {
       await startConversation(store as never, []);
 
       expect(store.fetchResourceFromServer).not.toHaveBeenCalled();
+      expect(store.readServerSnapshot).not.toHaveBeenCalled();
       expect(conversation.get(core.properties.write)).toBeUndefined();
     });
   });
 
   describe('looking up the other person', () => {
-    it('says they have no key when their profile loads without one', async () => {
+    it('says they have no key when the server confirms the profile without one', async () => {
       const { store } = setup();
-      store.fetchResourceFromServer.mockImplementation(
-        async (subject: string) => ({ subject, get: () => undefined }),
-      );
+      store.readServerSnapshot.mockResolvedValueOnce({});
 
       await expect(
         startConversation(store as never, [OTHER]),
       ).rejects.toBeInstanceOf(NoEncryptionKeyError);
     });
 
-    it('does not call a failed fetch "no key" (resource with an error)', async () => {
+    it('names who could not be looked up when the connection is offline', async () => {
       const { store } = setup();
-      store.fetchResourceFromServer.mockImplementation(
-        async (subject: string) =>
-          ({
-            subject,
-            error: new Error('Unauthorized'),
-            get: () => undefined,
-          }) as never,
+      store.readServerSnapshot.mockRejectedValue(
+        new TypeError('Failed to fetch'),
       );
+
+      const error = await startConversation(store as never, [OTHER]).catch(
+        (e: unknown) => e,
+      );
+
+      expect(error).toBeInstanceOf(AgentLookupError);
+      expect((error as AgentLookupError).agent).toBe(OTHER);
+      // Recipients are looked up first, before our own key is confirmed.
+      expect(store.readServerSnapshot).toHaveBeenCalledExactlyOnceWith(OTHER);
+      expect(store.newResource).not.toHaveBeenCalled();
+    });
+
+    it('does not present a cached keyless profile as a successful offline lookup', async () => {
+      const { store } = setup();
+      store.fetchResourceFromServer.mockResolvedValue({
+        subject: OTHER,
+        get: () => undefined,
+      });
+      store.readServerSnapshot.mockRejectedValue(new Error('offline'));
 
       await expect(
         startConversation(store as never, [OTHER]),
       ).rejects.toBeInstanceOf(AgentLookupError);
+      expect(store.fetchResourceFromServer).not.toHaveBeenCalled();
     });
 
-    it('does not call a failed fetch "no key" (thrown)', async () => {
+    it('reports an unauthorized profile read as a failed lookup', async () => {
       const { store } = setup();
-      store.fetchResourceFromServer.mockRejectedValue(new Error('offline'));
+      store.readServerSnapshot.mockRejectedValue(new Error('Unauthorized'));
 
       await expect(
         startConversation(store as never, [OTHER]),
@@ -203,9 +221,8 @@ describe('startConversation', () => {
       await startConversation(store as never, [OTHER]);
 
       expect(hasMembers(conversation as never, [ME, OTHER])).toBe(true);
-      expect(store.fetchResourceFromServer).toHaveBeenCalledExactlyOnceWith(
-        OTHER,
-      );
+      expect(store.readServerSnapshot).toHaveBeenCalledWith(OTHER);
+      expect(store.fetchResourceFromServer).not.toHaveBeenCalled();
       expect(store.registerUnhostedDrive).not.toHaveBeenCalled();
       expect(unhosted.size).toBe(0);
       expect(outbox).toEqual([GENESIS, GENESIS]);
@@ -233,14 +250,10 @@ describe('startConversation', () => {
 
     it('sends no hybrid key for someone who has not published one', async () => {
       const { store } = setup();
-      store.fetchResourceFromServer.mockImplementation(
-        async (subject: string) => ({
-          subject,
-          get: (property: string) =>
-            property === conversations.properties.encryptionKey
-              ? 'their-key'
-              : undefined,
-        }),
+      store.readServerSnapshot.mockImplementation(async (subject: string) =>
+        subject === OTHER
+          ? { [conversations.properties.encryptionKey]: 'their-key' }
+          : PUBLISHED,
       );
 
       await startConversation(store as never, [OTHER]);

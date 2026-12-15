@@ -959,6 +959,7 @@ Two things worth knowing about the runners:
 | Stroke appended after sync propagates | `lib/src/sync/iroh_e2e.rs` |
 | Iroh initiator probes first: level drives end on `SYNC_OK` (`probe_hit`), a miss falls back to the full sparse `SYNC` and reconciles both ways; both ends reach live mode | `lib/src/sync/iroh_e2e.rs` (`e2e_probe_*`). Not covered: a responder without `sync-probe` / `sparse-sync` (no cheap way to hide a capability) |
 | A peer only receives what its agent may read | `iroh_e2e.rs`, `peer.rs` |
+| Store, new resources and drive listeners follow the confirmed selection on sign-in, creation, failed switching and invitations | `packages/atomic_sync/test/store_test.dart`, `packages/atomic_sync_flutter/test/{node_parts,settings_backend}_test.dart` |
 | A hosted invite goes only to its verified issuer, and a refusal is final | `packages/atomic_sync_flutter/rust/src/api/node.rs` (`the_issuing_servers_refusal_is_final`), `packages/atomic_sync_flutter/test/node_parts_test.dart` (issuing host passed to signer) |
 | A peer cannot forge a third agent's resource | `iroh_e2e.rs` |
 | Relayed write accepted only for a drive we own and dialled | `peer.rs` |
@@ -1926,6 +1927,9 @@ it backs up itself (`planning/encrypted-vault-format.md`, "Pull").
   drive with nothing stored is not shown as backed up; `VaultPanel.test.tsx`
   the two status lines. Not tested against a real control plane or with a
   real object of that size.
+- Rust and the browser use `lib/tests/fixtures/vault-object-keys.json` in
+  `lib/src/vault/parts.rs` and `vault.test.ts` to check the same multipart
+  heads, including old numbers without padding and malformed keys.
 - Objects in parts (a checkpoint or segment over 64 MiB, see
   `planning/encrypted-vault-format.md`, "Objects in parts"). Rust,
   `lib/src/vault/parts.rs` (split and reassemble, a part opens only at its own
@@ -3596,6 +3600,8 @@ Installation scopes (2026-10-16, host ABI step 2): `server/src/plugins/host_abi/
 `browser/e2e/tests/agent-page.spec.ts` (full suite, not `@smoke`) opens another agent's page: the conversation started from its Send message button is listed, a private note typed there survives a reload and is not on the other agent's own page, and a resource that agent created in a shared folder shows under Created (as a resource row), and favoriting the agent from its page menu lists it in the sidebar Favorites. Your own agent page has no messages and no notes. `hasMember` is unit tested in `conversations.test.ts`. Not covered: the Created list is by creator, not by last editor (no index of who edited what, see `planning/auditability-loro-history.md` "Secondary indexes"), and the note's `PlainText` also shows in the private drive's resource list.
 
 Sync probe hash cache: Rust unit tests in `lib/src/db/write_log.rs` check that an unchanged drive is served from the cache (hit counter) and equals a cold computation, and that an edit, a new child, a move out of and into the drive, a ring overflow, `clear_tree` and a committed batch each force a recompute, while a write in another drive and an uncommitted batch do not. Agents keep separate entries (Public and a stranger still get an error after the owner is cached). Not covered: a change to a `drive`-stamp resource outside the drive, and the HTTP-URL drive path (never cached).
+
+`lib/src/sync/engine.rs` tests that a missing blob is requested once even if the client is ahead. They check that the pull and removal lists match their metadata keys for both canonical and legacy identifiers.
 
 ## Batched SYNC_PUSH persistence
 

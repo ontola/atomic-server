@@ -1,3 +1,4 @@
+import { OutboxPermissionError } from '@tomic/lib';
 import toast from 'react-hot-toast';
 
 /**
@@ -13,7 +14,12 @@ const errorsByToast = new Map<string, Error>();
 
 /** Shows `error` as an error toast that offers to report it. */
 export function toastReportableError(error: Error): string {
-  const id = toast.error(error.message, { duration: ERROR_TOAST_DURATION });
+  const id = toast.error(error.message, {
+    duration: ERROR_TOAST_DURATION,
+    ...(error instanceof OutboxPermissionError && {
+      id: `outbox-permission:${error.drive}`,
+    }),
+  });
   errorsByToast.set(id, error);
 
   if (errorsByToast.size > MAX_KEPT) {

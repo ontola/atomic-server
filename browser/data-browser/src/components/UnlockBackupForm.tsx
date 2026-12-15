@@ -8,6 +8,7 @@ import { CardError } from '../views/getting-started/chrome';
 type Props = {
   methods: UnlockMethod[];
   busy: boolean;
+  reason?: string;
   error?: string;
   onUnlock: (method: UnlockMethod, input?: string) => void;
   /**
@@ -25,6 +26,7 @@ type Props = {
 export function UnlockBackupForm({
   methods,
   busy,
+  reason,
   error,
   onUnlock,
   inputLabel,
@@ -48,6 +50,7 @@ export function UnlockBackupForm({
   // field and buttons at the same height, width and corners.
   return (
     <ServiceTheme className='atomic-signin'>
+      {reason && !error ? <CardError role='alert'>{reason}</CardError> : null}
       {methods.includes('passkey') ? (
         <button
           type='button'
