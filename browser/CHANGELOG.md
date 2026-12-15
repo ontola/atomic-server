@@ -4,7 +4,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
-- Custom views can read the integration proxy's public API document for a service with `store.proxy.document({ platform })`, so a view can describe a service without a connection.
+- Custom views can list the services the integration proxy offers with `store.proxy.platforms()`, and read a service's public API document with `store.proxy.document({ platform })`, both without a connection.
 
 ## [v0.41.5] - 2026-12-15
 

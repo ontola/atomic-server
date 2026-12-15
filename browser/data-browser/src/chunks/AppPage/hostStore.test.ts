@@ -761,6 +761,74 @@ describe('proxyDocument', () => {
   });
 });
 
+describe('proxyPlatforms', () => {
+  const proxy = {
+    capability: vi.fn(),
+    connections: vi.fn(),
+    origin: 'https://proxy.example',
+  };
+  const call = () =>
+    handleRequest(
+      fakeStore(),
+      APP,
+      DRIVE,
+      req('proxyPlatforms'),
+      undefined,
+      proxy,
+    );
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('lists the services from the app index, skipping invalid entries', async () => {
+    const fetchMock = vi.fn(async () =>
+      Response.json({
+        version: 1,
+        platforms: [
+          { id: 'github', name: 'GitHub', description: ' Issues and PRs ' },
+          { id: 'pets', name: '' },
+          { id: '../x', name: 'Bad' },
+          { id: 'github', name: 'Duplicate' },
+          null,
+        ],
+      }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(call()).resolves.toEqual([
+      { id: 'github', name: 'GitHub', description: 'Issues and PRs' },
+      { id: 'pets', name: 'pets' },
+    ]);
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://proxy.example/catalog/apps',
+      expect.objectContaining({ credentials: 'omit', redirect: 'error' }),
+    );
+  });
+
+  it('falls back to the list of ids on a proxy without an index', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) =>
+        url.endsWith('/catalog/apps')
+          ? new Response('', { status: 404 })
+          : Response.json(['pets', 'Bad id', 'github']),
+      ),
+    );
+
+    await expect(call()).resolves.toEqual([
+      { id: 'pets', name: 'pets' },
+      { id: 'github', name: 'github' },
+    ]);
+  });
+
+  it('reports a failing catalog', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('', { status: 500 })),
+    );
+    await expect(call()).rejects.toThrow('HTTP 500');
+  });
+});
+
 describe('getMany', () => {
   /** A store holding `rows` in memory; anything else cannot be read. */
   function rowStore(rows: Record<string, Record<string, unknown>>) {
