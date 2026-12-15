@@ -30,10 +30,14 @@ const catalogReports = shareCatalogReports(async body => {
 export function useAccountDriveCatalog(local: string[]) {
   const store = useStore();
   const agent = store.getAgent()?.subject;
+  const offered = hasManagedApi();
   const [snapshot, setSnapshot] = useState<CatalogSnapshot | null>(null);
+  // Only the first lookup can leave the list empty. Background refreshes
+  // keep the previous results visible without flashing a loader every 30 s.
+  const [settledAgent, setSettledAgent] = useState<string>();
   const key = JSON.stringify([...new Set(local)].sort());
   useEffect(() => {
-    if (!agent || !hasManagedApi()) return;
+    if (!agent || !offered) return;
     let stopped = false;
     let running = false;
     const sync = new DriveCatalogSync({
@@ -81,39 +85,39 @@ export function useAccountDriveCatalog(local: string[]) {
       }
     }
 
+    const lookup = async () => {
+      const subjects: string[] = JSON.parse(key);
+
+      // Include newly created owned drives even before they are bookmarked.
+      for (const resource of store.resources.values()) {
+        if (
+          resource.get(core.properties.parent) === agent &&
+          resource.hasClasses(server.classes.drive)
+        )
+          subjects.push(resource.subject);
+      }
+
+      const entries = await Promise.all(
+        [...new Set(subjects)].map(async subject => {
+          const metadata = await driveDisplayMetadata(store, subject);
+
+          return {
+            drive_subject: subject,
+            drive_name: metadata.name,
+            drive_emoji: metadata.emoji,
+          };
+        }),
+      );
+      await sync.refresh(entries);
+    };
+
     const refresh = async () => {
       if (running) return;
       running = true;
-
-      try {
-        const subjects: string[] = JSON.parse(key);
-
-        // Include newly created owned drives even before they are bookmarked.
-        for (const resource of store.resources.values()) {
-          if (
-            resource.get(core.properties.parent) === agent &&
-            resource.hasClasses(server.classes.drive)
-          )
-            subjects.push(resource.subject);
-        }
-
-        const entries = await Promise.all(
-          [...new Set(subjects)].map(async subject => {
-            const metadata = await driveDisplayMetadata(store, subject);
-
-            return {
-              drive_subject: subject,
-              drive_name: metadata.name,
-              drive_emoji: metadata.emoji,
-            };
-          }),
-        );
-        await sync.refresh(entries);
-      } catch {
-        /* Keep the last successful list; reconnect/focus retries. */
-      } finally {
-        running = false;
-      }
+      // Keep the last successful list on failure. Reconnect/focus retries.
+      await lookup().catch(() => undefined);
+      running = false;
+      if (!stopped) setSettledAgent(agent);
     };
 
     void refresh();
@@ -149,10 +153,11 @@ export function useAccountDriveCatalog(local: string[]) {
       window.removeEventListener('focus', refreshNow);
       window.removeEventListener('online', refreshNow);
     };
-  }, [store, agent, key]);
+  }, [store, agent, key, offered]);
   const current = snapshot?.agent === agent ? snapshot : null;
 
   return {
+    loading: !!agent && !current && settledAgent !== agent && offered,
     subjects: catalogSubjects(local, current),
     entries: current?.drives ?? [],
     removed: current?.removed ?? [],

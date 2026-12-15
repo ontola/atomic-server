@@ -726,6 +726,7 @@ const Optional = styled.span`
 
 const Split = styled.div`
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.75rem;
 `;

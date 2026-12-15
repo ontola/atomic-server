@@ -1,32 +1,24 @@
-import {
-  core,
-  dataBrowser,
-  server,
-  useResource,
-  useString,
-  useTitle,
-} from '@tomic/react';
-import { useCallback, useMemo, type JSX } from 'react';
+import { core, dataBrowser, server } from '@tomic/react';
+import { AtomicLink } from '@tomic/resource-ui/components/AtomicLink';
+import { ResourceGlyph } from '@tomic/resource-ui/components/ResourceGlyph';
+import { createElement } from 'react';
 import { styled } from 'styled-components';
-import { constructOpenURL } from '../../../helpers/navigation';
-import { getIconForClass } from '../../../helpers/iconMap';
 import { BasicGridItem } from './BasicGridItem';
 import { GridCard, GridItemTitle, GridItemWrapper } from './components';
 import { DefaultGridItem } from './DefaultGridItem';
-import { GridItemViewProps } from './GridItemViewProps';
-import { FaFolder } from 'react-icons/fa6';
+import type { GridItemViewProps } from './GridItemViewProps';
 import { ChatRoomGridItem } from './ChatRoomGridItem';
 import { DocumentGridItem } from './DocumentGridItem';
 import { DocumentV2GridItem } from './DocumentV2GridItem';
 import { ErrorBoundary } from '../../ErrorPage';
-import { useNavigateWithTransition } from '../../../hooks/useNavigateWithTransition';
-import { LoaderBlock } from '@tomic/ui/components/Loader';
 import { ArticleGridItem } from './ArticleGridItem';
 import { FilePreviewThumbnail } from '@tomic/resource-ui/views/File/FilePreviewThumbnail';
 import { CommentCountBadge } from '../../../components/CommentCountBadge';
 
-export interface ResourceGridItemProps {
-  subject: string;
+interface ResourceGridItemProps extends GridItemViewProps {
+  title: string;
+  classSubject?: string;
+  classTitle: string;
 }
 
 const gridItemMap = new Map<string, React.FC<GridItemViewProps>>([
@@ -39,60 +31,35 @@ const gridItemMap = new Map<string, React.FC<GridItemViewProps>>([
   [dataBrowser.classes.article, ArticleGridItem],
 ]);
 
-function getResourceRenderer(
-  classSubject: string,
-): React.FC<GridItemViewProps> {
-  return gridItemMap.get(classSubject) ?? DefaultGridItem;
-}
-
 export function ResourceGridItem({
-  subject,
-}: ResourceGridItemProps): JSX.Element {
-  const navigate = useNavigateWithTransition();
-  const resource = useResource(subject);
-  const [title] = useTitle(resource);
-
-  const [classTypeSubject] = useString(resource, core.properties.isA);
-  const classType = useResource(classTypeSubject);
-  const [classTypeName] = useTitle(classType);
-
-  const Icon = getIconForClass(classTypeSubject ?? '');
-
-  const handleClick = useCallback(
-    (e: React.MouseEvent) => {
-      e.preventDefault();
-
-      navigate(constructOpenURL(subject));
-    },
-    [subject, navigate],
-  );
-
-  const Resource = useMemo(() => {
-    return getResourceRenderer(classTypeSubject ?? '');
-  }, [classTypeSubject]);
-
-  if (classTypeSubject === undefined) {
-    return <Loader />;
-  }
-
-  const isFolder = classTypeSubject === dataBrowser.classes.folder;
-
+  resource,
+  title,
+  classSubject,
+  classTitle,
+}: ResourceGridItemProps) {
+  const { subject } = resource;
+  const Preview = gridItemMap.get(classSubject ?? '') ?? DefaultGridItem;
+  const isFolder = classSubject === dataBrowser.classes.folder;
   const transitionSubject = isFolder ? undefined : subject;
 
   return (
-    <GridItemWrapper onClick={handleClick} href={subject}>
+    <GridItemWrapper as={AtomicLink} clean subject={subject} aria-label={title}>
       <CornerBadge subject={subject} />
-      <GridItemTitle subject={transitionSubject}>{title}</GridItemTitle>
+      <GridItemTitle subject={transitionSubject} title={title}>
+        {title}
+      </GridItemTitle>
       {isFolder ? (
-        <FolderIcon />
+        <FolderIcon>
+          <ResourceGlyph resource={resource} />
+        </FolderIcon>
       ) : (
         <GridCard subject={transitionSubject}>
           <ClassBanner>
-            <Icon />
-            <span>{classTypeName}</span>
+            <ResourceGlyph resource={resource} />
+            {classSubject && <span>{classTitle}</span>}
           </ClassBanner>
           <ErrorBoundary FallBackComponent={GridItemError}>
-            <Resource resource={resource} />
+            {createElement(Preview, { resource })}
           </ErrorBoundary>
         </GridCard>
       )}
@@ -125,13 +92,19 @@ const ClassBanner = styled.div`
   }
 `;
 
-const FolderIcon = styled(FaFolder)`
-  height: 100%;
-  width: 100%;
+const FolderIcon = styled(GridCard)`
+  display: grid;
+  place-items: center;
+  container-type: size;
   color: ${p => p.theme.colors.textLight};
   transition: color 0.1s ease-in-out;
 
-  ${GridItemWrapper}:hover & {
+  & > * {
+    font-size: 45cqmin;
+  }
+
+  ${GridItemWrapper}:hover &,
+  ${GridItemWrapper}:focus-visible & {
     color: ${p => p.theme.colors.main};
   }
 `;
@@ -147,10 +120,4 @@ const GridItemError: React.FC<GridItemErrorProps> = ({ error }) => {
 const GridItemErrorWrapper = styled.div`
   color: ${p => p.theme.colors.alert};
   text-align: center;
-`;
-
-const Loader = styled(LoaderBlock)`
-  --loader-bg-to: ${p => p.theme.colors.bgBody};
-  height: unset;
-  aspect-ratio: 1/1;
 `;

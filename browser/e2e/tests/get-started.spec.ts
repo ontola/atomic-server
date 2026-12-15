@@ -9,6 +9,7 @@ import {
   signInJourney,
   editableTitle,
   sideBarDriveSwitcher,
+  sidebarResourceLink,
   waitForSynced,
 } from './test-utils';
 
@@ -100,12 +101,7 @@ journeyTest(
     await expect(
       panel.getByRole('button', { name: 'Invite someone' }),
     ).toBeEnabled();
-    await expect(
-      page
-        .getByTestId('sidebar')
-        .getByRole('button', { name: 'Start here' })
-        .first(),
-    ).toBeVisible();
+    await expect(sidebarResourceLink(page, 'Start here')).toBeVisible();
     const items = page.locator('[data-sidebar-id]');
     await expect(items).toHaveText(['Start here', 'Tasks', 'Sketch']);
 
@@ -286,10 +282,8 @@ test(
   'The sidebar says "Only on this device" exactly when the drive is not synced',
   signInJourney,
   async ({ workspacePage: page }) => {
-    const sidebar = page.getByTestId('sidebar');
-    await expect(
-      sidebar.getByRole('button', { name: 'Start here' }).first(),
-    ).toBeVisible({ timeout: 60_000 });
+    const starter = sidebarResourceLink(page, 'Start here');
+    await expect(starter).toBeVisible({ timeout: 60_000 });
     await page.keyboard.press('Escape');
     const note = page.getByTestId('sidebar-unhosted');
 
@@ -324,9 +318,7 @@ test(
       .toBe(true);
     await page.evaluate(d => window.store.promoteLocalDrive(d), drive);
     await page.reload();
-    await expect(
-      sidebar.getByRole('button', { name: 'Start here' }).first(),
-    ).toBeVisible({ timeout: 30_000 });
+    await expect(starter).toBeVisible({ timeout: 30_000 });
     await driveIsOnTheServer(page);
     await expect(note).toHaveCount(0);
   },
@@ -361,7 +353,7 @@ test('The sidebar drive header is split: the name opens the drive, the chevron t
   await expect(page.getByTestId('current-drive-title')).toHaveText(
     'Welcome to Atomic',
   );
-  await sidebar.getByRole('button', { name: 'Start here' }).first().click();
+  await sidebarResourceLink(page, 'Start here').click();
   await expect(page).toHaveURL(here);
 });
 
@@ -450,9 +442,7 @@ test('Make something points at the New row, and the X or Escape closes it', asyn
   // The starter document is inserted above this step as the drive is seeded.
   // Hover the row once the sidebar has reached its final layout.
   const sidebar = page.getByTestId('sidebar');
-  await expect(
-    sidebar.getByRole('button', { name: 'Start here', exact: true }),
-  ).toBeVisible();
+  await expect(sidebarResourceLink(page, 'Start here')).toBeVisible();
   await expect(
     sidebar.getByRole('button', { name: 'New Document' }),
   ).toBeVisible();

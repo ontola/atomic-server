@@ -15,9 +15,9 @@ import {
   notifications,
   useResource,
   useCanWrite,
+  useChildren,
   unknownSubject,
 } from '@tomic/react';
-import { useChildren } from '@tomic/react';
 // Evaluated here, ahead of the row's context menu, on purpose: the module cycle
 // routes > Dropdown > ResourceContextMenu only loads in an order that works
 // when this comes first ("Cannot access 'DIVIDER' before initialization").
@@ -47,23 +47,31 @@ interface ResourceSideBarProps {
 }
 
 /** Renders a Resource as a nav item for in the sidebar. */
-export const ResourceSideBar: React.FC<ResourceSideBarProps> = memo(
+export function ResourceSideBar(props: ResourceSideBarProps) {
+  const { subject, renderedHierarchy } = props;
+
+  if (renderedHierarchy.length === 0) {
+    throw new Error('renderedHierarchy should not be empty');
+  }
+
+  // Prevent infinite recursion: stop if we've already rendered this subject
+  // in the hierarchy, or if we're too deep.
+  const MAX_DEPTH = 10;
+
+  if (
+    !subject ||
+    subject === unknownSubject ||
+    renderedHierarchy.includes(subject) ||
+    renderedHierarchy.length > MAX_DEPTH
+  ) {
+    return null;
+  }
+
+  return <ResourceBranch {...props} />;
+}
+
+const ResourceBranch: React.FC<ResourceSideBarProps> = memo(
   ({ subject, renderedHierarchy, onClick }) => {
-    if (renderedHierarchy.length === 0) {
-      throw new Error('renderedHierarchy should not be empty');
-    }
-
-    // Prevent infinite recursion: stop if we've already rendered this subject
-    // in the hierarchy, or if we're too deep.
-    const MAX_DEPTH = 10;
-
-    if (
-      renderedHierarchy.includes(subject) ||
-      renderedHierarchy.length > MAX_DEPTH
-    ) {
-      return null;
-    }
-
     const resource = useResource(subject, { allowIncomplete: true });
     const canWrite = useCanWrite(resource);
     const active = useIsCurrentSubject(subject);
@@ -105,6 +113,8 @@ export const ResourceSideBar: React.FC<ResourceSideBarProps> = memo(
 
     const {
       setNodeRef,
+      setActivatorNodeRef,
+      isDragging,
       listeners,
       attributes,
       over,
@@ -153,37 +163,11 @@ export const ResourceSideBar: React.FC<ResourceSideBarProps> = memo(
     );
 
     const hasSubResources = subResources.length > 0;
+    // Hide descendants while dragging the folder and restore them on Escape.
+    const expanded = open && !isDragging;
 
     const toggleExpanded = useCallback(() => setOpen(prev => !prev), []);
 
-    const TitleComp = useMemo(
-      () => (
-        <SidebarItemTitle
-          subject={subject}
-          active={active}
-          onClick={onClick}
-          ref={setItemRef}
-          listeners={canWrite ? listeners : undefined}
-          attributes={canWrite ? attributes : undefined}
-          expandable={hasSubResources}
-          expanded={open}
-          onToggleExpand={hasSubResources ? toggleExpanded : undefined}
-        />
-      ),
-      [
-        subject,
-        active,
-        onClick,
-        listeners,
-        attributes,
-        canWrite,
-        setItemRef,
-        hasSubResources,
-        open,
-        toggleExpanded,
-      ],
-    );
-    const isDragging = draggingNode?.id === subject;
     const isHoveringOver = over?.data.current?.parent === subject;
     const hierarchyWithItself = useMemo(
       () => [...renderedHierarchy, subject],
@@ -191,20 +175,10 @@ export const ResourceSideBar: React.FC<ResourceSideBarProps> = memo(
     );
 
     useEffect(() => {
-      if (isDragging) {
-        setOpen(false);
-      }
-    }, [isDragging]);
-
-    useEffect(() => {
       if (ancestryWhenAncestor) {
         setOpen(true);
       }
     }, [ancestryWhenAncestor]);
-
-    if (!subject || subject === unknownSubject) {
-      return null;
-    }
 
     // App data, not content: reached from Notifications, never the tree.
     if (
@@ -245,16 +219,28 @@ export const ResourceSideBar: React.FC<ResourceSideBarProps> = memo(
     }
 
     return (
-      <Wrapper highlight={isHoveringOver}>
+      <Wrapper $highlight={isHoveringOver}>
         <Details
-          initialState={open}
-          open={open}
+          initialState={expanded}
+          open={expanded}
           disabled={!hasSubResources}
           onStateToggle={setOpen}
           data-test='resource-sidebar'
           showCaret={false}
           summaryClickable={false}
-          title={TitleComp}
+          title={
+            <SidebarItemTitle
+              subject={subject}
+              active={active}
+              onClick={onClick}
+              ref={setItemRef}
+              dragHandleRef={setActivatorNodeRef}
+              listeners={listeners}
+              attributes={canWrite ? attributes : undefined}
+              expanded={expanded}
+              onToggleExpand={hasSubResources ? toggleExpanded : undefined}
+            />
+          }
         >
           {hasSubResources && (
             <>
@@ -298,9 +284,9 @@ export const ResourceSideBar: React.FC<ResourceSideBarProps> = memo(
   },
 );
 
-const Wrapper = styled.div<{ highlight: boolean }>`
+const Wrapper = styled.div<{ $highlight: boolean }>`
   background-color: ${p =>
-    p.highlight ? transparentize(0.9, p.theme.colors.main) : 'none'};
+    p.$highlight ? transparentize(0.9, p.theme.colors.main) : 'transparent'};
 
   border-radius: ${({ theme }) => theme.radius};
   ${transition('background-color')}

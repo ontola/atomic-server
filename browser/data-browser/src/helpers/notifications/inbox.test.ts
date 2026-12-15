@@ -1,6 +1,10 @@
-import { describe, expect, it } from 'vitest';
-import type { Store } from '@tomic/react';
-import { dataBrowser, notifications, type Resource } from '@tomic/react';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  dataBrowser,
+  notifications,
+  type Resource,
+  type Store,
+} from '@tomic/react';
 import {
   commentOf,
   dedupeBySource,
@@ -33,6 +37,82 @@ const fake = (
       })[prop],
     getCreatedAt: () => undefined,
   }) as unknown as Resource;
+
+describe('opensComments', () => {
+  const reply = (source?: string) =>
+    groupNotifications([
+      fake('n', { about: 'target', kind: 'reply', source }),
+    ])[0];
+
+  it('distinguishes a reply on a chat log page from a reply in a chat', async () => {
+    const getResource = vi
+      .fn()
+      .mockResolvedValueOnce(fake('page', { about: 'target' }))
+      .mockResolvedValueOnce(fake('page', {}));
+    const store = { getResource } as unknown as Store;
+    const group = reply('page#a1b-1234abcd');
+    expect(await opensComments(store, group)).toBe(true);
+    expect(getResource).toHaveBeenCalledWith('page');
+    expect(await opensComments(store, group)).toBe(false);
+  });
+
+  it('opens comments for a mention in a comment, not in a chat', async () => {
+    const mention = groupNotifications([
+      fake('n', {
+        about: 'target',
+        kind: 'mention',
+        source: 'page#a1b-1234abcd',
+      }),
+    ])[0];
+    const getResource = vi
+      .fn()
+      .mockResolvedValueOnce(fake('page', { about: 'target' }))
+      .mockResolvedValueOnce(fake('page', {}));
+    const store = { getResource } as unknown as Store;
+    expect(await opensComments(store, mention)).toBe(true);
+    expect(getResource).toHaveBeenCalledWith('page');
+    expect(await opensComments(store, mention)).toBe(false);
+  });
+
+  it('opens the comments at an assigned comment, not for an assigned row', async () => {
+    const entry = 'page#a1b-1234abcd';
+    const [comment] = groupNotifications([
+      fake('n', { about: 'target', kind: 'assigned', source: entry }),
+    ]);
+    const [row] = groupNotifications([
+      fake('n', { about: 'row', kind: 'assigned' }),
+    ]);
+    const getResource = vi
+      .fn()
+      .mockResolvedValueOnce(fake('page', { about: 'target' }));
+    const store = { getResource } as unknown as Store;
+    expect(commentOf(comment.items[0])).toBe(entry);
+    expect(await opensComments(store, comment)).toBe(true);
+    expect(getResource).toHaveBeenCalledWith('page');
+    expect(commentOf(row.items[0])).toBeUndefined();
+    expect(await opensComments(store, row)).toBe(false);
+    expect(getResource).toHaveBeenCalledTimes(1);
+  });
+
+  it('recognizes a legacy reply only when it belongs to this thread', async () => {
+    const getResource = vi
+      .fn()
+      .mockResolvedValueOnce(fake('message', { about: 'target' }))
+      .mockResolvedValueOnce(fake('message', { about: 'elsewhere' }));
+    const store = { getResource } as unknown as Store;
+    expect(await opensComments(store, reply('message'))).toBe(true);
+    expect(getResource).toHaveBeenCalledWith('message');
+    expect(await opensComments(store, reply('message'))).toBe(false);
+  });
+
+  it('can open the target alone if the reply is unavailable', async () => {
+    const getResource = vi.fn().mockRejectedValue(new Error('Offline'));
+    const store = { getResource } as unknown as Store;
+    expect(await opensComments(store, reply())).toBe(false);
+    expect(getResource).not.toHaveBeenCalled();
+    expect(await opensComments(store, reply('message'))).toBe(false);
+  });
+});
 
 describe('dedupeBySource', () => {
   it('sorts newest first', () => {
@@ -89,34 +169,5 @@ describe('groupNotifications', () => {
       ['seen'],
       ['old'],
     ]);
-  });
-});
-
-describe('assigned comments', () => {
-  const page = 'did:ad:page1';
-  const entry = `${page}#19b0f3a8c00-0a1b2c3d`;
-  const store = {
-    getResource: async (subject: string) =>
-      ({
-        get: (prop: string) =>
-          subject === page && prop === dataBrowser.properties.about
-            ? 'did:ad:item'
-            : undefined,
-      }) as unknown as Resource,
-  } as unknown as Store;
-
-  it('opens the comments at the assigned comment', async () => {
-    const assigned = fake('n', { kind: 'assigned', source: entry });
-    expect(commentOf(assigned)).toBe(entry);
-    expect(await opensComments(store, assigned)).toBe(true);
-  });
-
-  it('opens an assigned resource itself', async () => {
-    const assigned = fake('n', {
-      kind: 'assigned',
-      source: 'did:ad:task#assigned-1',
-    });
-    expect(commentOf(assigned)).toBeUndefined();
-    expect(await opensComments(store, assigned)).toBe(false);
   });
 });

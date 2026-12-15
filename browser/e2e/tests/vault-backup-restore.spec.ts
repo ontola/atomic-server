@@ -28,6 +28,7 @@ import {
   FRONTEND_URL,
   editableTitle,
   newResource,
+  sidebarResourceLink,
   timestamp,
 } from './test-utils';
 
@@ -167,9 +168,7 @@ async function renameLocally(page: Page, title: string) {
   await editableTitle(page).type(title);
   await page.keyboard.press('Enter');
 
-  const sidebarEntry = page.getByRole('button', {
-    name: new RegExp(escapeForRegExp(title)),
-  });
+  const sidebarEntry = sidebarResourceLink(page, title);
   await expect(sidebarEntry).toBeVisible({ timeout: 15_000 });
 
   // Then reload and check again. The sidebar alone only proves the in-memory
@@ -201,9 +200,6 @@ async function renameLocally(page: Page, title: string) {
   await page.reload();
   await expect(sidebarEntry).toBeVisible({ timeout: 30_000 });
 }
-
-const escapeForRegExp = (value: string) =>
-  value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 const vaultPanel = (page: Page) => page.getByTestId('vault-panel');
 
@@ -370,15 +366,14 @@ test.describe('Cloud Vault backup and restore', () => {
       // The server still knows the original drive, so sign-in opens it.
       // Only Vault knows the canary created in unhosted mode above.
       await fresh.waitForURL(/\/app\/show\?subject=/, { timeout: 90_000 });
-      await expect(fresh.getByRole('button', { name: canary })).toBeHidden();
+      const restored = sidebarResourceLink(fresh, canary);
+      await expect(restored).toBeHidden();
       await openSync(fresh);
       await expect(fresh.getByTestId('vault-restore')).toBeEnabled({
         timeout: 30_000,
       });
       await fresh.getByTestId('vault-restore').click();
-      await expect(
-        fresh.getByRole('button', { name: canary }).first(),
-      ).toBeVisible({ timeout: 90_000 });
+      await expect(restored).toBeVisible({ timeout: 90_000 });
 
       // Edit history is NOT asserted here, deliberately. The format carries it
       // — `lib/src/vault/sync.rs::a_restore_keeps_edit_history` proves a

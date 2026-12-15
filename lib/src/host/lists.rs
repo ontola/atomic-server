@@ -10,8 +10,11 @@ use super::{
         emoji_of, first_class, name_of, picture_fields, resource_row, row_resource, with_icon,
         DriveCache, AI_CHAT,
     },
+    LocalWritePusher,
 };
-use crate::{errors::AtomicResult, urls, Db, Resource, Storelike, Subject};
+use crate::{
+    errors::AtomicResult, runtime::AtomicNode, urls, Db, Resource, Storelike, Subject, Value,
+};
 use serde_json::{json, Value as Json};
 use std::collections::HashMap;
 
@@ -426,6 +429,49 @@ fn drive_key(drive: &str) -> String {
     crate::identifiers::canonicalize_scheme(&Subject::from(drive).pure_id())
 }
 
+/// Take a drive off the lists that feed [Db::list_drives]. Only the list
+/// owners are edited. The drive itself need not even be present here.
+pub async fn forget_drive(
+    node: &AtomicNode,
+    pusher: &dyn LocalWritePusher,
+    subject: &str,
+) -> AtomicResult<()> {
+    let store = node.db();
+    let target = drive_key(subject);
+    let home = store.private_drive_subject()?;
+    if drive_key(&home) == target {
+        return Err("Your private drive cannot be removed".into());
+    }
+    if store
+        .get_active_drive()
+        .is_some_and(|d| drive_key(&d) == target)
+    {
+        return Err("Switch to another drive before removing this one".into());
+    }
+
+    // Older clients saved their list on the Agent. A device can have both
+    // lists, and may have opened a drive before its private drive arrived.
+    let agent = store.get_default_agent()?;
+    for owner in [Subject::from(home.as_str()), agent.subject] {
+        if !store.has_resource_locally(&owner.pure_id()) {
+            continue;
+        }
+        let mut resource = store.get_resource(&owner).await?;
+        let Ok(Value::ResourceArray(list)) = resource.get(urls::DRIVES) else {
+            continue;
+        };
+        let mut kept = list.clone();
+        kept.retain(|d| drive_key(&d.to_string()) != target);
+        if kept.len() == list.len() {
+            continue;
+        }
+        resource.set_unsafe(urls::DRIVES.into(), Value::ResourceArray(kept))?;
+        let response = node.save_locally(&mut resource).await?;
+        pusher.push(&response).await;
+    }
+    store.retain_opened_drives(|d| drive_key(d) != target)
+}
+
 /// The `limit` resources of `drive` this device opened last, newest first, as
 /// `[{subject, title, class_name, opened_at, emoji?}]`. Resources that are
 /// gone are left out.
@@ -817,7 +863,7 @@ pub fn warm_search(store: &Db) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::host::{rows::FAVORITES, test_support::Device};
+    use crate::host::{rows::FAVORITES, test_support::Device, NoPush};
     use crate::urls;
 
     fn find(rows: &[Json], subject: &str) -> Json {
@@ -829,6 +875,58 @@ mod tests {
 
     fn has(rows: &[Json], subject: &str) -> bool {
         rows.iter().any(|r| r["subject"] == subject)
+    }
+
+    #[tokio::test]
+    async fn forget_drive_removes_aliases_from_both_lists_and_history_but_keeps_data() {
+        let d = Device::new().await;
+        let removed = d.store.create_drive("Shared").await.unwrap();
+        let alias = crate::identifiers::scheme_alias(&removed).unwrap();
+        let kept = d.store.create_drive("Shared").await.unwrap();
+        // A legacy copy on the Agent as well as the private drive's list.
+        let owner = d.store.get_default_agent().unwrap().subject;
+        let mut agent = d.store.get_resource(&owner).await.unwrap();
+        agent
+            .push(urls::DRIVES, alias.clone().into(), true)
+            .unwrap();
+        d.store
+            .add_resource_opts(&agent, false, true, true)
+            .await
+            .unwrap();
+        d.store.set_active_drive(&alias).unwrap();
+        d.store.set_active_drive(&kept).unwrap();
+
+        forget_drive(&d.node, &NoPush, &format!("{alias}?hint=other"))
+            .await
+            .unwrap();
+        let listed = d.store.list_drives().await.unwrap();
+        assert!(listed
+            .iter()
+            .all(|d| drive_key(&d.subject) != drive_key(&removed)));
+        assert!(listed.iter().any(|d| d.subject == kept));
+        assert!(d.store.has_resource_locally(&removed));
+        assert!(d.node.outbox().has_pending(&d.drive));
+        assert!(d.node.outbox().has_pending(&owner.to_string()));
+        assert!(!d.node.outbox().has_pending(&removed));
+    }
+
+    #[tokio::test]
+    async fn forget_drive_protects_the_private_and_active_drives_and_handles_history_only() {
+        let d = Device::new().await;
+        let other = "did:ad:opened-only";
+        d.store.set_active_drive(other).unwrap();
+        assert!(forget_drive(&d.node, &NoPush, "atomic:opened-only")
+            .await
+            .is_err());
+        assert!(forget_drive(&d.node, &NoPush, &d.drive).await.is_err());
+        d.store.set_active_drive(&d.drive).unwrap();
+        let listed = || d.store.list_drives();
+        assert!(listed().await.unwrap().iter().any(|d| d.subject == other));
+        forget_drive(&d.node, &NoPush, "atomic:opened-only")
+            .await
+            .unwrap();
+        assert!(listed().await.unwrap().iter().all(|d| d.subject != other));
+        assert!(d.node.outbox().entries().unwrap().is_empty());
     }
 
     #[tokio::test]

@@ -26,6 +26,14 @@ abstract class AssistantApi {
   /// The agent's drives worth showing (see [visibleDrives]).
   Future<List<DriveInfo>> drives();
 
+  /// The personal drive, always kept in the list. Hosts without drive
+  /// management return null and the picker hides the removal action.
+  Future<String?> privateDriveSubject() async => null;
+
+  /// Forget a saved drive without deleting any of its contents.
+  Future<void> forgetDrive(String subject) =>
+      throw UnsupportedError('AssistantApi.forgetDrive');
+
   /// How many chats [chats] returns at most, and the size of the pages the
   /// full list is read in ([chatsPage]).
   static const chatsPageSize = 50;

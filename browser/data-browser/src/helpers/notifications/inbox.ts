@@ -50,41 +50,6 @@ export const getOrCreateInbox = (
     { isA: notifications.classes.inbox, name: 'Inbox' },
   );
 
-/**
- * Whether opening a Notification also opens the comments panel: a comment, or
- * a mention or an assignment (the server's `mention` and `assigned` kinds) of
- * a comment rather than a chat message. Their source is
- * `<ChatLog page>#<entry key>`; comment pages are `about` the commented
- * resource.
- */
-export async function opensComments(
-  store: Store,
-  notification: Resource,
-): Promise<boolean> {
-  const kind = notification.get(notifications.properties.notificationKind);
-
-  if (kind === 'comment') return true;
-  // A mention, or a comment assigned to you: the source is the entry.
-  if (kind !== 'mention' && kind !== 'assigned') return false;
-  const source = notification.get(
-    notifications.properties.notificationSource,
-  ) as string | undefined;
-  const page = source ? parseEntryId(source)?.page : undefined;
-
-  if (!page) return false;
-
-  return !!(await store.getResource(page)).get(dataBrowser.properties.about);
-}
-
-/** The chat log entry a Notification is about, for a mention or an assigned comment. */
-export function commentOf(notification: Resource): string | undefined {
-  const source = notification.get(notifications.properties.notificationSource);
-
-  return typeof source === 'string' && parseEntryId(source)
-    ? source
-    : undefined;
-}
-
 /** The Notifications recorded for a source, in this private drive. */
 export async function findNotificationsFor(
   store: Store,
@@ -305,4 +270,52 @@ export function groupNotifications(list: Resource[]): NotificationGroup[] {
   }
 
   return [...groups.values()];
+}
+
+/** Kinds that can be about a comment thread as well as a chat. */
+const IN_A_THREAD = new Set(['reply', 'mention', 'assigned']);
+
+/**
+ * Whether opening a Notification also opens the comments panel: a comment, or
+ * a reply, mention or assignment (the server's `mention` and `assigned` kinds)
+ * of a comment rather than a chat message. Both chat replies and comment
+ * replies are recorded as "reply". A mention's or assigned comment's source is
+ * `<ChatLog page>#<entry key>`; comment pages are `about` the commented
+ * resource, chat pages are not.
+ */
+export async function opensComments(store: Store, group: NotificationGroup) {
+  if (group.kind === 'comment') return true;
+  if (!group.kind || !IN_A_THREAD.has(group.kind)) return false;
+  const source = group.items[0].get(
+    notifications.properties.notificationSource,
+  );
+  if (!group.about || typeof source !== 'string') return false;
+
+  try {
+    // Older replies are individual resources. New ones live inside a chat log.
+    const message = await store.getResource(
+      parseEntryId(source)?.page ?? source,
+    );
+
+    return (
+      !message.error &&
+      message.get(dataBrowser.properties.about) === group.about
+    );
+  } catch {
+    // The target can still be opened when the original message is unavailable.
+    return false;
+  }
+}
+
+/**
+ * The chat log entry (`<page>#<key>`) a Notification is about: the message of
+ * a mention, or an assigned comment. Undefined for anything else, such as an
+ * assigned row.
+ */
+export function commentOf(notification: Resource): string | undefined {
+  const source = notification.get(notifications.properties.notificationSource);
+
+  return typeof source === 'string' && parseEntryId(source)
+    ? source
+    : undefined;
 }

@@ -47,6 +47,9 @@ import {
 import { useSettings } from '../helpers/AppSettings';
 import { usePrivateDrive } from '../hooks/usePrivateDrive';
 import { useQueryScopeHandler } from '../hooks/useQueryScope';
+import { useQueryTitle } from '@tomic/resource-ui/hooks/useQueryTitle';
+import { useStableSubjects } from '../hooks/useStableSubjects';
+import { queryUrl } from '@tomic/resource-ui/helpers/queryUrl';
 import { Column, Row } from '@tomic/ui/components/Row';
 import { ErrorBoundary } from '../views/ErrorPage';
 import { ErrorLook } from './ErrorLook';
@@ -395,7 +398,6 @@ function SearchOverlay({
     () => pendingSearchOverlayScope() ?? null,
   );
   const scope = scopeOverride ?? urlScope;
-  const scopeResource = useResource(scope || undefined);
   const routerNavigate = useNavigateWithTransition();
   const navigate = launcher ? launcher.open : routerNavigate;
   const close = launcher ? launcher.close : closeOverlay;
@@ -515,7 +517,7 @@ function SearchOverlay({
     store,
     drive,
     candidates,
-    useResources(candidates),
+    useResources(useStableSubjects(candidates)),
   );
   const listed = showRecent ? available.slice(0, 8) : available;
   const driveHits = new Set(driveResults);
@@ -723,7 +725,7 @@ function SearchOverlay({
 
       {scope && (
         <ScopeChip data-testid='search-scope'>
-          <span>Searching in {scopeResource.title}</span>
+          <SearchScope subject={scope} />
           <ScopeClear
             type='button'
             title='Search everywhere'
@@ -931,6 +933,13 @@ function SearchOverlay({
   );
 }
 
+function SearchScope({ subject }: { subject: string }) {
+  const resource = useResource(subject);
+  const queryTitle = useQueryTitle(resource);
+
+  return <span>Searching in {queryTitle ?? resource.title}</span>;
+}
+
 interface ResultCardProps {
   subject: string;
   /** Set when the result lives in another drive than the current one. */
@@ -991,13 +1000,15 @@ const ResultHintLine = styled.div`
   }
 `;
 
-function SearchResultHint({
-  subject,
-  query,
-}: {
-  subject: string;
-  query: string;
-}): JSX.Element | null {
+type HintProps = { subject: string; query: string };
+
+function SearchResultHint(props: HintProps) {
+  if (!props.query.trim() || queryUrl(props.subject)) return null;
+
+  return <MatchHint {...props} />;
+}
+
+function MatchHint({ subject, query }: HintProps): JSX.Element | null {
   const resource = useResource(subject) as Resource<
     DataBrowser.DocumentV2 | DataBrowser.Meeting
   >;

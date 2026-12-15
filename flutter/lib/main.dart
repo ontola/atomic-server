@@ -137,7 +137,15 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    BackgroundActivity.instance.hostPoller = AtomicClient.backgroundActivity;
+    BackgroundActivity.instance.hostPoller = () {
+      final state = AtomicClient.backgroundActivity();
+      // The app schedules its first sync before the native task starts.
+      // Cover that window without counting the same task twice.
+      if (_backgroundSyncRunning && (state.byKind['sync'] ?? 0) == 0) {
+        return state.plus(const {'sync': 1});
+      }
+      return state;
+    };
     // Messages other people send arrive over the sync session at any time,
     // with no screen change to read them on: the conversations list and an
     // open conversation read the store again every so often (and when a
@@ -190,6 +198,7 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    BackgroundActivity.instance.hostPoller = null;
     _storeTick?.cancel();
     _storeChanges.stop();
     _syncRetry?.cancel();
@@ -393,6 +402,7 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
   void _startBackgroundSync() {
     if (_backgroundSyncRunning) return;
     _backgroundSyncRunning = true;
+    BackgroundActivity.instance.poll();
     _syncRetry?.cancel();
     Future(() async {
       try {
@@ -414,6 +424,7 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
         if (mounted) _syncFailed('Sync: $e');
       } finally {
         _backgroundSyncRunning = false;
+        BackgroundActivity.instance.poll();
       }
     });
   }
