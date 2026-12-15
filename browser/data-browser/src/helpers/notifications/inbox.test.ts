@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
+import type { Store } from '@tomic/react';
 import { dataBrowser, notifications, type Resource } from '@tomic/react';
-import { dedupeBySource, groupNotifications, isUnread } from './inbox';
+import {
+  commentOf,
+  dedupeBySource,
+  groupNotifications,
+  isUnread,
+  opensComments,
+} from './inbox';
 
 const fake = (
   subject: string,
@@ -82,5 +89,34 @@ describe('groupNotifications', () => {
       ['seen'],
       ['old'],
     ]);
+  });
+});
+
+describe('assigned comments', () => {
+  const page = 'did:ad:page1';
+  const entry = `${page}#19b0f3a8c00-0a1b2c3d`;
+  const store = {
+    getResource: async (subject: string) =>
+      ({
+        get: (prop: string) =>
+          subject === page && prop === dataBrowser.properties.about
+            ? 'did:ad:item'
+            : undefined,
+      }) as unknown as Resource,
+  } as unknown as Store;
+
+  it('opens the comments at the assigned comment', async () => {
+    const assigned = fake('n', { kind: 'assigned', source: entry });
+    expect(commentOf(assigned)).toBe(entry);
+    expect(await opensComments(store, assigned)).toBe(true);
+  });
+
+  it('opens an assigned resource itself', async () => {
+    const assigned = fake('n', {
+      kind: 'assigned',
+      source: 'did:ad:task#assigned-1',
+    });
+    expect(commentOf(assigned)).toBeUndefined();
+    expect(await opensComments(store, assigned)).toBe(false);
   });
 });

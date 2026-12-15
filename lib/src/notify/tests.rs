@@ -1150,3 +1150,115 @@ async fn a_logged_drive_that_gets_shared_does_not_replay_its_past() {
     let drive = w.store.get_resource(&Subject::from(private)).await.unwrap();
     assert!(subjects(&drive, INBOX).is_empty(), "no Inbox for Dirk");
 }
+
+/// What the app does when someone assigns a comment: a task resource, a child
+/// of the comment's page, `about` the entry (`<page>#<key>`) and holding the
+/// assignees; then the entry points at it (`task`), text unchanged.
+async fn assign_comment(
+    w: &World,
+    agent: &Agent,
+    page: &Subject,
+    doc: &crate::loro::AtomicLoroDoc,
+    key: &str,
+    assignees: &[&Agent],
+) -> String {
+    let mut builder = CommitBuilder::new("placeholder".into());
+    builder.set(
+        urls::PARENT.into(),
+        Value::AtomicUrl(page.to_string().into()),
+    );
+    builder.set(
+        urls::ABOUT.into(),
+        Value::AtomicUrl(format!("{page}#{key}").into()),
+    );
+    builder.set(ASSIGNEES.into(), agents(assignees));
+    let commit = Commit::create_did(builder, agent, &w.store).await.unwrap();
+    let task = commit.subject.to_string();
+    let opts = crate::commit::CommitOpts {
+        validate_signature: true,
+        update_index: true,
+        ..crate::commit::CommitOpts::no_validations_no_index()
+    };
+    w.store.apply_commit(commit, &opts).await.unwrap();
+
+    let resource = w.store.get_resource(page).await.unwrap();
+    let vv = doc.oplog_vv();
+    let old = doc.get_entry(key).unwrap();
+    let mut entry = crate::chat_log::Entry::new(
+        crate::chat_log::entry_author(&old).unwrap(),
+        crate::chat_log::entry_text(&old).unwrap(),
+        crate::chat_log::entry_created_at(&old).unwrap(),
+    );
+    entry.extra.insert("task".into(), task.as_str().into());
+    doc.put_entry(key, &entry).unwrap();
+    doc.commit();
+    let mut builder = CommitBuilder::new(page.clone());
+    builder.set_loro_update(doc.export_updates_since(&vv));
+    let commit = builder.sign(agent, &w.store, &resource).await.unwrap();
+    w.store.apply_commit(commit, &opts).await.unwrap();
+    task
+}
+
+#[tokio::test]
+async fn an_assigned_comment_tells_the_assignee_about_the_comment() {
+    let w = World::new().await;
+    let carol = person(&w.store, "Carol").await;
+    let team = team(&w, &[&w.anna, &w.bert, &carol]).await;
+    let item = create_as(&w.store, &w.bert, TASK, Some(&team), "Budget", vec![]).await;
+    let n = w.notifier();
+    assert!(n.tick(crate::utils::now()).await.unwrap().is_empty());
+
+    let (page, page_doc) = comment_page(&w, &w.bert, &team, &item).await;
+    let message = format!("{} check the numbers", mention(&w.anna, "Anna"));
+    put_comment(&w, &w.bert, &page, &page_doc, "k1", &message).await;
+    let d = n.tick(crate::utils::now()).await.unwrap();
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0].kind, "mention");
+
+    // Bert assigns the comment to Anna: told as an assignment, about the
+    // comment, and not mentioned a second time by the entry's new link.
+    assign_comment(&w, &w.bert, &page, &page_doc, "k1", &[&w.anna]).await;
+    let d = n.tick(later()).await.unwrap();
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0].agent, w.anna.subject.to_string());
+    assert_eq!(d[0].kind, "assigned");
+    assert_eq!(pure(&d[0].about), pure(&item), "opens the commented item");
+    assert_eq!(d[0].title, "Assigned to you: comment on Budget");
+    assert_eq!(d[0].body, "Bert: @Anna check the numbers");
+    let assigned: Vec<Resource> = w
+        .inbox_items()
+        .await
+        .into_iter()
+        .filter(|r| text(r, NOTIFICATION_KIND).as_deref() == Some("assigned"))
+        .collect();
+    assert_eq!(assigned.len(), 1);
+    let source = text(&assigned[0], NOTIFICATION_SOURCE).unwrap();
+    assert!(source.ends_with("#k1"), "{source}");
+    assert_eq!(pure(&source), pure(&page.to_string()));
+}
+
+#[tokio::test]
+async fn taking_a_comment_yourself_is_quiet() {
+    let w = World::new().await;
+    let team = team(&w, &[&w.anna, &w.bert]).await;
+    let n = w.notifier();
+    n.tick(crate::utils::now()).await.unwrap();
+    let (page, page_doc) = comment_page(&w, &w.bert, &team, &team).await;
+    put_comment(&w, &w.bert, &page, &page_doc, "k1", "Who takes this?").await;
+    assert!(n.tick(later()).await.unwrap().is_empty());
+
+    // Anna takes it herself: nobody is told. Then Bert adds himself too.
+    let task = assign_comment(&w, &w.anna, &page, &page_doc, "k1", &[&w.anna]).await;
+    assert!(n.tick(later()).await.unwrap().is_empty());
+    edit_as(
+        &w.store,
+        &w.anna,
+        &task,
+        ASSIGNEES,
+        agents(&[&w.anna, &w.bert]),
+    )
+    .await;
+    // Bert has no Inbox in this world; Anna, who did it, hears nothing.
+    assert!(n.tick(later()).await.unwrap().is_empty());
+    assert!(w.inbox_items().await.is_empty());
+}

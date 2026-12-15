@@ -12,12 +12,14 @@ import {
   isUnread,
   markRead,
   occurredAt,
+  commentOf,
   opensComments,
   type NotificationGroup,
 } from '../../helpers/notifications/inbox';
 import { actorName } from '../../helpers/notifications/actorName';
 import { formatTimeAgo } from '@tomic/resource-ui/helpers/formatTimeAgo';
 import { constructOpenURL } from '../../helpers/navigation';
+import { focusComment } from '../../helpers/commentFocus';
 import { useNavigateWithTransition } from '../../hooks/useNavigateWithTransition';
 import { useRightPanel } from '../RightPanel/RightPanelContext';
 import { AgentAvatar } from '../Presence/AgentAvatar';
@@ -45,7 +47,9 @@ export function NotificationList(): React.JSX.Element {
     navigate(constructOpenURL(group.about));
 
     void opensComments(store, group.items[0]).then(comments => {
-      if (comments) setPanelOpen('comments', true);
+      if (!comments) return;
+      focusComment(commentOf(group.items[0]));
+      setPanelOpen('comments', true);
     });
   };
 
@@ -162,7 +166,11 @@ function Headline({ group }: { group: NotificationGroup }): React.JSX.Element {
         <>{`${who}: ${count} replies to you in ${on}`}</>
       );
     case 'assigned':
-      return <>{`${who} assigned ${on} to you`}</>;
+      return commentOf(group.items[0]) ? (
+        <>{`${who} assigned you a comment on ${on}`}</>
+      ) : (
+        <>{`${who} assigned ${on} to you`}</>
+      );
     case 'mention':
       return count === 1 ? (
         <>{`${who} mentioned you in ${on}`}</>

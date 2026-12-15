@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Comments and chat messages can be assigned: a message's new "More actions" menu has Assign… and Assign to me, the assigned message shows its assignees and a done checkbox, and it is in the assignee's My tasks, where it opens the comments at that message. A comment is an entry of its chat log, so assigning one makes a small task resource (`about` the entry, a child of its page) that holds `task/v1/assignees` and `completed-at`. The server's `assigned` notification for it is about the commented item, names the comment ("Assigned to you: comment on ...", Dutch "Aan jou toegewezen: opmerking bij ...", with the message as text) and opens the comments panel at it.
 - Cloud Vault: when another tab signs in as a different account while a backup pass is pulling, the pass stops quietly instead of warning "pull failed".
 - Local database reads no longer report an unresponsive worker while earlier queued writes are still completing; stalled reads retain their ten-second watchdog.
 - New Article preserves failed drafts, creates valid children of identifier-based parents, and uses the corrected slug when an HTTP-parent draft is renamed before retry.

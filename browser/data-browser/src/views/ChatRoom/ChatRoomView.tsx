@@ -18,6 +18,7 @@ import {
   useString,
   useSubject,
   useTypingPresence,
+  unknownSubject,
 } from '@tomic/react';
 import { memo, useRef, useState, useEffect, useLayoutEffect } from 'react';
 import {
@@ -74,6 +75,9 @@ import {
   ChatMentionPicker,
   type ChatMentionPickerHandle,
 } from './ChatMentionPicker';
+import { CommentTaskLine, CommentTaskMenu } from './CommentTask';
+import { taskOfEntry } from '../../helpers/tasks/commentTask';
+import { focusComment, useIsFocusedComment } from '../../helpers/commentFocus';
 import {
   useSealedMessage,
   type SealedState,
@@ -497,6 +501,12 @@ interface MessageViewProps {
   onDelete?: () => void;
   onReply: () => void;
   onCopyUrl: () => void;
+  /** The "more" menu (Assign…, Assign to me). */
+  menu?: React.ReactNode;
+  /** The resource that holds the message's assignees, once assigned. */
+  task?: string;
+  /** Just opened from elsewhere (My tasks, a notification): scroll to it. */
+  focused?: boolean;
 }
 
 /** The look of one message: avatar, author and time, actions and the text. */
@@ -513,14 +523,34 @@ function MessageView({
   onDelete,
   onReply,
   onCopyUrl,
+  menu,
+  task,
+  focused,
 }: MessageViewProps) {
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!focused) return;
+
+    ref.current?.scrollIntoView({ block: 'center' });
+    // Highlighted once; the next open of the same comment scrolls again.
+    const timeout = setTimeout(() => focusComment(undefined), 3000);
+
+    return () => clearTimeout(timeout);
+  }, [focused]);
+
   function handleCopyText() {
     navigator.clipboard.writeText(text || '');
     toast.success('Copied message text to clipboard');
   }
 
   return (
-    <MessageComponent about={about} data-entry-key={entryKey}>
+    <MessageComponent
+      ref={ref}
+      about={about}
+      data-entry-key={entryKey}
+      data-focused={focused || undefined}
+    >
       {createdBy ? (
         <PresenceAvatarMenu
           agentSubject={createdBy}
@@ -555,6 +585,7 @@ function MessageView({
             <IconButton onClick={handleCopyText} title='Copy message text'>
               <FaCopy />
             </IconButton>
+            {menu}
           </MessageActions>
         </MessageDetails>
         {/* markExternalLinks routes links through AtomicLink: subject links
@@ -566,6 +597,7 @@ function MessageView({
             markExternalLinks
           />
         )}
+        {task && <CommentTaskLine task={task} />}
       </MessageBody>
     </MessageComponent>
   );
@@ -615,6 +647,11 @@ function ResourceMessage({ subject, setReplyTo }: MessageProps) {
       onEdit={canWrite ? () => navigate(editURL(subject)) : undefined}
       onReply={() => setReplyTo(subject)}
       onCopyUrl={handleCopyUrl}
+      // An old Message is a resource: it holds its own assignees.
+      task={subject}
+      menu={
+        <CommentTaskMenu target={subject} task={subject} canAssign={canWrite} />
+      }
     />
   );
 }
@@ -629,8 +666,11 @@ function LogMessage({
 }) {
   const store = useStore();
   const [agent] = useCurrentAgent();
-  const { entry, key } = useChatLogEntry(id);
+  const { entry, key, page } = useChatLogEntry(id);
   const [editingText, setEditingText] = useState<string>();
+  // Assigning someone else's message changes its entry: a writer's right.
+  const canAssign = useCanWrite(useResource(page ?? unknownSubject));
+  const focused = useIsFocusedComment(id);
 
   if (!entry || !key) {
     return <MessageComponent about={id} />;
@@ -707,6 +747,15 @@ function LogMessage({
       onDelete={isMine ? handleDelete : undefined}
       onReply={() => setReplyTo(id)}
       onCopyUrl={handleCopyUrl}
+      task={taskOfEntry(entry)}
+      focused={focused}
+      menu={
+        <CommentTaskMenu
+          target={id}
+          task={taskOfEntry(entry)}
+          canAssign={canAssign}
+        />
+      }
     />
   );
 }
@@ -1035,6 +1084,10 @@ const MessageComponent = styled.div`
 
   &:hover ${MessageActions}, &:focus-within ${MessageActions} {
     opacity: 1;
+  }
+
+  &[data-focused] ${MessageBody} {
+    background: ${p => p.theme.colors.mainSelectedBg};
   }
 `;
 

@@ -45,15 +45,34 @@ project-management module.
   the viewer when the query is compiled (`splitFilters`), so a view is per
   viewer. The task templates ship an "Assigned to me" table view next to
   Board; existing tables are untouched.
+- **Comments** (2026-12-15): a chat log entry (`page#key`) is not a
+  resource and is not indexed, so it cannot hold assignees itself. Assigning
+  one (the message's More menu: Assign…, Assign to me) makes a classless
+  task resource, a child of the page, `about` the entry id, holding
+  `task/v1/assignees` (and later `completed-at`); the entry points back with
+  its `task` field (`assignEntry`, `helpers/tasks/commentTask.ts`). The
+  picker, Mark done, My tasks and the `assigned` notification are #2870's,
+  unchanged; My tasks shows the entry's text and opens the comments at it,
+  and the notifier names the comment (`about` the commented item,
+  `notificationSource` the entry id, the message as body), so it opens like
+  a mention. Old Message resources in a thread get the same menu on
+  themselves. Chosen over task fields inside the entry, which would need an
+  entry index for My tasks and entry-aware versions of the picker, Mark
+  done, the task rows and the notifier.
 - **New task** (Cmd+K, More menu): the drive's table whose class has
   `task/v1/status` (preferring one with Assignees), else a new "Project
   tasks" table; adds the Assignees column when the class is writable.
 
 ## Known limits
 
-- Chat messages and comments written since the chat log are entries of a
-  ChatLog page (`page#key`), not resources, so they cannot carry assignees;
-  only Message resources (older messages) and every other resource can.
+- A comment's task can drift from the comment: the entry's `task` link is
+  written with the whole entry, so an edit by its author that races the
+  first assignment can drop the link (the task, and My tasks, keep working;
+  the comment no longer shows its assignees). Deleting the comment leaves its
+  task.
+- Only a writer of the chat log page can assign a comment (the server lets
+  others change only their own entries), as `canAssign` needs write rights
+  for any resource.
 - "me" resolves to the viewer's subject as spelled by their agent; a row that
   names them in the other scheme spelling (`atomic:` / `did:ad:`) is not
   matched by the table filter (My tasks queries both).

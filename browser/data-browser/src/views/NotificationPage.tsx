@@ -17,7 +17,12 @@ import { Button } from '@tomic/ui/components/Button';
 import { Row } from '@tomic/ui/components/Row';
 import { formatTimeAgo } from '@tomic/resource-ui/helpers/formatTimeAgo';
 import { actorName } from '../helpers/notifications/actorName';
-import { markRead, opensComments } from '../helpers/notifications/inbox';
+import {
+  commentOf,
+  markRead,
+  opensComments,
+} from '../helpers/notifications/inbox';
+import { focusComment } from '../helpers/commentFocus';
 import { paths } from '../routes/paths';
 import { constructOpenURL } from '../helpers/navigation';
 import { useNavigateWithTransition } from '../hooks/useNavigateWithTransition';
@@ -56,13 +61,19 @@ export function NotificationPage({
     else if (kind === 'reply') headline = `${who} replied to you in ${target}`;
     else if (kind === 'chat') headline = `${who} in ${target}`;
     else if (kind === 'mention') headline = `${who} mentioned you in ${target}`;
+    else if (kind === 'assigned' && commentOf(resource)) {
+      headline = `${who} assigned you a comment on ${target}`;
+    } else if (kind === 'assigned')
+      headline = `${who} assigned ${target} to you`;
   }
 
   const open = () => {
     if (!about) return;
     navigate(constructOpenURL(about));
     void opensComments(store, resource).then(comments => {
-      if (comments) setPanelOpen('comments', true);
+      if (!comments) return;
+      focusComment(commentOf(resource));
+      setPanelOpen('comments', true);
     });
   };
 

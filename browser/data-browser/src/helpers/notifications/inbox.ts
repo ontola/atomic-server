@@ -52,9 +52,10 @@ export const getOrCreateInbox = (
 
 /**
  * Whether opening a Notification also opens the comments panel: a comment, or
- * a mention (the server's `mention` kind) in a comment rather than a chat. A
- * mention's source is `<ChatLog page>#<entry key>`; comment pages are `about`
- * the commented resource.
+ * a mention or an assignment (the server's `mention` and `assigned` kinds) of
+ * a comment rather than a chat message. Their source is
+ * `<ChatLog page>#<entry key>`; comment pages are `about` the commented
+ * resource.
  */
 export async function opensComments(
   store: Store,
@@ -63,7 +64,8 @@ export async function opensComments(
   const kind = notification.get(notifications.properties.notificationKind);
 
   if (kind === 'comment') return true;
-  if (kind !== 'mention') return false;
+  // A mention, or a comment assigned to you: the source is the entry.
+  if (kind !== 'mention' && kind !== 'assigned') return false;
   const source = notification.get(
     notifications.properties.notificationSource,
   ) as string | undefined;
@@ -72,6 +74,15 @@ export async function opensComments(
   if (!page) return false;
 
   return !!(await store.getResource(page)).get(dataBrowser.properties.about);
+}
+
+/** The chat log entry a Notification is about, for a mention or an assigned comment. */
+export function commentOf(notification: Resource): string | undefined {
+  const source = notification.get(notifications.properties.notificationSource);
+
+  return typeof source === 'string' && parseEntryId(source)
+    ? source
+    : undefined;
 }
 
 /** The Notifications recorded for a source, in this private drive. */

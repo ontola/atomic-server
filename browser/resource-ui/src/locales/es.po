@@ -8028,6 +8028,7 @@ msgstr "<0/> Copiar enlace"
 #: ../data-browser/src/chunks/FormBuilder/ConditionsEditor.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
+#: ../data-browser/src/views/ChatRoom/CommentTask.tsx
 #: ../data-browser/src/views/Installation/InstallationPage.tsx
 msgid "Done"
 msgstr "Hecho"
@@ -14381,7 +14382,9 @@ msgid "Loading tasks"
 msgstr "Cargando tareas"
 
 #. 0: who; 1: on
+#. 0: who; 1: target
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
+#: ../data-browser/src/views/NotificationPage.tsx
 msgid "{0} assigned {1} to you"
 msgstr "{0} te asignó {1}"
 
@@ -14598,6 +14601,7 @@ msgstr "{0} te mencionó en {1}"
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 msgid "{0}: {1} mentions of you in {2}"
 msgstr "{0}: {1} menciones tuyas en {2}"
+
 #. 0: email
 #: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 msgid "Signed in as {0}"
@@ -14617,6 +14621,7 @@ msgid "Something here lives on a server on your own computer or home network. To
 msgstr "Algo de aquí está en un servidor de tu propio ordenador o de tu red doméstica. Para mostrarlo, tu navegador preguntará si este sitio puede acceder a otras aplicaciones y servicios de este dispositivo. Solo se contactará con {0}; no se explora nada más de tu red."
 
 #: ../data-browser/src/actions/resourceActions.tsx
+#: ../data-browser/src/views/ChatRoom/CommentTask.tsx
 msgid "Assign…"
 msgstr "Asignar…"
 
@@ -14625,6 +14630,7 @@ msgid "Make someone responsible for this. It shows up in their My tasks."
 msgstr "Haz a alguien responsable de esto. Aparece en sus Mis tareas."
 
 #: ../data-browser/src/actions/resourceActions.tsx
+#: ../data-browser/src/views/ChatRoom/CommentTask.tsx
 msgid "Assign to me"
 msgstr "Asignarme"
 
@@ -14633,6 +14639,7 @@ msgid "Add yourself to the assignees. It shows up in My tasks."
 msgstr "Añádete a las personas asignadas. Aparece en Mis tareas."
 
 #: ../data-browser/src/actions/resourceActions.tsx
+#: ../data-browser/src/views/ChatRoom/CommentTask.tsx
 msgid "Mark done"
 msgstr "Marcar como hecho"
 
@@ -14687,6 +14694,7 @@ msgstr "No tienes nada asignado. Asígnate una fila, un documento o un mensaje (
 #: src/components/forms/ValueForm/AssignMeButton.tsx
 msgid "<0/> Assign me"
 msgstr "<0/> Asignarme"
+
 #. 0: latestDate
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
 msgid ", latest {0}"
@@ -14713,3 +14721,23 @@ msgstr "Revisar o cambiar de identidad"
 #: ../data-browser/src/helpers/syncProblem.ts
 msgid "Your changes stay on this device under the identity that signed them. Ask the drive owner to grant that identity write access, then try again."
 msgstr "Tus cambios se quedan en este dispositivo con la identidad que los firmó. Pide al propietario del drive que dé acceso de escritura a esa identidad y vuelve a intentarlo."
+
+#. 0: who; 1: on
+#. 0: who; 1: target
+#: ../data-browser/src/components/Notifications/NotificationList.tsx
+#: ../data-browser/src/views/NotificationPage.tsx
+msgid "{0} assigned you a comment on {1}"
+msgstr "{0} te asignó un comentario en {1}"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Comment"
+msgstr "Comentario"
+
+#: ../data-browser/src/views/ChatRoom/CommentTask.tsx
+msgid "Done. Press to reopen."
+msgstr "Hecho. Pulsa para reabrir."
+
+#: ../data-browser/src/views/ChatRoom/CommentTask.tsx
+msgid "Assigned to"
+msgstr "Asignado a"

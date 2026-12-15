@@ -4,6 +4,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Comments and chat messages can be assigned: a message's "More actions" menu has Assign… and Assign to me (the same picker as any resource), the message then shows its assignees and a done checkbox, and My tasks lists it and opens the comments at it. `assignEntry` makes the comment's task resource; an assignment notification of a comment reads "... assigned you a comment on ...".
 - Cloud Vault: when another tab signs in as a different account while a backup pass is pulling, the pass stops quietly instead of warning "pull failed".
 - Local database reads no longer report an unresponsive worker while earlier queued writes are still completing; stalled reads retain their ten-second watchdog.
 - New Article preserves failed drafts and retries renamed HTTP children at the corrected subject.
