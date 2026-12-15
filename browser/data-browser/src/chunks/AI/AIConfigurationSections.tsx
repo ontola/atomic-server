@@ -3,8 +3,7 @@ import { Column } from '@tomic/ui/components/Row';
 import { AgentConfigTab, useAIAgentConfig } from './AgentConfig';
 import { SkillsConfigTab } from './SkillsConfigTab';
 import { MCPConfigTab } from './MCPConfigTab';
-import { LetAgentsUseAtomic } from './LetAgentsUseAtomic';
-import { isRunningInTauri } from '../../helpers/tauri';
+import { ConnectAgentsButton } from '../../components/ConnectAgents/ConnectAgentsDialog';
 
 export default function AIConfigurationSections() {
   const { agents, defaultAgentId, setDefaultAgentId } = useAIAgentConfig();
@@ -37,14 +36,21 @@ export default function AIConfigurationSections() {
       >
         <MCPConfigTab />
       </SettingsSection>
-      {isRunningInTauri() && (
-        <SettingsSection
-          label='Let other agents use Atomic'
-          childSearchKeywords='mcp codex claude code cursor agent endpoint local'
-        >
-          <LetAgentsUseAtomic />
-        </SettingsSection>
-      )}
+      <SettingsSection
+        label='Connect other agents'
+        childSearchKeywords='mcp codex claude chatgpt cursor gemini agent connector endpoint'
+      >
+        <Column>
+          <p>
+            Let Claude, ChatGPT, Claude Code, Codex and other agents read and
+            edit your drives. You approve each one and can revoke it under
+            Connected apps.
+          </p>
+          <div>
+            <ConnectAgentsButton />
+          </div>
+        </Column>
+      </SettingsSection>
     </Column>
   );
 }

@@ -11,6 +11,7 @@ import { styled } from 'styled-components';
 import { Button } from '@tomic/ui/components/Button';
 import { Card } from '@tomic/ui/components/Card';
 import { ErrorLook } from '@tomic/resource-ui/components/ErrorLook';
+import { ConnectAgentsButton } from './ConnectAgents/ConnectAgentsDialog';
 import {
   forgetConnectedApp,
   listConnectedApps,
@@ -37,28 +38,31 @@ export function ConnectedAppsCard({ home }: { home: string }) {
     return null;
   }
 
-  if (apps.length === 0) {
-    return (
-      <Muted data-test='connected-apps-empty'>
-        No apps yet. An AI assistant connected through the Atomic MCP server
-        shows up here.
-      </Muted>
-    );
-  }
-
   return (
-    <Card data-test='connected-apps'>
-      <List>
-        {apps.map(subject => (
-          <ConnectedApp
-            key={subject}
-            subject={subject}
-            home={home}
-            onRevoked={refresh}
-          />
-        ))}
-      </List>
-    </Card>
+    <List>
+      {apps.length === 0 ? (
+        <Muted data-test='connected-apps-empty'>
+          No apps yet. An AI assistant connected through the Atomic MCP server
+          shows up here.
+        </Muted>
+      ) : (
+        <Card data-test='connected-apps'>
+          <List>
+            {apps.map(subject => (
+              <ConnectedApp
+                key={subject}
+                subject={subject}
+                home={home}
+                onRevoked={refresh}
+              />
+            ))}
+          </List>
+        </Card>
+      )}
+      <div>
+        <ConnectAgentsButton subtle onClosed={refresh} />
+      </div>
+    </List>
   );
 }
 

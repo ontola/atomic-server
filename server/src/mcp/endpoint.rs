@@ -50,6 +50,9 @@ pub async fn mcp(
         Err(e) => return unauthorized(&origin, &e),
     };
 
+    // The app's "Check it works" step waits for this.
+    super::activity::record_first_use(&appstate, &grant).await;
+
     let message: Value = match serde_json::from_slice(&body) {
         Ok(v) => v,
         Err(_) => return rpc_error(&Value::Null, -32700, "Parse error"),
