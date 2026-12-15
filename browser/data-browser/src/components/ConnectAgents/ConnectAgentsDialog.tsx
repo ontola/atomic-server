@@ -27,6 +27,7 @@ import { HostingHint } from '../HostingHint';
 import { useSettings } from '../../helpers/AppSettings';
 import { getLocalServerOrigin, isRunningInTauri } from '../../helpers/tauri';
 import { usePrivateDrive } from '../../hooks/usePrivateDrive';
+import { useAdvertisedMcpUrl } from '../../hooks/useAdvertisedMcpUrl';
 import {
   AGENT_CLIENTS,
   CONNECT_AGENTS_GUIDE,
@@ -61,14 +62,24 @@ function useMcpTarget(): {
 } {
   const store = useStore();
   const { drive } = useSettings();
+  const hosted = !!drive && !store.isUnhostedDrive(drive);
+  // A server a gateway serves under one address for everyone (a hosting
+  // provider's) says so on `/server`; that address is the one to give out.
+  const advertised = useAdvertisedMcpUrl(
+    hosted && !isRunningInTauri() ? store.getServerUrl() : undefined,
+  );
 
   if (isRunningInTauri()) {
     return { url: mcpUrl(getLocalServerOrigin()), local: true };
   }
 
   // A drive no server hosts lives in the browser: no agent can reach it.
-  if (!drive || store.isUnhostedDrive(drive)) {
+  if (!hosted) {
     return { local: false };
+  }
+
+  if (advertised) {
+    return { url: advertised, local: false };
   }
 
   const server = store.getServerUrl();

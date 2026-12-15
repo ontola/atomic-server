@@ -153,6 +153,8 @@ impl AppState {
                 .filter(|d| !d.is_empty())
                 .map(str::to_string),
             host_mode: config.host_mode.clone(),
+            mcp_url: crate::config::mcp_public_origin(&config.opts)
+                .map(|origin| crate::mcp::oauth::resource_url(&origin)),
         };
 
         // Register all built-in endpoints

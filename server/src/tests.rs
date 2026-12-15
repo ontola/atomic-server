@@ -2796,3 +2796,259 @@ async fn other_nodes_do_not_publish_the_syncables_vocabulary() {
         }
     }
 }
+
+/// A gateway serves this node's `/mcp` under its own name
+/// (`--mcp-public-origin`), as one hosting provider's address for every
+/// customer. Through it the whole OAuth flow names the gateway (issuer,
+/// resource, the `server` the consent page signs for, `iss` on the code), and
+/// the token works on `/mcp` there. `/server` advertises the address.
+#[actix_rt::test]
+async fn mcp_through_a_gateway_origin() {
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    use clap::Parser;
+
+    let unique_string = atomic_lib::utils::random_string(10);
+    let opts = Opts::parse_from([
+        "atomic-server",
+        "--initialize",
+        "--data-dir",
+        &format!("./.temp/{}/db", unique_string),
+        "--config-dir",
+        &format!("./.temp/{}/config", unique_string),
+        "--domain",
+        "node1.test",
+        "--app-url",
+        "https://app.gateway.test",
+        "--mcp-public-origin",
+        "https://gateway.test",
+    ]);
+    let mut config = config::build_config(opts).expect("failed init config");
+    config.search_index_path = format!("./.temp/{}/search_index", unique_string).into();
+    let appstate = crate::appstate::AppState::init(config.clone())
+        .await
+        .expect("failed init appstate");
+    let app = test::init_service(
+        App::new()
+            .app_data(Data::new(appstate.clone()))
+            .configure(crate::routes::config_routes),
+    )
+    .await;
+    let gateway = |req: TestRequest| {
+        req.insert_header(("X-Forwarded-Host", "gateway.test"))
+            .insert_header(("X-Forwarded-Proto", "https"))
+    };
+    let json_of = |body: &str| -> serde_json::Value {
+        serde_json::from_str(body).unwrap_or_else(|e| panic!("{e}: {body}"))
+    };
+
+    // The node says where MCP clients should go.
+    let resp = test::call_service(
+        &app,
+        build_request_authenticated("/server", &appstate).to_request(),
+    )
+    .await;
+    let body = get_body(resp);
+    assert_eq!(
+        json_of(&body)[urls::SERVER_MCP_URL].as_str(),
+        Some("https://gateway.test/mcp"),
+        "{body}"
+    );
+
+    // Metadata names the gateway, not the node.
+    let resp = test::call_service(
+        &app,
+        gateway(TestRequest::with_uri(
+            "/.well-known/oauth-protected-resource",
+        ))
+        .to_request(),
+    )
+    .await;
+    let meta = json_of(&get_body(resp));
+    assert_eq!(meta["resource"], "https://gateway.test/mcp");
+    assert_eq!(meta["authorization_servers"][0], "https://gateway.test");
+    let resp = test::call_service(
+        &app,
+        gateway(TestRequest::with_uri(
+            "/.well-known/oauth-authorization-server",
+        ))
+        .to_request(),
+    )
+    .await;
+    let meta = json_of(&get_body(resp));
+    assert_eq!(meta["issuer"], "https://gateway.test");
+    assert_eq!(meta["token_endpoint"], "https://gateway.test/oauth/token");
+
+    // A host the node does not serve is not taken from the header.
+    let resp = test::call_service(
+        &app,
+        TestRequest::with_uri("/.well-known/oauth-authorization-server")
+            .insert_header(("X-Forwarded-Host", "evil.example"))
+            .insert_header(("X-Forwarded-Proto", "https"))
+            .to_request(),
+    )
+    .await;
+    let meta = json_of(&get_body(resp));
+    assert_eq!(meta["issuer"], appstate.config.get_origin());
+
+    // No token: the challenge points at the gateway's metadata.
+    let resp = test::call_service(
+        &app,
+        gateway(TestRequest::post().uri("/mcp"))
+            .set_payload(r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#)
+            .to_request(),
+    )
+    .await;
+    assert_eq!(resp.status(), 401);
+    let challenge = resp
+        .headers()
+        .get("WWW-Authenticate")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_string();
+    assert!(
+        challenge.contains("https://gateway.test/.well-known/oauth-protected-resource"),
+        "{challenge}"
+    );
+
+    // Register, then authorize: the consent page is told to sign for the gateway.
+    let redirect_uri = "https://client.example/callback";
+    let resp = test::call_service(
+        &app,
+        gateway(TestRequest::post().uri("/oauth/register"))
+            .set_json(
+                serde_json::json!({"client_name": "Gateway test", "redirect_uris": [redirect_uri]}),
+            )
+            .to_request(),
+    )
+    .await;
+    assert_eq!(resp.status(), 201);
+    let client_id = json_of(&get_body(resp))["client_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+    let challenge = URL_SAFE_NO_PAD.encode(ring::digest::digest(
+        &ring::digest::SHA256,
+        verifier.as_bytes(),
+    ));
+    let mut authorize = url::Url::parse("https://gateway.test/oauth/authorize").unwrap();
+    authorize
+        .query_pairs_mut()
+        .append_pair("response_type", "code")
+        .append_pair("client_id", &client_id)
+        .append_pair("redirect_uri", redirect_uri)
+        .append_pair("code_challenge", &challenge)
+        .append_pair("code_challenge_method", "S256")
+        .append_pair("state", "s1");
+    let resp = test::call_service(
+        &app,
+        gateway(TestRequest::with_uri(&format!(
+            "/oauth/authorize?{}",
+            authorize.query().unwrap()
+        )))
+        .to_request(),
+    )
+    .await;
+    assert_eq!(resp.status(), 302);
+    let consent =
+        url::Url::parse(resp.headers().get("Location").unwrap().to_str().unwrap()).unwrap();
+    assert_eq!(
+        consent.origin().ascii_serialization(),
+        "https://app.gateway.test"
+    );
+    assert_eq!(consent.path(), "/app/authorize-mcp");
+    assert!(consent
+        .query_pairs()
+        .any(|(k, v)| k == "server" && v == "https://gateway.test"));
+
+    // The app signs as the person for the gateway's URLs.
+    let person = appstate.store.get_default_agent().unwrap();
+    let signed_post = |path: &str, body: serde_json::Value| {
+        let raw = serde_json::to_vec(&body).unwrap();
+        let headers = atomic_lib::client::get_authentication_headers_v2(
+            "POST",
+            &format!("https://gateway.test{path}"),
+            &raw,
+            &person,
+        )
+        .unwrap();
+        let mut req = gateway(TestRequest::post().uri(path))
+            .insert_header(("Content-Type", "application/json"))
+            .set_payload(raw);
+        for (k, v) in headers {
+            req = req.insert_header((k, v));
+        }
+        req.to_request()
+    };
+    let resp = test::call_service(
+        &app,
+        signed_post("/oauth/agent", serde_json::json!({"client_id": client_id})),
+    )
+    .await;
+    let status = resp.status();
+    let issued = json_of(&get_body(resp));
+    assert!(status.is_success(), "{status}: {issued}");
+    let resp = test::call_service(
+        &app,
+        signed_post(
+            "/oauth/approve",
+            serde_json::json!({
+                "client_id": client_id,
+                "redirect_uri": redirect_uri,
+                "code_challenge": challenge,
+                "nonce": issued["nonce"],
+                "state": "s1",
+            }),
+        ),
+    )
+    .await;
+    let status = resp.status();
+    let approved = json_of(&get_body(resp));
+    assert!(status.is_success(), "{status}: {approved}");
+    let back = url::Url::parse(approved["redirect_url"].as_str().unwrap()).unwrap();
+    let param = |name: &str| {
+        back.query_pairs()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.to_string())
+    };
+    assert_eq!(param("iss").as_deref(), Some("https://gateway.test"));
+    let code = param("code").unwrap();
+
+    // The token is for the gateway's `/mcp`, and works there.
+    let resp = test::call_service(
+        &app,
+        gateway(TestRequest::post().uri("/oauth/token"))
+            .set_form([
+                ("grant_type", "authorization_code"),
+                ("code", code.as_str()),
+                ("code_verifier", verifier),
+                ("redirect_uri", redirect_uri),
+                ("client_id", client_id.as_str()),
+                ("resource", "https://gateway.test/mcp"),
+            ])
+            .to_request(),
+    )
+    .await;
+    let status = resp.status();
+    let tokens = json_of(&get_body(resp));
+    assert!(status.is_success(), "{status}: {tokens}");
+    let access = tokens["access_token"].as_str().unwrap();
+    let resp = test::call_service(
+        &app,
+        gateway(TestRequest::post().uri("/mcp"))
+            .insert_header(("Authorization", format!("Bearer {access}")))
+            .insert_header(("Content-Type", "application/json"))
+            .set_payload(r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#)
+            .to_request(),
+    )
+    .await;
+    let listed = json_of(&get_body(resp));
+    let names: Vec<&str> = listed["result"]["tools"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{listed}"))
+        .iter()
+        .filter_map(|t| t["name"].as_str())
+        .collect();
+    assert!(names.contains(&"get_resource"), "{names:?}");
+}

@@ -46,6 +46,13 @@ export type ManagedInfo = {
    * `false` would hide account creation on every server currently running.
    */
   acceptsNewDrives?: boolean;
+  /**
+   * Where MCP clients should connect for this node's data, when a gateway
+   * serves its `/mcp` under another origin (`--mcp-public-origin`). Only an
+   * https URL (http on this machine) ending in `/mcp`; absent otherwise, and
+   * the node's own `/mcp` is the address.
+   */
+  mcpUrl?: string | null;
 };
 
 /** What a node reports when it is unreachable, or says nothing about itself. */
@@ -153,11 +160,46 @@ export async function fetchManagedInfo(
       // Only an explicit `false` closes this. Absent means an older node, which
       // accepts new Drives.
       acceptsNewDrives: data?.[serverProps.acceptsNewDrives] !== false,
+      mcpUrl: safeMcpUrl(readString(data?.[serverProps.mcpUrl])),
     };
   } catch {
     // Older/self-hosted nodes have no such endpoint — treat as non-managed.
     return DEFAULT;
   }
+}
+
+/**
+ * A node's advertised MCP address, if it is one an agent can be pointed at:
+ * an https URL (http only on this machine) whose path is `/mcp`, without
+ * credentials, query or fragment. Anything else is dropped.
+ */
+export function safeMcpUrl(value: string | null | undefined): string | null {
+  if (!value) return null;
+
+  let url: URL;
+
+  try {
+    url = new URL(value);
+  } catch {
+    return null;
+  }
+
+  const schemeOk =
+    url.protocol === 'https:' ||
+    (url.protocol === 'http:' && isLoopbackHost(url.hostname));
+
+  if (
+    !schemeOk ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash ||
+    url.pathname !== '/mcp'
+  ) {
+    return null;
+  }
+
+  return url.href;
 }
 
 /**
