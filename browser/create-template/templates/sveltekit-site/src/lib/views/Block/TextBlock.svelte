@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { TextBlock } from '$lib/ontologies/website';
+	import type { TextBlock } from '#lib/ontologies/website.js';
 	import type { Resource } from '@tomic/lib';
 	import SvelteMarkdown from 'svelte-markdown';
 

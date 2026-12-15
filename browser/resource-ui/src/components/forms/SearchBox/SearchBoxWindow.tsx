@@ -35,7 +35,11 @@ import { stringToSlug } from '../../../helpers/stringToSlug.js';
 import { addIf } from '../../../helpers/addIf.js';
 import { Row } from '@tomic/ui/components/Row';
 import React from 'react';
-import { externalOrigin, searchLoadedExternal } from './loadedExternal.js';
+import {
+  externalOrigin,
+  isBuiltIn,
+  searchLoadedExternal,
+} from './loadedExternal.js';
 import { useAgentOptions } from '../../../hooks/useAgentOptions.js';
 
 /**
@@ -62,11 +66,15 @@ type Option = {
 };
 
 /**
- * Classes whose search also looks at external resources the store has already
- * fetched, e.g. shared classes published outside the drive. The server search
- * only covers the drive and atomicdata.dev.
+ * Classes whose search also looks at the user's other drives and at external
+ * resources the store has already fetched, e.g. shared classes published
+ * outside the drive. A table's row class can live in any of the user's drives.
  */
 const INCLUDE_LOADED_EXTERNAL: string[] = [core.classes.class];
+
+/** The user's own results first, the built-in ontologies after them. */
+const ownFirst = (subjects: string[]) =>
+  subjects.toSorted((a, b) => Number(isBuiltIn(a)) - Number(isBuiltIn(b)));
 
 const BOX_HEIGHT_REM = 20;
 
@@ -102,7 +110,7 @@ export function SearchBoxWindow({
   onSelect,
   onCreateItem,
 }: SearchBoxWindowProps): JSX.Element {
-  const { drive: openDrive } = useSettings();
+  const { drive: openDrive, drives } = useSettings();
   const drive = driveProp ?? openDrive;
   const store = useStore();
 
@@ -171,7 +179,10 @@ export function SearchBoxWindow({
         type: OptionType.StandardOption,
         data: option,
       })),
-      ...results.map(result => ({ type: OptionType.Result, data: result })),
+      ...ownFirst(results).map(result => ({
+        type: OptionType.Result,
+        data: result,
+      })),
       ...loadedExternal.map(result => ({
         type: OptionType.Result,
         data: result,
@@ -420,6 +431,7 @@ export function SearchBoxWindow({
       ) : (
         <ServerSearchUnit
           drive={drive}
+          drives={drives}
           isA={isA}
           scopes={scopes}
           searchValue={searchValue}
@@ -439,6 +451,7 @@ interface ServerSearchUnitProps extends SearchUnitProps {
   isA?: string;
   scopes?: string[];
   drive: string;
+  drives?: string[];
 }
 
 interface LocalSearchUnitProps extends SearchUnitProps {
@@ -450,22 +463,30 @@ const ServerSearchUnit = ({
   isA,
   scopes,
   drive,
+  drives,
   onResult,
 }: ServerSearchUnitProps) => {
+  const otherDrives =
+    isA && INCLUDE_LOADED_EXTERNAL.includes(isA)
+      ? (drives ?? []).filter(d => d !== drive)
+      : [];
   const searchOptions = useMemo(
     () => ({
       filters: {
         ...(isA ? { [core.properties.isA]: isA } : {}),
       },
+      // Results come in this order when nothing is typed yet.
       parents: scopes ?? [
         drive,
+        ...otherDrives,
         // We don't want to show atomicdata.dev results when there are standard defined options.
         ...addIf(!!isA && !(isA in STANDARD_OPTIONS), 'https://atomicdata.dev'),
       ],
       // If a classtype is given we want to prefill the searchbox with data.
       allowEmptyQuery: !!isA,
     }),
-    [isA, scopes, drive],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [isA, scopes, drive, otherDrives.join()],
   );
 
   const { results, error } = useServerSearch(searchValue, searchOptions);

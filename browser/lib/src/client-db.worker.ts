@@ -30,6 +30,8 @@ export interface VaultExportResult {
   unchanged: number;
   tombstones: number;
   coverage: Record<string, number>;
+  /** Checkpoints only: earlier checkpoint numbers this one provably contains. */
+  contains?: number[];
   /**
    * The parts an object too large for one was cut into, in order; `sealed`
    * is then its small head. Fetch each with `vaultExportPart` and upload
@@ -250,6 +252,7 @@ export interface ClientDbRpc {
       laneHeads: Record<string, number>;
       objectKeys: string[];
       publishedCheckpoint: number;
+      unsupersededCheckpoints: number[];
     },
     VaultPullPlan,
   ];
@@ -544,6 +547,7 @@ const handlers: Handlers = {
       m.laneHeads,
       m.objectKeys,
       m.publishedCheckpoint,
+      m.unsupersededCheckpoints,
     ),
   // Backup completion must survive an immediate reload, or the cursor is lost
   // and the same data uploads again. Keep the retry armed if flush fails, but

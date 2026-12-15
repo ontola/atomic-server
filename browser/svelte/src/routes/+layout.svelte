@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { createAtomicStoreContext } from '$lib/stores/store.js';
+  import { createAtomicStoreContext } from '#lib/stores/store.js';
   import { Store } from '@tomic/lib';
 
   const { children } = $props();

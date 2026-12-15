@@ -30,6 +30,8 @@ const sameList = (a: readonly string[], b: readonly string[]) =>
  * Pass `undefined` to disable fetching (e.g. for Tables/ChatRooms that show
  * children in their own UI).
  *
+ * Pass `drive` when the parent belongs to a drive other than the active one.
+ *
  * With `limit`, only the first `limit` children (in creation order) are read
  * and sorted, and `total` says how many there are. A list that is meant to be
  * scanned by eye, like the sidebar, never needs the rest, and loading all of
@@ -37,7 +39,7 @@ const sameList = (a: readonly string[], b: readonly string[]) =>
  */
 export function useChildren(
   parentSubject: string | undefined,
-  { limit }: { limit?: number } = {},
+  { drive, limit }: { drive?: string; limit?: number } = {},
 ): {
   subjects: string[];
   loading: boolean;
@@ -49,14 +51,13 @@ export function useChildren(
   const [total, setTotal] = useState(0);
   const disabled = !parentSubject;
 
-  // The hook stays mounted when the parent changes (the sidebar switching
-  // drives), but the list belongs to one parent. Reset it during render, so
-  // the previous parent's children are never returned for the new one and the
-  // "never produced a list yet" check below means "for this parent".
-  const [listParent, setListParent] = useState(parentSubject);
+  // The hook stays mounted when the sidebar switches drives. Reset the list
+  // during render so children from the previous parent or drive cannot be
+  // shown while the new query loads.
+  const [scope, setScope] = useState({ parentSubject, drive });
 
-  if (listParent !== parentSubject) {
-    setListParent(parentSubject);
+  if (scope.parentSubject !== parentSubject || scope.drive !== drive) {
+    setScope({ parentSubject, drive });
     setSubjects([]);
     setTotal(0);
   }
@@ -74,6 +75,7 @@ export function useChildren(
       // `Collection.fetchPage` short-circuits when value is undefined, so
       // disabled hooks never hit the server. No sentinel needed.
       value: parentSubject,
+      drive,
       sort_by: commits.properties.createdAt,
       sort_desc: false,
     },
@@ -130,10 +132,13 @@ export function useChildren(
     // collection-invalidate path can trigger overlapping runs when the
     // user creates resources faster than `waitForReady` resolves, and
     // the late writer used to overwrite the new data with the old.
-    // `useCollection` keeps handing out the previous parent's collection until
-    // the new one is ready. Its members are not ours; this runs again once the
-    // collection for this parent arrives.
-    if (collection.value !== parentSubject) return;
+    // `useCollection` keeps the previous collection while a new query loads.
+    // Wait for the collection for this parent and drive before reading it.
+    if (
+      collection.value !== parentSubject ||
+      (drive && collection.drive !== drive)
+    )
+      return;
 
     let cancelled = false;
 
@@ -223,7 +228,7 @@ export function useChildren(
     return () => {
       cancelled = true;
     };
-  }, [collection, disabled, limit, parentSubject, sortMembers, store]);
+  }, [collection, disabled, drive, limit, parentSubject, sortMembers, store]);
 
   /**
    * Re-sort when any current child's `sortOrder` (or `createdAt`)
@@ -331,7 +336,7 @@ export function useChildren(
       unsub();
       unsubRemoved();
     };
-  }, [collection, disabled, parentSubject, sortMembers, store]);
+  }, [collection, disabled, drive, parentSubject, sortMembers, store]);
 
   // `useCollection` listens for `ResourceManuallyCreated` and routes
   // it through `applyResourceChange` for an optimistic add — no full

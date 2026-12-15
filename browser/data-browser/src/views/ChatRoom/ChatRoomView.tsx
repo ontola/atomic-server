@@ -1395,6 +1395,9 @@ export function useChatMessages(
       replyTo,
       pages: known,
       scope: scopeKey(property, subject),
+      // The first message of a thread starts its page: list it now, not once
+      // the page is saved and the server's query has it.
+      onNewPage: logPages.addKnownPages,
     });
     logPages.refresh();
   };
