@@ -180,7 +180,7 @@ function AppFrameSession({
   const stylesheet = useCreateThemeVars();
   const hostUI = useHostUI({
     writeRoot: app,
-    mayWriteUnder: subject => isWithinApp(store, subject, app),
+    mayWriteUnder: subject => isWithinApp(store, subject, app, drive),
     appTitle,
     frame: frameRef,
     table,
