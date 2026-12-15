@@ -9,6 +9,7 @@ import {
   useResource,
   useStore,
   useNumber,
+  useString,
 } from '@tomic/react';
 import { FaEllipsis, FaUserCheck, FaUserPlus } from 'react-icons/fa6';
 import { styled } from 'styled-components';
@@ -19,7 +20,9 @@ import { assignAgent } from '@tomic/resource-ui/components/forms/ValueForm/Assig
 import { DropdownMenu, type DropdownItem } from '../../components/Dropdown';
 import { Checkbox } from '../../components/forms/Checkbox';
 import { openAssignDialog } from '../../components/Assign/assignDialogState';
-import { assignEntry } from '../../helpers/tasks/commentTask';
+import { assignEntry, setDueDate } from '../../helpers/tasks/commentTask';
+import { dueDateKey } from '../../helpers/tasks/myTasks';
+import { DueDateChip } from '../../components/DueDateChip';
 import { setDone } from '../../helpers/tasks/done';
 import { ResourceInline } from '../ResourceInline';
 
@@ -107,6 +110,8 @@ export function CommentTaskLine({
   const [assignees] = useArray(resource, taskSchema.properties.assignees);
   const [status] = useArray(resource, taskSchema.properties.status);
   const [completedAt] = useNumber(resource, taskSchema.properties.completedAt);
+  const [dueValue] = useString(resource, taskSchema.properties.dueDate);
+  const due = dueDateKey(dueValue);
   const done = isResourceDone(
     completedAt,
     status.length > 0 ? status : undefined,
@@ -117,6 +122,14 @@ export function CommentTaskLine({
   const toggle = async (checked: boolean) => {
     try {
       await setDone(resource, checked);
+    } catch (error) {
+      store.notifyError(error as Error);
+    }
+  };
+
+  const changeDue = async (next: string | undefined) => {
+    try {
+      await setDueDate(resource, next);
     } catch (error) {
       store.notifyError(error as Error);
     }
@@ -138,6 +151,14 @@ export function CommentTaskLine({
           {i < assignees.length - 1 && ','}
         </Assignee>
       ))}
+      <Due>
+        {due && <span aria-hidden>·</span>}
+        <DueDateChip
+          value={due}
+          onChange={canWrite ? next => void changeDue(next) : undefined}
+          subtleWhenEmpty
+        />
+      </Due>
     </TaskLine>
   );
 }
@@ -154,10 +175,28 @@ const TaskLine = styled.div`
   &[data-done] > span:first-of-type {
     text-decoration: line-through;
   }
+
+  /* "Add date" only while the message is pointed at or in focus. */
+  & [data-empty] {
+    opacity: 0;
+  }
+
+  [data-entry-key]:hover & [data-empty],
+  &:hover [data-empty],
+  &:focus-within [data-empty] {
+    opacity: 1;
+  }
 `;
 
 const Assignee = styled.span`
   display: inline-flex;
   align-items: baseline;
   min-width: 0;
+`;
+
+/** The due date stays with its separator when the line wraps. */
+const Due = styled.span`
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5ch;
 `;

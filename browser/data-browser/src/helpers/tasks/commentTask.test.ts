@@ -11,6 +11,8 @@ import {
   commentTarget,
   entryOfTask,
   ENTRY_TASK,
+  saveEntryTask,
+  setDueDate,
   taskOfEntry,
 } from './commentTask';
 
@@ -140,5 +142,52 @@ describe('comment tasks', () => {
     await expect(
       assignEntry(store, `${PAGE}#19b0f3a8c00-ffffffff`, ANNA),
     ).rejects.toThrow('not loaded');
+  });
+
+  it('saves the task of a comment sent as an assignment before the entry, and returns its link', async () => {
+    const { store, created, newResource } = world(entry);
+    const link = await saveEntryTask(store, {
+      id: ID,
+      pageIsNew: false,
+      chatParent: 'did:ad:comments',
+      assignees: [ANNA],
+      dueDate: '2026-12-16',
+    });
+
+    expect(link).toEqual({ [ENTRY_TASK]: 'did:ad:task-new' });
+    expect(created.save).toHaveBeenCalledTimes(1);
+    expect(newResource).toHaveBeenCalledWith({
+      parent: PAGE,
+      propVals: {
+        [dataBrowser.properties.about]: ID,
+        [taskSchema.properties.assignees]: [ANNA],
+        [taskSchema.properties.dueDate]: '2026-12-16',
+      },
+    });
+
+    // A page that is not on the server yet can not be a parent: the chat is.
+    newResource.mockClear();
+    await saveEntryTask(store, {
+      id: ID,
+      pageIsNew: true,
+      chatParent: 'did:ad:comments',
+      assignees: [ANNA],
+    });
+    expect(newResource).toHaveBeenCalledWith({
+      parent: 'did:ad:comments',
+      propVals: {
+        [dataBrowser.properties.about]: ID,
+        [taskSchema.properties.assignees]: [ANNA],
+      },
+    });
+  });
+
+  it('sets and clears a due date', async () => {
+    const task = { ...fake('did:ad:t'), remove: vi.fn() };
+    await setDueDate(task as never, '2026-12-20');
+    expect(task.get(taskSchema.properties.dueDate)).toBe('2026-12-20');
+    await setDueDate(task as never, undefined);
+    expect(task.remove).toHaveBeenCalledWith(taskSchema.properties.dueDate);
+    expect(task.save).toHaveBeenCalledTimes(2);
   });
 });

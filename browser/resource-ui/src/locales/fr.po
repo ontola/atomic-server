@@ -14372,7 +14372,7 @@ msgstr "Plus tard"
 msgid "No date"
 msgstr "Sans date"
 
-#. 0: formatDue(due)
+#. 0: formatDueDate(due)
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 msgid "Due {0}"
 msgstr "Échéance {0}"
@@ -14741,3 +14741,52 @@ msgstr "Terminé. Appuyez pour rouvrir."
 #: ../data-browser/src/views/ChatRoom/CommentTask.tsx
 msgid "Assigned to"
 msgstr "Attribué à"
+
+#. 0: formatDueDate(value)
+#. 0: formatDueDate(value)
+#: ../data-browser/src/components/DueDateChip.tsx
+#: ../data-browser/src/components/DueDateChip.tsx
+msgid "<0/> Due {0}"
+msgstr "<0/> Échéance {0}"
+
+#: ../data-browser/src/components/DueDateChip.tsx
+msgid "Due date"
+msgstr "Date d'échéance"
+
+#: ../data-browser/src/components/DueDateChip.tsx
+msgid "<0/> Add date"
+msgstr "<0/> Ajouter une date"
+
+#: ../data-browser/src/components/DueDateChip.tsx
+msgid "Change the due date"
+msgstr "Modifier la date d'échéance"
+
+#: ../data-browser/src/components/DueDateChip.tsx
+#: ../data-browser/src/components/DueDateChip.tsx
+msgid "Remove due date"
+msgstr "Supprimer la date d'échéance"
+
+#: ../data-browser/src/views/ChatRoom/ChatRoomView.tsx
+msgid "Type @ and pick who to assign this to"
+msgstr "Tapez @ et choisissez à qui l'attribuer"
+
+#. 0: command.labels.join(', ')
+#: ../data-browser/src/views/ChatRoom/ComposerAssign.tsx
+msgid "Assign to {0}"
+msgstr "Attribuer à {0}"
+
+#: ../data-browser/src/views/ChatRoom/ComposerAssign.tsx
+msgid "Assign to… type @ and a name"
+msgstr "Attribuer à… tapez @ et un nom"
+
+#: ../data-browser/src/views/ChatRoom/ComposerAssign.tsx
+msgid "Cancel assigning"
+msgstr "Annuler l'attribution"
+
+#: ../data-browser/src/views/ChatRoom/ComposerAssign.tsx
+msgid "Cancel assigning [esc]"
+msgstr "Annuler l'attribution [esc]"
+
+#: ../data-browser/src/views/ChatRoom/ComposerAssign.tsx
+msgid "Assign this message to someone"
+msgstr "Attribuer ce message à quelqu'un"

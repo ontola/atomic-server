@@ -14367,7 +14367,7 @@ msgstr "Nanti"
 msgid "No date"
 msgstr "Tanpa tanggal"
 
-#. 0: formatDue(due)
+#. 0: formatDueDate(due)
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 msgid "Due {0}"
 msgstr "Tenggat {0}"
@@ -14736,3 +14736,52 @@ msgstr "Selesai. Tekan untuk membuka lagi."
 #: ../data-browser/src/views/ChatRoom/CommentTask.tsx
 msgid "Assigned to"
 msgstr "Ditugaskan kepada"
+
+#. 0: formatDueDate(value)
+#. 0: formatDueDate(value)
+#: ../data-browser/src/components/DueDateChip.tsx
+#: ../data-browser/src/components/DueDateChip.tsx
+msgid "<0/> Due {0}"
+msgstr "<0/> Tenggat {0}"
+
+#: ../data-browser/src/components/DueDateChip.tsx
+msgid "Due date"
+msgstr "Tanggal tenggat"
+
+#: ../data-browser/src/components/DueDateChip.tsx
+msgid "<0/> Add date"
+msgstr "<0/> Tambah tanggal"
+
+#: ../data-browser/src/components/DueDateChip.tsx
+msgid "Change the due date"
+msgstr "Ubah tanggal tenggat"
+
+#: ../data-browser/src/components/DueDateChip.tsx
+#: ../data-browser/src/components/DueDateChip.tsx
+msgid "Remove due date"
+msgstr "Hapus tanggal tenggat"
+
+#: ../data-browser/src/views/ChatRoom/ChatRoomView.tsx
+msgid "Type @ and pick who to assign this to"
+msgstr "Ketik @ dan pilih siapa yang ditugaskan"
+
+#. 0: command.labels.join(', ')
+#: ../data-browser/src/views/ChatRoom/ComposerAssign.tsx
+msgid "Assign to {0}"
+msgstr "Tugaskan kepada {0}"
+
+#: ../data-browser/src/views/ChatRoom/ComposerAssign.tsx
+msgid "Assign to… type @ and a name"
+msgstr "Tugaskan kepada… ketik @ dan nama"
+
+#: ../data-browser/src/views/ChatRoom/ComposerAssign.tsx
+msgid "Cancel assigning"
+msgstr "Batalkan penugasan"
+
+#: ../data-browser/src/views/ChatRoom/ComposerAssign.tsx
+msgid "Cancel assigning [esc]"
+msgstr "Batalkan penugasan [esc]"
+
+#: ../data-browser/src/views/ChatRoom/ComposerAssign.tsx
+msgid "Assign this message to someone"
+msgstr "Tugaskan pesan ini kepada seseorang"

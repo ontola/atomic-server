@@ -20,6 +20,7 @@ import { LoaderBlock } from '@tomic/ui/components/Loader';
 import { useMyTasks } from '../../hooks/useMyTasks';
 import {
   dueDateKey,
+  formatDueDate,
   groupTasks,
   isAssignedTo,
   textSnippet,
@@ -205,7 +206,7 @@ function MyTaskRow({
       meta={
         <>
           {comment && <span>Comment</span>}
-          {due && <span>Due {formatDue(due)}</span>}
+          {due && <span>Due {formatDueDate(due)}</span>}
           {where && <span>{where}</span>}
         </>
       }
@@ -222,16 +223,6 @@ function MyTaskRow({
       {row}
     </ResourceLinkNavigationContext>
   );
-}
-
-/** `2026-12-12` as the reader's short date. */
-function formatDue(key: string): string {
-  const [y, m, d] = key.split('-').map(Number);
-
-  return new Date(y, m - 1, d).toLocaleDateString(undefined, {
-    day: 'numeric',
-    month: 'short',
-  });
 }
 
 function Skeleton(): React.JSX.Element {

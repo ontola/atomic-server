@@ -46,7 +46,9 @@
 //! that agent is told, follow or not, if they can read the message and what it
 //! is about. Like `assigned`, the entries right before and right after the
 //! commit are compared, so editing a message only tells someone it newly
-//! names.
+//! names. An entry that points at its task (`task`, written with the message
+//! when it is sent as an assignment) does not mention the task's assignees:
+//! they are told once, as `assigned`.
 //!
 //! For these two kinds someone without an Inbox yet gets one in their private
 //! drive (`personalDrive`), when this server holds that drive: their app only
@@ -983,9 +985,21 @@ impl Notifier {
                 continue;
             };
             let already = mentioned(&change.before);
+            // An entry sent as an assignment (`/assign @Anna` in the
+            // composer) points at its task in the same commit, and the task
+            // was saved first: its assignees hear about it as `assigned`,
+            // not a second time as a mention.
+            let assigned = match change.after.as_ref().and_then(crate::chat_log::entry_task) {
+                Some(task) => self.assignees_of(task).await,
+                None => Vec::new(),
+            };
             let mut told = HashSet::new();
             for agent in mentioned(&change.after) {
-                if agent == actor || already.contains(&agent) || !told.insert(agent.clone()) {
+                if agent == actor
+                    || already.contains(&agent)
+                    || assigned.contains(&agent)
+                    || !told.insert(agent.clone())
+                {
                     continue;
                 }
                 let mut can = true;
@@ -1019,6 +1033,22 @@ impl Notifier {
             }
         }
         Ok(())
+    }
+
+    /// The assignees of task resource `task`, spelled as [`Self::agent_id`]
+    /// does; none when it is not stored here.
+    async fn assignees_of(&self, task: &str) -> Vec<String> {
+        match self
+            .store
+            .get_resource(&Subject::from(task.to_string()))
+            .await
+        {
+            Ok(r) => subjects(&r, ASSIGNEES)
+                .iter()
+                .map(|a| self.agent_id(a))
+                .collect(),
+            Err(_) => Vec::new(),
+        }
     }
 
     /// The Inbox owner `agent` is, giving them an Inbox in their private drive

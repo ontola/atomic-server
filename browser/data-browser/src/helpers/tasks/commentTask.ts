@@ -102,3 +102,60 @@ export async function assignEntry(
 
   return task;
 }
+
+export interface EntryAssignment {
+  /** Agent subjects. */
+  assignees: string[];
+  /** `YYYY-MM-DD`. */
+  dueDate?: string;
+}
+
+/**
+ * Sending a comment as an assignment (`/assign @Michiel tomorrow …` in the
+ * composer): the task of entry `id`, saved BEFORE the entry, and the field
+ * that links the entry to it, so the entry, its mentions and its link are one
+ * commit. The server's notifier then tells each assignee once, as
+ * `assigned`, and not also as mentioned (`handle_mentions` in
+ * `lib/src/notify.rs`). The task is a child of the page, or of the chat
+ * (`chatParent`, same rights) while the page is not on the server yet.
+ */
+export async function saveEntryTask(
+  store: Store,
+  {
+    id,
+    pageIsNew,
+    chatParent,
+    assignees,
+    dueDate,
+  }: EntryAssignment & { id: string; pageIsNew: boolean; chatParent: string },
+): Promise<Record<string, string>> {
+  const parsed = parseEntryId(id);
+
+  if (!parsed) throw new Error(`${id} is not a chat message`);
+
+  const task = await store.newResource({
+    parent: pageIsNew ? chatParent : parsed.page,
+    propVals: {
+      [dataBrowser.properties.about]: id,
+      [taskSchema.properties.assignees]: assignees,
+      ...(dueDate && { [taskSchema.properties.dueDate]: dueDate }),
+    },
+  });
+  await task.save();
+
+  return { [ENTRY_TASK]: task.subject };
+}
+
+/** Sets or clears (`undefined`) the due date of a task. */
+export async function setDueDate(
+  task: Resource,
+  dueDate: string | undefined,
+): Promise<void> {
+  if (dueDate) {
+    await task.set(taskSchema.properties.dueDate, dueDate);
+  } else {
+    task.remove(taskSchema.properties.dueDate);
+  }
+
+  await task.save();
+}

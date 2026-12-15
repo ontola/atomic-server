@@ -1262,3 +1262,81 @@ async fn taking_a_comment_yourself_is_quiet() {
     assert!(n.tick(later()).await.unwrap().is_empty());
     assert!(w.inbox_items().await.is_empty());
 }
+
+/// What the composer does for `/assign @Anna tomorrow check this`: the task
+/// first (`about` the entry key it is about to use, the assignees and due
+/// date in it), then the entry, with its mentions and its `task` link in one
+/// commit.
+#[tokio::test]
+async fn a_comment_sent_as_an_assignment_tells_the_assignee_once() {
+    let w = World::new().await;
+    let carol = person(&w.store, "Carol").await;
+    let team = team(&w, &[&w.anna, &w.bert, &carol]).await;
+    let item = create_as(&w.store, &w.bert, TASK, Some(&team), "Budget", vec![]).await;
+    let n = w.notifier();
+    assert!(n.tick(crate::utils::now()).await.unwrap().is_empty());
+    let (page, page_doc) = comment_page(&w, &w.bert, &team, &item).await;
+
+    let mut builder = CommitBuilder::new("placeholder".into());
+    builder.set(
+        urls::PARENT.into(),
+        Value::AtomicUrl(page.to_string().into()),
+    );
+    builder.set(
+        urls::ABOUT.into(),
+        Value::AtomicUrl(format!("{page}#k1").into()),
+    );
+    builder.set(ASSIGNEES.into(), agents(&[&w.anna]));
+    let commit = Commit::create_did(builder, &w.bert, &w.store)
+        .await
+        .unwrap();
+    let task = commit.subject.to_string();
+    let opts = crate::commit::CommitOpts {
+        validate_signature: true,
+        update_index: true,
+        ..crate::commit::CommitOpts::no_validations_no_index()
+    };
+    w.store.apply_commit(commit, &opts).await.unwrap();
+
+    // Anna is assigned and mentioned, Carol only mentioned.
+    let message = format!(
+        "{} check this, {} fyi",
+        mention(&w.anna, "Anna"),
+        mention(&carol, "Carol")
+    );
+    let resource = w.store.get_resource(&page).await.unwrap();
+    let vv = page_doc.oplog_vv();
+    let mut entry =
+        crate::chat_log::Entry::new(w.bert.subject.to_string(), message, crate::utils::now());
+    entry.extra.insert("task".into(), task.as_str().into());
+    page_doc.put_entry("k1", &entry).unwrap();
+    page_doc.commit();
+    let mut builder = CommitBuilder::new(page.clone());
+    builder.set_loro_update(page_doc.export_updates_since(&vv));
+    let commit = builder.sign(&w.bert, &w.store, &resource).await.unwrap();
+    w.store.apply_commit(commit, &opts).await.unwrap();
+
+    let mut d = n.tick(crate::utils::now()).await.unwrap();
+    d.sort_by(|a, b| a.kind.cmp(&b.kind));
+    let got: Vec<(String, String)> = d
+        .iter()
+        .map(|d| (d.agent.clone(), d.kind.clone()))
+        .collect();
+    assert_eq!(
+        got,
+        vec![
+            (w.anna.subject.to_string(), "assigned".to_string()),
+            (carol.subject.to_string(), "mention".to_string()),
+        ],
+        "{d:?}"
+    );
+    assert_eq!(d[0].title, "Assigned to you: comment on Budget");
+    assert_eq!(d[0].body, "Bert: @Anna check this, @Carol fyi");
+    let kinds: Vec<Option<String>> = w
+        .inbox_items()
+        .await
+        .iter()
+        .map(|r| text(r, NOTIFICATION_KIND))
+        .collect();
+    assert_eq!(kinds, vec![Some("assigned".to_string())], "Anna's Inbox");
+}

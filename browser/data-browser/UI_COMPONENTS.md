@@ -96,6 +96,7 @@ These components help with rendering resources in different contexts.
 - `src/components/HighlightedCodeBlock.tsx` - Lazy-loaded syntax-highlighted code block boundary.
 - `src/components/ErrorLook.tsx` - Shared error typography, simple error box, and `ErrorBlock` with optional trace details.
 - `src/components/CommentCountBadge.tsx` - Live comment-count pill for any resource (counts Messages whose `about` points at it); highlights when there are unseen messages (device-local, via `useLastSeenComments`).
+- `src/components/DueDateChip.tsx` - A due date as a small chip ("Due 16 Dec"); pressing it opens the native date input, the cross clears it, and without a date it offers "Add date". Used by the chat composer (`/assign`) and assigned comments.
 - `src/components/Presence/ResourcePresenceRow.tsx` - Facepile of agents currently viewing a resource (ephemeral drive presence); also announces the viewer's own presence. Skips the currently-followed agent (their avatar lives in the navbar's Following indicator).
 - `src/components/Presence/AgentAvatar.tsx` - Round agent avatar: profile image (`image` File prop or `imageUrl`) with colored-initial fallback; any size. Pass `following` to paint a tight blue ring flush with the image. Exports `colorForAgent` for a stable per-agent color on any presence surface.
 - `src/components/Presence/FollowingIndicator.tsx` - Shared follow-mode avatar chrome: tight blue ring while following, expanding "Following" chip on hover/focus. Used by the navbar status and every `PresenceAvatarMenu`.
