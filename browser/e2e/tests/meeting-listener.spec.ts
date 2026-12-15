@@ -1,5 +1,6 @@
 import { test, expect, type Locator } from './fixtures';
-import { before, waitForSynced } from './test-utils';
+import { core, CHAT_LOG_ENTRIES } from '@tomic/lib';
+import { before, getCurrentSubject, waitForSynced } from './test-utils';
 import { enableAIForTesting, setupAIRouteMocks } from './ai-mock';
 
 const acknowledgment =
@@ -41,6 +42,7 @@ test('listen to both sides, review minutes and keep the transcript out of meetin
   const summary = 'Launch is confirmed for Friday.';
   const api = 'https://openrouter.ai/api/v1';
   let transcriptionRequests = 0;
+  const lastReply = Promise.withResolvers<void>();
 
   await setupAIRouteMocks(page);
   await enableAIForTesting(page);
@@ -63,6 +65,7 @@ test('listen to both sides, review minutes and keep the transcript out of meetin
 
     const hz = (cycles * 32_000) / (wav.length - 44);
     expect(hz).toBeGreaterThan(100);
+    if (transcriptionRequests === 2) await lastReply.promise;
     await route.fulfill({ json: { text: hz < 500 ? mic : shared } });
   });
   await page.route(`${api}/chat/completions`, async route => {
@@ -166,10 +169,14 @@ test('listen to both sides, review minutes and keep the transcript out of meetin
   );
   await button('Stop listening').click();
   await expect(page.getByRole('meter')).toHaveCount(0);
+  const log = page.getByRole('log', { name: 'Meeting transcript' });
+  await expect(log.getByText(mic).or(log.getByText(shared))).toBeVisible();
+  await expect(log).toHaveText(/Finishing transcript…$/);
+  lastReply.resolve();
   await expect(page.getByText(mic)).toBeVisible();
   await expect(page.getByText(shared)).toBeVisible();
-  await expect(page.getByText('Microphone', { exact: true })).toBeVisible();
-  await expect(page.getByText('Shared audio', { exact: true })).toBeVisible();
+  await expect(log.getByText(mic).locator('..')).toContainText('You');
+  await expect(log.getByText(shared).locator('..')).toContainText('Others');
   expect(
     await page.evaluate(() =>
       window.meetingSources.flatMap(({ tracks }) =>
@@ -247,6 +254,43 @@ test('listen to both sides, review minutes and keep the transcript out of meetin
   await expect(chat).not.toContainText(mic);
   await expect(chat).not.toContainText(shared);
   await expect(button('End meeting')).toBeEnabled();
+
+  // A line synced from a different agent still names its recorder for this
+  // viewer. Import a peer edit so this client never signs it as its own.
+  const otherText = 'I can take the review.';
+  await page.evaluate(
+    async ({ subject, isA, name, entries, text }) => {
+      const { store } = window;
+      const other = await store.newResource({
+        subject: 'atomic:agent:meeting-other',
+        noParent: true,
+        isA,
+        propVals: { [name]: 'Sam Recorder' },
+      });
+      const doc = (await store.getResource(subject)).getLoroDoc()!;
+      const remote = doc.fork();
+      const c = Date.now();
+      remote.getMap(entries).set(`${c.toString(16)}-abcd1234`, {
+        a: other.subject,
+        k: 'transcript',
+        source: 'microphone',
+        c,
+        t: text,
+      });
+      doc.import(remote.export({ mode: 'update', from: doc.version() }));
+    },
+    {
+      subject: await getCurrentSubject(page),
+      isA: core.classes.agent,
+      name: core.properties.name,
+      entries: CHAT_LOG_ENTRIES,
+      text: otherText,
+    },
+  );
+  await expect(log.getByText(otherText).locator('..')).toContainText(
+    'Sam Recorder',
+  );
+  await expect(log.getByText(mic).locator('..')).toContainText('You');
 });
 
 test('record an in-person meeting on a phone without requesting screen sharing', async ({
@@ -269,8 +313,13 @@ test('record an in-person meeting on a phone without requesting screen sharing',
     'The storage hook reports the simulated failure to save the acknowledgment.',
   );
   const text = 'We will meet next Thursday.';
-  await page.route('https://openrouter.ai/api/v1/audio/transcriptions', route =>
-    route.fulfill({ json: { text } }),
+  const firstReply = Promise.withResolvers<void>();
+  await page.route(
+    'https://openrouter.ai/api/v1/audio/transcriptions',
+    async route => {
+      await firstReply.promise;
+      await route.fulfill({ json: { text } });
+    },
   );
   await before({ page });
   await page.getByRole('button', { name: 'New Meeting' }).first().click();
@@ -333,7 +382,12 @@ test('record an in-person meeting on a phone without requesting screen sharing',
   const micMeter = page.getByRole('meter', { name: 'Microphone' });
   await expect(micMeter).toBeVisible();
   await expect(page.getByRole('meter')).toHaveCount(1);
-  await expect(page.getByText(text)).toBeVisible();
+  const log = page.getByRole('log', { name: 'Meeting transcript' });
+  await expect(log.getByText('Transcribing…')).toBeVisible();
+  await expect(button('Copy transcript')).toHaveCount(0);
+  firstReply.resolve();
+  await expect(log.getByText(text).locator('..')).toContainText('You');
+  await expect(page.getByText('Transcribing…')).toHaveCount(0);
   await expect(micMeter).toHaveAttribute('aria-valuenow', '0');
   await button('Stop listening').click();
   await expect(page.locator('body')).not.toHaveAttribute('data-awake', 'yes');

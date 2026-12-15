@@ -168,7 +168,9 @@ correct source before the first transcription. It checks silence, the mic-only
 layout, meter teardown and the WAVs. The AI replies are mocked. Coverage
 includes the first-use acknowledgment, cancel before starting, reload,
 blocked preference writes, editing and appending minutes, separation from
-chat and phone capture without screen sharing.
+chat and phone capture without screen sharing. Holding the first and last
+replies checks progress inside the transcript. A simulated incoming Loro
+edit checks the recording agent’s name alongside “You” and “Others”.
 Tests in `views/Meeting/` cover pause detection,
 device cleanup, interrupted requests, retries, transcript sync, undo and long
 drafts. `meetingMac.test.ts` simulates the native PCM channel, picker

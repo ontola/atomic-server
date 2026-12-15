@@ -13,11 +13,9 @@ type Listening = Extract<ListeningStatus, { phase: 'listening' }>;
 export function MeetingMeters({
   status: { since, readLevels },
   mode,
-  hasText,
 }: {
   status: Listening;
   mode: MeetingAudioMode;
-  hasText: boolean;
 }) {
   const [reading, setReading] = useState(() => ({
     ...readLevels(since),
@@ -36,7 +34,7 @@ export function MeetingMeters({
     return () => clearInterval(timer);
   }, [since, readLevels]);
 
-  const { microphone, shared, seconds, transcribing } = reading;
+  const { microphone, shared, seconds } = reading;
   const micHint = microphone.stalled
     ? 'No microphone data. Check your audio input and restart listening.'
     : microphone.silent
@@ -70,11 +68,6 @@ export function MeetingMeters({
       <Feedback role='status'>
         {micHint && <span>{micHint}</span>}
         {appHint && <span>{appHint}</span>}
-        {transcribing ? (
-          <span>Transcribing…</span>
-        ) : !hasText && !micHint && !appHint ? (
-          <span>Text appears after a pause. Keep this page open.</span>
-        ) : null}
       </Feedback>
     </Column>
   );
@@ -195,5 +188,7 @@ const Feedback = styled.div`
   font-size: 0.875rem;
   display: grid;
   gap: 0.3rem;
-  min-height: 1.25em;
+  &:empty {
+    display: none;
+  }
 `;

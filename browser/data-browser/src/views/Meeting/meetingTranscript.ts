@@ -1,4 +1,9 @@
-import { CHAT_LOG_ENTRIES, type Resource } from '@tomic/react';
+import {
+  CHAT_LOG_ENTRIES,
+  currentAgentSubject,
+  isAgentSubject,
+  type Resource,
+} from '@tomic/react';
 import { useEffect, useState } from 'react';
 import type { LoroDoc } from 'loro-crdt';
 import type { MeetingSource } from './meetingCapture';
@@ -6,6 +11,7 @@ import type { MeetingSource } from './meetingCapture';
 export interface TranscriptLine {
   key: string;
   source: MeetingSource;
+  recorder?: string;
   at: number;
   text: string;
 }
@@ -33,6 +39,18 @@ export function appendTranscript(
   doc.commit({ origin: 'atomic:system:transcript', timestamp: Date.now() });
 }
 
+// Resolve the recorder from the persisted author, never the reader or the
+// meeting owner. A legacy or missing profile must not hide a transcript.
+function recorder(author: string) {
+  try {
+    const subject = currentAgentSubject(author);
+
+    return isAgentSubject(subject) ? subject : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function readTranscript(meeting: Resource): TranscriptLine[] {
   return meeting.listChatLogEntries().flatMap(({ key, entry }) => {
     if (
@@ -44,7 +62,15 @@ export function readTranscript(meeting: Resource): TranscriptLine[] {
     )
       return [];
 
-    return [{ key, source: entry.source, at: entry.c, text: entry.t }];
+    return [
+      {
+        key,
+        source: entry.source,
+        recorder: entry.source === 'microphone' ? recorder(entry.a) : undefined,
+        at: entry.c,
+        text: entry.t,
+      },
+    ];
   });
 }
 

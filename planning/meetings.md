@@ -41,6 +41,9 @@
 - [x] Reuse the compact log entry format in the meeting's Loro document.
   Meeting readers see the transcript. Its entries stay out of chat, unread
   counts and editor undo. Editing rights follow the meeting document.
+- [x] Show progress at the end of the transcript and resolve microphone
+  labels from the recording agent relative to the viewer. Keep names out
+  of the audio source labels sent to the minutes model.
 - [x] Generate a draft from the transcript and current notes on request.
   Let the editor revise or discard it before appending it to the latest
   version of the notes.

@@ -21,7 +21,7 @@ it('merges by capture time, syncs entries separately from notes and keeps them o
     addChatLogEntry: (entry: NewChatLogEntry) =>
       addChatLogEntry(doc, {
         ...entry,
-        a: 'author',
+        a: 'https://example.com/agents/author',
         c: entry.c!,
       }),
   } as unknown as Resource;
@@ -44,7 +44,12 @@ it('merges by capture time, syncs entries separately from notes and keeps them o
   } as Resource;
   expect(readTranscript(remote)).toEqual([
     expect.objectContaining({ source: 'shared', at: 2000, text: 'first' }),
-    expect.objectContaining({ source: 'microphone', at: 3100, text: 'later' }),
+    expect.objectContaining({
+      source: 'microphone',
+      recorder: 'atomic:agent:author',
+      at: 3100,
+      text: 'later',
+    }),
   ]);
 });
 

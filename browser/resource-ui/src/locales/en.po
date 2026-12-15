@@ -330,6 +330,7 @@ msgstr "Agents"
 
 #: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
 #: ../data-browser/src/chunks/Templates/TemplateChat.tsx
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 msgid "You"
 msgstr "You"
 
@@ -8066,7 +8067,6 @@ msgstr "Formatting"
 #: ../data-browser/src/components/AI/MicrophoneSelect.tsx
 #: ../data-browser/src/components/AI/SpeechSettings.tsx
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
-#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 #: ../data-browser/src/views/Meeting/MeetingMeters.tsx
 msgid "Microphone"
 msgstr "Microphone"
@@ -8622,6 +8622,7 @@ msgstr "{0} in {1}"
 #: ../data-browser/src/components/Notifications/MessageNotifier.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 msgid "Someone"
 msgstr "Someone"
 
@@ -14868,7 +14869,6 @@ msgstr "{0}{1} Atomic saves only the transcript. Everyone who can read this meet
 msgid "<0/> I understand that I’m responsible for getting permission to record and transcribe each meeting."
 msgstr "<0/> I understand that I’m responsible for getting permission to record and transcribe each meeting."
 
-#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 #: ../data-browser/src/views/Meeting/MeetingMeters.tsx
 msgid "Shared audio"
 msgstr "Shared audio"
@@ -14973,10 +14973,14 @@ msgstr "No shared audio detected yet. Check the audio source."
 msgid "All apps"
 msgstr "All apps"
 
-#: ../data-browser/src/views/Meeting/MeetingMeters.tsx
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 msgid "Transcribing…"
 msgstr "Transcribing…"
 
-#: ../data-browser/src/views/Meeting/MeetingMeters.tsx
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 msgid "Text appears after a pause. Keep this page open."
 msgstr "Text appears after a pause. Keep this page open."
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Others"
+msgstr "Others"

@@ -330,6 +330,7 @@ msgstr "Agentes"
 
 #: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
 #: ../data-browser/src/chunks/Templates/TemplateChat.tsx
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 msgid "You"
 msgstr "Tú"
 
@@ -8060,7 +8061,6 @@ msgstr "Formato"
 #: ../data-browser/src/components/AI/MicrophoneSelect.tsx
 #: ../data-browser/src/components/AI/SpeechSettings.tsx
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
-#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 #: ../data-browser/src/views/Meeting/MeetingMeters.tsx
 msgid "Microphone"
 msgstr "Micrófono"
@@ -8616,6 +8616,7 @@ msgstr "{0} en {1}"
 #: ../data-browser/src/components/Notifications/MessageNotifier.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 msgid "Someone"
 msgstr "Alguien"
 
@@ -14862,7 +14863,6 @@ msgstr "{0}{1} Atomic solo guarda la transcripción. Quienes tengan permiso de l
 msgid "<0/> I understand that I’m responsible for getting permission to record and transcribe each meeting."
 msgstr "<0/> Entiendo que es mi responsabilidad obtener permiso para grabar y transcribir cada reunión."
 
-#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 #: ../data-browser/src/views/Meeting/MeetingMeters.tsx
 msgid "Shared audio"
 msgstr "Audio compartido"
@@ -14967,10 +14967,14 @@ msgstr "Aún no se ha detectado audio compartido. Comprueba la fuente de audio."
 msgid "All apps"
 msgstr "Todas las aplicaciones"
 
-#: ../data-browser/src/views/Meeting/MeetingMeters.tsx
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 msgid "Transcribing…"
 msgstr "Transcribiendo…"
 
-#: ../data-browser/src/views/Meeting/MeetingMeters.tsx
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 msgid "Text appears after a pause. Keep this page open."
 msgstr "El texto aparecerá tras una pausa. Mantén esta página abierta."
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Others"
+msgstr "Otros"

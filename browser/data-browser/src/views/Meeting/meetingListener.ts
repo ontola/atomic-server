@@ -14,10 +14,10 @@ export type ListeningStatus =
   | {
       phase: 'listening';
       since: number;
+      transcribing: boolean;
       readLevels: (now: number) => {
         microphone: ReturnType<InputLevels['read']>;
         shared?: ReturnType<InputLevels['read']>;
-        transcribing: boolean;
       };
     }
   | { phase: 'finishing' }
@@ -42,6 +42,7 @@ export class MeetingListener {
   private controller = new AbortController();
   private capture?: Awaited<ReturnType<typeof startMeetingCapture>>;
   private queue: MeetingChunk[] = [];
+  private updateListening?: () => void;
   private busy = false;
   private stopping = false;
   private since = 0;
@@ -71,6 +72,7 @@ export class MeetingListener {
           if (signal.aborted) return;
           this.queue.push(chunk);
           if (this.stopping) return;
+          if (this.queue.length === 1) this.updateListening?.();
 
           if (this.queue.length >= MAX_PENDING) {
             void this.stop(
@@ -85,15 +87,20 @@ export class MeetingListener {
       if (signal.aborted) return;
       this.since = Date.now();
       this.options.onRecordingChange(true);
-      update({
-        phase: 'listening',
-        since: this.since,
-        readLevels: now => ({
-          microphone: inputs.microphone.read(this.since, now),
-          shared: inputs.shared?.read(this.since, now),
-          transcribing: this.queue.length > 0,
-        }),
+      // Only queue transitions change the transcript. The meters keep
+      // reading levels independently without re-rendering the whole log.
+      const readLevels = (now: number) => ({
+        microphone: inputs.microphone.read(this.since, now),
+        shared: inputs.shared?.read(this.since, now),
       });
+      this.updateListening = () =>
+        update({
+          phase: 'listening',
+          since: this.since,
+          transcribing: this.queue.length > 0,
+          readLevels,
+        });
+      this.updateListening();
     } catch (error) {
       if (signal.aborted) return;
 
@@ -131,6 +138,7 @@ export class MeetingListener {
   private markStopped() {
     if (this.stopping) return;
     this.stopping = true;
+    this.updateListening = undefined;
     if (this.capture) this.options.onRecordingChange(false);
   }
 
@@ -187,6 +195,7 @@ export class MeetingListener {
         }
 
         this.queue.shift();
+        if (!this.queue.length) this.updateListening?.();
       }
 
       if (!this.capture && this.stopping && !signal.aborted) {

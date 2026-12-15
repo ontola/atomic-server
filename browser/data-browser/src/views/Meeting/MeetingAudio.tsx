@@ -1,5 +1,8 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
+  core,
+  sameAgent,
+  useResources,
   useCanWrite,
   useCurrentAgent,
   useLoroDoc,
@@ -25,11 +28,7 @@ import { MeetingListener, type ListeningStatus } from './meetingListener';
 import { isEmbedded } from '@helpers/embedMode';
 import { hasActionsHost, listenOnHost } from '../../embed/hostActions';
 import { useMeetingWakeLock } from './useMeetingWakeLock';
-import {
-  appendTranscript,
-  useTranscript,
-  type TranscriptLine,
-} from './meetingTranscript';
+import { appendTranscript, useTranscript } from './meetingTranscript';
 import { MeetingMeters } from './MeetingMeters';
 import { MinutesDraft } from './MinutesDraft';
 
@@ -169,7 +168,8 @@ export function MeetingAudio({
       transcriptionModel: settings.transcriptionModel,
       update: next => {
         if (next.phase === 'idle') listener.current = null;
-        if (next.phase === 'listening') setPanel('log');
+        if (next.phase === 'listening')
+          setPanel(current => (current === 'setup' ? 'log' : current));
         setStatus(next);
       },
     });
@@ -178,9 +178,47 @@ export function MeetingAudio({
   }
 
   const logOpen = panel === 'log';
-  const transcript = lines
-    .map(line => `[${time(line.at)}] ${sourceLabel(line)}: ${line.text}`)
-    .join('\n');
+  const hasText = lines.length > 0;
+  const live = status.phase === 'listening' || status.phase === 'finishing';
+  const showTranscript = hasText || live;
+  const viewer = agent?.subject;
+  const recorders = useMemo(() => {
+    const authors = new Set<string>();
+
+    if (logOpen) {
+      for (const { recorder } of lines) {
+        if (recorder && !(viewer && sameAgent(recorder, viewer)))
+          authors.add(recorder);
+      }
+    }
+
+    return [...authors];
+  }, [logOpen, lines, viewer]);
+  const profiles = useResources(recorders);
+  const rows = (logOpen ? lines : []).map(line => {
+    const { recorder } = line;
+    const name = recorder && profiles.get(recorder)?.get(core.properties.name);
+    const label =
+      line.source === 'shared'
+        ? 'Others'
+        : recorder && viewer && sameAgent(recorder, viewer)
+          ? 'You'
+          : typeof name === 'string' && name.trim()
+            ? name.trim()
+            : 'Someone';
+
+    return { ...line, label };
+  });
+
+  // Keep the text sent to the minutes model independent of who is viewing
+  // it. Recording on a shared microphone does not identify individual voices.
+  const transcript = (mode: 'copy' | 'minutes') =>
+    rows
+      .map(
+        line =>
+          `[${time(line.at)}] ${mode === 'copy' ? line.label : line.source}: ${line.text}`,
+      )
+      .join('\n');
 
   return (
     <AudioSection gap='0.8rem'>
@@ -216,7 +254,7 @@ export function MeetingAudio({
             Discard pending audio
           </Button>
         )}
-        {lines.length > 0 && (
+        {showTranscript && (
           <Button
             subtle
             aria-expanded={logOpen}
@@ -229,14 +267,7 @@ export function MeetingAudio({
         {children}
       </MeetingActions>
       {status.phase === 'listening' && (
-        <MeetingMeters
-          status={status}
-          mode={input}
-          hasText={lines.length > 0}
-        />
-      )}
-      {status.phase === 'finishing' && (
-        <Hint role='status'>Finishing transcript…</Hint>
+        <MeetingMeters status={status} mode={input} />
       )}
       {(status.phase === 'idle' || status.phase === 'retry') &&
         status.message && (
@@ -245,41 +276,54 @@ export function MeetingAudio({
       {panel === 'setup' && canListen && !ended && !active && (
         <ListeningSetup start={start} close={() => setPanel(undefined)} />
       )}
-      {logOpen && lines.length > 0 && (
+      {logOpen && showTranscript && (
         <PanelBody gap='0.9rem'>
           <Log role='log' aria-label='Meeting transcript'>
             <ChatMessagesContainer enableAutoScroll={active} fullView>
-              {lines.map(line => (
+              {rows.map(line => (
                 <Column key={line.key} gap='0.2rem'>
                   <Row center gap='0.6rem'>
                     <Source $shared={line.source === 'shared'}>
-                      {sourceLabel(line)}
+                      {line.label}
                     </Source>
                     <Hint as='time'>{time(line.at)}</Hint>
                   </Row>
                   <span>{line.text}</span>
                 </Column>
               ))}
+              {live && (
+                <Progress>
+                  {status.phase === 'finishing'
+                    ? 'Finishing transcript…'
+                    : status.transcribing
+                      ? 'Transcribing…'
+                      : !hasText
+                        ? 'Text appears after a pause. Keep this page open.'
+                        : null}
+                </Progress>
+              )}
             </ChatMessagesContainer>
           </Log>
-          <Row center wrapItems justify='space-between'>
-            <Button
-              ghost
-              onClick={() =>
-                void navigator.clipboard
-                  .writeText(transcript)
-                  .then(() => toast.success('Transcript copied.'))
-                  .catch(() => toast.error('Could not copy the transcript.'))
-              }
-            >
-              <FaCopy /> Copy transcript
-            </Button>
-            <Hint>Visible to everyone who can read this meeting.</Hint>
-          </Row>
+          {hasText && (
+            <Row center wrapItems justify='space-between'>
+              <Button
+                ghost
+                onClick={() =>
+                  void navigator.clipboard
+                    .writeText(transcript('copy'))
+                    .then(() => toast.success('Transcript copied.'))
+                    .catch(() => toast.error('Could not copy the transcript.'))
+                }
+              >
+                <FaCopy /> Copy transcript
+              </Button>
+              <Hint>Visible to everyone who can read this meeting.</Hint>
+            </Row>
+          )}
           {!active && canWrite && (native || settings.enableAI) && (
             <MinutesDraft
               subject={meeting.subject}
-              transcript={transcript}
+              transcript={transcript('minutes')}
               draft={draft}
               setDraft={setDraft}
               onAdded={() => {
@@ -427,10 +471,6 @@ function ListeningSetup({
   );
 }
 
-function sourceLabel(line: TranscriptLine) {
-  return line.source === 'shared' ? 'Shared audio' : 'Microphone';
-}
-
 const timestamp = new Intl.DateTimeFormat(undefined, { timeStyle: 'medium' });
 const time = (at: number) => timestamp.format(at);
 
@@ -503,6 +543,12 @@ const PanelBody = styled(Column)`
 const Hint = styled.span`
   color: ${p => p.theme.colors.textLight};
   font-size: 0.88rem;
+`;
+
+// Reserve the last line while listening so starting another transcription
+// never shifts previous lines or the notes editor below the transcript.
+const Progress = styled(Hint)`
+  min-height: 1.5em;
 `;
 
 const Source = styled.strong<{ $shared: boolean }>`
