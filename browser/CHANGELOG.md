@@ -4,6 +4,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- A menu opened from another menu, such as Switch drive from More or search, stays open instead of closing at once. Resources opened by their own address count as recent items too, so search offers the last page of a query you paged through.
 - Cloud Vault keeps backing up local and already enrolled drives when it cannot check another drive’s enrollment. It retries the check automatically.
 - `@tomic/table-page`: `TableResource` shows a single centered `Spinner` until the row class, its columns and the view resources have loaded (capped at 3 s), instead of the grid with no columns and tabs named "...". `useTableColumns` returns `columnsLoading` and `useTableData` returns `schemaLoading`.
 - A tab notices an account sign-in from another tab (such as the email verification link) when you return to it. Device linking names the account by its email and explains why automatic unlock failed above the secret field. The Sync panel shows which identity signed refused changes, groups those notifications per drive and offers a retry once access is granted.

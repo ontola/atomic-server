@@ -169,9 +169,12 @@ navigation. `data-save-state.spec.ts` checks saving offline and reconnecting.
 
 `collection-layout.spec.ts` covers query titles, empty results, switching layouts,
 paging by keyboard and sorting a wide table in a narrow window. It checks that a
-query has one recent item, previews the last page and reopens it with Enter.
+query has one recent item, previews the last page and reopens it with Enter
+(the pages open by their own same-origin address, not `/app/show`).
 `switch-drive.spec.ts` opens the Dutch drive switcher from the menu and search
 palette and checks that managing drives in a narrow window closes the drawer.
+`useBackToClose.test.tsx` covers a layer that opens while the previous layer's
+Back is still pending, the race that closed that switcher at once.
 `drive-navigation.spec.ts` covers pasted links, address validation, keyboard
 selection, private drive names and saving or forgetting without switching.
 `saved-drives.spec.ts` and `useAllDrives.test.tsx` cover alternate addresses.

@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- A menu opened from another menu, such as Switch drive from More or search, stays open instead of closing at once. Resources opened by their own address count as recent items too, so search offers the last page of a query you paged through.
 - Flutter restores subscriptions and sends offline edits when a previously connected server comes back. Disconnecting or signing out cancels pending connections and retries.
 - Flutter starts listening before subscribing. Saving an edit leaves peer discovery and reconnects to the background peer task.
 - Cloud Vault keeps backing up local and already enrolled drives when it cannot check another drive’s enrollment. It retries the check automatically.
