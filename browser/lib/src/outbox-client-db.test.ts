@@ -420,6 +420,47 @@ describe('the outbox in the client database', () => {
     store.setServerConnected(false);
   });
 
+  it('delivers saves to the server once the database has failed for good', async () => {
+    // A worker that keeps trapping is given up: the database stays closed for
+    // the rest of the page. Holding every save for a checkpoint it can never
+    // write kept a new resource queued in memory only, and a save that did
+    // reach the server was then reported as `SaveQueuedError`.
+    const agent = await newAgent();
+    const db = Object.assign(new FakeClientDb(), {
+      supportsDurablePersistence: true,
+      openState: 'open' as 'open' | 'unavailable',
+    });
+    const { store, posted } = await tab(agent, db, true);
+    const crashed = new Error(
+      'ClientDb unavailable: ClientDb worker crashed: RuntimeError: unreachable executed',
+    );
+    db.isReady = false;
+    db.isOpen = false;
+    db.isInitialized = false;
+    db.openState = 'unavailable';
+    db.waitForInit = async () => false;
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    vi.spyOn(db, 'putLoroSnapshot').mockRejectedValue(crashed);
+    vi.spyOn(db, 'outboxWrite').mockRejectedValue(crashed);
+
+    const resource = await store.newResource({
+      isA: server.classes.drive,
+      noParent: true,
+    });
+    await expect(resource.saveWithReceipt()).resolves.toEqual({
+      status: 'persisted',
+      boundary: 'server-accepted',
+    });
+    expect(posted.map(commit => commit.subject)).toEqual([resource.subject]);
+
+    await resource.set(core.properties.name, 'Edited', false);
+    await expect(resource.save()).resolves.toBe('persisted');
+    expect(posted).toHaveLength(2);
+    expect(store.outbox.hasPending(resource.subject)).toBe(false);
+    store.setServerConnected(false);
+  });
+
   it('an offline edit survives a reload and drains on reconnect', async () => {
     const agent = await newAgent();
     const db = new FakeClientDb();
