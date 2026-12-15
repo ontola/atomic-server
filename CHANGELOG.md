@@ -13,6 +13,13 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Tables: while a table loads, the page shows one loader instead of an empty grid with no columns, an empty row, a "Loading" row and view tabs named "...". The table appears once its columns and view names are known (at most after 3 seconds), and stays up when a column, view or filter changes later.
 - A tab notices an account sign-in from another tab (such as the email verification link) when you return to it. Device linking names the account by its email and explains why automatic unlock failed above the secret field. The Sync panel shows which identity signed refused changes, groups those notifications per drive and offers a retry once access is granted.
 - Flutter now has one searchable Drives view. Hold the drive name or selector and drag to “List all drives” or “Search drives”. The list shows sync progress, marks the current drive, distinguishes drives with the same name and lets you remove a drive from the list without deleting its contents.
+- The desktop and web apps now create articles with valid identifiers in Atomic drives. Enter respects the same validation as the submit button when creating articles, collections, dashboards and ontologies.
+- Folder lists and grids now offer the same creation shortcuts and context menus. History keeps the selected version when resizing, shows document text changes in order and explains which properties can be restored.
+- Opening a notification about a comment reply now shows its discussion. Narrowing the window keeps the page visible and preserves the desktop sidebar preference.
+- Document and meeting editors respect read-only access. File previews clear the previous content when switching files and ask again before loading another large file.
+- Query pages and previews show short titles that describe the selected folder or type. Recent items list each query once and reopen the last page you visited.
+- Drive settings, Edit, Data, History and Permissions accept copied Atomic links. Switching drives works in every interface language. Settings, search and the sidebar recognize alternate addresses for the same drive.
+- Escape cancels a rename in the navigation bar. The private drive keeps its name. In the sidebar, keyboard users can expand a folder, follow its link or move it separately. Cancelling a move restores the expanded folder.
 
 ## [v0.41.5] - 2026-12-14
 

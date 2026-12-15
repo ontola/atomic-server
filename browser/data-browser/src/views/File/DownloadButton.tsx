@@ -2,47 +2,39 @@ import { FaDownload } from 'react-icons/fa6';
 import { styled } from 'styled-components';
 import { Button } from '@tomic/ui/components/Button';
 import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
-import { Row } from '@tomic/ui/components/Row';
 import { displayFileSize } from './displayFileSize';
 
-import type { JSX } from 'react';
-
 interface DownloadButtonProps {
-  downloadFile: () => void;
-  fileSize?: number;
+  file: { downloadFile: () => void; bytes?: number };
+  compact?: boolean;
 }
-
-export function DownloadIconButton({
-  downloadFile,
-  fileSize,
-}: DownloadButtonProps): JSX.Element {
-  return (
-    <IconButton
-      title={`Download file (${displayFileSize(fileSize ?? 0)})`}
-      onClick={downloadFile}
-    >
-      <DownloadIcon />
-    </IconButton>
-  );
-}
-
-const DownloadIcon = styled(FaDownload)`
-  color: ${({ theme }) => theme.colors.main};
-`;
 
 export function DownloadButton({
-  downloadFile,
-  fileSize,
-}: DownloadButtonProps): JSX.Element {
-  return (
-    <StyledButton
-      onClick={downloadFile}
-      title={`Download file (${displayFileSize(fileSize ?? 0)})`}
-    >
-      <Row gap='0.5rem'>
+  file: { downloadFile, bytes },
+  compact,
+}: DownloadButtonProps) {
+  const title =
+    bytes === undefined
+      ? 'Download file'
+      : `Download file (${displayFileSize(bytes)})`;
+
+  if (compact) {
+    return (
+      <IconButton
+        title={title}
+        type='button'
+        color='main'
+        onClick={downloadFile}
+      >
         <FaDownload />
-        <span>Download</span>
-      </Row>
+      </IconButton>
+    );
+  }
+
+  return (
+    <StyledButton onClick={downloadFile} title={title}>
+      <FaDownload />
+      <span>Download</span>
     </StyledButton>
   );
 }

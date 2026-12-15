@@ -4,6 +4,7 @@ import {
   expandAdvancedMenu,
   focusCell,
   newResource,
+  sidebarResourceRow,
   waitForTableBuild,
 } from './test-utils';
 
@@ -118,16 +119,11 @@ test.describe('resource context menu', () => {
     await waitForTableBuild(page);
 
     // --- Sidebar link (AtomicLink seam) ---
-    const sidebarLink = page
-      .getByRole('navigation')
-      .getByRole('button', { name: 'Widgets' })
-      .first();
+    const row = sidebarResourceRow(page, 'Widgets');
+    const sidebarLink = row.getByRole('link');
     // The embedded sidebar button offers the same filter as right-click.
     await sidebarLink.hover();
-    await sidebarLink
-      .locator('xpath=ancestor::*[.//button[@title="Open menu"]][1]')
-      .getByRole('button', { name: 'Open menu', exact: true })
-      .click();
+    await row.getByRole('button', { name: 'Open menu', exact: true }).click();
     const sidebarFilter = page.getByRole('textbox', { name: 'Filter actions' });
     await expect(sidebarFilter).toBeFocused();
     await sidebarFilter.fill('histo');

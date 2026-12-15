@@ -1,5 +1,12 @@
 import { test as base, expect } from '@playwright/test';
-import { before, waitForTableBuild } from './test-utils';
+import { dataBrowser, isAtomicIdentifier } from '@tomic/lib';
+import {
+  before,
+  fillSearchBox,
+  getCurrentSubject,
+  openNewResourcePage,
+  waitForTableBuild,
+} from './test-utils';
 
 // Cold drive preparation took 26 s in CI. Keep its finite budget separate
 // from catalog interactions and template persistence, retaining before()'s
@@ -12,6 +19,30 @@ const test = base.extend<{ catalogReady: void }>({
     },
     { auto: true, timeout: 60_000 },
   ],
+});
+
+test('an article in an Atomic drive gets its own identifier', async ({
+  page,
+}) => {
+  await openNewResourcePage(page);
+  const parent = new URL(page.url()).searchParams.get('parentSubject');
+  await page.getByText('Choose a class by URL', { exact: true }).click();
+  await fillSearchBox(
+    page,
+    'Search for a class or enter a URL',
+    dataBrowser.classes.article,
+  );
+  await page.keyboard.press('Enter');
+
+  const title = page.getByPlaceholder('New Article');
+  await title.fill('Studio notes');
+  await title.press('Enter');
+  await expect(page).toHaveURL(url => url.pathname === '/app/show');
+  const subject = await getCurrentSubject(page);
+  expect(isAtomicIdentifier(subject)).toBe(true);
+  expect(subject).not.toContain('/');
+  expect(subject).not.toBe(parent);
+  await expect(page.getByTestId('editable-title').first()).toBeVisible();
 });
 
 test('creation catalog searches and filters templates and selects one with the keyboard', async ({

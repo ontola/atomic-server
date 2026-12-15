@@ -1,9 +1,8 @@
 import { useEffect, useState, type MouseEvent } from 'react';
 import { server } from '@tomic/react';
-import { FaCaretDown, FaGear, FaPlus, FaCloud } from 'react-icons/fa6';
+import { FaGear, FaPlus, FaCloud } from 'react-icons/fa6';
 import { useSettings } from '../../helpers/AppSettings';
 import { constructOpenURL } from '../../helpers/navigation';
-import { useDriveHistory } from '../../hooks/useDriveHistory';
 import { useDriveVisits } from '../../hooks/useDriveVisits';
 import { paths } from '../../routes/paths';
 import {
@@ -11,7 +10,6 @@ import {
   DIVIDER,
   DropdownMenu,
 } from '@tomic/resource-ui/components/Dropdown/index';
-import { buildDefaultTrigger } from '@tomic/resource-ui/components/Dropdown/DefaultTrigger';
 import type { DropdownTriggerComponent } from '@tomic/ui/components/Dropdown/DropdownTrigger';
 import { useNewResourceUI } from '../forms/NewForm/useNewResourceUI';
 import { useNavigateWithTransition } from '../../hooks/useNavigateWithTransition';
@@ -21,27 +19,21 @@ import { useDriveMenu } from '../Drives/DriveMenu';
 
 const MAX_SHOWN_DRIVES = 10;
 
-const DefaultTrigger = buildDefaultTrigger(
-  <FaCaretDown />,
-  () => 'Switch Drive',
-);
-
 /**
  * Quick-switch between the user's drives: the first 10 of the list the Drives
  * settings show (private drive, then most recently visited). The others are
  * found by typing in the filter. Right-click a drive to remove it.
  */
 export function DriveSwitcher({
-  Trigger = DefaultTrigger,
+  Trigger,
   onSwitch,
 }: {
-  Trigger?: DropdownTriggerComponent;
-  /** Called when a drive is picked, e.g. to close the mobile sidebar. */
-  onSwitch?: () => unknown;
+  Trigger: DropdownTriggerComponent;
+  /** Close the mobile sidebar before navigating away from the menu. */
+  onSwitch: () => unknown;
 }) {
   const navigate = useNavigateWithTransition();
   const { drive, setDrive, agent } = useSettings();
-  const [, addToHistory] = useDriveHistory();
   const [, recordVisit] = useDriveVisits();
 
   // Record a visit whenever the active drive changes (also via links).
@@ -58,12 +50,14 @@ export function DriveSwitcher({
   );
   const { openMenu, menu } = useDriveMenu();
 
+  const open = (path: string) => {
+    onSwitch();
+    void navigate(path);
+  };
+
   const switchTo = (subject: string) => {
     setDrive(subject);
-    addToHistory(subject);
-    recordVisit(subject);
-    onSwitch?.();
-    navigate(constructOpenURL(subject));
+    open(constructOpenURL(subject));
   };
 
   const createNewResource = useNewResourceUI();
@@ -94,9 +88,7 @@ export function DriveSwitcher({
       label: 'View all drives',
       icon: <FaGear />,
       helper: 'View and organize all your drives.',
-      onClick: (): void => {
-        void navigate(paths.driveSettings);
-      },
+      onClick: () => open(paths.driveSettings),
     },
     {
       id: 'drive-hosting',
@@ -105,7 +97,7 @@ export function DriveSwitcher({
       helper:
         'Local stays on your devices. Vault is encrypted backup. Cloud server hosts a readable copy. Remote is another connected server.',
       onClick: () =>
-        navigate(`${paths.sync}&drive=${encodeURIComponent(drive ?? '')}`),
+        open(`${paths.sync}&drive=${encodeURIComponent(drive ?? '')}`),
     },
   ];
 

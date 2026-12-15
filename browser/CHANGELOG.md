@@ -9,6 +9,19 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - A tab notices an account sign-in from another tab (such as the email verification link) when you return to it. Device linking names the account by its email and explains why automatic unlock failed above the secret field. The Sync panel shows which identity signed refused changes, groups those notifications per drive and offers a retry once access is granted.
 - The peer-limit message also appears on drives without a hosting service. Picking a category in the assistant's `@` menu keeps the editor focused. Starting a conversation while offline now says the recipient could not be looked up instead of claiming they have no key.
 - Web and desktop drive pickers and settings show when drives are loading or syncing. You can open drives as they arrive, and empty lists and search results wait for the sync to finish.
+- Articles created in Atomic drives now get their own identifier. Creating an article, collection, dashboard or ontology with Enter respects a disabled submit button. You can type hyphens in an ontology shortname.
+- Document history shows read-only text previews and word changes. Typing before and after a title change appears in order. Resizing keeps the selected version and tab. Restoring document properties leaves the text unchanged.
+- Folder lists and grids share creation shortcuts and context menus. Keyboard users can switch layouts and appearance preferences with the arrow keys. Sharing options now use the selected language.
+- The inbox, live notifications and notification pages use the same titles and navigation. Comment replies open the discussion, task assignments link to the resource, and notifications without a destination open their details.
+- Narrow windows start with the sidebar closed. Opening or dismissing it leaves the desktop preference intact.
+- Documents and meeting notes share an editor that hides formatting controls from readers and reports read-only access to screen readers. Anonymous readers can open public documents without attempting a live editing session.
+- File pages, cards and thumbnails agree on preview size limits. Switching files clears the previous text and resets the choice to load a large preview. A failed download shows an error in the preview.
+- Query results use a short title on the page, in the breadcrumb, browser tab, search results and previews. Recent items group pages and sort orders of the same query and reopen the last one visited.
+- Collection cards and tables share paging controls and the V shortcut. Sorting returns to the first page. Wide tables scroll independently of the page.
+- Edit, Data, History and Permissions accept a resource address or a copied Atomic link. Permissions align the read and write columns at narrow widths. Data distinguishes unsaved edits from changes waiting to sync and keeps the selected format when requests overlap.
+- Escape cancels a breadcrumb rename. Narrow desktop windows keep Back and Forward. Switch drive works in all languages and the drive switcher, settings and search group alternate addresses for the same drive.
+- Drive settings accept copied Atomic links, flag invalid addresses and keep saving or forgetting a drive separate from opening it. The private drive keeps its name in the breadcrumb. The narrow sidebar closes when opening drive settings.
+- Sidebar links, folder toggles and keyboard drag handles work independently. Escape restores expanded folders after a cancelled move. Opening the current resource dismisses its preview without repeating navigation.
 
 ## [v0.41.5] - 2026-12-14
 

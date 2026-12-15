@@ -2222,9 +2222,14 @@ export async function clickSignOut(page: Page) {
   await anyway.click({ timeout: 3000 }).catch(() => {});
 }
 
-export async function clickSidebarItem(text: string, page: Page) {
-  await page.getByTestId('sidebar').getByRole('link', { name: text }).click();
-}
+/** Match the resource's own row, excluding its nested children and other sidebar panels. */
+export const sidebarResourceRow = (page: Page, name: string) =>
+  page.getByTestId('sidebar').locator('[data-sidebar-id]', {
+    has: page.getByRole('link', { name, exact: true }),
+  });
+
+export const sidebarResourceLink = (page: Page, name: string) =>
+  sidebarResourceRow(page, name).getByRole('link');
 
 /**
  * Reveal the actions behind the "Advanced" toggle of the open resource context

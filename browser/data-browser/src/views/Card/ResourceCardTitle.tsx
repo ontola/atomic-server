@@ -18,35 +18,41 @@ interface ResourceCardTitleProps {
 export const ResourceCardTitle: FC<
   PropsWithChildren<ResourceCardTitleProps>
 > = ({ resource, children, alternateTitle }) => {
+  const title = alternateTitle ?? resource.title;
+
   return (
     <TitleRow center gap='1ch' justify='space-between' wrapItems>
-      <Row center gap='1ch'>
+      <TitleAndIcon center gap='1ch'>
         <ResourceGlyph resource={resource} />
         <TitleLink subject={resource.subject}>
           <Title subject={resource.subject}>
-            {alternateTitle ?? resource.title}
+            {title.trim() || resource.subject}
           </Title>
         </TitleLink>
-      </Row>
+      </TitleAndIcon>
       {children}
     </TitleRow>
   );
 };
+
+const TitleAndIcon = styled(Row)`
+  min-width: 0;
+  max-width: 100%;
+`;
 
 const TitleLink = styled(AtomicLink)`
   /* Firefox treats a block heading inside an inline <a> as an IB split and
      reports a duplicate view-transition-name, skipping the whole page
      transition. https://bugzilla.mozilla.org/show_bug.cgi?id=1999336 */
   display: inline-block;
-  max-width: 100%;
+  min-width: 0;
 `;
 
 const Title = styled.h2<ViewTransitionProps>`
   font-size: 1.4rem;
   margin: 0;
   ${props => transitionName(PAGE_TITLE_TRANSITION_TAG, props.subject)};
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 `;
 
 const TitleRow = styled(Row)`

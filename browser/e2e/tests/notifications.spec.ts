@@ -184,6 +184,8 @@ test.describe('notifications', () => {
     ).toBeVisible();
     await page.keyboard.press('Escape');
     const awayItem = list.getByRole('button', { name: new RegExp(away) });
+    const bell = page.getByTestId('sidebar-notifications-button');
+    await expect(bell).toHaveAccessibleName('Notifications, 1 unread');
     await expect(awayItem.getByLabel('Unread')).toBeVisible();
     await expect(
       list
@@ -193,6 +195,7 @@ test.describe('notifications', () => {
 
     await page.getByRole('button', { name: 'Mark all as read' }).click();
     await expect(awayItem.getByLabel('Unread')).toHaveCount(0);
+    await expect(bell).toHaveAccessibleName('Notifications');
     const menu = await openAccountMenu(page);
     await expect(
       menu.getByRole('menuitem', { name: /^Notifications\b/ }),
@@ -204,6 +207,10 @@ test.describe('notifications', () => {
     await expect(
       page.getByRole('heading', { name: 'Notify Chat' }),
     ).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId('comments-panel')).not.toHaveAttribute(
+      'data-open',
+      '',
+    );
 
     await guestContext.close();
   });
@@ -322,6 +329,16 @@ test.describe('notifications', () => {
     await expect(
       page.getByRole('heading', { name: 'Comment Folder' }),
     ).toBeVisible({ timeout: 15_000 });
+
+    // The reply should open the same thread from the bell and from the toast.
+    const thread = page.getByTestId('comments-panel');
+    await expect(thread.getByText(replyText)).toBeVisible();
+    await page.getByTestId('navbar-comments-button').click();
+    await expect(thread).not.toHaveAttribute('data-open', '');
+    await page.getByTestId('sidebar-notifications-button').click();
+    const inbox = page.getByRole('list', { name: 'Notifications' });
+    await inbox.getByRole('button').filter({ hasText: replyText }).click();
+    await expect(thread.getByText(replyText)).toBeVisible();
 
     // ... and a plain comment, once the owner has gone elsewhere again.
     await page.getByTestId('sidebar-settings-button').click();

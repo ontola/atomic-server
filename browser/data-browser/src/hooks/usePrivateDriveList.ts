@@ -57,7 +57,9 @@ export function usePrivateDriveList(
 
   const add = useCallback(
     (subject: string) => {
-      if (list.includes(subject)) {
+      const key = canonicalizeScheme(subject);
+
+      if (list.some(item => canonicalizeScheme(item) === key)) {
         return;
       }
 
@@ -68,9 +70,8 @@ export function usePrivateDriveList(
 
   const remove = useCallback(
     (subject: string) => {
-      const next = list.filter(
-        s => canonicalizeScheme(s) !== canonicalizeScheme(subject),
-      );
+      const key = canonicalizeScheme(subject);
+      const next = list.filter(item => canonicalizeScheme(item) !== key);
 
       if (next.length !== list.length) persist(next);
     },

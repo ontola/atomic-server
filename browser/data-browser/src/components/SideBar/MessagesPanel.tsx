@@ -18,7 +18,7 @@ import {
   SideBarMenuRowLabel,
 } from './SideBarMenuItem';
 import { SideBarPanel } from './SideBarPanel';
-import { Panel, panelTitle } from './usePanelList';
+import { Panel } from './usePanelList';
 
 interface MessagesPanelProps {
   onItemClick: () => void;
@@ -53,29 +53,26 @@ export function MessagesPanel({
   return (
     <>
       <SideBarPanel
-        title={panelTitle(Panel.Messages)}
         panel={Panel.Messages}
         heightStorageKey='messagesPanelHeight'
         initialHeight={200}
         data-testid='messages-panel'
         actions={({ openPanel }) => (
           <>
-            {conversations.length > 0 && (
-              <IconButton
-                title='Search messages'
-                size='small'
-                color='textLight'
-                onClick={() => {
-                  if (searching) return closeSearch();
-                  // The input sits inside the section, so unfold it first.
-                  openPanel();
-                  setSearching(true);
-                }}
-                data-testid='search-messages'
-              >
-                <FaMagnifyingGlass />
-              </IconButton>
-            )}
+            <IconButton
+              title='Search messages'
+              size='small'
+              color='textLight'
+              onClick={() => {
+                if (searching) return closeSearch();
+                // The input sits inside the section, so unfold it first.
+                openPanel();
+                setSearching(true);
+              }}
+              data-testid='search-messages'
+            >
+              <FaMagnifyingGlass />
+            </IconButton>
             <IconButton
               title='New message'
               size='small'
@@ -88,42 +85,34 @@ export function MessagesPanel({
           </>
         )}
       >
-        {conversations.length === 0 ? (
-          <Empty>No messages yet</Empty>
-        ) : (
-          <>
-            {searching && (
-              <SearchInput
-                autoFocus
-                type='search'
-                aria-label='Search messages'
-                placeholder='Search by name'
-                value={query}
-                onChange={e => setQuery(e.target.value)}
-                onKeyDown={e => {
-                  if (e.key === 'Escape') closeSearch();
-                }}
-                data-testid='search-messages-input'
-              />
-            )}
-            {noMatches && <Empty>No matches</Empty>}
-            {conversations.map(subject => (
-              <ConversationLink
-                key={subject}
-                subject={subject}
-                query={searching ? query : ''}
-                onMatch={match =>
-                  setMatches(prev =>
-                    prev[subject] === match
-                      ? prev
-                      : { ...prev, [subject]: match },
-                  )
-                }
-                onClick={onItemClick}
-              />
-            ))}
-          </>
+        {searching && (
+          <SearchInput
+            autoFocus
+            type='search'
+            aria-label='Search messages'
+            placeholder='Search by name'
+            value={query}
+            onChange={e => setQuery(e.target.value)}
+            onKeyDown={e => {
+              if (e.key === 'Escape') closeSearch();
+            }}
+            data-testid='search-messages-input'
+          />
         )}
+        {noMatches && <Empty>No matches</Empty>}
+        {conversations.map(subject => (
+          <ConversationLink
+            key={subject}
+            subject={subject}
+            query={searching ? query : ''}
+            onMatch={match =>
+              setMatches(prev =>
+                prev[subject] === match ? prev : { ...prev, [subject]: match },
+              )
+            }
+            onClick={onItemClick}
+          />
+        ))}
       </SideBarPanel>
       <Dialog {...dialogProps} width='30rem'>
         {isOpen && <NewMessageDialogBody onDone={close} />}

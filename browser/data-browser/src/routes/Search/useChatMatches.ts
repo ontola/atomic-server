@@ -1,6 +1,6 @@
 // @wc-ignore-file
 import { core, useResources, useStore } from '@tomic/react';
-import { useMemo } from 'react';
+import { useStableSubjects } from '../../hooks/useStableSubjects';
 import { useConversations } from '../../helpers/conversations/useConversations';
 import { knownPages, scopeKey } from '@tomic/resource-ui/helpers/chatLog';
 import { usePrivateDrive } from '../../hooks/usePrivateDrive';
@@ -11,13 +11,6 @@ import {
   type ChatCandidate,
   type ChatMatch,
 } from './chatMatches';
-
-/** A stable array for `useResources`, which compares by identity. */
-function useStableList(subjects: string[]): string[] {
-  const key = subjects.join(' ');
-
-  return useMemo(() => (key ? key.split(' ') : []), [key]);
-}
 
 /**
  * The signed-in person's DMs and AI chats that match `query`, which the drive
@@ -32,8 +25,8 @@ export function useChatMatches(query: string, enabled: boolean): ChatMatch[] {
   const store = useStore();
   const me = store.getAgent()?.subject;
   const { privateDrive } = usePrivateDrive();
-  const dms = useStableList(useConversations());
-  const aiChats = useStableList(useDriveChats(privateDrive));
+  const dms = useStableSubjects(useConversations());
+  const aiChats = useStableSubjects(useDriveChats(privateDrive));
   const dmResources = useResources(dms);
   const aiResources = useResources(aiChats);
 
@@ -45,7 +38,7 @@ export function useChatMatches(query: string, enabled: boolean): ChatMatch[] {
       : [];
   };
 
-  const memberList = useStableList([
+  const memberList = useStableSubjects([
     ...new Set(dms.flatMap(subject => membersOf(subject))),
   ]);
   const memberResources = useResources(memberList);

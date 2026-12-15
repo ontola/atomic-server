@@ -1,20 +1,14 @@
 import { server } from '@tomic/react';
-import { useId, useState, type JSX } from 'react';
+import { useRef, useState, type JSX, type KeyboardEvent } from 'react';
 import { styled } from 'styled-components';
 import { Button } from '@components/Button';
 import { Card } from '@components/Card';
 import { DriveRow, useDriveEntries } from '@components/Drives/DriveRow';
 import { DriveLoading } from '@components/Drives/DriveLoading';
 import { useDriveMenu } from '@components/Drives/DriveMenu';
-import { ErrorLook } from '@components/ErrorLook';
+import { OpenAddressForm } from '@components/forms/OpenAddressForm';
 import { Column, Row } from '@components/Row';
 import { NewInstanceButton } from '@components/NewInstanceButton';
-import {
-  InputStyled,
-  InputWrapper,
-  LabelStyled,
-} from '@components/forms/InputStyles';
-import { useDriveHistory } from '@hooks/useDriveHistory';
 import { constructOpenURL } from '@helpers/navigation';
 import { useSettings } from '@helpers/AppSettings';
 import { useNavigateWithTransition } from '@hooks/useNavigateWithTransition';
@@ -40,29 +34,16 @@ export function DriveSettings(): JSX.Element {
 function DriveLists(): JSX.Element {
   const { drive, setDrive } = useSettings();
   const navigate = useNavigateWithTransition();
-  const [, addToHistory] = useDriveHistory();
-
-  const driveUrlId = useId();
-  const [driveInput, setDriveInput] = useState('');
-  const [driveErr, setDriveErr] = useState<Error | undefined>();
+  const openButton = useRef<HTMLButtonElement>(null);
   const [showDriveUrl, setShowDriveUrl] = useState(false);
   // Every drive, in the drive picker's order and with its labels: the picker
   // shows the first ten of this same list.
-  const { entries, loading, syncing } = useDriveEntries();
+  const { entries, favorite, loading, syncing } = useDriveEntries();
   const { openMenu, menu } = useDriveMenu();
 
   function handleSetDrive(url: string) {
     setDrive(url);
-    addToHistory(url);
     navigate(constructOpenURL(url));
-  }
-
-  function handleOpenDriveInput() {
-    try {
-      handleSetDrive(driveInput);
-    } catch (e) {
-      setDriveErr(e as Error);
-    }
   }
 
   return (
@@ -83,41 +64,26 @@ function DriveLists(): JSX.Element {
           />
           <Button
             subtle
-            aria-label='Open a drive by URL'
-            title='Open a drive by URL or DID'
+            ref={openButton}
+            aria-label={showDriveUrl ? 'Cancel' : 'Open a drive by URL'}
+            title={showDriveUrl ? undefined : 'Open a drive by URL or DID'}
             onClick={() => setShowDriveUrl(open => !open)}
             aria-expanded={showDriveUrl}
             data-test='open-drive-by-url'
           >
-            Open
+            {showDriveUrl ? 'Cancel' : 'Open'}
           </Button>
         </Row>
         {showDriveUrl && (
-          <div>
-            <LabelStyled htmlFor={driveUrlId}>
-              Open a drive by URL or DID
-            </LabelStyled>
-            <Row>
-              <InputWrapper>
-                <InputStyled
-                  id={driveUrlId}
-                  data-testid='drive-url-input'
-                  value={driveInput}
-                  onChange={e => setDriveInput(e.target.value)}
-                  placeholder='Enter a Drive DID or URL'
-                  autoFocus
-                />
-              </InputWrapper>
-              <Button
-                onClick={handleOpenDriveInput}
-                disabled={!driveInput || drive === driveInput}
-                data-test='drive-url-save'
-              >
-                Open
-              </Button>
-            </Row>
-            {driveErr && <ErrorLook>{driveErr.message}</ErrorLook>}
-          </div>
+          <OpenAddressForm
+            kind='drive'
+            current={drive}
+            onOpen={handleSetDrive}
+            onDismiss={() => {
+              setShowDriveUrl(false);
+              openButton.current?.focus();
+            }}
+          />
         )}
         <ContainerCard data-testid='my-drives'>
           {(loading || syncing) && <DriveLoading list syncing={syncing} />}
@@ -125,11 +91,13 @@ function DriveLists(): JSX.Element {
             role='radiogroup'
             aria-label='Drives'
             aria-busy={loading || syncing}
+            onKeyDown={focusDrive}
           >
             {entries.map(entry => (
               <DriveRow
                 key={entry.subject}
                 entry={entry}
+                star={favorite(entry.subject)}
                 onClick={handleSetDrive}
                 onMenu={openMenu}
               />
@@ -140,6 +108,20 @@ function DriveLists(): JSX.Element {
       </Column>
     </SettingsSection>
   );
+}
+
+// Arrow keys move focus between names. Switching a workspace leaves settings,
+// so wait for an explicit Enter, Space or click.
+function focusDrive(e: KeyboardEvent<HTMLDivElement>) {
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+  const rows = Array.from(
+    e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]'),
+  );
+  const index = rows.indexOf(e.target as HTMLButtonElement);
+  if (index < 0) return;
+  e.preventDefault();
+  const next = index + (e.key === 'ArrowDown' ? 1 : -1);
+  rows[(next + rows.length) % rows.length].focus();
 }
 
 /** Rows lay themselves out rather than using CardRow, which pads for blocks of

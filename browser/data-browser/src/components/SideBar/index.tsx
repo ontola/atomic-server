@@ -22,7 +22,7 @@ import { Column } from '@tomic/ui/components/Row';
 import { AppsPanel } from './AppsPanel';
 import { OntologiesPanel } from './OntologySideBar/OntologiesPanel';
 import { SideBarPanel } from './SideBarPanel';
-import { Panel, panelTitle, usePanelList } from './usePanelList';
+import { Panel, usePanelList } from './usePanelList';
 import { SIDEBAR_WIDTH_PROP } from './SidebarCSSVars';
 import { useRef, type JSX } from 'react';
 import { CalculatedPageHeight } from '@tomic/ui/globalCssVars';
@@ -33,15 +33,13 @@ import { PanelBackdrop, PanelLayout, panelTransition } from '../PanelLayout';
 import { useRightPanel } from '../RightPanel/RightPanelContext';
 import { RIGHT_PANEL_OVERLAY_BREAKPOINT } from '../RightPanel/layout';
 
-/** Amount of pixels where the sidebar automatically shows */
-export const SIDEBAR_TOGGLE_WIDTH = 600;
-
 const SideBarDriveMemo = React.memo(SideBarDrive);
 
 export function SideBar(): JSX.Element {
   const targetRef = useRef<HTMLDivElement>(null);
 
-  const { drive, sideBarLocked, setSideBarLocked } = useSettings();
+  const { drive, sideBarDockable, sideBarLocked, setSideBarLocked } =
+    useSettings();
   const [isRearanging, setIsRearanging] = React.useState(false);
   const {
     handleDragStart,
@@ -55,11 +53,6 @@ export function SideBar(): JSX.Element {
   } = useSidebarDnd(setIsRearanging);
   const { activePanel } = useRightPanel();
   const [ref, hoveringOverSideBar, listeners] = useHover<HTMLElement>();
-  // Check if the window is small enough to hide the sidebar
-  const isWideScreen = useMediaQuery(
-    `(min-width: ${SIDEBAR_TOGGLE_WIDTH}px)`,
-    true,
-  );
   const rightPanelOverlays = useMediaQuery(
     `(max-width: ${RIGHT_PANEL_OVERLAY_BREAKPOINT - 1}px)`,
   );
@@ -86,21 +79,15 @@ export function SideBar(): JSX.Element {
 
   const mountRefs = useCombineRefs([ref, targetRef]);
 
-  /**
-   * This is called when the user presses a menu Item, which should result in a
-   * closed menu in mobile context
-   */
   const closeSideBar = React.useCallback(() => {
-    // If the window is small, close the sidebar on click
-    if (!isWideScreen) {
-      setSideBarLocked(false);
-    }
-  }, [isWideScreen, setSideBarLocked]);
+    if (!sideBarDockable) setSideBarLocked(false);
+  }, [sideBarDockable, setSideBarLocked]);
 
+  const docked = sideBarDockable && sideBarLocked;
   const sidebarVisible =
     sideBarLocked ||
     (hoveringOverSideBar &&
-      isWideScreen &&
+      sideBarDockable &&
       !(rightPanelOverlays && activePanel));
 
   return (
@@ -108,14 +95,14 @@ export function SideBar(): JSX.Element {
       data-side-panel='left'
       $width={SIDEBAR_WIDTH_PROP.var()}
       $size={size}
-      $expanded={isWideScreen && sideBarLocked}
+      $expanded={docked}
       $dragging={isDragging}
     >
       <ChromeTheme>
         <StyledNav
           ref={mountRefs}
           data-testid='sidebar'
-          locked={isWideScreen && sideBarLocked}
+          locked={docked}
           exposed={sidebarVisible}
           $dragging={isDragging}
           {...listeners}
@@ -160,7 +147,6 @@ export function SideBar(): JSX.Element {
                 )}
                 {enabledPanels.has(Panel.Ontologies) && (
                   <SideBarPanel
-                    title={panelTitle(Panel.Ontologies)}
                     panel={Panel.Ontologies}
                     heightStorageKey='ontologiesPanelHeight'
                     initialHeight={160}
@@ -178,11 +164,7 @@ export function SideBar(): JSX.Element {
             {createPortal(
               <DragOverlay dropAnimation={animateDrop}>
                 {draggingResource && (
-                  <SidebarItemTitle
-                    subject={draggingResource}
-                    hideActionButtons
-                    isDragging
-                  />
+                  <SidebarItemTitle subject={draggingResource} dragPreview />
                 )}
               </DragOverlay>,
               document.body,
@@ -199,7 +181,7 @@ export function SideBar(): JSX.Element {
       </ChromeTheme>
       <SideBarOverlay
         onClick={() => setSideBarLocked(false)}
-        $visible={sideBarLocked && !isWideScreen}
+        $visible={sideBarLocked && !sideBarDockable}
         aria-hidden
       />
     </SideBarContainer>

@@ -4,6 +4,38 @@ import { before, FRONTEND_URL } from './test-utils';
 test.describe('settings', () => {
   test.beforeEach(before);
 
+  test('finds appearance choices by label and saves keyboard selections', async ({
+    page,
+  }) => {
+    await page.goto(`${FRONTEND_URL}/app/settings?section=appearance`);
+    const search = page.getByRole('textbox', { name: 'Search settings' });
+    const theme = page.getByRole('radiogroup', { name: 'Theme' });
+    const position = page.getByRole('radiogroup', { name: 'NavBar position' });
+    const auto = theme.getByRole('radio', { name: 'Auto' });
+    const dark = theme.getByRole('radio', { name: 'Dark' });
+    const top = position.getByRole('radio', { name: 'Top' });
+    const bottom = position.getByRole('radio', { name: 'Bottom' });
+
+    await search.fill('dark');
+    await expect(theme).toBeVisible();
+    await expect(position).toHaveCount(0);
+    await auto.check();
+    await auto.press('ArrowRight');
+    await expect(dark).toBeChecked();
+    await expect(dark).toBeFocused();
+
+    await search.fill('bottom');
+    await expect(position).toBeVisible();
+    await expect(theme).toHaveCount(0);
+    await top.check();
+    await top.press('ArrowRight');
+    await expect(bottom).toBeChecked();
+
+    await page.reload();
+    await expect(dark).toBeChecked();
+    await expect(bottom).toBeChecked();
+  });
+
   test('finds the page transition animation toggle with settings search', async ({
     page,
   }) => {

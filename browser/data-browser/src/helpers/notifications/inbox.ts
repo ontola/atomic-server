@@ -19,6 +19,7 @@ import {
   type Resource,
   type Store,
 } from '@tomic/react';
+import { parseEntryId } from '@tomic/resource-ui/helpers/chatLog';
 import { getOrCreateDriveLocation } from '../standardLocations';
 
 export type NotificationKind = 'chat' | 'comment' | 'reply';
@@ -269,4 +270,28 @@ export function groupNotifications(list: Resource[]): NotificationGroup[] {
   }
 
   return [...groups.values()];
+}
+
+/** Both chat replies and comment replies are recorded as "reply". */
+export async function opensComments(store: Store, group: NotificationGroup) {
+  if (group.kind !== 'reply') return group.kind === 'comment';
+  const source = group.items[0].get(
+    notifications.properties.notificationSource,
+  );
+  if (!group.about || typeof source !== 'string') return false;
+
+  try {
+    // Older replies are individual resources. New ones live inside a chat log.
+    const message = await store.getResource(
+      parseEntryId(source)?.page ?? source,
+    );
+
+    return (
+      !message.error &&
+      message.get(dataBrowser.properties.about) === group.about
+    );
+  } catch {
+    // The target can still be opened when the original message is unavailable.
+    return false;
+  }
 }
