@@ -14706,11 +14706,11 @@ msgstr "{0}: {1} messages in {2}"
 msgid "<0/> All notifications"
 msgstr "<0/> All notifications"
 
-#: ../data-browser/src/chunks/AI/AIConfigurationSections.tsx
+#: ../data-browser/src/components/AI/AISettings.tsx
 msgid "Let Claude, ChatGPT, Claude Code, Codex and other agents read and edit your drives. You approve each one and can revoke it under Connected apps."
 msgstr "Let Claude, ChatGPT, Claude Code, Codex and other agents read and edit your drives. You approve each one and can revoke it under Connected apps."
 
-#: ../data-browser/src/chunks/AI/AIConfigurationSections.tsx
+#: ../data-browser/src/components/AI/AISettings.tsx
 msgid "Connect other agents"
 msgstr "Connect other agents"
 

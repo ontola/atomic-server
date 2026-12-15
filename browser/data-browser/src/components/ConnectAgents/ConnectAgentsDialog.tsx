@@ -37,23 +37,13 @@ import {
   type AgentClientId,
 } from './agentClients';
 
-/** Opens the Connect dialog. Used in AI settings and Connected apps. */
-export function ConnectAgentsButton({
-  subtle,
-  onClosed,
-}: {
-  subtle?: boolean;
-  /** After the dialog closed, for a list that may have grown meanwhile. */
-  onClosed?: () => void;
-}): JSX.Element {
-  const [dialogProps, show, , isOpen] = useDialog({
-    onCancel: onClosed,
-    onSuccess: onClosed,
-  });
+/** Opens the Connect dialog, from the AI settings. */
+export function ConnectAgentsButton(): JSX.Element {
+  const [dialogProps, show, , isOpen] = useDialog();
 
   return (
     <>
-      <Button subtle={subtle} onClick={show} data-test='connect-agents-open'>
+      <Button onClick={show} data-test='connect-agents-open'>
         <FaPlug /> Connect an app or agent
       </Button>
       <Dialog {...dialogProps} width='52rem' labelledBy='connect-agents-title'>

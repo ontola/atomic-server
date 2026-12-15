@@ -14695,11 +14695,11 @@ msgstr "{0}: {1} pesan di {2}"
 msgid "<0/> All notifications"
 msgstr "<0/> Semua notifikasi"
 
-#: ../data-browser/src/chunks/AI/AIConfigurationSections.tsx
+#: ../data-browser/src/components/AI/AISettings.tsx
 msgid "Let Claude, ChatGPT, Claude Code, Codex and other agents read and edit your drives. You approve each one and can revoke it under Connected apps."
 msgstr ""
 
-#: ../data-browser/src/chunks/AI/AIConfigurationSections.tsx
+#: ../data-browser/src/components/AI/AISettings.tsx
 msgid "Connect other agents"
 msgstr ""
 
