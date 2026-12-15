@@ -1,10 +1,10 @@
 <script lang="ts">
-	import { type MenuItem } from '$lib/ontologies/website';
-	import { generateId } from '$lib/utils';
+	import { type MenuItem } from '#lib/ontologies/website.js';
+	import { generateId } from '#lib/utils.js';
 	import { getResource } from '@tomic/svelte';
 	import MenuItemLink from './MenuItemLink.svelte';
 	import type { FocusEventHandler } from 'svelte/elements';
-	import { appState } from '$lib/stores/appstate.svelte';
+	import { appState } from '#lib/stores/appstate.svelte.js';
 	import Self from './MenuItem.svelte';
 	/*
 		This view renders a menu-item resource. A menu-item can have a linked-to property but also a sub-items property.

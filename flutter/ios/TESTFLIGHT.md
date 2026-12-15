@@ -26,9 +26,8 @@ builds, or override the numbering strategy to stay above the last Apple upload.
 A successful upload still requires Apple processing and any export-compliance
 answers before testers can install it. Verify these in App Store Connect.
 
-The Flutter Rust crate vendors netdev 0.31 with a narrow iOS fix: its
-SCNetworkInterface metadata calls are macOS-only. Unix interface enumeration
-remains active on iOS. See `packages/atomic_sync_flutter/rust/vendor/netdev/ATOMIC_PATCH.md`. CI uses
+The Flutter Rust crate no longer vendors netdev: iroh 1.x pulls netdev 0.48,
+which supports iOS natively (its SCNetworkInterface calls are macOS-only). CI uses
 `ATOMIC_CARGO_TARGET_DIR` to keep Cargokit's actual Rust artifacts in the cached
 `packages/atomic_sync_flutter/rust/target` directory, including after a failed Xcode build.
 

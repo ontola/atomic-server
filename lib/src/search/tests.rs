@@ -1078,3 +1078,86 @@ async fn ontology_name_and_description_properties_are_indexed() {
         .unwrap()
         .is_empty());
 }
+
+/// The class picker of a Relation column searches `isA:Class` under
+/// `[drive, other drives…, "https://atomicdata.dev"]`. A table's row class
+/// ("Medewerker") sits in an ontology next to the row classes of the other
+/// tables. With nothing typed the hits must follow that order, so the user's
+/// own classes come first; they used to be sorted by subject only, which put
+/// the first parents' classes wherever their (random) DIDs happened to sort.
+#[tokio::test]
+#[timeout(120000)]
+async fn class_picker_finds_row_classes_and_lists_them_in_parent_order() {
+    let (store, drive) = setup_store("row_class").await;
+    let ontology = note(&store, &drive, "Ontologie").await;
+    let other = note(&store, &drive, "Andere drive").await;
+    let class = |subject: &str, parent: &str, name: &str| {
+        let mut r = Resource::new(subject.into());
+        for (p, v) in [
+            (urls::IS_A, Value::ResourceArray(vec![urls::CLASS.into()])),
+            (urls::NAME, Value::String(name.into())),
+            (urls::SHORTNAME, Value::Slug(name.to_lowercase())),
+            (
+                urls::DESCRIPTION,
+                Value::String(format!("Represents a row in the {name}s table")),
+            ),
+            (urls::PARENT, Value::AtomicUrl(parent.into())),
+            (urls::DRIVE_PROP, Value::AtomicUrl(drive.as_str().into())),
+        ] {
+            r.set_unsafe(p.into(), v).unwrap();
+        }
+        r
+    };
+    for i in 0..40 {
+        let subject = format!("did:ad:row-class-{i:02}");
+        store
+            .add_resource(&class(&subject, &ontology, &format!("Deal{i}")))
+            .await
+            .unwrap();
+    }
+    store
+        .add_resource(&class(
+            "did:ad:zz-row-class-medewerker",
+            &other,
+            "Medewerker",
+        ))
+        .await
+        .unwrap();
+    let is_medewerker = |s: &String| s.ends_with("zz-row-class-medewerker");
+
+    let opts = |parents: &[&str]| SearchOpts {
+        parents: Some(parents.iter().map(|p| p.to_string()).collect()),
+        filters: Some(HashMap::from([(
+            urls::IS_A.to_string(),
+            urls::CLASS.to_string(),
+        )])),
+        limit: Some(30),
+        ..Default::default()
+    };
+    let picker = opts(&[&drive, "https://atomicdata.dev"]);
+    for q in ["medew", "medewerker", "Medewerker"] {
+        let hits = subjects(&query(&store, q, &picker).unwrap());
+        assert!(hits.iter().any(is_medewerker), "{q:?} missed it: {hits:?}");
+    }
+
+    // Empty query: the first parent's classes first, though their subject
+    // sorts last; then the next parent's; atomicdata.dev only after those.
+    let hits = subjects(
+        &query(
+            &store,
+            "",
+            &opts(&[&other, &ontology, "https://atomicdata.dev"]),
+        )
+        .unwrap(),
+    );
+    assert!(is_medewerker(&hits[0]), "{hits:?}");
+    assert!(hits[1].contains("row-class-00"), "{hits:?}");
+    assert_eq!(hits.len(), 30);
+    assert!(
+        !hits.iter().any(|h| h.contains("atomicdata.dev")),
+        "{hits:?}"
+    );
+
+    let hits = subjects(&query(&store, "", &opts(&["https://atomicdata.dev", &other])).unwrap());
+    assert!(hits[0].starts_with("https://atomicdata.dev/"), "{hits:?}");
+}

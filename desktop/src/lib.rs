@@ -243,6 +243,9 @@ mod vault_ipc {
     /// Checkpoints only: the lanes this object provably subsumes, which is what
     /// `POST /checkpoint` publishes and what pruning acts on.
     pub coverage: std::collections::BTreeMap<String, u32>,
+    /// Checkpoints only: earlier checkpoints this one provably contains,
+    /// published with the coverage so the control plane can delete them.
+    pub contains: Vec<u64>,
   }
 
   pub fn kind_name(kind: SegmentKind) -> &'static str {
@@ -388,6 +391,7 @@ async fn vault_export(
       unchanged: summary.unchanged,
       tombstones: summary.tombstones,
       coverage: summary.coverage,
+      contains: summary.contains,
     }))
   })
   .await

@@ -1,7 +1,7 @@
 //! Finding the devices that hold a drive without the internet: on the same
 //! machine or Wi-Fi.
 //!
-//! Iroh's mDNS discovery (`discovery_local_network()`) resolves addresses for
+//! Iroh's mDNS address lookup (`iroh-mdns-address-lookup`) resolves addresses for
 //! node ids we already know. Which devices hold a drive normally comes from
 //! pkarr (see `host::peer_search`), and offline nobody answers. This module
 //! closes that gap with the *user data* of Iroh's discovery: each device
@@ -25,8 +25,9 @@
 //! already knows its subject.
 
 use base64::Engine;
-use iroh::discovery::UserData;
+use iroh::address_lookup::UserData;
 use iroh::Endpoint;
+use iroh_mdns_address_lookup::{DiscoveryEvent, MdnsAddressLookup};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -132,7 +133,7 @@ fn nearby_within(drive: &str, own: &str, ttl: Duration) -> Vec<String> {
 
 /// Advertise these drives on `endpoint` (replacing the previous list).
 pub fn advertise_on(endpoint: &Endpoint, drives: &[String]) {
-    endpoint.set_user_data_for_discovery(encode_user_data(drives));
+    endpoint.set_user_data_for_address_lookup(encode_user_data(drives));
 }
 
 /// Advertise these drives on the endpoint [`super::peer::start`] started; if
@@ -149,26 +150,24 @@ pub(crate) fn advertised_drives() -> Vec<String> {
     ADVERTISED.lock().unwrap().clone()
 }
 
-/// Listen to the discovery items of `endpoint` and record the nodes that
-/// advertise tags. Runs until the endpoint is dropped. Only the local network
-/// provenance counts: tags that came through a relay's DNS record are not
-/// "nearby".
-pub fn listen(endpoint: &Endpoint) -> tokio::task::JoinHandle<()> {
+/// Listen to what the endpoint's mDNS lookup hears and record the nodes that
+/// advertise tags. Runs until the lookup is dropped. Only the local network
+/// counts: tags that came through a relay's DNS record are not "nearby", which
+/// subscribing to the mDNS service alone guarantees.
+pub fn listen(mdns: &MdnsAddressLookup) -> tokio::task::JoinHandle<()> {
     use futures::StreamExt;
-    let endpoint = endpoint.clone();
+    let mdns = mdns.clone();
     tokio::spawn(async move {
-        let stream = endpoint.discovery_stream();
-        futures::pin_mut!(stream);
-        while let Some(item) = stream.next().await {
-            let Ok(item) = item else { continue };
-            if item.provenance() != iroh::discovery::mdns::NAME {
+        let mut stream = mdns.subscribe().await;
+        while let Some(event) = stream.next().await {
+            let DiscoveryEvent::Discovered { endpoint_info, .. } = event else {
                 continue;
-            }
-            let Some(data) = item.user_data() else {
+            };
+            let Some(data) = endpoint_info.data.user_data() else {
                 continue;
             };
             if let Some(tags) = parse_user_data(data.as_ref()) {
-                record(&item.node_id().to_string(), tags);
+                record(&endpoint_info.endpoint_id.to_string(), tags);
             }
         }
     })
@@ -237,23 +236,25 @@ mod tests {
     /// holds the drive from A's mDNS user data alone.
     #[tokio::test]
     async fn two_endpoints_find_each_other_through_local_discovery_user_data() {
-        use iroh::RelayMode;
         let drive = "did:ad:two-endpoints-drive";
         let bind = || async {
-            Endpoint::builder()
-                .relay_mode(RelayMode::Disabled)
-                .discovery_local_network()
+            let key = iroh::SecretKey::generate();
+            let mdns = MdnsAddressLookup::builder().build(key.public()).unwrap();
+            let ep = Endpoint::builder(iroh::endpoint::presets::Minimal)
+                .secret_key(key)
+                .address_lookup(mdns.clone())
                 .bind()
                 .await
-                .unwrap()
+                .unwrap();
+            (ep, mdns)
         };
-        let a = bind().await;
-        let b = bind().await;
-        let _listener = listen(&b);
+        let (a, _a_mdns) = bind().await;
+        let (b, b_mdns) = bind().await;
+        let _listener = listen(&b_mdns);
         advertise_on(&a, &[drive.to_string(), "did:ad:another".to_string()]);
 
-        let a_id = a.node_id().to_string();
-        let b_id = b.node_id().to_string();
+        let a_id = a.id().to_string();
+        let b_id = b.id().to_string();
         let found = tokio::time::timeout(Duration::from_secs(30), async {
             loop {
                 let ids = nearby(drive, &b_id);

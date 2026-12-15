@@ -8,7 +8,7 @@
 //! nothing is shared except the bytes on the wire.
 //!
 //! Discovery is deliberately short-circuited — the child hands over its full
-//! `NodeAddr` through a file rather than making the parent find it on the
+//! `EndpointAddr` through a file rather than making the parent find it on the
 //! network. Discovery has its own coverage (`pkarr_discovery_and_iroh_sync`),
 //! and depending on relay/mDNS reachability here would buy nothing but flakes.
 //! What is under test is the reconcile itself, across the process boundary.
@@ -74,16 +74,12 @@ fn child_hosts_a_drive_over_iroh() {
             .unwrap();
 
         let (node_id, router) = atomic_lib::sync::peer::start(store).await.unwrap();
-        let addr = router.endpoint().node_addr().await.unwrap();
+        let addr = router.endpoint().addr();
 
         let handshake = Handshake {
             node_id: node_id.to_string(),
-            relay_url: addr.relay_url.map(|u| u.to_string()),
-            direct_addrs: addr
-                .direct_addresses
-                .iter()
-                .map(|a| a.to_string())
-                .collect(),
+            relay_url: addr.relay_urls().next().map(|u| u.to_string()),
+            direct_addrs: addr.ip_addrs().map(|a| a.to_string()).collect(),
             drive,
             secret,
             canvas,
@@ -154,26 +150,24 @@ async fn a_drive_reconciles_across_a_process_boundary() {
     let store = open_store(&local_dir).await;
     store.load_agent_from_secret(&remote.secret).await.unwrap();
 
-    let endpoint = iroh::Endpoint::builder()
-        .discovery_n0()
-        .discovery_local_network()
+    let endpoint = iroh::Endpoint::builder(iroh::endpoint::presets::N0)
+        .address_lookup(iroh_mdns_address_lookup::MdnsAddressLookup::builder())
         .bind()
         .await
         .unwrap();
 
-    let mut addr = iroh::NodeAddr::new(remote.node_id.parse().unwrap());
+    let mut addr = iroh::EndpointAddr::new(remote.node_id.parse().unwrap());
     if let Some(relay) = remote.relay_url.as_deref().and_then(|u| u.parse().ok()) {
         addr = addr.with_relay_url(relay);
     }
-    let socks: Vec<std::net::SocketAddr> = remote
+    for sock in remote
         .direct_addrs
         .iter()
-        .filter_map(|a| a.parse().ok())
-        .collect();
-    if !socks.is_empty() {
-        addr = addr.with_direct_addresses(socks);
+        .filter_map(|a| a.parse::<std::net::SocketAddr>().ok())
+    {
+        addr = addr.with_ip_addr(sock);
     }
-    endpoint.add_node_addr(addr).unwrap();
+    atomic_lib::sync::peer::add_endpoint_addr(&endpoint, addr).unwrap();
 
     let synced = atomic_lib::sync::peer::sync_drive_with_peer_using(
         &endpoint,

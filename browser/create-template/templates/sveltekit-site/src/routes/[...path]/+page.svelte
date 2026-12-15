@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { PageData } from './$types';
-	import FullPageView from '$lib/views/FullPage/FullPageView.svelte';
-	import { appState } from '$lib/stores/appstate.svelte';
+	import FullPageView from '#lib/views/FullPage/FullPageView.svelte';
+	import { appState } from '#lib/stores/appstate.svelte.js';
 
 	interface Props {
 		data: PageData;

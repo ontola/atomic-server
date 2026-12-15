@@ -102,6 +102,7 @@ describe('nodeVault', () => {
       unchanged: 0,
       tombstones: 2,
       coverage: { dev: 7 },
+      contains: [1],
     });
 
     const result = await nodeVault.vaultExport(
@@ -119,6 +120,7 @@ describe('nodeVault', () => {
 
     expect(result?.kind).toBe('checkpoint');
     expect(result?.coverage).toEqual({ dev: 7 });
+    expect(result?.contains).toEqual([1]);
 
     const [, args] = invoke.mock.calls[0] as [string, Record<string, unknown>];
     expect(args.checkpointN).toBe(2);

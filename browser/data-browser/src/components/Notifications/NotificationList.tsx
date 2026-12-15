@@ -142,7 +142,8 @@ function Notification({
     const conversation =
       group.kind === 'chat' ||
       group.kind === 'comment' ||
-      group.kind === 'reply';
+      group.kind === 'reply' ||
+      group.kind === 'mention';
 
     return (
       <Column gap='1.5rem' align='flex-start'>

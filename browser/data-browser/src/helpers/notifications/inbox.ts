@@ -272,9 +272,16 @@ export function groupNotifications(list: Resource[]): NotificationGroup[] {
   return [...groups.values()];
 }
 
-/** Both chat replies and comment replies are recorded as "reply". */
+/**
+ * Whether opening a Notification also opens the comments panel: a comment, or
+ * a reply or mention (the server's `mention` kind) in a comment thread rather
+ * than a chat. Both chat replies and comment replies are recorded as "reply".
+ * A mention's source is `<ChatLog page>#<entry key>`; comment pages are
+ * `about` the commented resource, chat pages are not.
+ */
 export async function opensComments(store: Store, group: NotificationGroup) {
-  if (group.kind !== 'reply') return group.kind === 'comment';
+  if (group.kind === 'comment') return true;
+  if (group.kind !== 'reply' && group.kind !== 'mention') return false;
   const source = group.items[0].get(
     notifications.properties.notificationSource,
   );

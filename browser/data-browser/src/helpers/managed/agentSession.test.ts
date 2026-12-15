@@ -1,5 +1,5 @@
 // @wc-ignore-file
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Agent } from '@tomic/lib';
 import {
   resetAgentSessionAttempts,
@@ -7,25 +7,34 @@ import {
 } from './agentSession';
 import { getManagedAccount } from './session';
 import {
+  engageAccountService,
   getManagedApiBase,
   getManagedDeviceToken,
   hasManagedApi,
   managedFetch,
+  setManagedDeviceToken,
 } from './api';
 import { readManagedAccountBinding } from './binding';
 import { canHoldProviderCookie } from './deviceLink';
 import { readCachedBackups } from './recovery';
+import { isRunningInTauri } from '../tauri';
 
 vi.mock('./session', () => ({
   getManagedAccount: vi.fn(),
   noteManagedSessionChanged: vi.fn(),
 }));
 vi.mock('./api', () => ({
+  engageAccountService: vi.fn(),
   getManagedApiBase: vi.fn(),
   getManagedDeviceToken: vi.fn(),
   hasManagedApi: vi.fn(),
   managedFetch: vi.fn(),
+  setManagedDeviceToken: vi.fn(),
 }));
+vi.mock('./cloudSync', () => ({
+  getAccountServiceUrl: () => 'https://atomic.place',
+}));
+vi.mock('../tauri', () => ({ isRunningInTauri: vi.fn() }));
 vi.mock('./binding', () => ({ readManagedAccountBinding: vi.fn() }));
 vi.mock('./deviceLink', () => ({ canHoldProviderCookie: vi.fn() }));
 vi.mock('./recovery', () => ({
@@ -46,6 +55,7 @@ beforeEach(async () => {
   vi.mocked(getManagedApiBase).mockReturnValue('https://atomic.place/api');
   vi.mocked(getManagedDeviceToken).mockReturnValue(null);
   vi.mocked(canHoldProviderCookie).mockReturnValue(true);
+  vi.mocked(isRunningInTauri).mockReturnValue(false);
   vi.mocked(readManagedAccountBinding).mockReturnValue({
     owner_email: 'one@example.com',
     expected_agent_subject: agent.subject!,
@@ -115,7 +125,7 @@ it('treats a verified local identity without an account as a normal result', asy
   expect(getManagedAccount).toHaveBeenCalledTimes(1);
 });
 
-it('does nothing where the account cookie cannot live', async () => {
+it('does nothing where the account cookie cannot live, outside the apps', async () => {
   vi.mocked(canHoldProviderCookie).mockReturnValue(false);
   expect(await signInAccountWithAgent(agent)).toBe(false);
 
@@ -135,4 +145,46 @@ it('ignores an answer that is not a challenge', async () => {
 
   expect(await signInAccountWithAgent(agent)).toBe(false);
   expect(managedFetch).toHaveBeenCalledTimes(1);
+});
+
+describe('in the desktop and Android apps', () => {
+  beforeEach(() => {
+    vi.mocked(canHoldProviderCookie).mockReturnValue(false);
+    vi.mocked(isRunningInTauri).mockReturnValue(true);
+  });
+
+  it('signs the account in with the pasted secret and keeps the session as a token', async () => {
+    answerChallenge(
+      Response.json({ signed_in: true, token: 'app-session-token' }),
+    );
+    vi.mocked(getManagedAccount)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ email: 'one@example.com' });
+
+    expect(await signInAccountWithAgent(agent, { proven: true })).toBe(true);
+
+    expect(engageAccountService).toHaveBeenCalledWith('https://atomic.place');
+    expect(vi.mocked(managedFetch).mock.calls[1][0]).toBe(
+      '/auth/agent?if_linked=true&bearer=true',
+    );
+    expect(setManagedDeviceToken).toHaveBeenCalledWith(
+      'app-session-token',
+      'https://atomic.place',
+    );
+  });
+
+  it('stays signed out of the account, quietly, when the secret is not linked', async () => {
+    answerChallenge(Response.json({ signed_in: false }));
+
+    expect(await signInAccountWithAgent(agent, { proven: true })).toBe(false);
+    expect(setManagedDeviceToken).not.toHaveBeenCalled();
+    expect(getManagedAccount).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores a service that answers with a cookie it cannot hold', async () => {
+    answerChallenge(new Response(null, { status: 204 }));
+
+    expect(await signInAccountWithAgent(agent, { proven: true })).toBe(false);
+    expect(setManagedDeviceToken).not.toHaveBeenCalled();
+  });
 });

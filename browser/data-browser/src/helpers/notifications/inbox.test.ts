@@ -55,6 +55,24 @@ describe('opensComments', () => {
     expect(await opensComments(store, group)).toBe(false);
   });
 
+  it('opens comments for a mention in a comment, not in a chat', async () => {
+    const mention = groupNotifications([
+      fake('n', {
+        about: 'target',
+        kind: 'mention',
+        source: 'page#a1b-1234abcd',
+      }),
+    ])[0];
+    const getResource = vi
+      .fn()
+      .mockResolvedValueOnce(fake('page', { about: 'target' }))
+      .mockResolvedValueOnce(fake('page', {}));
+    const store = { getResource } as unknown as Store;
+    expect(await opensComments(store, mention)).toBe(true);
+    expect(getResource).toHaveBeenCalledWith('page');
+    expect(await opensComments(store, mention)).toBe(false);
+  });
+
   it('recognizes a legacy reply only when it belongs to this thread', async () => {
     const getResource = vi
       .fn()

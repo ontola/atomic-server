@@ -581,7 +581,11 @@ async function ensureVaultBackupOnce(
           error instanceof VaultSessionEndedError ||
           // The vault is not answering. The backup would wait on it just as
           // long, holding the drive's lock; the pass failed, and is retried.
-          error instanceof VaultTimeoutError
+          error instanceof VaultTimeoutError ||
+          // Another tab signed in as a different account while this pull
+          // ran, so the control plane no longer knows this enrollment. The
+          // outer handler skips the pass quietly, as it does for a backup.
+          (await accountChangedSince(store, agentSubject, deps, accountEmail))
         ) {
           throw error;
         }

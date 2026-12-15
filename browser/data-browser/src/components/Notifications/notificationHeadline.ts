@@ -18,6 +18,10 @@ export function notificationHeadline(
       return count === 1
         ? `${who} replied to you in ${on}`
         : `${who}: ${count} replies to you in ${on}`;
+    case 'mention':
+      return count === 1
+        ? `${who} mentioned you in ${on}`
+        : `${who}: ${count} mentions of you in ${on}`;
     case 'assigned':
       return `${who} assigned ${on} to you`;
     default:

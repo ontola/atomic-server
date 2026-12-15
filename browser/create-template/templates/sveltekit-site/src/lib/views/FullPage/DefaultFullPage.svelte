@@ -1,5 +1,5 @@
 <script lang="ts">
-	import Container from '$lib/components/Layout/Container.svelte';
+	import Container from '#lib/components/Layout/Container.svelte';
 	import type { Resource } from '@tomic/lib';
 
 	interface Props {

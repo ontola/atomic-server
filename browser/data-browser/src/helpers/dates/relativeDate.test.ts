@@ -1,5 +1,6 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import { toShortRelativeTime } from './relativeDate';
+import { toDayOrDate, toShortRelativeTime } from './relativeDate';
 
 const NOW = Date.UTC(2026, 5, 15, 12, 0, 0);
 const MIN = 60_000;
@@ -31,5 +32,25 @@ describe('toShortRelativeTime', () => {
     [800 * DAY, '2y ago'],
   ])('%i ms -> %s', (ms, label) => {
     expect(ago(ms)).toBe(label);
+  });
+});
+
+describe('toDayOrDate', () => {
+  const now = new Date(2026, 11, 14, 9, 0, 0);
+
+  it('says today and yesterday by calendar day, else the date', () => {
+    window.localStorage.setItem('atomic.locale', JSON.stringify('en'));
+    expect(toDayOrDate(new Date(2026, 11, 14, 0, 5), now)).toBe('today');
+    expect(toDayOrDate(new Date(2026, 11, 13, 23, 55), now)).toBe('yesterday');
+    expect(toDayOrDate(new Date(2026, 11, 12, 12, 0), now)).toBe(
+      new Date(2026, 11, 12).toLocaleDateString('en', { dateStyle: 'medium' }),
+    );
+  });
+
+  it('speaks the interface language', () => {
+    window.localStorage.setItem('atomic.locale', JSON.stringify('nl'));
+    expect(toDayOrDate(new Date(2026, 11, 14, 8, 0), now)).toBe('vandaag');
+    expect(toDayOrDate(new Date(2026, 11, 13, 8, 0), now)).toBe('gisteren');
+    window.localStorage.clear();
   });
 });
