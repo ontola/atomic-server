@@ -24,6 +24,16 @@ export type CreateAndNavigate = (
   },
 ) => Promise<Resource>;
 
+/**
+ * Rethrows anything but a {@link SaveQueuedError}. A queued save already has
+ * its resource on this device and the outbox sends it, so a flow that builds
+ * several resources (a form, its table and its first page) carries on. For
+ * `.catch(keepQueued)` after a save or a helper that saves.
+ */
+export function keepQueued(error: unknown): void {
+  if (!(error instanceof SaveQueuedError)) throw error;
+}
+
 /** Create a resource, save it and open it. */
 export function useCreateAndNavigate(): CreateAndNavigate {
   const store = useStore();
