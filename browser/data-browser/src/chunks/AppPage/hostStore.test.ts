@@ -376,6 +376,31 @@ describe('writing as the app', () => {
     ).resolves.toEqual({ table: 'did:ad:other', rowClass: undefined });
   });
 
+  it('names the saved View it is the tab of', async () => {
+    const store = fakeStore();
+    const data = (table: string) =>
+      handleRequest(
+        store,
+        APP,
+        DRIVE,
+        req('data'),
+        table,
+        undefined,
+        undefined,
+        'did:ad:view',
+      );
+
+    await expect(data('did:ad:other')).resolves.toEqual({
+      table: 'did:ad:other',
+      rowClass: undefined,
+      view: 'did:ad:view',
+    });
+    // Not a tab of a saved View: nothing to name, as before.
+    await expect(
+      handleRequest(store, APP, DRIVE, req('data'), 'did:ad:other'),
+    ).resolves.not.toHaveProperty('view');
+  });
+
   it('refuses an operation it does not implement', async () => {
     const store = fakeStore();
 

@@ -1782,6 +1782,7 @@ export const TableResource: React.FC<TableResourceProps> = ({
                 app={appView}
                 drive={store.getDrive()!}
                 table={resource.subject}
+                view={activeView}
               />
             </AppViewWrapper>
           ) : ready &&
