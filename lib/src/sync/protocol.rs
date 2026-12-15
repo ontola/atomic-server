@@ -69,6 +69,7 @@ pub mod tag {
     /// `[0x38] [drive_utf8]`. The drive hashes differ, so the client should
     /// send its full version-vector `SYNC`. The positive answer is `SYNC_OK`.
     pub const SYNC_RESEND: u8 = 0x38;
+    pub const DRIVE_SCHEMA: u8 = 0x39;
     /// Iroh only, dialer → responder: run an app export on the responder's
     /// node. `[0x50] [request_id: u16] [json CallRequest]`. Answered by
     /// `CALL_RESULT` (or `ERROR` when it cannot be read). See [`super::CallRequest`].
@@ -110,6 +111,7 @@ pub const CAPABILITIES: &[&str] = &[
     "canonical-scheme",
     "sparse-sync",
     "commit-pace",
+    CAP_DRIVE_SCHEMA,
 ];
 
 /// Server capability: answers a hash-first `SYNC` probe (`probe: true`) with
@@ -132,7 +134,12 @@ pub const CAP_SPARSE_SYNC: &str = "sparse-sync";
 /// - `commit-pace`: the client decodes the `pace_ms` suffix of a slim
 ///   `COMMIT_OK` (needs `commit-ok-slim` too) and understands
 ///   `error_code::BUSY`.
-pub const CLIENT_CAPABILITIES: &[&str] = &["commit-ok-slim", "canonical-scheme", "commit-pace"];
+pub const CLIENT_CAPABILITIES: &[&str] = &[
+    "commit-ok-slim",
+    "canonical-scheme",
+    "commit-pace",
+    CAP_DRIVE_SCHEMA,
+];
 
 /// The client capability a responder consults before appending `pace_ms` to a
 /// slim `COMMIT_OK`.
@@ -1493,6 +1500,12 @@ pub struct DecodedSync {
     pub vvs: Option<std::collections::HashMap<String, std::collections::HashMap<String, i32>>>,
 }
 
+/// Read just the drive of a SYNC already processed by the engine, without
+/// deserializing all of its version vectors a second time.
+pub fn sync_drive(mut data: &[u8]) -> Option<&str> {
+    take_u16_str(&mut data)
+}
+
 /// Decode a SYNC message (after the type tag).
 pub fn decode_sync(mut data: &[u8]) -> Option<DecodedSync> {
     let drive = take_u16_str(&mut data)?;
@@ -1599,6 +1612,81 @@ pub struct SyncPushEntry {
 pub struct SyncPushEnvelope {
     pub subject: String,
     pub json: String,
+}
+
+/// The complete v1 Property hash preimage. Never carries editable metadata
+/// or grants from the Property resource in another drive.
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SyncProperty {
+    pub ontology: String,
+    pub shortname: String,
+    pub datatype: String,
+}
+
+pub type PropertySchema = std::collections::BTreeMap<String, SyncProperty>;
+
+pub const CAP_DRIVE_SCHEMA: &str = "drive-schema";
+
+/// The schema block of one drive: the hash inputs of every hashed Property
+/// the drive uses. Independent of the drive's rows, so it is sent even when
+/// the row hashes match. A block too large for one frame travels as several.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DriveSchema {
+    pub drive: String,
+    pub properties: PropertySchema,
+}
+
+impl DriveSchema {
+    /// `[0x39] [json]` frames, each within [`SYNC_PUSH_MAX_BYTES`]. Empty for
+    /// an empty schema.
+    pub fn encode_frames(drive: &str, properties: &PropertySchema) -> Vec<Vec<u8>> {
+        // Tag, the JSON keys and quotes around the drive and the map.
+        let overhead = 64 + drive.len();
+        let mut frames = Vec::new();
+        let mut chunk = PropertySchema::new();
+        let mut size = overhead;
+        let mut flush = |chunk: &mut PropertySchema| {
+            if chunk.is_empty() {
+                return;
+            }
+            let block = DriveSchema {
+                drive: drive.to_owned(),
+                properties: std::mem::take(chunk),
+            };
+            let mut frame = vec![tag::DRIVE_SCHEMA];
+            if serde_json::to_writer(&mut frame, &block).is_ok() {
+                frames.push(frame);
+            }
+        };
+        for (id, property) in properties {
+            let entry = id.len()
+                + property.ontology.len()
+                + property.shortname.len()
+                + property.datatype.len()
+                + 64;
+            if overhead + entry > SYNC_PUSH_MAX_BYTES {
+                tracing::warn!("Property {id} does not fit a DRIVE_SCHEMA frame; not sent");
+                continue;
+            }
+            if size + entry > SYNC_PUSH_MAX_BYTES {
+                flush(&mut chunk);
+                size = overhead;
+            }
+            size += entry;
+            chunk.insert(id.clone(), property.clone());
+        }
+        flush(&mut chunk);
+        frames
+    }
+
+    pub fn decode(payload: &[u8]) -> Option<Self> {
+        if payload.len() >= SYNC_PUSH_MAX_BYTES {
+            return None;
+        }
+        serde_json::from_slice(payload).ok()
+    }
 }
 
 /// Decoded SYNC_PUSH message.

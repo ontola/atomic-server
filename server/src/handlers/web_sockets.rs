@@ -162,7 +162,7 @@ pub struct WebSocketConnection {
     /// Held while a `SYNC` or `SYNC_PUSH` runs off the worker thread, so this
     /// connection's reconcile frames still run one at a time, in the order
     /// they arrived. The lock queues its waiters first come, first served.
-    sync_frames: Arc<tokio::sync::Mutex<()>>,
+    sync_frames: Arc<tokio::sync::Mutex<atomic_lib::sync::schema::SchemaSent>>,
 }
 
 #[derive(Message)]
@@ -424,8 +424,10 @@ impl WebSocketConnection {
         // anyway (no write right, no admission) — but "refuse" used to mean
         // a silent drop answered with `SYNC_OK`; now it is an explicit
         // `AUTH_REQUIRED` before the frame is even looked at.
-        if matches!(bin[0], ws_v2::tag::SYNC_PUSH | ws_v2::tag::BLOB_RESPONSE)
-            && !self.require_auth(&format!("frame 0x{:02x}", bin[0]), ctx)
+        if matches!(
+            bin[0],
+            ws_v2::tag::SYNC_PUSH | ws_v2::tag::DRIVE_SCHEMA | ws_v2::tag::BLOB_RESPONSE
+        ) && !self.require_auth(&format!("frame 0x{:02x}", bin[0]), ctx)
         {
             return;
         }
@@ -510,6 +512,7 @@ impl WebSocketConnection {
             | ws_v2::tag::GET_MANY
             | ws_v2::tag::SYNC
             | ws_v2::tag::SYNC_PUSH
+            | ws_v2::tag::DRIVE_SCHEMA
             | ws_v2::tag::BLOB_REQUEST
             | ws_v2::tag::BLOB_RESPONSE
             | ws_v2::tag::SUB
@@ -528,20 +531,45 @@ impl WebSocketConnection {
                 // this worker serves) waited behind it, so a device opening a
                 // large drive saw nothing until its sync had been computed.
                 let off_worker = matches!(bin[0], ws_v2::tag::SYNC | ws_v2::tag::SYNC_PUSH);
+                let caps = self.client_capabilities.clone();
                 let sync_frames = self.sync_frames.clone();
-                let work = async move {
-                    atomic_lib::sync::engine::handle_frame_full_for_caps(
+                let work = move |mut sent: Option<
+                    tokio::sync::OwnedMutexGuard<atomic_lib::sync::schema::SchemaSent>,
+                >| async move {
+                    // Authenticated above; the hashes are the rest of the check.
+                    if bin_vec[0] == ws_v2::tag::DRIVE_SCHEMA {
+                        if let Err(err) = atomic_lib::sync::schema::receive(&store, &bin_vec[1..]) {
+                            tracing::warn!("Rejected drive schema: {err}");
+                        }
+                        return Default::default();
+                    }
+                    let mut out = atomic_lib::sync::engine::handle_frame_full_for_caps(
                         &bin_vec, &store, &mut agent, wire,
                     )
-                    .await
+                    .await;
+                    // The drive's schema goes ahead of the first answer to a
+                    // SYNC on this connection, also when the hashes match.
+                    if bin_vec[0] == ws_v2::tag::SYNC
+                        && out
+                            .frames
+                            .first()
+                            .is_some_and(|frame| frame.first() != Some(&ws_v2::tag::ERROR))
+                    {
+                        if let (Some(sent), Some(drive)) =
+                            (sent.as_mut(), ws_v2::sync_drive(&bin_vec[1..]))
+                        {
+                            let schema = sent.offer(&store, drive, &caps).await;
+                            out.frames.splice(0..0, schema);
+                        }
+                    }
+                    out
                 };
                 ctx.spawn(
                     async move {
                         if off_worker {
-                            let _turn = sync_frames.lock().await;
-                            run_off_worker(work).await
+                            run_off_worker(work(Some(sync_frames.lock_owned().await))).await
                         } else {
-                            work.await
+                            work(None).await
                         }
                     }
                     .into_actor(self)

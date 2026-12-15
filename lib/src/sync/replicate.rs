@@ -107,6 +107,13 @@ pub async fn replicate_drive_to_remote(
         in_sync: false,
     };
 
+    for frame in super::schema::SchemaSent::default()
+        .offer(store, drive, &client.server_capabilities())
+        .await
+    {
+        client.send_binary(frame).await?;
+    }
+
     // Round 1 — offer our version vector; the remote replies with what it wants.
     client
         .send_binary(build_sync_frame(store, drive).await)

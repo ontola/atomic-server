@@ -342,6 +342,7 @@ export class WSClient {
   private _inventoryQueue: Array<(items: DriveItem[]) => void> = [];
   /** What the server said it speaks, from its `AUTH_OK` payload. */
   private _serverCaps: string[] = [];
+  private readonly sentSchemas = new Set<string>();
   /** Liveness: when the last inbound frame arrived, when the outstanding
    *  `KEEPALIVE` probe was sent (`undefined` when none is), and the timer
    *  that checks both. A browser cannot
@@ -544,6 +545,7 @@ export class WSClient {
         this.rejectAllPending('WebSocket closed before response arrived');
         this.stopLiveness();
         this._serverCaps = [];
+        this.sentSchemas.clear();
         this._challengeNonce = undefined;
         this._subscribedDrive = undefined;
         this._liveSent.clear();
@@ -1281,6 +1283,15 @@ export class WSClient {
         // list; remember it so features negotiate instead of guessing.
         this._serverCaps = decodeAuthOk(payload);
 
+        break;
+
+      case Tag.DRIVE_SCHEMA:
+        this.store
+          .getClientDb()
+          ?.cacheDriveSchema?.(payload)
+          .catch(error =>
+            console.warn('[WS] Could not cache drive schema', error),
+          );
         break;
 
       case Tag.KEEPALIVE:
@@ -2424,6 +2435,24 @@ export class WSClient {
       });
       if (!current() || (!explicit && !this.canAutomaticallySyncDrive(drive)))
         return cancel();
+
+      if (
+        this._serverCaps.includes('drive-schema') &&
+        !this.sentSchemas.has(drive)
+      ) {
+        this.sentSchemas.add(drive);
+        const frames = await this.store
+          .getClientDb()
+          ?.driveSchemaFrames?.(drive)
+          .catch(error =>
+            console.warn('[WS] Could not load drive schema', error),
+          );
+
+        if (!current()) return cancel();
+
+        for (const frame of frames ?? []) this.sendBinary(frame);
+      }
+
       this.sendBinary(
         encodeSync(
           this.wireSubject(drive),

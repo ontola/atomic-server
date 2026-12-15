@@ -1036,6 +1036,34 @@ impl ClientDb {
         serde_wasm_bindgen::to_value(&result).map_err(|e| JsError::new(&e.to_string()))
     }
 
+    /// The `DRIVE_SCHEMA` frames for `drive`: the same block every
+    /// transport sends, once per drive per connection.
+    #[wasm_bindgen(js_name = "driveSchemaFrames")]
+    pub async fn drive_schema_frames(&self, drive: String) -> js_sys::Array {
+        atomic_lib::sync::schema::drive_schema_frames(self.db(), &drive)
+            .await
+            .into_iter()
+            .map(|frame| js_sys::Uint8Array::from(frame.as_slice()))
+            .collect()
+    }
+
+    /// Verify and cache a received `DRIVE_SCHEMA` payload (after the tag).
+    #[wasm_bindgen(js_name = "cacheDriveSchema")]
+    pub fn cache_drive_schema(&self, payload: &[u8]) -> Result<(), JsError> {
+        atomic_lib::sync::schema::receive(self.db(), payload)
+            .map(|_| ())
+            .map_err(to_js_err)
+    }
+
+    #[wasm_bindgen(js_name = "cachedPropertyIdentity")]
+    pub fn cached_property_identity(&self, subject: &str) -> Result<JsValue, JsError> {
+        let identity = self
+            .db()
+            .cached_property_identity(subject)
+            .map_err(to_js_err)?;
+        serde_wasm_bindgen::to_value(&identity).map_err(to_js_err)
+    }
+
     /// Version vectors for just ONE drive's resources, instead of every
     /// resource in every drive (`getAllVersionVectors`). Uses the same
     /// parent-index walk (`collect_drive_subjects`) the server uses, so the

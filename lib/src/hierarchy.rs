@@ -712,6 +712,18 @@ fn check_rights_impl<'a, S: Storelike>(
             return Ok("Agents are publicly readable.".into());
         }
 
+        // A hashed Property's ID is the hash of its ontology, shortname and
+        // datatype, so knowing the ID means knowing what it defines: anyone
+        // may read it, wherever it is kept. Only the resource itself; it
+        // grants nothing to children. Hashed Classes follow once their IDs
+        // land.
+        if matches!(right, Right::Read)
+            && depth == 0
+            && crate::property_identity::is_property_id(&resource.get_subject().pure_id())
+        {
+            return Ok("Hashed Properties are publicly readable.".into());
+        }
+
         // Writing an Agent is the owner's alone (handled above, with the
         // node). Grants stored in the Agent resource or inherited from a
         // parent do not extend it, so an Agent resource that was created

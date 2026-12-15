@@ -57,6 +57,8 @@ struct LinkState {
     session: BrowserPeerSession,
     challenged: bool,
     accepted: bool,
+    /// The peer accepts `DRIVE_SCHEMA`; cleared once this link sent it.
+    send_schema: bool,
     authenticated: bool,
 }
 
@@ -124,6 +126,7 @@ impl WebRtcPeerLink {
                     session,
                     challenged: false,
                     accepted: false,
+                    send_schema: false,
                     authenticated: false,
                 }),
                 events,
@@ -179,6 +182,9 @@ impl WebRtcPeerLink {
                     return Err("Unexpected authentication acknowledgement".into());
                 }
                 state.accepted = true;
+                state.send_schema = protocol::decode_auth_ok(&frame[1..])
+                    .iter()
+                    .any(|cap| cap == protocol::CAP_DRIVE_SCHEMA);
             }
             _ => {
                 let result = ws_apply::import_scope(
@@ -211,6 +217,10 @@ impl WebRtcPeerLink {
             }
         }
         out.ready = state.ready();
+        if out.ready && std::mem::take(&mut state.send_schema) {
+            out.frames
+                .extend(super::schema::drive_schema_frames(&self.db, &self.drive).await);
+        }
         Ok(out)
     }
 
