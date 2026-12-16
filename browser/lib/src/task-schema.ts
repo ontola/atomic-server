@@ -15,6 +15,7 @@ export const taskSchema = {
      * document, a message), so anything assignable can be finished.
      */
     completedAt: `${base}completed-at`,
+    activityKey: `${base}activity-key`,
   },
   tags: {
     Todo: `${base}todo`,

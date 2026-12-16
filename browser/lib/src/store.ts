@@ -93,6 +93,11 @@ import {
 } from './search.js';
 import { stringToSlug } from './stringToSlug.js';
 import { bytesToHex, hexToBytes, type JSONValue } from './value.js';
+import {
+  isTaskActivityKey,
+  makeTaskActivityMessage,
+  type TaskActivityEntry,
+} from './task-activity.js';
 import { WSClient } from './websockets.js';
 import { LoroLoader } from './loro-loader.js';
 import { withDeadline } from './withDeadline.js';
@@ -799,6 +804,87 @@ export class Store {
   private drive: string | undefined;
   /** All the resources of the store */
   private _resources: Map<string, Resource>;
+  private taskWork?: {
+    readonly task: string;
+    readonly drive: string;
+    readonly key: string;
+    readonly agent: string;
+  };
+  private readonly taskWorkListeners = new Set<() => void>();
+
+  public readonly getWorkingTask = (): string | undefined =>
+    this.taskWork?.task;
+
+  public readonly subscribeWorkingTask = (
+    listener: () => void,
+  ): (() => void) => {
+    this.taskWorkListeners.add(listener);
+
+    return () => this.taskWorkListeners.delete(listener);
+  };
+
+  public stopTaskWork(): void {
+    if (!this.taskWork) return;
+
+    // Seal edits under the old context before changing it. The outbox
+    // may sign several Loro changes later in a single envelope.
+    for (const resource of this._resources.values())
+      resource.finishTaskWorkBoundary();
+    this.taskWork = undefined;
+    for (const listener of this.taskWorkListeners) listener();
+  }
+
+  public startTaskWork(task: string, drive: string, key: string): void {
+    const agent = this.getAgent()?.subject;
+    if (!agent || !isTaskActivityKey(key)) return;
+    this.stopTaskWork();
+    // Pending writes made before activation must never inherit the task.
+    for (const resource of this._resources.values())
+      resource.finishTaskWorkBoundary();
+    this.taskWork = { task, drive, key, agent };
+    for (const listener of this.taskWorkListeners) listener();
+  }
+
+  public taskWorkMessage(resource: Resource, token: string): string {
+    const work = this.taskWork;
+    if (
+      !work ||
+      this.getAgent()?.subject !== work.agent ||
+      resource.new ||
+      !resource.subject.startsWith('did:ad:') ||
+      resource.subject.includes('?') ||
+      resource.get('https://atomicdata.dev/properties/drive') !== work.drive ||
+      this.isUnhostedSubject(resource.subject)
+    )
+      return token;
+
+    return makeTaskActivityMessage(work.key, resource.subject, token);
+  }
+
+  public async getTaskActivity(subject: string): Promise<TaskActivityEntry[]> {
+    const agent = this.getAgent();
+    if (
+      !this.serverUrl ||
+      !agent ||
+      this.noServer ||
+      this.isUnhostedSubject(subject)
+    ) {
+      throw new Error(
+        'Task activity is available on a signed-in hosted drive.',
+      );
+    }
+
+    const url = new URL('/task-activity', this.serverUrl);
+    url.searchParams.set('subject', subject);
+    const headers = await signRequest(url.toString(), agent, {
+      Accept: 'application/json',
+    });
+    const response = await fetch(url.toString(), { headers });
+    if (!response.ok) throw new Error('Could not read task activity.');
+
+    return response.json() as Promise<TaskActivityEntry[]>;
+  }
+
   /** Mapping from HTTP aliases to primary subjects (e.g. DIDs) */
   private aliases: Map<string, string> = new Map();
 
@@ -6949,7 +7035,10 @@ export class Store {
     // The current drive is an account context, not a server preference. Clear
     // it before reauthenticating, so the next identity never subscribes or
     // reconciles the previous identity's private workspace.
-    if (this.agent && this.agent.subject !== agent?.subject) this.setDrive('');
+    if (this.agent && this.agent.subject !== agent?.subject) {
+      this.stopTaskWork();
+      this.setDrive('');
+    }
     this.agent = agent;
 
     // The outbox is identity-scoped: rebind to this agent's own queue so a new

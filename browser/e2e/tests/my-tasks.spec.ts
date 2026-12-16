@@ -82,6 +82,51 @@ async function addTask(page: Page, name: string) {
 test.describe('My tasks', () => {
   test.beforeEach(before);
 
+
+  test('work context retains changes from two resources, not later edits', async ({ page }) => {
+    const drive = await getCurrentSubject(page);
+    const subjects = await page.evaluate(async drive => {
+      const ids: string[] = [];
+      for (const name of ['First task target', 'Second task target', 'Unrelated target']) {
+        const resource = await window.store.newResource({
+          parent: drive,
+          isA: 'https://atomicdata.dev/classes/Folder',
+          propVals: { 'https://atomicdata.dev/properties/name': name },
+        });
+        await resource.save();
+        ids.push(resource.subject);
+      }
+      return ids;
+    }, drive);
+    await waitForSynced(page);
+    await openMyTasks(page);
+    await addTask(page, 'Track edits');
+    await page.getByRole('button', { name: 'Work on this task', exact: true }).click();
+    const context = page.getByRole('complementary', { name: 'Task work context' });
+    await expect(context.getByText('Track edits')).toBeVisible();
+
+    async function rename(id: string) {
+      await page.evaluate(async subject => {
+        const resource = await window.store.getResource(subject);
+        await resource.set('https://atomicdata.dev/properties/name', 'Updated target');
+        await resource.save();
+      }, id);
+      await waitForSynced(page);
+    }
+    await rename(subjects[0]);
+    await rename(subjects[1]);
+    await context.getByRole('button', { name: 'Stop working' }).click();
+    await expect(context).toHaveCount(0);
+    await rename(subjects[2]);
+
+    await reloadReconnected(page);
+    await page.getByRole('button', { name: 'Task activity', exact: true }).click();
+    const timeline = page.getByRole('region', { name: 'Task activity' });
+    await expect(timeline.getByText(subjects[0], { exact: true })).toBeVisible();
+    await expect(timeline.getByText(subjects[1], { exact: true })).toBeVisible();
+    await expect(timeline.getByText(subjects[2], { exact: true })).toHaveCount(0);
+  });
+
   for (const source of ['cmd+k', 'desktop launcher']) {
     test(`${source} focuses and selects the new task title once`, async ({
       page,

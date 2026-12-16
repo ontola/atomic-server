@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Preview task-scoped work and verified activity in My tasks on hosted drives.
+
 - Getting started and Next steps now open as a collapsible group in My tasks. One sidebar link shows your progress. The steps stay separate from assignment counts and search results.
 
 - Reassign in My tasks suggests up to five people from the task’s drive. Recent contacts come first, even when you open the task from All drives.

@@ -57,6 +57,7 @@ import { useDocItem } from '../../hooks/useDocItem';
 import { ResourceLinkNavigationContext } from '../ResourceLinkNavigationContext';
 import { DueDateChip } from '../DueDateChip';
 import { TaskAction, TaskSchedule } from './TaskSchedule';
+import { TaskWorkActions } from './TaskWork';
 import { useToday } from '../../hooks/useToday';
 import { useTaskSearch } from './useTaskSearch';
 import { openReassignDialog } from '../Assign/assignDialogState';
@@ -542,6 +543,13 @@ function MyTaskRow({
       }
       actions={
         <>
+          {driveSubject && (
+            <TaskWorkActions
+              resource={resource}
+              canWrite={canWrite}
+              drive={driveSubject}
+            />
+          )}
           {!done && canWrite && (
             <TaskSchedule
               today={today}
