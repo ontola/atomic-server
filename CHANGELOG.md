@@ -30,6 +30,17 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Flutter app: a My tasks section on Home lists everything assigned to you in the drives on this device, by due date, as the web app's My tasks does. A tap opens the task (an assigned message opens its chat or the page it comments on), and the check next to it marks it done. With nothing assigned the section stays out of the way, as Messages and Favorites do.
 - A drive app shown as a table tab learns which saved View that tab is: `store.getData()` returns `view` next to `table`, so an app can keep settings per tab.
 - Devices send the hash inputs of the Properties a drive uses once per connection (server to client, and both ways between Iroh and WebRTC peers), and Cloud Vault packs the same block with each backup, so a fresh replica can interpret those fields offline. A hashed Property whose stored fields hash to its ID is readable without a rights check. New spec page: [Interpreting a Drive after sync or restore](https://docs.atomicdata.dev/atomic-sync/interpretation-dependencies.html).
+- Kanban cards show each assignee’s avatar and name. Select a person to open their profile.
+- Apps offers experimental integration discovery even without eligible Drive apps, searches provider metadata, and links each service to its OpenAPI document.
+- Opening a drive or an ordinary table now leaves Syncables code unloaded until a Sync feature is used.
+- Restore experimental integration apps and their catalog for connected drives.
+- A fresh replica can resolve the datatype of a hashed Property used on a synced record even when the Property belongs to another drive the reader can access.
+- The desktop virtual drive preserves staged file edits after failed saves and lets Settings retry the final flush or remount. Full overwrites of uncached files no longer require reading the original blob.
+- New Article preserves failed drafts, creates valid children of identifier-based parents, and uses the corrected slug when an HTTP-parent draft is renamed before retry.
+- Added a case study on what a save acknowledgement means in the browser, desktop virtual drive and native outbox.
+- Docs: specify which Property, Class and Collection definitions a Drive needs after sync or restore.
+- A fresh replica can resolve the datatype of a hashed Property used on a synced record even when the Property belongs to another drive the reader can access. Live updates can carry the definition when an edit introduces a field.
+- Native local saves now persist the resource and its outgoing edit together. A delayed delivery response also preserves a later queued delete.
 
 ## [v0.41.5] - 2026-12-15
 
