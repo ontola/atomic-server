@@ -1,3 +1,5 @@
+`GettingStartedFlow.test.tsx` covers a delayed account response, retry and an unreadable hosted drive. `ConnectDeviceStep.test.tsx` covers explicit peer discovery and distinct states for failed checks and transfers. `desktop-hosted-sign-in.spec.ts` signs into a simulated empty desktop, delays account login past a local miss and tests retry after a service outage. It runs with desktop drive routing and requires the hosted child to appear without peer discovery, a Vault import, a new drive or a persisted server switch.
+
 Row actions (#2552): `ConfiguredViewDialogs.test.tsx` verifies that removing the last or selected tag disables Save and restoring the tag recovers the open draft and edited label. Integer/float cases retain unfinished text, enforce the existing parsers, and accept zero after repair. `RowActionFields.test.tsx` covers raw numeric input even with legacy empty or stale options, and unrestricted literals.
 
 Grid extraction and shared helpers: `browser/table/src` retains the existing grid,

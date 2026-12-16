@@ -189,7 +189,9 @@ vi.mock('../../components/NewIdentitySection', () => ({
   },
 }));
 vi.mock('./ConnectDeviceStep', () => ({
-  ConnectDeviceStep: () => <div>Connect device</div>,
+  ConnectDeviceStep: ({ onRetry }: { onRetry: () => void }) => (
+    <button onClick={onRetry}>Connect device</button>
+  ),
 }));
 vi.mock('../../components/Vault/LinkProviderPanel', () => ({
   LinkProviderPanel: () => null,
@@ -625,8 +627,7 @@ it('lets an invitee with nothing to restore create an account', async () => {
 });
 
 async function signInOnDesktop() {
-  // The embedded node has no remote host lookup to wait for. Local
-  // discovery can finish well before the account challenge does.
+  vi.stubGlobal('__TAURI_INTERNALS__', {});
   state.connectHosted.mockResolvedValue(false);
   await show('?step=signin');
   await act(async () => {
@@ -635,6 +636,63 @@ async function signInOnDesktop() {
     });
   });
 }
+
+it('waits for the desktop account and opens its host before attempting a Vault restore', async () => {
+  state.hasData = false;
+  const pending = Promise.withResolvers<string>();
+  state.accountReady.mockReturnValueOnce(pending.promise);
+  state.connectHosted.mockImplementationOnce(async () => {
+    state.hasData = true;
+
+    return true;
+  });
+  await signInOnDesktop();
+  expect(state.connectHosted).not.toHaveBeenCalled();
+  await act(async () => pending.resolve('signed-in'));
+  expect(state.connectHosted).toHaveBeenCalledOnce();
+  expect(state.restoreVault).not.toHaveBeenCalled();
+  expect(state.navigate).toHaveBeenCalledWith('/app/show?subject=did:ad:home');
+});
+
+it('keeps an unreadable hosted drive out of local provisioning and allows retry', async () => {
+  state.hasData = false;
+  state.connectHosted.mockResolvedValueOnce(true);
+  await signInOnDesktop();
+  expect(state.store.ensurePrivateDrive).not.toHaveBeenCalled();
+  expect(state.restoreVault).not.toHaveBeenCalled();
+  state.hasData = true;
+  await act(async () => fireEvent.click(screen.getByText('Connect device')));
+  expect(state.prepareIdentitySwitch).toHaveBeenCalledOnce();
+  expect(state.navigate).toHaveBeenCalledWith('/app/show?subject=did:ad:home');
+});
+
+it('resumes when a late desktop account answer arrives without a second secret', async () => {
+  vi.useFakeTimers();
+
+  try {
+    state.hasData = false;
+    const pending = Promise.withResolvers<string>();
+    state.accountReady.mockReturnValueOnce(pending.promise);
+    await signInOnDesktop();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(8_000);
+    });
+    expect(screen.getByText('Connect device')).toBeTruthy();
+    state.connectHosted.mockImplementationOnce(async () => {
+      state.hasData = true;
+
+      return true;
+    });
+    await act(async () => pending.resolve('signed-in'));
+    expect(state.navigate).toHaveBeenCalledWith(
+      '/app/show?subject=did:ad:home',
+    );
+    expect(state.prepareIdentitySwitch).toHaveBeenCalledOnce();
+    expect(state.restoreVault).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
 
 it('waits for the account before checking Vault on an empty desktop', async () => {
   state.hasData = false;

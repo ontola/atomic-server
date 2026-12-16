@@ -3816,10 +3816,6 @@ msgid "Switch to"
 msgstr "Cambiar a"
 
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
-msgid "Connect to that device"
-msgstr "Conectar con ese dispositivo"
-
-#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Skip for now"
 msgstr "Omitir por ahora"
 
@@ -3839,6 +3835,7 @@ msgstr "Vinculando dispositivo"
 #: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
 #: ../data-browser/src/components/pairing/PairingFlowProvider.tsx
 #: ../data-browser/src/routes/NewDriveRoute.tsx
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Try again"
 msgstr "Volver a intentarlo"
 
@@ -5861,34 +5858,6 @@ msgstr "Usar Ollama local"
 msgid "Connect local Ollama"
 msgstr "Conectar Ollama local"
 
-#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
-msgid "Find your workspace"
-msgstr "Encuentra tu espacio de trabajo"
-
-#: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
-msgid "We couldn’t find a reachable device with your workspace."
-msgstr "No hemos podido encontrar un dispositivo accesible con tu espacio de trabajo."
-
-#: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
-msgid "Fetch a copy to this device so you can open it here."
-msgstr "Descarga una copia en este dispositivo para poder abrirlo aquí."
-
-#: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
-msgid "Look here"
-msgstr "Buscar aquí"
-
-#: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
-msgid "Address where your workspace lives"
-msgstr "Dirección donde está tu espacio de trabajo"
-
-#: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
-msgid "A device was found, but this account cannot read the workspace there."
-msgstr "Se ha encontrado un dispositivo, pero esta cuenta no puede leer el espacio de trabajo que hay en él."
-
-#: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
-msgid "We could not check your workspace. Try again or enter its address below."
-msgstr "No hemos podido comprobar tu espacio de trabajo. Vuelve a intentarlo o introduce su dirección a continuación."
-
 #: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
 msgid "Connection details"
 msgstr "Detalles de conexión"
@@ -5920,10 +5889,6 @@ msgstr "Abriendo tu espacio de trabajo"
 #: ../data-browser/src/views/getting-started/WorkspaceLoading.tsx
 msgid "This may take a little while. Please keep this window open."
 msgstr "Esto puede tardar un poco. Mantén esta ventana abierta."
-
-#: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
-msgid "We found your workspace"
-msgstr "Hemos encontrado tu espacio de trabajo"
 
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
 msgid "Could not add a passkey."
@@ -13954,6 +13919,7 @@ msgstr "Escribe la dirección de un servidor que gestionas, por ejemplo https://
 
 #: ../data-browser/src/components/ConnectDevice.tsx
 #: ../data-browser/src/components/ConnectDevice.tsx
+#: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
 msgid "Server address"
 msgstr "Dirección del servidor"
 
@@ -14910,3 +14876,69 @@ msgstr "Tu agente"
 #: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
 msgid "<0/> Listening for a request from {0}…"
 msgstr "<0/> Esperando una solicitud de {0}…"
+
+#: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
+msgid "The connection finished, but your workspace is not available here yet."
+msgstr ""
+
+#: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
+msgid "Looking for your drive…"
+msgstr ""
+
+#: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
+msgid "Fetching your drive…"
+msgstr ""
+
+#: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
+msgid "Found a copy of your drive. Fetch it to open it on this device."
+msgstr ""
+
+#: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
+msgid "This account can’t read the drive on that device."
+msgstr ""
+
+#: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
+msgid "Couldn’t fetch your drive. Check that the other device is online."
+msgstr ""
+
+#: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
+msgid "We couldn’t find a reachable device with your drive."
+msgstr ""
+
+#: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
+msgid "Try fetching again"
+msgstr ""
+
+#: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
+msgid "Check server"
+msgstr ""
+
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
+msgid "Pair with another device"
+msgstr ""
+
+#. 0: provider
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
+msgid "Your identity is unlocked on this device. Reconnect to {0} without entering your secret again."
+msgstr ""
+
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
+msgid "Your identity is unlocked on this device. You can try again without entering your secret."
+msgstr ""
+
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
+msgid "Couldn’t open your drive"
+msgstr ""
+
+#. 0: provider
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
+msgid "Sign in to {0} another way"
+msgstr ""
+
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
+msgid "Use another device or server"
+msgstr ""
+
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
+msgid "Cloud Vault details"
+msgstr ""

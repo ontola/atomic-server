@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Desktop sign-in checks for a hosted drive before restoring a backup. If the account check fails, retry without entering your secret again. Pairing and manual server details stay under a separate option.
+
 - On a new device, sign-in waits for the account check before looking for a Cloud Vault backup. If the check fails, you can recover your workspace without entering your secret again.
 
 - Hosted MCP through a gateway: `--mcp-public-origin` (`ATOMIC_MCP_PUBLIC_ORIGIN`) names an origin that proxies this server's `/mcp`, `/oauth/*` and `/.well-known/oauth-*` here, so a hosting provider can offer one MCP address for every customer. Requests for that host are answered as that origin (issuer, resource, `iss`, the `server` the consent page signs for), the server's own `/mcp` keeps working, and `/server` advertises the address as `mcpUrl` (new property `https://atomicdata.dev/properties/server/mcpUrl`).

@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Desktop sign-in checks for a hosted drive before restoring a backup. If the account check fails, retry without entering your secret again. Pairing and manual server details stay under a separate option.
+
 - An account check that is still running or failed no longer counts as an empty Cloud Vault during sign-in. Existing local workspaces still open immediately.
 
 - Connect an app or agent shows the MCP address the hosting server advertises on `/server` (`mcpUrl`), when a gateway serves it under one shared address, instead of the server's own `/mcp`. The consent page (`/app/authorize-mcp`) also accepts a request from that address, and its `?server=` (the authorization server asking) no longer becomes the app's server the way a drive link's does (`serverFromEntryUrl`).
