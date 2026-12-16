@@ -1758,8 +1758,8 @@ msgstr "Elige si este recurso aparece en tus favoritos."
 #: ../data-browser/src/components/forms/OpenAddressForm.tsx
 #: ../data-browser/src/routes/IntegrationStore.tsx
 #: ../table-page/src/DashboardPage/blocks/ViewBlock.tsx
-#: ../table-page/src/TablePage/Issues/IssueRow.tsx
 #: ../table-page/src/TablePage/Kanban/KanbanCard.tsx
+#: src/components/TaskStateIcon.tsx
 msgid "Open"
 msgstr "Abrir"
 
@@ -7924,7 +7924,7 @@ msgstr "<0/> Copiar enlace"
 #: ../data-browser/src/views/ChatRoom/CommentTask.tsx
 #: ../data-browser/src/views/Installation/InstallationPage.tsx
 #: ../table-page/src/TablePage/Issues/IssueRow.tsx
-#: ../table-page/src/TablePage/Issues/IssueRow.tsx
+#: src/components/TaskStateIcon.tsx
 msgid "Done"
 msgstr "Hecho"
 
@@ -8387,7 +8387,7 @@ msgstr ""
 ""
 
 #: ../data-browser/src/chunks/FormBuilder/PublishToggle.tsx
-#: ../table-page/src/TablePage/Issues/IssueRow.tsx
+#: src/components/TaskStateIcon.tsx
 msgid "Closed"
 msgstr "Cerrado"
 

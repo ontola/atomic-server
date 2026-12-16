@@ -2,8 +2,9 @@ import { resourceTheme } from '@tomic/resource-ui/theme';
 import { commits, useResource, useTitle } from '@tomic/react';
 import { styled } from 'styled-components';
 import { type JSX, type ReactNode } from 'react';
-import { FaRegCircle, FaRegCircleCheck, FaRegComment } from 'react-icons/fa6';
+import { FaRegComment } from 'react-icons/fa6';
 import { AtomicLink } from '@tomic/resource-ui/components/AtomicLink';
+import { TaskStateIcon } from '@tomic/resource-ui/components/TaskStateIcon';
 import { Button } from '@tomic/ui/components/Button';
 import { Tag } from '@tomic/resource-ui/components/Tag/index';
 import { formatTimeAgo } from '@tomic/resource-ui/helpers/formatTimeAgo';
@@ -71,17 +72,7 @@ export function IssueRow({
 
   return (
     <Row data-testid='issue-row' data-closed={closed || undefined}>
-      <StateIcon
-        role='img'
-        $closed={closed}
-        aria-label={closed ? (taskDone ? 'Done' : 'Closed') : 'Open'}
-      >
-        {closed ? (
-          <FaRegCircleCheck aria-hidden />
-        ) : (
-          <FaRegCircle aria-hidden />
-        )}
-      </StateIcon>
+      <StateIcon done={closed} issue={taskDone === undefined} />
       <Body>
         <TitleLine>
           <TitleLink subject={linkTo ?? subject}>{title}</TitleLink>
@@ -153,16 +144,9 @@ const Row = styled.li`
   }
 `;
 
-const StateIcon = styled.span<{ $closed: boolean }>`
-  display: inline-flex;
+const StateIcon = styled(TaskStateIcon)`
   margin-top: 0.15rem;
   font-size: 1.05em;
-  flex-shrink: 0;
-  color: ${p => {
-    const { colors } = resourceTheme(p.theme);
-
-    return p.$closed ? (colors.success ?? colors.main) : colors.textLight;
-  }};
 `;
 
 const Body = styled.div`
