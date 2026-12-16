@@ -846,14 +846,11 @@ describe('WSClient drive sync probe', () => {
     },
   );
 
-  it('exchanges one schema per drive even when no rows change', async ({
-    expect,
-  }) => {
+  it('caches a received drive schema and uploads none', async ({ expect }) => {
     const { client, socket, store } = await connectedClient();
     const frame = Uint8Array.of(Tag.DRIVE_SCHEMA, 1, 2);
-    const second = Uint8Array.of(Tag.DRIVE_SCHEMA, 3, 4);
     const db = {
-      driveSchemaFrames: vi.fn(async () => [frame, second]),
+      driveSchemaFrames: vi.fn(async () => [frame]),
       cacheDriveSchema: vi.fn(async () => {}),
     };
     vi.spyOn(store, 'getClientDb').mockReturnValue(
@@ -867,9 +864,8 @@ describe('WSClient drive sync probe', () => {
     } as Awaited<ReturnType<typeof store.computeDriveSyncState>>);
     socket.receive(encodeAuthOk(['drive-schema', 'canonical-scheme']));
     await client.resyncDrive('atomic:drive');
-    await client.resyncDrive('atomic:drive');
-    expect(framesWithTag(socket, Tag.DRIVE_SCHEMA)).toEqual([frame, second]);
-    expect(db.driveSchemaFrames).toHaveBeenCalledTimes(1);
+    expect(framesWithTag(socket, Tag.DRIVE_SCHEMA)).toEqual([]);
+    expect(db.driveSchemaFrames).not.toHaveBeenCalled();
     socket.receive(frame);
     expect(db.cacheDriveSchema).toHaveBeenCalledWith(frame.subarray(1));
     client.close();

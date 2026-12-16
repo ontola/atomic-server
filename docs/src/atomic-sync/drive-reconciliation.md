@@ -5,6 +5,8 @@ When two devices meet, they have a simple problem: each has changes the other la
 So they first work out _what differs_, and then send only that.
 This is drive reconciliation. It is the same engine on every transport; the frames are specified in the [wire protocol](../websockets.md).
 
+For the definitions a receiving store needs to interpret Drive data offline, see [Interpreting a Drive after sync or restore](interpretation-dependencies.md).
+
 ## Version vectors
 
 To know what a device is missing, you need a compact way to describe what it has.

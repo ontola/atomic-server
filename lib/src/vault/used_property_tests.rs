@@ -1,7 +1,6 @@
 //! Vault must restore an atom's datatype from the data drive alone.
-#![cfg(feature = "db-redb")]
 
-use atomic_lib::{
+use crate::{
     agents::ForAgent,
     datatype::DataType,
     schema::json_schema::{ensure_ontology, OntologyPlan, PropertyPlan},
@@ -177,9 +176,8 @@ async fn a_peer_synced_property_identity_can_be_exported_to_vault() {
     let f = fixture("vault_property_peer_source").await;
     let replica = Db::init_temp("vault_property_peer_replica").await.unwrap();
     let owner = f.source.get_default_agent().unwrap().subject;
-    for frame in atomic_lib::sync::schema::drive_schema_frames(&f.source, &f.data.to_string()).await
-    {
-        atomic_lib::sync::schema::receive(&replica, &frame[1..]).unwrap();
+    for frame in crate::sync::schema::drive_schema_frames(&f.source, &f.data.to_string()).await {
+        crate::sync::schema::receive(&replica, &frame[1..]);
     }
     for frame in engine::handle_sync_vv(
         &f.data.to_string(),
@@ -245,9 +243,9 @@ async fn backup_includes_hash_inputs_when_the_ontology_drive_is_private() {
             .get_resource(&f.priority.as_str().into())
             .await
             .unwrap();
-        let agent = atomic_lib::agents::ForAgent::AgentSubject(outsider.subject);
+        let agent = crate::agents::ForAgent::AgentSubject(outsider.subject);
         // A hashed Property is readable by anyone who knows its ID.
-        assert!(atomic_lib::hierarchy::check_read(&f.source, &field, &agent)
+        assert!(crate::hierarchy::check_read(&f.source, &field, &agent)
             .await
             .is_ok());
         let key = DriveVaultKey::generate(1);

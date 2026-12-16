@@ -218,7 +218,7 @@ impl std::fmt::Debug for Commit {
 
 /// Check a Property ID against the namespace, shortname and datatype in the
 /// propvals of the resource it names. All three must be present.
-fn verify_property_genesis(
+pub(crate) fn verify_property_genesis(
     subject: &str,
     propvals: &crate::resources::PropVals,
 ) -> AtomicResult<()> {

@@ -1617,7 +1617,6 @@ pub struct SyncPushEnvelope {
 /// The complete v1 Property hash preimage. Never carries editable metadata
 /// or grants from the Property resource in another drive.
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct SyncProperty {
     pub ontology: String,
     pub shortname: String,
@@ -1632,7 +1631,6 @@ pub const CAP_DRIVE_SCHEMA: &str = "drive-schema";
 /// the drive uses. Independent of the drive's rows, so it is sent even when
 /// the row hashes match. A block too large for one frame travels as several.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct DriveSchema {
     pub drive: String,
     pub properties: PropertySchema,
@@ -1740,6 +1738,31 @@ pub fn decode_sync_push(mut data: &[u8]) -> Option<DecodedSyncPush> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_large_schema_is_split_over_frames_within_the_budget() {
+        let ontology = format!("atomic:{}", "o".repeat(400));
+        let properties: PropertySchema = (0..4000)
+            .map(|n| {
+                (
+                    format!("atomic:prop:{n:064}"),
+                    SyncProperty {
+                        ontology: ontology.clone(),
+                        shortname: format!("field-{n}"),
+                        datatype: crate::urls::INTEGER.into(),
+                    },
+                )
+            })
+            .collect();
+        let frames = DriveSchema::encode_frames("atomic:drive", &properties);
+        assert!(frames.len() > 1);
+        let mut received = PropertySchema::new();
+        for frame in &frames {
+            assert!(frame.len() <= SYNC_PUSH_MAX_BYTES);
+            received.extend(DriveSchema::decode(&frame[1..]).unwrap().properties);
+        }
+        assert_eq!(received, properties);
+    }
 
     #[test]
     fn sync_push_envelopes_round_trip_and_stay_invisible_without_the_flag() {

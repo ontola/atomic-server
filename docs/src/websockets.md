@@ -85,7 +85,7 @@ The current list (`protocol::CAPABILITIES`):
 | `keepalive` | Understands `KEEPALIVE (0x41)`, and echoes it over WebSocket. |
 | `commit-ok-slim` | Answers `COMMIT` with the slim `COMMIT_OK` (`[request_id] [commit_id]`) for a client whose `HELLO` lists `commit-ok-slim`. |
 | `sync-probe` | Reads the `probe` and `subjects` keys of a `SYNC (0x30)` JSON tail and answers a stale probe with `SYNC_RESEND (0x38)`. |
-| `drive-schema` | Accepts a separate Property inventory for each drive on the connection. |
+| `drive-schema` | Receives the schema block (`DRIVE_SCHEMA`) of each drive once per connection. |
 | `commit-pace` | Appends the node's write-load hint (`pace_ms`) to the slim `COMMIT_OK` of a client whose `HELLO` lists `commit-pace`, and may refuse a `COMMIT` with `BUSY (12)` when overloaded. See [Write load and pacing](#write-load-and-pacing). |
 | `get-many` | Answers `GET_MANY (0x15)`, a list of subjects, with one `GET_MANY_RESULT (0x16)` holding an `UPDATE` or `ERROR` entry per subject, so a client fetches a whole list in one round trip. |
 
@@ -278,9 +278,9 @@ after `count` entries and does not see the section. Each frame contains at most 
 
 ### DRIVE_SCHEMA (0x39)
 
-A peer advertising `drive-schema` receives the schema block of each drive once per connection, before the data that needs it, also when a sync probe finds equal data. The server sends it ahead of its first answer to a client's `SYNC`; an Iroh responder ahead of its answer to the dialer's `SYNC`; the Iroh dialer after the responder authenticates back; and each side of a WebRTC link once the link is ready, when the other side's `AUTH_OK` listed the capability. A client uploads its own block before its first `SYNC`; the server accepts it from any authenticated client.
+A peer advertising `drive-schema` receives the schema block of each drive once per connection, before the data that needs it, also when a sync probe finds equal data. The server sends it to a WebSocket client ahead of its first answer to that client's `SYNC`; an Iroh responder ahead of its answer to the dialer's `SYNC`; the Iroh dialer after the responder authenticates back; and each side of a WebRTC link once the link is ready, when the other side's `AUTH_OK` listed the capability. Clients do not send it to a server, which ignores it. See [Interpreting a Drive after sync or restore](atomic-sync/interpretation-dependencies.md).
 
-The tag precedes a UTF-8 JSON object with a `drive` subject and a `properties` map keyed by canonical Property ID. Each value contains exactly the three [Property identity](schema/property-identity.md) fields. Receivers recompute each ID before caching the definition and skip mismatches; the hash is the whole admission check. A frame including its tag is bounded by the 1 MiB sync budget, and a larger block is split over several frames.
+The tag precedes a UTF-8 JSON object with a `drive` subject and a `properties` map keyed by canonical Property ID. Each value contains the three [Property identity](schema/property-identity.md) fields. Receivers recompute each ID before caching the definition and skip mismatches; the hash is the whole admission check. Receivers ignore fields they do not know, and a block that does not parse is logged and dropped without ending the connection. A frame including its tag is bounded by the 1 MiB sync budget, and a larger block is split over several frames.
 
 ### HELLO (0x37)
 

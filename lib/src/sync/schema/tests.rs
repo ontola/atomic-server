@@ -1,8 +1,7 @@
 //! An atom and its datatype definition should be available on a fresh replica
 //! even when the Property lives under another drive's Ontology.
-#![cfg(feature = "db-redb")]
 
-use atomic_lib::{
+use crate::{
     agents::ForAgent,
     datatype::DataType,
     schema::json_schema::{ensure_ontology, ClassPlan, OntologyPlan, PropertyPlan},
@@ -102,7 +101,7 @@ async fn syncing_a_drive_root_includes_its_used_property_definition() {
             .is_empty(),
         "sent once per drive per connection"
     );
-    assert_eq!(schema::receive(&replica, &frames[0][1..]).unwrap(), 1);
+    assert_eq!(schema::receive(&replica, &frames[0][1..]), 1);
     // The definition is available before the first data frame.
     assert_eq!(
         replica.get_property(&f.priority).await.unwrap().data_type,
@@ -144,7 +143,7 @@ async fn a_hashed_property_is_readable_without_rights_and_travels_as_hash_inputs
         .unwrap();
     schema_drive.save(&f.source).await.unwrap();
     assert!(
-        atomic_lib::hierarchy::check_read(&f.source, &ontology, &ForAgent::Public)
+        crate::hierarchy::check_read(&f.source, &ontology, &ForAgent::Public)
             .await
             .is_err()
     );
@@ -154,13 +153,13 @@ async fn a_hashed_property_is_readable_without_rights_and_travels_as_hash_inputs
         .await
         .unwrap();
     assert!(
-        atomic_lib::hierarchy::check_read(&f.source, &field, &ForAgent::Public)
+        crate::hierarchy::check_read(&f.source, &field, &ForAgent::Public)
             .await
             .is_ok(),
         "knowing a hashed Property's ID means you may read it"
     );
     assert!(
-        atomic_lib::hierarchy::check_write(&f.source, &field, &ForAgent::Public)
+        crate::hierarchy::check_write(&f.source, &field, &ForAgent::Public)
             .await
             .is_err()
     );
@@ -171,7 +170,7 @@ async fn a_hashed_property_is_readable_without_rights_and_travels_as_hash_inputs
     let block = protocol::DriveSchema::decode(&frames[0][1..]).unwrap();
     assert_eq!(block.properties[&f.priority].ontology, f.ontology);
     let replica = Db::init_temp("used_property_rights_replica").await.unwrap();
-    schema::receive(&replica, &frames[0][1..]).unwrap();
+    schema::receive(&replica, &frames[0][1..]);
     assert_eq!(
         replica.get_property(&f.priority).await.unwrap().data_type,
         DataType::Integer
@@ -195,35 +194,6 @@ async fn the_drive_set_follows_commits_after_the_first_scan() {
     row.save(&f.source).await.unwrap();
     let after = f.source.drive_schema(&f.data_drive).await.unwrap();
     assert_eq!(after[&f.estimate].shortname, "estimate");
-}
-
-#[test]
-fn a_large_schema_is_split_over_frames_within_the_budget() {
-    let ontology = format!("atomic:{}", "o".repeat(400));
-    let properties: protocol::PropertySchema = (0..4000)
-        .map(|n| {
-            (
-                format!("atomic:prop:{n:064}"),
-                protocol::SyncProperty {
-                    ontology: ontology.clone(),
-                    shortname: format!("field-{n}"),
-                    datatype: urls::INTEGER.into(),
-                },
-            )
-        })
-        .collect();
-    let frames = protocol::DriveSchema::encode_frames("atomic:drive", &properties);
-    assert!(frames.len() > 1);
-    let mut received = protocol::PropertySchema::new();
-    for frame in &frames {
-        assert!(frame.len() <= protocol::SYNC_PUSH_MAX_BYTES);
-        received.extend(
-            protocol::DriveSchema::decode(&frame[1..])
-                .unwrap()
-                .properties,
-        );
-    }
-    assert_eq!(received, properties);
 }
 
 #[tokio::test]
@@ -270,7 +240,7 @@ async fn class_declarations_supply_unused_fields_without_changing_class_identity
 
 #[tokio::test]
 async fn webrtc_sends_the_schema_once_the_link_is_ready() {
-    use atomic_lib::sync::webrtc_link::WebRtcPeerLink;
+    use crate::sync::webrtc_link::WebRtcPeerLink;
     let f = fixture("schema_link").await;
     let replica = Db::init_temp("schema_link_replica").await.unwrap();
     let owner = f.source.get_default_agent().unwrap();
@@ -302,5 +272,70 @@ async fn webrtc_sends_the_schema_once_the_link_is_ready() {
     assert_eq!(
         replica.get_property(&f.priority).await.unwrap().data_type,
         DataType::Integer
+    );
+}
+
+#[tokio::test]
+async fn a_malformed_or_newer_schema_frame_is_never_fatal() {
+    let f = fixture("schema_tolerant").await;
+    let replica = Db::init_temp("schema_tolerant_replica").await.unwrap();
+    assert_eq!(schema::receive(&replica, b"not json"), 0);
+    // A newer peer may add fields to the block and to each identity.
+    let identity = f.source.drive_schema(&f.data_drive).await.unwrap()[&f.priority].clone();
+    let newer = serde_json::json!({
+        "drive": f.data_drive,
+        "version": 2,
+        "properties": { &f.priority: {
+            "ontology": identity.ontology,
+            "shortname": identity.shortname,
+            "datatype": identity.datatype,
+            "label": "Priority",
+        }},
+    });
+    assert_eq!(schema::receive(&replica, newer.to_string().as_bytes()), 1);
+    assert_eq!(
+        replica.get_property(&f.priority).await.unwrap().data_type,
+        DataType::Integer
+    );
+}
+
+#[tokio::test]
+async fn a_property_whose_fields_do_not_hash_to_its_id_stays_private() {
+    let f = fixture("schema_forged_read").await;
+    let forged = format!("atomic:prop:{}", "a".repeat(64));
+    let mut resource = crate::Resource::new(forged.clone());
+    resource
+        .set_unsafe(
+            urls::PARENT.into(),
+            Value::AtomicUrl(f.data_drive.as_str().into()),
+        )
+        .unwrap();
+    resource
+        .set_unsafe(urls::SHORTNAME.into(), Value::Slug("secret".into()))
+        .unwrap();
+    resource
+        .set_unsafe(
+            urls::DATATYPE_PROP.into(),
+            Value::AtomicUrl(urls::STRING.into()),
+        )
+        .unwrap();
+    f.source.add_resource(&resource).await.unwrap();
+    let mut root = f
+        .source
+        .get_resource(&f.data_drive.as_str().into())
+        .await
+        .unwrap();
+    root.set_unsafe(urls::READ.into(), Value::ResourceArray(vec![]))
+        .unwrap();
+    root.save(&f.source).await.unwrap();
+    let stored = f
+        .source
+        .get_resource(&forged.as_str().into())
+        .await
+        .unwrap();
+    assert!(
+        crate::hierarchy::check_read(&f.source, &stored, &ForAgent::Public)
+            .await
+            .is_err()
     );
 }

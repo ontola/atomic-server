@@ -1049,10 +1049,8 @@ impl ClientDb {
 
     /// Verify and cache a received `DRIVE_SCHEMA` payload (after the tag).
     #[wasm_bindgen(js_name = "cacheDriveSchema")]
-    pub fn cache_drive_schema(&self, payload: &[u8]) -> Result<(), JsError> {
-        atomic_lib::sync::schema::receive(self.db(), payload)
-            .map(|_| ())
-            .map_err(to_js_err)
+    pub fn cache_drive_schema(&self, payload: &[u8]) {
+        atomic_lib::sync::schema::receive(self.db(), payload);
     }
 
     #[wasm_bindgen(js_name = "cachedPropertyIdentity")]

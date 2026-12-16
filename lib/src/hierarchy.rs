@@ -714,14 +714,17 @@ fn check_rights_impl<'a, S: Storelike>(
 
         // A hashed Property's ID is the hash of its ontology, shortname and
         // datatype, so knowing the ID means knowing what it defines: anyone
-        // may read it, wherever it is kept. Only the resource itself; it
-        // grants nothing to children. Hashed Classes follow once their IDs
-        // land.
-        if matches!(right, Right::Read)
-            && depth == 0
-            && crate::property_identity::is_property_id(&resource.get_subject().pure_id())
-        {
-            return Ok("Hashed Properties are publicly readable.".into());
+        // may read it, wherever it is kept. Only when the stored fields hash
+        // to the ID, so the rule never rests on a write path having checked
+        // them. Only the resource itself; it grants nothing to children.
+        // Hashed Classes follow once their IDs land.
+        if matches!(right, Right::Read) && depth == 0 {
+            let subject = resource.get_subject().pure_id();
+            if crate::property_identity::is_property_id(&subject)
+                && crate::commit::verify_property_genesis(&subject, resource.get_propvals()).is_ok()
+            {
+                return Ok("Hashed Properties are publicly readable.".into());
+            }
         }
 
         // Writing an Agent is the owner's alone (handled above, with the

@@ -9,6 +9,7 @@ We argue in the [motivation](../motivation.md) that this is what vendor lock-in 
 With Atomic Sync, every device that uses a [Drive](../identifiers.md#drive-identity) keeps a full local copy and reads and writes it directly.
 You're not tied to one vendor's cloud, because a server is just one more device that holds a copy.
 Sync runs in the background and passes changes between those copies, so they stay in agreement.
+See [Interpreting a Drive after sync or restore](interpretation-dependencies.md) for the definitions a fresh copy needs offline.
 
 ## The idea in five points
 

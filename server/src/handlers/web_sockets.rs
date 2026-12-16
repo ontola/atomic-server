@@ -424,10 +424,8 @@ impl WebSocketConnection {
         // anyway (no write right, no admission) — but "refuse" used to mean
         // a silent drop answered with `SYNC_OK`; now it is an explicit
         // `AUTH_REQUIRED` before the frame is even looked at.
-        if matches!(
-            bin[0],
-            ws_v2::tag::SYNC_PUSH | ws_v2::tag::DRIVE_SCHEMA | ws_v2::tag::BLOB_RESPONSE
-        ) && !self.require_auth(&format!("frame 0x{:02x}", bin[0]), ctx)
+        if matches!(bin[0], ws_v2::tag::SYNC_PUSH | ws_v2::tag::BLOB_RESPONSE)
+            && !self.require_auth(&format!("frame 0x{:02x}", bin[0]), ctx)
         {
             return;
         }
@@ -512,7 +510,6 @@ impl WebSocketConnection {
             | ws_v2::tag::GET_MANY
             | ws_v2::tag::SYNC
             | ws_v2::tag::SYNC_PUSH
-            | ws_v2::tag::DRIVE_SCHEMA
             | ws_v2::tag::BLOB_REQUEST
             | ws_v2::tag::BLOB_RESPONSE
             | ws_v2::tag::SUB
@@ -536,13 +533,6 @@ impl WebSocketConnection {
                 let work = move |mut sent: Option<
                     tokio::sync::OwnedMutexGuard<atomic_lib::sync::schema::SchemaSent>,
                 >| async move {
-                    // Authenticated above; the hashes are the rest of the check.
-                    if bin_vec[0] == ws_v2::tag::DRIVE_SCHEMA {
-                        if let Err(err) = atomic_lib::sync::schema::receive(&store, &bin_vec[1..]) {
-                            tracing::warn!("Rejected drive schema: {err}");
-                        }
-                        return Default::default();
-                    }
                     let mut out = atomic_lib::sync::engine::handle_frame_full_for_caps(
                         &bin_vec, &store, &mut agent, wire,
                     )

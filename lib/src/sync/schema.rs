@@ -6,7 +6,7 @@
 //! of used IDs the store keeps up to date, and admitted on its hashes alone.
 //! The data protocol, including its equal-hash fast path, is unchanged.
 use super::protocol::{self, DriveSchema};
-use crate::{errors::AtomicResult, identifiers, Db};
+use crate::{identifiers, Db};
 use std::collections::HashSet;
 
 /// The `DRIVE_SCHEMA` frames for `drive`: none when it uses no hashed
@@ -22,11 +22,20 @@ pub async fn drive_schema_frames(store: &Db, drive: &str) -> Vec<Vec<u8>> {
 }
 
 /// Verify and cache a received `DRIVE_SCHEMA` payload (after the tag).
-/// Identities whose hash does not match are skipped. Returns how many new
-/// identities were cached.
-pub fn receive(store: &Db, payload: &[u8]) -> AtomicResult<usize> {
-    let schema = DriveSchema::decode(payload).ok_or("Malformed drive schema")?;
-    store.cache_property_schema(&schema.properties)
+/// Identities whose hash does not match are skipped. Never fails: the block
+/// only fills a cache, so a malformed or newer block is logged and the
+/// connection goes on. Returns how many new identities were cached.
+pub fn receive(store: &Db, payload: &[u8]) -> usize {
+    let Some(schema) = DriveSchema::decode(payload) else {
+        tracing::warn!("Ignored a malformed drive schema");
+        return 0;
+    };
+    store
+        .cache_property_schema(&schema.properties)
+        .unwrap_or_else(|err| {
+            tracing::warn!("Could not cache a drive schema: {err}");
+            0
+        })
 }
 
 /// The drives whose schema this connection has sent.
@@ -45,3 +54,6 @@ impl SchemaSent {
         drive_schema_frames(store, drive).await
     }
 }
+
+#[cfg(test)]
+mod tests;
