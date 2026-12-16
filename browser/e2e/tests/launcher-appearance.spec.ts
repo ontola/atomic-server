@@ -78,23 +78,31 @@ test('the desktop launcher shows only the rounded search palette', async ({
   ).toBeVisible();
 });
 
-test('the launcher picks up recent resources from the main window on every show', async ({
+test('the launcher refreshes recent resources and previews the keyboard selection', async ({
   page,
   context,
 }) => {
   await before({ page });
   await newResource('folder', page);
   await setTitle(page, 'Meeting notes');
+  const notes = await getCurrentSubject(page);
 
   const launcher = await context.newPage();
+  const desktop = { width: 680, height: 460 };
+  await launcher.setViewportSize(desktop);
   await launcher.goto(`${FRONTEND_URL}/app/launcher`);
   const first = launcher.locator('[data-index="0"]');
-  await expect(searchInput(launcher)).toHaveValue('');
+  const input = searchInput(launcher);
+  const preview = launcher.getByTestId('launcher-preview');
+  const card = (subject: string) => preview.locator(`div[about="${subject}"]`);
+  await expect(input).toHaveValue('');
   await expect(launcher.getByText('Recently opened')).toBeVisible();
   await expect(first).toContainText('Meeting notes');
+  await expect(card(notes)).toContainText('Meeting notes');
 
   await newResource('folder', page);
   await setTitle(page, 'Planning');
+  const planning = await getCurrentSubject(page);
   await launcher.evaluate(() =>
     window.dispatchEvent(new CustomEvent('atomic-launcher-show')),
   );
@@ -102,6 +110,51 @@ test('the launcher picks up recent resources from the main window on every show'
   await expect(launcher.locator('[data-index="1"]')).toContainText(
     'Meeting notes',
   );
+  await expect(card(planning)).toContainText('Planning');
+  await expect(preview).toBeInViewport({ ratio: 1 });
+  const listBox = await first.boundingBox();
+  expect((await preview.boundingBox())!.x).toBeGreaterThanOrEqual(
+    listBox!.x + listBox!.width,
+  );
+  await launcher.keyboard.press('ArrowDown');
+  await expect(card(notes)).toBeVisible();
+  await expect(card(planning)).toHaveCount(0);
+  await expect(input).toBeFocused();
+
+  await launcher.setViewportSize({ width: 402, height: 460 });
+  await expect(preview).toBeHidden();
+  await expect(first).toBeVisible();
+  await launcher.setViewportSize(desktop);
+  await expect(card(notes)).toBeVisible();
+
+  // Neither actions nor unmatched-query fallbacks have a resource to preview.
+  await input.fill('new meeting');
+  await expect(
+    launcher.getByTestId('palette-action-app-new-meeting'),
+  ).toBeVisible();
+  await expect(preview).toBeHidden();
+  await input.fill('Book the workshop venue');
+  await expect(
+    launcher.getByTestId('palette-new-task-from-query'),
+  ).toBeVisible();
+  await expect(preview).toBeHidden();
+
+  await input.fill('');
+  await expect(card(planning)).toBeVisible();
+  await launcher.locator('[data-index="1"]').hover();
+  await expect(card(notes)).toContainText('Meeting notes');
+  await expect(input).toBeFocused();
+  const calls = await captureLauncherCommands(launcher);
+  await launcher.getByTestId('launcher-preview-open').click();
+  await expect
+    .poll(() => calls.jsonValue())
+    .toEqual([
+      {
+        command: 'launcher_open',
+        path: `/app/show?${new URLSearchParams({ subject: notes })}`,
+      },
+    ]);
+  await expect(launcher).toHaveURL(`${FRONTEND_URL}/app/launcher`);
 });
 
 test('opening a launcher result never sends a second command to hide it', async ({

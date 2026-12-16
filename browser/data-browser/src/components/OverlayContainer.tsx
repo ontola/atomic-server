@@ -39,6 +39,7 @@ import {
   type Store,
 } from '@tomic/react';
 import { useSettings } from '../helpers/AppSettings';
+import { useMediaQuery } from '../hooks/useMediaQuery';
 import { usePrivateDrive } from '../hooks/usePrivateDrive';
 import { useQueryScopeHandler } from '../hooks/useQueryScope';
 import { useQueryTitle } from '@tomic/resource-ui/hooks/useQueryTitle';
@@ -91,22 +92,6 @@ import {
 } from './LauncherBridge';
 
 export { closeOverlay, openSearchOverlay, openShortcutsOverlay };
-
-// ─── Module-level search state (shared between SearchOverlay and PreviewPane) ───
-
-let searchResults: string[] = [];
-let searchSelectedIndex = 0;
-const previewListeners = new Set<
-  (isOpen: boolean, results: string[], index: number) => void
->();
-
-export function setSearchResults(results: string[], index: number): void {
-  searchResults = results;
-  searchSelectedIndex = index;
-  previewListeners.forEach(listener =>
-    listener(searchResults.length > 0, searchResults, searchSelectedIndex),
-  );
-}
 
 // ─── Backdrop + Panel ─────────────────────────────────────────────────────────
 
@@ -210,12 +195,16 @@ const ShortcutHint = styled.kbd`
 `;
 
 const PanelContent = styled.div`
+  display: flex;
   flex: 1;
-  overflow-y: auto;
+  overflow: hidden;
   min-height: 0;
 `;
 
 const ResultsList = styled.div`
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
 `;
@@ -716,16 +705,10 @@ function SearchOverlay({
     }
   }, [selectedIndex]);
 
-  // Sync results + index to module state for the preview. Actions are not
-  // previewed — an action at selectedIndex 0 must not show results[0].
-  useEffect(() => {
-    const resultIndex =
-      selectedIndex >= resultOffset &&
-      selectedIndex < resultOffset + listed.length
-        ? selectedIndex - resultOffset
-        : -1;
-    setSearchResults(listed, resultIndex);
-  }, [listed, selectedIndex, resultOffset]);
+  const selected = rows[selectedIndex];
+  const previewSubject =
+    selected?.kind === 'result' ? selected.subject : undefined;
+  const fitsLauncherPreview = useMediaQuery('(min-width: 38rem)');
 
   return (
     <ErrorBoundary>
@@ -861,6 +844,9 @@ function SearchOverlay({
                         query={searchQuery}
                         subject={subject}
                         inLauncher={!!launcher}
+                        onHighlight={
+                          launcher ? () => setSelected(index) : undefined
+                        }
                         otherDrive={
                           allDrivesEqual || driveOf.get(subject) !== drive
                             ? driveOf.get(subject)
@@ -905,6 +891,13 @@ function SearchOverlay({
                 </Column>
               </ResultsArea>
             </ResultsList>
+            {launcher && fitsLauncherPreview && previewSubject && (
+              <LauncherPreview
+                key={previewSubject}
+                subject={previewSubject}
+                onOpen={() => void activateRow(selected)}
+              />
+            )}
           </PanelContent>
 
           <FooterRow>
@@ -926,6 +919,11 @@ function SearchOverlay({
               <span>{plural(total, ['# result', '# results'])}</span>
             )}
           </FooterRow>
+          {!launcher && previewSubject && (
+            <PreviewFloat>
+              <CardPreview subject={previewSubject} />
+            </PreviewFloat>
+          )}
         </>
       )}
       <ConfirmationDialog
@@ -977,6 +975,7 @@ interface ResultCardProps {
   index: number;
   selected: boolean;
   onSelect: () => void;
+  onHighlight?: () => void;
 }
 
 function CardPreview({ subject }: { subject: string }): JSX.Element {
@@ -996,6 +995,67 @@ function CardPreview({ subject }: { subject: string }): JSX.Element {
     </div>
   );
 }
+
+// The native launcher is one fixed window. Keep its input focused and route
+// the entire card to the main window, including links and editable fields.
+function LauncherPreview({
+  subject,
+  onOpen,
+}: {
+  subject: string;
+  onOpen: () => void;
+}) {
+  const resource = useResource(subject);
+  const [title] = useTitle(resource);
+
+  return (
+    <PreviewPane data-testid='launcher-preview'>
+      <div style={{ position: 'relative' }}>
+        <div inert>
+          <ResourceCard subject={subject} initialInView />
+        </div>
+        <OpenPreview
+          data-testid='launcher-preview-open'
+          type='button'
+          tabIndex={-1}
+          aria-label={title}
+          onMouseDown={event => event.preventDefault()}
+          onClick={onOpen}
+        />
+      </div>
+    </PreviewPane>
+  );
+}
+
+const PreviewPane = styled.aside`
+  flex: 0 0 min(43%, 19rem);
+  min-width: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overflow-wrap: anywhere;
+  border-left: 1px solid ${p => p.theme.colors.bg2};
+  background: ${p => p.theme.colors.bg1};
+  padding: 0.75rem;
+
+  [inert] button {
+    display: none;
+  }
+`;
+
+const OpenPreview = styled.button`
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  cursor: pointer;
+  border: none;
+  border-radius: ${p => p.theme.radius};
+
+  &:hover {
+    outline: 1px solid ${p => p.theme.colors.main};
+  }
+`;
 
 const ResultRowWrapper = styled.div<{ $selected?: boolean }>`
   display: block;
@@ -1081,10 +1141,12 @@ const ResultCard: React.FC<ResultCardProps> = ({
   index,
   selected,
   onSelect,
+  onHighlight,
 }) => (
   <ResultRowWrapper
     data-index={index}
     $selected={selected}
+    onMouseMove={selected ? undefined : onHighlight}
     onClick={onSelect}
     onClickCapture={event => {
       // Keep the link inside ResourceRow from navigating the launcher itself.
@@ -1233,24 +1295,7 @@ export function LauncherPalette({
 
 export function OverlayContainer(): JSX.Element | null {
   const [overlay, setOverlayState] = useState<OverlayType>(getOverlay);
-  const [, setPreviewState] = useState({
-    results: [] as string[],
-    index: 0,
-  });
-
   useEffect(() => subscribeOverlay(setOverlayState), []);
-
-  useEffect(() => {
-    const handler = (isOpen: boolean, results: string[], index: number) => {
-      setPreviewState({ results, index });
-    };
-
-    previewListeners.add(handler);
-
-    return () => {
-      previewListeners.delete(handler);
-    };
-  }, []);
 
   useHotkeys(
     shortcuts.search,
@@ -1285,11 +1330,6 @@ export function OverlayContainer(): JSX.Element | null {
     return null;
   }
 
-  const previewSubject =
-    overlay === 'search' && searchResults[searchSelectedIndex]
-      ? searchResults[searchSelectedIndex]
-      : null;
-
   return (
     <>
       <OverlayBackdrop onClick={closeOverlay} />
@@ -1299,11 +1339,6 @@ export function OverlayContainer(): JSX.Element | null {
       >
         {overlay === 'search' && <SearchOverlay />}
         {overlay === 'shortcuts' && <ShortcutsOverlay />}
-        {previewSubject && (
-          <PreviewFloat>
-            <CardPreview subject={previewSubject} />
-          </PreviewFloat>
-        )}
       </OverlayPanel>
     </>
   );

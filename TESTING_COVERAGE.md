@@ -1407,6 +1407,7 @@ vector (`personal_drive_cross_lang_vector`) pins the nonce, signature, and DID.
 | `asTool` verbs derive AI tools; `execute` calls `run` and respects `available` | glue | `browser/data-browser/src/actions/deriveTools.test.ts` |
 | ⌘K shows a matching action and runs it; a resource-name query shows none | flow | `browser/e2e/tests/command-palette-actions.spec.ts` |
 | ⌥A and ⌘K can turn an unmatched query into a task. Checks keyboard handoff, click, write access, title after reload and assignment in My tasks. | flow and glue | `browser/e2e/tests/launcher-appearance.spec.ts`, `browser/data-browser/src/actions/usePaletteItems.test.tsx` |
+| ⌥A shows the selected resource card beside the results and opens it in the main window. Covers arrow keys, focus, narrow windows and actions without previews. | flow and glue | `browser/e2e/tests/launcher-appearance.spec.ts` |
 | ⌥A sends one open command on Enter or click, reserves dismissal for Escape, and keeps the launcher route | flow with a mocked Tauri bridge | `browser/e2e/tests/launcher-appearance.spec.ts`. Check the macOS Space transition separately. |
 | `?` overlay lists registry shortcuts; `\` toggles the sidebar | flow | `browser/e2e/tests/shortcuts.spec.ts` |
 | ⌘M searchable menu + ⌘↑ parent from the registry | flow | `browser/e2e/tests/resource-context-menu.spec.ts` |
