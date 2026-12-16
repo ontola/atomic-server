@@ -9,6 +9,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 - Reassign in My tasks suggests up to five people from the task’s drive. Recent contacts come first, even when you open the task from All drives.
 - Selecting **Click to set body** on a task puts the cursor in the editor. Other Markdown fields also follow the form’s autofocus setting.
+- Hover over a checkbox in My tasks to preview the check or see how to reopen a task. Completing a task saves immediately and briefly animates the check and row unless you prefer reduced motion.
 - My tasks now searches across open, snoozed and completed assignments in the selected drives. Use **All** to see them together, open the project from a task, set a shared due date or snooze a task on this device.
 - My tasks lets you add a task with Enter, switch between this drive and all your drives, and view or reopen completed tasks. Use the checkbox on the left to complete or reopen a task. Creating a task from search selects its title for immediate editing.
 - Reassign a task from My tasks while keeping other assignees. New assignees with an inbox on the same server get a notification, including when you assign from the desktop app. Tasks and issues use a hollow circle for open items and a green check for completed ones. Search results show the same status icons for tasks.

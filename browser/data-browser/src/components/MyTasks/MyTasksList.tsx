@@ -30,7 +30,10 @@ import {
   useTitle,
   type Resource,
 } from '@tomic/react';
-import { IssueRow } from '@tomic/table-page/TablePage/Issues/IssueRow';
+import {
+  IssueRow,
+  TASK_COMPLETION_MS,
+} from '@tomic/table-page/TablePage/Issues/IssueRow';
 import { selectStatusModel } from '@tomic/table-page/TablePage/Issues/issueStatus';
 import { LoaderBlock } from '@tomic/ui/components/Loader';
 import { Button, ButtonClean } from '@tomic/ui/components/Button';
@@ -43,6 +46,7 @@ import {
   isAssignedTo,
   textSnippet,
   type DueGroup,
+  type TaskLike,
 } from '../../helpers/tasks/myTasks';
 import { setDone } from '../../helpers/tasks/done';
 import { driveDisplayName } from '../../helpers/driveDisplayName';
@@ -117,6 +121,11 @@ export function MyTasksList({
   const status = searching ? searchStatus : filters.status;
   const showDone = status === 'done';
   const showAll = status === 'all';
+  // Hold only the clicked rows in their original groups while the check draws.
+  // Saving starts immediately, even if the user navigates away mid-animation.
+  const [completing, setCompleting] = useState(
+    () => new Map<string, TaskLike & { until?: string }>(),
+  );
 
   const changeStatus = (next: TaskFilters['status']) => {
     if (searching) setSearchStatus(next);
@@ -145,7 +154,11 @@ export function MyTasksList({
     completedAt: r.get(taskSchema.properties.completedAt),
     createdAt: r.get(commits.properties.createdAt) as number | undefined,
   }));
-  const { open, done } = groupTasks(tasks, calendarDateToLocalDate(today)!);
+  const visible =
+    !showDone && completing.size
+      ? tasks.map(task => completing.get(task.subject) ?? task)
+      : tasks;
+  const { open, done } = groupTasks(visible, calendarDateToLocalDate(today)!);
   const snoozed = open
     .flatMap(group => group.tasks)
     .filter(task => task.until)
@@ -161,11 +174,35 @@ export function MyTasksList({
   const empty = groups.length === 0;
 
   const toggle = async (subject: string, toClosed: boolean) => {
+    const task = toClosed
+      ? tasks.find(item => item.subject === subject)
+      : completing.get(subject);
+    const finish = () =>
+      setCompleting(previous => {
+        if (!task || previous.get(subject) !== task) return previous;
+        const next = new Map(previous);
+        next.delete(subject);
+
+        return next;
+      });
+
+    if (!toClosed && task) {
+      // Reopening from Done can interrupt a check in Open or All.
+      finish();
+    } else if (
+      task &&
+      !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
+      setCompleting(previous => new Map(previous).set(subject, task));
+      window.setTimeout(finish, TASK_COMPLETION_MS);
+    }
+
     try {
       await setDone(store.getResourceLoading(subject), toClosed);
       if (snoozes.has(canonicalizeScheme(subject)))
         setSnooze(subject, undefined);
     } catch (error) {
+      finish();
       store.notifyError(error as Error);
     }
   };
@@ -304,6 +341,7 @@ export function MyTasksList({
                   me={me}
                   subject={task.subject}
                   done={group === 'done'}
+                  completing={group !== 'done' && completing.has(task.subject)}
                   until={task.until}
                   today={today}
                   setSnooze={setSnooze}
@@ -387,6 +425,7 @@ function MyTaskRow({
   me,
   subject,
   done,
+  completing,
   until,
   today,
   setSnooze,
@@ -396,6 +435,7 @@ function MyTaskRow({
   me: string;
   subject: string;
   done: boolean;
+  completing: boolean;
   until?: string;
   today: string;
   setSnooze: (subject: string, date?: string) => void;
@@ -480,6 +520,7 @@ function MyTaskRow({
       readOnly={!canWrite}
       onToggleClosed={onToggleClosed}
       taskDone={done}
+      completing={completing}
       title={title}
       linkTo={linkTo}
       meta={

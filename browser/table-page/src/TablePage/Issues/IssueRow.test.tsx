@@ -55,6 +55,19 @@ it('uses the task completion state independently of the issue status', () => {
   expect(toggle).toHaveBeenLastCalledWith(row.subject, false);
 });
 
+it('shows a checked box during completion and ignores duplicate clicks', () => {
+  const toggle = vi.fn();
+  render(
+    <IssueRow {...row} taskDone={false} completing onToggleClosed={toggle} />,
+  );
+  const checkbox = screen.getByRole<HTMLInputElement>('checkbox');
+  expect(checkbox.checked).toBe(true);
+  expect(checkbox.disabled).toBe(true);
+  expect(checkbox.closest('li')?.hasAttribute('data-completing')).toBe(true);
+  checkbox.click();
+  expect(toggle).not.toHaveBeenCalled();
+});
+
 it('shows completion on read-only tasks without allowing changes', () => {
   const toggle = vi.fn();
   render(<IssueRow {...row} readOnly taskDone onToggleClosed={toggle} />);

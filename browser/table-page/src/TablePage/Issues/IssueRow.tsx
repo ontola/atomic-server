@@ -1,8 +1,9 @@
 import { resourceTheme } from '@tomic/resource-ui/theme';
 import { commits, useResource, useTitle } from '@tomic/react';
-import { css, styled } from 'styled-components';
+import { css, keyframes, styled } from 'styled-components';
 import { type JSX, type ReactNode } from 'react';
 import { FaRegComment } from 'react-icons/fa6';
+import { LuUndo2 } from 'react-icons/lu';
 import { AtomicLink } from '@tomic/resource-ui/components/AtomicLink';
 import { TaskStateIcon } from '@tomic/resource-ui/components/TaskStateIcon';
 import { Button } from '@tomic/ui/components/Button';
@@ -15,6 +16,14 @@ import {
   statusPills,
   type IssueStatusModel,
 } from './issueStatus.js';
+
+export const TASK_COMPLETION_MS = 420;
+
+// Task titles wrap and on narrow screens the actions take a second line.
+// Measure only the row leaving the list so the rows below slide into place.
+function measureExit(row: HTMLLIElement | null) {
+  if (row) row.style.setProperty('--task-height', `${row.offsetHeight}px`);
+}
 
 interface IssueRowProps {
   subject: string;
@@ -30,6 +39,8 @@ interface IssueRowProps {
   actions?: ReactNode;
   /** My tasks also accepts completed-at without a status column. */
   taskDone?: boolean;
+  /** Show the check in place before My tasks moves the row to Done. */
+  completing?: boolean;
   /** For a row without a name, such as a message: what to call it. */
   title?: string;
   /** Where the title links to, when not the row itself (a message's chat). */
@@ -51,6 +62,7 @@ export function IssueRow({
   meta,
   actions,
   taskDone,
+  completing = false,
   title: givenTitle,
   linkTo,
 }: IssueRowProps): JSX.Element {
@@ -65,7 +77,7 @@ export function IssueRow({
   const { count, hasUnseen } = useCommentCount(subject);
 
   const isTask = taskDone !== undefined;
-  const closed = taskDone ?? isIssueClosed(model, status);
+  const closed = completing || (taskDone ?? isIssueClosed(model, status));
   const pills = statusPills(model, status);
   const opened =
     typeof createdAt === 'number' ? formatTimeAgo(new Date(createdAt)) : '';
@@ -73,16 +85,18 @@ export function IssueRow({
 
   return (
     <Row
+      ref={completing ? measureExit : undefined}
       $task={isTask}
       data-testid='issue-row'
       data-closed={closed || undefined}
+      data-completing={completing || undefined}
     >
       {isTask ? (
         <TaskToggle>
           <input
             type='checkbox'
             checked={closed}
-            disabled={readOnly}
+            disabled={readOnly || completing}
             aria-label={closed ? `Reopen ${title}` : `Done ${title}`}
             onChange={event =>
               void onToggleClosed(subject, event.target.checked)
@@ -90,6 +104,20 @@ export function IssueRow({
           />
           <span aria-hidden>
             <TaskStateIcon done={closed} />
+            {closed && !completing ? (
+              <LuUndo2 />
+            ) : (
+              <svg viewBox='0 0 20 20' fill='none'>
+                <path
+                  d='M5.5 10 8.5 13 14.5 7'
+                  pathLength='1'
+                  stroke='currentColor'
+                  strokeWidth='2.2'
+                  strokeLinecap='round'
+                  strokeLinejoin='round'
+                />
+              </svg>
+            )}
           </span>
         </TaskToggle>
       ) : (
@@ -148,6 +176,12 @@ const ToggleButton = styled(Button)`
   }
 `;
 
+const exitTask = keyframes`
+  0%, 60% { opacity: 1; height: var(--task-height, auto); padding-block: 0.55rem; }
+  90% { opacity: 0; }
+  100% { opacity: 0; height: 0; padding-block: 0; }
+`;
+
 const Row = styled.li<{ $task: boolean }>`
   display: flex;
   align-items: flex-start;
@@ -175,6 +209,26 @@ const Row = styled.li<{ $task: boolean }>`
   &:hover ${ToggleButton}, &:focus-within ${ToggleButton} {
     opacity: 1;
   }
+
+  @media (prefers-reduced-motion: no-preference) {
+    &[data-completing] {
+      pointer-events: none;
+      box-sizing: border-box;
+      overflow: clip;
+      animation: ${exitTask} ${TASK_COMPLETION_MS}ms ease-in-out both;
+    }
+  }
+`;
+
+const checkPop = keyframes`
+  0% { transform: scale(0.82); }
+  50% { transform: scale(1.2); }
+  100% { transform: scale(1); }
+`;
+
+const drawCheck = keyframes`
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
 `;
 
 /* The native checkbox receives clicks and keyboard focus. The shared icon
@@ -183,6 +237,11 @@ const TaskToggle = styled.label`
   display: grid;
   place-items: center;
   margin: -0.5rem;
+  --check-color: ${p => {
+    const { colors } = resourceTheme(p.theme);
+
+    return colors.success ?? colors.main;
+  }};
 
   input {
     grid-area: 1 / 1;
@@ -200,10 +259,6 @@ const TaskToggle = styled.label`
     cursor: default;
   }
 
-  input:enabled:hover {
-    background: ${p => resourceTheme(p.theme).colors.mainSelectedBg};
-  }
-
   input:focus-visible {
     outline: 2px solid ${p => resourceTheme(p.theme).colors.main};
     outline-offset: -2px;
@@ -212,8 +267,76 @@ const TaskToggle = styled.label`
   > span {
     grid-area: 1 / 1;
     pointer-events: none;
-    display: flex;
+    display: grid;
+    place-items: center;
     font-size: 1.15em;
+    border-radius: 50%;
+    color: var(--check-color);
+  }
+
+  > span > * {
+    grid-area: 1 / 1;
+  }
+
+  > span > svg {
+    width: 1em;
+    height: 1em;
+    opacity: 0;
+  }
+
+  @media (hover: hover) {
+    input:enabled:hover + span {
+      background: color-mix(in srgb, currentColor 9%, transparent);
+      box-shadow: 0 0 0 0.3em color-mix(in srgb, currentColor 9%, transparent);
+      [role='img'] {
+        color: inherit;
+      }
+      > svg {
+        opacity: 0.75;
+      }
+    }
+
+    input:enabled:checked:hover + span {
+      color: ${p => resourceTheme(p.theme).colors.main};
+      [role='img'] {
+        opacity: 0;
+      }
+      > svg {
+        opacity: 1;
+      }
+    }
+  }
+
+  ${Row}[data-completing] & > span {
+    background: var(--check-color);
+    color: ${p => resourceTheme(p.theme).colors.bg};
+    [role='img'] {
+      opacity: 0;
+    }
+    > svg {
+      opacity: 1;
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    > span {
+      transition: transform 120ms ease-out;
+    }
+    @media (hover: hover) {
+      input:enabled:hover + span {
+        transform: scale(1.1);
+      }
+    }
+    input:enabled:active + span {
+      transform: scale(0.9);
+    }
+    ${Row}[data-completing] & > span {
+      animation: ${checkPop} 245ms ease-out both;
+      > svg path {
+        stroke-dasharray: 1;
+        animation: ${drawCheck} 150ms 35ms ease-out both;
+      }
+    }
   }
 `;
 
@@ -242,6 +365,11 @@ const TitleLink = styled(AtomicLink)`
   color: ${p => resourceTheme(p.theme).colors.text};
   text-decoration: none;
   overflow-wrap: anywhere;
+
+  ${Row}[data-completing] & {
+    text-decoration: line-through;
+    color: ${p => resourceTheme(p.theme).colors.textLight};
+  }
 
   &:hover {
     color: ${p => resourceTheme(p.theme).colors.main};

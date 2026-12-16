@@ -145,7 +145,10 @@ test.describe('My tasks', () => {
     await expect(main.getByText(text, { exact: true })).toBeVisible();
   });
 
-  test('complete and reopen a task without hovering', async ({ page }) => {
+  test('complete and reopen a task with hover feedback and keyboard access', async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
     await openMyTasks(page);
     const main = page.getByRole('main');
     const empty = main.getByText('No open tasks');
@@ -168,8 +171,28 @@ test.describe('My tasks', () => {
     await expect(icon).toBeVisible();
     await expect(icon).toHaveCSS('opacity', '1');
     await expect(done).not.toBeChecked();
+    const row = main.getByTestId('issue-row');
+    const restColor = await icon.evaluate(node => getComputedStyle(node).color);
+    await done.hover();
+    await expect(icon).not.toHaveCSS('color', restColor);
+    await expect(done).not.toBeChecked();
+    // Record the event rather than racing the exit animation on slower hosts.
+    await row.evaluate(element => {
+      element.addEventListener('animationstart', () => {
+        if (
+          element.matches('[data-completing]') &&
+          element.querySelector('input[type="checkbox"]:checked')
+        ) {
+          document.body.dataset.sawCompletion = 'yes';
+        }
+      });
+    });
     await done.click();
     await expect(empty).toBeVisible();
+    await expect(page.locator('body')).toHaveAttribute(
+      'data-saw-completion',
+      'yes',
+    );
     await main.getByRole('button', { name: /^Done\b/, pressed: false }).click();
     await expect(
       main.getByRole('button', { name: /^Done\b/, pressed: true }),
@@ -190,6 +213,7 @@ test.describe('My tasks', () => {
   test('search finds completed tasks, narrows by status and links to the source table', async ({
     page,
   }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     await openMyTasks(page);
     const main = page.getByRole('main');
     const status = main.getByRole('group', { name: 'Task status' });
@@ -198,10 +222,17 @@ test.describe('My tasks', () => {
     const agenda = 'Review workshop agenda';
     await addTask(page, notes);
     await addTask(page, agenda);
+    await main.evaluate(element => {
+      element.addEventListener('animationstart', event => {
+        if ((event.target as Element).closest('[data-completing]'))
+          element.dataset.sawCompletion = 'yes';
+      });
+    });
     await main.getByRole('checkbox', { name: `Done ${notes}` }).click();
     const completed = main.getByTestId('issue-row').filter({ hasText: notes });
     const open = main.getByTestId('issue-row').filter({ hasText: agenda });
     await expect(completed).toHaveCount(0);
+    await expect(main).not.toHaveAttribute('data-saw-completion', 'yes');
 
     await search.fill('notes');
     await expect(

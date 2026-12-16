@@ -3740,7 +3740,9 @@ opening the project, setting and removing a deadline and restoring a snoozed
 task from All. It also checks focus after one click on an empty task body,
 types with the keyboard and verifies the saved text after a reload. Filling
 the editor through a locator would give it focus and mask a regression.
-`IssueRow.test.tsx` covers read-only rows and ordinary issues.
+The checkbox tests verify hover feedback, a checked state during the exit
+animation and the reduced motion path. `IssueRow.test.tsx` covers repeated
+clicks during completion, read-only rows and ordinary issues.
 `useTaskSearch.test.ts` covers assigned messages and checklist lines, project
 names and skipping source reads for empty queries. `useTaskSnoozes.test.ts`
 checks account isolation, persistence and expiry at local midnight.
