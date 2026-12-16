@@ -1034,6 +1034,98 @@ async fn a_view_only_package_installs_and_serves_its_view() {
     assert_installation_view_served(&fixture, &installation).await;
 }
 
+/// A view-only package publishing `plugin.json` with these permissions.
+async fn publish_view_only(
+    fixture: &Fixture,
+    permissions: serde_json::Value,
+) -> atomic_lib::errors::AtomicResult<(
+    String,
+    atomic_lib::db::plugin_release::PluginRelease,
+    crate::plugins::manifest::Manifest,
+)> {
+    use std::io::Write;
+
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    zip.start_file("plugin.json", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    zip.write_all(
+        serde_json::json!({
+            "name": "view",
+            "namespace": "example",
+            "version": "1.0.0",
+            "description": "A view and nothing else",
+            "author": "Ontola",
+            "permissions": permissions,
+        })
+        .to_string()
+        .as_bytes(),
+    )
+    .unwrap();
+    zip.start_file("ui.js", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    zip.write_all(b"export function view() {}").unwrap();
+    let package = zip.finish().unwrap().into_inner();
+    crate::plugins::release::publish_package(&fixture.appstate.store, &package, None).await
+}
+
+#[actix_rt::test]
+async fn a_view_only_package_cannot_ask_for_server_rights() {
+    let fixture = fixture("view_only_server_rights").await;
+    for permission in [
+        "storage",
+        "full-drive-access",
+        "extended-fuel",
+        "extended-memory",
+    ] {
+        let err = publish_view_only(
+            &fixture,
+            serde_json::json!([
+                {"permission": "custom-view", "reason": "its view"},
+                {"permission": permission, "reason": "asked for anyway"},
+            ]),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            err.message.contains(&format!(
+                "A view-only package cannot request '{permission}'"
+            )),
+            "{permission}: {}",
+            err.message
+        );
+    }
+}
+
+#[actix_rt::test]
+async fn a_view_only_release_is_never_activated_as_a_module() {
+    let fixture = fixture("view_only_activate").await;
+    let (id, release, _) = publish_view_only(
+        &fixture,
+        serde_json::json!([{"permission": "custom-view", "reason": "its view"}]),
+    )
+    .await
+    .unwrap();
+    assert!(!crate::plugins::wasm::is_server_module(&release));
+    let dir = tempfile::tempdir().unwrap();
+    let err = crate::plugins::wasm::activate_module(
+        &fixture.appstate.store,
+        fixture.drive.as_str(),
+        "did:ad:installation",
+        &id,
+        &release,
+        dir.path(),
+        dir.path(),
+        &std::sync::Arc::default(),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        err.message.contains("no module to activate"),
+        "{}",
+        err.message
+    );
+}
+
 async fn assert_installation_view_served(fixture: &Fixture, installation: &str) {
     let db = &fixture.appstate.store;
     let service = test::init_service(

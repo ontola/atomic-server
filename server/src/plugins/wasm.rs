@@ -194,7 +194,27 @@ pub fn extender_id(drive_subject: &str, installation: &str) -> String {
     format!("{drive_subject}:{installation}")
 }
 
-pub fn validate_plugin_zip(zip: &mut ZipArchive<impl Read + Seek>) -> AtomicResult<PluginManifest> {
+/// What [`validate_plugin_zip`] found in a package.
+pub struct ValidatedPackage {
+    pub plugin_json: PluginManifest,
+    /// False for a view-only package: `plugin.json` and `ui.js`, nothing that
+    /// runs on the server.
+    pub has_wasm: bool,
+}
+
+/// Permissions that only mean something for code running on the server. A
+/// view-only package refuses them, so the consent screen never asks for a
+/// right nothing would use.
+const SERVER_ONLY_PERMISSIONS: [(PermissionType, &str); 4] = [
+    (PermissionType::Storage, "storage"),
+    (PermissionType::FullDriveAccess, "full-drive-access"),
+    (PermissionType::ExtendedFuel, "extended-fuel"),
+    (PermissionType::ExtendedMemory, "extended-memory"),
+];
+
+pub fn validate_plugin_zip(
+    zip: &mut ZipArchive<impl Read + Seek>,
+) -> AtomicResult<ValidatedPackage> {
     super::package_archive::check_sizes(zip)?;
     // A package without `plugin.wasm` is view-only: it must have a `ui.js`,
     // checked below once the manifest is read.
@@ -249,7 +269,20 @@ pub fn validate_plugin_zip(zip: &mut ZipArchive<impl Read + Seek>) -> AtomicResu
         ));
     }
 
-    Ok(manifest)
+    if !has_wasm {
+        for (permission, name) in SERVER_ONLY_PERMISSIONS {
+            if manifest.has_permission(permission) {
+                return Err(AtomicError::from(format!(
+                    "A view-only package cannot request '{name}': without plugin.wasm nothing runs on the server."
+                )));
+            }
+        }
+    }
+
+    Ok(ValidatedPackage {
+        plugin_json: manifest,
+        has_wasm,
+    })
 }
 
 /// The `plugin.wasm` inside a validated package.
@@ -292,8 +325,11 @@ pub async fn describe_package(
     db: &Db,
     zip: &mut ZipArchive<impl Read + Seek>,
 ) -> AtomicResult<Manifest> {
-    let plugin_json = validate_plugin_zip(zip)?;
-    if zip.by_name("plugin.wasm").is_err() {
+    let ValidatedPackage {
+        plugin_json,
+        has_wasm,
+    } = validate_plugin_zip(zip)?;
+    if !has_wasm {
         // View-only: no component to ask, nothing to run, one view.
         let mut manifest = translate_plugin_json(&plugin_json, &[])?;
         manifest.entrypoints.run = false;
@@ -346,6 +382,13 @@ pub async fn activate_module(
     cache_dir: &Path,
     registry: &Arc<HostAbiRegistry>,
 ) -> AtomicResult<PathBuf> {
+    // `is_server_module` keeps view-only releases away from here; it infers
+    // that from the manifest's shape, so fail loudly if the two ever drift.
+    if is_view_only(release) {
+        return Err(AtomicError::from(
+            "a view-only release has no module to activate",
+        ));
+    }
     let package = release
         .package
         .as_deref()
