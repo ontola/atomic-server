@@ -30,9 +30,9 @@ interface IssueRowProps {
   /** Shown in the line under the title instead of `opened …`: My tasks puts
    *  the due date and the drive there. */
   meta?: ReactNode;
-  /** The toggle's words. A task list says "Done" where an issue list says
-   *  "Close". */
-  closeLabel?: string;
+  /** My tasks also accepts completed-at without a status column. Its
+   *  Done/Reopen action stays visible even when the row isn't hovered. */
+  taskDone?: boolean;
   /** For a row without a name, such as a message: what to call it. */
   title?: string;
   /** Where the title links to, when not the row itself (a message's chat). */
@@ -52,7 +52,7 @@ export function IssueRow({
   readOnly,
   onToggleClosed,
   meta,
-  closeLabel,
+  taskDone,
   title: givenTitle,
   linkTo,
 }: IssueRowProps): JSX.Element {
@@ -66,7 +66,8 @@ export function IssueRow({
   const number = numberProp ? resource.get(numberProp) : undefined;
   const { count, hasUnseen } = useCommentCount(subject);
 
-  const closed = isIssueClosed(model, status);
+  const closed = taskDone ?? isIssueClosed(model, status);
+  const closeLabel = taskDone === undefined ? 'Close' : 'Done';
   const pills = statusPills(model, status);
   const opened =
     typeof createdAt === 'number' ? formatTimeAgo(new Date(createdAt)) : '';
@@ -108,19 +109,14 @@ export function IssueRow({
         )}
         {!readOnly && (
           <ToggleButton
+            $alwaysVisible={taskDone !== undefined}
             subtle
             type='button'
             // The visible word alone is ambiguous in a list of them.
-            aria-label={
-              closed
-                ? `Reopen ${title}`
-                : closeLabel
-                  ? `${closeLabel} ${title}`
-                  : `Close ${title}`
-            }
+            aria-label={closed ? `Reopen ${title}` : `${closeLabel} ${title}`}
             onClick={() => void onToggleClosed(subject, !closed)}
           >
-            {closed ? 'Reopen' : (closeLabel ?? 'Close')}
+            {closed ? 'Reopen' : closeLabel}
           </ToggleButton>
         )}
       </Side>
@@ -128,8 +124,8 @@ export function IssueRow({
   );
 }
 
-const ToggleButton = styled(Button)`
-  opacity: 0;
+const ToggleButton = styled(Button)<{ $alwaysVisible: boolean }>`
+  opacity: ${p => (p.$alwaysVisible ? 1 : 0)};
   transition: opacity 0.1s;
   padding-block: 0.15rem;
   font-size: 0.85em;
@@ -198,7 +194,9 @@ const TitleLink = styled(AtomicLink)`
 
 const Meta = styled.div`
   display: flex;
-  gap: 0.5rem;
+  flex-wrap: wrap;
+  gap: 0.1rem 0.5rem;
+  overflow-wrap: anywhere;
   font-size: 0.8em;
   color: ${p => resourceTheme(p.theme).colors.textLight};
 `;

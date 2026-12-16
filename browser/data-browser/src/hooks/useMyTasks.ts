@@ -1,148 +1,190 @@
+import { canonicalizeScheme } from '@tomic/lib';
 import {
   CollectionBuilder,
   perfSpan,
   StoreEvents,
   taskSchema,
-  useCurrentAgent,
   useStore,
   type Store,
 } from '@tomic/react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useSettings } from '../helpers/AppSettings';
+import { distinctDrives } from '../helpers/driveSubjects';
 import { agentSpellings, isAssignedTo } from '../helpers/tasks/myTasks';
+import { useAllDrives } from './useAllDrives';
+
+export type TaskScope = 'drive' | 'all';
 
 export interface MyTasksResult {
   /** Rows whose assignees name the current agent, done or not. */
   subjects: string[];
   loading: boolean;
-  /**
-   * `device`: every drive stored on this device was asked. `drive`: there is
-   * no local database, so only the open drive was.
-   */
-  scope: 'device' | 'drive';
+  /** A query failed. Keep any results the other drives returned. */
+  failed: boolean;
 }
 
-/**
- * Rows assigned to `agent`. The local database answers for every drive this
- * device stores, without a drive scope: one indexed property/value lookup per
- * spelling of the agent. Without a local database, the open drive's
- * collection answers instead.
- */
-export async function findMyTasks(
+const DRIVE = 'https://atomicdata.dev/properties/drive';
+const PARALLEL_QUERIES = 4;
+
+/** Read the whole local index for synced drives, without a page limit.
+ * The collection can also ask the server for drives not yet synced and
+ * on desktop. Never send an unhosted drive's query to a server. */
+async function assignedSubjects(store: Store, drive: string, value: string) {
+  const property = taskSchema.properties.assignees;
+  const localOnly = store.isUnhostedDrive(drive);
+
+  if (localOnly || store.hasCompletedDriveSyncFor(drive)) {
+    await store.waitForClientDb();
+    const result = await store.queryLocalDb({ drive, property, value });
+    if (result) return result.subjects;
+    if (localOnly) throw new Error('Local tasks unavailable');
+  }
+
+  const subjects = await new CollectionBuilder(store)
+    .setDrive(drive)
+    .setProperty(property)
+    .setValue(value)
+    .setPageSize(100)
+    .build()
+    .getAllMembers();
+
+  // A collection also resolves empty when its connection wait expires.
+  if (
+    !subjects.length &&
+    !store.serverConnected &&
+    !store.getClientDb() &&
+    store.isLiveSyncedDrive(drive)
+  ) {
+    throw new Error('Task server unavailable');
+  }
+
+  return subjects;
+}
+
+/** One listener for the whole selection. In-flight queries and live changes
+ * share a set so a slow drive can't clobber another drive's results. */
+function watchTasks(
   store: Store,
-  agent: string,
-  drive: string | undefined,
-): Promise<{ subjects: string[]; scope: 'device' | 'drive' }> {
+  me: string,
+  drives: string[],
+  publish: (result: MyTasksResult) => void,
+) {
   const done = perfSpan('myTasks.query');
-  const found = new Set<string>();
-  let local = true;
+  const selected = new Set(drives.map(canonicalizeScheme));
+  const subjects = new Set<string>();
+  const values = agentSpellings(me);
+  const queue = drives.flatMap(drive =>
+    values.map(value => ({ drive, value })),
+  );
+  let pending = queue.length;
+  let failed = false;
+  let cancelled = false;
 
-  for (const value of agentSpellings(agent)) {
-    const result = await store.queryLocalDb({
-      property: taskSchema.properties.assignees,
-      value,
-      // The default page is small; a person's open tasks are not.
-      limit: 1000,
+  // A single query can hydrate hundreds of rows in one turn.
+  let scheduled = false;
+
+  const report = () => {
+    if (scheduled) return;
+    scheduled = true;
+    queueMicrotask(() => {
+      scheduled = false;
+      if (!cancelled)
+        publish({ subjects: [...subjects], loading: pending > 0, failed });
     });
+  };
 
-    if (!result) {
-      local = false;
-      break;
-    }
+  const remove = (subject: string) => {
+    if (subjects.delete(canonicalizeScheme(subject))) report();
+  };
 
-    result.subjects.forEach(s => found.add(s));
-  }
-
-  if (!local && drive) {
-    const lists = await Promise.all(
-      agentSpellings(agent).map(value =>
-        new CollectionBuilder(store)
-          .setDrive(drive)
-          .setProperty(taskSchema.properties.assignees)
-          .setValue(value)
-          .setPageSize(100)
-          .build()
-          .getAllMembers(),
-      ),
+  const offUpdate = store.on(StoreEvents.ResourceUpdated, resource => {
+    if (resource.loading || resource.error || resource.new) return;
+    const subject = canonicalizeScheme(resource.subject);
+    const assigned = isAssignedTo(
+      resource.get(taskSchema.properties.assignees),
+      me,
     );
-    lists.flat().forEach(s => found.add(s));
-  }
 
-  done({ count: found.size, local });
+    if (!assigned && !subjects.has(subject)) return;
+    const stamp = resource.get(DRIVE);
+    const drive =
+      typeof stamp === 'string' ? stamp : store.driveOfSubject(subject);
 
-  return { subjects: [...found], scope: local ? 'device' : 'drive' };
+    if (!assigned || !selected.has(canonicalizeScheme(drive))) {
+      remove(subject);
+    } else if (!subjects.has(subject)) {
+      subjects.add(subject);
+      report();
+    }
+  });
+  const offRemove = store.on(StoreEvents.ResourceRemoved, remove);
+
+  // Limit server requests even with a long list of saved drives, and show
+  // results as they arrive instead of waiting for the slowest drive.
+  const worker = async () => {
+    while (!cancelled) {
+      const job = queue.shift();
+      if (!job) return;
+      const rows = await assignedSubjects(store, job.drive, job.value).catch(
+        () => {
+          failed = true;
+
+          return [];
+        },
+      );
+      if (cancelled) return;
+
+      rows.forEach(subject => subjects.add(canonicalizeScheme(subject)));
+      pending--;
+      report();
+      if (!pending) done({ count: subjects.size, failed });
+    }
+  };
+
+  for (let i = 0; i < PARALLEL_QUERIES; i++) void worker();
+
+  return () => {
+    cancelled = true;
+    offUpdate();
+    offRemove();
+  };
 }
 
-/** The current agent's tasks, kept up to date as rows change. */
-export function useMyTasks(): MyTasksResult {
+/** The active drive is included even before it appears in the switcher. */
+export function useMyTasks(scope: TaskScope): MyTasksResult {
   const store = useStore();
-  const [agent] = useCurrentAgent();
-  const { drive } = useSettings();
+  const { agent, drive } = useSettings();
+  const { drives, loading } = useAllDrives();
   const me = agent?.subject;
-  const [state, setState] = useState<MyTasksResult>({
-    subjects: [],
-    loading: true,
-    scope: 'device',
-  });
-  // What is listed, read by the listener below without a state update: the
-  // store announces updates while components render, and a setState for
-  // every one of those (even one that changes nothing) loops.
-  const listed = useRef(new Set<string>());
+  const active = drive ? [drive] : [];
+  const selected =
+    scope === 'all' ? distinctDrives([...active, ...drives]) : active;
+  const key = JSON.stringify([me, ...selected]);
+  const [state, setState] = useState<MyTasksResult & { key: string }>();
 
   useEffect(() => {
-    listed.current = new Set(state.subjects);
-  }, [state.subjects]);
+    const [subject, ...targets]: string[] = JSON.parse(key);
+    if (!subject || !targets.length) return;
 
-  useEffect(() => {
-    if (!me) {
-      setState({ subjects: [], loading: false, scope: 'device' });
+    return watchTasks(store, subject, targets, result =>
+      setState({ key, ...result }),
+    );
+  }, [store, key]);
 
-      return;
-    }
+  // Don't paint results from a previous agent or scope while switching.
+  const discovering = scope === 'all' && loading;
 
-    let cancelled = false;
-
-    findMyTasks(store, me, drive)
-      .then(({ subjects, scope }) => {
-        if (cancelled) return;
-
-        listed.current = new Set(subjects);
-        setState({ subjects, loading: false, scope });
-      })
-      .catch(() => {
-        if (!cancelled) setState(s => ({ ...s, loading: false }));
-      });
-
-    // A row assigned or unassigned here or by someone else, after the query.
-    // Only a loaded value decides: a row that is still loading keeps its place.
-    const unsubscribe = store.on(StoreEvents.ResourceUpdated, resource => {
-      const assignees = resource.get(taskSchema.properties.assignees);
-      const subject = resource.subject;
-
-      const isListed = listed.current.has(subject);
-      const assigned = isAssignedTo(assignees, me);
-
-      if (assigned && !isListed) {
-        listed.current.add(subject);
-        setState(s =>
-          s.subjects.includes(subject)
-            ? s
-            : { ...s, subjects: [...s.subjects, subject] },
-        );
-      } else if (!assigned && isListed && Array.isArray(assignees)) {
-        listed.current.delete(subject);
-        setState(s => ({
-          ...s,
-          subjects: s.subjects.filter(x => x !== subject),
-        }));
-      }
-    });
-
-    return () => {
-      cancelled = true;
-      unsubscribe();
+  if (!me || state?.key !== key) {
+    return {
+      subjects: [],
+      loading: !!me && (discovering || selected.length > 0),
+      failed: false,
     };
-  }, [store, me, drive]);
+  }
 
-  return state;
+  return {
+    subjects: state.subjects,
+    loading: state.loading || discovering,
+    failed: state.failed,
+  };
 }

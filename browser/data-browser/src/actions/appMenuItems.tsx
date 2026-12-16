@@ -8,12 +8,8 @@ import {
   FaPowerOff,
   FaRightLeft,
 } from 'react-icons/fa6';
-import { toast } from 'react-hot-toast';
-import { useCurrentAgent, useStore } from '@tomic/react';
-import { createAssignedTask } from '@tomic/table-page/TablePage/newTask';
+import { useNewTask } from '../hooks/useNewTask';
 import { useSettings } from '../helpers/AppSettings';
-import { constructOpenURL } from '../helpers/navigation';
-import { addToOntology, driveOntology } from '../hooks/useAddToOntology';
 import { useNavigateWithTransition } from '../hooks/useNavigateWithTransition';
 import { paths } from '../routes/paths';
 import { useAISidebar } from '../components/AI/AISidebarContext';
@@ -42,29 +38,7 @@ export function useAppMenuItems(): {
   const { drive, setSideBarLocked } = useSettings();
   const { setIsOpen } = useAISidebar();
   const { enableAI } = useAISettings();
-  const store = useStore();
-  const [agent] = useCurrentAgent();
-  const me = agent?.subject;
-
-  // In the drive's task table (made from the Project tasks template when
-  // there is none), assigned to me, then opened to name it.
-  const newTask = async () => {
-    if (!me || !drive) return;
-
-    try {
-      const ontology = await driveOntology(store, drive);
-      const row = await createAssignedTask(store, {
-        drive,
-        agent: me,
-        name: 'New task',
-        addToOntology: resource =>
-          addToOntology(store, drive, ontology, resource),
-      });
-      navigate(constructOpenURL(row));
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Could not add the task');
-    }
-  };
+  const newTask = useNewTask();
 
   const create: DropdownItem[] = [
     { id: 'app-new', label: 'New', header: true, onClick: () => undefined },
@@ -80,7 +54,7 @@ export function useAppMenuItems(): {
           search: { parentSubject: drive || undefined },
         } as never),
     },
-    ...(me && drive
+    ...(newTask
       ? [
           {
             id: 'app-new-task',

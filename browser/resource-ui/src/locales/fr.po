@@ -1436,9 +1436,11 @@ msgstr "Erreur : atomic:node:<node-id> attendu"
 msgid "This device"
 msgstr "Cet appareil"
 
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/Settings/IntegrationSettings.tsx
 #: ../table-page/src/TablePage/PropertyForm/ExternalPropertyDialog.tsx
 #: src/components/EditLanguagesDialog.tsx
-#: ../data-browser/src/components/Settings/IntegrationSettings.tsx
 msgid "Add"
 msgstr "Ajouter"
 
@@ -5367,6 +5369,7 @@ msgid "Could not update your list: no private drive is set up for this account y
 msgstr "Impossible de mettre à jour votre liste : aucun lecteur privé n’est encore configuré pour ce compte."
 
 #: ../data-browser/src/actions/appActions.ts
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 msgid "Drives"
@@ -7917,10 +7920,10 @@ msgid "<0/> Copy link"
 msgstr "<0/> Copier le lien"
 
 #: ../data-browser/src/chunks/FormBuilder/ConditionsEditor.tsx
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 #: ../data-browser/src/views/ChatRoom/CommentTask.tsx
 #: ../data-browser/src/views/Installation/InstallationPage.tsx
+#: ../table-page/src/TablePage/Issues/IssueRow.tsx
 msgid "Done"
 msgstr "Terminé"
 
@@ -12370,6 +12373,7 @@ msgid "<0/> Leave a redirect at the old location"
 msgstr "<0/> Laisser une redirection à l’ancien emplacement"
 
 #: ../data-browser/src/components/ConnectDrivePicker.tsx
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 msgid "All drives"
 msgstr "Tous les lecteurs"
 
@@ -14141,11 +14145,13 @@ msgid "Cloud Vault did not answer in time."
 msgstr "Le Coffre cloud n'a pas répondu à temps."
 
 #: ../data-browser/src/actions/appMenuItems.tsx
-#: ../data-browser/src/actions/appMenuItems.tsx
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/hooks/useNewTask.ts
 msgid "New task"
 msgstr "Nouvelle tâche"
 
-#: ../data-browser/src/actions/appMenuItems.tsx
+#: ../data-browser/src/hooks/useNewTask.ts
 msgid "Could not add the task"
 msgstr "Impossible d'ajouter la tâche"
 
@@ -14193,11 +14199,6 @@ msgstr "Chargement des tâches"
 #: ../data-browser/src/components/Notifications/notificationHeadline.ts
 msgid "{0} assigned {1} to you"
 msgstr "{0} vous a assigné {1}"
-
-#. 0: title
-#: ../table-page/src/TablePage/Issues/IssueRow.tsx
-msgid "Close {0}"
-msgstr "Fermer {0}"
 
 #. 0: formatBytes(bytes); 1: formatBytes(limitBytes)
 #: ../data-browser/src/helpers/managed/vault.ts
@@ -14482,18 +14483,6 @@ msgstr "Assigné"
 #: ../data-browser/src/components/Assign/AssignDialogHost.tsx
 msgid "Search people"
 msgstr "Rechercher des personnes"
-
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "Everything assigned to you in the drives stored on this device."
-msgstr "Tout ce qui vous est assigné dans les drives stockés sur cet appareil."
-
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "Everything assigned to you in this drive."
-msgstr "Tout ce qui vous est assigné dans ce drive."
-
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "Nothing assigned to you. Assign yourself to a row, a document or a message (Assign in its menu), and it shows up here."
-msgstr "Rien ne vous est assigné. Assignez-vous une ligne, un document ou un message (Assigner dans son menu), et cela apparaît ici."
 
 #: src/components/forms/ValueForm/AssignMeButton.tsx
 msgid "<0/> Assign me"
@@ -14910,3 +14899,56 @@ msgstr "Votre agent"
 #: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
 msgid "<0/> Listening for a request from {0}…"
 msgstr "<0/> En attente d'une requête de {0}…"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "<0/> Open <1/>"
+msgstr "<0/> En cours <1/>"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "<0/> Done <1/>"
+msgstr "<0/> Terminées <1/>"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Task status"
+msgstr "État de la tâche"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "This drive"
+msgstr "Ce lecteur"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Some drives couldn’t be loaded."
+msgstr "Impossible de charger certains lecteurs."
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Couldn’t load tasks for this drive."
+msgstr "Impossible de charger les tâches de ce lecteur."
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "No completed tasks"
+msgstr "Aucune tâche terminée"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "No open tasks"
+msgstr "Aucune tâche en cours"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Tasks appear here when you mark them done."
+msgstr "Les tâches apparaissent ici quand vous les marquez comme terminées."
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "View completed tasks"
+msgstr "Voir les tâches terminées"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Tasks assigned to you on documents, messages and table rows appear here."
+msgstr "Les tâches qui vous sont attribuées dans les documents, les messages et les lignes de tableau apparaissent ici."
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Completed tasks"
+msgstr "Tâches terminées"
+
+#. 0: driveDisplayName(driveTitle, drive)
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "New task in {0}"
+msgstr "Nouvelle tâche dans {0}"

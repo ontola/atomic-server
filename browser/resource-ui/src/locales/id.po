@@ -1436,9 +1436,11 @@ msgstr "Kesalahan: Diharapkan atomic:node:<node-id>"
 msgid "This device"
 msgstr "Perangkat ini"
 
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/Settings/IntegrationSettings.tsx
 #: ../table-page/src/TablePage/PropertyForm/ExternalPropertyDialog.tsx
 #: src/components/EditLanguagesDialog.tsx
-#: ../data-browser/src/components/Settings/IntegrationSettings.tsx
 msgid "Add"
 msgstr "Tambahkan"
 
@@ -5371,6 +5373,7 @@ msgid "Could not update your list: no private drive is set up for this account y
 msgstr "Tidak dapat memperbarui daftar Anda: drive pribadi belum disiapkan untuk akun ini."
 
 #: ../data-browser/src/actions/appActions.ts
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 msgid "Drives"
@@ -7921,10 +7924,10 @@ msgid "<0/> Copy link"
 msgstr "<0/> Salin tautan"
 
 #: ../data-browser/src/chunks/FormBuilder/ConditionsEditor.tsx
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 #: ../data-browser/src/views/ChatRoom/CommentTask.tsx
 #: ../data-browser/src/views/Installation/InstallationPage.tsx
+#: ../table-page/src/TablePage/Issues/IssueRow.tsx
 msgid "Done"
 msgstr "Selesai"
 
@@ -12373,6 +12376,7 @@ msgid "<0/> Leave a redirect at the old location"
 msgstr "<0/> Tinggalkan pengalihan di lokasi lama"
 
 #: ../data-browser/src/components/ConnectDrivePicker.tsx
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 msgid "All drives"
 msgstr "Semua drive"
 
@@ -14136,11 +14140,13 @@ msgid "Cloud Vault did not answer in time."
 msgstr "Cloud Vault tidak menjawab tepat waktu."
 
 #: ../data-browser/src/actions/appMenuItems.tsx
-#: ../data-browser/src/actions/appMenuItems.tsx
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/hooks/useNewTask.ts
 msgid "New task"
 msgstr "Tugas baru"
 
-#: ../data-browser/src/actions/appMenuItems.tsx
+#: ../data-browser/src/hooks/useNewTask.ts
 msgid "Could not add the task"
 msgstr "Tidak dapat menambahkan tugas"
 
@@ -14188,11 +14194,6 @@ msgstr "Memuat tugas"
 #: ../data-browser/src/components/Notifications/notificationHeadline.ts
 msgid "{0} assigned {1} to you"
 msgstr "{0} menugaskan {1} kepada Anda"
-
-#. 0: title
-#: ../table-page/src/TablePage/Issues/IssueRow.tsx
-msgid "Close {0}"
-msgstr "Tutup {0}"
 
 #. 0: formatBytes(bytes); 1: formatBytes(limitBytes)
 #: ../data-browser/src/helpers/managed/vault.ts
@@ -14477,18 +14478,6 @@ msgstr "Ditugaskan"
 #: ../data-browser/src/components/Assign/AssignDialogHost.tsx
 msgid "Search people"
 msgstr "Cari orang"
-
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "Everything assigned to you in the drives stored on this device."
-msgstr "Semua yang ditugaskan kepada Anda di drive yang tersimpan di perangkat ini."
-
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "Everything assigned to you in this drive."
-msgstr "Semua yang ditugaskan kepada Anda di drive ini."
-
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "Nothing assigned to you. Assign yourself to a row, a document or a message (Assign in its menu), and it shows up here."
-msgstr "Tidak ada yang ditugaskan kepada Anda. Tugaskan diri Anda ke baris, dokumen, atau pesan (Tugaskan di menunya), dan itu muncul di sini."
 
 #: src/components/forms/ValueForm/AssignMeButton.tsx
 msgid "<0/> Assign me"
@@ -14905,3 +14894,56 @@ msgstr "Agen Anda"
 #: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
 msgid "<0/> Listening for a request from {0}…"
 msgstr "<0/> Menunggu permintaan dari {0}…"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "<0/> Open <1/>"
+msgstr "<0/> Terbuka <1/>"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "<0/> Done <1/>"
+msgstr "<0/> Selesai <1/>"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Task status"
+msgstr "Status tugas"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "This drive"
+msgstr "Drive ini"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Some drives couldn’t be loaded."
+msgstr "Beberapa drive tidak dapat dimuat."
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Couldn’t load tasks for this drive."
+msgstr "Tugas di drive ini tidak dapat dimuat."
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "No completed tasks"
+msgstr "Belum ada tugas yang selesai"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "No open tasks"
+msgstr "Tidak ada tugas terbuka"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Tasks appear here when you mark them done."
+msgstr "Tugas yang Anda tandai selesai akan muncul di sini."
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "View completed tasks"
+msgstr "Lihat tugas yang selesai"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Tasks assigned to you on documents, messages and table rows appear here."
+msgstr "Tugas yang diberikan kepada Anda di dokumen, pesan, dan baris tabel akan muncul di sini."
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Completed tasks"
+msgstr "Tugas selesai"
+
+#. 0: driveDisplayName(driveTitle, drive)
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "New task in {0}"
+msgstr "Tugas baru di {0}"

@@ -70,17 +70,18 @@ export interface TaskLike {
 }
 
 /**
- * Open tasks per group, in group order, leaving out empty groups. Within a
- * group the earliest due date comes first, then the oldest task.
+ * Open tasks by due date, completed tasks by most recent completion.
+ * Legacy tasks without a completion timestamp follow the dated ones.
  */
-export function groupTasks<T extends TaskLike>(
-  tasks: T[],
-  today: Date,
-): Array<{ group: DueGroup; tasks: T[] }> {
+export function groupTasks<T extends TaskLike>(tasks: T[], today: Date) {
   const byGroup = new Map<DueGroup, T[]>();
+  const done: T[] = [];
 
   for (const task of tasks) {
-    if (isResourceDone(task.completedAt, task.status)) continue;
+    if (isResourceDone(task.completedAt, task.status)) {
+      done.push(task);
+      continue;
+    }
 
     const group = dueGroup(task.due, today);
     const list = byGroup.get(group) ?? [];
@@ -97,10 +98,15 @@ export function groupTasks<T extends TaskLike>(
     return (a.createdAt ?? 0) - (b.createdAt ?? 0);
   };
 
-  return DUE_GROUPS.filter(group => byGroup.has(group)).map(group => ({
+  const open = DUE_GROUPS.filter(group => byGroup.has(group)).map(group => ({
     group,
     tasks: byGroup.get(group)!.sort(order),
   }));
+  const timestamp = (task: T) =>
+    typeof task.completedAt === 'number' ? task.completedAt : 0;
+  done.sort((a, b) => timestamp(b) - timestamp(a));
+
+  return { open, done };
 }
 
 /** Whether `assignees` names `agent`, in either spelling of its scheme. */

@@ -1,3 +1,14 @@
+import { useRef, useState } from 'react';
+import {
+  InputStyled,
+  InputWrapper,
+} from '@tomic/ui/components/forms/InputStyles';
+import {
+  FaListCheck,
+  FaPlus,
+  FaRegCircleCheck,
+  FaRegCircleDot,
+} from 'react-icons/fa6';
 import { styled } from 'styled-components';
 import {
   commits,
@@ -17,7 +28,10 @@ import {
 import { IssueRow } from '@tomic/table-page/TablePage/Issues/IssueRow';
 import { selectStatusModel } from '@tomic/table-page/TablePage/Issues/issueStatus';
 import { LoaderBlock } from '@tomic/ui/components/Loader';
+import { Button, ButtonClean } from '@tomic/ui/components/Button';
 import { useMyTasks } from '../../hooks/useMyTasks';
+import { useNewTask } from '../../hooks/useNewTask';
+import { useSettings } from '../../helpers/AppSettings';
 import {
   dueDateKey,
   formatDueDate,
@@ -62,17 +76,31 @@ function groupTitle(group: DueGroup): string {
   }
 }
 
-/**
- * Everything open that is assigned to you, from every drive stored on this
- * device, grouped by due date. Any resource is a task through the shared
- * `task/v1` vocabulary (a table row, a document, a message); the rows are the
- * issue list's. Done is `completed-at`, or a legacy Done status.
- */
-export function MyTasksList({ me }: { me: string }): React.JSX.Element {
+export interface TaskFilters {
+  scope?: 'all';
+  status?: 'done';
+}
+
+interface MyTasksListProps {
+  me: string;
+  filters: TaskFilters;
+  onChange: (filters: TaskFilters) => void;
+}
+
+/** Any resource can be assigned, from a table row to a comment. */
+export function MyTasksList({
+  me,
+  filters,
+  onChange,
+}: MyTasksListProps): React.JSX.Element {
   const store = useStore();
-  const { subjects, loading, scope } = useMyTasks();
+  const { drive } = useSettings();
+  const all = filters.scope === 'all';
+  const showDone = filters.status === 'done';
+  const { subjects, loading, failed } = useMyTasks(filters.scope ?? 'drive');
   const resources = useResources(subjects);
-  const today = new Date();
+  const pending =
+    loading || subjects.some(subject => resources.get(subject)?.loading);
 
   const tasks = subjects
     .map(subject => resources.get(subject))
@@ -80,8 +108,8 @@ export function MyTasksList({ me }: { me: string }): React.JSX.Element {
       (r): r is Resource =>
         !!r &&
         !r.error &&
-        // Loaded since the query and no longer assigned to me.
-        (r.loading || isAssignedTo(r.get(taskSchema.properties.assignees), me)),
+        !r.loading &&
+        isAssignedTo(r.get(taskSchema.properties.assignees), me),
     )
     .map(r => ({
       subject: r.subject,
@@ -90,7 +118,9 @@ export function MyTasksList({ me }: { me: string }): React.JSX.Element {
       completedAt: r.get(taskSchema.properties.completedAt),
       createdAt: r.get(commits.properties.createdAt) as number | undefined,
     }));
-  const groups = groupTasks(tasks, today);
+  const { open, done } = groupTasks(tasks, new Date());
+  const openCount = tasks.length - done.length;
+  const empty = showDone ? !done.length : !openCount;
 
   const toggle = async (subject: string, toClosed: boolean) => {
     try {
@@ -100,46 +130,188 @@ export function MyTasksList({ me }: { me: string }): React.JSX.Element {
     }
   };
 
+  const groups = showDone ? [{ group: 'done' as const, tasks: done }] : open;
+
   return (
     <Column>
-      <h1>My tasks</h1>
-      <Scope>
-        {scope === 'device'
-          ? 'Everything assigned to you in the drives stored on this device.'
-          : 'Everything assigned to you in this drive.'}
-      </Scope>
-      {loading && <Skeleton />}
-      {!loading && groups.length === 0 && (
-        <Empty>
-          Nothing assigned to you. Assign yourself to a row, a document or a
-          message (Assign in its menu), and it shows up here.
+      <Header>
+        <h1>My tasks</h1>
+        <Scope role='group' aria-label='Drives'>
+          <ScopeButton
+            aria-pressed={!all}
+            onClick={() => onChange({ ...filters, scope: undefined })}
+          >
+            This drive
+          </ScopeButton>
+          <ScopeButton
+            aria-pressed={all}
+            onClick={() => onChange({ ...filters, scope: 'all' })}
+          >
+            All drives
+          </ScopeButton>
+        </Scope>
+      </Header>
+      <QuickTask
+        key={drive}
+        drive={drive}
+        all={all}
+        onAdded={() => {
+          if (showDone) onChange({ ...filters, status: undefined });
+        }}
+      />
+      <Status role='group' aria-label='Task status'>
+        <StatusButton
+          aria-pressed={!showDone}
+          onClick={() => onChange({ ...filters, status: undefined })}
+        >
+          <FaRegCircleDot aria-hidden /> Open <Badge>{openCount}</Badge>
+        </StatusButton>
+        <StatusButton
+          aria-pressed={showDone}
+          onClick={() => onChange({ ...filters, status: 'done' })}
+        >
+          <FaRegCircleCheck aria-hidden /> Done <Badge>{done.length}</Badge>
+        </StatusButton>
+      </Status>
+      {pending && empty && <Skeleton />}
+      {failed && (
+        <Notice role='status'>
+          {all
+            ? 'Some drives couldn’t be loaded.'
+            : 'Couldn’t load tasks for this drive.'}
+        </Notice>
+      )}
+      {!pending && !failed && empty && (
+        <Empty role='status'>
+          <EmptyIcon>
+            {showDone || done.length > 0 ? (
+              <FaRegCircleCheck aria-hidden />
+            ) : (
+              <FaListCheck aria-hidden />
+            )}
+          </EmptyIcon>
+          <h2>{showDone ? 'No completed tasks' : 'No open tasks'}</h2>
+          {showDone ? (
+            <p>Tasks appear here when you mark them done.</p>
+          ) : done.length ? (
+            <Button
+              subtle
+              onClick={() => onChange({ ...filters, status: 'done' })}
+            >
+              View completed tasks
+            </Button>
+          ) : (
+            <p>
+              Tasks assigned to you on documents, messages and table rows appear
+              here.
+            </p>
+          )}
         </Empty>
       )}
-      {groups.map(({ group, tasks: inGroup }) => (
-        <section key={group} aria-label={groupTitle(group)}>
-          <GroupTitle>
-            {groupTitle(group)} <Count>{inGroup.length}</Count>
-          </GroupTitle>
-          <List data-testid={`my-tasks-${group}`}>
-            {inGroup.map(task => (
-              <MyTaskRow
-                key={task.subject}
-                subject={task.subject}
-                onToggleClosed={toggle}
-              />
-            ))}
-          </List>
-        </section>
-      ))}
+      {!empty &&
+        groups.map(({ group, tasks: inGroup }) => (
+          <section
+            key={group}
+            aria-label={
+              group === 'done' ? 'Completed tasks' : groupTitle(group)
+            }
+          >
+            {group !== 'done' && (
+              <GroupTitle>
+                {groupTitle(group)} <Badge>{inGroup.length}</Badge>
+              </GroupTitle>
+            )}
+            <List data-testid={`my-tasks-${group}`}>
+              {inGroup.map(task => (
+                <MyTaskRow
+                  key={task.subject}
+                  subject={task.subject}
+                  done={showDone}
+                  showDrive={all}
+                  onToggleClosed={toggle}
+                />
+              ))}
+            </List>
+          </section>
+        ))}
     </Column>
+  );
+}
+
+function QuickTask({
+  drive,
+  all,
+  onAdded,
+}: {
+  drive: string;
+  all: boolean;
+  onAdded: () => void;
+}): React.JSX.Element | null {
+  const resource = useResource(drive);
+  const [driveTitle] = useTitle(resource);
+  const canCreate = useCanWrite(resource);
+  const newTask = useNewTask();
+  const input = useRef<HTMLInputElement>(null);
+  const [title, setTitle] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  if (!canCreate || !newTask) return null;
+
+  return (
+    <Entry
+      as='form'
+      onSubmit={async event => {
+        event.preventDefault();
+        const name = title.trim();
+
+        if (!name || saving) return;
+
+        input.current?.focus();
+        setSaving(true);
+        const created = await newTask(name);
+        setSaving(false);
+
+        if (created && input.current) {
+          setTitle('');
+          onAdded();
+        }
+      }}
+    >
+      <FaPlus aria-hidden />
+      <InputStyled
+        ref={input}
+        aria-label='New task'
+        placeholder={
+          all
+            ? `New task in ${driveDisplayName(driveTitle, drive)}`
+            : 'New task'
+        }
+        autoComplete='off'
+        enterKeyHint='done'
+        value={title}
+        readOnly={saving}
+        onChange={event => setTitle(event.target.value)}
+      />
+      <Button
+        type='submit'
+        disabled={!title.trim() || saving}
+        loading={saving ? 'Add' : undefined}
+      >
+        Add
+      </Button>
+    </Entry>
   );
 }
 
 function MyTaskRow({
   subject,
+  done,
+  showDrive,
   onToggleClosed,
 }: {
   subject: string;
+  done: boolean;
+  showDrive: boolean;
   onToggleClosed: (subject: string, closed: boolean) => Promise<void>;
 }): React.JSX.Element {
   const resource = useResource(subject);
@@ -151,7 +323,9 @@ function MyTaskRow({
   const [tableTitle] = useTitle(table);
   // Stamped on every row the drive holds; the parent chain is not loaded.
   const [driveSubject] = useString(resource, DRIVE);
-  const drive = useResource(driveSubject ?? unknownSubject);
+  const drive = useResource(
+    showDrive && driveSubject ? driveSubject : unknownSubject,
+  );
   const [driveTitle] = useTitle(drive);
   const [dueValue] = useString(resource, taskSchema.properties.dueDate);
   const due = dueDateKey(dueValue);
@@ -204,7 +378,9 @@ function MyTaskRow({
         : parent && parent !== driveSubject
           ? tableTitle
           : undefined,
-    driveSubject ? driveDisplayName(driveTitle, driveSubject) : undefined,
+    showDrive && driveSubject
+      ? driveDisplayName(driveTitle, driveSubject)
+      : undefined,
   ]
     .filter(Boolean)
     .join(' · ');
@@ -216,14 +392,14 @@ function MyTaskRow({
       numberProp={undefined}
       readOnly={!canWrite}
       onToggleClosed={onToggleClosed}
-      closeLabel='Done'
+      taskDone={done}
       title={title}
       linkTo={linkTo}
       meta={
         <>
           {comment && <span>Comment</span>}
           {docItem && <span>Document</span>}
-          {due && <span>Due {formatDueDate(due)}</span>}
+          {!done && due && <span>Due {formatDueDate(due)}</span>}
           {where && <span>{where}</span>}
         </>
       }
@@ -265,36 +441,163 @@ function Skeleton(): React.JSX.Element {
 const Column = styled.div`
   display: flex;
   flex-direction: column;
-  gap: ${p => p.theme.size(3)};
+  gap: 1.25rem;
+  padding-top: 0.5rem;
 
   h1 {
-    margin-bottom: 0;
+    margin: 0;
   }
 `;
 
-const Scope = styled.p`
+const Header = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+`;
+
+const Entry = styled(InputWrapper)`
+  padding: 0.3rem 0.35rem 0.3rem 0.9rem;
+  gap: 0.25rem;
+
+  input {
+    min-width: 0;
+  }
+  button:disabled:not([aria-busy]) {
+    background: ${p => p.theme.colors.bg1};
+    border-color: transparent;
+    color: ${p => p.theme.colors.textLight};
+    opacity: 1;
+    box-shadow: none;
+  }
+`;
+
+const Status = styled.div`
+  display: flex;
+  border-bottom: 1px solid ${p => p.theme.colors.bg2};
+  gap: 1rem;
+`;
+
+const Badge = styled.span`
+  font-size: 0.8rem;
+  font-weight: 500;
+  line-height: 1.5;
+  text-align: center;
+  min-width: 1.5em;
+  padding-inline: 0.35em;
+  border-radius: 1em;
+  background: ${p => p.theme.colors.bg1};
+  color: ${p => p.theme.colors.textLight};
+`;
+
+const StatusButton = styled(ButtonClean)`
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.625rem 0.1rem;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: ${p => p.theme.colors.textLight};
+
+  &:hover,
+  &[aria-pressed='true'] {
+    color: ${p => p.theme.colors.main};
+  }
+  &[aria-pressed='true'] {
+    border-color: currentColor;
+  }
+  &[aria-pressed='true'] ${Badge} {
+    background: ${p => p.theme.colors.mainSelectedBg};
+    color: ${p => p.theme.colors.mainSelectedFg};
+  }
+`;
+
+const Scope = styled.div`
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: ${p => p.theme.radius};
+  background: ${p => p.theme.colors.bg1};
+
+  @container (max-width: 22rem) {
+    width: 100%;
+  }
+`;
+
+const ScopeButton = styled(ButtonClean)`
+  flex: 1 0 auto;
+  padding: 0.35rem 0.75rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: ${p => p.theme.colors.textLight};
+  border-radius: calc(${p => p.theme.radius} - 2px);
+
+  &:hover,
+  &[aria-pressed='true'] {
+    color: ${p => p.theme.colors.text};
+  }
+  &[aria-pressed='true'] {
+    background: ${p => p.theme.colors.bg};
+    box-shadow: ${p => p.theme.boxShadowSoft};
+  }
+`;
+
+const Notice = styled.p`
   margin: 0;
   color: ${p => p.theme.colors.textLight};
 `;
 
-const Empty = styled.p`
-  color: ${p => p.theme.colors.textLight};
+const Empty = styled.div`
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: clamp(2rem, 10cqw, 4rem) 1rem;
+  gap: 0.625rem;
+
+  h2,
+  p {
+    margin: 0;
+  }
+  h2 {
+    font-size: 1.125rem;
+  }
+  p {
+    max-width: 22rem;
+    text-wrap: balance;
+    line-height: 1.5;
+    color: ${p => p.theme.colors.textLight};
+  }
+`;
+
+const EmptyIcon = styled.div`
+  display: grid;
+  place-items: center;
+  width: 3.25rem;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  margin-bottom: 0.35rem;
+  font-size: 1.5rem;
+  color: ${p => p.theme.colors.main};
+  background: ${p => p.theme.colors.mainSelectedBg};
 `;
 
 const GroupTitle = styled.h2`
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
   font-size: 1rem;
-  margin: 0 0 0.25rem;
-`;
-
-const Count = styled.span`
-  color: ${p => p.theme.colors.textLight};
-  font-weight: normal;
+  margin: 0 0 0.5rem;
 `;
 
 const List = styled.ul`
   list-style: none;
   margin: 0;
   padding: 0;
+  background: ${p => p.theme.colors.bg};
   border: 1px solid ${p => p.theme.colors.bg2};
   border-radius: ${p => p.theme.radius};
   overflow: hidden;
