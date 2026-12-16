@@ -14,6 +14,7 @@ let writers = ['did:ad:agent:me'];
 let isPrivate = false;
 let canEdit = true;
 let unhosted = true;
+let expanded = true;
 
 vi.mock('@tomic/react', () => ({
   core: { properties: { name: 'name', write: 'write' } },
@@ -45,10 +46,7 @@ vi.mock('@hooks/useOnboardingProgress', () => ({
 }));
 vi.mock('@hooks/useUserSetting', () => ({
   userSettingProps: {},
-  useUserSetting: (_p: string, _k: string, fallback: unknown) => [
-    fallback,
-    () => {},
-  ],
+  useUserSetting: () => [expanded, () => {}],
 }));
 vi.mock('@hooks/useIsPrivateDrive', () => ({
   useIsPrivateDrive: () => isPrivate,
@@ -66,7 +64,7 @@ vi.mock('@components/Share/shareDialogState', () => ({
   openShareDialog: () => {},
 }));
 vi.mock('@helpers/AppSettings', () => ({
-  useSettings: () => ({ drive: 'did:ad:drive' }),
+  useSettings: () => ({ drive: 'did:ad:drive', showSidebarIcons: true }),
 }));
 vi.mock('../Dialog', () => ({
   Dialog: () => null,
@@ -85,31 +83,26 @@ vi.mock('./usePanelList', () => ({
     enabledPanels: new Set(panelEnabled ? ['gettingstarted'] : []),
   }),
 }));
-vi.mock('./SideBarPanel', () => ({
-  SideBarPanel: ({
+vi.mock('@tomic/resource-ui/components/AtomicLink', () => ({
+  AtomicLink: ({
+    path,
     children,
-    title,
-    actions,
   }: {
+    path: string;
     children: React.ReactNode;
-    title: string;
-    actions: React.ReactNode;
-  }) => (
-    <section>
-      <h2>{title}</h2>
-      {actions}
-      {children}
-    </section>
-  ),
+  }) => <a href={path}>{children}</a>,
 }));
 const drive: never = {
   subject: 'did:ad:drive',
   get: (p: string) => (p === 'write' ? writers : 'Welcome to Atomic'),
 } as never;
-const render = (placement?: 'sidebar' | 'page') =>
+const render = (
+  placement: 'sidebar' | 'page' | 'tasks' = 'tasks',
+  reveal = false,
+) =>
   renderToStaticMarkup(
     <ThemeProvider theme={{ colors: {} } as unknown as DefaultTheme}>
-      <GettingStartedPanel placement={placement} />
+      <GettingStartedPanel placement={placement} reveal={reveal} />
     </ThemeProvider>,
   );
 const fresh = (): Step[] =>
@@ -133,12 +126,34 @@ beforeEach(() => {
   canEdit = true;
   panelEnabled = true;
   unhosted = true;
+  expanded = true;
 });
 
 describe('GettingStartedPanel', () => {
-  it('can be hidden from the sidebar, but stays on the drive page', () => {
+  it('only links to the group from the sidebar, with its current count', () => {
+    steps[0].done = true;
+    const link = render('sidebar');
+    expect(link).toContain('href="/app/my-tasks?gettingStarted=true"');
+    expect(link).toContain('Getting started');
+    expect(link).toContain('1 of 4');
+    expect(link).not.toContain('Name your drive');
+    expect(link).not.toContain('guest-save-row');
+    steps = steps.map(s => ({ ...s, done: true }));
+    expect(render('sidebar')).toContain('Next steps');
+  });
+
+  it('respects the saved fold unless the shortcut requests the steps', () => {
+    expanded = false;
+    expect(render()).toContain('aria-expanded="false"');
+    expect(render()).not.toContain('Name your drive');
+    expect(render('tasks', true)).toContain('aria-expanded="true"');
+    expect(render('tasks', true)).toContain('Name your drive');
+  });
+
+  it('can be hidden from the sidebar, but stays on both pages', () => {
     panelEnabled = false;
-    expect(render()).toBe('');
+    expect(render('sidebar')).toBe('');
+    expect(render()).toContain('getting-started-tasks');
     expect(render('page')).toContain('getting-started-page');
   });
 
@@ -160,9 +175,9 @@ describe('GettingStartedPanel', () => {
     steps[0].done = true;
     const html = render();
 
-    expect(html).not.toMatch(/<strong/);
     const row = (title: string) =>
       html.split('<button').find(b => b.includes(`>${title}<`));
+    expect(row('Name your drive')).toContain('title="Give your drive a name');
     expect(row('Name your drive')).toContain('disabled=""');
     expect(row('Invite someone')).not.toContain('disabled=""');
   });
@@ -213,20 +228,23 @@ describe('GettingStartedPanel', () => {
     expect(render()).not.toContain('Only saved on this device');
   });
 
-  it("is gone when finished, read-only, private or someone else's", () => {
-    steps = steps.map(s => ({ ...s, done: true }));
-    advancedSteps = advancedSteps.map(s => ({ ...s, done: true }));
-    expect(render()).toBe('');
-    steps = fresh();
-    canEdit = false;
-    expect(render()).toBe('');
-    canEdit = true;
-    isPrivate = true;
-    expect(render()).toBe('');
-    isPrivate = false;
-    writers = ['did:ad:agent:other', 'did:ad:agent:me'];
-    expect(render()).toBe('');
-  });
+  it.each(['sidebar', 'tasks', 'page'] as const)(
+    "is gone in %s when finished, read-only, private or someone else's",
+    placement => {
+      steps = steps.map(s => ({ ...s, done: true }));
+      advancedSteps = advancedSteps.map(s => ({ ...s, done: true }));
+      expect(render(placement)).toBe('');
+      steps = fresh();
+      canEdit = false;
+      expect(render(placement)).toBe('');
+      canEdit = true;
+      isPrivate = true;
+      expect(render(placement)).toBe('');
+      isPrivate = false;
+      writers = ['did:ad:agent:other', 'did:ad:agent:me'];
+      expect(render(placement)).toBe('');
+    },
+  );
 
   it('says the drive is only on this device until its backup lands, also after registering', () => {
     const saveRow = () =>

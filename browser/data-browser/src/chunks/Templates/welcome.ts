@@ -34,7 +34,7 @@ export function welcomeTemplate(): TemplateDefinition {
           `In it you will find a ${TASKS_LINK} table to keep track of things and a ${SKETCH_LINK} canvas to draw on.`,
           'Select text in this document to make it **bold**, a heading or a list.',
           'Everything is stored on this device and only you can read it. You can edit or delete anything here, including this document.',
-          'The **Getting started** panel in the sidebar shows the next steps.',
+          'Select **Getting started** in the sidebar to see the next steps in **My tasks**.',
         ].join('\n'),
       },
       {

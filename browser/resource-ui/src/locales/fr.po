@@ -13260,10 +13260,6 @@ msgid "Everything is stored on this device and only you can read it. You can edi
 msgstr "Tout est enregistré sur cet appareil et toi seul peux le lire. Tu peux modifier ou supprimer n'importe quoi ici, y compris ce document."
 
 #: ../data-browser/src/chunks/Templates/welcome.ts
-msgid "The **Getting started** panel in the sidebar shows the next steps."
-msgstr "Le panneau **Premiers pas** dans la barre latérale indique les étapes suivantes."
-
-#: ../data-browser/src/chunks/Templates/welcome.ts
 msgid "Tasks"
 msgstr "Tâches"
 
@@ -13715,10 +13711,6 @@ msgstr "Imprimer ce document dans un fichier PDF"
 #: ../data-browser/src/components/AI/AISettings.tsx
 msgid "Sign in to use Included AI, or add your own OpenRouter key or Ollama server below."
 msgstr "Connectez-vous pour utiliser l'IA incluse, ou ajoutez ci-dessous votre propre clé OpenRouter ou serveur Ollama."
-
-#: ../data-browser/src/routes/AppSettings.tsx
-msgid "Show Getting started panel"
-msgstr "Afficher le panneau « Premiers pas »"
 
 #: ../data-browser/src/routes/AppSettings.tsx
 msgid "Show Ontologies panel"
@@ -14928,10 +14920,6 @@ msgid "No completed tasks"
 msgstr "Aucune tâche terminée"
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "No open tasks"
-msgstr "Aucune tâche en cours"
-
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 msgid "Tasks appear here when you mark them done."
 msgstr "Les tâches apparaissent ici quand vous les marquez comme terminées."
 
@@ -14999,10 +14987,6 @@ msgstr "Rechercher des tâches"
 msgid "No matching tasks"
 msgstr "Aucune tâche correspondante"
 
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "No tasks"
-msgstr "Aucune tâche"
-
 #. 0: title
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "Set due date for {0}"
@@ -15041,3 +15025,19 @@ msgstr "Reporter d’une semaine"
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "Shared due date"
 msgstr "Échéance partagée"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "No tasks assigned to you"
+msgstr "Aucune tâche ne vous est attribuée"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "No open tasks assigned to you"
+msgstr "Aucune tâche ouverte ne vous est attribuée"
+
+#: ../data-browser/src/routes/AppSettings.tsx
+msgid "Show Getting started shortcut"
+msgstr "Afficher le raccourci « Premiers pas »"
+
+#: ../data-browser/src/chunks/Templates/welcome.ts
+msgid "Select **Getting started** in the sidebar to see the next steps in **My tasks**."
+msgstr "Sélectionnez **Premiers pas** dans la barre latérale pour voir la suite dans **Mes tâches**."

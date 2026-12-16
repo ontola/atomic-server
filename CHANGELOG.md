@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Getting started and Next steps now open as a collapsible group in My tasks. One sidebar link shows your progress. The steps stay separate from assignment counts and search results.
+
 - Reassign in My tasks suggests up to five people from the task’s drive. Recent contacts come first, even when you open the task from All drives.
 - Selecting **Click to set body** on a task puts the cursor in the editor. Other Markdown fields also follow the form’s autofocus setting.
 - Hover over a checkbox in My tasks to preview the check or see how to reopen a task. Completing a task saves immediately and briefly animates the check and row unless you prefer reduced motion.

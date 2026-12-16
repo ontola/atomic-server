@@ -13266,10 +13266,6 @@ msgid "Everything is stored on this device and only you can read it. You can edi
 msgstr "Everything is stored on this device and only you can read it. You can edit or delete anything here, including this document."
 
 #: ../data-browser/src/chunks/Templates/welcome.ts
-msgid "The **Getting started** panel in the sidebar shows the next steps."
-msgstr "The **Getting started** panel in the sidebar shows the next steps."
-
-#: ../data-browser/src/chunks/Templates/welcome.ts
 msgid "Tasks"
 msgstr "Tasks"
 
@@ -13721,10 +13717,6 @@ msgstr "Print this document to a PDF file"
 #: ../data-browser/src/components/AI/AISettings.tsx
 msgid "Sign in to use Included AI, or add your own OpenRouter key or Ollama server below."
 msgstr "Sign in to use Included AI, or add your own OpenRouter key or Ollama server below."
-
-#: ../data-browser/src/routes/AppSettings.tsx
-msgid "Show Getting started panel"
-msgstr "Show Getting started panel"
 
 #: ../data-browser/src/routes/AppSettings.tsx
 msgid "Show Ontologies panel"
@@ -14934,10 +14926,6 @@ msgid "No completed tasks"
 msgstr "No completed tasks"
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "No open tasks"
-msgstr "No open tasks"
-
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 msgid "Tasks appear here when you mark them done."
 msgstr "Tasks appear here when you mark them done."
 
@@ -15005,10 +14993,6 @@ msgstr "Search tasks"
 msgid "No matching tasks"
 msgstr "No matching tasks"
 
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "No tasks"
-msgstr "No tasks"
-
 #. 0: title
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "Set due date for {0}"
@@ -15047,3 +15031,19 @@ msgstr "Snooze 1 week"
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "Shared due date"
 msgstr "Shared due date"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "No tasks assigned to you"
+msgstr "No tasks assigned to you"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "No open tasks assigned to you"
+msgstr "No open tasks assigned to you"
+
+#: ../data-browser/src/routes/AppSettings.tsx
+msgid "Show Getting started shortcut"
+msgstr "Show Getting started shortcut"
+
+#: ../data-browser/src/chunks/Templates/welcome.ts
+msgid "Select **Getting started** in the sidebar to see the next steps in **My tasks**."
+msgstr "Select **Getting started** in the sidebar to see the next steps in **My tasks**."

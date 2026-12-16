@@ -38,6 +38,10 @@ export const MyTasksRoute = createRoute({
   // Keep the selected list when returning from a task.
   validateSearch: (search): TaskFilters => ({
     scope: search.scope === 'all' ? 'all' : undefined,
+    gettingStarted:
+      search.gettingStarted === true ||
+      search.gettingStarted === 'true' ||
+      undefined,
     status:
       search.status === 'done' || search.status === 'all'
         ? search.status

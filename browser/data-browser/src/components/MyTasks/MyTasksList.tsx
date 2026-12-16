@@ -60,6 +60,7 @@ import { TaskAction, TaskSchedule } from './TaskSchedule';
 import { useToday } from '../../hooks/useToday';
 import { useTaskSearch } from './useTaskSearch';
 import { openReassignDialog } from '../Assign/assignDialogState';
+import { GettingStartedPanel } from '../SideBar/GettingStartedPanel';
 
 const { Todo, Doing, Blocked, Done } = taskSchema.tags;
 /** The drive a stored row belongs to, stamped by the store. */
@@ -93,6 +94,7 @@ function groupTitle(group: DueGroup | 'done'): string {
 export interface TaskFilters {
   scope?: 'all';
   status?: 'done' | 'all';
+  gettingStarted?: true;
 }
 
 interface MyTasksListProps {
@@ -104,7 +106,7 @@ interface MyTasksListProps {
 /** Any resource can be assigned, from a table row to a comment. */
 export function MyTasksList({
   me,
-  filters,
+  filters: { gettingStarted, ...filters },
   onChange,
 }: MyTasksListProps): React.JSX.Element {
   const store = useStore();
@@ -112,6 +114,15 @@ export function MyTasksList({
   const all = filters.scope === 'all';
   const today = useToday();
   const [query, setQuery] = useState('');
+  // The sidebar shortcut can target this route while a search is active.
+  // Reset just that search, leaving any unsent quick-task draft intact.
+  const [wasRevealed, setWasRevealed] = useState(gettingStarted);
+
+  if (wasRevealed !== gettingStarted) {
+    setWasRevealed(gettingStarted);
+    if (gettingStarted) setQuery('');
+  }
+
   const [searchStatus, setSearchStatus] =
     useState<TaskFilters['status']>('all');
   const searching = !!query.trim();
@@ -252,6 +263,7 @@ export function MyTasksList({
             placeholder='Search tasks'
             value={query}
             onChange={event => {
+              if (gettingStarted) onChange(filters);
               if (!searching) setSearchStatus('all');
               setQuery(event.target.value);
             }}
@@ -265,6 +277,14 @@ export function MyTasksList({
           />
         </Search>
       </Toolbar>
+      {!all && !searching && !showDone && (
+        <GettingStartedPanel
+          key={`getting-started:${drive}`}
+          placement='tasks'
+          reveal={gettingStarted}
+          onCollapse={() => onChange(filters)}
+        />
+      )}
       {pending && empty && <Skeleton />}
       {failed && (
         <Notice role='status'>
@@ -288,8 +308,8 @@ export function MyTasksList({
               : showDone
                 ? 'No completed tasks'
                 : showAll
-                  ? 'No tasks'
-                  : 'No open tasks'}
+                  ? 'No tasks assigned to you'
+                  : 'No open tasks assigned to you'}
           </h2>
           {searching ? (
             <Button subtle onClick={() => setQuery('')}>

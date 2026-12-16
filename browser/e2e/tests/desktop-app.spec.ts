@@ -24,6 +24,10 @@ test.describe('desktop app without a browser database', () => {
     await expect(page.getByTestId('getting-started')).toHaveCount(1, {
       timeout: 60_000,
     });
+    await expect(page.getByTestId('getting-started')).toHaveRole('link');
+    await expect(
+      page.getByTestId('sidebar').getByText('Name your drive'),
+    ).toHaveCount(0);
     await page.keyboard.press('Escape');
 
     await sideBarDriveSwitcher(page).click();

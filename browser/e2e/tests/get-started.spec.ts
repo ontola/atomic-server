@@ -35,6 +35,21 @@ const mobileTest = test.extend({
   viewport: { width: 390, height: 844 },
 });
 
+async function openSteps(page: Page) {
+  const shortcut = page.getByTestId('getting-started');
+  await expect(shortcut).toBeVisible({ timeout: 60_000 });
+  if (!page.url().includes('/app/my-tasks'))
+    await page.keyboard.press('Escape');
+  await shortcut.click();
+  await expect(page).toHaveURL(/\/app\/my-tasks/);
+  const group = page.getByRole('main').getByTestId('getting-started-tasks');
+  await expect(
+    group.getByRole('button', { name: /Getting started/, expanded: true }),
+  ).toBeVisible();
+
+  return group;
+}
+
 const deniedClipboardTest = test.extend({
   page: async ({ page }, use) => {
     // Install before workspace preparation, including its first navigation.
@@ -65,7 +80,7 @@ journeyTest(
     await expect(page).not.toHaveURL(/\/app\/welcome/, { timeout: 60_000 });
 
     // They land on the Start here document of the ready-made drive, with the
-    // Getting started panel in the sidebar and the document as its first row.
+    // Getting started shortcut in the sidebar and the document as its first row.
     await expect(editableTitle(page)).toHaveText('Start here', {
       timeout: 30_000,
     });
@@ -78,10 +93,13 @@ journeyTest(
     await expect(
       page.locator('[data-testid="editable-title"]:focus'),
     ).toHaveCount(0);
-    const panel = page.getByTestId('getting-started');
-    await expect(panel).toBeVisible({ timeout: 30_000 });
-    await expect(panel).toContainText('Getting started');
-    await expect(panel).toContainText('0 of 4');
+    const shortcut = page.getByTestId('getting-started');
+    await expect(shortcut).toBeVisible({ timeout: 30_000 });
+    await expect(shortcut).toContainText('Getting started');
+    await expect(shortcut).toContainText('0 of 4');
+    await expect(shortcut.getByRole('button')).toHaveCount(0);
+    await expect(shortcut).toHaveRole('link');
+    const panel = await openSteps(page);
 
     for (const step of [
       'Name your drive',
@@ -144,39 +162,53 @@ journeyTest(
   },
 );
 
-test('The Getting started sidebar panel is open, folds away and opens again, also after a reload', async ({
+test('The Getting started shortcut reveals one foldable My tasks group, including from a filtered list', async ({
   workspacePage: page,
 }) => {
-  const panel = page.getByTestId('getting-started');
-  await expect(panel).toBeVisible({ timeout: 60_000 });
-  await page.keyboard.press('Escape');
+  const panel = await openSteps(page);
+  const main = page.getByRole('main');
+  await expect(main.getByRole('button', { name: /^Open\b/ })).toContainText(
+    '0',
+  );
+  await expect(main.getByTestId('issue-row')).toHaveCount(0);
 
-  const fold = panel.getByRole('button', {
-    name: /Collapse Getting started/,
-  });
-  await fold.click();
+  const toggle = panel.getByRole('button', { name: /Getting started/ });
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await expect(panel.getByText('Name your drive')).toBeHidden();
   await expect(panel).toContainText('0 of 4');
+  await expect(page).not.toHaveURL(/gettingStarted/);
+  await waitForSynced(page);
 
   await page.reload();
-  await expect(editableTitle(page)).toHaveText('Start here', {
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false', {
     timeout: 30_000,
   });
-  // The panel needs the drive's rights and the agent's drive list before it
-  // shows, so it arrives after the title. Wait for it folded, not for its
-  // absence, or "hidden" passes before the panel has even rendered.
-  const expand = panel.getByRole('button', {
-    name: /Expand Getting started/,
-  });
-  await expect(expand).toBeVisible({ timeout: 30_000 });
   await expect(panel.getByText('Name your drive')).toBeHidden();
 
-  await expand.click();
+  await openSteps(page);
   await expect(panel.getByText('Name your drive')).toBeVisible();
+  await main.getByRole('button', { name: /^Done\b/ }).click();
+  await expect(panel).toHaveCount(0);
+  await main
+    .getByRole('group', { name: 'Task status' })
+    .getByRole('button', { name: /^All\b/ })
+    .click();
+  await expect(panel).toHaveCount(1);
+  const search = main.getByRole('searchbox', { name: 'Search tasks' });
+  await search.fill('No such task');
+  await expect(panel).toHaveCount(0);
+  await expect(main.getByText('No matching tasks')).toBeVisible();
+  await openSteps(page);
+  await expect(search).toHaveValue('');
+  await expect(panel).toHaveCount(1);
+  await expect(panel.getByText('Name your drive')).toBeVisible();
+  await main.getByRole('button', { name: 'All drives' }).click();
+  await expect(panel).toHaveCount(0);
 });
 
 journeyTest(
-  'Folding the Getting started panel is remembered for the user on another device',
+  'Folding the Getting started group is remembered for the user on another device',
   async ({ page, browser }) => {
     test.slow();
     await devDrive(page);
@@ -191,15 +223,16 @@ journeyTest(
       },
     );
     const driveSubject = await page.evaluate(() => window.store.getDrive()!);
-    const panel = page.getByTestId('getting-started');
-    await expect(panel).toBeVisible({ timeout: 60_000 });
+    const driveUrl = page.url();
+    const panel = await openSteps(page);
     await panel
-      .getByRole('button', { name: /Collapse Getting started/ })
+      .getByRole('button', { name: /Getting started/, expanded: true })
       .click();
     await expect(panel.getByText('Name your drive')).toBeHidden();
+    await waitForSynced(page);
 
     // The same agent on a second device: no local state, same drive.
-    const other = await openNewSubjectWindow(browser, page.url(), secret);
+    const other = await openNewSubjectWindow(browser, driveUrl, secret);
     // Cold four-core restore can finish navigation before the drive loads.
     // Bound resource readiness separately from the normal button click.
     await expect(
@@ -209,9 +242,13 @@ journeyTest(
     await expect
       .poll(() => other.evaluate(() => window.store.getDrive()))
       .toBe(driveSubject);
-    const otherPanel = other.getByTestId('getting-started');
+    await other.getByRole('button', { name: 'My tasks', exact: true }).click();
+    const otherPanel = other.getByTestId('getting-started-tasks');
     await expect(
-      otherPanel.getByRole('button', { name: /Expand Getting started/ }),
+      otherPanel.getByRole('button', {
+        name: /Getting started/,
+        expanded: false,
+      }),
     ).toBeVisible({ timeout: 60_000 });
     await expect(otherPanel.getByText('Name your drive')).toBeHidden();
     await other.context().close();
@@ -222,9 +259,7 @@ test(
   'A guest sees what to do next and the Save dialog opens in place',
   signInJourney,
   async ({ workspacePage: page }) => {
-    const panel = page.getByTestId('getting-started');
-    await expect(panel).toBeVisible({ timeout: 60_000 });
-    await page.keyboard.press('Escape');
+    const panel = await openSteps(page);
 
     // Not linked to an account: the panel's last row offers the next step.
     // Its wording about where the work is stored is not pinned here: on this
@@ -272,7 +307,7 @@ async function driveIsOnTheServer(page: Page) {
 test('The guest Save row does not say the work is only on this device while the drive is on the server', async ({
   workspacePage: page,
 }) => {
-  const row = page.getByTestId('guest-save-row');
+  const row = (await openSteps(page)).getByTestId('guest-save-row');
   await expect(row).toBeVisible({ timeout: 60_000 });
   await driveIsOnTheServer(page);
   await expect(row).not.toContainText('Only saved on this device');
@@ -357,7 +392,7 @@ test('The sidebar drive header is split: the name opens the drive, the chevron t
   await expect(page).toHaveURL(here);
 });
 
-test('Creating a new drive leaves exactly one Getting started panel', async ({
+test('Creating a new drive leaves exactly one Getting started shortcut', async ({
   workspacePage: page,
 }) => {
   const panels = page.getByTestId('getting-started');
@@ -392,16 +427,13 @@ test('Creating a new drive leaves exactly one Getting started panel', async ({
 test('Name your drive renames the drive, not the document on screen', async ({
   workspacePage: page,
 }) => {
-  const panel = page.getByTestId('getting-started');
-  await expect(panel).toBeVisible({ timeout: 60_000 });
-  await page.keyboard.press('Escape');
-
   // Landed on the document, not the drive.
   await expect(editableTitle(page)).toHaveText('Start here', {
     timeout: 30_000,
   });
 
   // The step goes to the drive's page and points at its title.
+  const panel = await openSteps(page);
   await panel.getByRole('button', { name: 'Name your drive' }).click();
   const hint = page.getByTestId('ui-hint-drive-title');
   await expect(hint).toBeVisible({ timeout: 15_000 });
@@ -431,9 +463,7 @@ test('Name your drive renames the drive, not the document on screen', async ({
 test('Make something points at the New row, and the X or Escape closes it', async ({
   workspacePage: page,
 }, testInfo) => {
-  const panel = page.getByTestId('getting-started');
-  await expect(panel).toBeVisible({ timeout: 60_000 });
-  await page.keyboard.press('Escape');
+  const panel = await openSteps(page);
 
   const step = panel.getByRole('button', { name: 'Make something' });
   const hint = page.getByTestId('ui-hint-new-row');
@@ -521,6 +551,10 @@ mobileTest(
       'Make a document or table here',
     );
     await expect.poll(sidebarRight).toBeGreaterThan(150);
+    await page.keyboard.press('Escape');
+    await page.getByTestId('getting-started').click();
+    await expect(page.getByTestId('getting-started-tasks')).toBeVisible();
+    await expect.poll(sidebarRight).toBeLessThan(24);
   },
 );
 

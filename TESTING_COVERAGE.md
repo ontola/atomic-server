@@ -1,3 +1,5 @@
+`get-started.spec.ts` and `desktop-app.spec.ts` cover the progress link, opening the group from filtered My tasks, folding it on a second device, mobile actions and the existing Drive checklist. `GettingStartedPanel.test.tsx` verifies visibility, completion and the transition to Next steps.
+
 Row actions (#2552): `ConfiguredViewDialogs.test.tsx` verifies that removing the last or selected tag disables Save and restoring the tag recovers the open draft and edited label. Integer/float cases retain unfinished text, enforce the existing parsers, and accept zero after repair. `RowActionFields.test.tsx` covers raw numeric input even with legacy empty or stale options, and unrestricted literals.
 
 Grid extraction and shared helpers: `browser/table/src` retains the existing grid,
