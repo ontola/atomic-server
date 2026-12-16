@@ -176,6 +176,32 @@ export const testFilePath = (filename: string) => {
 };
 
 export const timestamp = () => new Date().toLocaleTimeString();
+
+/**
+ * A day `offset` days from today, as the browser sees it. The browser has its
+ * own time zone (`timezoneId` in playwright.config.ts) and the test runner
+ * may not: around midnight their "tomorrow" differs, so never compute a
+ * date the app shows with the runner's `new Date()`.
+ */
+export async function browserDay(page: Page, offset = 0) {
+  return page.evaluate(days => {
+    const date = new Date();
+    date.setDate(date.getDate() + days);
+    const pad = (n: number) => String(n).padStart(2, '0');
+
+    return {
+      /** `YYYY-MM-DD`, what a date input takes. */
+      iso: `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`,
+      /** "16 Dec", how the app shows it. */
+      short: date.toLocaleDateString(undefined, {
+        day: 'numeric',
+        month: 'short',
+      }),
+      /** Of today, not of the day: Sunday is 0. */
+      todayWeekday: new Date().getDay(),
+    };
+  }, offset);
+}
 // Scoped to the sidebar: the drive page header has its own "Switch Drive"
 // chevron next to the title.
 export const sideBarDriveSwitcher = (page: Page) =>
