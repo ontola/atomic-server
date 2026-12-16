@@ -37,6 +37,7 @@ pub mod redb_store;
 #[cfg(feature = "db")]
 pub mod snapshot_backend;
 pub mod snapshot_backfill;
+mod sync_properties;
 pub mod website;
 pub mod write_log;
 /// The set of drives [`Db::migrate_messages_step`] may write chat log pages
@@ -3196,6 +3197,9 @@ impl Db {
         let subject_str = subject.pure_id();
         let mut propvals = resource.get_propvals().clone();
         canonical_scheme::canonicalize_propvals(&mut propvals);
+        if !subject.is_commit_did() {
+            self.note_drive_schema_tx(resource, &propvals, transaction)?;
+        }
 
         // Persist DID routing hint if available
         if let Subject::Did {
@@ -6209,6 +6213,21 @@ impl Storelike for Db {
                     }
                     Err(e)
                 }
+            }
+        }
+    }
+
+    async fn get_property(&self, subject: &str) -> AtomicResult<crate::schema::Property> {
+        match self.get_resource(&subject.into()).await {
+            Ok(resource) => crate::schema::Property::from_resource(resource),
+            Err(error) => {
+                if error.error_type == crate::errors::AtomicErrorType::NotFoundError {
+                    if let Some(identity) = self.cached_property_identity(subject)? {
+                        return identity
+                            .into_property(crate::identifiers::canonicalize_scheme(subject));
+                    }
+                }
+                Err(format!("Failed getting property {subject}. {error}").into())
             }
         }
     }

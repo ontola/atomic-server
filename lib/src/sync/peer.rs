@@ -1546,6 +1546,11 @@ fn register_live_peer(
                 break;
             }
 
+            if buf[0] == super::protocol::tag::DRIVE_SCHEMA {
+                super::schema::receive(&store, &buf[1..]);
+                continue;
+            }
+
             // The peer answered something we sent (a SYNC_PUSH it refused, a
             // BLOB_REQUEST it couldn't serve) with an ERROR. Nothing to apply;
             // say so and keep the link — an ERROR is a verdict, not a fault.
@@ -2214,6 +2219,7 @@ pub async fn sync_drive_with_peer_using_outcome(
     // that never does stays Public and gets Public semantics. Dialing a peer
     // must not, by itself, grant that peer Sudo over our store.
     let mut remote_agent = ForAgent::Public;
+    let mut schema = super::schema::SchemaSent::default();
     // Same per-connection drive-verdict cache the live loop uses; cleared on
     // a late identity change, since verdicts cached under the old identity
     // are stale (see `invalidate_drive_cache_on_identity_change`).
@@ -2315,6 +2321,9 @@ pub async fn sync_drive_with_peer_using_outcome(
         let payload = &buf[1..];
 
         match tag {
+            super::protocol::tag::DRIVE_SCHEMA => {
+                super::schema::receive(store, payload);
+            }
             super::protocol::tag::HELLO => {
                 // First HELLO from the accept side wins; later ones are
                 // ignored. Decoder enforces 64-char cap + UTF-8 + strips
@@ -2524,6 +2533,11 @@ pub async fn sync_drive_with_peer_using_outcome(
                                         &mut drive_cache,
                                     );
                                     remote_agent = a;
+                                    for frame in schema.offer(store, drive, &peer_caps).await {
+                                        send.write_all(&frame_with_len(&frame))
+                                            .await
+                                            .map_err(io_err)?;
+                                    }
                                 }
                                 Err(e) => {
                                     tracing::debug!("[sync] peer's auth-back rejected: {e}");
@@ -3040,6 +3054,7 @@ async fn handle_stream(
     // minted for one drive must not open a SYNC on another. Set once, when
     // the AUTH succeeds; checked against every handshake SYNC / SYNC_PUSH.
     let mut bound_drive: Option<crate::Subject> = None;
+    let mut schema = super::schema::SchemaSent::default();
     let mut peer_display_name: Option<String> = None;
     // What the dialer listed in its HELLO, which precedes its SYNC. A dialer
     // that sends none predates the rename and is answered in `did:ad:`.
@@ -3118,6 +3133,20 @@ async fn handle_stream(
                 )
                 .await;
                 return Ok(0);
+            }
+        }
+
+        if let Some(bound) = &bound_drive {
+            if tag == super::protocol::tag::DRIVE_SCHEMA {
+                super::schema::receive(&store, &buf[1..]);
+                continue;
+            }
+            if tag == super::protocol::tag::SYNC {
+                for frame in schema.offer(&store, &bound.to_string(), &peer_caps).await {
+                    send.write_all(&frame_with_len(&frame))
+                        .await
+                        .map_err(io_err)?;
+                }
             }
         }
 

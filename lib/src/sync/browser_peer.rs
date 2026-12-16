@@ -158,6 +158,9 @@ impl BrowserPeerSession {
             return Err("Peer AUTH required".into());
         }
         match tag {
+            protocol::tag::DRIVE_SCHEMA => {
+                super::schema::receive(db, payload);
+            }
             protocol::tag::SYNC => {
                 let sync = protocol::decode_sync(payload).ok_or("Invalid SYNC")?;
                 if sync.drive != self.drive {

@@ -291,6 +291,9 @@ const REPEATABLE_RPC_TYPES = new Set([
   'getAllVersionVectors',
   'getVersionVectorsForDrive',
   'getDriveSubjects',
+  'driveSchemaFrames',
+  'cacheDriveSchema',
+  'cachedPropertyIdentity',
   'indexPendingSearch',
   'getVersionVectorsForSubjects',
   'outboxEntries',
@@ -1438,6 +1441,18 @@ export class ClientDbWorker {
    *  Resolves to how many were done; 0 means nothing is left. */
   indexPendingSearch(limit: number): Promise<number> {
     return this.call('indexPendingSearch', { limit });
+  }
+
+  driveSchemaFrames(drive: string) {
+    return this.call('driveSchemaFrames', { drive });
+  }
+
+  cacheDriveSchema(payload: Uint8Array) {
+    return this.call('cacheDriveSchema', { payload });
+  }
+
+  cachedPropertyIdentity(subject: string) {
+    return this.call('cachedPropertyIdentity', { subject });
   }
 
   /** The subjects of one drive, without reading any snapshot. */

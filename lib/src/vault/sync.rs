@@ -1241,6 +1241,7 @@ pub async fn export_vault_segment_split(
         return Ok(None);
     }
 
+    pack.schema = store.drive_schema(drive.as_str()).await?;
     let resources = pack.entries.len();
     let tombstone_count = pack.tombstones.len();
     let object_kind = match kind {
@@ -1993,6 +1994,7 @@ pub async fn import_vault_objects_into(
 
         // The drive's scope first, then the deletion rule: an entry outside
         // the drive is never written and never moves the ledger.
+        store.cache_property_schema(&pack.schema)?;
         for entry in pack.entries {
             let admitted = match &scope {
                 None => vec![(object, entry)],

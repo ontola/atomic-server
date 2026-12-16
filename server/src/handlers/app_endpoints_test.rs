@@ -1072,6 +1072,7 @@ async fn publish_view_only(
 async fn a_view_only_package_cannot_ask_for_server_rights() {
     let fixture = fixture("view_only_server_rights").await;
     for permission in [
+        "network",
         "storage",
         "full-drive-access",
         "extended-fuel",

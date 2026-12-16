@@ -32,3 +32,5 @@ pub mod secret_envelope;
 pub mod store;
 #[cfg(feature = "db")]
 pub mod sync;
+#[cfg(all(test, feature = "db"))]
+mod used_property_tests;

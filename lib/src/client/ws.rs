@@ -29,6 +29,8 @@ use tokio_tungstenite::tungstenite::Message;
 /// A message received from the server over WebSocket.
 #[derive(Clone, Debug)]
 pub enum WsMessage {
+    /// Verified by the receiving store before caching.
+    DriveSchema { schema: protocol::DriveSchema },
     /// An edit in progress on `subject`: `EPHEMERAL (0x40)` of kind `DOC`,
     /// raw Loro update bytes.
     LoroSyncUpdate { subject: String, update: Vec<u8> },
@@ -644,6 +646,9 @@ fn parse_binary_message(bin: &[u8]) -> Option<WsMessage> {
     use protocol::tag;
     let tag = *bin.first()?;
     match tag {
+        tag::DRIVE_SCHEMA => {
+            protocol::DriveSchema::decode(&bin[1..]).map(|schema| WsMessage::DriveSchema { schema })
+        }
         tag::AUTH_OK => Some(WsMessage::Authenticated),
         tag::KEEPALIVE => Some(WsMessage::Keepalive),
         tag::ERROR => Some(match protocol::decode_error(&bin[1..]) {

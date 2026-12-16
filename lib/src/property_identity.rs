@@ -42,6 +42,14 @@ pub fn property_id(ontology: &str, shortname: &str, datatype: &str) -> AtomicRes
     ))
 }
 
+/// Canonical hash-addressed Property IDs used as fields on a resource.
+pub fn used_property_ids<'a>(
+    keys: impl Iterator<Item = &'a str> + 'a,
+) -> impl Iterator<Item = String> + 'a {
+    keys.filter(|key| is_property_id(key))
+        .map(identifiers::canonicalize_scheme)
+}
+
 /// Check that `subject` (either prefix) is the ID of this ontology, shortname
 /// and datatype.
 pub fn verify_property_id(

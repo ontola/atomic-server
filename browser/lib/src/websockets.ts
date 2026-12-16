@@ -1283,6 +1283,15 @@ export class WSClient {
 
         break;
 
+      case Tag.DRIVE_SCHEMA:
+        this.store
+          .getClientDb()
+          ?.cacheDriveSchema?.(payload)
+          .catch(error =>
+            console.warn('[WS] Could not cache drive schema', error),
+          );
+        break;
+
       case Tag.KEEPALIVE:
         // The echo of our liveness probe; `handleMessage` already noted the
         // arrival, which is all a keepalive is for.
@@ -2424,6 +2433,7 @@ export class WSClient {
       });
       if (!current() || (!explicit && !this.canAutomaticallySyncDrive(drive)))
         return cancel();
+
       this.sendBinary(
         encodeSync(
           this.wireSubject(drive),
