@@ -8,7 +8,6 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 ## UNRELEASED
 
 - When you continue an Included AI chat, Atomic skips unfinished replies that have no text or tool calls. The saved conversation stays intact.
-- Plugin packages can be view-only: `plugin.json` with the `custom-view` permission plus `ui.js`, without `plugin.wasm`. Such a plugin runs nothing on the server; its Installation gets its own agent and its view is served from the package.
 - Plugin packages can be view-only: `plugin.json` with the `custom-view` permission plus `ui.js`, without `plugin.wasm`. Such a plugin runs nothing on the server; its Installation gets its own agent and its view is served from the package. A view-only package cannot ask for `network`, `storage`, `full-drive-access`, `extended-fuel` or `extended-memory`, since nothing would use them.
 - Paste an Atomic ID into Share, choose Read or Write and confirm to grant access directly. You can include email addresses in the same list when email invitations are available.
 - The sidebar shows up to 50 visible items at a time. **Show more** expands the list in place, even on mobile. Hidden items and repeated updates no longer inflate the count.
