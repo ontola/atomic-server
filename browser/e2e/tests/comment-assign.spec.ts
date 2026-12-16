@@ -15,6 +15,7 @@ import { test, expect } from './fixtures';
 import {
   acceptInvite,
   before,
+  browserDay,
   clickAccountMenuItem,
   editableTitle,
   FRONTEND_URL,
@@ -218,16 +219,8 @@ test.describe('assign a comment', () => {
     await input.pressSequentially(`tomorrow ${text}`);
     const bar = panel.getByTestId('composer-assign');
     await expect(bar).toContainText(`Assign to ${name}`);
-    const tomorrow = new Date();
-    tomorrow.setDate(tomorrow.getDate() + 1);
-    const shortDate = await page.evaluate(
-      ([y, m, d]) =>
-        new Date(y, m, d).toLocaleDateString(undefined, {
-          day: 'numeric',
-          month: 'short',
-        }),
-      [tomorrow.getFullYear(), tomorrow.getMonth(), tomorrow.getDate()],
-    );
+    const tomorrow = await browserDay(page, 1);
+    const shortDate = tomorrow.short;
     await expect(bar.getByTestId('due-date-chip')).toHaveText(
       `Due ${shortDate}`,
     );
@@ -249,7 +242,7 @@ test.describe('assign a comment', () => {
 
     // The member finds it in My tasks, under tomorrow's group: this week,
     // unless today is Sunday.
-    const group = new Date().getDay() === 0 ? 'later' : 'thisWeek';
+    const group = tomorrow.todayWeekday === 0 ? 'later' : 'thisWeek';
     const myTasks = new URL('/app/my-tasks', FRONTEND_URL);
     const row = guest
       .getByTestId(`my-tasks-${group}`)
@@ -278,14 +271,8 @@ test.describe('assign a comment', () => {
 
     // The owner moves the due date on the comment itself.
     await task.getByTestId('due-date-chip').click();
-    const later = new Date();
-    later.setDate(later.getDate() + 30);
-    const pad = (n: number) => String(n).padStart(2, '0');
-    await task
-      .getByTestId('due-date-input')
-      .fill(
-        `${later.getFullYear()}-${pad(later.getMonth() + 1)}-${pad(later.getDate())}`,
-      );
+    const later = await browserDay(page, 30);
+    await task.getByTestId('due-date-input').fill(later.iso);
     await expect(task.getByTestId('due-date-chip')).not.toHaveText(
       `Due ${shortDate}`,
     );

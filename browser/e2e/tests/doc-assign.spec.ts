@@ -6,11 +6,11 @@
  * either goes to the item. Checking the item marks the task done, and the
  * other way round.
  */
-import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures';
 import {
   acceptInvite,
   before,
+  browserDay,
   clickAccountMenuItem,
   editTitle,
   FRONTEND_URL,
@@ -22,18 +22,6 @@ import {
   topBarShareButton,
   waitForSynced,
 } from './test-utils';
-
-/** "16 Dec": how the app shows a date in this browser. */
-async function shortDate(page: Page, date: Date) {
-  return page.evaluate(
-    ([y, m, d]) =>
-      new Date(y, m, d).toLocaleDateString(undefined, {
-        day: 'numeric',
-        month: 'short',
-      }),
-    [date.getFullYear(), date.getMonth(), date.getDate()],
-  );
-}
 
 test.describe('assign a line of a document', () => {
   test.beforeEach(before);
@@ -115,19 +103,10 @@ test.describe('assign a line of a document', () => {
     const chip = item.getByTestId('doc-task-chip');
     await expect(chip).toContainText(name, { timeout: 15_000 });
     await expect(item).toHaveAttribute('data-task', /^(atomic|did:ad):/);
-    const tomorrow = new Date();
-    tomorrow.setDate(tomorrow.getDate() + 1);
-    const due = await shortDate(page, tomorrow);
+    const tomorrow = await browserDay(page, 1);
+    const due = tomorrow.short;
     await chip.getByTestId('due-date-add').click();
-    await chip
-      .getByTestId('due-date-input')
-      .fill(
-        [
-          tomorrow.getFullYear(),
-          String(tomorrow.getMonth() + 1).padStart(2, '0'),
-          String(tomorrow.getDate()).padStart(2, '0'),
-        ].join('-'),
-      );
+    await chip.getByTestId('due-date-input').fill(tomorrow.iso);
     await expect(chip.getByTestId('due-date-chip')).toHaveText(`Due ${due}`, {
       timeout: 15_000,
     });
@@ -135,7 +114,7 @@ test.describe('assign a line of a document', () => {
 
     // The member finds it in My tasks, under tomorrow's group: this week,
     // unless today is Sunday.
-    const group = new Date().getDay() === 0 ? 'later' : 'thisWeek';
+    const group = tomorrow.todayWeekday === 0 ? 'later' : 'thisWeek';
     const myTasks = new URL('/app/my-tasks', FRONTEND_URL);
     const row = guest
       .getByTestId(`my-tasks-${group}`)
