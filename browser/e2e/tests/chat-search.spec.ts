@@ -6,9 +6,13 @@ import {
   captureLauncherCommands,
   FRONTEND_URL,
   getCurrentSubject,
+  newResource,
+  openSearchOverlay,
   openSubject,
   reloadReconnected,
   searchInput,
+  setTitle,
+  waitForSearchIndex,
 } from './test-utils';
 
 const title = 'Facilitator briefing';
@@ -18,7 +22,7 @@ const reply = 'Print name cards for each group.';
 const latest = 'Bring one spare set for late arrivals.';
 
 // Save the normal log format without opening the chat or sending an AI prompt.
-async function seedChat(page: Page) {
+async function seedChat(page: Page, response = answer) {
   return page.evaluate(
     async ({ chatClass, logClass, name, chatTitle, lines }) => {
       const store = window.store;
@@ -59,7 +63,7 @@ async function seedChat(page: Page) {
       chatTitle: title,
       lines: [
         'Where should we meet for the workshop?',
-        answer,
+        response,
         // The second message is well above the initial bottom of the chat.
         ...Array.from({ length: 10 }, (_, i) => [
           `Who is responsible for station ${i + 1}?`,
@@ -82,6 +86,63 @@ async function searchBody(page: Page) {
 
   return result;
 }
+
+test('a title prefix outranks a chat message in the palette and launcher', async ({
+  page,
+  context,
+}) => {
+  test.slow();
+  await enableAIForTesting(page);
+  await setupAIRouteMocks(page);
+  await before({ page });
+  const drive = await getCurrentSubject(page);
+  await seedChat(page, 'The experiment used projectiles.');
+  await newResource('folder', page);
+  await setTitle(page, 'Project tasks');
+  const subject = await getCurrentSubject(page);
+  await openSubject(page, drive);
+  await reloadReconnected(page);
+  await waitForSearchIndex(page, 'proj');
+
+  const search = async (target: Page) => {
+    await searchInput(target).fill('proj');
+    const message = target.getByTestId('search-chat-match');
+    await expect(message).toContainText('projectiles', { timeout: 20_000 });
+    await expect(target.locator('[data-index="0"]')).toContainText(
+      'Project tasks',
+    );
+    await expect(message).toHaveAttribute('data-index', '1');
+  };
+
+  const launcher = await context.newPage();
+  await enableAIForTesting(launcher);
+  await setupAIRouteMocks(launcher);
+  await launcher.setViewportSize({ width: 680, height: 460 });
+  await launcher.goto(`${FRONTEND_URL}/app/launcher`);
+  await search(launcher);
+  const preview = launcher.getByTestId('launcher-preview');
+  await expect(preview).toContainText('Project tasks');
+  await searchInput(launcher).press('ArrowDown');
+  await expect(preview).toContainText('projectiles');
+  await searchInput(launcher).press('ArrowUp');
+  await expect(preview).toContainText('Project tasks');
+  const calls = await captureLauncherCommands(launcher);
+  await searchInput(launcher).press('Enter');
+  await expect
+    .poll(() => calls.jsonValue())
+    .toEqual([
+      {
+        command: 'launcher_open',
+        path: `/app/show?${new URLSearchParams({ subject })}`,
+      },
+    ]);
+  await launcher.close();
+
+  await openSearchOverlay(page);
+  await search(page);
+  await searchInput(page).press('Enter');
+  await expect(page.locator(`main[about="${subject}"]`)).toBeVisible();
+});
 
 test('find an unopened AI chat by message, preview it and jump to the match', async ({
   page,

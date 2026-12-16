@@ -712,6 +712,7 @@ msgid "Loading results..."
 msgstr "Chargement des résultats..."
 
 #: ../data-browser/src/chunks/FormBuilder/FormBuilderPage.tsx
+#: ../data-browser/src/components/OverlayContainer.tsx
 #: ../data-browser/src/routes/Search/SearchRoute.tsx
 msgid "Results"
 msgstr "Résultats"

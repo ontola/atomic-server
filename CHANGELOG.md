@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Search in the app and desktop launcher now puts matching resource titles ahead of matches inside chat messages. The preview and keyboard selection follow the same order.
 - Search AI chats by message text in the app and desktop launcher, preview the conversation and jump to a match. Use ⌘F or Ctrl+F inside an AI chat to step through matching messages.
 - The desktop search launcher previews the selected resource next to the results. Click the card or press Enter to open it in Atomic.
 - If search finds no matches, choose **New task** to create a task with the search text as its title. The task opens in the current drive and is assigned to you. This works in the app and the desktop launcher.

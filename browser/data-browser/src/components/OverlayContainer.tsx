@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type JSX, useMemo } from 'react';
+import {
+  Fragment,
+  useEffect,
+  useRef,
+  useState,
+  type JSX,
+  useMemo,
+} from 'react';
 import { plural } from '@tomic/resource-ui/helpers/plural';
 import { useHotkeys } from 'react-hotkeys-hook';
 import { styled } from 'styled-components';
@@ -64,6 +71,10 @@ import ResourceCard from '../views/Card/ResourceCard';
 import ResourceRow from '@tomic/resource-ui/views/ResourceRow';
 import { AIChatPreview } from '../routes/Search/AIChatPreview';
 import type { ChatMatch } from '../routes/Search/chatMatches';
+import {
+  paletteResults,
+  type PaletteResult,
+} from '../routes/Search/paletteResults';
 import { focusItem } from '../helpers/focusedItem';
 import { ChatMatchRow } from '../routes/Search/ChatMatchRow';
 import { useChatMatches } from '../routes/Search/useChatMatches';
@@ -377,8 +388,7 @@ function parseSearchTags(
 type PaletteRow =
   | { kind: 'action'; action: ActionDefinition }
   | { kind: 'place'; item: MenuItemMinimial }
-  | { kind: 'chat'; match: ChatMatch }
-  | { kind: 'result'; subject: string }
+  | PaletteResult
   | { kind: 'aiChat' }
   | { kind: 'newTask' };
 
@@ -524,11 +534,12 @@ function SearchOverlay({
     : results.filter(subject => !chatSubjects.has(subject));
   // Deleted or trashed resources (possibly from an earlier session or another
   // device) are hidden, and forgotten when they were only a recent.
+  const resources = useResources(useStableSubjects(candidates));
   const { available, gone } = withoutUnavailable(
     store,
     drive,
     candidates,
-    useResources(useStableSubjects(candidates)),
+    resources,
   );
   const listed = showRecent ? available.slice(0, 8) : available;
   const driveHits = new Set(driveResults);
@@ -571,11 +582,17 @@ function SearchOverlay({
       : [];
   const placeHits = usePaletteItems(query);
   const commandCount = actionHits.length + placeHits.length;
-  // Chats sit between the commands and the drive's results.
-  const chatCount = chatMatches.length;
-  const resultOffset = commandCount + chatCount;
+  // Rendering, keyboard navigation and previews share one result order.
+  const { hits, mixed } = paletteResults(
+    searchQuery,
+    chatMatches,
+    listed,
+    resources,
+  );
+  const fallbackIndex = commandCount + hits.length;
   const total =
-    results.filter(subject => !chatSubjects.has(subject)).length + chatCount;
+    results.filter(subject => !chatSubjects.has(subject)).length +
+    chatMatches.length;
   const createTask = useTaskFromSearch();
   const taskTitle = query.trim();
   const showAIChatRow = !!privateDrive && !!taskTitle && total === 0;
@@ -584,8 +601,7 @@ function SearchOverlay({
   const rows: PaletteRow[] = [
     ...actionHits.map(action => ({ kind: 'action' as const, action })),
     ...placeHits.map(item => ({ kind: 'place' as const, item })),
-    ...chatMatches.map(match => ({ kind: 'chat' as const, match })),
-    ...listed.map(subject => ({ kind: 'result' as const, subject })),
+    ...hits,
     ...(showAIChatRow ? [{ kind: 'aiChat' as const }] : []),
     ...(showTaskRow ? [{ kind: 'newTask' as const }] : []),
   ];
@@ -829,66 +845,73 @@ function SearchOverlay({
                     );
                   })}
                   {error && <ErrorLook>{error.message}</ErrorLook>}
-                  {chatCount > 0 && <SectionHeading>Chats</SectionHeading>}
-                  {chatMatches.map((match, chatIndex) => {
-                    const index = commandCount + chatIndex;
-
-                    return (
-                      <ChatMatchRow
-                        key={match.subject}
-                        match={match}
-                        query={searchQuery}
-                        onHighlight={() => setSelected(index)}
-                        index={index}
-                        selected={index === selectedIndex}
-                        onClick={() => {
-                          setSelected(index);
-                          void activateRow({ kind: 'chat', match });
-                        }}
-                      />
-                    );
-                  })}
+                  {mixed && <SectionHeading>Results</SectionHeading>}
+                  {!mixed && chatMatches.length > 0 && (
+                    <SectionHeading>Chats</SectionHeading>
+                  )}
                   {showRecent && listed.length > 0 && (
                     <SectionHeading>Recently opened</SectionHeading>
                   )}
-                  {!showRecent && listed.length > 0 && resultOffset > 0 && (
-                    <SectionHeading>Resources</SectionHeading>
-                  )}
-                  {listed.map((subject, resultIndex) => {
-                    const index = resultOffset + resultIndex;
+                  {hits.map((hit, hitIndex) => {
+                    const index = commandCount + hitIndex;
+
+                    if (hit.kind === 'chat') {
+                      return (
+                        <ChatMatchRow
+                          key={hit.match.subject}
+                          match={hit.match}
+                          query={searchQuery}
+                          onHighlight={() => setSelected(index)}
+                          index={index}
+                          selected={index === selectedIndex}
+                          onClick={() => {
+                            setSelected(index);
+                            void activateRow(hit);
+                          }}
+                        />
+                      );
+                    }
+
+                    const { subject } = hit;
 
                     return (
-                      <ResultCard
-                        key={subject}
-                        query={searchQuery}
-                        subject={subject}
-                        inLauncher={!!launcher}
-                        onHighlight={
-                          launcher ? () => setSelected(index) : undefined
-                        }
-                        otherDrive={
-                          allDrivesEqual || driveOf.get(subject) !== drive
-                            ? driveOf.get(subject)
-                            : undefined
-                        }
-                        index={index}
-                        selected={index === selectedIndex}
-                        onSelect={() => {
-                          const open = () =>
-                            void activateRow({ kind: 'result', subject });
-                          if (launcher) return open();
+                      <Fragment key={subject}>
+                        {!mixed &&
+                          !showRecent &&
+                          index > 0 &&
+                          hitIndex === chatMatches.length && (
+                            <SectionHeading>Resources</SectionHeading>
+                          )}
+                        <ResultCard
+                          query={searchQuery}
+                          subject={subject}
+                          inLauncher={!!launcher}
+                          onHighlight={
+                            launcher ? () => setSelected(index) : undefined
+                          }
+                          otherDrive={
+                            allDrivesEqual || driveOf.get(subject) !== drive
+                              ? driveOf.get(subject)
+                              : undefined
+                          }
+                          index={index}
+                          selected={index === selectedIndex}
+                          onSelect={() => {
+                            const open = () => void activateRow(hit);
+                            if (launcher) return open();
 
-                          setSelected(index);
-                          setTimeout(open, 80);
-                        }}
-                      />
+                            setSelected(index);
+                            setTimeout(open, 80);
+                          }}
+                        />
+                      </Fragment>
                     );
                   })}
                   {showAIChatRow && (
                     <FallbackRow
                       data-search-fallback
-                      data-index={resultOffset + listed.length}
-                      $selected={selectedIndex === resultOffset + listed.length}
+                      data-index={fallbackIndex}
+                      $selected={selectedIndex === fallbackIndex}
                       onClick={() => void activateRow({ kind: 'aiChat' })}
                     >
                       <FaComments size={16} />
