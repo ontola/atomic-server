@@ -6,16 +6,16 @@
 //! loading the module and talking back.
 
 use actix_web::{
+    App,
     body::MessageBody,
     dev::ServiceResponse,
     test::{self, TestRequest},
     web::Data,
-    App,
 };
-use atomic_lib::{agents::Agent, db::app_agent::AppAgentKey, urls, Storelike, Value};
+use atomic_lib::{Storelike, Value, agents::Agent, db::app_agent::AppAgentKey, urls};
 
 use crate::appstate::AppState;
-use crate::plugins::test_fixture::{fixture, genesis, Fixture};
+use crate::plugins::test_fixture::{Fixture, fixture, genesis};
 
 /// An interrupted browser install must be repeatable without changing identity,
 /// overwriting a replacement, or undoing revocation.
@@ -911,12 +911,14 @@ async fn plugin_routes_bind_the_body_with_v2() {
     assert!(body_of(swapped).contains("version 2"));
     let key =
         atomic_lib::db::plugin_schedule::PluginScheduleKey::new(&fixture.drive, &fixture.plugin);
-    assert!(fixture
-        .appstate
-        .store
-        .get_plugin_schedule(&key)
-        .unwrap()
-        .is_none());
+    assert!(
+        fixture
+            .appstate
+            .store
+            .get_plugin_schedule(&key)
+            .unwrap()
+            .is_none()
+    );
 
     let v1 = test::call_service(
         &service,
@@ -998,7 +1000,10 @@ async fn an_installation_view_is_served_from_its_release() {
             (urls::RELEASE_PROP, Value::String(id.clone())),
             (urls::RELEASE_ID, Value::String(id)),
             (urls::INSTALLATION_STATUS, Value::String("active".into())),
-            (urls::GRANTS, Value::Json(serde_json::json!(["custom-view"]))),
+            (
+                urls::GRANTS,
+                Value::Json(serde_json::json!(["custom-view"])),
+            ),
         ],
     )
     .await;
@@ -1039,8 +1044,9 @@ async fn an_installation_view_is_served_from_its_release() {
     assert!(body_of(served).contains("'packaged'"));
 
     // The frame writes as the Installation's own agent, which activation gave it.
-    assert!(db
-        .get_app_agent_info(&AppAgentKey::new(&fixture.drive, &installation))
-        .unwrap()
-        .is_some());
+    assert!(
+        db.get_app_agent_info(&AppAgentKey::new(&fixture.drive, &installation))
+            .unwrap()
+            .is_some()
+    );
 }
