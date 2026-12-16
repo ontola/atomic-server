@@ -1,13 +1,20 @@
 // @wc-ignore-file
 export type ChatMatchKind = 'dm' | 'ai';
 
+export interface ChatLine {
+  id: string;
+  role: 'user' | 'assistant';
+  at: number;
+  text: string;
+}
+
 export interface ChatCandidate {
   subject: string;
   kind: ChatMatchKind;
   /** Member names (DM) or the chat title (AI chat). */
   names: string[];
-  /** Message text that is already loaded locally. Never fetched for search. */
-  texts?: string[];
+  /** Readable messages, newest first. */
+  messages?: ChatLine[];
 }
 
 export interface ChatMatch {
@@ -15,6 +22,8 @@ export interface ChatMatch {
   kind: ChatMatchKind;
   /** What matched: a name or title, or the text of a message. */
   via: 'name' | 'message';
+  hit?: ChatLine;
+  recent?: ChatLine[];
 }
 
 /** Case-insensitive substring match; an empty query matches nothing. */
@@ -60,11 +69,17 @@ export function findChatMatches(
   const byName: ChatMatch[] = [];
   const byMessage: ChatMatch[] = [];
 
-  for (const { subject, kind, names, texts = [] } of candidates) {
+  for (const { subject, kind, names, messages } of candidates) {
     if (names.some(name => includesQuery(name, query))) {
-      byName.push({ subject, kind, via: 'name' });
-    } else if (texts.some(text => includesQuery(text, query))) {
-      byMessage.push({ subject, kind, via: 'message' });
+      byName.push({
+        subject,
+        kind,
+        via: 'name',
+        recent: messages?.slice(0, 2).reverse(),
+      });
+    } else {
+      const hit = messages?.find(message => includesQuery(message.text, query));
+      if (hit) byMessage.push({ subject, kind, via: 'message', hit });
     }
   }
 

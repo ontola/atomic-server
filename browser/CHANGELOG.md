@@ -4,6 +4,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Search AI chats by message text in the app and desktop launcher, preview the conversation and jump to a match. Use ⌘F or Ctrl+F inside an AI chat to step through matching messages.
 - The desktop search launcher previews the selected resource next to the results. Click the card or press Enter to open it in Atomic.
 - If search finds no matches, choose **New task** to create a task with the search text as its title. The task opens in the current drive and is assigned to you. This works in the app and the desktop launcher.
 - Search and the desktop launcher can create a meeting, document, table, folder or chat room in the current drive. Type `new meeting`, `nieuw document` or `nieuwe vergadering` and press Enter. The macOS launcher has rounded corners, opens directly in the search field and shows recently opened items from the current drive again. Picking a result with Enter or a click brings the main window forward. Only cancelling returns focus to the previous app.

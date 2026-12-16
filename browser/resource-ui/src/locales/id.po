@@ -326,6 +326,7 @@ msgstr "Agen"
 
 #: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
 #: ../data-browser/src/chunks/Templates/TemplateChat.tsx
+#: ../data-browser/src/routes/Search/AIChatPreview.tsx
 msgid "You"
 msgstr "Anda"
 
@@ -827,6 +828,7 @@ msgstr "Sumber daya tidak valid"
 
 #: ../data-browser/src/chunks/AI/formatAIChatReport.ts
 #: ../data-browser/src/components/SideBar/AIPanel.tsx
+#: ../data-browser/src/routes/Search/AIChatPreview.tsx
 #: ../data-browser/src/routes/Search/ChatMatchRow.tsx
 msgid "Untitled Chat"
 msgstr "Obrolan tanpa judul"
@@ -12183,6 +12185,7 @@ msgstr "Cari pesan"
 msgid "Search by name"
 msgstr "Cari berdasarkan nama"
 
+#: ../data-browser/src/components/ChatFind.tsx
 #: ../data-browser/src/components/SideBar/MessagesPanel.tsx
 msgid "No matches"
 msgstr "Tidak ada yang cocok"
@@ -14910,3 +14913,21 @@ msgstr "<0/> Menunggu permintaan dari {0}…"
 #: ../data-browser/src/components/OverlayContainer.tsx
 msgid "New task \"{0}\""
 msgstr "Tugas baru \"{0}\""
+
+#: ../data-browser/src/components/ChatFind.tsx
+#: ../data-browser/src/components/ChatFind.tsx
+#: ../data-browser/src/components/ChatFind.tsx
+msgid "Find in conversation"
+msgstr "Cari dalam percakapan"
+
+#: ../data-browser/src/components/ChatFind.tsx
+msgid "Previous match"
+msgstr "Hasil sebelumnya"
+
+#: ../data-browser/src/components/ChatFind.tsx
+msgid "Next match"
+msgstr "Hasil berikutnya"
+
+#: ../data-browser/src/components/ChatFind.tsx
+msgid "Close search"
+msgstr "Tutup pencarian"

@@ -2,11 +2,11 @@
 import { core, useResources, useStore } from '@tomic/react';
 import { useStableSubjects } from '../../hooks/useStableSubjects';
 import { useConversations } from '../../helpers/conversations/useConversations';
-import { knownPages, scopeKey } from '@tomic/resource-ui/helpers/chatLog';
+import { useAIChatMessages } from './aiChatMessages';
+import { isUnavailableResource } from '@tomic/resource-ui/helpers/unavailableResources';
 import { usePrivateDrive } from '../../hooks/usePrivateDrive';
 import { useDriveChats } from '../../components/SideBar/AIPanel';
 import {
-  entryText,
   findChatMatches,
   type ChatCandidate,
   type ChatMatch,
@@ -19,14 +19,21 @@ import {
  *
  * DMs match on member names only. Their messages are sealed, and decrypting
  * every message of every conversation for a search is not worth it. AI chats
- * also match on messages, but only pages this session already loaded.
+ * also match on readable text in the private drive, even in a fresh window.
  */
-export function useChatMatches(query: string, enabled: boolean): ChatMatch[] {
+export function useChatMatches(
+  query: string,
+  enabled: boolean,
+  scope?: string,
+): ChatMatch[] {
   const store = useStore();
   const me = store.getAgent()?.subject;
   const { privateDrive } = usePrivateDrive();
   const dms = useStableSubjects(useConversations());
-  const aiChats = useStableSubjects(useDriveChats(privateDrive));
+  const allChats = useDriveChats(privateDrive);
+  const aiChats = useStableSubjects(
+    scope ? allChats.filter(chat => chat === scope) : allChats,
+  );
   const dmResources = useResources(dms);
   const aiResources = useResources(aiChats);
 
@@ -43,10 +50,13 @@ export function useChatMatches(query: string, enabled: boolean): ChatMatch[] {
   ]);
   const memberResources = useResources(memberList);
 
-  if (!enabled || query.trim() === '') return [];
+  const searching = enabled && query.trim() !== '';
+  const lines = useAIChatMessages(privateDrive, aiChats, searching, scope);
+
+  if (!searching) return [];
 
   const candidates: ChatCandidate[] = [
-    ...dms.map(
+    ...(scope ? [] : dms).map(
       (subject): ChatCandidate => ({
         subject,
         kind: 'dm',
@@ -55,30 +65,25 @@ export function useChatMatches(query: string, enabled: boolean): ChatMatch[] {
         ),
       }),
     ),
-    ...aiChats.map(
-      (subject): ChatCandidate => ({
-        subject,
-        kind: 'ai',
-        names: [aiResources.get(subject)?.title ?? ''],
-        texts: loadedMessageTexts(store, subject),
-      }),
-    ),
+    ...aiChats
+      .filter(subject => {
+        const chat = aiResources.get(subject);
+
+        return (
+          chat &&
+          !chat.error &&
+          !isUnavailableResource(store, privateDrive, chat)
+        );
+      })
+      .map(
+        (subject): ChatCandidate => ({
+          subject,
+          kind: 'ai',
+          names: scope ? [] : [aiResources.get(subject)?.title ?? ''],
+          messages: lines.get(subject),
+        }),
+      ),
   ];
 
   return findChatMatches(query, candidates);
-}
-
-/** Text of the pages of an AI chat this client already knows and has in
- *  memory; nothing is fetched. */
-function loadedMessageTexts(
-  store: ReturnType<typeof useStore>,
-  chat: string,
-): string[] {
-  return knownPages(store, scopeKey(core.properties.parent, chat)).flatMap(
-    page =>
-      store
-        .getResourceLoading(page)
-        .listChatLogEntries()
-        .map(({ entry }) => entryText(entry)),
-  );
 }

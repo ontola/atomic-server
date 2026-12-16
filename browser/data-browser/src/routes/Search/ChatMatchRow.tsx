@@ -3,17 +3,22 @@ import { useResource, useTitle, dataBrowser } from '@tomic/react';
 import { AIIcon } from '../../components/AI/AIIcon';
 import { ConversationIcon } from '../../views/Conversation/ConversationIcon';
 import { ConversationTitle } from '../../views/Conversation/ConversationTitle';
+import { ChatExcerpt } from './AIChatPreview';
 import type { ChatMatch } from './chatMatches';
 
 /** A DM or AI chat found by the search overlay, with its avatar or AI icon
  *  and a label saying what kind of result it is. */
 export function ChatMatchRow({
   match,
+  query,
+  onHighlight,
   index,
   selected,
   onClick,
 }: {
   match: ChatMatch;
+  query: string;
+  onHighlight: () => void;
   index: number;
   selected: boolean;
   onClick: () => void;
@@ -30,6 +35,7 @@ export function ChatMatchRow({
       type='button'
       data-index={index}
       data-testid='search-chat-match'
+      onMouseMove={selected ? undefined : onHighlight}
       onClick={onClick}
       $selected={selected}
     >
@@ -42,13 +48,20 @@ export function ChatMatchRow({
           <AIIcon />
         )}
       </IconSlot>
-      <Name>
-        {isDm ? (
-          <ConversationTitle resource={resource} />
-        ) : (
-          title || 'Untitled Chat'
+      <Details>
+        <Name>
+          {isDm ? (
+            <ConversationTitle resource={resource} />
+          ) : (
+            title || 'Untitled Chat'
+          )}
+        </Name>
+        {match.hit && (
+          <Excerpt>
+            <ChatExcerpt text={match.hit.text} query={query} context={21} />
+          </Excerpt>
         )}
-      </Name>
+      </Details>
       <Kind>{isDm ? 'Message' : 'AI chat'}</Kind>
     </Row>
   );
@@ -82,12 +95,28 @@ const IconSlot = styled.span`
   flex-shrink: 0;
 `;
 
-const Name = styled.span`
+const Details = styled.span`
   flex: 1;
   min-width: 0;
+`;
+
+const Name = styled.span`
+  display: block;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+`;
+
+const Excerpt = styled(Name)`
+  margin-top: 0.2rem;
+  color: ${p => p.theme.colors.textLight};
+  font-size: 0.8rem;
+
+  mark {
+    background: ${p => p.theme.colors.main}22;
+    color: ${p => p.theme.colors.text};
+    font-weight: 600;
+  }
 `;
 
 const Kind = styled.span`

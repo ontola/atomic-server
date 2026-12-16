@@ -326,6 +326,7 @@ msgstr "Agenten"
 
 #: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
 #: ../data-browser/src/chunks/Templates/TemplateChat.tsx
+#: ../data-browser/src/routes/Search/AIChatPreview.tsx
 msgid "You"
 msgstr "Jij"
 
@@ -827,6 +828,7 @@ msgstr "Ongeldige resource"
 
 #: ../data-browser/src/chunks/AI/formatAIChatReport.ts
 #: ../data-browser/src/components/SideBar/AIPanel.tsx
+#: ../data-browser/src/routes/Search/AIChatPreview.tsx
 #: ../data-browser/src/routes/Search/ChatMatchRow.tsx
 msgid "Untitled Chat"
 msgstr "Naamloze chat"
@@ -12186,6 +12188,7 @@ msgstr "Berichten zoeken"
 msgid "Search by name"
 msgstr "Zoeken op naam"
 
+#: ../data-browser/src/components/ChatFind.tsx
 #: ../data-browser/src/components/SideBar/MessagesPanel.tsx
 msgid "No matches"
 msgstr "Geen resultaten"
@@ -14921,3 +14924,21 @@ msgstr "<0/> Wachten op een verzoek van {0}…"
 #: ../data-browser/src/components/OverlayContainer.tsx
 msgid "New task \"{0}\""
 msgstr "Nieuwe taak \"{0}\""
+
+#: ../data-browser/src/components/ChatFind.tsx
+#: ../data-browser/src/components/ChatFind.tsx
+#: ../data-browser/src/components/ChatFind.tsx
+msgid "Find in conversation"
+msgstr "Zoeken in gesprek"
+
+#: ../data-browser/src/components/ChatFind.tsx
+msgid "Previous match"
+msgstr "Vorig resultaat"
+
+#: ../data-browser/src/components/ChatFind.tsx
+msgid "Next match"
+msgstr "Volgend resultaat"
+
+#: ../data-browser/src/components/ChatFind.tsx
+msgid "Close search"
+msgstr "Zoeken sluiten"

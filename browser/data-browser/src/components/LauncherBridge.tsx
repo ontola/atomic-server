@@ -1,3 +1,4 @@
+import { focusItem } from '../helpers/focusedItem';
 import { useEffect, type JSX } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { useNavigateWithTransition } from '../hooks/useNavigateWithTransition';
@@ -72,7 +73,15 @@ export function LauncherOpenListener(): JSX.Element | null {
       // Only in-app paths: this event is dispatched by the shell, but a path is
       // still a navigation target.
       if (typeof path === 'string' && path.startsWith('/app')) {
-        navigate(path);
+        const url = new URL(path, window.location.origin);
+        const message = url.searchParams.get('chatMessage');
+
+        if (message) {
+          focusItem(message);
+          url.searchParams.delete('chatMessage');
+        }
+
+        navigate(message ? url.pathname + url.search + url.hash : path);
       }
     };
 

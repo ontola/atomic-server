@@ -1,6 +1,7 @@
-import { expect, test, type Page } from './fixtures';
+import { expect, test } from './fixtures';
 import {
   before,
+  captureLauncherCommands,
   editableTitle,
   FRONTEND_URL,
   getCurrentSubject,
@@ -10,26 +11,6 @@ import {
   searchInput,
   setTitle,
 } from './test-utils';
-
-// Install the bridge after boot so the browser uses the test server.
-function captureLauncherCommands(launcher: Page) {
-  return launcher.evaluateHandle(() => {
-    type Args = { path?: string; itemId?: string };
-    const commands: (Args & { command: string })[] = [];
-    Object.assign(window, {
-      __TAURI_INTERNALS__: {
-        invoke(command: string, args?: Args) {
-          if (command.startsWith('launcher_'))
-            commands.push({ command, ...args });
-
-          return Promise.resolve(null);
-        },
-      },
-    });
-
-    return commands;
-  });
-}
 
 test('the desktop launcher shows only the rounded search palette', async ({
   page,

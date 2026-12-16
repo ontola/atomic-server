@@ -326,6 +326,7 @@ msgstr "Agents"
 
 #: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
 #: ../data-browser/src/chunks/Templates/TemplateChat.tsx
+#: ../data-browser/src/routes/Search/AIChatPreview.tsx
 msgid "You"
 msgstr "Vous"
 
@@ -827,6 +828,7 @@ msgstr "Ressource invalide"
 
 #: ../data-browser/src/chunks/AI/formatAIChatReport.ts
 #: ../data-browser/src/components/SideBar/AIPanel.tsx
+#: ../data-browser/src/routes/Search/AIChatPreview.tsx
 #: ../data-browser/src/routes/Search/ChatMatchRow.tsx
 msgid "Untitled Chat"
 msgstr "Discussion sans titre"
@@ -12180,6 +12182,7 @@ msgstr "Rechercher des messages"
 msgid "Search by name"
 msgstr "Rechercher par nom"
 
+#: ../data-browser/src/components/ChatFind.tsx
 #: ../data-browser/src/components/SideBar/MessagesPanel.tsx
 msgid "No matches"
 msgstr "Aucun résultat"
@@ -14915,3 +14918,21 @@ msgstr "<0/> En attente d'une requête de {0}…"
 #: ../data-browser/src/components/OverlayContainer.tsx
 msgid "New task \"{0}\""
 msgstr "Nouvelle tâche « {0} »"
+
+#: ../data-browser/src/components/ChatFind.tsx
+#: ../data-browser/src/components/ChatFind.tsx
+#: ../data-browser/src/components/ChatFind.tsx
+msgid "Find in conversation"
+msgstr "Rechercher dans la conversation"
+
+#: ../data-browser/src/components/ChatFind.tsx
+msgid "Previous match"
+msgstr "Résultat précédent"
+
+#: ../data-browser/src/components/ChatFind.tsx
+msgid "Next match"
+msgstr "Résultat suivant"
+
+#: ../data-browser/src/components/ChatFind.tsx
+msgid "Close search"
+msgstr "Fermer la recherche"

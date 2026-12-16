@@ -21,6 +21,8 @@ const READER_SCROLL_EVENTS = [
 
 interface ChatMessagesContainerProps {
   enableAutoScroll?: boolean;
+  /** Message selected by Find or opened directly from a search result. */
+  activeMatch?: string;
   /** When this value changes, scroll the compact separator (or bottom) into view. */
   scrollToCompactTrigger?: number;
   /** When this value changes, force-scroll to the bottom and re-attach, e.g. after the user sends a message. */
@@ -33,6 +35,7 @@ export const ChatMessagesContainer: React.FC<
 > = ({
   children,
   enableAutoScroll,
+  activeMatch,
   scrollToCompactTrigger,
   scrollToBottomTrigger,
   fullView,
@@ -45,8 +48,7 @@ export const ChatMessagesContainer: React.FC<
   // up while a message streams in, and re-attaches by scrolling back down.
   const stuckToBottomRef = useRef(true);
   // Read inside the (mount-only) observer without re-subscribing each render.
-  const enableAutoScrollRef = useRef(enableAutoScroll);
-  enableAutoScrollRef.current = enableAutoScroll;
+  const shouldFollow = useEffectEvent(() => enableAutoScroll && !activeMatch);
   // Last observed scrollHeight: an upward move while the content shrank is
   // the browser clamping, not the reader.
   const lastScrollHeightRef = useRef(0);
@@ -217,7 +219,7 @@ export const ChatMessagesContainer: React.FC<
     if (containerRef.current) {
       // Detect when new messages (or streamed tokens) are added.
       observer = new MutationObserver(mutations => {
-        if (!enableAutoScrollRef.current) return;
+        if (!shouldFollow()) return;
         // Don't yank the user back down if they scrolled up to read.
         if (!stuckToBottomRef.current) return;
 
@@ -252,6 +254,25 @@ export const ChatMessagesContainer: React.FC<
     };
   }, []);
 
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!activeMatch || !container) return;
+
+    const row = Array.from(
+      container.querySelectorAll<HTMLElement>('[data-chat-message]'),
+    ).find(element => element.dataset.chatMessage === activeMatch);
+    if (!row) return;
+
+    // A search jump counts as scrolling by hand. Otherwise an image loading
+    // or a streaming response can immediately pull the reader back down.
+    readerScrolledRef.current = true;
+    stuckToBottomRef.current = false;
+    row.setAttribute('data-search-hit', '');
+    row.scrollIntoView({ block: 'center', behavior: 'instant' });
+
+    return () => row.removeAttribute('data-search-hit');
+  }, [activeMatch]);
+
   return (
     <MessagesContainer ref={scrollRef} $fullView={fullView}>
       <Column ref={containerRef}>{children}</Column>
@@ -269,6 +290,13 @@ const MessagesContainer = styled(ScrollArea)<{ $fullView?: boolean }>`
   min-height: 0;
   height: 100%;
   padding: ${p => (p.$fullView ? '0.25rem 0' : p.theme.size())};
+
+  [data-chat-message][data-search-hit] {
+    outline: 2px solid ${p => p.theme.colors.main};
+    outline-offset: -2px;
+    border-radius: ${p => p.theme.radius};
+    background: ${p => p.theme.colors.bg1};
+  }
 
   @media (max-width: 600px) {
     padding: 0.25rem 0;

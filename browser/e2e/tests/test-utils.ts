@@ -249,6 +249,26 @@ export async function openCurrentDrive(page: Page) {
   await openSubject(page, drive as string);
 }
 export const contextMenu = '[data-test="context-menu"]';
+// Install the bridge after boot so the browser uses the test server.
+export function captureLauncherCommands(launcher: Page) {
+  return launcher.evaluateHandle(() => {
+    type Args = { path?: string; itemId?: string };
+    const commands: (Args & { command: string })[] = [];
+    Object.assign(window, {
+      __TAURI_INTERNALS__: {
+        invoke(command: string, args?: Args) {
+          if (command.startsWith('launcher_'))
+            commands.push({ command, ...args });
+
+          return Promise.resolve(null);
+        },
+      },
+    });
+
+    return commands;
+  });
+}
+
 /**
  * The search input inside the search overlay (modal). Only visible after the
  * overlay is opened via the Search button or cmd/ctrl+K. Replaces the old

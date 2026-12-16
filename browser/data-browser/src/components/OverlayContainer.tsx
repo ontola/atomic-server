@@ -62,6 +62,9 @@ import { InlineFormattedResourceList } from '@tomic/resource-ui/components/Inlin
 import { FaMagnifyingGlass, FaComments, FaListCheck } from 'react-icons/fa6';
 import ResourceCard from '../views/Card/ResourceCard';
 import ResourceRow from '@tomic/resource-ui/views/ResourceRow';
+import { AIChatPreview } from '../routes/Search/AIChatPreview';
+import type { ChatMatch } from '../routes/Search/chatMatches';
+import { focusItem } from '../helpers/focusedItem';
 import { ChatMatchRow } from '../routes/Search/ChatMatchRow';
 import { useChatMatches } from '../routes/Search/useChatMatches';
 import { DEFAULT_AICHAT_NAME } from './AI/aiContstants';
@@ -374,7 +377,7 @@ function parseSearchTags(
 type PaletteRow =
   | { kind: 'action'; action: ActionDefinition }
   | { kind: 'place'; item: MenuItemMinimial }
-  | { kind: 'chat'; subject: string }
+  | { kind: 'chat'; match: ChatMatch }
   | { kind: 'result'; subject: string }
   | { kind: 'aiChat' }
   | { kind: 'newTask' };
@@ -512,7 +515,7 @@ function SearchOverlay({
   }
 
   // DMs and AI chats are not in the drive, so the server cannot find them.
-  const chatMatches = useChatMatches(searchQuery, !scope && filterIsEmpty);
+  const chatMatches = useChatMatches(searchQuery, filterIsEmpty, scope);
   const chatSubjects = new Set(chatMatches.map(match => match.subject));
   const candidates = showRecent
     ? recents
@@ -575,13 +578,13 @@ function SearchOverlay({
     results.filter(subject => !chatSubjects.has(subject)).length + chatCount;
   const createTask = useTaskFromSearch();
   const taskTitle = query.trim();
-  const showAIChatRow = !!privateDrive && !!taskTitle && results.length === 0;
+  const showAIChatRow = !!privateDrive && !!taskTitle && total === 0;
   const showTaskRow =
     !!createTask && !!taskTitle && commandCount === 0 && total === 0;
   const rows: PaletteRow[] = [
     ...actionHits.map(action => ({ kind: 'action' as const, action })),
     ...placeHits.map(item => ({ kind: 'place' as const, item })),
-    ...chatMatches.map(({ subject }) => ({ kind: 'chat' as const, subject })),
+    ...chatMatches.map(match => ({ kind: 'chat' as const, match })),
     ...listed.map(subject => ({ kind: 'result' as const, subject })),
     ...(showAIChatRow ? [{ kind: 'aiChat' as const }] : []),
     ...(showTaskRow ? [{ kind: 'newTask' as const }] : []),
@@ -635,7 +638,20 @@ function SearchOverlay({
       return;
     }
 
-    if (row.kind === 'result' || row.kind === 'chat') {
+    if (row.kind === 'chat') {
+      const { subject, hit } = row.match;
+      if (hit && !launcher) focusItem(hit.id);
+      navigate(
+        constructOpenURL(
+          subject,
+          launcher && hit ? { chatMessage: hit.id } : {},
+        ),
+      );
+
+      return;
+    }
+
+    if (row.kind === 'result') {
       navigate(constructOpenURL(row.subject));
 
       return;
@@ -706,8 +722,12 @@ function SearchOverlay({
   }, [selectedIndex]);
 
   const selected = rows[selectedIndex];
+  const selectedChat =
+    selected?.kind === 'chat' && selected.match.kind === 'ai'
+      ? selected.match
+      : undefined;
   const previewSubject =
-    selected?.kind === 'result' ? selected.subject : undefined;
+    selected?.kind === 'result' ? selected.subject : selectedChat?.subject;
   const fitsLauncherPreview = useMediaQuery('(min-width: 38rem)');
 
   return (
@@ -817,14 +837,13 @@ function SearchOverlay({
                       <ChatMatchRow
                         key={match.subject}
                         match={match}
+                        query={searchQuery}
+                        onHighlight={() => setSelected(index)}
                         index={index}
                         selected={index === selectedIndex}
                         onClick={() => {
                           setSelected(index);
-                          void activateRow({
-                            kind: 'chat',
-                            subject: match.subject,
-                          });
+                          void activateRow({ kind: 'chat', match });
                         }}
                       />
                     );
@@ -892,11 +911,15 @@ function SearchOverlay({
               </ResultsArea>
             </ResultsList>
             {launcher && fitsLauncherPreview && previewSubject && (
-              <LauncherPreview
-                key={previewSubject}
-                subject={previewSubject}
-                onOpen={() => void activateRow(selected)}
-              />
+              <PreviewPane key={previewSubject} data-testid='launcher-preview'>
+                <CardPreview
+                  launcher
+                  subject={previewSubject}
+                  match={selectedChat}
+                  query={searchQuery}
+                  onOpen={() => void activateRow(selected)}
+                />
+              </PreviewPane>
             )}
           </PanelContent>
 
@@ -921,7 +944,13 @@ function SearchOverlay({
           </FooterRow>
           {!launcher && previewSubject && (
             <PreviewFloat>
-              <CardPreview subject={previewSubject} />
+              <CardPreview
+                key={previewSubject}
+                subject={previewSubject}
+                match={selectedChat}
+                query={searchQuery}
+                onOpen={() => void activateRow(selected)}
+              />
             </PreviewFloat>
           )}
         </>
@@ -978,52 +1007,53 @@ interface ResultCardProps {
   onHighlight?: () => void;
 }
 
-function CardPreview({ subject }: { subject: string }): JSX.Element {
-  const [currentSubject] = useCurrentSubject();
-  // Skip rendering the preview card if it's the same resource as the current page
-  // to avoid duplicate view-transition-name conflicts.
-  const skipCard = subject === currentSubject;
-
-  return (
-    <div
-      style={{
-        position: 'sticky',
-        top: 0,
-      }}
-    >
-      {skipCard ? null : <ResourceCard subject={subject} />}
-    </div>
-  );
+interface PreviewProps {
+  launcher?: boolean;
+  subject: string;
+  query: string;
+  match?: ChatMatch;
+  onOpen: () => void;
 }
 
-// The native launcher is one fixed window. Keep its input focused and route
-// the entire card to the main window, including links and editable fields.
-function LauncherPreview({
+// Keep full-app resource cards interactive. The desktop launcher and AI
+// message cards open their result through the same action as Enter.
+function CardPreview({
   subject,
+  match,
+  query,
   onOpen,
-}: {
-  subject: string;
-  onOpen: () => void;
-}) {
+  launcher,
+}: PreviewProps) {
+  const [currentSubject] = useCurrentSubject();
   const resource = useResource(subject);
   const [title] = useTitle(resource);
+  const [classes] = useArray(resource, core.properties.isA);
+  const isAI = !!match || classes.includes(ai.classes.aiChat);
+
+  if (!launcher && !isAI) {
+    return subject === currentSubject ? null : (
+      <ResourceCard subject={subject} />
+    );
+  }
 
   return (
-    <PreviewPane data-testid='launcher-preview'>
-      <div style={{ position: 'relative' }}>
-        <div inert>
+    <div style={{ position: 'relative' }}>
+      <div inert>
+        {isAI ? (
+          <AIChatPreview subject={subject} match={match} query={query} />
+        ) : (
           <ResourceCard subject={subject} initialInView />
-        </div>
-        <OpenPreview
-          data-testid='launcher-preview-open'
-          type='button'
-          tabIndex={-1}
-          aria-label={title}
-          onMouseDown={event => event.preventDefault()}
-          onClick={onOpen}
-        />
+        )}
       </div>
-    </PreviewPane>
+      <OpenPreview
+        data-testid={launcher ? 'launcher-preview-open' : 'chat-preview-open'}
+        type='button'
+        tabIndex={-1}
+        aria-label={title}
+        onMouseDown={event => event.preventDefault()}
+        onClick={onOpen}
+      />
+    </div>
   );
 }
 
