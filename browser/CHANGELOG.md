@@ -31,10 +31,10 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - Connect an app or agent: a dialog in the AI settings and under Connected apps, in the web app as well as the desktop app, with the steps to connect Claude, ChatGPT, Claude Code, Codex, Cursor, Gemini CLI or another MCP client to the server that hosts your drive, a prompt to paste into the agent, and a live check that turns to Connected when the agent makes its first request. The server marks an issued MCP agent with `used-at` on its first call to `/mcp`. New guide: [Connect AI agents (MCP)](https://docs.atomicdata.dev/app/connect-ai-agents.html).
 - A drive app shown as a table tab learns which saved View that tab is: `store.getData()` returns `view` next to `table`, so an app can keep settings per tab.
 - A browser with local storage can use verified Property datatypes received when a drive connects or restored from Cloud Vault.
+- Apps can list the services your integration proxy offers: turn on **Show experimental apps**, and each service shows its name, description and a link to its OpenAPI document. Search matches all three.
 
 ## [v0.41.5] - 2026-12-15
 
-- Apps can list the services your integration proxy offers: turn on **Show experimental apps**, and each service shows its name, description and a link to its OpenAPI document. Search matches all three.
 - A menu opened from another menu, such as Switch drive from More or search, stays open instead of closing at once. Resources opened by their own address count as recent items too, so search offers the last page of a query you paged through.
 - Cloud Vault: when another tab signs in as a different account while a backup pass is pulling, the pass stops quietly instead of warning "pull failed".
 - Local database reads no longer report an unresponsive worker while earlier queued writes are still completing; stalled reads retain their ten-second watchdog.

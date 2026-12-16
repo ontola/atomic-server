@@ -50,10 +50,10 @@ Merged pull requests:
 - Batch: table keyboard, row hover controls, Kanban avatars (from develop-tablepage) #2998
 - Batch 2026-12-15 (d): connect apps and agents, proxy services for custom views, virtual-drive save recovery, invite e2e fix #2964
 - Batch 2026-12-15 (c): assign and @mention in documents, syncables terms, template e2e fix #2949
+- Apps can list the services your integration proxy offers: turn on **Show experimental apps**, and each service shows its name, description and a link to its OpenAPI document. Search matches all three.
 
 ## [v0.41.5] - 2026-12-15
 
-- Apps can list the services your integration proxy offers: turn on **Show experimental apps**, and each service shows its name, description and a link to its OpenAPI document. Search matches all three.
 - A menu opened from another menu, such as Switch drive from More or search, stays open instead of closing at once. Resources opened by their own address count as recent items too, so search offers the last page of a query you paged through.
 - Cloud Vault: when another tab signs in as a different account while a backup pass is pulling, the pass stops quietly instead of warning "pull failed".
 - Local database reads no longer report an unresponsive worker while earlier queued writes are still completing; stalled reads retain their ten-second watchdog.
