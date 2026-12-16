@@ -177,6 +177,8 @@ Declaring `table`, `tables` or both is allowed.
 
 A drive app shown as a view of one of these tables finds the others through `await store.getData()`, which returns `{ table, rowClass, tables }`, with `tables` keyed the same way.
 For every other table, `getData()` returns `{ table, rowClass }` as before.
+When the app is a tab of a table (a saved View whose `view-kind` is the app's subject), `getData()` also returns `view`, that View's subject.
+An app can keep a tab's own settings on its View, so two tabs of the same app on one table can show different things.
 
 A schema version 1 manifest is still accepted and is read as version 2 with `runtime: atomic-js/1`, `world: extension` and `entrypoints: { run: true }`.
 Its stored form does not change.

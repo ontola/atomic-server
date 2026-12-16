@@ -84,6 +84,7 @@ function InstalledAppFrame(props: Parameters<typeof AppFrameSession>[0]) {
         props.app,
         props.drive,
         props.table,
+        props.view,
         identityRevision,
         actor?.subject,
       ])}
@@ -113,6 +114,7 @@ function AppFrameSession({
   app,
   drive,
   table,
+  view,
   onOutcome,
   silent,
   withoutData,
@@ -127,6 +129,12 @@ function AppFrameSession({
    * app that owns its data and an app that is a way of looking at data.
    */
   table?: string;
+  /**
+   * The saved View of `table` this app is the tab of. An app can keep that
+   * tab's own settings on it, so two tabs of the same app on one table can
+   * show different things.
+   */
+  view?: string;
   /**
    * Told once, when the app either finishes rendering or fails.
    *
@@ -390,7 +398,7 @@ function AppFrameSession({
         return;
       }
 
-      void answer(store, app, drive, table, data, session.post, changes);
+      void answer(store, app, drive, table, data, session.post, changes, view);
     };
 
     // The `srcdoc` shell is this build's own, and always asks for a port.
@@ -593,6 +601,7 @@ async function answer(
   request: Parameters<typeof handleRequest>[3],
   post: (reply: HostReply) => void,
   changes: ViewChanges,
+  view?: string,
 ): Promise<void> {
   try {
     post({
@@ -605,6 +614,7 @@ async function answer(
         table,
         proxyHost(store, app, drive),
         changes,
+        view,
       ),
     });
   } catch (e) {
