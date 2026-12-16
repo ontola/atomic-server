@@ -1,6 +1,6 @@
 import { resourceTheme } from '@tomic/resource-ui/theme';
 import { commits, useResource, useTitle } from '@tomic/react';
-import { styled } from 'styled-components';
+import { css, styled } from 'styled-components';
 import { type JSX, type ReactNode } from 'react';
 import { FaRegComment } from 'react-icons/fa6';
 import { AtomicLink } from '@tomic/resource-ui/components/AtomicLink';
@@ -24,11 +24,11 @@ interface IssueRowProps {
   numberProp: string | undefined;
   readOnly: boolean;
   onToggleClosed: (subject: string, closed: boolean) => void | Promise<void>;
-  /** Shown in the line under the title instead of `opened …`: My tasks puts
-   *  the due date and the drive there. */
+  /** Shown under the title, e.g. the task's project and drive. */
   meta?: ReactNode;
-  /** My tasks also accepts completed-at without a status column. Its
-   *  Done/Reopen action stays visible even when the row isn't hovered. */
+  /** Right-aligned task controls, including the due date. */
+  actions?: ReactNode;
+  /** My tasks also accepts completed-at without a status column. */
   taskDone?: boolean;
   /** For a row without a name, such as a message: what to call it. */
   title?: string;
@@ -49,6 +49,7 @@ export function IssueRow({
   readOnly,
   onToggleClosed,
   meta,
+  actions,
   taskDone,
   title: givenTitle,
   linkTo,
@@ -63,16 +64,37 @@ export function IssueRow({
   const number = numberProp ? resource.get(numberProp) : undefined;
   const { count, hasUnseen } = useCommentCount(subject);
 
+  const isTask = taskDone !== undefined;
   const closed = taskDone ?? isIssueClosed(model, status);
-  const closeLabel = taskDone === undefined ? 'Close' : 'Done';
   const pills = statusPills(model, status);
   const opened =
     typeof createdAt === 'number' ? formatTimeAgo(new Date(createdAt)) : '';
   const shownNumber = typeof number === 'number' ? number : undefined;
 
   return (
-    <Row data-testid='issue-row' data-closed={closed || undefined}>
-      <StateIcon done={closed} issue={taskDone === undefined} />
+    <Row
+      $task={isTask}
+      data-testid='issue-row'
+      data-closed={closed || undefined}
+    >
+      {isTask ? (
+        <TaskToggle>
+          <input
+            type='checkbox'
+            checked={closed}
+            disabled={readOnly}
+            aria-label={closed ? `Reopen ${title}` : `Done ${title}`}
+            onChange={event =>
+              void onToggleClosed(subject, event.target.checked)
+            }
+          />
+          <span aria-hidden>
+            <TaskStateIcon done={closed} />
+          </span>
+        </TaskToggle>
+      ) : (
+        <StateIcon done={closed} issue />
+      )}
       <Body>
         <TitleLine>
           <TitleLink subject={linkTo ?? subject}>{title}</TitleLink>
@@ -85,7 +107,7 @@ export function IssueRow({
           {meta ?? (opened && <span>opened {opened}</span>)}
         </Meta>
       </Body>
-      <Side>
+      <Side $task={isTask}>
         {count > 0 && (
           <Comments
             $unseen={hasUnseen}
@@ -94,16 +116,15 @@ export function IssueRow({
             <FaRegComment aria-hidden /> {count}
           </Comments>
         )}
-        {!readOnly && (
+        {actions}
+        {!isTask && !readOnly && (
           <ToggleButton
-            $alwaysVisible={taskDone !== undefined}
             subtle
             type='button'
-            // The visible word alone is ambiguous in a list of them.
-            aria-label={closed ? `Reopen ${title}` : `${closeLabel} ${title}`}
+            aria-label={closed ? `Reopen ${title}` : `Close ${title}`}
             onClick={() => void onToggleClosed(subject, !closed)}
           >
-            {closed ? 'Reopen' : closeLabel}
+            {closed ? 'Reopen' : 'Close'}
           </ToggleButton>
         )}
       </Side>
@@ -111,8 +132,8 @@ export function IssueRow({
   );
 }
 
-const ToggleButton = styled(Button)<{ $alwaysVisible: boolean }>`
-  opacity: ${p => (p.$alwaysVisible ? 1 : 0)};
+const ToggleButton = styled(Button)`
+  opacity: 0;
   transition: opacity 0.1s;
   padding-block: 0.15rem;
   font-size: 0.85em;
@@ -127,12 +148,24 @@ const ToggleButton = styled(Button)<{ $alwaysVisible: boolean }>`
   }
 `;
 
-const Row = styled.li`
+const Row = styled.li<{ $task: boolean }>`
   display: flex;
   align-items: flex-start;
   gap: 0.6rem;
   padding: 0.55rem 0.9rem;
   border-top: 1px solid ${p => resourceTheme(p.theme).colors.bg2};
+
+  ${p =>
+    p.$task &&
+    css`
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      row-gap: 0.25rem;
+
+      @container (max-width: 24rem) {
+        grid-template-columns: auto minmax(0, 1fr);
+      }
+    `}
 
   &:hover,
   &:focus-within {
@@ -141,6 +174,46 @@ const Row = styled.li`
 
   &:hover ${ToggleButton}, &:focus-within ${ToggleButton} {
     opacity: 1;
+  }
+`;
+
+/* The native checkbox receives clicks and keyboard focus. The shared icon
+   sits on top of it without shrinking the hit target to the SVG. */
+const TaskToggle = styled.label`
+  display: grid;
+  place-items: center;
+  margin: -0.5rem;
+
+  input {
+    grid-area: 1 / 1;
+    appearance: none;
+    border: 0;
+    background: transparent;
+    margin: 0;
+    width: 2.5rem;
+    height: 2.5rem;
+    border-radius: 50%;
+    cursor: pointer;
+  }
+
+  input:disabled {
+    cursor: default;
+  }
+
+  input:enabled:hover {
+    background: ${p => resourceTheme(p.theme).colors.mainSelectedBg};
+  }
+
+  input:focus-visible {
+    outline: 2px solid ${p => resourceTheme(p.theme).colors.main};
+    outline-offset: -2px;
+  }
+
+  > span {
+    grid-area: 1 / 1;
+    pointer-events: none;
+    display: flex;
+    font-size: 1.15em;
   }
 `;
 
@@ -186,11 +259,29 @@ const Meta = styled.div`
   color: ${p => resourceTheme(p.theme).colors.textLight};
 `;
 
-const Side = styled.div`
+const Side = styled.div<{ $task: boolean }>`
   display: flex;
   align-items: center;
   gap: 0.6rem;
   flex-shrink: 0;
+
+  ${p =>
+    p.$task &&
+    css`
+      align-self: center;
+      justify-content: flex-end;
+      flex-wrap: wrap;
+      min-width: 0;
+      gap: 0.25rem;
+
+      @container (max-width: 24rem) {
+        grid-column: 2;
+      }
+
+      &:empty {
+        display: none;
+      }
+    `}
 `;
 
 const Comments = styled.span<{ $unseen: boolean }>`

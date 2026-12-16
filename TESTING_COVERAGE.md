@@ -3734,6 +3734,14 @@ Rust and browser tests cover issuer-signed invitation origins (including `atomic
 
 Rust and TypeScript protocol tests cover the 100-entry SYNC_PUSH boundary and incomplete frames. Rust tests reject every truncated prefix of an enveloped SYNC_PUSH and a GET_MANY_RESULT. Sync engine tests cover reversed parent chains and repeated subject deltas. Plugin archive tests check expanded sizes and ordinary package reads. Flutter sign-in link tests cover accepting the verified account, declining it, and a concurrent local account change.
 
+My tasks. `my-tasks.spec.ts` exercises the left checkbox with a mouse and
+keyboard, search across statuses, switching back to the original filter,
+opening the project, setting and removing a deadline and restoring a snoozed
+task from All. `IssueRow.test.tsx` covers read-only rows and ordinary issues.
+`useTaskSearch.test.ts` covers assigned messages and checklist lines, project
+names and skipping source reads for empty queries. `useTaskSnoozes.test.ts`
+checks account isolation, persistence and expiry at local midnight.
+
 Reassign suggestions. `recentPeople.test.ts` checks the five-person limit,
 per-account and per-drive history, one-to-one conversations, former members,
 aliases and co-assignees. `my-tasks.spec.ts` selects a suggested writer by

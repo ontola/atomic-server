@@ -2,6 +2,7 @@ import { test, expect, type Page } from './fixtures';
 import {
   acceptInvite,
   before,
+  browserDay,
   clickAccountMenuItem,
   editableTitle,
   FRONTEND_URL,
@@ -66,7 +67,10 @@ async function addTask(page: Page, name: string) {
   // A second Return while saving must not create another copy.
   await page.keyboard.press('Enter');
   await page.keyboard.press('Enter');
-  const done = page.getByRole('button', { name: `Done ${name}`, exact: true });
+  const done = page.getByRole('checkbox', {
+    name: `Done ${name}`,
+    exact: true,
+  });
   await expect(done).toBeVisible();
   await waitForSynced(page);
   await expect(done).toHaveCount(1);
@@ -132,24 +136,118 @@ test.describe('My tasks', () => {
 
     // Playwright considers opacity: 0 visible, so check the unhovered style too.
     await page.mouse.move(0, 0);
-    const done = main.getByRole('button', {
+    const done = main.getByRole('checkbox', {
       name: `Done ${name}`,
       exact: true,
     });
-    await expect(done).toHaveCSS('opacity', '1');
+    const icon = main
+      .getByTestId('issue-row')
+      .getByRole('img', { name: 'Open', includeHidden: true });
+    await expect(icon).toBeVisible();
+    await expect(icon).toHaveCSS('opacity', '1');
+    await expect(done).not.toBeChecked();
     await done.click();
     await expect(empty).toBeVisible();
     await main.getByRole('button', { name: /^Done\b/, pressed: false }).click();
     await expect(
       main.getByRole('button', { name: /^Done\b/, pressed: true }),
     ).toBeVisible();
-    await main
-      .getByRole('button', { name: `Reopen ${name}`, exact: true })
-      .click();
+    const reopen = main.getByRole('checkbox', {
+      name: `Reopen ${name}`,
+      exact: true,
+    });
+    await expect(reopen).toBeChecked();
+    await reopen.press('Space');
     await main.getByRole('button', { name: /^Open\b/, pressed: false }).click();
     await expect(done).toBeVisible();
     await reloadReconnected(page);
     await expect(done).toBeVisible();
+    await expect(done).not.toBeChecked();
+  });
+
+  test('search finds completed tasks, narrows by status and links to the source table', async ({
+    page,
+  }) => {
+    await openMyTasks(page);
+    const main = page.getByRole('main');
+    const status = main.getByRole('group', { name: 'Task status' });
+    const search = main.getByRole('searchbox', { name: 'Search tasks' });
+    const notes = 'Send workshop notes';
+    const agenda = 'Review workshop agenda';
+    await addTask(page, notes);
+    await addTask(page, agenda);
+    await main.getByRole('checkbox', { name: `Done ${notes}` }).click();
+    const completed = main.getByTestId('issue-row').filter({ hasText: notes });
+    const open = main.getByTestId('issue-row').filter({ hasText: agenda });
+    await expect(completed).toHaveCount(0);
+
+    await search.fill('notes');
+    await expect(
+      status.getByRole('button', { name: /^All\b/, pressed: true }),
+    ).toBeVisible();
+    await expect(completed).toBeVisible();
+    await expect(open).toHaveCount(0);
+    await search.fill('workshop');
+    await expect(open).toBeVisible();
+    await expect(completed).toBeVisible();
+    await status.getByRole('button', { name: /^Done\b/ }).click();
+    await expect(open).toHaveCount(0);
+    await expect(completed).toBeVisible();
+    await search.clear();
+    await expect(
+      status.getByRole('button', { name: /^Open\b/, pressed: true }),
+    ).toBeVisible();
+    await expect(open).toBeVisible();
+    await expect(completed).toHaveCount(0);
+
+    const table = open.getByRole('link', { name: 'Project tasks' });
+    const subject = await table.getAttribute('about');
+    expect(subject).toBeTruthy();
+    await table.click();
+    await expect(page.locator(`main[about="${subject}"]`)).toBeVisible();
+  });
+
+  test('a snoozed task keeps its due date and can be restored from All', async ({
+    page,
+  }) => {
+    await openMyTasks(page);
+    const main = page.getByRole('main');
+    const title = 'Approve the catering quote';
+    await addTask(page, title);
+    const row = main.getByTestId('issue-row').filter({ hasText: title });
+    const due = row.getByRole('button', { name: `Set due date for ${title}` });
+    const today = await browserDay(page, 0);
+    await due.click();
+    await page.getByRole('menuitem', { name: 'Today' }).click();
+    await expect(main.getByTestId('my-tasks-today')).toContainText(title);
+    await expect(row).toContainText(`Due ${today.short}`);
+
+    await row.getByRole('button', { name: `Snooze ${title}` }).click();
+    await page.getByRole('menuitem', { name: 'Tomorrow' }).click();
+    await expect(row).toHaveCount(0);
+    await reloadReconnected(page);
+    await expect(main.getByText('No open tasks')).toBeVisible();
+    const status = main.getByRole('group', { name: 'Task status' });
+    await status.getByRole('button', { name: /^All\b/ }).click();
+    const restore = row.getByRole('button', { name: `Unsnooze ${title}` });
+    const tomorrow = await browserDay(page, 1);
+    await expect(restore).toContainText(`Until ${tomorrow.short}`);
+    await restore.click();
+    await status.getByRole('button', { name: /^Open\b/ }).click();
+    await expect(main.getByTestId('my-tasks-today')).toContainText(title);
+    await expect(row).toContainText(`Due ${today.short}`);
+    await due.click();
+    await page.getByRole('menuitem', { name: 'Remove due date' }).click();
+    await expect(main.getByTestId('my-tasks-noDate')).toContainText(title);
+    await expect(row).not.toContainText(`Due ${today.short}`);
+
+    // Choosing an arbitrary date uses the browser calendar.
+    const later = await browserDay(page, 14);
+    await due.click();
+    await page.getByRole('menuitem', { name: 'Choose date' }).click();
+    await row.getByLabel('Due date', { exact: true }).fill(later.iso);
+    await expect(main.getByTestId('my-tasks-later')).toContainText(title);
+    await expect(row).toContainText(`Due ${later.short}`);
   });
 
   test(

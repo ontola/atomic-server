@@ -1330,6 +1330,7 @@ msgstr "Plantillas"
 msgid "Search settings..."
 msgstr "Buscar ajustes..."
 
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/routes/AppSettings.tsx
 #: ../data-browser/src/routes/NewResource/NewRoute.tsx
 #: ../data-browser/src/routes/NewResource/NewRoute.tsx
@@ -3272,6 +3273,7 @@ msgid "Previous month"
 msgstr "Mes anterior"
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 #: ../table-page/src/TablePage/Calendar/CalendarView.tsx
 msgid "Today"
 msgstr "Hoy"
@@ -7923,7 +7925,6 @@ msgstr "<0/> Copiar enlace"
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 #: ../data-browser/src/views/ChatRoom/CommentTask.tsx
 #: ../data-browser/src/views/Installation/InstallationPage.tsx
-#: ../table-page/src/TablePage/Issues/IssueRow.tsx
 #: src/components/TaskStateIcon.tsx
 msgid "Done"
 msgstr "Hecho"
@@ -8403,6 +8404,8 @@ msgid "Reopen"
 msgstr "Reabrir"
 
 #. 0: title
+#. 0: title
+#: ../table-page/src/TablePage/Issues/IssueRow.tsx
 #: ../table-page/src/TablePage/Issues/IssueRow.tsx
 msgid "Reopen {0}"
 msgstr "Reabrir {0}"
@@ -14539,12 +14542,15 @@ msgstr "Asignado a"
 
 #. 0: formatDueDate(value)
 #. 0: formatDueDate(value)
+#. 0: formatDueDate(value)
 #: ../data-browser/src/components/DueDateChip.tsx
 #: ../data-browser/src/components/DueDateChip.tsx
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "<0/> Due {0}"
 msgstr "<0/> Vence {0}"
 
 #: ../data-browser/src/components/DueDateChip.tsx
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "Due date"
 msgstr "Fecha de vencimiento"
 
@@ -14558,6 +14564,7 @@ msgstr "Cambiar la fecha de vencimiento"
 
 #: ../data-browser/src/components/DueDateChip.tsx
 #: ../data-browser/src/components/DueDateChip.tsx
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "Remove due date"
 msgstr "Quitar la fecha de vencimiento"
 
@@ -14954,6 +14961,7 @@ msgid "Reassigned"
 msgstr "Reasignada"
 
 #: ../data-browser/src/components/Assign/AssignDialogHost.tsx
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 msgid "Reassign"
 msgstr "Reasignar"
 
@@ -14961,11 +14969,7 @@ msgstr "Reasignar"
 msgid "Choose someone to replace you. Other assignees stay assigned."
 msgstr "Elige quién se encargará de la tarea en tu lugar. Las demás asignaciones se mantienen."
 
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "<0/> Reassign"
-msgstr "<0/> Reasignar"
-
-#. 0: title ?? name ?? resource.title
+#. 0: label
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 msgid "Reassign {0}"
 msgstr "Reasignar {0}"
@@ -14981,3 +14985,78 @@ msgstr "Contactos recientes"
 #: ../data-browser/src/components/Assign/ReassignPeople.tsx
 msgid "In this drive"
 msgstr "En esta unidad"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Snoozed"
+msgstr "Pospuestas"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "<0/> All <1/>"
+msgstr "<0/> Todas <1/>"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Search tasks"
+msgstr "Buscar tareas"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "No matching tasks"
+msgstr "No hay tareas coincidentes"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "No tasks"
+msgstr "No hay tareas"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "View snoozed tasks"
+msgstr "Ver tareas pospuestas"
+
+#. 0: title
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Snooze {0}"
+msgstr "Posponer {0}"
+
+#. 0: title
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Set due date for {0}"
+msgstr "Establecer fecha de vencimiento para {0}"
+
+#. 0: formatDueDate(value)
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "<0/> Until {0}"
+msgstr "<0/> Hasta el {0}"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Unsnooze"
+msgstr "Volver a mostrar"
+
+#. 0: title
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Unsnooze {0}"
+msgstr "Volver a mostrar {0}"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Snooze until"
+msgstr "Posponer hasta"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Tomorrow"
+msgstr "Mañana"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Next week"
+msgstr "Próxima semana"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Choose date"
+msgstr "Elegir fecha"
+
+#. 0: title
+#: ../table-page/src/TablePage/Issues/IssueRow.tsx
+msgid "Done {0}"
+msgstr "Marcar {0} como hecha"
+
+#. 0: title
+#: ../table-page/src/TablePage/Issues/IssueRow.tsx
+msgid "Close {0}"
+msgstr "Cerrar {0}"

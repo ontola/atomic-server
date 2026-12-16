@@ -38,7 +38,10 @@ export const MyTasksRoute = createRoute({
   // Keep the selected list when returning from a task.
   validateSearch: (search): TaskFilters => ({
     scope: search.scope === 'all' ? 'all' : undefined,
-    status: search.status === 'done' ? 'done' : undefined,
+    status:
+      search.status === 'done' || search.status === 'all'
+        ? search.status
+        : undefined,
   }),
   component: MyTasksPage,
   getParentRoute: () => appRoute,
