@@ -14,7 +14,7 @@ use super::error::AtomicError;
 use super::resources::AtomicStore;
 use super::simple::state::default_store;
 use super::simple::ws_sync::SyncSession;
-use atomic_lib::host::{chats, lists, notifications, shell};
+use atomic_lib::host::{chats, lists, notifications, shell, tasks};
 use flutter_rust_bridge::frb;
 use std::sync::Arc;
 
@@ -114,6 +114,39 @@ impl AtomicStore {
             &self.node(),
             self.pusher().as_ref(),
             &subject,
+            super::simple::state::now_ms(),
+        )
+        .await
+        .map(|_| ())
+        .map_err(AtomicError::from)
+    }
+
+    /// My tasks: the open resources whose `task/v1/assignees` name this
+    /// device's agent, in every drive on this device, by due date (none last)
+    /// then oldest first, as the web app's My tasks lists them. JSON
+    /// `[{subject, title, class_name, class_url, status, due, created_at, open,
+    /// drive, drive_name, parent_name, emoji?, icon_file?, image_url?}]`.
+    /// Empty without an agent.
+    pub async fn list_my_tasks(&self) -> Result<String, AtomicError> {
+        use atomic_lib::Storelike;
+        let Ok(agent) = self.db.get_default_agent() else {
+            return Ok("[]".into());
+        };
+        json(
+            &tasks::my_tasks(&self.db, &agent.subject.to_string())
+                .await
+                .map_err(AtomicError::from)?,
+        )
+    }
+
+    /// Marks a resource done (task status Done, `completed-at` stamped) or open
+    /// again, as the web app does. Synced like any other edit.
+    pub async fn set_task_done(&self, subject: String, done: bool) -> Result<(), AtomicError> {
+        tasks::set_done(
+            &self.node(),
+            self.pusher().as_ref(),
+            &subject,
+            done,
             super::simple::state::now_ms(),
         )
         .await
@@ -691,6 +724,16 @@ pub async fn list_notifications(limit: u32) -> Result<String, String> {
 /// [`AtomicStore::mark_notification_read`] on the default store.
 pub async fn mark_notification_read(subject: String) -> Result<(), String> {
     store()?.mark_notification_read(subject).await.map_err(msg)
+}
+
+/// [`AtomicStore::list_my_tasks`] on the default store.
+pub async fn list_my_tasks() -> Result<String, String> {
+    store()?.list_my_tasks().await.map_err(msg)
+}
+
+/// [`AtomicStore::set_task_done`] on the default store.
+pub async fn set_task_done(subject: String, done: bool) -> Result<(), String> {
+    store()?.set_task_done(subject, done).await.map_err(msg)
 }
 
 /// [`AtomicStore::list_activity`] on the default store.

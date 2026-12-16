@@ -5,6 +5,7 @@ import {
   fetchManagedInfo,
   readManagedBy,
   isAtomicServer,
+  safeMcpUrl,
   EMPTY_NODE_INFO,
   type ManagedInfo,
 } from './managedServer';
@@ -14,6 +15,8 @@ import {
 // URL to verify the signature.
 vi.mock('@tomic/react', () => ({
   signRequest: vi.fn(async (url: string) => ({ 'x-atomic-signed-url': url })),
+  isLoopbackHost: (host: string) =>
+    ['localhost', '127.0.0.1', '[::1]'].includes(host),
 }));
 
 describe('public node metadata', () => {
@@ -27,6 +30,57 @@ describe('public node metadata', () => {
       headers: { Accept: 'application/ad+json' },
       credentials: 'omit',
     });
+  });
+});
+
+describe('advertised MCP address', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('reads a gateway address from /server', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              'https://atomicdata.dev/properties/server/version': '1.0.0',
+              'https://atomicdata.dev/properties/server/mcpUrl':
+                'https://gateway.example/mcp',
+            }),
+          ),
+      ),
+    );
+    const info = await fetchManagedInfo('https://node1.example');
+    expect(info.mcpUrl).toBe('https://gateway.example/mcp');
+  });
+
+  it('is absent when the node names none', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('{}')),
+    );
+    expect((await fetchManagedInfo('https://node1.example')).mcpUrl).toBe(null);
+  });
+
+  it('only takes an https /mcp address', () => {
+    expect(safeMcpUrl('https://gateway.example/mcp')).toBe(
+      'https://gateway.example/mcp',
+    );
+    expect(safeMcpUrl('http://localhost:3030/mcp')).toBe(
+      'http://localhost:3030/mcp',
+    );
+
+    for (const bad of [
+      'http://gateway.example/mcp',
+      'javascript:alert(1)',
+      'https://gateway.example/other',
+      'https://user:pw@gateway.example/mcp',
+      'https://gateway.example/mcp?x=1',
+      'not a url',
+      '',
+    ]) {
+      expect(safeMcpUrl(bad)).toBe(null);
+    }
   });
 });
 

@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 enum HomeSection {
   drives('Drives'),
   notifications('Notifications'),
+  tasks('My tasks'),
   activity('Activity'),
   messages('Messages'),
   favorites('Favorites'),
@@ -25,6 +26,7 @@ enum HomeSection {
 const homePanelSections = [
   HomeSection.drives,
   HomeSection.notifications,
+  HomeSection.tasks,
   HomeSection.activity,
   HomeSection.messages,
   HomeSection.favorites,
@@ -114,6 +116,7 @@ class HomeLayout {
   static const closed = HomeLayout(hidden: offByDefault, collapsed: {
     HomeSection.drives,
     HomeSection.notifications,
+    HomeSection.tasks,
     HomeSection.activity,
     HomeSection.messages,
     HomeSection.favorites,

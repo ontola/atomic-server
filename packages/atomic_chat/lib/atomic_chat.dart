@@ -17,6 +17,7 @@ export 'package:atomic_sync_ui/atomic_sync_ui.dart'
 export 'src/assistant_api.dart';
 export 'src/feedback_dialog.dart';
 export 'src/models.dart';
+export 'src/my_tasks.dart';
 export 'src/chat_parts.dart';
 export 'src/chat_window.dart';
 export 'src/scroll_to_bottom_button.dart';

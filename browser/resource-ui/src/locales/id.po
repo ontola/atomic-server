@@ -11408,6 +11408,7 @@ msgstr "Sebuah aplikasi"
 #: ../data-browser/src/routes/AuthorizeMcpRoute.tsx
 #: ../data-browser/src/routes/AuthorizeMcpRoute.tsx
 #: ../data-browser/src/routes/AuthorizeMcpRoute.tsx
+#: ../data-browser/src/routes/AuthorizeMcpRoute.tsx
 #: ../data-browser/src/routes/ConnectAgentRoute.tsx
 #: ../data-browser/src/routes/ConnectAgentRoute.tsx
 #: ../data-browser/src/routes/ConnectAgentRoute.tsx
@@ -14801,7 +14802,7 @@ msgstr "Hapus penugasan"
 #: ../data-browser/src/chunks/RTE/DocTasks/DocTaskChip.tsx
 msgid "Assign someone"
 msgstr "Tugaskan seseorang"
-#: ../data-browser/src/chunks/AI/AIConfigurationSections.tsx
+
 #: ../data-browser/src/components/AI/AISettings.tsx
 msgid "Let Claude, ChatGPT, Claude Code, Codex and other agents read and edit your drives. You approve each one and can revoke it under Connected apps."
 msgstr "Izinkan Claude, ChatGPT, Claude Code, Codex, dan agen lain membaca dan mengedit drive Anda. Anda menyetujui masing-masing dan dapat mencabutnya di Aplikasi terhubung."

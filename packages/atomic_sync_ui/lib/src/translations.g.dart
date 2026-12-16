@@ -5,6 +5,14 @@
 /// without an entry stays English.
 const Map<String, Map<String, String>> kTranslations = {
   'nl': {
+    'Nothing assigned to you': 'Niets aan jou toegewezen',
+    'Todo': 'Te doen',
+    'Doing': 'Bezig',
+    'Blocked': 'Geblokkeerd',
+    'Untitled': 'Naamloos',
+    'Mark done': 'Markeer als afgerond',
+    'Overdue': 'Te laat',
+    'Today': 'Vandaag',
     'Account': 'Account',
     'You are signed out.': 'Je bent uitgelogd.',
     'Could not open the browser.': 'Kon de browser niet openen.',
@@ -194,6 +202,10 @@ const Map<String, Map<String, String>> kTranslations = {
     'User': 'Gebruiker',
   },
   'de': {
+    'Untitled': 'Unbenannt',
+    'Mark done': 'Als erledigt markieren',
+    'Overdue': 'Überfällig',
+    'Today': 'Heute',
     'Account': 'Konto',
     'and': 'und',
     'Invitation accepted.': 'Einladung angenommen.',
@@ -239,6 +251,10 @@ const Map<String, Map<String, String>> kTranslations = {
     'User': 'Benutzer',
   },
   'fr': {
+    'Untitled': 'Sans titre',
+    'Mark done': 'Marquer comme terminé',
+    'Overdue': 'En retard',
+    'Today': 'Aujourd’hui',
     'Account': 'Compte',
     'and': 'et',
     'Invitation accepted.': 'Invitation acceptée.',
@@ -284,6 +300,10 @@ const Map<String, Map<String, String>> kTranslations = {
     'User': 'Utilisateur',
   },
   'es': {
+    'Untitled': 'Sin título',
+    'Mark done': 'Marcar como hecho',
+    'Overdue': 'Atrasadas',
+    'Today': 'Hoy',
     'Account': 'Cuenta',
     'and': 'y',
     'Invitation accepted.': 'Invitación aceptada.',
@@ -329,6 +349,10 @@ const Map<String, Map<String, String>> kTranslations = {
     'User': 'Usuario',
   },
   'id': {
+    'Untitled': 'Tanpa judul',
+    'Mark done': 'Tandai selesai',
+    'Overdue': 'Terlambat',
+    'Today': 'Hari ini',
     'Account': 'Akun',
     'and': 'dan',
     'Invitation accepted.': 'Undangan diterima.',

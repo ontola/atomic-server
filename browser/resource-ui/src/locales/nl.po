@@ -11411,6 +11411,7 @@ msgstr "Een app"
 #: ../data-browser/src/routes/AuthorizeMcpRoute.tsx
 #: ../data-browser/src/routes/AuthorizeMcpRoute.tsx
 #: ../data-browser/src/routes/AuthorizeMcpRoute.tsx
+#: ../data-browser/src/routes/AuthorizeMcpRoute.tsx
 #: ../data-browser/src/routes/ConnectAgentRoute.tsx
 #: ../data-browser/src/routes/ConnectAgentRoute.tsx
 #: ../data-browser/src/routes/ConnectAgentRoute.tsx
@@ -14812,7 +14813,7 @@ msgstr "Toewijzing verwijderen"
 #: ../data-browser/src/chunks/RTE/DocTasks/DocTaskChip.tsx
 msgid "Assign someone"
 msgstr "Iemand toewijzen"
-#: ../data-browser/src/chunks/AI/AIConfigurationSections.tsx
+
 #: ../data-browser/src/components/AI/AISettings.tsx
 msgid "Let Claude, ChatGPT, Claude Code, Codex and other agents read and edit your drives. You approve each one and can revoke it under Connected apps."
 msgstr "Laat Claude, ChatGPT, Claude Code, Codex en andere agents je drives lezen en bewerken. Je keurt elke agent goed en kunt hem intrekken onder Verbonden apps."

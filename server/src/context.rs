@@ -11,6 +11,20 @@ pub struct RequestContext {
 
 impl RequestContext {
     pub fn new(req: &HttpRequest, appstate: &AppState) -> Self {
+        Self::resolve(req, appstate, false)
+    }
+
+    /// [`RequestContext::new`] for the MCP endpoint and its OAuth
+    /// authorization server, which also answer as the gateway that serves
+    /// them under its own name (`--mcp-public-origin`). Only these handlers
+    /// take that host: everywhere else (WS AUTH, signed requests) it is not
+    /// one of this server's names, so the node's safety does not rest on how
+    /// the gateway is deployed.
+    pub fn for_mcp(req: &HttpRequest, appstate: &AppState) -> Self {
+        Self::resolve(req, appstate, true)
+    }
+
+    fn resolve(req: &HttpRequest, appstate: &AppState, mcp: bool) -> Self {
         let headers = req.headers();
 
         let host = headers
@@ -28,7 +42,11 @@ impl RequestContext {
         // will compute B's origin from an `X-Forwarded-Host` the attacker
         // sends. Only hosts this server is configured to answer for are taken
         // from the headers; anything else falls back to the configured origin.
+        let gateway = appstate.config.mcp_public_origin.as_ref();
         let origin = match host {
+            Some(h) if mcp && gateway.is_some_and(|g| is_gateway_host(h, &g.host)) => {
+                gateway.map(|g| g.origin.clone()).unwrap_or_default()
+            }
             Some(h) if host_is_served_by(h, appstate) => {
                 let configured = appstate.config.get_origin();
                 let p = proto.unwrap_or(if configured.starts_with("https://") {
@@ -102,6 +120,14 @@ pub(crate) fn host_is_served_here(host: &str, opts: &crate::config::Opts) -> boo
 pub(crate) fn host_is_served_by(host: &str, appstate: &AppState) -> bool {
     host_is_served_here(host, &appstate.config.opts)
         || appstate.store.has_drive_mapping(strip_port(host))
+}
+
+/// Whether `host` (from `Host` / `X-Forwarded-Host`) is exactly the MCP
+/// gateway's host (`gateway`, as [crate::config::McpPublicOrigin::host]),
+/// allowing an explicit default port.
+fn is_gateway_host(host: &str, gateway: &str) -> bool {
+    let host = host.trim().to_ascii_lowercase();
+    host == gateway || (!gateway.contains(':') && strip_port(&host) == gateway)
 }
 
 /// `host:port` -> `host`, leaving IPv6 literals (`[::1]:9883`) intact.
@@ -188,6 +214,38 @@ mod tests {
         assert!(!host_is_served_here("notatomic.place", &o));
         assert!(!host_is_served_here("atomic.place.evil.example", &o));
         assert!(!host_is_served_here("evil.example", &o));
+    }
+
+    /// A gateway that serves this node's `/mcp` under its own name is matched
+    /// exactly, and is not one of the node's own names: only
+    /// [RequestContext::for_mcp] takes it.
+    #[test]
+    fn the_mcp_gateway_host_is_matched_exactly_and_only_for_mcp() {
+        let gateway = crate::config::McpPublicOrigin::parse("https://Atomic.Place").unwrap();
+        assert_eq!(gateway.origin, "https://atomic.place");
+        assert_eq!(gateway.host, "atomic.place");
+        assert!(is_gateway_host("atomic.place", &gateway.host));
+        assert!(is_gateway_host("Atomic.Place:443", &gateway.host));
+        assert!(!is_gateway_host("evil.atomic.place", &gateway.host));
+        assert!(!is_gateway_host("atomic.place.evil.example", &gateway.host));
+
+        let gateway = crate::config::McpPublicOrigin::parse("http://gateway.test:3030").unwrap();
+        assert_eq!(gateway.host, "gateway.test:3030");
+        assert!(is_gateway_host("gateway.test:3030", &gateway.host));
+        assert!(!is_gateway_host("gateway.test", &gateway.host));
+        assert!(!is_gateway_host("other.test:3030", &gateway.host));
+
+        assert!(crate::config::McpPublicOrigin::parse("https://a.test,https://b.test").is_err());
+        assert!(crate::config::McpPublicOrigin::parse("https://a.test/mcp").is_err());
+
+        let o = crate::config::Opts::parse_from([
+            "atomic-server",
+            "--domain",
+            "node1.atomic.place",
+            "--mcp-public-origin",
+            "https://atomic.place",
+        ]);
+        assert!(!host_is_served_here("atomic.place", &o));
     }
 
     #[test]
