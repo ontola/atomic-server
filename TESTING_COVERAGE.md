@@ -3167,6 +3167,8 @@ and localhost requests remain eligible for DID-agent authentication.
 
 ## Drive root queries
 
+`sidebar-more.spec.ts` checks that an entire page of hidden AI chats leaves the first visible folder accessible. It expands both a nested folder and the drive root in place, including the mobile drawer. `useSidebarChildren.test.tsx` checks an entirely hidden tail, page reuse and switching drives. `useChildren.test.tsx` checks repeated updates past the read limit and a fixed query page size as more children are requested.
+
 `useHiddenDriveSubjects.test.tsx` checks the drive page's child and folder-count queries when the selected drive differs from the displayed one. `browser/react/src/useChildren.test.tsx` checks that switching the drive scope clears a cached list for the same parent.
 
 ## Drive root file drops

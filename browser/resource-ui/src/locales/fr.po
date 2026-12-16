@@ -9589,11 +9589,6 @@ msgstr "Nouveau serveur MCP"
 msgid "Edit MCP Server"
 msgstr "Modifier le serveur MCP"
 
-#. 0: hidden
-#: ../data-browser/src/components/SideBar/SideBarMoreRow.tsx
-msgid "{0} more, open to see all"
-msgstr "{0} de plus, ouvrir pour tout voir"
-
 #. 0: olderCount
 #: ../data-browser/src/views/ChatRoom/ChatRoomView.tsx
 msgid "Show older messages ({0})"
@@ -14910,3 +14905,7 @@ msgstr "Votre agent"
 #: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
 msgid "<0/> Listening for a request from {0}…"
 msgstr "<0/> En attente d'une requête de {0}…"
+
+#: ../data-browser/src/components/SideBar/SideBarMoreRow.tsx
+msgid "<0/> Show more"
+msgstr "<0/> Afficher plus"

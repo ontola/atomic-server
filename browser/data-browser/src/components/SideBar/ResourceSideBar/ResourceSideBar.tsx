@@ -15,7 +15,6 @@ import {
   notifications,
   useResource,
   useCanWrite,
-  useChildren,
   unknownSubject,
 } from '@tomic/react';
 // Evaluated here, ahead of the row's context menu, on purpose: the module cycle
@@ -34,7 +33,8 @@ import { useDraggable, useDroppable } from '@dnd-kit/core';
 import { SidebarItemTitle } from './SidebarItemTitle';
 import { TextWrapper } from './shared';
 import { DropEdge } from './DropEdge';
-import { SIDEBAR_CHILD_LIMIT, SideBarMoreRow } from '../SideBarMoreRow';
+import { SideBarMoreRow } from '../SideBarMoreRow';
+import { useSidebarChildren } from '../useSidebarChildren';
 import { SideBarDragData, SideBarDropData } from '../useSidebarDnd';
 import { transparentize } from 'polished';
 import { transition } from '@tomic/ui/helpers/transition';
@@ -102,9 +102,9 @@ const ResourceBranch: React.FC<ResourceSideBarProps> = memo(
       classes.includes(core.classes.ontology) ||
       classes.includes(forms.classes.form);
 
-    const { subjects: subResources, total: totalChildren } = useChildren(
+    const { subjects: subResources, showMore } = useSidebarChildren(
       hideChildren ? undefined : subject,
-      { limit: SIDEBAR_CHILD_LIMIT },
+      { expanded: open },
     );
 
     const dragData: SideBarDragData = {
@@ -269,13 +269,7 @@ const ResourceBranch: React.FC<ResourceSideBarProps> = memo(
                   )}
                 </Fragment>
               ))}
-              {totalChildren > subResources.length && (
-                <SideBarMoreRow
-                  parent={subject}
-                  hidden={totalChildren - subResources.length}
-                  onClick={onClick}
-                />
-              )}
+              {showMore && <SideBarMoreRow onClick={showMore} />}
             </>
           )}
         </Details>

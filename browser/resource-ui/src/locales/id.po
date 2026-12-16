@@ -9592,11 +9592,6 @@ msgstr "Server MCP baru"
 msgid "Edit MCP Server"
 msgstr "Sunting server MCP"
 
-#. 0: hidden
-#: ../data-browser/src/components/SideBar/SideBarMoreRow.tsx
-msgid "{0} more, open to see all"
-msgstr "{0} lainnya, buka untuk melihat semua"
-
 #. 0: olderCount
 #: ../data-browser/src/views/ChatRoom/ChatRoomView.tsx
 msgid "Show older messages ({0})"
@@ -14905,3 +14900,7 @@ msgstr "Agen Anda"
 #: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
 msgid "<0/> Listening for a request from {0}…"
 msgstr "<0/> Menunggu permintaan dari {0}…"
+
+#: ../data-browser/src/components/SideBar/SideBarMoreRow.tsx
+msgid "<0/> Show more"
+msgstr "<0/> Tampilkan lebih banyak"
