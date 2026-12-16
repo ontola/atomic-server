@@ -1,5 +1,5 @@
 // @wc-ignore-file
-import type { LanguageModel } from 'ai';
+import { wrapLanguageModel, type LanguageModel } from 'ai';
 import { createOpenRouter } from '@openrouter/ai-sdk-provider';
 import { managedFetch } from '@helpers/managed/api';
 import { HOSTED_AI_USAGE_EVENT } from '@helpers/managed/ai';
@@ -10,7 +10,7 @@ import { HOSTED_AI_USAGE_EVENT } from '@helpers/managed/ai';
 export function createHostedModel(
   model: string,
 ): Extract<LanguageModel, { specificationVersion: 'v3' }> {
-  return createOpenRouter({
+  const hosted = createOpenRouter({
     apiKey: 'account-session',
     baseURL: 'https://hosted.invalid',
     compatibility: 'strict',
@@ -75,4 +75,26 @@ export function createHostedModel(
       });
     },
   })(model);
+
+  // An interrupted stream can leave just a reasoning part or blank text.
+  // OpenRouter serializes those as empty replies. Keep whole messages with
+  // real text or tool calls, including any associated provider signatures.
+  return wrapLanguageModel({
+    model: hosted,
+    middleware: {
+      specificationVersion: 'v3',
+      transformParams: async ({ params }) => ({
+        ...params,
+        prompt: params.prompt.filter(
+          message =>
+            message.role !== 'assistant' ||
+            message.content.some(part =>
+              part.type === 'text'
+                ? part.text.trim().length > 0
+                : part.type !== 'reasoning',
+            ),
+        ),
+      }),
+    },
+  });
 }

@@ -209,6 +209,8 @@ destinations when navigation inherits the chat marker.
 Included AI: managed transport tests cover signed-out status, explicit consent,
 backend errors, streaming credit failure and non-streaming title generation without
 forwarding a provider key or SDK User-Agent header (Firefox/Zen CORS regression).
+The streaming request test inspects the SDK's outgoing messages after a partial
+reply and checks that tool calls, signatures and results stay together.
 Assistant rendering tests retain historical errors and partial replies while
 suppressing the duplicate current error when the composer displays it.
 Setup component tests cover consent failure/retry and

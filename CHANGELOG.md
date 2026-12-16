@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- When you continue an Included AI chat, Atomic skips unfinished replies that have no text or tool calls. The saved conversation stays intact.
 - Plugin packages can be view-only: `plugin.json` with the `custom-view` permission plus `ui.js`, without `plugin.wasm`. Such a plugin runs nothing on the server; its Installation gets its own agent and its view is served from the package.
 - Search and the desktop launcher can create a meeting, document, table, folder or chat room in the current drive. Type `new meeting`, `nieuw document` or `nieuwe vergadering` and press Enter. The macOS launcher has rounded corners, opens directly in the search field and shows recently opened items from the current drive again.
 - A slow background read no longer interrupts the app with a timeout containing an internal resource ID. The app retries timed-out WebSocket reads when it reconnects.
