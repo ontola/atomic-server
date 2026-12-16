@@ -9586,11 +9586,6 @@ msgstr "New MCP Server"
 msgid "Edit MCP Server"
 msgstr "Edit MCP Server"
 
-#. 0: hidden
-#: ../data-browser/src/components/SideBar/SideBarMoreRow.tsx
-msgid "{0} more, open to see all"
-msgstr "{0} more, open to see all"
-
 #. 0: olderCount
 #: ../data-browser/src/views/ChatRoom/ChatRoomView.tsx
 msgid "Show older messages ({0})"
@@ -14935,3 +14930,6 @@ msgstr "Access granted."
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 msgid "People added by Atomic ID won't receive an email."
 msgstr "People added by Atomic ID won't receive an email."
+#: ../data-browser/src/components/SideBar/SideBarMoreRow.tsx
+msgid "<0/> Show more"
+msgstr "<0/> Show more"

@@ -28,13 +28,14 @@ import { LuChevronsUpDown } from 'react-icons/lu';
 import { useCurrentSubject } from '../../helpers/useCurrentSubject';
 import { ScrollArea } from '@tomic/ui/components/ScrollArea';
 import { DropEdge } from './ResourceSideBar/DropEdge';
-import { SIDEBAR_CHILD_LIMIT, SideBarMoreRow } from './SideBarMoreRow';
+import { SideBarMoreRow } from './SideBarMoreRow';
+import { useSidebarChildren } from './useSidebarChildren';
 import { LoaderInline } from '@tomic/ui/components/Loader';
 import { QuickCreateRow } from '../NewInstanceButton';
 import { ResourceGlyph } from '../ResourceGlyph';
 import { UiHint } from '../UiHint';
 import { useIsPrivateDrive } from '../../hooks/useIsPrivateDrive';
-import { useVisibleDriveChildren } from '../../hooks/useVisibleDriveChildren';
+import { useHiddenDriveSubjects } from '../../hooks/useVisibleDriveChildren';
 import { paths } from '../../routes/paths';
 import { useHasPairedDevice } from '../../hooks/useHasPairedDevice';
 import { useVaultBackedUp } from '../../helpers/managed/useVaultBackedUp';
@@ -51,12 +52,12 @@ export function SideBarDrive({ onItemClick }: SideBarDriveProps): JSX.Element {
   const store = useStore();
   const { drive, agent } = useSettings();
   const driveResource = useResource(drive);
+  const hidden = useHiddenDriveSubjects(drive);
   const {
     subjects: subResources,
-    allSubjects: allChildren,
     loading: childrenLoading,
-    total: totalChildren,
-  } = useVisibleDriveChildren(drive, { limit: SIDEBAR_CHILD_LIMIT });
+    showMore,
+  } = useSidebarChildren(drive, { hidden });
   const agentCanWrite = useCanWrite(driveResource);
   const [currentSubject] = useCurrentSubject();
   const currentResource = useResource(currentSubject);
@@ -156,13 +157,7 @@ export function SideBarDrive({ onItemClick }: SideBarDriveProps): JSX.Element {
                   : driveResource.error.message}
               </SideBarErr>
             ) : null}
-            {totalChildren > allChildren.length && (
-              <SideBarMoreRow
-                parent={drive}
-                hidden={totalChildren - allChildren.length}
-                onClick={onItemClick}
-              />
-            )}
+            {showMore && <SideBarMoreRow onClick={showMore} />}
             {agentCanWrite && (
               <NewResourceRow gap='0' center>
                 <UiHint target='new-row'>
