@@ -91,7 +91,9 @@ mod panel {
           .full_screen_auxiliary(),
       )
       .with_window(|w| {
+        // Let the palette draw its rounded edge through both the webview and panel.
         w.decorations(false)
+          .transparent(true)
           .skip_taskbar(true)
           .visible(false)
           .focused(false)

@@ -3,7 +3,9 @@ import { viewSession } from '@helpers/extensions/viewSession';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { styled } from 'styled-components';
 import {
+  core,
   errorMessageFromResponse,
+  server,
   signRequest,
   useCurrentAgent,
   useResource,
@@ -198,6 +200,21 @@ function AppFrameSession({
       // Read through the store rather than from a passed resource, so this
       // depends on a subject string instead of a proxy whose identity churns.
       const resource = await store.getResource(app);
+
+      // A packaged plugin's Installation is its own entry point: its code is
+      // the `ui.js` of the Release it pins, which every Installation of that
+      // Release shares, instead of a source string copied into the drive.
+      const classes = resource.get(core.properties.isA);
+
+      if (
+        Array.isArray(classes) &&
+        classes.includes(server.classes.installation)
+      ) {
+        if (!cancelled) setEntrypoint(app);
+
+        return;
+      }
+
       const value = await schemaValue(store, schema, resource, 'entrypoint');
       const found = typeof value === 'string' ? value : undefined;
 

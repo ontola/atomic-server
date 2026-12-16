@@ -158,7 +158,8 @@ export async function handleRequest(
           | string
           | undefined,
         ...(tables ? { tables } : {}),
-        // The tab this app is on, so it can read that tab's own settings.
+        // The tab this app is on, so it can tell its tabs apart. Only with a
+        // table: a View is always a table's tab, so one without is ignored.
         ...(table && view ? { view } : {}),
       };
     }
