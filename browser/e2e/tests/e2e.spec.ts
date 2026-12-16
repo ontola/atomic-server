@@ -6,7 +6,7 @@
  * Try not to rely on hardcoded timeouts, as this is likely to lead to race conditions and flakiness in CI (slower hardware).
  */
 
-import { isAtomicIdentifier } from '@tomic/lib';
+import { core, generateKeyPair, isAtomicIdentifier } from '@tomic/lib';
 import { test, expect, type Page } from './fixtures';
 import {
   FRONTEND_URL,
@@ -302,6 +302,67 @@ test.describe('data-browser', async () => {
       await page.screenshot({ path: 'test-results/invite-footer-hover.png' });
     },
   );
+
+  test('sharing with a pasted Atomic ID grants the selected role only after confirmation', async ({
+    page,
+  }) => {
+    const { publicKey } = await generateKeyPair();
+    const recipient = `atomic:agent:${publicKey}`;
+    const access = () =>
+      page.evaluate(
+        async ({ id, read, write }) => {
+          const store = window.store;
+          const drive = await store.getResource(store.getDrive()!);
+
+          return {
+            read: drive.getSubjects(read).includes(id),
+            write: drive.getSubjects(write).includes(id),
+          };
+        },
+        {
+          id: recipient,
+          read: core.properties.read,
+          write: core.properties.write,
+        },
+      );
+
+    await topBarShareButton(page).click();
+    const dialog = page.locator('dialog[open]');
+    const input = dialog.locator('[data-test="share-email-input"]');
+    await input.focus();
+    // Exercise paste without changing the system clipboard.
+    await input.evaluate((element, id) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData('text/plain', id);
+      element.dispatchEvent(
+        new ClipboardEvent('paste', {
+          clipboardData,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    }, recipient);
+    await expect(
+      dialog.getByRole('button', { name: `Remove ${recipient}` }),
+    ).toBeVisible();
+    const key = publicKey.replace(/=+$/, '');
+    const shortId = `${key.slice(0, 5)}…${key.slice(-4)}`;
+    await expect(dialog.getByText(shortId, { exact: true })).toBeVisible();
+    await dialog
+      .getByRole('radiogroup', { name: 'Role for invited people' })
+      .getByRole('radio', { name: 'Read' })
+      .check();
+    expect(await access()).toEqual({ read: false, write: false });
+
+    await dialog.locator('[data-test="share-send"]').click();
+    await expect(
+      dialog.getByRole('combobox', { name: /^Access for / }),
+    ).toHaveValue('read');
+    await expect(dialog.locator('[data-test="share-invited"]')).toHaveCount(0);
+    await expect(dialog.getByText(shortId, { exact: true })).toBeVisible();
+    await waitForSynced(page);
+    expect(await access()).toEqual({ read: true, write: false });
+  });
 
   test('chatroom', smoke, async ({ page, browser, context }) => {
     // This test also goes through `acceptInvite`'s two-round-trip agent

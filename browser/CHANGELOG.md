@@ -4,6 +4,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Paste an Atomic ID into Share, choose Read or Write and confirm to grant access directly. You can include email addresses in the same list when email invitations are available.
 - Search and the desktop launcher can create a meeting, document, table, folder or chat room in the current drive. Type `new meeting`, `nieuw document` or `nieuwe vergadering` and press Enter. The macOS launcher has rounded corners, opens directly in the search field and shows recently opened items from the current drive again.
 - Connect an app or agent shows the MCP address the hosting server advertises on `/server` (`mcpUrl`), when a gateway serves it under one shared address, instead of the server's own `/mcp`. The consent page (`/app/authorize-mcp`) also accepts a request from that address, and its `?server=` (the authorization server asking) no longer becomes the app's server the way a drive link's does (`serverFromEntryUrl`).
 - A packaged plugin's view can be a table tab: a View whose `view-kind` is an Installation's subject renders the `ui.js` of the Release it pins, through the same frame as drive apps, with the full `store` API and integration-proxy access as the Installation's agent. Its code is shared by every Installation instead of being copied into each drive.
