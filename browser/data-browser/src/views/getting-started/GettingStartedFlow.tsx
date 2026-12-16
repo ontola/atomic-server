@@ -2,7 +2,7 @@ import { HostingHint } from '../../components/HostingHint';
 import { Spinner } from '../../components/Spinner';
 import { serverURLStorage } from '../../helpers/serverURLStorage';
 import { resumeInviteUrl } from '../../helpers/inviteSignup';
-import { signInAccountWithAgent } from '../../helpers/managed/agentSession';
+import { signInAccountForRecovery } from '../../helpers/managed/agentSession';
 import { endAccountSession } from '../../helpers/managed/signOut';
 import { WorkspaceLoading } from './WorkspaceLoading';
 import { PRODUCT_NAME } from '../../helpers/managed';
@@ -614,12 +614,20 @@ export function GettingStartedFlow({
     }
   }
 
+  function offerWorkspaceRecovery(drive?: string, reason?: string) {
+    setMissingDrive(drive);
+    setMissingDriveVaultReason(reason);
+    setStep('connect-device');
+  }
+
   async function handleSignInWithSecret(
     secret: string,
     confirmed?: SecretAccountConflict,
   ) {
     setLoading(true);
     setError(undefined);
+    let unlocked: Agent | undefined;
+    let target: string | undefined;
 
     try {
       const newAgent = await Agent.fromSecret(secret);
@@ -658,6 +666,7 @@ export function GettingStartedFlow({
       setStep('opening-workspace');
       setAgent(newAgent);
       await saveAgentToIDB(secret);
+      unlocked = newAgent;
       // However they got in — passkey, code, or secret — the device is open
       // again, so start the clock fresh (see deviceLock.ts).
       beat();
@@ -670,10 +679,13 @@ export function GettingStartedFlow({
         );
       }
 
-      // One sign-in: the identity just unlocked signs the account in too, so
-      // the portal is not left asking again. In the background; the app does
-      // not need the account session to open.
-      void signInAccountWithAgent(newAgent, { proven: true });
+      // Start the account request alongside the local read. Only a missing
+      // workspace needs to wait for it before consulting Cloud Vault.
+      const accountReady = withDeadline(
+        signInAccountForRecovery(newAgent),
+        SIGN_IN_LOOKUP_TIMEOUT_MS,
+        'unavailable' as const,
+      );
 
       if (inviteToken) {
         navigate(resumeInviteUrl(inviteToken));
@@ -696,7 +708,7 @@ export function GettingStartedFlow({
       // holding none of your data — including its offer to restore from the
       // vault.
       setWorkspaceStage('local');
-      const target =
+      target =
         nextDrive ??
         (await withDeadline(
           fetchPrivateDriveSubject(store, newAgent),
@@ -763,11 +775,35 @@ export function GettingStartedFlow({
 
       if (!hasData && target && !returnPath) {
         setWorkspaceStage('backup');
+        const account = await accountReady;
+        if (store.getAgent()?.subject !== newAgent.subject) return;
+
+        // A blocked or slow account request used to look like "no backup":
+        // the cached signed-out result won the race and we created an empty
+        // home before the existing one could be restored.
+        if (account === 'unavailable') {
+          offerWorkspaceRecovery(target);
+
+          return;
+        }
+
         restored = await withDeadline(
           restoreFromVault(store, target),
           VAULT_RESTORE_TIMEOUT_MS,
           { status: 'failed' as const, error: new Error('timed out') },
         );
+
+        if (store.getAgent()?.subject !== newAgent.subject) return;
+
+        if (
+          account === 'signed-in' &&
+          restored.status === 'no-backup' &&
+          restored.reason === 'no account session'
+        ) {
+          offerWorkspaceRecovery(target);
+
+          return;
+        }
 
         if (restored.status === 'partial') toast.error(restored.error.message);
 
@@ -856,11 +892,18 @@ export function GettingStartedFlow({
         // Passkey management needs the key, not a downloaded copy of the drive.
         navigate(returnPath);
       } else {
-        setMissingDrive(target);
-        setMissingDriveVaultReason(vaultReason);
-        setStep('connect-device');
+        offerWorkspaceRecovery(target, vaultReason);
       }
     } catch (err) {
+      // A failure opening the drive (for example saving the legacy profile
+      // pointer) cannot be resolved by asking for the same secret again.
+      if (unlocked) {
+        if (store.getAgent()?.subject === unlocked.subject)
+          offerWorkspaceRecovery(target);
+
+        return;
+      }
+
       setError(
         err instanceof Error ? err : new Error('Could not parse that secret.'),
       );

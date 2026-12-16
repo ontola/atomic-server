@@ -30,12 +30,17 @@ import { isRunningInTauri } from '../tauri';
  * account to sign in to.
  */
 
+type SignInResult = 'signed-in' | 'unlinked' | 'unavailable';
+type SignInOptions = { proven?: boolean; retry?: boolean };
+
 /** Agents already tried on this page load, so a refusal is not repeated. */
 const attempted = new Set<string>();
+const inFlight = new Map<string, Promise<SignInResult>>();
 
 /** Only for tests. */
 export function resetAgentSessionAttempts(): void {
   attempted.clear();
+  inFlight.clear();
 }
 
 /**
@@ -69,31 +74,72 @@ function portalOrigin(): string | null {
  */
 export async function signInAccountWithAgent(
   agent: Agent | undefined,
-  { proven = false, retry = false }: { proven?: boolean; retry?: boolean } = {},
+  options: SignInOptions = {},
 ): Promise<boolean> {
+  return (await signIn(agent, options)) === 'signed-in';
+}
+
+/**
+ * An explicit unlock can retry a failed lookup. Only a verified unlinked
+ * identity can rule out a backup when this app supports account sign-in.
+ */
+export async function signInAccountForRecovery(
+  agent: Agent,
+): Promise<SignInResult> {
+  // A linked browser has its own device session. It cannot replace that
+  // session with a cookie, but can still use it to recover the workspace.
+  if (!isRunningInTauri() && getManagedDeviceToken()) {
+    const account = await getManagedAccount().catch(() => null);
+
+    return account ? 'signed-in' : 'unavailable';
+  }
+
+  return signIn(agent, { proven: true, retry: true });
+}
+
+async function signIn(
+  agent: Agent | undefined,
+  { proven, retry }: SignInOptions,
+): Promise<SignInResult> {
   const subject = agent?.subject;
-  if (!agent || !subject) return false;
+  if (!agent || !subject) return 'unavailable';
   // Signing in is a flow that needs the account service.
   if (proven) engageAccountService(getAccountServiceUrl());
-  if (!hasManagedApi()) return false;
+  const native = isRunningInTauri();
+  if (!hasManagedApi()) return native ? 'unavailable' : 'unlinked';
   const cookie = canHoldProviderCookie(portalOrigin());
   // The apps keep the session as a token. A token that no longer works is
   // replaced; a working one is found by the account check below.
-  const bearer = !cookie && isRunningInTauri();
-  if (!cookie && !bearer) return false;
-  if (cookie && getManagedDeviceToken()) return false;
-  // A pasted secret is an explicit try, so it may be repeated.
-  if (retry) attempted.delete(subject);
-  if (attempted.has(subject)) return false;
-  if (!proven && !knownAccountIdentity(subject)) return false;
+  const bearer = !cookie && native;
+  if (!cookie && !bearer) return 'unlinked';
+  if (cookie && getManagedDeviceToken()) return 'unlinked';
+
+  const pending = inFlight.get(subject);
+  if (pending) return pending;
+  if (!retry && attempted.has(subject)) return 'unavailable';
+  if (!proven && !knownAccountIdentity(subject)) return 'unavailable';
 
   attempted.add(subject);
+  const request = authenticate(agent, subject, bearer);
+  inFlight.set(subject, request);
 
   try {
-    if (await getManagedAccount()) return true;
+    return await request;
+  } finally {
+    if (inFlight.get(subject) === request) inFlight.delete(subject);
+  }
+}
+
+async function authenticate(
+  agent: Agent,
+  subject: string,
+  bearer: boolean,
+): Promise<SignInResult> {
+  try {
+    if (await getManagedAccount()) return 'signed-in';
 
     const proof = await signAgentChallenge(agent, subject);
-    if (!proof) return false;
+    if (!proof) return 'unavailable';
     const signedIn = await managedFetch(
       `/auth/agent?if_linked=true${bearer ? '&bearer=true' : ''}`,
       {
@@ -106,20 +152,31 @@ export async function signInAccountWithAgent(
     // A cookie session answers 204, an app's 200 with its token. A verified
     // identity without an account answers 200 with signed_in:false; no
     // follow-up account read is needed.
-    if (bearer) {
-      if (!signedIn.ok) return false;
-      const { token } = (await signedIn.json()) as { token?: unknown };
-      if (typeof token !== 'string' || !token) return false;
+    if (signedIn.status === 200) {
+      const { signed_in, token } = (await signedIn.json()) as {
+        signed_in?: unknown;
+        token?: unknown;
+      };
+      if (signed_in === false && token === undefined) return 'unlinked';
+
+      if (
+        !bearer ||
+        signed_in !== true ||
+        typeof token !== 'string' ||
+        !token.trim()
+      ) {
+        return 'unavailable';
+      }
+
       setManagedDeviceToken(token, getManagedApiBase().replace(/\/api$/, ''));
-    } else if (signedIn.status !== 204) {
-      return false;
+    } else if (bearer || signedIn.status !== 204) {
+      return 'unavailable';
     }
 
     noteManagedSessionChanged();
 
-    return !!(await getManagedAccount());
+    return (await getManagedAccount()) ? 'signed-in' : 'unavailable';
   } catch {
-    // Unreachable or refused: the app works without the account session.
-    return false;
+    return 'unavailable';
   }
 }
