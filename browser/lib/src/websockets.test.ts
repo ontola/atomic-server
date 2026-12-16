@@ -846,6 +846,31 @@ describe('WSClient drive sync probe', () => {
     },
   );
 
+  it('caches a received drive schema and uploads none', async ({ expect }) => {
+    const { client, socket, store } = await connectedClient();
+    const frame = Uint8Array.of(Tag.DRIVE_SCHEMA, 1, 2);
+    const db = {
+      driveSchemaFrames: vi.fn(async () => [frame]),
+      cacheDriveSchema: vi.fn(async () => {}),
+    };
+    vi.spyOn(store, 'getClientDb').mockReturnValue(
+      db as unknown as ClientDbWorker,
+    );
+    vi.spyOn(store, 'computeDriveSyncState').mockResolvedValue({
+      drive: 'atomic:drive',
+      driveHash: 'abc123',
+      peers: [],
+      resources: {},
+    } as Awaited<ReturnType<typeof store.computeDriveSyncState>>);
+    socket.receive(encodeAuthOk(['drive-schema', 'canonical-scheme']));
+    await client.resyncDrive('atomic:drive');
+    expect(framesWithTag(socket, Tag.DRIVE_SCHEMA)).toEqual([]);
+    expect(db.driveSchemaFrames).not.toHaveBeenCalled();
+    socket.receive(frame);
+    expect(db.cacheDriveSchema).toHaveBeenCalledWith(frame.subarray(1));
+    client.close();
+  });
+
   it('probes with a binary SYNC and sends the full state on SYNC_RESEND', async ({
     expect,
   }) => {
