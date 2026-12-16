@@ -4,6 +4,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- A packaged plugin's view can be a table tab: a View whose `view-kind` is an Installation's subject renders the `ui.js` of the Release it pins, through the same frame as drive apps, with the full `store` API and integration-proxy access as the Installation's agent. Its code is shared by every Installation instead of being copied into each drive.
 - Comments and chat messages can be assigned: a message's "More actions" menu has Assign… and Assign to me (the same picker as any resource), the message then shows its assignees and a done checkbox, and My tasks lists it and opens the comments at it. `assignEntry` makes the comment's task resource; an assignment notification of a comment reads "... assigned you a comment on ...".
 - Chat composer: `/assign` (or Cmd/Ctrl+J) with `@` mentions and an optional plain date (`tomorrow`, `vrijdag`, `20 dec`) sends a message as an assignment with a due date (`findAssignCommand`, `parseDueWords`). `appendToChatLog` takes `prepareEntry`, whose fields are written into the entry in the same commit; `saveEntryTask` uses it to link the comment's task. An assigned comment's due date is shown and edited with `DueDateChip`.
 - Drive settings list only the apps installed in that drive, instead of every drive's installations. A query on one property and value with a drive scope (`isA = Installation` in drive A, say) no longer returns matches from other drives, on the server or from the local database (#2944).

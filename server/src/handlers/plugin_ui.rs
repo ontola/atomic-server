@@ -524,9 +524,16 @@ async fn serve_drive_plugin(
         .await
         .map_err(|e| format!("{plugin} could not be read: {e}"))?;
 
-    let source = source_of(appstate, &resource)
-        .await
-        .ok_or_else(|| AtomicServerError::bad_request("This plugin has no source"))?;
+    // A packaged plugin's Installation has no source in the drive: its code is
+    // the `ui.js` of the Release it pins, shared by every Installation of it.
+    let source = match source_of(appstate, &resource).await {
+        Some(source) => source,
+        None if resource.has_class(urls::INSTALLATION) => release_file(appstate, &resource, "js")
+            .await?
+            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+            .ok_or_else(|| AtomicServerError::bad_request("This plugin's release has no ui.js"))?,
+        None => return Err(AtomicServerError::bad_request("This plugin has no source")),
+    };
 
     Ok(HttpResponse::Ok()
         .content_type("application/javascript")
