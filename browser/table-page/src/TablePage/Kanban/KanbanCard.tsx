@@ -2,6 +2,8 @@ import { resourceTheme } from '@tomic/resource-ui/theme';
 import {
   Property,
   core,
+  taskSchema,
+  useArray,
   useResource,
   useStore,
   useString,
@@ -20,6 +22,8 @@ import {
   type JSX,
 } from 'react';
 import { FaUpRightFromSquare } from 'react-icons/fa6';
+import { AtomicLink } from '@tomic/resource-ui/components/AtomicLink';
+import { AgentAvatar } from '@tomic/resource-ui/components/Presence/AgentAvatar';
 import ValueComp from '@tomic/resource-ui/components/ValueComp';
 import { useResourceContextMenu } from '@tomic/resource-ui/components/ResourceContextMenu/ResourceContextMenuContext';
 import { RemoteCellPresence, TablePresenceContext } from '../TablePresence.js';
@@ -336,6 +340,12 @@ function CardField({
   // resolved column, so its shortname is the real one either way.
   const propResource = useResource(field.subject);
   const [name] = useString(propResource, core.properties.name);
+  const label = columnLabel(name, field.shortname ?? field.subject);
+
+  if (field.subject === taskSchema.properties.assignees) {
+    return <CardAssignees resource={resource} label={label} />;
+  }
+
   const value = resource.get(field.subject);
 
   if (value === undefined || value === null || value === '') {
@@ -344,15 +354,81 @@ function CardField({
 
   return (
     <FieldRow>
-      <FieldLabel>
-        {columnLabel(name, field.shortname ?? field.subject)}
-      </FieldLabel>
+      <FieldLabel>{label}</FieldLabel>
       <FieldValue>
         <ValueComp datatype={property.datatype} value={value} />
       </FieldValue>
     </FieldRow>
   );
 }
+
+function CardAssignees({
+  resource,
+  label,
+}: {
+  resource: ReturnType<typeof useResource>;
+  label: string;
+}): JSX.Element | null {
+  const [agents] = useArray(resource, taskSchema.properties.assignees);
+
+  if (!agents.length) return null;
+
+  return (
+    <Assignees role='group' aria-label={label} title={label}>
+      {agents.map(subject => (
+        <CardAssignee key={subject} subject={subject} label={label} />
+      ))}
+    </Assignees>
+  );
+}
+
+function CardAssignee({ subject, label }: { subject: string; label: string }) {
+  const agent = useResource(subject);
+  const [name] = useTitle(agent);
+
+  return (
+    <Assignee
+      {...stopDragProps}
+      onClick={e => e.stopPropagation()}
+      onContextMenu={e => e.stopPropagation()}
+    >
+      <AtomicLink
+        subject={subject}
+        title={`${label} · ${name}`}
+        aria-label={name}
+        draggable={false}
+      >
+        <AgentAvatar agentSubject={subject} size='1.45rem' />
+        <span>{name}</span>
+      </AtomicLink>
+    </Assignee>
+  );
+}
+
+const Assignees = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.65rem;
+  font-size: 0.85em;
+`;
+
+const Assignee = styled.div`
+  min-width: 0;
+  max-width: 100%;
+
+  & > a {
+    display: flex;
+    align-items: center;
+    gap: 0.3rem;
+    color: ${p => resourceTheme(p.theme).colors.textLight};
+  }
+
+  & > a > span {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+`;
 
 const Card = styled.div<{ $dragging: boolean; $remoteDragging: boolean }>`
   /* Anchor for the presence ring + name tag. */

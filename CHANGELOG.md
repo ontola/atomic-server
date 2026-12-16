@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Kanban cards show each assignee’s avatar and name. Select a person to open their profile.
 - Apps offers experimental integration discovery even without eligible Drive apps, searches provider metadata, and links each service to its OpenAPI document.
 - Opening a drive or an ordinary table now leaves Syncables code unloaded until a Sync feature is used.
 - Restore experimental integration apps and their catalog for connected drives.
