@@ -6,12 +6,15 @@ import { usePaletteItems } from './usePaletteItems';
 import {
   LAUNCHER_RUN_EVENT,
   LauncherRunListener,
+  TASK_FROM_SEARCH,
 } from '../components/LauncherBridge';
 
 const state = vi.hoisted(() => ({
   drive: 'drive-a',
   writable: true,
   create: vi.fn(),
+  createTask: vi.fn(),
+  navigate: vi.fn(),
 }));
 vi.mock('@tomic/react', async original => ({
   ...(await original<typeof import('@tomic/react')>()),
@@ -19,6 +22,10 @@ vi.mock('@tomic/react', async original => ({
   useCanWrite: () => state.writable,
 }));
 vi.mock('../helpers/AppSettings', () => ({ useSettings: () => state }));
+vi.mock('../hooks/useNewTask', () => ({ useNewTask: () => state.createTask }));
+vi.mock('../hooks/useNavigateWithTransition', () => ({
+  useNavigateWithTransition: () => state.navigate,
+}));
 vi.mock('../components/forms/NewForm/useNewResourceUI', () => ({
   useNewResourceUI: () => state.create,
 }));
@@ -33,8 +40,31 @@ beforeEach(() => {
   state.drive = 'drive-a';
   state.writable = true;
   state.create.mockClear();
+  state.createTask.mockReset();
+  state.navigate.mockClear();
 });
 afterEach(cleanup);
+
+it('treats a launcher title as text and checks write access again on arrival', async () => {
+  const main = render(<LauncherRunListener />);
+  const run = (title: string) =>
+    window.dispatchEvent(
+      new CustomEvent(LAUNCHER_RUN_EVENT, { detail: TASK_FROM_SEARCH + title }),
+    );
+  const title = 'Review: "April" & May';
+  run('   ');
+  expect(state.createTask).not.toHaveBeenCalled();
+
+  state.createTask.mockResolvedValue('atomic:new-task');
+  run(`  ${title}  `);
+  expect(state.createTask).toHaveBeenCalledExactlyOnceWith(title);
+  await vi.waitFor(() => expect(state.navigate).toHaveBeenCalledOnce());
+
+  state.writable = false;
+  main.rerender(<LauncherRunListener />);
+  run('Another task');
+  expect(state.createTask).toHaveBeenCalledOnce();
+});
 
 it.each([
   ['new meeting', 'meeting'],

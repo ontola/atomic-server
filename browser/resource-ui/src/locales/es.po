@@ -14141,11 +14141,11 @@ msgid "Cloud Vault did not answer in time."
 msgstr "La Bóveda en la nube no respondió a tiempo."
 
 #: ../data-browser/src/actions/appMenuItems.tsx
-#: ../data-browser/src/actions/appMenuItems.tsx
+#: ../data-browser/src/hooks/useNewTask.ts
 msgid "New task"
 msgstr "Nueva tarea"
 
-#: ../data-browser/src/actions/appMenuItems.tsx
+#: ../data-browser/src/hooks/useNewTask.ts
 msgid "Could not add the task"
 msgstr "No se pudo añadir la tarea"
 
@@ -14910,3 +14910,8 @@ msgstr "Tu agente"
 #: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
 msgid "<0/> Listening for a request from {0}…"
 msgstr "<0/> Esperando una solicitud de {0}…"
+
+#. 0: taskTitle
+#: ../data-browser/src/components/OverlayContainer.tsx
+msgid "New task \"{0}\""
+msgstr "Nueva tarea «{0}»"

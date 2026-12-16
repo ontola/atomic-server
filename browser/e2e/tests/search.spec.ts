@@ -421,15 +421,13 @@ test.describe('search', async () => {
     );
 
     // Search while offline — must surface the folder from the local index.
-    // Exclude the "Start AI Chat with …" fallback row: it echoes the query
-    // text, so a plain `hasText` match would pass even with zero real
-    // results.
+    // Both fallback actions echo the query and could pass a text match
+    // even when the offline index returned no results.
     await typeInSearch(page, unique);
     await expect(
       page
-        .locator('[data-index]')
+        .locator('[data-index]:not([data-search-fallback])')
         .filter({ hasText: unique })
-        .filter({ hasNotText: 'Start AI Chat' })
         .first(),
     ).toBeVisible({ timeout: 10000 });
   });

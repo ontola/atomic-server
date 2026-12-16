@@ -3,6 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { useNavigateWithTransition } from '../hooks/useNavigateWithTransition';
 import { isRunningInTauri } from '../helpers/tauri';
 import { usePaletteItems } from '../actions/usePaletteItems';
+import { useTaskFromSearch } from '../actions/useTaskFromSearch';
 import { useStore } from '@tomic/react';
 import { get } from 'idb-keyval';
 import { AGENT_FALLBACK_KEY, AGENT_IDB_KEY } from '../helpers/agentStorage';
@@ -18,6 +19,9 @@ import { serverURLStorage } from '../helpers/serverURLStorage';
 export const LAUNCHER_SHOW_EVENT = 'atomic-launcher-show';
 export const LAUNCHER_OPEN_EVENT = 'atomic-launcher-open';
 export const LAUNCHER_RUN_EVENT = 'atomic-launcher-run';
+// The shell forwards a single string. Everything after this prefix is the
+// literal title, including quotes and colons. Plain app-new-task stays blank.
+export const TASK_FROM_SEARCH = 'app-new-task:';
 
 export interface LauncherHandlers {
   /** Open an app path in the main window, then hide the launcher. */
@@ -83,17 +87,26 @@ export function LauncherOpenListener(): JSX.Element | null {
 /** Main window: runs the app-menu item the launcher picked, by id. */
 export function LauncherRunListener(): JSX.Element | null {
   const items = usePaletteItems();
+  const createTask = useTaskFromSearch();
 
   useEffect(() => {
     const handle = (event: Event) => {
       const id = (event as CustomEvent).detail;
+      if (typeof id !== 'string') return;
+
+      if (id.startsWith(TASK_FROM_SEARCH)) {
+        void createTask?.(id.slice(TASK_FROM_SEARCH.length));
+
+        return;
+      }
+
       items.find(candidate => candidate.id === id)?.onClick();
     };
 
     window.addEventListener(LAUNCHER_RUN_EVENT, handle);
 
     return () => window.removeEventListener(LAUNCHER_RUN_EVENT, handle);
-  }, [items]);
+  }, [items, createTask]);
 
   return null;
 }

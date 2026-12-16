@@ -14141,11 +14141,11 @@ msgid "Cloud Vault did not answer in time."
 msgstr "Le Coffre cloud n'a pas répondu à temps."
 
 #: ../data-browser/src/actions/appMenuItems.tsx
-#: ../data-browser/src/actions/appMenuItems.tsx
+#: ../data-browser/src/hooks/useNewTask.ts
 msgid "New task"
 msgstr "Nouvelle tâche"
 
-#: ../data-browser/src/actions/appMenuItems.tsx
+#: ../data-browser/src/hooks/useNewTask.ts
 msgid "Could not add the task"
 msgstr "Impossible d'ajouter la tâche"
 
@@ -14910,3 +14910,8 @@ msgstr "Votre agent"
 #: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
 msgid "<0/> Listening for a request from {0}…"
 msgstr "<0/> En attente d'une requête de {0}…"
+
+#. 0: taskTitle
+#: ../data-browser/src/components/OverlayContainer.tsx
+msgid "New task \"{0}\""
+msgstr "Nouvelle tâche « {0} »"

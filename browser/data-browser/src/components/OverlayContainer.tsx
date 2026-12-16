@@ -6,6 +6,7 @@ import { displayShortcut, shortcuts } from '../actions/shortcuts';
 import { listShortcutHelp } from '../actions/catalog';
 import { matchActionsForPalette } from '../actions/matchActions';
 import { usePaletteItems } from '../actions/usePaletteItems';
+import { useTaskFromSearch } from '../actions/useTaskFromSearch';
 import type { MenuItemMinimial } from '@tomic/resource-ui/components/Dropdown/index';
 import { resourceActions } from '../actions/resourceActions';
 import { runAction } from '../actions/runAction';
@@ -57,7 +58,7 @@ import {
 } from '../helpers/crossDriveSearch';
 
 import { InlineFormattedResourceList } from '@tomic/resource-ui/components/InlineFormattedResourceList';
-import { FaMagnifyingGlass, FaComments } from 'react-icons/fa6';
+import { FaMagnifyingGlass, FaComments, FaListCheck } from 'react-icons/fa6';
 import ResourceCard from '../views/Card/ResourceCard';
 import ResourceRow from '@tomic/resource-ui/views/ResourceRow';
 import { ChatMatchRow } from '../routes/Search/ChatMatchRow';
@@ -83,7 +84,11 @@ import {
 import { withoutUnavailable } from '@tomic/resource-ui/helpers/unavailableResources';
 import { useDocumentText } from '../hooks/useDocumentText';
 import { getSearchResultHint } from '../helpers/searchResultHint';
-import { LAUNCHER_SHOW_EVENT, type LauncherHandlers } from './LauncherBridge';
+import {
+  LAUNCHER_SHOW_EVENT,
+  TASK_FROM_SEARCH,
+  type LauncherHandlers,
+} from './LauncherBridge';
 
 export { closeOverlay, openSearchOverlay, openShortcutsOverlay };
 
@@ -317,7 +322,7 @@ const ActionShortcut = styled.kbd`
   font-family: inherit;
 `;
 
-const AIChatRow = styled.button<{ $selected?: boolean }>`
+const FallbackRow = styled.button<{ $selected?: boolean }>`
   display: flex;
   align-items: center;
   width: 100%;
@@ -338,6 +343,10 @@ const AIChatRow = styled.button<{ $selected?: boolean }>`
 
   span {
     flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   svg {
@@ -378,7 +387,8 @@ type PaletteRow =
   | { kind: 'place'; item: MenuItemMinimial }
   | { kind: 'chat'; subject: string }
   | { kind: 'result'; subject: string }
-  | { kind: 'aiChat' };
+  | { kind: 'aiChat' }
+  | { kind: 'newTask' };
 
 function SearchOverlay({
   launcher,
@@ -574,13 +584,18 @@ function SearchOverlay({
   const resultOffset = commandCount + chatCount;
   const total =
     results.filter(subject => !chatSubjects.has(subject)).length + chatCount;
-  const showAIChatRow = !!privateDrive && query && results.length === 0;
+  const createTask = useTaskFromSearch();
+  const taskTitle = query.trim();
+  const showAIChatRow = !!privateDrive && !!taskTitle && results.length === 0;
+  const showTaskRow =
+    !!createTask && !!taskTitle && commandCount === 0 && total === 0;
   const rows: PaletteRow[] = [
     ...actionHits.map(action => ({ kind: 'action' as const, action })),
     ...placeHits.map(item => ({ kind: 'place' as const, item })),
     ...chatMatches.map(({ subject }) => ({ kind: 'chat' as const, subject })),
     ...listed.map(subject => ({ kind: 'result' as const, subject })),
     ...(showAIChatRow ? [{ kind: 'aiChat' as const }] : []),
+    ...(showTaskRow ? [{ kind: 'newTask' as const }] : []),
   ];
   const totalItemCount = rows.length;
 
@@ -633,6 +648,17 @@ function SearchOverlay({
 
     if (row.kind === 'result' || row.kind === 'chat') {
       navigate(constructOpenURL(row.subject));
+
+      return;
+    }
+
+    if (row.kind === 'newTask') {
+      if (launcher) {
+        launcher.run(TASK_FROM_SEARCH + taskTitle);
+      } else {
+        close();
+        await createTask?.(taskTitle);
+      }
 
       return;
     }
@@ -854,14 +880,27 @@ function SearchOverlay({
                     );
                   })}
                   {showAIChatRow && (
-                    <AIChatRow
+                    <FallbackRow
+                      data-search-fallback
                       data-index={resultOffset + listed.length}
                       $selected={selectedIndex === resultOffset + listed.length}
                       onClick={() => void activateRow({ kind: 'aiChat' })}
                     >
                       <FaComments size={16} />
                       <span>Start AI Chat with "{query}"</span>
-                    </AIChatRow>
+                    </FallbackRow>
+                  )}
+                  {showTaskRow && (
+                    <FallbackRow
+                      data-search-fallback
+                      data-testid='palette-new-task-from-query'
+                      data-index={rows.length - 1}
+                      $selected={selectedIndex === rows.length - 1}
+                      onClick={() => void activateRow({ kind: 'newTask' })}
+                    >
+                      <FaListCheck size={16} />
+                      <span>New task "{taskTitle}"</span>
+                    </FallbackRow>
                   )}
                 </Column>
               </ResultsArea>

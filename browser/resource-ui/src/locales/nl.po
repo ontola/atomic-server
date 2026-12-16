@@ -14147,11 +14147,11 @@ msgid "Cloud Vault did not answer in time."
 msgstr "Cloud Vault antwoordde niet op tijd."
 
 #: ../data-browser/src/actions/appMenuItems.tsx
-#: ../data-browser/src/actions/appMenuItems.tsx
+#: ../data-browser/src/hooks/useNewTask.ts
 msgid "New task"
 msgstr "Nieuwe taak"
 
-#: ../data-browser/src/actions/appMenuItems.tsx
+#: ../data-browser/src/hooks/useNewTask.ts
 msgid "Could not add the task"
 msgstr "Kon de taak niet toevoegen"
 
@@ -14916,3 +14916,8 @@ msgstr "Je agent"
 #: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
 msgid "<0/> Listening for a request from {0}…"
 msgstr "<0/> Wachten op een verzoek van {0}…"
+
+#. 0: taskTitle
+#: ../data-browser/src/components/OverlayContainer.tsx
+msgid "New task \"{0}\""
+msgstr "Nieuwe taak \"{0}\""
