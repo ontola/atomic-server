@@ -82,6 +82,90 @@ async function addTask(page: Page, name: string) {
 test.describe('My tasks', () => {
   test.beforeEach(before);
 
+
+  test('task activity preserves authorship scope and filters unreadable resources', async ({ page, browser }) => {
+    const drive = await getCurrentSubject(page);
+    const subjects = await page.evaluate(async drive => {
+      const ids: string[] = [];
+      for (const name of ['First task target', 'Second task target', 'Unrelated target']) {
+        const resource = await window.store.newResource({
+          parent: drive,
+          isA: 'https://atomicdata.dev/classes/Folder',
+          propVals: { 'https://atomicdata.dev/properties/name': name },
+        });
+        await resource.save();
+        ids.push(resource.subject);
+      }
+      return ids;
+    }, drive);
+    await waitForSynced(page);
+    await openMyTasks(page);
+    await addTask(page, 'Track edits');
+    await page.getByRole('button', { name: 'Work on this task', exact: true }).click();
+    const context = page.getByRole('complementary', { name: 'Task work context' });
+    await expect(context.getByText('Track edits')).toBeVisible();
+
+    async function rename(id: string) {
+      await page.evaluate(async subject => {
+        const resource = await window.store.getResource(subject);
+        await resource.set('https://atomicdata.dev/properties/name', 'Updated target');
+        await resource.save();
+      }, id);
+      await waitForSynced(page);
+    }
+    await rename(subjects[0]);
+    const task = await page.evaluate(async subject => {
+      const currentTask = window.store.getWorkingTask();
+      if (!currentTask) throw new Error('Task context missing');
+      const resource = await window.store.getResource(subject);
+      await resource.set('https://atomicdata.dev/properties/name', 'Updated before switch');
+      // Stop before this save begins its outbox round trip.
+      window.store.stopTaskWork();
+      await resource.save();
+      return currentTask;
+    }, subjects[1]);
+    await waitForSynced(page);
+    await expect(context).toHaveCount(0);
+    await rename(subjects[2]);
+
+    await reloadReconnected(page);
+    await page.getByRole('button', { name: 'Task activity', exact: true }).click();
+    const timeline = page.getByRole('region', { name: 'Task activity' });
+    await expect(timeline.getByText(subjects[0], { exact: true })).toBeVisible();
+    await expect(timeline.getByText(subjects[1], { exact: true })).toBeVisible();
+    await expect(timeline.getByText(subjects[2], { exact: true })).toHaveCount(0);
+
+    const otherContext = await browser.newContext();
+    try {
+      const other = await otherContext.newPage();
+      await before({ page: other });
+      expect(await other.evaluate(async subject => {
+        try {
+          await window.store.getTaskActivity(subject);
+          return false;
+        } catch {
+          return true;
+        }
+      }, task)).toBe(true);
+      const reader = await other.evaluate(() => window.store.getAgent()?.subject);
+      expect(reader).toBeTruthy();
+      await page.evaluate(async ({ task, reader }) => {
+        const resource = await window.store.getResource(task);
+        await resource.set('https://atomicdata.dev/properties/read', [reader], false);
+        await resource.save();
+      }, { task, reader: reader! });
+      await waitForSynced(page);
+      // The authorized task itself is readable now; neither edited resource
+      // is visible to the second actor, so there are no rows or counts.
+      await expect.poll(() => other.evaluate(
+        subject => window.store.getTaskActivity(subject),
+        task,
+      )).toEqual([]);
+    } finally {
+      await otherContext.close();
+    }
+  });
+
   for (const source of ['cmd+k', 'desktop launcher']) {
     test(`${source} focuses and selects the new task title once`, async ({
       page,
