@@ -1,10 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  LuAlarmClock,
-  LuAlarmClockOff,
-  LuCalendarDays,
-  LuCalendarPlus,
-} from 'react-icons/lu';
+import { LuCalendarDays, LuCalendarPlus } from 'react-icons/lu';
 import { styled } from 'styled-components';
 import type { DropdownTriggerProps } from '@tomic/ui/components/Dropdown/DropdownTrigger';
 import { calendarDateToLocalDate } from '@tomic/ui/helpers/dates/calendarDate';
@@ -12,18 +7,42 @@ import { DropdownMenu, type DropdownItem } from '../Dropdown';
 import { formatDueDate, localDateKey } from '../../helpers/tasks/myTasks';
 
 type Props = {
-  kind: 'due' | 'snooze';
   title: string;
   today: string;
   value?: string;
   onChange: (date?: string) => void;
 };
 
-function dayAfter(today: Date, days: number) {
-  const date = new Date(today);
+function dayAfter(base: Date, days: number) {
+  const date = new Date(base);
   date.setDate(date.getDate() + days);
 
   return localDateKey(date);
+}
+
+function dateChoices(today: string, due?: string) {
+  const now = calendarDateToLocalDate(today)!;
+
+  if (due) {
+    // An overdue task should always move into the future. A later deadline
+    // keeps its lead time. Add calendar days so a clock change costs no day.
+    const base = (due > today && calendarDateToLocalDate(due)) || now;
+
+    return [
+      { id: 'snooze-day', label: 'Snooze 1 day', date: dayAfter(base, 1) },
+      { id: 'snooze-week', label: 'Snooze 1 week', date: dayAfter(base, 7) },
+    ];
+  }
+
+  return [
+    { id: 'today', label: 'Today', date: today },
+    { id: 'tomorrow', label: 'Tomorrow', date: dayAfter(now, 1) },
+    {
+      id: 'next-week',
+      label: 'Next week',
+      date: dayAfter(now, 8 - (now.getDay() || 7)),
+    },
+  ];
 }
 
 function dateTrigger(label: string, icon: React.ReactNode, overdue: boolean) {
@@ -53,31 +72,25 @@ function dateTrigger(label: string, icon: React.ReactNode, overdue: boolean) {
   return Trigger;
 }
 
-/** Deadlines are shared. Snoozes only affect the current person's Open list. */
-export function TaskSchedule({ kind, title, today, value, onChange }: Props) {
+/** Every option changes the same shared task deadline. */
+export function TaskSchedule({ title, today, value, onChange }: Props) {
   const [picking, setPicking] = useState(false);
   const input = useRef<HTMLInputElement>(null);
-  const snooze = kind === 'snooze';
-  const now = calendarDateToLocalDate(today)!;
-  const tomorrow = dayAfter(now, 1);
-  const monday = dayAfter(now, 8 - (now.getDay() || 7));
-  const label = snooze ? `Snooze ${title}` : `Set due date for ${title}`;
+  const triggerLabel = `Set due date for ${title}`;
   const Trigger = useMemo(
     () =>
       dateTrigger(
-        label,
-        snooze ? (
-          <LuAlarmClock aria-hidden />
-        ) : value ? (
+        triggerLabel,
+        value ? (
           <>
             <LuCalendarDays aria-hidden /> Due {formatDueDate(value)}
           </>
         ) : (
           <LuCalendarPlus aria-hidden />
         ),
-        !snooze && !!value && value < today,
+        !!value && value < today,
       ),
-    [label, snooze, value, today],
+    [triggerLabel, value, today],
   );
 
   useEffect(() => {
@@ -91,26 +104,12 @@ export function TaskSchedule({ kind, title, today, value, onChange }: Props) {
     }
   }, [picking]);
 
-  if (snooze && value) {
-    return (
-      <TaskAction
-        type='button'
-        title='Unsnooze'
-        aria-label={`Unsnooze ${title}`}
-        onClick={() => onChange(undefined)}
-      >
-        <LuAlarmClockOff aria-hidden /> Until {formatDueDate(value)}
-      </TaskAction>
-    );
-  }
-
   if (picking) {
     return (
       <DateInput
         ref={input}
         type='date'
-        aria-label={snooze ? 'Snooze until' : 'Due date'}
-        min={snooze ? tomorrow : undefined}
+        aria-label='Due date'
         defaultValue={value}
         onBlur={() => setPicking(false)}
         onKeyDown={event => {
@@ -130,17 +129,18 @@ export function TaskSchedule({ kind, title, today, value, onChange }: Props) {
 
   const items: DropdownItem[] = [
     {
-      id: 'tomorrow',
-      label: 'Tomorrow',
-      suffix: formatDueDate(tomorrow),
-      onClick: () => onChange(tomorrow),
+      id: 'due-heading',
+      header: true,
+      disabled: true,
+      label: 'Shared due date',
+      onClick: () => undefined,
     },
-    {
-      id: 'next-week',
-      label: 'Next week',
-      suffix: formatDueDate(monday),
-      onClick: () => onChange(monday),
-    },
+    ...dateChoices(today, value).map(({ id, label, date }) => ({
+      id,
+      label,
+      suffix: formatDueDate(date),
+      onClick: () => onChange(date),
+    })),
     {
       id: 'choose',
       label: 'Choose date',
@@ -149,19 +149,12 @@ export function TaskSchedule({ kind, title, today, value, onChange }: Props) {
     },
   ];
 
-  if (!snooze) {
-    items.unshift({
-      id: 'today',
-      label: 'Today',
-      suffix: formatDueDate(today),
-      onClick: () => onChange(today),
+  if (value) {
+    items.push({
+      id: 'clear',
+      label: 'Remove due date',
+      onClick: () => onChange(undefined),
     });
-    if (value)
-      items.push({
-        id: 'clear',
-        label: 'Remove due date',
-        onClick: () => onChange(undefined),
-      });
   }
 
   return <DropdownMenu Trigger={Trigger} items={items} searchable={false} />;

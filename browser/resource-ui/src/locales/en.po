@@ -14993,10 +14993,6 @@ msgid "In this drive"
 msgstr "In this drive"
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "Snoozed"
-msgstr "Snoozed"
-
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 msgid "<0/> All <1/>"
 msgstr "<0/> All <1/>"
 
@@ -15013,37 +15009,10 @@ msgstr "No matching tasks"
 msgid "No tasks"
 msgstr "No tasks"
 
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "View snoozed tasks"
-msgstr "View snoozed tasks"
-
-#. 0: title
-#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
-msgid "Snooze {0}"
-msgstr "Snooze {0}"
-
 #. 0: title
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "Set due date for {0}"
 msgstr "Set due date for {0}"
-
-#. 0: formatDueDate(value)
-#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
-msgid "<0/> Until {0}"
-msgstr "<0/> Until {0}"
-
-#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
-msgid "Unsnooze"
-msgstr "Unsnooze"
-
-#. 0: title
-#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
-msgid "Unsnooze {0}"
-msgstr "Unsnooze {0}"
-
-#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
-msgid "Snooze until"
-msgstr "Snooze until"
 
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "Tomorrow"
@@ -15066,3 +15035,15 @@ msgstr "Done {0}"
 #: ../table-page/src/TablePage/Issues/IssueRow.tsx
 msgid "Close {0}"
 msgstr "Close {0}"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Snooze 1 day"
+msgstr "Snooze 1 day"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Snooze 1 week"
+msgstr "Snooze 1 week"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Shared due date"
+msgstr "Shared due date"

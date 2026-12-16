@@ -3736,16 +3736,18 @@ Rust and TypeScript protocol tests cover the 100-entry SYNC_PUSH boundary and in
 
 My tasks. `my-tasks.spec.ts` exercises the left checkbox with a mouse and
 keyboard, search across statuses, switching back to the original filter,
-opening the project, setting and removing a deadline and restoring a snoozed
-task from All. It also checks focus after one click on an empty task body,
+opening the project, setting and removing a deadline and moving the shared
+due date forward twice. A snoozed task stays visible in Open after a reload.
+It also checks focus after one click on an empty task body,
 types with the keyboard and verifies the saved text after a reload. Filling
 the editor through a locator would give it focus and mask a regression.
 The checkbox tests verify hover feedback, a checked state during the exit
 animation and the reduced motion path. `IssueRow.test.tsx` covers repeated
 clicks during completion, read-only rows and ordinary issues.
 `useTaskSearch.test.ts` covers assigned messages and checklist lines, project
-names and skipping source reads for empty queries. `useTaskSnoozes.test.ts`
-checks account isolation, persistence and expiry at local midnight.
+names and skipping source reads for empty queries. `TaskSchedule.test.tsx`
+covers future and overdue dates, calendar boundaries and daylight saving.
+`useToday.test.ts` checks local midnight and returning after sleep.
 
 Reassign suggestions. `recentPeople.test.ts` checks the five-person limit,
 per-account and per-drive history, one-to-one conversations, former members,

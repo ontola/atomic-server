@@ -14990,10 +14990,6 @@ msgid "In this drive"
 msgstr "In diesem Laufwerk"
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "Snoozed"
-msgstr "Zurückgestellt"
-
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 msgid "<0/> All <1/>"
 msgstr "<0/> Alle <1/>"
 
@@ -15010,37 +15006,10 @@ msgstr "Keine passenden Aufgaben"
 msgid "No tasks"
 msgstr "Keine Aufgaben"
 
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "View snoozed tasks"
-msgstr "Zurückgestellte Aufgaben anzeigen"
-
-#. 0: title
-#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
-msgid "Snooze {0}"
-msgstr "{0} zurückstellen"
-
 #. 0: title
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "Set due date for {0}"
 msgstr "Fälligkeitsdatum für {0} festlegen"
-
-#. 0: formatDueDate(value)
-#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
-msgid "<0/> Until {0}"
-msgstr "<0/> Bis {0}"
-
-#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
-msgid "Unsnooze"
-msgstr "Wieder anzeigen"
-
-#. 0: title
-#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
-msgid "Unsnooze {0}"
-msgstr "{0} wieder anzeigen"
-
-#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
-msgid "Snooze until"
-msgstr "Zurückstellen bis"
 
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "Tomorrow"
@@ -15063,3 +15032,15 @@ msgstr "{0} erledigen"
 #: ../table-page/src/TablePage/Issues/IssueRow.tsx
 msgid "Close {0}"
 msgstr "{0} schließen"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Snooze 1 day"
+msgstr "Um 1 Tag verschieben"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Snooze 1 week"
+msgstr "Um 1 Woche verschieben"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Shared due date"
+msgstr "Gemeinsames Fälligkeitsdatum"

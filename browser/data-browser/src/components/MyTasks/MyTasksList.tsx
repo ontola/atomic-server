@@ -13,7 +13,6 @@ import {
 import { calendarDateToLocalDate } from '@tomic/ui/helpers/dates/calendarDate';
 import { LuUserRoundPen } from 'react-icons/lu';
 import { AtomicLink } from '@tomic/resource-ui/components/AtomicLink';
-import { canonicalizeScheme } from '@tomic/lib';
 import { styled } from 'styled-components';
 import {
   commits,
@@ -58,7 +57,7 @@ import { useDocItem } from '../../hooks/useDocItem';
 import { ResourceLinkNavigationContext } from '../ResourceLinkNavigationContext';
 import { DueDateChip } from '../DueDateChip';
 import { TaskAction, TaskSchedule } from './TaskSchedule';
-import { useTaskSnoozes } from '../../hooks/useTaskSnoozes';
+import { useToday } from '../../hooks/useToday';
 import { useTaskSearch } from './useTaskSearch';
 import { openReassignDialog } from '../Assign/assignDialogState';
 
@@ -74,12 +73,10 @@ const model = selectStatusModel(taskSchema.properties.status, [
   { subject: Done, title: 'Done', closed: true },
 ]);
 
-function groupTitle(group: DueGroup | 'done' | 'snoozed'): string {
+function groupTitle(group: DueGroup | 'done'): string {
   switch (group) {
     case 'done':
       return 'Completed tasks';
-    case 'snoozed':
-      return 'Snoozed';
     case 'overdue':
       return 'Overdue';
     case 'today':
@@ -113,7 +110,7 @@ export function MyTasksList({
   const store = useStore();
   const { drive } = useSettings();
   const all = filters.scope === 'all';
-  const { snoozes, setSnooze, today } = useTaskSnoozes(me);
+  const today = useToday();
   const [query, setQuery] = useState('');
   const [searchStatus, setSearchStatus] =
     useState<TaskFilters['status']>('all');
@@ -124,7 +121,7 @@ export function MyTasksList({
   // Hold only the clicked rows in their original groups while the check draws.
   // Saving starts immediately, even if the user navigates away mid-animation.
   const [completing, setCompleting] = useState(
-    () => new Map<string, TaskLike & { until?: string }>(),
+    () => new Map<string, TaskLike>(),
   );
 
   const changeStatus = (next: TaskFilters['status']) => {
@@ -148,7 +145,6 @@ export function MyTasksList({
     );
   const tasks = useTaskSearch(assigned, query).map(r => ({
     subject: r.subject,
-    until: snoozes.get(canonicalizeScheme(r.subject)),
     due: r.get(taskSchema.properties.dueDate),
     status: r.get(taskSchema.properties.status),
     completedAt: r.get(taskSchema.properties.completedAt),
@@ -159,16 +155,9 @@ export function MyTasksList({
       ? tasks.map(task => completing.get(task.subject) ?? task)
       : tasks;
   const { open, done } = groupTasks(visible, calendarDateToLocalDate(today)!);
-  const snoozed = open
-    .flatMap(group => group.tasks)
-    .filter(task => task.until)
-    .sort((a, b) => a.until!.localeCompare(b.until!));
-  const openCount = tasks.length - done.length - snoozed.length;
+  const openCount = tasks.length - done.length;
   const groups = [
-    ...(!showDone
-      ? open.map(g => ({ ...g, tasks: g.tasks.filter(task => !task.until) }))
-      : []),
-    ...(showAll ? [{ group: 'snoozed' as const, tasks: snoozed }] : []),
+    ...(!showDone ? open : []),
     ...(showDone || showAll ? [{ group: 'done' as const, tasks: done }] : []),
   ].filter(g => g.tasks.length);
   const empty = groups.length === 0;
@@ -199,8 +188,6 @@ export function MyTasksList({
 
     try {
       await setDone(store.getResourceLoading(subject), toClosed);
-      if (snoozes.has(canonicalizeScheme(subject)))
-        setSnooze(subject, undefined);
     } catch (error) {
       finish();
       store.notifyError(error as Error);
@@ -308,10 +295,6 @@ export function MyTasksList({
             <Button subtle onClick={() => setQuery('')}>
               Clear search
             </Button>
-          ) : !showAll && !showDone && snoozed.length ? (
-            <Button subtle onClick={() => changeStatus('all')}>
-              View snoozed tasks
-            </Button>
           ) : showDone ? (
             <p>Tasks appear here when you mark them done.</p>
           ) : done.length ? (
@@ -342,9 +325,7 @@ export function MyTasksList({
                   subject={task.subject}
                   done={group === 'done'}
                   completing={group !== 'done' && completing.has(task.subject)}
-                  until={task.until}
                   today={today}
-                  setSnooze={setSnooze}
                   showDrive={all}
                   onToggleClosed={toggle}
                 />
@@ -426,9 +407,7 @@ function MyTaskRow({
   subject,
   done,
   completing,
-  until,
   today,
-  setSnooze,
   showDrive,
   onToggleClosed,
 }: {
@@ -436,9 +415,7 @@ function MyTaskRow({
   subject: string;
   done: boolean;
   completing: boolean;
-  until?: string;
   today: string;
-  setSnooze: (subject: string, date?: string) => void;
   showDrive: boolean;
   onToggleClosed: (subject: string, closed: boolean) => Promise<void>;
 }): React.JSX.Element {
@@ -547,7 +524,6 @@ function MyTaskRow({
         <>
           {!done && canWrite && (
             <TaskSchedule
-              kind='due'
               today={today}
               title={label}
               value={due}
@@ -556,15 +532,6 @@ function MyTaskRow({
                   store.notifyError(error as Error),
                 )
               }
-            />
-          )}
-          {!done && (
-            <TaskSchedule
-              kind='snooze'
-              today={today}
-              title={label}
-              value={until}
-              onChange={date => setSnooze(subject, date)}
             />
           )}
           {canWrite && (

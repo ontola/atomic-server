@@ -14982,10 +14982,6 @@ msgid "In this drive"
 msgstr "Di drive ini"
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "Snoozed"
-msgstr "Ditunda"
-
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 msgid "<0/> All <1/>"
 msgstr "<0/> Semua <1/>"
 
@@ -15002,37 +14998,10 @@ msgstr "Tidak ada tugas yang cocok"
 msgid "No tasks"
 msgstr "Tidak ada tugas"
 
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "View snoozed tasks"
-msgstr "Lihat tugas yang ditunda"
-
-#. 0: title
-#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
-msgid "Snooze {0}"
-msgstr "Tunda {0}"
-
 #. 0: title
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "Set due date for {0}"
 msgstr "Tetapkan tenggat untuk {0}"
-
-#. 0: formatDueDate(value)
-#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
-msgid "<0/> Until {0}"
-msgstr "<0/> Hingga {0}"
-
-#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
-msgid "Unsnooze"
-msgstr "Tampilkan kembali"
-
-#. 0: title
-#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
-msgid "Unsnooze {0}"
-msgstr "Tampilkan kembali {0}"
-
-#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
-msgid "Snooze until"
-msgstr "Tunda hingga"
 
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "Tomorrow"
@@ -15055,3 +15024,15 @@ msgstr "Tandai {0} selesai"
 #: ../table-page/src/TablePage/Issues/IssueRow.tsx
 msgid "Close {0}"
 msgstr "Tutup {0}"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Snooze 1 day"
+msgstr "Tunda 1 hari"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Snooze 1 week"
+msgstr "Tunda 1 minggu"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Shared due date"
+msgstr "Tenggat bersama"

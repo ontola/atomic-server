@@ -260,7 +260,7 @@ test.describe('My tasks', () => {
     await expect(page.locator(`main[about="${subject}"]`)).toBeVisible();
   });
 
-  test('a snoozed task keeps its due date and can be restored from All', async ({
+  test('snoozing moves the due date and keeps the task in Open', async ({
     page,
   }) => {
     await openMyTasks(page);
@@ -268,39 +268,62 @@ test.describe('My tasks', () => {
     const title = 'Approve the catering quote';
     await addTask(page, title);
     const row = main.getByTestId('issue-row').filter({ hasText: title });
-    const due = row.getByRole('button', { name: `Set due date for ${title}` });
-    const today = await browserDay(page, 0);
-    await due.click();
-    await page.getByRole('menuitem', { name: 'Today' }).click();
-    await expect(main.getByTestId('my-tasks-today')).toContainText(title);
-    await expect(row).toContainText(`Due ${today.short}`);
-
-    await row.getByRole('button', { name: `Snooze ${title}` }).click();
-    await page.getByRole('menuitem', { name: 'Tomorrow' }).click();
-    await expect(row).toHaveCount(0);
-    await reloadReconnected(page);
-    await expect(main.getByText('No open tasks')).toBeVisible();
-    const status = main.getByRole('group', { name: 'Task status' });
-    await status.getByRole('button', { name: /^All\b/ }).click();
-    const restore = row.getByRole('button', { name: `Unsnooze ${title}` });
+    const calendar = row.getByRole('button', {
+      name: `Set due date for ${title}`,
+    });
+    const menuItem = (name: string) => page.getByRole('menuitem', { name });
+    const today = await browserDay(page);
     const tomorrow = await browserDay(page, 1);
-    await expect(restore).toContainText(`Until ${tomorrow.short}`);
-    await restore.click();
-    await status.getByRole('button', { name: /^Open\b/ }).click();
-    await expect(main.getByTestId('my-tasks-today')).toContainText(title);
-    await expect(row).toContainText(`Due ${today.short}`);
-    await due.click();
-    await page.getByRole('menuitem', { name: 'Remove due date' }).click();
-    await expect(main.getByTestId('my-tasks-noDate')).toContainText(title);
-    await expect(row).not.toContainText(`Due ${today.short}`);
+    const next = await browserDay(page, 8);
+    // The label changes before the row moves to its new group. Let it move
+    // before reopening the calendar, or the open menu leaves with the old row.
+    const tomorrowGroup = main.getByTestId(
+      tomorrow.todayWeekday === 0 ? 'my-tasks-later' : 'my-tasks-thisWeek',
+    );
 
-    // Choosing an arbitrary date uses the browser calendar.
-    const later = await browserDay(page, 14);
-    await due.click();
-    await page.getByRole('menuitem', { name: 'Choose date' }).click();
-    await row.getByLabel('Due date', { exact: true }).fill(later.iso);
+    await expect(
+      row.getByRole('button', { name: /^(Un)?snooze /i }),
+    ).toHaveCount(0);
+    await calendar.click();
+    await expect(menuItem('Tomorrow')).toContainText(tomorrow.short);
+    await expect(menuItem('Next week')).toBeVisible();
+    await expect(menuItem('Choose date')).toBeVisible();
+    await menuItem('Today').click();
+    await expect(main.getByTestId('my-tasks-today')).toContainText(title);
+    await expect(calendar).toContainText(`Due ${today.short}`);
+
+    await calendar.click();
+    await expect(menuItem('Snooze 1 day')).toContainText(tomorrow.short);
+    await menuItem('Snooze 1 day').click();
+    await expect(tomorrowGroup).toContainText(title);
+    await expect(calendar).toContainText(`Due ${tomorrow.short}`);
+    // The second snooze starts at the new deadline, one day from now.
+    await calendar.click();
+    await expect(menuItem('Snooze 1 week')).toContainText(next.short);
+    await menuItem('Snooze 1 week').click();
+    await expect(calendar).toContainText(`Due ${next.short}`);
+    await reloadReconnected(page);
+    await expect(
+      main.getByRole('button', { name: /^Open\b/, pressed: true }),
+    ).toBeVisible();
     await expect(main.getByTestId('my-tasks-later')).toContainText(title);
-    await expect(row).toContainText(`Due ${later.short}`);
+    await expect(calendar).toContainText(`Due ${next.short}`);
+
+    // Moving an overdue task a day forward should make it due tomorrow.
+    const past = await browserDay(page, -3);
+    await calendar.click();
+    await menuItem('Choose date').click();
+    await row.getByLabel('Due date', { exact: true }).fill(past.iso);
+    await expect(main.getByTestId('my-tasks-overdue')).toContainText(title);
+    await expect(calendar).toContainText(`Due ${past.short}`);
+    await calendar.click();
+    await menuItem('Snooze 1 day').click();
+    await expect(tomorrowGroup).toContainText(title);
+    await expect(calendar).toContainText(`Due ${tomorrow.short}`);
+    await calendar.click();
+    await menuItem('Remove due date').click();
+    await expect(main.getByTestId('my-tasks-noDate')).toContainText(title);
+    await expect(calendar).not.toContainText('Due ');
   });
 
   test(

@@ -14993,10 +14993,6 @@ msgid "In this drive"
 msgstr "In deze schijf"
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "Snoozed"
-msgstr "Uitgesteld"
-
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 msgid "<0/> All <1/>"
 msgstr "<0/> Alle <1/>"
 
@@ -15013,37 +15009,10 @@ msgstr "Geen taken gevonden"
 msgid "No tasks"
 msgstr "Geen taken"
 
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "View snoozed tasks"
-msgstr "Uitgestelde taken bekijken"
-
-#. 0: title
-#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
-msgid "Snooze {0}"
-msgstr "{0} uitstellen"
-
 #. 0: title
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "Set due date for {0}"
 msgstr "Deadline instellen voor {0}"
-
-#. 0: formatDueDate(value)
-#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
-msgid "<0/> Until {0}"
-msgstr "<0/> Tot {0}"
-
-#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
-msgid "Unsnooze"
-msgstr "Weer tonen"
-
-#. 0: title
-#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
-msgid "Unsnooze {0}"
-msgstr "{0} weer tonen"
-
-#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
-msgid "Snooze until"
-msgstr "Uitstellen tot"
 
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "Tomorrow"
@@ -15066,3 +15035,15 @@ msgstr "{0} afvinken"
 #: ../table-page/src/TablePage/Issues/IssueRow.tsx
 msgid "Close {0}"
 msgstr "{0} sluiten"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Snooze 1 day"
+msgstr "1 dag uitstellen"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Snooze 1 week"
+msgstr "1 week uitstellen"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Shared due date"
+msgstr "Gedeelde deadline"
