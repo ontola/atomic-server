@@ -4,8 +4,56 @@ import { describe, it, vi, afterEach } from 'vitest';
 import { Resource, Store, core, Core, Datatype } from './index.js';
 import { bootstrapCoreVocab } from './test-vocab.js';
 import { testStore } from './test-store.js';
+import { isTransportError } from './error.js';
 
 describe('Store', () => {
+  it('settles a background reader at its deadline without poisoning a late result', async ({
+    expect,
+  }) => {
+    const store = new Store({ serverUrl: 'https://example.com' });
+    store.setServerConnected(true);
+    const subject = 'atomic:background-read';
+    const reply = Promise.withResolvers<Resource>();
+    const fetch = vi.fn(() => reply.promise);
+    vi.spyOn(store, 'getWebSocketForSubject').mockReturnValue({
+      readyState: WebSocket.OPEN,
+      fetch,
+      subscribe: vi.fn(),
+      unsubscribeAgentProfile: vi.fn(),
+      subscribeAgentProfile: vi.fn(),
+    } as never);
+    const unsubscribe = vi.spyOn(store, 'unsubscribe');
+    vi.useFakeTimers();
+
+    try {
+      // The second caller starts its timer before the GET leaves the store.
+      const current = store.getResourceLoading(subject);
+      const waiting = store.getResource(subject);
+      const [result] = await Promise.all([
+        waiting,
+        vi.advanceTimersByTimeAsync(10_000),
+      ]);
+      expect(result.subject).toBe(subject);
+      expect(result.loading).toBe(false);
+      expect(isTransportError(result.error)).toBe(true);
+      expect(result.error?.message).not.toContain(subject);
+      expect(unsubscribe).toHaveBeenCalledWith(subject, expect.any(Function));
+      expect(current.loading).toBe(true);
+      expect(current.error).toBeUndefined();
+
+      const following = store.getResource(subject);
+      current.loading = false;
+      store.notifyResourceUpdated(current);
+      reply.resolve(current);
+      expect(await following).toBe(current);
+      expect(await store.getResource(subject)).toBe(current);
+      expect(current.isReady()).toBe(true);
+      expect(fetch).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('settles concurrent readers when a WebSocket GET fails', async ({
     expect,
   }) => {

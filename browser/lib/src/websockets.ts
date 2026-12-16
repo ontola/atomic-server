@@ -1024,7 +1024,11 @@ export class WSClient {
       {},
       id => encodeGet(id, this.wireSubject(subject)),
       perfSpan('ws.GET', { subject: subject.slice(0, 200) }),
-      () => new Error(`GET "${subject}" timed out after ${REQUEST_TIMEOUT}ms.`),
+      () =>
+        new AtomicError(
+          'Timed out waiting for the resource to load.',
+          ErrorType.Transport,
+        ),
     );
   }
 
@@ -1062,8 +1066,9 @@ export class WSClient {
         ),
       perfSpan('ws.GET_MANY', { count: subjects.length }),
       () =>
-        new Error(
-          `GET_MANY of ${subjects.length} subjects timed out after ${REQUEST_TIMEOUT}ms.`,
+        new AtomicError(
+          'Timed out waiting for the resources to load.',
+          ErrorType.Transport,
         ),
     );
   }
