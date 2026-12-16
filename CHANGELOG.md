@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Plugin packages can be view-only: `plugin.json` with the `custom-view` permission plus `ui.js`, without `plugin.wasm`. Such a plugin runs nothing on the server; its Installation gets its own agent and its view is served from the package.
 - Search and the desktop launcher can create a meeting, document, table, folder or chat room in the current drive. Type `new meeting`, `nieuw document` or `nieuwe vergadering` and press Enter. The macOS launcher has rounded corners, opens directly in the search field and shows recently opened items from the current drive again.
 - Hosted MCP through a gateway: `--mcp-public-origin` (`ATOMIC_MCP_PUBLIC_ORIGIN`) names an origin that proxies this server's `/mcp`, `/oauth/*` and `/.well-known/oauth-*` here, so a hosting provider can offer one MCP address for every customer. Requests for that host are answered as that origin (issuer, resource, `iss`, the `server` the consent page signs for), the server's own `/mcp` keeps working, and `/server` advertises the address as `mcpUrl` (new property `https://atomicdata.dev/properties/server/mcpUrl`).
 - A packaged plugin's view can be a table tab: a View whose `view-kind` is an Installation's subject renders the `ui.js` of the Release it pins, through the same frame as drive apps, with the full `store` API and integration-proxy access as the Installation's agent. Its code is shared by every Installation instead of being copied into each drive.

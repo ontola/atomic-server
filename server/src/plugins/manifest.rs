@@ -567,7 +567,7 @@ impl Manifest {
         Ok(Some(manifest))
     }
 
-    fn validate(&self) -> Result<(), String> {
+    pub(crate) fn validate(&self) -> Result<(), String> {
         let mut names = std::collections::HashSet::new();
         for secret in &self.secrets {
             if secret.name.is_empty() || !names.insert(&secret.name) {
@@ -721,6 +721,17 @@ impl Manifest {
             validate_plugin_identifiers("namespace", name).map_err(|e| e.to_string())?;
         }
         Ok(())
+    }
+
+    /// A package that is only a custom view: nothing to run, no hooks, no
+    /// exports. Its Installation gets an identity and its view is served.
+    pub fn is_view_only(&self) -> bool {
+        self.runtime == Runtime::Wasip2v1
+            && self.world == World::Extension
+            && !self.entrypoints.run
+            && self.entrypoints.class_extender.is_none()
+            && self.entrypoints.view.is_some()
+            && self.exports.is_empty()
     }
 
     pub fn has_capability(&self, name: CapabilityName) -> bool {
