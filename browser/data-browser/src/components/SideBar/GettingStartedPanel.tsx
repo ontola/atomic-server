@@ -1,29 +1,27 @@
 import {
   core,
-  useCurrentAgent,
-  useArray,
-  useCanWrite,
   useResource,
   useStore,
   useString,
   type Resource,
 } from '@tomic/react';
-import { useId, type JSX } from 'react';
+import { useId, type JSX, type ReactNode } from 'react';
+import toast from 'react-hot-toast';
 import {
   FaChevronDown,
   FaChevronRight,
   FaCircleCheck,
-  FaRegCircle,
   FaRocket,
+  FaXmark,
 } from 'react-icons/fa6';
-import { ButtonClean } from '@tomic/ui/components/Button';
+import { LuCircleDashed } from 'react-icons/lu';
+import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
 import { styled } from 'styled-components';
 import { useSettings } from '@helpers/AppSettings';
 import { useAISidebar } from '@components/AI/AISidebarContext';
 import { openShareDialog } from '@components/Share/shareDialogState';
 import { constructOpenURL } from '@helpers/navigation';
 import { useNavigateWithTransition } from '@hooks/useNavigateWithTransition';
-import { useIsPrivateDrive } from '@hooks/useIsPrivateDrive';
 import {
   useOnboardingProgress,
   type OnboardingStep,
@@ -45,72 +43,50 @@ import { Dialog, useDialog } from '../Dialog';
 import { NewMessageDialogBody } from '@views/Conversation/NewMessageDialog';
 import { BUILD_APP_PROMPT } from '@components/AI/buildAppPrompt';
 import { UiHint } from '../UiHint';
-import { getAccountServiceUrl } from '@helpers/managed/cloudSync';
 import { SectionTitle } from '@views/Drive/SectionTitle';
 import { DESKTOP_DOWNLOAD_URL } from '@components/Logo';
 import { openExternal } from '@helpers/openExternal';
 import { paths } from '../../routes/paths';
+import { onboardingStepTitle } from './onboardingStepTitle';
 import { useSyncStatus } from './syncStatus';
-
-export type GettingStartedPlacement = 'sidebar' | 'page' | 'tasks';
-
-type PanelProps = {
-  placement?: GettingStartedPlacement;
-  /** The shortcut requests an expanded group, even after a previous collapse. */
-  reveal?: boolean;
-  onCollapse?: () => void;
-};
+import {
+  useShowGettingStarted,
+  type OnboardingProgress,
+} from './useGettingStarted';
 
 /**
- * The sidebar shortcut, My tasks group and drive page share the same steps.
- * Progress is inferred from this drive. No assignments are created.
+ * The sidebar shortcut and the drive page section show one round at a time;
+ * My tasks lists both ({@link GettingStartedTasks}). Progress is inferred from
+ * the drive. No assignments are created.
  */
-export function GettingStartedPanel(props: PanelProps): JSX.Element | null {
-  const { drive } = useSettings();
-  const resource = useResource(drive);
-  const canEdit = useCanWrite(resource);
-  const [agent] = useCurrentAgent();
-  const isPrivate = useIsPrivateDrive(resource.subject);
-  // Whoever made the drive is its first writer; people invited later come after.
-  const [writers] = useArray(resource, core.properties.write);
-  const mine = writers?.[0];
-
-  return canEdit && !isPrivate && agent && mine === agent.subject ? (
-    <Steps drive={resource} {...props} />
-  ) : null;
+export function GettingStartedPanel(props: {
+  placement?: 'sidebar' | 'page';
+}): JSX.Element | null {
+  return useShowGettingStarted() ? <Steps {...props} /> : null;
 }
 
 /** Targets that live in the sidebar, which is a drawer on a narrow screen. */
 const SIDEBAR_TARGETS: UiHintTarget[] = ['new-row'];
 
 function Steps({
-  drive,
   placement = 'sidebar',
-  reveal,
-  onCollapse,
-}: PanelProps & {
-  drive: Resource;
+}: {
+  placement?: 'sidebar' | 'page';
 }): JSX.Element | null {
+  const { drive: subject, setSideBarLocked } = useSettings();
+  const drive = useResource(subject);
   const [name] = useString(drive, core.properties.name);
   const progress = useOnboardingProgress(drive.subject, name);
   // Once the basics are done the panel moves on to the advanced round.
   const advanced = progress.doneCount === progress.steps.length;
   const steps = advanced ? progress.advancedSteps : progress.steps;
   const doneCount = advanced ? progress.advancedDoneCount : progress.doneCount;
-  const { enabledPanels } = usePanelList();
-  const { setSideBarLocked } = useSettings();
 
   if (doneCount === steps.length) return null;
   const panelTitle = advanced ? 'Next steps' : 'Getting started';
-  const count = (
-    <Count>
-      {doneCount} of {steps.length}
-    </Count>
-  );
+  const count = <StepCount done={doneCount} total={steps.length} />;
 
   if (placement === 'sidebar') {
-    if (!enabledPanels.has(Panel.GettingStarted)) return null;
-
     return (
       <SideBarMenuItemLink
         clean
@@ -132,37 +108,90 @@ function Steps({
     );
   }
 
-  const rows = (
+  return (
+    <section aria-label={panelTitle} data-testid='getting-started-page'>
+      <SectionHeading>
+        <SectionTitle>{panelTitle}</SectionTitle>
+        {count}
+      </SectionHeading>
+      <PageSteps>
+        <StepRows
+          drive={drive}
+          steps={steps}
+          markDesktopDownloadOpened={progress.markDesktopDownloadOpened}
+        />
+      </PageSteps>
+    </section>
+  );
+}
+
+/**
+ * The card in My tasks with the given steps, under their round. A round
+ * without any of them is left out, its count is always that of the whole round.
+ */
+export function GettingStartedTasks({
+  progress,
+  steps,
+  ...group
+}: {
+  progress: OnboardingProgress;
+  steps: OnboardingStep[];
+  /** Show the steps, even after a previous collapse. */
+  reveal?: boolean;
+  onCollapse?: () => void;
+}): JSX.Element | null {
+  const drive = useResource(useSettings().drive);
+  const nextId = useId();
+  const basics = progress.steps.filter(s => steps.includes(s));
+  const next = progress.advancedSteps.filter(s => steps.includes(s));
+  const nextCount = (
+    <StepCount
+      done={progress.advancedDoneCount}
+      total={progress.advancedSteps.length}
+    />
+  );
+  const rows = (round: OnboardingStep[]) => (
     <StepRows
       drive={drive}
-      steps={steps}
+      steps={round}
       markDesktopDownloadOpened={progress.markDesktopDownloadOpened}
     />
   );
 
-  if (placement === 'page') {
-    return (
-      <section aria-label={panelTitle} data-testid='getting-started-page'>
-        <SectionHeading>
-          <SectionTitle>{panelTitle}</SectionTitle>
-          {count}
-        </SectionHeading>
-        <PageSteps>{rows}</PageSteps>
-      </section>
-    );
-  }
+  if (!basics.length)
+    return next.length ? (
+      <TaskGroup title='Next steps' count={nextCount} {...group}>
+        {rows(next)}
+      </TaskGroup>
+    ) : null;
 
   return (
     <TaskGroup
-      title={panelTitle}
-      count={count}
-      reveal={reveal}
-      onCollapse={onCollapse}
+      title='Getting started'
+      count={
+        <StepCount done={progress.doneCount} total={progress.steps.length} />
+      }
+      {...group}
     >
-      {rows}
+      {rows(basics)}
+      {next.length > 0 && (
+        <section aria-labelledby={nextId}>
+          <NextHeading>
+            <h2 id={nextId}>Next steps</h2>
+            {nextCount}
+          </NextHeading>
+          {rows(next)}
+        </section>
+      )}
     </TaskGroup>
   );
 }
+
+const StepCount = ({ done, total }: { done: number; total: number }) => (
+  <Count>
+    {done} of {total}
+  </Count>
+);
 
 function TaskGroup({
   title,
@@ -170,10 +199,12 @@ function TaskGroup({
   reveal,
   onCollapse,
   children,
-}: Pick<PanelProps, 'reveal' | 'onCollapse'> & {
+}: {
+  reveal?: boolean;
+  onCollapse?: () => void;
   title: string;
   count: JSX.Element;
-  children: JSX.Element;
+  children: ReactNode;
 }) {
   const id = useId();
   // Keep the existing per-user fold preference when moving out of the sidebar.
@@ -183,23 +214,45 @@ function TaskGroup({
     true,
   );
   const open = reveal || expanded;
+  const { disablePanel } = usePanelList();
 
   return (
     <Group aria-label={title} data-testid='getting-started-tasks'>
-      <GroupToggle
-        type='button'
-        aria-expanded={open}
-        aria-controls={id}
-        onClick={() => {
-          setExpanded(!open);
-          if (open && reveal) onCollapse?.();
-        }}
-      >
-        <FaRocket aria-hidden />
-        <strong>{title}</strong>
-        {count}
-        {open ? <FaChevronDown aria-hidden /> : <FaChevronRight aria-hidden />}
-      </GroupToggle>
+      <GroupHeader>
+        <GroupToggle
+          as='button'
+          type='button'
+          aria-expanded={open}
+          aria-controls={id}
+          onClick={() => {
+            setExpanded(!open);
+            if (open && reveal) onCollapse?.();
+          }}
+        >
+          <IconSlot aria-hidden>
+            <FaRocket />
+          </IconSlot>
+          <SideBarMenuRowLabel as='strong'>{title}</SideBarMenuRowLabel>
+          {count}
+          {open ? (
+            <FaChevronDown aria-hidden />
+          ) : (
+            <FaChevronRight aria-hidden />
+          )}
+        </GroupToggle>
+        <HideButton
+          type='button'
+          title='Hide getting started'
+          onClick={() => {
+            disablePanel(Panel.GettingStarted);
+            toast(
+              'Getting started is hidden. You can turn it back on in Settings.',
+            );
+          }}
+        >
+          <FaXmark aria-hidden />
+        </HideButton>
+      </GroupHeader>
       <div id={id} hidden={!open}>
         {open && children}
       </div>
@@ -207,6 +260,10 @@ function TaskGroup({
   );
 }
 
+/**
+ * A step ticks itself, so an open one has a dashed circle: a plain one is the
+ * checkbox of a real task.
+ */
 function StepRows({
   drive,
   steps,
@@ -239,7 +296,6 @@ function StepRows({
   const copy: Record<
     OnboardingStep['id'],
     {
-      title: string;
       hint: string;
       /** The callout text on the target. */
       pointer: string;
@@ -249,7 +305,6 @@ function StepRows({
     }
   > = {
     name: {
-      title: 'Name your drive',
       hint: 'Give your drive a name: a team, company, class or household',
       pointer: 'Click to name your drive',
       target: 'drive-title',
@@ -266,7 +321,6 @@ function StepRows({
       },
     },
     create: {
-      title: 'Make something',
       hint: 'Add a document or table to this drive',
       pointer: 'Make a document or table here',
       target: 'new-row',
@@ -276,7 +330,6 @@ function StepRows({
       },
     },
     ai: {
-      title: 'Talk to the AI',
       hint: 'Ask it to find, write or organize things in your drive',
       pointer: 'Talk to the AI here',
       target: 'ai-button',
@@ -288,7 +341,6 @@ function StepRows({
       },
     },
     invite: {
-      title: 'Invite someone',
       hint: 'Share this drive with a teammate or a friend',
       pointer: 'Share this drive here',
       target: 'share-button',
@@ -301,16 +353,12 @@ function StepRows({
       },
     },
     save: {
-      title: getAccountServiceUrl()
-        ? 'Register with email'
-        : 'Connect a device',
       hint: 'Register your email or connect a device to open it elsewhere',
       pointer: 'Register here',
       target: 'save-row',
       run: openSaveWorkDialog,
     },
     table: {
-      title: 'Make a table',
       hint: 'Tables with your own columns, like a small database',
       pointer: 'Make a table here',
       target: 'new-row',
@@ -320,7 +368,6 @@ function StepRows({
       },
     },
     form: {
-      title: 'Make a form',
       hint: 'Collect answers from anyone with a link',
       pointer: 'Click New, then choose Form',
       target: 'new-row',
@@ -330,7 +377,6 @@ function StepRows({
       },
     },
     app: {
-      title: 'Build an app with AI',
       hint: 'Describe what you need and the AI builds it in your drive',
       pointer: 'Build an app with AI here',
       target: 'ai-button',
@@ -342,13 +388,11 @@ function StepRows({
       },
     },
     message: {
-      title: 'Send someone a message',
       hint: 'Write to someone you invited, like a colleague or friend',
       pointer: 'Send a message here',
       run: showMessageDialog,
     },
     desktop: {
-      title: 'Get the desktop app',
       hint: 'Open your drives from the Dock or taskbar, also offline',
       pointer: 'Get the desktop app',
       run: () => {
@@ -364,7 +408,8 @@ function StepRows({
         {messageOpen && <NewMessageDialogBody onDone={closeMessageDialog} />}
       </Dialog>
       {steps.map(step => {
-        const { title, hint, pointer, run, target } = copy[step.id];
+        const { hint, pointer, run, target } = copy[step.id];
+        const title = onboardingStepTitle(step);
 
         // Not yet saved: the step is the guest's next move, a row with its own
         // warning, and it opens the Save dialog in place.
@@ -390,12 +435,10 @@ function StepRows({
                 data-done={false}
               >
                 <IconSlot aria-hidden>
-                  <FaRegCircle />
+                  <LuCircleDashed />
                 </IconSlot>
                 <SaveText>
-                  <SaveAction>
-                    {backup ? 'Back up this drive' : title}
-                  </SaveAction>
+                  <SaveAction>{title}</SaveAction>
                   {onlyOnThisDevice && (
                     <SaveNote>Only saved on this device</SaveNote>
                   )}
@@ -447,7 +490,7 @@ function StepRows({
             onBlur={hideHoverUiHint}
           >
             <IconSlot aria-hidden>
-              {step.done ? <FaCircleCheck /> : <FaRegCircle />}
+              {step.done ? <FaCircleCheck /> : <LuCircleDashed />}
             </IconSlot>
             <SideBarMenuRowLabel>{title}</SideBarMenuRowLabel>
           </StepRow>
@@ -506,7 +549,7 @@ const ShortcutRow = styled(SideBarMenuRow)`
 const Group = styled.section`
   border: 1px solid ${p => p.theme.colors.bg2};
   border-radius: ${p => p.theme.radius};
-  padding: 0.125rem 0.5rem;
+  padding: 0.5rem;
 
   button {
     min-height: 2.25rem;
@@ -521,27 +564,6 @@ const Group = styled.section`
   }
 `;
 
-const GroupToggle = styled(ButtonClean)`
-  display: flex;
-  width: 100%;
-  align-items: center;
-  text-align: start;
-  padding: 0.5rem;
-  gap: 0.625rem;
-  border-radius: ${p => p.theme.radius};
-  strong {
-    flex: 1;
-    overflow-wrap: anywhere;
-  }
-  svg {
-    font-size: 0.8rem;
-    color: ${p => p.theme.colors.main};
-  }
-  &:hover {
-    background: ${p => p.theme.colors.bg1};
-  }
-`;
-
 /** A sidebar menu row that is a button: same box, font and hover as the rest. */
 const StepRow = styled(SideBarMenuRow)`
   border: 0;
@@ -553,6 +575,42 @@ const StepRow = styled(SideBarMenuRow)`
     cursor: default;
     opacity: 0.6;
     background-color: transparent;
+  }
+`;
+
+/** A step row too, so its icon and title sit in the columns of the steps. */
+const GroupToggle = styled(StepRow)`
+  flex: 1;
+  padding-inline-end: 0.5rem;
+
+  svg {
+    color: ${p => p.theme.colors.main};
+  }
+`;
+
+const GroupHeader = styled.div`
+  display: flex;
+  gap: 0.125rem;
+`;
+
+const HideButton = styled(IconButton)`
+  && {
+    color: ${p => p.theme.colors.textLight};
+  }
+`;
+
+const NextHeading = styled.div`
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  /* The label column of the rows: their padding, icon and its margin. */
+  padding: 0.75rem 0.2rem 0.25rem calc(0.2rem + 1.5rem + 0.4rem);
+
+  h2 {
+    margin: 0;
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: ${p => p.theme.colors.textLight};
   }
 `;
 

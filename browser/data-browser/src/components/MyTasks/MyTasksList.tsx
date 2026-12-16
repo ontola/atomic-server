@@ -60,7 +60,8 @@ import { TaskAction, TaskSchedule } from './TaskSchedule';
 import { useToday } from '../../hooks/useToday';
 import { useTaskSearch } from './useTaskSearch';
 import { openReassignDialog } from '../Assign/assignDialogState';
-import { GettingStartedPanel } from '../SideBar/GettingStartedPanel';
+import { GettingStartedTasks } from '../SideBar/GettingStartedPanel';
+import { useOnboardingTasks } from '../SideBar/useGettingStarted';
 
 const { Todo, Doing, Blocked, Done } = taskSchema.tags;
 /** The drive a stored row belongs to, stamped by the store. */
@@ -123,6 +124,8 @@ export function MyTasksList({
     if (gettingStarted) setQuery('');
   }
 
+  // A search also unfolds the steps it finds, until they are folded again.
+  const [revealFound, setRevealFound] = useState(true);
   const [searchStatus, setSearchStatus] =
     useState<TaskFilters['status']>('all');
   const searching = !!query.trim();
@@ -166,12 +169,33 @@ export function MyTasksList({
       ? tasks.map(task => completing.get(task.subject) ?? task)
       : tasks;
   const { open, done } = groupTasks(visible, calendarDateToLocalDate(today)!);
-  const openCount = tasks.length - done.length;
   const groups = [
     ...(!showDone ? open : []),
     ...(showDone || showAll ? [{ group: 'done' as const, tasks: done }] : []),
   ].filter(g => g.tasks.length);
-  const empty = groups.length === 0;
+  const { progress, steps } = useOnboardingTasks(!all, query.trim());
+  const doneSteps = steps.filter(step => step.done);
+  const doneCount = done.length + doneSteps.length;
+  const allCount = tasks.length + steps.length;
+  const openCount = allCount - doneCount;
+  const visibleSteps = showAll
+    ? steps
+    : showDone
+      ? doneSteps
+      : steps.filter(step => !step.done);
+  const empty = groups.length === 0 && visibleSteps.length === 0;
+  const onboarding = visibleSteps.length > 0 && (
+    <GettingStartedTasks
+      key={`getting-started:${drive}`}
+      progress={progress}
+      steps={visibleSteps}
+      reveal={gettingStarted || (searching && revealFound)}
+      onCollapse={() => {
+        setRevealFound(false);
+        if (gettingStarted) onChange(filters);
+      }}
+    />
+  );
 
   const toggle = async (subject: string, toClosed: boolean) => {
     const task = toClosed
@@ -246,13 +270,13 @@ export function MyTasksList({
             aria-pressed={showDone}
             onClick={() => changeStatus('done')}
           >
-            <FaRegCircleCheck aria-hidden /> Done <Badge>{done.length}</Badge>
+            <FaRegCircleCheck aria-hidden /> Done <Badge>{doneCount}</Badge>
           </StatusButton>
           <StatusButton
             aria-pressed={showAll}
             onClick={() => changeStatus('all')}
           >
-            <FaListCheck aria-hidden /> All <Badge>{tasks.length}</Badge>
+            <FaListCheck aria-hidden /> All <Badge>{allCount}</Badge>
           </StatusButton>
         </Status>
         <Search>
@@ -265,6 +289,7 @@ export function MyTasksList({
             onChange={event => {
               if (gettingStarted) onChange(filters);
               if (!searching) setSearchStatus('all');
+              setRevealFound(true);
               setQuery(event.target.value);
             }}
             onKeyDown={event => {
@@ -277,15 +302,8 @@ export function MyTasksList({
           />
         </Search>
       </Toolbar>
-      {!all && !searching && !showDone && (
-        <GettingStartedPanel
-          key={`getting-started:${drive}`}
-          placement='tasks'
-          reveal={gettingStarted}
-          onCollapse={() => onChange(filters)}
-        />
-      )}
-      {pending && empty && <Skeleton />}
+      {!showDone && onboarding}
+      {pending && !groups.length && <Skeleton />}
       {failed && (
         <Notice role='status'>
           {all
@@ -296,7 +314,7 @@ export function MyTasksList({
       {!pending && !failed && empty && (
         <Empty role='status'>
           <EmptyIcon>
-            {showDone || done.length > 0 ? (
+            {showDone || doneCount > 0 ? (
               <FaRegCircleCheck aria-hidden />
             ) : (
               <FaListCheck aria-hidden />
@@ -317,7 +335,7 @@ export function MyTasksList({
             </Button>
           ) : showDone ? (
             <p>Tasks appear here when you mark them done.</p>
-          ) : done.length ? (
+          ) : doneCount ? (
             <Button subtle onClick={() => changeStatus('done')}>
               View completed tasks
             </Button>
@@ -353,6 +371,8 @@ export function MyTasksList({
             </List>
           </section>
         ))}
+      {/* A finished step has no date, so it goes below the completed tasks. */}
+      {showDone && onboarding}
     </Column>
   );
 }

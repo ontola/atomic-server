@@ -15,7 +15,7 @@ export const settingsKeywords = {
     'drive drives switch current my drives recently visited open url did new private remove delete',
   sync: 'sync devices device backup paired pairing connect another device local database restore offline atomic.place account cloud vault cloud server hosting plan subscription abonnement credits email',
   appearance:
-    'appearance theme thema dark donker light licht color colour kleur taal sidebar icons pictures avatars language locale panels messages favorites shared with me templates ontology aichats apps hide templates',
+    'appearance theme thema dark donker light licht color colour kleur taal sidebar icons pictures avatars language locale panels getting started aan de slag messages favorites shared with me templates ontology aichats apps hide templates',
   accessibility:
     'accessibility enable disable page transition animations view transitions motion',
   notifications: 'notify notifications alerts messages comments replies push',

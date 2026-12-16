@@ -4057,7 +4057,7 @@ msgstr "Data Anda berada di perangkat yang terhubung dengan Anda."
 #: ../data-browser/src/components/ConnectServerDialog.tsx
 #: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/components/SideBar/onboardingStepTitle.ts
 #: ../data-browser/src/components/SyncProblemBanner.tsx
 msgid "Connect a device"
 msgstr "Hubungkan perangkat"
@@ -5202,7 +5202,7 @@ msgstr "{0} sumber daya"
 
 #. 0: formatBytes(usedBytes); 1: formatBytes(quotaBytes)
 #. 0: progress.done; 1: progress.total
-#. 0: doneCount; 1: steps.length
+#. 0: done; 1: total
 #. 0: formatBytes(usedBytes); 1: formatBytes(quotaBytes)
 #: ../data-browser/src/components/Cloud/UsageMeter.tsx
 #: ../data-browser/src/components/DatabaseUpgradeNotice.tsx
@@ -8529,7 +8529,7 @@ msgstr "Buka drive Anda"
 msgid "Choose a template"
 msgstr "Pilih templat"
 
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/components/SideBar/onboardingStepTitle.ts
 msgid "Name your drive"
 msgstr "Beri nama drive Anda"
 
@@ -12384,7 +12384,7 @@ msgstr "<0/> Tinggalkan pengalihan di lokasi lama"
 msgid "All drives"
 msgstr "Semua drive"
 
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/components/SideBar/onboardingStepTitle.ts
 msgid "Talk to the AI"
 msgstr "Bicara dengan AI"
 
@@ -12392,10 +12392,11 @@ msgstr "Bicara dengan AI"
 msgid "Ask it to find, write or organize things in your drive"
 msgstr "Minta AI mencari, menulis, atau mengatur hal-hal dalam drive Anda"
 
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/components/SideBar/onboardingStepTitle.ts
 msgid "Invite someone"
 msgstr "Undang seseorang"
 
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 #: ../data-browser/src/components/SideBar/usePanelList.ts
 msgid "Getting started"
@@ -12753,7 +12754,7 @@ msgstr "Klik di sini untuk memberi nama drive Anda"
 msgid "Talk to the AI here"
 msgstr "Bicara dengan AI di sini"
 
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/components/SideBar/onboardingStepTitle.ts
 msgid "Make something"
 msgstr "Buat sesuatu"
 
@@ -12792,7 +12793,7 @@ msgstr "Anda sudah masuk, tetapi penyimpanan pekerjaan Anda ke akun belum selesa
 
 #: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/components/SideBar/onboardingStepTitle.ts
 msgid "Register with email"
 msgstr "Daftar dengan email"
 
@@ -13046,7 +13047,7 @@ msgstr "Jalankan aplikasi ini dan tinjau apa yang diusulkannya sebelum ada yang 
 msgid "Show Apps panel"
 msgstr "Tampilkan panel ‘Aplikasi’"
 
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/components/SideBar/onboardingStepTitle.ts
 #: ../data-browser/src/routes/IntegrationStore.tsx
 msgid "Build an app with AI"
 msgstr "Buat aplikasi dengan AI"
@@ -13290,7 +13291,7 @@ msgstr "Bentuk: seret untuk menggambar persegi panjang atau elips; ketuk dua kal
 msgid "Arrow: drag from one block to another and it follows them when they move; select an arrow and drag its middle handle to bend it, double tap the handle to straighten"
 msgstr "Panah: seret dari satu blok ke blok lain dan panah mengikuti keduanya saat dipindahkan; pilih panah lalu seret gagang tengahnya untuk melengkungkan, ketuk dua kali gagang untuk meluruskan"
 
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/components/SideBar/onboardingStepTitle.ts
 msgid "Make a table"
 msgstr "Buat tabel"
 
@@ -13302,7 +13303,7 @@ msgstr "Tabel dengan kolom Anda sendiri, seperti database kecil"
 msgid "Make a table here"
 msgstr "Buat tabel di sini"
 
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/components/SideBar/onboardingStepTitle.ts
 msgid "Make a form"
 msgstr "Buat formulir"
 
@@ -13315,6 +13316,8 @@ msgid "Click New, then choose Form"
 msgstr "Klik Baru, lalu pilih Formulir"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Next steps"
 msgstr "Langkah berikutnya"
 
@@ -13326,7 +13329,7 @@ msgstr "Jelaskan apa yang kamu butuhkan dan AI membuatnya di drive-mu"
 msgid "Build an app with AI here"
 msgstr "Buat aplikasi dengan AI di sini"
 
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/components/SideBar/onboardingStepTitle.ts
 msgid "Send someone a message"
 msgstr "Kirim pesan ke seseorang"
 
@@ -13500,7 +13503,7 @@ msgid "Register here"
 msgstr "Daftar di sini"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/components/SideBar/onboardingStepTitle.ts
 #: ../data-browser/src/views/getting-started/chrome.tsx
 msgid "Get the desktop app"
 msgstr "Unduh aplikasi desktop"
@@ -13889,7 +13892,7 @@ msgstr "Saya punya rahasia saya"
 msgid "Encryption key publication is blocked."
 msgstr "Publikasi kunci enkripsi diblokir."
 
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/components/SideBar/onboardingStepTitle.ts
 msgid "Back up this drive"
 msgstr "Cadangkan drive ini"
 
@@ -15029,10 +15032,18 @@ msgstr "Tidak ada tugas yang diberikan kepada Anda"
 msgid "No open tasks assigned to you"
 msgstr "Tidak ada tugas terbuka yang diberikan kepada Anda"
 
-#: ../data-browser/src/routes/AppSettings.tsx
-msgid "Show Getting started shortcut"
-msgstr "Tampilkan pintasan ‘Memulai’"
-
 #: ../data-browser/src/chunks/Templates/welcome.ts
 msgid "Select **Getting started** in the sidebar to see the next steps in **My tasks**."
 msgstr "Pilih **Memulai** di bilah samping untuk melihat langkah berikutnya di **Tugas saya**."
+
+#: ../data-browser/src/routes/AppSettings.tsx
+msgid "Show Getting started"
+msgstr "Tampilkan ‘Memulai’"
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Hide getting started"
+msgstr "Sembunyikan ‘Memulai’"
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Getting started is hidden. You can turn it back on in Settings."
+msgstr "‘Memulai’ disembunyikan. Anda dapat mengaktifkannya lagi di Pengaturan."

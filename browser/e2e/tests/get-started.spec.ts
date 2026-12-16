@@ -110,10 +110,12 @@ journeyTest(
       await expect(panel.getByText(step, { exact: true })).toBeVisible();
     }
 
-    // AI belongs to Next steps, once the four basics are done.
+    // The second round is in the same card, below the basics.
+    const next = panel.getByRole('region', { name: 'Next steps' });
+    await expect(next).toContainText(/0 of \d/);
     await expect(
-      panel.getByRole('button', { name: 'Talk to the AI', exact: true }),
-    ).toHaveCount(0);
+      next.getByRole('button', { name: 'Make a table', exact: true }),
+    ).toBeEnabled();
 
     // Every step can be started right away.
     await expect(
@@ -162,13 +164,14 @@ journeyTest(
   },
 );
 
-test('The Getting started shortcut reveals one foldable My tasks group, including from a filtered list', async ({
+test('The Getting started shortcut reveals one foldable, dismissible My tasks group, including from a filtered list', async ({
   workspacePage: page,
 }) => {
   const panel = await openSteps(page);
   const main = page.getByRole('main');
-  await expect(main.getByRole('button', { name: /^Open\b/ })).toContainText(
-    '0',
+  // The steps count as open tasks, without being resources of their own.
+  await expect(main.getByRole('button', { name: /^Open\b/ })).toHaveText(
+    /Open\s*[1-9]/,
   );
   await expect(main.getByTestId('issue-row')).toHaveCount(0);
 
@@ -176,6 +179,7 @@ test('The Getting started shortcut reveals one foldable My tasks group, includin
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await expect(panel.getByText('Name your drive')).toBeHidden();
+  await expect(panel.getByText('Next steps')).toBeHidden();
   await expect(panel).toContainText('0 of 4');
   await expect(page).not.toHaveURL(/gettingStarted/);
   await waitForSynced(page);
@@ -196,6 +200,9 @@ test('The Getting started shortcut reveals one foldable My tasks group, includin
     .click();
   await expect(panel).toHaveCount(1);
   const search = main.getByRole('searchbox', { name: 'Search tasks' });
+  await search.fill('name drive');
+  await expect(panel.getByText('Name your drive')).toBeVisible();
+  await expect(panel.getByText('Make something')).toHaveCount(0);
   await search.fill('No such task');
   await expect(panel).toHaveCount(0);
   await expect(main.getByText('No matching tasks')).toBeVisible();
@@ -205,6 +212,28 @@ test('The Getting started shortcut reveals one foldable My tasks group, includin
   await expect(panel.getByText('Name your drive')).toBeVisible();
   await main.getByRole('button', { name: 'All drives' }).click();
   await expect(panel).toHaveCount(0);
+
+  // Dismissing hides the card and the shortcut, also for the reveal link,
+  // until the setting turns them back on.
+  await openSteps(page);
+  await panel.getByRole('button', { name: 'Hide getting started' }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(page.getByTestId('getting-started')).toHaveCount(0);
+  await expect(
+    page.getByText('You can turn it back on in Settings'),
+  ).toBeVisible();
+  await page.goto(`${FRONTEND_URL}/app/my-tasks?gettingStarted=true`);
+  await expect(main.getByRole('heading', { name: 'My tasks' })).toBeVisible();
+  await expect(page.getByTestId('sidebar')).toContainText('Start here', {
+    timeout: 30_000,
+  });
+  await expect(panel).toHaveCount(0);
+
+  await page.goto(`${FRONTEND_URL}/app/settings`);
+  await page.getByLabel('Search settings').fill('Getting started');
+  await page.getByLabel('Show Getting started').click();
+  await openSteps(page);
+  await expect(panel).toHaveCount(1);
 });
 
 journeyTest(
@@ -600,6 +629,19 @@ test('Copying an invite link ticks the Invite step, with no account portal', asy
   await expect(
     currentDialog(page).locator('[data-test="share-invited"]'),
   ).toContainText('Invite link', { timeout: 30_000 });
+  await page.keyboard.press('Escape');
+
+  // In My tasks the finished step moved from Open to Done.
+  const steps = await openSteps(page);
+  const invite = steps.getByRole('button', { name: 'Invite someone' });
+  await expect(steps.getByText('Name your drive')).toBeVisible();
+  await expect(invite).toHaveCount(0);
+  await page
+    .getByRole('main')
+    .getByRole('button', { name: /^Done\b/ })
+    .click();
+  await expect(invite).toBeDisabled();
+  await expect(steps.getByText('Name your drive')).toHaveCount(0);
 });
 
 deniedClipboardTest(

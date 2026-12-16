@@ -4053,7 +4053,7 @@ msgstr "Tus datos están en el dispositivo al que tienes conexión."
 #: ../data-browser/src/components/ConnectServerDialog.tsx
 #: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/components/SideBar/onboardingStepTitle.ts
 #: ../data-browser/src/components/SyncProblemBanner.tsx
 msgid "Connect a device"
 msgstr "Conectar un dispositivo"
@@ -5198,7 +5198,7 @@ msgstr "{0} recursos"
 
 #. 0: formatBytes(usedBytes); 1: formatBytes(quotaBytes)
 #. 0: progress.done; 1: progress.total
-#. 0: doneCount; 1: steps.length
+#. 0: done; 1: total
 #. 0: formatBytes(usedBytes); 1: formatBytes(quotaBytes)
 #: ../data-browser/src/components/Cloud/UsageMeter.tsx
 #: ../data-browser/src/components/DatabaseUpgradeNotice.tsx
@@ -8526,7 +8526,7 @@ msgstr "Abrir tu unidad"
 msgid "Choose a template"
 msgstr "Elegir una plantilla"
 
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/components/SideBar/onboardingStepTitle.ts
 msgid "Name your drive"
 msgstr "Pon nombre a tu unidad"
 
@@ -12381,7 +12381,7 @@ msgstr "<0/> Dejar una redirección en la ubicación anterior"
 msgid "All drives"
 msgstr "Todas las unidades"
 
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/components/SideBar/onboardingStepTitle.ts
 msgid "Talk to the AI"
 msgstr "Habla con la IA"
 
@@ -12389,10 +12389,11 @@ msgstr "Habla con la IA"
 msgid "Ask it to find, write or organize things in your drive"
 msgstr "Pídele que busque, escriba u organice cosas en tu unidad"
 
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/components/SideBar/onboardingStepTitle.ts
 msgid "Invite someone"
 msgstr "Invitar a alguien"
 
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 #: ../data-browser/src/components/SideBar/usePanelList.ts
 msgid "Getting started"
@@ -12755,7 +12756,7 @@ msgstr "Haz clic aquí para ponerle nombre a tu unidad"
 msgid "Talk to the AI here"
 msgstr "Habla aquí con la IA"
 
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/components/SideBar/onboardingStepTitle.ts
 msgid "Make something"
 msgstr "Crea algo"
 
@@ -12794,7 +12795,7 @@ msgstr "Has iniciado sesión, pero no se terminó de guardar tu trabajo en tu cu
 
 #: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/components/SideBar/onboardingStepTitle.ts
 msgid "Register with email"
 msgstr "Registrarse con correo"
 
@@ -13051,7 +13052,7 @@ msgstr "Ejecuta esta app y revisa lo que propone antes de que se escriba nada."
 msgid "Show Apps panel"
 msgstr "Mostrar panel «Aplicaciones»"
 
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/components/SideBar/onboardingStepTitle.ts
 #: ../data-browser/src/routes/IntegrationStore.tsx
 msgid "Build an app with AI"
 msgstr "Crea una app con IA"
@@ -13295,7 +13296,7 @@ msgstr "Forma: arrastra para dibujar un rectángulo o una elipse; toca dos veces
 msgid "Arrow: drag from one block to another and it follows them when they move; select an arrow and drag its middle handle to bend it, double tap the handle to straighten"
 msgstr "Flecha: arrastra de un bloque a otro y los sigue cuando se mueven; selecciona una flecha y arrastra su tirador central para curvarla, toca dos veces el tirador para enderezarla"
 
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/components/SideBar/onboardingStepTitle.ts
 msgid "Make a table"
 msgstr "Crea una tabla"
 
@@ -13307,7 +13308,7 @@ msgstr "Tablas con tus propias columnas, como una pequeña base de datos"
 msgid "Make a table here"
 msgstr "Crea una tabla aquí"
 
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/components/SideBar/onboardingStepTitle.ts
 msgid "Make a form"
 msgstr "Crea un formulario"
 
@@ -13320,6 +13321,8 @@ msgid "Click New, then choose Form"
 msgstr "Haz clic en Nuevo y elige Formulario"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Next steps"
 msgstr "Siguientes pasos"
 
@@ -13331,7 +13334,7 @@ msgstr "Describe lo que necesitas y la IA lo construye en tu drive"
 msgid "Build an app with AI here"
 msgstr "Crea aquí una app con IA"
 
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/components/SideBar/onboardingStepTitle.ts
 msgid "Send someone a message"
 msgstr "Envía un mensaje a alguien"
 
@@ -13505,7 +13508,7 @@ msgid "Register here"
 msgstr "Regístrate aquí"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/components/SideBar/onboardingStepTitle.ts
 #: ../data-browser/src/views/getting-started/chrome.tsx
 msgid "Get the desktop app"
 msgstr "Descarga la aplicación de escritorio"
@@ -13894,7 +13897,7 @@ msgstr "Tengo mi secreto"
 msgid "Encryption key publication is blocked."
 msgstr "La publicación de la clave de cifrado está bloqueada."
 
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/components/SideBar/onboardingStepTitle.ts
 msgid "Back up this drive"
 msgstr "Hacer una copia de seguridad de esta unidad"
 
@@ -15034,10 +15037,18 @@ msgstr "No tienes tareas asignadas"
 msgid "No open tasks assigned to you"
 msgstr "No tienes tareas abiertas asignadas"
 
-#: ../data-browser/src/routes/AppSettings.tsx
-msgid "Show Getting started shortcut"
-msgstr "Mostrar acceso directo a «Primeros pasos»"
-
 #: ../data-browser/src/chunks/Templates/welcome.ts
 msgid "Select **Getting started** in the sidebar to see the next steps in **My tasks**."
 msgstr "Selecciona **Primeros pasos** en la barra lateral para ver los siguientes pasos en **Mis tareas**."
+
+#: ../data-browser/src/routes/AppSettings.tsx
+msgid "Show Getting started"
+msgstr "Mostrar «Primeros pasos»"
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Hide getting started"
+msgstr "Ocultar «Primeros pasos»"
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Getting started is hidden. You can turn it back on in Settings."
+msgstr "«Primeros pasos» está oculto. Puedes volver a activarlo en Configuración."

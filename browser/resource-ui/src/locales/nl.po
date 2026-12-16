@@ -4059,7 +4059,7 @@ msgstr "Je gegevens staan op het apparaat waarmee je verbonden bent."
 #: ../data-browser/src/components/ConnectServerDialog.tsx
 #: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/components/SideBar/onboardingStepTitle.ts
 #: ../data-browser/src/components/SyncProblemBanner.tsx
 msgid "Connect a device"
 msgstr "Een apparaat verbinden"
@@ -5204,7 +5204,7 @@ msgstr "{0} resources"
 
 #. 0: formatBytes(usedBytes); 1: formatBytes(quotaBytes)
 #. 0: progress.done; 1: progress.total
-#. 0: doneCount; 1: steps.length
+#. 0: done; 1: total
 #. 0: formatBytes(usedBytes); 1: formatBytes(quotaBytes)
 #: ../data-browser/src/components/Cloud/UsageMeter.tsx
 #: ../data-browser/src/components/DatabaseUpgradeNotice.tsx
@@ -8532,7 +8532,7 @@ msgstr "Je schijf openen"
 msgid "Choose a template"
 msgstr "Kies een sjabloon"
 
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/components/SideBar/onboardingStepTitle.ts
 msgid "Name your drive"
 msgstr "Geef je schijf een naam"
 
@@ -12387,7 +12387,7 @@ msgstr "<0/> Een doorverwijzing achterlaten op de oude locatie"
 msgid "All drives"
 msgstr "Alle schijven"
 
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/components/SideBar/onboardingStepTitle.ts
 msgid "Talk to the AI"
 msgstr "Praat met de AI"
 
@@ -12395,10 +12395,11 @@ msgstr "Praat met de AI"
 msgid "Ask it to find, write or organize things in your drive"
 msgstr "Vraag om dingen op je schijf te vinden, schrijven of ordenen"
 
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/components/SideBar/onboardingStepTitle.ts
 msgid "Invite someone"
 msgstr "Iemand uitnodigen"
 
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 #: ../data-browser/src/components/SideBar/usePanelList.ts
 msgid "Getting started"
@@ -12761,7 +12762,7 @@ msgstr "Klik hier om je schijf een naam te geven"
 msgid "Talk to the AI here"
 msgstr "Praat hier met de AI"
 
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/components/SideBar/onboardingStepTitle.ts
 msgid "Make something"
 msgstr "Maak iets"
 
@@ -12800,7 +12801,7 @@ msgstr "Je bent ingelogd, maar het opslaan van je werk in je account is niet gel
 
 #: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/components/SideBar/onboardingStepTitle.ts
 msgid "Register with email"
 msgstr "Registreren met e-mail"
 
@@ -13057,7 +13058,7 @@ msgstr "Voer deze app uit en beoordeel de voorstellen voordat er iets wordt gesc
 msgid "Show Apps panel"
 msgstr "Paneel ‘Apps’ tonen"
 
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/components/SideBar/onboardingStepTitle.ts
 #: ../data-browser/src/routes/IntegrationStore.tsx
 msgid "Build an app with AI"
 msgstr "Bouw een app met AI"
@@ -13301,7 +13302,7 @@ msgstr "Vorm: sleep om een rechthoek of ellips te tekenen; tik twee keer (of sel
 msgid "Arrow: drag from one block to another and it follows them when they move; select an arrow and drag its middle handle to bend it, double tap the handle to straighten"
 msgstr "Pijl: sleep van het ene blok naar het andere en de pijl volgt ze als ze verplaatst worden; selecteer een pijl en sleep de middelste greep om hem te buigen, tik twee keer op de greep om hem recht te maken"
 
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/components/SideBar/onboardingStepTitle.ts
 msgid "Make a table"
 msgstr "Maak een tabel"
 
@@ -13313,7 +13314,7 @@ msgstr "Tabellen met je eigen kolommen, zoals een kleine database"
 msgid "Make a table here"
 msgstr "Maak hier een tabel"
 
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/components/SideBar/onboardingStepTitle.ts
 msgid "Make a form"
 msgstr "Maak een formulier"
 
@@ -13326,6 +13327,8 @@ msgid "Click New, then choose Form"
 msgstr "Klik op Nieuw en kies Formulier"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Next steps"
 msgstr "Volgende stappen"
 
@@ -13337,7 +13340,7 @@ msgstr "Beschrijf wat je nodig hebt en de AI bouwt het in je drive"
 msgid "Build an app with AI here"
 msgstr "Bouw hier een app met AI"
 
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/components/SideBar/onboardingStepTitle.ts
 msgid "Send someone a message"
 msgstr "Stuur iemand een bericht"
 
@@ -13511,7 +13514,7 @@ msgid "Register here"
 msgstr "Registreer hier"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/components/SideBar/onboardingStepTitle.ts
 #: ../data-browser/src/views/getting-started/chrome.tsx
 msgid "Get the desktop app"
 msgstr "Download de desktop-app"
@@ -13900,7 +13903,7 @@ msgstr "Ik heb mijn geheime sleutel"
 msgid "Encryption key publication is blocked."
 msgstr "Het publiceren van de versleutelingssleutel is geblokkeerd."
 
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/components/SideBar/onboardingStepTitle.ts
 msgid "Back up this drive"
 msgstr "Maak een back-up van deze schijf"
 
@@ -15040,10 +15043,18 @@ msgstr "Er zijn geen taken aan jou toegewezen"
 msgid "No open tasks assigned to you"
 msgstr "Er zijn geen open taken aan jou toegewezen"
 
-#: ../data-browser/src/routes/AppSettings.tsx
-msgid "Show Getting started shortcut"
-msgstr "Snelkoppeling ‘Aan de slag’ tonen"
-
 #: ../data-browser/src/chunks/Templates/welcome.ts
 msgid "Select **Getting started** in the sidebar to see the next steps in **My tasks**."
 msgstr "Kies **Aan de slag** in de zijbalk om de volgende stappen in **Mijn taken** te zien."
+
+#: ../data-browser/src/routes/AppSettings.tsx
+msgid "Show Getting started"
+msgstr "‘Aan de slag’ tonen"
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Hide getting started"
+msgstr "‘Aan de slag’ verbergen"
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Getting started is hidden. You can turn it back on in Settings."
+msgstr "‘Aan de slag’ is verborgen. Je kunt het weer aanzetten in Instellingen."

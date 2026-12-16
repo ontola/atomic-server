@@ -1,10 +1,24 @@
+// @vitest-environment jsdom
 // @wc-ignore-file
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
+import {
+  cleanup,
+  fireEvent,
+  render as renderDom,
+  screen,
+} from '@testing-library/react';
 import { ThemeProvider, type DefaultTheme } from 'styled-components';
-import { GettingStartedPanel } from './GettingStartedPanel';
+import {
+  GettingStartedPanel,
+  GettingStartedTasks,
+} from './GettingStartedPanel';
+import { useOnboardingTasks } from './useGettingStarted';
 
 const markDesktopDownloadOpened = vi.hoisted(() => vi.fn());
+const progressArgs = vi.hoisted(() => vi.fn());
+const disablePanel = vi.hoisted(() => vi.fn());
+const toast = vi.hoisted(() => vi.fn());
 
 type Step = { id: string; done: boolean; needs?: string };
 let steps: Step[] = [];
@@ -15,6 +29,8 @@ let isPrivate = false;
 let canEdit = true;
 let unhosted = true;
 let expanded = true;
+let loading = false;
+let query = '';
 
 vi.mock('@tomic/react', () => ({
   core: { properties: { name: 'name', write: 'write' } },
@@ -29,6 +45,7 @@ vi.mock('@tomic/react', () => ({
       unhosted && subject === 'did:ad:drive',
   }),
 }));
+vi.mock('react-hot-toast', () => ({ default: toast }));
 vi.mock('./syncStatus', () => ({
   useSyncStatus: () => ({ drive: 'did:ad:drive' }),
 }));
@@ -36,13 +53,18 @@ vi.mock('@helpers/useNewRoute', () => ({
   useNewRoute: () => vi.fn(),
 }));
 vi.mock('@hooks/useOnboardingProgress', () => ({
-  useOnboardingProgress: () => ({
-    steps,
-    doneCount: steps.filter(s => s.done).length,
-    advancedSteps,
-    advancedDoneCount: advancedSteps.filter(s => s.done).length,
-    markDesktopDownloadOpened,
-  }),
+  useOnboardingProgress: (...args: unknown[]) => {
+    progressArgs(...args);
+
+    return {
+      loading,
+      steps,
+      doneCount: steps.filter(s => s.done).length,
+      advancedSteps,
+      advancedDoneCount: advancedSteps.filter(s => s.done).length,
+      markDesktopDownloadOpened,
+    };
+  },
 }));
 vi.mock('@hooks/useUserSetting', () => ({
   userSettingProps: {},
@@ -81,6 +103,7 @@ vi.mock('./usePanelList', () => ({
   Panel: { GettingStarted: 'gettingstarted' },
   usePanelList: () => ({
     enabledPanels: new Set(panelEnabled ? ['gettingstarted'] : []),
+    disablePanel,
   }),
 }));
 vi.mock('@tomic/resource-ui/components/AtomicLink', () => ({
@@ -96,15 +119,38 @@ const drive: never = {
   subject: 'did:ad:drive',
   get: (p: string) => (p === 'write' ? writers : 'Welcome to Atomic'),
 } as never;
-const render = (
-  placement: 'sidebar' | 'page' | 'tasks' = 'tasks',
-  reveal = false,
-) =>
-  renderToStaticMarkup(
-    <ThemeProvider theme={{ colors: {} } as unknown as DefaultTheme}>
-      <GettingStartedPanel placement={placement} reveal={reveal} />
-    </ThemeProvider>,
+type Status = 'open' | 'done' | 'all';
+
+/** What My tasks does with the steps. */
+const Tasks = ({ reveal, status }: { reveal: boolean; status: Status }) => {
+  const { progress, steps: found } = useOnboardingTasks(true, query);
+
+  return (
+    <GettingStartedTasks
+      progress={progress}
+      steps={found.filter(
+        s => status === 'all' || s.done === (status === 'done'),
+      )}
+      reveal={reveal}
+    />
   );
+};
+
+const panel = (
+  placement: 'sidebar' | 'page' | 'tasks' = 'tasks',
+  { reveal = false, status = 'open' as Status } = {},
+) => (
+  <ThemeProvider theme={{ colors: {} } as unknown as DefaultTheme}>
+    {placement === 'tasks' ? (
+      <Tasks reveal={reveal} status={status} />
+    ) : (
+      <GettingStartedPanel placement={placement} />
+    )}
+  </ThemeProvider>
+);
+const render = (...args: Parameters<typeof panel>) =>
+  renderToStaticMarkup(panel(...args));
+const mount = () => renderDom(panel());
 const fresh = (): Step[] =>
   ['name', 'create', 'invite', 'save'].map(id => ({
     id,
@@ -117,7 +163,10 @@ const freshAdvanced = (): Step[] =>
     done: false,
   }));
 
+afterEach(cleanup);
+
 beforeEach(() => {
+  vi.clearAllMocks();
   steps = fresh();
   advancedSteps = freshAdvanced();
   agent = 'did:ad:agent:me';
@@ -127,6 +176,8 @@ beforeEach(() => {
   panelEnabled = true;
   unhosted = true;
   expanded = true;
+  loading = false;
+  query = '';
 });
 
 describe('GettingStartedPanel', () => {
@@ -146,20 +197,114 @@ describe('GettingStartedPanel', () => {
     expanded = false;
     expect(render()).toContain('aria-expanded="false"');
     expect(render()).not.toContain('Name your drive');
-    expect(render('tasks', true)).toContain('aria-expanded="true"');
-    expect(render('tasks', true)).toContain('Name your drive');
+    expect(render('tasks', { reveal: true })).toContain('aria-expanded="true"');
+    expect(render('tasks', { reveal: true })).toContain('Name your drive');
   });
 
-  it('can be hidden from the sidebar, but stays on both pages', () => {
+  it('is hidden everywhere by one setting, also when the shortcut reveals it', () => {
     panelEnabled = false;
     expect(render('sidebar')).toBe('');
-    expect(render()).toContain('getting-started-tasks');
-    expect(render('page')).toContain('getting-started-page');
+    expect(render('page')).toBe('');
+    expect(render()).toBe('');
+    expect(render('tasks', { reveal: true })).toBe('');
+  });
+
+  it('is hidden from its header, with the way back in a toast', () => {
+    const html = render();
+    // A sibling of the fold toggle, not nested in it.
+    expect(html).toMatch(
+      /<\/button><button[^>]*title="Hide getting started"[^>]*>/,
+    );
+
+    mount();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Hide getting started' }),
+    );
+    expect(disablePanel).toHaveBeenCalledExactlyOnceWith('gettingstarted');
+    expect(toast).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining('Settings'),
+    );
+  });
+
+  it('shows the next steps below unfinished basics in My tasks only', () => {
+    steps[0].done = true;
+    advancedSteps[0].done = true;
+    advancedSteps[1].done = true;
+    const text = render().replace(/<!-- -->/g, '');
+
+    expect(text).toContain('1 of 4');
+    expect(text).toContain('2 of 6');
+    expect(text.indexOf('Register with email')).toBeLessThan(
+      text.indexOf('Next steps'),
+    );
+    expect(text.indexOf('Next steps')).toBeLessThan(
+      text.indexOf('Talk to the AI'),
+    );
+    expect(progressArgs).toHaveBeenLastCalledWith(
+      'did:ad:drive',
+      'Welcome to Atomic',
+      { withAdvanced: true },
+    );
+
+    for (const placement of ['sidebar', 'page'] as const) {
+      expect(render(placement)).not.toContain('Next steps');
+      expect(render(placement)).not.toContain('Talk to the AI');
+      expect(progressArgs).toHaveBeenLastCalledWith(
+        'did:ad:drive',
+        'Welcome to Atomic',
+      );
+    }
+
+    expanded = false;
+    expect(render()).not.toContain('Next steps');
+  });
+
+  it('leaves out a round without steps to show', () => {
+    advancedSteps = advancedSteps.map(s => ({ ...s, done: true }));
+    expect(render()).toContain('Name your drive');
+    expect(render()).not.toContain('Next steps');
+
+    const done = render('tasks', { status: 'done' });
+    expect(done).not.toContain('Getting started');
+    expect(done).toContain('Next steps');
+    expect(done).toContain('Make a table');
+  });
+
+  it('moves a finished step from the open to the done steps', () => {
+    steps[0].done = true;
+    advancedSteps[1].done = true;
+
+    const open = render();
+    expect(open).not.toContain('Name your drive');
+    expect(open).not.toContain('Make a form');
+    expect(open).toContain('Make something');
+
+    const done = render('tasks', { status: 'done' });
+    expect(done).toContain('Name your drive');
+    expect(done).toContain('Make a form');
+    expect(done).not.toContain('Make something');
+
+    const all = render('tasks', { status: 'all' });
+    expect(all).toContain('Name your drive');
+    expect(all).toContain('Make something');
+  });
+
+  it('finds steps by every word of their title', () => {
+    query = 'DRIVE name';
+    expect(render()).toContain('Name your drive');
+    expect(render()).not.toContain('Make something');
+    query = 'agenda';
+    expect(render()).toBe('');
+  });
+
+  it('waits for the contents of the drive before it lists steps', () => {
+    loading = true;
+    expect(render()).toBe('');
   });
 
   it('shows the count and every step, as rows, without a blocked row', () => {
     steps[0].done = true;
-    const html = render();
+    const html = render('tasks', { status: 'all' });
 
     expect(html).toMatch(/1\s*(<!-- -->)?\s*of/);
     for (const title of [
@@ -173,7 +318,7 @@ describe('GettingStartedPanel', () => {
 
   it('keeps hints in the tooltip and done rows inert', () => {
     steps[0].done = true;
-    const html = render();
+    const html = render('tasks', { status: 'all' });
 
     const row = (title: string) =>
       html.split('<button').find(b => b.includes(`>${title}<`));
@@ -214,6 +359,7 @@ describe('GettingStartedPanel', () => {
     expect(render()).toContain('Needs an AI source');
     advancedSteps[0].done = true;
     expect(render()).toMatch(/1\s*(<!-- -->)?\s*of/);
+    expect(render()).not.toContain('Make a table');
     advancedSteps = advancedSteps.map(s => ({ ...s, done: true }));
     expect(render()).toBe('');
   });

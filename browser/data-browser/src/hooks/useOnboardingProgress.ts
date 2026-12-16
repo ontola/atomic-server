@@ -136,7 +136,7 @@ export function deriveOnboardingSteps(
   ];
 }
 
-/** The second round, shown once every basic step is done. */
+/** The second round. My tasks shows it below the basics, the rest after them. */
 export function deriveAdvancedSteps(input: OnboardingInput): OnboardingStep[] {
   const aiEnabled = input.aiEnabled ?? true;
   const steps: OnboardingStep[] = [
@@ -200,7 +200,12 @@ function useOnlyOnThisDevice(drive: string): boolean {
   );
 }
 
-export function useOnboardingProgress(drive: string, driveName?: string) {
+export function useOnboardingProgress(
+  drive: string,
+  driveName?: string,
+  /** The advanced round is on screen while the basics are not done yet. */
+  { withAdvanced = false }: { withAdvanced?: boolean } = {},
+) {
   const [agent] = useCurrentAgent();
   const { privateDrive } = usePrivateDrive();
   const { enableAI, availableProviders } = useAISettings();
@@ -218,7 +223,7 @@ export function useOnboardingProgress(drive: string, driveName?: string) {
     );
   const accountLinked = useIsLinkedToAccount();
   const onlyOnThisDevice = useOnlyOnThisDevice(drive);
-  const { subjects: children } = useVisibleDriveChildren(drive);
+  const { subjects: children, loading } = useVisibleDriveChildren(drive);
   // The Welcome template fills its drive; anything past that is the person's.
   const isWelcome = same(drive, welcomeDrive);
   const templateChildCount = isWelcome ? WELCOME_PART_COUNT : 0;
@@ -285,8 +290,9 @@ export function useOnboardingProgress(drive: string, driveName?: string) {
     onlyOnThisDevice,
   };
   // Only the advanced round asks what apps the drive has, so the panel costs
-  // no extra query for as long as the basics are what it shows.
-  const advancedShown = deriveOnboardingSteps(basics).every(s => s.done);
+  // no extra query for as long as only the basics are what it shows.
+  const advancedShown =
+    withAdvanced || deriveOnboardingSteps(basics).every(s => s.done);
   const { apps } = useDriveApps(advancedShown ? drive : undefined);
   const input: OnboardingInput = {
     ...basics,
@@ -305,6 +311,8 @@ export function useOnboardingProgress(drive: string, driveName?: string) {
   const count = (list: OnboardingStep[]) => list.filter(s => s.done).length;
 
   return {
+    /** What is in the drive is not known yet, so finished steps look open. */
+    loading,
     steps,
     doneCount: count(steps),
     advancedSteps,

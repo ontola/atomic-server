@@ -4,7 +4,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
-- Getting started and Next steps now open as a collapsible group in My tasks. One sidebar link shows your progress. The steps stay separate from assignment counts and search results.
+- Getting started and Next steps now open together as a collapsible group in My tasks. One sidebar link shows your progress. The steps behave like tasks there: finished ones move to **Done**, and they are part of the counts and the search. Select the X to hide Getting started in the sidebar, in My tasks and on the drive page; **Show Getting started** in Settings brings it back.
 
 - Reassign in My tasks suggests up to five people from the task’s drive. Recent contacts come first, even when you open the task from All drives.
 - Selecting **Click to set body** on a task puts the cursor in the editor. Other Markdown fields also follow the form’s autofocus setting.

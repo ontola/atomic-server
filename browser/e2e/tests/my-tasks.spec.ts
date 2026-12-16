@@ -456,7 +456,10 @@ test.describe('My tasks', () => {
     await newDrive(page);
     await openMyTasks(page);
     await expect(here).toHaveAttribute('aria-pressed', 'true');
-    await expect(main.getByText('No open tasks')).toBeVisible();
+    // A drive of your own has onboarding steps, so it is never empty at first.
+    await expect(main.getByTestId('getting-started-tasks')).toBeVisible();
+    await expect(main.getByText('No open tasks')).toHaveCount(0);
+    await expect(main.getByTestId('issue-row')).toHaveCount(0);
 
     await addTask(page, 'Review the proposal');
     const previous = main.getByText('Plan the workshop', { exact: true });
