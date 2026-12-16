@@ -73,7 +73,7 @@ export interface CollectionViewBundle {
 }
 
 export type AppFrameHostProps =
-  | { app: string; drive: string; table?: string }
+  | { app: string; drive: string; table?: string; view?: string }
   | {
       bundle: CollectionViewBundle;
       collectionView: CollectionViewHost;

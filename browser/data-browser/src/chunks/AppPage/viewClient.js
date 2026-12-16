@@ -353,6 +353,9 @@ export const store = {
    * A table rather than a folder, so the same rows are sortable, filterable
    * and editable outside the app without the app implementing any of that.
    * Create rows with this as their parent and class and they show up in both.
+   *
+   * On a table tab, `view` is the saved View that tab is, so two tabs of the
+   * same app can keep different settings.
    */
   async getData() {
     return send('data', {});

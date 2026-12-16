@@ -112,6 +112,8 @@ export async function handleRequest(
   proxy?: ProxyHost,
   /** This frame's `apply` and `undo` history. */
   changes?: ViewChanges,
+  /** The saved View of `table` this app is the tab of, if any. */
+  view?: string,
 ): Promise<unknown> {
   switch (request.op) {
     case 'apply':
@@ -156,6 +158,8 @@ export async function handleRequest(
           | string
           | undefined,
         ...(tables ? { tables } : {}),
+        // The tab this app is on, so it can read that tab's own settings.
+        ...(table && view ? { view } : {}),
       };
     }
 
