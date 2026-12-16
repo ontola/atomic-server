@@ -944,3 +944,103 @@ async fn plugin_routes_bind_the_body_with_v2() {
     .await;
     assert_eq!(garbled.status(), 400);
 }
+
+/// A packaged plugin's Installation, as a frame's `app`: one shared Release
+/// holds its `ui.js`, so its view is served from that package rather than from
+/// a source string copied into the drive.
+#[actix_rt::test]
+async fn an_installation_view_is_served_from_its_release() {
+    use std::io::Write;
+
+    let fixture = fixture("installation_view").await;
+    let db = &fixture.appstate.store;
+    let plugin_json = serde_json::json!({
+        "name": "module",
+        "namespace": "example",
+        "version": "1.0.0",
+        "description": "A view in a package",
+        "author": "Ontola",
+        "permissions": [{"permission": "custom-view", "reason": "its view is a table tab"}],
+    });
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for (name, bytes) in [
+        (
+            "plugin.wasm",
+            include_bytes!("../../../testdata/host-abi/module.wasm").to_vec(),
+        ),
+        ("plugin.json", plugin_json.to_string().into_bytes()),
+        (
+            "ui.js",
+            b"export function view({ root }) { root.textContent = 'packaged'; }".to_vec(),
+        ),
+    ] {
+        zip.start_file(name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(&bytes).unwrap();
+    }
+    let package = zip.finish().unwrap().into_inner();
+    let (id, _, _) = crate::plugins::release::publish_package(db, &package, None)
+        .await
+        .unwrap();
+    let installation = genesis(
+        db,
+        vec![
+            (
+                urls::IS_A,
+                Value::ResourceArray(vec![urls::INSTALLATION.into()]),
+            ),
+            (
+                urls::PARENT,
+                Value::AtomicUrl(fixture.drive.as_str().into()),
+            ),
+            (urls::NAME, Value::String("module".into())),
+            (urls::NAMESPACE, Value::String("example".into())),
+            (urls::RELEASE_PROP, Value::String(id.clone())),
+            (urls::RELEASE_ID, Value::String(id)),
+            (urls::INSTALLATION_STATUS, Value::String("active".into())),
+            (urls::GRANTS, Value::Json(serde_json::json!(["custom-view"]))),
+        ],
+    )
+    .await;
+
+    let service = test::init_service(
+        App::new()
+            .app_data(Data::new(fixture.appstate.clone()))
+            .configure(crate::routes::config_routes),
+    )
+    .await;
+    let minted = test::call_service(
+        &service,
+        signed("/plugin-view-token", &fixture.appstate)
+            .method(actix_web::http::Method::POST)
+            .insert_header(("Content-Type", "application/json"))
+            .set_payload(format!(
+                r#"{{"drive":{:?},"plugin":{:?}}}"#,
+                fixture.drive, installation,
+            ))
+            .to_request(),
+    )
+    .await;
+    assert_eq!(minted.status(), 200);
+    let token: serde_json::Value = serde_json::from_str(&body_of(minted)).expect("json");
+    let token = token["token"].as_str().expect("a token").to_string();
+
+    let served = test::call_service(
+        &service,
+        TestRequest::with_uri(&format!(
+            "/plugin-ui?drive={}&plugin={}&token={token}&format=js",
+            urlencoding::encode(&fixture.drive),
+            urlencoding::encode(&installation),
+        ))
+        .to_request(),
+    )
+    .await;
+    assert_eq!(served.status(), 200);
+    assert!(body_of(served).contains("'packaged'"));
+
+    // The frame writes as the Installation's own agent, which activation gave it.
+    assert!(db
+        .get_app_agent_info(&AppAgentKey::new(&fixture.drive, &installation))
+        .unwrap()
+        .is_some());
+}
