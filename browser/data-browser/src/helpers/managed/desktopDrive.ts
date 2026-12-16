@@ -29,7 +29,8 @@ import {
 
 // The picker already asks for these. Keep the answer in this session only,
 // scoped to the agent and the account service that supplied it.
-const routers = new WeakMap<Store, ReturnType<typeof desktopRouter>>();
+type RoutingStore = Pick<Store, 'setServerUrl' | 'unregisterUnhostedDrive'>;
+const routers = new WeakMap<RoutingStore, ReturnType<typeof desktopRouter>>();
 const FRESH_MS = 30_000;
 
 function nodeOrigin(value: unknown, api: string): string | undefined {
@@ -115,9 +116,9 @@ function desktopRouter(store: Store) {
     notify();
   }
 
-  function select(drive: string) {
+  function select(drive: string, signingIn = false) {
     const previous = active;
-    if (previous?.drive === drive) return;
+    if (!signingIn && previous?.drive === drive) return;
     const route: Route = { drive };
     active = route;
     if (drive && Client.isBareHttpOrigin(drive)) return;
@@ -198,7 +199,12 @@ function desktopRouter(store: Store) {
         : undefined;
 
     if (origin) {
-      void connect(origin);
+      const read = connect(origin);
+      if (signingIn && read)
+        route.pending = read.finally(() => {
+          route.pending = undefined;
+          if (active === route) notify();
+        });
 
       return;
     }
@@ -263,10 +269,17 @@ function desktopRouter(store: Store) {
       if (missingHome && !(await missingHome)) return;
       if (!current() || availableLocally()) return;
 
-      if (account) {
+      // On explicit sign-in the configured service can locate this drive
+      // even if the device has not acquired an account session yet. The
+      // directory is public. Reads on the returned node are still signed.
+      if (account || (signingIn && api)) {
         const memberHost = await sharedHost(api, drive).catch(() => undefined);
         if (memberHost && !availableLocally()) return memberHost;
       }
+
+      // Before Vault recovery, only a managed Cloud Server placement
+      // should take priority. A public replica may be older than the backup.
+      if (signingIn) return;
 
       // A standalone session without account metadata can reach here in
       // the same tick as setDrive. Give the embedded read the first chance.
@@ -294,6 +307,30 @@ function desktopRouter(store: Store) {
 
   return {
     select,
+    async connectForSignIn(drive: string) {
+      if (
+        !hasManagedApi() ||
+        serverURLStorage.chosenOverEmbeddedNode() ||
+        !isAtomicIdentifier(drive) ||
+        !store.getAgent()?.subject
+      )
+        return false;
+      select(drive, true);
+      const route = active;
+      if (!route || route.drive !== drive) return false;
+      await route.pending;
+      // A miss must not suppress normal discovery on a later drive switch.
+      if (active !== route) return false;
+
+      if (!route.origin) {
+        active = undefined;
+        notify();
+
+        return false;
+      }
+
+      return true;
+    },
     reset,
     route: (drive: string) => (active?.drive === drive ? active : undefined),
     subscribe(fn: () => void) {
@@ -321,6 +358,11 @@ export function rememberDesktopHosting(
 /** Set the temporary destination before React builds the next drive's queries. */
 export function selectDesktopDrive(store: Store, drive: string) {
   routers.get(store)?.select(drive);
+}
+
+/** Reuse the per-drive route, without writing a global server preference. */
+export function connectDesktopHome(store: RoutingStore, drive: string) {
+  return routers.get(store)?.connectForSignIn(drive) ?? false;
 }
 
 export function desktopDriveRoute(store: Store, drive: string) {

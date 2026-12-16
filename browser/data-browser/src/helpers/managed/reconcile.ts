@@ -2,6 +2,7 @@ import { core, isNotFound } from '@tomic/react';
 import { canonicalizeScheme } from '@tomic/lib';
 import { withDeadline } from '../withDeadline';
 import { isRunningInTauri } from '../tauri';
+import { connectDesktopHome } from './desktopDrive';
 import { PRODUCT_NAME } from './product';
 import {
   clearManagedAccountBinding,
@@ -227,6 +228,8 @@ export async function connectHostedDrive(
   persistServer: (url: string) => void,
   lookupTimeoutMs = 8_000,
 ): Promise<boolean> {
+  if (isRunningInTauri()) return connectDesktopHome(store, drive);
+
   // Only race the read: a late lookup must never switch an already restored session.
   const origin = await withDeadline(
     resolveHostedDriveOrigin(drive),

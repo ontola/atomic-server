@@ -16,6 +16,7 @@ import {
 } from '@tomic/lib';
 import { serverURLStorage } from '../serverURLStorage';
 import { setManagedDeviceToken } from './api';
+import { connectHostedDrive } from './reconcile';
 import { noteManagedSessionChanged } from './session';
 import {
   desktopDriveRoute,
@@ -127,6 +128,65 @@ afterEach(() => {
 });
 
 describe('desktop drive routing', () => {
+  it.each([true, false])(
+    'opens a missing sign-in drive without persisting its server (account %s)',
+    async signedIn => {
+      const home = await store.privateDriveSubject();
+      const persist = vi.fn();
+      const reads: string[] = [];
+      requests.mockImplementation(async input => {
+        const url = new URL(String(input));
+        reads.push(url.pathname);
+        if (url.pathname === '/api/me')
+          return signedIn
+            ? Response.json({ email: 'dev@example.com' })
+            : new Response(null, { status: 401 });
+        if (url.pathname === '/api/sync-enrollments')
+          return Response.json([
+            {
+              drive_subject: home,
+              status: 'Active',
+              http_origin: HOST,
+              resource_count: 7,
+            },
+          ]);
+        if (
+          url.pathname === '/api/drives/host' &&
+          url.searchParams.get('drive') === home
+        )
+          return Response.json({ http_origin: HOST });
+        throw new Error('Unexpected request');
+      });
+      const local = await store.fetchResourceFromServer(home, {
+        noWebSocket: true,
+      });
+      expect(local.error?.message).toContain('not found');
+      expect(await connectHostedDrive(store, home, persist)).toBe(true);
+      expect(desktopDriveRoute(store, home)?.origin).toBe(HOST);
+      expect((await store.getResource(home)).isReady()).toBe(true);
+      expect(persist).not.toHaveBeenCalled();
+      expect(reads).toEqual([
+        '/api/me',
+        signedIn ? '/api/sync-enrollments' : '/api/drives/host',
+      ]);
+      expect(resolveDriveOrigins).not.toHaveBeenCalled();
+      store.setDrive(home);
+      store.setDrive(HOME);
+      expect(store.getServerUrl()).toBe(LOCAL);
+    },
+  );
+
+  it('leaves room for Vault recovery before using a public personal replica', async () => {
+    const home = await store.privateDriveSubject();
+    requests.mockImplementation(
+      async () => new Response(null, { status: 204 }),
+    );
+    expect(await connectHostedDrive(store, home, vi.fn())).toBe(false);
+    expect(store.getServerUrl()).toBe(LOCAL);
+    expect(desktopDriveRoute(store, home)).toBeUndefined();
+    expect(resolveDriveOrigins).not.toHaveBeenCalled();
+  });
+
   it.each([false, true])(
     'keeps a loading personal drive on the embedded node (managed %s)',
     async managed => {

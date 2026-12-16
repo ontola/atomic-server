@@ -1,3 +1,5 @@
+`desktopDrive.test.ts` exercises a missing home during sign-in with and without a linked account. It checks that the hosting lookup stays scoped to the drive, returning to a local drive works, and a public replica cannot displace a pending Vault recovery.
+
 Desktop Cloud Server routing. The previous desktop tests seeded and read the
 same node, and the managed catalog test stopped at the drive list.
 `desktop-cloud-drive.spec.ts` switches from a real embedded test node with
