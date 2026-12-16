@@ -123,6 +123,28 @@ test.describe('My tasks', () => {
     });
   }
 
+  test('one click on the empty task body accepts typing and saves it', async ({
+    page,
+  }) => {
+    await openMyTasks(page);
+    const main = page.getByRole('main');
+    const title = 'Prepare the workshop';
+    await addTask(page, title);
+    await main.getByRole('link', { name: title, exact: true }).click();
+
+    const editor = main.getByTestId('markdown-editor');
+    const text = 'Reserve a room for the design team.';
+    await main.getByRole('button', { name: 'Click to set body' }).click();
+    // Typing through the locator would focus it and hide a missed handoff.
+    await expect(editor).toBeFocused();
+    await page.keyboard.type(text);
+    await expect(editor).toHaveText(text);
+    await main.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(editor).toHaveCount(0);
+    await reloadReconnected(page);
+    await expect(main.getByText(text, { exact: true })).toBeVisible();
+  });
+
   test('complete and reopen a task without hovering', async ({ page }) => {
     await openMyTasks(page);
     const main = page.getByRole('main');
