@@ -31,18 +31,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Devices send the hash inputs of the Properties a drive uses once per connection (server to client, and both ways between Iroh and WebRTC peers), and Cloud Vault packs the same block with each backup, so a fresh replica can interpret those fields offline. A hashed Property whose stored fields hash to its ID is readable without a rights check. New spec page: [Interpreting a Drive after sync or restore](https://docs.atomicdata.dev/atomic-sync/interpretation-dependencies.html).
 - Kanban cards show each assignee’s avatar and name. Select a person to open their profile.
 - Table editors skip row headers on Tab and Shift+Tab. Date and time fields in tables and forms share a keyboard-accessible calendar that also works in Firefox.
-
-- Apps offers experimental integration discovery even without eligible Drive apps, searches provider metadata, and links each service to its OpenAPI document.
-- Opening a drive or an ordinary table now leaves Syncables code unloaded until a Sync feature is used.
 - Table row numbers, checkboxes and comments stay in place on hover and selection. Click a number to open its row. A small dot marks unread comments.
-- Restore experimental integration apps and their catalog for connected drives.
-- A fresh replica can resolve the datatype of a hashed Property used on a synced record even when the Property belongs to another drive the reader can access.
-- The desktop virtual drive preserves staged file edits after failed saves and lets Settings retry the final flush or remount. Full overwrites of uncached files no longer require reading the original blob.
-- New Article preserves failed drafts, creates valid children of identifier-based parents, and uses the corrected slug when an HTTP-parent draft is renamed before retry.
-- Added a case study on what a save acknowledgement means in the browser, desktop virtual drive and native outbox.
-- Docs: specify which Property, Class and Collection definitions a Drive needs after sync or restore.
-- A fresh replica can resolve the datatype of a hashed Property used on a synced record even when the Property belongs to another drive the reader can access. Live updates can carry the definition when an edit introduces a field.
-- Native local saves now persist the resource and its outgoing edit together. A delayed delivery response also preserves a later queued delete.
 
 ## [v0.41.5] - 2026-12-15
 
