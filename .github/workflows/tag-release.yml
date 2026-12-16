@@ -92,6 +92,15 @@ jobs:
           ref: ${{ github.event.pull_request.merge_commit_sha }}
           token: ${{ secrets.RELEASE_TAG_TOKEN }}
 
+      # release.yml runs the same check, but only after the tag exists, and a
+      # tag cannot be taken back. In v0.41.5 a batch merged after the release
+      # PR put the sveltekit template back on @tomic/* 0.41.4, so npm refused
+      # to publish. Failing here leaves the version free for a fixed release PR.
+      - name: Version sites must match the tag
+        env:
+          TAG: ${{ steps.plan.outputs.tag }}
+        run: node scripts/bump-version.mjs --check "${TAG#v}"
+
       - name: Tag and push
         env:
           TAG: ${{ steps.plan.outputs.tag }}

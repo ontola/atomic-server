@@ -8,6 +8,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 ## UNRELEASED
 
 - The Windows desktop installer builds again. v0.41.5 shipped without one because `tauri-plugin-mcp-bridge` 0.13.0 still used the webview2 bindings of the previous Tauri; it is now 0.13.3. The weekly release PR also builds the desktop apps for all three platforms, so a broken platform shows up before the tag.
+- v0.41.5 reached neither npm nor crates.io. npm: a later merge had put the SvelteKit template back on `@tomic/*` 0.41.4, so the version check failed; the template is on 0.41.5 again, and Tag release now runs that check before it tags. crates.io: the crate-size check packaged `atomic-server` alone, which needs `atomic_lib` of the new version on crates.io before it is published; it now packages both together.
 - When you continue an Included AI chat, Atomic skips unfinished replies that have no text or tool calls. The saved conversation stays intact.
 - Plugin packages can be view-only: `plugin.json` with the `custom-view` permission plus `ui.js`, without `plugin.wasm`. Such a plugin runs nothing on the server; its Installation gets its own agent and its view is served from the package.
 - Plugin packages can be view-only: `plugin.json` with the `custom-view` permission plus `ui.js`, without `plugin.wasm`. Such a plugin runs nothing on the server; its Installation gets its own agent and its view is served from the package. A view-only package cannot ask for `storage`, `full-drive-access`, `extended-fuel` or `extended-memory`, since nothing would use them.
