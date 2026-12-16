@@ -3854,12 +3854,13 @@ msgstr "Arbeitsbereich öffnen"
 
 #: ../data-browser/src/chunks/AI/ReportAIChatDialog.tsx
 #: ../data-browser/src/chunks/PluginRuns/RunPluginDialog.tsx
-#: ../table-page/src/TablePage/Issues/IssueRow.tsx
 #: ../data-browser/src/components/SideBar/FeedbackButton.tsx
-#: src/components/UiHint.tsx
-#: src/components/UiHint.tsx
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
+#: ../data-browser/src/components/WindowControls.tsx
 #: ../data-browser/src/components/pairing/PairingFlowProvider.tsx
+#: ../table-page/src/TablePage/Issues/IssueRow.tsx
+#: src/components/UiHint.tsx
+#: src/components/UiHint.tsx
 msgid "Close"
 msgstr "Schließen"
 
@@ -5729,6 +5730,7 @@ msgstr "Datei konnte nicht vorbereitet werden. Wähle sie erneut aus."
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 #: ../data-browser/src/components/Vault/VaultRestoreDialog.tsx
+#: ../data-browser/src/components/WindowControls.tsx
 #: ../table/src/QuickAddBar.tsx
 msgid "Restore"
 msgstr "Wiederherstellen"
@@ -14930,3 +14932,11 @@ msgstr "Wer per Atomic-ID hinzugefügt wird, erhält keine E-Mail."
 #: ../data-browser/src/components/SideBar/SideBarMoreRow.tsx
 msgid "<0/> Show more"
 msgstr "<0/> Mehr anzeigen"
+
+#: ../data-browser/src/components/WindowControls.tsx
+msgid "Minimize"
+msgstr "Minimieren"
+
+#: ../data-browser/src/components/WindowControls.tsx
+msgid "Maximize"
+msgstr "Maximieren"

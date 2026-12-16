@@ -3855,12 +3855,13 @@ msgstr "Buka ruang kerja"
 
 #: ../data-browser/src/chunks/AI/ReportAIChatDialog.tsx
 #: ../data-browser/src/chunks/PluginRuns/RunPluginDialog.tsx
-#: ../table-page/src/TablePage/Issues/IssueRow.tsx
 #: ../data-browser/src/components/SideBar/FeedbackButton.tsx
-#: src/components/UiHint.tsx
-#: src/components/UiHint.tsx
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
+#: ../data-browser/src/components/WindowControls.tsx
 #: ../data-browser/src/components/pairing/PairingFlowProvider.tsx
+#: ../table-page/src/TablePage/Issues/IssueRow.tsx
+#: src/components/UiHint.tsx
+#: src/components/UiHint.tsx
 msgid "Close"
 msgstr "Tutup"
 
@@ -5730,6 +5731,7 @@ msgstr "Tidak dapat menyiapkan file. Pilih lagi untuk mencoba kembali."
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 #: ../data-browser/src/components/Vault/VaultRestoreDialog.tsx
+#: ../data-browser/src/components/WindowControls.tsx
 #: ../table/src/QuickAddBar.tsx
 msgid "Restore"
 msgstr "Pulihkan"
@@ -14922,3 +14924,11 @@ msgstr "Orang yang ditambahkan lewat ID Atomic tidak akan menerima email."
 #: ../data-browser/src/components/SideBar/SideBarMoreRow.tsx
 msgid "<0/> Show more"
 msgstr "<0/> Tampilkan lebih banyak"
+
+#: ../data-browser/src/components/WindowControls.tsx
+msgid "Minimize"
+msgstr "Minimalkan"
+
+#: ../data-browser/src/components/WindowControls.tsx
+msgid "Maximize"
+msgstr "Maksimalkan"

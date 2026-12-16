@@ -3,7 +3,7 @@ import { AppVerifierProvider } from '@chunks/AppPage/AppVerifierContext';
 import { AppSetupProvider } from './AppSetup/AppSetupProvider';
 import * as React from 'react';
 import { type JSX, lazy, Suspense, useEffect, useMemo, useRef } from 'react';
-import { styled } from 'styled-components';
+import { styled, type DefaultTheme } from 'styled-components';
 
 import { OnboardingFeedback } from './OnboardingFeedback';
 import { SideBar } from './SideBar';
@@ -35,8 +35,10 @@ import { useRootWelcomeLayout } from '../context/RootWelcomeLayoutContext';
 import { isHostedDistribution } from '../helpers/managedServer';
 import {
   hasOverlayTitleBar,
+  hasWindowControls,
   isRunningInTauri,
   useWindowControlsInset,
+  WINDOW_CONTROLS_WIDTH,
 } from '../helpers/tauri';
 import { isEmbedded } from '../helpers/embedMode';
 import { MeetingChatOverlay } from '../embed/MeetingChatOverlay';
@@ -224,6 +226,7 @@ const TopBar = React.memo(function TopBar({
         aria-label='navigation'
         top={top}
         $inset={controlsInset}
+        $windowControls={hasWindowControls()}
         data-tauri-drag-region={hasOverlayTitleBar() ? 'deep' : undefined}
       >
         <NavBarContent resource={resource} />
@@ -232,7 +235,11 @@ const TopBar = React.memo(function TopBar({
   );
 });
 
-const NavBarStyled = styled.div<{ top: boolean; $inset: boolean }>`
+const NavBarStyled = styled.div<{
+  top: boolean;
+  $inset: boolean;
+  $windowControls: boolean;
+}>`
   position: fixed;
   ${p => (p.top ? 'top: 0;' : 'bottom: 0;')}
   left: 0;
@@ -246,11 +253,23 @@ const NavBarStyled = styled.div<{ top: boolean; $inset: boolean }>`
   container-type: inline-size;
   /* Room for the macOS window controls that sit over this bar. */
   ${p => (p.top && p.$inset ? 'padding-left: 4.75rem;' : '')}
+  /* And for the Windows ones at the other end (WindowControls.tsx). */
+  ${p =>
+    p.top && p.$windowControls
+      ? `padding-right: ${WINDOW_CONTROLS_WIDTH}px;`
+      : ''}
 
   @media print {
     display: none;
   }
 `;
+
+/** What the bars above and below the page take off its height. With the navbar
+ *  at the bottom, the Windows title bar still needs its strip at the top. */
+const barsHeight = (p: { top: boolean; theme: DefaultTheme }) =>
+  !p.top && hasWindowControls()
+    ? `2 * ${p.theme.heights.breadCrumbBar}`
+    : p.theme.heights.breadCrumbBar;
 
 const SideBarWrapper = styled.div<{
   top: boolean;
@@ -268,7 +287,7 @@ const SideBarWrapper = styled.div<{
           'min(calc(100dvh - var(--keyboard-inset, 0px)), var(--visible-viewport-height, 100dvh))',
         )
       : CalculatedPageHeight.define(
-          `min(calc(100dvh - ${p.theme.heights.breadCrumbBar} - var(--keyboard-inset, 0px)), calc(var(--visible-viewport-height, 100dvh) - ${p.theme.heights.breadCrumbBar}))`,
+          `min(calc(100dvh - ${barsHeight(p)} - var(--keyboard-inset, 0px)), calc(var(--visible-viewport-height, 100dvh) - ${barsHeight(p)}))`,
         )}
   display: flex;
   height: ${CalculatedPageHeight.var()};
@@ -278,7 +297,7 @@ const SideBarWrapper = styled.div<{
       return 'top: 0;';
     }
 
-    return `top: ${p.top ? p.theme.heights.breadCrumbBar : '0px'};`;
+    return `top: ${p.top || hasWindowControls() ? p.theme.heights.breadCrumbBar : '0px'};`;
   }}
   left: 0;
   right: 0;
