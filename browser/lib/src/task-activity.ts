@@ -29,7 +29,7 @@ export function makeTaskActivityMessage(
 
 export interface TaskActivityEntry {
   readonly subject: string;
-  readonly signer: string;
+  readonly envelopeSigner: string;
   readonly commitId: string;
-  readonly createdAt: number;
+  readonly envelopeSignedAt: number;
 }

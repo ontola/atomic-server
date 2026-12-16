@@ -881,8 +881,11 @@ export class Store {
     });
     const response = await fetch(url.toString(), { headers });
     if (!response.ok) throw new Error('Could not read task activity.');
+    const timeline = (await response.json()) as TaskActivityEntry[];
+    if (this.getAgent() !== agent)
+      throw new Error('Task activity account changed.');
 
-    return response.json() as Promise<TaskActivityEntry[]>;
+    return timeline;
   }
 
   /** Mapping from HTTP aliases to primary subjects (e.g. DIDs) */

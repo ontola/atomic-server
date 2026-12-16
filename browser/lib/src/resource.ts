@@ -1447,7 +1447,13 @@ export class Resource<C extends OptionalClass = any> {
   }
 
   public finishTaskWorkBoundary(): void {
-    if (!this._stagedCommitToken) return;
+    if (!this._stagedCommitToken) {
+      // A caller may have opened a Loro transaction directly without arming
+      // an authored marker. Seal it without inheriting the new task.
+      if (!this._loroDoc || this._loroDoc.getPendingTxnLength() === 0) return;
+
+      this._stagedCommitToken = `c-${ulid().toLowerCase()}`;
+    }
 
     this.sealPendingEdits();
     this._stagedCommitToken = undefined;

@@ -1,4 +1,4 @@
-//! Authenticated, bounded task activity preview over retained signed envelopes.
+//! Authenticated task activity preview over retained signed envelopes.
 use crate::{
     appstate::AppState, errors::AtomicServerResult, helpers::get_client_agent_for_signed_url,
 };
@@ -19,9 +19,9 @@ pub struct TaskActivityParams {
 #[serde(rename_all = "camelCase")]
 struct Entry {
     subject: String,
-    signer: String,
+    envelope_signer: String,
     commit_id: String,
-    created_at: i64,
+    envelope_signed_at: i64,
 }
 
 fn matches_task(key: &hmac::Key, subject: &str, message: &str) -> bool {
@@ -99,17 +99,17 @@ pub async fn handle_task_activity(
             {
                 entries.push(Entry {
                     subject: subject.clone(),
-                    signer: entry.signer,
+                    envelope_signer: entry.signer,
                     commit_id: atomic_lib::identifiers::commit_subject(&entry.signature),
-                    created_at: entry.created_at,
+                    envelope_signed_at: entry.created_at,
                 });
             }
         }
     }
 
     entries.sort_unstable_by(|a, b| {
-        b.created_at
-            .cmp(&a.created_at)
+        b.envelope_signed_at
+            .cmp(&a.envelope_signed_at)
             .then_with(|| a.commit_id.cmp(&b.commit_id))
     });
     entries.truncate(100);

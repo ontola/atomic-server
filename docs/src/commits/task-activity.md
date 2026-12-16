@@ -21,9 +21,12 @@ read endpoint checks both task and changed-resource permissions before
 returning activity. The task key is visible to an authorized task reader;
 revocation cannot erase keys or history previously received.
 
-The server returns at most 100 results from verified retained envelopes on
-hosted drives of up to 2,000 resources. No activity store or index is
-authoritative. The existing retention settings are unchanged: use audit
+The server returns at most 100 results and rejects a preview with more than
+2,000 readable canonical resources. Drive enumeration and the per-resource
+retained-envelope reads are not bounded by that limit. The timestamp and
+signer describe the matching retained envelope, not necessarily the original
+edit when a later snapshot repeats an older token. No activity store or index
+is authoritative. The existing retention settings are unchanged: use audit
 retention for historical coverage; compact history can omit older changes.
 A receiving node must have the verified envelopes to list authorship,
 not merely a state snapshot. Concurrent first-time initialization is not
