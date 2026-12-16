@@ -5,6 +5,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 ## UNRELEASED
 
 - Included AI skips blank and reasoning-only assistant turns when sending a follow-up. It keeps tool calls, results and model signatures with the replies they belong to.
+- Paste an Atomic ID into Share, choose Read or Write and confirm to grant access directly. You can include email addresses in the same list when email invitations are available.
 - Search and the desktop launcher can create a meeting, document, table, folder or chat room in the current drive. Type `new meeting`, `nieuw document` or `nieuwe vergadering` and press Enter. The macOS launcher has rounded corners, opens directly in the search field and shows recently opened items from the current drive again.
 - Search and drive startup can share an in-flight read without an unhandled timeout. A caller that stops waiting receives a resource with a transport error while the live resource can still load. The store retries timed-out WebSocket reads on reconnect.
 - Connect an app or agent shows the MCP address the hosting server advertises on `/server` (`mcpUrl`), when a gateway serves it under one shared address, instead of the server's own `/mcp`. The consent page (`/app/authorize-mcp`) also accepts a request from that address, and its `?server=` (the authorization server asking) no longer becomes the app's server the way a drive link's does (`serverFromEntryUrl`).
