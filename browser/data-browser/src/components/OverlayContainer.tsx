@@ -397,7 +397,20 @@ function SearchOverlay({
   );
   const scope = scopeOverride ?? urlScope;
   const routerNavigate = useNavigateWithTransition();
-  const navigate = launcher ? launcher.open : routerNavigate;
+
+  const navigate = (path: string) => {
+    // launcher_open hides its own panel. A second launcher_hide is Escape:
+    // on macOS it would give focus straight back to the previous app.
+    if (launcher) {
+      launcher.open(path);
+
+      return;
+    }
+
+    routerNavigate(path);
+    closeOverlay();
+  };
+
   const close = launcher ? launcher.close : closeOverlay;
   const store = useStore();
   const [currentSubject] = useCurrentSubject();
@@ -620,14 +633,12 @@ function SearchOverlay({
 
     if (row.kind === 'result' || row.kind === 'chat') {
       navigate(constructOpenURL(row.subject));
-      close();
 
       return;
     }
 
     if (privateDrive) {
       await handleStartAIChat(query, store, privateDrive, navigate);
-      close();
     }
   };
 
@@ -664,10 +675,7 @@ function SearchOverlay({
         return;
       }
 
-      void (async () => {
-        await handleStartAIChat(query, store, privateDrive, navigate);
-        close();
-      })();
+      void handleStartAIChat(query, store, privateDrive, navigate);
     },
     { enableOnFormTags: ['INPUT'] },
     [query, store, privateDrive, navigate],
@@ -826,6 +834,7 @@ function SearchOverlay({
                         key={subject}
                         query={searchQuery}
                         subject={subject}
+                        inLauncher={!!launcher}
                         otherDrive={
                           allDrivesEqual || driveOf.get(subject) !== drive
                             ? driveOf.get(subject)
@@ -834,10 +843,12 @@ function SearchOverlay({
                         index={index}
                         selected={index === selectedIndex}
                         onSelect={() => {
-                          setSelected(index);
-                          setTimeout(() => {
+                          const open = () =>
                             void activateRow({ kind: 'result', subject });
-                          }, 80);
+                          if (launcher) return open();
+
+                          setSelected(index);
+                          setTimeout(open, 80);
                         }}
                       />
                     );
@@ -846,19 +857,7 @@ function SearchOverlay({
                     <AIChatRow
                       data-index={resultOffset + listed.length}
                       $selected={selectedIndex === resultOffset + listed.length}
-                      onClick={async () => {
-                        if (!privateDrive) {
-                          return;
-                        }
-
-                        await handleStartAIChat(
-                          query,
-                          store,
-                          privateDrive,
-                          navigate,
-                        );
-                        close();
-                      }}
+                      onClick={() => void activateRow({ kind: 'aiChat' })}
                     >
                       <FaComments size={16} />
                       <span>Start AI Chat with "{query}"</span>
@@ -932,6 +931,7 @@ function SearchScope({ subject }: { subject: string }) {
 
 interface ResultCardProps {
   subject: string;
+  inLauncher: boolean;
   /** Set when the result lives in another drive than the current one. */
   otherDrive?: string;
   query: string;
@@ -1036,13 +1036,25 @@ function DriveName({ drive }: { drive: string }): JSX.Element {
 
 const ResultCard: React.FC<ResultCardProps> = ({
   subject,
+  inLauncher,
   otherDrive,
   query,
   index,
   selected,
   onSelect,
 }) => (
-  <ResultRowWrapper data-index={index} onClick={onSelect} $selected={selected}>
+  <ResultRowWrapper
+    data-index={index}
+    $selected={selected}
+    onClick={onSelect}
+    onClickCapture={event => {
+      // Keep the link inside ResourceRow from navigating the launcher itself.
+      if (!inLauncher) return;
+      event.preventDefault();
+      event.stopPropagation();
+      onSelect();
+    }}
+  >
     <ResourceRow subject={subject} clickable />
     <SearchResultHint subject={subject} query={query} />
     {otherDrive && <DriveName drive={otherDrive} />}

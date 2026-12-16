@@ -517,14 +517,16 @@ fn virtual_drive_open() -> Result<(), String> {
 }
 
 /// Bring the main window forward, also when it was hidden or minimized.
-fn show_main_window(app: &tauri::AppHandle) {
+fn show_main_window(app: &tauri::AppHandle) -> Option<tauri::WebviewWindow> {
   use tauri::Manager;
-  let Some(main) = app.get_webview_window("main") else {
-    return;
-  };
+  let main = app.get_webview_window("main")?;
+  // Cmd+H hides the whole application, independently of window minimization.
+  #[cfg(target_os = "macos")]
+  let _ = app.show();
   let _ = main.show();
   let _ = main.unminimize();
   let _ = main.set_focus();
+  Some(main)
 }
 
 pub fn run() {
@@ -550,7 +552,7 @@ pub fn run() {
     // passed on by the plugin's `deep-link` feature to `on_open_url` below,
     // so this callback must not handle `argv` itself.
     .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
-      show_main_window(app);
+      let _ = show_main_window(app);
     }))
     .plugin(tauri_plugin_deep_link::init())
     .plugin(tauri_plugin_process::init())

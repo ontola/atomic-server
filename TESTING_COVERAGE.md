@@ -1406,6 +1406,7 @@ vector (`personal_drive_cross_lang_vector`) pins the nonce, signature, and DID.
 | Shortcuts overlay / `/app/shortcuts` list equals `appActions` + `resourceActions` that carry a shortcut | glue | `browser/data-browser/src/actions/catalog.test.ts` |
 | `asTool` verbs derive AI tools; `execute` calls `run` and respects `available` | glue | `browser/data-browser/src/actions/deriveTools.test.ts` |
 | ⌘K shows a matching action and runs it; a resource-name query shows none | flow | `browser/e2e/tests/command-palette-actions.spec.ts` |
+| ⌥A sends one open command on Enter or click, reserves dismissal for Escape, and keeps the launcher route | flow with a mocked Tauri bridge | `browser/e2e/tests/launcher-appearance.spec.ts`. Check the macOS Space transition separately. |
 | `?` overlay lists registry shortcuts; `\` toggles the sidebar | flow | `browser/e2e/tests/shortcuts.spec.ts` |
 | ⌘M searchable menu + ⌘↑ parent from the registry | flow | `browser/e2e/tests/resource-context-menu.spec.ts` |
 | Parent action stays available on a non-drive stub and fetches parent at run | glue | `browser/data-browser/src/actions/resourceActions.parent.test.ts` |
