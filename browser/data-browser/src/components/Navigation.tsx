@@ -7,6 +7,7 @@ import { styled } from 'styled-components';
 
 import { OnboardingFeedback } from './OnboardingFeedback';
 import { SideBar } from './SideBar';
+import { SkipNav } from './SkipNav';
 import { ShareDialogHost } from './Share/ShareDialogHost';
 import { AssignDialogHost } from './Assign/AssignDialogHost';
 import { SaveWorkDialogHost } from './SaveWork/SaveWorkDialog';
@@ -104,6 +105,7 @@ export function NavWrapper({ children }: NavWrapperProps): JSX.Element {
       <AISidebarContextProvider>
         <AppVerifierProvider>
           <AppSetupProvider>
+            {!hideGlobalChrome && <SkipNav />}
             {/* The single app-wide resource context menu (right-click). Mounted here
              * so its actions have the AI-sidebar, dialog, and router contexts. */}
             <ResourceContextMenuHost />

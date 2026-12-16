@@ -488,10 +488,8 @@ function SearchOverlay({
   const showRecent = !query.trim() && filterIsEmpty && !scope;
   const agentSubject = store.getAgent()?.subject;
   const recents = mergeRecents(
-    {
-      drive,
-      subjects: allDrivesEqual ? [] : getRecentResources(agentSubject, drive),
-    },
+    // otherDriveList excludes this drive, even in the desktop launcher.
+    { drive, subjects: getRecentResources(agentSubject, drive) },
     getAllRecentResources(agentSubject).filter(other =>
       otherDriveList.includes(other.drive),
     ),
@@ -574,10 +572,13 @@ function SearchOverlay({
   const totalItemCount = rows.length;
 
   useEffect(() => {
+    // The launcher autofocuses on mount, before its first visible frame.
+    if (launcher) return;
+
     const timer = setTimeout(() => inputRef.current?.focus(), 50);
 
     return () => clearTimeout(timer);
-  }, []);
+  }, [launcher]);
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setQuery(e.target.value);
@@ -698,6 +699,7 @@ function SearchOverlay({
         <FaMagnifyingGlass size={16} />
         <OverlayInput
           ref={inputRef}
+          autoFocus={!!launcher}
           value={query}
           onChange={handleInputChange}
           onKeyDown={handleKeyDown}

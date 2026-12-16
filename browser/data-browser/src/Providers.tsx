@@ -12,7 +12,6 @@ import { MetaSetter } from './components/MetaSetter';
 import { NavWrapper } from './components/Navigation';
 import { NetworkIndicator } from './components/NetworkIndicator';
 import { PopoverContainer } from '@tomic/ui/components/Popover';
-import { SkipNav } from './components/SkipNav';
 import { ControlLockProvider } from '@tomic/ui/hooks/useControlLock';
 import { useKeyboardInset } from './hooks/useKeyboardInset';
 import { ThemeWrapper, GlobalStyle } from './styling';
@@ -115,7 +114,6 @@ export const Providers: React.FC<React.PropsWithChildren> = ({ children }) => {
                                           <CustomContextItemsProvider>
                                             <ResourceContextMenuProvider>
                                               <NewResourceUIProvider>
-                                                <SkipNav />
                                                 <FollowProvider>
                                                   <NavWrapper>
                                                     {children}
