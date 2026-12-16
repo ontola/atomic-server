@@ -204,8 +204,12 @@ pub struct ValidatedPackage {
 
 /// Permissions that only mean something for code running on the server. A
 /// view-only package refuses them, so the consent screen never asks for a
-/// right nothing would use.
-const SERVER_ONLY_PERMISSIONS: [(PermissionType, &str); 4] = [
+/// right nothing would use. That includes `network`: its `network.origins`
+/// only govern the module's own HTTP and where its secrets may go, while a
+/// view has `connect-src 'none'` and reaches services through the
+/// integration proxy instead.
+const SERVER_ONLY_PERMISSIONS: [(PermissionType, &str); 5] = [
+    (PermissionType::Network, "network"),
     (PermissionType::Storage, "storage"),
     (PermissionType::FullDriveAccess, "full-drive-access"),
     (PermissionType::ExtendedFuel, "extended-fuel"),
