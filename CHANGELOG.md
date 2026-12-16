@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- An edit the server refused because the local copy had lost the server's history (for example after the editor's sync engine crashed) is no longer retried unchanged eight times before it is reported. The app loads the server's version, applies your values on top of it once and sends them again. Only if that is refused too does it say the change could not be synced.
 - When you continue an Included AI chat, Atomic skips unfinished replies that have no text or tool calls. The saved conversation stays intact.
 - Plugin packages can be view-only: `plugin.json` with the `custom-view` permission plus `ui.js`, without `plugin.wasm`. Such a plugin runs nothing on the server; its Installation gets its own agent and its view is served from the package.
 - Plugin packages can be view-only: `plugin.json` with the `custom-view` permission plus `ui.js`, without `plugin.wasm`. Such a plugin runs nothing on the server; its Installation gets its own agent and its view is served from the package. A view-only package cannot ask for `network`, `storage`, `full-drive-access`, `extended-fuel` or `extended-memory`, since nothing would use them.

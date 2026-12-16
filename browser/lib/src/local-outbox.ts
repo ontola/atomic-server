@@ -117,6 +117,12 @@ export interface OutboxEntry {
    *  edit, instead of a retry round on every reconnect. Cleared with the block
    *  by a fresh edit. */
   rearmedAfterResync?: boolean;
+  /** Set once the edit was rebased after a `CAUSALITY_CONFLICT` refusal (see
+   *  `OutboxDrainContext.onConflict`). One rebase per entry: a second
+   *  conflict parks the entry instead of refetching in a loop. In memory
+   *  only; cleared by a successful drain and, with the block, by a fresh
+   *  edit. */
+  rebasedAfterConflict?: boolean;
   /** Epoch ms before which this entry must not be sent: the server refused
    *  it as BUSY (or rate limited it) and said when to come back. Not a
    *  failure: it is never counted in `failures` and never persisted. */
@@ -217,6 +223,19 @@ export interface OutboxDrainContext {
    *  `REPORT_AFTER_FAILURES` drains in a row, whatever the error. For
    *  reporting only: the entry keeps retrying as before. */
   onRepeatedFailure?: (entry: OutboxEntry, error: unknown) => void;
+  /** Optional: the refusal means the server never saw the state this edit
+   *  was made on (`CAUSALITY_CONFLICT`). The same delta can never succeed,
+   *  so it is neither retried with backoff nor counted as a failure. */
+  isConflictError?: (entry: OutboxEntry, error: unknown) => boolean;
+  /** Rebase a conflicted entry once: refetch the resource, merge it, and
+   *  re-apply the local values as a fresh edit. `'rebased'` drains the entry
+   *  again, `'settled'` means nothing was left to send (the caller cleared
+   *  it), `'skip'` leaves it queued untouched, `'park'` blocks it through
+   *  `onBlocked`. Without this hook a conflict is parked at once. */
+  onConflict?: (
+    entry: OutboxEntry,
+    error: unknown,
+  ) => Promise<'rebased' | 'settled' | 'skip' | 'park'>;
 }
 
 /**
@@ -391,6 +410,25 @@ export const isNotEnrolledError = (error: unknown) =>
     error instanceof Error ? error.message : String(error),
     error instanceof AtomicError ? error.code : undefined,
   );
+
+/** The refusal is the causality guard's: the delta's writes lost LWW against
+ *  state this client never held. */
+export const isCausalityConflictRefusal = (message: string, code?: number) =>
+  refusalCode(message, code) === ErrorCode.CAUSALITY_CONFLICT;
+
+/**
+ * The properties a causality-conflict refusal names as dropped. The server
+ * ends its message with `dropped=["<property>", ...]` (a Rust `Debug` list,
+ * `lib/src/commit.rs`); `undefined` when the message has no such list.
+ */
+export function droppedPropertiesOf(message: string): string[] | undefined {
+  const list = /dropped=\[([^\]]*)\]/.exec(message)?.[1];
+  if (list === undefined) return undefined;
+
+  return [...list.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map(m =>
+    m[1].replace(/\\(.)/g, '$1'),
+  );
+}
 
 /** The server does not hold the commit's parent. */
 export const isMissingParentRefusal = (message: string, code?: number) =>
@@ -836,6 +874,7 @@ export class LocalOutbox {
         existing.blocked = false;
         existing.failures = 0;
         existing.rearmedAfterResync = false;
+        existing.rebasedAfterConflict = undefined;
       }
 
       existing.blockedNotified = undefined;
@@ -1258,7 +1297,11 @@ export class LocalOutbox {
         // already removed by `drainSubject`; this handles the genesis-acked-
         // but-still-dirty leftover case.
         const stillLive = this.entries.get(entry.subject);
-        if (stillLive) stillLive.failures = 0;
+
+        if (stillLive) {
+          stillLive.failures = 0;
+          stillLive.rebasedAfterConflict = undefined;
+        }
       } catch (e) {
         // "Busy, come back in N ms": the server did not look at the commit.
         // Wait, keep every edit queued, and do not count a failure or
@@ -1300,6 +1343,8 @@ export class LocalOutbox {
           );
           this.entries.delete(entry.subject);
           ctx.onTerminalDrop?.(live, e);
+        } else if (ctx.isConflictError?.(live, e)) {
+          await this.resolveConflict(live, e, ctx);
         } else {
           // Back off and retry. This includes BLOCKING-classified errors
           // (e.g. 401): they are usually transient ordering races (parent not
@@ -1332,6 +1377,51 @@ export class LocalOutbox {
       }
 
       this.changed(entry.subject);
+    }
+  }
+
+  /**
+   * A `CAUSALITY_CONFLICT` refusal: the server dropped the delta's writes by
+   * LWW because this doc never held the stored state. Sending the same delta
+   * again cannot succeed, so rebase it once (refetch, merge, re-apply) and
+   * park it if the rebased commit is refused too.
+   */
+  private async resolveConflict(
+    live: OutboxEntry,
+    e: unknown,
+    ctx: OutboxDrainContext,
+  ): Promise<void> {
+    const park = () => {
+      console.warn(
+        '[Outbox] blocking entry after a causality conflict —',
+        live.subject,
+        '—',
+        live.lastAttemptError,
+      );
+      live.blocked = true;
+      ctx.onBlocked?.(live, e);
+    };
+
+    if (live.rebasedAfterConflict || !ctx.onConflict) {
+      park();
+
+      return;
+    }
+
+    live.rebasedAfterConflict = true;
+    let outcome: Awaited<ReturnType<NonNullable<typeof ctx.onConflict>>>;
+
+    try {
+      outcome = await ctx.onConflict(live, e);
+    } catch (err) {
+      console.warn('[Outbox] rebase after conflict failed', live.subject, err);
+      outcome = 'park';
+    }
+
+    if (outcome === 'skip') {
+      live.rebasedAfterConflict = undefined;
+    } else if (outcome === 'park' && this.entries.get(live.subject) === live) {
+      park();
     }
   }
 
