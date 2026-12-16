@@ -32,6 +32,7 @@ export interface PopoverProps {
   onOpenAutoFocus?: RadixPopover.PopoverContentProps['onOpenAutoFocus'];
   onCloseAutoFocus?: RadixPopover.PopoverContentProps['onCloseAutoFocus'];
   onInteractOutside?: RadixPopover.PopoverContentProps['onInteractOutside'];
+  onEscapeKeyDown?: RadixPopover.PopoverContentProps['onEscapeKeyDown'];
   updatePositionStrategy?: 'optimized' | 'always';
 }
 
@@ -50,6 +51,7 @@ export function Popover({
   onOpenAutoFocus,
   onCloseAutoFocus,
   onInteractOutside,
+  onEscapeKeyDown,
   updatePositionStrategy = 'optimized',
 }: PropsWithChildren<PopoverProps>): JSX.Element {
   const { setHasOpenInnerPopup } = useDialogTreeInfo();
@@ -82,8 +84,13 @@ export function Popover({
           aria-label={label}
           onInteractOutside={onInteractOutside}
           // Radix dismisses the top layer during capture. Keep that same
-          // Escape from reaching a parent dialog's document hotkey.
-          onEscapeKeyDown={event => event.stopPropagation()}
+          // Escape from reaching a parent dialog's document hotkey. A
+          // popover that handles Escape itself does so here, as document
+          // listeners no longer see it.
+          onEscapeKeyDown={event => {
+            onEscapeKeyDown?.(event);
+            event.stopPropagation();
+          }}
           onOpenAutoFocus={onOpenAutoFocus}
           onCloseAutoFocus={onCloseAutoFocus}
           collisionPadding={10}

@@ -102,18 +102,6 @@ export function UiHint({
     return () => clearTimeout(t);
   }, [shown, nudge]);
 
-  useEffect(() => {
-    if (!shown) return;
-
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') dismissUiHint();
-    };
-
-    document.addEventListener('keydown', onKey);
-
-    return () => document.removeEventListener('keydown', onKey);
-  }, [shown]);
-
   return (
     <HintPopover
       open={shown}
@@ -123,6 +111,8 @@ export function UiHint({
       // Not the popover's own dismissal: a new page's title takes focus on
       // arrival, which it would count as an outside interaction.
       onOpenChange={() => {}}
+      // The popover keeps Escape from reaching document listeners.
+      onEscapeKeyDown={dismissUiHint}
       onOpenAutoFocus={e => e.preventDefault()}
       onCloseAutoFocus={e => e.preventDefault()}
       Trigger={
