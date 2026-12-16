@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Reassign in My tasks suggests up to five people from the task’s drive. Recent contacts come first, even when you open the task from All drives.
 - My tasks lets you add a task with Enter, switch between this drive and all your drives, and view or reopen completed tasks. The Done button stays visible. Creating a task from search selects its title for immediate editing.
 - Reassign a task from My tasks while keeping other assignees. New assignees with an inbox on the same server get a notification, including when you assign from the desktop app. Tasks and issues use a hollow circle for open items and a green check for completed ones. Search results show the same status icons for tasks.
 - Hosted MCP through a gateway: `--mcp-public-origin` (`ATOMIC_MCP_PUBLIC_ORIGIN`) names an origin that proxies this server's `/mcp`, `/oauth/*` and `/.well-known/oauth-*` here, so a hosting provider can offer one MCP address for every customer. Requests for that host are answered as that origin (issuer, resource, `iss`, the `server` the consent page signs for), the server's own `/mcp` keeps working, and `/server` advertises the address as `mcpUrl` (new property `https://atomicdata.dev/properties/server/mcpUrl`).

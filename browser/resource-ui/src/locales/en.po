@@ -14979,3 +14979,11 @@ msgstr "Reassign {0}"
 #: ../data-browser/src/actions/resourceActions.tsx
 msgid "Move this task to Done in My tasks."
 msgstr "Move this task to Done in My tasks."
+
+#: ../data-browser/src/components/Assign/ReassignPeople.tsx
+msgid "Recent people"
+msgstr "Recent people"
+
+#: ../data-browser/src/components/Assign/ReassignPeople.tsx
+msgid "In this drive"
+msgstr "In this drive"

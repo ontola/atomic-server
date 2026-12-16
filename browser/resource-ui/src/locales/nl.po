@@ -14979,3 +14979,11 @@ msgstr "{0} opnieuw toewijzen"
 #: ../data-browser/src/actions/resourceActions.tsx
 msgid "Move this task to Done in My tasks."
 msgstr "Verplaats deze taak naar Klaar in Mijn taken."
+
+#: ../data-browser/src/components/Assign/ReassignPeople.tsx
+msgid "Recent people"
+msgstr "Recente contacten"
+
+#: ../data-browser/src/components/Assign/ReassignPeople.tsx
+msgid "In this drive"
+msgstr "In deze schijf"

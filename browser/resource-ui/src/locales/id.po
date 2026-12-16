@@ -14968,3 +14968,11 @@ msgstr "Alihkan {0}"
 #: ../data-browser/src/actions/resourceActions.tsx
 msgid "Move this task to Done in My tasks."
 msgstr "Pindahkan tugas ini ke Selesai di Tugas saya."
+
+#: ../data-browser/src/components/Assign/ReassignPeople.tsx
+msgid "Recent people"
+msgstr "Kontak terbaru"
+
+#: ../data-browser/src/components/Assign/ReassignPeople.tsx
+msgid "In this drive"
+msgstr "Di drive ini"

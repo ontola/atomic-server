@@ -14973,3 +14973,11 @@ msgstr "Réattribuer {0}"
 #: ../data-browser/src/actions/resourceActions.tsx
 msgid "Move this task to Done in My tasks."
 msgstr "Déplacer cette tâche vers « Terminées » dans Mes tâches."
+
+#: ../data-browser/src/components/Assign/ReassignPeople.tsx
+msgid "Recent people"
+msgstr "Contacts récents"
+
+#: ../data-browser/src/components/Assign/ReassignPeople.tsx
+msgid "In this drive"
+msgstr "Dans ce disque"

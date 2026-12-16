@@ -172,22 +172,25 @@ test.describe('My tasks', () => {
       expect(subject).toBeTruthy();
       const reassign = row.getByRole('button', { name: /^Reassign\b/ });
       const dialog = page.getByRole('dialog');
+      const recent = dialog.getByText('Recent people', { exact: true });
+      const writer = dialog.getByRole('button', { name, exact: true });
       await reassign.click();
       await expect(
         dialog.getByRole('heading', { name: 'Reassign' }),
       ).toBeVisible();
+      await expect(
+        dialog.getByText('In this drive', { exact: true }),
+      ).toBeVisible();
+      await expect(writer.locator('[data-agent-avatar]')).toBeVisible();
+      await expect(recent).toHaveCount(0);
       await dialog.getByRole('button', { name: 'Cancel' }).click();
       await expect(dialog).toBeHidden();
       await expect(row).toBeVisible();
 
       await reassign.click();
-      await dialog.getByRole('button', { name: 'Search people' }).click();
-      await page.keyboard.type('Mira');
-      await page
-        .getByTestId('searchbox-results')
-        .getByText(name)
-        .first()
-        .click({ timeout: 20_000 });
+      await expect(writer).toBeVisible();
+      await expect(recent).toHaveCount(0);
+      await writer.click();
       await expect(dialog).toBeHidden();
       await expect(row).toHaveCount(0);
       await expect(page.getByText('No open tasks')).toBeVisible();
@@ -221,6 +224,48 @@ test.describe('My tasks', () => {
       await expect(notification).toHaveCount(1);
       await expect(notification.getByLabel('Unread')).toHaveCount(0);
       await expect(bell).toHaveAccessibleName('Notifications');
+
+      // The picker follows the task's drive even when another drive is open.
+      const followUp = 'Check the workshop budget';
+      await addTask(page, followUp);
+      await newDrive(page);
+      await openMyTasks(page);
+      const local = 'Book the meeting room';
+      await addTask(page, local);
+      await page.getByRole('button', { name: `Reassign ${local}` }).click();
+      await expect(
+        dialog.getByRole('button', { name: 'Search people' }),
+      ).toBeVisible();
+      await expect(writer).toHaveCount(0);
+      await expect(recent).toHaveCount(0);
+      await dialog.getByRole('button', { name: 'Cancel' }).click();
+      await expect(dialog).toBeHidden();
+
+      await page.getByRole('button', { name: /^All drives\b/ }).click();
+      const transfer = page.getByRole('button', {
+        name: `Reassign ${followUp}`,
+      });
+      await transfer.click();
+      await expect(recent).toBeVisible();
+      await expect(
+        dialog.getByTestId('reassign-person').first(),
+      ).toHaveAccessibleName(name);
+      await expect(writer).toHaveCount(1);
+      await expect(writer.locator('[data-agent-avatar]')).toBeVisible();
+      await dialog.getByRole('button', { name: 'Search people' }).click();
+      await page.keyboard.type('Mira');
+      await page
+        .getByTestId('searchbox-results')
+        .getByText(name)
+        .first()
+        .click({ timeout: 20_000 });
+      await expect(dialog).toBeHidden();
+      await expect(transfer).toHaveCount(0);
+      await waitForSynced(page);
+      await openMyTasks(member);
+      await expect(
+        member.getByTestId('issue-row').filter({ hasText: followUp }),
+      ).toBeVisible({ timeout: 20_000 });
       await memberContext.close();
     },
   );

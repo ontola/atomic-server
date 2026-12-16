@@ -9,6 +9,8 @@ import { assignAgent } from '@tomic/resource-ui/components/forms/ValueForm/Assig
 import { parseEntryId } from '@tomic/resource-ui/helpers/chatLog';
 import { assignEntry } from '../../helpers/tasks/commentTask';
 import { reassignTask } from '../../helpers/tasks/reassignTask';
+import { rememberAssignee } from '../../helpers/tasks/recentPeople';
+import { ReassignPeople } from './ReassignPeople';
 import { subscribeAssignDialog, type AssignRequest } from './assignDialogState';
 
 /**
@@ -66,6 +68,7 @@ function AssignDialog({
 
   const assign = async (agent: string | undefined) => {
     if (!agent || (replace && sameAgent(replace, agent))) return;
+    const me = store.getAgent()?.subject;
 
     close(true);
 
@@ -91,6 +94,7 @@ function AssignDialog({
         await assignAgent(resource, taskSchema.properties.assignees, agent);
       }
 
+      if (me && drive) rememberAssignee(me, drive, agent);
       toast.success(replace ? 'Reassigned' : 'Assigned');
     } catch (error) {
       store.notifyError(error as Error);
@@ -108,7 +112,7 @@ function AssignDialog({
             <p>Choose someone to replace you. Other assignees stay assigned.</p>
           )}
           <SearchBox
-            autoFocus
+            autoFocus={!replace}
             value={undefined}
             isA={core.classes.agent}
             drive={drive}
@@ -116,6 +120,14 @@ function AssignDialog({
             placeholder='Search people'
             onChange={assign}
           />
+          {replace && drive && (
+            <ReassignPeople
+              subject={subject}
+              drive={drive}
+              me={replace}
+              onPick={assign}
+            />
+          )}
         </Padded>
       </Dialog.Content>
       <Dialog.Actions>

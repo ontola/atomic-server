@@ -14976,3 +14976,11 @@ msgstr "{0} neu zuweisen"
 #: ../data-browser/src/actions/resourceActions.tsx
 msgid "Move this task to Done in My tasks."
 msgstr "Verschiebe diese Aufgabe in „Meine Aufgaben“ nach „Erledigt“."
+
+#: ../data-browser/src/components/Assign/ReassignPeople.tsx
+msgid "Recent people"
+msgstr "Letzte Kontakte"
+
+#: ../data-browser/src/components/Assign/ReassignPeople.tsx
+msgid "In this drive"
+msgstr "In diesem Laufwerk"
