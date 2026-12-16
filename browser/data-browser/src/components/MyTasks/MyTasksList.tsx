@@ -6,8 +6,9 @@ import {
 import {
   FaListCheck,
   FaPlus,
+  FaRegCircle,
   FaRegCircleCheck,
-  FaRegCircleDot,
+  FaUser,
 } from 'react-icons/fa6';
 import { styled } from 'styled-components';
 import {
@@ -34,7 +35,6 @@ import { useNewTask } from '../../hooks/useNewTask';
 import { useSettings } from '../../helpers/AppSettings';
 import {
   dueDateKey,
-  formatDueDate,
   groupTasks,
   isAssignedTo,
   textSnippet,
@@ -48,6 +48,8 @@ import { useOpenComment } from '../../hooks/useOpenComment';
 import { useOpenDocItem } from '../../hooks/useOpenDocItem';
 import { useDocItem } from '../../hooks/useDocItem';
 import { ResourceLinkNavigationContext } from '../ResourceLinkNavigationContext';
+import { Chip, DueDateChip } from '../DueDateChip';
+import { openReassignDialog } from '../Assign/assignDialogState';
 
 const { Todo, Doing, Blocked, Done } = taskSchema.tags;
 /** The drive a stored row belongs to, stamped by the store. */
@@ -164,7 +166,7 @@ export function MyTasksList({
           aria-pressed={!showDone}
           onClick={() => onChange({ ...filters, status: undefined })}
         >
-          <FaRegCircleDot aria-hidden /> Open <Badge>{openCount}</Badge>
+          <FaRegCircle aria-hidden /> Open <Badge>{openCount}</Badge>
         </StatusButton>
         <StatusButton
           aria-pressed={showDone}
@@ -225,6 +227,7 @@ export function MyTasksList({
               {inGroup.map(task => (
                 <MyTaskRow
                   key={task.subject}
+                  me={me}
                   subject={task.subject}
                   done={showDone}
                   showDrive={all}
@@ -304,11 +307,13 @@ function QuickTask({
 }
 
 function MyTaskRow({
+  me,
   subject,
   done,
   showDrive,
   onToggleClosed,
 }: {
+  me: string;
   subject: string;
   done: boolean;
   showDrive: boolean;
@@ -399,8 +404,18 @@ function MyTaskRow({
         <>
           {comment && <span>Comment</span>}
           {docItem && <span>Document</span>}
-          {!done && due && <span>Due {formatDueDate(due)}</span>}
           {where && <span>{where}</span>}
+          {!done && due && <DueDateChip value={due} />}
+          {canWrite && (
+            <ReassignChip
+              type='button'
+              aria-haspopup='dialog'
+              aria-label={`Reassign ${title ?? name ?? resource.title}`}
+              onClick={() => openReassignDialog(subject, me, driveSubject)}
+            >
+              <FaUser aria-hidden /> Reassign
+            </ReassignChip>
+          )}
         </>
       }
     />
@@ -437,6 +452,14 @@ function Skeleton(): React.JSX.Element {
     </div>
   );
 }
+
+const ReassignChip = styled(Chip)`
+  min-height: 1.5rem;
+
+  @media (pointer: coarse) {
+    min-height: 2rem;
+  }
+`;
 
 const Column = styled.div`
   display: flex;

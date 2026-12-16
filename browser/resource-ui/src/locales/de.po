@@ -7927,6 +7927,7 @@ msgstr "<0/> Link kopieren"
 #: ../data-browser/src/views/ChatRoom/CommentTask.tsx
 #: ../data-browser/src/views/Installation/InstallationPage.tsx
 #: ../table-page/src/TablePage/Issues/IssueRow.tsx
+#: ../table-page/src/TablePage/Issues/IssueRow.tsx
 msgid "Done"
 msgstr "Fertig"
 
@@ -14189,11 +14190,6 @@ msgstr "Später"
 msgid "No date"
 msgstr "Kein Datum"
 
-#. 0: formatDueDate(due)
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "Due {0}"
-msgstr "Fällig {0}"
-
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 msgid "Loading tasks"
 msgstr "Aufgaben werden geladen"
@@ -14454,10 +14450,6 @@ msgstr "Als erledigt markieren"
 #: ../data-browser/src/actions/resourceActions.tsx
 msgid "Mark this as not done, so it is open again in My tasks."
 msgstr "Als nicht erledigt markieren, damit es in Meine Aufgaben wieder offen ist."
-
-#: ../data-browser/src/actions/resourceActions.tsx
-msgid "Mark this as done. It leaves My tasks."
-msgstr "Als erledigt markieren. Es verschwindet aus Meine Aufgaben."
 
 #: ../table-page/src/TablePage/ExpandedRowDialog.tsx
 msgid "Open as page"
@@ -14955,3 +14947,32 @@ msgstr "Erledigte Aufgaben"
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 msgid "New task in {0}"
 msgstr "Neue Aufgabe in {0}"
+
+#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
+msgid "This task is no longer assigned to you."
+msgstr "Diese Aufgabe ist dir nicht mehr zugewiesen."
+
+#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
+msgid "Reassigned"
+msgstr "Neu zugewiesen"
+
+#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
+msgid "Reassign"
+msgstr "Neu zuweisen"
+
+#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
+msgid "Choose someone to replace you. Other assignees stay assigned."
+msgstr "Wähle, wer die Aufgabe von dir übernimmt. Die anderen Zuweisungen bleiben bestehen."
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "<0/> Reassign"
+msgstr "<0/> Neu zuweisen"
+
+#. 0: title ?? name ?? resource.title
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Reassign {0}"
+msgstr "{0} neu zuweisen"
+
+#: ../data-browser/src/actions/resourceActions.tsx
+msgid "Move this task to Done in My tasks."
+msgstr "Verschiebe diese Aufgabe in „Meine Aufgaben“ nach „Erledigt“."

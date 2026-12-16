@@ -1,17 +1,18 @@
 import { useCallback, useEffect, useRef, useState, type JSX } from 'react';
 import toast from 'react-hot-toast';
 import { styled } from 'styled-components';
-import { core, taskSchema, useStore } from '@tomic/react';
+import { core, sameAgent, taskSchema, useStore } from '@tomic/react';
 import { Button } from '@tomic/ui/components/Button';
 import { Dialog, useDialog } from '@tomic/resource-ui/components/Dialog/index';
 import { SearchBox } from '@tomic/resource-ui/components/forms/SearchBox/index';
 import { assignAgent } from '@tomic/resource-ui/components/forms/ValueForm/AssignMeButton';
 import { parseEntryId } from '@tomic/resource-ui/helpers/chatLog';
 import { assignEntry } from '../../helpers/tasks/commentTask';
-import { subscribeAssignDialog, type AssignWith } from './assignDialogState';
+import { reassignTask } from '../../helpers/tasks/reassignTask';
+import { subscribeAssignDialog, type AssignRequest } from './assignDialogState';
 
 /**
- * Shows the agent picker when something calls `openAssignDialog(subject)`.
+ * Shared picker for adding someone and for transferring your own assignment.
  * The picker is the Assignees field's own (you, then the people of the
  * resource's drive, which need not be the open one);
  * picking someone adds them to `task/v1/assignees` on that resource, whatever
@@ -19,13 +20,13 @@ import { subscribeAssignDialog, type AssignWith } from './assignDialogState';
  * document's checklist item its own (`assignDocItem`, as `assign`).
  */
 export function AssignDialogHost(): JSX.Element | null {
-  const [open, setOpen] = useState<{ subject: string; assign?: AssignWith }>();
+  const [open, setOpen] = useState<AssignRequest>();
   const [request, setRequest] = useState(0);
 
   useEffect(
     () =>
-      subscribeAssignDialog((subject, assign) => {
-        setOpen({ subject, assign });
+      subscribeAssignDialog(selection => {
+        setOpen(selection);
         setRequest(r => r + 1);
       }),
     [],
@@ -41,10 +42,10 @@ export function AssignDialogHost(): JSX.Element | null {
 function AssignDialog({
   subject,
   assign: assignWith,
+  replace,
+  drive: taskDrive,
   onClosed,
-}: {
-  subject: string;
-  assign?: AssignWith;
+}: AssignRequest & {
   onClosed: () => void;
 }): JSX.Element {
   const store = useStore();
@@ -57,19 +58,30 @@ function AssignDialog({
     if (!open) onClosedRef.current();
   }, []);
   const [dialogProps, show, close] = useDialog({ bindShow });
-  const drive = useDriveOf(subject);
+  const drive = useDriveOf(subject, taskDrive);
 
   useEffect(() => {
     show();
   }, [show]);
 
   const assign = async (agent: string | undefined) => {
-    if (!agent) return;
+    if (!agent || (replace && sameAgent(replace, agent))) return;
 
     close(true);
 
     try {
-      if (assignWith) {
+      if (replace) {
+        const resource = await store.getResource(subject);
+
+        if (
+          !sameAgent(store.getAgent()?.subject ?? '', replace) ||
+          !(await reassignTask(resource, replace, agent))
+        ) {
+          toast.error('This task is no longer assigned to you.');
+
+          return;
+        }
+      } else if (assignWith) {
         await assignWith(agent);
       } else if (parseEntryId(subject)) {
         // A comment: its task resource holds the assignees.
@@ -79,7 +91,7 @@ function AssignDialog({
         await assignAgent(resource, taskSchema.properties.assignees, agent);
       }
 
-      toast.success('Assigned');
+      toast.success(replace ? 'Reassigned' : 'Assigned');
     } catch (error) {
       store.notifyError(error as Error);
     }
@@ -88,15 +100,19 @@ function AssignDialog({
   return (
     <Dialog {...dialogProps}>
       <Dialog.Title>
-        <h1>Assign</h1>
+        <h1>{replace ? 'Reassign' : 'Assign'}</h1>
       </Dialog.Title>
       <Dialog.Content>
         <Padded>
+          {replace && (
+            <p>Choose someone to replace you. Other assignees stay assigned.</p>
+          )}
           <SearchBox
             autoFocus
             value={undefined}
             isA={core.classes.agent}
             drive={drive}
+            excludeAgent={replace}
             placeholder='Search people'
             onChange={assign}
           />
@@ -115,11 +131,12 @@ function AssignDialog({
  * The drive `subject` lives in: the root of its parent chain. Undefined until
  * known (the picker then searches the open drive).
  */
-function useDriveOf(subject: string): string | undefined {
+function useDriveOf(subject: string, knownDrive?: string): string | undefined {
   const store = useStore();
   const [drive, setDrive] = useState<string>();
 
   useEffect(() => {
+    if (knownDrive) return;
     let live = true;
 
     // A comment (`<page>#<key>`) is in its page's drive.
@@ -134,9 +151,9 @@ function useDriveOf(subject: string): string | undefined {
     return () => {
       live = false;
     };
-  }, [store, subject]);
+  }, [store, subject, knownDrive]);
 
-  return drive;
+  return knownDrive ?? drive;
 }
 
 const Padded = styled.div`

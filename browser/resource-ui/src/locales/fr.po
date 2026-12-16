@@ -7924,6 +7924,7 @@ msgstr "<0/> Copier le lien"
 #: ../data-browser/src/views/ChatRoom/CommentTask.tsx
 #: ../data-browser/src/views/Installation/InstallationPage.tsx
 #: ../table-page/src/TablePage/Issues/IssueRow.tsx
+#: ../table-page/src/TablePage/Issues/IssueRow.tsx
 msgid "Done"
 msgstr "Terminé"
 
@@ -14186,11 +14187,6 @@ msgstr "Plus tard"
 msgid "No date"
 msgstr "Sans date"
 
-#. 0: formatDueDate(due)
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "Due {0}"
-msgstr "Échéance {0}"
-
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 msgid "Loading tasks"
 msgstr "Chargement des tâches"
@@ -14451,10 +14447,6 @@ msgstr "Marquer comme terminé"
 #: ../data-browser/src/actions/resourceActions.tsx
 msgid "Mark this as not done, so it is open again in My tasks."
 msgstr "Marquer comme non terminé, pour qu'il soit de nouveau ouvert dans Mes tâches."
-
-#: ../data-browser/src/actions/resourceActions.tsx
-msgid "Mark this as done. It leaves My tasks."
-msgstr "Marquer comme terminé. Cela quitte Mes tâches."
 
 #: ../table-page/src/TablePage/ExpandedRowDialog.tsx
 msgid "Open as page"
@@ -14952,3 +14944,32 @@ msgstr "Tâches terminées"
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 msgid "New task in {0}"
 msgstr "Nouvelle tâche dans {0}"
+
+#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
+msgid "This task is no longer assigned to you."
+msgstr "Cette tâche ne vous est plus attribuée."
+
+#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
+msgid "Reassigned"
+msgstr "Réattribuée"
+
+#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
+msgid "Reassign"
+msgstr "Réattribuer"
+
+#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
+msgid "Choose someone to replace you. Other assignees stay assigned."
+msgstr "Choisissez qui prendra votre place. Les autres personnes restent affectées à la tâche."
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "<0/> Reassign"
+msgstr "<0/> Réattribuer"
+
+#. 0: title ?? name ?? resource.title
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Reassign {0}"
+msgstr "Réattribuer {0}"
+
+#: ../data-browser/src/actions/resourceActions.tsx
+msgid "Move this task to Done in My tasks."
+msgstr "Déplacer cette tâche vers « Terminées » dans Mes tâches."

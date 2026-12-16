@@ -1,13 +1,45 @@
 import { test, expect, type Page } from './fixtures';
 import {
+  acceptInvite,
   before,
+  clickAccountMenuItem,
   editableTitle,
+  FRONTEND_URL,
   getCurrentSubject,
   newDrive,
   reloadReconnected,
   searchInput,
+  smoke,
+  spaUrl,
+  topBarShareButton,
   waitForSynced,
 } from './test-utils';
+
+async function inviteWriter(owner: Page, member: Page, name: string) {
+  const drive = await getCurrentSubject(owner);
+  await owner.context().grantPermissions(['clipboard-write'], {
+    origin: new URL(FRONTEND_URL).origin,
+  });
+  await topBarShareButton(owner).click();
+  await owner
+    .getByRole('radiogroup', { name: 'Role for people who join with the link' })
+    .getByRole('radio', { name: 'Write' })
+    .check();
+  await owner.getByRole('button', { name: 'Copy invite link' }).click();
+  const invite = await owner
+    .locator('[data-invite-link]')
+    .getAttribute('data-invite-link');
+  expect(invite).toBeTruthy();
+  await owner.keyboard.press('Escape');
+  await waitForSynced(owner);
+
+  await member.goto(spaUrl(invite as string));
+  await acceptInvite(member, name);
+  await expect(member.locator(`main[about="${drive}"]`)).toBeVisible({
+    timeout: 30_000,
+  });
+  await waitForSynced(member);
+}
 
 async function nameNewTask(page: Page, name: string) {
   const title = editableTitle(page);
@@ -119,6 +151,79 @@ test.describe('My tasks', () => {
     await reloadReconnected(page);
     await expect(done).toBeVisible();
   });
+
+  test(
+    'cancelling keeps a task, reassigning moves it and notifies the new assignee once',
+    smoke,
+    async ({ page, browser }) => {
+      test.slow();
+      const memberContext = await browser.newContext();
+      const member = await memberContext.newPage();
+      const name = `Mira ${Date.now()}`;
+      await inviteWriter(page, member, name);
+
+      await openMyTasks(page);
+      const task = 'Send the workshop notes';
+      await addTask(page, task);
+      const row = page.getByTestId('issue-row').filter({ hasText: task });
+      const subject = await row
+        .getByRole('link', { name: task })
+        .getAttribute('about');
+      expect(subject).toBeTruthy();
+      const reassign = row.getByRole('button', { name: /^Reassign\b/ });
+      const dialog = page.getByRole('dialog');
+      await reassign.click();
+      await expect(
+        dialog.getByRole('heading', { name: 'Reassign' }),
+      ).toBeVisible();
+      await dialog.getByRole('button', { name: 'Cancel' }).click();
+      await expect(dialog).toBeHidden();
+      await expect(row).toBeVisible();
+
+      await reassign.click();
+      await dialog.getByRole('button', { name: 'Search people' }).click();
+      await page.keyboard.type('Mira');
+      await page
+        .getByTestId('searchbox-results')
+        .getByText(name)
+        .first()
+        .click({ timeout: 20_000 });
+      await expect(dialog).toBeHidden();
+      await expect(row).toHaveCount(0);
+      await expect(page.getByText('No open tasks')).toBeVisible();
+      await waitForSynced(page);
+
+      await openMyTasks(member);
+      await expect(
+        member.getByTestId('issue-row').filter({ hasText: task }),
+      ).toBeVisible({ timeout: 20_000 });
+
+      await clickAccountMenuItem(member, 'Notifications');
+      const notification = member
+        .getByRole('list', { name: 'Notifications' })
+        .getByRole('button', { name: new RegExp(`assigned ${task} to you`) });
+      // Delivery is asynchronous. Include notifications written after opening the list.
+      await expect(async () => {
+        if (!(await notification.isVisible())) await member.reload();
+        await expect(notification).toBeVisible({ timeout: 10_000 });
+      }).toPass({ timeout: 90_000 });
+      await expect(notification).toHaveCount(1);
+      await expect(notification.getByLabel('Unread')).toBeVisible();
+      // The list groups assignments by target. The bell counts individual items.
+      const bell = member.getByTestId('sidebar-notifications-button');
+      await expect(bell).toHaveAccessibleName('Notifications, 1 unread');
+      await notification.click();
+      await expect(member.locator(`main[about="${subject}"]`)).toBeVisible();
+      await expect(editableTitle(member)).toHaveText(task);
+      await waitForSynced(member);
+
+      await clickAccountMenuItem(member, 'Notifications');
+      await expect(notification).toHaveCount(1);
+      await expect(notification.getByLabel('Unread')).toHaveCount(0);
+      await expect(bell).toHaveAccessibleName('Notifications');
+      await memberContext.close();
+    },
+  );
 
   test('defaults to this drive and can include another drive', async ({
     page,

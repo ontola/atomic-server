@@ -7930,6 +7930,7 @@ msgstr "<0/> Copy link"
 #: ../data-browser/src/views/ChatRoom/CommentTask.tsx
 #: ../data-browser/src/views/Installation/InstallationPage.tsx
 #: ../table-page/src/TablePage/Issues/IssueRow.tsx
+#: ../table-page/src/TablePage/Issues/IssueRow.tsx
 msgid "Done"
 msgstr "Done"
 
@@ -14192,11 +14193,6 @@ msgstr "Later"
 msgid "No date"
 msgstr "No date"
 
-#. 0: formatDueDate(due)
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "Due {0}"
-msgstr "Due {0}"
-
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 msgid "Loading tasks"
 msgstr "Loading tasks"
@@ -14457,10 +14453,6 @@ msgstr "Mark done"
 #: ../data-browser/src/actions/resourceActions.tsx
 msgid "Mark this as not done, so it is open again in My tasks."
 msgstr "Mark this as not done, so it is open again in My tasks."
-
-#: ../data-browser/src/actions/resourceActions.tsx
-msgid "Mark this as done. It leaves My tasks."
-msgstr "Mark this as done. It leaves My tasks."
 
 #: ../table-page/src/TablePage/ExpandedRowDialog.tsx
 msgid "Open as page"
@@ -14958,3 +14950,32 @@ msgstr "Completed tasks"
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 msgid "New task in {0}"
 msgstr "New task in {0}"
+
+#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
+msgid "This task is no longer assigned to you."
+msgstr "This task is no longer assigned to you."
+
+#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
+msgid "Reassigned"
+msgstr "Reassigned"
+
+#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
+msgid "Reassign"
+msgstr "Reassign"
+
+#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
+msgid "Choose someone to replace you. Other assignees stay assigned."
+msgstr "Choose someone to replace you. Other assignees stay assigned."
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "<0/> Reassign"
+msgstr "<0/> Reassign"
+
+#. 0: title ?? name ?? resource.title
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Reassign {0}"
+msgstr "Reassign {0}"
+
+#: ../data-browser/src/actions/resourceActions.tsx
+msgid "Move this task to Done in My tasks."
+msgstr "Move this task to Done in My tasks."

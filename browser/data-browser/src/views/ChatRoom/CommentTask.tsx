@@ -172,8 +172,8 @@ const TaskLine = styled.div`
   font-size: 0.8rem;
   color: ${p => p.theme.colors.textLight};
 
-  &[data-done] > span:first-of-type {
-    text-decoration: line-through;
+  input[type='checkbox']:checked::before {
+    background-color: ${p => p.theme.colors.success};
   }
 
   /* "Add date" only while the message is pointed at or in focus. */

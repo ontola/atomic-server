@@ -7928,6 +7928,7 @@ msgstr "<0/> Salin tautan"
 #: ../data-browser/src/views/ChatRoom/CommentTask.tsx
 #: ../data-browser/src/views/Installation/InstallationPage.tsx
 #: ../table-page/src/TablePage/Issues/IssueRow.tsx
+#: ../table-page/src/TablePage/Issues/IssueRow.tsx
 msgid "Done"
 msgstr "Selesai"
 
@@ -14181,11 +14182,6 @@ msgstr "Nanti"
 msgid "No date"
 msgstr "Tanpa tanggal"
 
-#. 0: formatDueDate(due)
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "Due {0}"
-msgstr "Tenggat {0}"
-
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 msgid "Loading tasks"
 msgstr "Memuat tugas"
@@ -14446,10 +14442,6 @@ msgstr "Tandai selesai"
 #: ../data-browser/src/actions/resourceActions.tsx
 msgid "Mark this as not done, so it is open again in My tasks."
 msgstr "Tandai belum selesai, agar terbuka lagi di Tugas saya."
-
-#: ../data-browser/src/actions/resourceActions.tsx
-msgid "Mark this as done. It leaves My tasks."
-msgstr "Tandai selesai. Ini keluar dari Tugas saya."
 
 #: ../table-page/src/TablePage/ExpandedRowDialog.tsx
 msgid "Open as page"
@@ -14947,3 +14939,32 @@ msgstr "Tugas selesai"
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 msgid "New task in {0}"
 msgstr "Tugas baru di {0}"
+
+#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
+msgid "This task is no longer assigned to you."
+msgstr "Tugas ini tidak lagi diberikan kepada Anda."
+
+#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
+msgid "Reassigned"
+msgstr "Dialihkan"
+
+#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
+msgid "Reassign"
+msgstr "Alihkan"
+
+#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
+msgid "Choose someone to replace you. Other assignees stay assigned."
+msgstr "Pilih orang yang akan menggantikan Anda. Penerima tugas lainnya tidak berubah."
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "<0/> Reassign"
+msgstr "<0/> Alihkan"
+
+#. 0: title ?? name ?? resource.title
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Reassign {0}"
+msgstr "Alihkan {0}"
+
+#: ../data-browser/src/actions/resourceActions.tsx
+msgid "Move this task to Done in My tasks."
+msgstr "Pindahkan tugas ini ke Selesai di Tugas saya."

@@ -2,11 +2,7 @@ import { resourceTheme } from '@tomic/resource-ui/theme';
 import { commits, useResource, useTitle } from '@tomic/react';
 import { styled } from 'styled-components';
 import { type JSX, type ReactNode } from 'react';
-import {
-  FaRegCircleDot,
-  FaRegCircleCheck,
-  FaRegComment,
-} from 'react-icons/fa6';
+import { FaRegCircle, FaRegCircleCheck, FaRegComment } from 'react-icons/fa6';
 import { AtomicLink } from '@tomic/resource-ui/components/AtomicLink';
 import { Button } from '@tomic/ui/components/Button';
 import { Tag } from '@tomic/resource-ui/components/Tag/index';
@@ -78,12 +74,12 @@ export function IssueRow({
       <StateIcon
         role='img'
         $closed={closed}
-        aria-label={closed ? 'Closed' : 'Open'}
+        aria-label={closed ? (taskDone ? 'Done' : 'Closed') : 'Open'}
       >
         {closed ? (
           <FaRegCircleCheck aria-hidden />
         ) : (
-          <FaRegCircleDot aria-hidden />
+          <FaRegCircle aria-hidden />
         )}
       </StateIcon>
       <Body>
@@ -162,7 +158,11 @@ const StateIcon = styled.span<{ $closed: boolean }>`
   margin-top: 0.15rem;
   font-size: 1.05em;
   flex-shrink: 0;
-  color: ${p => (p.$closed ? '#8250df' : '#1a7f37')};
+  color: ${p => {
+    const { colors } = resourceTheme(p.theme);
+
+    return p.$closed ? (colors.success ?? colors.main) : colors.textLight;
+  }};
 `;
 
 const Body = styled.div`
@@ -194,6 +194,7 @@ const TitleLink = styled(AtomicLink)`
 
 const Meta = styled.div`
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
   gap: 0.1rem 0.5rem;
   overflow-wrap: anywhere;
