@@ -36,6 +36,48 @@ interface QuickCreateRowProps {
 /** Leading column width matches sidebar tree class / caret slot (see SidebarItemTitle). */
 const SIDEBAR_LEADING_SLOT = '1.5rem';
 
+/** Shared by the sidebar, the in-app palette and the desktop launcher.
+ * Stable ids also serve as English search terms when titles are translated. */
+export function useQuickCreateShortcuts() {
+  return [
+    {
+      id: 'meeting',
+      type: dataBrowser.classes.meeting,
+      title: 'New Meeting',
+      aliases: ['vergadering', 'overleg'],
+      Icon: FaVideo,
+    },
+    {
+      id: 'document',
+      type: dataBrowser.classes.documentV2,
+      title: 'New Document',
+      aliases: [],
+      Icon: FaFileLines,
+    },
+    {
+      id: 'table',
+      type: dataBrowser.classes.table,
+      title: 'New Table',
+      aliases: ['tabel'],
+      Icon: FaTable,
+    },
+    {
+      id: 'folder',
+      type: dataBrowser.classes.folder,
+      title: 'New Folder',
+      aliases: ['map'],
+      Icon: FaFolder,
+    },
+    {
+      id: 'chatroom',
+      type: dataBrowser.classes.chatroom,
+      title: 'New ChatRoom',
+      aliases: ['chat room', 'chatruimte'],
+      Icon: FaComment,
+    },
+  ];
+}
+
 /** A row of buttons for quickly creating new resources */
 export function QuickCreateRow({
   parent,
@@ -52,21 +94,7 @@ export function QuickCreateRow({
   // `parentSubject` — otherwise NewRoute falls back to drive and any upload
   // there gets reparented to the drive instead of this row's container.
   const navigateToNewRoute = useNewRoute(parent);
-  const shortcuts = [
-    { type: dataBrowser.classes.meeting, title: 'New Meeting', Icon: FaVideo },
-    {
-      type: dataBrowser.classes.documentV2,
-      title: 'New Document',
-      Icon: FaFileLines,
-    },
-    { type: dataBrowser.classes.table, title: 'New Table', Icon: FaTable },
-    { type: dataBrowser.classes.folder, title: 'New Folder', Icon: FaFolder },
-    {
-      type: dataBrowser.classes.chatroom,
-      title: 'New ChatRoom',
-      Icon: FaComment,
-    },
-  ];
+  const shortcuts = useQuickCreateShortcuts();
 
   return (
     <QuickRow gap='0.15rem' center align='center' className={className}>

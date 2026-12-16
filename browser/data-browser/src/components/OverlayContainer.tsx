@@ -4,16 +4,9 @@ import { useHotkeys } from 'react-hotkeys-hook';
 import { styled } from 'styled-components';
 import { displayShortcut, shortcuts } from '../actions/shortcuts';
 import { listShortcutHelp } from '../actions/catalog';
-import {
-  matchActionsForPalette,
-  PALETTE_MIN_QUERY_LENGTH,
-} from '../actions/matchActions';
-import { useAppMenuItems } from '../actions/appMenuItems';
-import {
-  isItem,
-  matchesQuery,
-  type MenuItemMinimial,
-} from '@tomic/resource-ui/components/Dropdown/index';
+import { matchActionsForPalette } from '../actions/matchActions';
+import { usePaletteItems } from '../actions/usePaletteItems';
+import type { MenuItemMinimial } from '@tomic/resource-ui/components/Dropdown/index';
 import { resourceActions } from '../actions/resourceActions';
 import { runAction } from '../actions/runAction';
 import { useActionContext } from '../actions/useActionContext';
@@ -148,7 +141,8 @@ const OverlayPanel = styled.div<{ $fill?: boolean }>`
   animation: slideIn 100ms ease-out;
   overflow: visible;
 
-  /* The desktop launcher window is the palette: fill it. */
+  /* The launcher fills a transparent window. Keep the palette's own border
+     and radius, clip its contents and let the window draw the shadow. */
   ${p =>
     p.$fill &&
     `
@@ -156,10 +150,14 @@ const OverlayPanel = styled.div<{ $fill?: boolean }>`
     transform: none;
     max-width: none;
     height: auto;
-    border: none;
-    border-radius: 0;
+    overflow: hidden;
     box-shadow: none;
     animation: none;
+
+    body:has(&) {
+      background-color: transparent;
+      transition: none;
+    }
   `}
 
   @keyframes slideIn {
@@ -558,20 +556,7 @@ function SearchOverlay({
     currentSubject && !launcher
       ? matchActionsForPalette(query, resourceActions, actionCtx)
       : [];
-  // The app's own places and starts (Settings, Switch drive, New resource…),
-  // the same ones the More menu lists, so Cmd+K reaches them from any page.
-  const appMenu = useAppMenuItems();
-  const placeNeedle = query.trim().toLowerCase();
-  const placeHits =
-    placeNeedle.length >= PALETTE_MIN_QUERY_LENGTH
-      ? [...appMenu.create, ...appMenu.find].filter(
-          (item): item is MenuItemMinimial =>
-            isItem(item) &&
-            !item.header &&
-            !item.disabled &&
-            matchesQuery(item, placeNeedle),
-        )
-      : [];
+  const placeHits = usePaletteItems(query);
   const commandCount = actionHits.length + placeHits.length;
   // Chats sit between the commands and the drive's results.
   const chatCount = chatMatches.length;
@@ -656,6 +641,8 @@ function SearchOverlay({
         setSelected(prev => (prev > 0 ? prev - 1 : 0));
         break;
       case 'Enter':
+        // Shift+Enter belongs to the chat shortcut, even on a creation action.
+        if (e.shiftKey || e.nativeEvent.isComposing || e.repeat) return;
         e.preventDefault();
         await activateRow(rows[selectedIndex]);
         break;
@@ -739,7 +726,7 @@ function SearchOverlay({
           </ScopeClear>
         </ScopeChip>
       )}
-      {error ? (
+      {error && !commandCount ? (
         <ErrorLook style={{ padding: '1rem' }}>{error.message}</ErrorLook>
       ) : (
         <>
@@ -802,6 +789,7 @@ function SearchOverlay({
                       </ActionRow>
                     );
                   })}
+                  {error && <ErrorLook>{error.message}</ErrorLook>}
                   {chatCount > 0 && <SectionHeading>Chats</SectionHeading>}
                   {chatMatches.map((match, chatIndex) => {
                     const index = commandCount + chatIndex;
@@ -1184,7 +1172,7 @@ export function LauncherPalette({
   }, []);
 
   return (
-    <OverlayPanel $fill>
+    <OverlayPanel $fill data-testid='overlay-panel'>
       <SearchOverlay key={session} launcher={handlers} />
     </OverlayPanel>
   );
@@ -1252,7 +1240,10 @@ export function OverlayContainer(): JSX.Element | null {
   return (
     <>
       <OverlayBackdrop onClick={closeOverlay} />
-      <OverlayPanel onClick={e => e.stopPropagation()}>
+      <OverlayPanel
+        data-testid='overlay-panel'
+        onClick={e => e.stopPropagation()}
+      >
         {overlay === 'search' && <SearchOverlay />}
         {overlay === 'shortcuts' && <ShortcutsOverlay />}
         {previewSubject && (
