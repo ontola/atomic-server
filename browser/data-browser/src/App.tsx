@@ -224,7 +224,7 @@ if (isClientDbEnabled()) {
 {
   const home = store.getDrive();
 
-  if (!locked && home) void store.getResource(home);
+  if (!locked && home) store.getResourceLoading(home);
 }
 
 store.parseMetaTags();

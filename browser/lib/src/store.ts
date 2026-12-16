@@ -5827,7 +5827,7 @@ export class Store {
 
     // Someone else is loading it, or recovery of missing history is still in
     // flight: wait for the resource to settle.
-    const resource = await new Promise<Resource<C>>((resolve, reject) => {
+    const resource = await new Promise<Resource<C>>(resolve => {
       const defaultTimeout = 10000;
       let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -5845,11 +5845,17 @@ export class Store {
       timer = setTimeout(() => {
         timer = undefined;
         this.unsubscribe(subjectRaw, cb);
-        reject(
-          new Error(
-            `Async Request for subject "${subjectRaw}" timed out after ${defaultTimeout}ms.`,
+        // Only this reader ran out of time. The shared request can still
+        // succeed, so never put this error on the live resource.
+        const timedOut = new Resource<C>(resolved);
+        timedOut.setStore(this);
+        timedOut.setError(
+          new AtomicError(
+            'Timed out waiting for the resource to load.',
+            ErrorType.Transport,
           ),
         );
+        resolve(timedOut);
       }, defaultTimeout);
     });
 

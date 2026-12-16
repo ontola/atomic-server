@@ -224,6 +224,47 @@ describe('WSClient handshake', () => {
     }
   });
 
+  it('refetches an unanswered GET on reconnect without exposing the subject in the error', async ({
+    expect,
+  }) => {
+    await LoroLoader.initializeLoro();
+    const { client, socket, store } = await connectedClient();
+    vi.spyOn(client, 'authenticate').mockResolvedValue(undefined);
+    vi.spyOn(store, 'getWebSocketForSubject').mockReturnValue(client);
+    vi.useFakeTimers();
+
+    const subject = 'atomic:private-document';
+    const read = store.getResource(subject);
+    await vi.advanceTimersByTimeAsync(10_000);
+    const failed = await read;
+    expect(failed.loading).toBe(false);
+    expect(failed.error).toMatchObject({
+      type: ErrorType.Transport,
+      message: 'Timed out waiting for the resource to load.',
+    });
+
+    // The reconnect pass retries transport errors and skips server refusals.
+    store.refetchOfflineErroredResources();
+    await vi.advanceTimersByTimeAsync(0);
+    const gets = framesWithTag(socket, Tag.GET);
+    expect(gets).toHaveLength(2);
+    const doc = new LoroLoader.Loro.LoroDoc();
+    const name = 'https://atomicdata.dev/properties/name';
+    doc.getMap('properties').set(name, 'Recovered');
+    doc.commit();
+    socket.receive(
+      updateFrame(
+        requestIdOf(gets[1]),
+        subject,
+        doc.export({ mode: 'snapshot' }),
+      ),
+    );
+    const recovered = await store.getResource(subject);
+    expect(recovered.error).toBeUndefined();
+    expect(recovered.get(name)).toBe('Recovered');
+    client.close();
+  });
+
   it('cancels authentication when closed while awaiting the server challenge', async ({
     expect,
   }) => {
@@ -1795,11 +1836,14 @@ describe('WSClient.fetchMany', () => {
     const fetch = vi.spyOn(client, 'fetch');
     socket.receive(encodeAuthOk(['get-many']));
     vi.useFakeTimers();
-    const timedOut = expect(client.fetchMany(['did:ad:a'])).rejects.toThrow(
-      /GET_MANY .* timed out/,
-    );
+    const request = client.fetchMany(['did:ad:a']).catch((e: unknown) => e);
     await vi.advanceTimersByTimeAsync(10_000);
-    await timedOut;
+    const error = await request;
+    expect(error).toBeInstanceOf(AtomicError);
+    expect(error).toMatchObject({
+      type: ErrorType.Transport,
+      message: 'Timed out waiting for the resources to load.',
+    });
 
     const id = requestIdOf(framesWithTag(socket, Tag.GET_MANY)[0]);
     socket.receive(

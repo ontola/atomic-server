@@ -1,3 +1,9 @@
+Background reads. `browser/lib/src/store.test.ts` holds a shared load open
+through a second reader’s ten-second deadline. It checks subscription cleanup,
+a private error result without an internal ID, and a late success with one GET.
+`websockets.test.ts` checks that GET and GET_MANY timeouts are transport errors
+and that a second GET on reconnect loads the previously unavailable document.
+
 Row actions (#2552): `ConfiguredViewDialogs.test.tsx` verifies that removing the last or selected tag disables Save and restoring the tag recovers the open draft and edited label. Integer/float cases retain unfinished text, enforce the existing parsers, and accept zero after repair. `RowActionFields.test.tsx` covers raw numeric input even with legacy empty or stale options, and unrestricted literals.
 
 Grid extraction and shared helpers: `browser/table/src` retains the existing grid,

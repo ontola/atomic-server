@@ -176,7 +176,17 @@ async fn load_installed_modules(
 /// Whether a release is a class extender that runs on this node, as opposed
 /// to a sandboxed app or a JS runtime.
 pub fn is_server_module(release: &PluginRelease) -> bool {
-    release.is_wasip2() && release.world != WORLD_SANDBOXED_APP
+    release.is_wasip2() && release.world != WORLD_SANDBOXED_APP && !is_view_only(release)
+}
+
+/// A package with a custom view and no `plugin.wasm`: nothing runs on the
+/// server. Its Installation only gets an identity, like a JS installation,
+/// and its view is served from the package (`plugin_ui.rs`).
+pub fn is_view_only(release: &PluginRelease) -> bool {
+    matches!(
+        Manifest::parse(release.manifest.clone()),
+        Ok(Some(manifest)) if manifest.is_view_only()
+    )
 }
 
 /// The registry id of an Installation's class extender.
@@ -186,10 +196,9 @@ pub fn extender_id(drive_subject: &str, installation: &str) -> String {
 
 pub fn validate_plugin_zip(zip: &mut ZipArchive<impl Read + Seek>) -> AtomicResult<PluginManifest> {
     super::package_archive::check_sizes(zip)?;
-    // Check for plugin.wasm
-    if zip.by_name("plugin.wasm").is_err() {
-        return Err(AtomicError::from("Missing plugin.wasm"));
-    }
+    // A package without `plugin.wasm` is view-only: it must have a `ui.js`,
+    // checked below once the manifest is read.
+    let has_wasm = zip.by_name("plugin.wasm").is_ok();
 
     // Check for plugin.json and read it
     let file = zip
@@ -226,6 +235,12 @@ pub fn validate_plugin_zip(zip: &mut ZipArchive<impl Read + Seek>) -> AtomicResu
             "Illegal file found in zip: {}. Only plugin.wasm, plugin.json, ui.js, ui.css and assets/ are allowed.",
             name
         )));
+    }
+
+    if !has_wasm && !has_ui_js {
+        return Err(AtomicError::from(
+            "Missing plugin.wasm (a package without one must have a ui.js view)",
+        ));
     }
 
     if has_ui_js && !manifest.has_permission(PermissionType::CustomView) {
@@ -278,6 +293,16 @@ pub async fn describe_package(
     zip: &mut ZipArchive<impl Read + Seek>,
 ) -> AtomicResult<Manifest> {
     let plugin_json = validate_plugin_zip(zip)?;
+    if zip.by_name("plugin.wasm").is_err() {
+        // View-only: no component to ask, nothing to run, one view.
+        let mut manifest = translate_plugin_json(&plugin_json, &[])?;
+        manifest.entrypoints.run = false;
+        manifest.entrypoints.view = Some("ui.js".into());
+        manifest
+            .validate()
+            .map_err(|e| AtomicError::from(format!("plugin.json does not translate: {e}")))?;
+        return Ok(manifest);
+    }
     let wasm_bytes = wasm_bytes_from_zip(zip)?;
     let class_urls = read_class_urls(db, &wasm_bytes).await?;
     translate_plugin_json(&plugin_json, &class_urls)

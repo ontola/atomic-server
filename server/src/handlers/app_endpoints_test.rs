@@ -945,14 +945,11 @@ async fn plugin_routes_bind_the_body_with_v2() {
     assert_eq!(garbled.status(), 400);
 }
 
-/// A packaged plugin's Installation, as a frame's `app`: one shared Release
-/// holds its `ui.js`, so its view is served from that package rather than from
-/// a source string copied into the drive.
-#[actix_rt::test]
-async fn an_installation_view_is_served_from_its_release() {
+/// Publishes a package with a `ui.js` view (and, `with_wasm`, a server
+/// module) and installs it in the fixture's drive. Returns the Installation.
+async fn install_view_package(fixture: &Fixture, with_wasm: bool) -> String {
     use std::io::Write;
 
-    let fixture = fixture("installation_view").await;
     let db = &fixture.appstate.store;
     let plugin_json = serde_json::json!({
         "name": "module",
@@ -962,18 +959,21 @@ async fn an_installation_view_is_served_from_its_release() {
         "author": "Ontola",
         "permissions": [{"permission": "custom-view", "reason": "its view is a table tab"}],
     });
-    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-    for (name, bytes) in [
-        (
-            "plugin.wasm",
-            include_bytes!("../../../testdata/host-abi/module.wasm").to_vec(),
-        ),
+    let mut files = vec![
         ("plugin.json", plugin_json.to_string().into_bytes()),
         (
             "ui.js",
             b"export function view({ root }) { root.textContent = 'packaged'; }".to_vec(),
         ),
-    ] {
+    ];
+    if with_wasm {
+        files.push((
+            "plugin.wasm",
+            include_bytes!("../../../testdata/host-abi/module.wasm").to_vec(),
+        ));
+    }
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for (name, bytes) in files {
         zip.start_file(name, zip::write::SimpleFileOptions::default())
             .unwrap();
         zip.write_all(&bytes).unwrap();
@@ -982,7 +982,7 @@ async fn an_installation_view_is_served_from_its_release() {
     let (id, _, _) = crate::plugins::release::publish_package(db, &package, None)
         .await
         .unwrap();
-    let installation = genesis(
+    genesis(
         db,
         vec![
             (
@@ -1004,8 +1004,38 @@ async fn an_installation_view_is_served_from_its_release() {
             ),
         ],
     )
-    .await;
+    .await
+}
 
+/// A packaged plugin's Installation, as a frame's `app`: one shared Release
+/// holds its `ui.js`, so its view is served from that package rather than from
+/// a source string copied into the drive.
+#[actix_rt::test]
+async fn an_installation_view_is_served_from_its_release() {
+    let fixture = fixture("installation_view").await;
+    let installation = install_view_package(&fixture, true).await;
+    assert_installation_view_served(&fixture, &installation).await;
+}
+
+/// A package that is only a view (no `plugin.wasm`) installs with its own
+/// identity, registers no class extender, and serves its view the same way.
+#[actix_rt::test]
+async fn a_view_only_package_installs_and_serves_its_view() {
+    let fixture = fixture("view_only_package").await;
+    let installation = install_view_package(&fixture, false).await;
+    assert!(
+        fixture
+            .appstate
+            .store
+            .get_class_extenders_on_drive(&fixture.drive)
+            .is_empty(),
+        "a view-only package runs nothing on the server",
+    );
+    assert_installation_view_served(&fixture, &installation).await;
+}
+
+async fn assert_installation_view_served(fixture: &Fixture, installation: &str) {
+    let db = &fixture.appstate.store;
     let service = test::init_service(
         App::new()
             .app_data(Data::new(fixture.appstate.clone()))
@@ -1046,4 +1076,36 @@ async fn an_installation_view_is_served_from_its_release() {
         .get_app_agent_info(&AppAgentKey::new(&fixture.drive, &installation))
         .unwrap()
         .is_some());
+}
+
+/// Without `plugin.wasm` a package must at least be a view.
+#[actix_rt::test]
+async fn a_package_with_neither_module_nor_view_is_refused() {
+    use std::io::Write;
+
+    let fixture = fixture("empty_package").await;
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    zip.start_file("plugin.json", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    zip.write_all(
+        serde_json::json!({
+            "name": "empty",
+            "namespace": "example",
+            "version": "1.0.0",
+            "description": "Nothing in it",
+            "author": "Ontola",
+        })
+        .to_string()
+        .as_bytes(),
+    )
+    .unwrap();
+    let package = zip.finish().unwrap().into_inner();
+    let err = crate::plugins::release::publish_package(&fixture.appstate.store, &package, None)
+        .await
+        .unwrap_err();
+    assert!(
+        err.message.contains("Missing plugin.wasm"),
+        "{}",
+        err.message
+    );
 }

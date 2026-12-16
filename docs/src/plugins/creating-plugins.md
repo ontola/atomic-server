@@ -72,6 +72,8 @@ A WASM plugin is packaged as a zip file containing the following files:
 - `ui.js`: (Optional) A javascript file used for displaying a custom view in the Data Browser.
 - `ui.css`: (Optional) A CSS file used for styling the custom view in the Data Browser.
 
+A plugin that is only a view leaves out `plugin.wasm`. Its package is `plugin.json` (with the `custom-view` permission), `ui.js` and optionally `ui.css` and `assets/`. Nothing of it runs on the server: its Installation gets its own agent, and its view is served from the package, for example as a [table tab](custom-views.md#as-a-table-tab). A package with neither `plugin.wasm` nor `ui.js` is refused.
+
 You can use `atomic-plugin` to help with automating this process, even if you are not using Rust.
 
 First install it using cargo:
