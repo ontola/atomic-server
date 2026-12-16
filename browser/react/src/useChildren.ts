@@ -7,7 +7,13 @@ import {
   orderChildren,
   StoreEvents,
 } from '@tomic/lib';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { useCollection } from './useCollection.js';
 import { useStore } from './hooks.js';
 
@@ -33,22 +39,31 @@ const sameList = (a: readonly string[], b: readonly string[]) =>
  * Pass `drive` when the parent belongs to a drive other than the active one.
  *
  * With `limit`, only the first `limit` children (in creation order) are read
- * and sorted, and `total` says how many there are. A list that is meant to be
- * scanned by eye, like the sidebar, never needs the rest, and loading all of
- * them cost seconds for a folder with a thousand children.
+ * and sorted. Keep `pageSize` fixed when increasing the limit so the collection
+ * can reuse already loaded pages. Loading an entire large folder costs seconds.
  */
 export function useChildren(
   parentSubject: string | undefined,
-  { drive, limit }: { drive?: string; limit?: number } = {},
+  {
+    drive,
+    limit,
+    pageSize = limit ?? 500,
+  }: {
+    drive?: string;
+    limit?: number;
+    pageSize?: number;
+  } = {},
 ): {
   subjects: string[];
   loading: boolean;
-  /** How many children the parent has, including those beyond `limit`. */
+  /** Raw membership before removing duplicates, commits and destroyed children. */
   total: number;
+  /** The current window has finished reading and there are more slots to read. */
+  hasMore: boolean;
 } {
   const store = useStore();
   const [subjects, setSubjects] = useState<string[]>([]);
-  const [total, setTotal] = useState(0);
+  const [{ total, read }, setPage] = useState({ total: 0, read: 0 });
   const disabled = !parentSubject;
 
   // The hook stays mounted when the sidebar switches drives. Reset the list
@@ -59,7 +74,7 @@ export function useChildren(
   if (scope.parentSubject !== parentSubject || scope.drive !== drive) {
     setScope({ parentSubject, drive });
     setSubjects([]);
-    setTotal(0);
+    setPage({ total: 0, read: 0 });
   }
 
   // `subjectsRef` mirrors `subjects` for the `ResourceUpdated` listener
@@ -67,7 +82,9 @@ export function useChildren(
   // from the ref instead of being torn down + recreated on every
   // re-sort (which would race the optimistic re-render).
   const subjectsRef = useRef<string[]>([]);
-  subjectsRef.current = subjects;
+  useLayoutEffect(() => {
+    subjectsRef.current = subjects;
+  }, [subjects]);
 
   const { collection, ready } = useCollection(
     {
@@ -79,7 +96,7 @@ export function useChildren(
       sort_by: commits.properties.createdAt,
       sort_desc: false,
     },
-    { pageSize: limit ?? 500 },
+    { pageSize },
   );
 
   /**
@@ -121,11 +138,7 @@ export function useChildren(
 
   // Pull candidate set + initial sort from the collection.
   useEffect(() => {
-    if (disabled) {
-      setSubjects([]);
-
-      return;
-    }
+    if (disabled) return;
 
     // Cancellation flag prevents a slow extract run from
     // `setSubjects(...stale)` after a fresh one already landed. The
@@ -161,7 +174,6 @@ export function useChildren(
         ),
       );
       if (cancelled) return;
-      setTotal(collection.totalMembers);
 
       // A slot that comes back undefined means the cached page is older than
       // the member count it is being read against — `getMemberWithIndex` asks
@@ -220,6 +232,7 @@ export function useChildren(
       const sorted = await sortMembers(candidates);
       if (cancelled) return;
       setSubjects(sorted);
+      setPage({ total: collection.totalMembers, read: memberCount });
     };
 
     // Never leave the list empty without saying why.
@@ -253,13 +266,12 @@ export function useChildren(
       setSubjects(prev => {
         if (!prev.includes(removed)) return prev;
 
-        setTotal(count => Math.max(0, count - 1));
-
         return prev.filter(s2 => s2 !== removed);
       });
     });
 
     const unsub = store.on(StoreEvents.ResourceUpdated, async resource => {
+      if (isCommitSubject(resource.subject)) return;
       const current = subjectsRef.current;
       const subject = canonicalizeScheme(resource.subject);
 
@@ -286,13 +298,9 @@ export function useChildren(
           // filter was dropping it.
           !store.isDestroyed(resource.subject)
         ) {
-          // A full list stays as it is: the newcomer is the newest child, so
-          // it belongs past the cut.
-          if (limit !== undefined && current.length >= limit) {
-            setTotal(count => count + 1);
-
-            return;
-          }
+          // Only the collection knows membership outside the window. An
+          // update can be another view loading an existing child.
+          if (limit !== undefined && current.length >= limit) return;
 
           const sorted = await sortMembers([...current, subject]);
           if (cancelled) return;
@@ -336,7 +344,7 @@ export function useChildren(
       unsub();
       unsubRemoved();
     };
-  }, [collection, disabled, drive, parentSubject, sortMembers, store]);
+  }, [collection, disabled, drive, limit, parentSubject, sortMembers, store]);
 
   // `useCollection` listens for `ResourceManuallyCreated` and routes
   // it through `applyResourceChange` for an optimistic add — no full
@@ -349,5 +357,6 @@ export function useChildren(
     subjects: disabled ? [] : subjects,
     loading: disabled ? false : !ready,
     total: disabled ? 0 : total,
+    hasMore: !disabled && read === limit && read < total,
   };
 }

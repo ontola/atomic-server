@@ -2097,6 +2097,7 @@ msgstr "Buscar ({0})"
 #: ../data-browser/src/components/MetaSetter.tsx
 #: ../data-browser/src/components/NavBar.tsx
 #: ../data-browser/src/components/NavBar.tsx
+#: ../data-browser/src/components/Share/ShareDialog.tsx
 msgid "Share"
 msgstr "Compartir"
 
@@ -4154,7 +4155,7 @@ msgstr "Idiomas"
 
 #. 0: tag
 #. 0: url
-#. 0: email
+#. 0: recipient
 #: src/components/EditLanguagesDialog.tsx
 #: ../data-browser/src/components/Settings/IntegrationSettings.tsx
 #: ../data-browser/src/components/Share/EmailInviteInput.tsx
@@ -8154,17 +8155,12 @@ msgstr "de {0}"
 msgid "Share {0}"
 msgstr "Compartir {0}"
 
-#. 0: invalid
-#: ../data-browser/src/components/Share/ShareDialog.tsx
-msgid "{0} is not an email address."
-msgstr "{0} no es una dirección de correo electrónico."
-
-#. 0: recipients[0]
+#. 0: emails[0]
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 msgid "Invite sent to {0}"
 msgstr "Invitación enviada a {0}"
 
-#. 0: recipients.length
+#. 0: emails.length
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 msgid "Invite sent to {0} people"
 msgstr "Invitación enviada a {0} personas"
@@ -8209,11 +8205,6 @@ msgstr "Copiar enlace de invitación"
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 msgid "Owner"
 msgstr "Propietario"
-
-#: ../data-browser/src/components/Share/EmailInviteInput.tsx
-#: ../data-browser/src/components/Share/EmailInviteInput.tsx
-msgid "Add people by email"
-msgstr "Añadir personas por correo electrónico"
 
 #: ../data-browser/src/components/Share/EmailInviteInput.tsx
 msgid "Role for invited people"
@@ -9588,11 +9579,6 @@ msgstr "Nuevo servidor MCP"
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
 msgid "Edit MCP Server"
 msgstr "Editar servidor MCP"
-
-#. 0: hidden
-#: ../data-browser/src/components/SideBar/SideBarMoreRow.tsx
-msgid "{0} more, open to see all"
-msgstr "{0} más, abre para ver todos"
 
 #. 0: olderCount
 #: ../data-browser/src/views/ChatRoom/ChatRoomView.tsx
@@ -14910,3 +14896,34 @@ msgstr "Tu agente"
 #: ../data-browser/src/components/ConnectAgents/ConnectAgentsDialog.tsx
 msgid "<0/> Listening for a request from {0}…"
 msgstr "<0/> Esperando una solicitud de {0}…"
+
+#: ../data-browser/src/components/Share/EmailInviteInput.tsx
+msgid "Add people by email or Atomic ID"
+msgstr "Correo electrónico o ID de Atomic"
+
+#: ../data-browser/src/components/Share/EmailInviteInput.tsx
+msgid "Add people by Atomic ID"
+msgstr "Añadir por ID de Atomic"
+
+#: ../data-browser/src/components/Share/ShareDialog.tsx
+msgid "Enter a valid email address or Atomic ID."
+msgstr "Introduce un correo electrónico o un ID de Atomic válido."
+
+#: ../data-browser/src/components/Share/ShareDialog.tsx
+msgid "Enter a valid Atomic ID."
+msgstr "Introduce un ID de Atomic válido."
+
+#: ../data-browser/src/components/Share/ShareDialog.tsx
+msgid "These people already have access."
+msgstr "Estas personas ya tienen acceso."
+
+#: ../data-browser/src/components/Share/ShareDialog.tsx
+msgid "Access granted."
+msgstr "Acceso concedido."
+
+#: ../data-browser/src/components/Share/ShareDialog.tsx
+msgid "People added by Atomic ID won't receive an email."
+msgstr "Las personas añadidas por ID de Atomic no recibirán un correo electrónico."
+#: ../data-browser/src/components/SideBar/SideBarMoreRow.tsx
+msgid "<0/> Show more"
+msgstr "<0/> Mostrar más"

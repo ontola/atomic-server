@@ -1,9 +1,60 @@
-import { core, useArray, type Resource } from '@tomic/react';
+import { core, sameAgent, useArray, type Resource } from '@tomic/react';
+import type { MergedRight } from '../../routes/Share/useRights';
 import type { ShareRole } from './RoleSelect';
 
 export interface DirectRight {
   agentSubject: string;
   role: ShareRole;
+}
+
+async function saveRights(
+  resource: Resource,
+  writers: string[],
+  readers: string[],
+) {
+  await resource.set(core.properties.write, writers);
+  await resource.set(core.properties.read, readers);
+  await resource.save();
+}
+
+/** Grant all recipients in one edit. Only the explicit role menu may
+ * downgrade a writer, and pasting an alias must not create another row. */
+export async function grantShareAccess(
+  resource: Resource,
+  agents: string[],
+  role: ShareRole,
+  me: string | undefined,
+  inherited: MergedRight[],
+): Promise<boolean> {
+  const writers = resource.getSubjects(core.properties.write);
+  const readers = resource.getSubjects(core.properties.read);
+  let changed = false;
+
+  for (const agent of agents) {
+    const matches = (id: string) => sameAgent(id, agent);
+    if (me && matches(me)) continue;
+    if (writers.some(matches)) continue;
+    if (
+      inherited.some(
+        right =>
+          matches(right.agentSubject) &&
+          (right.write || (role === 'read' && right.read)),
+      )
+    )
+      continue;
+
+    const reader = readers.find(matches);
+    if (reader && role === 'read') continue;
+
+    // Keep an existing reader's spelling when promoting them to writer.
+    if (!reader) readers.push(agent);
+    if (role === 'write') writers.push(reader ?? agent);
+    changed = true;
+  }
+
+  if (changed) await saveRights(resource, writers, readers);
+
+  return changed;
 }
 
 /**
@@ -44,9 +95,7 @@ export function useShareRights(
       nextReaders.push(agent);
     }
 
-    await resource.set(core.properties.write, nextWriters);
-    await resource.set(core.properties.read, nextReaders);
-    await resource.save();
+    await saveRights(resource, nextWriters, nextReaders);
   };
 
   return [rights, setRole];

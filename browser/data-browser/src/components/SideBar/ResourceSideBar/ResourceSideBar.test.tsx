@@ -20,6 +20,8 @@ vi.mock('@tomic/react', async importOriginal => ({
   useResource: (subject: string) => ({ subject, getClasses: () => ['folder'] }),
   useTitle: ({ subject }: { subject: string }) => [subject],
   useCanWrite: ({ subject }: { subject: string }) => subject !== 'Read only',
+  useResources: () => new Map(),
+  useStore: () => ({}),
   useChildren: (subject: string) => ({
     subjects: subject === 'Projects' ? ['Notes', 'Read only'] : [],
   }),

@@ -54,6 +54,72 @@ it('uses the authenticated control plane without sending the placeholder provide
   expect([...new Headers(init?.headers).keys()]).toEqual(['content-type']);
 });
 
+it('omits empty replies on continuation without dropping tool calls, results or signatures', async () => {
+  const signature = {
+    type: 'reasoning.encrypted',
+    format: 'google-gemini-v1',
+    id: 'call_1',
+    data: 'test-signature',
+  };
+  vi.mocked(managedFetch).mockResolvedValue(
+    new Response('data: [DONE]\n\n', {
+      headers: { 'Content-Type': 'text/event-stream' },
+    }),
+  );
+  const result = await createHostedModel(
+    '~google/gemini-flash-latest',
+  ).doStream({
+    prompt: [
+      { role: 'user', content: [{ type: 'text', text: 'Start' }] },
+      { role: 'assistant', content: [{ type: 'reasoning', text: 'Partial' }] },
+      { role: 'assistant', content: [{ type: 'text', text: '  ' }] },
+      { role: 'user', content: [{ type: 'text', text: 'Check the title' }] },
+      {
+        role: 'assistant',
+        content: [
+          {
+            type: 'tool-call',
+            toolName: 'read',
+            toolCallId: 'call_1',
+            input: {},
+            providerOptions: { openrouter: { reasoning_details: [signature] } },
+          },
+        ],
+      },
+      {
+        role: 'tool',
+        content: [
+          {
+            type: 'tool-result',
+            toolName: 'read',
+            toolCallId: 'call_1',
+            output: { type: 'text', value: 'Notes' },
+          },
+        ],
+      },
+      { role: 'assistant', content: [{ type: 'text', text: 'Notes' }] },
+      { role: 'user', content: [{ type: 'text', text: 'Continue' }] },
+    ],
+  });
+  await result.stream.cancel();
+  expect(managedFetch).toHaveBeenCalledOnce();
+  const request = JSON.parse(
+    String(vi.mocked(managedFetch).mock.calls[0][1]?.body),
+  );
+  expect(request.messages).toMatchObject([
+    { role: 'user', content: 'Start' },
+    { role: 'user', content: 'Check the title' },
+    {
+      role: 'assistant',
+      tool_calls: [{ id: 'call_1' }],
+      reasoning_details: [signature],
+    },
+    { role: 'tool', tool_call_id: 'call_1', content: 'Notes' },
+    { role: 'assistant', content: 'Notes' },
+    { role: 'user', content: 'Continue' },
+  ]);
+});
+
 it('supports non-streaming title generation using the same account endpoint', async () => {
   vi.mocked(managedFetch).mockResolvedValue(
     new Response(

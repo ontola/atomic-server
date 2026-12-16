@@ -209,6 +209,8 @@ destinations when navigation inherits the chat marker.
 Included AI: managed transport tests cover signed-out status, explicit consent,
 backend errors, streaming credit failure and non-streaming title generation without
 forwarding a provider key or SDK User-Agent header (Firefox/Zen CORS regression).
+The streaming request test inspects the SDK's outgoing messages after a partial
+reply and checks that tool calls, signatures and results stay together.
 Assistant rendering tests retain historical errors and partial replies while
 suppressing the duplicate current error when the composer displays it.
 Setup component tests cover consent failure/retry and
@@ -3173,7 +3175,13 @@ and localhost requests remain eligible for DID-agent authentication.
 
 ## Drive root queries
 
+`sidebar-more.spec.ts` checks that an entire page of hidden AI chats leaves the first visible folder accessible. It expands both a nested folder and the drive root in place, including the mobile drawer. `useSidebarChildren.test.tsx` checks an entirely hidden tail, page reuse and switching drives. `useChildren.test.tsx` checks repeated updates past the read limit and a fixed query page size as more children are requested.
+
 `useHiddenDriveSubjects.test.tsx` checks the drive page's child and folder-count queries when the selected drive differs from the displayed one. `browser/react/src/useChildren.test.tsx` checks that switching the drive scope clears a cached list for the same parent.
+
+## Sharing by Atomic ID
+
+`EmailInviteInput.test.tsx` covers pasted ID and email lists, case-sensitive keys, aliases, malformed IDs and sharing without email delivery. `useShareRights.test.ts` checks direct and inherited permissions, duplicate recipients and reader promotion in one save. The pasted Atomic ID case in `browser/e2e/tests/e2e.spec.ts` verifies that permission changes wait for confirmation, Read excludes Write and direct sharing leaves no pending invitation.
 
 ## Drive root file drops
 
