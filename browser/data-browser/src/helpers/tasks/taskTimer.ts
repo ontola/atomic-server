@@ -14,6 +14,11 @@ const DRIVE = 'https://atomicdata.dev/properties/drive';
 const TIMER_CHANGE = 'atomic:task-timer-change';
 const { start, end, project, billable } = workSchema.properties;
 
+function subjectOf(resource: Resource, property: string): string | undefined {
+  const value = resource.get(property);
+  return typeof value === 'string' ? value : undefined;
+}
+
 export type TaskTimer = {
   task: string;
   entry: string;
@@ -138,9 +143,8 @@ async function ensureLog(
     requireAgent(store, agent);
     if (
       existing.error ||
-      canonicalizeScheme(
-        existing.getSubjects(core.properties.parent)[0] ?? '',
-      ) !== canonicalizeScheme(drive.subject) ||
+      canonicalizeScheme(subjectOf(existing, core.properties.parent) ?? '') !==
+        canonicalizeScheme(drive.subject) ||
       ![
         core.properties.read,
         core.properties.write,
@@ -153,7 +157,7 @@ async function ensureLog(
     )
       throw new Error('The task time log is missing or not private.');
 
-    const classSubject = existing.getSubjects(core.properties.classtype)[0];
+    const classSubject = subjectOf(existing, core.properties.classtype);
     if (!classSubject)
       throw new Error('The task time log is missing its row class.');
 
@@ -199,11 +203,10 @@ async function closeInterval(
   requireAgent(store, agent);
   if (
     row.error ||
-    canonicalizeScheme(row.getSubjects(core.properties.parent)[0] ?? '') !==
+    canonicalizeScheme(subjectOf(row, core.properties.parent) ?? '') !==
       canonicalizeScheme(state.table) ||
-    canonicalizeScheme(
-      row.getSubjects(dataBrowser.properties.about)[0] ?? '',
-    ) !== canonicalizeScheme(state.task)
+    canonicalizeScheme(subjectOf(row, dataBrowser.properties.about) ?? '') !==
+      canonicalizeScheme(state.task)
   )
     throw new Error('The active time entry could not be found.');
   const saved = row.get(end);
@@ -349,8 +352,8 @@ export async function readTimeLog(
         start: from,
         end: to,
         billable: row.get(billable) === true,
-        task: row.getSubjects(dataBrowser.properties.about)[0],
-        project: row.getSubjects(project)[0],
+        task: subjectOf(row, dataBrowser.properties.about),
+        project: subjectOf(row, project),
       });
     }
   }
