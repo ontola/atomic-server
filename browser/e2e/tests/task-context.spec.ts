@@ -2,6 +2,7 @@ import { taskSchema } from '@tomic/lib';
 import { test, expect, type Page } from './fixtures';
 import {
   before,
+  editableTitle,
   getCurrentSubject,
   newResource,
   openTaskInput,
@@ -63,6 +64,7 @@ test('opening an assigned comment shows its resource and completes the comment f
   await tasks.getByRole('link', { name: title, exact: true }).click();
   await expect(page.locator('main[about]')).toHaveAttribute('about', folder);
   await expect(comment).toBeVisible();
+  await expect(page.getByTestId('task-bar')).toContainText(title);
   await completeFromBar(page, title);
   await expect(done).toBeChecked();
   // Only the assigned comment should be marked done.
@@ -74,7 +76,7 @@ test('opening an assigned comment shows its resource and completes the comment f
   expect(folderCompletion).toBeUndefined();
 });
 
-test('a task added on My tasks can be completed from its resource and appears under Done', async ({
+test('a task page shows its title once and keeps the task bar actions', async ({
   page,
 }) => {
   const tasks = await openTasks(page);
@@ -83,8 +85,16 @@ test('a task added on My tasks can be completed from its resource and appears un
   await input.fill(title);
   await input.press('Enter');
   await tasks.getByRole('link', { name: title, exact: true }).click();
-  await expect(page.locator('main[about]')).toBeVisible();
+  await expect(editableTitle(page)).toHaveText(title);
+  const bar = page.getByTestId('task-bar');
+  await expect(bar.getByRole('link', { name: 'My tasks' })).toBeVisible();
+  await expect(bar).not.toContainText(title);
+  await expect(
+    bar.getByRole('button', { name: `Set due date for ${title}` }),
+  ).toBeVisible();
   await completeFromBar(page, title);
+  await expect(bar).toContainText('Done');
+  await expect(bar).not.toContainText(title);
 
   await openTasks(page);
   await expect(page.getByTestId('task-bar')).toHaveCount(0);

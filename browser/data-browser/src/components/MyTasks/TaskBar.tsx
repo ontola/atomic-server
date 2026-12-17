@@ -52,12 +52,13 @@ export function TaskBar({ subject, target, onClose }: Props) {
   const today = useToday();
   const done = isResourceDone(completedAt, status);
   const openComment = useOpenComment();
+  const page = canonicalizeScheme(target);
   const show =
     agent?.subject &&
     !task.loading &&
     !task.error &&
     assignees.length > 0 &&
-    canonicalizeScheme(linkTo ?? subject) === canonicalizeScheme(target);
+    canonicalizeScheme(linkTo ?? subject) === page;
   const item = docItem ? subject : undefined;
   const focus = useEffectEvent(() => {
     if (comment) void openComment(comment, { navigated: true });
@@ -70,6 +71,9 @@ export function TaskBar({ subject, target, onClose }: Props) {
 
   if (!show) return null;
 
+  // The task's own page already displays its editable title and description.
+  const onTaskPage = canonicalizeScheme(subject) === page;
+
   function toggle(value: boolean) {
     setSaving(true);
     void setDone(task, value, store)
@@ -78,7 +82,12 @@ export function TaskBar({ subject, target, onClose }: Props) {
   }
 
   return (
-    <Bar role='region' aria-label='Task' data-testid='task-bar'>
+    <Bar
+      role='region'
+      aria-label='Task'
+      data-testid='task-bar'
+      $compact={onTaskPage}
+    >
       <MainRow>
         <Summary>
           <TaskCheckbox
@@ -101,9 +110,11 @@ export function TaskBar({ subject, target, onClose }: Props) {
                     ? 'Checklist item'
                     : 'Open'}
             </Breadcrumb>
-            <Title title={title} $done={done}>
-              {title}
-            </Title>
+            {!onTaskPage && (
+              <Title title={title} $done={done}>
+                {title}
+              </Title>
+            )}
           </Details>
         </Summary>
         <Controls>
@@ -128,7 +139,7 @@ export function TaskBar({ subject, target, onClose }: Props) {
           <LuX />
         </Close>
       </MainRow>
-      {practice && body && !done && (
+      {!onTaskPage && practice && body && !done && (
         <Instructions>
           {body}
           {desktopInstall && (
@@ -145,9 +156,10 @@ export function TaskBar({ subject, target, onClose }: Props) {
   );
 }
 
-const Bar = styled.section`
+const Bar = styled.section<{ $compact: boolean }>`
   background: ${p => p.theme.colors.bg};
-  padding: 0.875rem clamp(1rem, 3cqw, 2rem);
+  padding-block: ${p => (p.$compact ? '0.375rem' : '0.875rem')};
+  padding-inline: clamp(1rem, 3cqw, 2rem);
   container-type: inline-size;
   box-shadow: ${p => p.theme.boxShadowSoft};
 `;
@@ -179,7 +191,9 @@ const Breadcrumb = styled.div`
   gap: 0.3rem;
   color: ${p => p.theme.colors.textLight};
   font-size: 0.8125rem;
-  margin-bottom: 0.15rem;
+  &:not(:last-child) {
+    margin-bottom: 0.15rem;
+  }
   a {
     display: inline-flex;
     gap: 0.3rem;

@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Choose a default due date beside New task in My tasks and Task list. Pick a specific date for one task without changing the default. Opening a task now keeps the controls in a compact bar above a single editable title.
+
 - Add a Task list view to tables with task status and assignee fields. Use the plus beside a date group in My tasks or Task list to create a task with an editable due date.
 
 - Short windows move sidebar panels into More and keep the drive list scrollable. The folded My tasks panel shows the running timer.

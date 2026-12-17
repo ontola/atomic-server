@@ -8,16 +8,7 @@ import {
 } from '../PanelPage/PanelPage';
 import { usePanelSearch, type PanelSearch } from '../PanelPage/usePanelSearch';
 import { Panel } from '../SideBar/usePanelList';
-import {
-  InputStyled,
-  InputWrapper,
-} from '@tomic/ui/components/forms/InputStyles';
-import {
-  FaListCheck,
-  FaPlus,
-  FaRegCircle,
-  FaRegCircleCheck,
-} from 'react-icons/fa6';
+import { FaListCheck, FaRegCircle, FaRegCircleCheck } from 'react-icons/fa6';
 import { calendarDateToLocalDate } from '@tomic/ui/helpers/dates/calendarDate';
 import { LuClock3 } from 'react-icons/lu';
 import { AtomicLink } from '@tomic/resource-ui/components/AtomicLink';
@@ -55,7 +46,7 @@ import { useTaskLink } from './useTaskLink';
 import { DueDateChip } from '../DueDateChip';
 import { TaskAssignees } from '@tomic/table-page/TablePage/TaskAssignees';
 import { TaskGroupCreate } from './TaskGroupCreate';
-import { TaskSchedule } from './TaskSchedule';
+import { QuickTask, type CreateTask } from './QuickTask';
 import { TaskActions } from './TaskActions';
 import { StartOnboardingButton } from '../SideBar/GettingStartedPanel';
 import { TaskTimeWeek } from './TaskTimeWeek';
@@ -181,6 +172,7 @@ export function MyTasksList({
       {create && creating && (
         <div hidden={week}>
           <QuickTask
+            me={me}
             key={drive}
             placeholder={placeholder}
             onCreate={create}
@@ -206,8 +198,6 @@ export function MyTasksList({
     </PanelPage>
   );
 }
-
-type CreateTask = (title: string, dueDate?: string | null) => Promise<boolean>;
 
 interface TaskListProps {
   me?: string;
@@ -465,87 +455,6 @@ export function TaskList({
   );
 }
 
-export function QuickTask({
-  placeholder,
-  onClose,
-  onCreate,
-}: {
-  placeholder: string;
-  onClose: () => void;
-  onCreate: CreateTask;
-}): React.JSX.Element {
-  const input = useRef<HTMLInputElement>(null);
-  const [title, setTitle] = useState('');
-  const today = useToday();
-  const [due, setDue] = useState<string | null>();
-  const [saving, setSaving] = useState(false);
-
-  return (
-    <Entry
-      as='form'
-      onSubmit={async event => {
-        event.preventDefault();
-        const name = title.trim();
-
-        if (!name || saving) return;
-
-        input.current?.focus();
-        setSaving(true);
-        const created = await onCreate(name, due);
-        setSaving(false);
-
-        if (created && input.current) {
-          setTitle('');
-          setDue(undefined);
-          // A drive refresh can replace the input while saving the new row.
-          // Preserve focus for the next task unless the user moved elsewhere.
-          if (document.activeElement === document.body) input.current.focus();
-        }
-      }}
-    >
-      <FaPlus aria-hidden />
-      <InputStyled
-        ref={input}
-        autoFocus
-        onKeyDown={event => {
-          if (
-            event.key === 'Escape' &&
-            !saving &&
-            !event.nativeEvent.isComposing
-          ) {
-            event.preventDefault();
-            event.stopPropagation();
-            onClose();
-          }
-        }}
-        aria-label='New task'
-        placeholder={placeholder}
-        autoComplete='off'
-        enterKeyHint='done'
-        value={title}
-        readOnly={saving}
-        onChange={event => setTitle(event.target.value)}
-      />
-      <TaskSchedule
-        title='New task'
-        today={today}
-        value={due ?? undefined}
-        onChange={date => {
-          setDue(date ?? null);
-          input.current?.focus();
-        }}
-      />
-      <Button
-        type='submit'
-        disabled={!title.trim() || saving}
-        loading={saving ? 'Add' : undefined}
-      >
-        Add
-      </Button>
-    </Entry>
-  );
-}
-
 function MyTaskRow({
   me,
   table,
@@ -670,22 +579,6 @@ const SourceLink = styled(AtomicLink)`
   &:focus-visible {
     color: ${p => p.theme.colors.main};
     text-decoration: underline;
-  }
-`;
-
-const Entry = styled(InputWrapper)`
-  padding: 0.3rem 0.35rem 0.3rem 0.9rem;
-  gap: 0.25rem;
-
-  input {
-    min-width: 0;
-  }
-  button:disabled:not([aria-busy]) {
-    background: transparent;
-    border-color: transparent;
-    color: ${p => p.theme.colors.textLight};
-    opacity: 1;
-    box-shadow: none;
   }
 `;
 

@@ -1441,8 +1441,8 @@ msgstr "Fehler: atomic:node:<node-id> erwartet"
 msgid "This device"
 msgstr "Dieses Gerät"
 
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/QuickTask.tsx
+#: ../data-browser/src/components/MyTasks/QuickTask.tsx
 #: ../data-browser/src/components/MyTasks/TaskGroupCreate.tsx
 #: ../data-browser/src/components/MyTasks/TaskGroupCreate.tsx
 #: ../data-browser/src/components/Settings/IntegrationSettings.tsx
@@ -3318,6 +3318,7 @@ msgstr "Übernehmen"
 msgid "Choose date and time"
 msgstr "Datum und Uhrzeit auswählen"
 
+#: ../data-browser/src/components/MyTasks/QuickTask.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 #: ../ui/src/components/forms/DatePicker.tsx
 msgid "Choose date"
@@ -14073,8 +14074,7 @@ msgstr "Cloud Vault hat nicht rechtzeitig geantwortet."
 #: ../data-browser/src/actions/appMenuItems.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/QuickTask.tsx
 #: ../data-browser/src/components/MyTasks/TableTaskList.tsx
 #: ../data-browser/src/components/MyTasks/TableTaskList.tsx
 #: ../data-browser/src/components/MyTasks/TaskGroupCreate.tsx
@@ -14114,6 +14114,7 @@ msgid "Later"
 msgstr "Später"
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/QuickTask.tsx
 msgid "No date"
 msgstr "Kein Datum"
 
@@ -15421,3 +15422,12 @@ msgstr "Aufgabe mit Fälligkeit am {0} hinzufügen"
 #: ../data-browser/src/components/MyTasks/TaskGroupCreate.tsx
 msgid "Add task without a due date"
 msgstr "Aufgabe ohne Fälligkeitsdatum hinzufügen"
+
+#: ../data-browser/src/components/MyTasks/QuickTask.tsx
+msgid "Table default"
+msgstr "Tabellenvorgabe"
+
+#: ../data-browser/src/components/MyTasks/QuickTask.tsx
+#: ../data-browser/src/components/MyTasks/QuickTask.tsx
+msgid "Default due date"
+msgstr "Standardfälligkeit"

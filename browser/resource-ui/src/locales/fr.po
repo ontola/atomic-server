@@ -1441,8 +1441,8 @@ msgstr "Erreur : atomic:node:<node-id> attendu"
 msgid "This device"
 msgstr "Cet appareil"
 
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/QuickTask.tsx
+#: ../data-browser/src/components/MyTasks/QuickTask.tsx
 #: ../data-browser/src/components/MyTasks/TaskGroupCreate.tsx
 #: ../data-browser/src/components/MyTasks/TaskGroupCreate.tsx
 #: ../data-browser/src/components/Settings/IntegrationSettings.tsx
@@ -3318,6 +3318,7 @@ msgstr "Appliquer"
 msgid "Choose date and time"
 msgstr "Choisir une date et une heure"
 
+#: ../data-browser/src/components/MyTasks/QuickTask.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 #: ../ui/src/components/forms/DatePicker.tsx
 msgid "Choose date"
@@ -14070,8 +14071,7 @@ msgstr "Le Coffre cloud n'a pas répondu à temps."
 #: ../data-browser/src/actions/appMenuItems.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/QuickTask.tsx
 #: ../data-browser/src/components/MyTasks/TableTaskList.tsx
 #: ../data-browser/src/components/MyTasks/TableTaskList.tsx
 #: ../data-browser/src/components/MyTasks/TaskGroupCreate.tsx
@@ -14111,6 +14111,7 @@ msgid "Later"
 msgstr "Plus tard"
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/QuickTask.tsx
 msgid "No date"
 msgstr "Sans date"
 
@@ -15418,3 +15419,12 @@ msgstr "Ajouter une tâche pour le {0}"
 #: ../data-browser/src/components/MyTasks/TaskGroupCreate.tsx
 msgid "Add task without a due date"
 msgstr "Ajouter une tâche sans échéance"
+
+#: ../data-browser/src/components/MyTasks/QuickTask.tsx
+msgid "Table default"
+msgstr "Par défaut du tableau"
+
+#: ../data-browser/src/components/MyTasks/QuickTask.tsx
+#: ../data-browser/src/components/MyTasks/QuickTask.tsx
+msgid "Default due date"
+msgstr "Échéance par défaut"

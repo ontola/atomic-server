@@ -9,7 +9,8 @@ import {
 import type { TaskListViewProps } from '@tomic/resource-ui/ResourceUIHost';
 import { useAllMembers } from '@tomic/table-page/TablePage/helpers/useAllMembers';
 import { PanelCreate } from '../PanelPage/PanelPage';
-import { QuickTask, TaskList, type TaskFilters } from './MyTasksList';
+import { QuickTask } from './QuickTask';
+import { TaskList, type TaskFilters } from './MyTasksList';
 import { taskFromResource } from './useAssignedTasks';
 
 /** The table applies its saved filters and text search before we group its rows.
@@ -66,6 +67,7 @@ export default function TableTaskList({
     <List data-testid='task-list-view'>
       {canCreate && creating && (
         <QuickTask
+          me={me}
           placeholder='New task'
           onCreate={create}
           onClose={() => {

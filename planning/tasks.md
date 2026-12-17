@@ -18,7 +18,9 @@ project-management module.
   public agent; search is the fallback.
 - **My tasks** opens from the panel title or Cmd+K at `/app/my-tasks`.
   The caret folds the panel. Assignments open with a task bar above the
-  resource so an assigned comment stays in its original context. All drives includes the drives in
+  resource so an assigned comment stays in its original context. On the
+  task's own page the bar omits the duplicate title and description.
+  All drives includes the drives in
   the switcher. Enter adds a task to the active drive in either view.
   Open tasks use an empty circle and completed tasks a green check, as
   in Issues. The accent color marks the selected filter.
@@ -28,7 +30,11 @@ project-management module.
   are assigned to their creator. Each open group has a plus with an
   editable local date. Overdue suggests yesterday, Today uses today,
   This week suggests tomorrow, Later uses next Monday and No date
-  leaves the date blank. New task also lets you choose a date from scratch.
+  leaves the date blank. My tasks and Task list remember the same New task
+  setting per agent on this device. Table default preserves table defaults.
+  No date clears them. Today, Tomorrow and Next week (Monday) follow the
+  local calendar. Choosing a specific date or using a section's plus
+  overrides the setting for one task.
 - **Reassign** transfers your place on a writable task in one edit. Use
   the task's drive for the picker, preserve other assignees and leave
   status and due date alone. The regular Assign action adds a person.

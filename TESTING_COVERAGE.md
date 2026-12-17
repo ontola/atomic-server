@@ -449,7 +449,13 @@ tracker tables.
 `browser/e2e/tests/task-list-view.spec.ts` checks saved Task list tabs,
 date-group creation and reload, board membership, opening discussions,
 completion, searching completed rows and keeping the active tab visible on a
-phone. `TaskGroupCreate.test.tsx` covers local dates, clear, retry and cancel.
+phone. It also checks that quick entry remembers a due date choice across
+reloads and that section dates take precedence. `QuickTask.test.tsx` covers
+per-agent defaults, week rollover and retrying a one-off date.
+`task-context.spec.ts` checks that the compact task bar retains its controls
+without duplicating the title on the task page, and keeps the title when
+showing an assigned comment.
+`TaskGroupCreate.test.tsx` covers local dates, clear, retry and cancel.
 `TableViewTabs.test.tsx`, `viewCatalog.test.ts` and `taskList.test.ts` cover
 eligible tables, adding and changing views, and saved filter defaults.
 `newTask.test.ts` checks the first save with an explicit, inherited or cleared

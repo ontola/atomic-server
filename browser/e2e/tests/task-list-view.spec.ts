@@ -22,28 +22,31 @@ async function addToGroup(page: Page, group: string, title: string) {
 test.describe('Task list', () => {
   test.beforeEach(before);
 
-  test('a date section in My tasks creates a task due on that date', async ({
+  test('My tasks remembers the default across adds and reload, but section dates take precedence', async ({
     page,
   }) => {
     await page.getByTestId('tasks-open-page').click();
     const main = page.getByRole('main');
     const field = await openTaskInput(main);
-    await field.fill('First draft');
-    await field.press('Enter');
-    await expect(main.getByTestId('my-tasks-noDate')).toContainText(
-      'First draft',
-    );
+    const preset = main.getByRole('combobox', { name: 'Default due date' });
     await field.fill('Schedule review');
-    await main
-      .getByRole('button', { name: 'Set due date for New task' })
-      .click();
-    await page.getByRole('menuitem', { name: 'Tomorrow' }).click();
+    await preset.selectOption('tomorrow');
     await field.press('Enter');
     const tomorrow = await browserDay(page, 1);
     const group = tomorrow.todayWeekday === 0 ? 'later' : 'thisWeek';
     await expect(main.getByTestId(`my-tasks-${group}`)).toContainText(
       'Schedule review',
     );
+    await preset.selectOption('today');
+
+    for (const title of ['First draft', 'Send outline']) {
+      await field.fill(title);
+      await field.press('Enter');
+      await expect(main.getByTestId('my-tasks-today')).toContainText(title);
+      await expect(field).toHaveValue('');
+      await expect(preset).toHaveValue('today');
+    }
+
     await addToGroup(page, group, 'Review draft');
     await waitForSynced(page);
     await reloadReconnected(page);
@@ -53,6 +56,12 @@ test.describe('Task list', () => {
       .filter({ hasText: 'Review draft' });
     await expect(review).toHaveCount(1);
     await expect(review).toContainText(`Due ${tomorrow.short}`);
+    await openTaskInput(main);
+    await expect(preset).toHaveValue('today');
+    await preset.selectOption('none');
+    await field.fill('Ideas');
+    await field.press('Enter');
+    await expect(main.getByTestId('my-tasks-noDate')).toContainText('Ideas');
   });
 
   test('a new saved list shares rows with its own board and leaves other views in place', async ({
@@ -143,18 +152,25 @@ test.describe('Task list', () => {
       list.getByText('No open tasks', { exact: true }),
     ).toBeVisible();
     const input = await openTaskInput(list);
+    const today = await browserDay(page);
+    const monday = await browserDay(page, 8 - (today.todayWeekday || 7));
+    await list
+      .getByRole('combobox', { name: 'Default due date' })
+      .selectOption('next-week');
     await input.fill('Team deadline');
     await input.press('Enter');
-    await expect(list.getByTestId('my-tasks-noDate')).toContainText(
-      'Team deadline',
-    );
+    const deadline = list
+      .getByTestId('my-tasks-later')
+      .getByTestId('issue-row')
+      .filter({ hasText: 'Team deadline' });
+    await expect(deadline).toContainText(`Due ${monday.short}`);
     await expect(list).not.toContainText('Personal reminder');
     await page.getByRole('tab', { name: 'Board' }).click();
     await expect(page.getByTestId('kanban-board')).toContainText(
       'Team deadline',
     );
     await page.getByTestId('tasks-open-page').click();
-    await expect(page.getByTestId('my-tasks-noDate')).toContainText(
+    await expect(page.getByTestId('my-tasks-later')).toContainText(
       'Team deadline',
     );
     await expect(page.getByTestId('my-tasks-noDate')).toContainText(

@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Remember the default due date for new tasks on this device. The task bar now shows the task title only when you're viewing a different item.
+
 - Add a Task list view to tables with task status and assignee fields. Use the plus beside a date group to add a task with its due date already filled in.
 
 - Short windows move sidebar panels into More and keep the drive list scrollable. The folded My tasks panel shows the running timer.

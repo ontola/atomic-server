@@ -20,7 +20,7 @@ function dayAfter(base: Date, days: number) {
   return localDateKey(date);
 }
 
-function dateChoices(today: string, due?: string) {
+export function dateChoices(today: string, due?: string) {
   const now = calendarDateToLocalDate(today)!;
 
   if (due) {
@@ -75,7 +75,6 @@ function dateTrigger(label: string, icon: React.ReactNode, overdue: boolean) {
 /** Every option changes the same shared task deadline. */
 export function TaskSchedule({ title, today, value, onChange }: Props) {
   const [picking, setPicking] = useState(false);
-  const input = useRef<HTMLInputElement>(null);
   const triggerLabel = `Set due date for ${title}`;
   const Trigger = useMemo(
     () =>
@@ -93,36 +92,12 @@ export function TaskSchedule({ title, today, value, onChange }: Props) {
     [triggerLabel, value, today],
   );
 
-  useEffect(() => {
-    if (!picking) return;
-    input.current?.focus();
-
-    try {
-      input.current?.showPicker?.();
-    } catch {
-      // The visible date input also works without a system picker.
-    }
-  }, [picking]);
-
   if (picking) {
     return (
-      <DateInput
-        ref={input}
-        type='date'
-        aria-label='Due date'
-        defaultValue={value}
-        onBlur={() => setPicking(false)}
-        onKeyDown={event => {
-          if (event.key === 'Escape') {
-            event.preventDefault();
-            setPicking(false);
-          }
-        }}
-        onChange={event => {
-          if (!event.target.value || !event.target.validity.valid) return;
-          onChange(event.target.value);
-          setPicking(false);
-        }}
+      <TaskDateInput
+        value={value}
+        onChange={onChange}
+        onClose={() => setPicking(false)}
       />
     );
   }
@@ -158,6 +133,48 @@ export function TaskSchedule({ title, today, value, onChange }: Props) {
   }
 
   return <DropdownMenu Trigger={Trigger} items={items} searchable={false} />;
+}
+
+export function TaskDateInput({
+  value,
+  onChange,
+  onClose,
+}: {
+  value?: string;
+  onChange: (date: string) => void;
+  onClose: () => void;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    input.current?.focus();
+
+    try {
+      input.current?.showPicker?.();
+    } catch {
+      // The visible date input also works without a system picker.
+    }
+  }, []);
+
+  return (
+    <DateInput
+      ref={input}
+      type='date'
+      aria-label='Due date'
+      defaultValue={value}
+      onBlur={onClose}
+      onKeyDown={event => {
+        if (event.key === 'Escape' || event.key === 'Enter') {
+          event.preventDefault();
+          onClose();
+        }
+      }}
+      onChange={event => {
+        if (!event.target.value || !event.target.validity.valid) return;
+        onChange(event.target.value);
+        onClose();
+      }}
+    />
+  );
 }
 
 export const TaskAction = styled.button`
