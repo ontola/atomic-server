@@ -161,14 +161,15 @@ it records why. This repo differs from them in two places (#3008):
 
 - **CI before merging.** The guidelines ask that a change passes CI before
   it is merged. `main.yml` does not start on `pull_request`: a full run takes
-  about two hours and needs the Mancave runners, which pull-request events
+  about two hours and needs the self-hosted runners, which pull-request events
   may never use. Instead, the trekmeester merges a PR only after a
   concluded green run on the exact head it merges. A single PR gets a
   dispatched run (Playwright light: `@smoke` and `@signin`); a batch gets a
   `trekmeester/combined-*` branch, which runs the full suite. Authors run
   the focused tests for their change locally and do not dispatch CI on every
-  push. The full suite runs again on `develop`; a PR that turns `develop`
-  red is reverted.
+  push. The full suite runs again on `develop`; when a merge turns `develop`
+  red, a fix is pushed right away, or the PR is reverted if no quick fix
+  is at hand.
 - **Review record with batch merges.** The guidelines treat the PR review as
   the record that a change was reviewed. A batch lands as one squash commit
   through its batch PR (for example #2991), so the original PRs show as
