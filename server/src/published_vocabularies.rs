@@ -12,7 +12,8 @@
 //! So they are not `lib/defaults`: those are seeded into every store, the WASM
 //! build and the browser bundle, while these ~1,150 resources only need to live
 //! on `atomicdata.dev`. Here they are embedded in the server binary alone and
-//! imported (add-only, [`SaveOpts::Merge`], like the defaults) at startup when
+//! imported ([`SaveOpts::Merge`]: missing terms added, schema updated, like
+//! the defaults) at startup when
 //! the store's own origin is the vocabulary's host.
 //!
 //! Publishing means anyone may read them: the generated terms carry no `read`
