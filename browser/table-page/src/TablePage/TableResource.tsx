@@ -36,7 +36,12 @@ import {
   type TablePageContextType,
 } from './tablePageContext.js';
 import { TableNewRow, TableRow } from './TableRow.js';
-import { hasUserContent, isSavedDraft, isUnsavedDraft } from './draftRow.js';
+import {
+  hasUserContent,
+  isDraftReadyToSave,
+  isSavedDraft,
+  isUnsavedDraft,
+} from './draftRow.js';
 import { resolveRowSubject } from './resolveRowSubject.js';
 import type { TableColumn } from './useTableColumns.js';
 import { useTableData } from './useTableData.js';
@@ -1039,7 +1044,7 @@ export const TableResource: React.FC<TableResourceProps> = ({
     for (const subject of newRowSubjectsRef.current) {
       const row = store.getResourceLoading(subject);
 
-      if (isUnsavedDraft(row) && hasUserContent(row)) {
+      if (isDraftReadyToSave(row, store)) {
         void row.save().catch(() => undefined);
       }
     }

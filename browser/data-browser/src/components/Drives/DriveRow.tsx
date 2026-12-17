@@ -18,6 +18,7 @@ import { lazyDriveSubjects } from '../../helpers/lazyDriveSubjects';
 import { useAllDrives } from '../../hooks/useAllDrives';
 import { useDriveHostingStates } from '../../hooks/useDriveHostingStates';
 import { useStableSubjects } from '../../hooks/useStableSubjects';
+import { useSharedPartName } from '../../hooks/useSharedPartName';
 import { useDriveActivity } from './DriveLoading';
 import { HostingTag } from './HostingTag';
 import { PrivateDriveBadge } from './PrivateDriveBadge';
@@ -46,19 +47,23 @@ export function useDriveEntries(opened = true, fetchFirst = Infinity) {
     }),
   );
   const resources = useResources(fetchable);
+  const sharedPartName = useSharedPartName();
 
   const entries = drives.map(subject => {
     const resource = resources.get(subject);
-    const unavailable = !!resource?.error;
-    const name = unavailable
-      ? undefined
+    // A drive whose root is not readable, but part of which was shared with
+    // this person, goes by that shared part's name (#2992).
+    const sharedName = resource?.error ? sharedPartName(subject) : undefined;
+    const unavailable = !!resource?.error && !sharedName;
+    const name = resource?.error
+      ? sharedName
       : (resource?.get(core.properties.name) as string | undefined);
 
     return {
       subject,
       // Absent while not fetched, or when it could not be loaded: then the
       // row is muted, and still removable.
-      resource: unavailable ? undefined : resource,
+      resource: resource?.error ? undefined : resource,
       label: driveDisplayName(name || catalogName(subject), subject),
       unavailable,
       isPrivate: sameDrive(subject, privateDrive),

@@ -7,6 +7,7 @@
  */
 import { test, expect, type Page } from './fixtures';
 import {
+  expectUnreadableDriveRefusals,
   acceptInvite,
   before,
   editableTitle,
@@ -137,8 +138,11 @@ test.describe('chat log', () => {
     page,
     browser,
     context,
+    browserDiagnostics,
   }) => {
     test.slow();
+    // The other person is invited to the chat, not to its drive (#2992).
+    expectUnreadableDriveRefusals(browserDiagnostics);
     await newChat(page, 'Shared Log');
     const hello = `Hello ${timestamp()}`;
     await send(page, hello);
