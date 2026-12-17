@@ -11,7 +11,10 @@ import {
   useCollection,
   useCollectionPage,
   useCurrentAgent,
+  unknownSubject,
+  useResource,
   useResources,
+  useString,
 } from '@tomic/react';
 import {
   WELCOME_PART_COUNT,
@@ -43,6 +46,7 @@ import {
 } from '../helpers/managed/binding';
 
 export type OnboardingStepId =
+  | 'profile'
   | 'name'
   | 'create'
   | 'ai'
@@ -86,6 +90,7 @@ export function isDefaultDriveName(name: string | undefined): boolean {
 }
 
 export interface OnboardingInput {
+  profileName?: string;
   driveName?: string;
   /** Visible children of the drive the panel is for, and how many its template gave. */
   childCount: number;
@@ -122,6 +127,7 @@ export function deriveOnboardingSteps(
   input: OnboardingInput,
 ): OnboardingStep[] {
   return [
+    { id: 'profile', done: !!input.profileName?.trim() },
     { id: 'name', done: !isDefaultDriveName(input.driveName) },
     { id: 'create', done: input.childCount > input.templateChildCount },
     { id: 'invite', done: input.otherAgentsOnDrives || !!input.inviteSent },
@@ -204,6 +210,8 @@ export function useOnboardingProgress(
   practiceTable?: string,
 ) {
   const [agent] = useCurrentAgent();
+  const profile = useResource(agent?.subject ?? unknownSubject);
+  const [profileName] = useString(profile, core.properties.name);
   const { privateDrive } = usePrivateDrive();
   const { enableAI, availableProviders } = useAISettings();
   const chats = useDriveChats(privateDrive);
@@ -289,6 +297,7 @@ export function useOnboardingProgress(
   );
   const conversations = useConversations();
   const basics: OnboardingInput = {
+    profileName,
     driveName,
     childCount: children.length,
     templateChildCount,

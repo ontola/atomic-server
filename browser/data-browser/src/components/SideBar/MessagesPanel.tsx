@@ -9,7 +9,7 @@ import {
   SideBarMenuRowIcon,
   SideBarMenuRowLabel,
 } from './SideBarMenuItem';
-import { SideBarPanel } from './SideBarPanel';
+import { PanelNotice, SideBarPanel } from './SideBarPanel';
 import { Panel } from './usePanelList';
 
 interface MessagesPanelProps {
@@ -19,15 +19,8 @@ interface MessagesPanelProps {
 /** The signed-in agent's encrypted conversations, from any drive. */
 export function MessagesPanel({
   onItemClick,
-}: MessagesPanelProps): JSX.Element | null {
+}: MessagesPanelProps): JSX.Element {
   const conversations = useConversations();
-
-  // Nothing to show until a conversation exists: one you started, or one
-  // someone started with you. Starting one goes through a person (their
-  // avatar's Message), so an empty panel would only be noise.
-  if (conversations.length === 0) {
-    return null;
-  }
 
   return (
     <SideBarPanel
@@ -36,6 +29,9 @@ export function MessagesPanel({
       initialHeight={200}
       data-testid='messages-panel'
     >
+      {conversations.length === 0 && (
+        <PanelNotice>No messages yet.</PanelNotice>
+      )}
       {conversations.map(subject => (
         <ConversationLink
           key={subject}

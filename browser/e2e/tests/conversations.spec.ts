@@ -63,8 +63,19 @@ test.describe('conversations', () => {
     const bobSubject = await agentSubject(bob);
     await waitForEncryptionKey(bobSubject);
 
-    // Alice has no conversations yet, so the Messages panel is hidden. She
-    // starts one from Bob's agent page.
+    // Alice can reach New message even before her first conversation.
+    const emptyMessages = page.getByTestId('messages-panel');
+    await expect(emptyMessages.getByRole('status')).toHaveText(
+      'No messages yet.',
+    );
+    await emptyMessages
+      .getByRole('button', { name: 'Messages', exact: true })
+      .click();
+    await expect(
+      page.getByRole('main').getByRole('button', { name: 'New message' }),
+    ).toBeVisible();
+
+    // Start the conversation from Bob's agent page.
     await openSubject(page, bobSubject);
     await expect(
       page.getByRole('button', { name: 'Send message' }),

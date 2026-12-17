@@ -8,6 +8,7 @@ import {
 } from '@tomic/react';
 import { useEffect, useState, type JSX } from 'react';
 import { FaRegComment } from 'react-icons/fa6';
+import { useSettings } from '@helpers/AppSettings';
 import { useAISidebar } from '@components/AI/AISidebarContext';
 import { dataBrowser, useTitle } from '@tomic/react';
 import { usePrivateDrive } from '@hooks/usePrivateDrive';
@@ -17,15 +18,16 @@ import {
   SideBarMenuRowIcon,
   SideBarMenuItemLink,
 } from './SideBarMenuItem';
-import { SideBarPanel } from './SideBarPanel';
+import { PanelNotice, SideBarPanel } from './SideBarPanel';
 import { Panel } from './usePanelList';
 
 /** Discover chats throughout the private drive, including legacy duplicate folders. */
 export function AIChatsPanel(): JSX.Element | null {
-  const { privateDrive } = usePrivateDrive();
+  const { agent } = useSettings();
+  const { privateDrive, loading } = usePrivateDrive();
   const chats = useDriveChats(privateDrive);
 
-  if (chats.length === 0) return null;
+  if (!agent) return null;
 
   return (
     <SideBarPanel
@@ -33,6 +35,9 @@ export function AIChatsPanel(): JSX.Element | null {
       heightStorageKey='aiChatsPanelHeight'
       data-testid='ai-chats-panel'
     >
+      {!loading && chats.length === 0 && (
+        <PanelNotice>No AI chats yet.</PanelNotice>
+      )}
       {chats.map(subject => (
         <ChatLink key={subject} subject={subject} />
       ))}

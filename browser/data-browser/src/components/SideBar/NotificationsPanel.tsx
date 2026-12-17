@@ -1,8 +1,7 @@
 import { styled } from 'styled-components';
 import type { useInbox } from '../../hooks/useInbox';
 import { NotificationRows } from '../Notifications/NotificationList';
-import { NotificationCount } from './AccountMenu';
-import { SideBarPanel } from './SideBarPanel';
+import { PanelNotice, SideBarPanel } from './SideBarPanel';
 import { Panel } from './usePanelList';
 
 export function NotificationsPanel({
@@ -28,11 +27,11 @@ export function NotificationsPanel({
       initialHeight={200}
     >
       {!loading && items.length === 0 ? (
-        <Notice role='status'>
+        <PanelNotice>
           {privateDrive
             ? 'No notifications yet.'
             : 'Notifications need a private drive.'}
-        </Notice>
+        </PanelNotice>
       ) : (
         <NotificationRows
           items={items}
@@ -44,8 +43,15 @@ export function NotificationsPanel({
   );
 }
 
-const Notice = styled.p`
-  margin: 0.25rem 0.5rem;
-  color: ${p => p.theme.colors.textLight};
-  font-size: 0.875rem;
+export const NotificationCount = styled.span`
+  flex-shrink: 0;
+  min-width: 1.2rem;
+  padding: 0 0.35rem;
+  border-radius: 999px;
+  background: ${p => p.theme.colors.main};
+  color: white;
+  font-size: 0.7rem;
+  font-weight: 600;
+  line-height: 1.2rem;
+  text-align: center;
 `;

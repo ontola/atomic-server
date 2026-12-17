@@ -2506,6 +2506,7 @@ msgstr "Tautan disalin ke papan klip"
 
 #: ../data-browser/src/components/Drives/DriveRow.tsx
 #: ../data-browser/src/components/ResourceContextMenu/ParentContextMenuTrigger.tsx
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../table-page/src/TablePage/ExpandedRowDialog.tsx
 msgid "More"
 msgstr "Lainnya"
@@ -8643,7 +8644,6 @@ msgstr "Gunakan kunci rahasia ini dan keluar"
 
 #: ../data-browser/src/components/MetaSetter.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SideBar/usePanelList.ts
 #: ../data-browser/src/routes/AppSettings.tsx
 msgid "Notifications"
@@ -8696,10 +8696,6 @@ msgstr "Tandai semua sudah dibaca"
 #: ../data-browser/src/components/SideBar/NotificationsPanel.tsx
 msgid "Notifications, {0} unread"
 msgstr "Notifikasi, {0} belum dibaca"
-
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
-msgid "Messages, comments and replies for you"
-msgstr "Pesan, komentar, dan balasan untuk Anda"
 
 #: ../data-browser/src/components/IdentityReconcileGate.tsx
 msgid "Bringing your workspace…"
@@ -9645,20 +9641,8 @@ msgid "Profile"
 msgstr "Profil"
 
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
-msgid "See and edit the current Agent / User"
-msgstr "Lihat dan sunting Agen / Pengguna saat ini"
-
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
-msgid "Sign in, or create a new Agent / User"
-msgstr "Masuk, atau buat Agen / Pengguna baru"
-
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
 msgid "Report a bug or suggest an improvement"
 msgstr "Laporkan bug atau sarankan perbaikan"
-
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
-msgid "Account and app menu"
-msgstr "Menu akun dan aplikasi"
 
 #: src/chunks/RTE/ImagePicker.tsx
 msgid "Choose an image"
@@ -12470,7 +12454,6 @@ msgid "Timed out fetching {0}"
 msgstr "Waktu habis saat mengambil {0}"
 
 #: ../data-browser/src/components/MetaSetter.tsx
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SideBar/usePanelList.ts
 #: ../data-browser/src/views/Drive/DriveSettingsDialog.tsx
 msgid "Apps"
@@ -12523,10 +12506,6 @@ msgstr "Marketplace"
 #: ../data-browser/src/components/Settings/IntegrationSettings.tsx
 msgid "Add marketplace URL"
 msgstr "Tambahkan URL marketplace"
-
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
-msgid "Discover apps and integrations"
-msgstr "Temukan aplikasi dan integrasi"
 
 #: ../data-browser/src/embed/MeetingChatOverlay.tsx
 #: ../data-browser/src/embed/MeetingChatOverlay.tsx
@@ -14899,18 +14878,22 @@ msgstr "Pindahkan tugas ini ke Selesai di Tugas saya."
 msgid "Show My tasks panel"
 msgstr "Tampilkan panel Tugas saya"
 
+#: ../data-browser/src/components/SideBar/SideBarHomePanels.tsx
 #: ../data-browser/src/routes/PanelRoutes.tsx
 msgid "No favorites yet."
 msgstr "Belum ada favorit."
 
+#: ../data-browser/src/components/SideBar/SideBarHomePanels.tsx
 #: ../data-browser/src/routes/PanelRoutes.tsx
 msgid "Nothing has been shared with you yet."
 msgstr "Belum ada yang dibagikan dengan Anda."
 
+#: ../data-browser/src/components/SideBar/AIPanel.tsx
 #: ../data-browser/src/routes/PanelRoutes.tsx
 msgid "No AI chats yet."
 msgstr "Belum ada obrolan AI."
 
+#: ../data-browser/src/components/SideBar/MessagesPanel.tsx
 #: ../data-browser/src/routes/PanelRoutes.tsx
 msgid "No messages yet."
 msgstr "Belum ada pesan."
@@ -15390,3 +15373,23 @@ msgstr "Cari ontologi"
 #: ../data-browser/src/components/PanelPage/PanelPage.tsx
 msgid "Reset search"
 msgstr "Atur ulang pencarian"
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Set your name"
+msgstr "Atur nama Anda"
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Open your profile, enter the name others will see and press Enter."
+msgstr "Buka profil Anda, masukkan nama yang akan dilihat orang lain, lalu tekan Enter."
+
+#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
+msgid "Enter your name here"
+msgstr "Masukkan nama Anda di sini"
+
+#: ../data-browser/src/routes/AppSettings.tsx
+msgid "Show Notifications panel"
+msgstr "Tampilkan panel notifikasi"
+
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+msgid "More sidebar items"
+msgstr "Item bilah sisi lainnya"

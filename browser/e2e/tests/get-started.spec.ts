@@ -38,7 +38,7 @@ const mobileTest = test.extend({
 async function openTasks(page: Page) {
   const panel = page.getByTestId('tasks-panel');
   await expect(
-    panel.getByRole('checkbox', { name: 'Done Track time on this task' }),
+    panel.getByRole('checkbox', { name: 'Done Make something' }),
   ).toBeVisible({ timeout: 60_000 });
   // The first task can appear before the remaining assignments are saved.
   await expect
@@ -143,15 +143,27 @@ journeyTest(
 
     await expect(page.getByTestId('getting-started')).toHaveCount(0);
     const main = await openTasks(page);
+
+    for (const panel of ['messages', 'favorites', 'sharedwithme', 'aichats']) {
+      await expect(page.getByTestId(panel + '-open-page')).toBeVisible();
+    }
+
     await expect(main.getByTestId('getting-started-tasks')).toHaveCount(0);
 
+    await expect(page.getByTestId('tasks-panel').getByRole('link')).toHaveText([
+      'Set your name',
+      'Name your drive',
+      'Make something',
+    ]);
+
     for (const step of [
-      'Track time on this task',
-      'Check off this task',
+      'Set your name',
       'Name your drive',
       'Make something',
       'Invite someone',
       'Install the desktop app',
+      'Track time on this task',
+      'Check off this task',
     ]) {
       await expect(
         main.getByRole('checkbox', { name: 'Done ' + step, exact: true }),
@@ -298,6 +310,49 @@ test('The practice tasks are ordinary assignments with a private timer and a man
   ).toHaveCount(0);
 });
 
+mobileTest(
+  'The name opens Profile and More keeps the hidden tasks page in its original scope',
+  async ({ workspacePage: page }) => {
+    const drawer = page.getByRole('button', { name: /Show \/ hide sidebar/ });
+    await drawer.click();
+    const sidebar = page.getByTestId('sidebar');
+    const tasks = sidebar.getByTestId('tasks-open-page');
+    await expect(
+      sidebar.getByRole('link', { name: 'Set your name' }),
+    ).toBeVisible();
+    await tasks.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'My tasks' }).click();
+    await page.keyboard.press('Escape');
+    await expect(tasks).toHaveCount(0);
+    await sidebar.getByTestId('account-menu-trigger').click();
+    await expect(page).toHaveURL(/\/app\/settings\?section=profile/);
+    await expect(page.getByLabel('Your name', { exact: true })).toBeVisible();
+    await drawer.click();
+    await sidebar.getByTestId('sidebar-more-button').click();
+    await page.getByRole('menuitem', { name: 'My tasks' }).click();
+    await expect(page).toHaveURL(/\/app\/my-tasks\?scope=all/);
+    await expect(
+      sidebar.getByTestId('sidebar-more-button'),
+    ).not.toBeInViewport();
+  },
+);
+
+test('Set your name focuses the profile and completes independently of the drive name', async ({
+  workspacePage: page,
+}) => {
+  const main = await openTasks(page);
+  await main.getByRole('link', { name: 'Set your name', exact: true }).click();
+  const field = page.getByLabel('Your name', { exact: true });
+  await expect(page.getByTestId('ui-hint-profile-name')).toBeVisible();
+  await expect(field).toBeFocused();
+  await field.fill('Robin');
+  await field.press('Enter');
+  await expect
+    .poll(() => lesson(page, 'profile'))
+    .toMatchObject({ done: true });
+  expect((await lesson(page, 'name'))?.done).toBe(false);
+});
+
 test('Feature lessons point to the actual controls from My tasks, the sidebar and the practice board', async ({
   workspacePage: page,
 }) => {
@@ -421,6 +476,10 @@ journeyTest(
     await expect
       .poll(() => lesson(page, 'timer'))
       .toMatchObject({ private: true, mine: true, done: false });
+    // The test agent already has a display name.
+    await expect
+      .poll(() => lesson(page, 'profile'))
+      .toMatchObject({ done: true });
     const practice = await lesson(page, 'timer');
     const field = await openTaskInput(main);
     await field.fill('Book a venue');

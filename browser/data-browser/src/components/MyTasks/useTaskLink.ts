@@ -13,7 +13,7 @@ import { entryOfTask } from '../../helpers/tasks/commentTask';
 import { useChatLogEntry } from '../../hooks/useChatLog';
 import { constructURL } from '../../helpers/navigation';
 import { paths } from '../../routes/paths';
-import { ONBOARDING_BOARD_ID } from '../../helpers/tasks/onboardingBoard';
+import { onboardingTaskId } from '../../helpers/tasks/onboardingBoard';
 import { taskSchema } from '@tomic/react';
 import { useDocItem } from '../../hooks/useDocItem';
 import { useResourceUIHost } from '@tomic/resource-ui/ResourceUIHost';
@@ -39,7 +39,8 @@ export function useTaskLink(resource: Resource) {
   const [commentOn] = useString(commentPage, dataBrowser.properties.about);
   const [commentChat] = useString(commentPage, core.properties.parent);
   const [localId] = useString(resource, core.properties.localId);
-  const practice = localId?.startsWith(`${ONBOARDING_BOARD_ID}:`);
+  const step = onboardingTaskId(localId);
+  const practice = !!step;
   const { openTaskGuide } = useResourceUIHost();
 
   const onGuideClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
@@ -93,7 +94,7 @@ export function useTaskLink(resource: Resource) {
   return {
     path,
     practice,
-    desktopInstall: localId === `${ONBOARDING_BOARD_ID}:desktop`,
+    desktopInstall: step === 'desktop',
     onGuideClick: practice ? onGuideClick : undefined,
     title: snippet ?? ownTitle,
     linkTo,

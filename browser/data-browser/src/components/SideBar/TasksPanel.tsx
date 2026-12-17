@@ -4,6 +4,7 @@ import { useSettings } from '../../helpers/AppSettings';
 import { onboardingKeys } from '../../hooks/useOnboardingProgress';
 import { useUserSetting, userSettingProps } from '../../hooks/useUserSetting';
 import { Panel } from './usePanelList';
+import { panelURL } from './panelNavigation';
 import { SideBarPanel } from './SideBarPanel';
 import {
   useCanWrite,
@@ -22,10 +23,11 @@ import { useTaskLink } from '../MyTasks/useTaskLink';
 import { SideBarMenuItemLink, SideBarMenuRow } from './SideBarMenuItem';
 
 interface TasksPanelProps {
+  includePrivate: boolean;
   onItemClick: () => void;
 }
 
-export function TasksPanel({ onItemClick }: TasksPanelProps) {
+export function useIncludePrivateTasks() {
   const [agent] = useCurrentAgent();
   const { drive } = useSettings();
   const [welcomeDrive] = useUserSetting<string | undefined>(
@@ -33,17 +35,23 @@ export function TasksPanel({ onItemClick }: TasksPanelProps) {
     onboardingKeys.welcomeDrive(agent?.subject),
     undefined,
   );
+
   // Include earlier accounts whose practice tasks live on a private board.
-  const includePrivate =
+  return (
     !!welcomeDrive &&
-    canonicalizeScheme(welcomeDrive) === canonicalizeScheme(drive);
+    canonicalizeScheme(welcomeDrive) === canonicalizeScheme(drive)
+  );
+}
+
+export function TasksPanel({ onItemClick, includePrivate }: TasksPanelProps) {
+  const [agent] = useCurrentAgent();
 
   if (!agent?.subject) return null;
 
   return (
     <SideBarPanel
       panel={Panel.Tasks}
-      pageSearch={includePrivate ? { scope: 'all' } : undefined}
+      pageURL={panelURL(Panel.Tasks, includePrivate)}
       heightStorageKey='tasksPanelHeight'
       initialHeight={240}
       data-testid='tasks-panel'
@@ -63,7 +71,7 @@ function TaskList({
   me,
   onItemClick,
   includePrivate,
-}: TasksPanelProps & { me: string; includePrivate: boolean }) {
+}: TasksPanelProps & { me: string }) {
   const store = useStore();
   const { tasks, pending, failed } = useAssignedTasks(
     me,
@@ -143,7 +151,8 @@ function Task({
   checking,
   onCheck,
   onItemClick,
-}: TasksPanelProps & {
+}: {
+  onItemClick: () => void;
   me: string;
   task: TaskLike;
   paused?: boolean;

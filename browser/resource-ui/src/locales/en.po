@@ -2507,6 +2507,7 @@ msgstr "Link copied to clipboard"
 
 #: ../data-browser/src/components/Drives/DriveRow.tsx
 #: ../data-browser/src/components/ResourceContextMenu/ParentContextMenuTrigger.tsx
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../table-page/src/TablePage/ExpandedRowDialog.tsx
 msgid "More"
 msgstr "More"
@@ -8646,7 +8647,6 @@ msgstr "Use this secret and sign out"
 
 #: ../data-browser/src/components/MetaSetter.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SideBar/usePanelList.ts
 #: ../data-browser/src/routes/AppSettings.tsx
 msgid "Notifications"
@@ -8699,10 +8699,6 @@ msgstr "Mark all as read"
 #: ../data-browser/src/components/SideBar/NotificationsPanel.tsx
 msgid "Notifications, {0} unread"
 msgstr "Notifications, {0} unread"
-
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
-msgid "Messages, comments and replies for you"
-msgstr "Messages, comments and replies for you"
 
 #: ../data-browser/src/components/IdentityReconcileGate.tsx
 msgid "Bringing your workspace…"
@@ -9648,20 +9644,8 @@ msgid "Profile"
 msgstr "Profile"
 
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
-msgid "See and edit the current Agent / User"
-msgstr "See and edit the current Agent / User"
-
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
-msgid "Sign in, or create a new Agent / User"
-msgstr "Sign in, or create a new Agent / User"
-
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
 msgid "Report a bug or suggest an improvement"
 msgstr "Report a bug or suggest an improvement"
-
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
-msgid "Account and app menu"
-msgstr "Account and app menu"
 
 #: src/chunks/RTE/ImagePicker.tsx
 msgid "Choose an image"
@@ -12473,7 +12457,6 @@ msgid "Timed out fetching {0}"
 msgstr "Timed out fetching {0}"
 
 #: ../data-browser/src/components/MetaSetter.tsx
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SideBar/usePanelList.ts
 #: ../data-browser/src/views/Drive/DriveSettingsDialog.tsx
 msgid "Apps"
@@ -12526,10 +12509,6 @@ msgstr "Marketplaces"
 #: ../data-browser/src/components/Settings/IntegrationSettings.tsx
 msgid "Add marketplace URL"
 msgstr "Add marketplace URL"
-
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
-msgid "Discover apps and integrations"
-msgstr "Discover apps and integrations"
 
 #: ../data-browser/src/embed/MeetingChatOverlay.tsx
 #: ../data-browser/src/embed/MeetingChatOverlay.tsx
@@ -14910,18 +14889,22 @@ msgstr "Move this task to Done in My tasks."
 msgid "Show My tasks panel"
 msgstr "Show My tasks panel"
 
+#: ../data-browser/src/components/SideBar/SideBarHomePanels.tsx
 #: ../data-browser/src/routes/PanelRoutes.tsx
 msgid "No favorites yet."
 msgstr "No favorites yet."
 
+#: ../data-browser/src/components/SideBar/SideBarHomePanels.tsx
 #: ../data-browser/src/routes/PanelRoutes.tsx
 msgid "Nothing has been shared with you yet."
 msgstr "Nothing has been shared with you yet."
 
+#: ../data-browser/src/components/SideBar/AIPanel.tsx
 #: ../data-browser/src/routes/PanelRoutes.tsx
 msgid "No AI chats yet."
 msgstr "No AI chats yet."
 
+#: ../data-browser/src/components/SideBar/MessagesPanel.tsx
 #: ../data-browser/src/routes/PanelRoutes.tsx
 msgid "No messages yet."
 msgstr "No messages yet."
@@ -15401,3 +15384,23 @@ msgstr "Search ontologies"
 #: ../data-browser/src/components/PanelPage/PanelPage.tsx
 msgid "Reset search"
 msgstr "Reset search"
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Set your name"
+msgstr "Set your name"
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Open your profile, enter the name others will see and press Enter."
+msgstr "Open your profile, enter the name others will see and press Enter."
+
+#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
+msgid "Enter your name here"
+msgstr "Enter your name here"
+
+#: ../data-browser/src/routes/AppSettings.tsx
+msgid "Show Notifications panel"
+msgstr "Show Notifications panel"
+
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+msgid "More sidebar items"
+msgstr "More sidebar items"

@@ -2507,6 +2507,7 @@ msgstr "Lien copié dans le presse-papiers"
 
 #: ../data-browser/src/components/Drives/DriveRow.tsx
 #: ../data-browser/src/components/ResourceContextMenu/ParentContextMenuTrigger.tsx
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../table-page/src/TablePage/ExpandedRowDialog.tsx
 msgid "More"
 msgstr "Plus"
@@ -8640,7 +8641,6 @@ msgstr "Utiliser ce secret et se déconnecter"
 
 #: ../data-browser/src/components/MetaSetter.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SideBar/usePanelList.ts
 #: ../data-browser/src/routes/AppSettings.tsx
 msgid "Notifications"
@@ -8693,10 +8693,6 @@ msgstr "Tout marquer comme lu"
 #: ../data-browser/src/components/SideBar/NotificationsPanel.tsx
 msgid "Notifications, {0} unread"
 msgstr "Notifications, {0} non lues"
-
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
-msgid "Messages, comments and replies for you"
-msgstr "Messages, commentaires et réponses pour vous"
 
 #: ../data-browser/src/components/IdentityReconcileGate.tsx
 msgid "Bringing your workspace…"
@@ -9642,20 +9638,8 @@ msgid "Profile"
 msgstr "Profil"
 
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
-msgid "See and edit the current Agent / User"
-msgstr "Voir et modifier l’agent / utilisateur actuel"
-
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
-msgid "Sign in, or create a new Agent / User"
-msgstr "Se connecter ou créer un agent / utilisateur"
-
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
 msgid "Report a bug or suggest an improvement"
 msgstr "Signaler un bug ou suggérer une amélioration"
-
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
-msgid "Account and app menu"
-msgstr "Menu du compte et de l’application"
 
 #: src/chunks/RTE/ImagePicker.tsx
 msgid "Choose an image"
@@ -12467,7 +12451,6 @@ msgid "Timed out fetching {0}"
 msgstr "Délai dépassé lors de la récupération de {0}"
 
 #: ../data-browser/src/components/MetaSetter.tsx
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SideBar/usePanelList.ts
 #: ../data-browser/src/views/Drive/DriveSettingsDialog.tsx
 msgid "Apps"
@@ -12520,10 +12503,6 @@ msgstr "Places de marché"
 #: ../data-browser/src/components/Settings/IntegrationSettings.tsx
 msgid "Add marketplace URL"
 msgstr "Ajouter une URL de place de marché"
-
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
-msgid "Discover apps and integrations"
-msgstr "Découvrir des applications et des intégrations"
 
 #: ../data-browser/src/embed/MeetingChatOverlay.tsx
 #: ../data-browser/src/embed/MeetingChatOverlay.tsx
@@ -14904,18 +14883,22 @@ msgstr "Déplacer cette tâche vers « Terminées » dans Mes tâches."
 msgid "Show My tasks panel"
 msgstr "Afficher le panneau Mes tâches"
 
+#: ../data-browser/src/components/SideBar/SideBarHomePanels.tsx
 #: ../data-browser/src/routes/PanelRoutes.tsx
 msgid "No favorites yet."
 msgstr "Aucun favori pour le moment."
 
+#: ../data-browser/src/components/SideBar/SideBarHomePanels.tsx
 #: ../data-browser/src/routes/PanelRoutes.tsx
 msgid "Nothing has been shared with you yet."
 msgstr "Aucun élément n’a encore été partagé avec vous."
 
+#: ../data-browser/src/components/SideBar/AIPanel.tsx
 #: ../data-browser/src/routes/PanelRoutes.tsx
 msgid "No AI chats yet."
 msgstr "Aucune discussion avec l’IA pour le moment."
 
+#: ../data-browser/src/components/SideBar/MessagesPanel.tsx
 #: ../data-browser/src/routes/PanelRoutes.tsx
 msgid "No messages yet."
 msgstr "Aucun message pour le moment."
@@ -15395,3 +15378,23 @@ msgstr "Rechercher des ontologies"
 #: ../data-browser/src/components/PanelPage/PanelPage.tsx
 msgid "Reset search"
 msgstr "Réinitialiser la recherche"
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Set your name"
+msgstr "Choisissez votre nom"
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Open your profile, enter the name others will see and press Enter."
+msgstr "Ouvrez votre profil, saisissez le nom que les autres verront et appuyez sur Entrée."
+
+#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
+msgid "Enter your name here"
+msgstr "Saisissez votre nom ici"
+
+#: ../data-browser/src/routes/AppSettings.tsx
+msgid "Show Notifications panel"
+msgstr "Afficher le panneau des notifications"
+
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+msgid "More sidebar items"
+msgstr "Autres éléments de la barre latérale"

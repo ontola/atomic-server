@@ -40,6 +40,11 @@ const same = (value: unknown, subject: string) =>
   typeof value === 'string' &&
   canonicalizeScheme(value) === canonicalizeScheme(subject);
 
+export function onboardingTaskId(key: unknown): OnboardingTaskId | undefined {
+  if (typeof key === 'string' && key.startsWith(ROW))
+    return key.slice(ROW.length) as OnboardingTaskId;
+}
+
 function isPrivate(resource: Resource, agent: string) {
   return (
     !resource.error &&
@@ -113,9 +118,8 @@ export async function findOnboardingBoard(
 
   for await (const subject of children) {
     const row = await store.getResource(subject);
-    const key = row.get(localId);
-    if (typeof key === 'string' && key.startsWith(ROW) && isPrivate(row, agent))
-      rows[key.slice(ROW.length) as OnboardingTaskId] = subject;
+    const id = onboardingTaskId(row.get(localId));
+    if (id && isPrivate(row, agent)) rows[id] = subject;
   }
 
   return { table: table.subject, rows };

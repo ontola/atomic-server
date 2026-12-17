@@ -3,11 +3,11 @@ import {
   acceptInvite,
   before,
   browserDay,
-  clickAccountMenuItem,
   editableTitle,
   FRONTEND_URL,
   getCurrentSubject,
   newDrive,
+  openNotifications,
   openTaskInput,
   reloadReconnected,
   searchInput,
@@ -551,7 +551,7 @@ test.describe('My tasks', () => {
         member.getByTestId('issue-row').filter({ hasText: task }),
       ).toBeVisible({ timeout: 20_000 });
 
-      await clickAccountMenuItem(member, 'Notifications');
+      await openNotifications(member);
       const notification = member
         .getByRole('list', { name: 'Notifications' })
         .getByRole('button', { name: new RegExp(`assigned ${task} to you`) });
@@ -570,7 +570,7 @@ test.describe('My tasks', () => {
       await expect(editableTitle(member)).toHaveText(task);
       await waitForSynced(member);
 
-      await clickAccountMenuItem(member, 'Notifications');
+      await openNotifications(member);
       await expect(notification).toHaveCount(1);
       await expect(notification.getByLabel('Unread')).toHaveCount(0);
       await expect(bell).toHaveAccessibleName('Notifications');

@@ -23,7 +23,7 @@ test.describe('desktop app without a browser database', () => {
     await page.getByRole('button', { name: 'Get started' }).click();
     await expect(
       page.getByTestId('tasks-panel').getByRole('checkbox', {
-        name: 'Done Track time on this task',
+        name: 'Done Make something',
       }),
     ).toBeVisible({
       timeout: 60_000,

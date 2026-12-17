@@ -1,6 +1,13 @@
-import { commits, taskSchema, useResources, type Resource } from '@tomic/react';
+import {
+  commits,
+  core,
+  taskSchema,
+  useResources,
+  type Resource,
+} from '@tomic/react';
 import { useMyTasks, type TaskScope } from '../../hooks/useMyTasks';
 import { isAssignedTo } from '../../helpers/tasks/myTasks';
+import { onboardingTaskId } from '../../helpers/tasks/onboardingBoard';
 import { useTaskSearch } from './useTaskSearch';
 
 /** Re-check assignment as the resources load, since the original query may
@@ -28,6 +35,7 @@ export function useAssignedTasks(
     );
   const tasks = useTaskSearch(assigned, query).map(r => ({
     subject: r.subject,
+    onboardingStep: onboardingTaskId(r.get(core.properties.localId)),
     due: r.get(taskSchema.properties.dueDate),
     status: r.get(taskSchema.properties.status),
     completedAt: r.get(taskSchema.properties.completedAt),

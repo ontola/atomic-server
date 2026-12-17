@@ -24,8 +24,9 @@ import { Column } from '@tomic/ui/components/Row';
 import { AppsPanel } from './AppsPanel';
 import { OntologiesPanel } from './OntologySideBar/OntologiesPanel';
 import { SideBarPanel } from './SideBarPanel';
-import { TasksPanel } from './TasksPanel';
-import { Panel, usePanelList } from './usePanelList';
+import { TasksPanel, useIncludePrivateTasks } from './TasksPanel';
+import { panelURL } from './panelNavigation';
+import { Panel, availablePanels, usePanelList } from './usePanelList';
 import { SIDEBAR_WIDTH_PROP } from './SidebarCSSVars';
 import { useRef, type JSX } from 'react';
 import { CalculatedPageHeight } from '@tomic/ui/globalCssVars';
@@ -180,16 +181,27 @@ type PanelStackProps = { drive: string; onItemClick: () => void };
 function SignedInPanels(props: PanelStackProps) {
   const inbox = useInbox();
 
-  return <PanelStack {...props} inbox={inbox} />;
+  const includePrivate = useIncludePrivateTasks();
+
+  return (
+    <PanelStack {...props} inbox={inbox} includePrivate={includePrivate} />
+  );
 }
 
 function PanelStack({
   drive,
   onItemClick,
   inbox,
-}: PanelStackProps & { inbox?: ReturnType<typeof useInbox> }) {
+  includePrivate = false,
+}: PanelStackProps & {
+  inbox?: ReturnType<typeof useInbox>;
+  includePrivate?: boolean;
+}) {
   const { enabledPanels } = usePanelList();
   const showNotifications = enabledPanels.has(Panel.Notifications);
+  const hiddenPanels = availablePanels(!!inbox)
+    .filter(panel => !enabledPanels.has(panel))
+    .map(panel => ({ panel, url: panelURL(panel, includePrivate) }));
 
   return (
     <Column gap='0.125rem' align='stretch'>
@@ -197,7 +209,11 @@ function PanelStack({
         <NotificationsPanel inbox={inbox} onItemClick={onItemClick} />
       )}
       {enabledPanels.has(Panel.Tasks) && (
-        <TasksPanel key={`tasks:${drive}`} onItemClick={onItemClick} />
+        <TasksPanel
+          includePrivate={includePrivate}
+          key={`tasks:${drive}`}
+          onItemClick={onItemClick}
+        />
       )}
       <SideBarHomePanels onItemClick={onItemClick} />
       {enabledPanels.has(Panel.AIChats) && (
@@ -218,8 +234,8 @@ function PanelStack({
       )}
       <AccountMenu
         onItemClick={onItemClick}
-        unread={inbox?.unread ?? 0}
-        showUnread={!showNotifications}
+        hiddenPanels={hiddenPanels}
+        unread={showNotifications ? 0 : (inbox?.unread ?? 0)}
       />
     </Column>
   );

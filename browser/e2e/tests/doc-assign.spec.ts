@@ -11,12 +11,12 @@ import {
   acceptInvite,
   before,
   browserDay,
-  clickAccountMenuItem,
   editTitle,
   FRONTEND_URL,
   getCurrentSubject,
   newResource,
   openCurrentDrive,
+  openNotifications,
   spaUrl,
   timestamp,
   topBarShareButton,
@@ -129,7 +129,7 @@ test.describe('assign a line of a document', () => {
     await expect(row).toContainText(`Due ${due}`);
 
     // And the server told them, naming the document and the item.
-    await clickAccountMenuItem(guest, 'Notifications');
+    await openNotifications(guest);
     const notification = guest
       .getByRole('list', { name: 'Notifications' })
       .getByRole('button', {

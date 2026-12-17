@@ -1,5 +1,6 @@
 import { createRoute } from '@tanstack/react-router';
 import { core, urls } from '@tomic/react';
+import { useAISettings } from '../components/AI/AISettingsContext';
 import { useAISidebar } from '../components/AI/AISidebarContext';
 import { Dialog, useDialog } from '../components/Dialog';
 import { Main } from '../components/Main';
@@ -105,6 +106,7 @@ function AIChatsPage() {
   const { privateDrive, loading } = usePrivateDrive();
   const chats = useDriveChats(privateDrive);
   const { openChat } = useAISidebar();
+  const { enableAI } = useAISettings();
 
   return (
     <ResourcePanel
@@ -112,11 +114,13 @@ function AIChatsPage() {
       subjects={loading ? undefined : chats}
       empty='No AI chats yet.'
       create={
-        <PanelCreate
-          onClick={() => openChat(undefined, { withoutContext: true })}
-        >
-          New Chat
-        </PanelCreate>
+        enableAI && (
+          <PanelCreate
+            onClick={() => openChat(undefined, { withoutContext: true })}
+          >
+            New Chat
+          </PanelCreate>
+        )
       }
     />
   );

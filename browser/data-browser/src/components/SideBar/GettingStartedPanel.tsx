@@ -41,16 +41,10 @@ export function practiceTasks(
 ): OnboardingTask[] {
   const tasks: OnboardingTask[] = [
     {
-      id: 'timer',
-      title: 'Track time on this task',
+      id: 'profile',
+      title: 'Set your name',
       description:
-        'Open My tasks and press Play beside this task. Pause the timer to finish the task. You can review your private time log in My tasks.',
-    },
-    {
-      id: 'finish',
-      title: 'Check off this task',
-      description:
-        'Click the circle to the left of the title in My tasks. Find the task again under Done to reopen it.',
+        'Open your profile, enter the name others will see and press Enter.',
     },
   ];
 
@@ -135,6 +129,18 @@ export function practiceTasks(
           description:
             'Download Atomic on your computer, open the app and sign in with the same account.',
         },
+    {
+      id: 'timer',
+      title: 'Track time on this task',
+      description:
+        'Open My tasks and press Play beside this task. Pause the timer to finish the task. You can review your private time log in My tasks.',
+    },
+    {
+      id: 'finish',
+      title: 'Check off this task',
+      description:
+        'Click the circle to the left of the title in My tasks. Find the task again under Done to reopen it.',
+    },
   );
 
   return tasks;

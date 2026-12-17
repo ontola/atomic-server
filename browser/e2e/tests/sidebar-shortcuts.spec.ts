@@ -1,6 +1,6 @@
 import { core, dataBrowser, taskSchema, urls } from '@tomic/lib';
 import { test, expect } from './fixtures';
-import { before, reloadReconnected } from './test-utils';
+import { before, openAccountMenu, reloadReconnected } from './test-utils';
 
 test('narrow sidebar stacks panels and keeps disclosure separate from opening a page', async ({
   page,
@@ -12,6 +12,10 @@ test('narrow sidebar stacks panels and keeps disclosure separate from opening a 
     localStorage.setItem('sharedWithMePanelHeight.open', 'false');
   });
   await before({ page });
+  const sidebar = page.getByTestId('sidebar');
+  // Empty panels are already available, including ones that start collapsed.
+  await expect(sidebar.getByTestId('favorites-open-page')).toBeVisible();
+  await expect(sidebar.getByTestId('sharedwithme-open-page')).toBeVisible();
   await page.evaluate(
     async ({ favorite, shared, name, folder }) => {
       const store = window.store;
@@ -33,7 +37,6 @@ test('narrow sidebar stacks panels and keeps disclosure separate from opening a 
       name: core.properties.name,
     },
   );
-  const sidebar = page.getByTestId('sidebar');
   const group = sidebar.getByRole('group', { name: 'My tasks' });
   const title = (name: string) =>
     sidebar
@@ -59,6 +62,15 @@ test('narrow sidebar stacks panels and keeps disclosure separate from opening a 
   await expect(sidebar).toHaveCSS('width', '200px');
   const account = sidebar.getByTestId('account-menu');
   const accountTop = (await account.boundingBox())!.y;
+  const trigger = account.getByTestId('account-menu-trigger');
+  await expect(account.getByTestId('sidebar-more-button')).toBeInViewport();
+  const accountLabel = trigger.locator(':scope > span[title]');
+  const appsLabel = title('Apps').getByText('Apps', { exact: true });
+  await expect(accountLabel).toBeVisible();
+  expect((await accountLabel.boundingBox())!.x).toBeCloseTo(
+    (await appsLabel.boundingBox())!.x,
+    0,
+  );
   const rows = await Promise.all(
     ['My tasks', 'Favorites', 'Shared with me', 'Apps'].map(name =>
       title(name).boundingBox(),
@@ -123,10 +135,34 @@ test('right-clicking a panel title configures panels without following the title
   await before({ page });
   const sidebar = page.getByTestId('sidebar');
   const location = page.url();
-  await sidebar.getByTestId('tasks-open-page').click({ button: 'right' });
+  const favorites = sidebar.getByTestId('favorites-open-page');
+  const tasks = sidebar.getByTestId('tasks-open-page');
+  await expect(favorites).toBeVisible();
+  await tasks.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Favorites' }).click();
+  await page.keyboard.press('Escape');
+  await expect(favorites).toHaveCount(0);
+  await reloadReconnected(page);
+  await expect(tasks).toBeVisible();
+  await expect(favorites).toHaveCount(0);
+  expect(page.url()).toBe(location);
+  const more = await openAccountMenu(page);
+  await expect(more.getByRole('menuitem', { name: 'Apps' })).toHaveCount(0);
+  await more.getByRole('menuitem', { name: 'Favorites' }).click();
+  await expect(page).toHaveURL(/\/app\/favorites/);
+  await expect(favorites).toHaveCount(0);
+  await tasks.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Favorites' }).click();
+  await page.keyboard.press('Escape');
+  await expect(favorites).toBeVisible();
+  await tasks.click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Ontologies' }).click();
   await page.keyboard.press('Escape');
-  expect(page.url()).toBe(location);
+  await expect(page).toHaveURL(/\/app\/favorites/);
+  await expect(
+    (await openAccountMenu(page)).getByRole('menuitem', { name: 'Favorites' }),
+  ).toHaveCount(0);
+  await page.keyboard.press('Escape');
   await expect(
     sidebar.getByRole('button', { name: 'Expand My tasks' }),
   ).toBeVisible();

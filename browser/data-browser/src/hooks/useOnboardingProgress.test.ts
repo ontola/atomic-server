@@ -41,8 +41,24 @@ describe('deriveOnboardingSteps', () => {
   it('lists the steps in order, none done for a new person', () => {
     const steps = deriveOnboardingSteps(base);
 
-    expect(steps.map(s => s.id)).toEqual(['name', 'create', 'invite', 'save']);
+    expect(steps.map(s => s.id)).toEqual([
+      'profile',
+      'name',
+      'create',
+      'invite',
+      'save',
+    ]);
     expect(steps.some(s => s.done)).toBe(false);
+  });
+
+  it('recognises a saved profile name independently of the drive title', () => {
+    expect(
+      done({ ...base, profileName: '   ', driveName: 'Acme' }).profile,
+    ).toBe(false);
+    expect(done({ ...base, profileName: 'Jo' })).toMatchObject({
+      profile: true,
+      name: false,
+    });
   });
 
   it('counts a name as done once it is not a default one', () => {

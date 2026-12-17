@@ -2,17 +2,22 @@ import { useCallback, useMemo } from 'react';
 import { useLocalStorage } from '../../hooks/useLocalStorage';
 
 export enum Panel {
-  Ontologies = 'ontologies',
-  AIChats = 'aichats',
   Notifications = 'notifications',
   Tasks = 'tasks',
   Messages = 'messages',
   Favorites = 'favorites',
   SharedWithMe = 'sharedwithme',
+  AIChats = 'aichats',
+  Ontologies = 'ontologies',
   Apps = 'apps',
 }
 
-/** Panels that start hidden and are switched on in settings. */
+/** Keep More and the panel chooser in the same order as the sidebar. */
+export function availablePanels(signedIn: boolean) {
+  return signedIn ? Object.values(Panel) : [Panel.Ontologies, Panel.Apps];
+}
+
+/** Stored with the original opt-in preferences. AI Chats defaults to on. */
 const OPT_IN: Panel[] = [Panel.Ontologies, Panel.AIChats];
 
 /** Panels that are visible until someone hides them. */

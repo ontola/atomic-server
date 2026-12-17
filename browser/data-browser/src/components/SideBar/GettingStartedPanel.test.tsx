@@ -61,11 +61,16 @@ it('never renders a second panel, link or progress list in the sidebar', () => {
   expect(render()).toBe('');
 });
 
-it('teaches time tracking and completion first, with real task descriptions', () => {
+it('leads with personal setup and creation, leaving the task controls for last', () => {
   const steps = practiceTasks(true, true);
-  expect(steps.slice(0, 2).map(step => step.id)).toEqual(['timer', 'finish']);
-  expect(steps[0].description).toContain('Pause');
-  expect(steps[1].description).toContain('circle');
+  expect(steps.slice(0, 3).map(step => step.id)).toEqual([
+    'profile',
+    'name',
+    'create',
+  ]);
+  expect(steps.slice(-2).map(step => step.id)).toEqual(['timer', 'finish']);
+  expect(steps.at(-2)?.description).toContain('Pause');
+  expect(steps.at(-1)?.description).toContain('circle');
   expect(steps.every(step => step.title && step.description)).toBe(true);
   expect(new Set(steps.map(step => step.id)).size).toBe(steps.length);
   expect(steps.map(step => step.id)).toEqual(
@@ -83,12 +88,13 @@ it('teaches time tracking and completion first, with real task descriptions', ()
 it('never asks people to share or rename their private drive or use unavailable tools', () => {
   const ids = practiceTasks(false, false).map(step => step.id);
   expect(ids).toEqual([
-    'timer',
-    'finish',
+    'profile',
     'table',
     'form',
     'message',
     'desktop',
+    'timer',
+    'finish',
   ]);
 });
 

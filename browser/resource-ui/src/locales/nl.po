@@ -2507,6 +2507,7 @@ msgstr "Link naar klembord gekopieerd"
 
 #: ../data-browser/src/components/Drives/DriveRow.tsx
 #: ../data-browser/src/components/ResourceContextMenu/ParentContextMenuTrigger.tsx
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../table-page/src/TablePage/ExpandedRowDialog.tsx
 msgid "More"
 msgstr "Meer"
@@ -8646,7 +8647,6 @@ msgstr "Deze geheime sleutel gebruiken en uitloggen"
 
 #: ../data-browser/src/components/MetaSetter.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SideBar/usePanelList.ts
 #: ../data-browser/src/routes/AppSettings.tsx
 msgid "Notifications"
@@ -8699,10 +8699,6 @@ msgstr "Alles als gelezen markeren"
 #: ../data-browser/src/components/SideBar/NotificationsPanel.tsx
 msgid "Notifications, {0} unread"
 msgstr "Meldingen, {0} ongelezen"
-
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
-msgid "Messages, comments and replies for you"
-msgstr "Berichten, opmerkingen en reacties voor jou"
 
 #: ../data-browser/src/components/IdentityReconcileGate.tsx
 msgid "Bringing your workspace…"
@@ -9648,20 +9644,8 @@ msgid "Profile"
 msgstr "Profiel"
 
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
-msgid "See and edit the current Agent / User"
-msgstr "De huidige agent / gebruiker bekijken en bewerken"
-
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
-msgid "Sign in, or create a new Agent / User"
-msgstr "Inloggen of een nieuwe agent / gebruiker maken"
-
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
 msgid "Report a bug or suggest an improvement"
 msgstr "Een fout melden of een verbetering voorstellen"
-
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
-msgid "Account and app menu"
-msgstr "Account- en appmenu"
 
 #: src/chunks/RTE/ImagePicker.tsx
 msgid "Choose an image"
@@ -12473,7 +12457,6 @@ msgid "Timed out fetching {0}"
 msgstr "Time-out bij ophalen van {0}"
 
 #: ../data-browser/src/components/MetaSetter.tsx
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SideBar/usePanelList.ts
 #: ../data-browser/src/views/Drive/DriveSettingsDialog.tsx
 msgid "Apps"
@@ -12526,10 +12509,6 @@ msgstr "Marktplaatsen"
 #: ../data-browser/src/components/Settings/IntegrationSettings.tsx
 msgid "Add marketplace URL"
 msgstr "Marktplaats-URL toevoegen"
-
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
-msgid "Discover apps and integrations"
-msgstr "Apps en integraties ontdekken"
 
 #: ../data-browser/src/embed/MeetingChatOverlay.tsx
 #: ../data-browser/src/embed/MeetingChatOverlay.tsx
@@ -14910,18 +14889,22 @@ msgstr "Verplaats deze taak naar Klaar in Mijn taken."
 msgid "Show My tasks panel"
 msgstr "Paneel Mijn taken tonen"
 
+#: ../data-browser/src/components/SideBar/SideBarHomePanels.tsx
 #: ../data-browser/src/routes/PanelRoutes.tsx
 msgid "No favorites yet."
 msgstr "Nog geen favorieten."
 
+#: ../data-browser/src/components/SideBar/SideBarHomePanels.tsx
 #: ../data-browser/src/routes/PanelRoutes.tsx
 msgid "Nothing has been shared with you yet."
 msgstr "Er is nog niets met je gedeeld."
 
+#: ../data-browser/src/components/SideBar/AIPanel.tsx
 #: ../data-browser/src/routes/PanelRoutes.tsx
 msgid "No AI chats yet."
 msgstr "Nog geen AI-chats."
 
+#: ../data-browser/src/components/SideBar/MessagesPanel.tsx
 #: ../data-browser/src/routes/PanelRoutes.tsx
 msgid "No messages yet."
 msgstr "Nog geen berichten."
@@ -15401,3 +15384,23 @@ msgstr "Ontologieën zoeken"
 #: ../data-browser/src/components/PanelPage/PanelPage.tsx
 msgid "Reset search"
 msgstr "Zoekopdracht wissen"
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Set your name"
+msgstr "Stel je naam in"
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Open your profile, enter the name others will see and press Enter."
+msgstr "Open je profiel, vul de naam in die anderen zien en druk op Enter."
+
+#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
+msgid "Enter your name here"
+msgstr "Vul hier je naam in"
+
+#: ../data-browser/src/routes/AppSettings.tsx
+msgid "Show Notifications panel"
+msgstr "Toon het paneel Meldingen"
+
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+msgid "More sidebar items"
+msgstr "Meer opties in de zijbalk"

@@ -16,11 +16,14 @@ import {
 } from '../../hooks/uiHint';
 import { paths } from '../../routes/paths';
 import { constructOpenURL } from '../navigation';
+import { onboardingTaskId } from './onboardingBoard';
 
 /** Practice assignments that teach another part of the app point to that
  * control. Timer and checkbox exercises still open the interactive board. */
 function lesson(id: string): [UiHintTarget, string] | undefined {
   switch (id) {
+    case 'profile':
+      return ['profile-name', 'Enter your name here'];
     case 'name':
       return ['drive-title', 'Click to name your drive'];
     case 'invite':
@@ -54,10 +57,9 @@ export function openTaskGuide(
   settings: GuideNavigation,
   navigate: (url: string) => Promise<void>,
 ): boolean {
-  const key = row.get(core.properties.localId);
-  const prefix = ONBOARDING_BOARD_ID + ':';
-  if (typeof key !== 'string' || !key.startsWith(prefix)) return false;
-  const hint = lesson(key.slice(prefix.length));
+  const step = onboardingTaskId(row.get(core.properties.localId));
+  if (!step) return false;
+  const hint = lesson(step);
   const board = row.get(core.properties.parent);
   const me = store.getAgent()?.subject;
   if (!hint || !me || typeof board !== 'string') return false;
@@ -92,7 +94,9 @@ export function openTaskGuide(
     const here =
       inSidebar || (target === 'ai-button' && isUiHintTargetShown(target));
 
-    if (target === 'new-message') {
+    if (target === 'profile-name') {
+      await navigate(paths.profileSettings);
+    } else if (target === 'new-message') {
       await navigate(paths.messages);
     } else if (!here || settings.drive !== drive) {
       // Share and New belong to the Welcome drive even when the assignment

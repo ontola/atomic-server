@@ -67,6 +67,21 @@ export interface TaskLike {
   status: unknown;
   completedAt?: unknown;
   createdAt?: number;
+  onboardingStep?: string;
+}
+
+/** Older boards started with two demos. Reorder only the practice slots,
+ * keeping every personal task in its usual place and the board untouched. */
+function orderPracticeTasks<T extends TaskLike>(tasks: T[]): T[] {
+  const demo = (task: T) =>
+    task.onboardingStep === 'timer' || task.onboardingStep === 'finish';
+  if (!tasks.some(demo)) return tasks;
+
+  const practice = tasks.filter(task => task.onboardingStep);
+  practice.sort((a, b) => Number(demo(a)) - Number(demo(b)));
+  let next = 0;
+
+  return tasks.map(task => (task.onboardingStep ? practice[next++] : task));
 }
 
 /**
@@ -98,10 +113,14 @@ export function groupTasks<T extends TaskLike>(tasks: T[], today: Date) {
     return (a.createdAt ?? 0) - (b.createdAt ?? 0);
   };
 
-  const open = DUE_GROUPS.filter(group => byGroup.has(group)).map(group => ({
-    group,
-    tasks: byGroup.get(group)!.sort(order),
-  }));
+  const open = DUE_GROUPS.filter(group => byGroup.has(group)).map(group => {
+    const sorted = byGroup.get(group)!.sort(order);
+
+    return {
+      group,
+      tasks: group === 'noDate' ? orderPracticeTasks(sorted) : sorted,
+    };
+  });
   const timestamp = (task: T) =>
     typeof task.completedAt === 'number' ? task.completedAt : 0;
   done.sort((a, b) => timestamp(b) - timestamp(a));

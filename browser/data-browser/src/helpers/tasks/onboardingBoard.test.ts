@@ -10,6 +10,7 @@ import { buildTableFromSpec } from '@tomic/table-page/TablePage/createTableFromS
 import {
   findOnboardingBoard,
   installOnboardingBoard,
+  onboardingTaskId,
   syncOnboardingBoard,
 } from './onboardingBoard';
 import { startMappedTask } from './workflow';
@@ -96,6 +97,13 @@ function world() {
 afterEach(() => {
   vi.restoreAllMocks();
   vi.clearAllMocks();
+});
+
+it('recognises practice steps only by their namespaced local ID', () => {
+  expect(onboardingTaskId('atomic.onboarding.v1:timer')).toBe('timer');
+  expect(onboardingTaskId('atomic.onboarding.v1:finish')).toBe('finish');
+  expect(onboardingTaskId('another:timer')).toBeUndefined();
+  expect(onboardingTaskId(undefined)).toBeUndefined();
 });
 
 it('creates one private Kanban, including translated assignments and progress', async () => {

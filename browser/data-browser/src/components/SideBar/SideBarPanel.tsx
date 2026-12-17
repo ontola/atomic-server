@@ -8,14 +8,19 @@ import { useLocalStorage } from '@tomic/resource-ui/hooks/useLocalStorage';
 import { useLocation } from '@tanstack/react-router';
 import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
 import { useNavigateWithTransition } from '../../hooks/useNavigateWithTransition';
-import { paths } from '../../routes/paths';
-import { constructURL } from '../../helpers/navigation';
+import { panelPaths } from './panelNavigation';
 import { useSettings } from '../../helpers/AppSettings';
 import { useLongPress } from '@hooks/useLongPress';
 import { DropdownMenu } from '@tomic/resource-ui/components/Dropdown/index';
 import { AutoOpenTrigger } from '@tomic/ui/components/Dropdown/AutoOpenTrigger';
-import { Panel, panelTitle, usePanelList } from './usePanelList';
-import { SIDEBAR_BAR_HEIGHT, SIDEBAR_BAR_HEIGHT_TOUCH } from './SidebarCSSVars';
+import {
+  Panel,
+  availablePanels,
+  panelTitle,
+  usePanelList,
+} from './usePanelList';
+import { HeaderButton, HeaderRow, HeaderTitle } from './SidebarSectionHeader';
+import { SIDEBAR_BAR_HEIGHT_TOUCH } from './SidebarCSSVars';
 
 /** Height of one row in a sidebar section; anything shorter shows nothing. */
 const ROW_HEIGHT = 32;
@@ -23,21 +28,10 @@ const MAX_HEIGHT = 1200;
 /** Movement before a press on the header becomes a drag, not a click. */
 const DRAG_THRESHOLD = 6;
 
-const panelPaths = {
-  [Panel.Tasks]: paths.myTasks,
-  [Panel.Notifications]: paths.notifications,
-  [Panel.Messages]: paths.messages,
-  [Panel.AIChats]: paths.aiChats,
-  [Panel.Favorites]: paths.favorites,
-  [Panel.SharedWithMe]: paths.sharedWithMe,
-  [Panel.Ontologies]: paths.ontologies,
-  [Panel.Apps]: paths.apps,
-};
-
 export interface SideBarPanelProps {
   panel: Panel;
   /** Optional initial filters for the full page. */
-  pageSearch?: Record<string, string>;
+  pageURL?: string;
   pageLabel?: string;
   badge?: React.ReactNode;
   /** Override the panel name when the header depends on its contents. */
@@ -57,7 +51,7 @@ export interface SideBarPanelProps {
 export function SideBarPanel({
   children,
   panel,
-  pageSearch,
+  pageURL,
   pageLabel,
   badge,
   title = panelTitle(panel),
@@ -68,7 +62,8 @@ export function SideBarPanel({
   'data-testid': dataTestId,
 }: React.PropsWithChildren<SideBarPanelProps>): JSX.Element {
   const sectionId = useId();
-  const { showSidebarIcons, sideBarDockable, setSideBarLocked } = useSettings();
+  const { agent, showSidebarIcons, sideBarDockable, setSideBarLocked } =
+    useSettings();
   const navigate = useNavigateWithTransition();
   const path = panelPaths[panel];
   const current = useLocation({
@@ -167,7 +162,7 @@ export function SideBarPanel({
   const interactions: React.ButtonHTMLAttributes<HTMLButtonElement> = {
     ...longPress.handlers,
     onClick: () => {
-      navigate(pageSearch ? constructURL(path, pageSearch) : path);
+      navigate(pageURL ?? path);
       if (!sideBarDockable) setSideBarLocked(false);
     },
     onPointerDown: e => {
@@ -198,7 +193,7 @@ export function SideBarPanel({
   return (
     <Section data-testid={dataTestId} role='group' aria-label={title}>
       <HeaderRow>
-        <HeaderButton
+        <PanelButton
           type='button'
           {...interactions}
           data-testid={
@@ -211,9 +206,9 @@ export function SideBarPanel({
           title={title}
         >
           {showSidebarIcons && <HeaderIcon aria-hidden />}
-          <PanelTitle>{title}</PanelTitle>
+          <HeaderTitle>{title}</HeaderTitle>
           {badge}
-        </HeaderButton>
+        </PanelButton>
         <ToggleButton
           type='button'
           title={toggleLabel}
@@ -244,7 +239,7 @@ export function SideBarPanel({
           searchable={false}
           anchorPoint={menuPoint}
           bindActive={active => !active && setMenuPoint(undefined)}
-          items={Object.values(Panel).map(item => {
+          items={availablePanels(!!agent).map(item => {
             const enabled = enabledPanels.has(item);
 
             return {
@@ -265,26 +260,10 @@ export function SideBarPanel({
   );
 }
 
-const HeaderRow = styled.div`
-  display: flex;
-  align-items: center;
-  gap: 0.25rem;
-  min-height: ${SIDEBAR_BAR_HEIGHT};
-
-  @media (pointer: coarse) {
-    min-height: ${SIDEBAR_BAR_HEIGHT_TOUCH};
-  }
-`;
-
-const PanelTitle = styled.span`
+export const PanelNotice = styled.p.attrs({ role: 'status' })`
+  margin: 0.25rem 0.5rem;
+  color: ${p => p.theme.colors.textLight};
   font-size: 0.875rem;
-  font-weight: 600;
-  color: inherit;
-  text-align: start;
-  white-space: nowrap;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
 `;
 
 /** Shows the section can fold: points down while open, right while closed. */
@@ -312,56 +291,11 @@ const ToggleButton = styled(IconButton)`
   }
 `;
 
-const HeaderButton = styled.button`
-  background: none;
-  border: none;
-  margin: 0;
-  padding: 0.35rem 0.5rem;
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  cursor: pointer;
-  border-radius: ${p => p.theme.radius};
-  box-sizing: border-box;
-  flex: 1;
-  min-width: 0;
-  text-align: start;
-  gap: 0.5rem;
-
-  color: ${p => p.theme.colors.textLight};
-  > svg {
-    flex-shrink: 0;
-  }
-
-  > svg:first-child {
-    font-size: 1rem;
-  }
-
-  &[aria-current='page'] {
-    color: ${p => p.theme.colors.main};
-  }
-
-  touch-action: none;
-
+const PanelButton = styled(HeaderButton)`
   /* Callout and text selection would fight the long-press menu. */
+  touch-action: none;
   -webkit-touch-callout: none;
   user-select: none;
-  align-self: stretch;
-
-  @media (hover: hover) {
-    &:hover {
-      background-color: ${p => p.theme.colors.bg1};
-    }
-
-    &:hover ${PanelTitle} {
-      color: ${p => p.theme.colors.text};
-    }
-  }
-
-  &:focus-visible {
-    outline: 2px solid ${p => p.theme.colors.main};
-    outline-offset: 2px;
-  }
 `;
 
 const PanelContent = styled.div`

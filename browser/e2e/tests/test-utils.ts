@@ -706,10 +706,8 @@ export async function signIn(page: Page, secret?: string) {
     name: 'Sign in',
     exact: true,
   });
-  // The sidebar's user row, which opens the account menu. It carries
-  // `data-signed-in` once there is an agent, and reads "Sign in"
-  // before that.
-  const settings = page.locator(
+  // The sidebar identity button opens the profile or starts sign-in directly.
+  const profile = page.locator(
     '[data-testid="account-menu-trigger"][data-signed-in="true"]',
   );
   const login = page
@@ -727,26 +725,20 @@ export async function signIn(page: Page, secret?: string) {
   // for a second browser context whose local database opened late (batch
   // #1915, runs 1 and 7). This only waits longer when boot is slow.
   await expect(
-    input.or(signInButton).or(settings).or(login).first(),
+    input.or(signInButton).or(profile).or(login).first(),
   ).toBeVisible({ timeout: 45_000 });
-  // Not "is the settings link visible": the signed-in layout renders from
-  // stored state and can be up before the agent is in the store, so that
-  // check returned for sessions that had no agent at all. Ask the store.
+  // The signed-in layout can render before the store has its agent.
   if (await page.evaluate(() => !!window.store?.getAgent())) return;
 
   if (!(await input.isVisible())) {
-    // Navigate directly: the sidebar login link opens a new tab and may
-    // unmount while onboarding takes over the initial route.
-    if (!(await signInButton.isVisible()))
-      await page.goto(`${FRONTEND_URL}/app/welcome`);
-    // Same story: an action's own 10s default, guarding a button that only
-    // renders once onboarding has settled. 52ms to 5947ms at four workers.
-    await signInButton.click({ timeout: 20_000 });
+    // On public drives the identity button takes us directly to unlock.
+    // On the welcome screen use its Sign in action instead.
+    await login.or(signInButton).first().click({ timeout: 20_000 });
   }
 
   await enterSecret(page, secret ?? (await getDevDriveSecret(page)));
-  await expect(settings).toBeVisible({ timeout: 20000 });
-  // The settings link appears from the signed-in layout, which can render
+  await expect(profile).toBeVisible({ timeout: 20000 });
+  // The profile button appears in the signed-in layout, which can render
   // before the agent is actually in the store. Callers navigate straight
   // afterwards, and a page that loads without an agent reads its drive
   // unauthenticated, never adopts one, and so never gets a presence manager
@@ -1253,7 +1245,8 @@ export async function waitForClassInstanceSearchable(
 }
 
 export async function openAgentPage(page: Page) {
-  await page.goto(`${FRONTEND_URL}/app/settings?section=profile`);
+  await page.getByTestId('account-menu-trigger').click();
+  await expect(page).toHaveURL(/\/app\/settings\?section=profile/);
 }
 
 /** Opens the users' profile, sets a username, saves, reloads and verifies the change persisted. */
@@ -2257,27 +2250,30 @@ export async function editTitle(title: string, page: Page) {
   await waitForSynced(page);
 }
 
-/**
- * Opens the account menu behind the user row at the bottom of the sidebar
- * (Profile, Notifications, Apps, Sync, Feedback, About) and returns
- * it. Settings is not in it: that is the gear button beside the user row,
- * `sidebar-settings-button`.
- */
+// The panel title opens the full list. Its caret only expands the preview.
+export async function openNotifications(page: Page) {
+  await page.getByTestId('sidebar-notifications-button').click();
+  await expect(page).toHaveURL(/\/app\/notifications/);
+  await expect(
+    page.getByRole('heading', { name: 'Notifications', exact: true }),
+  ).toBeVisible();
+}
+
+/** Open the More menu next to the sidebar identity button. */
 export async function openAccountMenu(page: Page): Promise<Locator> {
   const sidebar = page.getByTestId('sidebar');
   await sidebar.hover();
-  await sidebar.getByTestId('account-menu-trigger').click();
+  await sidebar.getByTestId('sidebar-more-button').click();
   const menu = page.getByRole('menu');
   await expect(menu).toBeVisible();
 
   return menu;
 }
 
-/** Picks an item from the sidebar's account menu. */
+/** Pick an item from the sidebar’s More menu. */
 export async function clickAccountMenuItem(page: Page, name: string) {
   const menu = await openAccountMenu(page);
-  // Not `exact`: an item's trailing badge (Notifications' unread count) is
-  // part of its accessible name.
+  // Some items include a keyboard shortcut in their accessible name.
   await menu.getByRole('menuitem', { name: new RegExp(`^${name}\\b`) }).click();
 }
 

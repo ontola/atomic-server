@@ -17,6 +17,7 @@ import {
   before,
   openCurrentDrive,
   openAccountMenu,
+  openNotifications,
   editableTitle,
   getCurrentSubject,
   newResource,
@@ -41,6 +42,16 @@ async function send(page: Page, text: string) {
   await chatInput(page).fill(text);
   await page.getByRole('button', { name: 'Send' }).click();
   await expect(page.getByText(text)).toBeVisible({ timeout: 15_000 });
+}
+
+async function expectNoDuplicateShortcuts(page: Page) {
+  const menu = await openAccountMenu(page);
+  await expect(
+    menu.getByRole('menuitem', {
+      name: /^(Profile|Sign in|Notifications|Apps)\b/,
+    }),
+  ).toHaveCount(0);
+  await page.keyboard.press('Escape');
 }
 
 test.describe('notifications', () => {
@@ -211,10 +222,7 @@ test.describe('notifications', () => {
     await search.press('Escape');
     await expect(search).toHaveValue('');
     await expect(list.getByRole('listitem')).toHaveCount(2);
-    await expect(
-      (await openAccountMenu(page)).getByLabel('Notifications, 1 unread'),
-    ).toBeVisible();
-    await page.keyboard.press('Escape');
+    await expectNoDuplicateShortcuts(page);
     const awayItem = list.getByRole('button', { name: new RegExp(away) });
     await expect(bell).toHaveAccessibleName('Notifications, 1 unread');
     await expect(awayItem.getByLabel('Unread')).toBeVisible();
@@ -224,16 +232,34 @@ test.describe('notifications', () => {
         .getByLabel('Unread'),
     ).toHaveCount(0);
 
+    await test.step('More keeps a hidden inbox and its unread count accessible', async () => {
+      const toggleNotifications = async () => {
+        await page.getByTestId('tasks-open-page').click({ button: 'right' });
+        await page
+          .getByRole('menuitem', { name: 'Notifications', exact: true })
+          .click();
+        await page.keyboard.press('Escape');
+      };
+
+      await toggleNotifications();
+      await expect(panel).toHaveCount(0);
+      await page.getByTestId('sidebar-settings-button').click();
+      await expect(page).toHaveURL(/\/app\/settings/);
+      const more = await openAccountMenu(page);
+      const inbox = more.getByRole('menuitem', { name: /^Notifications\b/ });
+      await expect(inbox.getByLabel('Notifications, 1 unread')).toBeVisible();
+      await inbox.click();
+      await expect(awayItem.getByLabel('Unread')).toBeVisible();
+      await toggleNotifications();
+      await expect(bell).toHaveAccessibleName('Notifications, 1 unread');
+      await expectNoDuplicateShortcuts(page);
+    });
+
     await page.getByRole('button', { name: 'Mark all as read' }).click();
     await expect(awayItem.getByLabel('Unread')).toHaveCount(0);
     await expect(compact.getByLabel('Unread')).toHaveCount(0);
     await expect(bell).toHaveAccessibleName('Notifications');
-    const menu = await openAccountMenu(page);
-    await expect(
-      menu.getByRole('menuitem', { name: /^Notifications\b/ }),
-    ).toBeVisible();
-    await expect(menu.getByLabel(/^Notifications, \d+ unread$/)).toHaveCount(0);
-    await page.keyboard.press('Escape');
+    await expectNoDuplicateShortcuts(page);
 
     await compact
       .getByRole('button', { name: /Notify Chat/ })
@@ -370,7 +396,7 @@ test.describe('notifications', () => {
     await expect(thread.getByText(replyText)).toBeVisible();
     await page.getByTestId('navbar-comments-button').click();
     await expect(thread).not.toHaveAttribute('data-open', '');
-    await page.getByTestId('sidebar-notifications-button').click();
+    await openNotifications(page);
     const inbox = page.getByRole('list', { name: 'Notifications' });
     await inbox.getByRole('button').filter({ hasText: replyText }).click();
     await expect(thread.getByText(replyText)).toBeVisible();
