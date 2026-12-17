@@ -250,14 +250,15 @@ export function CatalogApps({
   };
 
   return (
-    <section aria-label='Apps'>
+    <section aria-label='Catalog'>
       <Column gap='0.75rem'>
-        <h2>Apps</h2>
+        <h2>Catalog</h2>
         <p>
-          Each is a published version, and installing checks its code against
-          the catalog before anything is saved. Some apps run in their own frame
-          and keep their rows in a table of their own. Others are shared plugins
-          that show you what they ask for before you install them.
+          Every app here is a published version, and installing checks its code
+          against the catalog before anything is saved. Some apps run in their
+          own frame and keep their rows in a table of their own. Others are
+          shared plugins that show you what they ask for before you install
+          them.
         </p>
         <Grid>
           {apps.map(entry => {

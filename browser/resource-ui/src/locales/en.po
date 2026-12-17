@@ -12484,8 +12484,6 @@ msgstr "Latest changes"
 msgid "Timed out fetching {0}"
 msgstr "Timed out fetching {0}"
 
-#: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
-#: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
 #: ../data-browser/src/components/MetaSetter.tsx
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SideBar/usePanelList.ts
@@ -15022,5 +15020,10 @@ msgid "Installed (different kind)"
 msgstr "Installed (different kind)"
 
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
-msgid "Each is a published version, and installing checks its code against the catalog before anything is saved. Some apps run in their own frame and keep their rows in a table of their own. Others are shared plugins that show you what they ask for before you install them."
-msgstr "Each is a published version, and installing checks its code against the catalog before anything is saved. Some apps run in their own frame and keep their rows in a table of their own. Others are shared plugins that show you what they ask for before you install them."
+#: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
+msgid "Catalog"
+msgstr "Catalog"
+
+#: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
+msgid "Every app here is a published version, and installing checks its code against the catalog before anything is saved. Some apps run in their own frame and keep their rows in a table of their own. Others are shared plugins that show you what they ask for before you install them."
+msgstr "Every app here is a published version, and installing checks its code against the catalog before anything is saved. Some apps run in their own frame and keep their rows in a table of their own. Others are shared plugins that show you what they ask for before you install them."
