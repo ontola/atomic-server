@@ -7,8 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
-- Start a timer on a task in My tasks, its sidebar panel or a Kanban card. Pause, resume or switch tasks; each work interval becomes a row in a private **Task time** table on your own drive, with project and billable fields you can correct, and My tasks sums this week's time per project or task. The running timer is the interval without an end in that synced table, so every device shows it, and starting another task ends it first. Shared tasks get no time fields. A table writer can pick which Board columns mean Todo, Doing and Done from each column's menu (`task/v1/status-property`, `todo-status`, `doing-status` and `done-status` on the table). Starting work moves a Todo card to Doing, and Done moves it to the Done column; `completed-at` stays what marks a task done in every client. (#3012)
-- The sidebar groups shortcuts into a grid of labeled icons. The My tasks panel shows one line per open task. Check it off with one click, open the full list for deadlines or drag the header to resize the panel. Panel headers use matching icons. Flutter also supports compact task rows, one-tap completion and resizing panels by their headers.
+- Track time from My tasks, the sidebar, a task bar or a Kanban card. Your first timer creates a private Task time table on your personal drive. This week totals finished intervals by task or project. Moving a card into or out of a mapped Done column updates completion across clients. Linking edits to a task is a separate opt-in.
+- Open a full page from a sidebar heading. The caret folds the panel, and dragging the header resizes it. Notifications shows unread items. My tasks keeps a one-click checkbox even on the current task. Open an assignment to see its controls above the document, comment or other resource it concerns.
 
 - A commit that re-sends a stored identifier in its other spelling (`atomic:` instead of the legacy `did:ad:`, for example `personalDrive` on a profile save) is no longer refused as a causality conflict. Different values are still refused. (#2164)
 - A reload shows the first page about 300 ms sooner: the import resolution notice is no longer a lazy component that held every page behind a loader. (#2450)
@@ -23,7 +23,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - A slow background read no longer interrupts the app with a timeout containing an internal resource ID. The app retries timed-out WebSocket reads when it reconnects.
 - Preview task-scoped work and verified activity in My tasks on hosted drives.
 
-- Getting started and Next steps now open as a collapsible group in My tasks. One sidebar link shows your progress. The steps stay separate from assignment counts and search results.
+- New users get assigned practice tasks on a private Kanban board. Try the timer and checkbox on the board, or open a task for guidance at the relevant control. Existing users can add practice tasks from My tasks.
 
 - Reassign in My tasks suggests up to five people from the task’s drive. Recent contacts come first, even when you open the task from All drives.
 - Selecting **Click to set body** on a task puts the cursor in the editor. Other Markdown fields also follow the form’s autofocus setting.

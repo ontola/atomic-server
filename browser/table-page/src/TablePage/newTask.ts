@@ -12,11 +12,15 @@ import { attachPropertiesToClass } from './Kanban/createSelectProperty.js';
 import { withTableRowDefaults } from './rowDefaults.js';
 import { TABLE_TEMPLATES } from './tableTemplates.js';
 
+/** Dedicated practice rows never become the default destination of quick add. */
+export const ONBOARDING_BOARD_ID = 'atomic.onboarding.v1';
+
 /** A table of the drive and the properties its rows have. */
 export interface TaskTableCandidate {
   table: string;
   rowClass: string;
   properties: string[];
+  localId?: string;
 }
 
 /**
@@ -26,8 +30,11 @@ export interface TaskTableCandidate {
 export function pickTaskTable(
   candidates: TaskTableCandidate[],
 ): TaskTableCandidate | undefined {
-  const tasks = candidates.filter(c =>
-    c.properties.includes(taskSchema.properties.status),
+  const tasks = candidates.filter(
+    c =>
+      c.properties.includes(taskSchema.properties.status) &&
+      c.localId !== ONBOARDING_BOARD_ID &&
+      !c.localId?.startsWith(`installation:${ONBOARDING_BOARD_ID}:`),
   );
 
   return (
@@ -50,9 +57,9 @@ async function taskTableCandidates(
 
   const found = await Promise.all(
     tables.map(async (table): Promise<TaskTableCandidate | undefined> => {
-      const rowClass = (await store.getResource(table)).get(
-        core.properties.classtype,
-      );
+      const resource = await store.getResource(table);
+      const rowClass = resource.get(core.properties.classtype);
+      const localId = resource.get(core.properties.localId);
 
       if (typeof rowClass !== 'string') return undefined;
 
@@ -66,6 +73,7 @@ async function taskTableCandidates(
 
       return {
         table,
+        localId: typeof localId === 'string' ? localId : undefined,
         rowClass,
         properties: [
           ...list(core.properties.recommends),

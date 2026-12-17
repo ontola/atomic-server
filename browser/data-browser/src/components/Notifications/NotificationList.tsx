@@ -68,22 +68,37 @@ export function NotificationList(): React.JSX.Element {
               : 'Notifications need a private drive.'}
           </Empty>
         )}
-        <List aria-label='Notifications' aria-busy={loading}>
-          {loading &&
-            items.length === 0 &&
-            [0, 1, 2].map(i => (
-              <li key={i}>
-                <SkeletonRow />
-              </li>
-            ))}
-          {groupNotifications(items).map(group => (
-            <li key={group.key}>
-              <Notification group={group} />
-            </li>
-          ))}
-        </List>
+        <NotificationRows items={items} loading={loading} />
       </Column>
     </ContainerNarrow>
+  );
+}
+
+export function NotificationRows({
+  items,
+  loading,
+  onPanelOpen,
+}: Pick<ReturnType<typeof useInbox>, 'items' | 'loading'> & {
+  onPanelOpen?: () => void;
+}) {
+  return (
+    <List
+      aria-label={onPanelOpen ? 'Recent notifications' : 'Notifications'}
+      aria-busy={loading}
+    >
+      {loading &&
+        items.length === 0 &&
+        [0, 1, 2].map(i => (
+          <li key={i}>
+            <SkeletonRow />
+          </li>
+        ))}
+      {groupNotifications(items).map(group => (
+        <li key={group.key}>
+          <Notification group={group} onPanelOpen={onPanelOpen} />
+        </li>
+      ))}
+    </List>
   );
 }
 
@@ -108,9 +123,11 @@ export function NotificationPage({
 function Notification({
   group,
   detail,
+  onPanelOpen,
 }: {
   group: NotificationGroup;
   detail?: boolean;
+  onPanelOpen?: () => void;
 }) {
   const store = useStore();
   const openTarget = useOpenNotification();
@@ -124,13 +141,16 @@ function Notification({
       {formatTimeAgo(date)}
     </When>
   );
+  const avatarSize = onPanelOpen ? '1.25rem' : '2rem';
   const avatar = group.actors[0] ? (
-    <AgentAvatar agentSubject={group.actors[0]} size='2rem' />
+    <AgentAvatar agentSubject={group.actors[0]} size={avatarSize} />
   ) : (
-    <FaBell size='2rem' aria-hidden />
+    <FaBell size={avatarSize} aria-hidden />
   );
 
   const open = () => {
+    onPanelOpen?.();
+
     if (!detail && group.unread) {
       void markRead(
         store,
@@ -179,13 +199,19 @@ function Notification({
   }
 
   return (
-    <Item type='button' onClick={open} data-unread={group.unread || undefined}>
+    <Item
+      type='button'
+      onClick={open}
+      data-panel={onPanelOpen ? '' : undefined}
+      title={onPanelOpen ? title : undefined}
+      data-unread={group.unread || undefined}
+    >
       {avatar}
       <Text>
         <Title>{title}</Title>
-        {body && <Body>{body}</Body>}
+        {!onPanelOpen && body && <Body>{body}</Body>}
       </Text>
-      {time}
+      {!onPanelOpen && time}
       {group.unread && <Dot role='img' aria-label='Unread' />}
     </Item>
   );
@@ -276,6 +302,23 @@ const Item = styled.button`
     background: ${p => p.theme.colors.bg1};
   }
 
+  &[data-panel] {
+    grid-template-columns: auto minmax(0, 1fr) 0.5rem;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.35rem 0.5rem;
+    font-size: 0.875rem;
+    background: transparent;
+
+    &:not([data-unread]) {
+      color: ${p => p.theme.colors.textLight};
+    }
+
+    @media (pointer: coarse) {
+      min-height: 2.75rem;
+    }
+  }
+
   &:hover,
   &:focus-visible {
     background: ${p => p.theme.colors.bg2};
@@ -296,6 +339,10 @@ const Title = styled.span`
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
+
+  button[data-panel] & {
+    -webkit-line-clamp: 2;
+  }
 
   button:not([data-unread]) & {
     font-weight: 400;

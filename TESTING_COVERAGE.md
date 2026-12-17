@@ -1,11 +1,11 @@
-`sidebar-shortcuts.spec.ts` checks the grid at 200px, keyboard access, multiple panels and completing an assignment in a single line without dates. It checks the full list after a reload. `sidebar-section-resize.spec.ts` covers dragging the panel header, saved heights and tapping a checkbox on mobile. Flutter tests in `my_tasks_section_test.dart` and `drive_home_test.dart` cover compact rows, completion, failed saves, icons and resizing.
+`sidebar-shortcuts.spec.ts` checks full-page navigation and independent carets at 200px, keyboard access, multiple panels and completing an assignment in a single line without dates. It checks the full list after a reload. `sidebar-section-resize.spec.ts` covers dragging the panel header, saved heights and tapping a checkbox on mobile. Flutter tests in `my_tasks_section_test.dart` and `drive_home_test.dart` cover compact rows, completion, failed saves, icons and resizing.
 
 Background reads. `browser/lib/src/store.test.ts` holds a shared load open
 through a second reader’s ten-second deadline. It checks subscription cleanup,
 a private error result without an internal ID, and a late success with one GET.
 `websockets.test.ts` checks that GET and GET_MANY timeouts are transport errors
 and that a second GET on reconnect loads the previously unavailable document.
-`get-started.spec.ts` and `desktop-app.spec.ts` cover the progress link, opening the group from filtered My tasks, folding it on a second device, mobile actions and the existing Drive checklist. `GettingStartedPanel.test.tsx` verifies visibility, completion and the transition to Next steps.
+`get-started.spec.ts` and `desktop-app.spec.ts` cover private onboarding assignments, contextual hints, completion, timers and mobile actions. `task-context.spec.ts` checks that the task bar affects the assignment when showing another resource or an assigned comment. `notifications.spec.ts` covers sidebar unread state and full-page navigation.
 
 Row actions (#2552): `ConfiguredViewDialogs.test.tsx` verifies that removing the last or selected tag disables Save and restoring the tag recovers the open draft and edited label. Integer/float cases retain unfinished text, enforce the existing parsers, and accept zero after repair. `RowActionFields.test.tsx` covers raw numeric input even with legacy empty or stale options, and unrestricted literals.
 

@@ -1,0 +1,104 @@
+import {
+  core,
+  preferencesSchema,
+  type Resource,
+  type Store,
+} from '@tomic/react';
+import { ONBOARDING_BOARD_ID } from '@tomic/table-page/TablePage/newTask';
+import {
+  dismissUiHint,
+  showUiHint,
+  type UiHintTarget,
+} from '../../hooks/uiHint';
+import { paths } from '../../routes/paths';
+import { constructOpenURL } from '../navigation';
+
+/** Practice assignments that teach another part of the app point to that
+ * control. Timer and checkbox exercises still open the interactive board. */
+function lesson(id: string): [UiHintTarget, string] | undefined {
+  switch (id) {
+    case 'name':
+      return ['drive-title', 'Click to name your drive'];
+    case 'invite':
+      return ['share-button', 'Share this drive here'];
+    case 'create':
+      return ['new-row', 'Make a document or table here'];
+    case 'table':
+      return ['new-row', 'Make a table here'];
+    case 'form':
+      return ['new-row', 'Click New, then choose Form'];
+    case 'ai':
+      return ['ai-button', 'Talk to the AI here'];
+    case 'app':
+      return ['ai-button', 'Build an app with AI here'];
+    case 'save':
+      return ['save-row', 'Open Sync & devices here'];
+    case 'message':
+      return ['new-message', 'Send a message here'];
+  }
+}
+
+interface GuideNavigation {
+  drive: string;
+  sideBarDockable: boolean;
+  setSideBarLocked: (open: boolean) => void;
+}
+
+export function openTaskGuide(
+  row: Resource,
+  store: Store,
+  settings: GuideNavigation,
+  navigate: (url: string) => Promise<void>,
+): boolean {
+  const key = row.get(core.properties.localId);
+  const prefix = ONBOARDING_BOARD_ID + ':';
+  if (typeof key !== 'string' || !key.startsWith(prefix)) return false;
+  const hint = lesson(key.slice(prefix.length));
+  const board = row.get(core.properties.parent);
+  const me = store.getAgent()?.subject;
+  if (!hint || !me || typeof board !== 'string') return false;
+  const [target, text] = hint;
+
+  const point = async () => {
+    const home = await store.privateDriveSubject();
+    const table = await store.getResource(board);
+    const personal = await store.getResource(home);
+    if (store.getAgent()?.subject !== me) return;
+    const welcome = personal.get(preferencesSchema.properties.welcomeDrive);
+    const drive = typeof welcome === 'string' ? welcome : home;
+
+    if (
+      table.get(core.properties.localId) !== ONBOARDING_BOARD_ID ||
+      table.get(core.properties.parent) !== home ||
+      (drive === home &&
+        (target === 'drive-title' || target === 'share-button'))
+    ) {
+      await navigate(constructOpenURL(row.subject));
+
+      return;
+    }
+
+    dismissUiHint();
+    const inSidebar = target === 'new-row' || target === 'save-row';
+
+    if (target === 'new-message') {
+      await navigate(paths.messages);
+    } else if (!inSidebar || settings.drive !== drive) {
+      // The board itself is private. Share and New belong to the Welcome
+      // drive even when the assignment was opened from another drive.
+      await navigate(constructOpenURL(drive));
+    }
+
+    if (inSidebar || !settings.sideBarDockable)
+      settings.setSideBarLocked(inSidebar);
+    showUiHint(target, text, {
+      nudge: true,
+      force: true,
+      scope: target === 'drive-title' ? drive : undefined,
+    });
+  };
+
+  void point().catch(error => store.notifyError(error as Error));
+
+  return true;
+}

@@ -53,6 +53,7 @@ const _sectionCollapseCurve = Curves.easeInCubic;
 /// How a section folds and what holding its heading does.
 typedef _Fold = ({
   bool collapsed,
+  VoidCallback onOpen,
   VoidCallback onToggle,
   VoidCallback onHold,
   HomeSection section,
@@ -410,7 +411,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
   /// little as needed when heading and rows fit in the room above the bottom
   /// bar (none when they already do), and with the heading at the top when
   /// the section is taller than that. Runs after the frame that lays out the
-  /// rows. The hold menu and a tap on a heading both use it. The rows are
+  /// rows. The hold menu and a tap on a chevron both use it. The rows are
   /// still growing then, so the scroll aims at the section's full height
   /// ([growth] more than it has now) and takes as long as the unfolding
   /// ([duration]), so both end together.
@@ -1104,6 +1105,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
   Widget _sectionFor(HomeSection id, AppColors c, {bool divider = false}) {
     final fold = (
       collapsed: _layout.collapsed.contains(id),
+      onOpen: () => _openSectionPage(id),
       onToggle: () {
         final opening = _layout.collapsed.contains(id);
         if (opening) {
@@ -1748,15 +1750,13 @@ class _SectionState<T> extends State<_Section<T>>
     if (list != null && list.isNotEmpty) widget.onShowAll(list);
   }
 
-  /// The heading: one tap target across the whole row (a tap folds the
-  /// section, a hold opens the dialog to show, hide and move sections). The
-  /// icon and title follow the same grid as the rows.
+  /// The icon and title open the full list. Only the chevron folds the
+  /// panel. Holding or dragging either part still customizes the sidebar.
   Widget _foldHeading(BuildContext context) {
     final unread = _list == null ? 0 : (widget.badge?.call(_list!) ?? 0);
     final c = context.appColors;
     final fold = widget.fold;
-    final label = '${widget.title}${unread > 0 ? ', $unread unread' : ''}, '
-        '${fold.collapsed ? 'collapsed' : 'expanded'}';
+    final label = '${widget.title}${unread > 0 ? ', $unread unread' : ''}';
     final m = SidebarMetrics.of(context);
     final compact = m.compact;
     final titleStyle = compact
@@ -1808,55 +1808,69 @@ class _SectionState<T> extends State<_Section<T>>
                   fontWeight: FontWeight.w600)),
         ),
       ],
-      SizedBox(width: compact ? 4 : 4),
-      if (compact)
-        SizedBox(
-            key: const Key('panel-chevron'),
-            width: m.chevronSlot,
-            height: m.chevronSlot,
-            child: Center(child: chevron))
-      else
-        chevron,
     ]);
     final band = Material(
       color: c.sectionBand,
-      child: InkWell(
-        mouseCursor: WidgetStateMouseCursor.clickable,
-        onTap: fold.onToggle,
-        onLongPress: fold.onHold,
-        child: Padding(
-          padding: EdgeInsets.symmetric(
-              horizontal: m.hPad, vertical: compact ? 2 : 0),
-          child: content,
-        ),
-      ),
-    );
-    final key = ValueKey('home-panel-${fold.section.name}');
-    // Keep scrolling in the body and leave taps and holds to the InkWell.
-    final heading = fold.collapsed || !hasRows
-        ? band
-        : GestureDetector(
-            onVerticalDragStart: _startResize,
-            onVerticalDragUpdate: _resize,
-            onVerticalDragEnd: _saveHeight,
-            child: band,
-          );
-    return Semantics(
-      container: true,
-      button: true,
-      expanded: !fold.collapsed,
-      label: label,
-      onTap: fold.onToggle,
-      onLongPress: fold.onHold,
-      child: ExcludeSemantics(
-        child: compact
-            ? ConstrainedBox(
-                key: key,
+      child: Row(children: [
+        Expanded(
+          child: Semantics(
+            container: true,
+            button: true,
+            label: label,
+            onTap: fold.onOpen,
+            onLongPress: fold.onHold,
+            excludeSemantics: true,
+            child: InkWell(
+              onTap: fold.onOpen,
+              onLongPress: fold.onHold,
+              child: Container(
                 constraints: BoxConstraints(minHeight: m.headerHeight),
-                child: heading)
-            : SizedBox(
-                key: key, height: 48, width: double.infinity, child: heading),
-      ),
+                padding: EdgeInsetsDirectional.only(start: m.hPad),
+                child: content,
+              ),
+            ),
+          ),
+        ),
+        Semantics(
+          key: ValueKey('home-panel-toggle-${fold.section.name}'),
+          container: true,
+          button: true,
+          expanded: !fold.collapsed,
+          label: '${fold.collapsed ? 'Expand' : 'Collapse'} ${widget.title}',
+          onTap: fold.onToggle,
+          onLongPress: fold.onHold,
+          excludeSemantics: true,
+          child: InkWell(
+            onTap: fold.onToggle,
+            onLongPress: fold.onHold,
+            child: Padding(
+              // Keep the glyph on the same grid as the drive tree while
+              // making the entire trailing area a touch target.
+              padding: EdgeInsetsDirectional.only(
+                  start: compact ? 4 : m.hPad, end: m.hPad),
+              child: SizedBox(
+                height: m.headerHeight,
+                child: Center(
+                  widthFactor: 1,
+                  child: compact
+                      ? SizedBox.square(
+                          key: const Key('panel-chevron'),
+                          dimension: m.chevronSlot,
+                          child: Center(child: chevron))
+                      : chevron,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ]),
+    );
+    return GestureDetector(
+      key: ValueKey('home-panel-${fold.section.name}'),
+      onVerticalDragStart: fold.collapsed || !hasRows ? null : _startResize,
+      onVerticalDragUpdate: fold.collapsed || !hasRows ? null : _resize,
+      onVerticalDragEnd: fold.collapsed || !hasRows ? null : _saveHeight,
+      child: band,
     );
   }
 

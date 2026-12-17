@@ -200,7 +200,11 @@ function useOnlyOnThisDevice(drive: string): boolean {
   );
 }
 
-export function useOnboardingProgress(drive: string, driveName?: string) {
+export function useOnboardingProgress(
+  drive: string,
+  driveName?: string,
+  practiceTable?: string,
+) {
   const [agent] = useCurrentAgent();
   const { privateDrive } = usePrivateDrive();
   const { enableAI, availableProviders } = useAISettings();
@@ -218,13 +222,23 @@ export function useOnboardingProgress(drive: string, driveName?: string) {
     );
   const accountLinked = useIsLinkedToAccount();
   const onlyOnThisDevice = useOnlyOnThisDevice(drive);
-  const { subjects: children } = useVisibleDriveChildren(drive);
+  const { subjects } = useVisibleDriveChildren(drive);
+  const children = subjects.filter(subject => !same(subject, practiceTable));
   // The Welcome template fills its drive; anything past that is the person's.
   const isWelcome = same(drive, welcomeDrive);
   const templateChildCount = isWelcome ? WELCOME_PART_COUNT : 0;
   // Already loaded by the children query above, so this adds no requests.
   const childResources = useResources(children);
-  const childClasses = [...childResources.values()].map(r => r.getClasses());
+  const childClasses = [...childResources.values()]
+    .filter(r => {
+      const key = r.get(core.properties.localId);
+
+      return (
+        typeof key !== 'string' ||
+        !key.startsWith('installation:atomic.task-time.v1:')
+      );
+    })
+    .map(r => r.getClasses());
   // Only the panel's own drive: fetching every saved drive to look for other
   // members hits legacy drives on dead servers on every render.
   const shared = same(drive, privateDrive) ? [] : [drive];
@@ -284,10 +298,8 @@ export function useOnboardingProgress(drive: string, driveName?: string) {
     accountLinked,
     onlyOnThisDevice,
   };
-  // Only the advanced round asks what apps the drive has, so the panel costs
-  // no extra query for as long as the basics are what it shows.
-  const advancedShown = deriveOnboardingSteps(basics).every(s => s.done);
-  const { apps } = useDriveApps(advancedShown ? drive : undefined);
+  // Practice tasks are independent, so an app may be created before an invite.
+  const { apps } = useDriveApps(drive);
   const input: OnboardingInput = {
     ...basics,
     // The Welcome template's Tasks table is not the person's own.

@@ -8,7 +8,7 @@ import {
   FaCheck,
   FaCircleCheck,
   FaEllipsis,
-  FaPlay,
+  FaStopwatch,
   FaPlus,
   FaRotateLeft,
   FaStar,
@@ -19,6 +19,7 @@ import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
 import { SkeletonButton } from '@tomic/ui/components/SkeletonButton';
 import { InputStyled } from '@tomic/ui/components/forms/InputStyles';
 import {
+  DIVIDER,
   DropdownMenu,
   type DropdownItem,
 } from '@tomic/resource-ui/components/Dropdown/index';
@@ -123,17 +124,28 @@ export function KanbanColumn({
     if (!taskRoles || !onToggleTaskRole) return items;
 
     const roles: [TaskRole, string, IconType][] = [
-      ['todo', `Reopen ${lowerRowName}s to this column`, FaRotateLeft],
-      ['doing', 'Start work in this column', FaPlay],
-      ['done', 'Mark done in this column', FaCircleCheck],
+      ['todo', 'When reopened', FaRotateLeft],
+      ['doing', 'When the timer starts', FaStopwatch],
+      ['done', 'When completed', FaCircleCheck],
     ];
 
     return [
       ...items,
+      DIVIDER,
+      {
+        id: 'task-workflow',
+        label: 'Move tasks here',
+        header: true,
+        disabled: true,
+        onClick: () => undefined,
+      },
       ...roles.map(([role, label, Icon]) => ({
         id: `task-role-${role}`,
         label,
-        icon: taskRoles.includes(role) ? <FaCheck /> : <Icon />,
+        icon: <Icon />,
+        suffix: taskRoles.includes(role) && (
+          <FaCheck role='img' aria-label='Current' />
+        ),
         onClick: () => onToggleTaskRole(role),
       })),
     ];
@@ -168,7 +180,11 @@ export function KanbanColumn({
           </HeaderAdd>
         )}
         {!readOnly && menuItems.length > 0 && (
-          <DropdownMenu Trigger={LaneMenuTrigger} items={menuItems} />
+          <DropdownMenu
+            Trigger={LaneMenuTrigger}
+            items={menuItems}
+            searchable={false}
+          />
         )}
       </ColumnHeader>
       <CardList

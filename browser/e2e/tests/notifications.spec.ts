@@ -14,7 +14,6 @@
 import { test, expect, type Page } from './fixtures';
 import {
   before,
-  clickAccountMenuItem,
   openCurrentDrive,
   openAccountMenu,
   editableTitle,
@@ -174,8 +173,27 @@ test.describe('notifications', () => {
     // Both are in the Inbox: the one opened from the toast is read, the one
     // announced while away is not.
     await page.evaluate(() => (window.__blurred = false));
-    await clickAccountMenuItem(page, 'Notifications');
-    const list = page.getByRole('list', { name: 'Notifications' });
+    const panel = page.getByTestId('notifications-panel');
+    const bell = panel.getByTestId('sidebar-notifications-button');
+    await expect(bell).toHaveAccessibleName('Notifications, 1 unread', {
+      timeout: 20_000,
+    });
+    await expect(page.getByTestId('sidebar-notifications-button')).toHaveCount(
+      1,
+    );
+
+    // The caret opens the compact list in place. Only the title navigates.
+    const beforeExpand = page.url();
+    await panel.getByRole('button', { name: 'Expand Notifications' }).click();
+    const compact = panel.getByRole('list', { name: 'Recent notifications' });
+    await expect(compact.getByRole('listitem')).toHaveCount(2);
+    await expect(compact.getByLabel('Unread')).toHaveCount(1);
+    await expect(page).toHaveURL(beforeExpand);
+    await bell.click();
+    await expect(
+      panel.getByRole('button', { name: 'Collapse Notifications' }),
+    ).toHaveAttribute('aria-expanded', 'true');
+    const list = page.getByRole('list', { name: 'Notifications', exact: true });
     await expect(list.getByRole('listitem')).toHaveCount(2, {
       timeout: 30_000,
     });
@@ -184,7 +202,6 @@ test.describe('notifications', () => {
     ).toBeVisible();
     await page.keyboard.press('Escape');
     const awayItem = list.getByRole('button', { name: new RegExp(away) });
-    const bell = page.getByTestId('sidebar-notifications-button');
     await expect(bell).toHaveAccessibleName('Notifications, 1 unread');
     await expect(awayItem.getByLabel('Unread')).toBeVisible();
     await expect(
@@ -195,6 +212,7 @@ test.describe('notifications', () => {
 
     await page.getByRole('button', { name: 'Mark all as read' }).click();
     await expect(awayItem.getByLabel('Unread')).toHaveCount(0);
+    await expect(compact.getByLabel('Unread')).toHaveCount(0);
     await expect(bell).toHaveAccessibleName('Notifications');
     const menu = await openAccountMenu(page);
     await expect(
@@ -203,7 +221,10 @@ test.describe('notifications', () => {
     await expect(menu.getByLabel(/^Notifications, \d+ unread$/)).toHaveCount(0);
     await page.keyboard.press('Escape');
 
-    await awayItem.click();
+    await compact
+      .getByRole('button', { name: /Notify Chat/ })
+      .first()
+      .click();
     await expect(
       page.getByRole('heading', { name: 'Notify Chat' }),
     ).toBeVisible({ timeout: 15_000 });

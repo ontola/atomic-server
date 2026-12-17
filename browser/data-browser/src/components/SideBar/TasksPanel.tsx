@@ -1,9 +1,8 @@
 import { useState } from 'react';
-import { useLocation } from '@tanstack/react-router';
-import { LuMaximize2 } from 'react-icons/lu';
-import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
-import { useNavigateWithTransition } from '../../hooks/useNavigateWithTransition';
-import { paths } from '../../routes/paths';
+import { canonicalizeScheme } from '@tomic/lib';
+import { useSettings } from '../../helpers/AppSettings';
+import { onboardingKeys } from '../../hooks/useOnboardingProgress';
+import { useUserSetting, userSettingProps } from '../../hooks/useUserSetting';
 import { Panel } from './usePanelList';
 import { SideBarPanel } from './SideBarPanel';
 import {
@@ -17,14 +16,9 @@ import { LoaderBlock } from '@tomic/ui/components/Loader';
 import { styled } from 'styled-components';
 import { setDone } from '../../helpers/tasks/done';
 import { groupTasks, type TaskLike } from '../../helpers/tasks/myTasks';
-import {
-  ActiveTaskTimer,
-  TaskTimerButton,
-  useTaskTimer,
-} from '../MyTasks/TaskTimerControl';
+import { TaskTimerButton, useTaskTimer } from '../MyTasks/TaskTimerControl';
 import { useAssignedTasks } from '../MyTasks/useAssignedTasks';
 import { useTaskLink } from '../MyTasks/useTaskLink';
-import { ResourceLinkNavigationContext } from '../ResourceLinkNavigationContext';
 import { SideBarMenuItemLink, SideBarMenuRow } from './SideBarMenuItem';
 
 interface TasksPanelProps {
@@ -33,36 +27,30 @@ interface TasksPanelProps {
 
 export function TasksPanel({ onItemClick }: TasksPanelProps) {
   const [agent] = useCurrentAgent();
-  const navigate = useNavigateWithTransition();
-  const current = useLocation({
-    select: location => location.pathname === paths.myTasks,
-  });
+  const { drive } = useSettings();
+  const [welcomeDrive] = useUserSetting<string | undefined>(
+    userSettingProps.welcomeDrive,
+    onboardingKeys.welcomeDrive(agent?.subject),
+    undefined,
+  );
+  // The Welcome drive's practice tasks live on the user's private board.
+  const includePrivate =
+    !!welcomeDrive &&
+    canonicalizeScheme(welcomeDrive) === canonicalizeScheme(drive);
 
   if (!agent?.subject) return null;
 
   return (
     <SideBarPanel
       panel={Panel.Tasks}
-      current={current}
+      pageSearch={includePrivate ? { scope: 'all' } : undefined}
       heightStorageKey='tasksPanelHeight'
       initialHeight={240}
       data-testid='tasks-panel'
-      actions={
-        <IconButton
-          title='Open as page'
-          data-testid='tasks-open-page'
-          color='textLight'
-          onClick={() => {
-            navigate(paths.myTasks);
-            onItemClick();
-          }}
-        >
-          <LuMaximize2 />
-        </IconButton>
-      }
     >
       <TaskList
         me={agent.subject}
+        includePrivate={includePrivate}
         key={agent.subject}
         onItemClick={onItemClick}
       />
@@ -71,17 +59,37 @@ export function TasksPanel({ onItemClick }: TasksPanelProps) {
 }
 
 /** Only subscribe to assignments when the panel is open. */
-function TaskList({ me, onItemClick }: TasksPanelProps & { me: string }) {
+function TaskList({
+  me,
+  onItemClick,
+  includePrivate,
+}: TasksPanelProps & { me: string; includePrivate: boolean }) {
   const store = useStore();
-  const { tasks, pending, failed } = useAssignedTasks(me);
+  const { tasks, pending, failed } = useAssignedTasks(
+    me,
+    includePrivate ? 'all' : 'drive',
+  );
   // Keep the check visible briefly while the save starts, including when
   // several tasks are completed in quick succession.
   const [checking, setChecking] = useState(() => new Map<string, TaskLike>());
   const timer = useTaskTimer();
+  const current =
+    timer && (!timer.done || checking.has(timer.task)) ? timer.task : undefined;
+  const pinned = current
+    ? (checking.get(current) ??
+      tasks.find(task => task.subject === current) ?? {
+        subject: current,
+        due: undefined,
+        status: undefined,
+      })
+    : undefined;
   const visible = tasks
-    .filter(task => task.subject !== timer?.task)
+    .filter(task => task.subject !== current)
     .map(task => checking.get(task.subject) ?? task);
   const { open: groups } = groupTasks(visible, new Date());
+
+  const upcoming = groups.flatMap(group => group.tasks).slice(0, 3);
+  const rows = pinned ? [pinned, ...upcoming] : upcoming;
 
   const complete = (task: TaskLike) => {
     const { subject } = task;
@@ -104,29 +112,26 @@ function TaskList({ me, onItemClick }: TasksPanelProps & { me: string }) {
     );
   };
 
-  if (pending && !timer && !groups.length)
+  if (pending && !rows.length)
     return <Loading aria-busy='true' aria-label='Loading tasks' />;
 
   return (
     <>
-      <ActiveTaskTimer me={me} compact onItemClick={onItemClick} />
       {failed && <Notice role='status'>Some tasks couldn’t be loaded.</Notice>}
-      {!failed && !timer && !groups.length && (
+      {!failed && !rows.length && (
         <Notice role='status'>No open tasks assigned to you</Notice>
       )}
-      {groups
-        .flatMap(group => group.tasks)
-        .slice(0, 3)
-        .map(task => (
-          <Task
-            key={task.subject}
-            me={me}
-            task={task}
-            checking={checking.has(task.subject)}
-            onCheck={() => complete(task)}
-            onItemClick={onItemClick}
-          />
-        ))}
+      {rows.map(task => (
+        <Task
+          key={task.subject}
+          me={me}
+          task={task}
+          paused={task.subject === current ? timer?.paused : undefined}
+          checking={checking.has(task.subject)}
+          onCheck={() => complete(task)}
+          onItemClick={onItemClick}
+        />
+      ))}
     </>
   );
 }
@@ -134,21 +139,26 @@ function TaskList({ me, onItemClick }: TasksPanelProps & { me: string }) {
 function Task({
   me,
   task,
+  paused,
   checking,
   onCheck,
   onItemClick,
 }: TasksPanelProps & {
   me: string;
   task: TaskLike;
+  paused?: boolean;
   checking: boolean;
   onCheck: () => void;
 }) {
   const resource = useResource(task.subject);
   const canWrite = useCanWrite(resource);
-  const { title, linkTo, onOpen } = useTaskLink(resource);
+  const { title, path, onGuideClick } = useTaskLink(resource);
 
   return (
-    <TaskRow>
+    <TaskRow
+      data-testid={paused !== undefined ? 'active-task-timer' : undefined}
+      data-paused={paused}
+    >
       <Checkbox.Label>
         <Checkbox
           aria-label={`Done ${title}`}
@@ -157,16 +167,18 @@ function Task({
           onChange={onCheck}
         />
       </Checkbox.Label>
-      <ResourceLinkNavigationContext
-        value={() => {
+      <TaskLink
+        clean
+        path={path}
+        about={task.subject}
+        onClickCapture={event => {
           onItemClick();
-          onOpen?.();
+          onGuideClick?.(event);
         }}
+        title={title}
       >
-        <TaskLink clean subject={linkTo ?? task.subject} title={title}>
-          {title}
-        </TaskLink>
-      </ResourceLinkNavigationContext>
+        {title}
+      </TaskLink>
       <TaskTimerButton me={me} resource={resource} title={title} />
     </TaskRow>
   );

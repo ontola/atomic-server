@@ -149,6 +149,7 @@ double _contrast(Color a, Color b) {
 }
 
 Finder _panel(String name) => find.byKey(ValueKey('home-panel-$name'));
+Finder _toggle(String name) => find.byKey(ValueKey('home-panel-toggle-$name'));
 
 void main() {
   setUp(() {
@@ -659,7 +660,7 @@ void main() {
       }
       expect(find.text('Starred doc'), findsNothing);
       expect(find.text('A chat'), findsNothing);
-      await tester.tap(_panel('favorites'));
+      await tester.tap(_toggle('favorites'));
       await tester.pumpAndSettle();
       expect(find.text('Starred doc'), findsOneWidget);
       // Remembered across a restart.
@@ -689,7 +690,7 @@ void main() {
       _size(tester, const Size(393, 851), bottom: 34);
       await _home(tester, _api());
       final before = tester.getRect(_panel('chats')).bottom;
-      await tester.tap(_panel('favorites'));
+      await tester.tap(_toggle('favorites'));
       await tester.pumpAndSettle();
       expect(tester.getRect(_panel('chats')).bottom, before);
       expect(tester.getRect(_panel('favorites')).bottom,
@@ -706,10 +707,10 @@ void main() {
     testWidgets('on a phone one is open at a time', (tester) async {
       _size(tester, const Size(393, 851));
       await _home(tester, _api());
-      await tester.tap(_panel('favorites'));
+      await tester.tap(_toggle('favorites'));
       await tester.pumpAndSettle();
       expect(find.text('Starred doc'), findsOneWidget);
-      await tester.tap(_panel('chats'));
+      await tester.tap(_toggle('chats'));
       await tester.pumpAndSettle();
       expect(find.text('A chat'), findsOneWidget);
       expect(find.text('Starred doc'), findsNothing);
@@ -722,9 +723,9 @@ void main() {
     testWidgets('on a wide window several stay open', (tester) async {
       _size(tester, const Size(1000, 800));
       await _home(tester, _api());
-      await tester.tap(_panel('favorites'));
+      await tester.tap(_toggle('favorites'));
       await tester.pumpAndSettle();
-      await tester.tap(_panel('chats'));
+      await tester.tap(_toggle('chats'));
       await tester.pumpAndSettle();
       expect(find.text('Starred doc'), findsOneWidget);
       expect(find.text('A chat'), findsOneWidget);
@@ -736,9 +737,9 @@ void main() {
         (tester) async {
       _size(tester, const Size(1000, 800));
       await _home(tester, _api());
-      await tester.tap(_panel('favorites'));
+      await tester.tap(_toggle('favorites'));
       await tester.pumpAndSettle();
-      await tester.tap(_panel('chats'));
+      await tester.tap(_toggle('chats'));
       await tester.pumpAndSettle();
       expect(find.text('Starred doc'), findsOneWidget);
       expect(find.text('A chat'), findsOneWidget);
@@ -754,7 +755,7 @@ void main() {
       _size(tester, const Size(393, 851), bottom: 20);
       await _home(tester, _manyFavorites());
       final treeBefore = tester.getRect(find.byKey(const Key('drive-tree')));
-      await tester.tap(_panel('favorites'));
+      await tester.tap(_toggle('favorites'));
       await tester.pumpAndSettle();
       expect(tester.getRect(_panel('chats')).bottom, 851 - 20);
       final body = find.byKey(const ValueKey('home-panel-body-favorites'));
@@ -777,9 +778,9 @@ void main() {
       _size(tester, const Size(1400, 900));
       HomeLayout.accordionOverride = false;
       await _home(tester, _manyFavorites());
-      await tester.tap(_panel('favorites'));
+      await tester.tap(_toggle('favorites'));
       await tester.pumpAndSettle();
-      await tester.tap(_panel('chats'));
+      await tester.tap(_toggle('chats'));
       await tester.pumpAndSettle();
       for (final name in ['favorites', 'chats']) {
         final body = find.byKey(ValueKey('home-panel-body-$name'));
@@ -792,7 +793,7 @@ void main() {
         (tester) async {
       _size(tester, const Size(393, 500), bottom: 20);
       await _home(tester, _manyFavorites());
-      await tester.tap(_panel('favorites'));
+      await tester.tap(_toggle('favorites'));
       await tester.pumpAndSettle();
       final body = find.byKey(const ValueKey('home-panel-body-favorites'));
       expect(_maxScroll(tester, body), greaterThan(0));
@@ -806,7 +807,7 @@ void main() {
       _size(tester, const Size(1400, 900));
       HomeLayout.accordionOverride = false;
       await _home(tester, _manyFavorites(), brightness: b);
-      await tester.tap(_panel('favorites'));
+      await tester.tap(_toggle('favorites'));
       await tester.pumpAndSettle();
       await tester
           .tap(find.byKey(const ValueKey('drive-tree-toggle-did:ad:f')));
@@ -1004,7 +1005,7 @@ void main() {
       await _home(tester, api());
 
       Future<void> open(String panel) async {
-        await tester.tap(_panel(panel));
+        await tester.tap(_toggle(panel));
         await tester.pumpAndSettle();
       }
 

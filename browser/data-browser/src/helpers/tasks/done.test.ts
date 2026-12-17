@@ -6,7 +6,7 @@ const { status, completedAt } = taskSchema.properties;
 const { Todo, Doing, Done } = taskSchema.tags;
 
 async function resource(values: Record<string, unknown> = {}) {
-  const store = new Store({ serverUrl: 'https://example.com' });
+  const store = new Store({ connect: false });
   store.injectFetch(async () => {
     throw new Error('Unexpected network access');
   });
@@ -91,6 +91,22 @@ describe('setDone on a table with a task workflow', () => {
 
     await setDone(r, false, store);
     expect(r.get(column)).toEqual([queued]);
+    expect(r.get(completedAt)).toBeUndefined();
+  });
+
+  it('keeps an existing canonical task status consistent with the mapped lane in one save', async () => {
+    const { r, store } = await mappedRow(building);
+    await r.set(status, [Doing], false);
+    await setDone(r, true, store);
+    expect(r.save).toHaveBeenCalledTimes(1);
+    expect(r.get(column)).toEqual([shipped]);
+    expect(r.get(status)).toEqual([Done]);
+    expect(r.get(completedAt)).toEqual(expect.any(Number));
+
+    await setDone(r, false, store);
+    expect(r.save).toHaveBeenCalledTimes(2);
+    expect(r.get(column)).toEqual([queued]);
+    expect(r.get(status)).toEqual([Todo]);
     expect(r.get(completedAt)).toBeUndefined();
   });
 });

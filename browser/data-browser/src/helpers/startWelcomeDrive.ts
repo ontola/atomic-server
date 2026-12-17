@@ -5,6 +5,10 @@ import { planTemplate } from '../chunks/Templates/model';
 import { welcomeTemplate } from '../chunks/Templates/welcome';
 import { onboardingKeys } from '../hooks/useOnboardingProgress';
 
+/** One-shot invitation for this new identity. A remembered Welcome drive
+ * alone must never start writing assignments into an existing account. */
+export const newWelcomeDrive = new WeakMap<Store, string>();
+
 /**
  * Build the "Welcome to Atomic" drive for the agent that just started, as a
  * real drive made like one from the gallery. `unhosted` follows the personal
@@ -36,7 +40,7 @@ export async function startWelcomeDrive(
   // someone just arriving. Other listeners (collections, backup) already ran.
   store.consumeRecentlyCreated(drive.subject);
 
-  // Remembered so the Getting started card can tell it from a project drive
+  // Remembered so task progress can tell it from a project drive
   // after it is renamed: on the personal drive, so every device knows, and
   // locally as the fallback if that write fails.
   try {
@@ -54,8 +58,10 @@ export async function startWelcomeDrive(
       JSON.stringify(drive.subject),
     );
   } catch {
-    /* The card then counts this drive as a project: a tick too early. */
+    /* The server preference is the primary copy. */
   }
+
+  newWelcomeDrive.set(store, drive.subject);
 
   return { drive: drive.subject, landing: subjects.welcome };
 }

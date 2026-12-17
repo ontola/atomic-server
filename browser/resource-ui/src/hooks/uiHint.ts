@@ -12,6 +12,7 @@ export type UiHintTarget =
   | 'new-row'
   | 'ai-button'
   | 'share-button'
+  | 'new-message'
   | 'save-row';
 
 interface Active {

@@ -123,6 +123,7 @@ msgstr "Agen AI"
 #: ../data-browser/src/components/ConnectAppForm.tsx
 #: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
 #: ../data-browser/src/components/MoveResourceDialog.tsx
+#: ../data-browser/src/components/MyTasks/TaskWork.tsx
 #: ../data-browser/src/components/ParentPicker/ParentPickerDialog.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
@@ -616,6 +617,7 @@ msgid "Thinking"
 msgstr "Berpikir"
 
 #: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
+#: ../data-browser/src/components/MyTasks/TaskWork.tsx
 #: ../data-browser/src/routes/DataRoute.tsx
 #: ../data-browser/src/views/File/FilePreview.tsx
 #: src/views/File/FilePreviewThumbnail.tsx
@@ -1330,6 +1332,7 @@ msgstr "Templat"
 msgid "Search settings..."
 msgstr "Cari pengaturan..."
 
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/routes/AppSettings.tsx
 #: ../data-browser/src/routes/NewResource/NewRoute.tsx
 #: ../data-browser/src/routes/NewResource/NewRoute.tsx
@@ -1436,9 +1439,11 @@ msgstr "Kesalahan: Diharapkan atomic:node:<node-id>"
 msgid "This device"
 msgstr "Perangkat ini"
 
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/Settings/IntegrationSettings.tsx
 #: ../table-page/src/TablePage/PropertyForm/ExternalPropertyDialog.tsx
 #: src/components/EditLanguagesDialog.tsx
-#: ../data-browser/src/components/Settings/IntegrationSettings.tsx
 msgid "Add"
 msgstr "Tambahkan"
 
@@ -1754,12 +1759,13 @@ msgstr "Atur apakah sumber daya ini muncul di Favorit Anda."
 
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
+#: ../data-browser/src/components/MyTasks/TaskBar.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/forms/OpenAddressForm.tsx
 #: ../data-browser/src/routes/IntegrationStore.tsx
 #: ../table-page/src/DashboardPage/blocks/ViewBlock.tsx
-#: ../table-page/src/TablePage/Issues/IssueRow.tsx
 #: ../table-page/src/TablePage/Kanban/KanbanCard.tsx
+#: src/components/TaskStateIcon.tsx
 msgid "Open"
 msgstr "Buka"
 
@@ -3303,6 +3309,7 @@ msgstr "Terapkan"
 msgid "Choose date and time"
 msgstr "Pilih tanggal dan waktu"
 
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 #: ../ui/src/components/forms/DatePicker.tsx
 msgid "Choose date"
 msgstr "Pilih tanggal"
@@ -3333,6 +3340,7 @@ msgid "Previous month"
 msgstr "Bulan sebelumnya"
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 #: ../table-page/src/TablePage/Calendar/CalendarView.tsx
 #: ../ui/src/components/forms/CalendarPanel.tsx
 msgid "Today"
@@ -3904,6 +3912,7 @@ msgstr "Memasangkan perangkat"
 
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 #: ../data-browser/src/chunks/PluginRuns/WorkspaceControls.tsx
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
 #: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/SyncProblemBanner.tsx
@@ -5265,11 +5274,9 @@ msgstr "{0} sumber daya"
 
 #. 0: formatBytes(usedBytes); 1: formatBytes(quotaBytes)
 #. 0: progress.done; 1: progress.total
-#. 0: doneCount; 1: steps.length
 #. 0: formatBytes(usedBytes); 1: formatBytes(quotaBytes)
 #: ../data-browser/src/components/Cloud/UsageMeter.tsx
 #: ../data-browser/src/components/DatabaseUpgradeNotice.tsx
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "{0} of {1}"
 msgstr "{0} dari {1}"
@@ -5438,6 +5445,7 @@ msgid "Could not update your list: no private drive is set up for this account y
 msgstr "Tidak dapat memperbarui daftar Anda: drive pribadi belum disiapkan untuk akun ini."
 
 #: ../data-browser/src/actions/appActions.ts
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 msgid "Drives"
@@ -7587,10 +7595,6 @@ msgstr "Atur tautan"
 msgid "Page edit"
 msgstr "Sunting halaman"
 
-#: ../data-browser/src/components/SideBar/SideBarPanel.tsx
-msgid "Drag to resize"
-msgstr "Seret untuk mengubah ukuran"
-
 #: ../data-browser/src/chunks/Website/WebsitePage.tsx
 msgid "AI edit"
 msgstr "Sunting AI"
@@ -7988,10 +7992,11 @@ msgid "<0/> Copy link"
 msgstr "<0/> Salin tautan"
 
 #: ../data-browser/src/chunks/FormBuilder/ConditionsEditor.tsx
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/TaskBar.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 #: ../data-browser/src/views/ChatRoom/CommentTask.tsx
 #: ../data-browser/src/views/Installation/InstallationPage.tsx
+#: src/components/TaskStateIcon.tsx
 msgid "Done"
 msgstr "Selesai"
 
@@ -8444,7 +8449,7 @@ msgstr ""
 ""
 
 #: ../data-browser/src/chunks/FormBuilder/PublishToggle.tsx
-#: ../table-page/src/TablePage/Issues/IssueRow.tsx
+#: src/components/TaskStateIcon.tsx
 msgid "Closed"
 msgstr "Ditutup"
 
@@ -8459,6 +8464,8 @@ msgid "Reopen"
 msgstr "Buka kembali"
 
 #. 0: title
+#. 0: title
+#: ../table-page/src/TablePage/Issues/IssueRow.tsx
 #: ../table-page/src/TablePage/Issues/IssueRow.tsx
 msgid "Reopen {0}"
 msgstr "Buka kembali {0}"
@@ -8631,8 +8638,7 @@ msgstr "Gunakan kunci rahasia ini dan keluar"
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+#: ../data-browser/src/components/SideBar/usePanelList.ts
 #: ../data-browser/src/routes/AppSettings.tsx
 msgid "Notifications"
 msgstr "Notifikasi"
@@ -8678,7 +8684,9 @@ msgid "Mark all as read"
 msgstr "Tandai semua sudah dibaca"
 
 #. 0: unread
+#. 0: unread
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
+#: ../data-browser/src/components/SideBar/NotificationsPanel.tsx
 msgid "Notifications, {0} unread"
 msgstr "Notifikasi, {0} belum dibaca"
 
@@ -8787,10 +8795,6 @@ msgstr "Baru dibuka"
 #: ../data-browser/src/routes/AppSettings.tsx
 msgid "Search settings"
 msgstr "Pengaturan pencarian"
-
-#: ../data-browser/src/components/SideBar/SideBarPanel.tsx
-msgid "Click or drag to open"
-msgstr "Klik atau seret untuk membuka"
 
 #: ../data-browser/src/actions/appMenuItems.tsx
 msgid "Open sync settings"
@@ -10649,6 +10653,7 @@ msgid "Your plan"
 msgstr "Paket Anda"
 
 #: ../data-browser/src/components/Cloud/ServiceRow.tsx
+#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
 msgid "Current"
 msgstr "Saat ini"
 
@@ -12111,7 +12116,6 @@ msgid "This drive could not sync"
 msgstr "Drive ini tidak dapat disinkronkan"
 
 #: ../data-browser/src/components/OverlayContainer.tsx
-#: ../data-browser/src/components/SideBar/SideBarPanel.tsx
 msgid "Chats"
 msgstr "Obrolan"
 
@@ -12229,14 +12233,17 @@ msgstr "Cloud Server menjaga drive ini tetap online untuk semua orang, sehingga 
 
 #: ../data-browser/src/components/SideBar/MessagesPanel.tsx
 #: ../data-browser/src/components/SideBar/MessagesPanel.tsx
+#: ../data-browser/src/routes/PanelRoutes.tsx
 msgid "Search messages"
 msgstr "Cari pesan"
 
 #: ../data-browser/src/components/SideBar/MessagesPanel.tsx
+#: ../data-browser/src/routes/PanelRoutes.tsx
 msgid "Search by name"
 msgstr "Cari berdasarkan nama"
 
 #: ../data-browser/src/components/SideBar/MessagesPanel.tsx
+#: ../data-browser/src/routes/PanelRoutes.tsx
 msgid "No matches"
 msgstr "Tidak ada yang cocok"
 
@@ -12324,6 +12331,7 @@ msgstr "Selang waktu"
 msgid "Days since"
 msgstr "Hari sejak"
 
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
 #: ../table-page/src/TablePage/DerivedColumnDialog.tsx
 msgid "Total"
 msgstr "Total"
@@ -12426,6 +12434,7 @@ msgid "<0/> Leave a redirect at the old location"
 msgstr "<0/> Tinggalkan pengalihan di lokasi lama"
 
 #: ../data-browser/src/components/ConnectDrivePicker.tsx
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 msgid "All drives"
 msgstr "Semua drive"
 
@@ -12434,21 +12443,13 @@ msgid "Talk to the AI"
 msgstr "Bicara dengan AI"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Ask it to find, write or organize things in your drive"
-msgstr "Minta AI mencari, menulis, atau mengatur hal-hal dalam drive Anda"
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Invite someone"
 msgstr "Undang seseorang"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-#: ../data-browser/src/components/SideBar/usePanelList.ts
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Getting started"
 msgstr "Memulai"
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Needs an AI source: your own key or Ollama"
-msgstr "Memerlukan sumber AI: kunci Anda sendiri atau Ollama"
 
 #: ../data-browser/src/views/getting-started/WorkspaceLoading.tsx
 msgid "Setting up your workspace on this device…"
@@ -12644,10 +12645,6 @@ msgstr "Tambahkan ke akun saya"
 msgid "Don't add, keep it in this browser only"
 msgstr "Jangan tambahkan, simpan hanya di browser ini"
 
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Give your drive a name: a team, company, class or household"
-msgstr "Beri nama drive Anda: tim, perusahaan, kelas, atau rumah tangga"
-
 #: ../data-browser/src/chunks/PluginRuns/PluginPage.tsx
 msgid "Scripts run on a server, and this device has none. Open this drive on a server to run it."
 msgstr "Skrip berjalan di server, dan perangkat ini tidak memilikinya. Buka drive ini di server untuk menjalankannya."
@@ -12790,11 +12787,11 @@ msgstr "Menyimpan pekerjaanmu ke akunmu…"
 msgid "Switch back to your previous drive here"
 msgstr "Kembali ke drive sebelumnya di sini"
 
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
 msgid "Click to name your drive"
 msgstr "Klik di sini untuk memberi nama drive Anda"
 
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
 msgid "Talk to the AI here"
 msgstr "Bicara dengan AI di sini"
 
@@ -12802,19 +12799,11 @@ msgstr "Bicara dengan AI di sini"
 msgid "Make something"
 msgstr "Buat sesuatu"
 
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Add a document or table to this drive"
-msgstr "Tambahkan dokumen atau tabel ke drive ini"
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
 msgid "Make a document or table here"
 msgstr "Buat dokumen atau tabel di sini"
 
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Share this drive with a teammate or a friend"
-msgstr "Bagikan drive ini dengan rekan tim atau teman"
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
 msgid "Share this drive here"
 msgstr "Bagikan drive ini di sini"
 
@@ -12826,10 +12815,6 @@ msgstr "Bagikan drive ini di sini"
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Your account"
 msgstr "Akun Anda"
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Only saved on this device"
-msgstr "Hanya tersimpan di perangkat ini"
 
 #: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 msgid "You are signed in, but saving your work to your account did not finish. Check your connection and try again."
@@ -13065,10 +13050,6 @@ msgstr "Untuk lebih banyak orang, gunakan Cloud Server"
 msgid "Only this browser can open your work. Sign in or register with your email, or connect another device, so you can open it elsewhere and don't lose access."
 msgstr "Hanya browser ini yang dapat membuka pekerjaanmu. Masuk atau daftar dengan emailmu, atau hubungkan perangkat lain, agar kamu bisa membukanya di tempat lain dan tidak kehilangan akses."
 
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Register your email or connect a device to open it elsewhere"
-msgstr "Daftarkan emailmu atau hubungkan perangkat untuk membukanya di tempat lain"
-
 #. 0: host
 #: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 msgid "Your email and an encrypted backup of your identity go to {0}."
@@ -13300,11 +13281,6 @@ msgid "Everything is stored on this device and only you can read it. You can edi
 msgstr "Semuanya disimpan di perangkat ini dan hanya kamu yang bisa membacanya. Kamu bisa mengubah atau menghapus apa pun di sini, termasuk dokumen ini."
 
 #: ../data-browser/src/chunks/Templates/welcome.ts
-msgid "The **Getting started** panel in the sidebar shows the next steps."
-msgstr "Panel **Memulai** di bilah samping menampilkan langkah berikutnya."
-
-#: ../data-browser/src/chunks/Templates/welcome.ts
-#: ../data-browser/src/components/SideBar/SideBarPanel.tsx
 msgid "Tasks"
 msgstr "Tugas"
 
@@ -13344,11 +13320,7 @@ msgstr "Panah: seret dari satu blok ke blok lain dan panah mengikuti keduanya sa
 msgid "Make a table"
 msgstr "Buat tabel"
 
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Tables with your own columns, like a small database"
-msgstr "Tabel dengan kolom Anda sendiri, seperti database kecil"
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
 msgid "Make a table here"
 msgstr "Buat tabel di sini"
 
@@ -13356,35 +13328,15 @@ msgstr "Buat tabel di sini"
 msgid "Make a form"
 msgstr "Buat formulir"
 
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Collect answers from anyone with a link"
-msgstr "Kumpulkan jawaban dari siapa saja lewat tautan"
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
 msgid "Click New, then choose Form"
 msgstr "Klik Baru, lalu pilih Formulir"
 
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Next steps"
-msgstr "Langkah berikutnya"
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Describe what you need and the AI builds it in your drive"
-msgstr "Jelaskan apa yang kamu butuhkan dan AI membuatnya di drive-mu"
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
 msgid "Build an app with AI here"
 msgstr "Buat aplikasi dengan AI di sini"
 
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Send someone a message"
-msgstr "Kirim pesan ke seseorang"
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Write to someone you invited, like a colleague or friend"
-msgstr "Tulis kepada orang yang kamu undang, seperti rekan kerja atau teman"
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
 msgid "Send a message here"
 msgstr "Kirim pesan di sini"
 
@@ -13545,19 +13497,9 @@ msgstr "Passkey, kode pemulihan, atau kunci rahasia"
 msgid "Your secret"
 msgstr "Kunci rahasiamu"
 
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Register here"
-msgstr "Daftar di sini"
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 #: ../data-browser/src/views/getting-started/chrome.tsx
 msgid "Get the desktop app"
 msgstr "Unduh aplikasi desktop"
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Open your drives from the Dock or taskbar, also offline"
-msgstr "Buka drive Anda dari Dock atau bilah tugas, bahkan saat offline"
 
 #: ../data-browser/src/components/Notifications/DesktopUpdateNotice.tsx
 msgid "Installing the update…"
@@ -13758,10 +13700,6 @@ msgid "Sign in to use Included AI, or add your own OpenRouter key or Ollama serv
 msgstr "Masuk untuk memakai AI bawaan, atau tambahkan kunci OpenRouter atau server Ollama milikmu sendiri di bawah."
 
 #: ../data-browser/src/routes/AppSettings.tsx
-msgid "Show Getting started panel"
-msgstr "Tampilkan panel ‘Memulai’"
-
-#: ../data-browser/src/routes/AppSettings.tsx
 msgid "Show Ontologies panel"
 msgstr "Tampilkan panel ‘Ontologi’"
 
@@ -13942,10 +13880,6 @@ msgstr "Saya punya rahasia saya"
 #: ../data-browser/src/components/EncryptionKeyPublisher.tsx
 msgid "Encryption key publication is blocked."
 msgstr "Publikasi kunci enkripsi diblokir."
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Back up this drive"
-msgstr "Cadangkan drive ini"
 
 #: ../data-browser/src/components/HostingHint.tsx
 msgid "A Cloud Server keeps your drives online, so any browser can open them."
@@ -14190,11 +14124,13 @@ msgid "Cloud Vault did not answer in time."
 msgstr "Cloud Vault tidak menjawab tepat waktu."
 
 #: ../data-browser/src/actions/appMenuItems.tsx
-#: ../data-browser/src/actions/appMenuItems.tsx
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/hooks/useNewTask.ts
 msgid "New task"
 msgstr "Tugas baru"
 
-#: ../data-browser/src/actions/appMenuItems.tsx
+#: ../data-browser/src/hooks/useNewTask.ts
 msgid "Could not add the task"
 msgstr "Tidak dapat menambahkan tugas"
 
@@ -14217,7 +14153,6 @@ msgid "Overdue"
 msgstr "Terlambat"
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
 msgid "This week"
 msgstr "Minggu ini"
 
@@ -14228,11 +14163,6 @@ msgstr "Nanti"
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 msgid "No date"
 msgstr "Tanpa tanggal"
-
-#. 0: formatDueDate(due)
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "Due {0}"
-msgstr "Tenggat {0}"
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/SideBar/TasksPanel.tsx
@@ -14501,11 +14431,6 @@ msgstr "Tandai selesai"
 msgid "Mark this as not done, so it is open again in My tasks."
 msgstr "Tandai belum selesai, agar terbuka lagi di Tugas saya."
 
-#: ../data-browser/src/actions/resourceActions.tsx
-msgid "Mark this as done. It leaves My tasks."
-msgstr "Tandai selesai. Ini keluar dari Tugas saya."
-
-#: ../data-browser/src/components/SideBar/TasksPanel.tsx
 #: ../table-page/src/TablePage/ExpandedRowDialog.tsx
 msgid "Open as page"
 msgstr "Buka sebagai halaman"
@@ -14533,18 +14458,6 @@ msgstr "Ditugaskan"
 #: ../data-browser/src/components/Assign/AssignDialogHost.tsx
 msgid "Search people"
 msgstr "Cari orang"
-
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "Everything assigned to you in the drives stored on this device."
-msgstr "Semua yang ditugaskan kepada Anda di drive yang tersimpan di perangkat ini."
-
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "Everything assigned to you in this drive."
-msgstr "Semua yang ditugaskan kepada Anda di drive ini."
-
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "Nothing assigned to you. Assign yourself to a row, a document or a message (Assign in its menu), and it shows up here."
-msgstr "Tidak ada yang ditugaskan kepada Anda. Tugaskan diri Anda ke baris, dokumen, atau pesan (Tugaskan di menunya), dan itu muncul di sini."
 
 #: src/components/forms/ValueForm/AssignMeButton.tsx
 msgid "<0/> Assign me"
@@ -14595,6 +14508,7 @@ msgid "{0} assigned you a comment on {1}"
 msgstr "{0} menugaskan komentar di {1} kepada Anda"
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/TaskBar.tsx
 #: ../data-browser/src/components/MyTasks/useTaskLink.ts
 msgid "Comment"
 msgstr "Komentar"
@@ -14609,12 +14523,15 @@ msgstr "Ditugaskan kepada"
 
 #. 0: formatDueDate(value)
 #. 0: formatDueDate(value)
+#. 0: formatDueDate(value)
 #: ../data-browser/src/components/DueDateChip.tsx
 #: ../data-browser/src/components/DueDateChip.tsx
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "<0/> Due {0}"
 msgstr "<0/> Tenggat {0}"
 
 #: ../data-browser/src/components/DueDateChip.tsx
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "Due date"
 msgstr "Tanggal tenggat"
 
@@ -14628,6 +14545,7 @@ msgstr "Ubah tanggal tenggat"
 
 #: ../data-browser/src/components/DueDateChip.tsx
 #: ../data-browser/src/components/DueDateChip.tsx
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "Remove due date"
 msgstr "Hapus tanggal tenggat"
 
@@ -14825,6 +14743,7 @@ msgid "No notifications yet. Messages, comments, replies and assignments will ap
 msgstr "Belum ada notifikasi. Pesan, komentar, balasan, dan tugas yang diberikan kepada Anda akan muncul di sini."
 
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
+#: ../data-browser/src/components/SideBar/NotificationsPanel.tsx
 msgid "Notifications need a private drive."
 msgstr "Anda memerlukan drive pribadi untuk menerima notifikasi."
 
@@ -14837,6 +14756,7 @@ msgstr "{0}: {1} pesan di {2}"
 msgid "<0/> All notifications"
 msgstr "<0/> Semua notifikasi"
 
+#: ../data-browser/src/components/MyTasks/TaskBar.tsx
 #: ../data-browser/src/components/MyTasks/useTaskLink.ts
 msgid "Checklist item"
 msgstr "Item daftar periksa"
@@ -15008,60 +14928,39 @@ msgstr "Komentar pada baris ini ({0}), belum dibaca"
 msgid "Row comments ({0})"
 msgstr "Komentar pada baris ini ({0})"
 
-#: ../data-browser/src/components/SideBar/SideBarPanel.tsx
-msgid "Shared"
-msgstr "Dibagikan"
-
 #: ../data-browser/src/routes/AppSettings.tsx
 msgid "Show My tasks panel"
 msgstr "Tampilkan panel Tugas saya"
 
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/SideBar/TasksPanel.tsx
 msgid "Some tasks couldn’t be loaded."
 msgstr "Sebagian tugas gagal dimuat."
 
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/SideBar/TasksPanel.tsx
 msgid "No open tasks assigned to you"
 msgstr "Tidak ada tugas terbuka yang diberikan kepada Anda"
 
 #. 0: title
+#. 0: title
 #: ../data-browser/src/components/SideBar/TasksPanel.tsx
+#: ../table-page/src/TablePage/Issues/IssueRow.tsx
 msgid "Done {0}"
 msgstr "Selesaikan {0}"
 
 #: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
 msgid "Refresh week"
 msgstr "Muat ulang minggu"
 
-#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
-msgid "Load week"
-msgstr "Muat minggu"
-
-#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+#: ../data-browser/src/components/MyTasks/TaskBar.tsx
 #: ../data-browser/src/helpers/tasks/taskTimer.ts
 msgid "Task"
 msgstr "Tugas"
 
 #: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
-msgid "Project"
-msgstr "Proyek"
-
-#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
-msgid "Billable"
-msgstr "Dapat ditagih"
-
-#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
-msgid "Non-billable"
-msgstr "Tidak dapat ditagih"
-
-#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
 msgid "My completed intervals this week"
 msgstr "Interval saya yang selesai minggu ini"
-
-#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
-msgid "Group by <0><0>Project</0> <1>Task</1></0>"
-msgstr "Kelompokkan menurut <0><0>Proyek</0> <1>Tugas</1></0>"
 
 #: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
 msgid "Unassigned"
@@ -15080,70 +14979,16 @@ msgid "Start task timer"
 msgstr "Mulai pengatur waktu tugas"
 
 #: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
-#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
-msgid "Paused"
-msgstr "Dijeda"
-
-#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
-#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
-msgid "Working on"
-msgstr "Sedang dikerjakan"
-
-#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
 msgid "Elapsed task time"
 msgstr "Waktu tugas yang berlalu"
 
-#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
-msgid "Task unavailable"
-msgstr "Tugas tidak tersedia"
-
-#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
-msgid "Open time log"
-msgstr "Buka log waktu"
-
-#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 msgid "Current task"
 msgstr "Tugas saat ini"
 
 #: ../data-browser/src/helpers/tasks/taskTimer.ts
 msgid "Task time"
 msgstr "Waktu tugas"
-
-#. 0: lowerRowName
-#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
-msgid "Reopen {0}s to this column"
-msgstr "Buka kembali {0} ke kolom ini"
-
-#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
-msgid "Start work in this column"
-msgstr "Mulai kerja di kolom ini"
-
-#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
-msgid "Mark done in this column"
-msgstr "Tandai selesai di kolom ini"
-
-#. 0: invalid
-#: ../data-browser/src/components/Share/ShareDialog.tsx
-msgid "{0} is not an email address."
-msgstr "{0} bukan alamat email."
-
-#: ../data-browser/src/components/Share/EmailInviteInput.tsx
-#: ../data-browser/src/components/Share/EmailInviteInput.tsx
-msgid "Add people by email"
-msgstr "Tambahkan orang melalui email"
-
-#. 0: hidden
-#: ../data-browser/src/components/SideBar/SideBarMoreRow.tsx
-msgid "{0} more, open to see all"
-msgstr "{0} lainnya, buka untuk melihat semua"
-
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "<0/> Open <1/>"
-msgstr "<0/> Terbuka <1/>"
-
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "<0/> Done <1/>"
-msgstr "<0/> Selesai <1/>"
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 msgid "Task status"
@@ -15195,7 +15040,7 @@ msgid "Reassigned"
 msgstr "Dialihkan"
 
 #: ../data-browser/src/components/Assign/AssignDialogHost.tsx
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/TaskActions.tsx
 msgid "Reassign"
 msgstr "Alihkan"
 
@@ -15203,8 +15048,8 @@ msgstr "Alihkan"
 msgid "Choose someone to replace you. Other assignees stay assigned."
 msgstr "Pilih orang yang akan menggantikan Anda. Penerima tugas lainnya tidak berubah."
 
-#. 0: label
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#. 0: title
+#: ../data-browser/src/components/MyTasks/TaskActions.tsx
 msgid "Reassign {0}"
 msgstr "Alihkan {0}"
 
@@ -15219,10 +15064,6 @@ msgstr "Kontak terbaru"
 #: ../data-browser/src/components/Assign/ReassignPeople.tsx
 msgid "In this drive"
 msgstr "Di drive ini"
-
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "<0/> All <1/>"
-msgstr "<0/> Semua <1/>"
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
@@ -15262,11 +15103,259 @@ msgstr "Tenggat bersama"
 msgid "No tasks assigned to you"
 msgstr "Tidak ada tugas yang diberikan kepada Anda"
 
-#: ../data-browser/src/routes/AppSettings.tsx
-msgid "Show Getting started shortcut"
-msgstr "Tampilkan pintasan ‘Memulai’"
+#: ../data-browser/src/components/MyTasks/TaskWork.tsx
+msgid "Task work context"
+msgstr "Konteks kerja tugas"
+
+#: ../data-browser/src/components/MyTasks/TaskWork.tsx
+#: ../data-browser/src/components/MyTasks/TaskWork.tsx
+msgid "Task activity"
+msgstr "Aktivitas tugas"
+
+#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
+msgid "When reopened"
+msgstr "Saat dibuka kembali"
+
+#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
+msgid "When the timer starts"
+msgstr "Saat pengatur waktu dimulai"
+
+#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
+msgid "When completed"
+msgstr "Saat selesai"
+
+#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
+msgid "Move tasks here"
+msgstr "Pindahkan tugas ke sini"
+
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+msgid "Open time log <0/>"
+msgstr "Buka catatan waktu <0/>"
+
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+msgid "<0/> Private time log"
+msgstr "<0/> Catatan waktu pribadi"
+
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+msgid "Loading time log"
+msgstr "Memuat catatan waktu"
+
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+msgid "By project"
+msgstr "Berdasarkan proyek"
+
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+msgid "By task"
+msgstr "Berdasarkan tugas"
+
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+msgid "Group by"
+msgstr "Kelompokkan berdasarkan"
+
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+msgid "Start a task timer and pause it to see your time here."
+msgstr "Mulai lalu jeda pengatur waktu tugas untuk melihat waktu Anda di sini."
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "<0/> This week"
+msgstr "<0/> Minggu ini"
+
+#: ../data-browser/src/components/MyTasks/TaskWork.tsx
+msgid "Linking edits to"
+msgstr "Menautkan perubahan ke"
+
+#: ../data-browser/src/components/MyTasks/TaskWork.tsx
+#: ../data-browser/src/components/MyTasks/TaskWork.tsx
+msgid "Stop linking"
+msgstr "Berhenti menautkan"
+
+#. 0: title
+#: ../data-browser/src/components/MyTasks/TaskWork.tsx
+msgid "Task activity for {0}"
+msgstr "Aktivitas tugas untuk {0}"
+
+#: ../data-browser/src/components/MyTasks/TaskWork.tsx
+msgid "This stops linking edits to your previous task."
+msgstr "Perubahan tidak lagi ditautkan ke tugas Anda sebelumnya."
+
+#: ../data-browser/src/components/MyTasks/TaskWork.tsx
+msgid "No linked edits yet."
+msgstr "Belum ada perubahan yang ditautkan."
+
+#: ../data-browser/src/components/MyTasks/TaskWork.tsx
+#: ../data-browser/src/components/MyTasks/TaskWork.tsx
+msgid "Linked edits"
+msgstr "Perubahan tertaut"
+
+#: ../data-browser/src/components/MyTasks/TaskWork.tsx
+msgid "<0/> Link my edits"
+msgstr "<0/> Tautkan perubahan saya"
+
+#: ../data-browser/src/components/MyTasks/TaskWork.tsx
+msgid "Could not read task activity."
+msgstr "Aktivitas tugas tidak dapat dibaca."
 
 #: ../data-browser/src/chunks/Templates/welcome.ts
-msgid "Select **Getting started** in the sidebar to see the next steps in **My tasks**."
-msgstr "Pilih **Memulai** di bilah samping untuk melihat langkah berikutnya di **Tugas saya**."
+msgid "Open **My tasks** in the sidebar for a few things to try. Check off a task when you finish it."
+msgstr "Buka **Tugas saya** di bilah sisi untuk mencoba beberapa fitur. Centang setiap tugas setelah selesai."
 
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Track time on this task"
+msgstr "Catat waktu untuk tugas ini"
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Open My tasks and press Play beside this task. Pause the timer to finish the task. You can review your private time log in My tasks."
+msgstr "Buka Tugas saya dan tekan tombol putar di samping tugas ini. Jeda pengatur waktu untuk menyelesaikan tugas. Anda dapat melihat catatan waktu pribadi di Tugas saya."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Check off this task"
+msgstr "Centang tugas ini"
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Click the circle to the left of the title in My tasks. Find the task again under Done to reopen it."
+msgstr "Di Tugas saya, klik lingkaran di sebelah kiri judul. Cari tugas di bagian Selesai untuk membukanya kembali."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Open your welcome drive from the top of the sidebar. Click the title, type a new name and press Enter."
+msgstr "Buka drive sambutan Anda di bagian atas bilah sisi. Klik judul, ketik nama baru, lalu tekan Enter."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Choose New in the sidebar and add a document to your welcome drive. Give it a title and write a few lines."
+msgstr "Pilih Baru di bilah sisi dan tambahkan dokumen ke drive sambutan Anda. Beri judul dan tulis beberapa baris."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "If you want to collaborate, open your welcome drive and choose Share. Check who can read the drive before sending an invitation. You can also check off this task to skip it."
+msgstr "Jika ingin berkolaborasi, buka drive sambutan Anda dan pilih Bagikan. Periksa siapa saja yang dapat membaca drive sebelum mengirim undangan. Anda juga dapat mencentang tugas ini untuk melewatinya."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Open Sync & devices in Settings to set up access on a second device. Keep your secret private."
+msgstr "Buka Sinkronisasi dan perangkat di Pengaturan untuk menyiapkan akses di perangkat kedua. Jangan bagikan kunci rahasia Anda."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Choose New, then Table. Try a template or add your own columns. Switch to a board view to arrange rows by status."
+msgstr "Pilih Baru, lalu Tabel. Coba templat atau tambahkan kolom sendiri. Beralihlah ke tampilan papan untuk mengatur baris berdasarkan status."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Choose New, then Form. Add a question and preview the form before you share it."
+msgstr "Pilih Baru, lalu Formulir. Tambahkan pertanyaan dan lihat pratinjau formulir sebelum membagikannya."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Send a message"
+msgstr "Kirim pesan"
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Open Messages in the sidebar. Choose the plus button, pick a person and send a message."
+msgstr "Buka Pesan di bilah sisi. Tekan tombol tambah, pilih seseorang, lalu kirim pesan."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Open AI and ask it to suggest a checklist for your next project."
+msgstr "Buka AI dan minta saran daftar periksa untuk proyek Anda berikutnya."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Start a new AI chat and describe the app you want. Try asking for a dashboard for one of your tables."
+msgstr "Mulai obrolan AI baru dan jelaskan aplikasi yang Anda inginkan. Coba minta dasbor untuk salah satu tabel Anda."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Try the desktop app"
+msgstr "Coba aplikasi desktop"
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Download the desktop app from atomic.place. Connect your account, then check off this task."
+msgstr "Unduh aplikasi desktop dari atomic.place. Hubungkan akun Anda, lalu centang tugas ini."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "<0/> Add practice tasks"
+msgstr "<0/> Tambahkan tugas latihan"
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Adding tasks…"
+msgstr "Menambahkan tugas…"
+
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+msgid "Couldn’t load your time log."
+msgstr "Catatan waktu Anda tidak dapat dimuat."
+
+#: ../data-browser/src/routes/PanelRoutes.tsx
+msgid "No favorites yet."
+msgstr "Belum ada favorit."
+
+#: ../data-browser/src/routes/PanelRoutes.tsx
+msgid "Nothing has been shared with you yet."
+msgstr "Belum ada yang dibagikan dengan Anda."
+
+#: ../data-browser/src/routes/PanelRoutes.tsx
+msgid "No AI chats yet."
+msgstr "Belum ada obrolan AI."
+
+#: ../data-browser/src/routes/PanelRoutes.tsx
+msgid "<0/> New Chat"
+msgstr "<0/> Obrolan baru"
+
+#: ../data-browser/src/routes/PanelRoutes.tsx
+msgid "No messages yet."
+msgstr "Belum ada pesan."
+
+#: ../data-browser/src/routes/PanelRoutes.tsx
+msgid "<0/> New message"
+msgstr "<0/> Pesan baru"
+
+#: ../data-browser/src/routes/PanelRoutes.tsx
+msgid "No ontologies in this drive."
+msgstr "Tidak ada ontologi di drive ini."
+
+#: ../data-browser/src/components/SideBar/NotificationsPanel.tsx
+msgid "No notifications yet."
+msgstr "Belum ada notifikasi."
+
+#: ../data-browser/src/components/Notifications/NotificationList.tsx
+msgid "Recent notifications"
+msgstr "Notifikasi terbaru"
+
+#: ../data-browser/src/components/MyTasks/TaskBar.tsx
+msgid "<0/> My tasks"
+msgstr "<0/> Tugas saya"
+
+#: ../data-browser/src/components/MyTasks/TaskBar.tsx
+#: ../data-browser/src/components/MyTasks/TaskBar.tsx
+msgid "Close task bar"
+msgstr "Tutup bilah tugas"
+
+#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
+msgid "Open Sync & devices here"
+msgstr "Buka Sinkronisasi & perangkat di sini"
+
+#: ../data-browser/src/components/MyTasks/TaskWork.tsx
+#: ../data-browser/src/components/MyTasks/TaskWork.tsx
+msgid "Link my edits"
+msgstr "Tautkan perubahan saya"
+
+#: ../data-browser/src/components/MyTasks/TaskWork.tsx
+msgid "Your edits to existing items in this drive appear here until you stop."
+msgstr "Perubahan pada item yang sudah ada di drive ini muncul di sini hingga Anda berhenti."
+
+#: ../data-browser/src/components/MyTasks/TaskWork.tsx
+msgid "Show your next edits to existing items in this drive under this task until you stop."
+msgstr "Tampilkan perubahan berikutnya pada item yang sudah ada di drive ini di bawah tugas ini hingga Anda berhenti."
+
+#: ../data-browser/src/components/MyTasks/TaskWork.tsx
+msgid "Stopping keeps earlier links."
+msgstr "Tautan sebelumnya tetap tersimpan saat Anda berhenti."
+
+#: ../data-browser/src/components/MyTasks/TaskWork.tsx
+msgid "Only people with access to both items can see the link. Your time stays private."
+msgstr "Hanya orang dengan akses ke keduanya yang bisa melihat tautan. Waktu Anda tetap pribadi."
+
+#. 0: ' '
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "<0/> Open{0} <1/>"
+msgstr "<0/> Terbuka{0} <1/>"
+
+#. 0: ' '
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "<0/> Done{0} <1/>"
+msgstr "<0/> Selesai{0} <1/>"
+
+#. 0: ' '
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "<0/> All{0} <1/>"
+msgstr "<0/> Semua{0} <1/>"

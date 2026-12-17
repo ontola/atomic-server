@@ -21,13 +21,14 @@ test.describe('desktop app without a browser database', () => {
     await pretendToBeTheApp(page);
     await page.goto(`${FRONTEND_URL}/app/welcome`);
     await page.getByRole('button', { name: 'Get started' }).click();
-    await expect(page.getByTestId('getting-started')).toHaveCount(1, {
+    await expect(
+      page.getByTestId('tasks-panel').getByRole('checkbox', {
+        name: 'Done Track time on this task',
+      }),
+    ).toBeVisible({
       timeout: 60_000,
     });
-    await expect(page.getByTestId('getting-started')).toHaveRole('link');
-    await expect(
-      page.getByTestId('sidebar').getByText('Name your drive'),
-    ).toHaveCount(0);
+    await expect(page.getByTestId('getting-started')).toHaveCount(0);
     await page.keyboard.press('Escape');
 
     await sideBarDriveSwitcher(page).click();

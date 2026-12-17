@@ -10,6 +10,7 @@ import {
   core,
   dataBrowser,
   StoreEvents,
+  taskSchema,
   unknownSubject,
   useCurrentAgent,
   useNumber,
@@ -17,13 +18,14 @@ import {
   useString,
   useStore,
   useTitle,
+  useValue,
   workSchema,
   type Resource,
 } from '@tomic/react';
 import { LuPause, LuPlay } from 'react-icons/lu';
 import { styled } from 'styled-components';
 import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
-import { AtomicLink } from '@tomic/resource-ui/components/AtomicLink';
+import { isResourceDone } from '@tomic/lib';
 import {
   findTimeLog,
   formatElapsed,
@@ -31,14 +33,17 @@ import {
   startTaskTimer,
 } from '../../helpers/tasks/taskTimer';
 import { startMappedTask } from '../../helpers/tasks/workflow';
-import { TaskTimeWeek } from './TaskTimeWeek';
-import { useTaskLink } from './useTaskLink';
-import { ResourceLinkNavigationContext } from '../ResourceLinkNavigationContext';
+import { Button } from '@tomic/ui/components/Button';
+import { useLocale } from '../LocaleContext';
+import {
+  ONBOARDING_BOARD_ID,
+  syncOnboardingBoard,
+} from '../../helpers/tasks/onboardingBoard';
 
-const { start, end } = workSchema.properties;
+const { start: startProp, end: endProp } = workSchema.properties;
 
 const TaskTimerContext = createContext<{
-  latest?: string;
+  timer?: ReturnType<typeof useIntervalState>;
   show: (subject: string) => void;
 }>({ show: () => undefined });
 
@@ -53,21 +58,27 @@ export function TaskTimerProvider({ children }: PropsWithChildren) {
   const me = agent?.subject;
   const [found, setFound] = useState<{ me: string; latest?: string }>();
   const table = useRef<string>(undefined);
+  const revision = useRef(0);
   const latest = found && found.me === me ? found.latest : undefined;
 
   useEffect(() => {
     if (!me) return;
 
+    table.current = undefined;
     let cancelled = false;
     let asking = false;
 
     const find = () => {
+      const requested = revision.current;
       asking = true;
 
       findTimeLog(store, me)
         .then(log => {
+          // A fresh start can finish before the collection read triggered
+          // by creating its row. Never overwrite it with an older result.
+          if (cancelled || requested !== revision.current) return;
           table.current = log.table?.subject;
-          if (!cancelled) setFound({ me, latest: log.latest?.subject });
+          setFound({ me, latest: log.latest?.subject });
         })
         .catch(error => {
           if (!cancelled) store.notifyError(error as Error);
@@ -84,7 +95,7 @@ export function TaskTimerProvider({ children }: PropsWithChildren) {
     const unsubscribe = store.on(StoreEvents.ResourceUpdated, resource => {
       if (
         !asking &&
-        typeof resource.get(start) === 'number' &&
+        typeof resource.get(startProp) === 'number' &&
         resource.get(dataBrowser.properties.about) !== undefined &&
         (!table.current ||
           resource.get(core.properties.parent) === table.current)
@@ -98,11 +109,28 @@ export function TaskTimerProvider({ children }: PropsWithChildren) {
     };
   }, [store, me]);
 
+  const timer = useIntervalState(latest);
+  const runningRow = timer && !timer.paused ? timer.row : undefined;
+  const done = timer?.done;
+
+  // One observer for all completion paths, including a Kanban drop while the
+  // sidebar is collapsed. Only close this agent's own open interval.
+  useEffect(() => {
+    if (!me || !done || !runningRow) return;
+
+    void pauseTaskTimer(store, me, runningRow).catch(error =>
+      store.notifyError(error as Error),
+    );
+  }, [store, me, done, runningRow]);
+
   return (
     <TaskTimerContext
       value={{
-        latest,
-        show: subject => me && setFound({ me, latest: subject }),
+        timer,
+        show: subject => {
+          revision.current++;
+          if (me) setFound({ me, latest: subject });
+        },
       }}
     >
       {children}
@@ -112,12 +140,17 @@ export function TaskTimerProvider({ children }: PropsWithChildren) {
 
 /** The current agent's newest work interval; `paused` once it has ended. */
 export function useTaskTimer() {
-  const { latest } = use(TaskTimerContext);
+  return use(TaskTimerContext).timer;
+}
+
+function useIntervalState(latest?: string) {
   const row = useResource(latest ?? unknownSubject);
   const [task] = useString(row, dataBrowser.properties.about);
   const [table] = useString(row, core.properties.parent);
-  const [startedAt] = useNumber(row, start);
-  const [endedAt] = useNumber(row, end);
+  const [startedAt] = useNumber(row, startProp);
+  const [endedAt] = useNumber(row, endProp);
+  const resource = useResource(task ?? unknownSubject);
+  const done = useCompleted(resource);
 
   if (!latest || row.error || !task || !table || startedAt === undefined)
     return undefined;
@@ -129,24 +162,31 @@ export function useTaskTimer() {
     startedAt,
     endedAt,
     paused: endedAt !== undefined,
+    done,
   };
+}
+
+function useCompleted(resource: Resource) {
+  const [completedAt] = useValue(resource, taskSchema.properties.completedAt);
+  const [status] = useValue(resource, taskSchema.properties.status);
+
+  return isResourceDone(completedAt, status);
 }
 
 export function TaskTimerButton({
   me,
   resource,
   title,
-  paused,
-  running,
 }: {
   me: string;
   resource: Resource;
   title: string;
-  paused?: boolean;
-  running?: boolean;
 }) {
   const store = useStore();
-  const timer = useTaskTimer();
+  const latest = useTaskTimer();
+  const timer = latest?.task === resource.subject ? latest : undefined;
+  const running = timer && !timer.paused;
+  const paused = timer?.paused;
   const { show } = use(TaskTimerContext);
   const [pending, setPending] = useState(false);
   const label = running
@@ -159,173 +199,106 @@ export function TaskTimerButton({
     setPending(true);
 
     try {
-      if (running && timer) await pauseTaskTimer(store, me, timer.row);
-      else {
+      if (running) {
+        await pauseTaskTimer(store, me, timer.row);
+        const table = resource.get(core.properties.parent);
+
+        if (
+          typeof table === 'string' &&
+          resource.get(core.properties.localId) ===
+            `${ONBOARDING_BOARD_ID}:timer`
+        ) {
+          await syncOnboardingBoard(
+            store,
+            me,
+            { table, rows: { timer: resource.subject } },
+            [{ id: 'timer', done: true }],
+          );
+        }
+      } else {
         show((await startTaskTimer(store, me, resource, title)).subject);
         if (!paused) await startMappedTask(store, resource);
       }
     } catch (error) {
       store.notifyError(error as Error);
-    } finally {
-      setPending(false);
     }
+
+    setPending(false);
+  }
+
+  const props = {
+    title: label,
+    'aria-label': label,
+    disabled: pending || (!running && (resource.loading || !!resource.error)),
+    onClick: () => void change(),
+  };
+
+  if ((running || paused) && timer) {
+    return (
+      <ClockButton ghost {...props} data-task-timer-active={running}>
+        <Elapsed start={timer.startedAt} end={timer.endedAt} />
+        {running ? <LuPause aria-hidden /> : <LuPlay aria-hidden />}
+      </ClockButton>
+    );
   }
 
   return (
-    <IconButton
-      title={label}
-      aria-label={label}
-      disabled={pending || (!running && (resource.loading || !!resource.error))}
-      size='0.875rem'
-      onClick={() => void change()}
-    >
-      {running ? <LuPause aria-hidden /> : <LuPlay aria-hidden />}
+    <IconButton {...props} size='1rem' color='textLight'>
+      <LuPlay aria-hidden />
     </IconButton>
   );
 }
 
-export function ActiveTaskTimer({
-  me,
-  compact = false,
-  onItemClick,
-}: {
-  me: string;
-  compact?: boolean;
-  onItemClick?: () => void;
-}) {
-  const timer = useTaskTimer();
-  const resource = useResource(timer?.task ?? unknownSubject);
-  const { title, linkTo, onOpen } = useTaskLink(resource);
+// Only tick the visible clock, never the task list or the synced row.
+function Elapsed({ start, end }: { start: number; end?: number }) {
+  const { locale } = useLocale();
   const [now, setNow] = useState(Date.now);
-  const paused = timer?.paused ?? true;
-
   useEffect(() => {
-    if (paused) return;
+    if (end !== undefined) return;
 
-    const id = window.setInterval(() => setNow(Date.now()), 250);
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
 
     return () => window.clearInterval(id);
-  }, [paused]);
-
-  if (!timer) return null;
+  }, [start, end]);
 
   return (
-    <Active
-      data-testid='active-task-timer'
-      data-paused={timer.paused}
-      aria-label='Current task'
-    >
-      <Headline>
-        <span>{timer.paused ? 'Paused' : 'Working on'}</span>
-        <time aria-label='Elapsed task time'>
-          {formatElapsed(Math.max(0, (timer.endedAt ?? now) - timer.startedAt))}
-        </time>
-        <TaskTimerButton
-          me={me}
-          resource={resource}
-          title={title}
-          paused={timer.paused}
-          running={!timer.paused}
-        />
-      </Headline>
-      <ResourceLinkNavigationContext
-        value={() => {
-          onItemClick?.();
-          onOpen?.();
-        }}
-      >
-        {resource.error ? (
-          <span>Task unavailable</span>
-        ) : (
-          <TaskTitle subject={linkTo ?? resource.subject} title={title}>
-            {title}
-          </TaskTitle>
-        )}
-      </ResourceLinkNavigationContext>
-      {!compact && (
-        <>
-          <AtomicLink subject={timer.table}>Open time log</AtomicLink>
-          <TaskTimeWeek
-            key={`${me}:${timer.table}`}
-            me={me}
-            table={timer.table}
-          />
-        </>
-      )}
-    </Active>
+    <time aria-label='Elapsed task time'>
+      {formatElapsed((end ?? now) - start, locale)}
+    </time>
   );
 }
 
-const Active = styled.section`
-  display: grid;
-  gap: 0.125rem;
-  padding: 0.25rem 0.5rem;
-  border-inline-start: 0.1875rem solid ${p => p.theme.colors.main};
-  border-radius: ${p => p.theme.radius};
-  background: ${p => p.theme.colors.bg2};
-
-  &[data-paused='true'] {
-    border-inline-start-color: ${p => p.theme.colors.textLight};
-  }
-`;
-
-const Headline = styled.div`
-  display: flex;
+const ClockButton = styled(Button)`
+  gap: 0.4em;
+  display: inline-flex;
   align-items: center;
-  gap: 0.25rem;
-
-  time {
-    margin-inline-start: auto;
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-  }
-
-  span,
-  time {
-    font-size: 0.8125rem;
-  }
-`;
-
-const TaskTitle = styled(AtomicLink)`
-  min-inline-size: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+  margin-inline-start: auto;
+  height: 2rem;
+  padding: 0 0.5rem;
+  border: none;
+  color: ${p => p.theme.colors.textLight};
+  &[data-task-timer-active='true'] {
+    color: ${p => p.theme.colors.main};
+  }
+  svg {
+    width: 1rem;
+    height: 1rem;
+  }
 `;
 
 /** Host slot for the cards of a task board. */
 export function KanbanTaskTimerControl({ resource }: { resource: Resource }) {
   const [agent] = useCurrentAgent();
   const [title] = useTitle(resource);
-  const timer = useTaskTimer();
-  const current = timer?.task === resource.subject;
-  if (!agent?.subject) return null;
+  const done = useCompleted(resource);
+  if (!agent?.subject || done) return null;
 
   return (
-    <KanbanTimer
-      data-task-timer-active={current && !timer?.paused}
-      onClick={event => event.stopPropagation()}
-      onPointerDown={event => event.stopPropagation()}
-      onKeyDown={event => event.stopPropagation()}
-    >
-      {current && <span>{timer.paused ? 'Paused' : 'Working on'}</span>}
-      <TaskTimerButton
-        me={agent.subject}
-        resource={resource}
-        title={title}
-        paused={current && timer.paused}
-        running={current && !timer.paused}
-      />
-    </KanbanTimer>
+    <TaskTimerButton me={agent.subject} resource={resource} title={title} />
   );
 }
-
-const KanbanTimer = styled.span`
-  display: inline-flex;
-  align-items: center;
-  font-size: 0.75rem;
-
-  &[data-task-timer-active='true'] {
-    color: ${p => p.theme.colors.main};
-  }
-`;

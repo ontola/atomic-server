@@ -1,8 +1,10 @@
 import { before } from './session-fixtures';
 import { test, expect, type Page, type Locator } from './session-fixtures';
+import { collectionCatalogUrl } from '../scripts/view-catalog.mjs';
 import {
   createTableFromDialog,
   expandAdvancedMenu,
+  FRONTEND_URL,
   reloadReconnected,
   smoke,
 } from './test-utils';
@@ -114,17 +116,38 @@ async function createIssueTracker(page: Page, name: string) {
 
 /**
  * Adds a card with `title` to the given column via its inline "Add …"
- * button. The label is the table's row name — `createIssueTracker` always
- * names the table "Bugs", which `NewTableDialog` auto-singularizes to "Bug".
+ * button. The label is the table's singular row name.
  */
-async function addCard(page: Page, col: Locator, title: string) {
-  await col.getByRole('button', { name: 'Add Bug' }).first().click();
-  const input = col.getByPlaceholder('Bug title…');
+async function addCard(
+  page: Page,
+  col: Locator,
+  title: string,
+  rowName = 'Bug',
+) {
+  await col
+    .getByRole('button', { name: `Add ${rowName}` })
+    .first()
+    .click();
+  const input = col.getByPlaceholder(`${rowName} title…`);
   await input.fill(title);
   await input.press('Enter');
   // Close the (rapid-entry) input so it doesn't overlap later interactions.
   await input.press('Escape');
   await expect(cardIn(col, title)).toBeVisible();
+}
+
+async function assignToMe(page: Page, card: Locator) {
+  const subject = (await card.getAttribute('data-kanban-card-subject'))!;
+  await page.evaluate(async id => {
+    const store = window.store;
+    const task = await store.getResource(id);
+    await task.set('https://atomicdata.dev/task/v1/assignees', [
+      store.getAgent()!.subject,
+    ]);
+    await task.save();
+  }, subject);
+
+  return subject;
 }
 
 test.describe('kanban', () => {
@@ -146,6 +169,104 @@ test.describe('kanban', () => {
     // A freshly created board has no uncategorized issues yet — the "No
     // status" column stays hidden until one exists.
     await expect(column(page, 'No status')).not.toBeVisible();
+  });
+
+  test('the column menu shows which event moves tasks into a custom lane', async ({
+    page,
+  }) => {
+    await createTableFromDialog(page, { template: /Reading list/ });
+    const options = column(page, 'Reading').getByRole('button', {
+      name: 'Lane options',
+    });
+    const menu = page.getByRole('menu');
+    const selected = menu.getByRole('img', { name: 'Current' });
+    const timer = menu.getByRole('menuitem', { name: /When the timer starts/ });
+    await options.click();
+    await expect(menu.getByText('Move tasks here')).toBeVisible();
+    await expect(menu.getByRole('textbox')).toHaveCount(0);
+    await expect(selected).toHaveCount(0);
+    await timer.click();
+    await options.click();
+    await expect(timer.getByRole('img', { name: 'Current' })).toBeVisible();
+    await timer.click();
+    await options.click();
+    await expect(timer).toBeVisible();
+    await expect(selected).toHaveCount(0);
+  });
+
+  test('only a mapped Finished lane completes and reopens assignments on drag', async ({
+    page,
+  }) => {
+    await createTableFromDialog(page, {
+      template: /Reading list/,
+      name: 'Tasks',
+    });
+    const todo = column(page, 'Want to read');
+    const doing = column(page, 'Reading');
+    const done = column(page, 'Finished');
+    const title = 'Verify source';
+    await addCard(page, doing, title, 'Task');
+    const subject = await assignToMe(page, cardIn(doing, title));
+    const completedAt = () =>
+      page.evaluate(
+        id =>
+          window.store
+            .getResourceLoading(id)
+            .get('https://atomicdata.dev/task/v1/completed-at'),
+        subject,
+      );
+    const panel = page.getByTestId('tasks-panel');
+    await panel.getByRole('button', { name: 'Expand My tasks' }).click();
+    const assignment = panel.getByRole('checkbox', { name: `Done ${title}` });
+    await expect(assignment).toBeVisible();
+
+    const move = async (from: Locator, to: Locator) => {
+      await dndDrag(
+        page,
+        cardIn(from, title),
+        to.getByTestId('kanban-column-body'),
+      );
+      await waitForCardStatus(page, title, to);
+    };
+
+    // A book shelf's label alone must never change task state.
+    await move(doing, done);
+    expect(await completedAt()).toBeUndefined();
+    await expect(assignment).toBeVisible();
+    await move(done, doing);
+    await reloadReconnected(page);
+    await expect(cardIn(doing, title)).toBeVisible();
+
+    const map = async (lane: Locator, event: string) => {
+      await lane.getByRole('button', { name: 'Lane options' }).click();
+      await page.getByRole('menuitem', { name: event }).click();
+    };
+
+    await map(todo, 'When reopened');
+    await map(doing, 'When the timer starts');
+    await map(done, 'When completed');
+    await cardIn(doing, title)
+      .getByRole('button', { name: 'Start task timer' })
+      .click();
+    const active = panel.getByTestId('active-task-timer');
+    await expect(active).toContainText(title);
+    await expect(
+      active.getByRole('button', { name: 'Pause task timer' }),
+    ).toBeVisible();
+    await move(doing, done);
+    await expect(assignment).toHaveCount(0);
+    await expect(active).toHaveCount(0);
+    await expect.poll(completedAt).toEqual(expect.any(Number));
+    await reloadReconnected(page);
+    await expect(cardIn(done, title)).toBeVisible();
+    expect(await completedAt()).toEqual(expect.any(Number));
+    await move(done, doing);
+    await expect(assignment).toBeVisible();
+    expect(await completedAt()).toBeUndefined();
+    await expect(
+      panel.getByRole('button', { name: 'Resume task timer' }),
+    ).toBeVisible();
+    await expect(cardIn(doing, title)).toBeVisible();
   });
 
   test('dragging a card never shows a "No status" column', async ({ page }) => {
@@ -513,27 +634,34 @@ test.describe('kanban', () => {
 test('starting a task timer moves the card to Doing, pausing leaves it there', async ({
   page,
 }) => {
+  // The general fixture seeds an empty catalog. Exercise the normal app
+  // origin with the pinned catalog so a late iframe cannot replace the board.
+  const views = 'https://ontola.github.io/atomic-plugins/views/';
+  await page.addInitScript(
+    ({ origin, url }) => {
+      if (window === window.top && location.origin === origin)
+        localStorage.setItem('view-catalog-url', url);
+    },
+    { origin: new URL(FRONTEND_URL).origin, url: views + 'catalog.json' },
+  );
+  const requested: string[] = [];
+  await page.route(views + '**', async route => {
+    const file = route.request().url().slice(views.length);
+    requested.push(file);
+    if (file !== 'catalog.json') return route.abort();
+    await route.fulfill({
+      response: await page.request.get(collectionCatalogUrl()),
+    });
+  });
   await before({ page });
   await createIssueTracker(page, 'Bugs');
-  const statusBase = 'https://atomicdata.dev/task/v1/';
 
   const todo = column(page, 'todo');
   const doing = column(page, 'doing');
   const done = column(page, 'done');
   await addCard(page, todo, 'My work');
   await addCard(page, todo, 'Another assignment');
-  const assignedSubject = await cardIn(todo, 'Another assignment').getAttribute(
-    'data-kanban-card-subject',
-  );
-  await page.evaluate(
-    async ({ subject, assignees }) => {
-      const store = window.store;
-      const task = await store.getResource(subject!);
-      await task.set(assignees, [store.getAgent()!.subject]);
-      await task.save();
-    },
-    { subject: assignedSubject, assignees: statusBase + 'assignees' },
-  );
+  await assignToMe(page, cardIn(todo, 'Another assignment'));
 
   const first = cardIn(todo, 'My work');
   await expect(
@@ -544,9 +672,15 @@ test('starting a task timer moves the card to Doing, pausing leaves it there', a
   await expect(
     active.getByRole('button', { name: 'Pause task timer' }),
   ).toBeVisible({ timeout: 45_000 });
+  await expect(active).not.toContainText('Working on');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 
   const panel = page.getByTestId('tasks-panel');
-  await panel.getByRole('button', { name: 'Expand My tasks' }).click();
+  const toggle = panel.getByRole('button', {
+    name: /^(Expand|Collapse) My tasks$/,
+  });
+  if ((await toggle.getAttribute('aria-expanded')) === 'false')
+    await toggle.click();
   await panel
     .getByRole('checkbox', { name: 'Done Another assignment' })
     .click();
@@ -558,4 +692,8 @@ test('starting a task timer moves the card to Doing, pausing leaves it there', a
   await expect(
     cardIn(doing, 'My work').getByRole('button', { name: 'Resume task timer' }),
   ).toBeVisible();
+  await expect(active).not.toContainText('Paused');
+  expect(requested).toContain('catalog.json');
+  expect(requested).not.toContain('kanban.js');
+  await expect(page.getByTestId('collection-view-frame')).toHaveCount(0);
 });

@@ -15,6 +15,8 @@ import {
 } from '../../hooks/useResizable';
 import { useCombineRefs } from '@tomic/ui/hooks/useCombineRefs';
 import { AccountMenu } from './AccountMenu';
+import { NotificationsPanel } from './NotificationsPanel';
+import { useInbox } from '../../hooks/useInbox';
 import { SideBarHomePanels } from './SideBarHomePanels';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { useSidebarSwipe } from '../../hooks/useSidebarSwipe';
@@ -23,13 +25,12 @@ import { AppsPanel } from './AppsPanel';
 import { OntologiesPanel } from './OntologySideBar/OntologiesPanel';
 import { SideBarPanel } from './SideBarPanel';
 import { TasksPanel } from './TasksPanel';
-import { ShortcutGrid } from './SidebarShortcuts';
 import { Panel, usePanelList } from './usePanelList';
 import { SIDEBAR_WIDTH_PROP } from './SidebarCSSVars';
 import { useRef, type JSX } from 'react';
 import { CalculatedPageHeight } from '@tomic/ui/globalCssVars';
 import { AIChatsPanel } from './AIPanel';
-import { GettingStartedPanel } from './GettingStartedPanel';
+import { OnboardingTasks } from './GettingStartedPanel';
 import { ChromeTheme } from '../../styling';
 import { PanelBackdrop, PanelLayout, panelTransition } from '../PanelLayout';
 import { useRightPanel } from '../RightPanel/RightPanelContext';
@@ -40,13 +41,8 @@ const SideBarDriveMemo = React.memo(SideBarDrive);
 export function SideBar(): JSX.Element {
   const targetRef = useRef<HTMLDivElement>(null);
 
-  const {
-    drive,
-    sideBarDockable,
-    sideBarLocked,
-    setSideBarLocked,
-    showSidebarIcons,
-  } = useSettings();
+  const { drive, agent, sideBarDockable, sideBarLocked, setSideBarLocked } =
+    useSettings();
   const [isRearanging, setIsRearanging] = React.useState(false);
   const {
     handleDragStart,
@@ -82,7 +78,7 @@ export function SideBar(): JSX.Element {
     onClose: () => setSideBarLocked(false),
   });
 
-  const { enabledPanels } = usePanelList();
+  const Panels = agent ? SignedInPanels : PanelStack;
 
   const mountRefs = useCombineRefs([ref, targetRef]);
 
@@ -144,40 +140,12 @@ export function SideBar(): JSX.Element {
                 scroll position survive the drag. */}
             <SidebarDropZones draggingResource={draggingResource} />
             <MenuWrapper $hidden={!!draggingResource}>
-              {/* Siblings need distinct keys: with the same key, a drive
-                  switch left the old Getting started panel mounted too. */}
-              <Column gap='0.125rem' align='stretch'>
-                <GettingStartedPanel key={`getting-started:${drive}`} />
-                <ShortcutGrid
-                  data-testid='sidebar-shortcuts'
-                  $icons={showSidebarIcons}
-                >
-                  {enabledPanels.has(Panel.Tasks) && (
-                    <TasksPanel
-                      key={`tasks:${drive}`}
-                      onItemClick={closeSideBar}
-                    />
-                  )}
-                  <SideBarHomePanels onItemClick={closeSideBar} />
-                  {enabledPanels.has(Panel.AIChats) && (
-                    <AIChatsPanel key={`ai-chats:${drive}`} />
-                  )}
-                  {enabledPanels.has(Panel.Ontologies) && (
-                    <SideBarPanel
-                      panel={Panel.Ontologies}
-                      heightStorageKey='ontologiesPanelHeight'
-                      initialHeight={160}
-                      key={`ontologies:${drive}`}
-                    >
-                      <OntologiesPanel />
-                    </SideBarPanel>
-                  )}
-                  {enabledPanels.has(Panel.Apps) && (
-                    <AppsPanel onItemClick={closeSideBar} key={drive} />
-                  )}
-                </ShortcutGrid>
-                <AccountMenu onItemClick={closeSideBar} />
-              </Column>
+              <OnboardingTasks key={drive} />
+              <Panels
+                key={agent?.subject}
+                drive={drive}
+                onItemClick={closeSideBar}
+              />
             </MenuWrapper>
             {createPortal(
               <DragOverlay dropAnimation={animateDrop}>
@@ -203,6 +171,57 @@ export function SideBar(): JSX.Element {
         aria-hidden
       />
     </SideBarContainer>
+  );
+}
+
+type PanelStackProps = { drive: string; onItemClick: () => void };
+
+/** The panel and the account menu share one subscription to the private inbox. */
+function SignedInPanels(props: PanelStackProps) {
+  const inbox = useInbox();
+
+  return <PanelStack {...props} inbox={inbox} />;
+}
+
+function PanelStack({
+  drive,
+  onItemClick,
+  inbox,
+}: PanelStackProps & { inbox?: ReturnType<typeof useInbox> }) {
+  const { enabledPanels } = usePanelList();
+  const showNotifications = enabledPanels.has(Panel.Notifications);
+
+  return (
+    <Column gap='0.125rem' align='stretch'>
+      {inbox && showNotifications && (
+        <NotificationsPanel inbox={inbox} onItemClick={onItemClick} />
+      )}
+      {enabledPanels.has(Panel.Tasks) && (
+        <TasksPanel key={`tasks:${drive}`} onItemClick={onItemClick} />
+      )}
+      <SideBarHomePanels onItemClick={onItemClick} />
+      {enabledPanels.has(Panel.AIChats) && (
+        <AIChatsPanel key={`ai-chats:${drive}`} />
+      )}
+      {enabledPanels.has(Panel.Ontologies) && (
+        <SideBarPanel
+          panel={Panel.Ontologies}
+          heightStorageKey='ontologiesPanelHeight'
+          initialHeight={160}
+          key={`ontologies:${drive}`}
+        >
+          <OntologiesPanel />
+        </SideBarPanel>
+      )}
+      {enabledPanels.has(Panel.Apps) && (
+        <AppsPanel onItemClick={onItemClick} key={drive} />
+      )}
+      <AccountMenu
+        onItemClick={onItemClick}
+        unread={inbox?.unread ?? 0}
+        showUnread={!showNotifications}
+      />
+    </Column>
   );
 }
 

@@ -11,6 +11,7 @@ import {
 } from 'react';
 import { styled } from 'styled-components';
 import { SIDEBAR_BAR_HEIGHT, SIDEBAR_BAR_HEIGHT_TOUCH } from './SidebarCSSVars';
+import { UiHint } from '../UiHint';
 import {
   FaBell,
   FaCirclePlus,
@@ -39,7 +40,6 @@ import { getOrCreateTrashFolder } from '../../helpers/standardLocations';
 import { paths } from '../../routes/paths';
 import { shortcuts } from '../../actions/shortcuts';
 import { useNavigateWithTransition } from '../../hooks/useNavigateWithTransition';
-import { useInbox } from '../../hooks/useInbox';
 import { useHasManagedAccount } from '../../hooks/useHasManagedAccount';
 import { useIsLinkedToAccount } from '../../hooks/useIsLinkedToAccount';
 import { fallbackAccountName } from './accountRowName';
@@ -73,6 +73,8 @@ type BeforeInstallPromptEvent = {
 };
 
 export interface AccountMenuProps {
+  unread: number;
+  showUnread: boolean;
   /** Called after an item navigates somewhere. Used for closing the sidebar. */
   onItemClick: () => void;
 }
@@ -93,27 +95,11 @@ const AccountTriggerContext = createContext<AccountTriggerContextValue>({
  * everything app-wide (profile, notifications, integrations, sync, feedback,
  * about), and a Settings button beside it.
  */
-export function AccountMenu(props: AccountMenuProps): JSX.Element {
-  const [agent] = useCurrentAgent();
-
-  return agent ? (
-    <SignedInAccountMenu {...props} />
-  ) : (
-    <AccountMenuRow {...props} unread={0} />
-  );
-}
-
-/** Notifications only exist for a signed-in user, so only then read the inbox. */
-function SignedInAccountMenu(props: AccountMenuProps): JSX.Element {
-  const { unread } = useInbox();
-
-  return <AccountMenuRow {...props} unread={unread} />;
-}
-
-function AccountMenuRow({
+export function AccountMenu({
   onItemClick,
   unread,
-}: AccountMenuProps & { unread: number }): JSX.Element {
+  showUnread,
+}: AccountMenuProps): JSX.Element {
   const [agent] = useCurrentAgent();
   const navigate = useNavigateWithTransition();
   const syncStatus = useSyncStatus();
@@ -198,9 +184,9 @@ function AccountMenuRow({
             helper: unreadLabel ?? 'Messages, comments and replies for you',
             onClick: goTo(paths.notifications),
             suffix: unread > 0 && (
-              <Count aria-label={unreadLabel}>
+              <NotificationCount aria-label={unreadLabel}>
                 {unread > 99 ? '99+' : unread}
-              </Count>
+              </NotificationCount>
             ),
           },
         ]
@@ -251,40 +237,27 @@ function AccountMenuRow({
   ];
 
   return (
-    <AccountTriggerContext value={{ triggerRef, unread }}>
+    <AccountTriggerContext
+      value={{ triggerRef, unread: showUnread ? unread : 0 }}
+    >
       <Row data-testid='account-menu'>
         <DropdownMenu
           Trigger={AccountTrigger}
           items={items}
           searchable={false}
         />
-        {/* Checked often enough for their own button. All muted like the
-         * menu's items, and a little tighter so the name keeps its room. */}
-        {agent && (
-          <BellWrap>
-            <IconButton
-              color='textLight'
-              style={compactIcon}
-              title={unreadLabel ?? 'Notifications'}
-              aria-label={unreadLabel ?? 'Notifications'}
-              data-testid='sidebar-notifications-button'
-              onClick={goTo(paths.notifications)}
-            >
-              <FaBell />
-            </IconButton>
-            {unread > 0 && <BellDot aria-hidden />}
-          </BellWrap>
-        )}
-        <IconButton
-          color='textLight'
-          style={compactIcon}
-          title={`Sync: ${getSyncLabel(syncStatus)}`}
-          aria-label='Sync'
-          data-testid='sidebar-sync-button'
-          onClick={goToSync}
-        >
-          {getSyncIcon(syncStatus)}
-        </IconButton>
+        <UiHint target='save-row'>
+          <IconButton
+            color='textLight'
+            style={compactIcon}
+            title={`Sync: ${getSyncLabel(syncStatus)}`}
+            aria-label='Sync'
+            data-testid='sidebar-sync-button'
+            onClick={goToSync}
+          >
+            {getSyncIcon(syncStatus)}
+          </IconButton>
+        </UiHint>
         <IconButton
           color='textLight'
           style={compactIcon}
@@ -403,7 +376,7 @@ function useInstallPrompt(): [install: () => void, available: boolean] {
   return [install, available];
 }
 
-/** Three icon buttons share the row with the name: less padding than an
+/** Two icon buttons share the row with the name: less padding than an
  * IconButton's default keeps the name from truncating to its first letter. */
 const compactIcon = { '--button-padding': '0.3em' } as CSSProperties;
 
@@ -417,22 +390,6 @@ const Row = styled.div`
   min-width: 0;
 `;
 
-const BellWrap = styled.span`
-  position: relative;
-  display: inline-flex;
-`;
-
-const BellDot = styled.span`
-  position: absolute;
-  top: 0.35rem;
-  right: 0.35rem;
-  width: 0.5rem;
-  height: 0.5rem;
-  border-radius: 50%;
-  background: ${p => p.theme.colors.main};
-  pointer-events: none;
-`;
-
 const TriggerButton = styled(SideBarMenuRow)`
   flex: 1;
   border: 0;
@@ -442,7 +399,7 @@ const TriggerButton = styled(SideBarMenuRow)`
   padding-inline-end: 0.25rem;
   min-height: ${SIDEBAR_BAR_HEIGHT};
 
-  /* Narrow windows: the three icon buttons leave little room, so drop the
+  /* Narrow windows: the icon buttons leave little room, so drop the
    * chevron to keep the name from truncating to "Gu…". */
   @media (max-width: 900px) {
     & > svg:last-child {
@@ -472,7 +429,7 @@ const UnreadDot = styled.span`
   background: ${p => p.theme.colors.main};
 `;
 
-const Count = styled.span`
+export const NotificationCount = styled.span`
   flex-shrink: 0;
   min-width: 1.2rem;
   padding: 0 0.35rem;

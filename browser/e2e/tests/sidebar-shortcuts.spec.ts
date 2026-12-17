@@ -2,12 +2,12 @@ import { core, dataBrowser, taskSchema, urls } from '@tomic/lib';
 import { test, expect } from './fixtures';
 import { before, reloadReconnected } from './test-utils';
 
-test('sidebar shortcuts wrap above the account and stay put as panels open', async ({
+test('narrow sidebar stacks panels and keeps disclosure separate from opening a page', async ({
   page,
 }) => {
   // The shared fixture normally opens these panels before the first render.
   await page.addInitScript(() => {
-    if (!['http:', 'https:'].includes(location.protocol)) return;
+    if (!['http:', 'https:'].includes(window.location.protocol)) return;
     localStorage.setItem('favoritesPanelHeight.open', 'false');
     localStorage.setItem('sharedWithMePanelHeight.open', 'false');
   });
@@ -34,17 +34,22 @@ test('sidebar shortcuts wrap above the account and stay put as panels open', asy
     },
   );
   const sidebar = page.getByTestId('sidebar');
-  const grid = sidebar.getByTestId('sidebar-shortcuts');
-  const tasks = grid
-    .getByTestId('tasks-panel')
-    .locator('button[aria-controls]');
-  const apps = grid.getByRole('button', { name: 'Expand Apps' });
-  const favorites = grid.getByRole('button', { name: 'Expand Favorites' });
-  const shared = grid.getByRole('button', { name: 'Expand Shared with me' });
+  const group = sidebar.getByRole('group', { name: 'My tasks' });
+  const title = (name: string) =>
+    sidebar
+      .getByRole('group', { name, exact: true })
+      .getByRole('button', { name, exact: true });
+  const tasks = title('My tasks');
+  const caret = group.getByRole('button', {
+    name: /^(Expand|Collapse) My tasks$/,
+  });
+  const apps = sidebar.getByRole('button', { name: 'Expand Apps' });
+  const favorites = sidebar.getByRole('button', { name: 'Expand Favorites' });
+  const shared = sidebar.getByRole('button', { name: 'Expand Shared with me' });
   await expect(favorites).toBeVisible();
   await expect(shared).toBeVisible();
   await expect(tasks.locator('svg')).toBeVisible();
-  await expect(tasks).toHaveText('Tasks');
+  await expect(caret.locator('svg')).toBeVisible();
 
   const edge = (await sidebar.boundingBox())!.width - 2;
   await page.mouse.move(edge, 180);
@@ -52,36 +57,74 @@ test('sidebar shortcuts wrap above the account and stay put as panels open', asy
   await page.mouse.move(200, 180);
   await page.mouse.up();
   await expect(sidebar).toHaveCSS('width', '200px');
-  const first = (await tasks.boundingBox())!;
-  const last = (await apps.boundingBox())!;
-  expect(last.y).toBeGreaterThan(first.y);
-  expect(last.x + last.width).toBeLessThanOrEqual(200);
-  expect(last.y + last.height).toBeLessThanOrEqual(
-    (await sidebar.getByTestId('account-menu').boundingBox())!.y,
+  const account = sidebar.getByTestId('account-menu');
+  const accountTop = (await account.boundingBox())!.y;
+  const rows = await Promise.all(
+    ['My tasks', 'Favorites', 'Shared with me', 'Apps'].map(name =>
+      title(name).boundingBox(),
+    ),
   );
+  let bottom = 0;
 
+  for (const row of rows) {
+    expect(row!.y).toBeGreaterThanOrEqual(bottom);
+    expect(row!.x + row!.width).toBeLessThanOrEqual(200);
+    bottom = row!.y + row!.height;
+  }
+
+  expect(bottom).toBeLessThanOrEqual(accountTop);
+
+  const location = page.url();
   await favorites.press('Enter');
   await shared.click();
-  await expect(grid.getByTestId('favorite-item')).toBeVisible();
-  await expect(grid.getByTestId('shared-with-me-item')).toBeVisible();
+  await expect(sidebar.getByTestId('favorite-item')).toBeVisible();
+  await expect(sidebar.getByTestId('shared-with-me-item')).toBeVisible();
   await expect(
-    grid.getByRole('button', { name: 'Collapse Favorites' }),
+    sidebar.getByRole('button', { name: 'Collapse Favorites' }),
   ).toHaveAttribute('aria-expanded', 'true');
-  expect(await tasks.boundingBox()).toEqual(first);
-  expect(await apps.boundingBox()).toEqual(last);
-  await tasks.click();
-  const group = sidebar.getByRole('group', { name: 'My tasks' });
-  await expect(group).toBeVisible();
-  await expect(
-    group.getByRole('button', { name: 'My tasks' }).locator('svg').first(),
-  ).toBeVisible();
+  await caret.click();
+  await expect(caret).toHaveAttribute('aria-expanded', 'true');
   await expect(group.getByRole('status')).toContainText('No open tasks');
-  await expect(grid.getByTestId('favorite-item')).toBeVisible();
-  await group.getByTestId('tasks-open-page').click();
-  await expect(
-    page.getByRole('main').getByRole('heading', { name: 'My tasks' }),
-  ).toBeVisible();
+  await expect(sidebar.getByTestId('favorite-item')).toBeVisible();
+  await expect(sidebar.getByTestId('shared-with-me-item')).toBeVisible();
+  await expect(group.getByTestId('tasks-open-page')).toBeInViewport();
+  expect((await account.boundingBox())!.y).toBeCloseTo(accountTop, 0);
+  expect(page.url()).toBe(location);
+  const main = page.getByRole('main');
+  await tasks.press('Enter');
+  await expect(page).toHaveURL(/\/app\/my-tasks/);
+  await expect(main.getByRole('heading', { name: 'My tasks' })).toBeVisible();
   await expect(tasks).toHaveAttribute('aria-current', 'page');
+  await expect(caret).toHaveAttribute('aria-expanded', 'true');
+
+  await title('Favorites').click();
+  await expect(page).toHaveURL(/\/app\/favorites/);
+  await expect(main.getByText('Projects', { exact: true })).toBeVisible();
+  await title('Shared with me').click();
+  await expect(page).toHaveURL(/\/app\/shared-with-me/);
+  await expect(main.getByText('Projects', { exact: true })).toBeVisible();
+  await title('Apps').click();
+  await expect(page).toHaveURL(/\/app\/apps/);
+  await expect(apps).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('right-clicking a panel title configures panels without following the title', async ({
+  page,
+}) => {
+  await before({ page });
+  const sidebar = page.getByTestId('sidebar');
+  const location = page.url();
+  await sidebar.getByTestId('tasks-open-page').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Ontologies' }).click();
+  await page.keyboard.press('Escape');
+  expect(page.url()).toBe(location);
+  await expect(
+    sidebar.getByRole('button', { name: 'Expand My tasks' }),
+  ).toBeVisible();
+  await sidebar
+    .getByRole('button', { name: 'Ontologies', exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/app\/ontologies/);
 });
 
 test('a checkbox completes a real assignment and the full My tasks page reflects the change', async ({
@@ -184,46 +227,73 @@ test('task timer follows the current task between the compact panel and the full
 
   const panel = page.getByTestId('tasks-panel');
   await panel.getByRole('button', { name: 'Expand My tasks' }).click();
-  await expect(
-    panel.getByRole('checkbox', { name: /Done Timer task/ }),
-  ).toHaveCount(3);
-  const first = panel.getByRole('link', { name: /Timer task/ }).first();
-  const taskTitle = await first.innerText();
+  const checks = panel.getByRole('checkbox', { name: /Done Timer task/ });
+  const links = panel.getByRole('link', { name: /Timer task/ });
+  await expect(checks).toHaveCount(3);
+  const taskTitle = await links.first().innerText();
   await panel.getByRole('button', { name: 'Start task timer' }).first().click();
 
   const active = panel.getByTestId('active-task-timer');
   await expect(active).toContainText(taskTitle, { timeout: 45_000 });
-  await expect(active).toContainText('Working on');
+  await expect(active).toHaveAttribute('data-paused', 'false');
   await expect(
-    panel.getByRole('checkbox', { name: /Done Timer task/ }),
-  ).toHaveCount(3);
+    active.getByRole('button', { name: 'Pause task timer' }),
+  ).toBeVisible();
+  await expect(active.locator('time')).toHaveText(/^\d+\s?s$/);
+  await expect(checks).toHaveCount(4);
+  await expect(
+    active.getByRole('checkbox', { name: `Done ${taskTitle}` }),
+  ).toBeVisible();
+  // The timer is the first row, aligned with the three other assignments.
+  const positions = await checks.evaluateAll(inputs =>
+    inputs.map(input => input.getBoundingClientRect().left),
+  );
+  expect(new Set(positions).size).toBe(1);
+  const otherTitle = await links.nth(1).innerText();
+  const other = panel.getByRole('checkbox', { name: `Done ${otherTitle}` });
+  await other.click();
+  await expect(other).toHaveCount(0);
+  await expect(active).toContainText(taskTitle);
+  await expect(active).toHaveAttribute('data-paused', 'false');
   await panel.getByTestId('tasks-open-page').click();
 
   const main = page.getByRole('main');
   const current = main.getByTestId('active-task-timer');
   await expect(current).toContainText(taskTitle);
   await current.getByRole('button', { name: 'Pause task timer' }).click();
-  await expect(active).toContainText('Paused');
-  await reloadReconnected(page);
-  await expect(current).toContainText('Paused');
-  await current.getByRole('button', { name: 'Resume task timer' }).click();
-  await expect(active).toContainText('Working on');
-  await panel.getByRole('button', { name: 'Start task timer' }).first().click();
-  await expect(current.getByRole('link', { name: taskTitle })).toHaveCount(0);
-  await expect(current).toContainText('Working on');
+  await expect(active).toHaveAttribute('data-paused', 'true');
   await expect(
-    panel.getByRole('checkbox', { name: /Done Timer task/ }),
-  ).toHaveCount(3);
-  await current.getByText('This week', { exact: true }).click();
-  await current.getByRole('button', { name: 'Load week' }).click();
-  await current.getByRole('combobox').selectOption('task');
-  const weekly = current.getByRole('table', {
+    active.getByRole('button', { name: 'Resume task timer' }),
+  ).toBeVisible();
+  await reloadReconnected(page);
+  await expect(current).toHaveAttribute('data-paused', 'true');
+  await current.getByRole('button', { name: 'Resume task timer' }).click();
+  await expect(active).toHaveAttribute('data-paused', 'false');
+  const nextTask = await links.nth(1).innerText();
+  await panel.getByRole('button', { name: 'Start task timer' }).first().click();
+  await expect(current.getByRole('link', { name: nextTask })).toBeVisible();
+  await expect(current).toHaveAttribute('data-paused', 'false');
+  await expect(checks).toHaveCount(4);
+  await main.getByRole('button', { name: 'This week', exact: true }).click();
+  const weekly = main.getByRole('region', {
     name: 'My completed intervals this week',
   });
-  await expect(
-    weekly.getByRole('rowheader', { name: taskTitle }),
-  ).toBeVisible();
-  await expect(
-    weekly.getByRole('columnheader', { name: 'Non-billable' }),
-  ).toBeVisible();
+  const groupBy = weekly.getByRole('combobox', { name: 'Group by' });
+  await expect(groupBy).toHaveValue('project');
+  await groupBy.selectOption('task');
+  const row = weekly.getByRole('listitem').filter({ hasText: taskTitle });
+  await expect(row.getByRole('link', { name: taskTitle })).toBeVisible();
+  await expect(weekly.getByText('Total', { exact: true })).toBeVisible();
+  await expect(row).toContainText(/\d+[smh]/);
+  await expect(weekly).not.toContainText(/billable/i);
+
+  await active.getByRole('checkbox', { name: `Done ${nextTask}` }).click();
+  await expect(active).toHaveCount(0);
+  await expect(current).toHaveCount(0);
+  await expect(panel.getByRole('link', { name: nextTask })).toHaveCount(0);
+  await expect(weekly.getByRole('link', { name: nextTask })).toBeVisible();
+  await reloadReconnected(page);
+  await expect(checks).toHaveCount(3);
+  await expect(active).toHaveCount(0);
+  await expect(panel.getByRole('link', { name: nextTask })).toHaveCount(0);
 });

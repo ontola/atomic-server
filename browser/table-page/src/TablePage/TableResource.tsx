@@ -3,11 +3,13 @@ import {
   Collection,
   core,
   dataBrowser,
+  taskSchema,
   unknownSubject,
   type AggregateFunction,
   type Aggregation,
   useCanWrite,
   useStore,
+  useValue,
   type DataBrowser,
   type ExpressionFilter,
   type Property,
@@ -164,6 +166,7 @@ export const TableResource: React.FC<TableResourceProps> = ({
     navigateWithTransition,
     links,
     viewCatalogUrl: hostCatalogUrl,
+    preferNativeTaskViews,
   } = useResourceUIHost();
   const viewCatalogUrl = catalogOverride ?? hostCatalogUrl;
   const store = useStore();
@@ -251,8 +254,19 @@ export const TableResource: React.FC<TableResourceProps> = ({
     };
   }, [viewCatalogUrl]);
 
+  // The sandboxed board cannot access the private timer or edit the table's
+  // workflow. Even a board without roles needs its column menu to set them.
+  // Explicit catalogs and app views still choose their own renderers.
+  const [workflowProperty] = useValue(
+    resource,
+    taskSchema.properties.statusProperty,
+  );
+  const nativeTaskView =
+    preferNativeTaskViews &&
+    catalogOverride === undefined &&
+    (viewKind === 'kanban' || (viewKind === 'issues' && !!workflowProperty));
   const manifest =
-    viewCatalogUrl && catalog?.url === viewCatalogUrl
+    !nativeTaskView && viewCatalogUrl && catalog?.url === viewCatalogUrl
       ? catalog.entries.find(entry => entry.id === viewKind)
       : undefined;
   const rendererVersion = viewRenderer?.version;

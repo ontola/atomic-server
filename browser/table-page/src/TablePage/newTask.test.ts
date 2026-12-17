@@ -5,10 +5,24 @@ vi.mock('@tomic/resource-ui/components/Tag/tagColours', () => ({
   tagColours: ['blue', 'red', 'green'],
 }));
 
-const { pickTaskTable } = await import('./newTask.js');
+const { pickTaskTable, ONBOARDING_BOARD_ID } = await import('./newTask.js');
 const { status, assignees, assignee } = taskSchema.properties;
 
 describe('pickTaskTable', () => {
+  it('keeps new work out of the practice Kanban, including during setup', () => {
+    const practice = {
+      table: 'tips',
+      rowClass: 'c',
+      properties: [status, assignees],
+    };
+    expect(
+      pickTaskTable([
+        { ...practice, localId: ONBOARDING_BOARD_ID },
+        { ...practice, localId: `installation:${ONBOARDING_BOARD_ID}:setup` },
+      ]),
+    ).toBeUndefined();
+  });
+
   it('prefers a task table that has Assignees', () => {
     expect(
       pickTaskTable([

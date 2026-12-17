@@ -11,7 +11,7 @@ import {
   FaMagnifyingGlass,
 } from 'react-icons/fa6';
 import { calendarDateToLocalDate } from '@tomic/ui/helpers/dates/calendarDate';
-import { LuUserRoundPen } from 'react-icons/lu';
+import { LuClock3 } from 'react-icons/lu';
 import { AtomicLink } from '@tomic/resource-ui/components/AtomicLink';
 import { styled } from 'styled-components';
 import {
@@ -40,17 +40,16 @@ import {
 } from '../../helpers/tasks/myTasks';
 import { setDone } from '../../helpers/tasks/done';
 import { driveDisplayName } from '../../helpers/driveDisplayName';
-import { setDueDate } from '../../helpers/tasks/commentTask';
+
 import { useAssignedTasks } from './useAssignedTasks';
 import { useTaskLink } from './useTaskLink';
-import { ResourceLinkNavigationContext } from '../ResourceLinkNavigationContext';
+
 import { DueDateChip } from '../DueDateChip';
-import { TaskAction, TaskSchedule } from './TaskSchedule';
-import { TaskWorkActions } from './TaskWork';
-import { ActiveTaskTimer, TaskTimerButton } from './TaskTimerControl';
+import { TaskActions } from './TaskActions';
+import { StartOnboardingButton } from '../SideBar/GettingStartedPanel';
+import { TaskTimeWeek } from './TaskTimeWeek';
+import { useTaskTimer } from './TaskTimerControl';
 import { useToday } from '../../hooks/useToday';
-import { openReassignDialog } from '../Assign/assignDialogState';
-import { GettingStartedPanel } from '../SideBar/GettingStartedPanel';
 
 function groupTitle(group: DueGroup | 'done'): string {
   switch (group) {
@@ -84,7 +83,6 @@ const model = selectStatusModel(taskSchema.properties.status, [
 export interface TaskFilters {
   scope?: 'all';
   status?: 'done' | 'all';
-  gettingStarted?: true;
 }
 
 interface MyTasksListProps {
@@ -96,23 +94,16 @@ interface MyTasksListProps {
 /** Any resource can be assigned, from a table row to a comment. */
 export function MyTasksList({
   me,
-  filters: { gettingStarted, ...filters },
+  filters,
   onChange,
 }: MyTasksListProps): React.JSX.Element {
   const store = useStore();
   const { drive } = useSettings();
   const all = filters.scope === 'all';
   const today = useToday();
+  const timer = useTaskTimer();
+  const [week, setWeek] = useState(false);
   const [query, setQuery] = useState('');
-  // The sidebar shortcut can target this route while a search is active.
-  // Reset just that search, leaving any unsent quick-task draft intact.
-  const [wasRevealed, setWasRevealed] = useState(gettingStarted);
-
-  if (wasRevealed !== gettingStarted) {
-    setWasRevealed(gettingStarted);
-    if (gettingStarted) setQuery('');
-  }
-
   const [searchStatus, setSearchStatus] =
     useState<TaskFilters['status']>('all');
   const searching = !!query.trim();
@@ -126,6 +117,7 @@ export function MyTasksList({
   );
 
   const changeStatus = (next: TaskFilters['status']) => {
+    setWeek(false);
     if (searching) setSearchStatus(next);
     else onChange({ ...filters, status: next });
   };
@@ -137,11 +129,23 @@ export function MyTasksList({
       : tasks;
   const { open, done } = groupTasks(visible, calendarDateToLocalDate(today)!);
   const openCount = tasks.length - done.length;
+  const counting = pending && !tasks.length;
+  const pinned =
+    timer &&
+    (!timer.done || completing.has(timer.task)) &&
+    (week || (!searching && !showDone))
+      ? timer.task
+      : undefined;
   const groups = [
     ...(!showDone ? open : []),
     ...(showDone || showAll ? [{ group: 'done' as const, tasks: done }] : []),
-  ].filter(g => g.tasks.length);
-  const empty = groups.length === 0;
+  ]
+    .map(group => ({
+      ...group,
+      tasks: group.tasks.filter(task => task.subject !== pinned),
+    }))
+    .filter(group => group.tasks.length);
+  const empty = !pinned && groups.length === 0;
 
   const toggle = async (subject: string, toClosed: boolean) => {
     const task = toClosed
@@ -179,151 +183,190 @@ export function MyTasksList({
     <Column>
       <Header>
         <h1>My tasks</h1>
-        <Scope role='group' aria-label='Drives'>
-          <ScopeButton
-            aria-pressed={!all}
-            onClick={() => onChange({ ...filters, scope: undefined })}
-          >
-            This drive
-          </ScopeButton>
-          <ScopeButton
-            aria-pressed={all}
-            onClick={() => onChange({ ...filters, scope: 'all' })}
-          >
-            All drives
-          </ScopeButton>
-        </Scope>
+        {!week && (
+          <Scope role='group' aria-label='Drives'>
+            <ScopeButton
+              aria-pressed={!all}
+              onClick={() => onChange({ ...filters, scope: undefined })}
+            >
+              This drive
+            </ScopeButton>
+            <ScopeButton
+              aria-pressed={all}
+              onClick={() => onChange({ ...filters, scope: 'all' })}
+            >
+              All drives
+            </ScopeButton>
+          </Scope>
+        )}
       </Header>
-      <QuickTask
-        key={drive}
-        drive={drive}
-        all={all}
-        onAdded={() => {
-          setQuery('');
-          if (filters.status === 'done')
-            onChange({ ...filters, status: undefined });
-        }}
-      />
-      <ActiveTaskTimer me={me} />
+      <div hidden={week}>
+        <QuickTask
+          key={drive}
+          drive={drive}
+          all={all}
+          onAdded={() => {
+            setQuery('');
+            if (filters.status === 'done')
+              onChange({ ...filters, status: undefined });
+          }}
+        />
+      </div>
       <Toolbar>
         <Status role='group' aria-label='Task status'>
           <StatusButton
-            aria-pressed={!status}
+            aria-pressed={!week && !status}
             onClick={() => changeStatus(undefined)}
           >
-            <FaRegCircle aria-hidden /> Open <Badge>{openCount}</Badge>
+            <FaRegCircle aria-hidden /> Open{' '}
+            <Badge>{counting ? '…' : openCount}</Badge>
           </StatusButton>
           <StatusButton
-            aria-pressed={showDone}
+            aria-pressed={!week && showDone}
             onClick={() => changeStatus('done')}
           >
-            <FaRegCircleCheck aria-hidden /> Done <Badge>{done.length}</Badge>
+            <FaRegCircleCheck aria-hidden /> Done{' '}
+            <Badge>{counting ? '…' : done.length}</Badge>
           </StatusButton>
           <StatusButton
-            aria-pressed={showAll}
+            aria-pressed={!week && showAll}
             onClick={() => changeStatus('all')}
           >
-            <FaListCheck aria-hidden /> All <Badge>{tasks.length}</Badge>
+            <FaListCheck aria-hidden /> All{' '}
+            <Badge>{counting ? '…' : tasks.length}</Badge>
+          </StatusButton>
+          <StatusButton aria-pressed={week} onClick={() => setWeek(true)}>
+            <LuClock3 aria-hidden /> This week
           </StatusButton>
         </Status>
-        <Search>
-          <FaMagnifyingGlass aria-hidden />
-          <InputStyled
-            type='search'
-            aria-label='Search tasks'
-            placeholder='Search tasks'
-            value={query}
-            onChange={event => {
-              if (gettingStarted) onChange(filters);
-              if (!searching) setSearchStatus('all');
-              setQuery(event.target.value);
-            }}
-            onKeyDown={event => {
-              if (event.key === 'Escape' && query) {
-                event.preventDefault();
-                event.stopPropagation();
-                setQuery('');
-              }
-            }}
-          />
-        </Search>
+        {!week && (
+          <Search>
+            <FaMagnifyingGlass aria-hidden />
+            <InputStyled
+              type='search'
+              aria-label='Search tasks'
+              placeholder='Search tasks'
+              value={query}
+              onChange={event => {
+                if (!searching) setSearchStatus('all');
+                setQuery(event.target.value);
+              }}
+              onKeyDown={event => {
+                if (event.key === 'Escape' && query) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setQuery('');
+                }
+              }}
+            />
+          </Search>
+        )}
       </Toolbar>
-      {!all && !searching && !showDone && (
-        <GettingStartedPanel
-          key={`getting-started:${drive}`}
-          placement='tasks'
-          reveal={gettingStarted}
-          onCollapse={() => onChange(filters)}
+      {pinned && (
+        <List
+          data-testid='active-task-timer'
+          data-paused={timer?.paused}
+          aria-label='Current task'
+        >
+          <MyTaskRow
+            key={pinned}
+            me={me}
+            subject={pinned}
+            done={false}
+            completing={completing.has(pinned)}
+            today={today}
+            showDrive={all}
+            onToggleClosed={toggle}
+          />
+        </List>
+      )}
+      {week ? (
+        <TaskTimeWeek
+          key={me}
+          me={me}
+          today={today}
+          latest={timer?.endedAt}
+          table={timer?.table}
         />
-      )}
-      {pending && empty && <Skeleton />}
-      {failed && (
-        <Notice role='status'>
-          {all
-            ? 'Some drives couldn’t be loaded.'
-            : 'Couldn’t load tasks for this drive.'}
-        </Notice>
-      )}
-      {!pending && !failed && empty && (
-        <Empty role='status'>
-          <EmptyIcon>
-            {showDone || done.length > 0 ? (
-              <FaRegCircleCheck aria-hidden />
-            ) : (
-              <FaListCheck aria-hidden />
-            )}
-          </EmptyIcon>
-          <h2>
-            {searching
-              ? 'No matching tasks'
-              : showDone
-                ? 'No completed tasks'
-                : showAll
-                  ? 'No tasks assigned to you'
-                  : 'No open tasks assigned to you'}
-          </h2>
-          {searching ? (
-            <Button subtle onClick={() => setQuery('')}>
-              Clear search
-            </Button>
-          ) : showDone ? (
-            <p>Tasks appear here when you mark them done.</p>
-          ) : done.length ? (
-            <Button subtle onClick={() => changeStatus('done')}>
-              View completed tasks
-            </Button>
-          ) : (
-            <p>
-              Tasks assigned to you on documents, messages and table rows appear
-              here.
-            </p>
+      ) : (
+        <>
+          {pending && empty && <Skeleton />}
+          {failed && (
+            <Notice role='status'>
+              {all
+                ? 'Some drives couldn’t be loaded.'
+                : 'Couldn’t load tasks for this drive.'}
+            </Notice>
           )}
-        </Empty>
+          {!pending && !failed && empty && (
+            <Empty role='status'>
+              <EmptyIcon>
+                {showDone || done.length > 0 ? (
+                  <FaRegCircleCheck aria-hidden />
+                ) : (
+                  <FaListCheck aria-hidden />
+                )}
+              </EmptyIcon>
+              <h2>
+                {searching
+                  ? 'No matching tasks'
+                  : showDone
+                    ? 'No completed tasks'
+                    : showAll
+                      ? 'No tasks assigned to you'
+                      : 'No open tasks assigned to you'}
+              </h2>
+              {searching ? (
+                <Button subtle onClick={() => setQuery('')}>
+                  Clear search
+                </Button>
+              ) : showDone ? (
+                <p>Tasks appear here when you mark them done.</p>
+              ) : done.length ? (
+                <Button subtle onClick={() => changeStatus('done')}>
+                  View completed tasks
+                </Button>
+              ) : (
+                <p>
+                  Tasks assigned to you on documents, messages and table rows
+                  appear here.
+                </p>
+              )}
+            </Empty>
+          )}
+          {!empty &&
+            groups.map(({ group, tasks: inGroup }) => (
+              <section key={group} aria-label={groupTitle(group)}>
+                {!showDone && (
+                  <GroupTitle>
+                    {groupTitle(group)} <Badge>{inGroup.length}</Badge>
+                  </GroupTitle>
+                )}
+                <List data-testid={`my-tasks-${group}`}>
+                  {inGroup.map(task => (
+                    <MyTaskRow
+                      key={task.subject}
+                      me={me}
+                      subject={task.subject}
+                      done={group === 'done'}
+                      completing={
+                        group !== 'done' && completing.has(task.subject)
+                      }
+                      today={today}
+                      showDrive={all}
+                      onToggleClosed={toggle}
+                    />
+                  ))}
+                </List>
+              </section>
+            ))}
+          {!all && !searching && !showDone && !pending && !failed && (
+            <div>
+              <StartOnboardingButton />
+            </div>
+          )}
+        </>
       )}
-      {!empty &&
-        groups.map(({ group, tasks: inGroup }) => (
-          <section key={group} aria-label={groupTitle(group)}>
-            {!showDone && (
-              <GroupTitle>
-                {groupTitle(group)} <Badge>{inGroup.length}</Badge>
-              </GroupTitle>
-            )}
-            <List data-testid={`my-tasks-${group}`}>
-              {inGroup.map(task => (
-                <MyTaskRow
-                  key={task.subject}
-                  me={me}
-                  subject={task.subject}
-                  done={group === 'done'}
-                  completing={group !== 'done' && completing.has(task.subject)}
-                  today={today}
-                  showDrive={all}
-                  onToggleClosed={toggle}
-                />
-              ))}
-            </List>
-          </section>
-        ))}
     </Column>
   );
 }
@@ -410,10 +453,9 @@ function MyTaskRow({
   showDrive: boolean;
   onToggleClosed: (subject: string, closed: boolean) => Promise<void>;
 }): React.JSX.Element {
-  const store = useStore();
   const resource = useResource(subject);
   const canWrite = useCanWrite(resource);
-  const { title, linkTo, parent, comment, docItem, onOpen } =
+  const { title, linkTo, parent, comment, docItem, path, onGuideClick } =
     useTaskLink(resource);
   // Stamped on every row the drive holds; the parent chain is not loaded.
   const [driveSubject] = useString(resource, DRIVE);
@@ -433,76 +475,51 @@ function MyTaskRow({
       : undefined;
 
   return (
-    <ResourceLinkNavigationContext value={onOpen}>
-      <IssueRow
-        subject={subject}
-        model={model}
-        numberProp={undefined}
-        readOnly={!canWrite}
-        onToggleClosed={onToggleClosed}
-        taskDone={done}
-        completing={completing}
-        title={title}
-        linkTo={linkTo}
-        meta={
-          <>
-            {comment && <span>Comment</span>}
-            {docItem && <span>Document</span>}
-            <ResourceLinkNavigationContext value={undefined}>
-              {source && (
-                <SourceLink subject={source} clean>
-                  {sourceTitle}
-                </SourceLink>
-              )}
-              {source && driveName && <span aria-hidden>·</span>}
-              {driveName && driveSubject && (
-                <SourceLink subject={driveSubject} clean>
-                  {driveName}
-                </SourceLink>
-              )}
-            </ResourceLinkNavigationContext>
-            {!canWrite && !done && due && <DueDateChip value={due} />}
-          </>
-        }
-        actions={
-          <>
-            {driveSubject && (
-              <TaskWorkActions
-                resource={resource}
-                canWrite={canWrite}
-                drive={driveSubject}
-              />
-            )}
-            {!done && (
-              <TaskTimerButton resource={resource} me={me} title={title} />
-            )}
-            {!done && canWrite && (
-              <TaskSchedule
-                today={today}
-                title={title}
-                value={due}
-                onChange={date =>
-                  void setDueDate(resource, date).catch(error =>
-                    store.notifyError(error as Error),
-                  )
-                }
-              />
-            )}
-            {canWrite && (
-              <TaskAction
-                type='button'
-                aria-haspopup='dialog'
-                title='Reassign'
-                aria-label={`Reassign ${title}`}
-                onClick={() => openReassignDialog(subject, me, driveSubject)}
-              >
-                <LuUserRoundPen aria-hidden />
-              </TaskAction>
-            )}
-          </>
-        }
-      />
-    </ResourceLinkNavigationContext>
+    <IssueRow
+      subject={subject}
+      model={model}
+      numberProp={undefined}
+      readOnly={!canWrite}
+      onToggleClosed={onToggleClosed}
+      taskDone={done}
+      completing={completing}
+      title={title}
+      linkTo={linkTo}
+      linkPath={path}
+      onTitleClickCapture={onGuideClick}
+      meta={
+        <>
+          {comment && <span>Comment</span>}
+          {docItem && <span>Document</span>}
+
+          {source && (
+            <SourceLink subject={source} clean>
+              {sourceTitle}
+            </SourceLink>
+          )}
+          {source && driveName && <span aria-hidden>·</span>}
+          {driveName && driveSubject && (
+            <SourceLink subject={driveSubject} clean>
+              {driveName}
+            </SourceLink>
+          )}
+
+          {!canWrite && !done && due && <DueDateChip value={due} />}
+        </>
+      }
+      actions={
+        <TaskActions
+          resource={resource}
+          me={me}
+          title={title}
+          today={today}
+          done={done}
+          canWrite={canWrite}
+          driveSubject={driveSubject}
+          due={due}
+        />
+      }
+    />
   );
 }
 
@@ -552,7 +569,7 @@ const Entry = styled(InputWrapper)`
     min-width: 0;
   }
   button:disabled:not([aria-busy]) {
-    background: ${p => p.theme.colors.bg1};
+    background: transparent;
     border-color: transparent;
     color: ${p => p.theme.colors.textLight};
     opacity: 1;
@@ -590,7 +607,8 @@ const Status = styled.div`
   display: flex;
   gap: 1rem;
   align-self: flex-end;
-  @container (max-width: 22rem) {
+  flex-wrap: wrap;
+  @container (max-width: 33rem) {
     width: 100%;
     justify-content: space-between;
     gap: 0.25rem;
@@ -641,7 +659,6 @@ const Scope = styled.div`
   gap: 2px;
   padding: 3px;
   border-radius: ${p => p.theme.radius};
-  background: ${p => p.theme.colors.bg1};
 
   @container (max-width: 22rem) {
     width: 100%;
@@ -661,8 +678,8 @@ const ScopeButton = styled(ButtonClean)`
     color: ${p => p.theme.colors.text};
   }
   &[aria-pressed='true'] {
-    background: ${p => p.theme.colors.bg};
-    box-shadow: ${p => p.theme.boxShadowSoft};
+    background: ${p => p.theme.colors.mainSelectedBg};
+    color: ${p => p.theme.colors.mainSelectedFg};
   }
 `;
 
@@ -718,10 +735,7 @@ const List = styled.ul`
   list-style: none;
   margin: 0;
   padding: 0;
-  background: ${p => p.theme.colors.bg};
-  border: 1px solid ${p => p.theme.colors.bg2};
-  border-radius: ${p => p.theme.radius};
-  overflow: hidden;
+  min-width: 0;
 
   & > li {
     margin: 0;

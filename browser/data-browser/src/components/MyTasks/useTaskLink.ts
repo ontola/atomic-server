@@ -11,9 +11,12 @@ import {
 import { textSnippet } from '../../helpers/tasks/myTasks';
 import { entryOfTask } from '../../helpers/tasks/commentTask';
 import { useChatLogEntry } from '../../hooks/useChatLog';
-import { useOpenComment } from '../../hooks/useOpenComment';
-import { useOpenDocItem } from '../../hooks/useOpenDocItem';
+import { constructURL } from '../../helpers/navigation';
+import { paths } from '../../routes/paths';
+import { ONBOARDING_BOARD_ID } from '../../helpers/tasks/onboardingBoard';
+import { taskSchema } from '@tomic/react';
 import { useDocItem } from '../../hooks/useDocItem';
+import { useResourceUIHost } from '@tomic/resource-ui/ResourceUIHost';
 
 /** Keep assignment titles and their exact navigation targets the same in
  * the compact checklist and the full page. */
@@ -35,14 +38,31 @@ export function useTaskLink(resource: Resource) {
   // Hooks, so the link follows the page as it loads (see above).
   const [commentOn] = useString(commentPage, dataBrowser.properties.about);
   const [commentChat] = useString(commentPage, core.properties.parent);
-  const openComment = useOpenComment();
+  const [localId] = useString(resource, core.properties.localId);
+  const practice = localId?.startsWith(`${ONBOARDING_BOARD_ID}:`);
+  const { openTaskGuide } = useResourceUIHost();
+
+  const onGuideClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
+    if (
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.altKey ||
+      event.shiftKey ||
+      !openTaskGuide?.(resource)
+    )
+      return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+
+  const [status] = useArray(resource, taskSchema.properties.status);
   // A document item's task: the item's text, opened in the document.
   // Classless, like a comment's task (an assigned Message is not an item).
   const aboutResource = useResource(
     !comment && about && isA.length === 0 ? about : unknownSubject,
   );
   const docItem = useDocItem(aboutResource, subject);
-  const openDocItem = useOpenDocItem();
   const snippet =
     name !== undefined
       ? undefined
@@ -57,20 +77,27 @@ export function useTaskLink(resource: Resource) {
       ? about
       : isA.includes(dataBrowser.classes.message)
         ? (about ?? parent)
-        : undefined;
+        : practice
+          ? parent
+          : status.length
+            ? about
+            : undefined;
 
-  const onOpen = comment
-    ? () => void openComment(comment, { navigated: true })
-    : docItem && about
-      ? () => void openDocItem(about, subject)
-      : undefined;
+  // Keep the assignment separate from its target. A comment's checkbox
+  // belongs to the task, even when the document is itself assigned.
+  const path = constructURL(paths.show, {
+    subject: linkTo ?? subject,
+    task: subject,
+  });
 
   return {
+    path,
+    practice,
+    onGuideClick: practice ? onGuideClick : undefined,
     title: snippet ?? ownTitle,
     linkTo,
     parent,
     comment,
     docItem,
-    onOpen,
   };
 }

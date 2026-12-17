@@ -24,16 +24,34 @@ function subjectOf(resource: Resource, property: string): string | undefined {
 const same = (a: string | undefined, b: string) =>
   a !== undefined && canonicalizeScheme(a) === canonicalizeScheme(b);
 
-export function formatElapsed(milliseconds: number): string {
-  const seconds = Math.floor(milliseconds / 1000);
+/** Two short units keep a running clock readable even in the sidebar. */
+export function formatElapsed(milliseconds: number, locale = 'en'): string {
+  const seconds = Math.max(0, Math.floor(milliseconds / 1000));
+  const minutes = Math.floor(seconds / 60);
+  const hours = Math.floor(minutes / 60);
+  const part = (value: number, unit: 'hour' | 'minute' | 'second') =>
+    new Intl.NumberFormat(locale, {
+      style: 'unit',
+      unit,
+      unitDisplay: 'narrow',
+    }).format(value);
 
-  return [
-    Math.floor(seconds / 3600),
-    Math.floor(seconds / 60) % 60,
-    seconds % 60,
-  ]
-    .map(value => String(value).padStart(2, '0'))
-    .join(':');
+  if (hours)
+    return [
+      part(hours, 'hour'),
+      minutes % 60 ? part(minutes % 60, 'minute') : '',
+    ]
+      .join(' ')
+      .trim();
+  if (minutes)
+    return [
+      part(minutes, 'minute'),
+      seconds % 60 ? part(seconds % 60, 'second') : '',
+    ]
+      .join(' ')
+      .trim();
+
+  return part(seconds, 'second');
 }
 
 function requireAgent(store: Store, agent: string) {
@@ -66,9 +84,11 @@ export async function findTimeLog(
   agent: string,
 ): Promise<{ table?: Resource; latest?: Resource }> {
   requireAgent(store, agent);
+  const home = await store.privateDriveSubject();
   const tables = new CollectionBuilder(store)
+    .setDrive(home)
     .setProperty(core.properties.parent)
-    .setValue(await store.privateDriveSubject())
+    .setValue(home)
     .addFilter({
       property: core.properties.isA,
       value: dataBrowser.classes.table,
@@ -94,6 +114,7 @@ export async function findTimeLog(
   if (!table) return {};
 
   const [subject] = await new CollectionBuilder(store)
+    .setDrive(home)
     .setProperty(core.properties.parent)
     .setValue(table.subject)
     .setSortBy(start)
@@ -144,7 +165,9 @@ async function logTable(store: Store, agent: string, table?: Resource) {
       name: 'Task time',
       rowName: template.rowName,
       columns: [
-        ...template.spec.columns,
+        ...template.spec.columns.filter(
+          column => column.propertySubject !== billable,
+        ),
         { name: 'Task', type: 'relation', propertySubject: about },
       ],
     },
@@ -199,7 +222,6 @@ export async function startTaskTimer(
       [core.properties.name]: title,
       [commits.properties.createdAt]: startedAt,
       [start]: startedAt,
-      [billable]: false,
       [about]: task.subject,
       ...(typeof source === 'string' ? { [project]: source } : {}),
     },
@@ -215,7 +237,6 @@ export type WorkInterval = {
   end: number;
   task?: string;
   project?: string;
-  billable: boolean;
 };
 
 export function thisWeek(now: Date) {
@@ -233,7 +254,7 @@ export function groupWeek(
   now: Date,
 ) {
   const week = thisWeek(now);
-  const groups = new Map<string, { billable: number; other: number }>();
+  const groups = new Map<string, number>();
 
   for (const interval of intervals) {
     // An interval can have started on Sunday and finished on Monday.
@@ -241,14 +262,10 @@ export function groupWeek(
       Math.min(interval.end, week.end) - Math.max(interval.start, week.start);
     if (!Number.isFinite(ms) || ms <= 0) continue;
     const groupKey = interval[groupBy] ?? '';
-    const group = groups.get(groupKey) ?? { billable: 0, other: 0 };
-    group[interval.billable ? 'billable' : 'other'] += ms;
-    groups.set(groupKey, group);
+    groups.set(groupKey, (groups.get(groupKey) ?? 0) + ms);
   }
 
-  return [...groups].sort(
-    (a, b) => b[1].billable + b[1].other - a[1].billable - a[1].other,
-  );
+  return [...groups].sort((a, b) => b[1] - a[1]);
 }
 
 /**
@@ -265,6 +282,7 @@ export async function readTimeLog(
   const week = thisWeek(now);
   const result: WorkInterval[] = [];
   const rows = new CollectionBuilder(store)
+    .setDrive(await store.privateDriveSubject())
     .setProperty(core.properties.parent)
     .setValue(table)
     .setSortBy(start)
@@ -284,7 +302,6 @@ export async function readTimeLog(
       result.push({
         start: from,
         end: to,
-        billable: row.get(billable) === true,
         task: subjectOf(row, about),
         project: subjectOf(row, project),
       });

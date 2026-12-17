@@ -1,6 +1,6 @@
 # Tasks: assignees, My tasks, assignment notifications
 
-Status: **My tasks and reassignment, 2026-12-16.** Strategy:
+Status: **Task views, private timers and onboarding, 2026-12-17.** Strategy:
 [Atomic tasks strategy](https://claude.ai/artifact/Qkhcks96vc1GQqGNvaNHvV).
 A task is a role any table row plays through the shared `task/v1` vocabulary
 (`lib/defaults/tasks.json`, `browser/lib/src/task-schema.ts`); Atomic gets no
@@ -16,8 +16,9 @@ project-management module.
   column on the shared property; no new column type.
 - **Picker**: the relation picker lists me and the drive's members, not the
   public agent; search is the fallback.
-- **My tasks**: an icon next to the Inbox bell and a Cmd+K item, page at
-  `/app/my-tasks`. Start in This drive. All drives includes the drives in
+- **My tasks** opens from the panel title or Cmd+K at `/app/my-tasks`.
+  The caret folds the panel. Assignments open with a task bar above the
+  resource so an assigned comment stays in its original context. All drives includes the drives in
   the switcher. Enter adds a task to the active drive in either view.
   Open tasks use an empty circle and completed tasks a green check, as
   in Issues. The accent color marks the selected filter.
@@ -195,11 +196,17 @@ interval. The sidebar pins the current task above at most three assignments.
 
 The first use creates an ordinary **Task time** table from the Time tracker
 template on the acting identity's unshared private drive. Each interval is a
-normal row with the work/v1 start, end, project and billable fields. The task
-relation points at the assignment resource, not its underlying comment or
-document. Project defaults to the source drive. Billable is editable on the
-row and starts unchecked. The log does not add fields to shared tasks or
-follow their access rights.
+normal row with work/v1 start, end and project fields. The task relation
+points at the assignment. Project defaults to the source drive. The report
+totals completed intervals by project or task. Existing billing metadata is
+left alone. Time stays in the personal drive even for a shared assignment.
+
+Linking edits to a task requires a separate action. A viewer needs access to
+the task and the edited item to see a link. The timer never opts into linking.
+
+New accounts get a private practice board with assigned tasks. Other accounts
+can add it explicitly. The timer and completion lessons open the board. Lessons
+about features such as sharing open a hint at the relevant control.
 
 The current timer is the newest row of that table: running while it has no
 end. Every device reads it from the synced table, and Flutter can do the same
@@ -218,11 +225,10 @@ tags' subjects, not column titles. Until all three roles are set the table has
 no workflow. The canonical `task/v1/status` already has these meanings and is
 never mapped.
 
-The mapped column is display only. `completed-at` stays what every client
-(web, Rust `tasks::my_tasks`, Flutter) reads as done: marking done stamps it
-and moves the row to the Done column; reopening clears it and moves a row in
-Done back to Todo. Starting work moves a single Todo to Doing, if the person
-may edit the row. On a mapped table, dragging a card only changes the column.
+For a custom workflow, `completed-at` is the cross-client completion signal.
+Dragging a card into Done stamps it. Moving it out clears it in the same edit.
+The checkbox also moves the card, and starting work moves a single Todo to
+Doing when the user may edit the row. Column names alone have no effect.
 
 ### DocFeed pilot boundary
 

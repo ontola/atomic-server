@@ -5,13 +5,14 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { LuEllipsis, LuLink2 } from 'react-icons/lu';
+import { LuLink2 } from 'react-icons/lu';
 import { styled } from 'styled-components';
 import {
+  core,
+  isAtomicIdentifier,
   isTaskActivityKey,
   randomTaskActivityKey,
   taskSchema,
-  unknownSubject,
   type TaskActivityEntry,
 } from '@tomic/lib';
 import {
@@ -19,7 +20,6 @@ import {
   useStore,
   useResource,
   useString,
-  useTitle,
   useCurrentAgent,
 } from '@tomic/react';
 import { AgentAvatar } from '@tomic/resource-ui/components/Presence/AgentAvatar';
@@ -40,6 +40,8 @@ import {
   ToastTitle,
 } from '../Notifications/toastStyles';
 import { ResourceLinkNavigationContext } from '../ResourceLinkNavigationContext';
+import { ONBOARDING_BOARD_ID } from '../../helpers/tasks/onboardingBoard';
+import { useTaskLink } from './useTaskLink';
 
 const Hint = styled.small`
   color: ${p => p.theme.colors.textLight};
@@ -66,9 +68,14 @@ export function WorkingTaskNotice(): React.JSX.Element | null {
     store.subscribeWorkingTask,
     store.getWorkingTask,
   );
+
+  return task ? <LinkingNotice task={task} /> : null;
+}
+
+function LinkingNotice({ task }: { task: string }) {
+  const store = useStore();
   const { navbarTop } = useSettings();
-  const [title] = useTitle(useResource(task ?? unknownSubject));
-  if (!task) return null;
+  const { title } = useTaskLink(useResource(task));
 
   return (
     <Notice as='aside' $navbarTop={navbarTop} aria-label='Task work context'>
@@ -100,9 +107,14 @@ export function TaskWorkActions(
   const triggerRef = useRef<HTMLButtonElement>(null);
   const [dialogProps, show, , visible] = useDialog({ triggerRef });
   const [key] = useString(resource, taskSchema.properties.activityKey);
+  const [localId] = useString(resource, core.properties.localId);
   const hasKey = isTaskActivityKey(key);
   if (
     !agent ||
+    (!hasKey && localId?.startsWith(`${ONBOARDING_BOARD_ID}:`)) ||
+    store.noServer ||
+    !isAtomicIdentifier(resource.subject) ||
+    /[?#]/.test(resource.subject) ||
     store.isUnhostedSubject(resource.subject) ||
     (!hasKey && !canWrite)
   )
@@ -113,13 +125,13 @@ export function TaskWorkActions(
       <IconButton
         type='button'
         ref={triggerRef}
-        title='Task activity'
+        title={hasKey ? 'Linked edits' : 'Link my edits'}
         aria-label={`Task activity for ${title}`}
         aria-haspopup='dialog'
         color='textLight'
         onClick={show}
       >
-        <LuEllipsis aria-hidden />
+        <LuLink2 aria-hidden />
       </IconButton>
       {visible && (
         <TaskWorkDialog
@@ -207,26 +219,28 @@ function TaskWorkDialog({
       aria-busy={pending}
     >
       <Dialog.Title>
-        <h1 id={titleId}>Task activity</h1>
+        <h2 id={titleId}>{hasKey ? 'Linked edits' : 'Link my edits'}</h2>
       </Dialog.Title>
       <Dialog.Content>
         <Column gap='0.8rem'>
           <strong>{title}</strong>
           <span>
             {linking
-              ? 'Your edits to existing items in this drive are linked to this task.'
-              : 'Link your edits to existing items in this drive to this task until you stop.'}{' '}
-            People who can read both the task and the edited item can see the
-            link.
+              ? 'Your edits to existing items in this drive appear here until you stop.'
+              : 'Show your next edits to existing items in this drive under this task until you stop.'}
           </span>
-          <Hint>Your timer stays private. Stopping keeps earlier links.</Hint>
+          <Hint>
+            Only people with access to both items can see the link. Your time
+            stays private.
+          </Hint>
+          {linking && <Hint>Stopping keeps earlier links.</Hint>}
           {active && !linking && (
             <span>This stops linking edits to your previous task.</span>
           )}
           {hasKey && (
             <ResourceLinkNavigationContext value={() => close(true)}>
               <Column as='section' aria-label='Task activity' gap='0.45rem'>
-                <strong>Linked edits</strong>
+                <strong>Task activity</strong>
                 {entries === null ? (
                   <span>Could not read task activity.</span>
                 ) : !entries ? (
@@ -235,10 +249,6 @@ function TaskWorkDialog({
                   <span>No linked edits yet.</span>
                 ) : (
                   <>
-                    <Hint>
-                      Only retained changes you can read are shown, newest
-                      first.
-                    </Hint>
                     {entries.map(entry => {
                       const date = new Date(entry.envelopeSignedAt);
 

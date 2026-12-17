@@ -45,6 +45,9 @@ interface IssueRowProps {
   title?: string;
   /** Where the title links to, when not the row itself (a message's chat). */
   linkTo?: string;
+  /** Optional in-app destination, including assignment context. */
+  linkPath?: string;
+  onTitleClickCapture?: React.MouseEventHandler<HTMLAnchorElement>;
 }
 
 /**
@@ -65,6 +68,8 @@ export function IssueRow({
   completing = false,
   title: givenTitle,
   linkTo,
+  linkPath,
+  onTitleClickCapture,
 }: IssueRowProps): JSX.Element {
   const resource = useResource(subject);
   const [ownTitle] = useTitle(resource);
@@ -92,40 +97,26 @@ export function IssueRow({
       data-completing={completing || undefined}
     >
       {isTask ? (
-        <TaskToggle>
-          <input
-            type='checkbox'
-            checked={closed}
-            disabled={readOnly || completing}
-            aria-label={closed ? `Reopen ${title}` : `Done ${title}`}
-            onChange={event =>
-              void onToggleClosed(subject, event.target.checked)
-            }
-          />
-          <span aria-hidden>
-            <TaskStateIcon done={closed} />
-            {closed && !completing ? (
-              <LuUndo2 />
-            ) : (
-              <svg viewBox='0 0 20 20' fill='none'>
-                <path
-                  d='M5.5 10 8.5 13 14.5 7'
-                  pathLength='1'
-                  stroke='currentColor'
-                  strokeWidth='2.2'
-                  strokeLinecap='round'
-                  strokeLinejoin='round'
-                />
-              </svg>
-            )}
-          </span>
-        </TaskToggle>
+        <TaskCheckbox
+          title={title}
+          closed={closed}
+          readOnly={readOnly}
+          completing={completing}
+          onChange={done => void onToggleClosed(subject, done)}
+        />
       ) : (
         <StateIcon done={closed} issue />
       )}
       <Body>
         <TitleLine>
-          <TitleLink subject={linkTo ?? subject}>{title}</TitleLink>
+          <TitleLink
+            subject={linkPath ? undefined : (linkTo ?? subject)}
+            about={linkTo ?? subject}
+            path={linkPath}
+            onClickCapture={onTitleClickCapture}
+          >
+            {title}
+          </TitleLink>
           {pills.map(tag => (
             <Tag key={tag} subject={tag} />
           ))}
@@ -219,6 +210,49 @@ const Row = styled.li<{ $task: boolean }>`
     }
   }
 `;
+
+export function TaskCheckbox({
+  title,
+  closed,
+  readOnly,
+  completing,
+  onChange,
+}: {
+  title: string;
+  closed: boolean;
+  readOnly: boolean;
+  completing?: boolean;
+  onChange: (done: boolean) => void;
+}) {
+  return (
+    <TaskToggle>
+      <input
+        type='checkbox'
+        checked={closed}
+        disabled={readOnly || completing}
+        aria-label={closed ? `Reopen ${title}` : `Done ${title}`}
+        onChange={event => onChange(event.target.checked)}
+      />
+      <span aria-hidden>
+        <TaskStateIcon done={closed} />
+        {closed && !completing ? (
+          <LuUndo2 />
+        ) : (
+          <svg viewBox='0 0 20 20' fill='none'>
+            <path
+              d='M5.5 10 8.5 13 14.5 7'
+              pathLength='1'
+              stroke='currentColor'
+              strokeWidth='2.2'
+              strokeLinecap='round'
+              strokeLinejoin='round'
+            />
+          </svg>
+        )}
+      </span>
+    </TaskToggle>
+  );
+}
 
 const checkPop = keyframes`
   0% { transform: scale(0.82); }

@@ -4,8 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
-- Task timers: `TaskTimerProvider`, `TaskTimerControl`, `TaskTimeWeek` and `helpers/tasks/taskTimer.ts` log personal work intervals to a private Task time table (Time tracker template plus a task relation). The current timer is the newest row of that table, found by one query, not browser storage. `@tomic/lib` exports `taskWorkflowOf`, which reads a table's `taskSchema.properties.statusProperty`, `todoStatus`, `doingStatus` and `doneStatus`; Kanban column menus set them, and `ResourceUIHost` gains a `TaskTimerControl` slot for cards. `setDone` now takes the store. (#3012)
-- The sidebar groups shortcuts into a grid of labeled icons. The My tasks panel shows one line per open task. Check it off with one click, open the full list for deadlines or drag the header to resize the panel. Panel headers use matching icons.
+- Track time from My tasks, the sidebar, a task bar or a Kanban card. Your first timer creates a private Task time table on your personal drive. This week totals finished intervals by task or project. Moving a card into or out of a mapped Done column updates completion across clients. Linking edits to a task is a separate opt-in.
+- Open a full page from a sidebar heading. The caret folds the panel, and dragging the header resizes it. Notifications shows unread items. My tasks keeps a one-click checkbox even on the current task. Open an assignment to see its controls above the document, comment or other resource it concerns.
 
 - A reload shows the first page about 300 ms sooner: `ImportResolutionNotice` is imported directly instead of lazily, so it no longer suspends the first render of every resource page. (#2450)
 - A query page opened while the local database is busy (a reload) no longer shows an empty list: a local read that came back after the server had answered put the previous visit's page back over the fresh one. A stored query answer now never replaces one already loaded.
@@ -17,7 +17,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - Search and drive startup can share an in-flight read without an unhandled timeout. A caller that stops waiting receives a resource with a transport error while the live resource can still load. The store retries timed-out WebSocket reads on reconnect.
 - Preview task-scoped work and verified activity in My tasks on hosted drives.
 
-- Getting started and Next steps now open as a collapsible group in My tasks. One sidebar link shows your progress. The steps stay separate from assignment counts and search results.
+- New users get assigned practice tasks on a private Kanban board. Try the timer and checkbox on the board, or open a task for guidance at the relevant control. Existing users can add practice tasks from My tasks.
 
 - Reassign in My tasks suggests up to five people from the task’s drive. Recent contacts come first, even when you open the task from All drives.
 - Selecting **Click to set body** on a task puts the cursor in the editor. Other Markdown fields also follow the form’s autofocus setting.

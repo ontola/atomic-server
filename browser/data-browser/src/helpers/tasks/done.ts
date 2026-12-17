@@ -1,7 +1,6 @@
-import { taskSchema, type Resource, type Store } from '@tomic/react';
+import type { Resource, Store } from '@tomic/react';
+import { applyTaskCompletion } from '@tomic/table-page/TablePage/taskCompletion';
 import { loadTaskWorkflow } from './workflow';
-
-const { status, completedAt } = taskSchema.properties;
 
 /**
  * Marks any resource done or open again, and saves. `completed-at` is what
@@ -29,20 +28,6 @@ export async function setDone(
     }
   }
 
-  const current = resource.get(status);
-  const isDoneStatus = [current].flat().includes(taskSchema.tags.Done);
-
-  if (current !== undefined && isDoneStatus !== done) {
-    await resource.set(status, [
-      done ? taskSchema.tags.Done : taskSchema.tags.Todo,
-    ]);
-  }
-
-  if (done && resource.get(completedAt) === undefined) {
-    await resource.set(completedAt, Date.now(), false);
-  } else if (!done && resource.get(completedAt) !== undefined) {
-    resource.remove(completedAt);
-  }
-
+  await applyTaskCompletion(resource, done);
   await resource.save();
 }

@@ -80,9 +80,23 @@ test.describe('conversations', () => {
 
     // Bob finds it in his Messages panel without a link, and reads it.
     await bob.reload();
-    const item = bob.getByTestId('conversation-item').first();
+    const messages = bob.getByTestId('messages-panel');
+    const item = messages.getByTestId('conversation-item').first();
     await expect(item).toBeVisible({ timeout: 30_000 });
-    await item.click();
+    await messages
+      .getByRole('button', { name: 'Messages', exact: true })
+      .click();
+    await expect(bob).toHaveURL(/\/app\/messages/);
+    const inbox = bob.getByRole('main');
+    await expect(
+      inbox.getByRole('searchbox', { name: 'Search messages' }),
+    ).toBeVisible();
+    const conversation = inbox.getByTestId('conversation-item').first();
+    await expect(conversation).toHaveAttribute(
+      'href',
+      (await item.getAttribute('href'))!,
+    );
+    await conversation.click();
     await expect(bob.getByText(hello)).toBeVisible({ timeout: 30_000 });
 
     // And his answer reaches Alice while she has the conversation open.

@@ -113,11 +113,18 @@ test.describe('My tasks', () => {
     const activity = page.getByRole('button', {
       name: 'Task activity for Track edits',
     });
-    const dialog = page.getByRole('dialog', { name: 'Task activity' });
+    const dialog = page.getByRole('dialog', {
+      name: /^(Link my edits|Linked edits)$/,
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
     await activity.click();
     await expect(
-      dialog.getByText(/People who can read both the task/),
+      dialog.getByText(/Only people with access to both items/),
     ).toBeVisible();
+    const body = dialog.getByRole('main');
+    expect(await body.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(
+      true,
+    );
     await dialog.getByRole('button', { name: 'Cancel' }).click();
     await expect(dialog).toHaveCount(0);
     expect(
@@ -161,9 +168,12 @@ test.describe('My tasks', () => {
     await expect(context).toHaveCount(0);
     await rename(subjects[2]);
 
-    await reloadReconnected(page);
     await activity.click();
     const timeline = page.getByRole('region', { name: 'Task activity' });
+    await expect(timeline.getByText('Task activity')).toBeVisible();
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await reloadReconnected(page);
+    await activity.click();
     await expect(
       timeline.locator(`[about="${subjects[0]}"]`).first(),
     ).toContainText('Updated target');
@@ -171,6 +181,9 @@ test.describe('My tasks', () => {
       timeline.locator(`[about="${subjects[1]}"]`).first(),
     ).toContainText('Updated before switch');
     await expect(timeline.locator(`[about="${subjects[2]}"]`)).toHaveCount(0);
+    expect(await body.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(
+      true,
+    );
     await dialog.getByRole('button', { name: 'Link my edits' }).click();
     await context.getByRole('button', { name: 'Stop linking' }).click();
     await expect(context).toHaveCount(0);

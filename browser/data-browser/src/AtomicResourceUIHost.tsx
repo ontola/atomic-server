@@ -1,4 +1,5 @@
 import { KanbanTaskTimerControl } from './components/MyTasks/TaskTimerControl';
+import { openTaskGuide } from './helpers/tasks/onboardingGuide';
 import { lazy, Suspense, useMemo, type PropsWithChildren } from 'react';
 import { useNavigate, useRouter, useSearch } from '@tanstack/react-router';
 import { dataBrowser, useResource, useStore } from '@tomic/react';
@@ -10,7 +11,10 @@ import {
 import type { AppFrameHostProps } from '@tomic/resource-ui/collectionView';
 import { useSettings } from './helpers/AppSettings';
 import { useAllDrives } from './hooks/useAllDrives';
-import { useViewCatalogUrl } from './helpers/viewCatalogUrl';
+import {
+  DEFAULT_VIEW_CATALOG_URL,
+  useViewCatalogUrl,
+} from './helpers/viewCatalogUrl';
 import { useNavigateWithTransition } from './hooks/useNavigateWithTransition';
 import { constructOpenURL, pathToURL } from './helpers/navigation';
 import { isRunningInTauri } from './helpers/tauri';
@@ -94,6 +98,7 @@ function ErrorFallback({
 
 /** The Atomic shell supplies navigation and integrations; the packages own the complete page and record UI. */
 export function AtomicResourceUIHost({ children }: PropsWithChildren) {
+  const store = useStore();
   const appSettings = useSettings();
   // Class pickers also search the user's other drives.
   const { drives: allDrives } = useAllDrives();
@@ -132,6 +137,9 @@ export function AtomicResourceUIHost({ children }: PropsWithChildren) {
       ResourceCard: EmbeddedResource,
       errorFallback: ErrorFallback,
       TaskTimerControl: KanbanTaskTimerControl,
+      openTaskGuide: row =>
+        openTaskGuide(row, store, settings, navigateWithTransition),
+      preferNativeTaskViews: viewCatalogUrl === DEFAULT_VIEW_CATALOG_URL,
       FeedbackButton,
       feedback: rootWelcomeChromeHidden ? (
         <Suspense fallback={null}>
@@ -141,6 +149,7 @@ export function AtomicResourceUIHost({ children }: PropsWithChildren) {
     }),
     [
       settings,
+      store,
       search,
       navigate,
       navigateWithTransition,

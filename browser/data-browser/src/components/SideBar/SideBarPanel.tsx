@@ -4,8 +4,8 @@ import { Collapse } from '@tomic/ui/components/Collapse';
 import { useId, useRef, useState, type JSX } from 'react';
 import {
   LuBlocks,
+  LuBell,
   LuListChecks,
-  LuRocket,
   LuMessagesSquare,
   LuNetwork,
   LuSparkles,
@@ -14,12 +14,16 @@ import {
 } from 'react-icons/lu';
 import { useResizable } from '@tomic/ui/hooks/useResizable';
 import { useLocalStorage } from '@tomic/resource-ui/hooks/useLocalStorage';
+import { useLocation } from '@tanstack/react-router';
+import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
+import { useNavigateWithTransition } from '../../hooks/useNavigateWithTransition';
+import { paths } from '../../routes/paths';
+import { constructURL } from '../../helpers/navigation';
 import { useSettings } from '../../helpers/AppSettings';
 import { useLongPress } from '@hooks/useLongPress';
 import { DropdownMenu } from '@tomic/resource-ui/components/Dropdown/index';
 import { AutoOpenTrigger } from '@tomic/ui/components/Dropdown/AutoOpenTrigger';
 import { Panel, panelTitle, usePanelList } from './usePanelList';
-import { Shortcut } from './SidebarShortcuts';
 import { SIDEBAR_BAR_HEIGHT, SIDEBAR_BAR_HEIGHT_TOUCH } from './SidebarCSSVars';
 
 /** Height of one row in a sidebar section; anything shorter shows nothing. */
@@ -28,36 +32,34 @@ const MAX_HEIGHT = 1200;
 /** Movement before a press on the header becomes a drag, not a click. */
 const DRAG_THRESHOLD = 6;
 
-const shortcutIcons = {
+const panelIcons = {
   [Panel.Tasks]: LuListChecks,
+  [Panel.Notifications]: LuBell,
   [Panel.Messages]: LuMessagesSquare,
   [Panel.AIChats]: LuSparkles,
   [Panel.Favorites]: LuStar,
   [Panel.SharedWithMe]: LuUsersRound,
   [Panel.Ontologies]: LuNetwork,
   [Panel.Apps]: LuBlocks,
-  [Panel.GettingStarted]: null,
 };
 
-function shortcutLabel(panel: Panel, title: string) {
-  switch (panel) {
-    case Panel.Tasks:
-      return 'Tasks';
-    case Panel.Messages:
-      return 'Chats';
-    case Panel.AIChats:
-      return 'AI';
-    case Panel.SharedWithMe:
-      return 'Shared';
-    default:
-      return title;
-  }
-}
+const panelPaths = {
+  [Panel.Tasks]: paths.myTasks,
+  [Panel.Notifications]: paths.notifications,
+  [Panel.Messages]: paths.messages,
+  [Panel.AIChats]: paths.aiChats,
+  [Panel.Favorites]: paths.favorites,
+  [Panel.SharedWithMe]: paths.sharedWithMe,
+  [Panel.Ontologies]: paths.ontologies,
+  [Panel.Apps]: paths.apps,
+};
 
 export interface SideBarPanelProps {
   panel: Panel;
-  /** Whether the panel's full page is the current route. */
-  current?: boolean;
+  /** Optional initial filters for the full page. */
+  pageSearch?: Record<string, string>;
+  pageLabel?: string;
+  badge?: React.ReactNode;
   /** Override the panel name when the header depends on its contents. */
   title?: string;
   /** Stable, untranslated key for the section's height preference. */
@@ -79,7 +81,9 @@ export interface SideBarPanelProps {
 export function SideBarPanel({
   children,
   panel,
-  current,
+  pageSearch,
+  pageLabel,
+  badge,
   title = panelTitle(panel),
   heightStorageKey,
   initialHeight = 320,
@@ -89,9 +93,13 @@ export function SideBarPanel({
   'data-testid': dataTestId,
 }: React.PropsWithChildren<SideBarPanelProps>): JSX.Element {
   const sectionId = useId();
-  const { showSidebarIcons } = useSettings();
-  const Icon = shortcutIcons[panel];
-  const HeaderIcon = Icon ?? LuRocket;
+  const { showSidebarIcons, sideBarDockable, setSideBarLocked } = useSettings();
+  const navigate = useNavigateWithTransition();
+  const path = panelPaths[panel];
+  const current = useLocation({
+    select: location => location.pathname === path,
+  });
+  const HeaderIcon = panelIcons[panel];
   const [localOpen, setLocalOpen] = useLocalStorage(
     `${heightStorageKey}.open`,
     false,
@@ -127,7 +135,7 @@ export function SideBarPanel({
   // Dragging a closed section's header opens it and follows the pointer, the
   // same gesture as resizing an open one: up is taller.
   const [openingDrag, setOpeningDrag] = useState(false);
-  const suppressToggle = useRef(false);
+  const suppressNavigation = useRef(false);
 
   const startOpeningDrag = (event: React.PointerEvent<HTMLElement>) => {
     if (event.button !== 0 || event.isPrimary === false) return;
@@ -141,7 +149,7 @@ export function SideBarPanel({
 
       if (!opened) {
         opened = true;
-        suppressToggle.current = true;
+        suppressNavigation.current = true;
         setOpeningDrag(true);
         setSize(0);
         setOpen(true);
@@ -176,12 +184,6 @@ export function SideBarPanel({
   };
 
   const toggle = () => {
-    if (suppressToggle.current) {
-      suppressToggle.current = false;
-
-      return;
-    }
-
     if (open) setOpen(false);
     else openPanel();
   };
@@ -189,8 +191,12 @@ export function SideBarPanel({
   const toggleLabel = `${open ? 'Collapse' : 'Expand'} ${title}`;
   const interactions: React.ButtonHTMLAttributes<HTMLButtonElement> = {
     ...longPress.handlers,
-    onClick: toggle,
+    onClick: () => {
+      navigate(pageSearch ? constructURL(path, pageSearch) : path);
+      if (!sideBarDockable) setSideBarLocked(false);
+    },
     onPointerDown: e => {
+      suppressNavigation.current = false;
       longPress.handlers.onPointerDown(e);
       (open ? dragAreaListeners.onPointerDown : startOpeningDrag)?.(e);
     },
@@ -198,9 +204,12 @@ export function SideBarPanel({
       e.preventDefault();
       setMenuPoint({ x: e.clientX, y: e.clientY });
     },
-    // The release after a resize or a long press must not toggle the panel.
+    // A drag or long press on the title must not navigate on release.
     onClickCapture: e => {
-      if (longPress.consumeClick()) {
+      if (
+        longPress.consumeClick() ||
+        (suppressNavigation.current && e.detail !== 0)
+      ) {
         e.preventDefault();
         e.stopPropagation();
 
@@ -212,50 +221,49 @@ export function SideBarPanel({
   };
 
   return (
-    <Wrapper data-testid={dataTestId}>
-      {Icon && (
-        <Shortcut
+    <Section data-testid={dataTestId} role='group' aria-label={title}>
+      <HeaderRow>
+        <HeaderButton
+          type='button'
           {...interactions}
-          aria-expanded={open}
-          aria-label={toggleLabel}
+          data-testid={
+            panel === Panel.Notifications
+              ? 'sidebar-notifications-button'
+              : `${panel}-open-page`
+          }
+          aria-label={pageLabel ?? title}
           aria-current={current ? 'page' : undefined}
-          aria-controls={sectionId}
           title={title}
         >
-          <Icon aria-hidden />
-          <span>{shortcutLabel(panel, title)}</span>
-        </Shortcut>
-      )}
-      <Section
-        id={sectionId}
-        role='group'
-        aria-label={title}
-        hidden={!!Icon && !open}
-      >
-        <HeaderRow>
-          <HeaderButton
-            type='button'
-            {...interactions}
-            aria-expanded={open}
-            aria-label={Icon ? title : toggleLabel}
-            title={open ? 'Drag to resize' : 'Click or drag to open'}
-          >
-            {showSidebarIcons && <HeaderIcon aria-hidden />}
-            <PanelTitle>{title}</PanelTitle>
-            <Caret
-              aria-hidden
-              $open={open}
-              $dragging={isDragging || openingDrag}
-            />
-          </HeaderButton>
-          {typeof actions === 'function' ? actions({ openPanel }) : actions}
-        </HeaderRow>
-        <StyledCollapse open={open} $instant={openingDrag}>
-          <PanelContent ref={contentRef} style={{ maxHeight: size }}>
-            {children}
-          </PanelContent>
-        </StyledCollapse>
-      </Section>
+          {showSidebarIcons && <HeaderIcon aria-hidden />}
+          <PanelTitle>{title}</PanelTitle>
+          {badge}
+        </HeaderButton>
+        {typeof actions === 'function' ? actions({ openPanel }) : actions}
+        <ToggleButton
+          type='button'
+          title={toggleLabel}
+          aria-label={toggleLabel}
+          aria-expanded={open}
+          aria-controls={sectionId}
+          onClick={toggle}
+        >
+          <Caret
+            aria-hidden
+            $open={open}
+            $dragging={isDragging || openingDrag}
+          />
+        </ToggleButton>
+      </HeaderRow>
+      <StyledCollapse open={open} $instant={openingDrag}>
+        <PanelContent
+          id={sectionId}
+          ref={contentRef}
+          style={{ maxHeight: size }}
+        >
+          {children}
+        </PanelContent>
+      </StyledCollapse>
       {menuPoint && (
         <DropdownMenu
           Trigger={AutoOpenTrigger}
@@ -279,7 +287,7 @@ export function SideBarPanel({
           })}
         />
       )}
-    </Wrapper>
+    </Section>
   );
 }
 
@@ -295,11 +303,9 @@ const HeaderRow = styled.div`
 `;
 
 const PanelTitle = styled.span`
-  font-size: 0.75rem;
+  font-size: 0.875rem;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: ${p => p.theme.colors.textLight};
+  color: inherit;
   text-align: start;
   white-space: nowrap;
   min-width: 0;
@@ -309,15 +315,27 @@ const PanelTitle = styled.span`
 
 /** Shows the section can fold: points down while open, right while closed. */
 const Caret = styled(FaChevronDown)<{ $open: boolean; $dragging: boolean }>`
-  margin-left: auto;
   flex-shrink: 0;
   font-size: 0.65rem;
   color: ${p => p.theme.colors.textLight};
-  opacity: ${p => (p.$dragging ? 1 : 0)};
+  opacity: ${p => (p.$dragging ? 1 : 0.55)};
   transform: rotate(${p => (p.$open ? 0 : -90)}deg);
   transition:
     transform 150ms ease,
     opacity 150ms ease;
+`;
+
+const ToggleButton = styled(IconButton)`
+  flex-shrink: 0;
+  font-size: 1rem;
+
+  &:hover ${Caret}, &:focus-visible ${Caret} {
+    opacity: 1;
+  }
+  @media (pointer: coarse) {
+    width: ${SIDEBAR_BAR_HEIGHT_TOUCH};
+    height: ${SIDEBAR_BAR_HEIGHT_TOUCH};
+  }
 `;
 
 const HeaderButton = styled.button`
@@ -331,7 +349,7 @@ const HeaderButton = styled.button`
   cursor: pointer;
   border-radius: ${p => p.theme.radius};
   box-sizing: border-box;
-  width: 100%;
+  flex: 1;
   min-width: 0;
   text-align: start;
   gap: 0.5rem;
@@ -345,33 +363,20 @@ const HeaderButton = styled.button`
     font-size: 1rem;
   }
 
-  &[aria-expanded='true'] {
-    touch-action: none;
-    cursor: row-resize;
+  &[aria-current='page'] {
+    color: ${p => p.theme.colors.main};
   }
 
-  &:focus-visible ${Caret} {
-    opacity: 1;
-  }
+  touch-action: none;
 
   /* Callout and text selection would fight the long-press menu. */
   -webkit-touch-callout: none;
   user-select: none;
   align-self: stretch;
 
-  @media (pointer: coarse) {
-    ${Caret} {
-      opacity: 0.5;
-    }
-  }
-
   @media (hover: hover) {
     &:hover {
       background-color: ${p => p.theme.colors.bg1};
-    }
-
-    &:hover ${Caret} {
-      opacity: 1;
     }
 
     &:hover ${PanelTitle} {
@@ -400,18 +405,8 @@ const StyledCollapse = styled(Collapse)<{ $instant: boolean }>`
   padding-bottom: 0;
 `;
 
-const Wrapper = styled.div`
-  /* The shortcut and its expanded panel are separate grid items. */
-  display: contents;
-`;
-
 const Section = styled.div`
-  grid-column: 1 / -1;
-  order: -1;
   display: flex;
-  &[hidden] {
-    display: none;
-  }
   flex-direction: column;
   align-items: stretch;
   width: 100%;

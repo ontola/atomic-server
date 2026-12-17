@@ -74,6 +74,10 @@ export interface ResourceUIHost {
   loading?: { hold: () => () => void; delay: (centered: boolean) => number };
   feedback?: ReactNode;
   TaskTimerControl?: ComponentType<{ resource: Resource }>;
+  /** Return true when the host handled a guided task in place. */
+  openTaskGuide?: (row: Resource) => boolean;
+  /** Use the host's built-in board controls and task workflow instead of catalog renderers. */
+  preferNativeTaskViews?: boolean;
   FeedbackButton?: ComponentType<{ reportError?: Error }>;
 }
 const ResourceUIHostContext = createContext<ResourceUIHost | undefined>(

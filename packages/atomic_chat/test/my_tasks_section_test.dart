@@ -118,7 +118,7 @@ void main() {
       // Below Notifications, as in the default order.
       expect(tester.getTopLeft(find.text('My tasks')).dy,
           greaterThan(tester.getTopLeft(find.text('Notifications')).dy));
-      _controller(tester).openHomeSection(HomeSection.tasks);
+      await tester.tap(find.text('My tasks'));
       await tester.pumpAndSettle();
       expect(find.text('Doing · Sprint · Team'), findsOneWidget);
       expect(find.text('Todo · Team'), findsOneWidget);
@@ -224,10 +224,10 @@ void main() {
       expect(tester.getSize(body).height, resized);
       final showAll = find.byKey(const ValueKey('section-show-all-tasks'));
       expect(tester.getRect(body).contains(tester.getCenter(showAll)), isTrue);
-      await tester.tap(heading);
+      await tester.tap(find.byKey(const ValueKey('home-panel-toggle-tasks')));
       await tester.pumpAndSettle();
       expect(body, findsNothing);
-      await tester.tap(heading);
+      await tester.tap(find.byKey(const ValueKey('home-panel-toggle-tasks')));
       await tester.pumpAndSettle();
       expect(tester.getSize(body).height, resized);
       await _done(tester);

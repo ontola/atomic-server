@@ -111,6 +111,7 @@ import type { ResourcePageProps } from '@tomic/resource-ui/ResourceUIHost';
 type Props = {
   subject: string;
   websiteVersion?: string;
+  header?: React.ReactNode;
 };
 
 /**
@@ -118,7 +119,14 @@ type Props = {
  * is rendered prominently at the top. If the Resource has a
  * particular Class, it will render a different Component.
  */
-const ResourcePage: React.FC<Props> = ({ subject, websiteVersion }) => {
+const ResourcePage: React.FC<Props> = ({ header, ...props }) => (
+  <Main subject={props.subject}>
+    {header}
+    <ResourceContent {...props} />
+  </Main>
+);
+
+function ResourceContent({ subject, websiteVersion }: Omit<Props, 'header'>) {
   const resource = useResource(subject);
   const { getPluginForClass, loading } = useCustomViews();
   const [isAList] = useArray(resource, core.properties.isA);
@@ -184,34 +192,24 @@ const ResourcePage: React.FC<Props> = ({ subject, websiteVersion }) => {
   const hasLoadedThisSubject = loadedSubject === subject;
 
   if (resource.loading && !loadingExceeded && !hasLoadedThisSubject) {
-    return (
-      <Main subject={subject}>
-        <Spinner centered />
-      </Main>
-    );
+    return <Spinner centered />;
   }
 
   if (resource.loading && loadingExceeded) {
     return (
-      <Main subject={subject}>
-        <ContainerNarrow>
-          <h2>Still loading…</h2>
-          <p>
-            The resource at <code>{subject}</code> hasn't loaded after 15
-            seconds. It may not exist, or the server may be unreachable.
-          </p>
-          <p>Check the browser console for details, or try navigating back.</p>
-        </ContainerNarrow>
-      </Main>
+      <ContainerNarrow>
+        <h2>Still loading…</h2>
+        <p>
+          The resource at <code>{subject}</code> hasn't loaded after 15 seconds.
+          It may not exist, or the server may be unreachable.
+        </p>
+        <p>Check the browser console for details, or try navigating back.</p>
+      </ContainerNarrow>
     );
   }
 
   if (resource.error) {
-    return (
-      <Main subject={subject}>
-        <ErrorPage resource={resource} />
-      </Main>
-    );
+    return <ErrorPage resource={resource} />;
   }
 
   let ReturnComponent = selectComponent(isA);
@@ -224,26 +222,24 @@ const ResourcePage: React.FC<Props> = ({ subject, websiteVersion }) => {
       (websiteExportClass && resource.hasClasses(websiteExportClass))
     ) {
       return (
-        <Main subject={subject}>
-          <ErrorBoundary>
-            <Suspense fallback={<Spinner centered />}>
-              {websiteExportClass ? (
-                <WebsiteExportPage resource={resource} />
-              ) : (
-                <>
-                  {websiteVersion ? (
-                    <WebsiteExportPage
-                      resource={resource}
-                      deployment={websiteVersion}
-                    />
-                  ) : (
-                    <WebsitePage resource={resource} />
-                  )}
-                </>
-              )}
-            </Suspense>
-          </ErrorBoundary>
-        </Main>
+        <ErrorBoundary>
+          <Suspense fallback={<Spinner centered />}>
+            {websiteExportClass ? (
+              <WebsiteExportPage resource={resource} />
+            ) : (
+              <>
+                {websiteVersion ? (
+                  <WebsiteExportPage
+                    resource={resource}
+                    deployment={websiteVersion}
+                  />
+                ) : (
+                  <WebsitePage resource={resource} />
+                )}
+              </>
+            )}
+          </Suspense>
+        </ErrorBoundary>
       );
     }
 
@@ -254,13 +250,11 @@ const ResourcePage: React.FC<Props> = ({ subject, websiteVersion }) => {
       (appClass === undefined && classShortname === 'app')
     ) {
       return (
-        <Main subject={subject}>
-          <ErrorBoundary>
-            <Suspense fallback={<Spinner centered />}>
-              <AppPage resource={resource} />
-            </Suspense>
-          </ErrorBoundary>
-        </Main>
+        <ErrorBoundary>
+          <Suspense fallback={<Spinner centered />}>
+            <AppPage resource={resource} />
+          </Suspense>
+        </ErrorBoundary>
       );
     }
 
@@ -268,13 +262,11 @@ const ResourcePage: React.FC<Props> = ({ subject, websiteVersion }) => {
     // cannot be a case in `selectComponent`. It gets a real page all the same.
     if (isPlugin) {
       return (
-        <Main subject={subject}>
-          <ErrorBoundary>
-            <Suspense fallback={<Spinner centered />}>
-              <AtomicPluginPage resource={resource} drive={drive!} />
-            </Suspense>
-          </ErrorBoundary>
-        </Main>
+        <ErrorBoundary>
+          <Suspense fallback={<Spinner centered />}>
+            <AtomicPluginPage resource={resource} drive={drive!} />
+          </Suspense>
+        </ErrorBoundary>
       );
     }
 
@@ -282,33 +274,29 @@ const ResourcePage: React.FC<Props> = ({ subject, websiteVersion }) => {
 
     if (plugin) {
       return (
-        <Main subject={subject}>
-          <ErrorBoundary>
-            <Suspense fallback={<Spinner centered />}>
-              <PluginView resource={resource} plugin={plugin} />
-            </Suspense>
-          </ErrorBoundary>
-        </Main>
+        <ErrorBoundary>
+          <Suspense fallback={<Spinner centered />}>
+            <PluginView resource={resource} plugin={plugin} />
+          </Suspense>
+        </ErrorBoundary>
       );
     }
   }
 
   return (
-    <Main subject={subject}>
-      <ErrorBoundary>
-        <Suspense fallback={<Spinner centered />}>
-          {/* A fork renders through its content class's own view, so the bar is
+    <ErrorBoundary>
+      <Suspense fallback={<Spinner centered />}>
+        {/* A fork renders through its content class's own view, so the bar is
               the only thing telling you this is not the original. */}
-          <ForkBar resource={resource} />
-          {/* And on the original: the forks proposing changes to it. */}
-          <PendingForks resource={resource} />
-          <ImportResolutionNotice resource={resource} />
-          <ReturnComponent resource={resource} />
-        </Suspense>
-      </ErrorBoundary>
-    </Main>
+        <ForkBar resource={resource} />
+        {/* And on the original: the forks proposing changes to it. */}
+        <PendingForks resource={resource} />
+        <ImportResolutionNotice resource={resource} />
+        <ReturnComponent resource={resource} />
+      </Suspense>
+    </ErrorBoundary>
   );
-};
+}
 
 /**
  * A Redirect has two origins. The answer to accepting an invite is never stored
