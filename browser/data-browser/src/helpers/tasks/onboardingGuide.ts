@@ -26,9 +26,9 @@ function lesson(id: string): [UiHintTarget, string] | undefined {
     case 'invite':
       return ['share-button', 'Share this drive here'];
     case 'create':
-      return ['new-row', 'Make a document or table here'];
+      return ['new-row', 'Choose New to see what you can make'];
     case 'table':
-      return ['new-row', 'Make a table here'];
+      return ['new-table', 'Make a table here'];
     case 'form':
       return ['new-row', 'Click New, then choose Form'];
     case 'ai':
@@ -87,7 +87,8 @@ export function openTaskGuide(
     }
 
     dismissUiHint();
-    const inSidebar = target === 'new-row' || target === 'save-row';
+    const inSidebar =
+      target === 'new-row' || target === 'new-table' || target === 'save-row';
     const here =
       inSidebar || (target === 'ai-button' && isUiHintTargetShown(target));
 

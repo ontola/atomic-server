@@ -80,7 +80,7 @@ export function DriveSwitcher({
       icon: <FaPlus />,
       helper: 'Create a new drive',
       onClick: (): void =>
-        createNewResource(server.classes.drive, agent?.subject ?? ''),
+        void createNewResource(server.classes.drive, agent?.subject ?? ''),
       disabled: !agent,
     },
     {

@@ -45,19 +45,35 @@ vi.mock('react-hot-toast', () => ({ default: { error: actions.error } }));
 beforeEach(() => vi.resetAllMocks());
 afterEach(cleanup);
 
-function renderFields() {
-  const selected = vi.fn();
-  render(
-    <ThemeProvider theme={buildTheme(false, '#1b50d8')}>
+function FieldsWithSettings({ selected }: { selected: (id?: string) => void }) {
+  const [subject, setSubject] = React.useState<string>();
+  const labelRef = React.useRef<HTMLInputElement>(null);
+
+  return (
+    <>
       <FieldList
+        labelRef={labelRef}
         dataClassSubject='class'
         form={{ subject: 'form' } as Resource}
         ownsSchema
         pageSubject='page'
-        selectedField={undefined}
-        onSelectField={selected}
+        selectedField={subject}
+        onSelectField={id => {
+          selected(id);
+          setSubject(id);
+        }}
       />
+      {subject && <input key={subject} ref={labelRef} defaultValue='Date' />}
       <button>Other control</button>
+    </>
+  );
+}
+
+function renderFields() {
+  const selected = vi.fn();
+  render(
+    <ThemeProvider theme={buildTheme(false, '#1b50d8')}>
+      <FieldsWithSettings selected={selected} />
     </ThemeProvider>,
   );
 
@@ -97,11 +113,17 @@ it('does not start another addition until the prior field has finished saving', 
   await act(async () => finish({ subject: 'first-field' } as Resource));
   expect(selected).toHaveBeenCalledWith('first-field');
   expect(add.closest('fieldset')?.disabled ?? false).toBe(false);
-  expect(document.activeElement).toBe(add);
+  const input = screen.getByRole<HTMLInputElement>('textbox');
+  expect(document.activeElement).toBe(input);
+  expect([input.selectionStart, input.selectionEnd]).toEqual([0, 4]);
 
+  add.focus();
   fireEvent.click(add);
   expect(actions.createField).toHaveBeenCalledTimes(2);
   await act(async () => finish({ subject: 'next-field' } as Resource));
+  const next = screen.getByRole<HTMLInputElement>('textbox');
+  expect(document.activeElement).toBe(next);
+  expect([next.selectionStart, next.selectionEnd]).toEqual([0, 4]);
 });
 
 it('re-enables additions after a save refusal and keeps the error visible', async () => {
@@ -132,7 +154,7 @@ it('keeps focus on another control chosen while an addition saves', async () => 
         finish = resolve;
       }),
   );
-  const { add, other } = renderFields();
+  const { add, other, selected } = renderFields();
   add.focus();
   fireEvent.click(add);
   add.blur();
@@ -140,4 +162,5 @@ it('keeps focus on another control chosen while an addition saves', async () => 
 
   await act(async () => finish({ subject: 'field' } as Resource));
   expect(document.activeElement).toBe(other);
+  expect(selected).not.toHaveBeenCalled();
 });

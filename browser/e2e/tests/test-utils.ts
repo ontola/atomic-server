@@ -1491,6 +1491,16 @@ export async function newResource(klass: string, page: Page) {
   }
 }
 
+/** New → Form opens the builder directly. Rename on the page when needed. */
+export async function createForm(page: Page, title?: string): Promise<string> {
+  await newResource('form', page);
+  await expect(page.getByTitle('Add field')).toBeVisible({ timeout: 15000 });
+
+  if (title) await setTitle(page, title);
+
+  return getCurrentSubject(page);
+}
+
 /**
  * Waits out a table build started from the New Table dialog.
  *

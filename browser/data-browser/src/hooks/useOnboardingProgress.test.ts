@@ -174,11 +174,15 @@ describe('deriveAdvancedSteps', () => {
     expect(adv({ hasConversation: true }).message).toBe(true);
   });
 
-  it('counts the desktop step once clicked, and leaves it out in the desktop app', () => {
-    expect(adv({ desktopDownloadOpened: true }).desktop).toBe(true);
-    expect(adv({ inDesktopApp: true })).not.toHaveProperty('desktop');
-    expect(
-      deriveAdvancedSteps({ ...base, inDesktopApp: true }).map(s => s.id),
-    ).toEqual(['table', 'form', 'ai', 'app', 'message']);
+  it('only credits installation for the platform running the installed app', () => {
+    expect(adv({ device: 'desktop', installed: true }).desktop).toBe(true);
+    expect(adv({ device: 'desktop', installed: true })).not.toHaveProperty(
+      'mobile',
+    );
+    expect(adv({ device: 'mobile', installed: false }).mobile).toBe(false);
+    expect(adv({ device: 'mobile', installed: true }).mobile).toBe(true);
+    expect(adv({ device: 'mobile', installed: true })).not.toHaveProperty(
+      'desktop',
+    );
   });
 });

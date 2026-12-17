@@ -4,6 +4,9 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Selecting a form date sets a local opening or closing time automatically. New questions start with their label selected, and Copy link and Open come first when sharing. The welcome tasks now suggest an installation for your device.
+- New forms open directly in the editor with the default title selected for renaming. The onboarding hint for creating an item points to the sidebar’s New button even when shortcuts appear.
+
 - A replacement app instance for the same account reconnects to its local database. This avoids a five-second wait after a development reload. My tasks and its sidebar share outstanding reads.
 - Track time from My tasks, the sidebar, a task bar or a Kanban card. Your first timer creates a private Task time table on your personal drive. This week totals finished intervals by task or project. Moving a card into or out of a mapped Done column updates completion across clients. Linking edits to a task is a separate opt-in.
 - Open a full page from a sidebar heading. The caret folds the panel, and dragging the header resizes it. The Notifications panel lists unread items. My tasks keeps a one-click checkbox even on the current task. Open an assignment to see its controls above the document, comment or other resource it concerns.

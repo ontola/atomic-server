@@ -24,7 +24,7 @@ import {
 import { useUserSetting, userSettingProps } from '@hooks/useUserSetting';
 import { getAccountServiceUrl } from '@helpers/managed/cloudSync';
 import { newWelcomeDrive } from '@helpers/startWelcomeDrive';
-import { isRunningInTauri } from '@helpers/tauri';
+import { installTarget } from '@helpers/tasks/installation';
 import {
   findOnboardingBoard,
   installOnboardingBoard,
@@ -66,7 +66,7 @@ export function practiceTasks(
         id: 'create',
         title: 'Make something',
         description:
-          'Choose New in the sidebar and add a document to your welcome drive. Give it a title and write a few lines.',
+          'Choose New in the sidebar and add something of your choice to your welcome drive.',
       },
       {
         id: 'invite',
@@ -74,15 +74,15 @@ export function practiceTasks(
         description:
           'If you want to collaborate, open your welcome drive and choose Share. Check who can read the drive before sending an invitation. You can also check off this task to skip it.',
       },
-      {
-        id: 'save',
-        title: getAccountServiceUrl()
-          ? 'Register with email'
-          : 'Connect a device',
-        description:
-          'Open Sync & devices in Settings to set up access on a second device. Keep your secret private.',
-      },
     );
+
+  if (workspace && getAccountServiceUrl())
+    tasks.push({
+      id: 'save',
+      title: 'Register with email',
+      description:
+        'Open Sync & devices in Settings to link your email address.',
+    });
 
   tasks.push(
     {
@@ -121,13 +121,21 @@ export function practiceTasks(
       },
     );
 
-  if (!isRunningInTauri())
-    tasks.push({
-      id: 'desktop',
-      title: 'Try the desktop app',
-      description:
-        'Download the desktop app from atomic.place. Connect your account, then check off this task.',
-    });
+  tasks.push(
+    installTarget() === 'mobile'
+      ? {
+          id: 'mobile',
+          title: 'Add Atomic to your home screen',
+          description:
+            'Open Atomic in your mobile browser. Choose Add to Home Screen from the Share menu or Install app from the browser menu. Open Atomic from the new icon.',
+        }
+      : {
+          id: 'desktop',
+          title: 'Install the desktop app',
+          description:
+            'Download Atomic on your computer, open the app and sign in with the same account.',
+        },
+  );
 
   return tasks;
 }

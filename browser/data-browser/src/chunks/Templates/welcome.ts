@@ -5,6 +5,9 @@ export const WELCOME_PART_COUNT = 3;
 
 const TASKS_LINK = '{{project-tasks/table}}';
 const SKETCH_LINK = '{{sketch}}';
+// Match the original catalog names even when the displayed names are translated.
+const ASSIGNED_VIEW = /* @wc-ignore */ 'Assigned to me';
+const ALL_TASKS_VIEW = /* @wc-ignore */ 'All tasks';
 
 /** Only the names stored on new Welcome views are localized. Column
  * references and the shared task status identifiers stay unchanged. */
@@ -13,9 +16,9 @@ export function welcomeTaskLabels() {
     row: 'Task',
     views: {
       Board: 'Board',
-      'Assigned to me': 'Assigned to me',
+      [ASSIGNED_VIEW]: 'Assigned to me',
       Schedule: 'Schedule',
-      'All tasks': 'All tasks',
+      [ALL_TASKS_VIEW]: 'All tasks',
     },
   };
 }

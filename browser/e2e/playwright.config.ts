@@ -235,7 +235,8 @@ const config: PlaywrightTestConfig = {
       : [
           {
             name: 'firefox',
-            testMatch: /(?:client-db-locks|table-date-picker)\.spec\.ts/,
+            testMatch:
+              /(?:client-db-locks|table-date-picker|form-schedule)\.spec\.ts/,
             use: { ...devices['Desktop Firefox'] },
           },
         ]),

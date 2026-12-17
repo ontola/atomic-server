@@ -150,7 +150,7 @@ journeyTest(
       'Name your drive',
       'Make something',
       'Invite someone',
-      'Connect a device',
+      'Install the desktop app',
     ]) {
       await expect(
         main.getByRole('checkbox', { name: 'Done ' + step, exact: true }),
@@ -312,10 +312,38 @@ test('Feature lessons point to the actual controls from My tasks, the sidebar an
   };
 
   await open('Make something');
-  await hint('new-row', 'Make a document or table here');
+  const newButton = page.getByTestId('sidebar-new-resource');
+  await newButton.hover();
+
+  // Check geometry as well as text. New and Table share the same row.
+  const pointsAt = async (target: typeof newButton) => {
+    await expect
+      .poll(async () => {
+        const button = await target.boundingBox();
+        const arrow = await page.getByTestId('ui-hint-arrow').boundingBox();
+        if (!button || !arrow) return Infinity;
+
+        return Math.abs(
+          arrow.x + arrow.width / 2 - (button.x + button.width / 2),
+        );
+      })
+      .toBeLessThan(3);
+  };
+
+  await pointsAt(newButton);
+  await hint('new-row', 'Choose New to see what you can make');
   await expect(page).toHaveURL(/\/app\/my-tasks/);
-  await open('Connect a device');
-  await hint('save-row', 'Open Sync & devices here');
+  await open('Make a table');
+  const shortcut = page
+    .getByTestId('sidebar')
+    .getByTitle('New Table', { exact: true });
+  await expect(shortcut).toBeInViewport();
+  await expect(page.getByTestId('sidebar').locator('[data-table]')).toHaveCSS(
+    'opacity',
+    '1',
+  );
+  await pointsAt(shortcut);
+  await hint('new-table', 'Make a table here');
   await expect(page.getByTestId('kanban-board')).toHaveCount(0);
 
   const panel = page.getByTestId('tasks-panel');
@@ -333,6 +361,23 @@ test('Feature lessons point to the actual controls from My tasks, the sidebar an
   await hint('share-button', 'Share this drive here');
   await expect(editableTitle(page)).toHaveText('Welcome to Atomic');
   await expect(page.getByTestId('kanban-board')).toHaveCount(0);
+});
+
+test('install task follows the device, and a download link does not itself complete it', async ({
+  workspacePage: page,
+}) => {
+  const main = await openTasks(page);
+  await expect(main.getByText('Connect a device')).toHaveCount(0);
+  await main.getByRole('link', { name: 'Install the desktop app' }).click();
+  const bar = page.getByTestId('task-bar');
+  await expect(
+    bar.getByRole('button', { name: 'Get the desktop app' }),
+  ).toBeVisible();
+  expect(await lesson(page, 'desktop')).toMatchObject({ done: false });
+  await page.evaluate(() => window.dispatchEvent(new Event('appinstalled')));
+  await expect
+    .poll(() => lesson(page, 'desktop'))
+    .toMatchObject({ done: true });
 });
 
 test('Opening a practice task shows its instructions and updates its Kanban from the task bar', async ({
@@ -570,6 +615,34 @@ mobileTest(
     await expect(page.getByTestId('sidebar-new-resource')).not.toBeInViewport();
   },
 );
+
+mobileTest.describe('mobile browser', () => {
+  mobileTest.use({
+    hasTouch: true,
+    userAgent:
+      'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1',
+  });
+  mobileTest(
+    'offers a home screen task and reveals the table shortcut without hover',
+    async ({ workspacePage: page }) => {
+      await page.getByRole('button', { name: /Show \/ hide sidebar/ }).click();
+      const main = await openTasks(page);
+      await expect(
+        main.getByRole('link', { name: 'Add Atomic to your home screen' }),
+      ).toBeVisible();
+      await expect(main.getByText('Install the desktop app')).toHaveCount(0);
+      await main.getByRole('link', { name: 'Make a table' }).click();
+      await expect(page.getByTestId('ui-hint-new-table')).toBeInViewport();
+      const table = page
+        .getByTestId('sidebar')
+        .getByTitle('New Table', { exact: true });
+      await expect(table).toBeInViewport();
+      await table.tap();
+      await expect(page.getByTestId('ui-hint-new-table')).toHaveCount(0);
+      await expect(page.getByPlaceholder('New Table')).toBeVisible();
+    },
+  );
+});
 
 mobileTest(
   'A phone opens the same practice assignments from My tasks',

@@ -10,6 +10,7 @@ export type UiHintTarget =
   | 'drive-title'
   | 'drive-switcher'
   | 'new-row'
+  | 'new-table'
   | 'ai-button'
   | 'share-button'
   | 'new-message'

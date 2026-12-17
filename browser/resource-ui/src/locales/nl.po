@@ -129,7 +129,6 @@ msgstr "AI-agenten"
 #: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/CreateResourceDialog.tsx
-#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewFormDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.tsx
 #: ../data-browser/src/views/Conversation/NewMessageDialog.tsx
 #: ../data-browser/src/views/Installation/AssignRights.tsx
@@ -177,7 +176,6 @@ msgstr "Naam van agent"
 #: ../data-browser/src/chunks/FormBuilder/PageSettingsPanel.tsx
 #: ../table-page/src/TablePage/DerivedColumnDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewDashboardDialog.tsx
-#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewFormDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.tsx
 msgid "Name"
 msgstr "Naam"
@@ -1087,6 +1085,7 @@ msgid "Space"
 msgstr "Ruimte"
 
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/BasicInstanceHandlers.ts
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
 msgid "Canvas"
 msgstr "Canvas"
 
@@ -1228,6 +1227,7 @@ msgid "Uninstall"
 msgstr "Verwijderen"
 
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/BasicInstanceHandlers.ts
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
 msgid "Folder"
 msgstr "Map"
 
@@ -1238,6 +1238,7 @@ msgstr "Chatruimte"
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/BasicInstanceHandlers.ts
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/BasicInstanceHandlers.ts
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
 msgid "Document"
 msgstr "Document"
 
@@ -1932,7 +1933,6 @@ msgid "Shortname"
 msgstr "Korte naam"
 
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/CreateResourceDialog.tsx
-#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewFormDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.tsx
 #: ../data-browser/src/views/Drive/DriveHome.tsx
 #: ../table-page/src/TablePage/PropertyForm/NewPropertyDialog.tsx
@@ -1953,6 +1953,7 @@ msgstr "Druk op Enter om te bewerken. Met Tab en Shift+Tab ga je naar een andere
 
 #: ../data-browser/src/chunks/FormBuilder/FieldOptions/LinkOptionsDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.tsx
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
 #: ../data-browser/src/views/OntologyPage/Class/NewClassInstanceButton.tsx
 #: ../table-page/src/DashboardPage/BlockConfigDialog.tsx
 msgid "Table"
@@ -2900,6 +2901,7 @@ msgstr "Tekst"
 msgid "Number"
 msgstr "Getal"
 
+#: ../data-browser/src/chunks/FormBuilder/FormScheduleSection.tsx
 #: src/components/forms/InputDate.tsx
 msgid "Enter a valid date and time"
 msgstr "Voer een geldige datum en tijd in"
@@ -3294,6 +3296,7 @@ msgstr "Kalender instellen…"
 msgid "Subtract 15 minutes"
 msgstr "15 minuten eerder"
 
+#: ../data-browser/src/chunks/FormBuilder/FormScheduleSection.tsx
 #: ../ui/src/components/forms/CalendarPanel.tsx
 #: ../ui/src/components/forms/CalendarPanel.tsx
 msgid "Time"
@@ -4040,6 +4043,7 @@ msgid "Ending meeting"
 msgstr "Vergadering beëindigen"
 
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/BasicInstanceHandlers.ts
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
 msgid "Meeting"
 msgstr "Vergadering"
 
@@ -4132,7 +4136,6 @@ msgstr "Je gegevens staan op het apparaat waarmee je verbonden bent."
 #: ../data-browser/src/components/ConnectServerDialog.tsx
 #: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 #: ../data-browser/src/components/SyncProblemBanner.tsx
 msgid "Connect a device"
 msgstr "Een apparaat verbinden"
@@ -5089,6 +5092,7 @@ msgstr "Geef aan wat de knop doet"
 msgid "That table has no row class yet"
 msgstr "Die tabel heeft nog geen rijklasse"
 
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
 #: ../table-page/src/TablePage/useTableView.ts
 msgid "Dashboard"
 msgstr "Dashboard"
@@ -7692,6 +7696,7 @@ msgid "This is taking longer than it should. The person who invited you needs to
 msgstr "Dit duurt langer dan verwacht. Degene die je heeft uitgenodigd moet deze schijf in de browser open hebben. Probeer het opnieuw of vraag om een nieuwe uitnodiging."
 
 #: ../data-browser/src/chunks/AI/AISidebar.tsx
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
 #: ../data-browser/src/routes/Search/ChatMatchRow.tsx
 msgid "AI chat"
 msgstr "AI-chat"
@@ -8268,6 +8273,7 @@ msgid "Invite link copied"
 msgstr "Uitnodigingslink gekopieerd"
 
 #: ../data-browser/src/components/Share/copyInviteLink.ts
+#: ../data-browser/src/components/ShareLink.tsx
 msgid "Could not copy the link. Select it and copy it by hand."
 msgstr "Kan de link niet kopiëren. Selecteer deze en kopieer handmatig."
 
@@ -9193,23 +9199,12 @@ msgid "QR code for the form link"
 msgstr "QR-code voor de formulierlink"
 
 #: ../data-browser/src/chunks/FormBuilder/ShareLinkPanel.tsx
-msgid "Share form view"
-msgstr "Formulierweergave delen"
-
-#: ../data-browser/src/chunks/FormBuilder/ShareLinkPanel.tsx
-msgid "Link"
-msgstr "Link"
-
-#: ../data-browser/src/chunks/FormBuilder/ShareLinkPanel.tsx
-msgid "Embed"
-msgstr "Insluiten"
-
-#: ../data-browser/src/chunks/FormBuilder/ShareLinkPanel.tsx
 msgid "This form is invite only — the plain link and embed won't open without a valid invite code. Create and copy invite links in Settings → Form access."
 msgstr "Dit formulier is alleen op uitnodiging — de gewone link en ingesloten versie openen niet zonder een geldige uitnodigingscode. Maak en kopieer uitnodigingslinks via Instellingen → Formuliertoegang."
 
 #: ../data-browser/src/chunks/FormBuilder/ShareLinkPanel.tsx
-#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewFormDialog.tsx
+#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/createForm.ts
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
 msgid "Form"
 msgstr "Formulier"
 
@@ -9340,8 +9335,8 @@ msgstr "Tabel verwijderen"
 msgid "New form"
 msgstr "Nieuw formulier"
 
+#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/createForm.ts
 #: ../table-page/src/TablePage/CreateTableFormDialog.tsx
-#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewFormDialog.tsx
 msgid "Page 1"
 msgstr "Pagina 1"
 
@@ -9622,24 +9617,9 @@ msgstr "Nog geen numerieke antwoorden"
 msgid "No answers yet"
 msgstr "Nog geen antwoorden"
 
-#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewFormDialog.tsx
-#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewFormDialog.tsx
-#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewFormDialog.tsx
+#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/createForm.ts
 msgid "Response"
 msgstr "Reactie"
-
-#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewFormDialog.tsx
-#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewFormDialog.tsx
-msgid "New Form"
-msgstr "Nieuw formulier"
-
-#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewFormDialog.tsx
-msgid "Each response is a"
-msgstr "Elke reactie is een"
-
-#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewFormDialog.tsx
-msgid "Names the class of a single submission — e.g. every response of a Job Application form is an Application."
-msgstr "Benoemt de klasse van één inzending — bijvoorbeeld: elke reactie op een sollicitatieformulier is een Sollicitatie."
 
 #: ../data-browser/src/chunks/AI/AgentConfig.tsx
 msgid "New Agent"
@@ -12808,10 +12788,6 @@ msgid "Make something"
 msgstr "Maak iets"
 
 #: ../data-browser/src/helpers/tasks/onboardingGuide.ts
-msgid "Make a document or table here"
-msgstr "Maak hier een document of tabel"
-
-#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
 msgid "Share this drive here"
 msgstr "Deel deze schijf hier"
 
@@ -13508,6 +13484,7 @@ msgstr "Passkey, herstelcode of geheime sleutel"
 msgid "Your secret"
 msgstr "Je geheime sleutel"
 
+#: ../data-browser/src/components/MyTasks/TaskBar.tsx
 #: ../data-browser/src/views/getting-started/chrome.tsx
 msgid "Get the desktop app"
 msgstr "Download de desktop-app"
@@ -14994,11 +14971,9 @@ msgid "Board"
 msgstr "Bord"
 
 #: ../data-browser/src/chunks/Templates/welcome.ts
-#: ../data-browser/src/chunks/Templates/welcome.ts
 msgid "Assigned to me"
 msgstr "Aan mij toegewezen"
 
-#: ../data-browser/src/chunks/Templates/welcome.ts
 #: ../data-browser/src/chunks/Templates/welcome.ts
 msgid "All tasks"
 msgstr "Alle taken"
@@ -15304,16 +15279,8 @@ msgid "Open your welcome drive from the top of the sidebar. Click the title, typ
 msgstr "Open je welkomstdrive bovenaan de zijbalk. Klik op de titel, typ een nieuwe naam en druk op Enter."
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Choose New in the sidebar and add a document to your welcome drive. Give it a title and write a few lines."
-msgstr "Kies Nieuw in de zijbalk en voeg een document toe aan je welkomstdrive. Geef het een titel en schrijf een paar regels."
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "If you want to collaborate, open your welcome drive and choose Share. Check who can read the drive before sending an invitation. You can also check off this task to skip it."
 msgstr "Wil je samenwerken? Open je welkomstdrive en kies Delen. Controleer wie de drive mag lezen voordat je iemand uitnodigt. Je kunt deze taak ook afvinken om hem over te slaan."
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Open Sync & devices in Settings to set up access on a second device. Keep your secret private."
-msgstr "Open Synchronisatie en apparaten in Instellingen om toegang op een tweede apparaat in te stellen. Houd je geheime sleutel privé."
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Choose New, then Table. Try a template or add your own columns. Switch to a board view to arrange rows by status."
@@ -15338,14 +15305,6 @@ msgstr "Open AI en vraag om een checklist voor je volgende project."
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Start a new AI chat and describe the app you want. Try asking for a dashboard for one of your tables."
 msgstr "Start een nieuwe AI-chat en beschrijf de app die je wilt. Vraag bijvoorbeeld om een dashboard voor een van je tabellen."
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Try the desktop app"
-msgstr "Probeer de desktopapp"
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Download the desktop app from atomic.place. Connect your account, then check off this task."
-msgstr "Download de desktopapp op atomic.place. Koppel je account en vink deze taak daarna af."
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "<0/> Add practice tasks"
@@ -15405,3 +15364,47 @@ msgstr "Bij afronden"
 #: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
 msgid "Move tasks here"
 msgstr "Taken hierheen verplaatsen"
+
+#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
+msgid "Choose New to see what you can make"
+msgstr "Kies Nieuw om te zien wat je kunt maken"
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Choose New in the sidebar and add something of your choice to your welcome drive."
+msgstr "Kies Nieuw in de zijbalk en voeg iets naar keuze toe aan je welkomstdrive."
+
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
+msgid "Chat room"
+msgstr "Chatruimte"
+
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
+msgid "Ontology"
+msgstr "Ontologie"
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Open Sync & devices in Settings to link your email address."
+msgstr "Open ‘Synchronisatie en apparaten’ in Instellingen om je e-mailadres te koppelen."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Add Atomic to your home screen"
+msgstr "Zet Atomic op je beginscherm"
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Open Atomic in your mobile browser. Choose Add to Home Screen from the Share menu or Install app from the browser menu. Open Atomic from the new icon."
+msgstr "Open Atomic in de browser op je telefoon. Kies ‘Zet op beginscherm’ in het deelmenu of ‘App installeren’ in het browsermenu. Open Atomic via het nieuwe pictogram."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Install the desktop app"
+msgstr "Installeer de desktopapp"
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Download Atomic on your computer, open the app and sign in with the same account."
+msgstr "Download Atomic op je computer, open de app en log in met hetzelfde account."
+
+#: ../data-browser/src/components/ShareLink.tsx
+msgid "<0/> QR code"
+msgstr "<0/> QR-code"
+
+#: ../data-browser/src/components/ShareLink.tsx
+msgid "<0/> Embed"
+msgstr "<0/> Insluiten"

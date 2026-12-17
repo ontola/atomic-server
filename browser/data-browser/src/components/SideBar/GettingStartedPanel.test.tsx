@@ -45,7 +45,8 @@ vi.mock('@helpers/tasks/onboardingBoard', () => ({}));
 vi.mock('@helpers/managed/cloudSync', () => ({
   getAccountServiceUrl: () => undefined,
 }));
-vi.mock('@helpers/tauri', () => ({ isRunningInTauri: () => true }));
+let native = false;
+vi.mock('@helpers/tauri', () => ({ isRunningInTauri: () => native }));
 
 it('never renders a second panel, link or progress list in the sidebar', () => {
   const render = () => renderToStaticMarkup(<OnboardingTasks />);
@@ -68,11 +69,50 @@ it('teaches time tracking and completion first, with real task descriptions', ()
   expect(steps.every(step => step.title && step.description)).toBe(true);
   expect(new Set(steps.map(step => step.id)).size).toBe(steps.length);
   expect(steps.map(step => step.id)).toEqual(
-    expect.arrayContaining(['create', 'name', 'invite', 'ai', 'app', 'save']),
+    expect.arrayContaining([
+      'create',
+      'name',
+      'invite',
+      'ai',
+      'app',
+      'desktop',
+    ]),
   );
 });
 
 it('never asks people to share or rename their private drive or use unavailable tools', () => {
   const ids = practiceTasks(false, false).map(step => step.id);
-  expect(ids).toEqual(['timer', 'finish', 'table', 'form', 'message']);
+  expect(ids).toEqual([
+    'timer',
+    'finish',
+    'table',
+    'form',
+    'message',
+    'desktop',
+  ]);
 });
+
+it.each([
+  ['Macintosh', 0, false, 'desktop'],
+  ['Macintosh', 5, false, 'mobile'],
+  ['Android', 1, false, 'mobile'],
+  ['iPhone', 1, true, 'desktop'],
+  ['Macintosh', 0, true, 'mobile'],
+] as const)(
+  'picks one installation task for %s with %i touch points and installed=%s',
+  (userAgent, maxTouchPoints, installed, expected) => {
+    vi.stubGlobal('navigator', { userAgent, maxTouchPoints });
+    native = installed;
+
+    try {
+      const ids = practiceTasks(true, true).map(task => task.id);
+      expect(ids.filter(id => id === 'mobile' || id === 'desktop')).toEqual([
+        expected,
+      ]);
+      expect(ids).not.toContain('save');
+    } finally {
+      native = false;
+      vi.unstubAllGlobals();
+    }
+  },
+);

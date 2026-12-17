@@ -14,6 +14,9 @@ import {
 } from '@tomic/react';
 import { TaskCheckbox } from '@tomic/table-page/TablePage/Issues/IssueRow';
 import { AtomicLink } from '@tomic/resource-ui/components/AtomicLink';
+import { Button } from '@tomic/ui/components/Button';
+import { DESKTOP_DOWNLOAD_URL } from '../Logo';
+import { openExternal } from '../../helpers/openExternal';
 import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
 import { focusItem } from '../../helpers/focusedItem';
 import { setDone } from '../../helpers/tasks/done';
@@ -36,7 +39,8 @@ export function TaskBar({ subject, target, onClose }: Props) {
   const store = useStore();
   const [agent] = useCurrentAgent();
   const task = useResource(subject);
-  const { title, comment, docItem, linkTo, practice } = useTaskLink(task);
+  const { title, comment, docItem, linkTo, practice, desktopInstall } =
+    useTaskLink(task);
   const canWrite = useCanWrite(task);
   const [assignees] = useArray(task, taskSchema.properties.assignees);
   const [completedAt] = useValue(task, taskSchema.properties.completedAt);
@@ -124,7 +128,19 @@ export function TaskBar({ subject, target, onClose }: Props) {
           <LuX />
         </Close>
       </MainRow>
-      {practice && body && !done && <Instructions>{body}</Instructions>}
+      {practice && body && !done && (
+        <Instructions>
+          {body}
+          {desktopInstall && (
+            <Button
+              ghost
+              onClick={() => void openExternal(DESKTOP_DOWNLOAD_URL)}
+            >
+              Get the desktop app
+            </Button>
+          )}
+        </Instructions>
+      )}
     </Bar>
   );
 }

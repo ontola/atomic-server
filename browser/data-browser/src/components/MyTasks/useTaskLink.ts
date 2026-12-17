@@ -93,6 +93,7 @@ export function useTaskLink(resource: Resource) {
   return {
     path,
     practice,
+    desktopInstall: localId === `${ONBOARDING_BOARD_ID}:desktop`,
     onGuideClick: practice ? onGuideClick : undefined,
     title: snippet ?? ownTitle,
     linkTo,
