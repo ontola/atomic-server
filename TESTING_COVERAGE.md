@@ -1875,6 +1875,23 @@ re-creation clears the remembered deletion.
 
 The unit tests in `lib/src/vault/used_property_tests.rs` cover checkpoint and delta restore, private ontologies, and forwarding cached definitions from a peer or a different Vault.
 
+### Cloud Vault restore of tables, JSON values and Installations
+
+`lib/src/vault/multi_device_tests.rs`
+`json_values_children_and_installations_survive_a_restore`: a Table with a
+JSON value, a row under it with a JSON value, and a plugin Installation are
+backed up on one device and restored on a new one. JSON comes back as JSON,
+the row keeps its parent and class, and the Installation keeps its pinned
+release id.
+
+`a_release_in_the_node_cache_is_not_restored`: a Release that is only in the
+node's release cache (`publish_plugin_release`, KV) is not restored, because
+the vault reads drive resources only; a Release stored as a drive resource is,
+and hashes to the same id. Gap
+([#3017](https://github.com/ontola/atomic-server/issues/3017)): a restored
+Installation that names its Release by id only cannot show its view until the
+Release is fetched again, and nothing tests that refetch.
+
 ### Cloud Vault as a sync method (pull)
 
 A device that already holds a drive pulls what other devices backed up before
