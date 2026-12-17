@@ -1947,22 +1947,22 @@ export class Store {
         sort: this.sortOutboxEntries,
         tierOf: this.outboxTierOf,
         drainSubject: this.drainOutboxSubject,
-        isTerminalError: (_entry, e) => {
-          const msg = e instanceof Error ? e.message : String(e);
-          const code = e instanceof AtomicError ? e.code : undefined;
-
-          return isTerminalCommitError(msg, code);
-        },
-        onTerminalDrop: (entry, e) => {
-          const msg = e instanceof Error ? e.message : String(e);
-          const code = e instanceof AtomicError ? e.code : undefined;
+        // The outbox records the refusal's message and code on the entry
+        // before it calls any of these hooks.
+        isTerminalError: entry =>
+          isTerminalCommitError(
+            entry.lastAttemptError ?? '',
+            entry.lastAttemptCode,
+          ),
+        onTerminalDrop: entry => {
+          const msg = entry.lastAttemptError ?? '';
 
           // A redundant genesis (the resource already exists on the server)
           // or a write aimed at an immutable Commit is a benign bookkeeping
           // drop, not a lost write — see `isBenignTerminalCommitError`. Other
           // terminal drops may mean a genuinely lost edit, so those still
           // surface — silent discards are worse than visible recoveries there.
-          if (isBenignTerminalCommitError(msg, code)) {
+          if (isBenignTerminalCommitError(msg, entry.lastAttemptCode)) {
             console.debug(
               `Dropped unsyncable commit for ${entry.subject}: ${msg}`,
             );
@@ -1994,12 +1994,11 @@ export class Store {
             this.fetchResourceFromServer(entry.subject).catch(() => undefined);
           }
         },
-        isBlockingError: (_entry, e) => {
-          const msg = e instanceof Error ? e.message : String(e);
-          const code = e instanceof AtomicError ? e.code : undefined;
-
-          return isUnrecoverableCommitError(msg, code);
-        },
+        isBlockingError: entry =>
+          isUnrecoverableCommitError(
+            entry.lastAttemptError ?? '',
+            entry.lastAttemptCode,
+          ),
         onRepeatedFailure: (entry, e) => {
           const error = asError(e);
           const report = () =>
@@ -2017,7 +2016,7 @@ export class Store {
             });
           const refused = this.refusedDriveOf(
             error.message,
-            e instanceof AtomicError ? e.code : undefined,
+            entry.lastAttemptCode,
           );
 
           // A refusal the app resolves (the drive moves to browser-only) is
@@ -2030,12 +2029,12 @@ export class Store {
 
           report();
         },
-        onBlocked: (entry, e) => {
+        onBlocked: entry => {
           const announced = this.notifyBlockedSync(
             entry.subject,
-            e instanceof Error ? e.message : String(e),
+            entry.lastAttemptError ?? '',
             entry.blockedNotified === true,
-            e instanceof AtomicError ? e.code : undefined,
+            entry.lastAttemptCode,
             entry.enqueuedAt,
           );
 
@@ -2043,15 +2042,15 @@ export class Store {
           // that stays blocked is announced once, not on every page load.
           if (announced) entry.blockedNotified = true;
         },
-        isConflictError: (_entry, e) =>
+        isConflictError: entry =>
           isCausalityConflictRefusal(
-            e instanceof Error ? e.message : String(e),
-            e instanceof AtomicError ? e.code : undefined,
+            entry.lastAttemptError ?? '',
+            entry.lastAttemptCode,
           ),
-        onConflict: (entry, e) =>
+        onConflict: entry =>
           this.rebaseConflictedEdit(
             entry.subject,
-            e instanceof Error ? e.message : String(e),
+            entry.lastAttemptError ?? '',
           ),
       });
 
