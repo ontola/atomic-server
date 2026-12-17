@@ -1,3 +1,5 @@
+`sidebar-shortcuts.spec.ts` starts with collapsed Favorites and Shared with me, resizes the sidebar to 200px and checks wrapping, keyboard activation, two open panels, stable shortcut positions and navigation to My tasks. `sidebar-section-resize.spec.ts` checks that the expanded panel retains touch resizing, saved height and actions above the grid.
+
 Background reads. `browser/lib/src/store.test.ts` holds a shared load open
 through a second reader’s ten-second deadline. It checks subscription cleanup,
 a private error result without an internal ID, and a late success with one GET.

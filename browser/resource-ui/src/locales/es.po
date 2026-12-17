@@ -12107,6 +12107,7 @@ msgid "This drive could not sync"
 msgstr "No se ha podido sincronizar esta unidad"
 
 #: ../data-browser/src/components/OverlayContainer.tsx
+#: ../data-browser/src/components/SideBar/SideBarPanel.tsx
 msgid "Chats"
 msgstr "Chats"
 
@@ -13307,6 +13308,7 @@ msgid "The **Getting started** panel in the sidebar shows the next steps."
 msgstr "El panel **Primeros pasos** de la barra lateral muestra los siguientes pasos."
 
 #: ../data-browser/src/chunks/Templates/welcome.ts
+#: ../data-browser/src/components/SideBar/SidebarShortcuts.tsx
 msgid "Tasks"
 msgstr "Tareas"
 
@@ -14206,8 +14208,8 @@ msgstr "Añade una tarea asignada a ti en esta unidad."
 
 #: ../data-browser/src/actions/appMenuItems.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+#: ../data-browser/src/components/SideBar/SidebarShortcuts.tsx
+#: ../data-browser/src/components/SideBar/SidebarShortcuts.tsx
 msgid "My tasks"
 msgstr "Mis tareas"
 
@@ -14989,9 +14991,11 @@ msgstr "Acceso concedido."
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 msgid "People added by Atomic ID won't receive an email."
 msgstr "Las personas añadidas por ID de Atomic no recibirán un correo electrónico."
+
 #: ../data-browser/src/components/SideBar/SideBarMoreRow.tsx
 msgid "<0/> Show more"
 msgstr "<0/> Mostrar más"
+
 #: ../table-page/src/TablePage/RowCommentButton.tsx
 msgid "Comment on this row"
 msgstr "Comentar esta fila"
@@ -15005,3 +15009,7 @@ msgstr "Comentarios de esta fila ({0}), sin leer"
 #: ../table-page/src/TablePage/RowCommentButton.tsx
 msgid "Row comments ({0})"
 msgstr "Comentarios de esta fila ({0})"
+
+#: ../data-browser/src/components/SideBar/SideBarPanel.tsx
+msgid "Shared"
+msgstr "Compartido"

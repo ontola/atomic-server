@@ -12113,6 +12113,7 @@ msgid "This drive could not sync"
 msgstr "Deze schijf kon niet worden gesynchroniseerd"
 
 #: ../data-browser/src/components/OverlayContainer.tsx
+#: ../data-browser/src/components/SideBar/SideBarPanel.tsx
 msgid "Chats"
 msgstr "Chats"
 
@@ -13313,6 +13314,7 @@ msgid "The **Getting started** panel in the sidebar shows the next steps."
 msgstr "Het paneel **Aan de slag** in de zijbalk toont de volgende stappen."
 
 #: ../data-browser/src/chunks/Templates/welcome.ts
+#: ../data-browser/src/components/SideBar/SidebarShortcuts.tsx
 msgid "Tasks"
 msgstr "Taken"
 
@@ -14212,8 +14214,8 @@ msgstr "Voeg een taak toe in deze drive die aan jou is toegewezen."
 
 #: ../data-browser/src/actions/appMenuItems.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+#: ../data-browser/src/components/SideBar/SidebarShortcuts.tsx
+#: ../data-browser/src/components/SideBar/SidebarShortcuts.tsx
 msgid "My tasks"
 msgstr "Mijn taken"
 
@@ -14995,9 +14997,11 @@ msgstr "Toegang verleend."
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 msgid "People added by Atomic ID won't receive an email."
 msgstr "Wie je via een Atomic-ID toevoegt, krijgt geen e-mail."
+
 #: ../data-browser/src/components/SideBar/SideBarMoreRow.tsx
 msgid "<0/> Show more"
 msgstr "<0/> Meer tonen"
+
 #: ../table-page/src/TablePage/RowCommentButton.tsx
 msgid "Comment on this row"
 msgstr "Opmerking bij deze rij plaatsen"
@@ -15011,3 +15015,7 @@ msgstr "Opmerkingen bij deze rij ({0}), ongelezen"
 #: ../table-page/src/TablePage/RowCommentButton.tsx
 msgid "Row comments ({0})"
 msgstr "Opmerkingen bij deze rij ({0})"
+
+#: ../data-browser/src/components/SideBar/SideBarPanel.tsx
+msgid "Shared"
+msgstr "Gedeeld"

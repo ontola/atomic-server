@@ -1,13 +1,22 @@
 import { styled } from 'styled-components';
 import { FaCheck, FaChevronDown } from 'react-icons/fa6';
 import { Collapse } from '@tomic/ui/components/Collapse';
-import { useRef, useState, type JSX } from 'react';
+import { useId, useRef, useState, type JSX } from 'react';
+import {
+  LuBlocks,
+  LuMessagesSquare,
+  LuNetwork,
+  LuSparkles,
+  LuStar,
+  LuUsersRound,
+} from 'react-icons/lu';
 import { useResizable } from '@tomic/ui/hooks/useResizable';
 import { useLocalStorage } from '@tomic/resource-ui/hooks/useLocalStorage';
 import { useLongPress } from '@hooks/useLongPress';
 import { DropdownMenu } from '@tomic/resource-ui/components/Dropdown/index';
 import { AutoOpenTrigger } from '@tomic/ui/components/Dropdown/AutoOpenTrigger';
 import { Panel, panelTitle, usePanelList } from './usePanelList';
+import { Shortcut } from './SidebarShortcuts';
 import { SIDEBAR_BAR_HEIGHT, SIDEBAR_BAR_HEIGHT_TOUCH } from './SidebarCSSVars';
 
 /** Height of one row in a sidebar section; anything shorter shows nothing. */
@@ -15,6 +24,29 @@ const ROW_HEIGHT = 32;
 const MAX_HEIGHT = 1200;
 /** Movement before a press on the header becomes a drag, not a click. */
 const DRAG_THRESHOLD = 6;
+
+const shortcutIcons = {
+  [Panel.Messages]: LuMessagesSquare,
+  [Panel.AIChats]: LuSparkles,
+  [Panel.Favorites]: LuStar,
+  [Panel.SharedWithMe]: LuUsersRound,
+  [Panel.Ontologies]: LuNetwork,
+  [Panel.Apps]: LuBlocks,
+  [Panel.GettingStarted]: null,
+};
+
+function shortcutLabel(panel: Panel, title: string) {
+  switch (panel) {
+    case Panel.Messages:
+      return 'Chats';
+    case Panel.AIChats:
+      return 'AI';
+    case Panel.SharedWithMe:
+      return 'Shared';
+    default:
+      return title;
+  }
+}
 
 export interface SideBarPanelProps {
   panel: Panel;
@@ -47,6 +79,8 @@ export function SideBarPanel({
   onOpenChange,
   'data-testid': dataTestId,
 }: React.PropsWithChildren<SideBarPanelProps>): JSX.Element {
+  const sectionId = useId();
+  const Icon = shortcutIcons[panel];
   const [localOpen, setLocalOpen] = useLocalStorage(
     `${heightStorageKey}.open`,
     false,
@@ -141,47 +175,74 @@ export function SideBarPanel({
     else openPanel();
   };
 
+  const toggleLabel = `${open ? 'Collapse' : 'Expand'} ${title}`;
+  const interactions: React.ButtonHTMLAttributes<HTMLButtonElement> = {
+    ...longPress.handlers,
+    onClick: toggle,
+    onPointerDown: e => {
+      longPress.handlers.onPointerDown(e);
+      (open ? dragAreaListeners.onPointerDown : startOpeningDrag)?.(e);
+    },
+    onContextMenu: e => {
+      e.preventDefault();
+      setMenuPoint({ x: e.clientX, y: e.clientY });
+    },
+    // The release after a resize or a long press must not toggle the panel.
+    onClickCapture: e => {
+      if (longPress.consumeClick()) {
+        e.preventDefault();
+        e.stopPropagation();
+
+        return;
+      }
+
+      dragAreaListeners.onClickCapture?.(e);
+    },
+  };
+
   return (
     <Wrapper data-testid={dataTestId}>
-      <HeaderRow>
-        <HeaderButton
-          type='button'
-          onClick={toggle}
+      {Icon && (
+        <Shortcut
+          {...interactions}
           aria-expanded={open}
-          aria-label={`${open ? 'Collapse' : 'Expand'} ${title}`}
-          title={open ? 'Drag to resize' : 'Click or drag to open'}
-          {...longPress.handlers}
-          onPointerDown={e => {
-            longPress.handlers.onPointerDown(e);
-            (open ? dragAreaListeners.onPointerDown : startOpeningDrag)?.(e);
-          }}
-          onContextMenu={e => {
-            e.preventDefault();
-            setMenuPoint({ x: e.clientX, y: e.clientY });
-          }}
-          // Always attached: a drag that closes the section re-renders it
-          // closed before the click that ends the drag arrives, and that
-          // click must not open it straight back up.
-          onClickCapture={e => {
-            if (longPress.consumeClick()) {
-              e.preventDefault();
-              e.stopPropagation();
-
-              return;
-            }
-
-            dragAreaListeners.onClickCapture?.(e);
-          }}
+          aria-label={toggleLabel}
+          aria-controls={sectionId}
+          title={title}
         >
-          <PanelTitle>{title}</PanelTitle>
-          <Caret
-            aria-hidden
-            $open={open}
-            $dragging={isDragging || openingDrag}
-          />
-        </HeaderButton>
-        {typeof actions === 'function' ? actions({ openPanel }) : actions}
-      </HeaderRow>
+          <Icon aria-hidden />
+          <span>{shortcutLabel(panel, title)}</span>
+        </Shortcut>
+      )}
+      <Section
+        id={sectionId}
+        role='group'
+        aria-label={title}
+        hidden={!!Icon && !open}
+      >
+        <HeaderRow>
+          <HeaderButton
+            type='button'
+            {...interactions}
+            aria-expanded={open}
+            aria-label={Icon ? title : toggleLabel}
+            title={open ? 'Drag to resize' : 'Click or drag to open'}
+          >
+            <PanelTitle>{title}</PanelTitle>
+            <Caret
+              aria-hidden
+              $open={open}
+              $dragging={isDragging || openingDrag}
+            />
+          </HeaderButton>
+          {typeof actions === 'function' ? actions({ openPanel }) : actions}
+        </HeaderRow>
+        <StyledCollapse open={open} $instant={openingDrag}>
+          <PanelContent ref={contentRef} style={{ maxHeight: size }}>
+            {children}
+          </PanelContent>
+        </StyledCollapse>
+      </Section>
       {menuPoint && (
         <DropdownMenu
           Trigger={AutoOpenTrigger}
@@ -205,11 +266,6 @@ export function SideBarPanel({
           })}
         />
       )}
-      <StyledCollapse open={open} $instant={openingDrag}>
-        <PanelContent ref={contentRef} style={{ maxHeight: size }}>
-          {children}
-        </PanelContent>
-      </StyledCollapse>
     </Wrapper>
   );
 }
@@ -323,7 +379,17 @@ const StyledCollapse = styled(Collapse)<{ $instant: boolean }>`
 `;
 
 const Wrapper = styled.div`
+  /* The shortcut and its expanded panel are separate grid items. */
+  display: contents;
+`;
+
+const Section = styled.div`
+  grid-column: 1 / -1;
+  order: -1;
   display: flex;
+  &[hidden] {
+    display: none;
+  }
   flex-direction: column;
   align-items: stretch;
   width: 100%;

@@ -69,15 +69,17 @@ test('mobile section headers resize without collapsing, persist height and retai
     await toggle.tap();
   const section = sidebar.getByTestId('ai-chats-panel');
   await expect(section.getByRole('link')).toHaveCount(14);
-  const header = section.locator('button[aria-expanded]');
+  const shortcut = section.locator('button[aria-controls]');
+  const panel = section.getByRole('group', { name: 'AI Chats' });
+  const header = panel.getByRole('button', { name: 'AI Chats', exact: true });
   await header.scrollIntoViewIfNeeded();
   // Panel headers share the touch bar height (SIDEBAR_BAR_HEIGHT_TOUCH, 2.5rem).
   expect((await header.boundingBox())!.height).toBeGreaterThanOrEqual(40);
-  const start = (await section.boundingBox())!.height;
+  const start = (await panel.boundingBox())!.height;
   await dragHeader(page, header, 90);
-  await expect(header).toHaveAttribute('aria-expanded', 'true');
+  await expect(shortcut).toHaveAttribute('aria-expanded', 'true');
   await expect
-    .poll(async () => (await section.boundingBox())!.height)
+    .poll(async () => (await panel.boundingBox())!.height)
     .toBeCloseTo(start - 90, 0);
   await expect
     .poll(() =>
@@ -89,21 +91,21 @@ test('mobile section headers resize without collapsing, persist height and retai
 
   await dragHeader(page, header, -60);
   await expect
-    .poll(async () => (await section.boundingBox())!.height)
+    .poll(async () => (await panel.boundingBox())!.height)
     .toBeCloseTo(start - 30, 0);
   await header.tap();
-  await expect(header).toHaveAttribute('aria-expanded', 'false');
+  await expect(shortcut).toHaveAttribute('aria-expanded', 'false');
   await section
     .getByRole('button', { name: 'Expand AI Chats', exact: true })
     .tap();
-  await expect(header).toHaveAttribute('aria-expanded', 'true');
+  await expect(shortcut).toHaveAttribute('aria-expanded', 'true');
   await page.reload();
   if (await sidebar.evaluate(el => getComputedStyle(el).opacity === '0'))
     await toggle.tap();
   await expect
-    .poll(async () => (await section.boundingBox())!.height)
+    .poll(async () => (await panel.boundingBox())!.height)
     .toBeCloseTo(start - 30, 0);
   await section.getByRole('button', { name: 'New Chat', exact: true }).tap();
   await expect(page.getByTestId('ai-sidebar')).toHaveAttribute('data-open', '');
-  await expect(header).toHaveAttribute('aria-expanded', 'true');
+  await expect(shortcut).toHaveAttribute('aria-expanded', 'true');
 });

@@ -12113,6 +12113,7 @@ msgid "This drive could not sync"
 msgstr "This drive could not sync"
 
 #: ../data-browser/src/components/OverlayContainer.tsx
+#: ../data-browser/src/components/SideBar/SideBarPanel.tsx
 msgid "Chats"
 msgstr "Chats"
 
@@ -13313,6 +13314,7 @@ msgid "The **Getting started** panel in the sidebar shows the next steps."
 msgstr "The **Getting started** panel in the sidebar shows the next steps."
 
 #: ../data-browser/src/chunks/Templates/welcome.ts
+#: ../data-browser/src/components/SideBar/SidebarShortcuts.tsx
 msgid "Tasks"
 msgstr "Tasks"
 
@@ -14212,8 +14214,8 @@ msgstr "Add a task assigned to you in this drive."
 
 #: ../data-browser/src/actions/appMenuItems.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+#: ../data-browser/src/components/SideBar/SidebarShortcuts.tsx
+#: ../data-browser/src/components/SideBar/SidebarShortcuts.tsx
 msgid "My tasks"
 msgstr "My tasks"
 
@@ -14995,9 +14997,11 @@ msgstr "Access granted."
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 msgid "People added by Atomic ID won't receive an email."
 msgstr "People added by Atomic ID won't receive an email."
+
 #: ../data-browser/src/components/SideBar/SideBarMoreRow.tsx
 msgid "<0/> Show more"
 msgstr "<0/> Show more"
+
 #: ../table-page/src/TablePage/RowCommentButton.tsx
 msgid "Comment on this row"
 msgstr "Comment on this row"
@@ -15011,3 +15015,7 @@ msgstr "Row comments ({0}), unread"
 #: ../table-page/src/TablePage/RowCommentButton.tsx
 msgid "Row comments ({0})"
 msgstr "Row comments ({0})"
+
+#: ../data-browser/src/components/SideBar/SideBarPanel.tsx
+msgid "Shared"
+msgstr "Shared"

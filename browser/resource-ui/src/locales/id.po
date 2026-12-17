@@ -12110,6 +12110,7 @@ msgid "This drive could not sync"
 msgstr "Drive ini tidak dapat disinkronkan"
 
 #: ../data-browser/src/components/OverlayContainer.tsx
+#: ../data-browser/src/components/SideBar/SideBarPanel.tsx
 msgid "Chats"
 msgstr "Obrolan"
 
@@ -13302,6 +13303,7 @@ msgid "The **Getting started** panel in the sidebar shows the next steps."
 msgstr "Panel **Memulai** di bilah samping menampilkan langkah berikutnya."
 
 #: ../data-browser/src/chunks/Templates/welcome.ts
+#: ../data-browser/src/components/SideBar/SidebarShortcuts.tsx
 msgid "Tasks"
 msgstr "Tugas"
 
@@ -14201,8 +14203,8 @@ msgstr "Tambahkan tugas yang ditugaskan kepada Anda di drive ini."
 
 #: ../data-browser/src/actions/appMenuItems.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+#: ../data-browser/src/components/SideBar/SidebarShortcuts.tsx
+#: ../data-browser/src/components/SideBar/SidebarShortcuts.tsx
 msgid "My tasks"
 msgstr "Tugas saya"
 
@@ -14984,9 +14986,11 @@ msgstr "Akses diberikan."
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 msgid "People added by Atomic ID won't receive an email."
 msgstr "Orang yang ditambahkan lewat ID Atomic tidak akan menerima email."
+
 #: ../data-browser/src/components/SideBar/SideBarMoreRow.tsx
 msgid "<0/> Show more"
 msgstr "<0/> Tampilkan lebih banyak"
+
 #: ../table-page/src/TablePage/RowCommentButton.tsx
 msgid "Comment on this row"
 msgstr "Komentari baris ini"
@@ -15000,3 +15004,7 @@ msgstr "Komentar pada baris ini ({0}), belum dibaca"
 #: ../table-page/src/TablePage/RowCommentButton.tsx
 msgid "Row comments ({0})"
 msgstr "Komentar pada baris ini ({0})"
+
+#: ../data-browser/src/components/SideBar/SideBarPanel.tsx
+msgid "Shared"
+msgstr "Dibagikan"
