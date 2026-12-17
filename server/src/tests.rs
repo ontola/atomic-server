@@ -1489,6 +1489,62 @@ async fn server_info_endpoint_with_home_drive() {
     );
 }
 
+/// `/server` names the computer (`name`) for a server without a domain, so the
+/// drive list can say "IRO" instead of an IP address. A domain-hosted server
+/// keeps its OS hostname to itself unless the operator chose a device name.
+#[actix_rt::test]
+async fn server_info_device_name() {
+    async fn name_of(appstate: &AppState) -> Option<String> {
+        let app = test::init_service(
+            App::new()
+                .app_data(Data::new(appstate.clone()))
+                .configure(crate::routes::config_routes),
+        )
+        .await;
+        let req = build_request_authenticated("/server", appstate).to_request();
+        let resp = test::call_service(&app, req).await;
+        assert!(resp.status().is_success());
+        let json: serde_json::Value = serde_json::from_str(&get_body(resp)).unwrap();
+        json[urls::NAME].as_str().map(str::to_string)
+    }
+
+    // Default domain (localhost): the computer's name, chosen or not.
+    let local = init_test_appstate(&[]).await;
+    assert_eq!(
+        name_of(&local).await,
+        Some(atomic_lib::sync::peer::effective_device_name(&local.store)),
+    );
+    atomic_lib::sync::peer::set_device_name(&local.store, "IRO");
+    assert_eq!(name_of(&local).await.as_deref(), Some("IRO"));
+
+    // A public domain does not leak the OS hostname...
+    let public = init_test_appstate(&["--domain", "example.com"]).await;
+    assert_eq!(name_of(&public).await, None);
+    // ...but a name the operator set is meant to be shown.
+    atomic_lib::sync::peer::set_device_name(&public.store, "IRO");
+    assert_eq!(name_of(&public).await.as_deref(), Some("IRO"));
+}
+
+#[test]
+fn domain_is_public_only_for_real_domains() {
+    use crate::plugins::server_info::domain_is_public;
+
+    for domain in [
+        "localhost",
+        "app.localhost",
+        "127.0.0.1",
+        "192.168.1.5",
+        "::1",
+        "[::1]",
+    ] {
+        assert!(!domain_is_public(domain), "{domain}");
+    }
+
+    for domain in ["atomicdata.dev", "example.com", "iro.local"] {
+        assert!(domain_is_public(domain), "{domain}");
+    }
+}
+
 /// Phase 3 of `planning/atomic-forms.md`: builds a Form + FormPage + FormField
 /// graph pointing at a Table/Class pair (mirroring what the Phase 2
 /// data-browser builder produces), then drives the two new HTTP endpoints

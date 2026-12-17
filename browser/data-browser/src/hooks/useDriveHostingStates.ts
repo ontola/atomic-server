@@ -11,6 +11,7 @@ import {
 import { getManagedAccount } from '../helpers/managed/session';
 import { driveHostingState } from '../helpers/managed/driveHostingState';
 import { driveServerLabel } from '../helpers/serverUrl';
+import { knownServerName } from '../helpers/managedServer';
 
 type Services = {
   agent: string | undefined;
@@ -88,7 +89,11 @@ export function useDriveHostingStates() {
           e => canonicalizeScheme(e.drive_subject) === canonical,
         ),
         findVaultEnrollment(current?.vaults ?? [], subject),
-        driveServerLabel(subject, store.getServerUrl()),
+        driveServerLabel(
+          subject,
+          store.getServerUrl(),
+          knownServerName(store.getServerUrl()),
+        ),
       );
 
       if (offered && !current) {
