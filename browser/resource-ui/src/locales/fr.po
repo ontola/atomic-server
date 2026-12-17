@@ -12109,6 +12109,7 @@ msgid "This drive could not sync"
 msgstr "Ce lecteur n’a pas pu être synchronisé"
 
 #: ../data-browser/src/components/OverlayContainer.tsx
+#: ../data-browser/src/components/SideBar/SideBarPanel.tsx
 msgid "Chats"
 msgstr "Discussions"
 
@@ -13309,6 +13310,7 @@ msgid "The **Getting started** panel in the sidebar shows the next steps."
 msgstr "Le panneau **Premiers pas** dans la barre latérale indique les étapes suivantes."
 
 #: ../data-browser/src/chunks/Templates/welcome.ts
+#: ../data-browser/src/components/SideBar/SideBarPanel.tsx
 msgid "Tasks"
 msgstr "Tâches"
 
@@ -14208,8 +14210,7 @@ msgstr "Ajouter une tâche qui vous est assignée dans ce drive."
 
 #: ../data-browser/src/actions/appMenuItems.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+#: ../data-browser/src/components/SideBar/usePanelList.ts
 msgid "My tasks"
 msgstr "Mes tâches"
 
@@ -14239,6 +14240,7 @@ msgid "Due {0}"
 msgstr "Échéance {0}"
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/SideBar/TasksPanel.tsx
 msgid "Loading tasks"
 msgstr "Chargement des tâches"
 
@@ -14508,6 +14510,7 @@ msgstr "Marquer comme non terminé, pour qu'il soit de nouveau ouvert dans Mes t
 msgid "Mark this as done. It leaves My tasks."
 msgstr "Marquer comme terminé. Cela quitte Mes tâches."
 
+#: ../data-browser/src/components/SideBar/TasksPanel.tsx
 #: ../table-page/src/TablePage/ExpandedRowDialog.tsx
 msgid "Open as page"
 msgstr "Ouvrir en tant que page"
@@ -14597,7 +14600,7 @@ msgid "{0} assigned you a comment on {1}"
 msgstr "{0} vous a attribué un commentaire sur {1}"
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/useTaskLink.ts
 msgid "Comment"
 msgstr "Commentaire"
 
@@ -14839,7 +14842,7 @@ msgstr "{0} : {1} messages dans {2}"
 msgid "<0/> All notifications"
 msgstr "<0/> Toutes les notifications"
 
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/useTaskLink.ts
 msgid "Checklist item"
 msgstr "Élément de liste"
 
@@ -15017,3 +15020,25 @@ msgstr "Réduire"
 #: ../data-browser/src/components/WindowControls.tsx
 msgid "Maximize"
 msgstr "Agrandir"
+
+#: ../data-browser/src/components/SideBar/SideBarPanel.tsx
+msgid "Shared"
+msgstr "Partagés"
+
+#: ../data-browser/src/routes/AppSettings.tsx
+msgid "Show My tasks panel"
+msgstr "Afficher le panneau Mes tâches"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/SideBar/TasksPanel.tsx
+msgid "Some tasks couldn’t be loaded."
+msgstr "Certaines tâches n’ont pas pu être chargées."
+
+#: ../data-browser/src/components/SideBar/TasksPanel.tsx
+msgid "No open tasks assigned to you"
+msgstr "Aucune tâche ouverte ne vous est attribuée"
+
+#. 0: title
+#: ../data-browser/src/components/SideBar/TasksPanel.tsx
+msgid "Done {0}"
+msgstr "Terminer {0}"

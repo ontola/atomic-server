@@ -874,8 +874,15 @@ void main() {
       expect(left(tester, find.text('Show all (30)')), t0);
       expect(left(tester, find.text('Inside the folder')), t0 + m.indent);
       expect(t0, m.titleX(0));
-      // Header titles start at the icon column.
-      expect(left(tester, find.text('Favorites')), m.hPad);
+      // The panel header follows the rows' grid too.
+      expect(
+          tester
+              .getCenter(find.descendant(
+                  of: _panel('favorites'),
+                  matching: find.byIcon(Icons.star_border)))
+              .dx,
+          x0);
+      expect(left(tester, find.text('Favorites')), t0);
       // Chevrons end at the same x.
       final tree = tester
           .getRect(find.byKey(const ValueKey('drive-tree-toggle-did:ad:f')));
@@ -1001,10 +1008,15 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      double titleLeft(String panel, String title) => tester
-          .getTopLeft(
-              find.descendant(of: _panel(panel), matching: find.text(title)))
-          .dx;
+      double headerIconLeft(String panel, String title, IconData icon) {
+        final label =
+            find.descendant(of: _panel(panel), matching: find.text(title));
+        expect(tester.getTopLeft(label).dx, SidebarMetrics.touch.titleX(0));
+        return tester
+            .getTopLeft(
+                find.descendant(of: _panel(panel), matching: find.byIcon(icon)))
+            .dx;
+      }
 
       // What shows of a row's leading: a bare glyph's own box, else the slot
       // (an avatar or a circle fills it).
@@ -1042,16 +1054,19 @@ void main() {
           return tester.getRect(icon).left +
               glyphInset(driveIcon) / 24 * 20;
         }(),
-        'Messages heading': titleLeft('messages', 'Messages'),
+        'Messages heading':
+            headerIconLeft('messages', 'Messages', Icons.forum_outlined),
       };
       await open('messages');
       lefts['Messages row'] = leadingLeft('Alice, Bob');
       await open('chats');
       lefts['AI chats row'] = leadingLeft('A chat');
-      lefts['AI chats heading'] = titleLeft('chats', 'AI chats');
+      lefts['AI chats heading'] =
+          headerIconLeft('chats', 'AI chats', Icons.auto_awesome_outlined);
       await open('favorites');
       lefts['Favorites row'] = leadingLeft('Starred doc');
-      lefts['Favorites heading'] = titleLeft('favorites', 'Favorites');
+      lefts['Favorites heading'] =
+          headerIconLeft('favorites', 'Favorites', Icons.star_border);
       for (final e in lefts.entries) {
         expect(e.value, closeTo(SidebarMetrics.touch.hPad, 0.5), reason: '${e.key}: $lefts');
       }

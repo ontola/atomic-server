@@ -12109,6 +12109,7 @@ msgid "This drive could not sync"
 msgstr "No se ha podido sincronizar esta unidad"
 
 #: ../data-browser/src/components/OverlayContainer.tsx
+#: ../data-browser/src/components/SideBar/SideBarPanel.tsx
 msgid "Chats"
 msgstr "Chats"
 
@@ -13309,6 +13310,7 @@ msgid "The **Getting started** panel in the sidebar shows the next steps."
 msgstr "El panel **Primeros pasos** de la barra lateral muestra los siguientes pasos."
 
 #: ../data-browser/src/chunks/Templates/welcome.ts
+#: ../data-browser/src/components/SideBar/SideBarPanel.tsx
 msgid "Tasks"
 msgstr "Tareas"
 
@@ -14208,8 +14210,7 @@ msgstr "Añade una tarea asignada a ti en esta unidad."
 
 #: ../data-browser/src/actions/appMenuItems.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+#: ../data-browser/src/components/SideBar/usePanelList.ts
 msgid "My tasks"
 msgstr "Mis tareas"
 
@@ -14239,6 +14240,7 @@ msgid "Due {0}"
 msgstr "Vence {0}"
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/SideBar/TasksPanel.tsx
 msgid "Loading tasks"
 msgstr "Cargando tareas"
 
@@ -14508,6 +14510,7 @@ msgstr "Marcar como no hecho, para que vuelva a estar abierto en Mis tareas."
 msgid "Mark this as done. It leaves My tasks."
 msgstr "Marcar como hecho. Sale de Mis tareas."
 
+#: ../data-browser/src/components/SideBar/TasksPanel.tsx
 #: ../table-page/src/TablePage/ExpandedRowDialog.tsx
 msgid "Open as page"
 msgstr "Abrir como página"
@@ -14597,7 +14600,7 @@ msgid "{0} assigned you a comment on {1}"
 msgstr "{0} te asignó un comentario en {1}"
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/useTaskLink.ts
 msgid "Comment"
 msgstr "Comentario"
 
@@ -14839,7 +14842,7 @@ msgstr "{0}: {1} mensajes en {2}"
 msgid "<0/> All notifications"
 msgstr "<0/> Todas las notificaciones"
 
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/useTaskLink.ts
 msgid "Checklist item"
 msgstr "Elemento de la lista"
 
@@ -15017,3 +15020,25 @@ msgstr "Minimizar"
 #: ../data-browser/src/components/WindowControls.tsx
 msgid "Maximize"
 msgstr "Maximizar"
+
+#: ../data-browser/src/components/SideBar/SideBarPanel.tsx
+msgid "Shared"
+msgstr "Compartido"
+
+#: ../data-browser/src/routes/AppSettings.tsx
+msgid "Show My tasks panel"
+msgstr "Mostrar el panel Mis tareas"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/SideBar/TasksPanel.tsx
+msgid "Some tasks couldn’t be loaded."
+msgstr "No se pudieron cargar algunas tareas."
+
+#: ../data-browser/src/components/SideBar/TasksPanel.tsx
+msgid "No open tasks assigned to you"
+msgstr "No tienes tareas pendientes asignadas"
+
+#. 0: title
+#: ../data-browser/src/components/SideBar/TasksPanel.tsx
+msgid "Done {0}"
+msgstr "Completar {0}"

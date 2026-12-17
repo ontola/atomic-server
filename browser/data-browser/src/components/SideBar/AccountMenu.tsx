@@ -17,7 +17,6 @@ import {
   FaComment,
   FaGear,
   FaInfo,
-  FaListCheck,
   FaPlug,
   FaTrash,
   FaUser,
@@ -276,18 +275,6 @@ function AccountMenuRow({
             {unread > 0 && <BellDot aria-hidden />}
           </BellWrap>
         )}
-        {agent && (
-          <IconButton
-            color='textLight'
-            style={compactIcon}
-            title='My tasks'
-            aria-label='My tasks'
-            data-testid='sidebar-my-tasks-button'
-            onClick={goTo(paths.myTasks)}
-          >
-            <FaListCheck />
-          </IconButton>
-        )}
         <IconButton
           color='textLight'
           style={compactIcon}
@@ -416,7 +403,7 @@ function useInstallPrompt(): [install: () => void, available: boolean] {
   return [install, available];
 }
 
-/** Four icon buttons share the row with the name: less padding than an
+/** Three icon buttons share the row with the name: less padding than an
  * IconButton's default keeps the name from truncating to its first letter. */
 const compactIcon = { '--button-padding': '0.3em' } as CSSProperties;
 

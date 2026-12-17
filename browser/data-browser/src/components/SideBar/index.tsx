@@ -22,6 +22,8 @@ import { Column } from '@tomic/ui/components/Row';
 import { AppsPanel } from './AppsPanel';
 import { OntologiesPanel } from './OntologySideBar/OntologiesPanel';
 import { SideBarPanel } from './SideBarPanel';
+import { TasksPanel } from './TasksPanel';
+import { ShortcutGrid } from './SidebarShortcuts';
 import { Panel, usePanelList } from './usePanelList';
 import { SIDEBAR_WIDTH_PROP } from './SidebarCSSVars';
 import { useRef, type JSX } from 'react';
@@ -38,8 +40,13 @@ const SideBarDriveMemo = React.memo(SideBarDrive);
 export function SideBar(): JSX.Element {
   const targetRef = useRef<HTMLDivElement>(null);
 
-  const { drive, sideBarDockable, sideBarLocked, setSideBarLocked } =
-    useSettings();
+  const {
+    drive,
+    sideBarDockable,
+    sideBarLocked,
+    setSideBarLocked,
+    showSidebarIcons,
+  } = useSettings();
   const [isRearanging, setIsRearanging] = React.useState(false);
   const {
     handleDragStart,
@@ -141,23 +148,34 @@ export function SideBar(): JSX.Element {
                   switch left the old Getting started panel mounted too. */}
               <Column gap='0.125rem' align='stretch'>
                 <GettingStartedPanel key={`getting-started:${drive}`} />
-                <SideBarHomePanels onItemClick={closeSideBar} />
-                {enabledPanels.has(Panel.AIChats) && (
-                  <AIChatsPanel key={`ai-chats:${drive}`} />
-                )}
-                {enabledPanels.has(Panel.Ontologies) && (
-                  <SideBarPanel
-                    panel={Panel.Ontologies}
-                    heightStorageKey='ontologiesPanelHeight'
-                    initialHeight={160}
-                    key={`ontologies:${drive}`}
-                  >
-                    <OntologiesPanel />
-                  </SideBarPanel>
-                )}
-                {enabledPanels.has(Panel.Apps) && (
-                  <AppsPanel onItemClick={closeSideBar} key={drive} />
-                )}
+                <ShortcutGrid
+                  data-testid='sidebar-shortcuts'
+                  $icons={showSidebarIcons}
+                >
+                  {enabledPanels.has(Panel.Tasks) && (
+                    <TasksPanel
+                      key={`tasks:${drive}`}
+                      onItemClick={closeSideBar}
+                    />
+                  )}
+                  <SideBarHomePanels onItemClick={closeSideBar} />
+                  {enabledPanels.has(Panel.AIChats) && (
+                    <AIChatsPanel key={`ai-chats:${drive}`} />
+                  )}
+                  {enabledPanels.has(Panel.Ontologies) && (
+                    <SideBarPanel
+                      panel={Panel.Ontologies}
+                      heightStorageKey='ontologiesPanelHeight'
+                      initialHeight={160}
+                      key={`ontologies:${drive}`}
+                    >
+                      <OntologiesPanel />
+                    </SideBarPanel>
+                  )}
+                  {enabledPanels.has(Panel.Apps) && (
+                    <AppsPanel onItemClick={closeSideBar} key={drive} />
+                  )}
+                </ShortcutGrid>
                 <AccountMenu onItemClick={closeSideBar} />
               </Column>
             </MenuWrapper>
