@@ -909,7 +909,7 @@ msgstr "I already have an account"
 msgid "Retry"
 msgstr "Retry"
 
-#. 0: resource.subject
+#. 0: label
 #: ../data-browser/src/views/ErrorPage.tsx
 msgid "Could not open {0}"
 msgstr "Could not open {0}"
@@ -10017,9 +10017,11 @@ msgid "The server isn't reachable."
 msgstr "The server isn't reachable."
 
 #: ../data-browser/src/views/DriveUnavailable.tsx
+#: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "Retrying…"
 msgstr "Retrying…"
 
+#: ../data-browser/src/views/DriveUnavailable.tsx
 #: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "Retry now"
 msgstr "Retry now"
@@ -14252,6 +14254,8 @@ msgid "Checking atomic.place for a cloud server or backup."
 msgstr "Checking atomic.place for a cloud server or backup."
 
 #: ../data-browser/src/components/Drives/DriveRow.tsx
+#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
+#: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "This drive could not be loaded."
 msgstr "This drive could not be loaded."
 
@@ -15434,3 +15438,20 @@ msgstr "Table default"
 #: ../data-browser/src/components/MyTasks/QuickTask.tsx
 msgid "Default due date"
 msgstr "Default due date"
+
+#. 0: input.desktopVaultHost
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "Cloud Vault is enabled at {0}. This device uses a local copy of the drive."
+msgstr "Cloud Vault is enabled at {0}. This device uses a local copy of the drive."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Merge latest backup"
+msgstr "Merge latest backup"
+
+#: ../data-browser/src/views/DriveUnavailable.tsx
+msgid "Retrying automatically every 10 seconds."
+msgstr "Retrying automatically every 10 seconds."
+
+#: ../data-browser/src/components/Notifications/useOpenNotification.ts
+msgid "This item was not found in the current drive. Open its drive and try again."
+msgstr "This item was not found in the current drive. Open its drive and try again."

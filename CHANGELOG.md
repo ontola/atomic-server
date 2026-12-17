@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Desktop checks for an existing Cloud Server drive before starting an upload. Notifications retry missing items on the selected drive. Included AI sends simpler tool descriptions for apps and forms.
+
 - Remember the default due date for new tasks on this device. The task bar now shows the task title only when you're viewing a different item.
 
 - Add a Task list view to tables with task status and assignee fields. Use the plus beside a date group to add a task with its due date already filled in.
@@ -80,6 +82,13 @@ Merged pull requests:
 - Batch: table keyboard, row hover controls, Kanban avatars (from develop-tablepage) #2998
 - Batch 2026-12-15 (d): connect apps and agents, proxy services for custom views, virtual-drive save recovery, invite e2e fix #2964
 - Batch 2026-12-15 (c): assign and @mention in documents, syncables terms, template e2e fix #2949
+
+- Desktop sign-in can open an existing Cloud Server drive directly from its account or the hosting directory. Switching back to a local drive keeps its original server.
+
+- Desktop keeps a personal drive on its local node during startup and labels it Local. When the local server is still starting, the drive waits for it without flashing a connection error or a restore prompt. Switching nodes no longer leaves cancelled requests as red errors in the sidebar and drive lists.
+
+- Desktop opens Cloud Server drives on the server that hosts them, including shared drives. The first page includes the contents of the drive. The app keeps the local server available when you switch back and shows a retry option if it cannot load a drive.
+- Cloud Vault restore keeps both resources when separate records share an import identity. You can review the conflict after the rest of the drive has loaded.
 
 ## [v0.41.5] - 2026-12-15
 

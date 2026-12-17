@@ -64,6 +64,8 @@ vi.mock('./useCollection.js', () => ({
 const notified: Error[] = [];
 
 const store = {
+  getServerUrl: () => 'https://example.com',
+  getDrive: () => undefined,
   on: () => () => {},
   isDestroyed: () => false,
   notifyError: (e: Error) => notified.push(e),

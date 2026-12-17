@@ -1,6 +1,7 @@
 // @wc-ignore-file
 import { z } from 'zod';
 import type { RunTrigger } from '@tomic/lib';
+import { toolJsonValue } from './toolJsonValue';
 
 export const previewEventSchema = z.object({
   kind: z.enum([
@@ -19,7 +20,7 @@ export const previewEventSchema = z.object({
   id: z.string().optional(),
   edge: z.enum(['enter', 'leave']).optional(),
   at: z.number().int().nonnegative(),
-  payload: z.json().optional(),
+  payload: toolJsonValue.optional(),
 });
 /** Event shape is test input only. The HTTP run endpoint supplies no worker authority. */
 export function previewTrigger(

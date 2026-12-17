@@ -26,6 +26,7 @@ import { errorHandler } from '../handlers/errorHandler';
 import { isDev } from '../config';
 import { getLocalServerOrigin, isRunningInTauri } from './tauri';
 import { fetchManagedInfo, isAtomicServer } from './managedServer';
+import { selectDesktopDrive } from './managed/desktopDrive';
 import { rememberManagedPortalUrl } from './managed/api';
 import { isTouchPrimary } from './pointer';
 import {
@@ -223,32 +224,9 @@ export const AppSettingsContextProvider = (
         return;
       }
 
-      // A `did:` drive names no server, so this branch did nothing at all —
-      // and that is how switching away and back stranded the app. Opening an
-      // `https://…` drive repoints the store at that origin; coming back to a
-      // drive that lives on THIS device left it pointed at the previous one.
-      // Every collection then answers from a server that does not hold this
-      // drive — or, if it is unreachable, answers nothing — and the sidebar
-      // renders empty with no indication that the app is asking the wrong
-      // machine. Restarting fixed it, which is what made it look
-      // intermittent: `embeddedNodeWins` re-applies the device's own node at
-      // boot, and nothing re-applied it here.
-      //
-      // Same rule as boot: a server the person actually chose outranks the
-      // node running beside them — but it does NOT mean "stay wherever the
-      // last drive put you". Gating the whole restore on an explicit choice
-      // left anyone who had ever picked a server stranded on the origin of the
-      // https drive they just came from, which is the bug this branch is
-      // supposed to fix, merely harder to reach.
-      //
-      // So come home either way; only the destination differs.
-      if (isRunningInTauri()) {
-        setBaseURL(
-          serverURLStorage.chosenOverEmbeddedNode() ?? getLocalServerOrigin(),
-        );
-      }
+      if (isRunningInTauri()) selectDesktopDrive(store, newDrive);
     },
-    [innerSetDrive, setBaseURL],
+    [innerSetDrive, setBaseURL, store],
   );
 
   const setAgentSafely = useCallback(

@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, it, vi } from 'vitest';
 import { Client, resetUnreachableWarnings } from './client.js';
 import { isTransportError } from './error.js';
-import { noteOriginReachable, resetOriginBackoff } from './origin-backoff.js';
+import { resetOriginBackoff } from './origin-backoff.js';
+import { Store } from './store.js';
 
 /**
  * A drive list on a server that is gone asked for every drive, and asked
@@ -118,14 +119,29 @@ describe('per-origin backoff of unreachable HTTP fetches', () => {
     expect(fetch).toHaveBeenCalledTimes(4);
   });
 
-  it('resets when the store reconnects to the origin', async ({ expect }) => {
-    const { client, fetch } = downClient(new Set(['http://localhost:9999']));
+  it('allows an HTTP retry as soon as the current server connects', async ({
+    expect,
+  }) => {
+    const serverUrl = 'http://localhost:9999';
+    const other = 'http://localhost:9998';
+    const down = new Set([serverUrl, other]);
+    const { client, fetch } = downClient(down);
+    const store = new Store({ serverUrl, connect: false });
+    const read = (origin: string) => client.fetchResourceHTTP(origin + '/a');
 
-    await client.fetchResourceHTTP('http://localhost:9999/a');
-    noteOriginReachable('http://localhost:9999');
-    await client.fetchResourceHTTP('http://localhost:9999/a');
+    await read(serverUrl);
+    await read(other);
+    down.clear();
 
-    expect(fetch).toHaveBeenCalledTimes(2);
+    // The desktop home retries on connection, before the outbox drain and
+    // the automatic refetch of resources affected by being offline.
+    const retry = store
+      .waitForServerConnected(3000)
+      .then(() => read(serverUrl));
+    store.setServerConnected(true);
+    expect((await retry).resource.error).toBeUndefined();
+    expect(isTransportError((await read(other)).resource.error)).toBe(true);
+    expect(fetch).toHaveBeenCalledTimes(3);
   });
 
   it('resets when the browser goes online', async ({ expect }) => {

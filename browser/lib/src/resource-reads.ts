@@ -158,7 +158,22 @@ export class ResourceReads {
     });
   }
 
-  fetch(key: string, load: () => Promise<Resource>): Promise<Resource> {
+  /** The next node's GETs must not join promises from the retired socket. */
+  detachServer(): void {
+    this.requests.clear();
+  }
+
+  pending(key: string): boolean {
+    return this.requests.has(key);
+  }
+
+  fetch(
+    key: string,
+    load: () => Promise<Resource>,
+    refresh = false,
+  ): Promise<Resource> {
+    if (refresh) this.requests.delete(key);
+
     return shareRead(this.requests, key, load);
   }
 

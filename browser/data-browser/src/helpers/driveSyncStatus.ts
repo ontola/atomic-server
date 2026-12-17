@@ -139,7 +139,26 @@ export function shouldAutoEnroll(input: {
   nodeInfoLoaded: boolean;
   currentServerManaged: boolean;
   paidPlanActive: boolean;
+  desktop?: {
+    route: 'default' | 'checking' | 'remote';
+    embedded: boolean;
+    hasDriveRoot: boolean;
+    resourceCount?: number;
+  };
 }): boolean {
+  const { desktop } = input;
+
+  // The desktop router opens an existing hosted copy directly. Looking at
+  // Sync settings must not start a second migration from a local placeholder.
+  if (desktop && desktop.route !== 'default') return false;
+
+  if (desktop?.embedded) {
+    if (input.accountEnrolled || !desktop.hasDriveRoot) return false;
+    // A cached root alone isn't proof that this node holds the drive.
+    // Wait for its signed /drive-usage response for the current drive.
+    if (!desktop.resourceCount || desktop.resourceCount < 1) return false;
+  }
+
   if (input.accountEnrolled === true) {
     return input.nodeInfoLoaded && !input.currentServerManaged;
   }

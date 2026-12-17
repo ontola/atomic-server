@@ -181,25 +181,24 @@ function Notification({
   );
 
   const open = () => {
-    onPanelOpen?.();
-
-    if (!detail && group.unread) {
-      void markRead(
-        store,
-        group.items.map(n => n.subject),
-      ).catch(reportReadError);
-    }
-
     // An assigned document item: the document, scrolled to the item.
     const docItem = documentItemOf(latest);
 
-    if (docItem) focusItem(docItem);
+    void openTarget(group.about ?? latest.subject, {
+      comments: docItem ? false : () => opensComments(store, group),
+      comment: commentOf(latest),
+      onOpen: () => {
+        onPanelOpen?.();
+        if (docItem) focusItem(docItem);
 
-    void openTarget(
-      group.about ?? latest.subject,
-      docItem ? false : opensComments(store, group),
-      commentOf(latest),
-    );
+        if (!detail && group.unread) {
+          void markRead(
+            store,
+            group.items.map(n => n.subject),
+          ).catch(reportReadError);
+        }
+      },
+    });
   };
 
   if (detail) {

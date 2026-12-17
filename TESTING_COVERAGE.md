@@ -17,6 +17,35 @@ a private error result without an internal ID, and a late success with one GET.
 and that a second GET on reconnect loads the previously unavailable document.
 `get-started.spec.ts` and `desktop-app.spec.ts` cover shared task IDs between the Welcome board and My tasks, contextual hints, completion, private timers and mobile actions. `task-context.spec.ts` checks that the task bar affects the assignment when showing another resource or an assigned comment. `notifications.spec.ts` covers sidebar unread state and full-page navigation.
 
+`desktopDrive.test.ts` exercises a missing home during sign-in with and without a linked account. It checks that the hosting lookup stays scoped to the drive, returning to a local drive works, and a public replica cannot displace a pending Vault recovery.
+
+Desktop Cloud Server routing. The previous desktop tests seeded and read the
+same node, and the managed catalog test stopped at the drive list.
+`desktop-cloud-drive.spec.ts` switches from a real embedded test node with
+a cached missing drive to a separate simulated host with the socket handshake
+held open. It asserts a real child is visible after at most one root and two
+nested page reads, zero per-child requests, and a working switch back. It
+covers a subscription owner, a member, and restarting on the hosted drive.
+`driveSyncStatus.test.ts` checks that discovery, remote drives and empty
+local copies do not trigger an upload. `useOpenNotification.test.tsx` checks
+the route change, missing targets and read receipts. The enrolled desktop
+test opens a private inbox notification before and after the chat is available.
+`useAtomicTools.hosts.test.tsx` captures the first Build Drive app request
+with a simulated provider and checks the tool schemas on the wire.
+`desktopDrive.test.ts` verifies signed genesis certificates for pkarr
+candidates, ignores stale answers and respects explicitly selected servers.
+The startup case holds a real private home read open until the enrollment
+response arrives. It checks the first child, listens for transient errors
+throughout startup and rejects requests to a stale replica. A second cold start
+refuses the first HTTP requests with the socket disconnected. The home and
+its child must load automatically without a transient error or restore action.
+`embeddedNodeFetch.test.ts` covers shared readiness probes, cancellation,
+timeout, writes and remote origins. WebSocket tests
+cover intentional close during single and batched reads, an arriving member,
+and the same subject being read immediately on a replacement node.
+
+The Cloud Vault sync tests restore two distinct records with the same import identity twice, check that both survive and ensure a new duplicate is rejected. Desktop storage selection, the Cloud Vault host summary and merging the latest backup without a browser snapshot request are covered by `clientDbMode.test.ts`, `syncPresentation.test.ts` and `VaultPanel.test.tsx`.
+
 Row actions (#2552): `ConfiguredViewDialogs.test.tsx` verifies that removing the last or selected tag disables Save and restoring the tag recovers the open draft and edited label. Integer/float cases retain unfinished text, enforce the existing parsers, and accept zero after repair. `RowActionFields.test.tsx` covers raw numeric input even with legacy empty or stale options, and unrestricted literals.
 
 Table keyboard and date editors are covered by `TableEditor.keyboard.test.tsx`

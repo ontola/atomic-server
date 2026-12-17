@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Desktop opens existing Cloud Server drives before offering an upload. If a chat is still unavailable after a retry, its notification stays in the inbox. Included AI sends app and form tools without recursive schema references.
+
 - Choose a default due date beside New task in My tasks and Task list. Pick a specific date for one task without changing the default. Opening a task now keeps the controls in a compact bar above a single editable title.
 
 - Add a Task list view to tables with task status and assignee fields. Use the plus beside a date group in My tasks or Task list to create a task with an editable due date.
@@ -62,6 +64,13 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - Connect an app or agent: a dialog in the AI settings and under Connected apps, in the web app as well as the desktop app, with the steps to connect Claude, ChatGPT, Claude Code, Codex, Cursor, Gemini CLI or another MCP client to the server that hosts your drive, a prompt to paste into the agent, and a live check that turns to Connected when the agent makes its first request. The server marks an issued MCP agent with `used-at` on its first call to `/mcp`. New guide: [Connect AI agents (MCP)](https://docs.atomicdata.dev/app/connect-ai-agents.html).
 - A drive app shown as a table tab learns which saved View that tab is: `store.getData()` returns `view` next to `table`, so an app can keep settings per tab.
 - A browser with local storage can use verified Property datatypes received when a drive connects or restored from Cloud Vault.
+
+- Desktop sign-in can open an existing Cloud Server drive directly from its account or the hosting directory. Switching back to a local drive keeps its original server.
+
+- Desktop keeps a personal drive on its local node during startup and labels it Local. When the local server is still starting, the drive waits for it without flashing a connection error or a restore prompt. Switching nodes no longer leaves cancelled requests as red errors in the sidebar and drive lists.
+
+- Desktop opens Cloud Server drives on the server that hosts them, including shared drives. The first page includes the contents of the drive. The app keeps the local server available when you switch back and shows a retry option if it cannot load a drive.
+- Desktop uses its embedded database by default and avoids an unnecessary browser storage error. Sync & devices shows the Cloud Vault host and lets you merge the latest backup into the local drive.
 
 ## [v0.41.5] - 2026-12-15
 

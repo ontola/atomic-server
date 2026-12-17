@@ -1495,13 +1495,11 @@ async fn apply_entry(store: &Db, entry: &PackEntry, fresh: bool) -> AtomicResult
     let pending = doc.import_update_status(&entry.update)?;
     resource.apply_state_doc(doc)?;
 
-    // Validation off: a restore replays history that was already
-    // validated when it was written. Re-imposing today's required-props
-    // rules on old data would make a schema change retroactively
-    // unrestorable, which is precisely when a backup matters most.
-    store
-        .add_resource_opts(&resource, false, true, true)
-        .await?;
+    // Replay already admitted history under the same rules as live sync.
+    // Two devices may have imported the same localId independently. Keep
+    // both subjects available for review, even if today's authoring rules
+    // would reject a new copy or require additional properties.
+    store.persist_replicated_resource(&resource).await?;
 
     // The envelopes that signed this history, verified before they
     // are kept, so the restored device attributes its own past.
@@ -3406,6 +3404,50 @@ mod tests {
 
         let after = drive_contents(&restored, &drive_subject).await;
         assert_eq!(after, before, "restored drive must match the original");
+    }
+
+    #[tokio::test]
+    async fn restore_preserves_conflicting_import_identities_for_review() {
+        use crate::{import_identity, urls, Value};
+
+        let source = Db::init_temp("vault_identity_source").await.unwrap();
+        let (_, drive) = source.setup("alice").await.unwrap();
+        let drive = Subject::from_raw(&drive, None);
+        for name in ["first", "second"] {
+            let id = source
+                .create_resource(FOLDER, drive.as_str(), name, None)
+                .await
+                .unwrap();
+            let mut note = source
+                .get_resource(&Subject::from_raw(&id, None))
+                .await
+                .unwrap();
+            note.set_unsafe(urls::LOCAL_ID.into(), Value::String("provider:one".into()))
+                .unwrap();
+            if name == "second" {
+                // Only replication can introduce this conflict.
+                let err = source
+                    .add_resource_opts(&note, false, true, true)
+                    .await
+                    .unwrap_err();
+                assert!(err.to_string().contains("Import identity already exists"));
+            }
+            source.persist_replicated_resource(&note).await.unwrap();
+        }
+
+        let key = key();
+        let vault = MemoryVaultStore::new();
+        backup(&source, &drive, &key, &vault, DEVICE).await.unwrap();
+        let expected = drive_contents(&source, &drive).await;
+        let restored = Db::init_temp("vault_identity_restored").await.unwrap();
+        for _ in 0..2 {
+            restore(&restored, &key, &vault).await;
+            assert_eq!(drive_contents(&restored, &drive).await, expected);
+            let err = import_identity::find_existing(&restored, &drive, "provider:one")
+                .await
+                .unwrap_err();
+            assert!(err.to_string().contains("Ambiguous import identity"));
+        }
     }
 
     /// The person comes back with the account, not just the files.

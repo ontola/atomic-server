@@ -909,7 +909,7 @@ msgstr "Ich habe bereits ein Konto"
 msgid "Retry"
 msgstr "Erneut versuchen"
 
-#. 0: resource.subject
+#. 0: label
 #: ../data-browser/src/views/ErrorPage.tsx
 msgid "Could not open {0}"
 msgstr "{0} konnte nicht geöffnet werden"
@@ -10014,9 +10014,11 @@ msgid "The server isn't reachable."
 msgstr "Der Server ist nicht erreichbar."
 
 #: ../data-browser/src/views/DriveUnavailable.tsx
+#: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "Retrying…"
 msgstr "Erneuter Versuch …"
 
+#: ../data-browser/src/views/DriveUnavailable.tsx
 #: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "Retry now"
 msgstr "Jetzt erneut versuchen"
@@ -14249,6 +14251,8 @@ msgid "Checking atomic.place for a cloud server or backup."
 msgstr "atomic.place wird nach einem Cloud-Server oder Backup gefragt."
 
 #: ../data-browser/src/components/Drives/DriveRow.tsx
+#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
+#: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "This drive could not be loaded."
 msgstr "Dieses Laufwerk konnte nicht geladen werden."
 
@@ -15431,3 +15435,20 @@ msgstr "Tabellenvorgabe"
 #: ../data-browser/src/components/MyTasks/QuickTask.tsx
 msgid "Default due date"
 msgstr "Standardfälligkeit"
+
+#. 0: input.desktopVaultHost
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "Cloud Vault is enabled at {0}. This device uses a local copy of the drive."
+msgstr "Cloud Vault ist auf {0} aktiviert. Dieses Gerät verwendet eine lokale Kopie des Laufwerks."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Merge latest backup"
+msgstr "Neuestes Backup zusammenführen"
+
+#: ../data-browser/src/views/DriveUnavailable.tsx
+msgid "Retrying automatically every 10 seconds."
+msgstr "Automatischer erneuter Versuch alle 10 Sekunden."
+
+#: ../data-browser/src/components/Notifications/useOpenNotification.ts
+msgid "This item was not found in the current drive. Open its drive and try again."
+msgstr "Dieses Element wurde im aktuellen Laufwerk nicht gefunden. Öffne das zugehörige Laufwerk und versuche es erneut."

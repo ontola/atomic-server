@@ -98,7 +98,7 @@ import {
   makeTaskActivityMessage,
   type TaskActivityEntry,
 } from './task-activity.js';
-import { WSClient } from './websockets.js';
+import { RetiredSocketError, WSClient } from './websockets.js';
 import { LoroLoader } from './loro-loader.js';
 import { withDeadline } from './withDeadline.js';
 
@@ -3338,6 +3338,8 @@ export class Store {
 
     repair
       .catch(error => {
+        if (error instanceof RetiredSocketError) return;
+
         if (gone()) {
           console.info(
             `[Store] ${subject.slice(0, 60)} was deleted while its missing state was being recovered.`,
@@ -5158,6 +5160,8 @@ export class Store {
       await this.fetchResourceFromServer(subject, opts);
     } catch (e) {
       if (e instanceof RequestCancelledError) {
+        if (e instanceof RetiredSocketError) throw e;
+
         // A shared GET_MANY can be cancelled without a single GET ever
         // settling this render. Never fail a replacement or a completed read.
         if (placeholder?.loading && this.getResolved(subject) === placeholder) {
@@ -5312,6 +5316,7 @@ export class Store {
         resource.loading = true;
         this.notify(resource);
         this.fetchResourceFromServer(subject).catch(e => {
+          if (e instanceof RetiredSocketError) return;
           resource.loading = false;
           resource.setError(asError(e));
           this.notify(resource);
@@ -5390,9 +5395,40 @@ export class Store {
     const fetch = () =>
       this._fetchResourceFromServerImpl<C>(subject, normalizedSubject, opts);
     // Writes and explicit loading refreshes each need their own round trip.
-    if (opts.method === 'POST' || opts.setLoading) return fetch();
+    const request =
+      opts.method === 'POST'
+        ? fetch()
+        : this.reads.fetch(normalizedSubject, fetch, opts.setLoading);
+    const pending = this.getResolved(normalizedSubject);
 
-    return this.reads.fetch(normalizedSubject, fetch) as Promise<Resource<C>>;
+    try {
+      return (await request) as Resource<C>;
+    } catch (error) {
+      // The old socket's shared read has left the request map. Release
+      // only its own placeholder, never a result delivered by the new
+      // node. Mounted readers can request it again on the current route.
+      // Do not replay a departed drive's children on another server.
+      if (
+        error instanceof RetiredSocketError &&
+        pending?.loading &&
+        !this.reads.pending(normalizedSubject) &&
+        this.getResolved(normalizedSubject) === pending
+      ) {
+        if (
+          this.hasRenderableContent(pending) ||
+          pending.hasPendingCommits ||
+          pending.hasUnsavedChanges()
+        ) {
+          pending.loading = false;
+        } else {
+          this.evictResource(normalizedSubject, false);
+        }
+
+        this.notify(pending);
+      }
+
+      throw error;
+    }
   }
 
   private async _fetchResourceFromServerImpl<
@@ -5443,6 +5479,7 @@ export class Store {
       try {
         await ws.fetch(fetchSubject);
       } catch (error) {
+        if (error instanceof RetiredSocketError) throw error;
         // A hook may already have installed a loading placeholder. Settle it
         // so concurrent getResource callers receive the failure, not a timeout.
         const pending = this.getResolved(subject);
@@ -6003,17 +6040,21 @@ export class Store {
 
     // Someone else is loading it, or recovery of missing history is still in
     // flight: wait for the resource to settle.
-    const resource = await new Promise<Resource<C>>(resolve => {
+    const resource = await new Promise<Resource<C>>((resolve, reject) => {
       const defaultTimeout = 10000;
       let timer: ReturnType<typeof setTimeout> | undefined;
 
       const cb: ResourceCallback<C> = res => {
         // Snapshot notifications can precede hydration. Keep waiting for
         // data, but let terminal errors reach the caller.
-        if (res.loading && !res.error) return;
+        const retired =
+          res.loading && res === found && this.getResolved(subjectRaw) !== res;
+        if (res.loading && !res.error && !retired) return;
         if (timer) clearTimeout(timer);
         this.unsubscribe(subjectRaw, cb);
-        resolve(res);
+        if (retired)
+          reject(new RequestCancelledError('Resource read interrupted'));
+        else resolve(res);
       };
 
       this.subscribe(subjectRaw, cb);
@@ -6519,6 +6560,9 @@ export class Store {
     this._serverConnectionError = nextError;
 
     if (connected) {
+      // Listeners may retry HTTP reads immediately on ConnectionChanged,
+      // before the outbox drain and the automatic resource refetch.
+      if (this.serverUrl) noteOriginReachable(this.serverUrl);
       this.collectionPagesAnsweredByServer.clear();
     }
 
@@ -6590,9 +6634,6 @@ export class Store {
    * Called from `WSClient.handleOpen` AFTER the outbox drain completes.
    */
   public refetchOfflineErroredResources(): void {
-    // The server is back, so its HTTP fetches may go out again.
-    if (this.serverUrl) noteOriginReachable(this.serverUrl);
-
     for (const [subject, resource] of this.resources.entries()) {
       if (resource.hasPendingCommits) continue;
       const erroredOffline = isTransportError(resource.error);
@@ -6617,6 +6658,7 @@ export class Store {
       // stuck in the loading state — `fetchResourceFromServer`'s own
       // applyIncoming path handles success.
       this.fetchResourceFromServer(subject).catch(e => {
+        if (e instanceof RetiredSocketError) return;
         const r = this.resources.get(subject);
 
         if (r) {
@@ -7540,6 +7582,7 @@ export class Store {
       if (stale) {
         stale.close();
         this.webSockets.delete(previous);
+        this.reads.detachServer();
       }
 
       this.setServerConnected(false);
@@ -7685,6 +7728,7 @@ export class Store {
       if (existing) {
         existing.close();
         this.webSockets.delete(url);
+        this.reads.detachServer();
       }
 
       if (typeof localStorage !== 'undefined') {
@@ -7703,6 +7747,7 @@ export class Store {
     if (existing) {
       existing.close();
       this.webSockets.delete(this.serverUrl);
+      this.reads.detachServer();
     }
 
     if (typeof localStorage !== 'undefined') {

@@ -909,7 +909,7 @@ msgstr "Ik heb al een account"
 msgid "Retry"
 msgstr "Opnieuw proberen"
 
-#. 0: resource.subject
+#. 0: label
 #: ../data-browser/src/views/ErrorPage.tsx
 msgid "Could not open {0}"
 msgstr "Kan {0} niet openen"
@@ -10017,9 +10017,11 @@ msgid "The server isn't reachable."
 msgstr "De server is niet bereikbaar."
 
 #: ../data-browser/src/views/DriveUnavailable.tsx
+#: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "Retrying…"
 msgstr "Opnieuw proberen…"
 
+#: ../data-browser/src/views/DriveUnavailable.tsx
 #: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "Retry now"
 msgstr "Nu opnieuw proberen"
@@ -14252,6 +14254,8 @@ msgid "Checking atomic.place for a cloud server or backup."
 msgstr "atomic.place controleren op een cloudserver of back-up."
 
 #: ../data-browser/src/components/Drives/DriveRow.tsx
+#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
+#: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "This drive could not be loaded."
 msgstr "Deze schijf kon niet worden geladen."
 
@@ -15434,3 +15438,20 @@ msgstr "Tabelstandaard"
 #: ../data-browser/src/components/MyTasks/QuickTask.tsx
 msgid "Default due date"
 msgstr "Standaarddeadline"
+
+#. 0: input.desktopVaultHost
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "Cloud Vault is enabled at {0}. This device uses a local copy of the drive."
+msgstr "Cloud Vault is ingeschakeld op {0}. Dit apparaat gebruikt een lokale kopie van de drive."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Merge latest backup"
+msgstr "Nieuwste back-up samenvoegen"
+
+#: ../data-browser/src/views/DriveUnavailable.tsx
+msgid "Retrying automatically every 10 seconds."
+msgstr "Automatisch elke 10 seconden opnieuw proberen."
+
+#: ../data-browser/src/components/Notifications/useOpenNotification.ts
+msgid "This item was not found in the current drive. Open its drive and try again."
+msgstr "Dit item is niet gevonden in de huidige drive. Open de drive van het item en probeer het opnieuw."
