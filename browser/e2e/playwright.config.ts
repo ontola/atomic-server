@@ -225,10 +225,8 @@ const config: PlaywrightTestConfig = {
           : undefined,
       },
     },
-    // Firefox runs ONLY the ClientDb locks spec — it guards the hardened
-    // Firefox leadership path (no Chromium lock-steal). The rest of the suite
-    // stays chromium-only (the SPA targets Chromium-class browsers). Skipped
-    // when ATOMIC_TEST_HOST_MAP is set: that's the dagger CI's non-localhost
+    // Firefox covers ClientDb leadership and the keyboard date picker.
+    // Skip when ATOMIC_TEST_HOST_MAP is set. Dagger CI uses a non-localhost
     // origin, where the secure-context (`crypto.subtle`) workaround is a
     // chromium-only `--host-resolver-rules` flag, so the WASM ClientDb can't
     // init on Firefox there. Locally (localhost is a secure context) it runs.
@@ -237,7 +235,7 @@ const config: PlaywrightTestConfig = {
       : [
           {
             name: 'firefox',
-            testMatch: /client-db-locks\.spec\.ts/,
+            testMatch: /(?:client-db-locks|table-date-picker)\.spec\.ts/,
             use: { ...devices['Desktop Firefox'] },
           },
         ]),
@@ -245,7 +243,7 @@ const config: PlaywrightTestConfig = {
     // macOS, WebKitGTK on Linux) — the whole suite otherwise proves things only
     // about Chromium, so every WebKit-specific storage difference (OPFS sync
     // access handles, IndexedDB eviction, CryptoKey serialisation) reaches
-    // users unmeasured. Scoped to the storage round-trip spec, same pattern as
+    // users unmeasured. Scoped to storage and the keyboard date picker, like
     // the firefox project above; running the full suite here is a separate,
     // much larger job.
     //
@@ -257,7 +255,7 @@ const config: PlaywrightTestConfig = {
       ? [
           {
             name: 'webkit',
-            testMatch: /signout-signin-data\.spec\.ts/,
+            testMatch: /(?:signout-signin-data|table-date-picker)\.spec\.ts/,
             use: { ...devices['Desktop Safari'] },
           },
         ]

@@ -8,7 +8,6 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 ## UNRELEASED
 
 - When you continue an Included AI chat, Atomic skips unfinished replies that have no text or tool calls. The saved conversation stays intact.
-- Plugin packages can be view-only: `plugin.json` with the `custom-view` permission plus `ui.js`, without `plugin.wasm`. Such a plugin runs nothing on the server; its Installation gets its own agent and its view is served from the package.
 - Plugin packages can be view-only: `plugin.json` with the `custom-view` permission plus `ui.js`, without `plugin.wasm`. Such a plugin runs nothing on the server; its Installation gets its own agent and its view is served from the package. A view-only package cannot ask for `network`, `storage`, `full-drive-access`, `extended-fuel` or `extended-memory`, since nothing would use them.
 - Paste an Atomic ID into Share, choose Read or Write and confirm to grant access directly. You can include email addresses in the same list when email invitations are available.
 - The sidebar shows up to 50 visible items at a time. **Show more** expands the list in place, even on mobile. Hidden items and repeated updates no longer inflate the count.
@@ -30,6 +29,9 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Flutter app: a My tasks section on Home lists everything assigned to you in the drives on this device, by due date, as the web app's My tasks does. A tap opens the task (an assigned message opens its chat or the page it comments on), and the check next to it marks it done. With nothing assigned the section stays out of the way, as Messages and Favorites do.
 - A drive app shown as a table tab learns which saved View that tab is: `store.getData()` returns `view` next to `table`, so an app can keep settings per tab.
 - Devices send the hash inputs of the Properties a drive uses once per connection (server to client, and both ways between Iroh and WebRTC peers), and Cloud Vault packs the same block with each backup, so a fresh replica can interpret those fields offline. A hashed Property whose stored fields hash to its ID is readable without a rights check. New spec page: [Interpreting a Drive after sync or restore](https://docs.atomicdata.dev/atomic-sync/interpretation-dependencies.html).
+- Kanban cards show each assignee’s avatar and name. Select a person to open their profile.
+- Table editors skip row headers on Tab and Shift+Tab. Date and time fields in tables and forms share a keyboard-accessible calendar that also works in Firefox.
+- Table row numbers, checkboxes and comments stay in place on hover and selection. Click a number to open its row. A small dot marks unread comments.
 
 ## [v0.41.5] - 2026-12-15
 

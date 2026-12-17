@@ -6,6 +6,14 @@ and that a second GET on reconnect loads the previously unavailable document.
 
 Row actions (#2552): `ConfiguredViewDialogs.test.tsx` verifies that removing the last or selected tag disables Save and restoring the tag recovers the open draft and edited label. Integer/float cases retain unfinished text, enforce the existing parsers, and accept zero after repair. `RowActionFields.test.tsx` covers raw numeric input even with legacy empty or stale options, and unrestricted literals.
 
+Table keyboard and date editors are covered by `TableEditor.keyboard.test.tsx`
+(tab order, selection boundaries, composition, paste and portal focus),
+`TableCell.test.tsx`, `DateCell.test.tsx` and `InputDate.test.tsx` (drafts, clearing,
+validation and storage). The date helpers cover local text and month boundaries.
+`table-date-picker.spec.ts` exercises Firefox, Chromium and opt-in WebKit with
+a leap day, keyboard navigation, the missing hour at the start of summer time,
+Escape, Tab and a local timestamp after reload.
+
 Grid extraction and shared helpers: `browser/table/src` retains the existing grid,
 keyboard, selection and primitive-editor tests. The SDK's EventManager and civil
 calendar tests move with their implementations to `browser/utils/src` (nine
@@ -555,6 +563,8 @@ when the pointer retargets without changing viewport coordinates. Actual mouse
 movement switches input mode; the next arrow restores selection, skips disabled
 items and dividers, and Escape closes the menu. These DOM tests synthesize the
 retargeting events; they do not establish which event fired in a past CI trace.
+`KanbanCard.test.tsx` checks empty and multiple assignees, the accessible column label, avatars and separate navigation for profiles and cards.
+
 The Kanban browser test waits for filter focus and distinct non-null selections
 after both arrows, while retaining its Escape assertion.
 
@@ -3155,7 +3165,7 @@ browser suite provides live-server validation of the published candidate.
 
 `components/RightPanel/panelState.test.ts` covers session-local initial state, exclusive panels, cleared meeting selection, account/drive scoping, stale callbacks, and missing/unauthorized versus temporarily unavailable targets. It also covers the comments panel's target: aiming it at another resource switches threads instead of toggling, the NavBar button (no target) returns to the page's own thread rather than closing a row's, the target is dropped when another panel takes over, and `closePanelState` closes the panel whatever it is aimed at — which a targetless toggle cannot express.
 
-`e2e/tests/table-row-comments.spec.ts` covers commenting on a table row from the gutter bubble: the panel opens headed by the row's title, the count is live and belongs to that row alone, another row's bubble switches threads, the same row's closes the panel, the comment survives a reload, and the trailing entry row (no resource yet) offers no bubble. What is NOT covered: reaching the bubble by keyboard — it shares the row-gutter's mouse-only reachability with the existing expand button, since the grid owns Tab for cell navigation.
+`e2e/tests/table-row-comments.spec.ts` checks that the comment button and clickable row number stay in place during hover and selection. From a data cell, ArrowLeft and Tab reach the row controls, Space toggles selection and Enter opens comments. The panel shows the row's title, updates only that row's count, switches threads between rows and closes on a second click. Comments survive a reload, opening the thread clears its unread marker, and the trailing entry row has no bubble.
 
 `data-browser/src/table-row-comments-compiler.test.tsx` executes the actual row
 comment component through the production React 19 compiler. Its mounted
