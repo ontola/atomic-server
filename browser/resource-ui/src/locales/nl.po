@@ -7241,6 +7241,7 @@ msgstr "Hele dag"
 msgid "{0} · Recurring meeting (opens its series or exception)"
 msgstr "{0} · Terugkerende vergadering (opent de reeks of uitzondering)"
 
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 #: ../data-browser/src/components/Settings/IntegrationSettings.tsx
 msgid "Integration proxy"
 msgstr "Integratieproxy"
@@ -15023,3 +15024,32 @@ msgstr "Minimaliseren"
 #: ../data-browser/src/components/WindowControls.tsx
 msgid "Maximize"
 msgstr "Maximaliseren"
+
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+msgid "Loading integration proxy catalog…"
+msgstr ""
+
+#. 0: catalog.origin; 1: catalog.message
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+msgid "Could not load services from {0}: {1}"
+msgstr ""
+
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+msgid "No matching services."
+msgstr ""
+
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+msgid "OpenAPI document"
+msgstr ""
+
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+msgid "Services"
+msgstr ""
+
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+msgid "Services the integration proxy at <0/> can connect to. Each links to the OpenAPI document that describes its API."
+msgstr ""
+
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+msgid "Integration proxy apps"
+msgstr ""
