@@ -8,6 +8,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 ## UNRELEASED
 
 - Android: debug, profile and local release builds of the Flutter app are now `io.ontola.atomic.debug`, named "atomic.place (debug)", following Ontola's engineering guidelines. A copy installed under the old `io.ontola.atomic.dev` stays as a separate app with its own data; uninstall it by hand. (#3008)
+- Drive apps added as a tab on a table may write that table: adding the tab puts the app's agent on the table's write rights, and removing the table's last tab of that app takes it off again. Before, an app could only write under itself, so an app tab on someone else's table could show its rows but not change them.
 
 ## [v0.41.6] - 2026-12-17
 
