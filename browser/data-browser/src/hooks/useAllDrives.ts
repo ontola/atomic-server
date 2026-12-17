@@ -1,5 +1,7 @@
 import { distinctDrives, sameDrive } from '../helpers/driveSubjects';
 import { canonicalizeScheme } from '@tomic/lib';
+import { useSettings } from '../helpers/AppSettings';
+import { getHomeDrive } from '../helpers/homeDrive';
 import { useAccountDriveCatalog } from './useAccountDriveCatalog';
 import { useDriveHistory } from './useDriveHistory';
 import { useDriveVisits } from './useDriveVisits';
@@ -34,8 +36,14 @@ export function orderDrives(
  * (which covers unhosted drives that were never saved), with the account
  * catalog's names. The drive switcher shows the first few, the Drives
  * settings all of them.
+ *
+ * The drive that is open and this server's home drive (`ATOMIC_HOME_DRIVE`,
+ * the root of atomicdata.dev) are always in it. The history only learns a
+ * drive opened while signed in, so the drive someone signed in on was missing
+ * from their own list.
  */
 export function useAllDrives() {
+  const { drive } = useSettings();
   const [visits] = useDriveVisits();
   const [history, addToHistory, removeFromHistory] = useDriveHistory();
   const [savedDrives, save, unsave, { privateDrive, loading }] =
@@ -79,7 +87,7 @@ export function useAllDrives() {
 
   return {
     drives: orderDrives(
-      [...subjects, ...history],
+      [...subjects, ...history, ...[drive, getHomeDrive()].filter(isDrive)],
       privateDrive,
       removed,
       visits,
@@ -91,3 +99,5 @@ export function useAllDrives() {
       names.get(canonicalizeScheme(subject)) ?? undefined,
   };
 }
+
+const isDrive = (subject: string | undefined): subject is string => !!subject;
