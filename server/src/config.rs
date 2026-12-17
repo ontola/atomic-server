@@ -34,7 +34,7 @@ pub struct Opts {
     #[clap(long, env = "ATOMIC_INITIALIZE")]
     pub initialize: bool,
 
-    /// Forces a re-import of the built-in ontologies and default server resources, ignoring the defaults fingerprint. Add-only (existing values are kept). Normally unnecessary: the store re-seeds itself on open whenever the built-in defaults changed.
+    /// Forces a re-import of the built-in ontologies and default server resources, ignoring the defaults fingerprint. Adds missing defaults and sets the schema of existing ones (requires, recommends, datatype, ...) to this build's; other values are kept. Normally unnecessary: the store re-seeds itself on open whenever the built-in defaults changed.
     #[clap(long, env = "ATOMIC_REPOPULATE_DEFAULTS")]
     pub repopulate_defaults: bool,
 

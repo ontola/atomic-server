@@ -2629,6 +2629,15 @@ impl Db {
         Some(format!("internal:{}", url.path()))
     }
 
+    /// Whether `subject` is this server's own, for `include_external`. Not
+    /// just [`Subject::is_local`]: on atomicdata.dev the canonical vocabulary
+    /// stays `External` (see `Subject::CANONICAL_VOCABULARY_PREFIXES`), and
+    /// counting it as foreign hid the ontologies from the root drive's
+    /// `parent=` listing, the sidebar.
+    pub(crate) fn hosts_subject(&self, subject: &Subject) -> bool {
+        subject.is_local() || self.is_own_authority(subject.as_str())
+    }
+
     fn is_own_authority(&self, url: &str) -> bool {
         let strip = |s: &str| {
             s.trim_start_matches("https://")
@@ -4594,7 +4603,7 @@ impl Db {
 
         for atom_res in atoms {
             let atom = atom_res?;
-            if !q.include_external && !atom.subject.is_local() {
+            if !q.include_external && !self.hosts_subject(&atom.subject) {
                 continue;
             }
             let identity = atom.subject.pure_id();
@@ -6758,6 +6767,80 @@ mod resolver_tests {
             )
             .await
             .is_ok());
+    }
+
+    /// atomicdata.dev keeps its ontologies under their absolute URLs
+    /// (`External`), with the root drive as parent. The sidebar lists the
+    /// root's children with a `parent=` query that leaves out external
+    /// subjects, which dropped exactly those ontologies there.
+    #[tokio::test]
+    async fn own_vocabulary_is_a_child_of_the_atomicdata_dev_root() {
+        use crate::collections::{Collection, CollectionBuilder};
+
+        let id = "own_vocabulary_children";
+        let tmp_dir_path = format!(".temp/db/{id}");
+        let uploads_path = format!(".temp/db/{id}/uploads");
+        let _ = std::fs::remove_dir_all(&tmp_dir_path);
+        std::fs::create_dir_all(&uploads_path).unwrap();
+        let store = Db::init_redb_file(
+            std::path::Path::new(&tmp_dir_path),
+            Some("https://atomicdata.dev".into()),
+            std::path::Path::new(&uploads_path),
+        )
+        .await
+        .unwrap();
+
+        let ontology = "https://atomicdata.dev/ontology/sidebar-test";
+        let foreign = "https://example.com/not-ours";
+        for subject in [ontology, foreign] {
+            let mut resource = Resource::new(subject.into());
+            resource
+                .set_unsafe(urls::PARENT.into(), Value::AtomicUrl("internal:/".into()))
+                .unwrap();
+            resource
+                .set_unsafe(urls::CREATED_AT.into(), Value::Timestamp(1))
+                .unwrap();
+            store
+                .add_resource_opts(&resource, false, true, true)
+                .await
+                .unwrap();
+        }
+
+        for sort_by in [None, Some(urls::CREATED_AT.to_string())] {
+            let members = Collection::collect_members(
+                &store,
+                CollectionBuilder {
+                    subject: "test_subject".into(),
+                    property: Some(urls::PARENT.into()),
+                    value: Some("https://atomicdata.dev/".into()),
+                    filters: Vec::new(),
+                    sort_by: sort_by.clone(),
+                    sort_desc: false,
+                    page_size: 100,
+                    current_page: 0,
+                    name: None,
+                    include_nested: false,
+                    include_external: false,
+                    include_trashed: false,
+                    // As the server scopes a request to the host's drive.
+                    drive: Some(Subject::from_raw("internal:/", None)),
+                    aggregation: None,
+                    expression_filters: Vec::new(),
+                },
+                &crate::agents::ForAgent::Sudo,
+            )
+            .await
+            .unwrap()
+            .members;
+            assert!(
+                members.iter().any(|m| m == ontology),
+                "sort_by {sort_by:?}: {members:?}"
+            );
+            assert!(
+                !members.iter().any(|m| m == foreign),
+                "another host's resource is still external: {members:?}"
+            );
+        }
     }
 }
 
