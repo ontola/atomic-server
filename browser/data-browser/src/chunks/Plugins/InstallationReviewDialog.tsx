@@ -59,6 +59,13 @@ const INSTALL_VERB = {
   busy: 'Installing…',
 };
 
+/** The same review, for moving an Installation to another Release. */
+export const UPDATE_VERB = {
+  title: 'Update app',
+  confirm: 'Update',
+  busy: 'Updating…',
+};
+
 /**
  * The one Installation review screen. The Store, the zip upload and the
  * paste-source path all end here: what the plugin asks for and why, its

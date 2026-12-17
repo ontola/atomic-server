@@ -61,14 +61,9 @@ import { ResourceInline } from '@tomic/resource-ui/views/ResourceInline/Resource
 import { useCustomViews } from '@components/CustomViewProvider';
 import {
   InstallationReviewDialog,
+  UPDATE_VERB,
   type PendingInstallation,
 } from '@chunks/Plugins/InstallationReviewDialog';
-
-const UPDATE_VERB = {
-  title: 'Update app',
-  confirm: 'Update',
-  busy: 'Updating…',
-};
 
 /**
  * One installed release on a drive, for either runtime. Status changes are
