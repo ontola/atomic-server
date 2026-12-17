@@ -7,9 +7,10 @@ import { driveHistoryKey } from './useDriveHistory';
 import { useAllDrives } from './useAllDrives';
 
 const unsave = vi.fn();
+const settings: { drive?: string } = {};
 
 vi.mock('../helpers/AppSettings', () => ({
-  useSettings: () => ({ agent: { subject: 'atomic:agent' } }),
+  useSettings: () => ({ agent: { subject: 'atomic:agent' }, ...settings }),
 }));
 vi.mock('./useSavedDrives', () => ({
   useSavedDrives: () => [
@@ -39,6 +40,9 @@ vi.mock('./useAccountDriveCatalog', () => ({
 afterEach(() => {
   cleanup();
   window.localStorage.clear();
+  delete settings.drive;
+  delete (globalThis as { __ATOMIC_HOME_DRIVE__?: string })
+    .__ATOMIC_HOME_DRIVE__;
 });
 
 it('keeps the private drive first, excludes aliases and removals, and includes the full history', () => {
@@ -74,4 +78,24 @@ it('recognizes saved drives when a link uses the other address', () => {
   expect(result.current.favorite('atomic:home')).toBeUndefined();
   act(() => project.toggle());
   expect(unsave).toHaveBeenCalledWith('atomic:project');
+});
+
+it('lists the open drive and the server home drive, which no history holds', () => {
+  settings.drive = 'https://example.com/drive/open';
+  (globalThis as { __ATOMIC_HOME_DRIVE__?: string }).__ATOMIC_HOME_DRIVE__ =
+    'https://example.com/';
+
+  const { drives } = renderHook(useAllDrives).result.current;
+
+  expect(drives).toContain('https://example.com/drive/open');
+  expect(drives).toContain('https://example.com/');
+  expect(drives[0]).toBe('atomic:home');
+});
+
+it('does not list the open drive twice', () => {
+  settings.drive = 'did:ad:project';
+
+  const { drives } = renderHook(useAllDrives).result.current;
+
+  expect(drives.filter(d => d.endsWith(':project'))).toHaveLength(1);
 });
