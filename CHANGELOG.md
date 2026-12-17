@@ -7,7 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
-- A plugin catalog (marketplace) can offer packaged plugins: an entry names one plugin zip version and its hash. Installing it from Apps publishes the zip to the node once, shows its permissions for review and creates an Installation; drives on the node share that one Release, and a newer catalog version is offered as an update. An entry marked `listed: false` is not shown on the Apps page; it is installed only when something asks for it by id.
+- A plugin catalog (marketplace) can offer packaged plugins: an entry names one view-only plugin zip (`plugin.json` and `ui.js`) and its hash; packages that run code on the server still go through the drive settings upload. Installing it from Apps publishes the zip to the node once, shows its permissions for review and creates an Installation; drives on the node share that one Release, and a newer catalog version is offered as an update. An entry marked `listed: false` is not shown on the Apps page; it is installed only when something asks for it by id.
 - Android: debug, profile and local release builds of the Flutter app are now `io.ontola.atomic.debug`, named "atomic.place (debug)", following Ontola's engineering guidelines. A copy installed under the old `io.ontola.atomic.dev` stays as a separate app with its own data; uninstall it by hand. (#3008)
 
 ## [v0.41.6] - 2026-12-17

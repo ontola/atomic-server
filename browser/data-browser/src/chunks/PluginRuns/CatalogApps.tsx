@@ -36,6 +36,7 @@ import { handOverAppKey } from '@chunks/AppPage/appAgent';
 import type { CatalogEntry } from './pluginCatalog';
 import {
   InstallationReviewDialog,
+  UPDATE_VERB,
   type PendingInstallation,
 } from '../Plugins/InstallationReviewDialog';
 
@@ -43,12 +44,6 @@ import {
 export function offeredItem(entry: CatalogEntry): CatalogApp | CatalogPackage {
   return (entry.app ?? entry.plugin)!;
 }
-
-const UPDATE_VERB = {
-  title: 'Update plugin',
-  confirm: 'Update',
-  busy: 'Updating…',
-};
 
 /**
  * The link that opens the Apps page on one app. An app from a marketplace
@@ -255,20 +250,24 @@ export function CatalogApps({
   };
 
   return (
-    <section aria-label='Apps and plugins'>
+    <section aria-label='Apps'>
       <Column gap='0.75rem'>
-        <h2>Apps and plugins</h2>
+        <h2>Apps</h2>
         <p>
           Each is a published version, and installing checks its code against
-          the catalog before anything is saved. An app runs in its own frame and
-          keeps its rows in a table of its own. A plugin shows you what it asks
-          for before you install it.
+          the catalog before anything is saved. Some apps run in their own frame
+          and keep their rows in a table of their own. Others are shared plugins
+          that show you what they ask for before you install them.
         </p>
         <Grid>
           {apps.map(entry => {
             const app = offeredItem(entry);
             const mine = installed.find(i => i.id === app.id);
-            const state = catalogAppState(app, mine);
+            // An entry that switched between a drive app and a plugin can't
+            // update the other kind in place, so it offers Open only.
+            const sameKind =
+              !mine || mine.kind === (entry.plugin ? 'plugin' : 'app');
+            const state = sameKind ? catalogAppState(app, mine) : 'other-kind';
             const onInstall = () =>
               entry.plugin ? reviewPackage(entry.plugin) : install(entry.app!);
             const onUpdate = () =>
@@ -288,9 +287,11 @@ export function CatalogApps({
                   <Row justify='space-between' center>
                     <Avatar aria-hidden>{app.emoji ?? '🧩'}</Avatar>
                     <Muted>
-                      {mine
-                        ? `Installed ${mine.version ?? '(unknown version)'}`
-                        : `Version ${app.version}`}
+                      {!mine
+                        ? `Version ${app.version}`
+                        : sameKind
+                          ? `Installed ${mine.version ?? '(unknown version)'}`
+                          : 'Installed (different kind)'}
                     </Muted>
                   </Row>
                   <div>

@@ -1,5 +1,6 @@
 import { core } from './ontologies/core.js';
 import { dataBrowser } from './ontologies/dataBrowser.js';
+import { server } from './ontologies/server.js';
 import { Datatype } from './datatypes.js';
 import { isLoopbackHost } from './urls.js';
 import {
@@ -258,13 +259,30 @@ export async function recordCatalogProvenance(
   subject: string,
   from: { id: string; version: string; url: string; integrity: string },
 ): Promise<void> {
-  const schema = await ensureSchema(store, drive, catalogAppSchema());
   const resource = await store.getResource(subject);
+  await setCatalogProvenance(store, drive, resource, from);
+  await resource.save();
+}
+
+/**
+ * Sets what `recordCatalogProvenance` records, without saving, so a caller
+ * can put it in the same commit as its own changes.
+ *
+ * `app-module` holds the download the resource came from: a drive app's
+ * module, or a packaged plugin's zip. Only `app-catalog-id` and `app-version`
+ * are read back.
+ */
+export async function setCatalogProvenance(
+  store: SchemaStore,
+  drive: string,
+  resource: Pick<Awaited<ReturnType<SchemaStore['getResource']>>, 'set'>,
+  from: { id: string; version: string; url: string; integrity: string },
+): Promise<void> {
+  const schema = await ensureSchema(store, drive, catalogAppSchema());
   await resource.set(schema.properties['app-catalog-id'], from.id);
   await resource.set(schema.properties['app-version'], from.version);
   await resource.set(schema.properties['app-module'], from.url);
   await resource.set(schema.properties['app-module-integrity'], from.integrity);
-  await resource.save();
 }
 
 const recordProvenance = (
@@ -327,6 +345,11 @@ export interface InstalledCatalogApp {
   subject: string;
   id: string;
   version?: string;
+  /**
+   * `plugin` for a packaged plugin's Installation, `app` for a drive app. A
+   * catalog entry is only updated in place by an install of its own kind.
+   */
+  kind: 'app' | 'plugin';
 }
 
 /**
@@ -352,10 +375,15 @@ export async function readInstalledCatalogApps(
     const resource = await store.getResource(subject);
     const id = asString(resource.get(idProp));
     if (!id) continue;
+    const classes = resource.get(core.properties.isA);
     found.push({
       subject,
       id,
       version: versionProp ? asString(resource.get(versionProp)) : undefined,
+      kind:
+        Array.isArray(classes) && classes.includes(server.classes.installation)
+          ? 'plugin'
+          : 'app',
     });
   }
 

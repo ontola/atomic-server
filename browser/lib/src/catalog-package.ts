@@ -4,17 +4,19 @@ import {
   catalogAppProperties,
   recordCatalogProvenance,
   resolveModuleUrl,
+  setCatalogProvenance,
   subresourceIntegrity,
 } from './catalog-app.js';
 import {
   installRelease,
   publishZipRelease,
   readInstallationReview,
-  updateInstallationRelease,
+  setInstallationRelease,
   type InstallationReview,
   type PublishedRelease,
   type ReleaseReference,
 } from './plugin-install.js';
+import { server } from './ontologies/server.js';
 
 /**
  * Packaged plugins published in a plugin catalog (ontola/atomic-plugins
@@ -127,6 +129,14 @@ export async function fetchCatalogPackage(
     );
   }
 
+  // Refused before reading when the server says how big it is, so a hostile
+  // URL cannot make the tab buffer an unbounded download first.
+  const declared = Number(response.headers.get('content-length'));
+
+  if (declared > MAX_PACKAGE_BYTES) {
+    throw new Error(`${pkg.name} ${pkg.version} is larger than 32 MiB`);
+  }
+
   const bytes = new Uint8Array(await response.arrayBuffer());
 
   if (bytes.length > MAX_PACKAGE_BYTES) {
@@ -162,6 +172,14 @@ type PublishStore = Pick<Store, 'getAgent' | 'getServerUrl'>;
  * a private Release of `drive`. Installs nothing: pass the result, with the
  * grants the person approved, to `installCatalogPackage` or
  * `updateCatalogPackage`.
+ *
+ * The Release is stored before the person reviews it, so a cancelled review
+ * leaves it behind. That is harmless: a Release is addressed by the hash of
+ * its bytes, so publishing the same package again reuses it.
+ *
+ * Only view-only packages (`plugin.json` and `ui.js`, no `plugin.wasm`) are
+ * accepted for now. A catalog pins a URL and a hash but has no publisher
+ * signature yet, so it is not trusted with code that runs on the server.
  */
 export async function publishCatalogPackage(
   store: PublishStore,
@@ -174,6 +192,12 @@ export async function publishCatalogPackage(
     drive,
     new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'application/zip' }),
   );
+
+  if (!isViewOnlyRelease(release as PublishedRelease)) {
+    throw new Error(
+      `${pkg.name} ${pkg.version} runs code on the server. Only view-only packages can be installed from a catalog for now; upload it in the drive settings instead.`,
+    );
+  }
 
   return {
     pkg,
@@ -241,15 +265,53 @@ export async function updateCatalogPackage(
 ): Promise<void> {
   const { drive, subject, published, grants } = options;
   const { pkg, release } = published;
-  await updateInstallationRelease(store, subject, {
+  const resource = await store.getResource(subject);
+
+  if (!resource.hasClasses(server.classes.installation)) {
+    throw new Error(
+      `${subject} is not a plugin Installation, so ${pkg.name} cannot update it`,
+    );
+  }
+
+  // One commit: the new Release, its grants and where it came from.
+  await setInstallationRelease(resource, {
     release,
     grants,
     version: pkg.version,
   });
-  await recordCatalogProvenance(store, drive, subject, {
+  await setCatalogProvenance(store, drive, resource, {
     id: pkg.id,
     version: pkg.version,
     url: pkg.package,
     integrity: pkg.integrity,
   });
+  await resource.save();
 }
+
+/**
+ * A release with nothing that runs on the server: the view-only shape the
+ * server checks too (`Manifest::is_view_only`).
+ */
+export function isViewOnlyRelease(
+  release: Pick<PublishedRelease, 'runtime' | 'world' | 'manifest'>,
+): boolean {
+  const manifest = asRecord(release.manifest);
+  const entrypoints = asRecord(manifest?.entrypoints);
+  const exports = manifest?.exports;
+
+  return (
+    release.runtime === 'wasip2/1' &&
+    (release.world ?? 'extension') === 'extension' &&
+    // The server leaves `run: false` out of the manifest it stores.
+    entrypoints !== undefined &&
+    entrypoints.run !== true &&
+    typeof entrypoints.view === 'string' &&
+    entrypoints.classExtender === undefined &&
+    (exports === undefined || (Array.isArray(exports) && exports.length === 0))
+  );
+}
+
+const asRecord = (value: unknown): Record<string, unknown> | undefined =>
+  value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;

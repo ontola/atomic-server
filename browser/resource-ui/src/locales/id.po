@@ -12481,6 +12481,8 @@ msgstr "Perubahan terbaru"
 msgid "Timed out fetching {0}"
 msgstr "Waktu habis saat mengambil {0}"
 
+#: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
+#: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
 #: ../data-browser/src/components/MetaSetter.tsx
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SideBar/usePanelList.ts
@@ -15005,10 +15007,9 @@ msgid "Maximize"
 msgstr "Maksimalkan"
 
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
-#: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
-msgid "Apps and plugins"
+msgid "Installed (different kind)"
 msgstr ""
 
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
-msgid "Each is a published version, and installing checks its code against the catalog before anything is saved. An app runs in its own frame and keeps its rows in a table of its own. A plugin shows you what it asks for before you install it."
+msgid "Each is a published version, and installing checks its code against the catalog before anything is saved. Some apps run in their own frame and keep their rows in a table of their own. Others are shared plugins that show you what they ask for before you install them."
 msgstr ""

@@ -300,6 +300,7 @@ export {
   parseCatalogApp,
   readInstalledCatalogApps,
   recordCatalogProvenance,
+  setCatalogProvenance,
   resolveModuleUrl,
   subresourceIntegrity,
   updateCatalogApp,
@@ -310,6 +311,7 @@ export {
   catalogPackageProperties,
   fetchCatalogPackage,
   installCatalogPackage,
+  isViewOnlyRelease,
   parseCatalogPackage,
   publishCatalogPackage,
   updateCatalogPackage,
@@ -386,6 +388,7 @@ export {
 } from './plugin-connection.js';
 export {
   installRelease,
+  setInstallationRelease,
   updateInstallationRelease,
   publishZipRelease,
   readInstallationReview,
