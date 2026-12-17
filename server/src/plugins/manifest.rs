@@ -171,6 +171,11 @@ pub struct Entrypoints {
     /// Class URLs whose hooks this package exports. Only in `server-extension`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub class_extender: Option<Vec<String>>,
+    /// Class URLs whose resources this package's `view` shows by default: a
+    /// resource of one of them opens in this view instead of the built-in
+    /// page. Needs a `view`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view_classes: Option<Vec<String>>,
 }
 
 /// When a manifest names no entrypoints it exports `run`, as version one did.
@@ -180,6 +185,7 @@ impl Default for Entrypoints {
             run: true,
             view: None,
             class_extender: None,
+            view_classes: None,
         }
     }
 }
@@ -191,6 +197,11 @@ impl Entrypoints {
 
     pub fn class_urls(&self) -> &[String] {
         self.class_extender.as_deref().unwrap_or_default()
+    }
+
+    /// The classes this package's view is the default view of.
+    pub fn view_class_urls(&self) -> &[String] {
+        self.view_classes.as_deref().unwrap_or_default()
     }
 }
 
@@ -609,18 +620,18 @@ impl Manifest {
         if self.entrypoints.class_extender.is_some() && class_urls.is_empty() {
             return Err("classExtender must list at least one class URL".into());
         }
-        names.clear();
-        for class in class_urls {
-            let is_identifier = atomic_lib::identifiers::is_resource_id(class);
-            if !is_identifier {
-                let url = url::Url::parse(class).map_err(|e| e.to_string())?;
-                if !matches!(url.scheme(), "https" | "http") || url.host_str().is_none() {
-                    return Err("classExtender entries must be class URLs".into());
-                }
+        validate_class_urls(class_urls, "classExtender")?;
+        if let Some(view_classes) = &self.entrypoints.view_classes {
+            if view_classes.is_empty() {
+                return Err("viewClasses must list at least one class URL".into());
             }
-            if !names.insert(class) {
-                return Err("classExtender entries must be unique".into());
+            if view_classes.len() > 32 {
+                return Err("at most 32 viewClasses".into());
             }
+            if self.entrypoints.view.is_none() {
+                return Err("viewClasses requires a view entrypoint".into());
+            }
+            validate_class_urls(view_classes, "viewClasses")?;
         }
         match self.world {
             World::Extension if !class_urls.is_empty() => {
@@ -825,6 +836,7 @@ pub fn translate_plugin_json(
             run: class_urls.is_empty(),
             view: None,
             class_extender: (!class_urls.is_empty()).then(|| class_urls.to_vec()),
+            view_classes: None,
         },
         capabilities,
         secrets: Vec::new(),
@@ -850,6 +862,23 @@ pub fn translate_plugin_json(
     };
     manifest.validate()?;
     Ok(manifest)
+}
+
+/// Each entry is an Atomic identifier or an http(s) URL, and none repeats.
+fn validate_class_urls(classes: &[String], field: &str) -> Result<(), String> {
+    let mut seen = std::collections::HashSet::new();
+    for class in classes {
+        if !atomic_lib::identifiers::is_resource_id(class) {
+            let url = url::Url::parse(class).map_err(|e| e.to_string())?;
+            if !matches!(url.scheme(), "https" | "http") || url.host_str().is_none() {
+                return Err(format!("{field} entries must be class URLs"));
+            }
+        }
+        if !seen.insert(class) {
+            return Err(format!("{field} entries must be unique"));
+        }
+    }
+    Ok(())
 }
 
 /// Typed parameters admit only positive decimal IDs or hyphenated UUIDs.

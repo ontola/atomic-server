@@ -401,6 +401,24 @@ describe('writing as the app', () => {
     ).resolves.not.toHaveProperty('view');
   });
 
+  it('names the resource it is the default view of, and nothing else', async () => {
+    const store = fakeStore();
+
+    await expect(
+      handleRequest(
+        store,
+        APP,
+        DRIVE,
+        req('data'),
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        'did:ad:github-platform',
+      ),
+    ).resolves.toEqual({ resource: 'did:ad:github-platform' });
+  });
+
   it('refuses an operation it does not implement', async () => {
     const store = fakeStore();
 

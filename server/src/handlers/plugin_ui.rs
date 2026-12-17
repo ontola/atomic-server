@@ -141,6 +141,11 @@ pub struct UIPluginListItem {
     pub classes: Vec<String>,
     pub ui_manifest: PluginUIManifest,
     pub resource: String,
+    /// Set for a packaged view (a view-only package's Installation): the
+    /// Installation, whose view runs in the app frame rather than as a
+    /// server plugin's view.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub app: Option<String>,
 }
 
 /// The `plugin` query parameter is `namespace.name`, both identifiers being
@@ -633,10 +638,73 @@ pub async fn handle_plugin_list(
                 css: release_file(&appstate, &resource, "css").await?.is_some(),
             },
             resource: meta.subject,
+            app: None,
         });
     }
 
+    plugin_list.extend(packaged_views(&appstate, drive_subject, &for_agent).await);
+
     Ok(HttpResponse::Ok().json(plugin_list))
+}
+
+/// The drive's packaged views that are the default view of some class: the
+/// active Installations, readable by `for_agent`, whose release declares
+/// `entrypoints.viewClasses`. A view-only package has no class extender, so
+/// without this its view could only be a table tab.
+async fn packaged_views(
+    appstate: &AppState,
+    drive: &str,
+    for_agent: &atomic_lib::agents::ForAgent,
+) -> Vec<UIPluginListItem> {
+    let store = &appstate.store;
+    let mut query = atomic_lib::storelike::Query::new_class(urls::INSTALLATION);
+    query.drive = Some(drive.into());
+    query.for_agent = for_agent.clone();
+    query.include_nested = false;
+    let found = match store.query(&query).await {
+        Ok(result) => result.subjects,
+        Err(e) => {
+            tracing::debug!("plugin-list: cannot list installations of {drive}: {e}");
+            return Vec::new();
+        }
+    };
+
+    let mut views = Vec::new();
+    for subject in found {
+        let subject = subject.to_string();
+        let Ok(installation) = store.get_resource(&subject.as_str().into()).await else {
+            continue;
+        };
+        if crate::plugins::installation::is_suspended(&installation) {
+            continue;
+        }
+        let Ok(Value::String(release_id)) = installation.get(urls::RELEASE_ID) else {
+            continue;
+        };
+        let Ok(release) = store.get_plugin_release(release_id) else {
+            continue;
+        };
+        let Ok(manifest) =
+            serde_json::from_value::<crate::plugins::manifest::Manifest>(release.manifest)
+        else {
+            continue;
+        };
+        let classes = manifest.entrypoints.view_class_urls().to_vec();
+        if classes.is_empty() {
+            continue;
+        }
+        let (Some(namespace), Some(name)) = (&manifest.namespace, &manifest.name) else {
+            continue;
+        };
+        views.push(UIPluginListItem {
+            plugin: format!("{namespace}.{name}"),
+            classes,
+            ui_manifest: PluginUIManifest { css: false },
+            resource: subject.clone(),
+            app: Some(subject),
+        });
+    }
+    views
 }
 
 #[cfg(test)]
