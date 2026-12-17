@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Accepting an invite to a folder (or another part) of a drive whose root you cannot read now opens that drive, instead of your own private drive. The drive is saved to your drive list, so you can switch back to it, and it goes by the shared folder's name; the sidebar lists the parts of it you can read. (#2992)
 - A new table row that still misses a value its class requires is no longer saved when you leave it. It stays on this device with its warning marker until you fill in the required values, then saves. Before, the server refused it and every further edit on the row showed another error. (#2994)
 - Dashes stay in place while you type a shortname in the New Class and New Property dialogs of an ontology: typing `my-class` no longer gives `myclass`. A trailing dash is dropped when you save. (#2993)
 - A commit that re-sends a stored identifier in its other spelling (`atomic:` instead of the legacy `did:ad:`, for example `personalDrive` on a profile save) is no longer refused as a causality conflict. Different values are still refused. (#2164)

@@ -9,6 +9,7 @@
 import { core, generateKeyPair, isAtomicIdentifier } from '@tomic/lib';
 import { test, expect, type Page } from './fixtures';
 import {
+  expectUnreadableDriveRefusals,
   FRONTEND_URL,
   spaUrl,
   before,
@@ -364,154 +365,162 @@ test.describe('data-browser', async () => {
     expect(await access()).toEqual({ read: true, write: false });
   });
 
-  test('chatroom', smoke, async ({ page, browser, context }) => {
-    // This test also goes through `acceptInvite`'s two-round-trip agent
-    // creation flow (see that call site) partway through, on top of its own
-    // multi-round-trip chat/reload/invite steps — give it the same wider
-    // budget as the invite test above.
-    test.slow();
+  test(
+    'chatroom',
+    smoke,
+    async ({ page, browser, context, browserDiagnostics }) => {
+      // This test also goes through `acceptInvite`'s two-round-trip agent
+      // creation flow (see that call site) partway through, on top of its own
+      // multi-round-trip chat/reload/invite steps — give it the same wider
+      // budget as the invite test above.
+      test.slow();
+      // The guest is invited to the chat, not to its drive (#2992).
+      expectUnreadableDriveRefusals(browserDiagnostics);
 
-    const inputLocator = (currentPage: Page) =>
-      currentPage.getByLabel('Chat input');
+      const inputLocator = (currentPage: Page) =>
+        currentPage.getByLabel('Chat input');
 
-    await newResource('chatroom', page);
-    // EditableTitle auto-focuses on creation, but the chat input also
-    // mounts and may grab focus first — racing the early keystrokes into
-    // the wrong element ("est Chat" in the title, "T" in the input).
-    // Explicitly click the title and assert it's a textbox first.
-    await editableTitle(page).click();
-    await expect(editableTitle(page)).toHaveRole('textbox');
-    await page.keyboard.press(
-      process.platform === 'darwin' ? 'Meta+a' : 'Control+a',
-    );
-    await page.keyboard.type('Test Chat');
-    await page.keyboard.press('Enter');
-    await expect(
-      page.getByRole('heading', { name: 'Test Chat' }),
-    ).toBeVisible();
-    await expect(inputLocator(page)).toBeFocused();
-    const teststring = `My test: ${timestamp()}`;
-    await inputLocator(page).fill(teststring);
-    await expect(page.getByRole('button', { name: 'Send' })).toBeEnabled();
-    await page.getByRole('button', { name: 'Send' }).click();
-    await expect(
-      inputLocator(page),
-      'Text input not cleared after send',
-    ).toHaveText('');
-    await expect(
-      page.locator(`text=${teststring}`),
-      'Chat message not appearing directly after sending',
-    ).toBeVisible({ timeout: 15_000 });
+      await newResource('chatroom', page);
+      // EditableTitle auto-focuses on creation, but the chat input also
+      // mounts and may grab focus first — racing the early keystrokes into
+      // the wrong element ("est Chat" in the title, "T" in the input).
+      // Explicitly click the title and assert it's a textbox first.
+      await editableTitle(page).click();
+      await expect(editableTitle(page)).toHaveRole('textbox');
+      await page.keyboard.press(
+        process.platform === 'darwin' ? 'Meta+a' : 'Control+a',
+      );
+      await page.keyboard.type('Test Chat');
+      await page.keyboard.press('Enter');
+      await expect(
+        page.getByRole('heading', { name: 'Test Chat' }),
+      ).toBeVisible();
+      await expect(inputLocator(page)).toBeFocused();
+      const teststring = `My test: ${timestamp()}`;
+      await inputLocator(page).fill(teststring);
+      await expect(page.getByRole('button', { name: 'Send' })).toBeEnabled();
+      await page.getByRole('button', { name: 'Send' }).click();
+      await expect(
+        inputLocator(page),
+        'Text input not cleared after send',
+      ).toHaveText('');
+      await expect(
+        page.locator(`text=${teststring}`),
+        'Chat message not appearing directly after sending',
+      ).toBeVisible({ timeout: 15_000 });
 
-    // The message's CommitDetail row should show the author's name AND the
-    // date. Both come from the message resource (genesis certificate), not
-    // from fetching a `did:ad:commit:` envelope. Scope to the
-    // message element (the styled <div> wrapping the message body +
-    // CommitDetail; it carries `about={subject}` in the DOM) by walking
-    // up from the message paragraph, so we don't accidentally match
-    // some unrelated "Dev User" elsewhere on the page.
-    const messageLocator = page
-      .getByText(teststring)
-      .locator('xpath=ancestor::*[@about][1]');
-    await expect(messageLocator).toBeVisible();
-    await expect(
-      messageLocator,
-      'A new chat message should be an entry in a chat log page',
-    ).toHaveAttribute('data-entry-key', /^[0-9a-f]+-[0-9a-f]{8}$/);
-    await expect(
-      messageLocator,
-      'Message author "Dev User" missing — genesis createdBy not retrievable',
-    ).toContainText('Dev User');
-    // The visible label is intentionally relative ("now", "1 minute ago").
-    // Assert the semantic timestamp instead so the test proves `createdAt`
-    // exists without coupling to presentation text.
-    const year = new Date().getFullYear().toString();
-    await expect(
-      messageLocator.locator('time'),
-      'Message date missing — genesis createdAt not retrievable',
-    ).toHaveAttribute('datetime', new RegExp(`^${year}-`));
+      // The message's CommitDetail row should show the author's name AND the
+      // date. Both come from the message resource (genesis certificate), not
+      // from fetching a `did:ad:commit:` envelope. Scope to the
+      // message element (the styled <div> wrapping the message body +
+      // CommitDetail; it carries `about={subject}` in the DOM) by walking
+      // up from the message paragraph, so we don't accidentally match
+      // some unrelated "Dev User" elsewhere on the page.
+      const messageLocator = page
+        .getByText(teststring)
+        .locator('xpath=ancestor::*[@about][1]');
+      await expect(messageLocator).toBeVisible();
+      await expect(
+        messageLocator,
+        'A new chat message should be an entry in a chat log page',
+      ).toHaveAttribute('data-entry-key', /^[0-9a-f]+-[0-9a-f]{8}$/);
+      await expect(
+        messageLocator,
+        'Message author "Dev User" missing — genesis createdBy not retrievable',
+      ).toContainText('Dev User');
+      // The visible label is intentionally relative ("now", "1 minute ago").
+      // Assert the semantic timestamp instead so the test proves `createdAt`
+      // exists without coupling to presentation text.
+      const year = new Date().getFullYear().toString();
+      await expect(
+        messageLocator.locator('time'),
+        'Message date missing — genesis createdAt not retrievable',
+      ).toHaveAttribute('datetime', new RegExp(`^${year}-`));
 
-    // Once the server has stored this entry, a cold view must recover both
-    // its author and its timestamp from the log page.
-    await waitForStoredChatMessages(page, messageLocator, [teststring]);
-    await page.reload();
-    const messageAfterReload = page
-      .getByText(teststring)
-      .locator('xpath=ancestor::*[@about][1]');
-    await expect(messageAfterReload).toBeVisible({ timeout: 15_000 });
-    await expect(
-      messageAfterReload,
-      'Message author "Dev User" missing after refresh — creation metadata did not survive the round-trip',
-    ).toContainText('Dev User');
-    await expect(
-      messageAfterReload.locator('time'),
-      'Message date missing after refresh — createdAt did not survive the round-trip',
-    ).toHaveAttribute('datetime', new RegExp(`^${year}-`));
+      // Once the server has stored this entry, a cold view must recover both
+      // its author and its timestamp from the log page.
+      await waitForStoredChatMessages(page, messageLocator, [teststring]);
+      await page.reload();
+      const messageAfterReload = page
+        .getByText(teststring)
+        .locator('xpath=ancestor::*[@about][1]');
+      await expect(messageAfterReload).toBeVisible({ timeout: 15_000 });
+      await expect(
+        messageAfterReload,
+        'Message author "Dev User" missing after refresh — creation metadata did not survive the round-trip',
+      ).toContainText('Dev User');
+      await expect(
+        messageAfterReload.locator('time'),
+        'Message date missing after refresh — createdAt did not survive the round-trip',
+      ).toHaveAttribute('datetime', new RegExp(`^${year}-`));
 
-    // Build the chatroom fallback URL on the SPA origin the guest already
-    // accepted the invite on. Mixing FRONTEND_URL (Vite) with SERVER_URL
-    // (embedded bundle) drops the guest's localStorage agent.
-    const chatSubject = await getCurrentSubject(page);
-    const showFallback = new URL('/app/show', FRONTEND_URL);
-    showFallback.searchParams.set('subject', chatSubject);
-    const chatRoomHref = showFallback.href;
+      // Build the chatroom fallback URL on the SPA origin the guest already
+      // accepted the invite on. Mixing FRONTEND_URL (Vite) with SERVER_URL
+      // (embedded bundle) drops the guest's localStorage agent.
+      const chatSubject = await getCurrentSubject(page);
+      const showFallback = new URL('/app/show', FRONTEND_URL);
+      showFallback.searchParams.set('subject', chatSubject);
+      const chatRoomHref = showFallback.href;
 
-    // Owner: Share → invite. Guest: open invite URL only (new agent via acceptInvite).
-    context.grantPermissions(['clipboard-read', 'clipboard-write'], {
-      origin: new URL(FRONTEND_URL).origin,
-    });
-    // Share opens straight on the invite; the agent already has a name.
-    await topBarShareButton(page).click();
-    await page
-      .getByRole('radiogroup', {
-        name: 'Role for people who join with the link',
-      })
-      .getByRole('radio', { name: 'Write' })
-      .check();
-    await page.getByRole('button', { name: 'Copy invite link' }).click();
-    const inviteUrl = await page
-      .locator('[data-invite-link]')
-      .getAttribute('data-invite-link');
-    expect(inviteUrl).toBeTruthy();
-    await waitForSynced(page);
-
-    const context2 = await browser.newContext();
-    await context2.grantPermissions(['clipboard-read', 'clipboard-write'], {
-      origin: new URL(FRONTEND_URL).origin,
-    });
-    const page2 = await context2.newPage();
-    await page2.goto(spaUrl(inviteUrl as string));
-
-    await acceptInvite(page2);
-    await page2.waitForURL(/\/app\//, { timeout: 15_000 });
-
-    try {
-      await expect(page2.locator(`text=${teststring}`)).toBeVisible({
-        timeout: 10_000,
+      // Owner: Share → invite. Guest: open invite URL only (new agent via acceptInvite).
+      context.grantPermissions(['clipboard-read', 'clipboard-write'], {
+        origin: new URL(FRONTEND_URL).origin,
       });
-    } catch {
-      // Redirect may land outside the chatroom; open the same /app/show?subject=… URL as the owner.
-      await page2.goto(chatRoomHref);
-      await expect(page2.locator(`text=${teststring}`)).toBeVisible({
-        timeout: 15_000,
+      // Share opens straight on the invite; the agent already has a name.
+      await topBarShareButton(page).click();
+      await page
+        .getByRole('radiogroup', {
+          name: 'Role for people who join with the link',
+        })
+        .getByRole('radio', { name: 'Write' })
+        .check();
+      await page.getByRole('button', { name: 'Copy invite link' }).click();
+      const inviteUrl = await page
+        .locator('[data-invite-link]')
+        .getAttribute('data-invite-link');
+      expect(inviteUrl).toBeTruthy();
+      await waitForSynced(page);
+
+      const context2 = await browser.newContext();
+      await context2.grantPermissions(['clipboard-read', 'clipboard-write'], {
+        origin: new URL(FRONTEND_URL).origin,
       });
-    }
+      const page2 = await context2.newPage();
+      await page2.goto(spaUrl(inviteUrl as string));
 
-    await expect(page2.getByTestId('current-drive-title')).toContainText(
-      "'s Drive",
-    );
-    await expect(page2.getByTestId('shared-with-me')).toBeVisible();
-    await expect(
-      page2.getByTestId('shared-with-me').getByTestId('shared-with-me-item'),
-    ).toContainText('Test Chat');
+      await acceptInvite(page2);
+      await page2.waitForURL(/\/app\//, { timeout: 15_000 });
 
-    const teststring2 = `My reply: ${timestamp()}`;
-    await inputLocator(page2).fill(teststring2);
-    await expect(page2.getByRole('button', { name: 'Send' })).toBeEnabled();
-    await page2.getByRole('button', { name: 'Send' }).click();
-    await expect(page.locator(`text=${teststring2}`)).toBeVisible();
-    await expect(page2.locator(`text=${teststring2}`)).toBeVisible();
-  });
+      try {
+        await expect(page2.locator(`text=${teststring}`)).toBeVisible({
+          timeout: 10_000,
+        });
+      } catch {
+        // Redirect may land outside the chatroom; open the same /app/show?subject=… URL as the owner.
+        await page2.goto(chatRoomHref);
+        await expect(page2.locator(`text=${teststring}`)).toBeVisible({
+          timeout: 15_000,
+        });
+      }
+
+      // The guest lands in the chat's drive, whose root they cannot read, so it
+      // goes by the name of what was shared from it (#2992).
+      await expect(page2.getByTestId('current-drive-title')).toHaveText(
+        'Test Chat',
+      );
+      await expect(page2.getByTestId('shared-with-me')).toBeVisible();
+      await expect(
+        page2.getByTestId('shared-with-me').getByTestId('shared-with-me-item'),
+      ).toContainText('Test Chat');
+
+      const teststring2 = `My reply: ${timestamp()}`;
+      await inputLocator(page2).fill(teststring2);
+      await expect(page2.getByRole('button', { name: 'Send' })).toBeEnabled();
+      await page2.getByRole('button', { name: 'Send' }).click();
+      await expect(page.locator(`text=${teststring2}`)).toBeVisible();
+      await expect(page2.locator(`text=${teststring2}`)).toBeVisible();
+    },
+  );
 
   // Resource-level favorites. Favoriting writes the `favorites` ResourceArray
   // on the user's PRIVATE DRIVE (home index), which the sidebar's bottom

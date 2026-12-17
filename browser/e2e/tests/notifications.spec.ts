@@ -13,6 +13,7 @@
  */
 import { test, expect, type Page } from './fixtures';
 import {
+  expectUnreadableDriveRefusals,
   before,
   clickAccountMenuItem,
   openCurrentDrive,
@@ -50,8 +51,11 @@ test.describe('notifications', () => {
     page,
     browser,
     context,
+    browserDiagnostics,
   }) => {
     test.slow();
+    // The other person is invited to the chat, not to its drive (#2992).
+    expectUnreadableDriveRefusals(browserDiagnostics);
 
     // Stub the OS side and let the test decide when the window has focus.
     await page.addInitScript(() => {

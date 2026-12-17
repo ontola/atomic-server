@@ -233,6 +233,24 @@ export const topBarShareButton = (page: Page) =>
   page
     .locator('[aria-label="navigation"] button')
     .filter({ hasText: /^Share$/ });
+/**
+ * Someone invited to part of a drive has that drive open without being able to
+ * read its root, so the server refuses the drive-wide subscriptions and the
+ * app logs that. Syncing the readable part of such a drive is #2995.
+ */
+export function expectUnreadableDriveRefusals(
+  diagnostics: Pick<DiagnosticCollector, 'expect'>,
+) {
+  for (const frame of ['SUB', 'PRESENCE_SUBSCRIBE', 'SYNC'])
+    diagnostics.expect(
+      'warning',
+      new RegExp(`^\\[WS\\] refused: ${frame} refused for .*Unauthorized`),
+      'The invitee cannot read the root of the drive they now have open.',
+      10,
+      undefined,
+      { optional: true },
+    );
+}
 export const editableTitle = (page: Page) => page.getByTestId('editable-title');
 export const currentDriveTitle = (page: Page) =>
   page.getByTestId('current-drive-title');

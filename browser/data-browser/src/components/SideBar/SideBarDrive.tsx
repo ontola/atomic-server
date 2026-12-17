@@ -35,6 +35,7 @@ import { QuickCreateRow } from '../NewInstanceButton';
 import { ResourceGlyph } from '../ResourceGlyph';
 import { UiHint } from '../UiHint';
 import { useIsPrivateDrive } from '../../hooks/useIsPrivateDrive';
+import { useSharedPartName } from '../../hooks/useSharedPartName';
 import { useHiddenDriveSubjects } from '../../hooks/useVisibleDriveChildren';
 import { paths } from '../../routes/paths';
 import { useHasPairedDevice } from '../../hooks/useHasPairedDevice';
@@ -291,9 +292,14 @@ function DriveTitleLink({
   const [driveEmoji] = useString(driveResource, dataBrowser.properties.emoji);
   const [driveIcon] = useSubject(driveResource, dataBrowser.properties.icon);
   const hasCustomGlyph = !!(driveEmoji || driveIcon);
-  const driveName = driveResource.isUnauthorized()
-    ? 'Unauthorized'
-    : driveDisplayName(driveResource.error ? undefined : title, drive);
+  // A drive whose root is not readable goes by the folder shared from it.
+  const sharedName = useSharedPartName()(drive);
+  const driveName = driveResource.error
+    ? (sharedName ??
+      (driveResource.isUnauthorized()
+        ? 'Unauthorized'
+        : driveDisplayName(undefined, drive)))
+    : driveDisplayName(title, drive);
 
   return (
     <TitleButton
