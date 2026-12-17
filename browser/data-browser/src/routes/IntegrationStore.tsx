@@ -16,7 +16,7 @@ import { driveHasServer } from '@helpers/driveData';
 import { parseListings, type Listing } from '@helpers/pluginListings';
 import { isOriginWithoutNode } from '@helpers/originNode';
 import { createRoute, redirect } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { styled } from 'styled-components';
 import { FaGear, FaPlug } from 'react-icons/fa6';
 import {
@@ -54,6 +54,12 @@ import { useAISidebar } from '@components/AI/AISidebarContext';
 import { BUILD_APP_PROMPT } from '@components/AI/buildAppPrompt';
 import { useNavigateWithTransition } from '@hooks/useNavigateWithTransition';
 import { constructOpenURL } from '../helpers/navigation';
+
+const ProxyCatalogApps = lazy(() =>
+  import('../chunks/PluginRuns/ProxyCatalogApps').then(module => ({
+    default: module.ProxyCatalogApps,
+  })),
+);
 
 function validateAppsSearch(search: Record<string, unknown>) {
   return {
@@ -296,8 +302,9 @@ function IntegrationStore(): React.JSX.Element {
   };
 
   const query = search.trim().toLocaleLowerCase();
-  // Only offer the toggle when the catalog has something behind it: a checkbox
-  // that reveals nothing reads as broken.
+  // Only offer the toggle when something is behind it: a checkbox that
+  // reveals nothing reads as broken. With a drive open, the integration
+  // proxy's services are.
   const hasExperimentalPlugins = hasExperimentalEntries(catalogEntries);
   const visible = (showExperimentalPlugins ? listings : [])?.filter(entry =>
     [entry.name, entry.description, ...entry.domains, ...entry.standards]
@@ -310,7 +317,11 @@ function IntegrationStore(): React.JSX.Element {
     showExperimental: showExperimentalPlugins,
     showApi: showApiPlugins,
   }).length;
-  const nothingToDiscover = catalogReady && !visible?.length && !appsShown;
+  // The integration proxy's services are experimental, and listed for any
+  // drive once the toggle is on, so the toggle is offered on every drive.
+  const showServices = showExperimentalPlugins && !!drive;
+  const nothingToDiscover =
+    catalogReady && !visible?.length && !appsShown && !showServices;
 
   return (
     <Main>
@@ -360,7 +371,7 @@ function IntegrationStore(): React.JSX.Element {
               {showExperimentalPlugins && !listings && !catalogError && (
                 <p>Loading integrations…</p>
               )}
-              {hasExperimentalPlugins && (
+              {(hasExperimentalPlugins || drive) && (
                 <CheckboxLabel>
                   <Checkbox
                     checked={showExperimentalPlugins}
@@ -372,6 +383,11 @@ function IntegrationStore(): React.JSX.Element {
                 </CheckboxLabel>
               )}
               {nothingToDiscover && <DiscoverEmptyState searching={!!query} />}
+              {showServices && (
+                <Suspense fallback={null}>
+                  <ProxyCatalogApps query={query} />
+                </Suspense>
+              )}
               {drive && (
                 <CatalogApps
                   entries={catalogEntries}
