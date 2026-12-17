@@ -15016,29 +15016,29 @@ msgstr "Maksimalkan"
 
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 msgid "Loading integration proxy catalog…"
-msgstr ""
+msgstr "Memuat katalog proxy integrasi…"
 
 #. 0: catalog.origin; 1: catalog.message
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 msgid "Could not load services from {0}: {1}"
-msgstr ""
+msgstr "Tidak dapat memuat layanan dari {0}: {1}"
 
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 msgid "No matching services."
-msgstr ""
+msgstr "Tidak ada layanan yang cocok."
 
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 msgid "OpenAPI document"
-msgstr ""
+msgstr "Dokumen OpenAPI"
 
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 msgid "Services"
-msgstr ""
+msgstr "Layanan"
 
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 msgid "Services the integration proxy at <0/> can connect to. Each links to the OpenAPI document that describes its API."
-msgstr ""
+msgstr "Layanan yang dapat dihubungkan oleh proxy integrasi di <0/>. Masing-masing menautkan ke dokumen OpenAPI yang menjelaskan API-nya."
 
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 msgid "Integration proxy apps"
-msgstr ""
+msgstr "Aplikasi proxy integrasi"

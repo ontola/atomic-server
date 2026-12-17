@@ -15024,29 +15024,29 @@ msgstr "Maximieren"
 
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 msgid "Loading integration proxy catalog…"
-msgstr ""
+msgstr "Katalog des Integrationsproxys wird geladen…"
 
 #. 0: catalog.origin; 1: catalog.message
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 msgid "Could not load services from {0}: {1}"
-msgstr ""
+msgstr "Dienste konnten nicht von {0} geladen werden: {1}"
 
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 msgid "No matching services."
-msgstr ""
+msgstr "Keine passenden Dienste."
 
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 msgid "OpenAPI document"
-msgstr ""
+msgstr "OpenAPI-Dokument"
 
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 msgid "Services"
-msgstr ""
+msgstr "Dienste"
 
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 msgid "Services the integration proxy at <0/> can connect to. Each links to the OpenAPI document that describes its API."
-msgstr ""
+msgstr "Dienste, mit denen sich der Integrationsproxy unter <0/> verbinden kann. Jeder verlinkt auf das OpenAPI-Dokument, das seine API beschreibt."
 
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 msgid "Integration proxy apps"
-msgstr ""
+msgstr "Apps des Integrationsproxys"
