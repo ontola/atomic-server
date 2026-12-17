@@ -169,6 +169,8 @@ import {
   isUnrecoverableCommitError,
   isBenignTerminalCommitError,
   isMissingParentRefusal,
+  isCausalityConflictRefusal,
+  droppedPropertiesOf,
   isNotEnrolledError,
   isNotEnrolledRefusal,
   type OutboxEntry,
@@ -2041,6 +2043,16 @@ export class Store {
           // that stays blocked is announced once, not on every page load.
           if (announced) entry.blockedNotified = true;
         },
+        isConflictError: (_entry, e) =>
+          isCausalityConflictRefusal(
+            e instanceof Error ? e.message : String(e),
+            e instanceof AtomicError ? e.code : undefined,
+          ),
+        onConflict: (entry, e) =>
+          this.rebaseConflictedEdit(
+            entry.subject,
+            e instanceof Error ? e.message : String(e),
+          ),
       });
 
       // Children may call syncDirtyResources themselves. Start them only after
@@ -2061,6 +2073,65 @@ export class Store {
         this.scheduleOutboxDrain();
       }
     }
+  }
+
+  /**
+   * The server refused this subject's delta as a `CAUSALITY_CONFLICT`: its
+   * writes lost LWW against stored state this doc never held (seen after a
+   * Loro trap rebuilt the doc). The same delta can never succeed. Keep the
+   * values the person has now for the properties the server named as
+   * dropped, merge the server's state into the local doc, and set those
+   * values again on top of it, so the next drain sends an edit that causally
+   * follows the server's. The outbox calls this once per entry.
+   */
+  private async rebaseConflictedEdit(
+    subject: string,
+    message: string,
+  ): Promise<'rebased' | 'settled' | 'skip' | 'park'> {
+    if (isLoroPoisoned()) return 'skip';
+
+    const dropped = droppedPropertiesOf(message);
+    const before = this.resources.get(subject);
+
+    // Without the list we cannot tell the person's writes from the server's
+    // newer ones; re-applying every difference would undo other devices.
+    if (!dropped?.length || !before) {
+      this.fetchResourceFromServer(subject).catch(() => undefined);
+
+      return 'park';
+    }
+
+    const mine = dropped.map(prop => [prop, before.get(prop)] as const);
+    // Merges into the existing doc (`Resource.merge` imports the server
+    // snapshot); never replaces it, as the entry is still pending.
+    await this.fetchResourceFromServer(subject);
+
+    if (isLoroPoisoned()) return 'skip';
+
+    const resource = this.resources.get(subject);
+    if (!resource || resource.error) return 'park';
+
+    const same = (a: unknown, b: unknown) =>
+      JSON.stringify(a) === JSON.stringify(b);
+    let changed = false;
+
+    for (const [prop, value] of mine) {
+      if (same(resource.get(prop), value)) continue;
+      await resource.set(prop, value as JSONValue, false);
+      changed = true;
+    }
+
+    if (!changed) {
+      this.outbox.clearDirty(subject);
+      this.emitSyncStatus();
+
+      return 'settled';
+    }
+
+    this.outbox.markDirty(subject);
+    this.notify(resource);
+
+    return 'rebased';
   }
 
   /**
@@ -2902,6 +2973,14 @@ export class Store {
     const existing = this.getResolved(subject);
     const normalized = this.normalizeSubject(subject);
     const withoutHistory = this._withoutLoroHistory.has(normalized);
+
+    // A stored answer to a query is never newer than the one already here.
+    // Answers have independent Loro histories, so a merge settles on a random
+    // peer: a read that outlived its deadline could put the previous visit's
+    // page back over what the server just sent.
+    if (existing?.isReady() && !replace && isComputedResult(normalized)) {
+      return existing;
+    }
 
     if (!snapshot?.length && existing?.isReady() && !replace) {
       if (snapshot === null && withoutHistory) {

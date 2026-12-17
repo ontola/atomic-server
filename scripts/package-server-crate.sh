@@ -63,7 +63,7 @@ if [ "${1:-}" = "--pack" ]; then
   exit 0
 fi
 
-(cd "$server" && cargo package -p atomic-server --locked --no-verify --allow-dirty --quiet)
+(cd "$server" && cargo package -p atomic_lib -p atomic-server --locked --no-verify --allow-dirty --quiet)
 version=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$server/Cargo.toml" | head -n1)
 crate="$repo/target/package/atomic-server-$version.crate"
 size=$(stat -c %s "$crate")

@@ -1713,9 +1713,10 @@ msgstr "Tidak ada yang dapat disalin."
 msgid "Copied error to clipboard"
 msgstr "Kesalahan disalin ke papan klip"
 
+#: ../data-browser/src/components/Toaster.tsx
 #: ../table-page/src/TablePage/EditorCells/AtomicURLCell.tsx
 #: ../table-page/src/TablePage/QuickFilterField.tsx
-#: ../data-browser/src/components/Toaster.tsx
+#: ../ui/src/components/forms/CalendarPanel.tsx
 #: src/components/forms/InputResourceArray.tsx
 msgid "Clear"
 msgstr "Hapus"
@@ -1934,6 +1935,14 @@ msgstr "Buat"
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewCollectionDialog.tsx
 msgid "Ok"
 msgstr "Oke"
+
+#: ../table/src/chunks/TableEditor/TableEditor.tsx
+msgid "Use arrow keys to move and Shift with arrow keys to select a range."
+msgstr "Gunakan tombol panah untuk bergerak dan Shift dengan tombol panah untuk memilih rentang."
+
+#: ../table/src/chunks/TableEditor/TableEditor.tsx
+msgid "Press Enter to edit. Tab and Shift+Tab move between cells. Escape cancels the edit."
+msgstr "Tekan Enter untuk mengedit. Tab dan Shift+Tab berpindah antar sel. Escape membatalkan pengeditan."
 
 #: ../data-browser/src/chunks/FormBuilder/FieldOptions/LinkOptionsDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.tsx
@@ -2883,6 +2892,14 @@ msgstr "Teks"
 msgid "Number"
 msgstr "Angka"
 
+#: src/components/forms/InputDate.tsx
+msgid "Enter a valid date and time"
+msgstr "Masukkan tanggal dan waktu yang valid"
+
+#: src/components/forms/InputDate.tsx
+msgid "Enter a valid date"
+msgstr "Masukkan tanggal yang valid"
+
 #: ../table-page/src/TablePage/Calendar/useCalendarDateProp.ts
 #: ../table-page/src/TablePage/NewColumnButton.tsx
 msgid "Date"
@@ -3264,16 +3281,64 @@ msgstr "Hapus tampilan"
 msgid "Setting up the calendar…"
 msgstr "Menyiapkan kalender…"
 
+#: ../ui/src/components/forms/CalendarPanel.tsx
+msgid "Subtract 15 minutes"
+msgstr "Kurangi 15 menit"
+
+#: ../ui/src/components/forms/CalendarPanel.tsx
+#: ../ui/src/components/forms/CalendarPanel.tsx
+msgid "Time"
+msgstr "Waktu"
+
+#: ../ui/src/components/forms/CalendarPanel.tsx
+msgid "Add 15 minutes"
+msgstr "Tambah 15 menit"
+
+#: ../ui/src/components/forms/CalendarPanel.tsx
+msgid "Apply"
+msgstr "Terapkan"
+
+#: ../ui/src/components/forms/DatePicker.tsx
+msgid "Choose date and time"
+msgstr "Pilih tanggal dan waktu"
+
+#: ../ui/src/components/forms/DatePicker.tsx
+msgid "Choose date"
+msgstr "Pilih tanggal"
+
+#: ../ui/src/components/forms/DatePicker.tsx
+msgid "Open calendar"
+msgstr "Buka kalender"
+
+#: ../ui/src/components/forms/DatePicker.tsx
+msgid "Open calendar (Alt+↓)"
+msgstr "Buka kalender (Alt+↓)"
+
+#: ../ui/src/components/forms/CalendarPanel.tsx
+msgid "Previous year"
+msgstr "Tahun sebelumnya"
+
+#: ../ui/src/components/forms/CalendarPanel.tsx
+msgid "Next year"
+msgstr "Tahun berikutnya"
+
+#: ../ui/src/components/forms/CalendarPanel.tsx
+msgid "Enter a valid local time (hh:mm)"
+msgstr "Masukkan waktu lokal yang valid (jj:mm)"
+
 #: ../table-page/src/TablePage/Calendar/CalendarView.tsx
+#: ../ui/src/components/forms/CalendarPanel.tsx
 msgid "Previous month"
 msgstr "Bulan sebelumnya"
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../table-page/src/TablePage/Calendar/CalendarView.tsx
+#: ../ui/src/components/forms/CalendarPanel.tsx
 msgid "Today"
 msgstr "Hari ini"
 
 #: ../table-page/src/TablePage/Calendar/CalendarView.tsx
+#: ../ui/src/components/forms/CalendarPanel.tsx
 msgid "Next month"
 msgstr "Bulan berikutnya"
 
@@ -3568,7 +3633,7 @@ msgstr "Coba muat ulang halaman. Jika terus terjadi, tab lain dari aplikasi ini 
 msgid "{0}/M input tokens"
 msgstr "{0}/juta token input"
 
-#. 0: INDEX_CELL_WIDTH; 1: effectiveSizes.join( ' ', )
+#. 0: indexWidth; 1: effectiveSizes.join( ' ', )
 #: ../table/src/chunks/TableEditor/hooks/useCellSizes.ts
 msgid "{0} {1} minmax(50px, 1fr)"
 msgstr "{0} {1} minmax(50px, 1fr)"
@@ -14921,9 +14986,24 @@ msgstr "Akses diberikan."
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 msgid "People added by Atomic ID won't receive an email."
 msgstr "Orang yang ditambahkan lewat ID Atomic tidak akan menerima email."
+
 #: ../data-browser/src/components/SideBar/SideBarMoreRow.tsx
 msgid "<0/> Show more"
 msgstr "<0/> Tampilkan lebih banyak"
+
+#: ../table-page/src/TablePage/RowCommentButton.tsx
+msgid "Comment on this row"
+msgstr "Komentari baris ini"
+
+#. 0: count
+#: ../table-page/src/TablePage/RowCommentButton.tsx
+msgid "Row comments ({0}), unread"
+msgstr "Komentar pada baris ini ({0}), belum dibaca"
+
+#. 0: count
+#: ../table-page/src/TablePage/RowCommentButton.tsx
+msgid "Row comments ({0})"
+msgstr "Komentar pada baris ini ({0})"
 
 #: ../data-browser/src/components/WindowControls.tsx
 msgid "Minimize"

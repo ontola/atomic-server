@@ -124,6 +124,11 @@ export function NavWrapper({ children }: NavWrapperProps): JSX.Element {
             <SideBarWrapper
               top={navbarTop}
               fullViewportContent={hideGlobalChrome}
+              // The Windows window buttons (WindowControls.tsx) still sit at
+              // the top right, so keep their strip free of page content.
+              $windowStrip={
+                hideGlobalChrome && !launcher && hasWindowControls()
+              }
             >
               {!hideGlobalChrome && <SideBar />}
               <Content ref={contentRef}>{children}</Content>
@@ -265,15 +270,21 @@ const NavBarStyled = styled.div<{
 `;
 
 /** What the bars above and below the page take off its height. With the navbar
- *  at the bottom, the Windows title bar still needs its strip at the top. */
-const barsHeight = (p: { top: boolean; theme: DefaultTheme }) =>
-  !p.top && hasWindowControls()
+ *  at the bottom, the Windows title bar still needs its strip at the top. Pages
+ *  without any bars keep only that strip. */
+const barsHeight = (p: {
+  top: boolean;
+  fullViewportContent?: boolean;
+  theme: DefaultTheme;
+}) =>
+  !p.top && !p.fullViewportContent && hasWindowControls()
     ? `2 * ${p.theme.heights.breadCrumbBar}`
     : p.theme.heights.breadCrumbBar;
 
 const SideBarWrapper = styled.div<{
   top: boolean;
   fullViewportContent?: boolean;
+  $windowStrip?: boolean;
 }>`
   /* Subtract the on-screen keyboard (see useKeyboardInset). On Android the
      webview is covered by the keyboard rather than resized for it, so 100dvh
@@ -282,7 +293,7 @@ const SideBarWrapper = styled.div<{
      above it — off the top of the screen. Shrinking instead means the field is
      already visible and nothing scrolls. */
   ${p =>
-    p.fullViewportContent
+    p.fullViewportContent && !p.$windowStrip
       ? CalculatedPageHeight.define(
           'min(calc(100dvh - var(--keyboard-inset, 0px)), var(--visible-viewport-height, 100dvh))',
         )
@@ -294,7 +305,7 @@ const SideBarWrapper = styled.div<{
   position: fixed;
   ${p => {
     if (p.fullViewportContent) {
-      return 'top: 0;';
+      return `top: ${p.$windowStrip ? p.theme.heights.breadCrumbBar : '0px'};`;
     }
 
     return `top: ${p.top || hasWindowControls() ? p.theme.heights.breadCrumbBar : '0px'};`;

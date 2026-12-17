@@ -5,7 +5,11 @@ import { styled, StyleSheetManager } from 'styled-components';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { LocaleProvider } from '@components/LocaleContext';
 import { WINDOW_CONTROLS_WIDTH } from '../helpers/tauri';
-import { historyStep, isTitleBarPress } from '../helpers/windowTitleBar';
+import {
+  historyStep,
+  isReloadKey,
+  isTitleBarPress,
+} from '../helpers/windowTitleBar';
 
 const appWindow = getCurrentWindow();
 
@@ -33,6 +37,9 @@ export function mountWindowControls(): void {
     </StyleSheetManager>,
   );
 
+  // Not Tauri's data-tauri-drag-region, which the macOS bar uses: that only
+  // covers elements React has rendered, so not the boot splash, and not the
+  // backdrop of a modal <dialog>, whose presses go to the dialog itself.
   // Capture, because dialogs and menus act on a press outside them.
   window.addEventListener(
     'mousedown',
@@ -51,6 +58,13 @@ export function mountWindowControls(): void {
   );
 
   window.addEventListener('keydown', event => {
+    if (isReloadKey(event)) {
+      event.preventDefault();
+      location.reload();
+
+      return;
+    }
+
     const step = historyStep(event);
 
     if (!step) return;
@@ -120,7 +134,11 @@ export function WindowControls(): JSX.Element {
     // usable while that one makes the rest of the page inert.
     <Bar
       popover='manual'
-      ref={element => element?.showPopover()}
+      ref={element => {
+        if (element && !element.matches(':popover-open')) {
+          element.showPopover();
+        }
+      }}
       data-window-controls
       // Keep the focus where it is, and don't let a dialog take this for a
       // click outside it.

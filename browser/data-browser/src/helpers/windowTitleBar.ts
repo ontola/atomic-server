@@ -29,3 +29,12 @@ export function historyStep(event: KeyboardEvent): -1 | 1 | undefined {
 
   return undefined;
 }
+
+/** Ctrl+R and F5, which the View menu handles on the other platforms. Handled
+ *  here so reload does not depend on WebView2's own browser shortcuts. */
+export function isReloadKey(event: KeyboardEvent): boolean {
+  if (event.defaultPrevented || event.altKey || event.metaKey) return false;
+  if (event.key === 'F5') return !event.ctrlKey && !event.shiftKey;
+
+  return event.ctrlKey && !event.shiftKey && event.key.toLowerCase() === 'r';
+}

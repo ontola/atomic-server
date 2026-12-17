@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { expect, it } from 'vitest';
-import { historyStep, isTitleBarPress } from './windowTitleBar';
+import { historyStep, isReloadKey, isTitleBarPress } from './windowTitleBar';
 
 const HEIGHT = 35;
 
@@ -53,4 +53,17 @@ it('steps through the history with Ctrl+[ and Ctrl+]', () => {
   expect(key({ key: '[' })).toBeUndefined();
   // AltGr, which types a bracket on many European layouts.
   expect(key({ key: '[', ctrlKey: true, altKey: true })).toBeUndefined();
+});
+
+it('reloads with Ctrl+R and F5', () => {
+  const key = (init: KeyboardEventInit) =>
+    isReloadKey(new KeyboardEvent('keydown', init));
+
+  expect(key({ key: 'r', ctrlKey: true })).toBe(true);
+  // Caps Lock on.
+  expect(key({ key: 'R', ctrlKey: true })).toBe(true);
+  expect(key({ key: 'F5' })).toBe(true);
+  expect(key({ key: 'r' })).toBe(false);
+  expect(key({ key: 'R', ctrlKey: true, shiftKey: true })).toBe(false);
+  expect(key({ key: 'r', ctrlKey: true, altKey: true })).toBe(false);
 });
