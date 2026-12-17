@@ -14332,10 +14332,6 @@ msgstr "¿Eliminar {0}?"
 msgid "Security"
 msgstr "Seguridad"
 
-#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
-msgid "Local stays on your devices. Vault is encrypted backup. Cloud server hosts a readable copy. Remote is another connected server."
-msgstr "Local se queda en tus dispositivos. Vault es una copia de seguridad cifrada. Un servidor en la nube aloja una copia legible. Remoto es otro servidor conectado."
-
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "Cloud server"
 msgstr "Servidor en la nube"
@@ -15017,3 +15013,12 @@ msgstr "Minimizar"
 #: ../data-browser/src/components/WindowControls.tsx
 msgid "Maximize"
 msgstr "Maximizar"
+
+#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
+msgid "Local stays on your devices. Vault is encrypted backup. Cloud server hosts a readable copy. Any other name is the server that hosts the drive."
+msgstr "Local se queda en tus dispositivos. Vault es una copia de seguridad cifrada. Un servidor en la nube aloja una copia legible. Cualquier otro nombre es el servidor que aloja la unidad."
+
+#. 0: host
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "{0} hosts this drive, and this app connects to it."
+msgstr "{0} aloja esta unidad, y esta app se conecta a él."

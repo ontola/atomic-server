@@ -337,6 +337,8 @@ ATOMIC_DOMAIN=atomic.example.com
 
 `--domain` does the same. To keep an unnamed server to its own machine, bind it there with `ATOMIC_IP=127.0.0.1` (or `--ip`). The server prints a warning at start when it has no domain and listens on more than the local machine; the default bind address (`::`) is every interface.
 
+Without a domain, apps reach the server by its address (`192.168.1.5:9883`), so the `/server` endpoint reports the computer's name instead, as `https://atomicdata.dev/properties/name`, and the drive list shows that name. It is the name set with `ATOMIC_DEVICE_NAME` (or `--device-name`), or else the computer's hostname. A server with a public `ATOMIC_DOMAIN` keeps its hostname to itself and reports a name only when you set one.
+
 ### Name yourself as the owner
 
 You need your Agent ID: a public identifier that looks like

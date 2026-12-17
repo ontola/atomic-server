@@ -8,14 +8,17 @@ export type DriveHostingKind = 'server' | 'local' | 'remote' | 'problem';
  * Service receipts describe copies, not this device's current connection.
  *
  * A Cloud Server already includes the encrypted backup, so a hosted drive just
- * says "Cloud server". Without one, the drive is Local or Remote, followed by
- * the state of its Cloud Vault backup when there is one. Each label has a
- * hint, one sentence on what it means, for the tag's tooltip.
+ * says "Cloud server". Without one, the drive is Local or named after the
+ * server that hosts it (`host`, from `driveServerLabel`; "Remote" when it is
+ * not known), followed by the state of its Cloud Vault backup when there is
+ * one. Each label has a hint, one sentence on what it means, for the tag's
+ * tooltip.
  */
 export function driveHostingState(
   local: boolean,
   server?: Pick<ManagedEnrollmentSummary, 'status' | 'resource_count'>,
   vault?: Pick<VaultEnrollment, 'status' | 'last_backup_at'>,
+  host?: string,
 ): { kind: DriveHostingKind; labels: string[]; hints: string[] } {
   const only = (kind: DriveHostingKind, label: string, hint: string) => ({
     kind,
@@ -63,11 +66,14 @@ export function driveHostingState(
       );
   }
 
-  const labels = [local ? 'Local' : 'Remote'];
+  // A server's name is not translated: it is the host, shown as-is.
+  const labels = [local ? 'Local' : (host ?? 'Remote')];
   const hints = [
     local
       ? 'No server hosts this drive. It stays on your devices, and syncs between the ones you pair.'
-      : 'Another server hosts this drive, and this app connects to it.',
+      : host
+        ? `${host} hosts this drive, and this app connects to it.`
+        : 'Another server hosts this drive, and this app connects to it.',
   ];
 
   if (vault?.status === /* @wc-ignore */ 'active') {
