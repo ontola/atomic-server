@@ -4,6 +4,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- A reload shows the first page about 300 ms sooner: `ImportResolutionNotice` is imported directly instead of lazily, so it no longer suspends the first render of every resource page. (#2450)
 - `LocalOutbox`: a `CAUSALITY_CONFLICT` refusal is no longer retried with backoff. The drain calls the new `onConflict` hook once per entry (`isConflictError` classifies it); the store refetches the resource, merges it into the local Loro doc and sets the local values of the properties the refusal names as dropped (`droppedPropertiesOf`) again, as a fresh edit. A second conflict parks the entry through `onBlocked`.
 - Included AI skips blank and reasoning-only assistant turns when sending a follow-up. It keeps tool calls, results and model signatures with the replies they belong to.
 - Paste an Atomic ID into Share, choose Read or Write and confirm to grant access directly. You can include email addresses in the same list when email invitations are available.
