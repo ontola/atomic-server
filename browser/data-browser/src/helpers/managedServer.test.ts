@@ -3,6 +3,7 @@ import {
   accountCreationTarget,
   forgetServerPeer,
   fetchManagedInfo,
+  knownServerName,
   readManagedBy,
   isAtomicServer,
   safeMcpUrl,
@@ -30,6 +31,33 @@ describe('public node metadata', () => {
       headers: { Accept: 'application/ad+json' },
       credentials: 'omit',
     });
+  });
+});
+
+describe('server name', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const answer = (body: object) =>
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify(body))),
+    );
+
+  it('remembers the name a server reports, by origin', async () => {
+    answer({ 'https://atomicdata.dev/properties/name': 'IRO' });
+    const info = await fetchManagedInfo('http://localhost:9883');
+    expect(info.name).toBe('IRO');
+    expect(knownServerName('http://localhost:9883/')).toBe('IRO');
+    expect(knownServerName('http://localhost:9884')).toBe(null);
+    expect(knownServerName(undefined)).toBe(null);
+  });
+
+  it('forgets it when the server stops reporting one', async () => {
+    answer({ 'https://atomicdata.dev/properties/name': 'IRO' });
+    await fetchManagedInfo('http://localhost:9885');
+    answer({});
+    await fetchManagedInfo('http://localhost:9885');
+    expect(knownServerName('http://localhost:9885')).toBe(null);
   });
 });
 

@@ -1156,7 +1156,7 @@ async fn assert_installation_view_served(fixture: &Fixture, installation: &str) 
         TestRequest::with_uri(&format!(
             "/plugin-ui?drive={}&plugin={}&token={token}&format=js",
             urlencoding::encode(&fixture.drive),
-            urlencoding::encode(&installation),
+            urlencoding::encode(installation),
         ))
         .to_request(),
     )
@@ -1166,7 +1166,7 @@ async fn assert_installation_view_served(fixture: &Fixture, installation: &str) 
 
     // The frame writes as the Installation's own agent, which activation gave it.
     assert!(db
-        .get_app_agent_info(&AppAgentKey::new(&fixture.drive, &installation))
+        .get_app_agent_info(&AppAgentKey::new(&fixture.drive, installation))
         .unwrap()
         .is_some());
 }
