@@ -31,6 +31,7 @@ export function useAssignedTasks(me: string) {
   const parents = useResources(
     assigned.flatMap(r => {
       const parent = r.get(core.properties.parent);
+
       return typeof parent === 'string' ? [parent] : [];
     }),
   );

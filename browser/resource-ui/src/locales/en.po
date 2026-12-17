@@ -1526,6 +1526,7 @@ msgid "Write"
 msgstr "Write"
 
 #: ../data-browser/src/components/Drives/DriveRow.tsx
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
 #: ../data-browser/src/routes/UnavailableLazyRoute.tsx
 msgid "Unavailable"
 msgstr "Unavailable"
@@ -14227,6 +14228,7 @@ msgid "Overdue"
 msgstr "Overdue"
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
 msgid "This week"
 msgstr "This week"
 
@@ -15038,3 +15040,121 @@ msgstr "No open tasks assigned to you"
 #: ../data-browser/src/components/SideBar/TasksPanel.tsx
 msgid "Done {0}"
 msgstr "Done {0}"
+
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+msgid "Refresh week"
+msgstr "Refresh week"
+
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+msgid "Load week"
+msgstr "Load week"
+
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+#: ../data-browser/src/helpers/tasks/taskTimer.ts
+msgid "Task"
+msgstr "Task"
+
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+msgid "Project"
+msgstr "Project"
+
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+msgid "Billable"
+msgstr "Billable"
+
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+msgid "Non-billable"
+msgstr "Non-billable"
+
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+msgid "My completed intervals this week"
+msgstr "My completed intervals this week"
+
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+msgid "Group by <0><0>Project</0> <1>Task</1></0>"
+msgstr "Group by <0><0>Project</0> <1>Task</1></0>"
+
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+msgid "Unassigned"
+msgstr "Unassigned"
+
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "Pause task timer"
+msgstr "Pause task timer"
+
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "Resume task timer"
+msgstr "Resume task timer"
+
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "Start task timer"
+msgstr "Start task timer"
+
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "Paused"
+msgstr "Paused"
+
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "Working on"
+msgstr "Working on"
+
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "Elapsed task time"
+msgstr "Elapsed task time"
+
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "Task unavailable"
+msgstr "Task unavailable"
+
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "Open time log"
+msgstr "Open time log"
+
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "Current task"
+msgstr "Current task"
+
+#: ../data-browser/src/helpers/tasks/taskTimer.ts
+msgid "Task timers require browser lock support."
+msgstr "Task timers require browser lock support."
+
+#: ../data-browser/src/helpers/tasks/taskTimer.ts
+msgid "Task time"
+msgstr "Task time"
+
+#: ../table-page/src/TablePage/Kanban/TaskWorkflowEditor.tsx
+msgid "This table already uses a different status property."
+msgstr "This table already uses a different status property."
+
+#: ../table-page/src/TablePage/Kanban/TaskWorkflowEditor.tsx
+msgid "Remove mapping"
+msgstr "Remove mapping"
+
+#. 0.0: lanes.map(lane => ( <option key={lane} value={lane}> {tags.get(lane)?.title ?? lane} </option> ))
+#: ../table-page/src/TablePage/Kanban/TaskWorkflowEditor.tsx
+msgid "Reopen to <0><0>Choose a column</0> {0}</0>"
+msgstr "Reopen to <0><0>Choose a column</0> {0}</0>"
+
+#. 0.0: lanes.map(lane => ( <option key={lane} value={lane}> {tags.get(lane)?.title ?? lane} </option> ))
+#: ../table-page/src/TablePage/Kanban/TaskWorkflowEditor.tsx
+msgid "Start work in <0><0>Choose a column</0> {0}</0>"
+msgstr "Start work in <0><0>Choose a column</0> {0}</0>"
+
+#. 0.0: lanes.map(lane => ( <option key={lane} value={lane}> {tags.get(lane)?.title ?? lane} </option> ))
+#: ../table-page/src/TablePage/Kanban/TaskWorkflowEditor.tsx
+msgid "Mark done in <0><0>Choose a column</0> {0}</0>"
+msgstr "Mark done in <0><0>Choose a column</0> {0}</0>"
+
+#: ../table-page/src/TablePage/Kanban/TaskWorkflowEditor.tsx
+msgid "Save task workflow"
+msgstr "Save task workflow"
+
+#: ../table-page/src/TablePage/Kanban/TaskWorkflowEditor.tsx
+msgid "Task workflow"
+msgstr "Task workflow"
+
+#: ../table-page/src/TablePage/Kanban/TaskWorkflowEditor.tsx
+msgid "Set the meanings of these columns for the whole table, not just this board."
+msgstr "Set the meanings of these columns for the whole table, not just this board."

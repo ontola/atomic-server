@@ -1526,6 +1526,7 @@ msgid "Write"
 msgstr "Tulis"
 
 #: ../data-browser/src/components/Drives/DriveRow.tsx
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
 #: ../data-browser/src/routes/UnavailableLazyRoute.tsx
 msgid "Unavailable"
 msgstr "Tidak tersedia"
@@ -14216,6 +14217,7 @@ msgid "Overdue"
 msgstr "Terlambat"
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
 msgid "This week"
 msgstr "Minggu ini"
 
@@ -15027,3 +15029,121 @@ msgstr "Tidak ada tugas terbuka yang diberikan kepada Anda"
 #: ../data-browser/src/components/SideBar/TasksPanel.tsx
 msgid "Done {0}"
 msgstr "Selesaikan {0}"
+
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+msgid "Refresh week"
+msgstr "Muat ulang minggu"
+
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+msgid "Load week"
+msgstr "Muat minggu"
+
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+#: ../data-browser/src/helpers/tasks/taskTimer.ts
+msgid "Task"
+msgstr "Tugas"
+
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+msgid "Project"
+msgstr "Proyek"
+
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+msgid "Billable"
+msgstr "Dapat ditagih"
+
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+msgid "Non-billable"
+msgstr "Tidak dapat ditagih"
+
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+msgid "My completed intervals this week"
+msgstr "Interval saya yang selesai minggu ini"
+
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+msgid "Group by <0><0>Project</0> <1>Task</1></0>"
+msgstr "Kelompokkan menurut <0><0>Proyek</0> <1>Tugas</1></0>"
+
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+msgid "Unassigned"
+msgstr "Belum ditetapkan"
+
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "Pause task timer"
+msgstr "Jeda pengatur waktu tugas"
+
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "Resume task timer"
+msgstr "Lanjutkan pengatur waktu tugas"
+
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "Start task timer"
+msgstr "Mulai pengatur waktu tugas"
+
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "Paused"
+msgstr "Dijeda"
+
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "Working on"
+msgstr "Sedang dikerjakan"
+
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "Elapsed task time"
+msgstr "Waktu tugas yang berlalu"
+
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "Task unavailable"
+msgstr "Tugas tidak tersedia"
+
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "Open time log"
+msgstr "Buka log waktu"
+
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "Current task"
+msgstr "Tugas saat ini"
+
+#: ../data-browser/src/helpers/tasks/taskTimer.ts
+msgid "Task timers require browser lock support."
+msgstr "Pengatur waktu tugas memerlukan dukungan kunci browser (Web Locks)."
+
+#: ../data-browser/src/helpers/tasks/taskTimer.ts
+msgid "Task time"
+msgstr "Waktu tugas"
+
+#: ../table-page/src/TablePage/Kanban/TaskWorkflowEditor.tsx
+msgid "This table already uses a different status property."
+msgstr "Tabel ini sudah menggunakan properti status lain."
+
+#: ../table-page/src/TablePage/Kanban/TaskWorkflowEditor.tsx
+msgid "Remove mapping"
+msgstr "Hapus pemetaan"
+
+#. 0.0: lanes.map(lane => ( <option key={lane} value={lane}> {tags.get(lane)?.title ?? lane} </option> ))
+#: ../table-page/src/TablePage/Kanban/TaskWorkflowEditor.tsx
+msgid "Reopen to <0><0>Choose a column</0> {0}</0>"
+msgstr "Buka kembali ke <0><0>Pilih kolom</0> {0}</0>"
+
+#. 0.0: lanes.map(lane => ( <option key={lane} value={lane}> {tags.get(lane)?.title ?? lane} </option> ))
+#: ../table-page/src/TablePage/Kanban/TaskWorkflowEditor.tsx
+msgid "Start work in <0><0>Choose a column</0> {0}</0>"
+msgstr "Mulai bekerja di <0><0>Pilih kolom</0> {0}</0>"
+
+#. 0.0: lanes.map(lane => ( <option key={lane} value={lane}> {tags.get(lane)?.title ?? lane} </option> ))
+#: ../table-page/src/TablePage/Kanban/TaskWorkflowEditor.tsx
+msgid "Mark done in <0><0>Choose a column</0> {0}</0>"
+msgstr "Tandai selesai di <0><0>Pilih kolom</0> {0}</0>"
+
+#: ../table-page/src/TablePage/Kanban/TaskWorkflowEditor.tsx
+msgid "Save task workflow"
+msgstr "Simpan alur kerja tugas"
+
+#: ../table-page/src/TablePage/Kanban/TaskWorkflowEditor.tsx
+msgid "Task workflow"
+msgstr "Alur kerja tugas"
+
+#: ../table-page/src/TablePage/Kanban/TaskWorkflowEditor.tsx
+msgid "Set the meanings of these columns for the whole table, not just this board."
+msgstr "Tetapkan arti kolom-kolom ini untuk seluruh tabel, bukan hanya papan ini."

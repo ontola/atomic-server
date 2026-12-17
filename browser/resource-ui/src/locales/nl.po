@@ -1526,6 +1526,7 @@ msgid "Write"
 msgstr "Schrijven"
 
 #: ../data-browser/src/components/Drives/DriveRow.tsx
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
 #: ../data-browser/src/routes/UnavailableLazyRoute.tsx
 msgid "Unavailable"
 msgstr "Niet beschikbaar"
@@ -14227,6 +14228,7 @@ msgid "Overdue"
 msgstr "Te laat"
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
 msgid "This week"
 msgstr "Deze week"
 
@@ -15038,3 +15040,121 @@ msgstr "Er zijn geen open taken aan jou toegewezen"
 #: ../data-browser/src/components/SideBar/TasksPanel.tsx
 msgid "Done {0}"
 msgstr "{0} afronden"
+
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+msgid "Refresh week"
+msgstr "Week vernieuwen"
+
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+msgid "Load week"
+msgstr "Week laden"
+
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+#: ../data-browser/src/helpers/tasks/taskTimer.ts
+msgid "Task"
+msgstr "Taak"
+
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+msgid "Project"
+msgstr "Project"
+
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+msgid "Billable"
+msgstr "Declarabel"
+
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+msgid "Non-billable"
+msgstr "Niet declarabel"
+
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+msgid "My completed intervals this week"
+msgstr "Mijn afgeronde intervallen deze week"
+
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+msgid "Group by <0><0>Project</0> <1>Task</1></0>"
+msgstr "Groeperen op <0><0>Project</0> <1>Taak</1></0>"
+
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+msgid "Unassigned"
+msgstr "Niet toegewezen"
+
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "Pause task timer"
+msgstr "Taaktimer pauzeren"
+
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "Resume task timer"
+msgstr "Taaktimer hervatten"
+
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "Start task timer"
+msgstr "Taaktimer starten"
+
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "Paused"
+msgstr "Gepauzeerd"
+
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "Working on"
+msgstr "Bezig met"
+
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "Elapsed task time"
+msgstr "Verstreken tijd aan taak"
+
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "Task unavailable"
+msgstr "Taak niet beschikbaar"
+
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "Open time log"
+msgstr "Urenlog openen"
+
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "Current task"
+msgstr "Huidige taak"
+
+#: ../data-browser/src/helpers/tasks/taskTimer.ts
+msgid "Task timers require browser lock support."
+msgstr "Taaktimers vereisen ondersteuning voor browservergrendeling (Web Locks)."
+
+#: ../data-browser/src/helpers/tasks/taskTimer.ts
+msgid "Task time"
+msgstr "Taaktijd"
+
+#: ../table-page/src/TablePage/Kanban/TaskWorkflowEditor.tsx
+msgid "This table already uses a different status property."
+msgstr "Deze tabel gebruikt al een andere statuseigenschap."
+
+#: ../table-page/src/TablePage/Kanban/TaskWorkflowEditor.tsx
+msgid "Remove mapping"
+msgstr "Koppeling verwijderen"
+
+#. 0.0: lanes.map(lane => ( <option key={lane} value={lane}> {tags.get(lane)?.title ?? lane} </option> ))
+#: ../table-page/src/TablePage/Kanban/TaskWorkflowEditor.tsx
+msgid "Reopen to <0><0>Choose a column</0> {0}</0>"
+msgstr "Heropenen naar <0><0>Kies een kolom</0> {0}</0>"
+
+#. 0.0: lanes.map(lane => ( <option key={lane} value={lane}> {tags.get(lane)?.title ?? lane} </option> ))
+#: ../table-page/src/TablePage/Kanban/TaskWorkflowEditor.tsx
+msgid "Start work in <0><0>Choose a column</0> {0}</0>"
+msgstr "Werk starten in <0><0>Kies een kolom</0> {0}</0>"
+
+#. 0.0: lanes.map(lane => ( <option key={lane} value={lane}> {tags.get(lane)?.title ?? lane} </option> ))
+#: ../table-page/src/TablePage/Kanban/TaskWorkflowEditor.tsx
+msgid "Mark done in <0><0>Choose a column</0> {0}</0>"
+msgstr "Afronden in <0><0>Kies een kolom</0> {0}</0>"
+
+#: ../table-page/src/TablePage/Kanban/TaskWorkflowEditor.tsx
+msgid "Save task workflow"
+msgstr "Taakworkflow opslaan"
+
+#: ../table-page/src/TablePage/Kanban/TaskWorkflowEditor.tsx
+msgid "Task workflow"
+msgstr "Taakworkflow"
+
+#: ../table-page/src/TablePage/Kanban/TaskWorkflowEditor.tsx
+msgid "Set the meanings of these columns for the whole table, not just this board."
+msgstr "Stel de betekenis van deze kolommen in voor de hele tabel, niet alleen voor dit bord."

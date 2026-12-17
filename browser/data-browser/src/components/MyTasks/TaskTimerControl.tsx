@@ -73,6 +73,7 @@ export function TaskTimerButton({
 
   async function change() {
     setPending(true);
+
     try {
       if (running) await pauseTaskTimer(store, me, resource.subject);
       else {

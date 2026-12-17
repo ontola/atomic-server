@@ -123,12 +123,15 @@ export function workflowStatusChange(
   if (action === 'start') {
     // Change only a single mapped Todo state; never overwrite review,
     // blocked, completed, or multiple values.
-    const tags = [value].flat().filter(value => typeof value === 'string');
+    const tags = [value].flat().filter(tag => typeof tag === 'string');
+
     return tags.length === 1 && sameWorkflowId(tags[0], workflow.todo)
       ? workflow.doing
       : undefined;
   }
+
   const done = isWorkflowComplete(workflow, value);
+
   return action === 'done'
     ? done
       ? undefined

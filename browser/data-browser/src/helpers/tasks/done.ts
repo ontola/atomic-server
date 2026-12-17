@@ -20,18 +20,22 @@ export async function setDone(
   store?: Store,
 ): Promise<void> {
   const workflow = store && (await loadTaskWorkflow(store, resource));
+
   if (workflow && workflow.status !== status) {
     const next = workflowStatusChange(
       workflow,
       resource.get(workflow.status),
       done ? 'done' : 'reopen',
     );
+
     if (next !== undefined) {
       await resource.set(workflow.status, [next]);
       await resource.save();
     }
+
     return;
   }
+
   const current = resource.get(status);
   const isDoneStatus = [current].flat().includes(taskSchema.tags.Done);
 

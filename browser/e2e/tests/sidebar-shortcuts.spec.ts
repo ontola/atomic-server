@@ -158,6 +158,7 @@ test('task timer follows the current task between the compact panel and the full
     async ({ name, assignees, folder }) => {
       const store = window.store;
       const home = await store.privateDriveSubject();
+
       for (const title of [
         'Timer task one',
         'Timer task two',

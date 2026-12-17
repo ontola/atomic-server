@@ -16,6 +16,7 @@ const { start, end, project, billable } = workSchema.properties;
 
 function subjectOf(resource: Resource, property: string): string | undefined {
   const value = resource.get(property);
+
   return typeof value === 'string' ? value : undefined;
 }
 
@@ -66,6 +67,7 @@ export function subscribeTimer(
     )
       callback();
   };
+
   window.addEventListener(TIMER_CHANGE, receive);
   window.addEventListener('storage', receive);
 
@@ -165,7 +167,7 @@ async function ensureLog(
   }
 
   const template = TABLE_TEMPLATES.find(
-    template => template.id === 'time-tracker',
+    candidate => candidate.id === 'time-tracker',
   );
   if (!template?.spec) throw new Error('The time tracker template is missing.');
 
@@ -246,6 +248,7 @@ export async function startTaskTimer(
 
     const log = await ensureLog(store, agent, prior);
     requireAgent(store, agent);
+
     if (prior && !prior.paused) {
       const stopped = await closeInterval(store, agent, prior, Date.now());
       saveTimer(agent, {
@@ -312,10 +315,10 @@ export function groupWeek(
     const ms =
       Math.min(interval.end, week.end) - Math.max(interval.start, week.start);
     if (!Number.isFinite(ms) || ms <= 0) continue;
-    const key = interval[groupBy] ?? '';
-    const group = groups.get(key) ?? { billable: 0, other: 0 };
+    const groupKey = interval[groupBy] ?? '';
+    const group = groups.get(groupKey) ?? { billable: 0, other: 0 };
     group[interval.billable ? 'billable' : 'other'] += ms;
-    groups.set(key, group);
+    groups.set(groupKey, group);
   }
 
   return [...groups].sort(
@@ -341,8 +344,9 @@ export async function readTimeLog(
     const rows = await Promise.all(
       subjects
         .slice(offset, offset + 20)
-        .map(subject => store.getResource(subject)),
+        .map(member => store.getResource(member)),
     );
+
     for (const row of rows) {
       if (row.error) throw row.error;
       const from = row.get(start);

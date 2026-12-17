@@ -22,6 +22,7 @@ export function workflowFor(table?: Resource) {
 
 export async function loadTaskWorkflow(store: Store, task: Resource) {
   const parent = task.get(core.properties.parent);
+
   if (typeof parent === 'string') {
     return workflowFor(await store.getResource(parent).catch(() => undefined));
   }
@@ -29,6 +30,7 @@ export async function loadTaskWorkflow(store: Store, task: Resource) {
 
 export function taskIsDone(task: Resource, table?: Resource) {
   const workflow = workflowFor(table);
+
   return workflow
     ? isWorkflowComplete(workflow, task.get(workflow.status))
     : isResourceDone(

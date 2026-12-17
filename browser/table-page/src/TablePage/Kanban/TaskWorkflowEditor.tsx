@@ -42,6 +42,7 @@ export function TaskWorkflowEditor({
 
   async function save(clear: boolean) {
     setPending(true);
+
     try {
       if (clear) table.remove(taskSchema.properties.workflow);
       else if (workflow && selected)

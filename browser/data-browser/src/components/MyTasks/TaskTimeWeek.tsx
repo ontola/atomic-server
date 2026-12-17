@@ -17,6 +17,7 @@ export function TaskTimeWeek({ me, table }: { me: string; table: string }) {
 
   async function load() {
     setLoading(true);
+
     try {
       setRows(await readTimeLog(store, me, table));
     } catch (error) {

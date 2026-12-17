@@ -83,6 +83,7 @@ export function useIssueStatus(
         ]),
       };
     }
+
     if (booleanProp) return { kind: 'boolean', property: booleanProp.subject };
     if (!groupBy) return undefined;
 
