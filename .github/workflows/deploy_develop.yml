@@ -2,8 +2,7 @@ name: "Deploy develop: atomic.place, then atomicdata.dev"
 
 # Production follows green `develop` directly (staging.atomicdata.dev was
 # dropped on 17 Dec 2026). deployment.yml health-checks the host and rolls back
-# on failure. The point
-# is that regressions surface sooner when code reaches real users fast, instead
+# on failure. The point is that regressions surface sooner when code reaches real users fast, instead
 # of piling up behind a release tag.
 #
 # Deploy the commit whose pipeline passed, not merely the latest commit.
@@ -14,8 +13,9 @@ name: "Deploy develop: atomic.place, then atomicdata.dev"
 # `workflow_run` rather than `push`, and an explicit head_sha, because
 # `workflow_run` checks out the default branch, not the tested commit.
 #
-# Rollback or manual redeploy of production: dispatch deploy_production.yml
-# with any commit. Release tags no longer deploy anything.
+# Manual dispatch of this workflow deploys the given ref to production, after
+# the CI check (resolve-deploy.yml). To redeploy or roll back any commit,
+# dispatch deploy_production.yml with it. Release tags no longer deploy anything.
 on:
   workflow_dispatch:
     inputs:
@@ -24,11 +24,6 @@ on:
         required: false
         default: develop
         type: string
-      production:
-        description: "Deploy this ref to production"
-        required: false
-        default: false
-        type: boolean
   # Was on hold from 25 September 2026 to 15 October: the pre-swap
   # `./atomic-server export` was OOM-killed on the host (exit 137) on four
   # deploys in a row, and each failure rolled back to an unchecked binary. The
@@ -48,7 +43,7 @@ jobs:
     uses: ./.github/workflows/resolve-deploy.yml
     with:
       ref: ${{ inputs.ref || 'develop' }}
-      skip_ci_check: ${{ !inputs.production }}
+      skip_ci_check: false
 
   check-current-tip:
     if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success'
@@ -76,8 +71,8 @@ jobs:
 
   # atomic.place is the production that matters. Its deploy lives in
   # ontola/atomic-saas, which embeds this repo; tell it a new green develop
-  # exists. Independent of staging.atomicdata.dev on purpose: a broken staging
-  # host must not hold atomic.place back. The saas gate re-reads which develop
+  # exists. Independent of atomicdata.dev on purpose: a failed atomicdata.dev
+  # deploy must not hold atomic.place back. The saas gate re-reads which develop
   # commit is green itself and requires its own main to be green too.
   atomic-place:
     needs: check-current-tip
@@ -110,9 +105,7 @@ jobs:
       always() &&
       (needs.resolve-manual.result == 'success' ||
        (github.event.workflow_run.conclusion == 'success' &&
-        needs.check-current-tip.outputs.current == 'true')) &&
-      (github.event_name == 'workflow_run' ||
-       (github.event_name == 'workflow_dispatch' && inputs.production))
+        needs.check-current-tip.outputs.current == 'true'))
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -128,7 +121,7 @@ jobs:
           EVENT: ${{ github.event_name }}
         run: |
           set -euo pipefail
-          # A manual promotion names its commit explicitly.
+          # A manual dispatch names its commit explicitly.
           if [ "$EVENT" = workflow_dispatch ]; then
             echo 'current=true' >> "$GITHUB_OUTPUT"
             exit 0

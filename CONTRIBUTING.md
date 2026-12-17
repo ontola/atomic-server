@@ -119,8 +119,7 @@ Check the Dagger index.ts file to see how cross compilation is done in the CI.
 
 ## Git policy
 
-One long-lived branch: `develop`. Staging, production and the live docs all
-follow it: every green `develop` commit is deployed. Code reaches real users
+One long-lived branch: `develop`. Production and the live docs follow it: every green `develop` commit is deployed. Code reaches real users
 fast, so a regression surfaces while the change is still fresh, instead of
 piling up behind a release tag.
 
@@ -675,7 +674,7 @@ Note:
 ### CI/CD pipeline
 
 - Github Action for `push`: builds + tests + docker (using `dagger`, see `.dagger` and the `.github` folders)
-- Github Action for green `develop`: ask atomic-saas to deploy atomic.place, deploy staging, then atomicdata.dev + live docs, and upload to TestFlight and Play internal testing (`deploy_staging.yml`, `flutter-develop.yml`)
+- Github Action for green `develop`: ask atomic-saas to deploy atomic.place, deploy atomicdata.dev + live docs, and upload to TestFlight and Play internal testing (`deploy_develop.yml`, `flutter-develop.yml`)
 - Github Action for `tag`: create release + publish binaries + crates.io + npm + Docker (no deploy)
 - Docker tags should include immutable release tags such as `0.41.0`. `latest` is useful as a convenience tag, but downstream consumers such as Home Assistant add-ons need a changing version tag to reliably detect updates.
 
@@ -685,14 +684,15 @@ Nothing deploys until its pipeline is green.
 
 | Trigger | Deploys to | Docs / apps |
 | --- | --- | --- |
-| green `develop` | staging.atomicdata.dev, then atomicdata.dev | the live docs + typedoc sites; TestFlight and Play internal testing |
+| green `develop` | atomicdata.dev | the live docs + typedoc sites; TestFlight and Play internal testing |
 | a `v*` **tag** | nothing | nothing (crates.io, npm, pub.dev, Docker, GitHub release, desktop installers only) |
 
-Production follows `develop`, with staging as the canary: `deploy_staging.yml`
-deploys the tested commit to staging, and only if that succeeds (the deploy
-health-checks and rolls back) does the same commit go to production. Right before
-that it re-checks that the commit is still the `develop` tip, so a slow staging
-deploy can never push an older commit over a newer one. Live docs publish from
+Production follows `develop` directly (staging.atomicdata.dev was dropped on
+17 December 2026): `deploy_develop.yml` asks atomic-saas to deploy atomic.place
+and deploys the tested commit to atomicdata.dev. `deployment.yml` health-checks
+the host and rolls back on failure. Right before production it re-checks that
+the commit is still the `develop` tip, so a slow run can never push an older
+commit over a newer one. Live docs publish from
 the same `develop` run, so docs.atomicdata.dev describes what production runs.
 The `flutter-develop.yml` workflow ("Apps from green develop") builds the iOS and
 Android apps from the same commit with a build number of minutes since the Unix
@@ -726,11 +726,12 @@ passed. They used to trigger on `push`, which ran the deploy and the pipeline at
 the same time, so a red build did not stop the deploy — it just told you
 afterwards. Removing that gate is easy to do by accident, so:
 
-- **Staging** waits on `workflow_run`: _Main pipeline: build, lint, test_ must
+- **The `develop` deploy** waits on `workflow_run`: _Main pipeline: build, lint, test_ must
   **conclude successfully** on `develop`, and only then does the tested commit
   deploy. Moving it back to `push` removes the gate, not just the delay.
-- **Production** is a job in the same `deploy_staging.yml` run, so it has the
-  same gate plus a green staging deploy. Manual dispatches of
+- **Production** is a job in the same `deploy_develop.yml` run, so it has the
+  same gate. A manual dispatch of `deploy_develop.yml` deploys a ref to
+  production after the same CI check. Manual dispatches of
   `deploy_production.yml` have a `verify` job that asks the API whether a
   successful pipeline exists for the commit, and the deploy `needs:` it.
   `skip_ci_check` exists for emergencies and should feel like a decision.
@@ -738,7 +739,7 @@ afterwards. Removing that gate is easy to do by accident, so:
 Two consequences worth knowing:
 
 - `workflow_run` checks out the **default branch**, not the commit that passed.
-  Staging therefore passes `github.event.workflow_run.head_sha` into
+  `deploy_develop.yml` therefore passes `github.event.workflow_run.head_sha` into
   `deployment.yml`'s required `ref` input; production gets the same sha. Leaving it out deploys something other than what CI tested, silently.
 - Docs publishing is opt-in per ref. `dagger call ci` takes `--publish-docs`,
   and `main-ci.yml` passes it only on `develop`, the branch production follows.
@@ -755,7 +756,7 @@ Two consequences worth knowing:
 Every deploy then has to prove itself: the job polls `/server` on the target
 until it answers `200` (with enough patience for a store migration). A deploy
 that "succeeds" while the process crash-loops is otherwise invisible — that
-happened, and staging stayed dead for over an hour behind a green checkmark.
+happened, and a host stayed dead for over an hour behind a green checkmark.
 
 If the health check fails, the job restores the previous binary automatically.
 Each deploy leaves a timestamped copy, so the last one that actually served
@@ -766,10 +767,11 @@ export taken during the deploy, and expect to think.
 
 To deploy a specific commit — a rollback, or a fix that cannot wait for a full
 pipeline — use the `workflow_dispatch` on either deploy workflow and give it a
-ref. This is the rollback path: dispatch `deploy_production.yml` with the older
-sha you want live. Production dispatch has no default on purpose: type the sha
-you mean. Staging's dispatch also takes a `production` checkbox to continue to
-production. To require human approval for production,
+ref. Dispatching `deploy_develop.yml` deploys that ref to production after the
+CI check (default `develop`). This is also the rollback path: dispatch
+`deploy_production.yml` with the older sha you want live, which redeploys any
+commit. Production dispatch has no default on purpose: type the sha you mean.
+To require human approval for production,
 add reviewers to the `production` environment in the repository settings; the
 environment is already declared, so no workflow change is needed.
 
