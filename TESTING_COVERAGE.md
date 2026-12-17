@@ -1875,20 +1875,22 @@ re-creation clears the remembered deletion.
 
 The unit tests in `lib/src/vault/used_property_tests.rs` cover checkpoint and delta restore, private ontologies, and forwarding cached definitions from a peer or a different Vault.
 
-### Cloud Vault restore of a Syncable Collection
+### Cloud Vault restore of tables, JSON values and Installations
 
 `lib/src/vault/multi_device_tests.rs`
-`a_syncable_collection_and_its_rows_survive_a_restore`: a Table with the
-Syncables JSON source binding and column layout, three synced rows under it,
-and an Installation of the view plugin are backed up on one device and restored
-on a new one. The table's JSON values come back as JSON, the rows keep their
-parent and class, and the Installation keeps its pinned release id. The
-Release itself is not restored when it only sits in the node's release cache
-(`publish_plugin_release`, KV): the vault reads drive resources only. A
-Release written into the drive as a resource is restored and hashes to the same
-id. Gap: a restored drive whose Installation names a release by id only cannot
-show its plugin view until the release is fetched again, and nothing tests that
-refetch.
+`json_values_children_and_installations_survive_a_restore`: a Table with a
+JSON value, a row under it with a JSON value, and a plugin Installation are
+backed up on one device and restored on a new one. JSON comes back as JSON,
+the row keeps its parent and class, and the Installation keeps its pinned
+release id.
+
+`a_release_in_the_node_cache_is_not_restored`: a Release that is only in the
+node's release cache (`publish_plugin_release`, KV) is not restored, because
+the vault reads drive resources only; a Release stored as a drive resource is,
+and hashes to the same id. Gap
+([#3017](https://github.com/ontola/atomic-server/issues/3017)): a restored
+Installation that names its Release by id only cannot show its view until the
+Release is fetched again, and nothing tests that refetch.
 
 ### Cloud Vault as a sync method (pull)
 

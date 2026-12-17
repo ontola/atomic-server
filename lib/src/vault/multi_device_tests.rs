@@ -2143,57 +2143,35 @@ async fn an_object_beyond_the_parts_allowed_is_not_stored() {
     assert_eq!(stored.resources, refused.resources);
 }
 
-/// Syncables terms (ontola/atomic-plugins#776). Written out here because
-/// atomic-server does not ship that vocabulary: a restore must not depend on it.
-const SYNCABLES: &str = "https://atomicdata.dev/syncables/v1";
+/// Plugin view a restored drive pins, as an Installation of a JS Release.
+fn view_release() -> crate::db::plugin_release::PluginRelease {
+    crate::db::plugin_release::PluginRelease::js(
+        "export async function view({ root }) { root.textContent = 'view'; }".into(),
+        serde_json::json!({ "namespace": "example", "name": "example-view", "permissions": ["custom-view"] }),
+        BTreeMap::new(),
+    )
+}
 
-/// A Syncable Collection on a device that is lost, then restored from Cloud
-/// Vault on a new one.
-///
-/// The collection is an ordinary Table whose source binding and column layout
-/// are JSON values, with the synced rows as its children. The view that shows
-/// it comes from a plugin: an Installation in the drive that pins a Release.
-/// The table, its JSON, its rows and the Installation are drive resources and
-/// come back unchanged. The Release does not, unless it is a resource too:
-/// `publish_plugin_release` keeps it in this node's KV, which the vault never
-/// reads. A Release written into the drive as a resource comes back and hashes
-/// to the id the Installation pins.
+/// A table on a device that is lost, then restored from Cloud Vault on a new
+/// one. The table carries JSON values, its row is a child with a JSON value,
+/// and a plugin Installation in the drive pins the Release that shows it. All
+/// three are drive resources and come back unchanged: JSON as JSON, the row
+/// under its table with its class, the Installation with its release id.
 #[tokio::test]
-async fn a_syncable_collection_and_its_rows_survive_a_restore() {
-    use crate::db::plugin_release::PluginRelease;
+async fn json_values_children_and_installations_survive_a_restore() {
     use crate::{urls, Value};
     use serde_json::json;
 
     let vault = MemoryVaultStore::new();
-    let a = Device::new("vault_md_syncable_a", 'a').await;
+    let a = Device::new("vault_md_json_a", 'a').await;
     let (_agent, drive) = a.db.setup("alice").await.unwrap();
 
-    let release = PluginRelease::js(
-        "export async function view({ root }) { root.textContent = 'sync'; }".into(),
-        json!({ "namespace": "atomic", "name": "syncables", "permissions": ["custom-view"] }),
-        BTreeMap::new(),
-    );
-    let release_id = a.db.publish_plugin_release(&release).unwrap();
-    let release_resource =
-        a.db.create_resource(
-            urls::RELEASE,
-            &drive,
-            "Syncables",
-            Some(vec![
-                (urls::RUNTIME, Value::String(release.runtime.clone())),
-                (urls::MANIFEST, Value::Json(release.manifest.clone())),
-                (urls::SCHEMAS, Value::Json(json!({}))),
-                (urls::SOURCE, Value::String(release.source.clone().unwrap())),
-                (urls::RELEASE_ID, Value::String(release_id.clone())),
-            ]),
-        )
-        .await
-        .unwrap();
+    let release_id = view_release().id().unwrap();
     let installation =
         a.db.create_resource(
             urls::INSTALLATION,
             &drive,
-            "Syncables",
+            "Example view",
             Some(vec![
                 (urls::RELEASE_PROP, Value::String(release_id.clone())),
                 (urls::RELEASE_ID, Value::String(release_id.clone())),
@@ -2203,60 +2181,30 @@ async fn a_syncable_collection_and_its_rows_survive_a_restore() {
         .await
         .unwrap();
 
-    let collection_view = format!("{SYNCABLES}/properties/syncable-collection-view");
-    let source_config = format!("{SYNCABLES}/properties/syncable-source-config");
-    let source_key = format!("{SYNCABLES}/properties/syncable-source-key");
-    let observation = format!("{SYNCABLES}/properties/syncable-observation");
-    let record = format!("{SYNCABLES}/classes/syncable-record");
-    let view_json = json!({
-        "version": 3,
-        "columns": [{ "path": "title" }, { "path": "state" }, { "path": "labels" }],
-        "open": { "path": "html_url" }
-    });
-    let config_json = json!({
-        "platform": "github",
-        "operation": "issues/list-for-repo",
-        "parameters": { "owner": "ontola", "repo": "atomic-server" }
-    });
+    let layout = "https://example.com/properties/layout";
+    let payload = "https://example.com/properties/payload";
+    let record = "https://example.com/classes/record";
+    let layout_json = json!({ "columns": [{ "path": "title" }], "open": { "path": "url" } });
     let table =
         a.db.create_resource(
             urls::TABLE,
             &drive,
-            "GitHub issues",
-            Some(vec![
-                (collection_view.as_str(), Value::Json(view_json.clone())),
-                (source_config.as_str(), Value::Json(config_json.clone())),
-            ]),
+            "Records",
+            Some(vec![(layout, Value::Json(layout_json.clone()))]),
         )
         .await
         .unwrap();
-    let mut rows = Vec::new();
-    for n in 0..3 {
-        let raw = json!({
-            "number": n,
-            "title": format!("Issue {n}"),
-            "state": "open",
-            "labels": [{ "name": "bug" }],
-            "html_url": format!("https://github.com/ontola/atomic-server/issues/{n}")
-        });
-        rows.push((
-            a.db.create_resource(
-                &record,
-                &table,
-                &format!("Issue {n}"),
-                Some(vec![
-                    (
-                        source_key.as_str(),
-                        Value::String(format!("github:issue:{n}")),
-                    ),
-                    (observation.as_str(), Value::Json(raw.clone())),
-                ]),
-            )
-            .await
-            .unwrap(),
-            raw,
-        ));
-    }
+    let payload_json =
+        json!({ "title": "First", "tags": [{ "name": "a" }], "url": "https://example.com/1" });
+    let row =
+        a.db.create_resource(
+            record,
+            &table,
+            "First",
+            Some(vec![(payload, Value::Json(payload_json.clone()))]),
+        )
+        .await
+        .unwrap();
 
     let drive = Subject::from_raw(&drive, None);
     assert_eq!(
@@ -2265,7 +2213,7 @@ async fn a_syncable_collection_and_its_rows_survive_a_restore() {
     );
 
     // The first device is gone. A new one restores from the vault alone.
-    let b = Device::new("vault_md_syncable_b", 'b').await;
+    let b = Device::new("vault_md_json_b", 'b').await;
     assert_eq!(b.restore(&vault).await.objects_unreadable, 0);
     assert_eq!(b.contents(&drive).await, a.contents(&drive).await);
 
@@ -2274,43 +2222,79 @@ async fn a_syncable_collection_and_its_rows_survive_a_restore() {
         Value::Json(json) => json.clone(),
         other => panic!("expected a JSON value, got {other:?}"),
     };
-    let restored_table = resource_on(&b, &table).await;
     assert_eq!(
-        json_of(restored_table.get(&collection_view).unwrap()),
-        view_json
+        json_of(resource_on(&b, &table).await.get(layout).unwrap()),
+        layout_json
     );
+    let restored_row = resource_on(&b, &row).await;
     assert_eq!(
-        json_of(restored_table.get(&source_config).unwrap()),
-        config_json
+        restored_row.get(urls::PARENT).unwrap().to_string(),
+        table,
+        "a row stays under its table"
     );
-    for (row, raw) in &rows {
-        let restored = resource_on(&b, row).await;
-        assert_eq!(
-            restored.get(urls::PARENT).unwrap().to_string(),
-            table,
-            "a row stays in its collection"
-        );
-        assert_eq!(json_of(restored.get(&observation).unwrap()), *raw);
-        assert_eq!(restored.get(urls::IS_A).unwrap().to_string(), record);
-    }
-
-    let restored_installation = resource_on(&b, &installation).await;
+    assert_eq!(restored_row.get(urls::IS_A).unwrap().to_string(), record);
+    assert_eq!(json_of(restored_row.get(payload).unwrap()), payload_json);
     assert_eq!(
-        restored_installation
+        resource_on(&b, &installation)
+            .await
             .get(urls::RELEASE_ID)
             .unwrap()
             .to_string(),
         release_id
     );
-    // The Release the Installation pins was in A's KV only.
+}
+
+/// The vault reads drive resources only, so a Release that is only in the
+/// node's release cache (`publish_plugin_release`, KV) does not come back with
+/// the Installation that pins it (#3017). A Release written into the drive as a
+/// resource does, and still hashes to the pinned id.
+#[tokio::test]
+async fn a_release_in_the_node_cache_is_not_restored() {
+    use crate::db::plugin_release::PluginRelease;
+    use crate::{urls, Value};
+    use serde_json::json;
+
+    let vault = MemoryVaultStore::new();
+    let a = Device::new("vault_md_release_a", 'a').await;
+    let (_agent, drive) = a.db.setup("alice").await.unwrap();
+
+    let cached = PluginRelease::js(
+        "export async function view({ root }) { root.textContent = 'cached'; }".into(),
+        json!({ "namespace": "example", "name": "cached-view", "permissions": ["custom-view"] }),
+        BTreeMap::new(),
+    );
+    let cached_id = a.db.publish_plugin_release(&cached).unwrap();
+
+    let stored = view_release();
+    let stored_id = stored.id().unwrap();
+    let stored_resource =
+        a.db.create_resource(
+            urls::RELEASE,
+            &drive,
+            "Example view",
+            Some(vec![
+                (urls::RUNTIME, Value::String(stored.runtime.clone())),
+                (urls::MANIFEST, Value::Json(stored.manifest.clone())),
+                (urls::SCHEMAS, Value::Json(json!({}))),
+                (urls::SOURCE, Value::String(stored.source.clone().unwrap())),
+                (urls::RELEASE_ID, Value::String(stored_id.clone())),
+            ]),
+        )
+        .await
+        .unwrap();
+
+    let drive = Subject::from_raw(&drive, None);
+    a.checkpoint(&drive, &vault).await;
+    let b = Device::new("vault_md_release_b", 'b').await;
+    assert_eq!(b.restore(&vault).await.objects_unreadable, 0);
+
     assert!(
-        b.db.get_plugin_release(&release_id).is_err(),
+        b.db.get_plugin_release(&cached_id).is_err(),
         "the vault does not carry a node's release cache"
     );
-    // As a drive resource it is restored, and still hashes to the pinned id.
-    let restored_release =
-        PluginRelease::from_resource(&resource_on(&b, &release_resource).await, None).unwrap();
-    assert_eq!(restored_release.id().unwrap(), release_id);
+    let restored =
+        PluginRelease::from_resource(&resource_on(&b, &stored_resource).await, None).unwrap();
+    assert_eq!(restored.id().unwrap(), stored_id);
 }
 
 async fn resource_on(device: &Device, subject: &str) -> crate::Resource {
