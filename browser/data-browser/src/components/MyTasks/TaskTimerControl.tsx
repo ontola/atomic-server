@@ -256,9 +256,19 @@ function Elapsed({ start, end }: { start: number; end?: number }) {
   useEffect(() => {
     if (end !== undefined) return;
 
-    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    // A card and the sidebar can mount at different times. Both should tick
+    // when the next full second of the same interval has elapsed.
+    let id: number;
 
-    return () => window.clearInterval(id);
+    const tick = () => {
+      const current = Date.now();
+      setNow(current);
+      id = window.setTimeout(tick, 1000 - ((current - start) % 1000));
+    };
+
+    tick();
+
+    return () => window.clearTimeout(id);
   }, [start, end]);
 
   return (
