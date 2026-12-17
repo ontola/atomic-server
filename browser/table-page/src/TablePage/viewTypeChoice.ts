@@ -112,3 +112,25 @@ export function nameAfterTypeChange(
 ): string | undefined {
   return isDefaultViewName(name, fromType, fromAppName) ? toLabel : undefined;
 }
+
+/**
+ * The app whose last tab on this table goes away when `subject` is deleted
+ * (no `newKind`) or changed to `newKind`; `undefined` when another tab of
+ * that app remains, or `subject` is no app's tab. The host then takes back
+ * the write access it gave the app when its tab was added.
+ */
+export function appLosingLastTab(
+  subject: string,
+  typesBySubject: ReadonlyMap<string, string>,
+  newKind?: string,
+): string | undefined {
+  const app = appViewOf(typesBySubject.get(subject));
+
+  if (!app || appViewOf(newKind) === app) return undefined;
+
+  for (const [other, type] of typesBySubject) {
+    if (other !== subject && type === app) return undefined;
+  }
+
+  return app;
+}

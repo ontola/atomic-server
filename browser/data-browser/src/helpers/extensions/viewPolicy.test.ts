@@ -91,3 +91,24 @@ it('preserves deep inherited packaged grants without extending app write depth',
   ).toBe(false);
   expect(await canViewAccess(db as never, '0', app, 'write')).toBe(false);
 });
+
+it("lets an app write where a resource's rights name its agent", async () => {
+  const db = store({
+    table: {
+      [core.properties.parent]: 'drive',
+      [core.properties.write]: ['app-agent'],
+    },
+    row: { [core.properties.parent]: 'table' },
+    other: { [core.properties.parent]: 'drive' },
+  });
+  const granted: ViewPolicy = { kind: 'app', root: 'root', agent: 'app-agent' };
+  expect(await canViewAccess(db as never, 'row', granted, 'write')).toBe(true);
+  expect(await canViewAccess(db as never, 'table', granted, 'write')).toBe(
+    true,
+  );
+  expect(await canViewAccess(db as never, 'other', granted, 'write')).toBe(
+    false,
+  );
+  // Without its agent, the same app stays in its own subtree.
+  expect(await canViewAccess(db as never, 'row', app, 'write')).toBe(false);
+});

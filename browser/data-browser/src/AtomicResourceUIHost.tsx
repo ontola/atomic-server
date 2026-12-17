@@ -18,6 +18,7 @@ import { holdBootSplash } from './helpers/bootSplash';
 import { isEmbedded } from './helpers/embedMode';
 import { loadAtomicWasm } from './helpers/managed/recovery';
 import { useDriveApps } from './chunks/AppPage/useDriveApps';
+import { grantAppTable, revokeAppTable } from './chunks/AppPage/appTableAccess';
 const LazyAppFrame = lazy(() =>
   import('./chunks/AppPage/AppFrame').then(m => ({ default: m.AppFrame })),
 );
@@ -56,9 +57,24 @@ function DriveApps({
 }: {
   children: (apps: DriveAppsData) => React.ReactNode;
 }) {
-  const apps = useDriveApps(useStore().getDrive());
+  const store = useStore();
+  const drive = store.getDrive();
+  const apps = useDriveApps(drive);
+  const withGrants = useMemo(
+    (): DriveAppsData =>
+      drive
+        ? {
+            ...apps,
+            grantTable: (app, table) =>
+              grantAppTable(store, { drive, app, table }),
+            revokeTable: (app, table) =>
+              revokeAppTable(store, { drive, app, table }),
+          }
+        : apps,
+    [apps, store, drive],
+  );
 
-  return children(apps);
+  return children(withGrants);
 }
 
 function EmbeddedResource(props: { subject: string; highlight?: boolean }) {

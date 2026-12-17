@@ -1,6 +1,7 @@
 // @wc-ignore-file
 import { describe, expect, it } from 'vitest';
 import {
+  appLosingLastTab,
   canChangeViewType,
   canDeleteView,
   isDefaultViewName,
@@ -113,5 +114,25 @@ describe('default view names', () => {
     expect(
       nameAfterTypeChange('Editorial pipeline', 'table', 'Calendar'),
     ).toBeUndefined();
+  });
+});
+
+describe('appLosingLastTab', () => {
+  const types = new Map([
+    ['a', 'table'],
+    ['b', APP],
+  ]);
+
+  it('names the app when its only tab is deleted or changed away', () => {
+    expect(appLosingLastTab('b', types)).toBe(APP);
+    expect(appLosingLastTab('b', types, 'kanban')).toBe(APP);
+  });
+
+  it('keeps the grant while another tab of the app remains', () => {
+    expect(appLosingLastTab('b', new Map([...types, ['c', APP]]))).toBe(
+      undefined,
+    );
+    expect(appLosingLastTab('b', types, APP)).toBe(undefined);
+    expect(appLosingLastTab('a', types)).toBe(undefined);
   });
 });

@@ -128,7 +128,8 @@ Writes (`save`, `destroy`, `newResource`) follow the same rules for write access
 
 A plugin whose view edits schema (a form builder, a table editor) can declare the `edit-schema` capability next to `custom-view`. Once granted at install, its view may write the classes of the resource it shows (and, for a table, the class of its rows), the properties those classes list, and anything in their ontology, without a Write Request each time. A class that sits directly in a drive grants only itself and its properties, never the drive.
 
-Drive apps follow a stricter rule: they read what the signed-in person can read, and write only under their own app resource, signed by the app's own agent.
+Drive apps follow a stricter rule: they read what the signed-in person can read, and write only under their own app resource or where a resource's rights name the app's agent, signed by the app's own agent.
+Adding a drive app as a tab on a table outside the app puts the app's agent on that table's `write` rights, so the app may write the table and its rows; removing the table's last tab of that app takes it off again.
 
 ### Host UI
 
