@@ -8,6 +8,10 @@ import {
   commits,
   core,
   useResources,
+  useResource,
+  useValue,
+  parseTaskWorkflow,
+  taskSchema,
   useStore,
 } from '@tomic/react';
 import {
@@ -66,6 +70,9 @@ export function IssuesView({
   readOnly,
 }: IssuesViewProps): JSX.Element {
   const store = useStore();
+  const table = useResource(tableSubject);
+  const [mapping] = useValue(table, taskSchema.properties.workflow);
+  const workflow = parseTaskWorkflow(mapping);
 
   const { model, status } = useIssueStatus(
     tableClass,
@@ -73,6 +80,7 @@ export function IssuesView({
     viewGroupBy,
     setViewGroupBy,
     !readOnly,
+    workflow,
   );
 
   // "GitHub issue number", "Ticket number", "Number": the first integer column

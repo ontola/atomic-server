@@ -62,6 +62,11 @@ export async function buildActionContext(
 ): Promise<ActionContext> {
   const resource = await input.store.getResource(input.subject);
   const agent = input.store.getAgent();
+  const parent = resource.get(core.properties.parent);
+  const parentResource =
+    typeof parent === 'string'
+      ? await input.store.getResource(parent).catch(() => undefined)
+      : undefined;
   let canWrite = false;
 
   if (agent?.subject) {
@@ -92,7 +97,8 @@ export async function buildActionContext(
     enableScope: input.enableScope ?? (() => undefined),
     addChild: input.addChild ?? (() => undefined),
     drive: input.drive,
-    parent: resource.get(core.properties.parent) as string | undefined,
+    parent: typeof parent === 'string' ? parent : undefined,
+    parentResource,
     trashFolder: input.store.peekTrashFolder(input.drive),
     titleAffordancesInline: false,
     toggleSidebar: input.toggleSidebar,
@@ -118,6 +124,7 @@ export function useActionContext(
   const { setContextItems, isOpen, setIsOpen } = useAISidebar();
   const [drive] = useDrive();
   const [parent] = useString(resource, core.properties.parent);
+  const parentResource = useResource(parent ?? 'unknown-subject');
   const driveResource = useResource(drive);
   const [trashFolder] = useString(
     driveResource,
@@ -167,6 +174,7 @@ export function useActionContext(
     addChild,
     drive,
     parent,
+    parentResource,
     trashFolder,
     titleAffordancesInline,
     ...overrides,

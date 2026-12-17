@@ -1,3 +1,4 @@
+import { KanbanTaskTimerControl } from './components/MyTasks/TaskTimerControl';
 import { lazy, Suspense, useMemo, type PropsWithChildren } from 'react';
 import { useNavigate, useRouter, useSearch } from '@tanstack/react-router';
 import { dataBrowser, useResource, useStore } from '@tomic/react';
@@ -130,6 +131,7 @@ export function AtomicResourceUIHost({ children }: PropsWithChildren) {
       WorkspaceControls,
       ResourceCard: EmbeddedResource,
       errorFallback: ErrorFallback,
+      TaskTimerControl: KanbanTaskTimerControl,
       FeedbackButton,
       feedback: rootWelcomeChromeHidden ? (
         <Suspense fallback={null}>

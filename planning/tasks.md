@@ -200,3 +200,32 @@ protocol for a single live timer across devices. The intervals themselves
 use normal Atomic sync and can be corrected in the table when necessary.
 There are no per-tick writes, invoices, team permissions, workflow status
 changes or implicit task-commit grouping.
+
+## Table workflow roles
+
+A table writer can configure one status property's Reopen, Doing and Complete
+roles from its Board. The mapping is stored on the table as `task/v1/workflow`,
+using the property's and tags' subjects, not the current board view or column
+titles. Users can rename or reorder columns without changing their meaning.
+Configured tables move a single Todo to Doing only when the user explicitly
+starts work and may edit the row. Starting from another status, pausing,
+resuming and dragging never change the timer and status as one operation:
+dragging changes the selected status without starting any timer, and pausing
+changes only personal time. Completion preserves a terminal status and
+otherwise assigns the chosen Complete; reopening assigns the configured Todo
+without starting work. The canonical task/v1 statuses keep their existing
+meanings and dates.
+
+### DocFeed pilot boundary
+
+A private Task time table is the first slice, not a team timesheet. To add
+team reporting, choose the approved report readers and a dedicated private
+hours drive first. A synthetic test should prove each person can edit their
+own table while report readers can only read the agreed records and regular
+task viewers see no time data. Do not copy private history or infer a shared
+project from the destination drive. The report combines one closed week across
+those identities, grouping by person, source project/drive and task, with
+billable time separate. Explicitly flag overlapping intervals for review.
+Clockify import needs provider-qualified source IDs for idempotency, and an
+agreed project/person mapping. Compare one closed week before changing the
+system of record.

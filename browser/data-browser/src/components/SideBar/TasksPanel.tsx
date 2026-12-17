@@ -96,10 +96,12 @@ function TaskList({ me, onItemClick }: TasksPanelProps & { me: string }) {
 
     setChecking(previous => new Map(previous).set(subject, task));
     window.setTimeout(finish, 320);
-    void setDone(store.getResourceLoading(subject), true).catch(error => {
-      finish();
-      store.notifyError(error as Error);
-    });
+    void setDone(store.getResourceLoading(subject), true, store).catch(
+      error => {
+        finish();
+        store.notifyError(error as Error);
+      },
+    );
   };
 
   if (pending && !timer && !groups.length)

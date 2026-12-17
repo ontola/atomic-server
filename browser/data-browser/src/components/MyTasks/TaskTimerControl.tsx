@@ -8,6 +8,8 @@ import {
 import {
   unknownSubject,
   useResource,
+  useCurrentAgent,
+  useTitle,
   useStore,
   type Resource,
 } from '@tomic/react';
@@ -24,6 +26,7 @@ import {
   subscribeTimer,
   timerSnapshot,
 } from '../../helpers/tasks/taskTimer';
+import { startMappedTask } from '../../helpers/tasks/workflow';
 import { TaskTimeWeek } from './TaskTimeWeek';
 import { useTaskLink } from './useTaskLink';
 import { ResourceLinkNavigationContext } from '../ResourceLinkNavigationContext';
@@ -72,7 +75,10 @@ export function TaskTimerButton({
     setPending(true);
     try {
       if (running) await pauseTaskTimer(store, me, resource.subject);
-      else await startTaskTimer(store, me, resource, title);
+      else {
+        await startTaskTimer(store, me, resource, title);
+        if (!paused) await startMappedTask(store, resource, me);
+      }
     } catch (error) {
       store.notifyError(error as Error);
     } finally {
@@ -199,4 +205,41 @@ const TaskTitle = styled(AtomicLink)`
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+`;
+
+/** Host slot for a mapped task board. The visual state is local to this viewer. */
+export function KanbanTaskTimerControl({ resource }: { resource: Resource }) {
+  const [agent] = useCurrentAgent();
+  const [title] = useTitle(resource);
+  const timer = useTaskTimer(agent?.subject ?? '');
+  const current = timer?.task === resource.subject;
+  if (!agent?.subject) return null;
+
+  return (
+    <KanbanTimer
+      data-task-timer-active={current && !timer?.paused}
+      onClick={event => event.stopPropagation()}
+      onPointerDown={event => event.stopPropagation()}
+      onKeyDown={event => event.stopPropagation()}
+    >
+      {current && <span>{timer.paused ? 'Paused' : 'Working on'}</span>}
+      <TaskTimerButton
+        me={agent.subject}
+        resource={resource}
+        title={title}
+        paused={current && timer.paused}
+        running={current && !timer.paused}
+      />
+    </KanbanTimer>
+  );
+}
+
+const KanbanTimer = styled.span`
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.75rem;
+
+  &[data-task-timer-active='true'] {
+    color: ${p => p.theme.colors.main};
+  }
 `;

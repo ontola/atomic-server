@@ -34,6 +34,7 @@ interface KanbanColumnProps {
    *  "Add …" affordances instead of a hardcoded "card". */
   rowName: string;
   readOnly: boolean;
+  showTaskTimer?: boolean;
   /** True when the dragged card would drop into this column — highlights the
    *  whole column. Replaces the raw `isOver` flag, which never fired for a
    *  column that already had cards (a card intercepts the drop target). */
@@ -56,6 +57,7 @@ export function KanbanColumn({
   fields,
   rowName,
   readOnly,
+  showTaskTimer,
   isDropTarget = false,
   isDefault = false,
   onSetDefault,
@@ -152,6 +154,7 @@ export function KanbanColumn({
             columnId={columnId}
             fields={fields}
             readOnly={readOnly}
+            showTaskTimer={showTaskTimer}
             onOpen={onOpenCard}
           />
         ))}

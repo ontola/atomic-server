@@ -73,6 +73,7 @@ export interface ResourceUIHost {
   errorFallback: ComponentType<{ error: Error; clearError: () => void }>;
   loading?: { hold: () => () => void; delay: (centered: boolean) => number };
   feedback?: ReactNode;
+  TaskTimerControl?: ComponentType<{ resource: Resource }>;
   FeedbackButton?: ComponentType<{ reportError?: Error }>;
 }
 const ResourceUIHostContext = createContext<ResourceUIHost | undefined>(

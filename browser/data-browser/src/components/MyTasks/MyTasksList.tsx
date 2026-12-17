@@ -72,7 +72,7 @@ export function MyTasksList({ me }: { me: string }): React.JSX.Element {
 
   const toggle = async (subject: string, toClosed: boolean) => {
     try {
-      await setDone(store.getResourceLoading(subject), toClosed);
+      await setDone(store.getResourceLoading(subject), toClosed, store);
     } catch (error) {
       store.notifyError(error as Error);
     }
