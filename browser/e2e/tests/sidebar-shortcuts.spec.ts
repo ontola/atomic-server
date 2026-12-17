@@ -150,29 +150,42 @@ test('a checkbox completes a real assignment and the full My tasks page reflects
   await expect(main.getByText(/Confirm venue/)).toHaveCount(0);
 });
 
-test('task timer follows the current task between the compact panel and the full page', async ({ page }) => {
+test('task timer follows the current task between the compact panel and the full page', async ({
+  page,
+}) => {
   await before({ page });
-  await page.evaluate(async ({ name, assignees, folder }) => {
-    const store = window.store;
-    const home = await store.privateDriveSubject();
-    for (const title of ['Timer task one', 'Timer task two', 'Timer task three', 'Timer task four', 'Timer task five']) {
-      const row = await store.newResource({
-        parent: home,
-        isA: folder,
-        propVals: { [name]: title, [assignees]: [store.getAgent()!.subject] },
-      });
-      await row.save();
-      store.notifyResourceManuallyCreated(row);
-    }
-  }, {
-    name: core.properties.name,
-    assignees: taskSchema.properties.assignees,
-    folder: dataBrowser.classes.folder,
-  });
+  await page.evaluate(
+    async ({ name, assignees, folder }) => {
+      const store = window.store;
+      const home = await store.privateDriveSubject();
+      for (const title of [
+        'Timer task one',
+        'Timer task two',
+        'Timer task three',
+        'Timer task four',
+        'Timer task five',
+      ]) {
+        const row = await store.newResource({
+          parent: home,
+          isA: folder,
+          propVals: { [name]: title, [assignees]: [store.getAgent()!.subject] },
+        });
+        await row.save();
+        store.notifyResourceManuallyCreated(row);
+      }
+    },
+    {
+      name: core.properties.name,
+      assignees: taskSchema.properties.assignees,
+      folder: dataBrowser.classes.folder,
+    },
+  );
 
   const panel = page.getByTestId('tasks-panel');
   await panel.getByRole('button', { name: 'Expand My tasks' }).click();
-  await expect(panel.getByRole('checkbox', { name: /Done Timer task/ })).toHaveCount(3);
+  await expect(
+    panel.getByRole('checkbox', { name: /Done Timer task/ }),
+  ).toHaveCount(3);
   const first = panel.getByRole('link', { name: /Timer task/ }).first();
   const taskTitle = await first.innerText();
   await panel.getByRole('button', { name: 'Start task timer' }).first().click();
@@ -180,7 +193,9 @@ test('task timer follows the current task between the compact panel and the full
   const active = panel.getByTestId('active-task-timer');
   await expect(active).toContainText(taskTitle, { timeout: 45_000 });
   await expect(active).toContainText('Working on');
-  await expect(panel.getByRole('checkbox', { name: /Done Timer task/ })).toHaveCount(3);
+  await expect(
+    panel.getByRole('checkbox', { name: /Done Timer task/ }),
+  ).toHaveCount(3);
   await panel.getByTestId('tasks-open-page').click();
 
   const main = page.getByRole('main');
@@ -195,5 +210,19 @@ test('task timer follows the current task between the compact panel and the full
   await panel.getByRole('button', { name: 'Start task timer' }).first().click();
   await expect(current.getByRole('link', { name: taskTitle })).toHaveCount(0);
   await expect(current).toContainText('Working on');
-  await expect(panel.getByRole('checkbox', { name: /Done Timer task/ })).toHaveCount(3);
+  await expect(
+    panel.getByRole('checkbox', { name: /Done Timer task/ }),
+  ).toHaveCount(3);
+  await current.getByText('This week', { exact: true }).click();
+  await current.getByRole('button', { name: 'Load week' }).click();
+  await current.getByRole('combobox').selectOption('task');
+  const weekly = current.getByRole('table', {
+    name: 'My completed intervals this week',
+  });
+  await expect(
+    weekly.getByRole('rowheader', { name: taskTitle }),
+  ).toBeVisible();
+  await expect(
+    weekly.getByRole('columnheader', { name: 'Non-billable' }),
+  ).toBeVisible();
 });
