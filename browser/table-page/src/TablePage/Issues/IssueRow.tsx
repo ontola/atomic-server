@@ -437,7 +437,8 @@ const Side = styled.div<{ $task: boolean }>`
       gap: 0.25rem;
 
       @container (max-width: 24rem) {
-        grid-column: 2;
+        grid-column: 1 / -1;
+        gap: 0.125rem;
       }
 
       &:empty {

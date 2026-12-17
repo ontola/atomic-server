@@ -152,19 +152,17 @@ export function OnboardingTasks() {
     'atomic.sidebar-hidden-panels',
     [],
   );
-  const fresh = newWelcomeDrive.get(store) === drive;
+  const fresh = newWelcomeDrive.get(store);
+  const welcomeTable = fresh?.drive === drive ? fresh.table : undefined;
 
   if (!agent?.subject || !canEdit || !drive) return null;
   const me = canonicalizeScheme(agent.subject);
-  if (
-    home &&
-    [...writers, ...readers].some(who => canonicalizeScheme(who) !== me)
-  )
+  if ([...writers, ...readers].some(who => canonicalizeScheme(who) !== me))
     return null;
   if (
     !home &&
     (writers?.[0] !== agent.subject ||
-      (!fresh &&
+      (!welcomeTable &&
         (!welcome ||
           canonicalizeScheme(welcome) !== canonicalizeScheme(drive))))
   )
@@ -176,11 +174,10 @@ export function OnboardingTasks() {
       drive={resource}
       me={agent.subject}
       home={home}
-      seed={
-        fresh &&
-        !home &&
-        !hidden.includes('gettingstarted') &&
-        !hidden.includes('tasks')
+      seedTable={
+        !home && !hidden.includes('gettingstarted') && !hidden.includes('tasks')
+          ? welcomeTable
+          : undefined
       }
     />
   );
@@ -190,12 +187,12 @@ function WatchBoard({
   drive,
   me,
   home,
-  seed,
+  seedTable,
 }: {
   drive: Resource;
   me: string;
   home: boolean;
-  seed: boolean;
+  seedTable?: string;
 }) {
   const store = useStore();
   const { enableAI } = useAISettings();
@@ -205,18 +202,19 @@ function WatchBoard({
   useEffect(() => {
     let cancelled = false;
 
-    const load = async (install: boolean) => {
-      const current = install
+    const load = async (table?: string) => {
+      const current = table
         ? await installOnboardingBoard(
             store,
             me,
             'Getting started',
             practiceTasks(true, enableAI),
+            { drive: drive.subject, table },
           )
         : await findOnboardingBoard(store, me);
       if (cancelled) return;
 
-      if (install) {
+      if (table) {
         newWelcomeDrive.delete(store);
         setOpen(true);
       }
@@ -224,15 +222,15 @@ function WatchBoard({
       setBoard(current);
     };
 
-    void load(seed).catch(error => {
+    void load(seedTable).catch(error => {
       // On an existing account no onboarding is expected, and a private
       // drive that became shared must never participate.
-      if (seed && !cancelled)
+      if (seedTable && !cancelled)
         console.warn('Could not add practice tasks', error);
     });
     const off = store.on(StoreEvents.ResourceManuallyCreated, resource => {
       if (resource.get(core.properties.localId) === ONBOARDING_BOARD_ID)
-        void load(false).catch(error =>
+        void load().catch(error =>
           console.warn('Could not load practice tasks', error),
         );
     });
@@ -241,7 +239,7 @@ function WatchBoard({
       cancelled = true;
       off();
     };
-  }, [store, me, seed, enableAI, setOpen]);
+  }, [store, me, seedTable, drive.subject, enableAI, setOpen]);
 
   // A private drive already has the practice table. Its contents cannot
   // count as progress on a task about the separate Welcome drive.

@@ -4,12 +4,16 @@ import {
   commits,
   core,
   dataBrowser,
+  preferencesSchema,
   taskSchema,
   type Resource,
   type Store,
 } from '@tomic/react';
 import { buildTableFromSpec } from '@tomic/table-page/TablePage/createTableFromSpec';
-import { ONBOARDING_BOARD_ID } from '@tomic/table-page/TablePage/newTask';
+import {
+  ONBOARDING_BOARD_ID,
+  WELCOME_TASKS_ID,
+} from '@tomic/table-page/TablePage/newTask';
 import { TABLE_TEMPLATES } from '@tomic/table-page/TablePage/tableTemplates';
 import type { OnboardingStepId } from '../../hooks/useOnboardingProgress';
 import { setDone } from './done';
@@ -50,6 +54,19 @@ function requireAgent(store: Store, agent: string) {
     throw new Error('The active account changed.');
 }
 
+interface WelcomeTable {
+  drive: string;
+  table: string;
+}
+
+function isUnsharedDrive(drive: Resource, agent: string) {
+  return (
+    isPrivate(drive, agent) &&
+    !drive.get(parent) &&
+    same(drive.getSubjects(write)[0], agent)
+  );
+}
+
 async function privateDrive(store: Store, agent: string) {
   const drive = await store.getResource(await store.privateDriveSubject());
   if (
@@ -60,7 +77,7 @@ async function privateDrive(store: Store, agent: string) {
   )
     throw new Error('Getting started needs your unshared private drive.');
 
-  return drive.subject;
+  return drive;
 }
 
 /** Read the real, remaining rows. Renames and language changes keep their
@@ -69,8 +86,19 @@ export async function findOnboardingBoard(
   store: Store,
   agent: string,
 ): Promise<OnboardingBoard | undefined> {
-  const drive = await privateDrive(store, agent);
-  const table = await store.findByLocalId(drive, drive, ONBOARDING_BOARD_ID);
+  const home = await privateDrive(store, agent);
+  let drive = home.subject;
+  let table = await store.findByLocalId(drive, drive, ONBOARDING_BOARD_ID);
+  const welcome = home.get(preferencesSchema.properties.welcomeDrive);
+
+  if (!table && typeof welcome === 'string') {
+    drive = welcome;
+    const workspace = await store.getResource(welcome);
+    if (!isUnsharedDrive(workspace, agent))
+      throw new Error('The welcome drive is no longer private.');
+    table = await store.findByLocalId(drive, drive, WELCOME_TASKS_ID);
+  }
+
   if (!table) return;
   if (!table.hasClasses(dataBrowser.classes.table) || !isPrivate(table, agent))
     throw new Error('The getting started board is no longer private.');
@@ -104,6 +132,7 @@ export async function installOnboardingBoard(
   agent: string,
   title: string,
   steps: readonly OnboardingTask[],
+  welcome?: WelcomeTable,
 ): Promise<OnboardingBoard> {
   requireAgent(store, agent);
   const pending = installing.get(store);
@@ -114,7 +143,7 @@ export async function installOnboardingBoard(
     return pending.result;
   }
 
-  const install = createBoard(store, agent, title, steps);
+  const install = createBoard(store, agent, title, steps, welcome);
   installing.set(store, { agent, result: install });
 
   try {
@@ -129,40 +158,43 @@ async function createBoard(
   agent: string,
   title: string,
   steps: readonly OnboardingTask[],
+  welcome?: WelcomeTable,
 ) {
   const existing = await findOnboardingBoard(store, agent);
   if (existing) return existing;
-  const drive = await privateDrive(store, agent);
-  const template = TABLE_TEMPLATES.find(t => t.id === 'project-tasks');
-  if (!template?.spec)
-    throw new Error('The project tasks template is missing.');
-  // Keep the template's default Kanban and canonical Todo → Doing → Done
-  // roles. Mapping task/v1/status again is invalid (see taskWorkflowOf).
-  const { tableSubject, classSubject } = await buildTableFromSpec(
-    store,
-    {
-      name: title,
-      rowName: template.rowName,
-      views: template.spec.views?.filter(view => view.kind === 'kanban'),
-      columns: template.spec.columns.filter(column => column.propertySubject),
-    },
-    {
-      parent: drive,
-      driveSubject: drive,
-      installationKey: ONBOARDING_BOARD_ID,
-      addToOntology: async () => {},
-    },
-  );
+  const home = await privateDrive(store, agent);
+  const target = welcome ? await store.getResource(welcome.drive) : home;
+  if (
+    welcome &&
+    (!isUnsharedDrive(target, agent) ||
+      !same(home.get(preferencesSchema.properties.welcomeDrive), welcome.drive))
+  )
+    throw new Error('The welcome drive is no longer private.');
+  const drive = target.subject;
+  const tableSubject =
+    welcome?.table ?? (await createPrivateBoard(store, drive, title));
   const table = await store.getResource(tableSubject);
   if (!isPrivate(table, agent) || !same(table.get(parent), drive))
     throw new Error('The getting started board is no longer private.');
+  const classSubject = table.get(core.properties.classtype);
+  if (typeof classSubject !== 'string')
+    throw new Error('The task table is missing its row class.');
+
+  const checkTarget = () => {
+    requireAgent(store, agent);
+    if (
+      (welcome && !isUnsharedDrive(target, agent)) ||
+      !isPrivate(table, agent)
+    )
+      throw new Error('The getting started board is no longer private.');
+  };
 
   const rows: OnboardingBoard['rows'] = {};
 
   for (const step of steps) {
     const key = ROW + step.id;
     const saved = await store.findByLocalId(drive, tableSubject, key);
-    requireAgent(store, agent);
+    checkTarget();
 
     if (saved) {
       if (isPrivate(saved, agent)) rows[step.id] = saved.subject;
@@ -181,20 +213,45 @@ async function createBoard(
         [commits.properties.createdAt]: Date.now(),
       },
     });
-    requireAgent(store, agent);
+    checkTarget();
     await row.save();
     rows[step.id] = row.subject;
   }
 
   // Publish the stable lookup key last. A retry of an interrupted install
   // resumes the table template and skips rows already saved.
-  requireAgent(store, agent);
-  await table.set(localId, ONBOARDING_BOARD_ID);
+  checkTarget();
+  await table.set(localId, welcome ? WELCOME_TASKS_ID : ONBOARDING_BOARD_ID);
   await table.save();
   const board = { table: tableSubject, rows };
   await syncOnboardingBoard(store, agent, board, steps);
 
   return board;
+}
+
+async function createPrivateBoard(store: Store, drive: string, title: string) {
+  const template = TABLE_TEMPLATES.find(t => t.id === 'project-tasks');
+  if (!template?.spec)
+    throw new Error('The project tasks template is missing.');
+  // Keep the template's default Kanban and canonical Todo → Doing → Done
+  // roles. Mapping task/v1/status again is invalid (see taskWorkflowOf).
+  const { tableSubject } = await buildTableFromSpec(
+    store,
+    {
+      name: title,
+      rowName: template.rowName,
+      views: template.spec.views?.filter(view => view.kind === 'kanban'),
+      columns: template.spec.columns.filter(column => column.propertySubject),
+    },
+    {
+      parent: drive,
+      driveSubject: drive,
+      installationKey: ONBOARDING_BOARD_ID,
+      addToOntology: async () => {},
+    },
+  );
+
+  return tableSubject;
 }
 
 /** The caller reports the timer step on pause. The last checkbox is always
@@ -205,12 +262,20 @@ export async function syncOnboardingBoard(
   board: OnboardingBoard,
   steps: readonly Pick<OnboardingTask, 'id' | 'done'>[],
 ): Promise<void> {
-  const drive = await privateDrive(store, agent);
+  const home = await privateDrive(store, agent);
   const table = await store.getResource(board.table);
+  const welcome = home.get(preferencesSchema.properties.welcomeDrive);
+  const inWelcome = table.get(localId) === WELCOME_TASKS_ID;
+  const drive =
+    inWelcome && typeof welcome === 'string'
+      ? await store.getResource(welcome)
+      : home;
   if (
     !isPrivate(table, agent) ||
-    !same(table.get(parent), drive) ||
-    table.get(localId) !== ONBOARDING_BOARD_ID
+    !same(table.get(parent), drive.subject) ||
+    (inWelcome
+      ? drive === home || !isUnsharedDrive(drive, agent)
+      : table.get(localId) !== ONBOARDING_BOARD_ID)
   )
     return;
 
@@ -220,6 +285,7 @@ export async function syncOnboardingBoard(
     const row = await store.getResource(subject);
     if (
       isPrivate(row, agent) &&
+      (!inWelcome || isUnsharedDrive(drive, agent)) &&
       same(row.get(parent), board.table) &&
       row.get(localId) === ROW + id &&
       isAssignedTo(row.get(assignees), agent) &&

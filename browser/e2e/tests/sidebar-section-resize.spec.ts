@@ -113,8 +113,11 @@ test('mobile section headers resize without collapsing, persist height and retai
   await expect(
     page.getByRole('main').getByText('Resize chat 3', { exact: true }),
   ).toBeVisible();
-  await toggle.tap();
-  await panel.getByRole('button', { name: 'New Chat', exact: true }).tap();
+  await expect(panel.getByRole('button', { name: 'New Chat' })).toHaveCount(0);
+  await page
+    .getByRole('main')
+    .getByRole('button', { name: 'New Chat', exact: true })
+    .tap();
   await expect(page.getByTestId('ai-sidebar')).toHaveAttribute('data-open', '');
   await expect(caret).toHaveAttribute('aria-expanded', 'true');
 });

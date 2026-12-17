@@ -5,6 +5,7 @@ import {
   core,
   taskSchema,
   useArray,
+  useCurrentAgent,
   useResource,
   useStore,
   useString,
@@ -395,7 +396,16 @@ function CardAssignees({
 
 function CardAssignee({ subject, label }: { subject: string; label: string }) {
   const agent = useResource(subject);
-  const [name] = useTitle(agent);
+  const [me] = useCurrentAgent();
+  // useTitle falls back to the subject, which can be a long agent ID.
+  const [profileName] = useString(agent, core.properties.name);
+  const [shortname] = useString(agent, core.properties.shortname);
+  const name =
+    profileName?.trim() ||
+    shortname?.trim() ||
+    (me?.subject === subject
+      ? /* @wc-include */ 'You'
+      : /* @wc-include */ 'Someone');
 
   return (
     <Assignee
@@ -409,7 +419,7 @@ function CardAssignee({ subject, label }: { subject: string; label: string }) {
         aria-label={name}
         draggable={false}
       >
-        <AgentAvatar agentSubject={subject} size='1.45rem' />
+        <AgentAvatar agentSubject={subject} displayName={name} size='1.45rem' />
         <span>{name}</span>
       </AtomicLink>
     </Assignee>

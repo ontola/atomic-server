@@ -1,5 +1,6 @@
 import { resourceTheme } from '@tomic/resource-ui/theme';
 import { Property } from '@tomic/react';
+import { taskSchema } from '@tomic/lib';
 import { useDroppable } from '@dnd-kit/core';
 import { styled } from 'styled-components';
 import { mix, setLightness } from 'polished';
@@ -26,6 +27,22 @@ import {
 import { buildDefaultTrigger } from '@tomic/resource-ui/components/Dropdown/DefaultTrigger';
 import { KanbanCard } from './KanbanCard.js';
 import type { TaskRole } from './useTaskWorkflow.js';
+
+/** These four tags are shared vocabulary. Custom tags keep their own labels. */
+function columnLabel(subject: string, label: string) {
+  switch (subject) {
+    case taskSchema.tags.Todo:
+      return 'Todo';
+    case taskSchema.tags.Doing:
+      return 'Doing';
+    case taskSchema.tags.Blocked:
+      return 'Blocked';
+    case taskSchema.tags.Done:
+      return 'Done';
+    default:
+      return label;
+  }
+}
 
 /** Placeholder subject passed to `useTagData` for the uncategorized column,
  *  which has no tag — its data is loaded but never rendered. */
@@ -161,7 +178,9 @@ export function KanbanColumn({
     <Column data-testid='kanban-column'>
       <ColumnHeader $bg={headerColor}>
         {tagSubject ? (
-          <ColumnHeaderTitle>{tagText}</ColumnHeaderTitle>
+          <ColumnHeaderTitle>
+            {columnLabel(tagSubject, tagText)}
+          </ColumnHeaderTitle>
         ) : (
           <NoStatus>No status</NoStatus>
         )}

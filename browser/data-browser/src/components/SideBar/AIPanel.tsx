@@ -7,8 +7,7 @@ import {
   useResource,
 } from '@tomic/react';
 import { useEffect, useState, type JSX } from 'react';
-import { FaPlus, FaRegComment } from 'react-icons/fa6';
-import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
+import { FaRegComment } from 'react-icons/fa6';
 import { useAISidebar } from '@components/AI/AISidebarContext';
 import { dataBrowser, useTitle } from '@tomic/react';
 import { usePrivateDrive } from '@hooks/usePrivateDrive';
@@ -33,7 +32,6 @@ export function AIChatsPanel(): JSX.Element | null {
       panel={Panel.AIChats}
       heightStorageKey='aiChatsPanelHeight'
       data-testid='ai-chats-panel'
-      actions={<NewSidebarChatButton />}
     >
       {chats.map(subject => (
         <ChatLink key={subject} subject={subject} />
@@ -96,21 +94,6 @@ export function useDriveChats(drive: string | undefined): string[] {
   }, [collection, ready, drive]);
 
   return subjects;
-}
-
-export function NewSidebarChatButton() {
-  const { openChat } = useAISidebar();
-
-  return (
-    <IconButton
-      title='New Chat'
-      size='small'
-      color='textLight'
-      onClick={() => openChat(undefined, { withoutContext: true })}
-    >
-      <FaPlus />
-    </IconButton>
-  );
 }
 
 function ChatLink({ subject }: { subject: string }) {

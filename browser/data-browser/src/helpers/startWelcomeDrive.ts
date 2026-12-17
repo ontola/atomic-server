@@ -7,7 +7,10 @@ import { onboardingKeys } from '../hooks/useOnboardingProgress';
 
 /** One-shot invitation for this new identity. A remembered Welcome drive
  * alone must never start writing assignments into an existing account. */
-export const newWelcomeDrive = new WeakMap<Store, string>();
+export const newWelcomeDrive = new WeakMap<
+  Store,
+  { drive: string; table: string }
+>();
 
 /**
  * Build the "Welcome to Atomic" drive for the agent that just started, as a
@@ -24,7 +27,8 @@ export async function startWelcomeDrive(
   const { instantiateTemplate } =
     await import('../chunks/Templates/instantiate');
   // Built now, so the title, names and text are in the current language.
-  const plan = planTemplate(welcomeTemplate(), TEMPLATE_CATALOG, true);
+  // The actual practice assignments will fill Tasks. No unrelated examples.
+  const plan = planTemplate(welcomeTemplate(), TEMPLATE_CATALOG);
   const drive = await store.createDrive(plan.title, {
     personal: false,
     unhosted: store.isUnhostedDrive(personalDrive),
@@ -61,7 +65,10 @@ export async function startWelcomeDrive(
     /* The server preference is the primary copy. */
   }
 
-  newWelcomeDrive.set(store, drive.subject);
+  newWelcomeDrive.set(store, {
+    drive: drive.subject,
+    table: subjects['project-tasks/table'],
+  });
 
   return { drive: drive.subject, landing: subjects.welcome };
 }

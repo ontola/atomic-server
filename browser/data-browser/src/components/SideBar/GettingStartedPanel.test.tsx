@@ -8,7 +8,7 @@ const here = { subject: 'drive' };
 let writers = ['me'];
 let hidden: string[] = [];
 let welcome: string | undefined;
-const fresh = new WeakMap<object, string>();
+const fresh = new WeakMap<object, { drive: string; table: string }>();
 
 vi.mock('@tomic/react', () => ({
   core: { properties: { write: 'write' } },
@@ -52,7 +52,7 @@ it('never renders a second panel, link or progress list in the sidebar', () => {
   expect(render()).toBe('');
   welcome = here.subject;
   expect(render()).toBe('');
-  fresh.set(store, here.subject);
+  fresh.set(store, { drive: here.subject, table: 'tasks' });
   expect(render()).toBe('');
   hidden = ['gettingstarted'];
   expect(render()).toBe('');

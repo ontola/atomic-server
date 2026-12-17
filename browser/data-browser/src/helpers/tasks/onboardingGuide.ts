@@ -4,9 +4,13 @@ import {
   type Resource,
   type Store,
 } from '@tomic/react';
-import { ONBOARDING_BOARD_ID } from '@tomic/table-page/TablePage/newTask';
+import {
+  ONBOARDING_BOARD_ID,
+  WELCOME_TASKS_ID,
+} from '@tomic/table-page/TablePage/newTask';
 import {
   dismissUiHint,
+  isUiHintTargetShown,
   showUiHint,
   type UiHintTarget,
 } from '../../hooks/uiHint';
@@ -66,10 +70,14 @@ export function openTaskGuide(
     if (store.getAgent()?.subject !== me) return;
     const welcome = personal.get(preferencesSchema.properties.welcomeDrive);
     const drive = typeof welcome === 'string' ? welcome : home;
+    const id = table.get(core.properties.localId);
+    const ownerDrive = table.get(core.properties.parent);
+    const eligible =
+      (id === WELCOME_TASKS_ID && ownerDrive === welcome) ||
+      (id === ONBOARDING_BOARD_ID && ownerDrive === home);
 
     if (
-      table.get(core.properties.localId) !== ONBOARDING_BOARD_ID ||
-      table.get(core.properties.parent) !== home ||
+      !eligible ||
       (drive === home &&
         (target === 'drive-title' || target === 'share-button'))
     ) {
@@ -80,12 +88,14 @@ export function openTaskGuide(
 
     dismissUiHint();
     const inSidebar = target === 'new-row' || target === 'save-row';
+    const here =
+      inSidebar || (target === 'ai-button' && isUiHintTargetShown(target));
 
     if (target === 'new-message') {
       await navigate(paths.messages);
-    } else if (!inSidebar || settings.drive !== drive) {
-      // The board itself is private. Share and New belong to the Welcome
-      // drive even when the assignment was opened from another drive.
+    } else if (!here || settings.drive !== drive) {
+      // Share and New belong to the Welcome drive even when the assignment
+      // was opened from another drive.
       await navigate(constructOpenURL(drive));
     }
 

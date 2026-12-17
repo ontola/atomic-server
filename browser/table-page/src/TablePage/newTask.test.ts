@@ -5,7 +5,8 @@ vi.mock('@tomic/resource-ui/components/Tag/tagColours', () => ({
   tagColours: ['blue', 'red', 'green'],
 }));
 
-const { pickTaskTable, ONBOARDING_BOARD_ID } = await import('./newTask.js');
+const { pickTaskTable, ONBOARDING_BOARD_ID, WELCOME_TASKS_ID } =
+  await import('./newTask.js');
 const { status, assignees, assignee } = taskSchema.properties;
 
 describe('pickTaskTable', () => {
@@ -21,6 +22,9 @@ describe('pickTaskTable', () => {
         { ...practice, localId: `installation:${ONBOARDING_BOARD_ID}:setup` },
       ]),
     ).toBeUndefined();
+    expect(
+      pickTaskTable([{ ...practice, localId: WELCOME_TASKS_ID }])?.table,
+    ).toBe('tips');
   });
 
   it('prefers a task table that has Assignees', () => {

@@ -407,6 +407,9 @@ function QuickTask({
         if (created && input.current) {
           setTitle('');
           onAdded();
+          // A drive refresh can replace the input while saving the new row.
+          // Preserve focus for the next task unless the user moved elsewhere.
+          if (document.activeElement === document.body) input.current.focus();
         }
       }}
     >

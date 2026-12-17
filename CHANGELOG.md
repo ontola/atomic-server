@@ -7,8 +7,9 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- A replacement app instance for the same account reconnects to its local database. This avoids a five-second wait after a development reload. My tasks and its sidebar share outstanding reads.
 - Track time from My tasks, the sidebar, a task bar or a Kanban card. Your first timer creates a private Task time table on your personal drive. This week totals finished intervals by task or project. Moving a card into or out of a mapped Done column updates completion across clients. Linking edits to a task is a separate opt-in.
-- Open a full page from a sidebar heading. The caret folds the panel, and dragging the header resizes it. Notifications shows unread items. My tasks keeps a one-click checkbox even on the current task. Open an assignment to see its controls above the document, comment or other resource it concerns.
+- Open a full page from a sidebar heading. The caret folds the panel, and dragging the header resizes it. The Notifications panel lists unread items. My tasks keeps a one-click checkbox even on the current task. Open an assignment to see its controls above the document, comment or other resource it concerns.
 
 - A commit that re-sends a stored identifier in its other spelling (`atomic:` instead of the legacy `did:ad:`, for example `personalDrive` on a profile save) is no longer refused as a causality conflict. Different values are still refused. (#2164)
 - A reload shows the first page about 300 ms sooner: the import resolution notice is no longer a lazy component that held every page behind a loader. (#2450)
@@ -23,7 +24,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - A slow background read no longer interrupts the app with a timeout containing an internal resource ID. The app retries timed-out WebSocket reads when it reconnects.
 - Preview task-scoped work and verified activity in My tasks on hosted drives.
 
-- New users get assigned practice tasks on a private Kanban board. Try the timer and checkbox on the board, or open a task for guidance at the relevant control. Existing users can add practice tasks from My tasks.
+- The Tasks board in a new Welcome drive and My tasks now show the same assignments. Try the timer and checkbox on the board, or open a task for guidance at the relevant control. Existing users can add practice tasks from My tasks.
 
 - Reassign in My tasks suggests up to five people from the task’s drive. Recent contacts come first, even when you open the task from All drives.
 - Selecting **Click to set body** on a task puts the cursor in the editor. Other Markdown fields also follow the form’s autofocus setting.

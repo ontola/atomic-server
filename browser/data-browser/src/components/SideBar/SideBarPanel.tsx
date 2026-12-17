@@ -65,10 +65,6 @@ export interface SideBarPanelProps {
   /** Stable, untranslated key for the section's height preference. */
   heightStorageKey: string;
   initialHeight?: number;
-  /** Header buttons; a function gets `openPanel` to unfold a closed section. */
-  actions?:
-    | React.ReactNode
-    | ((api: { openPanel: () => void }) => React.ReactNode);
   /**
    * Controlled open state, for a panel whose fold state is stored elsewhere
    * (the user's settings). Without these it lives in localStorage.
@@ -87,7 +83,6 @@ export function SideBarPanel({
   title = panelTitle(panel),
   heightStorageKey,
   initialHeight = 320,
-  actions,
   open: controlledOpen,
   onOpenChange,
   'data-testid': dataTestId,
@@ -239,7 +234,6 @@ export function SideBarPanel({
           <PanelTitle>{title}</PanelTitle>
           {badge}
         </HeaderButton>
-        {typeof actions === 'function' ? actions({ openPanel }) : actions}
         <ToggleButton
           type='button'
           title={toggleLabel}

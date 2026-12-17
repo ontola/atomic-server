@@ -4,8 +4,9 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- A replacement app instance for the same account reconnects to its local database. This avoids a five-second wait after a development reload. My tasks and its sidebar share outstanding reads.
 - Track time from My tasks, the sidebar, a task bar or a Kanban card. Your first timer creates a private Task time table on your personal drive. This week totals finished intervals by task or project. Moving a card into or out of a mapped Done column updates completion across clients. Linking edits to a task is a separate opt-in.
-- Open a full page from a sidebar heading. The caret folds the panel, and dragging the header resizes it. Notifications shows unread items. My tasks keeps a one-click checkbox even on the current task. Open an assignment to see its controls above the document, comment or other resource it concerns.
+- Open a full page from a sidebar heading. The caret folds the panel, and dragging the header resizes it. The Notifications panel lists unread items. My tasks keeps a one-click checkbox even on the current task. Open an assignment to see its controls above the document, comment or other resource it concerns.
 
 - A reload shows the first page about 300 ms sooner: `ImportResolutionNotice` is imported directly instead of lazily, so it no longer suspends the first render of every resource page. (#2450)
 - A query page opened while the local database is busy (a reload) no longer shows an empty list: a local read that came back after the server had answered put the previous visit's page back over the fresh one. A stored query answer now never replaces one already loaded.
@@ -17,7 +18,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - Search and drive startup can share an in-flight read without an unhandled timeout. A caller that stops waiting receives a resource with a transport error while the live resource can still load. The store retries timed-out WebSocket reads on reconnect.
 - Preview task-scoped work and verified activity in My tasks on hosted drives.
 
-- New users get assigned practice tasks on a private Kanban board. Try the timer and checkbox on the board, or open a task for guidance at the relevant control. Existing users can add practice tasks from My tasks.
+- The Tasks board in a new Welcome drive and My tasks now show the same assignments. Try the timer and checkbox on the board, or open a task for guidance at the relevant control. Existing users can add practice tasks from My tasks.
 
 - Reassign in My tasks suggests up to five people from the task’s drive. Recent contacts come first, even when you open the task from All drives.
 - Selecting **Click to set body** on a task puts the cursor in the editor. Other Markdown fields also follow the form’s autofocus setting.

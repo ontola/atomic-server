@@ -33,7 +33,7 @@ export function TasksPanel({ onItemClick }: TasksPanelProps) {
     onboardingKeys.welcomeDrive(agent?.subject),
     undefined,
   );
-  // The Welcome drive's practice tasks live on the user's private board.
+  // Include earlier accounts whose practice tasks live on a private board.
   const includePrivate =
     !!welcomeDrive &&
     canonicalizeScheme(welcomeDrive) === canonicalizeScheme(drive);

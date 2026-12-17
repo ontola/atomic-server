@@ -60,7 +60,9 @@ test('AI chats menu appears for a saved chat and reopens it without page navigat
     panel.getByText('Saved sidebar answer.', { exact: true }),
   ).toBeVisible();
   const section = sidebar.getByTestId('ai-chats-panel');
-  const create = section.getByRole('button', { name: 'New Chat', exact: true });
+  await expect(
+    section.getByRole('button', { name: 'New Chat', exact: true }),
+  ).toHaveCount(0);
   await expect(section.getByRole('link')).toHaveCount(1);
   await section
     .getByRole('button', { name: 'Collapse AI Chats', exact: true })
@@ -70,7 +72,7 @@ test('AI chats menu appears for a saved chat and reopens it without page navigat
     .click();
   const saved = section.getByRole('link').first();
   await expect(saved).toBeVisible();
-  await create.click();
+  await panel.getByRole('button', { name: 'New Chat', exact: true }).click();
   await expect(
     panel.getByText('Saved sidebar answer.', { exact: true }),
   ).toHaveCount(0);

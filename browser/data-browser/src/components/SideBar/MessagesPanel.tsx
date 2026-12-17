@@ -1,16 +1,11 @@
 import { useResource } from '@tomic/react';
-import { useEffect, useState, type JSX } from 'react';
-import { FaMagnifyingGlass, FaPlus } from 'react-icons/fa6';
-import { styled } from 'styled-components';
+import { useEffect, type JSX } from 'react';
 import { useConversations } from '../../helpers/conversations/useConversations';
 import { ConversationIcon } from '../../views/Conversation/ConversationIcon';
 import {
   ConversationTitle,
   useMemberNames,
 } from '../../views/Conversation/ConversationTitle';
-import { NewMessageDialogBody } from '../../views/Conversation/NewMessageDialog';
-import { Dialog, useDialog } from '../Dialog';
-import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
 import {
   SideBarMenuItemLink,
   SideBarMenuRow,
@@ -29,19 +24,6 @@ export function MessagesPanel({
   onItemClick,
 }: MessagesPanelProps): JSX.Element | null {
   const conversations = useConversations();
-  const [dialogProps, show, close, isOpen] = useDialog();
-  const [searching, setSearching] = useState(false);
-  const [query, setQuery] = useState('');
-  // Which conversations match the query, reported by their links.
-  const [matches, setMatches] = useState<Record<string, boolean>>({});
-  const filtering = searching && query.trim() !== '';
-  const noMatches =
-    filtering && conversations.every(subject => matches[subject] === false);
-
-  const closeSearch = () => {
-    setSearching(false);
-    setQuery('');
-  };
 
   // Nothing to show until a conversation exists: one you started, or one
   // someone started with you. Starting one goes through a person (their
@@ -51,73 +33,20 @@ export function MessagesPanel({
   }
 
   return (
-    <>
-      <SideBarPanel
-        panel={Panel.Messages}
-        heightStorageKey='messagesPanelHeight'
-        initialHeight={200}
-        data-testid='messages-panel'
-        actions={({ openPanel }) => (
-          <>
-            <IconButton
-              title='Search messages'
-              size='small'
-              color='textLight'
-              onClick={() => {
-                if (searching) return closeSearch();
-                // The input sits inside the section, so unfold it first.
-                openPanel();
-                setSearching(true);
-              }}
-              data-testid='search-messages'
-            >
-              <FaMagnifyingGlass />
-            </IconButton>
-            <IconButton
-              title='New message'
-              size='small'
-              color='textLight'
-              onClick={() => show()}
-              data-testid='new-message'
-            >
-              <FaPlus />
-            </IconButton>
-          </>
-        )}
-      >
-        {searching && (
-          <SearchInput
-            autoFocus
-            type='search'
-            aria-label='Search messages'
-            placeholder='Search by name'
-            value={query}
-            onChange={e => setQuery(e.target.value)}
-            onKeyDown={e => {
-              if (e.key === 'Escape') closeSearch();
-            }}
-            data-testid='search-messages-input'
-          />
-        )}
-        {noMatches && <Empty>No matches</Empty>}
-        {conversations.map(subject => (
-          <ConversationLink
-            key={subject}
-            subject={subject}
-            query={searching ? query : ''}
-            onMatch={match =>
-              setMatches(prev =>
-                prev[subject] === match ? prev : { ...prev, [subject]: match },
-              )
-            }
-            onClick={onItemClick}
-          />
-        ))}
-      </SideBarPanel>
-      <Dialog {...dialogProps} width='30rem'>
-        {isOpen && <NewMessageDialogBody onDone={close} />}
-      </Dialog>
-    </>
+    <SideBarPanel
+      panel={Panel.Messages}
+      heightStorageKey='messagesPanelHeight'
+      initialHeight={200}
+      data-testid='messages-panel'
+    >
+      {conversations.map(subject => (
+        <ConversationLink
+          key={subject}
+          subject={subject}
+          onClick={onItemClick}
+        />
+      ))}
+    </SideBarPanel>
   );
 }
 
@@ -161,27 +90,3 @@ export function ConversationLink({
     </SideBarMenuItemLink>
   );
 }
-
-const SearchInput = styled.input`
-  box-sizing: border-box;
-  width: calc(100% - 1rem);
-  margin: 0.25rem 0.5rem;
-  padding: 0.3rem 0.5rem;
-  font: inherit;
-  font-size: 0.85rem;
-  color: ${p => p.theme.colors.text};
-  background: ${p => p.theme.colors.bg};
-  border: 1px solid ${p => p.theme.colors.bg2};
-  border-radius: ${p => p.theme.radius};
-
-  &:focus-visible {
-    outline: 2px solid ${p => p.theme.colors.main};
-  }
-`;
-
-const Empty = styled.p`
-  margin: 0;
-  padding: 0.25rem 0.5rem;
-  font-size: 0.85rem;
-  color: ${p => p.theme.colors.textLight};
-`;

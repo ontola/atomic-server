@@ -8,6 +8,7 @@ import {
   within,
 } from '@testing-library/react';
 import {
+  type Agent,
   core,
   Datatype,
   type Property,
@@ -22,7 +23,7 @@ import { KanbanCard } from './KanbanCard.js';
 
 afterEach(cleanup);
 
-function renderCard(names: string[], showTaskTimer = false) {
+function renderCard(names: (string | undefined)[], showTaskTimer = false) {
   const store = new Store({ serverUrl: 'https://example.com', connect: false });
   const field: Property = {
     subject: taskSchema.properties.assignees,
@@ -38,12 +39,27 @@ function renderCard(names: string[], showTaskTimer = false) {
   ]);
   store.addResource(column);
   const subjects = names.map((name, i) => {
-    const agent = new Resource(`https://example.com/agent/${i}`);
-    agent.applyHydratedValues([[core.properties.name, name]]);
+    const agent = new Resource(
+      name
+        ? `https://example.com/agent/${i}`
+        : `atomic:agent:${String(i).repeat(43)}`,
+    );
+    agent.applyHydratedValues(
+      name
+        ? [[core.properties.name, name]]
+        : [[core.properties.isA, [core.classes.agent]]],
+    );
     store.addResource(agent);
 
     return agent.subject;
   });
+
+  if (subjects.length) {
+    vi.spyOn(store, 'getAgent').mockReturnValue({
+      subject: subjects[0],
+    } as Agent);
+  }
+
   const row = new Resource('https://example.com/task');
   row.applyHydratedValues([
     [core.properties.name, 'Plan launch'],
@@ -115,6 +131,21 @@ it('labels the group with the column name and keeps profile clicks separate from
   expect(onOpen).not.toHaveBeenCalled();
   fireEvent.click(screen.getByTestId('kanban-card'));
   expect(onOpen).toHaveBeenCalledWith('https://example.com/task');
+});
+
+it('labels nameless assignees without exposing their IDs in names or avatar tooltips', () => {
+  renderCard([undefined, undefined]);
+  const group = screen.getByRole('group', { name: 'Owners' });
+  expect(group.textContent).not.toContain('atomic:agent:');
+
+  for (const name of ['You', 'Someone']) {
+    const link = within(group).getByRole('link', { name });
+    expect(link.textContent).toContain(name);
+    expect(link.title).toBe(`Owners · ${name}`);
+    expect(
+      link.querySelector('[data-agent-avatar]')?.getAttribute('title'),
+    ).toBe(name);
+  }
 });
 
 it('omits empty assignments', () => {

@@ -6,6 +6,20 @@ export const WELCOME_PART_COUNT = 3;
 const TASKS_LINK = '{{project-tasks/table}}';
 const SKETCH_LINK = '{{sketch}}';
 
+/** Only the names stored on new Welcome views are localized. Column
+ * references and the shared task status identifiers stay unchanged. */
+export function welcomeTaskLabels() {
+  return {
+    row: 'Task',
+    views: {
+      Board: 'Board',
+      'Assigned to me': 'Assigned to me',
+      Schedule: 'Schedule',
+      'All tasks': 'All tasks',
+    },
+  };
+}
+
 /** The Welcome drive's title, in the language the app is in right now. */
 export function welcomeDriveTitle(): string {
   return 'Welcome to Atomic';

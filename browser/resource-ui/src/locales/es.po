@@ -20,7 +20,6 @@ msgid "Failed to regenerate AI chat message"
 msgstr "Error al regenerar el mensaje de chat de IA"
 
 #: ../data-browser/src/chunks/AI/AISidebar.tsx
-#: ../data-browser/src/components/SideBar/AIPanel.tsx
 msgid "New Chat"
 msgstr "Nuevo Chat"
 
@@ -327,6 +326,7 @@ msgstr "Agentes"
 
 #: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
 #: ../data-browser/src/chunks/Templates/TemplateChat.tsx
+#: ../table-page/src/TablePage/Kanban/KanbanCard.tsx
 msgid "You"
 msgstr "Tú"
 
@@ -7992,6 +7992,7 @@ msgstr "<0/> Copiar enlace"
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 #: ../data-browser/src/views/ChatRoom/CommentTask.tsx
 #: ../data-browser/src/views/Installation/InstallationPage.tsx
+#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
 #: src/components/TaskStateIcon.tsx
 msgid "Done"
 msgstr "Hecho"
@@ -8669,6 +8670,7 @@ msgstr "{0} en {1}"
 #: ../data-browser/src/components/Notifications/MessageNotifier.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
+#: ../table-page/src/TablePage/Kanban/KanbanCard.tsx
 msgid "Someone"
 msgstr "Alguien"
 
@@ -9212,6 +9214,7 @@ msgid "Form access"
 msgstr "Acceso al formulario"
 
 #: ../data-browser/src/chunks/FormBuilder/SettingsTab.tsx
+#: ../data-browser/src/chunks/Templates/welcome.ts
 msgid "Schedule"
 msgstr "Programación"
 
@@ -10385,7 +10388,6 @@ msgstr "No se puede acceder a la IA incluida ahora mismo. Comprueba tu conexión
 msgid "Messages"
 msgstr "Mensajes"
 
-#: ../data-browser/src/components/SideBar/MessagesPanel.tsx
 #: ../data-browser/src/views/Conversation/NewMessageDialog.tsx
 msgid "New message"
 msgstr "Nuevo mensaje"
@@ -12228,18 +12230,14 @@ msgstr "Esta unidad no está en un servidor. Las personas a las que invites solo
 msgid "A Cloud Server keeps this drive online for everyone, so nobody has to keep a browser open."
 msgstr "Un servidor en la nube mantiene esta unidad en línea para todos, así que nadie tiene que mantener un navegador abierto."
 
-#: ../data-browser/src/components/SideBar/MessagesPanel.tsx
-#: ../data-browser/src/components/SideBar/MessagesPanel.tsx
 #: ../data-browser/src/routes/PanelRoutes.tsx
 msgid "Search messages"
 msgstr "Buscar mensajes"
 
-#: ../data-browser/src/components/SideBar/MessagesPanel.tsx
 #: ../data-browser/src/routes/PanelRoutes.tsx
 msgid "Search by name"
 msgstr "Buscar por nombre"
 
-#: ../data-browser/src/components/SideBar/MessagesPanel.tsx
 #: ../data-browser/src/routes/PanelRoutes.tsx
 msgid "No matches"
 msgstr "No hay coincidencias"
@@ -14958,6 +14956,7 @@ msgstr "Completar {0}"
 msgid "Refresh week"
 msgstr "Actualizar semana"
 
+#: ../data-browser/src/chunks/Templates/welcome.ts
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
 #: ../data-browser/src/helpers/tasks/taskTimer.ts
 msgid "Task"
@@ -15364,3 +15363,29 @@ msgstr "<0/> Hechas{0} <1/>"
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 msgid "<0/> All{0} <1/>"
 msgstr "<0/> Todas{0} <1/>"
+
+#: ../data-browser/src/chunks/Templates/welcome.ts
+msgid "Board"
+msgstr "Tablero"
+
+#: ../data-browser/src/chunks/Templates/welcome.ts
+#: ../data-browser/src/chunks/Templates/welcome.ts
+msgid "Assigned to me"
+msgstr "Asignadas a mí"
+
+#: ../data-browser/src/chunks/Templates/welcome.ts
+#: ../data-browser/src/chunks/Templates/welcome.ts
+msgid "All tasks"
+msgstr "Todas las tareas"
+
+#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
+msgid "Todo"
+msgstr "Por hacer"
+
+#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
+msgid "Doing"
+msgstr "En curso"
+
+#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
+msgid "Blocked"
+msgstr "Bloqueada"

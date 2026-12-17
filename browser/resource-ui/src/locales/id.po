@@ -20,7 +20,6 @@ msgid "Failed to regenerate AI chat message"
 msgstr "Gagal membuat ulang pesan obrolan AI"
 
 #: ../data-browser/src/chunks/AI/AISidebar.tsx
-#: ../data-browser/src/components/SideBar/AIPanel.tsx
 msgid "New Chat"
 msgstr "Obrolan baru"
 
@@ -327,6 +326,7 @@ msgstr "Agen"
 
 #: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
 #: ../data-browser/src/chunks/Templates/TemplateChat.tsx
+#: ../table-page/src/TablePage/Kanban/KanbanCard.tsx
 msgid "You"
 msgstr "Anda"
 
@@ -7996,6 +7996,7 @@ msgstr "<0/> Salin tautan"
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 #: ../data-browser/src/views/ChatRoom/CommentTask.tsx
 #: ../data-browser/src/views/Installation/InstallationPage.tsx
+#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
 #: src/components/TaskStateIcon.tsx
 msgid "Done"
 msgstr "Selesai"
@@ -8672,6 +8673,7 @@ msgstr "{0} di {1}"
 #: ../data-browser/src/components/Notifications/MessageNotifier.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
+#: ../table-page/src/TablePage/Kanban/KanbanCard.tsx
 msgid "Someone"
 msgstr "Seseorang"
 
@@ -9215,6 +9217,7 @@ msgid "Form access"
 msgstr "Akses formulir"
 
 #: ../data-browser/src/chunks/FormBuilder/SettingsTab.tsx
+#: ../data-browser/src/chunks/Templates/welcome.ts
 msgid "Schedule"
 msgstr "Jadwal"
 
@@ -10388,7 +10391,6 @@ msgstr "AI bawaan paket tidak dapat dihubungi saat ini. Periksa koneksi dan stat
 msgid "Messages"
 msgstr "Pesan"
 
-#: ../data-browser/src/components/SideBar/MessagesPanel.tsx
 #: ../data-browser/src/views/Conversation/NewMessageDialog.tsx
 msgid "New message"
 msgstr "Pesan baru"
@@ -12231,18 +12233,14 @@ msgstr "Drive ini tidak berada di server. Orang yang Anda undang hanya dapat mem
 msgid "A Cloud Server keeps this drive online for everyone, so nobody has to keep a browser open."
 msgstr "Cloud Server menjaga drive ini tetap online untuk semua orang, sehingga tidak ada yang harus membiarkan browser tetap terbuka."
 
-#: ../data-browser/src/components/SideBar/MessagesPanel.tsx
-#: ../data-browser/src/components/SideBar/MessagesPanel.tsx
 #: ../data-browser/src/routes/PanelRoutes.tsx
 msgid "Search messages"
 msgstr "Cari pesan"
 
-#: ../data-browser/src/components/SideBar/MessagesPanel.tsx
 #: ../data-browser/src/routes/PanelRoutes.tsx
 msgid "Search by name"
 msgstr "Cari berdasarkan nama"
 
-#: ../data-browser/src/components/SideBar/MessagesPanel.tsx
 #: ../data-browser/src/routes/PanelRoutes.tsx
 msgid "No matches"
 msgstr "Tidak ada yang cocok"
@@ -14953,6 +14951,7 @@ msgstr "Selesaikan {0}"
 msgid "Refresh week"
 msgstr "Muat ulang minggu"
 
+#: ../data-browser/src/chunks/Templates/welcome.ts
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
 #: ../data-browser/src/helpers/tasks/taskTimer.ts
 msgid "Task"
@@ -15359,3 +15358,29 @@ msgstr "<0/> Selesai{0} <1/>"
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 msgid "<0/> All{0} <1/>"
 msgstr "<0/> Semua{0} <1/>"
+
+#: ../data-browser/src/chunks/Templates/welcome.ts
+msgid "Board"
+msgstr "Papan"
+
+#: ../data-browser/src/chunks/Templates/welcome.ts
+#: ../data-browser/src/chunks/Templates/welcome.ts
+msgid "Assigned to me"
+msgstr "Ditugaskan kepada saya"
+
+#: ../data-browser/src/chunks/Templates/welcome.ts
+#: ../data-browser/src/chunks/Templates/welcome.ts
+msgid "All tasks"
+msgstr "Semua tugas"
+
+#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
+msgid "Todo"
+msgstr "Perlu dilakukan"
+
+#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
+msgid "Doing"
+msgstr "Sedang dikerjakan"
+
+#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
+msgid "Blocked"
+msgstr "Terhambat"

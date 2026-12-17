@@ -1,4 +1,4 @@
-import { core, taskSchema } from '@tomic/lib';
+import { core, dataBrowser, preferencesSchema, taskSchema } from '@tomic/lib';
 import { test as journeyTest, expect, type Page } from './fixtures';
 import {
   FRONTEND_URL,
@@ -42,7 +42,7 @@ async function openTasks(page: Page) {
   // The first task can appear before the remaining assignments are saved.
   await expect
     .poll(() => lesson(page, 'timer'), { timeout: 30_000 })
-    .toMatchObject({ private: true, mine: true, done: false });
+    .toMatchObject({ private: false, mine: true, done: false });
   await page.keyboard.press('Escape');
   await panel.getByTestId('tasks-open-page').click();
   await expect(page).toHaveURL(/\/app\/my-tasks/);
@@ -54,21 +54,23 @@ async function openTasks(page: Page) {
   return main;
 }
 
-/** Find the actual private board and row, independent of filters or locale. */
+/** Find the welcome table or an existing private board by stable identity. */
 async function lesson(page: Page, lessonId: string) {
   return page.evaluate(
-    async ({ id, parent, done, status, assignees }) => {
+    async ({ id, parent, done, status, assignees, welcomeDrive }) => {
       const store = window.store;
       if (!store?.getAgent()?.subject) return;
       const home = await store.privateDriveSubject();
+      const welcome = (await store.getResource(home)).get(welcomeDrive);
+      const drive = typeof welcome === 'string' ? welcome : home;
       const board = await store.findByLocalId(
-        home,
-        home,
-        'atomic.onboarding.v1',
+        drive,
+        drive,
+        drive === home ? 'atomic.onboarding.v1' : 'atomic.welcome.tasks.v1',
       );
       if (!board) return;
       const row = await store.findByLocalId(
-        home,
+        drive,
         board.subject,
         'atomic.onboarding.v1:' + id,
       );
@@ -89,6 +91,7 @@ async function lesson(page: Page, lessonId: string) {
       done: taskSchema.properties.completedAt,
       status: taskSchema.properties.status,
       assignees: taskSchema.properties.assignees,
+      welcomeDrive: preferencesSchema.properties.welcomeDrive,
     },
   );
 }
@@ -123,7 +126,7 @@ journeyTest(
     await expect(page).not.toHaveURL(/\/app\/welcome/, { timeout: 60_000 });
 
     // They land on the Start here document of the ready-made drive, with the
-    // drive tree unchanged. The assignments belong to the private drive.
+    // drive tree unchanged. The assignments belong to its Tasks table.
     await expect(editableTitle(page)).toHaveText('Start here', {
       timeout: 30_000,
     });
@@ -197,6 +200,29 @@ journeyTest(
   },
 );
 
+test('Welcome Tasks is the same board as My tasks, including quick add and no sample rows', async ({
+  workspacePage: page,
+}) => {
+  const main = await openTasks(page);
+  const timer = await lesson(page, 'timer');
+  const add = main.getByRole('textbox', { name: 'New task' });
+  await add.fill('Plan the first event');
+  await add.press('Enter');
+  await expect(
+    main.getByRole('link', { name: 'Plan the first event' }),
+  ).toBeVisible();
+  const tasks = sidebarResourceLink(page, 'Tasks');
+  await tasks.click();
+  await expect(page.getByTestId('kanban-board')).toBeVisible();
+  expect(new URL(page.url()).searchParams.get('subject')).toBe(timer?.board);
+  const cards = page.getByTestId('kanban-card');
+  await expect(
+    cards.filter({ hasText: 'Track time on this task' }),
+  ).toHaveAttribute('data-kanban-card-subject', timer!.subject);
+  await expect(cards.filter({ hasText: 'Plan the first event' })).toBeVisible();
+  await expect(cards.filter({ hasText: /Example task/i })).toHaveCount(0);
+});
+
 test('The practice tasks are ordinary assignments with a private timer and a manual checkbox', async ({
   workspacePage: page,
 }) => {
@@ -220,6 +246,36 @@ test('The practice tasks are ordinary assignments with a private timer and a man
   await expect
     .poll(() => lesson(page, 'timer'))
     .toMatchObject({ done: true, status: [taskSchema.tags.Done] });
+  const timed = await lesson(page, 'timer');
+  const privateLog = await page.evaluate(
+    async ({ localId, parent, about, subject, tableClass }) => {
+      const store = window.store;
+      const home = await store.privateDriveSubject();
+      const resources = [...store.resources.values()];
+      const logs = resources.filter(
+        row =>
+          row.hasClasses(tableClass) &&
+          String(row.get(localId)).startsWith(
+            'installation:atomic.task-time.v1:',
+          ),
+      );
+
+      return logs.map(log => ({
+        private: log.get(parent) === home,
+        recordsTask: resources.some(
+          row => row.get(parent) === log.subject && row.get(about) === subject,
+        ),
+      }));
+    },
+    {
+      parent: core.properties.parent,
+      localId: core.properties.localId,
+      about: dataBrowser.properties.about,
+      tableClass: dataBrowser.classes.table,
+      subject: timed?.subject,
+    },
+  );
+  expect(privateLog).toEqual([{ private: true, recordsTask: true }]);
   await waitForSynced(page);
   await page.reload();
   await main
@@ -431,7 +487,7 @@ test('The sidebar drive header is split: the name opens the drive, the chevron t
   await expect(page).toHaveURL(here);
 });
 
-test('Creating a new drive leaves the existing private board intact', async ({
+test('Creating a new drive leaves the existing Welcome board intact', async ({
   workspacePage: page,
 }) => {
   await expect

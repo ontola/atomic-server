@@ -223,9 +223,11 @@ export function useOnboardingProgress(
   const accountLinked = useIsLinkedToAccount();
   const onlyOnThisDevice = useOnlyOnThisDevice(drive);
   const { subjects } = useVisibleDriveChildren(drive);
-  const children = subjects.filter(subject => !same(subject, practiceTable));
   // The Welcome template fills its drive; anything past that is the person's.
   const isWelcome = same(drive, welcomeDrive);
+  const children = isWelcome
+    ? subjects
+    : subjects.filter(subject => !same(subject, practiceTable));
   const templateChildCount = isWelcome ? WELCOME_PART_COUNT : 0;
   // Already loaded by the children query above, so this adds no requests.
   const childResources = useResources(children);

@@ -83,6 +83,9 @@ test.describe('conversations', () => {
     const messages = bob.getByTestId('messages-panel');
     const item = messages.getByTestId('conversation-item').first();
     await expect(item).toBeVisible({ timeout: 30_000 });
+    await expect(
+      messages.getByRole('button', { name: /Search messages|New message/ }),
+    ).toHaveCount(0);
     await messages
       .getByRole('button', { name: 'Messages', exact: true })
       .click();
@@ -90,6 +93,9 @@ test.describe('conversations', () => {
     const inbox = bob.getByRole('main');
     await expect(
       inbox.getByRole('searchbox', { name: 'Search messages' }),
+    ).toBeVisible();
+    await expect(
+      inbox.getByRole('button', { name: 'New message' }),
     ).toBeVisible();
     const conversation = inbox.getByTestId('conversation-item').first();
     await expect(conversation).toHaveAttribute(

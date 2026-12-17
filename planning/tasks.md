@@ -204,8 +204,10 @@ left alone. Time stays in the personal drive even for a shared assignment.
 Linking edits to a task requires a separate action. A viewer needs access to
 the task and the edited item to see a link. The timer never opts into linking.
 
-New accounts get a private practice board with assigned tasks. Other accounts
-can add it explicitly. The timer and completion lessons open the board. Lessons
+New accounts use the Tasks board in the Welcome drive for practice. Its
+assigned rows are also the rows in My tasks. Automatic progress stops if the
+drive is shared. Existing accounts can opt into a personal practice board.
+The timer and completion lessons open the board. Lessons
 about features such as sharing open a hint at the relevant control.
 
 The current timer is the newest row of that table: running while it has no
