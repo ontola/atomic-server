@@ -8217,7 +8217,7 @@ msgid "from {0}"
 msgstr "dari {0}"
 
 #. 0: app.name
-#. 0: sharing.app.name
+#. 0: offeredItem(sharing).name
 #. 0: title
 #. 0: title
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
@@ -8407,15 +8407,6 @@ msgstr "Buka {0}"
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
 msgid "Update to {0}"
 msgstr "Perbarui ke {0}"
-
-#: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
-#: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
-msgid "Drive apps"
-msgstr "Aplikasi drive"
-
-#: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
-msgid "Apps that run in their own frame on this drive and keep their rows in a table of their own. Each is a published version; installing checks its code against the catalog before anything is saved."
-msgstr "Aplikasi yang berjalan dalam bingkainya sendiri pada drive ini dan menyimpan barisnya dalam tabel tersendiri. Masing-masing adalah versi yang diterbitkan; penginstalan memeriksa kodenya terhadap katalog sebelum apa pun disimpan."
 
 #: ../data-browser/src/components/Settings/IntegrationSettings.tsx
 msgid "Enter an HTTPS URL or a localhost HTTP URL pointing at a catalog.json file."
@@ -12538,7 +12529,7 @@ msgstr "Aplikasi darinya dapat diinstal ke drive Anda. Tambahkan hanya marketpla
 msgid "Add marketplace"
 msgstr "Tambahkan marketplace"
 
-#. 0: sharing.app.name
+#. 0: offeredItem(sharing).name
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
 msgid "QR code for the {0} link"
 msgstr "Kode QR untuk tautan {0}"
@@ -15047,3 +15038,16 @@ msgstr "Layanan yang dapat dihubungkan oleh proxy integrasi di <0/>. Masing-masi
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 msgid "Integration proxy apps"
 msgstr "Aplikasi proxy integrasi"
+
+#: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
+msgid "Installed (different kind)"
+msgstr "Terpasang (jenis berbeda)"
+
+#: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
+#: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
+msgid "Catalog"
+msgstr "Katalog"
+
+#: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
+msgid "Every app here is a published version, and installing checks its code against the catalog before anything is saved. Some apps run in their own frame and keep their rows in a table of their own. Others are shared plugins that show you what they ask for before you install them."
+msgstr "Setiap aplikasi di sini adalah versi yang diterbitkan, dan saat dipasang kodenya diperiksa terhadap katalog sebelum apa pun disimpan. Beberapa aplikasi berjalan di bingkainya sendiri dan menyimpan barisnya di tabel sendiri. Yang lain adalah plugin bersama yang menunjukkan apa yang mereka minta sebelum Anda memasangnya."

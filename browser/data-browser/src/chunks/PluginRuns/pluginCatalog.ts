@@ -1,5 +1,11 @@
 import { useEffect, useState } from 'react';
-import { isPlainObject, parseCatalogApp, type CatalogApp } from '@tomic/react';
+import {
+  isPlainObject,
+  parseCatalogApp,
+  parseCatalogPackage,
+  type CatalogApp,
+  type CatalogPackage,
+} from '@tomic/react';
 import { useMarketplaceUrls } from '@helpers/pluginCatalogUrl';
 
 const CATALOG_ENTRY_CLASS =
@@ -9,6 +15,7 @@ const SHORTNAME_PROP = 'https://atomicdata.dev/properties/shortname';
 const EXPERIMENTAL_PROP =
   'https://atomicdata.dev/integrations/properties/experimental';
 const ENABLED_PROP = 'https://atomicdata.dev/integrations/properties/enabled';
+const LISTED_PROP = 'https://atomicdata.dev/integrations/properties/listed';
 const REQUIRES_API_PLUGINS_PROP =
   'https://atomicdata.dev/integrations/properties/requires-api-plugins';
 
@@ -18,9 +25,17 @@ export interface CatalogEntry {
   shortname: string;
   experimental: boolean;
   enabled: boolean;
+  /**
+   * False for an entry that is only installed when something else asks for
+   * it by id (a dependency, such as the plugin behind a Connect button). It
+   * is never offered as a card. True unless the catalog says `listed: false`.
+   */
+  listed: boolean;
   requiresApiPlugins: boolean;
   /** Set when the entry is an installable drive app (`app-module`). */
   app?: CatalogApp;
+  /** Set when the entry is an installable packaged plugin (`plugin-package`). */
+  plugin?: CatalogPackage;
   /** The marketplace (catalog.json URL) the entry came from. */
   catalogUrl?: string;
 }
@@ -45,11 +60,16 @@ export function parseCatalogEntries(
         shortname,
         experimental: resource[EXPERIMENTAL_PROP] !== false,
         enabled: resource[ENABLED_PROP] === true,
+        listed: resource[LISTED_PROP] !== false,
         requiresApiPlugins: resource[REQUIRES_API_PLUGINS_PROP] === true,
         // Resolved against the catalog it came from, so a catalog can name
         // its modules relative to itself.
         ...(catalogUrl
-          ? { app: parseCatalogApp(resource, catalogUrl), catalogUrl }
+          ? {
+              app: parseCatalogApp(resource, catalogUrl),
+              plugin: parseCatalogPackage(resource, catalogUrl),
+              catalogUrl,
+            }
           : {}),
       },
     ];
@@ -209,6 +229,10 @@ function hostOf(url: string): string {
  */
 export function hasExperimentalEntries(entries: CatalogEntry[]): boolean {
   return entries.some(
-    entry => entry.enabled && entry.experimental && !entry.requiresApiPlugins,
+    entry =>
+      entry.enabled &&
+      entry.listed &&
+      entry.experimental &&
+      !entry.requiresApiPlugins,
   );
 }

@@ -8219,7 +8219,7 @@ msgid "from {0}"
 msgstr "van {0}"
 
 #. 0: app.name
-#. 0: sharing.app.name
+#. 0: offeredItem(sharing).name
 #. 0: title
 #. 0: title
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
@@ -8409,15 +8409,6 @@ msgstr "{0} openen"
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
 msgid "Update to {0}"
 msgstr "Bijwerken naar {0}"
-
-#: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
-#: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
-msgid "Drive apps"
-msgstr "Schijfapps"
-
-#: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
-msgid "Apps that run in their own frame on this drive and keep their rows in a table of their own. Each is a published version; installing checks its code against the catalog before anything is saved."
-msgstr "Apps die in hun eigen frame op deze schijf draaien en hun rijen in een eigen tabel bewaren. Elke app is een gepubliceerde versie; bij installatie wordt de code gecontroleerd aan de hand van de catalogus voordat er iets wordt opgeslagen."
 
 #: ../data-browser/src/components/Settings/IntegrationSettings.tsx
 msgid "Enter an HTTPS URL or a localhost HTTP URL pointing at a catalog.json file."
@@ -12541,7 +12532,7 @@ msgstr "Apps daaruit kunnen op je schijven worden geïnstalleerd. Voeg alleen ma
 msgid "Add marketplace"
 msgstr "Marktplaats toevoegen"
 
-#. 0: sharing.app.name
+#. 0: offeredItem(sharing).name
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
 msgid "QR code for the {0} link"
 msgstr "QR-code voor de link van {0}"
@@ -15058,3 +15049,16 @@ msgstr "Services waarmee de integratieproxy op <0/> kan verbinden. Elke service 
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 msgid "Integration proxy apps"
 msgstr "Apps van de integratieproxy"
+
+#: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
+msgid "Installed (different kind)"
+msgstr "Geïnstalleerd (ander soort)"
+
+#: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
+#: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
+msgid "Catalog"
+msgstr "Catalogus"
+
+#: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
+msgid "Every app here is a published version, and installing checks its code against the catalog before anything is saved. Some apps run in their own frame and keep their rows in a table of their own. Others are shared plugins that show you what they ask for before you install them."
+msgstr "Elke app hier is een gepubliceerde versie, en bij installatie wordt de code gecontroleerd aan de hand van de catalogus voordat er iets wordt opgeslagen. Sommige apps draaien in hun eigen frame en bewaren hun rijen in een eigen tabel. Andere zijn gedeelde plugins die je laten zien wat ze vragen voordat je ze installeert."
