@@ -424,6 +424,9 @@ export const TableResource: React.FC<TableResourceProps> = ({
       return true;
     });
   }, [columnProperties]);
+  const assigneesVisible = uniqueColumnProperties.some(
+    property => property.subject === taskSchema.properties.assignees,
+  );
 
   // The timer doesn't replace the grid, it augments it: a start/stop button
   // appended to the real columns, a Duration derived column, plus a toolbar
@@ -1455,6 +1458,7 @@ export const TableResource: React.FC<TableResourceProps> = ({
       splitLanguageSubjects: viewSplitLanguages,
       toggleSplitLanguages,
       classProperties: allColumns,
+      assigneesVisible,
       rowActions: viewRowActions,
       addRowAction,
       updateRowAction,
@@ -1498,6 +1502,7 @@ export const TableResource: React.FC<TableResourceProps> = ({
       viewSplitLanguages,
       toggleSplitLanguages,
       allColumns,
+      assigneesVisible,
       viewRowActions,
       addRowAction,
       updateRowAction,

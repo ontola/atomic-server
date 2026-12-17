@@ -14359,6 +14359,8 @@ msgid "Something here lives on a server on your own computer or home network. To
 msgstr "Algo de aquí está en un servidor de tu propio ordenador o de tu red doméstica. Para mostrarlo, tu navegador preguntará si este sitio puede acceder a otras aplicaciones y servicios de este dispositivo. Solo se contactará con {0}; no se explora nada más de tu red."
 
 #: ../data-browser/src/actions/resourceActions.tsx
+#: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
+#: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
 #: ../data-browser/src/views/ChatRoom/CommentTask.tsx
 msgid "Assign…"
 msgstr "Asignar…"
@@ -14472,6 +14474,7 @@ msgid "Done. Press to reopen."
 msgstr "Hecho. Pulsa para reabrir."
 
 #: ../data-browser/src/views/ChatRoom/CommentTask.tsx
+#: ../table-page/src/TablePage/RowCommentButton.tsx
 msgid "Assigned to"
 msgstr "Asignado a"
 
@@ -15411,6 +15414,8 @@ msgstr "No hay tareas"
 msgid "No open tasks"
 msgstr "No hay tareas pendientes"
 
+#: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
+#: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 msgid "Assignees"
 msgstr "Personas asignadas"

@@ -39,18 +39,24 @@ export function TaskAssignees({
   );
 }
 
-function AssigneeLink({ subject, label }: { subject: string; label: string }) {
+export function useAssigneeName(subject: string): string {
   const agent = useResource(subject);
   const [me] = useCurrentAgent();
   // useTitle falls back to the subject, which can be a long agent ID.
   const [profileName] = useString(agent, core.properties.name);
   const [shortname] = useString(agent, core.properties.shortname);
-  const name =
+
+  return (
     profileName?.trim() ||
     shortname?.trim() ||
     (me?.subject === subject
       ? /* @wc-include */ 'You'
-      : /* @wc-include */ 'Someone');
+      : /* @wc-include */ 'Someone')
+  );
+}
+
+function AssigneeLink({ subject, label }: { subject: string; label: string }) {
+  const name = useAssigneeName(subject);
 
   return (
     <AtomicLink

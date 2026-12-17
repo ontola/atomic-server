@@ -1,3 +1,9 @@
+Resource assignments. `table-row-comments.spec.ts` assigns a newly saved
+row from the context menu and checks the avatar, empty discussion, switching
+rows, reload and first comment count. `task-list-view.spec.ts` checks the same
+assignee in the row preview. `RowCommentButton.test.tsx` covers removal, a
+visible Assignees column, unread comments and large counts.
+
 The replication endpoint tests in `server/src/plugins/replicate.rs` check that
 missing drives, incomplete roots and ordinary resources cannot establish a
 replica or connect to a saved destination at startup. Existing targets are

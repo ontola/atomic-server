@@ -1,9 +1,22 @@
 import { useEffect } from 'react';
 import { useLocation } from '@tanstack/react-router';
 import { useInView } from 'react-intersection-observer';
+import { FaUserPlus } from 'react-icons/fa6';
 import { LuMessageCircle } from 'react-icons/lu';
-import { dataBrowser, useResource, useStore, useTitle } from '@tomic/react';
+import {
+  dataBrowser,
+  taskSchema,
+  useArray,
+  useResource,
+  useStore,
+  useTitle,
+} from '@tomic/react';
+import { TaskAssignees } from '@tomic/table-page/TablePage/TaskAssignees';
+import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
 import { styled } from 'styled-components';
+import { canAssign } from '../../actions/resourceActions';
+import { useActionContext } from '../../actions/useActionContext';
+import { openAssignDialog } from '../Assign/assignDialogState';
 import { RightPanel } from '../RightPanel/RightPanel';
 import { useRightPanel } from '../RightPanel/RightPanelContext';
 import { useContextualPanel } from '../RightPanel/useContextualPanel';
@@ -97,6 +110,7 @@ function Comments({
 }) {
   const store = useStore();
   const resource = useResource(subject);
+  const [assignees] = useArray(resource, taskSchema.properties.assignees);
   const { messages, loading, olderCount, loadOlder, send } = useChatMessages(
     subject,
     dataBrowser.properties.about,
@@ -123,19 +137,56 @@ function Comments({
   };
 
   return (
-    <ChatView
-      assignable
-      inlineComments={inline}
-      messages={messages}
-      loading={loading}
-      olderCount={olderCount}
-      onLoadOlder={loadOlder}
-      onSend={handleSend}
-      noContainerPadding
-      threadSubject={subject}
-    />
+    <>
+      {assignees.length > 0 && <CommentAssignees subject={subject} />}
+      <ChatView
+        assignable
+        inlineComments={inline}
+        messages={messages}
+        loading={loading}
+        olderCount={olderCount}
+        onLoadOlder={loadOlder}
+        onSend={handleSend}
+        noContainerPadding
+        threadSubject={subject}
+      />
+    </>
   );
 }
+
+function CommentAssignees({ subject }: { subject: string }) {
+  const ctx = useActionContext(subject);
+
+  return (
+    <AssignmentStrip data-testid='comment-assignees'>
+      <span>Assignees</span>
+      <TaskAssignees resource={ctx.resource} label='Assignees' />
+      {canAssign(ctx) && (
+        <IconButton
+          type='button'
+          title='Assign…'
+          aria-label='Assign…'
+          onClick={() => openAssignDialog(subject)}
+        >
+          <FaUserPlus aria-hidden />
+        </IconButton>
+      )}
+    </AssignmentStrip>
+  );
+}
+
+const AssignmentStrip = styled.div`
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.5rem;
+  flex-shrink: 0;
+  max-height: 5rem;
+  overflow: auto;
+  margin-bottom: ${p => p.theme.size(1)};
+  color: ${p => p.theme.colors.textLight};
+  font-size: 0.85rem;
+`;
 
 const Discussion = styled.section`
   margin-block-start: ${p => p.theme.size(3)};

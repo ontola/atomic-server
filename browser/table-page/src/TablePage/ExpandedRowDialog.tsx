@@ -1,4 +1,5 @@
-import { useResource, type Resource } from '@tomic/react';
+import { useResourceSnapshot, type Resource } from '@tomic/react';
+import { useIsUnsavedDraft } from './draftRow.js';
 import { useEffect, type JSX } from 'react';
 import { styled } from 'styled-components';
 import { FaEllipsisVertical, FaExpand } from 'react-icons/fa6';
@@ -43,7 +44,8 @@ export function ExpandedRowDialog({
 }: ExpandedRowDialogProps): JSX.Element {
   const { tableRef } = useTableEditorContext();
   const RowComments = useOptionalResourceUIHost()?.RowComments;
-  const resource = useResource(subject);
+  const { resource, loading, error } = useResourceSnapshot(subject);
+  const isDraft = useIsUnsavedDraft(resource);
   const [dialogProps, show, , isOpen] = useDialog({
     bindShow: bindOpen,
     triggerRef: tableRef,
@@ -88,10 +90,10 @@ export function ExpandedRowDialog({
               ]}
             />
             {RowComments &&
-              !resource.loading &&
-              !resource.error &&
+              !loading &&
+              !error &&
               rowIsCommentable({
-                new: resource.new,
+                new: isDraft,
                 subject: resource.subject,
               }) && <RowComments key={subject} subject={subject} />}
           </DialogContent>

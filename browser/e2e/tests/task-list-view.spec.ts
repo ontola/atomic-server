@@ -88,9 +88,11 @@ test.describe('Task list', () => {
       .getByTestId('issue-row')
       .filter({ hasText: 'Publish release' });
     await row.getByRole('link', { name: 'Publish release' }).click();
-    await expect(
-      page.getByRole('dialog').getByTestId('row-comments'),
-    ).toBeVisible();
+    const discussion = page.getByRole('dialog').getByTestId('row-comments');
+    await expect(discussion).toBeVisible();
+    await expect(discussion.getByTestId('comment-assignees')).toContainText(
+      'Dev User',
+    );
     await page.keyboard.press('Escape');
     await row.getByRole('checkbox').check();
     await expect(row).toBeHidden();

@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- See current assignees above the discussion, even before the first comment. On tables without a visible Assignees column, the avatar beside the row number opens its thread. Newly saved rows show their discussion controls immediately.
+
 - Desktop opens existing Cloud Server drives before offering an upload. If a chat is still unavailable after a retry, its notification stays in the inbox. Included AI sends app and form tools without recursive schema references.
 
 - Choose a default due date beside New task in My tasks and Task list. Pick a specific date for one task without changing the default. Opening a task now keeps the controls in a compact bar above a single editable title.
