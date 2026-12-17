@@ -3928,6 +3928,7 @@ msgstr "Abrir espacio de trabajo"
 #: ../data-browser/src/chunks/PluginRuns/RunPluginDialog.tsx
 #: ../data-browser/src/components/SideBar/FeedbackButton.tsx
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
+#: ../data-browser/src/components/WindowControls.tsx
 #: ../data-browser/src/components/pairing/PairingFlowProvider.tsx
 #: ../table-page/src/TablePage/Issues/IssueRow.tsx
 #: src/components/UiHint.tsx
@@ -5800,6 +5801,7 @@ msgstr "No se ha podido preparar el archivo. Selecciónalo de nuevo para volver 
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 #: ../data-browser/src/components/Vault/VaultRestoreDialog.tsx
+#: ../data-browser/src/components/WindowControls.tsx
 #: ../table/src/QuickAddBar.tsx
 msgid "Restore"
 msgstr "Restaurar"
@@ -14931,30 +14933,49 @@ msgstr "Comentarios de esta fila ({0}), sin leer"
 msgid "Row comments ({0})"
 msgstr "Comentarios de esta fila ({0})"
 
+#: ../data-browser/src/components/WindowControls.tsx
+msgid "Minimize"
+msgstr "Minimizar"
+
+#: ../data-browser/src/components/WindowControls.tsx
+msgid "Maximize"
+msgstr "Maximizar"
+
+#: ../data-browser/src/actions/resourceActions.tsx
+msgid "Move this task to Done in My tasks."
+msgstr "Mover esta tarea a Hechas en Mis tareas."
+
 #: ../data-browser/src/routes/AppSettings.tsx
 msgid "Show My tasks panel"
 msgstr "Mostrar el panel Mis tareas"
 
-#: ../data-browser/src/components/SideBar/TasksPanel.tsx
-msgid "Some tasks couldn’t be loaded."
-msgstr "No se pudieron cargar algunas tareas."
+#: ../data-browser/src/routes/PanelRoutes.tsx
+msgid "No favorites yet."
+msgstr "Todavía no hay favoritos."
 
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-#: ../data-browser/src/components/SideBar/TasksPanel.tsx
-msgid "No open tasks assigned to you"
-msgstr "No tienes tareas pendientes asignadas"
+#: ../data-browser/src/routes/PanelRoutes.tsx
+msgid "Nothing has been shared with you yet."
+msgstr "Todavía no se ha compartido nada contigo."
 
-#. 0: title
-#. 0: title
-#: ../data-browser/src/components/SideBar/TasksPanel.tsx
-#: ../table-page/src/TablePage/Issues/IssueRow.tsx
-msgid "Done {0}"
-msgstr "Completar {0}"
+#: ../data-browser/src/routes/PanelRoutes.tsx
+msgid "No AI chats yet."
+msgstr "Todavía no hay chats con IA."
 
-#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
-#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
-msgid "Refresh week"
-msgstr "Actualizar semana"
+#: ../data-browser/src/routes/PanelRoutes.tsx
+msgid "<0/> New Chat"
+msgstr "<0/> Nuevo chat"
+
+#: ../data-browser/src/routes/PanelRoutes.tsx
+msgid "No messages yet."
+msgstr "Todavía no hay mensajes."
+
+#: ../data-browser/src/routes/PanelRoutes.tsx
+msgid "<0/> New message"
+msgstr "<0/> Nuevo mensaje"
+
+#: ../data-browser/src/routes/PanelRoutes.tsx
+msgid "No ontologies in this drive."
+msgstr "No hay ontologías en esta unidad."
 
 #: ../data-browser/src/chunks/Templates/welcome.ts
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
@@ -14962,78 +14983,23 @@ msgstr "Actualizar semana"
 msgid "Task"
 msgstr "Tarea"
 
-#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
-msgid "My completed intervals this week"
-msgstr "Mis intervalos completados esta semana"
+#: ../data-browser/src/chunks/Templates/welcome.ts
+msgid "Board"
+msgstr "Tablero"
 
-#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
-msgid "Unassigned"
-msgstr "Sin asignar"
+#: ../data-browser/src/chunks/Templates/welcome.ts
+#: ../data-browser/src/chunks/Templates/welcome.ts
+msgid "Assigned to me"
+msgstr "Asignadas a mí"
 
-#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
-msgid "Pause task timer"
-msgstr "Pausar el temporizador de la tarea"
+#: ../data-browser/src/chunks/Templates/welcome.ts
+#: ../data-browser/src/chunks/Templates/welcome.ts
+msgid "All tasks"
+msgstr "Todas las tareas"
 
-#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
-msgid "Resume task timer"
-msgstr "Reanudar el temporizador de la tarea"
-
-#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
-msgid "Start task timer"
-msgstr "Iniciar el temporizador de la tarea"
-
-#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
-msgid "Elapsed task time"
-msgstr "Tiempo transcurrido en la tarea"
-
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "Current task"
-msgstr "Tarea actual"
-
-#: ../data-browser/src/helpers/tasks/taskTimer.ts
-msgid "Task time"
-msgstr "Tiempo de tareas"
-
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "Task status"
-msgstr "Estado de la tarea"
-
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "This drive"
-msgstr "Esta unidad"
-
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "Some drives couldn’t be loaded."
-msgstr "No se pudieron cargar algunas unidades."
-
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "Couldn’t load tasks for this drive."
-msgstr "No se pudieron cargar las tareas de esta unidad."
-
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "No completed tasks"
-msgstr "No hay tareas completadas"
-
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "Tasks appear here when you mark them done."
-msgstr "Las tareas aparecen aquí cuando las marcas como hechas."
-
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "View completed tasks"
-msgstr "Ver tareas completadas"
-
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "Tasks assigned to you on documents, messages and table rows appear here."
-msgstr "Aquí aparecen las tareas que se te asignan en documentos, mensajes y filas de tablas."
-
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "Completed tasks"
-msgstr "Tareas completadas"
-
-#. 0: driveDisplayName(driveTitle, drive)
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "New task in {0}"
-msgstr "Nueva tarea en {0}"
+#: ../data-browser/src/chunks/Templates/welcome.ts
+msgid "Open **My tasks** in the sidebar for a few things to try. Check off a task when you finish it."
+msgstr "Abre **Mis tareas** en la barra lateral para probar algunas funciones. Marca cada tarea cuando la termines."
 
 #: ../data-browser/src/components/Assign/AssignDialogHost.tsx
 msgid "This task is no longer assigned to you."
@@ -15052,15 +15018,6 @@ msgstr "Reasignar"
 msgid "Choose someone to replace you. Other assignees stay assigned."
 msgstr "Elige quién se encargará de la tarea en tu lugar. Las demás asignaciones se mantienen."
 
-#. 0: title
-#: ../data-browser/src/components/MyTasks/TaskActions.tsx
-msgid "Reassign {0}"
-msgstr "Reasignar {0}"
-
-#: ../data-browser/src/actions/resourceActions.tsx
-msgid "Move this task to Done in My tasks."
-msgstr "Mover esta tarea a Hechas en Mis tareas."
-
 #: ../data-browser/src/components/Assign/ReassignPeople.tsx
 msgid "Recent people"
 msgstr "Contactos recientes"
@@ -15070,26 +15027,100 @@ msgid "In this drive"
 msgstr "En esta unidad"
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Completed tasks"
+msgstr "Tareas completadas"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "This drive"
+msgstr "Esta unidad"
+
+#. 0: ' '
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "<0/> Open{0} <1/>"
+msgstr "<0/> Abiertas{0} <1/>"
+
+#. 0: ' '
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "<0/> Done{0} <1/>"
+msgstr "<0/> Hechas{0} <1/>"
+
+#. 0: ' '
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "<0/> All{0} <1/>"
+msgstr "<0/> Todas{0} <1/>"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "<0/> This week"
+msgstr "<0/> Esta semana"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Task status"
+msgstr "Estado de la tarea"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 msgid "Search tasks"
 msgstr "Buscar tareas"
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Current task"
+msgstr "Tarea actual"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Some drives couldn’t be loaded."
+msgstr "No se pudieron cargar algunas unidades."
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Couldn’t load tasks for this drive."
+msgstr "No se pudieron cargar las tareas de esta unidad."
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 msgid "No matching tasks"
 msgstr "No hay tareas coincidentes"
 
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "No completed tasks"
+msgstr "No hay tareas completadas"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "No tasks assigned to you"
+msgstr "No tienes tareas asignadas"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/SideBar/TasksPanel.tsx
+msgid "No open tasks assigned to you"
+msgstr "No tienes tareas pendientes asignadas"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Tasks appear here when you mark them done."
+msgstr "Las tareas aparecen aquí cuando las marcas como hechas."
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "View completed tasks"
+msgstr "Ver tareas completadas"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Tasks assigned to you on documents, messages and table rows appear here."
+msgstr "Aquí aparecen las tareas que se te asignan en documentos, mensajes y filas de tablas."
+
+#. 0: driveDisplayName(driveTitle, drive)
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "New task in {0}"
+msgstr "Nueva tarea en {0}"
+
 #. 0: title
-#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
-msgid "Set due date for {0}"
-msgstr "Establecer fecha de vencimiento para {0}"
+#: ../data-browser/src/components/MyTasks/TaskActions.tsx
+msgid "Reassign {0}"
+msgstr "Reasignar {0}"
 
-#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
-msgid "Tomorrow"
-msgstr "Mañana"
+#: ../data-browser/src/components/MyTasks/TaskBar.tsx
+msgid "<0/> My tasks"
+msgstr "<0/> Mis tareas"
 
-#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
-msgid "Next week"
-msgstr "Próxima semana"
+#: ../data-browser/src/components/MyTasks/TaskBar.tsx
+#: ../data-browser/src/components/MyTasks/TaskBar.tsx
+msgid "Close task bar"
+msgstr "Cerrar la barra de tareas"
 
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "Snooze 1 day"
@@ -15100,37 +15131,37 @@ msgid "Snooze 1 week"
 msgstr "Posponer 1 semana"
 
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Tomorrow"
+msgstr "Mañana"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Next week"
+msgstr "Próxima semana"
+
+#. 0: title
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Set due date for {0}"
+msgstr "Establecer fecha de vencimiento para {0}"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "Shared due date"
 msgstr "Fecha de vencimiento compartida"
 
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "No tasks assigned to you"
-msgstr "No tienes tareas asignadas"
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "Pause task timer"
+msgstr "Pausar el temporizador de la tarea"
 
-#: ../data-browser/src/components/MyTasks/TaskWork.tsx
-msgid "Task work context"
-msgstr "Contexto de trabajo de la tarea"
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "Resume task timer"
+msgstr "Reanudar el temporizador de la tarea"
 
-#: ../data-browser/src/components/MyTasks/TaskWork.tsx
-#: ../data-browser/src/components/MyTasks/TaskWork.tsx
-msgid "Task activity"
-msgstr "Actividad de la tarea"
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "Start task timer"
+msgstr "Iniciar el temporizador de la tarea"
 
-#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
-msgid "When reopened"
-msgstr "Al reabrir"
-
-#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
-msgid "When the timer starts"
-msgstr "Al iniciar el temporizador"
-
-#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
-msgid "When completed"
-msgstr "Al completar"
-
-#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
-msgid "Move tasks here"
-msgstr "Mover tareas aquí"
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "Elapsed task time"
+msgstr "Tiempo transcurrido en la tarea"
 
 #: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
 msgid "Open time log <0/>"
@@ -15139,6 +15170,10 @@ msgstr "Abrir registro de tiempo <0/>"
 #: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
 msgid "<0/> Private time log"
 msgstr "<0/> Registro de tiempo privado"
+
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+msgid "Couldn’t load your time log."
+msgstr "No se pudo cargar tu registro de tiempo."
 
 #: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
 msgid "Loading time log"
@@ -15157,12 +15192,21 @@ msgid "Group by"
 msgstr "Agrupar por"
 
 #: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+msgid "Refresh week"
+msgstr "Actualizar semana"
+
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
 msgid "Start a task timer and pause it to see your time here."
 msgstr "Inicia el temporizador de una tarea y páusalo para ver tu tiempo aquí."
 
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "<0/> This week"
-msgstr "<0/> Esta semana"
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+msgid "My completed intervals this week"
+msgstr "Mis intervalos completados esta semana"
+
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+msgid "Unassigned"
+msgstr "Sin asignar"
 
 #: ../data-browser/src/components/MyTasks/TaskWork.tsx
 msgid "Linking edits to"
@@ -15173,18 +15217,9 @@ msgstr "Vinculando cambios a"
 msgid "Stop linking"
 msgstr "Dejar de vincular"
 
-#. 0: title
 #: ../data-browser/src/components/MyTasks/TaskWork.tsx
-msgid "Task activity for {0}"
-msgstr "Actividad de la tarea {0}"
-
-#: ../data-browser/src/components/MyTasks/TaskWork.tsx
-msgid "This stops linking edits to your previous task."
-msgstr "Los cambios dejarán de vincularse a tu tarea anterior."
-
-#: ../data-browser/src/components/MyTasks/TaskWork.tsx
-msgid "No linked edits yet."
-msgstr "Todavía no hay cambios vinculados."
+msgid "Task work context"
+msgstr "Contexto de trabajo de la tarea"
 
 #: ../data-browser/src/components/MyTasks/TaskWork.tsx
 #: ../data-browser/src/components/MyTasks/TaskWork.tsx
@@ -15192,16 +15227,55 @@ msgid "Linked edits"
 msgstr "Cambios vinculados"
 
 #: ../data-browser/src/components/MyTasks/TaskWork.tsx
-msgid "<0/> Link my edits"
-msgstr "<0/> Vincular mis cambios"
+#: ../data-browser/src/components/MyTasks/TaskWork.tsx
+msgid "Link my edits"
+msgstr "Vincular mis cambios"
+
+#. 0: title
+#: ../data-browser/src/components/MyTasks/TaskWork.tsx
+msgid "Task activity for {0}"
+msgstr "Actividad de la tarea {0}"
+
+#: ../data-browser/src/components/MyTasks/TaskWork.tsx
+msgid "Your edits to existing items in this drive appear here until you stop."
+msgstr "Aquí aparecerán tus cambios en los elementos existentes de esta unidad hasta que dejes de vincularlos."
+
+#: ../data-browser/src/components/MyTasks/TaskWork.tsx
+msgid "Show your next edits to existing items in this drive under this task until you stop."
+msgstr "Muestra en esta tarea tus próximos cambios en elementos existentes de esta unidad hasta que dejes de vincularlos."
+
+#: ../data-browser/src/components/MyTasks/TaskWork.tsx
+msgid "Stopping keeps earlier links."
+msgstr "Al detener la vinculación se conservan los vínculos anteriores."
+
+#: ../data-browser/src/components/MyTasks/TaskWork.tsx
+msgid "This stops linking edits to your previous task."
+msgstr "Los cambios dejarán de vincularse a tu tarea anterior."
 
 #: ../data-browser/src/components/MyTasks/TaskWork.tsx
 msgid "Could not read task activity."
 msgstr "No se pudo leer la actividad de la tarea."
 
-#: ../data-browser/src/chunks/Templates/welcome.ts
-msgid "Open **My tasks** in the sidebar for a few things to try. Check off a task when you finish it."
-msgstr "Abre **Mis tareas** en la barra lateral para probar algunas funciones. Marca cada tarea cuando la termines."
+#: ../data-browser/src/components/MyTasks/TaskWork.tsx
+msgid "No linked edits yet."
+msgstr "Todavía no hay cambios vinculados."
+
+#: ../data-browser/src/components/MyTasks/TaskWork.tsx
+#: ../data-browser/src/components/MyTasks/TaskWork.tsx
+msgid "Task activity"
+msgstr "Actividad de la tarea"
+
+#: ../data-browser/src/components/MyTasks/TaskWork.tsx
+msgid "Only people with access to both items can see the link. Your time stays private."
+msgstr "Solo quienes tengan acceso a ambos elementos verán el vínculo. Tu tiempo sigue siendo privado."
+
+#: ../data-browser/src/components/MyTasks/TaskWork.tsx
+msgid "<0/> Link my edits"
+msgstr "<0/> Vincular mis cambios"
+
+#: ../data-browser/src/components/Notifications/NotificationList.tsx
+msgid "Recent notifications"
+msgstr "Notificaciones recientes"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Track time on this task"
@@ -15275,108 +15349,28 @@ msgstr "<0/> Añadir tareas de práctica"
 msgid "Adding tasks…"
 msgstr "Añadiendo tareas…"
 
-#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
-msgid "Couldn’t load your time log."
-msgstr "No se pudo cargar tu registro de tiempo."
-
-#: ../data-browser/src/routes/PanelRoutes.tsx
-msgid "No favorites yet."
-msgstr "Todavía no hay favoritos."
-
-#: ../data-browser/src/routes/PanelRoutes.tsx
-msgid "Nothing has been shared with you yet."
-msgstr "Todavía no se ha compartido nada contigo."
-
-#: ../data-browser/src/routes/PanelRoutes.tsx
-msgid "No AI chats yet."
-msgstr "Todavía no hay chats con IA."
-
-#: ../data-browser/src/routes/PanelRoutes.tsx
-msgid "<0/> New Chat"
-msgstr "<0/> Nuevo chat"
-
-#: ../data-browser/src/routes/PanelRoutes.tsx
-msgid "No messages yet."
-msgstr "Todavía no hay mensajes."
-
-#: ../data-browser/src/routes/PanelRoutes.tsx
-msgid "<0/> New message"
-msgstr "<0/> Nuevo mensaje"
-
-#: ../data-browser/src/routes/PanelRoutes.tsx
-msgid "No ontologies in this drive."
-msgstr "No hay ontologías en esta unidad."
-
 #: ../data-browser/src/components/SideBar/NotificationsPanel.tsx
 msgid "No notifications yet."
 msgstr "Todavía no hay notificaciones."
 
-#: ../data-browser/src/components/Notifications/NotificationList.tsx
-msgid "Recent notifications"
-msgstr "Notificaciones recientes"
+#: ../data-browser/src/components/SideBar/TasksPanel.tsx
+msgid "Some tasks couldn’t be loaded."
+msgstr "No se pudieron cargar algunas tareas."
 
-#: ../data-browser/src/components/MyTasks/TaskBar.tsx
-msgid "<0/> My tasks"
-msgstr "<0/> Mis tareas"
-
-#: ../data-browser/src/components/MyTasks/TaskBar.tsx
-#: ../data-browser/src/components/MyTasks/TaskBar.tsx
-msgid "Close task bar"
-msgstr "Cerrar la barra de tareas"
+#. 0: title
+#. 0: title
+#: ../data-browser/src/components/SideBar/TasksPanel.tsx
+#: ../table-page/src/TablePage/Issues/IssueRow.tsx
+msgid "Done {0}"
+msgstr "Completar {0}"
 
 #: ../data-browser/src/helpers/tasks/onboardingGuide.ts
 msgid "Open Sync & devices here"
 msgstr "Abre aquí Sincronización y dispositivos"
 
-#: ../data-browser/src/components/MyTasks/TaskWork.tsx
-#: ../data-browser/src/components/MyTasks/TaskWork.tsx
-msgid "Link my edits"
-msgstr "Vincular mis cambios"
-
-#: ../data-browser/src/components/MyTasks/TaskWork.tsx
-msgid "Your edits to existing items in this drive appear here until you stop."
-msgstr "Aquí aparecerán tus cambios en los elementos existentes de esta unidad hasta que dejes de vincularlos."
-
-#: ../data-browser/src/components/MyTasks/TaskWork.tsx
-msgid "Show your next edits to existing items in this drive under this task until you stop."
-msgstr "Muestra en esta tarea tus próximos cambios en elementos existentes de esta unidad hasta que dejes de vincularlos."
-
-#: ../data-browser/src/components/MyTasks/TaskWork.tsx
-msgid "Stopping keeps earlier links."
-msgstr "Al detener la vinculación se conservan los vínculos anteriores."
-
-#: ../data-browser/src/components/MyTasks/TaskWork.tsx
-msgid "Only people with access to both items can see the link. Your time stays private."
-msgstr "Solo quienes tengan acceso a ambos elementos verán el vínculo. Tu tiempo sigue siendo privado."
-
-#. 0: ' '
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "<0/> Open{0} <1/>"
-msgstr "<0/> Abiertas{0} <1/>"
-
-#. 0: ' '
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "<0/> Done{0} <1/>"
-msgstr "<0/> Hechas{0} <1/>"
-
-#. 0: ' '
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "<0/> All{0} <1/>"
-msgstr "<0/> Todas{0} <1/>"
-
-#: ../data-browser/src/chunks/Templates/welcome.ts
-msgid "Board"
-msgstr "Tablero"
-
-#: ../data-browser/src/chunks/Templates/welcome.ts
-#: ../data-browser/src/chunks/Templates/welcome.ts
-msgid "Assigned to me"
-msgstr "Asignadas a mí"
-
-#: ../data-browser/src/chunks/Templates/welcome.ts
-#: ../data-browser/src/chunks/Templates/welcome.ts
-msgid "All tasks"
-msgstr "Todas las tareas"
+#: ../data-browser/src/helpers/tasks/taskTimer.ts
+msgid "Task time"
+msgstr "Tiempo de tareas"
 
 #: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
 msgid "Todo"
@@ -15389,3 +15383,19 @@ msgstr "En curso"
 #: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
 msgid "Blocked"
 msgstr "Bloqueada"
+
+#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
+msgid "When reopened"
+msgstr "Al reabrir"
+
+#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
+msgid "When the timer starts"
+msgstr "Al iniciar el temporizador"
+
+#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
+msgid "When completed"
+msgstr "Al completar"
+
+#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
+msgid "Move tasks here"
+msgstr "Mover tareas aquí"

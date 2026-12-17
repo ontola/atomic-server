@@ -4477,7 +4477,10 @@ export class Store {
         }
       }
 
-      if (!old || old.error) {
+      // An old home is a drive. A secret's `initialDrive` can also name the
+      // resource an invite led to, such as a folder: that is no home, and
+      // listing it among the drives put it next to its own drive (#2992).
+      if (!old || old.error || !old.hasClasses(server.classes.drive)) {
         return;
       }
 

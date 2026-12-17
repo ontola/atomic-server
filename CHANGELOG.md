@@ -10,6 +10,20 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - A replacement app instance for the same account reconnects to its local database. This avoids a five-second wait after a development reload. My tasks and its sidebar share outstanding reads.
 - Track time from My tasks, the sidebar, a task bar or a Kanban card. Your first timer creates a private Task time table on your personal drive. This week totals finished intervals by task or project. Moving a card into or out of a mapped Done column updates completion across clients. Linking edits to a task is a separate opt-in.
 - Open a full page from a sidebar heading. The caret folds the panel, and dragging the header resizes it. The Notifications panel lists unread items. My tasks keeps a one-click checkbox even on the current task. Open an assignment to see its controls above the document, comment or other resource it concerns.
+- Preview task-scoped work and verified activity in My tasks on hosted drives.
+- The Tasks board in a new Welcome drive and My tasks now show the same assignments. Try the timer and checkbox on the board, or open a task for guidance at the relevant control. Existing users can add practice tasks from My tasks.
+- Reassign in My tasks suggests up to five people from the task’s drive. Recent contacts come first, even when you open the task from All drives.
+- Selecting **Click to set body** on a task puts the cursor in the editor. Other Markdown fields also follow the form’s autofocus setting.
+- Hover over a checkbox in My tasks to preview the check or see how to reopen a task. Completing a task saves immediately and briefly animates the check and row unless you prefer reduced motion.
+- Search open and completed assignments in **My tasks** or see them together in **All**. Open the project from a task and use the calendar to set a deadline. Snooze moves the shared deadline by one day or one week, starting from today for overdue tasks.
+- My tasks lets you add a task with Enter, switch between this drive and all your drives, and view or reopen completed tasks. Use the checkbox on the left to complete or reopen a task. Creating a task from search selects its title for immediate editing.
+- Reassign a task from My tasks while keeping other assignees. New assignees with an inbox on the same server get a notification, including when you assign from the desktop app. Tasks and issues use a hollow circle for open items and a green check for completed ones. Search results show the same status icons for tasks.
+- Android: debug, profile and local release builds of the Flutter app are now `io.ontola.atomic.debug`, named "atomic.place (debug)", following Ontola's engineering guidelines. A copy installed under the old `io.ontola.atomic.dev` stays as a separate app with its own data; uninstall it by hand. (#3008)
+- Accepting an invite to a folder (or another part) of a drive whose root you cannot read now opens that drive, instead of your own private drive. The drive is saved to your drive list, so you can switch back to it, and it goes by the shared folder's name; the sidebar lists the parts of it you can read. (#2992)
+- A new table row that still misses a value its class requires is no longer saved when you leave it. It stays on this device with its warning marker until you fill in the required values, then saves. Before, the server refused it and every further edit on the row showed another error. (#2994)
+- Dashes stay in place while you type a shortname in the New Class and New Property dialogs of an ontology: typing `my-class` no longer gives `myclass`. A trailing dash is dropped when you save. (#2993)
+
+## [v0.41.6] - 2026-12-17
 
 - A commit that re-sends a stored identifier in its other spelling (`atomic:` instead of the legacy `did:ad:`, for example `personalDrive` on a profile save) is no longer refused as a causality conflict. Different values are still refused. (#2164)
 - A reload shows the first page about 300 ms sooner: the import resolution notice is no longer a lazy component that held every page behind a loader. (#2450)
@@ -21,17 +35,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Paste an Atomic ID into Share, choose Read or Write and confirm to grant access directly. You can include email addresses in the same list when email invitations are available.
 - The sidebar shows up to 50 visible items at a time. **Show more** expands the list in place, even on mobile. Hidden items and repeated updates no longer inflate the count.
 - Search and the desktop launcher can create a meeting, document, table, folder or chat room in the current drive. Type `new meeting`, `nieuw document` or `nieuwe vergadering` and press Enter. The macOS launcher has rounded corners, opens directly in the search field and shows recently opened items from the current drive again.
+- Desktop app on Windows: the window buttons now sit in the app’s own top bar, the separate title bar and menu bar are gone, Ctrl+R and F5 still reload, and no terminal window opens next to the app.
 - A slow background read no longer interrupts the app with a timeout containing an internal resource ID. The app retries timed-out WebSocket reads when it reconnects.
-- Preview task-scoped work and verified activity in My tasks on hosted drives.
-
-- The Tasks board in a new Welcome drive and My tasks now show the same assignments. Try the timer and checkbox on the board, or open a task for guidance at the relevant control. Existing users can add practice tasks from My tasks.
-
-- Reassign in My tasks suggests up to five people from the task’s drive. Recent contacts come first, even when you open the task from All drives.
-- Selecting **Click to set body** on a task puts the cursor in the editor. Other Markdown fields also follow the form’s autofocus setting.
-- Hover over a checkbox in My tasks to preview the check or see how to reopen a task. Completing a task saves immediately and briefly animates the check and row unless you prefer reduced motion.
-- Search open and completed assignments in **My tasks** or see them together in **All**. Open the project from a task and use the calendar to set a deadline. Snooze moves the shared deadline by one day or one week, starting from today for overdue tasks.
-- My tasks lets you add a task with Enter, switch between this drive and all your drives, and view or reopen completed tasks. Use the checkbox on the left to complete or reopen a task. Creating a task from search selects its title for immediate editing.
-- Reassign a task from My tasks while keeping other assignees. New assignees with an inbox on the same server get a notification, including when you assign from the desktop app. Tasks and issues use a hollow circle for open items and a green check for completed ones. Search results show the same status icons for tasks.
 - Hosted MCP through a gateway: `--mcp-public-origin` (`ATOMIC_MCP_PUBLIC_ORIGIN`) names an origin that proxies this server's `/mcp`, `/oauth/*` and `/.well-known/oauth-*` here, so a hosting provider can offer one MCP address for every customer. Requests for that host are answered as that origin (issuer, resource, `iss`, the `server` the consent page signs for), the server's own `/mcp` keeps working, and `/server` advertises the address as `mcpUrl` (new property `https://atomicdata.dev/properties/server/mcpUrl`).
 - A packaged plugin's view can be a table tab: a View whose `view-kind` is an Installation's subject renders the `ui.js` of the Release it pins, through the same frame as drive apps, with the full `store` API and integration-proxy access as the Installation's agent. Its code is shared by every Installation instead of being copied into each drive.
 - Comments and chat messages can be assigned: a message's new "More actions" menu has Assign… and Assign to me, the assigned message shows its assignees and a done checkbox, and it is in the assignee's My tasks, where it opens the comments at that message. A comment is an entry of its chat log, so assigning one makes a small task resource (`about` the entry, a child of its page) that holds `task/v1/assignees` and `completed-at`. The server's `assigned` notification for it is about the commented item, names the comment ("Assigned to you: comment on ...", Dutch "Aan jou toegewezen: opmerking bij ...", with the message as text) and opens the comments panel at it.
@@ -44,13 +49,21 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Custom views can list the services the integration proxy offers with `store.proxy.platforms()`, and read a service's public API document with `store.proxy.document({ platform })`, both without a connection.
 - The desktop virtual drive preserves staged file edits after failed saves and lets Settings retry the final flush or remount. A final flush that hangs no longer freezes Settings: stopping gives up waiting after 20 seconds and can be retried. Full overwrites of uncached files no longer require reading the original blob.
 - Connect an app or agent: a dialog in the AI settings and under Connected apps, in the web app as well as the desktop app, with the steps to connect Claude, ChatGPT, Claude Code, Codex, Cursor, Gemini CLI or another MCP client to the server that hosts your drive, a prompt to paste into the agent, and a live check that turns to Connected when the agent makes its first request. The server marks an issued MCP agent with `used-at` on its first call to `/mcp`. New guide: [Connect AI agents (MCP)](https://docs.atomicdata.dev/app/connect-ai-agents.html).
-- Connect an app or agent: a dialog in the AI settings, in the web app as well as the desktop app, with the steps to connect Claude, ChatGPT, Claude Code, Codex, Cursor, Gemini CLI or another MCP client to the server that hosts your drive, a prompt to paste into the agent, and a live check that turns to Connected when the agent makes its first request. The server marks an issued MCP agent with `used-at` on its first call to `/mcp`. New guide: [Connect AI agents (MCP)](https://docs.atomicdata.dev/app/connect-ai-agents.html).
 - Flutter app: a My tasks section on Home lists everything assigned to you in the drives on this device, by due date, as the web app's My tasks does. A tap opens the task (an assigned message opens its chat or the page it comments on), and the check next to it marks it done. With nothing assigned the section stays out of the way, as Messages and Favorites do.
 - A drive app shown as a table tab learns which saved View that tab is: `store.getData()` returns `view` next to `table`, so an app can keep settings per tab.
 - Devices send the hash inputs of the Properties a drive uses once per connection (server to client, and both ways between Iroh and WebRTC peers), and Cloud Vault packs the same block with each backup, so a fresh replica can interpret those fields offline. A hashed Property whose stored fields hash to its ID is readable without a rights check. New spec page: [Interpreting a Drive after sync or restore](https://docs.atomicdata.dev/atomic-sync/interpretation-dependencies.html).
 - Kanban cards show each assignee’s avatar and name. Select a person to open their profile.
 - Table editors skip row headers on Tab and Shift+Tab. Date and time fields in tables and forms share a keyboard-accessible calendar that also works in Firefox.
 - Table row numbers, checkboxes and comments stay in place on hover and selection. Click a number to open its row. A small dot marks unread comments.
+
+Merged pull requests:
+
+- Windows desktop: one title bar with window buttons, no terminal or menu bar #3002
+- Batch: causality guard identifier re-spelling, faster reload (#2164, #2450) #3004
+- Batch: release fixes, outbox conflict rebase, iOS certificate reuse (#2996, #2999, #3001) #3003
+- Batch: table keyboard, row hover controls, Kanban avatars (from develop-tablepage) #2998
+- Batch 2026-12-15 (d): connect apps and agents, proxy services for custom views, virtual-drive save recovery, invite e2e fix #2964
+- Batch 2026-12-15 (c): assign and @mention in documents, syncables terms, template e2e fix #2949
 
 ## [v0.41.5] - 2026-12-15
 
