@@ -178,3 +178,25 @@ project-management module.
   menu still opens its page with the empty text.
 - [ ] Flutter: assignee picker.
 - [ ] My tasks for drives not yet stored on this device (#2472).
+
+## Personal task timers
+
+Start from an assignment in My tasks or its compact sidebar panel. Both
+surfaces show the same current task and clock. Pause ends that work interval;
+Resume creates a new interval. Starting another task closes the previous
+interval. The sidebar pins the current task above at most three assignments.
+
+The first use creates an ordinary **Task time** table from the Time tracker
+template on the acting identity's unshared private drive. Each interval is a
+normal row with the work/v1 start, end, project and billable fields. The task
+relation points at the assignment resource, not its underlying comment or
+document. Project defaults to the source drive. Billable is editable on the
+row and starts unchecked. The log does not add fields to shared tasks or
+follow their access rights.
+
+A browser-local pointer restores the current task across reloads. A Web Lock
+serializes changes between tabs for that identity and origin. This is not a
+protocol for a single live timer across devices. The intervals themselves
+use normal Atomic sync and can be corrected in the table when necessary.
+There are no per-tick writes, invoices, team permissions, workflow status
+changes or implicit task-commit grouping.

@@ -17,6 +17,11 @@ import { LoaderBlock } from '@tomic/ui/components/Loader';
 import { styled } from 'styled-components';
 import { setDone } from '../../helpers/tasks/done';
 import { groupTasks, type TaskLike } from '../../helpers/tasks/myTasks';
+import {
+  ActiveTaskTimer,
+  TaskTimerButton,
+  useTaskTimer,
+} from '../MyTasks/TaskTimerControl';
 import { useAssignedTasks } from '../MyTasks/useAssignedTasks';
 import { useTaskLink } from '../MyTasks/useTaskLink';
 import { ResourceLinkNavigationContext } from '../ResourceLinkNavigationContext';
@@ -72,7 +77,10 @@ function TaskList({ me, onItemClick }: TasksPanelProps & { me: string }) {
   // Keep the check visible briefly while the save starts, including when
   // several tasks are completed in quick succession.
   const [checking, setChecking] = useState(() => new Map<string, TaskLike>());
-  const visible = tasks.map(task => checking.get(task.subject) ?? task);
+  const timer = useTaskTimer(me);
+  const visible = tasks
+    .filter(task => task.subject !== timer?.task)
+    .map(task => checking.get(task.subject) ?? task);
   const groups = groupTasks(visible, new Date());
 
   const complete = (task: TaskLike) => {
@@ -94,36 +102,41 @@ function TaskList({ me, onItemClick }: TasksPanelProps & { me: string }) {
     });
   };
 
-  if (pending && !groups.length)
+  if (pending && !timer && !groups.length)
     return <Loading aria-busy='true' aria-label='Loading tasks' />;
 
   return (
     <>
+      <ActiveTaskTimer me={me} compact onItemClick={onItemClick} />
       {failed && <Notice role='status'>Some tasks couldn’t be loaded.</Notice>}
-      {!failed && !groups.length && (
+      {!failed && !timer && !groups.length && (
         <Notice role='status'>No open tasks assigned to you</Notice>
       )}
-      {groups.flatMap(({ tasks: inGroup }) =>
-        inGroup.map(task => (
+      {groups
+        .flatMap(group => group.tasks)
+        .slice(0, 3)
+        .map(task => (
           <Task
             key={task.subject}
+            me={me}
             task={task}
             checking={checking.has(task.subject)}
             onCheck={() => complete(task)}
             onItemClick={onItemClick}
           />
-        )),
-      )}
+        ))}
     </>
   );
 }
 
 function Task({
+  me,
   task,
   checking,
   onCheck,
   onItemClick,
 }: TasksPanelProps & {
+  me: string;
   task: TaskLike;
   checking: boolean;
   onCheck: () => void;
@@ -152,6 +165,7 @@ function Task({
           {title}
         </TaskLink>
       </ResourceLinkNavigationContext>
+      <TaskTimerButton me={me} resource={resource} title={title} />
     </TaskRow>
   );
 }

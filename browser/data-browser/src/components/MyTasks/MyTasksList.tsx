@@ -20,6 +20,11 @@ import {
 import { setDone } from '../../helpers/tasks/done';
 import { driveDisplayName } from '../../helpers/driveDisplayName';
 import { useAssignedTasks } from './useAssignedTasks';
+import {
+  ActiveTaskTimer,
+  TaskTimerButton,
+  useTaskTimer,
+} from './TaskTimerControl';
 import { useTaskLink } from './useTaskLink';
 import { ResourceLinkNavigationContext } from '../ResourceLinkNavigationContext';
 
@@ -59,7 +64,11 @@ const model = selectStatusModel(taskSchema.properties.status, [
 export function MyTasksList({ me }: { me: string }): React.JSX.Element {
   const store = useStore();
   const { tasks, pending, failed, scope } = useAssignedTasks(me);
-  const groups = groupTasks(tasks, new Date());
+  const timer = useTaskTimer(me);
+  const groups = groupTasks(
+    tasks.filter(task => task.subject !== timer?.task),
+    new Date(),
+  );
 
   const toggle = async (subject: string, toClosed: boolean) => {
     try {
@@ -77,9 +86,10 @@ export function MyTasksList({ me }: { me: string }): React.JSX.Element {
           ? 'Everything assigned to you in the drives stored on this device.'
           : 'Everything assigned to you in this drive.'}
       </Scope>
+      <ActiveTaskTimer me={me} />
       {pending && groups.length === 0 && <Skeleton />}
       {failed && <Empty role='status'>Some tasks couldn’t be loaded.</Empty>}
-      {!pending && !failed && groups.length === 0 && (
+      {!pending && !failed && !timer && groups.length === 0 && (
         <Empty>
           Nothing assigned to you. Assign yourself to a row, a document or a
           message (Assign in its menu), and it shows up here.
@@ -94,6 +104,7 @@ export function MyTasksList({ me }: { me: string }): React.JSX.Element {
             {inGroup.map(task => (
               <MyTaskRow
                 key={task.subject}
+                me={me}
                 subject={task.subject}
                 onToggleClosed={toggle}
               />
@@ -106,9 +117,11 @@ export function MyTasksList({ me }: { me: string }): React.JSX.Element {
 }
 
 function MyTaskRow({
+  me,
   subject,
   onToggleClosed,
 }: {
+  me: string;
   subject: string;
   onToggleClosed: (subject: string, closed: boolean) => Promise<void>;
 }): React.JSX.Element {
@@ -150,6 +163,7 @@ function MyTaskRow({
             {docItem && <span>Document</span>}
             {due && <span>Due {formatDueDate(due)}</span>}
             {where && <span>{where}</span>}
+            <TaskTimerButton me={me} resource={resource} title={title} />
           </>
         }
       />
