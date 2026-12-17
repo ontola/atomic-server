@@ -1,6 +1,16 @@
 import { core, dataBrowser, taskSchema, urls } from '@tomic/lib';
-import { test, expect } from './fixtures';
+import { test, expect, type Page } from './fixtures';
 import { before, openAccountMenu, reloadReconnected } from './test-utils';
+
+async function narrowSidebar(page: Page) {
+  const sidebar = page.getByTestId('sidebar');
+  const edge = (await sidebar.boundingBox())!.width - 2;
+  await page.mouse.move(edge, 180);
+  await page.mouse.down();
+  await page.mouse.move(200, 180);
+  await page.mouse.up();
+  await expect(sidebar).toHaveCSS('width', '200px');
+}
 
 test('narrow sidebar stacks panels and keeps disclosure separate from opening a page', async ({
   page,
@@ -54,12 +64,7 @@ test('narrow sidebar stacks panels and keeps disclosure separate from opening a 
   await expect(tasks.locator('svg')).toBeVisible();
   await expect(caret.locator('svg')).toBeVisible();
 
-  const edge = (await sidebar.boundingBox())!.width - 2;
-  await page.mouse.move(edge, 180);
-  await page.mouse.down();
-  await page.mouse.move(200, 180);
-  await page.mouse.up();
-  await expect(sidebar).toHaveCSS('width', '200px');
+  await narrowSidebar(page);
   const account = sidebar.getByTestId('account-menu');
   const accountTop = (await account.boundingBox())!.y;
   const trigger = account.getByTestId('account-menu-trigger');
@@ -127,6 +132,79 @@ test('narrow sidebar stacks panels and keeps disclosure separate from opening a 
   await title('Apps').click();
   await expect(page).toHaveURL(/\/app\/apps/);
   await expect(apps).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('short sidebar keeps the drive scrollable and moves panels to More until it grows', async ({
+  page,
+}) => {
+  await before({ page });
+  await page.evaluate(
+    async ({ favorite, name, folder }) => {
+      const store = window.store;
+      const drive = store.getDrive()!;
+      const home = await store.getResource(await store.privateDriveSubject());
+      const children = await Promise.all(
+        Array.from({ length: 12 }, async (_, index) => {
+          const item = await store.newResource({
+            parent: drive,
+            isA: folder,
+            propVals: { [name]: `Project ${index + 1}` },
+          });
+          await item.save();
+
+          return item.subject;
+        }),
+      );
+      await home.set(favorite, children);
+      await home.save();
+    },
+    {
+      favorite: urls.properties.favorites,
+      name: core.properties.name,
+      folder: dataBrowser.classes.folder,
+    },
+  );
+  await reloadReconnected(page);
+  const sidebar = page.getByTestId('sidebar');
+  const tree = sidebar.locator('[data-radix-scroll-area-viewport]', {
+    has: page.locator('[data-sidebar-id]'),
+  });
+  const projects = tree.getByRole('link', { name: /^Project \d+$/ });
+  const more = sidebar.getByTestId('sidebar-more-button');
+  const favorites = sidebar.getByRole('button', { name: 'Collapse Favorites' });
+  await expect(projects).toHaveCount(12);
+  await expect(sidebar.getByTestId('favorite-item')).toHaveCount(12);
+
+  // Even an overflowing stack of expanded panels leaves room for the tree.
+  await page.setViewportSize({ width: 1000, height: 620 });
+  await expect(favorites).toBeVisible();
+  await expect(more).toBeInViewport();
+  await expect
+    .poll(() => tree.evaluate(el => el.clientHeight))
+    .toBeGreaterThanOrEqual(120);
+
+  await page.setViewportSize({ width: 1000, height: 420 });
+  await expect(favorites).toBeHidden();
+  await expect(sidebar.getByTestId('tasks-open-page')).toBeHidden();
+  await expect(more).toBeInViewport();
+  await expect(projects.first()).toBeInViewport();
+  await expect(projects.last()).not.toBeInViewport();
+  await projects.last().scrollIntoViewIfNeeded();
+  await expect(projects.last()).toBeInViewport();
+  await expect(more).toBeInViewport();
+  const menu = await openAccountMenu(page);
+  await expect(menu.getByRole('menuitem', { name: 'Favorites' })).toHaveCount(
+    1,
+  );
+  await menu.getByRole('menuitem', { name: 'My tasks' }).click();
+  await expect(page).toHaveURL(/\/app\/my-tasks/);
+
+  await page.setViewportSize({ width: 1000, height: 900 });
+  await expect(favorites).toHaveAttribute('aria-expanded', 'true');
+  await expect(sidebar.getByTestId('tasks-open-page')).toBeVisible();
+  await expect(
+    (await openAccountMenu(page)).getByRole('menuitem', { name: 'Favorites' }),
+  ).toHaveCount(0);
 });
 
 test('right-clicking a panel title configures panels without following the title', async ({
@@ -285,6 +363,10 @@ test('task timer follows the current task between the compact panel and the full
 
   const active = panel.getByTestId('active-task-timer');
   await expect(active).toContainText(taskTitle, { timeout: 45_000 });
+  const workingTask = () => page.evaluate(() => window.store.getWorkingTask());
+  await expect
+    .poll(workingTask)
+    .toBe(await links.first().getAttribute('about'));
   await expect(active).toHaveAttribute('data-paused', 'false');
   await expect(
     active.getByRole('button', { name: 'Pause task timer' }),
@@ -305,23 +387,47 @@ test('task timer follows the current task between the compact panel and the full
   await expect(other).toHaveCount(0);
   await expect(active).toContainText(taskTitle);
   await expect(active).toHaveAttribute('data-paused', 'false');
+  const clock = panel.locator('time');
+  const collapse = panel.getByRole('button', { name: 'Collapse My tasks' });
+  const expand = panel.getByRole('button', { name: 'Expand My tasks' });
+  await expect(clock).toHaveCount(1);
+  await collapse.click();
+  await expect(active).toHaveCount(0);
+  await narrowSidebar(page);
+  await expect(clock).toBeInViewport();
+  await expect(clock).not.toHaveText(await clock.innerText());
+  const clockBox = (await clock.boundingBox())!;
+  expect(clockBox.x + clockBox.width).toBeLessThanOrEqual(
+    (await expand.boundingBox())!.x,
+  );
   await panel.getByTestId('tasks-open-page').click();
 
   const main = page.getByRole('main');
   const current = main.getByTestId('active-task-timer');
   await expect(current).toContainText(taskTitle);
+  await expect(expand).toBeVisible();
   await current.getByRole('button', { name: 'Pause task timer' }).click();
+  await expect(clock).toHaveCount(0);
+  await expand.click();
   await expect(active).toHaveAttribute('data-paused', 'true');
   await expect(
     active.getByRole('button', { name: 'Resume task timer' }),
   ).toBeVisible();
   await reloadReconnected(page);
   await expect(current).toHaveAttribute('data-paused', 'true');
+  await collapse.click();
+  await expect(clock).toHaveCount(0);
   await current.getByRole('button', { name: 'Resume task timer' }).click();
+  await expect(clock).toBeVisible();
+  await expand.click();
   await expect(active).toHaveAttribute('data-paused', 'false');
+  await expect(clock).toHaveCount(1);
   const nextTask = await links.nth(1).innerText();
   await panel.getByRole('button', { name: 'Start task timer' }).first().click();
   await expect(current.getByRole('link', { name: nextTask })).toBeVisible();
+  await expect
+    .poll(workingTask)
+    .toBe(await links.first().getAttribute('about'));
   await expect(current).toHaveAttribute('data-paused', 'false');
   await expect(checks).toHaveCount(4);
   await main.getByRole('button', { name: 'This week', exact: true }).click();
@@ -342,6 +448,7 @@ test('task timer follows the current task between the compact panel and the full
   await expect(weekly).not.toContainText(/billable/i);
 
   await active.getByRole('checkbox', { name: `Done ${nextTask}` }).click();
+  await expect.poll(workingTask).toBeUndefined();
   await expect(active).toHaveCount(0);
   await expect(current).toHaveCount(0);
   await expect(panel.getByRole('link', { name: nextTask })).toHaveCount(0);

@@ -1,5 +1,6 @@
 import {
   core,
+  dataBrowser,
   preferencesSchema,
   type Resource,
   type Store,
@@ -15,7 +16,7 @@ import {
   type UiHintTarget,
 } from '../../hooks/uiHint';
 import { paths } from '../../routes/paths';
-import { constructOpenURL } from '../navigation';
+import { constructOpenURL, constructURL } from '../navigation';
 import { onboardingTaskId } from './onboardingBoard';
 
 /** Practice assignments that teach another part of the app point to that
@@ -59,6 +60,21 @@ export function openTaskGuide(
 ): boolean {
   const step = onboardingTaskId(row.get(core.properties.localId));
   if (!step) return false;
+
+  // The document itself is the exercise. Keep the task bar with its
+  // instructions visible, including when opening a card from Kanban.
+  if (step === 'edit') {
+    const subject = row.get(dataBrowser.properties.about);
+    if (typeof subject !== 'string') return false;
+    dismissUiHint();
+    if (!settings.sideBarDockable) settings.setSideBarLocked(false);
+    void navigate(
+      constructURL(paths.show, { subject, task: row.subject }),
+    ).catch(error => store.notifyError(error as Error));
+
+    return true;
+  }
+
   const hint = lesson(step);
   const board = row.get(core.properties.parent);
   const me = store.getAgent()?.subject;

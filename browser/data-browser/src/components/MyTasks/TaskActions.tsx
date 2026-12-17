@@ -3,7 +3,7 @@ import { LuUserRoundPen } from 'react-icons/lu';
 import { openReassignDialog } from '../Assign/assignDialogState';
 import { setDueDate } from '../../helpers/tasks/commentTask';
 import { TaskAction, TaskSchedule } from './TaskSchedule';
-import { TaskWorkActions } from './TaskWork';
+import { TaskHistoryButton } from './TaskWork';
 import { TaskTimerButton } from './TaskTimerControl';
 
 interface TaskActionsProps {
@@ -58,14 +58,7 @@ export function TaskActions({
         </TaskAction>
       )}
       {!done && <TaskTimerButton resource={resource} me={me} title={title} />}
-      {driveSubject && (
-        <TaskWorkActions
-          title={title}
-          resource={resource}
-          canWrite={canWrite}
-          drive={driveSubject}
-        />
-      )}
+      <TaskHistoryButton title={title} resource={resource} />
     </>
   );
 }

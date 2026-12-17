@@ -2,15 +2,16 @@ import { resourceTheme } from '@tomic/resource-ui/theme';
 import { commits, useResource, useTitle } from '@tomic/react';
 import { css, keyframes, styled } from 'styled-components';
 import { type JSX, type ReactNode } from 'react';
-import { FaRegComment } from 'react-icons/fa6';
-import { LuUndo2 } from 'react-icons/lu';
+import { LuMessageCircle, LuUndo2 } from 'react-icons/lu';
 import { AtomicLink } from '@tomic/resource-ui/components/AtomicLink';
 import { TaskStateIcon } from '@tomic/resource-ui/components/TaskStateIcon';
 import { Button } from '@tomic/ui/components/Button';
+import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
 import { Tag } from '@tomic/resource-ui/components/Tag/index';
 import { formatTimeAgo } from '@tomic/resource-ui/helpers/formatTimeAgo';
 import { plural } from '@tomic/resource-ui/helpers/plural';
 import { useCommentCount } from '@tomic/resource-ui/hooks/useCommentCount';
+import { useRightPanel } from '@tomic/resource-ui/context/RightPanelContext';
 import {
   isIssueClosed,
   statusPills,
@@ -53,8 +54,8 @@ interface IssueRowProps {
 /**
  * One line of the issue list: state icon, title, any non-default status as a
  * pill, then `#number opened …` underneath and the comment count on the right.
- * The title links to the issue's own page, where its description and the
- * Comments panel live — the list stays a list.
+ * The title links to the issue's own page. Its count opens that thread in
+ * place, including when a task's title links to a different resource.
  */
 export function IssueRow({
   subject,
@@ -79,7 +80,6 @@ export function IssueRow({
   const status = resource.get(model.property);
   const createdAt = resource.get(commits.properties.createdAt);
   const number = numberProp ? resource.get(numberProp) : undefined;
-  const { count, hasUnseen } = useCommentCount(subject);
 
   const isTask = taskDone !== undefined;
   const closed = completing || (taskDone ?? isIssueClosed(model, status));
@@ -127,14 +127,7 @@ export function IssueRow({
         </Meta>
       </Body>
       <Side $task={isTask}>
-        {count > 0 && (
-          <Comments
-            $unseen={hasUnseen}
-            title={plural(count, ['# comment', '# comments'])}
-          >
-            <FaRegComment aria-hidden /> {count}
-          </Comments>
-        )}
+        <CommentCount subject={subject} />
         {actions}
         {!isTask && !readOnly && (
           <ToggleButton
@@ -148,6 +141,32 @@ export function IssueRow({
         )}
       </Side>
     </Row>
+  );
+}
+
+function CommentCount({ subject }: { subject: string }) {
+  const { count, hasUnseen } = useCommentCount(subject);
+  const { activePanel, commentSubject, toggleCommentsFor } = useRightPanel();
+  if (count <= 0) return null;
+  const label = plural(count, ['# comment', '# comments']);
+
+  return (
+    <Comments
+      type='button'
+      size='1rem'
+      color={hasUnseen ? 'main' : 'textLight'}
+      data-testid='issue-comments-button'
+      title={label}
+      aria-label={label}
+      aria-expanded={activePanel === 'comments' && commentSubject === subject}
+      onClick={event => {
+        event.stopPropagation();
+        toggleCommentsFor(subject);
+      }}
+    >
+      <LuMessageCircle aria-hidden />
+      <span>{count}</span>
+    </Comments>
   );
 }
 
@@ -447,13 +466,23 @@ const Side = styled.div<{ $task: boolean }>`
     `}
 `;
 
-const Comments = styled.span<{ $unseen: boolean }>`
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  font-size: 0.85em;
-  color: ${p =>
-    p.$unseen
-      ? resourceTheme(p.theme).colors.main
-      : resourceTheme(p.theme).colors.textLight};
+const Comments = styled(IconButton)`
+  && {
+    aspect-ratio: auto;
+    grid-auto-flow: column;
+    gap: 0.35rem;
+  }
+  span {
+    font-size: 0.82rem;
+    font-variant-numeric: tabular-nums;
+  }
+  &&:hover,
+  &&:focus-visible,
+  &&[aria-expanded='true'] {
+    color: ${p => resourceTheme(p.theme).colors.main};
+    background: ${p => resourceTheme(p.theme).colors.mainSelectedBg};
+  }
+  @media (pointer: coarse) {
+    min-height: 2.5rem;
+  }
 `;

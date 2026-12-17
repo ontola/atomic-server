@@ -4,6 +4,10 @@ import {
   commits,
   core,
   dataBrowser,
+  isAtomicIdentifier,
+  isTaskActivityKey,
+  randomTaskActivityKey,
+  taskSchema,
   workSchema,
   type Resource,
   type Store,
@@ -180,6 +184,55 @@ async function logTable(store: Store, agent: string, table?: Resource) {
   );
 }
 
+export function supportsTaskActivity(store: Store, task: Resource) {
+  return (
+    store.hasServer &&
+    !task.new &&
+    isAtomicIdentifier(task.subject) &&
+    !/[?#]/.test(task.subject) &&
+    !store.isUnhostedSubject(task.subject) &&
+    !!subjectOf(task, DRIVE)
+  );
+}
+
+/**
+ * Attach edits only to the interval started here. A pause, switch or agent
+ * change can happen while loading the task or saving its first activity key.
+ * The history endpoint scans the drive, so only read it on opening history.
+ */
+export async function linkTimerEdits(
+  store: Store,
+  agent: string,
+  interval: Resource,
+  signal: AbortSignal,
+) {
+  const subject = subjectOf(interval, about);
+  if (!subject) return;
+  const current = () =>
+    !signal.aborted &&
+    interval.get(end) === undefined &&
+    interval.get(about) === subject &&
+    same(store.getAgent()?.subject, agent);
+
+  const task = await store.getResource(subject);
+  if (!current() || task.error || !supportsTaskActivity(store, task)) return;
+  const property = taskSchema.properties.activityKey;
+
+  if (!isTaskActivityKey(task.get(property))) {
+    if (!(await task.canWrite(agent))[0] || !current()) return;
+
+    if (!isTaskActivityKey(task.get(property))) {
+      await task.set(property, randomTaskActivityKey());
+      await task.save();
+    }
+  }
+
+  const key = task.get(property);
+  const drive = subjectOf(task, DRIVE);
+  if (current() && drive && isTaskActivityKey(key))
+    store.startTaskWork(subject, drive, key);
+}
+
 /** Ends the open interval `row`. */
 export async function pauseTaskTimer(
   store: Store,
@@ -191,6 +244,9 @@ export async function pauseTaskTimer(
 
   if (row.get(end) !== undefined || typeof from !== 'number') return;
 
+  // Seal the previous edits before writing to the private time log, even
+  // when the task itself is on that same drive.
+  if (store.getWorkingTask() === row.get(about)) store.stopTaskWork();
   await row.set(end, Math.max(Date.now(), from));
   await row.save();
 }

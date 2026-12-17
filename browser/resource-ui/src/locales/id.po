@@ -123,7 +123,6 @@ msgstr "Agen AI"
 #: ../data-browser/src/components/ConnectAppForm.tsx
 #: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
 #: ../data-browser/src/components/MoveResourceDialog.tsx
-#: ../data-browser/src/components/MyTasks/TaskWork.tsx
 #: ../data-browser/src/components/ParentPicker/ParentPickerDialog.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
@@ -12266,6 +12265,7 @@ msgid "Chat with AI about this resource"
 msgstr "Mengobrol dengan AI tentang sumber daya ini"
 
 #: ../data-browser/src/actions/resourceActions.tsx
+#: ../data-browser/src/views/ChatRoom/ChatRoomView.tsx
 msgid "Add a comment"
 msgstr "Tambahkan komentar"
 
@@ -15130,49 +15130,10 @@ msgstr "Interval saya yang selesai minggu ini"
 msgid "Unassigned"
 msgstr "Belum ditetapkan"
 
-#: ../data-browser/src/components/MyTasks/TaskWork.tsx
-msgid "Linking edits to"
-msgstr "Menautkan perubahan ke"
-
-#: ../data-browser/src/components/MyTasks/TaskWork.tsx
-#: ../data-browser/src/components/MyTasks/TaskWork.tsx
-msgid "Stop linking"
-msgstr "Berhenti menautkan"
-
-#: ../data-browser/src/components/MyTasks/TaskWork.tsx
-msgid "Task work context"
-msgstr "Konteks kerja tugas"
-
-#: ../data-browser/src/components/MyTasks/TaskWork.tsx
-#: ../data-browser/src/components/MyTasks/TaskWork.tsx
-msgid "Linked edits"
-msgstr "Perubahan tertaut"
-
-#: ../data-browser/src/components/MyTasks/TaskWork.tsx
-#: ../data-browser/src/components/MyTasks/TaskWork.tsx
-msgid "Link my edits"
-msgstr "Tautkan perubahan saya"
-
 #. 0: title
 #: ../data-browser/src/components/MyTasks/TaskWork.tsx
 msgid "Task activity for {0}"
 msgstr "Aktivitas tugas untuk {0}"
-
-#: ../data-browser/src/components/MyTasks/TaskWork.tsx
-msgid "Your edits to existing items in this drive appear here until you stop."
-msgstr "Perubahan pada item yang sudah ada di drive ini muncul di sini hingga Anda berhenti."
-
-#: ../data-browser/src/components/MyTasks/TaskWork.tsx
-msgid "Show your next edits to existing items in this drive under this task until you stop."
-msgstr "Tampilkan perubahan berikutnya pada item yang sudah ada di drive ini di bawah tugas ini hingga Anda berhenti."
-
-#: ../data-browser/src/components/MyTasks/TaskWork.tsx
-msgid "Stopping keeps earlier links."
-msgstr "Tautan sebelumnya tetap tersimpan saat Anda berhenti."
-
-#: ../data-browser/src/components/MyTasks/TaskWork.tsx
-msgid "This stops linking edits to your previous task."
-msgstr "Perubahan tidak lagi ditautkan ke tugas Anda sebelumnya."
 
 #: ../data-browser/src/components/MyTasks/TaskWork.tsx
 msgid "Could not read task activity."
@@ -15186,14 +15147,6 @@ msgstr "Belum ada perubahan yang ditautkan."
 #: ../data-browser/src/components/MyTasks/TaskWork.tsx
 msgid "Task activity"
 msgstr "Aktivitas tugas"
-
-#: ../data-browser/src/components/MyTasks/TaskWork.tsx
-msgid "Only people with access to both items can see the link. Your time stays private."
-msgstr "Hanya orang dengan akses ke keduanya yang bisa melihat tautan. Waktu Anda tetap pribadi."
-
-#: ../data-browser/src/components/MyTasks/TaskWork.tsx
-msgid "<0/> Link my edits"
-msgstr "<0/> Tautkan perubahan saya"
 
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 msgid "Recent notifications"
@@ -15393,3 +15346,35 @@ msgstr "Tampilkan panel notifikasi"
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 msgid "More sidebar items"
 msgstr "Item bilah sisi lainnya"
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Edit the document"
+msgstr "Edit dokumen"
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Type a sentence or select some text and make it bold."
+msgstr "Ketik satu kalimat atau pilih beberapa kata lalu cetak tebal."
+
+#: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
+msgid "<0/> Comments"
+msgstr "<0/> Komentar"
+
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "Pause timer and stop linking edits in this drive"
+msgstr "Jeda pengatur waktu dan berhenti menautkan perubahan di drive ini"
+
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "Pause timer · Time only"
+msgstr "Jeda pengatur waktu · Hanya waktu"
+
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "Track time and link edits in this drive to this task"
+msgstr "Catat waktu dan tautkan perubahan di drive ini ke tugas ini"
+
+#: ../data-browser/src/components/MyTasks/TaskWork.tsx
+msgid "View linked edits"
+msgstr "Lihat perubahan yang ditautkan"
+
+#: ../data-browser/src/components/MyTasks/TaskWork.tsx
+msgid "Only people with access to both items can see the link."
+msgstr "Hanya orang yang memiliki akses ke kedua item yang dapat melihat tautannya."

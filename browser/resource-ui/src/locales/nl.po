@@ -123,7 +123,6 @@ msgstr "AI-agenten"
 #: ../data-browser/src/components/ConnectAppForm.tsx
 #: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
 #: ../data-browser/src/components/MoveResourceDialog.tsx
-#: ../data-browser/src/components/MyTasks/TaskWork.tsx
 #: ../data-browser/src/components/ParentPicker/ParentPickerDialog.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
@@ -12269,6 +12268,7 @@ msgid "Chat with AI about this resource"
 msgstr "Chat met AI over deze resource"
 
 #: ../data-browser/src/actions/resourceActions.tsx
+#: ../data-browser/src/views/ChatRoom/ChatRoomView.tsx
 msgid "Add a comment"
 msgstr "Een opmerking toevoegen"
 
@@ -15141,49 +15141,10 @@ msgstr "Mijn afgeronde intervallen deze week"
 msgid "Unassigned"
 msgstr "Niet toegewezen"
 
-#: ../data-browser/src/components/MyTasks/TaskWork.tsx
-msgid "Linking edits to"
-msgstr "Wijzigingen koppelen aan"
-
-#: ../data-browser/src/components/MyTasks/TaskWork.tsx
-#: ../data-browser/src/components/MyTasks/TaskWork.tsx
-msgid "Stop linking"
-msgstr "Koppelen stoppen"
-
-#: ../data-browser/src/components/MyTasks/TaskWork.tsx
-msgid "Task work context"
-msgstr "Taakcontext"
-
-#: ../data-browser/src/components/MyTasks/TaskWork.tsx
-#: ../data-browser/src/components/MyTasks/TaskWork.tsx
-msgid "Linked edits"
-msgstr "Gekoppelde wijzigingen"
-
-#: ../data-browser/src/components/MyTasks/TaskWork.tsx
-#: ../data-browser/src/components/MyTasks/TaskWork.tsx
-msgid "Link my edits"
-msgstr "Mijn wijzigingen koppelen"
-
 #. 0: title
 #: ../data-browser/src/components/MyTasks/TaskWork.tsx
 msgid "Task activity for {0}"
 msgstr "Activiteit voor {0}"
-
-#: ../data-browser/src/components/MyTasks/TaskWork.tsx
-msgid "Your edits to existing items in this drive appear here until you stop."
-msgstr "Je wijzigingen aan bestaande items in deze drive komen hier te staan totdat je stopt."
-
-#: ../data-browser/src/components/MyTasks/TaskWork.tsx
-msgid "Show your next edits to existing items in this drive under this task until you stop."
-msgstr "Tot je stopt komen je wijzigingen aan bestaande items in deze drive bij deze taak te staan."
-
-#: ../data-browser/src/components/MyTasks/TaskWork.tsx
-msgid "Stopping keeps earlier links."
-msgstr "Eerdere koppelingen blijven bewaard als je stopt."
-
-#: ../data-browser/src/components/MyTasks/TaskWork.tsx
-msgid "This stops linking edits to your previous task."
-msgstr "Hiermee stop je het koppelen van wijzigingen aan je vorige taak."
 
 #: ../data-browser/src/components/MyTasks/TaskWork.tsx
 msgid "Could not read task activity."
@@ -15197,14 +15158,6 @@ msgstr "Nog geen gekoppelde wijzigingen."
 #: ../data-browser/src/components/MyTasks/TaskWork.tsx
 msgid "Task activity"
 msgstr "Taakactiviteit"
-
-#: ../data-browser/src/components/MyTasks/TaskWork.tsx
-msgid "Only people with access to both items can see the link. Your time stays private."
-msgstr "Alleen wie de taak én het gewijzigde item kan lezen, ziet de koppeling. Je uren blijven privé."
-
-#: ../data-browser/src/components/MyTasks/TaskWork.tsx
-msgid "<0/> Link my edits"
-msgstr "<0/> Mijn wijzigingen koppelen"
 
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 msgid "Recent notifications"
@@ -15404,3 +15357,35 @@ msgstr "Toon het paneel Meldingen"
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 msgid "More sidebar items"
 msgstr "Meer opties in de zijbalk"
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Edit the document"
+msgstr "Bewerk het document"
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Type a sentence or select some text and make it bold."
+msgstr "Typ een zin of selecteer wat tekst en maak die vet."
+
+#: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
+msgid "<0/> Comments"
+msgstr "<0/> Reacties"
+
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "Pause timer and stop linking edits in this drive"
+msgstr "Pauzeer de timer en stop met het koppelen van wijzigingen in deze drive"
+
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "Pause timer · Time only"
+msgstr "Timer pauzeren · Alleen tijdregistratie"
+
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "Track time and link edits in this drive to this task"
+msgstr "Houd tijd bij en koppel wijzigingen in deze drive aan deze taak"
+
+#: ../data-browser/src/components/MyTasks/TaskWork.tsx
+msgid "View linked edits"
+msgstr "Gekoppelde wijzigingen bekijken"
+
+#: ../data-browser/src/components/MyTasks/TaskWork.tsx
+msgid "Only people with access to both items can see the link."
+msgstr "Alleen wie toegang heeft tot beide items kan de koppeling zien."

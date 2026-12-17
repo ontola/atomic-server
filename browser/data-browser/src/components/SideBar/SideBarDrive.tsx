@@ -335,6 +335,9 @@ const ListWrapper = styled.div`
 `;
 
 const StyledScrollArea = styled(ScrollArea)`
+  /* Reserve around four rows for the tree, even with every panel expanded. */
+  flex: 1 0 0;
+  min-height: min(8rem, 35%);
   overflow: hidden;
 `;
 

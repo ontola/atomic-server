@@ -3,6 +3,22 @@ import { before } from './test-utils';
 import { enableAIForTesting, setupAIRouteMocks } from './ai-mock';
 import { ai, core, dataBrowser } from '@tomic/lib';
 
+test('New Chat stays available on the empty AI Chats page when AI is off', async ({
+  page,
+}) => {
+  await before({ page });
+  await page.evaluate(() => localStorage.setItem('atomic.ai.enabled', 'false'));
+  await page.reload();
+  await page.getByTestId('aichats-open-page').click();
+  const main = page.getByRole('main');
+  await expect(main.getByRole('status')).toContainText('No AI chats yet.');
+  await main.getByRole('button', { name: 'New Chat', exact: true }).click();
+  await expect(page).toHaveURL(/\/app\/settings\?section=ai/);
+  const enableAI = page.getByRole('checkbox', { name: 'Enable AI Features' });
+  await expect(enableAI).toBeVisible();
+  await expect(enableAI).not.toBeChecked();
+});
+
 test('AI chat discovery includes both duplicate folders and root chats, scoped to the private drive', async ({
   page,
 }) => {

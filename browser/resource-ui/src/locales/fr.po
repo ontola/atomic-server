@@ -123,7 +123,6 @@ msgstr "Agents IA"
 #: ../data-browser/src/components/ConnectAppForm.tsx
 #: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
 #: ../data-browser/src/components/MoveResourceDialog.tsx
-#: ../data-browser/src/components/MyTasks/TaskWork.tsx
 #: ../data-browser/src/components/ParentPicker/ParentPickerDialog.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
@@ -12263,6 +12262,7 @@ msgid "Chat with AI about this resource"
 msgstr "Discuter de cette ressource avec l’IA"
 
 #: ../data-browser/src/actions/resourceActions.tsx
+#: ../data-browser/src/views/ChatRoom/ChatRoomView.tsx
 msgid "Add a comment"
 msgstr "Ajouter un commentaire"
 
@@ -15135,49 +15135,10 @@ msgstr "Mes intervalles terminés cette semaine"
 msgid "Unassigned"
 msgstr "Non attribué"
 
-#: ../data-browser/src/components/MyTasks/TaskWork.tsx
-msgid "Linking edits to"
-msgstr "Modifications associées à"
-
-#: ../data-browser/src/components/MyTasks/TaskWork.tsx
-#: ../data-browser/src/components/MyTasks/TaskWork.tsx
-msgid "Stop linking"
-msgstr "Arrêter l’association"
-
-#: ../data-browser/src/components/MyTasks/TaskWork.tsx
-msgid "Task work context"
-msgstr "Contexte de travail de la tâche"
-
-#: ../data-browser/src/components/MyTasks/TaskWork.tsx
-#: ../data-browser/src/components/MyTasks/TaskWork.tsx
-msgid "Linked edits"
-msgstr "Modifications associées"
-
-#: ../data-browser/src/components/MyTasks/TaskWork.tsx
-#: ../data-browser/src/components/MyTasks/TaskWork.tsx
-msgid "Link my edits"
-msgstr "Lier mes modifications"
-
 #. 0: title
 #: ../data-browser/src/components/MyTasks/TaskWork.tsx
 msgid "Task activity for {0}"
 msgstr "Activité de la tâche {0}"
-
-#: ../data-browser/src/components/MyTasks/TaskWork.tsx
-msgid "Your edits to existing items in this drive appear here until you stop."
-msgstr "Vos modifications des éléments existants de ce disque apparaissent ici jusqu’à l’arrêt."
-
-#: ../data-browser/src/components/MyTasks/TaskWork.tsx
-msgid "Show your next edits to existing items in this drive under this task until you stop."
-msgstr "Afficher dans cette tâche les prochaines modifications des éléments existants de ce disque jusqu’à l’arrêt."
-
-#: ../data-browser/src/components/MyTasks/TaskWork.tsx
-msgid "Stopping keeps earlier links."
-msgstr "Les liens existants seront conservés après l’arrêt."
-
-#: ../data-browser/src/components/MyTasks/TaskWork.tsx
-msgid "This stops linking edits to your previous task."
-msgstr "Vos modifications ne seront plus associées à la tâche précédente."
 
 #: ../data-browser/src/components/MyTasks/TaskWork.tsx
 msgid "Could not read task activity."
@@ -15191,14 +15152,6 @@ msgstr "Aucune modification associée pour le moment."
 #: ../data-browser/src/components/MyTasks/TaskWork.tsx
 msgid "Task activity"
 msgstr "Activité de la tâche"
-
-#: ../data-browser/src/components/MyTasks/TaskWork.tsx
-msgid "Only people with access to both items can see the link. Your time stays private."
-msgstr "Seules les personnes ayant accès aux deux éléments voient le lien. Votre temps reste privé."
-
-#: ../data-browser/src/components/MyTasks/TaskWork.tsx
-msgid "<0/> Link my edits"
-msgstr "<0/> Associer mes modifications"
 
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 msgid "Recent notifications"
@@ -15398,3 +15351,35 @@ msgstr "Afficher le panneau des notifications"
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 msgid "More sidebar items"
 msgstr "Autres éléments de la barre latérale"
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Edit the document"
+msgstr "Modifier le document"
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Type a sentence or select some text and make it bold."
+msgstr "Écrivez une phrase ou sélectionnez du texte et mettez-le en gras."
+
+#: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
+msgid "<0/> Comments"
+msgstr "<0/> Commentaires"
+
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "Pause timer and stop linking edits in this drive"
+msgstr "Mettre le minuteur en pause et arrêter de lier les modifications de ce lecteur"
+
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "Pause timer · Time only"
+msgstr "Mettre en pause · Suivi du temps uniquement"
+
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "Track time and link edits in this drive to this task"
+msgstr "Suivre le temps et lier les modifications de ce lecteur à cette tâche"
+
+#: ../data-browser/src/components/MyTasks/TaskWork.tsx
+msgid "View linked edits"
+msgstr "Voir les modifications liées"
+
+#: ../data-browser/src/components/MyTasks/TaskWork.tsx
+msgid "Only people with access to both items can see the link."
+msgstr "Seules les personnes ayant accès aux deux éléments peuvent voir le lien."

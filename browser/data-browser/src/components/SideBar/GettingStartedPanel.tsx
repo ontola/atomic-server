@@ -19,6 +19,7 @@ import { useIsPrivateDrive } from '@hooks/useIsPrivateDrive';
 import { useLocalStorage } from '@hooks/useLocalStorage';
 import {
   onboardingKeys,
+  useEditedWelcomeDocument,
   useOnboardingProgress,
 } from '@hooks/useOnboardingProgress';
 import { useUserSetting, userSettingProps } from '@hooks/useUserSetting';
@@ -32,6 +33,7 @@ import {
   syncOnboardingBoard,
   type OnboardingBoard,
   type OnboardingTask,
+  type WelcomeTable,
 } from '@helpers/tasks/onboardingBoard';
 
 /** Stored in the current language, just like the Welcome document. */
@@ -55,6 +57,11 @@ export function practiceTasks(
         title: 'Name your drive',
         description:
           'Open your welcome drive from the top of the sidebar. Click the title, type a new name and press Enter.',
+      },
+      {
+        id: 'edit',
+        title: 'Edit the document',
+        description: 'Type a sentence or select some text and make it bold.',
       },
       {
         id: 'create',
@@ -167,7 +174,7 @@ export function OnboardingTasks() {
     [],
   );
   const fresh = newWelcomeDrive.get(store);
-  const welcomeTable = fresh?.drive === drive ? fresh.table : undefined;
+  const welcomeTable = fresh?.drive === drive ? fresh : undefined;
 
   if (!agent?.subject || !canEdit || !drive) return null;
   const me = canonicalizeScheme(agent.subject);
@@ -184,7 +191,7 @@ export function OnboardingTasks() {
 
   return (
     <WatchBoard
-      key={agent.subject}
+      key={agent.subject + drive}
       drive={resource}
       me={agent.subject}
       home={home}
@@ -206,24 +213,28 @@ function WatchBoard({
   drive: Resource;
   me: string;
   home: boolean;
-  seedTable?: string;
+  seedTable?: WelcomeTable;
 }) {
   const store = useStore();
   const { enableAI } = useAISettings();
   const [board, setBoard] = useState<OnboardingBoard>();
+  const edited = useEditedWelcomeDocument(
+    seedTable?.document,
+    board?.rows.edit,
+  );
   const [, setOpen] = useLocalStorage('tasksPanelHeight.open', false);
 
   useEffect(() => {
     let cancelled = false;
 
-    const load = async (table?: string) => {
+    const load = async (table?: WelcomeTable) => {
       const current = table
         ? await installOnboardingBoard(
             store,
             me,
             'Getting started',
             practiceTasks(true, enableAI),
-            { drive: drive.subject, table },
+            table,
           )
         : await findOnboardingBoard(store, me);
       if (cancelled) return;
@@ -259,17 +270,19 @@ function WatchBoard({
   // count as progress on a task about the separate Welcome drive.
   if (!board || home === !!board.rows.name) return null;
 
-  return <Progress board={board} drive={drive} me={me} />;
+  return <Progress board={board} drive={drive} me={me} edited={edited} />;
 }
 
 function Progress({
   board,
   drive,
   me,
+  edited,
 }: {
   board: OnboardingBoard;
   drive: Resource;
   me: string;
+  edited: boolean;
 }) {
   const store = useStore();
   const [name] = useString(drive, core.properties.name);
@@ -277,6 +290,7 @@ function Progress({
     drive.subject,
     name,
     board.table,
+    edited,
   );
   const completed = [...steps, ...advancedSteps].filter(
     step => step.done && board.rows[step.id],

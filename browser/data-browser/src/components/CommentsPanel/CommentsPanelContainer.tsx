@@ -1,4 +1,7 @@
 import { useEffect } from 'react';
+import { useLocation } from '@tanstack/react-router';
+import { useInView } from 'react-intersection-observer';
+import { LuMessageCircle } from 'react-icons/lu';
 import { dataBrowser, useResource, useStore, useTitle } from '@tomic/react';
 import { styled } from 'styled-components';
 import { RightPanel } from '../RightPanel/RightPanel';
@@ -20,13 +23,14 @@ import { Column } from '@tomic/ui/components/Row';
  */
 export const CommentsPanelContainer: React.FC = () => {
   const [pageSubject] = useCurrentSubject();
+  const pathname = useLocation({ select: location => location.pathname });
   const { commentSubject, clearCommentTarget } = useRightPanel();
   // The panel's scope outlives a navigation (it is keyed by agent + drive), so
   // a thread opened for something on *this* page — a table row — must not
   // follow the user to the next one.
   useEffect(() => {
     clearCommentTarget();
-  }, [pageSubject, clearCommentTarget]);
+  }, [pageSubject, pathname, clearCommentTarget]);
   const subject = commentSubject ?? pageSubject;
   const isOpen = useContextualPanel('comments', subject);
 
@@ -55,7 +59,7 @@ function CommentsPanel({
       {/* Which row you are commenting on isn't visible from the panel
        * otherwise — the page behind it still shows the whole table. */}
       {isRowThread && <ThreadSubtitle subject={subject} />}
-      <Comments subject={subject} />
+      <Comments key={subject} subject={subject} />
     </PanelWrapper>
   );
 }
@@ -67,7 +71,30 @@ function ThreadSubtitle({ subject }: { subject: string }) {
   return <Subtitle data-testid='comments-panel-subtitle'>{title}</Subtitle>;
 }
 
-function Comments({ subject }: { subject: string }) {
+export function RowComments({ subject }: { subject: string }) {
+  // The thread can sit below a long list of fields. Merely opening a row
+  // shouldn't clear its unread marker.
+  const { ref, inView } = useInView({ threshold: 0.4 });
+
+  return (
+    <Discussion ref={ref} data-testid='row-comments'>
+      <PanelTitle>
+        <LuMessageCircle aria-hidden /> Comments
+      </PanelTitle>
+      <Comments subject={subject} inline visible={inView} />
+    </Discussion>
+  );
+}
+
+function Comments({
+  subject,
+  inline = false,
+  visible = true,
+}: {
+  subject: string;
+  inline?: boolean;
+  visible?: boolean;
+}) {
   const store = useStore();
   const resource = useResource(subject);
   const { messages, loading, olderCount, loadOlder, send } = useChatMessages(
@@ -76,14 +103,12 @@ function Comments({ subject }: { subject: string }) {
   );
   const [, markSeen] = useLastSeenComments(subject);
 
-  // Everything in the thread is visible while the panel is open — mark the
-  // rendered messages as seen.
   const seenCount = messages.length + olderCount;
   useEffect(() => {
-    if (seenCount > 0) {
+    if (visible && seenCount > 0) {
       markSeen(seenCount);
     }
-  }, [seenCount, markSeen]);
+  }, [visible, seenCount, markSeen]);
 
   const handleSend = async (
     text: string,
@@ -100,6 +125,7 @@ function Comments({ subject }: { subject: string }) {
   return (
     <ChatView
       assignable
+      inlineComments={inline}
       messages={messages}
       loading={loading}
       olderCount={olderCount}
@@ -110,6 +136,20 @@ function Comments({ subject }: { subject: string }) {
     />
   );
 }
+
+const Discussion = styled.section`
+  margin-block-start: ${p => p.theme.size(3)};
+  padding-block-end: 0.25rem;
+  textarea {
+    scroll-margin-block-end: 0.25rem;
+  }
+  border-top: 1px solid ${p => p.theme.colors.bg2};
+  h2 {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+`;
 
 const PanelWrapper = styled(Column)`
   height: 100%;

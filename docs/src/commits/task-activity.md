@@ -1,10 +1,16 @@
 # Task activity preview
 
-In My tasks, open **Work on this task**. A banner shows the active task in
-this tab, including while editing other resources. **Stop working** ends the
-context; starting another task switches it. Reloading ends the active
-context, not the retained task activity. **Task activity** in the task row
-shows readable, verified matching changes.
+Press **Play** on a task to start its private timer. When the link icon
+appears beside the clock, Atomic also groups your edits to existing items
+in this drive under the task. For example, edit a project document while
+the timer runs, then open the history icon in **My tasks** to find that
+document. Readers need access to both the task and the edited item.
+They cannot see your private time log through this link.
+
+**Pause**, finish the task or start another one to stop adding edits to
+the previous task. **Resume** starts a new interval. Reloading this tab
+restores the link for the same running interval. A timer started on another
+device shows the elapsed time without attaching local edits.
 
 This preview supports authored browser edits to existing canonical DID
 resources on the same hosted drive. It does not label background sync,

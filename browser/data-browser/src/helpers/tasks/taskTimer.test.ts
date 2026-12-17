@@ -1,5 +1,104 @@
-import { expect, it } from 'vitest';
-import { formatElapsed, groupWeek } from './taskTimer';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  type Agent,
+  dataBrowser,
+  Resource,
+  Store,
+  taskSchema,
+  workSchema,
+} from '@tomic/react';
+import {
+  formatElapsed,
+  groupWeek,
+  linkTimerEdits,
+  pauseTaskTimer,
+  supportsTaskActivity,
+} from './taskTimer';
+
+describe('timer activity', () => {
+  const me = 'atomic:agent:me';
+  const drive = 'atomic:drive';
+  const key = '2a'.repeat(32);
+  const { activityKey } = taskSchema.properties;
+  const { about } = dataBrowser.properties;
+  const { start, end } = workSchema.properties;
+
+  async function setup() {
+    const store = new Store({
+      serverUrl: 'https://example.com',
+      connect: false,
+    });
+    vi.spyOn(store, 'getAgent').mockReturnValue({ subject: me } as Agent);
+    vi.spyOn(store, 'getProperty').mockResolvedValue(undefined as never);
+    const task = new Resource('atomic:task');
+    const row = new Resource('atomic:interval');
+    task.setStore(store);
+    row.setStore(store);
+    await task.set('https://atomicdata.dev/properties/drive', drive, false);
+    await row.set(about, task.subject, false);
+    await row.set(start, 1, false);
+    vi.spyOn(store, 'getResource').mockResolvedValue(task);
+    vi.spyOn(task, 'canWrite').mockResolvedValue([true, undefined]);
+    vi.spyOn(task, 'save').mockResolvedValue('persisted');
+    vi.spyOn(row, 'save').mockResolvedValue('persisted');
+    const controller = new AbortController();
+    const link = () => linkTimerEdits(store, me, row, controller.signal);
+
+    return { store, task, row, controller, link };
+  }
+
+  it('reuses the existing drive and activity key without rewriting the task', async () => {
+    const { store, task, link } = await setup();
+    await task.set(activityKey, key, false);
+    const startWork = vi.spyOn(store, 'startTaskWork');
+    await link();
+    expect(startWork).toHaveBeenCalledWith(task.subject, drive, key);
+    expect(task.save).not.toHaveBeenCalled();
+  });
+
+  it('leaves unhosted tasks and read-only tasks without a key unlinked', async () => {
+    const { store, task, link } = await setup();
+    vi.spyOn(store, 'isUnhostedSubject').mockReturnValue(true);
+    expect(supportsTaskActivity(store, task)).toBe(false);
+    await link();
+    expect(task.canWrite).not.toHaveBeenCalled();
+    vi.mocked(store.isUnhostedSubject).mockReturnValue(false);
+    vi.mocked(task.canWrite).mockResolvedValue([false, 'Read only']);
+    expect(supportsTaskActivity(store, task)).toBe(true);
+    await link();
+    expect(task.get(activityKey)).toBeUndefined();
+    expect(task.save).not.toHaveBeenCalled();
+    expect(store.getWorkingTask()).toBeUndefined();
+  });
+
+  it.each(['abort', 'switch'])(
+    'ignores a key saved after a late %s',
+    async reason => {
+      const { store, task, row, controller, link } = await setup();
+      vi.mocked(task.save).mockImplementationOnce(async () => {
+        if (reason === 'abort') controller.abort();
+        else await row.set(about, 'atomic:next', false);
+        store.startTaskWork('atomic:next', drive, key);
+
+        return 'persisted' as const;
+      });
+      await link();
+      expect(store.getWorkingTask()).toBe('atomic:next');
+    },
+  );
+
+  it('seals pending edits before writing the private interval end', async () => {
+    const { store, task, row } = await setup();
+    store.startTaskWork(task.subject, drive, key);
+    const stop = vi.spyOn(store, 'stopTaskWork');
+    const set = vi.spyOn(row, 'set');
+    await pauseTaskTimer(store, me, row);
+    expect(stop).toHaveBeenCalledBefore(set);
+    expect(set).toHaveBeenCalledWith(end, expect.any(Number));
+    expect(row.save).toHaveBeenCalledOnce();
+    expect(store.getWorkingTask()).toBeUndefined();
+  });
+});
 
 it('shows compact localized intervals, including a timer that just started', () => {
   expect(formatElapsed(-1)).toBe('0s');

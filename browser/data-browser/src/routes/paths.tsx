@@ -47,6 +47,7 @@ export const paths = {
   // `agentSettings` and `serverSettings` only redirect; the pages live in settings.
   profileSettings: `${pathNames.app}${pathNames.appSettings}?section=profile`,
   accountSettings: `${pathNames.app}${pathNames.appSettings}?section=account`,
+  aiSettings: `${pathNames.app}${pathNames.appSettings}?section=ai`,
   driveSettings: `${pathNames.app}${pathNames.appSettings}?section=drive`,
   connectAgent: `${pathNames.app}${pathNames.connectAgent}`,
   authorizeMcp: `${pathNames.app}${pathNames.authorizeMcp}`,

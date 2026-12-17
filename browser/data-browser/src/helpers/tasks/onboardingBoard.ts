@@ -59,9 +59,10 @@ function requireAgent(store: Store, agent: string) {
     throw new Error('The active account changed.');
 }
 
-interface WelcomeTable {
+export interface WelcomeTable {
   drive: string;
   table: string;
+  document: string;
 }
 
 function isUnsharedDrive(drive: Resource, agent: string) {
@@ -212,6 +213,9 @@ async function createBoard(
         [localId]: key,
         [name]: step.title,
         [body]: step.description,
+        ...(step.id === 'edit' && welcome
+          ? { [dataBrowser.properties.about]: welcome.document }
+          : {}),
         [assignees]: [agent],
         [status]: [taskSchema.tags.Todo],
         [commits.properties.createdAt]: Date.now(),

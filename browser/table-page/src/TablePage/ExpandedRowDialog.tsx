@@ -15,9 +15,11 @@ import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
 import { useResourceContextMenu } from '@tomic/resource-ui/components/ResourceContextMenu/ResourceContextMenuContext';
 import {
   useNavigateWithTransition,
+  useOptionalResourceUIHost,
   useResourceNavigation,
 } from '@tomic/resource-ui/ResourceUIHost';
 import { SHOWN_ELSEWHERE_PROPS } from '@tomic/resource-ui/helpers/hiddenProperties';
+import { rowIsCommentable } from './RowCommentButton.js';
 import {
   CalendarRowFields,
   readRowRepeat,
@@ -40,6 +42,7 @@ export function ExpandedRowDialog({
   calendar,
 }: ExpandedRowDialogProps): JSX.Element {
   const { tableRef } = useTableEditorContext();
+  const RowComments = useOptionalResourceUIHost()?.RowComments;
   const resource = useResource(subject);
   const [dialogProps, show, , isOpen] = useDialog({
     bindShow: bindOpen,
@@ -84,6 +87,13 @@ export function ExpandedRowDialog({
                 ...(repeatProp ? [repeatProp] : []),
               ]}
             />
+            {RowComments &&
+              !resource.loading &&
+              !resource.error &&
+              rowIsCommentable({
+                new: resource.new,
+                subject: resource.subject,
+              }) && <RowComments key={subject} subject={subject} />}
           </DialogContent>
         </>
       )}

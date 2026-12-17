@@ -17,7 +17,11 @@ import { LoaderBlock } from '@tomic/ui/components/Loader';
 import { styled } from 'styled-components';
 import { setDone } from '../../helpers/tasks/done';
 import { groupTasks, type TaskLike } from '../../helpers/tasks/myTasks';
-import { TaskTimerButton, useTaskTimer } from '../MyTasks/TaskTimerControl';
+import {
+  RunningTaskTime,
+  TaskTimerButton,
+  useTaskTimer,
+} from '../MyTasks/TaskTimerControl';
 import { useAssignedTasks } from '../MyTasks/useAssignedTasks';
 import { useTaskLink } from '../MyTasks/useTaskLink';
 import { SideBarMenuItemLink, SideBarMenuRow } from './SideBarMenuItem';
@@ -52,6 +56,7 @@ export function TasksPanel({ onItemClick, includePrivate }: TasksPanelProps) {
     <SideBarPanel
       panel={Panel.Tasks}
       pageURL={panelURL(Panel.Tasks, includePrivate)}
+      collapsedSummary={<RunningTaskTime />}
       heightStorageKey='tasksPanelHeight'
       initialHeight={240}
       data-testid='tasks-panel'

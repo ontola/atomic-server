@@ -198,46 +198,52 @@ function PanelStack({
   includePrivate?: boolean;
 }) {
   const { enabledPanels } = usePanelList();
+  // The drive header, account row and seven folded panels alone take about
+  // 24rem. In a short window put the shortcuts in More without changing
+  // which panels the user pinned, expanded or resized.
+  const compact = useMediaQuery('(max-height: 34rem)');
   const showNotifications = enabledPanels.has(Panel.Notifications);
   const hiddenPanels = availablePanels(!!inbox)
-    .filter(panel => !enabledPanels.has(panel))
+    .filter(panel => compact || !enabledPanels.has(panel))
     .map(panel => ({ panel, url: panelURL(panel, includePrivate) }));
 
   return (
-    <Column gap='0.125rem' align='stretch'>
-      {inbox && showNotifications && (
-        <NotificationsPanel inbox={inbox} onItemClick={onItemClick} />
-      )}
-      {enabledPanels.has(Panel.Tasks) && (
-        <TasksPanel
-          includePrivate={includePrivate}
-          key={`tasks:${drive}`}
-          onItemClick={onItemClick}
-        />
-      )}
-      <SideBarHomePanels onItemClick={onItemClick} />
-      {enabledPanels.has(Panel.AIChats) && (
-        <AIChatsPanel key={`ai-chats:${drive}`} />
-      )}
-      {enabledPanels.has(Panel.Ontologies) && (
-        <SideBarPanel
-          panel={Panel.Ontologies}
-          heightStorageKey='ontologiesPanelHeight'
-          initialHeight={160}
-          key={`ontologies:${drive}`}
-        >
-          <OntologiesPanel />
-        </SideBarPanel>
-      )}
-      {enabledPanels.has(Panel.Apps) && (
-        <AppsPanel onItemClick={onItemClick} key={drive} />
-      )}
+    <>
+      <PanelList gap='0.125rem' align='stretch' $compact={compact}>
+        {inbox && showNotifications && (
+          <NotificationsPanel inbox={inbox} onItemClick={onItemClick} />
+        )}
+        {enabledPanels.has(Panel.Tasks) && (
+          <TasksPanel
+            includePrivate={includePrivate}
+            key={`tasks:${drive}`}
+            onItemClick={onItemClick}
+          />
+        )}
+        <SideBarHomePanels onItemClick={onItemClick} />
+        {enabledPanels.has(Panel.AIChats) && (
+          <AIChatsPanel key={`ai-chats:${drive}`} />
+        )}
+        {enabledPanels.has(Panel.Ontologies) && (
+          <SideBarPanel
+            panel={Panel.Ontologies}
+            heightStorageKey='ontologiesPanelHeight'
+            initialHeight={160}
+            key={`ontologies:${drive}`}
+          >
+            <OntologiesPanel />
+          </SideBarPanel>
+        )}
+        {enabledPanels.has(Panel.Apps) && (
+          <AppsPanel onItemClick={onItemClick} key={drive} />
+        )}
+      </PanelList>
       <AccountMenu
         onItemClick={onItemClick}
         hiddenPanels={hiddenPanels}
-        unread={showNotifications ? 0 : (inbox?.unread ?? 0)}
+        unread={showNotifications && !compact ? 0 : (inbox?.unread ?? 0)}
       />
-    </Column>
+    </>
   );
 }
 
@@ -272,13 +278,25 @@ const MenuWrapper = styled.div<{ $hidden?: boolean }>`
   display: ${p => (p.$hidden ? 'none' : 'flex')};
   margin-top: auto;
   flex-direction: column;
-  justify-items: flex-end;
-  justify-content: end;
+  min-height: 0;
+  gap: 0.125rem;
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
   /* Same horizontal inset as drive {@link SideBarDrive} ListWrapper */
   padding-inline: ${p => p.theme.margin}rem;
+`;
+
+// Several expanded panels can exceed even a tall window. Let their stack
+// scroll independently of both the drive and the account row.
+const PanelList = styled(Column)<{ $compact: boolean }>`
+  display: ${p => (p.$compact ? 'none' : 'flex')};
+  overflow-y: auto;
+  /* At the end of a panel, a swipe can continue to the next panel. */
+  overscroll-behavior-y: contain;
+  & > * {
+    flex-shrink: 0;
+  }
 `;
 
 const SideBarContainer = styled(PanelLayout).attrs<{ $size: string }>(p => ({

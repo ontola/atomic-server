@@ -4,6 +4,11 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Short windows move sidebar panels into More and keep the drive list scrollable. The folded My tasks panel shows the running timer.
+- Read and post comments in row previews, including Kanban cards. Open a discussion from its comment count in My tasks and issue lists.
+- Press Play to track time and link edits to existing items in the same hosted drive. Pause, finish or switch tasks to stop. Open task history to see the linked edits.
+- New welcome boards include editing the first document. AI Chats offers New Chat even when AI still needs setup.
+
 - Welcome tasks start with setting your name. The timer and checkbox exercises come last. Click your name to open your profile, or use the three dots beside it to open hidden panels and other actions. Enabled panels stay visible when empty.
 
 - Full pages opened from the sidebar share a search bar and a consistent place to create tasks, messages, AI chats and apps. Escape clears a search. The Messages page and sidebar now show the same conversations as soon as you open them.
@@ -12,7 +17,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - New forms open directly in the editor with the default title selected for renaming. The onboarding hint for creating an item points to the sidebar’s New button even when shortcuts appear.
 
 - A replacement app instance for the same account reconnects to its local database. This avoids a five-second wait after a development reload. My tasks and its sidebar share outstanding reads.
-- Track time from My tasks, the sidebar, a task bar or a Kanban card. Your first timer creates a private Task time table on your personal drive. This week totals finished intervals by task or project. Moving a card into or out of a mapped Done column updates completion across clients. Linking edits to a task is a separate opt-in.
+- Track time from My tasks, the sidebar, a task bar or a Kanban card. Your first timer creates a private Task time table on your personal drive. This week totals finished intervals by task or project. Moving a card into or out of a mapped Done column updates completion across clients.
 - Open a full page from a sidebar heading. The caret folds the panel, and dragging the header resizes it. The Notifications panel lists unread items. My tasks keeps a one-click checkbox even on the current task. Open an assignment to see its controls above the document, comment or other resource it concerns.
 - Preview task-scoped work and verified activity in My tasks on hosted drives.
 - The Tasks board in a new Welcome drive and My tasks now show the same assignments. Try the timer and checkbox on the board, or open a task for guidance at the relevant control. Existing users can add practice tasks from My tasks.

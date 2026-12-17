@@ -1,5 +1,6 @@
 // @wc-ignore-file
 import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useSearch } from '@tanstack/react-router';
 import {
   contacts,
   core,
@@ -11,6 +12,7 @@ import {
   useCollection,
   useCollectionPage,
   useCurrentAgent,
+  useLoroDoc,
   unknownSubject,
   useResource,
   useResources,
@@ -48,6 +50,7 @@ import {
 export type OnboardingStepId =
   | 'profile'
   | 'name'
+  | 'edit'
   | 'create'
   | 'ai'
   | 'invite'
@@ -92,6 +95,7 @@ export function isDefaultDriveName(name: string | undefined): boolean {
 export interface OnboardingInput {
   profileName?: string;
   driveName?: string;
+  editedDocument?: boolean;
   /** Visible children of the drive the panel is for, and how many its template gave. */
   childCount: number;
   templateChildCount: number;
@@ -129,6 +133,7 @@ export function deriveOnboardingSteps(
   return [
     { id: 'profile', done: !!input.profileName?.trim() },
     { id: 'name', done: !isDefaultDriveName(input.driveName) },
+    { id: 'edit', done: !!input.editedDocument },
     { id: 'create', done: input.childCount > input.templateChildCount },
     { id: 'invite', done: input.otherAgentsOnDrives || !!input.inviteSent },
     {
@@ -204,10 +209,43 @@ function useOnlyOnThisDevice(drive: string): boolean {
   );
 }
 
+/** Listen from the first render, even while the practice rows are being
+ * created. After a reload the assignment itself points at the document.
+ * Only the editor's local body transactions count, never title changes,
+ * initial layout or remote updates. */
+export function useEditedWelcomeDocument(landing?: string, task?: string) {
+  const row = useResource(task);
+  const [about] = useString(row, dataBrowser.properties.about);
+  const subject = landing ?? about;
+  // Don't fetch a document just to follow progress in the sidebar.
+  const current = useSearch({
+    strict: false,
+    select: search => search.subject,
+  });
+  const resource = useResource(
+    subject && same(subject, current) ? subject : undefined,
+  );
+  const doc = useLoroDoc(resource);
+  const [edited, setEdited] = useState<string>();
+
+  useEffect(() => {
+    if (!doc || !subject || subject === edited || !same(subject, current))
+      return;
+
+    return doc.getMap('doc').subscribe(event => {
+      if (event.by === 'local' && event.origin === 'loroSyncPlugin')
+        setEdited(subject);
+    });
+  }, [doc, subject, current, edited]);
+
+  return !!subject && subject === edited;
+}
+
 export function useOnboardingProgress(
   drive: string,
   driveName?: string,
   practiceTable?: string,
+  editedDocument = false,
 ) {
   const [agent] = useCurrentAgent();
   const profile = useResource(agent?.subject ?? unknownSubject);
@@ -299,6 +337,7 @@ export function useOnboardingProgress(
   const basics: OnboardingInput = {
     profileName,
     driveName,
+    editedDocument,
     childCount: children.length,
     templateChildCount,
     hasAIChat: chats.length > 0,

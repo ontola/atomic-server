@@ -2,6 +2,7 @@
 // @wc-ignore-file
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { useCommentCount } from '@tomic/resource-ui/hooks/useCommentCount';
 import { IssueRow } from './IssueRow.js';
 
 vi.mock('@tomic/react', () => ({
@@ -14,7 +15,15 @@ vi.mock('@tomic/resource-ui/components/AtomicLink', () => ({
 }));
 vi.mock('@tomic/resource-ui/components/Tag/index', () => ({ Tag: 'span' }));
 vi.mock('@tomic/resource-ui/hooks/useCommentCount', () => ({
-  useCommentCount: () => ({ count: 0, hasUnseen: false }),
+  useCommentCount: vi.fn(() => ({ count: 0, hasUnseen: false })),
+}));
+const toggleCommentsFor = vi.hoisted(() => vi.fn());
+vi.mock('@tomic/resource-ui/context/RightPanelContext', () => ({
+  useRightPanel: () => ({
+    activePanel: 'comments',
+    commentSubject: 'atomic:another',
+    toggleCommentsFor,
+  }),
 }));
 
 afterEach(cleanup);
@@ -25,6 +34,32 @@ const row = {
   numberProp: undefined,
   readOnly: false,
 } as const;
+
+it('opens comments for the row without following its title or toggling completion', () => {
+  const toggle = vi.fn();
+  const parentClick = vi.fn();
+  vi.mocked(useCommentCount).mockReturnValueOnce({
+    count: 12,
+    hasUnseen: true,
+  });
+  render(
+    <IssueRow
+      {...row}
+      taskDone
+      readOnly
+      linkTo='atomic:document'
+      onToggleClosed={toggle}
+    />,
+  );
+  const button = screen.getByRole('button', { name: '12 comments' });
+  expect(button.getAttribute('aria-expanded')).toBe('false');
+  document.body.addEventListener('click', parentClick);
+  fireEvent.click(button);
+  document.body.removeEventListener('click', parentClick);
+  expect(toggleCommentsFor).toHaveBeenCalledWith(row.subject);
+  expect(parentClick).not.toHaveBeenCalled();
+  expect(toggle).not.toHaveBeenCalled();
+});
 
 it('uses the task completion state independently of the issue status', () => {
   const toggle = vi.fn();

@@ -1,4 +1,5 @@
 import { KanbanTaskTimerControl } from './components/MyTasks/TaskTimerControl';
+import { RowComments } from './components/CommentsPanel/CommentsPanelContainer';
 import { openTaskGuide } from './helpers/tasks/onboardingGuide';
 import { lazy, Suspense, useMemo, type PropsWithChildren } from 'react';
 import { useNavigate, useRouter, useSearch } from '@tanstack/react-router';
@@ -137,6 +138,7 @@ export function AtomicResourceUIHost({ children }: PropsWithChildren) {
       ResourceCard: EmbeddedResource,
       errorFallback: ErrorFallback,
       TaskTimerControl: KanbanTaskTimerControl,
+      RowComments,
       openTaskGuide: row =>
         openTaskGuide(row, store, settings, navigateWithTransition),
       preferNativeTaskViews: viewCatalogUrl === DEFAULT_VIEW_CATALOG_URL,

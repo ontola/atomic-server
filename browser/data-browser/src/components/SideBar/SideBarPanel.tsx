@@ -34,6 +34,8 @@ export interface SideBarPanelProps {
   pageURL?: string;
   pageLabel?: string;
   badge?: React.ReactNode;
+  /** A summary that moves into the panel's content when expanded. */
+  collapsedSummary?: React.ReactNode;
   /** Override the panel name when the header depends on its contents. */
   title?: string;
   /** Stable, untranslated key for the section's height preference. */
@@ -54,6 +56,7 @@ export function SideBarPanel({
   pageURL,
   pageLabel,
   badge,
+  collapsedSummary,
   title = panelTitle(panel),
   heightStorageKey,
   initialHeight = 320,
@@ -209,6 +212,7 @@ export function SideBarPanel({
           <HeaderTitle>{title}</HeaderTitle>
           {badge}
         </PanelButton>
+        {!open && collapsedSummary}
         <ToggleButton
           type='button'
           title={toggleLabel}
@@ -300,7 +304,6 @@ const PanelButton = styled(HeaderButton)`
 
 const PanelContent = styled.div`
   overflow-y: auto;
-  overscroll-behavior-y: contain;
 `;
 
 const StyledCollapse = styled(Collapse)<{ $instant: boolean }>`

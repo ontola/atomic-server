@@ -38,7 +38,7 @@ const mobileTest = test.extend({
 async function openTasks(page: Page) {
   const panel = page.getByTestId('tasks-panel');
   await expect(
-    panel.getByRole('checkbox', { name: 'Done Make something' }),
+    panel.getByRole('checkbox', { name: 'Done Edit the document' }),
   ).toBeVisible({ timeout: 60_000 });
   // The first task can appear before the remaining assignments are saved.
   await expect
@@ -153,12 +153,13 @@ journeyTest(
     await expect(page.getByTestId('tasks-panel').getByRole('link')).toHaveText([
       'Set your name',
       'Name your drive',
-      'Make something',
+      'Edit the document',
     ]);
 
     for (const step of [
       'Set your name',
       'Name your drive',
+      'Edit the document',
       'Make something',
       'Invite someone',
       'Install the desktop app',
@@ -336,6 +337,52 @@ mobileTest(
     ).not.toBeInViewport();
   },
 );
+
+test('Edit the document opens the original document and only a body edit completes it', async ({
+  workspacePage: page,
+}) => {
+  const landing = new URL(page.url()).searchParams.get('subject');
+  expect(landing).toBeTruthy();
+  await editableTitle(page).click();
+  await expect(editableTitle(page)).toHaveRole('textbox');
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type('My first note');
+  await page.keyboard.press('Enter');
+  await expect(editableTitle(page)).toHaveText('My first note');
+  await expect.poll(() => lesson(page, 'edit')).toMatchObject({ done: false });
+  await waitForSynced(page);
+  await page.reload();
+  await expect(editableTitle(page)).toHaveText('My first note');
+  const main = await openTasks(page);
+  await main
+    .getByRole('link', { name: 'Edit the document', exact: true })
+    .click();
+  await expect(page.getByTestId('task-bar')).toContainText('Type a sentence');
+  expect(new URL(page.url()).searchParams.get('subject')).toBe(landing);
+  const editor = page.locator('#document-editor');
+  await expect(editor).toContainText('Welcome to Atomic.');
+  expect((await lesson(page, 'edit'))?.done).toBe(false);
+  await editor.click();
+  await page.keyboard.type('My first edit');
+  await expect.poll(() => lesson(page, 'edit')).toMatchObject({ done: true });
+  expect((await lesson(page, 'create'))?.done).toBe(false);
+  await waitForSynced(page);
+  await page.reload();
+  await expect(page.locator('#document-editor')).toContainText('My first edit');
+  await expect.poll(() => lesson(page, 'edit')).toMatchObject({ done: true });
+});
+
+test('A first edit on the landing page counts without opening the task', async ({
+  workspacePage: page,
+}) => {
+  const editor = page.locator('#document-editor');
+  await expect(editor).toContainText('Welcome to Atomic.');
+  await editor.click();
+  await page.keyboard.type('Writing straight away');
+  await expect
+    .poll(() => lesson(page, 'edit'), { timeout: 30_000 })
+    .toMatchObject({ done: true });
+});
 
 test('Set your name focuses the profile and completes independently of the drive name', async ({
   workspacePage: page,

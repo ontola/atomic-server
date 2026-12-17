@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import {
   CollectionBuilder,
   core,
+  dataBrowser,
   preferencesSchema,
   taskSchema,
   type Store,
@@ -174,16 +175,24 @@ it('uses only the supplied Welcome table and stops progress after sharing it', a
   resources.set(welcome.subject, welcome);
   await drive.set(preferencesSchema.properties.welcomeDrive, welcome.subject);
   await table.set(parent, welcome.subject);
+  const welcomeSteps = [
+    ...steps,
+    { id: 'edit', title: 'Bewerk het document', description: 'Typ iets.' },
+  ] as const;
   const install = () =>
-    installOnboardingBoard(store, me, 'Tasks', steps, {
+    installOnboardingBoard(store, me, 'Tasks', welcomeSteps, {
       drive: welcome.subject,
       table: table.subject,
+      document: 'original-document',
     });
   const board = await install();
   expect(board.table).toBe(table.subject);
   expect(await install()).toEqual(board);
   expect(buildTableFromSpec).not.toHaveBeenCalled();
-  expect(store.newResource).toHaveBeenCalledTimes(steps.length);
+  expect(store.newResource).toHaveBeenCalledTimes(welcomeSteps.length);
+  expect(
+    resources.get(board.rows.edit!)!.get(dataBrowser.properties.about),
+  ).toBe('original-document');
   const timer = resources.get(board.rows.timer!)!;
   expect(timer.get(parent)).toBe(table.subject);
   expect(timer.get(localId)).toBe('atomic.onboarding.v1:timer');
@@ -204,6 +213,7 @@ it('refuses to seed a drive when another person has access', async () => {
     installOnboardingBoard(store, me, 'Tasks', steps, {
       drive: welcome.subject,
       table: table.subject,
+      document: 'original-document',
     }),
   ).rejects.toThrow('no longer private');
   expect(store.newResource).not.toHaveBeenCalled();

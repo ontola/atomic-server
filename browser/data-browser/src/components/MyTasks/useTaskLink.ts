@@ -79,7 +79,7 @@ export function useTaskLink(resource: Resource) {
       : isA.includes(dataBrowser.classes.message)
         ? (about ?? parent)
         : practice
-          ? parent
+          ? (about ?? parent)
           : status.length
             ? about
             : undefined;

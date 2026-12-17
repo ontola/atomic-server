@@ -81,6 +81,50 @@ async function addTask(page: Page, name: string) {
 test.describe('My tasks', () => {
   test.beforeEach(before);
 
+  test('the comment count on a completed task opens its own thread in place', async ({
+    page,
+  }) => {
+    const title = 'Review the handover';
+    const message = 'The final draft is ready';
+    const main = page.getByRole('main');
+    await openMyTasks(page);
+    await addTask(page, title);
+    await main.getByRole('link', { name: title, exact: true }).click();
+    const toggle = page.getByTestId('navbar-comments-button');
+    await toggle.click();
+    const panel = page.getByTestId('comments-panel');
+    const input = panel.getByLabel('Chat input');
+    await input.fill(message);
+    await input.press('Enter');
+    await expect(panel.getByText(message)).toBeVisible();
+    await waitForSynced(page);
+    await toggle.click();
+    await openMyTasks(page);
+    const row = main.getByTestId('issue-row').filter({ hasText: title });
+    await row.getByRole('checkbox', { name: `Done ${title}` }).click();
+    await expect(row).toHaveCount(0);
+    await main.getByRole('button', { name: /^Done\b/ }).click();
+    const comments = row.getByRole('button', {
+      name: '1 comment',
+      exact: true,
+    });
+    await expect(comments).toHaveText('1');
+    await comments.press('Enter');
+    await expect(comments).toHaveAttribute('aria-expanded', 'true');
+    await expect(panel.getByTestId('comments-panel-subtitle')).toHaveText(
+      title,
+    );
+    await expect(panel.getByText(message)).toBeVisible();
+    await comments.click();
+    await expect(panel).not.toHaveAttribute('data-open', '');
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await comments.click();
+    await expect(panel.getByText(message)).toBeVisible();
+    await expect(page).toHaveURL(/\/app\/my-tasks/);
+    await expect(row.getByRole('checkbox')).toBeChecked();
+  });
+
   test('task activity preserves authorship scope and filters unreadable resources', async ({
     page,
     browser,
@@ -109,32 +153,35 @@ test.describe('My tasks', () => {
     await waitForSynced(page);
     await openMyTasks(page);
     await addTask(page, 'Track edits');
-    const activity = page.getByRole('button', {
+    const main = page.getByRole('main');
+    const row = main
+      .getByTestId('issue-row')
+      .filter({ hasText: 'Track edits' });
+    const task = await row
+      .getByRole('link', { name: 'Track edits', exact: true })
+      .getAttribute('about');
+    if (!task) throw new Error('Task subject missing');
+    const workingTask = () =>
+      page.evaluate(() => window.store.getWorkingTask());
+    const current = main.getByTestId('active-task-timer');
+    const activity = row.getByRole('button', {
       name: 'Task activity for Track edits',
     });
     const dialog = page.getByRole('dialog', {
-      name: /^(Link my edits|Linked edits)$/,
+      name: 'Task activity',
+      exact: true,
     });
+    const close = dialog.getByRole('button', { name: /^close$/i });
     await page.setViewportSize({ width: 390, height: 844 });
-    await activity.click();
-    await expect(
-      dialog.getByText(/Only people with access to both items/),
-    ).toBeVisible();
+    await expect(activity).toHaveCount(0);
+    await expect.poll(workingTask).toBeUndefined();
+    await row.getByRole('button', { name: 'Start task timer' }).click();
+    await expect.poll(workingTask).toBe(task);
+    await expect(activity).toBeVisible();
+    await reloadReconnected(page);
+    await expect(current).toHaveAttribute('data-paused', 'false');
+    await expect.poll(workingTask).toBe(task);
     const body = dialog.getByRole('main');
-    expect(await body.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(
-      true,
-    );
-    await dialog.getByRole('button', { name: 'Cancel' }).click();
-    await expect(dialog).toHaveCount(0);
-    expect(
-      await page.evaluate(() => window.store.getWorkingTask()),
-    ).toBeUndefined();
-    await activity.click();
-    await dialog.getByRole('button', { name: 'Link my edits' }).click();
-    const context = page.getByRole('complementary', {
-      name: 'Task work context',
-    });
-    await expect(context.getByText('Track edits')).toBeVisible();
 
     async function rename(id: string) {
       await page.evaluate(async subject => {
@@ -149,43 +196,47 @@ test.describe('My tasks', () => {
     }
 
     await rename(subjects[0]);
-    const task = await page.evaluate(async subject => {
-      const currentTask = window.store.getWorkingTask();
-      if (!currentTask) throw new Error('Task context missing');
+    // The edit belongs to this task even if its save starts after Pause.
+    await page.evaluate(async subject => {
       const resource = await window.store.getResource(subject);
       await resource.set(
         'https://atomicdata.dev/properties/name',
-        'Updated before switch',
+        'Updated before pause',
       );
-      // Stop before this save begins its outbox round trip.
-      window.store.stopTaskWork();
+    }, subjects[1]);
+    await current.getByRole('button', { name: 'Pause task timer' }).click();
+    await expect.poll(workingTask).toBeUndefined();
+    await page.evaluate(async subject => {
+      const resource = await window.store.getResource(subject);
       await resource.save();
-
-      return currentTask;
     }, subjects[1]);
     await waitForSynced(page);
-    await expect(context).toHaveCount(0);
     await rename(subjects[2]);
 
     await activity.click();
-    const timeline = page.getByRole('region', { name: 'Task activity' });
-    await expect(timeline.getByText('Task activity')).toBeVisible();
-    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    const timeline = dialog.getByRole('region', { name: 'Task activity' });
+    await expect(timeline).toBeVisible();
+    await close.click();
     await reloadReconnected(page);
+    await expect(current).toHaveAttribute('data-paused', 'true');
+    await expect.poll(workingTask).toBeUndefined();
     await activity.click();
     await expect(
       timeline.locator(`[about="${subjects[0]}"]`).first(),
     ).toContainText('Updated target');
     await expect(
       timeline.locator(`[about="${subjects[1]}"]`).first(),
-    ).toContainText('Updated before switch');
+    ).toContainText('Updated before pause');
     await expect(timeline.locator(`[about="${subjects[2]}"]`)).toHaveCount(0);
     expect(await body.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(
       true,
     );
-    await dialog.getByRole('button', { name: 'Link my edits' }).click();
-    await context.getByRole('button', { name: 'Stop linking' }).click();
-    await expect(context).toHaveCount(0);
+    await close.click();
+    await current.getByRole('button', { name: 'Resume task timer' }).click();
+    await expect.poll(workingTask).toBe(task);
+    await current.getByRole('button', { name: 'Pause task timer' }).click();
+    await expect.poll(workingTask).toBeUndefined();
+    await waitForSynced(page);
 
     const otherContext = await browser.newContext();
 

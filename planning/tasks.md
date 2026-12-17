@@ -173,7 +173,7 @@ project-management module.
 
 ## Follow-ups
 
-- [ ] Playwright spec for My tasks and New task.
+- [x] Playwright coverage for My tasks and New task in `my-tasks.spec.ts`.
 - [ ] Due-date reminders (`due` kind).
 - [ ] Assignment notifications for drives no server hosts.
 - [x] Flutter: My tasks (2026-12-15). A Home section (`HomeSection.tasks`,
@@ -193,6 +193,8 @@ Start from an assignment in My tasks or its compact sidebar panel. Both
 surfaces show the same current task and clock. Pause ends that work interval;
 Resume creates a new interval. Starting another task closes the previous
 interval. The sidebar pins the current task above at most three assignments.
+Folding the panel moves the running clock into its heading. In short windows
+the panel pages move into More, leaving the drive tree scrollable.
 
 The first use creates an ordinary **Task time** table from the Time tracker
 template on the acting identity's unshared private drive. Each interval is a
@@ -201,13 +203,17 @@ points at the assignment. Project defaults to the source drive. The report
 totals completed intervals by project or task. Existing billing metadata is
 left alone. Time stays in the personal drive even for a shared assignment.
 
-Linking edits to a task requires a separate action. A viewer needs access to
-the task and the edited item to see a link. The timer never opts into linking.
+Play and Resume link edits to existing items in the same hosted drive.
+The tab that started the interval remembers its ID through a reload. Synced
+timers from other devices show time only. Pause, completion and switching
+stop the previous link before writing to the time log. A viewer needs
+access to both the task and the edited item to see a link in Task activity.
 
 New accounts use the Tasks board in the Welcome drive for practice. Its
 assigned rows are also the rows in My tasks. Automatic progress stops if the
 drive is shared. Existing accounts can opt into a personal practice board.
-The timer and completion lessons open the board. Lessons
+The document lesson opens the original welcome document and completes on a
+local body edit. The timer and completion lessons open the board. Lessons
 about features such as sharing open a hint at the relevant control.
 
 The current timer is the newest row of that table: running while it has no
@@ -215,7 +221,7 @@ end. Every device reads it from the synced table, and Flutter can do the same
 later. Starting a task first ends the open interval, so there is at most one.
 Two devices that start at the same moment can still each close the old
 interval and open one; the rows can be corrected in the table. There are no
-per-tick writes, invoices, team permissions or implicit task-commit grouping.
+per-tick writes, invoices or team permissions for time logs.
 
 ## Table workflow roles
 

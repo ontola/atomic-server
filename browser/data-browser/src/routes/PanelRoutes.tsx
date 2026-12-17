@@ -19,13 +19,16 @@ import { useDriveChats } from '../components/SideBar/AIPanel';
 import { ConversationLink } from '../components/SideBar/MessagesPanel';
 import { useOntologies } from '../components/SideBar/OntologySideBar/OntologiesPanel';
 import { Panel } from '../components/SideBar/usePanelList';
+import { showWebAI } from '../embed/settings';
+import { useSettings } from '../helpers/AppSettings';
 import { useConversations } from '../helpers/conversations/useConversations';
+import { useNavigateWithTransition } from '../hooks/useNavigateWithTransition';
 import { usePrivateDrive } from '../hooks/usePrivateDrive';
 import { usePrivateDriveList } from '../hooks/usePrivateDriveList';
 import { NewMessageDialogBody } from '../views/Conversation/NewMessageDialog';
 import { UiHint } from '../components/UiHint';
 import { useChatMatchesFor } from './Search/useChatMatches';
-import { pathNames } from './paths';
+import { pathNames, paths } from './paths';
 import { appRoute } from './RootRoutes';
 
 function ResourcePanel({
@@ -103,10 +106,19 @@ function PrivateList({
 }
 
 function AIChatsPage() {
+  const { agent } = useSettings();
+  const navigate = useNavigateWithTransition();
   const { privateDrive, loading } = usePrivateDrive();
   const chats = useDriveChats(privateDrive);
   const { openChat } = useAISidebar();
   const { enableAI } = useAISettings();
+
+  function newChat() {
+    // Hosted guests can sign in or configure a provider here. Keep an
+    // explicit choice to disable AI until the user changes it in Settings.
+    if (!enableAI) return navigate(paths.aiSettings);
+    openChat(undefined, { withoutContext: true });
+  }
 
   return (
     <ResourcePanel
@@ -114,13 +126,8 @@ function AIChatsPage() {
       subjects={loading ? undefined : chats}
       empty='No AI chats yet.'
       create={
-        enableAI && (
-          <PanelCreate
-            onClick={() => openChat(undefined, { withoutContext: true })}
-          >
-            New Chat
-          </PanelCreate>
-        )
+        agent &&
+        showWebAI() && <PanelCreate onClick={newChat}>New Chat</PanelCreate>
       }
     />
   );

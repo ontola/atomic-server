@@ -4,13 +4,11 @@ import { TEMPLATE_CATALOG } from '../chunks/Templates/catalog';
 import { planTemplate } from '../chunks/Templates/model';
 import { welcomeTemplate } from '../chunks/Templates/welcome';
 import { onboardingKeys } from '../hooks/useOnboardingProgress';
+import type { WelcomeTable } from './tasks/onboardingBoard';
 
 /** One-shot invitation for this new identity. A remembered Welcome drive
  * alone must never start writing assignments into an existing account. */
-export const newWelcomeDrive = new WeakMap<
-  Store,
-  { drive: string; table: string }
->();
+export const newWelcomeDrive = new WeakMap<Store, WelcomeTable>();
 
 /**
  * Build the "Welcome to Atomic" drive for the agent that just started, as a
@@ -68,6 +66,7 @@ export async function startWelcomeDrive(
   newWelcomeDrive.set(store, {
     drive: drive.subject,
     table: subjects['project-tasks/table'],
+    document: subjects.welcome,
   });
 
   return { drive: drive.subject, landing: subjects.welcome };

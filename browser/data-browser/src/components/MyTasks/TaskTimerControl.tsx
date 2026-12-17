@@ -4,6 +4,7 @@ import {
   useEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type PropsWithChildren,
 } from 'react';
 import {
@@ -22,15 +23,17 @@ import {
   workSchema,
   type Resource,
 } from '@tomic/react';
-import { LuPause, LuPlay } from 'react-icons/lu';
+import { LuLink, LuPause, LuPlay } from 'react-icons/lu';
 import { styled } from 'styled-components';
 import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
 import { isResourceDone } from '@tomic/lib';
 import {
   findTimeLog,
   formatElapsed,
+  linkTimerEdits,
   pauseTaskTimer,
   startTaskTimer,
+  supportsTaskActivity,
 } from '../../helpers/tasks/taskTimer';
 import { startMappedTask } from '../../helpers/tasks/workflow';
 import { Button } from '@tomic/ui/components/Button';
@@ -42,9 +45,12 @@ import {
 
 const { start: startProp, end: endProp } = workSchema.properties;
 
+const ACTIVE_INTERVAL = 'atomic.taskTimer.localInterval';
+
 const TaskTimerContext = createContext<{
   timer?: ReturnType<typeof useIntervalState>;
-  show: (subject: string) => void;
+  linking?: string;
+  show: (row: Resource) => void;
 }>({ show: () => undefined });
 
 /**
@@ -60,6 +66,15 @@ export function TaskTimerProvider({ children }: PropsWithChildren) {
   const table = useRef<string>(undefined);
   const revision = useRef(0);
   const latest = found && found.me === me ? found.latest : undefined;
+  // The clock syncs across devices. Only the tab where Play was pressed
+  // may label edits, including after a reload of that tab.
+  const [localInterval, setLocalInterval] = useState(() =>
+    sessionStorage.getItem(ACTIVE_INTERVAL),
+  );
+  const linking = useSyncExternalStore(
+    store.subscribeWorkingTask,
+    store.getWorkingTask,
+  );
 
   useEffect(() => {
     if (!me) return;
@@ -113,6 +128,24 @@ export function TaskTimerProvider({ children }: PropsWithChildren) {
   const runningRow = timer && !timer.paused ? timer.row : undefined;
   const done = timer?.done;
 
+  useEffect(() => {
+    if (!me || done || !runningRow || runningRow.subject !== localInterval)
+      return;
+
+    const controller = new AbortController();
+    void linkTimerEdits(store, me, runningRow, controller.signal).catch(
+      error => {
+        // Timing remains useful when activity cannot be initialized.
+        if (!controller.signal.aborted) store.notifyError(error as Error);
+      },
+    );
+
+    return () => {
+      controller.abort();
+      store.stopTaskWork();
+    };
+  }, [store, me, done, runningRow, localInterval]);
+
   // One observer for all completion paths, including a Kanban drop while the
   // sidebar is collapsed. Only close this agent's own open interval.
   useEffect(() => {
@@ -127,9 +160,15 @@ export function TaskTimerProvider({ children }: PropsWithChildren) {
     <TaskTimerContext
       value={{
         timer,
-        show: subject => {
+        linking,
+        show: row => {
           revision.current++;
-          if (me) setFound({ me, latest: subject });
+
+          if (me && me === store.getAgent()?.subject) {
+            setFound({ me, latest: row.subject });
+            setLocalInterval(row.subject);
+            sessionStorage.setItem(ACTIVE_INTERVAL, row.subject);
+          }
         },
       }}
     >
@@ -187,7 +226,8 @@ export function TaskTimerButton({
   const timer = latest?.task === resource.subject ? latest : undefined;
   const running = timer && !timer.paused;
   const paused = timer?.paused;
-  const { show } = use(TaskTimerContext);
+  const { show, linking } = use(TaskTimerContext);
+  const linked = running && linking === resource.subject;
   const [pending, setPending] = useState(false);
   const label = running
     ? 'Pause task timer'
@@ -216,8 +256,12 @@ export function TaskTimerButton({
           );
         }
       } else {
-        show((await startTaskTimer(store, me, resource, title)).subject);
-        if (!paused) await startMappedTask(store, resource);
+        const row = await startTaskTimer(store, me, resource, title);
+        if (!paused)
+          await startMappedTask(store, resource).catch(error =>
+            store.notifyError(error as Error),
+          );
+        show(row);
       }
     } catch (error) {
       store.notifyError(error as Error);
@@ -226,9 +270,17 @@ export function TaskTimerButton({
     setPending(false);
   }
 
+  const hint = running
+    ? linked
+      ? 'Pause timer and stop linking edits in this drive'
+      : 'Pause timer · Time only'
+    : supportsTaskActivity(store, resource)
+      ? 'Track time and link edits in this drive to this task'
+      : label;
   const props = {
-    title: label,
+    title: hint,
     'aria-label': label,
+    'aria-description': hint,
     disabled: pending || (!running && (resource.loading || !!resource.error)),
     onClick: () => void change(),
   };
@@ -236,6 +288,7 @@ export function TaskTimerButton({
   if ((running || paused) && timer) {
     return (
       <ClockButton ghost {...props} data-task-timer-active={running}>
+        {linked && <LuLink aria-hidden />}
         <Elapsed start={timer.startedAt} end={timer.endedAt} />
         {running ? <LuPause aria-hidden /> : <LuPlay aria-hidden />}
       </ClockButton>
@@ -248,6 +301,28 @@ export function TaskTimerButton({
     </IconButton>
   );
 }
+
+/** The folded panel shows only a running clock. Paused intervals remain
+ * available to resume beside the task in the expanded panel. */
+export function RunningTaskTime() {
+  const timer = useTaskTimer();
+  if (!timer || timer.paused || timer.done) return null;
+
+  return (
+    <RunningTime>
+      <Elapsed start={timer.startedAt} />
+    </RunningTime>
+  );
+}
+
+const RunningTime = styled.span`
+  flex-shrink: 0;
+  color: ${p => p.theme.colors.main};
+  font-variant-numeric: tabular-nums;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  white-space: nowrap;
+`;
 
 // Only tick the visible clock, never the task list or the synced row.
 function Elapsed({ start, end }: { start: number; end?: number }) {

@@ -427,6 +427,76 @@ test.describe('kanban', () => {
     await expect(page.getByTestId('kanban-board')).toBeVisible();
   });
 
+  test('card dialogs share comments with the full page of each row', async ({
+    page,
+  }) => {
+    await createIssueTracker(page, 'Bugs');
+    const todo = column(page, 'todo');
+    const first = 'Align the sign-in button';
+    const second = 'Fix the search shortcut';
+    await addCard(page, todo, first);
+    await addCard(page, todo, second);
+
+    const dialog = page.getByRole('dialog');
+    const thread = dialog.getByTestId('row-comments');
+    const input = thread.getByLabel('Chat input');
+
+    const open = async (title: string) => {
+      const card = cardIn(todo, title);
+      await card.hover();
+      await card.getByRole('button', { name: 'Open', exact: true }).click();
+      await expect(dialog).toContainText(title);
+      await expect(input).toBeVisible();
+      await expect(input).not.toBeFocused();
+    };
+
+    const close = async () => {
+      await dialog.getByRole('button', { name: /^close$/i }).click();
+      await expect(dialog).toBeHidden();
+    };
+
+    const message = 'Can we check the mobile layout too?';
+    await open(first);
+    await input.fill(message);
+    await input.press('Enter');
+    await expect(input).toHaveValue('');
+    await expect(thread.getByText(message)).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await input.evaluate(el => el.scrollIntoView({ block: 'end' }));
+    await expect(input).toBeInViewport({ ratio: 1 });
+    expect(await thread.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(
+      true,
+    );
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await close();
+
+    await open(second);
+    const reply = 'The shortcut works on my keyboard.';
+    await input.fill(reply);
+    await input.press('Enter');
+    await expect(thread.getByText(reply)).toBeVisible();
+    await expect(thread.getByText(message)).toHaveCount(0);
+    await close();
+    await open(first);
+    await expect(thread.getByText(message)).toBeVisible();
+    await expect(thread.getByText(reply)).toHaveCount(0);
+
+    // The full page already has a comments panel. Both surfaces must use
+    // the same thread, attached to the row rather than to the table.
+    const subject = await cardIn(todo, first).getAttribute(
+      'data-kanban-card-subject',
+    );
+    expect(subject).toBeTruthy();
+    await dialog.getByRole('button', { name: 'Open as page' }).click();
+    await expect(page).toHaveURL(
+      url => url.searchParams.get('subject') === subject,
+    );
+    await page.getByTestId('navbar-comments-button').click();
+    await expect(
+      page.getByTestId('comments-panel').getByText(message),
+    ).toBeVisible();
+  });
+
   test('clicking a card title edits it inline', async ({ page }) => {
     await createIssueTracker(page, 'Bugs');
 

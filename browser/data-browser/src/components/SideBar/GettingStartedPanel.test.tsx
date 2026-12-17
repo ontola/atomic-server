@@ -31,6 +31,7 @@ vi.mock('@hooks/useLocalStorage', () => ({
 }));
 vi.mock('@hooks/useOnboardingProgress', () => ({
   onboardingKeys: { welcomeDrive: () => 'welcome' },
+  useEditedWelcomeDocument: () => false,
 }));
 vi.mock('@hooks/useUserSetting', () => ({
   userSettingProps: {},
@@ -63,9 +64,10 @@ it('never renders a second panel, link or progress list in the sidebar', () => {
 
 it('leads with personal setup and creation, leaving the task controls for last', () => {
   const steps = practiceTasks(true, true);
-  expect(steps.slice(0, 3).map(step => step.id)).toEqual([
+  expect(steps.slice(0, 4).map(step => step.id)).toEqual([
     'profile',
     'name',
+    'edit',
     'create',
   ]);
   expect(steps.slice(-2).map(step => step.id)).toEqual(['timer', 'finish']);

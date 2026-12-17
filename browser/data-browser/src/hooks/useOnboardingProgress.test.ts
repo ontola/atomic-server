@@ -44,11 +44,20 @@ describe('deriveOnboardingSteps', () => {
     expect(steps.map(s => s.id)).toEqual([
       'profile',
       'name',
+      'edit',
       'create',
       'invite',
       'save',
     ]);
     expect(steps.some(s => s.done)).toBe(false);
+  });
+
+  it('counts editing independently of creating a new resource', () => {
+    expect(done({ ...base, editedDocument: true })).toMatchObject({
+      edit: true,
+      create: false,
+    });
+    expect(done({ ...base, childCount: 5 }).edit).toBe(false);
   });
 
   it('recognises a saved profile name independently of the drive title', () => {
