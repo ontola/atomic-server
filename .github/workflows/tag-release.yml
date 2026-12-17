@@ -11,6 +11,10 @@
 #    It reacts with a rocket when it starts and comments the result.
 #
 # Nobody else can start a tag: comments by anyone else skip the `tag` job.
+# Comments posted through a GitHub App (for example agents that comment with
+# the owner's account through the Claude app) also skip it: the comment must
+# carry no `performed_via_github_app`. The website and the GitHub mobile app
+# set none, so only the owner typing `/release` in person tags a release.
 # Change OWNER_ID below (both places) to hand this to someone else.
 #
 # issue_comment workflows always run the workflow file from the default
@@ -67,6 +71,7 @@ jobs:
       github.event_name == 'issue_comment' &&
       github.event.issue.pull_request &&
       github.event.comment.user.id == 2183313 &&
+      !github.event.comment.performed_via_github_app &&
       contains(github.event.comment.body, '/release')
     runs-on: ubuntu-latest
     timeout-minutes: 180
@@ -90,11 +95,16 @@ jobs:
         id: comment
         env:
           COMMENT_USER_ID: ${{ github.event.comment.user.id }}
+          COMMENT_APP: ${{ github.event.comment.performed_via_github_app.slug }}
           COMMENT_BODY: ${{ github.event.comment.body }}
         run: |
           set -euo pipefail
           if [ "$COMMENT_USER_ID" != "$OWNER_ID" ]; then
             echo "::error::Only the owner (user id $OWNER_ID) can tag a release"
+            exit 1
+          fi
+          if [ -n "$COMMENT_APP" ]; then
+            echo "::error::Comment was posted through the GitHub App '$COMMENT_APP', not by the owner in person"
             exit 1
           fi
           shopt -s extglob
