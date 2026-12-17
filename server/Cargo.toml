@@ -87,10 +87,10 @@ tracing-log = "0.2"
 ureq = "3.3.0"
 urlencoding = "2"
 ring = "0.17.14"
-wasmtime = { version = "48.0.10", optional = true, features = [
+wasmtime = { version = "48.0.11", optional = true, features = [
   "component-model",
 ] }
-wasmtime-wasi = { version = "48.0.10", optional = true, features = ["p2"] }
+wasmtime-wasi = { version = "48.0.11", optional = true, features = ["p2"] }
 ulid = "1.2.1"
 url = "2.5.8"
 indexmap = { version = "2.14.0", features = ["std"] }
