@@ -87,6 +87,7 @@ function InstalledAppFrame(props: Parameters<typeof AppFrameSession>[0]) {
         props.drive,
         props.table,
         props.view,
+        props.resource,
         identityRevision,
         actor?.subject,
       ])}
@@ -117,6 +118,7 @@ function AppFrameSession({
   drive,
   table,
   view,
+  resource: pageOf,
   onOutcome,
   silent,
   withoutData,
@@ -137,6 +139,12 @@ function AppFrameSession({
    * show different things.
    */
   view?: string;
+  /**
+   * The resource this app is the page of, when its package's view is the
+   * default view of that resource's class. `getData()` then answers
+   * `{ resource }`.
+   */
+  resource?: string;
   /**
    * Told once, when the app either finishes rendering or fails.
    *
@@ -415,7 +423,17 @@ function AppFrameSession({
         return;
       }
 
-      void answer(store, app, drive, table, data, session.post, changes, view);
+      void answer(
+        store,
+        app,
+        drive,
+        table,
+        data,
+        session.post,
+        changes,
+        view,
+        pageOf,
+      );
     };
 
     // The `srcdoc` shell is this build's own, and always asks for a port.
@@ -438,6 +456,8 @@ function AppFrameSession({
     app,
     drive,
     table,
+    view,
+    pageOf,
     src,
     srcDoc,
     handleUI,
@@ -584,9 +604,9 @@ function AppFrameSession({
         // touch this page.
         sandbox='allow-scripts allow-modals'
         // So an app can go full screen (`element.requestFullscreen()`); a
-        // frame is not allowed to without it.
+        // frame is not allowed to without it. `allow` alone: Chrome warns
+        // that it overrides a legacy `allowfullscreen` next to it.
         allow='fullscreen'
-        allowFullScreen
         title='App'
       />
     </Wrapper>
@@ -619,6 +639,7 @@ async function answer(
   post: (reply: HostReply) => void,
   changes: ViewChanges,
   view?: string,
+  resource?: string,
 ): Promise<void> {
   try {
     post({
@@ -632,6 +653,7 @@ async function answer(
         proxyHost(store, app, drive),
         changes,
         view,
+        resource,
       ),
     });
   } catch (e) {

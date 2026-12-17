@@ -100,6 +100,10 @@ const AppPage = lazy(() =>
   import('../chunks/AppPage').then(m => ({ default: m.AppPage })),
 );
 
+const AppResourcePage = lazy(() =>
+  import('../chunks/AppPage').then(m => ({ default: m.AppResourcePage })),
+);
+
 const FormBuilderPage = lazy(() =>
   import('../chunks/FormBuilder').then(m => ({ default: m.FormBuilderPage })),
 );
@@ -120,7 +124,7 @@ type Props = {
  */
 const ResourcePage: React.FC<Props> = ({ subject, websiteVersion }) => {
   const resource = useResource(subject);
-  const { getPluginForClass, loading } = useCustomViews();
+  const { getPluginForClass, getUIPluginData, loading } = useCustomViews();
   const [isAList] = useArray(resource, core.properties.isA);
   const isA = isAList[0];
   const isPlugin = useIsPlugin(resource);
@@ -279,6 +283,23 @@ const ResourcePage: React.FC<Props> = ({ subject, websiteVersion }) => {
     }
 
     const plugin = getPluginForClass(isA);
+    const packagedView = plugin ? getUIPluginData(plugin)?.app : undefined;
+
+    if (packagedView && drive) {
+      return (
+        <Main subject={subject}>
+          <ErrorBoundary>
+            <Suspense fallback={<Spinner centered />}>
+              <AppResourcePage
+                app={packagedView}
+                drive={drive}
+                resource={subject}
+              />
+            </Suspense>
+          </ErrorBoundary>
+        </Main>
+      );
+    }
 
     if (plugin) {
       return (

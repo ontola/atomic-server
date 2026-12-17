@@ -22,6 +22,13 @@ Ask the [AI chat](ai-chat.md) to build one, or write the file yourself.
 An app can also add a view to a table, next to Kanban and Calendar.
 It is then one more way to look at rows you already have.
 
+## Services from the integration proxy
+
+In *Apps*, turn on *Show experimental apps* to see the services your integration proxy can connect to.
+Each one shows its name and description as the proxy states them, and links to the OpenAPI document that describes its API.
+*Search apps* matches a service's name, identifier and description.
+You can pick another integration proxy in *App settings*.
+
 ## What is special about it
 
 - **Apps only get what you approve.** They are installed with grants, and can be paused or removed at any time.
