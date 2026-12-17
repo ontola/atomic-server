@@ -30,6 +30,29 @@ export function AppPage({
 }
 
 /**
+ * A resource shown by the packaged view that is its class's default view.
+ *
+ * The same frame as an app's own page, told which resource it is showing
+ * (`getData()` answers `{ resource }`), so a plugin can give a class a page
+ * of its own without a server module.
+ */
+export function AppResourcePage({
+  app,
+  drive,
+  resource,
+}: {
+  app: string;
+  drive: string;
+  resource: string;
+}): React.JSX.Element {
+  return (
+    <PageWrapper>
+      <AppFrame app={app} drive={drive} resource={resource} />
+    </PageWrapper>
+  );
+}
+
+/**
  * An app gets the whole page.
  *
  * Not ContainerFull: its bottom padding exists so a scrolling column of
