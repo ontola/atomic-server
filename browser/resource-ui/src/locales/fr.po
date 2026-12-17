@@ -3916,12 +3916,13 @@ msgstr "Ouvrir l’espace de travail"
 
 #: ../data-browser/src/chunks/AI/ReportAIChatDialog.tsx
 #: ../data-browser/src/chunks/PluginRuns/RunPluginDialog.tsx
-#: ../table-page/src/TablePage/Issues/IssueRow.tsx
 #: ../data-browser/src/components/SideBar/FeedbackButton.tsx
-#: src/components/UiHint.tsx
-#: src/components/UiHint.tsx
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
+#: ../data-browser/src/components/WindowControls.tsx
 #: ../data-browser/src/components/pairing/PairingFlowProvider.tsx
+#: ../table-page/src/TablePage/Issues/IssueRow.tsx
+#: src/components/UiHint.tsx
+#: src/components/UiHint.tsx
 msgid "Close"
 msgstr "Fermer"
 
@@ -5791,6 +5792,7 @@ msgstr "Impossible de préparer le fichier. Sélectionnez-le à nouveau pour ré
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 #: ../data-browser/src/components/Vault/VaultRestoreDialog.tsx
+#: ../data-browser/src/components/WindowControls.tsx
 #: ../table/src/QuickAddBar.tsx
 msgid "Restore"
 msgstr "Restaurer"
@@ -14989,9 +14991,11 @@ msgstr "Accès accordé."
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 msgid "People added by Atomic ID won't receive an email."
 msgstr "Les personnes ajoutées par identifiant Atomic ne recevront pas d’e-mail."
+
 #: ../data-browser/src/components/SideBar/SideBarMoreRow.tsx
 msgid "<0/> Show more"
 msgstr "<0/> Afficher plus"
+
 #: ../table-page/src/TablePage/RowCommentButton.tsx
 msgid "Comment on this row"
 msgstr "Commenter cette ligne"
@@ -15005,3 +15009,11 @@ msgstr "Commentaires sur cette ligne ({0}), non lus"
 #: ../table-page/src/TablePage/RowCommentButton.tsx
 msgid "Row comments ({0})"
 msgstr "Commentaires sur cette ligne ({0})"
+
+#: ../data-browser/src/components/WindowControls.tsx
+msgid "Minimize"
+msgstr "Réduire"
+
+#: ../data-browser/src/components/WindowControls.tsx
+msgid "Maximize"
+msgstr "Agrandir"

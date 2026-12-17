@@ -12,6 +12,13 @@ the script directive. Check the visible packaged window after changing this.
 The native WebView can also hold entry animations at their initial opacity
 while backgrounded, so onboarding and its app wrapper skip those fades in Tauri.
 
+The main window is defined twice: in `tauri.conf.json` and, for Windows, in
+`tauri.windows.conf.json`, which turns off the native title bar. Tauri merges
+platform configs as a JSON Merge Patch, which replaces the `windows` array
+instead of merging it, so a change to the main window (title, size, resizing)
+has to go in both files. Tauri rejects unknown keys in its config, so this note
+cannot live next to the array.
+
 Desktop release for Atomic-Server.
 [Tauri] takes care of native installers, app icons, system tray icons, menu items, self-update ([issue](https://github.com/ontola/atomic-server/issues/158)) and more.
 

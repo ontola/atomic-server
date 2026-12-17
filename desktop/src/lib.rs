@@ -2,6 +2,7 @@ mod launcher;
 mod mcp_import;
 mod mcp_stdio;
 mod mcp_store;
+#[cfg(not(windows))]
 mod menu;
 mod system_tray;
 mod updates;
@@ -734,11 +735,16 @@ pub fn run() {
       #[cfg(feature = "updater")]
       updates::watch(app.handle().clone());
 
-      let menu = crate::menu::build(app.handle())?;
-      app.handle().set_menu(menu)?;
-      app
-        .handle()
-        .on_menu_event(|app, event| crate::menu::on_event(app, event.id().as_ref()));
+      // On Windows the page draws the title bar and a menu bar would sit on top
+      // of it. The page and WebView2 handle the shortcuts there.
+      #[cfg(not(windows))]
+      {
+        let menu = crate::menu::build(app.handle())?;
+        app.handle().set_menu(menu)?;
+        app
+          .handle()
+          .on_menu_event(|app, event| crate::menu::on_event(app, event.id().as_ref()));
+      }
       system_tray::setup(app, &config)?;
       launcher::setup(app.handle());
 
