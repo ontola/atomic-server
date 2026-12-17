@@ -446,6 +446,15 @@ status tags and booleans, picking close/reopen targets, and title/`#number`
 filtering; `browser/e2e/tests/issues-view.spec.ts` covers the Issues view for
 tracker tables.
 
+`browser/e2e/tests/task-list-view.spec.ts` checks saved Task list tabs,
+date-group creation and reload, board membership, opening discussions,
+completion, searching completed rows and keeping the active tab visible on a
+phone. `TaskGroupCreate.test.tsx` covers local dates, clear, retry and cancel.
+`TableViewTabs.test.tsx`, `viewCatalog.test.ts` and `taskList.test.ts` cover
+eligible tables, adding and changing views, and saved filter defaults.
+`newTask.test.ts` checks the first save with an explicit, inherited or cleared
+due date.
+
 Table cell readability (#1808): `helpers/dates/dateInput.test.ts` covers
 reading typed dates (unpadded, year-first, locale order in en-GB/en-US/de/nl,
 eight bare digits) and rejecting impossible or two-digit-year dates.

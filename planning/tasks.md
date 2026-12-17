@@ -22,6 +22,13 @@ project-management module.
   the switcher. Enter adds a task to the active drive in either view.
   Open tasks use an empty circle and completed tasks a green check, as
   in Issues. The accent color marks the selected filter.
+- **Task list** is an optional saved view for tables with the shared Status
+  and Assignees properties. It uses the same checklist as My tasks, with
+  the table's filtered rows and search. New tasks go into that table and
+  are assigned to their creator. Each open group has a plus with an
+  editable local date. Overdue suggests yesterday, Today uses today,
+  This week suggests tomorrow, Later uses next Monday and No date
+  leaves the date blank. New task also lets you choose a date from scratch.
 - **Reassign** transfers your place on a writable task in one edit. Use
   the task's drive for the picker, preserve other assignees and leave
   status and due date alone. The regular Assign action adds a person.

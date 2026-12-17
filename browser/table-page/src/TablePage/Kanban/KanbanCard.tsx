@@ -4,8 +4,6 @@ import {
   Property,
   core,
   taskSchema,
-  useArray,
-  useCurrentAgent,
   useResource,
   useStore,
   useString,
@@ -26,8 +24,7 @@ import {
 import { LuArrowUpRight } from 'react-icons/lu';
 import { Card as BaseCard } from '@tomic/ui/components/Card';
 import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
-import { AtomicLink } from '@tomic/resource-ui/components/AtomicLink';
-import { AgentAvatar } from '@tomic/resource-ui/components/Presence/AgentAvatar';
+import { TaskAssignees } from '../TaskAssignees.js';
 import ValueComp from '@tomic/resource-ui/components/ValueComp';
 import { useResourceContextMenu } from '@tomic/resource-ui/components/ResourceContextMenu/ResourceContextMenuContext';
 import { RemoteCellPresence, TablePresenceContext } from '../TablePresence.js';
@@ -355,7 +352,17 @@ function CardField({
   const label = columnLabel(name, field.shortname ?? field.subject);
 
   if (field.subject === taskSchema.properties.assignees) {
-    return <CardAssignees resource={resource} label={label} />;
+    return (
+      <TaskAssignees
+        resource={resource}
+        label={label}
+        assigneeProps={{
+          ...stopDragProps,
+          onClick: e => e.stopPropagation(),
+          onContextMenu: e => e.stopPropagation(),
+        }}
+      />
+    );
   }
 
   const value = resource.get(field.subject);
@@ -373,83 +380,6 @@ function CardField({
     </FieldRow>
   );
 }
-
-function CardAssignees({
-  resource,
-  label,
-}: {
-  resource: ReturnType<typeof useResource>;
-  label: string;
-}): JSX.Element | null {
-  const [agents] = useArray(resource, taskSchema.properties.assignees);
-
-  if (!agents.length) return null;
-
-  return (
-    <Assignees role='group' aria-label={label} title={label}>
-      {agents.map(subject => (
-        <CardAssignee key={subject} subject={subject} label={label} />
-      ))}
-    </Assignees>
-  );
-}
-
-function CardAssignee({ subject, label }: { subject: string; label: string }) {
-  const agent = useResource(subject);
-  const [me] = useCurrentAgent();
-  // useTitle falls back to the subject, which can be a long agent ID.
-  const [profileName] = useString(agent, core.properties.name);
-  const [shortname] = useString(agent, core.properties.shortname);
-  const name =
-    profileName?.trim() ||
-    shortname?.trim() ||
-    (me?.subject === subject
-      ? /* @wc-include */ 'You'
-      : /* @wc-include */ 'Someone');
-
-  return (
-    <Assignee
-      {...stopDragProps}
-      onClick={e => e.stopPropagation()}
-      onContextMenu={e => e.stopPropagation()}
-    >
-      <AtomicLink
-        subject={subject}
-        title={`${label} · ${name}`}
-        aria-label={name}
-        draggable={false}
-      >
-        <AgentAvatar agentSubject={subject} displayName={name} size='1.45rem' />
-        <span>{name}</span>
-      </AtomicLink>
-    </Assignee>
-  );
-}
-
-const Assignees = styled.div`
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem 0.65rem;
-  font-size: 0.85em;
-`;
-
-const Assignee = styled.div`
-  min-width: 0;
-  max-width: 100%;
-
-  & > a {
-    display: flex;
-    align-items: center;
-    gap: 0.3rem;
-    color: ${p => resourceTheme(p.theme).colors.textLight};
-  }
-
-  & > a > span {
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
-`;
 
 const Card = styled(BaseCard)<{ $dragging: boolean; $remoteDragging: boolean }>`
   /* Anchor for the presence ring + name tag. */

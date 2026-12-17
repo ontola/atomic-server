@@ -102,6 +102,8 @@ export async function createAssignedTask(
     drive: string;
     agent: string;
     name: string;
+    /** Local date (YYYY-MM-DD). Omit to keep the table default, null to clear it. */
+    dueDate?: string | null;
     addToOntology: (resource: Resource) => Promise<void>;
   },
 ): Promise<string> {
@@ -138,14 +140,18 @@ export async function createAssignedTask(
     }
   }
 
+  const propVals = await withTableRowDefaults(store, picked.table, {
+    [core.properties.name]: opts.name,
+    [taskSchema.properties.assignees]: [opts.agent],
+    [commits.properties.createdAt]: Date.now(),
+    [taskSchema.properties.dueDate]: opts.dueDate ?? undefined,
+  });
+  if (opts.dueDate === null) delete propVals[taskSchema.properties.dueDate];
+
   const row = await store.newResource({
     parent: picked.table,
     isA: picked.rowClass,
-    propVals: await withTableRowDefaults(store, picked.table, {
-      [core.properties.name]: opts.name,
-      [taskSchema.properties.assignees]: [opts.agent],
-      [commits.properties.createdAt]: Date.now(),
-    }),
+    propVals,
   });
   await row.save();
 

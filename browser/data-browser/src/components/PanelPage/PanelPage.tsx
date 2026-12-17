@@ -138,7 +138,7 @@ export function PanelEmpty({
   children,
   noMatches,
 }: {
-  search?: PanelSearch;
+  search?: Pick<PanelSearch, 'term' | 'clear'>;
   title: string;
   children?: ReactNode;
   noMatches?: string;

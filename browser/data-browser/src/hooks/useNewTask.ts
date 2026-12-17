@@ -17,13 +17,14 @@ export function useNewTask() {
   // there is none), assigned to me, then opened to name it.
   if (!me || !drive) return;
 
-  return async (title?: string) => {
+  return async (title?: string, dueDate?: string | null) => {
     try {
       const ontology = await driveOntology(store, drive);
       const row = await createAssignedTask(store, {
         drive,
         agent: me,
         name: title ?? 'New task',
+        dueDate,
         addToOntology: resource =>
           addToOntology(store, drive, ontology, resource),
       });

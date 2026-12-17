@@ -123,6 +123,7 @@ msgstr "Agents IA"
 #: ../data-browser/src/components/ConnectAppForm.tsx
 #: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
 #: ../data-browser/src/components/MoveResourceDialog.tsx
+#: ../data-browser/src/components/MyTasks/TaskGroupCreate.tsx
 #: ../data-browser/src/components/ParentPicker/ParentPickerDialog.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
@@ -324,7 +325,7 @@ msgstr "Agents"
 
 #: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
 #: ../data-browser/src/chunks/Templates/TemplateChat.tsx
-#: ../table-page/src/TablePage/Kanban/KanbanCard.tsx
+#: ../table-page/src/TablePage/TaskAssignees.tsx
 msgid "You"
 msgstr "Vous"
 
@@ -1442,6 +1443,8 @@ msgstr "Cet appareil"
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/TaskGroupCreate.tsx
+#: ../data-browser/src/components/MyTasks/TaskGroupCreate.tsx
 #: ../data-browser/src/components/Settings/IntegrationSettings.tsx
 #: ../table-page/src/TablePage/PropertyForm/ExternalPropertyDialog.tsx
 #: src/components/EditLanguagesDialog.tsx
@@ -8112,6 +8115,7 @@ msgid "Numbered list"
 msgstr "Liste numérotée"
 
 #: ../data-browser/src/chunks/RTE/FormattingToolbar.tsx
+#: ../table-page/src/TablePage/tableViewKinds.ts
 msgid "Task list"
 msgstr "Liste de tâches"
 
@@ -8674,7 +8678,7 @@ msgstr "{0} dans {1}"
 #: ../data-browser/src/components/Notifications/MessageNotifier.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
-#: ../table-page/src/TablePage/Kanban/KanbanCard.tsx
+#: ../table-page/src/TablePage/TaskAssignees.tsx
 msgid "Someone"
 msgstr "Quelqu’un"
 
@@ -14067,10 +14071,16 @@ msgstr "Le Coffre cloud n'a pas répondu à temps."
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/TableTaskList.tsx
+#: ../data-browser/src/components/MyTasks/TableTaskList.tsx
+#: ../data-browser/src/components/MyTasks/TaskGroupCreate.tsx
+#: ../data-browser/src/components/MyTasks/TaskGroupCreate.tsx
 #: ../data-browser/src/hooks/useNewTask.ts
 msgid "New task"
 msgstr "Nouvelle tâche"
 
+#: ../data-browser/src/components/MyTasks/TaskGroupCreate.tsx
 #: ../data-browser/src/hooks/useNewTask.ts
 msgid "Could not add the task"
 msgstr "Impossible d'ajouter la tâche"
@@ -15383,3 +15393,28 @@ msgstr "Voir les modifications liées"
 #: ../data-browser/src/components/MyTasks/TaskWork.tsx
 msgid "Only people with access to both items can see the link."
 msgstr "Seules les personnes ayant accès aux deux éléments peuvent voir le lien."
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Couldn’t load some rows."
+msgstr "Impossible de charger certaines lignes."
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "No tasks"
+msgstr "Aucune tâche"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "No open tasks"
+msgstr "Aucune tâche en cours"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Assignees"
+msgstr "Personnes assignées"
+
+#. 0: formatDueDate(preset)
+#: ../data-browser/src/components/MyTasks/TaskGroupCreate.tsx
+msgid "Add task due {0}"
+msgstr "Ajouter une tâche pour le {0}"
+
+#: ../data-browser/src/components/MyTasks/TaskGroupCreate.tsx
+msgid "Add task without a due date"
+msgstr "Ajouter une tâche sans échéance"

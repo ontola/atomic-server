@@ -28,6 +28,7 @@ const LazyAppFrame = lazy(() =>
   import('./chunks/AppPage/AppFrame').then(m => ({ default: m.AppFrame })),
 );
 const ResourceCard = lazy(() => import('./views/Card/ResourceCard'));
+const TaskListView = lazy(() => import('./components/MyTasks/TableTaskList'));
 const TableRTE = lazy(() =>
   import('./chunks/RTE/TableRTE').then(m => ({ default: m.TableRTE })),
 );
@@ -138,6 +139,7 @@ export function AtomicResourceUIHost({ children }: PropsWithChildren) {
       ResourceCard: EmbeddedResource,
       errorFallback: ErrorFallback,
       TaskTimerControl: KanbanTaskTimerControl,
+      TaskListView,
       RowComments,
       openTaskGuide: row =>
         openTaskGuide(row, store, settings, navigateWithTransition),

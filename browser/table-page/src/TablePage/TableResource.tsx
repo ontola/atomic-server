@@ -68,6 +68,7 @@ import { CellSelectionMenu } from './CellSelectionMenu.js';
 import { useResourceContextMenu } from '@tomic/resource-ui/components/ResourceContextMenu/ResourceContextMenuContext';
 import { TableViewTabs } from './TableViewTabs.js';
 import { VIEW_KIND_LABELS } from './tableViewKinds.js';
+import { hasTaskColumns, taskListPresets } from './taskList.js';
 import { ExpandedRowDialog } from './ExpandedRowDialog.js';
 import { RowCommentButton } from './RowCommentButton.js';
 import { KanbanView } from './Kanban/KanbanView.js';
@@ -167,6 +168,7 @@ export const TableResource: React.FC<TableResourceProps> = ({
 }) => {
   const {
     AppFrame,
+    TaskListView,
     reportError,
     navigateWithTransition,
     links,
@@ -367,6 +369,10 @@ export const TableResource: React.FC<TableResourceProps> = ({
 
   // A dashboard or an app shows no rows of its own, so there's nothing to narrow.
   const showsRows = appView === undefined && viewKind !== 'dashboard';
+  const ActiveTaskList =
+    viewKind === 'tasks' && hasTaskColumns(allColumns)
+      ? TaskListView
+      : undefined;
 
   // The visible stored columns, each language of a split column on its own:
   // what the quick filter reads a row's text from.
@@ -435,7 +441,7 @@ export const TableResource: React.FC<TableResourceProps> = ({
     void invalidateCollection();
   }, [invalidateCollection]);
   const createCollectionRow = useCreateRow(resource.subject, tableClass);
-  const createFrameRow = useCallback(
+  const createNamedRow = useCallback(
     async (properties: Record<string, JSONValue | null>) => {
       const name = properties[core.properties.name];
 
@@ -1245,6 +1251,10 @@ export const TableResource: React.FC<TableResourceProps> = ({
 
   const [showExpandedRowDialog, setShowExpandedRowDialog] = useState(false);
   const [expandedRowSubject, setExpandedRowSubject] = useState<string>();
+  const openRow = useCallback((subject: string) => {
+    setExpandedRowSubject(subject);
+    setShowExpandedRowDialog(true);
+  }, []);
 
   // Resolve the mapping the grid actually drew, including its session drafts.
   const subjectAtRow = useCallback(
@@ -1264,13 +1274,12 @@ export const TableResource: React.FC<TableResourceProps> = ({
         // no row to inspect yet, and is not collection member zero.
         if (isUnsavedDraft(row) && !hasUserContent(row)) return;
 
-        setExpandedRowSubject(subject);
-        setShowExpandedRowDialog(true);
+        openRow(subject);
       } catch (error) {
         reportError(error);
       }
     },
-    [subjectAtRow, store, reportError],
+    [subjectAtRow, store, reportError, openRow],
   );
 
   const { selectedRows, toggleRowSelected, clearRowSelection, canActOnRows } =
@@ -1763,7 +1772,8 @@ export const TableResource: React.FC<TableResourceProps> = ({
               derivedColumns={derivedSpecs}
             />
           )}
-          {quickFilter.active &&
+          {!ActiveTaskList &&
+            quickFilter.active &&
             !quickFilter.loading &&
             quickFilter.matches.length === 0 && (
               <NoMatches role='status'>
@@ -1883,7 +1893,7 @@ export const TableResource: React.FC<TableResourceProps> = ({
                             },
                           }
                         : undefined,
-                    createRow: createFrameRow,
+                    createRow: createNamedRow,
                     setDefault: (property, value) =>
                       setRowDefault(resource, property, value),
                     navigate: subject => {
@@ -1891,10 +1901,7 @@ export const TableResource: React.FC<TableResourceProps> = ({
                         links.constructOpenURL(subject),
                       );
                     },
-                    openRow: subject => {
-                      setExpandedRowSubject(subject);
-                      setShowExpandedRowDialog(true);
-                    },
+                    openRow,
                     openMenu: (subject, { x, y }) =>
                       openResourceMenu(subject, {
                         clientX: x,
@@ -1947,6 +1954,24 @@ export const TableResource: React.FC<TableResourceProps> = ({
               viewGroupBy={viewGroupBy}
               setViewGroupBy={setViewGroupBy}
               readOnly={!canWrite}
+            />
+          ) : ActiveTaskList ? (
+            <ActiveTaskList
+              key={activeView}
+              table={resource}
+              collection={rowCollection}
+              ready={ready && !quickFilter.loading}
+              readOnly={!canWrite}
+              quickFilterQuery={quickFilterQuery}
+              clearQuickFilter={() => setQuickFilterText('')}
+              openRow={openRow}
+              createRow={(name, extra) =>
+                createNamedRow({
+                  ...taskListPresets(resource, queryFilters),
+                  ...extra,
+                  [core.properties.name]: name,
+                })
+              }
             />
           ) : viewKind === 'issues' ? (
             <IssuesView

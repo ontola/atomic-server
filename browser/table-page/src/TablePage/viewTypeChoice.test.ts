@@ -87,6 +87,7 @@ describe('default view names', () => {
     expect(isDefaultViewName('Default View', 'table')).toBe(true);
     expect(isDefaultViewName('Table', 'table')).toBe(true);
     expect(isDefaultViewName('Kanban', 'kanban')).toBe(true);
+    expect(isDefaultViewName('Task list', 'tasks')).toBe(true);
     // Template view names.
     expect(isDefaultViewName('All issues', 'table')).toBe(true);
     expect(isDefaultViewName('Board', 'kanban')).toBe(true);

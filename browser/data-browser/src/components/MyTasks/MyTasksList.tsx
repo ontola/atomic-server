@@ -6,7 +6,7 @@ import {
   PanelEmpty,
   PanelCreate,
 } from '../PanelPage/PanelPage';
-import { usePanelSearch } from '../PanelPage/usePanelSearch';
+import { usePanelSearch, type PanelSearch } from '../PanelPage/usePanelSearch';
 import { Panel } from '../SideBar/usePanelList';
 import {
   InputStyled,
@@ -42,6 +42,7 @@ import { useSettings } from '../../helpers/AppSettings';
 import {
   dueDateKey,
   groupTasks,
+  isAssignedTo,
   type DueGroup,
   type TaskLike,
 } from '../../helpers/tasks/myTasks';
@@ -52,6 +53,9 @@ import { useAssignedTasks } from './useAssignedTasks';
 import { useTaskLink } from './useTaskLink';
 
 import { DueDateChip } from '../DueDateChip';
+import { TaskAssignees } from '@tomic/table-page/TablePage/TaskAssignees';
+import { TaskGroupCreate } from './TaskGroupCreate';
+import { TaskSchedule } from './TaskSchedule';
 import { TaskActions } from './TaskActions';
 import { StartOnboardingButton } from '../SideBar/GettingStartedPanel';
 import { TaskTimeWeek } from './TaskTimeWeek';
@@ -104,38 +108,153 @@ export function MyTasksList({
   filters,
   onChange,
 }: MyTasksListProps): React.JSX.Element {
-  const store = useStore();
   const { drive } = useSettings();
   const all = filters.scope === 'all';
-  const today = useToday();
-  const timer = useTaskTimer();
   const [week, setWeek] = useState(false);
   const [creating, setCreating] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
-  const canCreate = useCanWrite(useResource(drive));
+  const currentDrive = useResource(drive);
+  const [driveTitle] = useTitle(currentDrive);
+  const canCreate = useCanWrite(currentDrive);
+  const newTask = useNewTask();
   const [searchStatus, setSearchStatus] =
     useState<TaskFilters['status']>('all');
   const search = usePanelSearch(() => setSearchStatus('all'));
-  const searching = !!search.term;
-  const status = searching ? searchStatus : filters.status;
-  const showDone = status === 'done';
-  const showAll = status === 'all';
-  // Hold only the clicked rows in their original groups while the check draws.
-  // Saving starts immediately, even if the user navigates away mid-animation.
-  const [completing, setCompleting] = useState(
-    () => new Map<string, TaskLike>(),
-  );
+  const status = search.term ? searchStatus : filters.status;
+  const assigned = useAssignedTasks(me, filters.scope, search.term);
 
   const changeStatus = (next: TaskFilters['status']) => {
     setWeek(false);
-    if (searching) setSearchStatus(next);
+    if (search.term) setSearchStatus(next);
     else onChange({ ...filters, status: next });
   };
 
-  const { tasks, pending, failed } = useAssignedTasks(
-    me,
-    filters.scope,
-    search.term,
+  const create =
+    canCreate && drive && newTask
+      ? async (name: string, due?: string | null) => {
+          if (!(await newTask(name, due))) return false;
+          search.change('');
+          if (filters.status === 'done')
+            onChange({ ...filters, status: undefined });
+
+          return true;
+        }
+      : undefined;
+  const placeholder = all
+    ? `New task in ${driveDisplayName(driveTitle, drive)}`
+    : 'New task';
+
+  return (
+    <PanelPage
+      panel={Panel.Tasks}
+      search={week ? undefined : search}
+      create={
+        create && (
+          <PanelCreate
+            ref={trigger}
+            aria-expanded={creating}
+            onClick={() => setCreating(!creating)}
+          >
+            New task
+          </PanelCreate>
+        )
+      }
+      action={
+        !week && (
+          <Scope role='group' aria-label='Drives'>
+            <ScopeButton
+              aria-pressed={!all}
+              onClick={() => onChange({ ...filters, scope: undefined })}
+            >
+              This drive
+            </ScopeButton>
+            <ScopeButton
+              aria-pressed={all}
+              onClick={() => onChange({ ...filters, scope: 'all' })}
+            >
+              All drives
+            </ScopeButton>
+          </Scope>
+        )
+      }
+    >
+      {create && creating && (
+        <div hidden={week}>
+          <QuickTask
+            key={drive}
+            placeholder={placeholder}
+            onCreate={create}
+            onClose={() => {
+              setCreating(false);
+              trigger.current?.focus();
+            }}
+          />
+        </div>
+      )}
+      <TaskList
+        {...assigned}
+        me={me}
+        status={status}
+        changeStatus={changeStatus}
+        week={week}
+        onShowWeek={() => setWeek(true)}
+        all={all}
+        search={search}
+        onCreate={create}
+        placeholder={placeholder}
+      />
+    </PanelPage>
+  );
+}
+
+type CreateTask = (title: string, dueDate?: string | null) => Promise<boolean>;
+
+interface TaskListProps {
+  me?: string;
+  tasks: TaskLike[];
+  pending: boolean;
+  failed: boolean;
+  status: TaskFilters['status'];
+  changeStatus: (status: TaskFilters['status']) => void;
+  week?: boolean;
+  onShowWeek?: () => void;
+  all?: boolean;
+  search?: Pick<PanelSearch, 'term' | 'clear'>;
+  onCreate?: CreateTask;
+  placeholder?: string;
+  table?: {
+    openRow: (subject: string) => void;
+    readOnly: boolean;
+    createButton?: React.ReactNode;
+  };
+}
+
+/** One checklist for assigned resources and for the rows of a saved table view.
+ * The caller owns membership, search, and the destination for new tasks. */
+export function TaskList({
+  me,
+  tasks,
+  pending,
+  failed,
+  status,
+  changeStatus,
+  week,
+  onShowWeek,
+  all = false,
+  search,
+  onCreate,
+  placeholder,
+  table,
+}: TaskListProps) {
+  const store = useStore();
+  const today = useToday();
+  const timer = useTaskTimer();
+  const searching = !!search?.term;
+  const showDone = status === 'done';
+  const showAll = status === 'all';
+  // Keep the row in its group while the completion check draws.
+  const [completing, setCompleting] = useState(
+    () => new Map<string, TaskLike>(),
   );
   const visible =
     !showDone && completing.size
@@ -145,6 +264,7 @@ export function MyTasksList({
   const openCount = tasks.length - done.length;
   const counting = pending && !tasks.length;
   const pinned =
+    !table &&
     timer &&
     (!timer.done || completing.has(timer.task)) &&
     (week || (!searching && !showDone))
@@ -194,59 +314,7 @@ export function MyTasksList({
   };
 
   return (
-    <PanelPage
-      panel={Panel.Tasks}
-      search={week ? undefined : search}
-      create={
-        canCreate &&
-        drive && (
-          <PanelCreate
-            ref={trigger}
-            aria-expanded={creating}
-            onClick={() => setCreating(!creating)}
-          >
-            New task
-          </PanelCreate>
-        )
-      }
-      action={
-        !week && (
-          <Scope role='group' aria-label='Drives'>
-            <ScopeButton
-              aria-pressed={!all}
-              onClick={() => onChange({ ...filters, scope: undefined })}
-            >
-              This drive
-            </ScopeButton>
-            <ScopeButton
-              aria-pressed={all}
-              onClick={() => onChange({ ...filters, scope: 'all' })}
-            >
-              All drives
-            </ScopeButton>
-          </Scope>
-        )
-      }
-    >
-      {canCreate && drive && creating && (
-        <div hidden={week}>
-          <QuickTask
-            key={drive}
-            drive={drive}
-            all={all}
-            onClose={() => {
-              setCreating(false);
-              trigger.current?.focus();
-            }}
-            onAdded={() => {
-              search.change('');
-
-              if (filters.status === 'done')
-                onChange({ ...filters, status: undefined });
-            }}
-          />
-        </div>
-      )}
+    <>
       <Status role='group' aria-label='Task status'>
         <StatusButton
           aria-pressed={!week && !status}
@@ -269,9 +337,12 @@ export function MyTasksList({
           <FaListCheck aria-hidden /> All{' '}
           <Badge>{counting ? '…' : tasks.length}</Badge>
         </StatusButton>
-        <StatusButton aria-pressed={week} onClick={() => setWeek(true)}>
-          <LuClock3 aria-hidden /> This week
-        </StatusButton>
+        {onShowWeek && (
+          <StatusButton aria-pressed={week} onClick={onShowWeek}>
+            <LuClock3 aria-hidden /> This week
+          </StatusButton>
+        )}
+        {table?.createButton}
       </Status>
       {pinned && (
         <PanelList
@@ -294,7 +365,7 @@ export function MyTasksList({
           )}
         </PanelList>
       )}
-      {week ? (
+      {week && me ? (
         <TaskTimeWeek
           key={me}
           me={me}
@@ -307,9 +378,11 @@ export function MyTasksList({
           {pending && empty && <PanelLoading />}
           {failed && (
             <Notice role='status'>
-              {all
-                ? 'Some drives couldn’t be loaded.'
-                : 'Couldn’t load tasks for this drive.'}
+              {table
+                ? 'Couldn’t load some rows.'
+                : all
+                  ? 'Some drives couldn’t be loaded.'
+                  : 'Couldn’t load tasks for this drive.'}
             </Notice>
           )}
           {!pending && !failed && empty && (
@@ -319,9 +392,13 @@ export function MyTasksList({
               title={
                 showDone
                   ? 'No completed tasks'
-                  : showAll
-                    ? 'No tasks assigned to you'
-                    : 'No open tasks assigned to you'
+                  : table
+                    ? showAll
+                      ? 'No tasks'
+                      : 'No open tasks'
+                    : showAll
+                      ? 'No tasks assigned to you'
+                      : 'No open tasks assigned to you'
               }
             >
               {showDone ? (
@@ -331,10 +408,12 @@ export function MyTasksList({
                   View completed tasks
                 </Button>
               ) : (
-                <p>
-                  Tasks assigned to you on documents, messages and table rows
-                  appear here.
-                </p>
+                !table && (
+                  <p>
+                    Tasks assigned to you on documents, messages and table rows
+                    appear here.
+                  </p>
+                )
               )}
             </PanelEmpty>
           )}
@@ -342,15 +421,26 @@ export function MyTasksList({
             groups.map(({ group, tasks: inGroup }) => (
               <section key={group} aria-label={groupTitle(group)}>
                 {!showDone && (
-                  <GroupTitle>
-                    {groupTitle(group)} <Badge>{inGroup.length}</Badge>
-                  </GroupTitle>
+                  <GroupHeader>
+                    <GroupTitle>
+                      {groupTitle(group)} <Badge>{inGroup.length}</Badge>
+                    </GroupTitle>
+                    {group !== 'done' && onCreate && (
+                      <TaskGroupCreate
+                        group={group}
+                        today={today}
+                        placeholder={placeholder}
+                        onCreate={(name, due) => onCreate(name, due ?? null)}
+                      />
+                    )}
+                  </GroupHeader>
                 )}
                 <PanelList items={inGroup} data-testid={`my-tasks-${group}`}>
                   {task => (
                     <MyTaskRow
                       key={task.subject}
                       me={me}
+                      table={table}
                       subject={task.subject}
                       done={group === 'done'}
                       completing={
@@ -364,36 +454,31 @@ export function MyTasksList({
                 </PanelList>
               </section>
             ))}
-          {!all && !searching && !showDone && !pending && !failed && (
+          {!table && !all && !searching && !showDone && !pending && !failed && (
             <div>
               <StartOnboardingButton />
             </div>
           )}
         </>
       )}
-    </PanelPage>
+    </>
   );
 }
 
-function QuickTask({
-  drive,
-  all,
+export function QuickTask({
+  placeholder,
   onClose,
-  onAdded,
+  onCreate,
 }: {
-  drive: string;
-  all: boolean;
+  placeholder: string;
   onClose: () => void;
-  onAdded: () => void;
-}): React.JSX.Element | null {
-  const resource = useResource(drive);
-  const [driveTitle] = useTitle(resource);
-  const newTask = useNewTask();
+  onCreate: CreateTask;
+}): React.JSX.Element {
   const input = useRef<HTMLInputElement>(null);
   const [title, setTitle] = useState('');
+  const today = useToday();
+  const [due, setDue] = useState<string | null>();
   const [saving, setSaving] = useState(false);
-
-  if (!newTask) return null;
 
   return (
     <Entry
@@ -406,12 +491,12 @@ function QuickTask({
 
         input.current?.focus();
         setSaving(true);
-        const created = await newTask(name);
+        const created = await onCreate(name, due);
         setSaving(false);
 
         if (created && input.current) {
           setTitle('');
-          onAdded();
+          setDue(undefined);
           // A drive refresh can replace the input while saving the new row.
           // Preserve focus for the next task unless the user moved elsewhere.
           if (document.activeElement === document.body) input.current.focus();
@@ -434,16 +519,21 @@ function QuickTask({
           }
         }}
         aria-label='New task'
-        placeholder={
-          all
-            ? `New task in ${driveDisplayName(driveTitle, drive)}`
-            : 'New task'
-        }
+        placeholder={placeholder}
         autoComplete='off'
         enterKeyHint='done'
         value={title}
         readOnly={saving}
         onChange={event => setTitle(event.target.value)}
+      />
+      <TaskSchedule
+        title='New task'
+        today={today}
+        value={due ?? undefined}
+        onChange={date => {
+          setDue(date ?? null);
+          input.current?.focus();
+        }}
       />
       <Button
         type='submit'
@@ -458,6 +548,7 @@ function QuickTask({
 
 function MyTaskRow({
   me,
+  table,
   subject,
   done,
   completing,
@@ -465,7 +556,8 @@ function MyTaskRow({
   showDrive,
   onToggleClosed,
 }: {
-  me: string;
+  me?: string;
+  table?: TaskListProps['table'];
   subject: string;
   done: boolean;
   completing: boolean;
@@ -474,7 +566,7 @@ function MyTaskRow({
   onToggleClosed: (subject: string, closed: boolean) => Promise<void>;
 }): React.JSX.Element {
   const resource = useResource(subject);
-  const canWrite = useCanWrite(resource);
+  const canWrite = useCanWrite(resource) && !table?.readOnly;
   const { title, linkTo, parent, comment, docItem, path, onGuideClick } =
     useTaskLink(resource);
   // Stamped on every row the drive holds; the parent chain is not loaded.
@@ -486,8 +578,13 @@ function MyTaskRow({
   const [dueValue] = useString(resource, taskSchema.properties.dueDate);
   const due = dueDateKey(dueValue);
   // A row straight in the drive names that drive once.
-  const source =
-    comment || docItem ? linkTo : parent !== driveSubject ? parent : undefined;
+  const source = table
+    ? undefined
+    : comment || docItem
+      ? linkTo
+      : parent !== driveSubject
+        ? parent
+        : undefined;
   const [sourceTitle] = useTitle(useResource(source ?? unknownSubject));
   const driveName =
     showDrive && driveSubject
@@ -504,11 +601,28 @@ function MyTaskRow({
       taskDone={done}
       completing={completing}
       title={title}
-      linkTo={linkTo}
-      linkPath={path}
-      onTitleClickCapture={onGuideClick}
+      linkTo={table ? subject : linkTo}
+      linkPath={table ? undefined : path}
+      onTitleClickCapture={
+        table
+          ? event => {
+              if (
+                event.button !== 0 ||
+                event.metaKey ||
+                event.ctrlKey ||
+                event.shiftKey ||
+                event.altKey
+              )
+                return;
+              event.preventDefault();
+              event.stopPropagation();
+              table.openRow(subject);
+            }
+          : onGuideClick
+      }
       meta={
         <>
+          {table && <TaskAssignees resource={resource} label='Assignees' />}
           {comment && <span>Comment</span>}
           {docItem && <span>Document</span>}
 
@@ -528,16 +642,22 @@ function MyTaskRow({
         </>
       }
       actions={
-        <TaskActions
-          resource={resource}
-          me={me}
-          title={title}
-          today={today}
-          done={done}
-          canWrite={canWrite}
-          driveSubject={driveSubject}
-          due={due}
-        />
+        me && (
+          <TaskActions
+            canReassign={
+              !table ||
+              isAssignedTo(resource.get(taskSchema.properties.assignees), me)
+            }
+            resource={resource}
+            me={me}
+            title={title}
+            today={today}
+            done={done}
+            canWrite={canWrite}
+            driveSubject={driveSubject}
+            due={due}
+          />
+        )
       }
     />
   );
@@ -654,10 +774,17 @@ const Notice = styled.p`
   color: ${p => p.theme.colors.textLight};
 `;
 
+const GroupHeader = styled.div`
+  display: flex;
+  gap: 0.35rem;
+  align-items: center;
+  margin-bottom: 0.5rem;
+`;
+
 const GroupTitle = styled.h2`
   display: flex;
   gap: 0.5rem;
   align-items: center;
   font-size: 1rem;
-  margin: 0 0 0.5rem;
+  margin: 0;
 `;

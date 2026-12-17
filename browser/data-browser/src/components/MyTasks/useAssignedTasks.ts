@@ -33,14 +33,18 @@ export function useAssignedTasks(
         !r.loading &&
         isAssignedTo(r.get(taskSchema.properties.assignees), me),
     );
-  const tasks = useTaskSearch(assigned, query).map(r => ({
+  const tasks = useTaskSearch(assigned, query).map(taskFromResource);
+
+  return { tasks, pending, failed: unavailable };
+}
+
+export function taskFromResource(r: Resource) {
+  return {
     subject: r.subject,
     onboardingStep: onboardingTaskId(r.get(core.properties.localId)),
     due: r.get(taskSchema.properties.dueDate),
     status: r.get(taskSchema.properties.status),
     completedAt: r.get(taskSchema.properties.completedAt),
     createdAt: r.get(commits.properties.createdAt) as number | undefined,
-  }));
-
-  return { tasks, pending, failed: unavailable };
+  };
 }
