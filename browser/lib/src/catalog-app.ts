@@ -148,14 +148,16 @@ function base64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-/** The SRI string (`sha384-…`) for `text`'s UTF-8 bytes. */
+/** The SRI string (`sha384-…`) for `text`'s UTF-8 bytes, or for raw bytes. */
 export async function subresourceIntegrity(
-  text: string,
+  content: string | Uint8Array,
   algorithm: keyof typeof ALGORITHMS = 'sha384',
 ): Promise<string> {
   const digest = await crypto.subtle.digest(
     ALGORITHMS[algorithm],
-    new TextEncoder().encode(text),
+    typeof content === 'string'
+      ? new TextEncoder().encode(content)
+      : (content as Uint8Array<ArrayBuffer>),
   );
 
   return `${algorithm}-${base64(new Uint8Array(digest))}`;
@@ -245,20 +247,33 @@ export function catalogAppSchema(): SchemaSpec {
   };
 }
 
-async function recordProvenance(
+/**
+ * Records which catalog entry, version and download a resource was installed
+ * from: a drive app, or the Installation of a packaged plugin
+ * (`catalog-package.ts`). `readInstalledCatalogApps` finds both by it.
+ */
+export async function recordCatalogProvenance(
+  store: SchemaStore,
+  drive: string,
+  subject: string,
+  from: { id: string; version: string; url: string; integrity: string },
+): Promise<void> {
+  const schema = await ensureSchema(store, drive, catalogAppSchema());
+  const resource = await store.getResource(subject);
+  await resource.set(schema.properties['app-catalog-id'], from.id);
+  await resource.set(schema.properties['app-version'], from.version);
+  await resource.set(schema.properties['app-module'], from.url);
+  await resource.set(schema.properties['app-module-integrity'], from.integrity);
+  await resource.save();
+}
+
+const recordProvenance = (
   store: SchemaStore,
   drive: string,
   subject: string,
   app: CatalogApp,
-): Promise<void> {
-  const schema = await ensureSchema(store, drive, catalogAppSchema());
-  const resource = await store.getResource(subject);
-  await resource.set(schema.properties['app-catalog-id'], app.id);
-  await resource.set(schema.properties['app-version'], app.version);
-  await resource.set(schema.properties['app-module'], app.module);
-  await resource.set(schema.properties['app-module-integrity'], app.integrity);
-  await resource.save();
-}
+) =>
+  recordCatalogProvenance(store, drive, subject, { ...app, url: app.module });
 
 /**
  * Installs a catalog app into `drive`: downloads and verifies its module, then

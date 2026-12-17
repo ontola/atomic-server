@@ -4,11 +4,17 @@ import toast from 'react-hot-toast';
 import {
   catalogAppState,
   installCatalogApp,
+  installCatalogPackage,
+  publishCatalogPackage,
   readConnectionSubjects,
   readInstalledCatalogApps,
   updateCatalogApp,
+  updateCatalogPackage,
   useStore,
   type CatalogApp,
+  type CatalogPackage,
+  type JSONValue,
+  type PublishedCatalogPackage,
   type InstalledCatalogApp,
 } from '@tomic/react';
 import { Card } from '@tomic/ui/components/Card';
@@ -28,6 +34,21 @@ import { constructOpenURL } from '../../helpers/navigation';
 import { useNavigateWithTransition } from '@hooks/useNavigateWithTransition';
 import { handOverAppKey } from '@chunks/AppPage/appAgent';
 import type { CatalogEntry } from './pluginCatalog';
+import {
+  InstallationReviewDialog,
+  type PendingInstallation,
+} from '../Plugins/InstallationReviewDialog';
+
+/** What a card shows: a drive app or a packaged plugin, read the same way. */
+export function offeredItem(entry: CatalogEntry): CatalogApp | CatalogPackage {
+  return (entry.app ?? entry.plugin)!;
+}
+
+const UPDATE_VERB = {
+  title: 'Update plugin',
+  confirm: 'Update',
+  busy: 'Updating…',
+};
 
 /**
  * The link that opens the Apps page on one app. An app from a marketplace
@@ -57,22 +78,27 @@ export function visibleCatalogApps(
   return entries
     .filter(
       entry =>
-        entry.app &&
+        (entry.app || entry.plugin) &&
         entry.enabled &&
         (!entry.experimental || options.showExperimental) &&
         (!entry.requiresApiPlugins || options.showApi),
     )
-    .filter(({ app }) =>
-      [app!.name, app!.description ?? '', app!.id]
+    .map(entry => ({ entry, item: offeredItem(entry) }))
+    .filter(({ item }) =>
+      [item.name, item.description ?? '', item.id]
         .join(' ')
         .toLocaleLowerCase()
         .includes(options.query),
-    );
+    )
+    .map(({ entry }) => entry);
 }
 
 /**
- * Drive apps offered by the plugin catalog (`app-module` entries): install
- * one, open it, and move it to the catalog's version when that is newer.
+ * Drive apps (`app-module` entries) and packaged plugins (`plugin-package`
+ * entries) offered by the plugin catalog: install one, open it, and move it to
+ * the catalog's version when that is newer. A packaged plugin is published to
+ * this node as one Release per version and goes through the Installation
+ * review, so the person approves its grants.
  *
  * Installing downloads the module the entry names, refuses it unless its bytes
  * match the entry's integrity hash, and makes an ordinary app from it — the
@@ -103,6 +129,13 @@ export function CatalogApps({
   const [sharing, setSharing] = useState<CatalogEntry>();
   const [shareDialogProps, showShare, , shareOpen] = useDialog();
   const highlighted = useRef<HTMLDivElement>(null);
+  // A packaged plugin published to this node, waiting for the person to
+  // review what it asks for. `subject` is set when it updates an install.
+  const [reviewing, setReviewing] = useState<{
+    published: PublishedCatalogPackage;
+    pending: PendingInstallation;
+    subject?: string;
+  }>();
 
   const refresh = useCallback(
     () =>
@@ -121,7 +154,7 @@ export function CatalogApps({
     showExperimental,
     showApi,
   });
-  const found = apps.some(({ app }) => app!.id === highlight);
+  const found = apps.some(entry => offeredItem(entry).id === highlight);
 
   useEffect(() => {
     if (found) highlighted.current?.scrollIntoView?.({ block: 'center' });
@@ -155,6 +188,58 @@ export function CatalogApps({
     }
   };
 
+  /**
+   * Downloads and verifies a packaged plugin, publishes it to this node as a
+   * Release (shared by every Installation of that version), and opens the
+   * review. Nothing is installed until the person confirms there.
+   */
+  const reviewPackage = async (pkg: CatalogPackage, subject?: string) => {
+    setBusy(pkg.id);
+
+    try {
+      const published = await publishCatalogPackage(store, { drive, pkg });
+      setReviewing({
+        published,
+        subject,
+        pending: {
+          review: published.review,
+          release: published.release,
+          title: pkg.name,
+          description: pkg.description,
+          emoji: pkg.emoji,
+        },
+      });
+    } catch (error) {
+      toast.error(String(error instanceof Error ? error.message : error));
+    } finally {
+      setBusy(undefined);
+    }
+  };
+
+  const confirmPackage = async (
+    _pending: PendingInstallation,
+    config: JSONValue | undefined,
+    grants: string[],
+  ) => {
+    if (!reviewing) return;
+    const { published, subject } = reviewing;
+
+    if (subject) {
+      await updateCatalogPackage(store, { drive, subject, published, grants });
+      await refresh();
+
+      return;
+    }
+
+    const created = await installCatalogPackage(store, {
+      drive,
+      published,
+      grants,
+      config,
+    });
+    navigate(constructOpenURL(created));
+  };
+
   const update = async (app: CatalogApp, subject: string) => {
     setBusy(app.id);
 
@@ -169,19 +254,26 @@ export function CatalogApps({
   };
 
   return (
-    <section aria-label='Drive apps'>
+    <section aria-label='Apps and plugins'>
       <Column gap='0.75rem'>
-        <h2>Drive apps</h2>
+        <h2>Apps and plugins</h2>
         <p>
-          Apps that run in their own frame on this drive and keep their rows in
-          a table of their own. Each is a published version; installing checks
-          its code against the catalog before anything is saved.
+          Each is a published version, and installing checks its code against
+          the catalog before anything is saved. An app runs in its own frame and
+          keeps its rows in a table of its own. A plugin shows you what it asks
+          for before you install it.
         </p>
         <Grid>
           {apps.map(entry => {
-            const app = entry.app!;
+            const app = offeredItem(entry);
             const mine = installed.find(i => i.id === app.id);
             const state = catalogAppState(app, mine);
+            const onInstall = () =>
+              entry.plugin ? reviewPackage(entry.plugin) : install(entry.app!);
+            const onUpdate = () =>
+              entry.plugin
+                ? reviewPackage(entry.plugin, mine!.subject)
+                : update(entry.app!, mine!.subject);
 
             return (
               <Card
@@ -208,7 +300,7 @@ export function CatalogApps({
                     {state === 'install' ? (
                       <Button
                         disabled={busy !== undefined}
-                        onClick={() => install(app)}
+                        onClick={onInstall}
                         aria-label={`Install ${app.name}`}
                       >
                         {busy === app.id ? 'Installing…' : 'Install'}
@@ -225,10 +317,7 @@ export function CatalogApps({
                       </Button>
                     )}
                     {state === 'update' && (
-                      <Button
-                        disabled={busy !== undefined}
-                        onClick={() => update(app, mine!.subject)}
-                      >
+                      <Button disabled={busy !== undefined} onClick={onUpdate}>
                         {busy === app.id
                           ? 'Updating…'
                           : `Update to ${app.version}`}
@@ -252,25 +341,31 @@ export function CatalogApps({
         </Grid>
       </Column>
       <Dialog {...shareDialogProps} width='30rem'>
-        {shareOpen && sharing?.app && (
+        {shareOpen && sharing && (
           <>
             <DialogTitle>
-              <h1>Share {sharing.app.name}</h1>
+              <h1>Share {offeredItem(sharing).name}</h1>
             </DialogTitle>
             <DialogContent>
               <ShareLink
                 url={appShareLink(
                   window.location.origin,
-                  sharing.app.id,
+                  offeredItem(sharing).id,
                   sharing.catalogUrl,
                   defaultPluginCatalogUrl,
                 )}
-                qrAlt={`QR code for the ${sharing.app.name} link`}
+                qrAlt={`QR code for the ${offeredItem(sharing).name} link`}
               />
             </DialogContent>
           </>
         )}
       </Dialog>
+      <InstallationReviewDialog
+        pending={reviewing?.pending}
+        onClose={() => setReviewing(undefined)}
+        onInstall={confirmPackage}
+        verb={reviewing?.subject ? UPDATE_VERB : undefined}
+      />
     </section>
   );
 }

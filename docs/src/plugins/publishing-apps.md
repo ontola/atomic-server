@@ -26,6 +26,16 @@ school, a company or a community.
    Atomic asks before it adds the marketplace, because apps from it can be
    installed into their drives.
 
+A packaged plugin (a zip with `plugin.json`, `ui.js` and maybe
+`plugin.wasm`, see [Creating plugins](creating-plugins.md)) gets an entry the
+same way, with `plugin-package` (the zip's URL) and
+`plugin-package-integrity` (its `sha384-` hash) instead of the module fields.
+Unlike a drive app, whose source is copied into every install, a packaged
+plugin is published to the node once per version: every drive's Installation
+of that version uses the same Release. Installing shows the plugin's
+permissions for review first, and an update to a newer version shows them
+again.
+
 When two marketplaces offer an app with the same name, the one listed first
 wins.
 

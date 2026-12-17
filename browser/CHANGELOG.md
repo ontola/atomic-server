@@ -4,6 +4,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- `@tomic/lib`: `parseCatalogPackage`, `publishCatalogPackage`, `installCatalogPackage` and `updateCatalogPackage` install a packaged plugin from a catalog entry (`plugin-package` and `plugin-package-integrity`); the Apps page offers such entries with the Installation review.
 ## [v0.41.6] - 2026-12-17
 
 - A reload shows the first page about 300 ms sooner: `ImportResolutionNotice` is imported directly instead of lazily, so it no longer suspends the first render of every resource page. (#2450)

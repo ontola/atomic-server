@@ -8215,7 +8215,7 @@ msgid "from {0}"
 msgstr "von {0}"
 
 #. 0: app.name
-#. 0: sharing.app.name
+#. 0: offeredItem(sharing).name
 #. 0: title
 #. 0: title
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
@@ -8405,15 +8405,6 @@ msgstr "{0} öffnen"
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
 msgid "Update to {0}"
 msgstr "Auf {0} aktualisieren"
-
-#: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
-#: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
-msgid "Drive apps"
-msgstr "Laufwerk-Apps"
-
-#: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
-msgid "Apps that run in their own frame on this drive and keep their rows in a table of their own. Each is a published version; installing checks its code against the catalog before anything is saved."
-msgstr "Apps, die auf diesem Laufwerk in einem eigenen Rahmen laufen und ihre Zeilen in einer eigenen Tabelle speichern. Jede ist eine veröffentlichte Version. Bei der Installation wird ihr Code gegen den Katalog geprüft, bevor etwas gespeichert wird."
 
 #: ../data-browser/src/components/Settings/IntegrationSettings.tsx
 msgid "Enter an HTTPS URL or a localhost HTTP URL pointing at a catalog.json file."
@@ -12537,7 +12528,7 @@ msgstr "Apps daraus können auf deinen Laufwerken installiert werden. Füge nur 
 msgid "Add marketplace"
 msgstr "Marktplatz hinzufügen"
 
-#. 0: sharing.app.name
+#. 0: offeredItem(sharing).name
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
 msgid "QR code for the {0} link"
 msgstr "QR-Code für den {0}-Link"
@@ -15020,3 +15011,12 @@ msgstr "Minimieren"
 #: ../data-browser/src/components/WindowControls.tsx
 msgid "Maximize"
 msgstr "Maximieren"
+
+#: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
+#: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
+msgid "Apps and plugins"
+msgstr ""
+
+#: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
+msgid "Each is a published version, and installing checks its code against the catalog before anything is saved. An app runs in its own frame and keeps its rows in a table of its own. A plugin shows you what it asks for before you install it."
+msgstr ""

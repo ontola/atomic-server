@@ -1,5 +1,11 @@
 import { useEffect, useState } from 'react';
-import { isPlainObject, parseCatalogApp, type CatalogApp } from '@tomic/react';
+import {
+  isPlainObject,
+  parseCatalogApp,
+  parseCatalogPackage,
+  type CatalogApp,
+  type CatalogPackage,
+} from '@tomic/react';
 import { useMarketplaceUrls } from '@helpers/pluginCatalogUrl';
 
 const CATALOG_ENTRY_CLASS =
@@ -21,6 +27,8 @@ export interface CatalogEntry {
   requiresApiPlugins: boolean;
   /** Set when the entry is an installable drive app (`app-module`). */
   app?: CatalogApp;
+  /** Set when the entry is an installable packaged plugin (`plugin-package`). */
+  plugin?: CatalogPackage;
   /** The marketplace (catalog.json URL) the entry came from. */
   catalogUrl?: string;
 }
@@ -49,7 +57,11 @@ export function parseCatalogEntries(
         // Resolved against the catalog it came from, so a catalog can name
         // its modules relative to itself.
         ...(catalogUrl
-          ? { app: parseCatalogApp(resource, catalogUrl), catalogUrl }
+          ? {
+              app: parseCatalogApp(resource, catalogUrl),
+              plugin: parseCatalogPackage(resource, catalogUrl),
+              catalogUrl,
+            }
           : {}),
       },
     ];

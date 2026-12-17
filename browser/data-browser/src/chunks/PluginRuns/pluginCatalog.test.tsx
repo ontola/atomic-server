@@ -126,6 +126,28 @@ describe('parseCatalogEntries', () => {
     });
   });
 
+  it('reads a packaged plugin, resolving its zip against the catalog', () => {
+    const [entry] = parseCatalogEntries(
+      [
+        row({
+          'https://atomicdata.dev/properties/name': 'Fixture',
+          [`${P}version`]: '0.1.0',
+          [`${P}plugin-package`]: 'packages/fixture/0.1.0/fixture.zip',
+          [`${P}plugin-package-integrity`]: 'sha384-AAAA',
+        }),
+      ],
+      'https://plugins.test/integrations/catalog.json',
+    );
+    expect(entry.app).toBeUndefined();
+    expect(entry.plugin).toMatchObject({
+      id: 'fixture-api',
+      version: '0.1.0',
+      package:
+        'https://plugins.test/integrations/packages/fixture/0.1.0/fixture.zip',
+      integrity: 'sha384-AAAA',
+    });
+  });
+
   it('returns nothing for a non-array catalog', () => {
     expect(parseCatalogEntries({})).toEqual([]);
     expect(parseCatalogEntries(null)).toEqual([]);

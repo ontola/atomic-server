@@ -299,12 +299,23 @@ export {
   installCatalogApp,
   parseCatalogApp,
   readInstalledCatalogApps,
+  recordCatalogProvenance,
   resolveModuleUrl,
   subresourceIntegrity,
   updateCatalogApp,
   type CatalogApp,
   type InstalledCatalogApp,
 } from './catalog-app.js';
+export {
+  catalogPackageProperties,
+  fetchCatalogPackage,
+  installCatalogPackage,
+  parseCatalogPackage,
+  publishCatalogPackage,
+  updateCatalogPackage,
+  type CatalogPackage,
+  type PublishedCatalogPackage,
+} from './catalog-package.js';
 export {
   parseManifest,
   validateManifest,
