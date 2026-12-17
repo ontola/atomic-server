@@ -74,9 +74,16 @@ describe('parseCatalogEntries', () => {
         shortname: 'fixture-api',
         experimental: false,
         enabled: true,
+        listed: true,
         requiresApiPlugins: true,
       },
     ]);
+  });
+
+  it('reads an entry marked as not listed', () => {
+    expect(
+      parseCatalogEntries([row({ [`${P}listed`]: false })])[0]?.listed,
+    ).toBe(false);
   });
 
   it('defaults to experimental and disabled', () => {
@@ -85,6 +92,7 @@ describe('parseCatalogEntries', () => {
         shortname: 'fixture-api',
         experimental: true,
         enabled: false,
+        listed: true,
         requiresApiPlugins: false,
       },
     ]);
@@ -159,6 +167,7 @@ describe('hasExperimentalEntries', () => {
     shortname: 'x',
     experimental: true,
     enabled: true,
+    listed: true,
     requiresApiPlugins: false,
     ...flags,
   });
@@ -167,10 +176,11 @@ describe('hasExperimentalEntries', () => {
     expect(hasExperimentalEntries([entry({})])).toBe(true);
   });
 
-  it('ignores disabled, stable and API-plugin entries', () => {
+  it('ignores disabled, unlisted, stable and API-plugin entries', () => {
     expect(
       hasExperimentalEntries([
         entry({ enabled: false }),
+        entry({ listed: false }),
         entry({ experimental: false }),
         entry({ requiresApiPlugins: true }),
       ]),
@@ -183,6 +193,7 @@ describe('mergeCatalogs', () => {
     shortname,
     experimental: false,
     enabled: true,
+    listed: true,
     requiresApiPlugins: false,
     catalogUrl,
   });

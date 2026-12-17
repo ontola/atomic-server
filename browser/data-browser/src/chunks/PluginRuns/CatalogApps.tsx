@@ -80,6 +80,7 @@ export function visibleCatalogApps(
       entry =>
         (entry.app || entry.plugin) &&
         entry.enabled &&
+        entry.listed &&
         (!entry.experimental || options.showExperimental) &&
         (!entry.requiresApiPlugins || options.showApi),
     )

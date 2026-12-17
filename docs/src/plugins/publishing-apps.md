@@ -36,6 +36,11 @@ of that version uses the same Release. Installing shows the plugin's
 permissions for review first, and an update to a newer version shows them
 again.
 
+An entry with `listed: false` is never shown as a card on the Apps page. It
+is for a plugin that something else installs by its id, such as the plugin
+behind a service's Connect button, which a person should not install by hand.
+`listed` defaults to true.
+
 When two marketplaces offer an app with the same name, the one listed first
 wins.
 

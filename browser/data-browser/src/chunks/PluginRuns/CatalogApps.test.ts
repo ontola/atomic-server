@@ -24,7 +24,12 @@ it('names another marketplace so it can be added first', () => {
   );
 });
 
-const base = { experimental: false, enabled: true, requiresApiPlugins: false };
+const base = {
+  experimental: false,
+  enabled: true,
+  listed: true,
+  requiresApiPlugins: false,
+};
 const app: CatalogEntry = {
   ...base,
   shortname: 'pets',
@@ -56,6 +61,14 @@ describe('visibleCatalogApps', () => {
     expect(
       visibleCatalogApps([app, plugin, neither], show).map(e => e.shortname),
     ).toEqual(['pets', 'syncables']);
+  });
+
+  it('never offers an unlisted entry, which installs only when asked for by id', () => {
+    expect(
+      visibleCatalogApps([app, { ...plugin, listed: false }], show).map(
+        e => e.shortname,
+      ),
+    ).toEqual(['pets']);
   });
 
   it('searches a packaged plugin by its name and description', () => {
