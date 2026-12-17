@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Skip replication when this device has no local drive to send. Keep the saved destination for when the drive becomes available again. A mismatch between copies no longer implies an access denial.
+
 - Desktop checks for an existing Cloud Server drive before starting an upload. Notifications retry missing items on the selected drive. Included AI sends simpler tool descriptions for apps and forms.
 
 - Remember the default due date for new tasks on this device. The task bar now shows the task title only when you're viewing a different item.
