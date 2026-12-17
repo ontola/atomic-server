@@ -14332,10 +14332,6 @@ msgstr "Supprimer {0} ?"
 msgid "Security"
 msgstr "Sécurité"
 
-#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
-msgid "Local stays on your devices. Vault is encrypted backup. Cloud server hosts a readable copy. Remote is another connected server."
-msgstr "Local reste sur vos appareils. Vault est une sauvegarde chiffrée. Un serveur cloud héberge une copie lisible. Distant est un autre serveur connecté."
-
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "Cloud server"
 msgstr "Serveur cloud"
@@ -15017,3 +15013,12 @@ msgstr "Réduire"
 #: ../data-browser/src/components/WindowControls.tsx
 msgid "Maximize"
 msgstr "Agrandir"
+
+#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
+msgid "Local stays on your devices. Vault is encrypted backup. Cloud server hosts a readable copy. Any other name is the server that hosts the drive."
+msgstr "Local reste sur vos appareils. Vault est une sauvegarde chiffrée. Un serveur cloud héberge une copie lisible. Tout autre nom est le serveur qui héberge le disque."
+
+#. 0: host
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "{0} hosts this drive, and this app connects to it."
+msgstr "{0} héberge ce disque, et cette application s'y connecte."

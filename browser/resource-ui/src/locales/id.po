@@ -14327,10 +14327,6 @@ msgstr "Hapus {0}?"
 msgid "Security"
 msgstr "Keamanan"
 
-#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
-msgid "Local stays on your devices. Vault is encrypted backup. Cloud server hosts a readable copy. Remote is another connected server."
-msgstr "Lokal tetap di perangkat Anda. Vault adalah cadangan terenkripsi. Server cloud menyimpan salinan yang dapat dibaca. Jarak jauh adalah server lain yang terhubung."
-
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "Cloud server"
 msgstr "Server cloud"
@@ -15012,3 +15008,12 @@ msgstr "Minimalkan"
 #: ../data-browser/src/components/WindowControls.tsx
 msgid "Maximize"
 msgstr "Maksimalkan"
+
+#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
+msgid "Local stays on your devices. Vault is encrypted backup. Cloud server hosts a readable copy. Any other name is the server that hosts the drive."
+msgstr "Lokal tetap di perangkat Anda. Vault adalah cadangan terenkripsi. Server cloud menyimpan salinan yang dapat dibaca. Nama lain adalah server yang meng-host drive tersebut."
+
+#. 0: host
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "{0} hosts this drive, and this app connects to it."
+msgstr "{0} meng-host drive ini, dan aplikasi ini terhubung ke sana."
