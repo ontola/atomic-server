@@ -178,3 +178,54 @@ project-management module.
   menu still opens its page with the empty text.
 - [ ] Flutter: assignee picker.
 - [ ] My tasks for drives not yet stored on this device (#2472).
+
+## Personal task timers
+
+Start from an assignment in My tasks or its compact sidebar panel. Both
+surfaces show the same current task and clock. Pause ends that work interval;
+Resume creates a new interval. Starting another task closes the previous
+interval. The sidebar pins the current task above at most three assignments.
+
+The first use creates an ordinary **Task time** table from the Time tracker
+template on the acting identity's unshared private drive. Each interval is a
+normal row with the work/v1 start, end, project and billable fields. The task
+relation points at the assignment resource, not its underlying comment or
+document. Project defaults to the source drive. Billable is editable on the
+row and starts unchecked. The log does not add fields to shared tasks or
+follow their access rights.
+
+A browser-local pointer restores the current task across reloads. A Web Lock
+serializes changes between tabs for that identity and origin. This is not a
+protocol for a single live timer across devices. The intervals themselves
+use normal Atomic sync and can be corrected in the table when necessary.
+There are no per-tick writes, invoices, team permissions, workflow status
+changes or implicit task-commit grouping.
+
+## Table workflow roles
+
+A table writer can configure one status property's Reopen, Doing and Complete
+roles from its Board. The mapping is stored on the table as `task/v1/workflow`,
+using the property's and tags' subjects, not the current board view or column
+titles. Users can rename or reorder columns without changing their meaning.
+Configured tables move a single Todo to Doing only when the user explicitly
+starts work and may edit the row. Starting from another status, pausing,
+resuming and dragging never change the timer and status as one operation:
+dragging changes the selected status without starting any timer, and pausing
+changes only personal time. Completion preserves a terminal status and
+otherwise assigns the chosen Complete; reopening assigns the configured Todo
+without starting work. The canonical task/v1 statuses keep their existing
+meanings and dates.
+
+### DocFeed pilot boundary
+
+A private Task time table is the first slice, not a team timesheet. To add
+team reporting, choose the approved report readers and a dedicated private
+hours drive first. A synthetic test should prove each person can edit their
+own table while report readers can only read the agreed records and regular
+task viewers see no time data. Do not copy private history or infer a shared
+project from the destination drive. The report combines one closed week across
+those identities, grouping by person, source project/drive and task, with
+billable time separate. Explicitly flag overlapping intervals for review.
+Clockify import needs provider-qualified source IDs for idempotency, and an
+agreed project/person mapping. Compare one closed week before changing the
+system of record.

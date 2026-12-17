@@ -7,7 +7,6 @@ import {
   forks,
   server,
   taskSchema,
-  isResourceDone,
   type Resource,
 } from '@tomic/react';
 import {
@@ -65,6 +64,7 @@ import { openShareDialog } from '../components/Share/shareDialogState';
 import { openAssignDialog } from '../components/Assign/assignDialogState';
 import { includesAgent } from '@tomic/resource-ui/helpers/agentChoices';
 import { assignAgent } from '@tomic/resource-ui/components/forms/ValueForm/AssignMeButton';
+import { taskIsDone } from '../helpers/tasks/workflow';
 import { setDone } from '../helpers/tasks/done';
 
 /** Asks the resource bar to open its tag picker for `detail` (a subject). */
@@ -127,10 +127,7 @@ const assigneesOf = (ctx: ActionContext): string[] => {
 };
 
 const isDoneCtx = (ctx: ActionContext): boolean =>
-  isResourceDone(
-    ctx.resource.get(taskSchema.properties.completedAt),
-    ctx.resource.get(taskSchema.properties.status),
-  );
+  taskIsDone(ctx.resource, ctx.parentResource);
 
 /**
  * All actions on a resource, in menu order. Ids keep the historical
@@ -473,7 +470,7 @@ export const resourceActions: ActionDefinition[] = [
     icon: ctx => (isDoneCtx(ctx) ? <FaRotateLeft /> : <FaCheck />),
     // Only something assigned has anyone to finish it.
     available: ctx => canAssign(ctx) && assigneesOf(ctx).length > 0,
-    run: ctx => setDone(ctx.resource, !isDoneCtx(ctx)),
+    run: ctx => setDone(ctx.resource, !isDoneCtx(ctx), ctx.store),
   },
   {
     id: 'copyLink',

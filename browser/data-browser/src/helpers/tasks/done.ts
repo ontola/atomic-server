@@ -1,4 +1,10 @@
-import { taskSchema, type Resource } from '@tomic/react';
+import {
+  taskSchema,
+  workflowStatusChange,
+  type Resource,
+  type Store,
+} from '@tomic/react';
+import { loadTaskWorkflow } from './workflow';
 
 const { status, completedAt } = taskSchema.properties;
 
@@ -11,7 +17,25 @@ const { status, completedAt } = taskSchema.properties;
 export async function setDone(
   resource: Resource,
   done: boolean,
+  store?: Store,
 ): Promise<void> {
+  const workflow = store && (await loadTaskWorkflow(store, resource));
+
+  if (workflow && workflow.status !== status) {
+    const next = workflowStatusChange(
+      workflow,
+      resource.get(workflow.status),
+      done ? 'done' : 'reopen',
+    );
+
+    if (next !== undefined) {
+      await resource.set(workflow.status, [next]);
+      await resource.save();
+    }
+
+    return;
+  }
+
   const current = resource.get(status);
   const isDoneStatus = [current].flat().includes(taskSchema.tags.Done);
 

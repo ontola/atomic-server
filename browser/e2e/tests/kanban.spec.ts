@@ -509,3 +509,64 @@ test.describe('kanban', () => {
     await expect(boardTab).toBeVisible();
   });
 });
+
+test('mapped task workflow separates personal timing from shared status', async ({
+  page,
+}) => {
+  await before({ page });
+  await createIssueTracker(page, 'Bugs');
+  await page.getByText('Task workflow', { exact: true }).click();
+  const statusBase = 'https://atomicdata.dev/task/v1/';
+  await page
+    .getByLabel('Reopen to')
+    .selectOption({ value: statusBase + 'todo' });
+  await page
+    .getByLabel('Start work in')
+    .selectOption({ value: statusBase + 'doing' });
+  await page
+    .getByLabel('Mark done in')
+    .selectOption({ value: statusBase + 'done' });
+  await page.getByRole('button', { name: 'Save task workflow' }).click();
+
+  const todo = column(page, 'todo');
+  const doing = column(page, 'doing');
+  const done = column(page, 'done');
+  await addCard(page, todo, 'My work');
+  await addCard(page, todo, 'Another assignment');
+  const assignedSubject = await cardIn(todo, 'Another assignment').getAttribute(
+    'data-kanban-card-subject',
+  );
+  await page.evaluate(
+    async ({ subject, assignees }) => {
+      const store = window.store;
+      const task = await store.getResource(subject!);
+      await task.set(assignees, [store.getAgent()!.subject]);
+      await task.save();
+    },
+    { subject: assignedSubject, assignees: statusBase + 'assignees' },
+  );
+
+  const first = cardIn(todo, 'My work');
+  await expect(
+    first.getByRole('button', { name: 'Start task timer' }),
+  ).toBeVisible();
+  await first.getByRole('button', { name: 'Start task timer' }).click();
+  const active = cardIn(doing, 'My work');
+  await expect(
+    active.getByRole('button', { name: 'Pause task timer' }),
+  ).toBeVisible({ timeout: 45_000 });
+
+  const panel = page.getByTestId('tasks-panel');
+  await panel.getByRole('button', { name: 'Expand My tasks' }).click();
+  await panel
+    .getByRole('checkbox', { name: 'Done Another assignment' })
+    .click();
+  await expect(cardIn(done, 'Another assignment')).toBeVisible();
+  await expect(
+    active.getByRole('button', { name: 'Pause task timer' }),
+  ).toBeVisible();
+  await active.getByRole('button', { name: 'Pause task timer' }).click();
+  await expect(
+    cardIn(doing, 'My work').getByRole('button', { name: 'Resume task timer' }),
+  ).toBeVisible();
+});

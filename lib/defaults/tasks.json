@@ -1,5 +1,19 @@
 [
   {
+    "@id": "https://atomicdata.dev/task/v1/workflow",
+    "https://atomicdata.dev/properties/isA": [
+      "https://atomicdata.dev/classes/Property"
+    ],
+    "https://atomicdata.dev/properties/name": "Task workflow",
+    "https://atomicdata.dev/properties/shortname": "workflow",
+    "https://atomicdata.dev/properties/description": "Optional mapping from one table status property to workflow role IDs (todo, doing, complete, and terminal).",
+    "https://atomicdata.dev/properties/datatype": "https://atomicdata.dev/datatypes/json",
+    "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/task/v1",
+    "https://atomicdata.dev/properties/read": [
+      "https://atomicdata.dev/agents/publicAgent"
+    ]
+  },
+  {
     "@id": "https://atomicdata.dev/task/v1/status",
     "https://atomicdata.dev/properties/isA": [
       "https://atomicdata.dev/classes/Property",

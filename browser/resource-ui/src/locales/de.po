@@ -1526,6 +1526,7 @@ msgid "Write"
 msgstr "Schreiben"
 
 #: ../data-browser/src/components/Drives/DriveRow.tsx
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
 #: ../data-browser/src/routes/UnavailableLazyRoute.tsx
 msgid "Unavailable"
 msgstr "Nicht verfügbar"
@@ -12112,6 +12113,7 @@ msgid "This drive could not sync"
 msgstr "Dieses Laufwerk konnte nicht synchronisiert werden"
 
 #: ../data-browser/src/components/OverlayContainer.tsx
+#: ../data-browser/src/components/SideBar/SideBarPanel.tsx
 msgid "Chats"
 msgstr "Chats"
 
@@ -13312,6 +13314,7 @@ msgid "The **Getting started** panel in the sidebar shows the next steps."
 msgstr "Im Bereich **Erste Schritte** in der Seitenleiste siehst du die nächsten Schritte."
 
 #: ../data-browser/src/chunks/Templates/welcome.ts
+#: ../data-browser/src/components/SideBar/SideBarPanel.tsx
 msgid "Tasks"
 msgstr "Aufgaben"
 
@@ -14211,8 +14214,7 @@ msgstr "Eine dir zugewiesene Aufgabe in diesem Drive hinzufügen."
 
 #: ../data-browser/src/actions/appMenuItems.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+#: ../data-browser/src/components/SideBar/usePanelList.ts
 msgid "My tasks"
 msgstr "Meine Aufgaben"
 
@@ -14225,6 +14227,7 @@ msgid "Overdue"
 msgstr "Überfällig"
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
 msgid "This week"
 msgstr "Diese Woche"
 
@@ -14242,6 +14245,7 @@ msgid "Due {0}"
 msgstr "Fällig {0}"
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/SideBar/TasksPanel.tsx
 msgid "Loading tasks"
 msgstr "Aufgaben werden geladen"
 
@@ -14511,6 +14515,7 @@ msgstr "Als nicht erledigt markieren, damit es in Meine Aufgaben wieder offen is
 msgid "Mark this as done. It leaves My tasks."
 msgstr "Als erledigt markieren. Es verschwindet aus Meine Aufgaben."
 
+#: ../data-browser/src/components/SideBar/TasksPanel.tsx
 #: ../table-page/src/TablePage/ExpandedRowDialog.tsx
 msgid "Open as page"
 msgstr "Als Seite öffnen"
@@ -14600,7 +14605,7 @@ msgid "{0} assigned you a comment on {1}"
 msgstr "{0} hat dir einen Kommentar zu {1} zugewiesen"
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/useTaskLink.ts
 msgid "Comment"
 msgstr "Kommentar"
 
@@ -14842,7 +14847,7 @@ msgstr "{0}: {1} Nachrichten in {2}"
 msgid "<0/> All notifications"
 msgstr "<0/> Alle Benachrichtigungen"
 
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/useTaskLink.ts
 msgid "Checklist item"
 msgstr "Checklisteneintrag"
 
@@ -15020,3 +15025,143 @@ msgstr "Minimieren"
 #: ../data-browser/src/components/WindowControls.tsx
 msgid "Maximize"
 msgstr "Maximieren"
+
+#: ../data-browser/src/components/SideBar/SideBarPanel.tsx
+msgid "Shared"
+msgstr "Geteilt"
+
+#: ../data-browser/src/routes/AppSettings.tsx
+msgid "Show My tasks panel"
+msgstr "Bereich „Meine Aufgaben“ anzeigen"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/SideBar/TasksPanel.tsx
+msgid "Some tasks couldn’t be loaded."
+msgstr "Einige Aufgaben konnten nicht geladen werden."
+
+#: ../data-browser/src/components/SideBar/TasksPanel.tsx
+msgid "No open tasks assigned to you"
+msgstr "Dir sind keine offenen Aufgaben zugewiesen"
+
+#. 0: title
+#: ../data-browser/src/components/SideBar/TasksPanel.tsx
+msgid "Done {0}"
+msgstr "{0} abschließen"
+
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+msgid "Refresh week"
+msgstr "Woche aktualisieren"
+
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+msgid "Load week"
+msgstr "Woche laden"
+
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+#: ../data-browser/src/helpers/tasks/taskTimer.ts
+msgid "Task"
+msgstr "Aufgabe"
+
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+msgid "Project"
+msgstr "Projekt"
+
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+msgid "Billable"
+msgstr "Abrechenbar"
+
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+msgid "Non-billable"
+msgstr "Nicht abrechenbar"
+
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+msgid "My completed intervals this week"
+msgstr "Meine abgeschlossenen Intervalle diese Woche"
+
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+msgid "Group by <0><0>Project</0> <1>Task</1></0>"
+msgstr "Gruppieren nach <0><0>Projekt</0> <1>Aufgabe</1></0>"
+
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+msgid "Unassigned"
+msgstr "Nicht zugewiesen"
+
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "Pause task timer"
+msgstr "Aufgaben-Timer pausieren"
+
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "Resume task timer"
+msgstr "Aufgaben-Timer fortsetzen"
+
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "Start task timer"
+msgstr "Aufgaben-Timer starten"
+
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "Paused"
+msgstr "Pausiert"
+
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "Working on"
+msgstr "In Arbeit"
+
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "Elapsed task time"
+msgstr "Verstrichene Aufgabenzeit"
+
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "Task unavailable"
+msgstr "Aufgabe nicht verfügbar"
+
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "Open time log"
+msgstr "Zeitprotokoll öffnen"
+
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "Current task"
+msgstr "Aktuelle Aufgabe"
+
+#: ../data-browser/src/helpers/tasks/taskTimer.ts
+msgid "Task timers require browser lock support."
+msgstr "Aufgaben-Timer erfordern Unterstützung für Browser-Sperren (Web Locks)."
+
+#: ../data-browser/src/helpers/tasks/taskTimer.ts
+msgid "Task time"
+msgstr "Aufgabenzeit"
+
+#: ../table-page/src/TablePage/Kanban/TaskWorkflowEditor.tsx
+msgid "This table already uses a different status property."
+msgstr "Diese Tabelle verwendet bereits eine andere Statuseigenschaft."
+
+#: ../table-page/src/TablePage/Kanban/TaskWorkflowEditor.tsx
+msgid "Remove mapping"
+msgstr "Zuordnung entfernen"
+
+#. 0.0: lanes.map(lane => ( <option key={lane} value={lane}> {tags.get(lane)?.title ?? lane} </option> ))
+#: ../table-page/src/TablePage/Kanban/TaskWorkflowEditor.tsx
+msgid "Reopen to <0><0>Choose a column</0> {0}</0>"
+msgstr "Wieder öffnen in <0><0>Spalte wählen</0> {0}</0>"
+
+#. 0.0: lanes.map(lane => ( <option key={lane} value={lane}> {tags.get(lane)?.title ?? lane} </option> ))
+#: ../table-page/src/TablePage/Kanban/TaskWorkflowEditor.tsx
+msgid "Start work in <0><0>Choose a column</0> {0}</0>"
+msgstr "Arbeit beginnen in <0><0>Spalte wählen</0> {0}</0>"
+
+#. 0.0: lanes.map(lane => ( <option key={lane} value={lane}> {tags.get(lane)?.title ?? lane} </option> ))
+#: ../table-page/src/TablePage/Kanban/TaskWorkflowEditor.tsx
+msgid "Mark done in <0><0>Choose a column</0> {0}</0>"
+msgstr "Als erledigt markieren in <0><0>Spalte wählen</0> {0}</0>"
+
+#: ../table-page/src/TablePage/Kanban/TaskWorkflowEditor.tsx
+msgid "Save task workflow"
+msgstr "Aufgaben-Workflow speichern"
+
+#: ../table-page/src/TablePage/Kanban/TaskWorkflowEditor.tsx
+msgid "Task workflow"
+msgstr "Aufgaben-Workflow"
+
+#: ../table-page/src/TablePage/Kanban/TaskWorkflowEditor.tsx
+msgid "Set the meanings of these columns for the whole table, not just this board."
+msgstr "Lege die Bedeutung dieser Spalten für die ganze Tabelle fest, nicht nur für dieses Board."

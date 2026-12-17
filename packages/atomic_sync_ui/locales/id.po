@@ -12,6 +12,10 @@ msgid "Nothing assigned to you"
 msgstr ""
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Untitled"
+msgstr "Tanpa judul"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
 msgid "Todo"
 msgstr ""
 
@@ -24,12 +28,14 @@ msgid "Blocked"
 msgstr ""
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
-msgid "Untitled"
-msgstr "Tanpa judul"
-
-#: ../../atomic_chat/lib/src/chats_screen.dart
 msgid "Mark done"
 msgstr "Tandai selesai"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+#: ../lib/src/account/link_dialog.dart
+#: ../lib/src/user_panel.dart
+msgid "Try again"
+msgstr "Coba lagi"
 
 #: ../../atomic_chat/lib/src/my_tasks.dart
 msgid "Overdue"
@@ -171,11 +177,6 @@ msgstr ""
 #: ../lib/src/account/link_dialog.dart
 msgid "Open in your browser"
 msgstr ""
-
-#: ../lib/src/account/link_dialog.dart
-#: ../lib/src/user_panel.dart
-msgid "Try again"
-msgstr "Coba lagi"
 
 #: ../lib/src/account/link_dialog.dart
 #: ../lib/src/server_settings_section.dart

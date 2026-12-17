@@ -1,3 +1,4 @@
+import { useOptionalResourceUIHost } from '@tomic/resource-ui/ResourceUIHost';
 import { resourceTheme } from '@tomic/resource-ui/theme';
 import {
   Property,
@@ -39,6 +40,7 @@ interface KanbanCardProps {
   /** Fields to preview on the card (already excludes the group-by property). */
   fields: Property[];
   readOnly: boolean;
+  showTaskTimer?: boolean;
   /** Open the row in the expanded (modal) view. */
   onOpen?: (subject: string) => void;
 }
@@ -52,9 +54,11 @@ export function KanbanCard({
   columnId,
   fields,
   readOnly,
+  showTaskTimer,
   onOpen,
 }: KanbanCardProps): JSX.Element {
   const store = useStore();
+  const TimerControl = useOptionalResourceUIHost()?.TaskTimerControl;
   const resource = useResource(subject);
   const [title] = useTitle(resource);
   const { openResourceMenu } = useResourceContextMenu();
@@ -191,6 +195,7 @@ export function KanbanCard({
             <span data-title-text>{shownTitle || subject}</span>
           </CardTitle>
         )}
+        {showTaskTimer && TimerControl && <TimerControl resource={resource} />}
         {/* Explicit way to open the resource — a title-only card is otherwise
          * all edit-on-click, leaving no plain area to click through. */}
         <OpenButton
