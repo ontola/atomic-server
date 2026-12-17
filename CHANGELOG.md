@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+## [v0.41.6] - 2026-12-17
+
 - A commit that re-sends a stored identifier in its other spelling (`atomic:` instead of the legacy `did:ad:`, for example `personalDrive` on a profile save) is no longer refused as a causality conflict. Different values are still refused. (#2164)
 - A reload shows the first page about 300 ms sooner: the import resolution notice is no longer a lazy component that held every page behind a loader. (#2450)
 - The Windows desktop installer builds again. v0.41.5 shipped without one because `tauri-plugin-mcp-bridge` 0.13.0 still used the webview2 bindings of the previous Tauri; it is now 0.13.3. The weekly release PR also builds the desktop apps for all three platforms, so a broken platform shows up before the tag.
@@ -38,6 +40,15 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Kanban cards show each assignee’s avatar and name. Select a person to open their profile.
 - Table editors skip row headers on Tab and Shift+Tab. Date and time fields in tables and forms share a keyboard-accessible calendar that also works in Firefox.
 - Table row numbers, checkboxes and comments stay in place on hover and selection. Click a number to open its row. A small dot marks unread comments.
+
+Merged pull requests:
+
+- Windows desktop: one title bar with window buttons, no terminal or menu bar #3002
+- Batch: causality guard identifier re-spelling, faster reload (#2164, #2450) #3004
+- Batch: release fixes, outbox conflict rebase, iOS certificate reuse (#2996, #2999, #3001) #3003
+- Batch: table keyboard, row hover controls, Kanban avatars (from develop-tablepage) #2998
+- Batch 2026-12-15 (d): connect apps and agents, proxy services for custom views, virtual-drive save recovery, invite e2e fix #2964
+- Batch 2026-12-15 (c): assign and @mention in documents, syncables terms, template e2e fix #2949
 
 ## [v0.41.5] - 2026-12-15
 
