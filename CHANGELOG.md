@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- A commit that re-sends a stored identifier in its other spelling (`atomic:` instead of the legacy `did:ad:`, for example `personalDrive` on a profile save) is no longer refused as a causality conflict. Different values are still refused. (#2164)
+- A reload shows the first page about 300 ms sooner: the import resolution notice is no longer a lazy component that held every page behind a loader. (#2450)
 - The Windows desktop installer builds again. v0.41.5 shipped without one because `tauri-plugin-mcp-bridge` 0.13.0 still used the webview2 bindings of the previous Tauri; it is now 0.13.3. The weekly release PR also builds the desktop apps for all three platforms, so a broken platform shows up before the tag.
 - v0.41.5 reached neither npm nor crates.io. npm: a later merge had put the SvelteKit template back on `@tomic/*` 0.41.4, so the version check failed; the template is on 0.41.5 again, and Tag release now runs that check before it tags. crates.io: the crate-size check packaged `atomic-server` alone, which needs `atomic_lib` of the new version on crates.io before it is published; it now packages both together.
 - An edit the server refused because the local copy had lost the server's history (for example after the editor's sync engine crashed) is no longer retried unchanged eight times before it is reported. The app loads the server's version, applies your values on top of it once and sends them again. Only if that is refused too does it say the change could not be synced.

@@ -2974,6 +2974,14 @@ export class Store {
     const normalized = this.normalizeSubject(subject);
     const withoutHistory = this._withoutLoroHistory.has(normalized);
 
+    // A stored answer to a query is never newer than the one already here.
+    // Answers have independent Loro histories, so a merge settles on a random
+    // peer: a read that outlived its deadline could put the previous visit's
+    // page back over what the server just sent.
+    if (existing?.isReady() && !replace && isComputedResult(normalized)) {
+      return existing;
+    }
+
     if (!snapshot?.length && existing?.isReady() && !replace) {
       if (snapshot === null && withoutHistory) {
         this._withoutLoroHistory.set(normalized, 'stored');
