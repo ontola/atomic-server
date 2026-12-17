@@ -14330,10 +14330,6 @@ msgstr "¿Eliminar {0}?"
 msgid "Security"
 msgstr "Seguridad"
 
-#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
-msgid "Local stays on your devices. Vault is encrypted backup. Cloud server hosts a readable copy. Remote is another connected server."
-msgstr "Local se queda en tus dispositivos. Vault es una copia de seguridad cifrada. Un servidor en la nube aloja una copia legible. Remoto es otro servidor conectado."
-
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "Cloud server"
 msgstr "Servidor en la nube"
@@ -14989,9 +14985,11 @@ msgstr "Acceso concedido."
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 msgid "People added by Atomic ID won't receive an email."
 msgstr "Las personas añadidas por ID de Atomic no recibirán un correo electrónico."
+
 #: ../data-browser/src/components/SideBar/SideBarMoreRow.tsx
 msgid "<0/> Show more"
 msgstr "<0/> Mostrar más"
+
 #: ../table-page/src/TablePage/RowCommentButton.tsx
 msgid "Comment on this row"
 msgstr "Comentar esta fila"
@@ -15005,3 +15003,12 @@ msgstr "Comentarios de esta fila ({0}), sin leer"
 #: ../table-page/src/TablePage/RowCommentButton.tsx
 msgid "Row comments ({0})"
 msgstr "Comentarios de esta fila ({0})"
+
+#: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
+msgid "Local stays on your devices. Vault is encrypted backup. Cloud server hosts a readable copy. Any other name is the server that hosts the drive."
+msgstr "Local se queda en tus dispositivos. Vault es una copia de seguridad cifrada. Un servidor en la nube aloja una copia legible. Cualquier otro nombre es el servidor que aloja la unidad."
+
+#. 0: host
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "{0} hosts this drive, and this app connects to it."
+msgstr "{0} aloja esta unidad, y esta app se conecta a él."

@@ -12,6 +12,39 @@ describe('drive hosting states', () => {
       labels: ['Remote'],
     });
   });
+  it('names the server that hosts a drive instead of Remote', () => {
+    const state = driveHostingState(
+      false,
+      undefined,
+      undefined,
+      'atomicdata.dev',
+    );
+
+    expect(state).toMatchObject({
+      kind: 'remote',
+      labels: ['atomicdata.dev'],
+      hints: ['atomicdata.dev hosts this drive, and this app connects to it.'],
+    });
+    expect(
+      driveHostingState(
+        false,
+        undefined,
+        { status: 'active', last_backup_at: 1 },
+        'localhost:9883',
+      ).labels,
+    ).toEqual(['localhost:9883', 'Vault']);
+    expect(
+      driveHostingState(true, undefined, undefined, 'atomicdata.dev').labels,
+    ).toEqual(['Local']);
+    expect(
+      driveHostingState(
+        false,
+        { status: 'Active', resource_count: 5 },
+        undefined,
+        'atomicdata.dev',
+      ).labels,
+    ).toEqual(['Cloud server']);
+  });
   it.each(['Pending', 'Active'])(
     'does not claim an empty %s placement is hosted',
     status => {

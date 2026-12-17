@@ -83,3 +83,25 @@ export function serverLabel(server: string): string {
     return server;
   }
 }
+
+/**
+ * The server that hosts `drive`, named for the drive list: its host, such as
+ * `atomicdata.dev`, or `host:port` for an IP address or `localhost` (servers
+ * do not report a computer name). An http(s) drive lives on its own origin;
+ * a DID drive on the server this app connects to, the same rule the store
+ * follows (`isForeignOriginSubject`). Undefined when there is no server.
+ */
+export function driveServerLabel(
+  drive: string,
+  serverUrl: string | undefined,
+): string | undefined {
+  const url = /^https?:\/\//i.test(drive) ? drive : serverUrl;
+
+  if (!url) return undefined;
+
+  try {
+    return new URL(url).host || undefined;
+  } catch {
+    return undefined;
+  }
+}
