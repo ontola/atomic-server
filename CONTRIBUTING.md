@@ -154,6 +154,37 @@ result. The author is only asked when a conflict is a design decision, not a
 mechanical one, or when a check that passed before now fails for a reason
 that is theirs to judge.
 
+### How this repo meets Ontola's engineering guidelines
+
+Ontola's company-wide engineering guidelines allow a project to deviate when
+it records why. This repo differs from them in three places (#3008):
+
+- **CI before merging.** The guidelines ask that a change passes CI before
+  it is merged. `main.yml` does not start on `pull_request`: a full run takes
+  about two hours and needs the Mancave runners, which pull-request events
+  may never use. Instead, the trekmeester merges a PR only after a
+  concluded green run on the exact head it merges. A single PR gets a
+  dispatched run (Playwright light: `@smoke` and `@signin`); a batch gets a
+  `trekmeester/combined-*` branch, which runs the full suite. Authors run
+  the focused tests for their change locally and do not dispatch CI on every
+  push. The full suite runs again on `develop`; a PR that turns `develop`
+  red is reverted.
+- **Review record with batch merges.** The guidelines treat the PR review as
+  the record that a change was reviewed. A batch lands as one squash commit
+  through its batch PR (for example #2991), so the original PRs show as
+  *closed*, not *merged*. The record stays complete because the batch PR
+  links every included PR with its review verdict and the commit it was
+  reviewed at, and each original PR gets a comment linking the batch PR and
+  the green run it merged on.
+- **Debug app ID.** The guidelines ask for an app ID with a `.debug` suffix
+  and "(debug)" in the name. The Flutter Android app uses `.dev` and the
+  name "atomic.place (flutter)" (`flutter/android/app/build.gradle`). The
+  goal is the same: such a build installs next to the Play version and shows
+  which one you open. We keep `.dev` because it covers more than debug
+  builds: profile builds and local release builds without the upload key
+  also get it, and renaming would orphan the data of every installed
+  development copy.
+
 ### Pre-commit checks
 
 Run `cd browser && pnpm install` to install dependencies and activate the Husky
