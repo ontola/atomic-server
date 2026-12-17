@@ -4,6 +4,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Dashes stay in place while you type a shortname in the New Class and New Property dialogs of an ontology: typing `my-class` no longer gives `myclass`. A trailing dash is dropped when you save. (#2993)
 - A reload shows the first page about 300 ms sooner: `ImportResolutionNotice` is imported directly instead of lazily, so it no longer suspends the first render of every resource page. (#2450)
 - A query page opened while the local database is busy (a reload) no longer shows an empty list: a local read that came back after the server had answered put the previous visit's page back over the fresh one. A stored query answer now never replaces one already loaded.
 - `LocalOutbox`: a `CAUSALITY_CONFLICT` refusal is no longer retried with backoff. The drain calls the new `onConflict` hook once per entry (`isConflictError` classifies it); the store refetches the resource, merges it into the local Loro doc and sets the local values of the properties the refusal names as dropped (`droppedPropertiesOf`) again, as a fresh edit. A second conflict parks the entry through `onBlocked`.

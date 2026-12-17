@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Dashes stay in place while you type a shortname in the New Class and New Property dialogs of an ontology: typing `my-class` no longer gives `myclass`. A trailing dash is dropped when you save. (#2993)
 - A commit that re-sends a stored identifier in its other spelling (`atomic:` instead of the legacy `did:ad:`, for example `personalDrive` on a profile save) is no longer refused as a causality conflict. Different values are still refused. (#2164)
 - A reload shows the first page about 300 ms sooner: the import resolution notice is no longer a lazy component that held every page behind a loader. (#2450)
 - The Windows desktop installer builds again. v0.41.5 shipped without one because `tauri-plugin-mcp-bridge` 0.13.0 still used the webview2 bindings of the previous Tauri; it is now 0.13.3. The weekly release PR also builds the desktop apps for all three platforms, so a broken platform shows up before the tag.

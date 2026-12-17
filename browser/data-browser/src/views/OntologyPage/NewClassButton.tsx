@@ -14,7 +14,10 @@ import {
   InputStyled,
   InputWrapper,
 } from '@tomic/ui/components/forms/InputStyles';
-import { stringToSlug } from '@tomic/resource-ui/helpers/stringToSlug';
+import {
+  slugWhileTyping,
+  stringToSlug,
+} from '@tomic/resource-ui/helpers/stringToSlug';
 import { Column } from '@tomic/ui/components/Row';
 import { newClass, subjectForClass } from './ontologyUtils';
 import { toAnchorId } from '../../helpers/toAnchorId';
@@ -28,23 +31,24 @@ export function NewClassButton({ resource }: NewClassButtonProps): JSX.Element {
   const store = useStore();
   const [inputValue, setInputValue] = useState('');
   const [isValid, setIsValid] = useState(false);
+  const shortname = stringToSlug(inputValue);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const subject = subjectForClass(resource, inputValue);
+  const subject = subjectForClass(resource, shortname);
   const shortSubject = new URL(subject).pathname;
 
   const [dialogProps, show, hide, isOpen] = useDialog({
     onSuccess: async () => {
-      const createdClass = await newClass(inputValue, resource, store);
+      const createdClass = await newClass(shortname, resource, store);
       const id = toAnchorId(createdClass);
       document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
     },
   });
 
   const handleShortNameChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const slugValue = stringToSlug(e.target.value);
-    setInputValue(slugValue);
-    validate(slugValue);
+    // Keep the dash being typed; validate and save the settled form (#2993).
+    setInputValue(slugWhileTyping(e.target.value));
+    validate(stringToSlug(e.target.value));
   };
 
   const validate = (value: string) => {
