@@ -114,6 +114,8 @@ export async function handleRequest(
   changes?: ViewChanges,
   /** The saved View of `table` this app is the tab of, if any. */
   view?: string,
+  /** The resource this app is the default view of, if any. */
+  pageOf?: string,
 ): Promise<unknown> {
   switch (request.op) {
     case 'apply':
@@ -132,6 +134,10 @@ export async function handleRequest(
       return app;
 
     case 'data': {
+      // The page of one resource: the app's package is the default view of
+      // that resource's class, so the resource is all it is pointed at.
+      if (pageOf) return { resource: pageOf };
+
       // The table it was pointed at, if any, and its own otherwise. So one
       // app can be its own thing on its own page and a view of someone
       // else's rows on a table tab, without knowing which it is.

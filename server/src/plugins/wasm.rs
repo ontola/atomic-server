@@ -200,6 +200,9 @@ pub struct ValidatedPackage {
     /// False for a view-only package: `plugin.json` and `ui.js`, nothing that
     /// runs on the server.
     pub has_wasm: bool,
+    /// `plugin.json`'s `viewClasses`: the classes a view-only package's view
+    /// is the default view of. Empty when it names none.
+    pub view_classes: Vec<String>,
 }
 
 /// Permissions that only mean something for code running on the server. A
@@ -232,6 +235,7 @@ pub fn validate_plugin_zip(
     let size = file.size();
     let bytes = super::package_archive::read_file(file, size)?;
     let manifest = PluginManifest::from_reader(bytes.as_slice())?;
+    let view_classes = read_view_classes(&bytes)?;
 
     let mut has_ui_js = false;
 
@@ -273,6 +277,12 @@ pub fn validate_plugin_zip(
         ));
     }
 
+    if has_wasm && !view_classes.is_empty() {
+        return Err(AtomicError::from(
+            "viewClasses is only for view-only packages (plugin.json and ui.js, no plugin.wasm).",
+        ));
+    }
+
     if !has_wasm {
         for (permission, name) in SERVER_ONLY_PERMISSIONS {
             if manifest.has_permission(permission) {
@@ -286,7 +296,28 @@ pub fn validate_plugin_zip(
     Ok(ValidatedPackage {
         plugin_json: manifest,
         has_wasm,
+        view_classes,
     })
+}
+
+/// `plugin.json`'s optional `viewClasses`, a list of class URLs. Read from the
+/// raw JSON rather than added to [`PluginManifest`], whose stored encoding
+/// is positional and older nodes still read.
+fn read_view_classes(plugin_json: &[u8]) -> AtomicResult<Vec<String>> {
+    let value: serde_json::Value = serde_json::from_slice(plugin_json)
+        .map_err(|e| AtomicError::from(format!("Failed to parse plugin manifest: {e}")))?;
+    match value.get("viewClasses") {
+        None | Some(serde_json::Value::Null) => Ok(Vec::new()),
+        Some(classes) => {
+            let classes: Vec<String> = serde_json::from_value(classes.clone()).map_err(|_| {
+                AtomicError::from("plugin.json viewClasses must be a list of class URLs")
+            })?;
+            if classes.is_empty() {
+                return Err("plugin.json viewClasses must list at least one class URL".into());
+            }
+            Ok(classes)
+        }
+    }
 }
 
 /// The `plugin.wasm` inside a validated package.
@@ -332,12 +363,14 @@ pub async fn describe_package(
     let ValidatedPackage {
         plugin_json,
         has_wasm,
+        view_classes,
     } = validate_plugin_zip(zip)?;
     if !has_wasm {
         // View-only: no component to ask, nothing to run, one view.
         let mut manifest = translate_plugin_json(&plugin_json, &[])?;
         manifest.entrypoints.run = false;
         manifest.entrypoints.view = Some("ui.js".into());
+        manifest.entrypoints.view_classes = (!view_classes.is_empty()).then_some(view_classes);
         manifest
             .validate()
             .map_err(|e| AtomicError::from(format!("plugin.json does not translate: {e}")))?;

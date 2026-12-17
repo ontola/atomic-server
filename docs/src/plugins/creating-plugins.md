@@ -74,6 +74,20 @@ A WASM plugin is packaged as a zip file containing the following files:
 
 A plugin that is only a view leaves out `plugin.wasm`. Its package is `plugin.json` (with the `custom-view` permission), `ui.js` and optionally `ui.css` and `assets/`. Nothing of it runs on the server: its Installation gets its own agent, and its view is served from the package, for example as a [table tab](custom-views.md#as-a-table-tab). It cannot ask for `network`, `storage`, `full-drive-access`, `extended-fuel` or `extended-memory`, which only apply to code running on the server; the view reaches outside services through the integration proxy. A package with neither `plugin.wasm` nor `ui.js` is refused.
 
+A view-only package can also be the page of a class's resources. List the classes in `plugin.json`:
+
+```json
+{
+  "name": "platform-view",
+  "namespace": "example",
+  "version": "0.1.0",
+  "permissions": [{ "permission": "custom-view", "reason": "shows a platform" }],
+  "viewClasses": ["https://example.com/classes/Platform"]
+}
+```
+
+A resource of one of those classes then opens in the package's view, in the same frame as a table tab, and `await store.getData()` returns `{ resource }`: the subject it is showing. The view reads and writes as the Installation's agent, so it needs write rights on that resource to change it. A class with a built-in page (a folder, a table, a document) keeps it, and so does a class a server module's view already claims. `viewClasses` is only for packages without `plugin.wasm`, and lists one to 32 class URLs.
+
 You can use `atomic-plugin` to help with automating this process, even if you are not using Rust.
 
 First install it using cargo:
