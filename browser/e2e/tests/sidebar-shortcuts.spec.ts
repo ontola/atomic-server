@@ -1,6 +1,6 @@
-import { core, dataBrowser, urls } from '@tomic/lib';
+import { core, dataBrowser, taskSchema, urls } from '@tomic/lib';
 import { test, expect } from './fixtures';
-import { before } from './test-utils';
+import { before, reloadReconnected } from './test-utils';
 
 test('sidebar shortcuts wrap above the account and stay put as panels open', async ({
   page,
@@ -35,7 +35,9 @@ test('sidebar shortcuts wrap above the account and stay put as panels open', asy
   );
   const sidebar = page.getByTestId('sidebar');
   const grid = sidebar.getByTestId('sidebar-shortcuts');
-  const tasks = grid.getByRole('button', { name: 'My tasks' });
+  const tasks = grid
+    .getByTestId('tasks-panel')
+    .locator('button[aria-controls]');
   const apps = grid.getByRole('button', { name: 'Expand Apps' });
   const favorites = grid.getByRole('button', { name: 'Expand Favorites' });
   const shared = grid.getByRole('button', { name: 'Expand Shared with me' });
@@ -68,6 +70,82 @@ test('sidebar shortcuts wrap above the account and stay put as panels open', asy
   expect(await tasks.boundingBox()).toEqual(first);
   expect(await apps.boundingBox()).toEqual(last);
   await tasks.click();
-  await expect(page.getByRole('heading', { name: 'My tasks' })).toBeVisible();
+  const group = sidebar.getByRole('group', { name: 'My tasks' });
+  await expect(group).toBeVisible();
+  await expect(
+    group.getByRole('button', { name: 'My tasks' }).locator('svg').first(),
+  ).toBeVisible();
+  await expect(group.getByRole('status')).toContainText('No open tasks');
+  await expect(grid.getByTestId('favorite-item')).toBeVisible();
+  await group.getByTestId('tasks-open-page').click();
+  await expect(
+    page.getByRole('main').getByRole('heading', { name: 'My tasks' }),
+  ).toBeVisible();
   await expect(tasks).toHaveAttribute('aria-current', 'page');
+});
+
+test('a checkbox completes a real assignment and the full My tasks page reflects the change', async ({
+  page,
+}) => {
+  await before({ page });
+  await page.evaluate(
+    async ({ name, assignees, folder, due }) => {
+      const store = window.store;
+      const home = await store.privateDriveSubject();
+      await Promise.all(
+        [
+          'Confirm venue and equipment for the upcoming workshop with the entire team',
+          'Invite speakers',
+        ].map(async title => {
+          const task = await store.newResource({
+            parent: home,
+            isA: folder,
+            propVals: {
+              [name]: title,
+              [due]: '2031-02-20',
+              [assignees]: [store.getAgent()!.subject],
+            },
+          });
+          await task.save();
+          store.notifyResourceManuallyCreated(task);
+        }),
+      );
+    },
+    {
+      name: core.properties.name,
+      assignees: taskSchema.properties.assignees,
+      due: taskSchema.properties.dueDate,
+      folder: dataBrowser.classes.folder,
+    },
+  );
+  const location = page.url();
+  const panel = page.getByTestId('tasks-panel');
+  await panel.getByRole('button', { name: 'Expand My tasks' }).click();
+  const check = panel.getByRole('checkbox', { name: 'Done Confirm venue' });
+  const title = panel.getByRole('link', { name: /Confirm venue/ });
+  await expect(title).toHaveCSS('white-space', 'nowrap');
+  await expect(title).toHaveCSS('text-overflow', 'ellipsis');
+  await expect(panel.locator('time, h3')).toHaveCount(0);
+  await check.click();
+  await expect(check).toHaveCount(0);
+  await expect(
+    panel.getByRole('checkbox', { name: 'Done Invite speakers' }),
+  ).toBeVisible();
+  expect(page.url()).toBe(location);
+  await panel.getByTestId('tasks-open-page').click();
+  await expect(page).toHaveURL(/\/app\/my-tasks/);
+  const main = page.getByRole('main');
+  await expect(main.getByRole('heading', { name: 'My tasks' })).toBeVisible();
+  await expect(
+    main.getByText('Invite speakers', { exact: true }),
+  ).toBeVisible();
+  await expect(main.getByText(/Confirm venue/)).toHaveCount(0);
+  await reloadReconnected(page);
+  await expect(
+    panel.getByRole('checkbox', { name: 'Done Invite speakers' }),
+  ).toBeVisible();
+  await expect(
+    main.getByText('Invite speakers', { exact: true }),
+  ).toBeVisible();
+  await expect(main.getByText(/Confirm venue/)).toHaveCount(0);
 });

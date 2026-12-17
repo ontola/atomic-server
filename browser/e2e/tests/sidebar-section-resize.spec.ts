@@ -1,4 +1,5 @@
 // oxlint-disable no-await-in-loop
+import { core, dataBrowser, taskSchema } from '@tomic/lib';
 import { test, expect, type Locator, type Page } from './fixtures';
 import { before } from './test-utils';
 import { enableAIForTesting, setupAIRouteMocks } from './ai-mock';
@@ -108,4 +109,59 @@ test('mobile section headers resize without collapsing, persist height and retai
   await section.getByRole('button', { name: 'New Chat', exact: true }).tap();
   await expect(page.getByTestId('ai-sidebar')).toHaveAttribute('data-open', '');
   await expect(shortcut).toHaveAttribute('aria-expanded', 'true');
+});
+
+test('mobile My tasks panel resizes and a single tap checks off a task without closing the drawer', async ({
+  page,
+}) => {
+  await before({ page });
+  await page.evaluate(
+    async ({ name, assignees, folder }) => {
+      const store = window.store;
+      const home = await store.privateDriveSubject();
+
+      for (let i = 0; i < 8; i++) {
+        const task = await store.newResource({
+          parent: home,
+          isA: folder,
+          propVals: {
+            [name]: `Assignment ${i}`,
+            [assignees]: [store.getAgent()!.subject],
+          },
+        });
+        await task.save();
+        store.notifyResourceManuallyCreated(task);
+      }
+    },
+    {
+      name: core.properties.name,
+      assignees: taskSchema.properties.assignees,
+      folder: dataBrowser.classes.folder,
+    },
+  );
+  const sidebar = page.getByTestId('sidebar');
+  const toggle = page.getByRole('button', { name: /Show \/ hide sidebar/ });
+  if (await sidebar.evaluate(el => getComputedStyle(el).opacity === '0'))
+    await toggle.tap();
+  const panel = sidebar.getByTestId('tasks-panel');
+  await panel.getByRole('button', { name: 'Expand My tasks' }).tap();
+  const group = panel.getByRole('group', { name: 'My tasks' });
+  const header = group.getByRole('button', { name: 'My tasks' });
+  await expect(group.getByRole('checkbox')).toHaveCount(8);
+  await dragHeader(page, header, 64);
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        JSON.parse(localStorage.getItem('tasksPanelHeight')!),
+      ),
+    )
+    .toBe(176);
+  const location = page.url();
+  await group.getByRole('checkbox').first().tap();
+  await expect(group.getByRole('checkbox')).toHaveCount(7);
+  await expect(sidebar).toHaveCSS('opacity', '1');
+  expect(page.url()).toBe(location);
+  await group.getByTestId('tasks-open-page').tap();
+  await expect(page).toHaveURL(/\/app\/my-tasks/);
+  await expect(sidebar).toHaveCSS('opacity', '0');
 });

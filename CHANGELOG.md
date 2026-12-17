@@ -7,7 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
-- The sidebar now groups My tasks and available panels in a grid of labeled icons above the account row. Shortcuts wrap as you resize the sidebar, and you can keep several panels open at once.
+- The sidebar groups shortcuts into a grid of labeled icons. The My tasks panel shows one line per open task. Check it off with one click, open the full list for deadlines or drag the header to resize the panel. Panel headers use matching icons. Flutter also supports compact task rows, one-tap completion and resizing panels by their headers.
 
 - A commit that re-sends a stored identifier in its other spelling (`atomic:` instead of the legacy `did:ad:`, for example `personalDrive` on a profile save) is no longer refused as a causality conflict. Different values are still refused. (#2164)
 - A reload shows the first page about 300 ms sooner: the import resolution notice is no longer a lazy component that held every page behind a loader. (#2450)

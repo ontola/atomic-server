@@ -3920,12 +3920,12 @@ msgstr "Buka ruang kerja"
 
 #: ../data-browser/src/chunks/AI/ReportAIChatDialog.tsx
 #: ../data-browser/src/chunks/PluginRuns/RunPluginDialog.tsx
-#: ../table-page/src/TablePage/Issues/IssueRow.tsx
 #: ../data-browser/src/components/SideBar/FeedbackButton.tsx
-#: src/components/UiHint.tsx
-#: src/components/UiHint.tsx
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
 #: ../data-browser/src/components/pairing/PairingFlowProvider.tsx
+#: ../table-page/src/TablePage/Issues/IssueRow.tsx
+#: src/components/UiHint.tsx
+#: src/components/UiHint.tsx
 msgid "Close"
 msgstr "Tutup"
 
@@ -13303,7 +13303,7 @@ msgid "The **Getting started** panel in the sidebar shows the next steps."
 msgstr "Panel **Memulai** di bilah samping menampilkan langkah berikutnya."
 
 #: ../data-browser/src/chunks/Templates/welcome.ts
-#: ../data-browser/src/components/SideBar/SidebarShortcuts.tsx
+#: ../data-browser/src/components/SideBar/SideBarPanel.tsx
 msgid "Tasks"
 msgstr "Tugas"
 
@@ -14203,8 +14203,7 @@ msgstr "Tambahkan tugas yang ditugaskan kepada Anda di drive ini."
 
 #: ../data-browser/src/actions/appMenuItems.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-#: ../data-browser/src/components/SideBar/SidebarShortcuts.tsx
-#: ../data-browser/src/components/SideBar/SidebarShortcuts.tsx
+#: ../data-browser/src/components/SideBar/usePanelList.ts
 msgid "My tasks"
 msgstr "Tugas saya"
 
@@ -14234,6 +14233,7 @@ msgid "Due {0}"
 msgstr "Tenggat {0}"
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/SideBar/TasksPanel.tsx
 msgid "Loading tasks"
 msgstr "Memuat tugas"
 
@@ -14503,6 +14503,7 @@ msgstr "Tandai belum selesai, agar terbuka lagi di Tugas saya."
 msgid "Mark this as done. It leaves My tasks."
 msgstr "Tandai selesai. Ini keluar dari Tugas saya."
 
+#: ../data-browser/src/components/SideBar/TasksPanel.tsx
 #: ../table-page/src/TablePage/ExpandedRowDialog.tsx
 msgid "Open as page"
 msgstr "Buka sebagai halaman"
@@ -14592,7 +14593,7 @@ msgid "{0} assigned you a comment on {1}"
 msgstr "{0} menugaskan komentar di {1} kepada Anda"
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/useTaskLink.ts
 msgid "Comment"
 msgstr "Komentar"
 
@@ -14834,7 +14835,7 @@ msgstr "{0}: {1} pesan di {2}"
 msgid "<0/> All notifications"
 msgstr "<0/> Semua notifikasi"
 
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/useTaskLink.ts
 msgid "Checklist item"
 msgstr "Item daftar periksa"
 
@@ -15008,3 +15009,21 @@ msgstr "Komentar pada baris ini ({0})"
 #: ../data-browser/src/components/SideBar/SideBarPanel.tsx
 msgid "Shared"
 msgstr "Dibagikan"
+
+#: ../data-browser/src/routes/AppSettings.tsx
+msgid "Show My tasks panel"
+msgstr "Tampilkan panel Tugas saya"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/SideBar/TasksPanel.tsx
+msgid "Some tasks couldn’t be loaded."
+msgstr "Sebagian tugas gagal dimuat."
+
+#: ../data-browser/src/components/SideBar/TasksPanel.tsx
+msgid "No open tasks assigned to you"
+msgstr "Tidak ada tugas terbuka yang diberikan kepada Anda"
+
+#. 0: title
+#: ../data-browser/src/components/SideBar/TasksPanel.tsx
+msgid "Done {0}"
+msgstr "Selesaikan {0}"

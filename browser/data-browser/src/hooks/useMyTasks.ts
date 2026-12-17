@@ -15,6 +15,7 @@ export interface MyTasksResult {
   /** Rows whose assignees name the current agent, done or not. */
   subjects: string[];
   loading: boolean;
+  failed?: boolean;
   /**
    * `device`: every drive stored on this device was asked. `drive`: there is
    * no local database, so only the open drive was.
@@ -110,7 +111,7 @@ export function useMyTasks(): MyTasksResult {
         setState({ subjects, loading: false, scope });
       })
       .catch(() => {
-        if (!cancelled) setState(s => ({ ...s, loading: false }));
+        if (!cancelled) setState(s => ({ ...s, loading: false, failed: true }));
       });
 
     // A row assigned or unassigned here or by someone else, after the query.

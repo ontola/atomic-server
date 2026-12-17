@@ -22,7 +22,8 @@ import { Column } from '@tomic/ui/components/Row';
 import { AppsPanel } from './AppsPanel';
 import { OntologiesPanel } from './OntologySideBar/OntologiesPanel';
 import { SideBarPanel } from './SideBarPanel';
-import { MyTasksShortcut, ShortcutGrid } from './SidebarShortcuts';
+import { TasksPanel } from './TasksPanel';
+import { ShortcutGrid } from './SidebarShortcuts';
 import { Panel, usePanelList } from './usePanelList';
 import { SIDEBAR_WIDTH_PROP } from './SidebarCSSVars';
 import { useRef, type JSX } from 'react';
@@ -151,7 +152,12 @@ export function SideBar(): JSX.Element {
                   data-testid='sidebar-shortcuts'
                   $icons={showSidebarIcons}
                 >
-                  <MyTasksShortcut onItemClick={closeSideBar} />
+                  {enabledPanels.has(Panel.Tasks) && (
+                    <TasksPanel
+                      key={`tasks:${drive}`}
+                      onItemClick={closeSideBar}
+                    />
+                  )}
                   <SideBarHomePanels onItemClick={closeSideBar} />
                   {enabledPanels.has(Panel.AIChats) && (
                     <AIChatsPanel key={`ai-chats:${drive}`} />

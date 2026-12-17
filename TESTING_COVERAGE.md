@@ -1,4 +1,4 @@
-`sidebar-shortcuts.spec.ts` starts with collapsed Favorites and Shared with me, resizes the sidebar to 200px and checks wrapping, keyboard activation, two open panels, stable shortcut positions and navigation to My tasks. `sidebar-section-resize.spec.ts` checks that the expanded panel retains touch resizing, saved height and actions above the grid.
+`sidebar-shortcuts.spec.ts` checks the grid at 200px, keyboard access, multiple panels and completing an assignment in a single line without dates. It checks the full list after a reload. `sidebar-section-resize.spec.ts` covers dragging the panel header, saved heights and tapping a checkbox on mobile. Flutter tests in `my_tasks_section_test.dart` and `drive_home_test.dart` cover compact rows, completion, failed saves, icons and resizing.
 
 Background reads. `browser/lib/src/store.test.ts` holds a shared load open
 through a second reader’s ten-second deadline. It checks subscription cleanup,

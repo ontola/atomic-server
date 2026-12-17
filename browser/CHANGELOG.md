@@ -4,7 +4,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
-- The sidebar now groups My tasks and available panels in a grid of labeled icons above the account row. Shortcuts wrap as you resize the sidebar, and you can keep several panels open at once.
+- The sidebar groups shortcuts into a grid of labeled icons. The My tasks panel shows one line per open task. Check it off with one click, open the full list for deadlines or drag the header to resize the panel. Panel headers use matching icons.
 
 - A reload shows the first page about 300 ms sooner: `ImportResolutionNotice` is imported directly instead of lazily, so it no longer suspends the first render of every resource page. (#2450)
 - A query page opened while the local database is busy (a reload) no longer shows an empty list: a local read that came back after the server had answered put the previous visit's page back over the fresh one. A stored query answer now never replaces one already loaded.

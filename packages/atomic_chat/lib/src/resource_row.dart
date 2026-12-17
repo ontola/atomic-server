@@ -149,6 +149,10 @@ class ResourceRow extends StatelessWidget {
   /// Null for a row that is only information.
   final VoidCallback? onTap;
 
+  /// An action in place of the resource image. Unlike decoration it stays
+  /// available when sidebar icons are turned off.
+  final Widget? leadingAction;
+
   /// Shown at the end of the line, e.g. a check mark for a selected row.
   final Widget? trailing;
 
@@ -181,6 +185,7 @@ class ResourceRow extends StatelessWidget {
     this.detail,
     this.detailWidget,
     this.onTap,
+    this.leadingAction,
     this.trailing,
     this.image,
     this.shape = RowShape.square,
@@ -199,6 +204,7 @@ class ResourceRow extends StatelessWidget {
   /// The leading slot is [SidebarMetrics.iconSlot] wide for every kind of row, so rows line up and
   /// their text starts at the same x.
   Widget? _leading(BuildContext context) {
+    if (leadingAction != null) return leadingAction;
     if (!_hasLeading(context)) return null;
     final img = image;
     final source = img == null
@@ -248,12 +254,19 @@ class ResourceRow extends StatelessWidget {
         onTap: onTap,
       );
     }
+    // Let a leading control use the surrounding padding as a touch target
+    // while keeping the title on the same grid as adjacent rows.
+    final extra = leadingAction == null
+        ? 0.0
+        : ((kMinInteractiveDimension - m.iconSlot) / 2).clamp(0.0, m.gap);
     return ListTile(
       contentPadding:
-          EdgeInsetsDirectional.only(start: m.hPad, end: m.hPad),
+          EdgeInsetsDirectional.only(start: m.hPad - extra, end: m.hPad),
       minLeadingWidth: m.iconSlot,
-      horizontalTitleGap: m.gap,
-      leading: _leading(context),
+      horizontalTitleGap: m.gap - extra,
+      leading: leadingAction == null
+          ? _leading(context)
+          : SizedBox(width: m.iconSlot + 2 * extra, child: leadingAction),
       title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
       titleTextStyle: TextStyle(
           color: titleColor, fontSize: 15, fontWeight: FontWeight.w400),
@@ -261,10 +274,12 @@ class ResourceRow extends StatelessWidget {
           (detail == null || detail!.isEmpty ? null : Text(detail!)),
       subtitleTextStyle: TextStyle(color: captionColor, fontSize: 13),
       // A plain list of titles reads better tight.
-      visualDensity:
-          detail == null && detailWidget == null && !_hasLeading(context)
-              ? VisualDensity.compact
-              : VisualDensity.standard,
+      visualDensity: detail == null &&
+              detailWidget == null &&
+              !_hasLeading(context) &&
+              leadingAction == null
+          ? VisualDensity.compact
+          : VisualDensity.standard,
       trailing: trailing,
       selected: selected,
       selectedTileColor: c.rowHighlight,

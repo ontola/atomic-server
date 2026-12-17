@@ -4,6 +4,8 @@ import { Collapse } from '@tomic/ui/components/Collapse';
 import { useId, useRef, useState, type JSX } from 'react';
 import {
   LuBlocks,
+  LuListChecks,
+  LuRocket,
   LuMessagesSquare,
   LuNetwork,
   LuSparkles,
@@ -12,6 +14,7 @@ import {
 } from 'react-icons/lu';
 import { useResizable } from '@tomic/ui/hooks/useResizable';
 import { useLocalStorage } from '@tomic/resource-ui/hooks/useLocalStorage';
+import { useSettings } from '../../helpers/AppSettings';
 import { useLongPress } from '@hooks/useLongPress';
 import { DropdownMenu } from '@tomic/resource-ui/components/Dropdown/index';
 import { AutoOpenTrigger } from '@tomic/ui/components/Dropdown/AutoOpenTrigger';
@@ -26,6 +29,7 @@ const MAX_HEIGHT = 1200;
 const DRAG_THRESHOLD = 6;
 
 const shortcutIcons = {
+  [Panel.Tasks]: LuListChecks,
   [Panel.Messages]: LuMessagesSquare,
   [Panel.AIChats]: LuSparkles,
   [Panel.Favorites]: LuStar,
@@ -37,6 +41,8 @@ const shortcutIcons = {
 
 function shortcutLabel(panel: Panel, title: string) {
   switch (panel) {
+    case Panel.Tasks:
+      return 'Tasks';
     case Panel.Messages:
       return 'Chats';
     case Panel.AIChats:
@@ -50,6 +56,8 @@ function shortcutLabel(panel: Panel, title: string) {
 
 export interface SideBarPanelProps {
   panel: Panel;
+  /** Whether the panel's full page is the current route. */
+  current?: boolean;
   /** Override the panel name when the header depends on its contents. */
   title?: string;
   /** Stable, untranslated key for the section's height preference. */
@@ -71,6 +79,7 @@ export interface SideBarPanelProps {
 export function SideBarPanel({
   children,
   panel,
+  current,
   title = panelTitle(panel),
   heightStorageKey,
   initialHeight = 320,
@@ -80,7 +89,9 @@ export function SideBarPanel({
   'data-testid': dataTestId,
 }: React.PropsWithChildren<SideBarPanelProps>): JSX.Element {
   const sectionId = useId();
+  const { showSidebarIcons } = useSettings();
   const Icon = shortcutIcons[panel];
+  const HeaderIcon = Icon ?? LuRocket;
   const [localOpen, setLocalOpen] = useLocalStorage(
     `${heightStorageKey}.open`,
     false,
@@ -207,6 +218,7 @@ export function SideBarPanel({
           {...interactions}
           aria-expanded={open}
           aria-label={toggleLabel}
+          aria-current={current ? 'page' : undefined}
           aria-controls={sectionId}
           title={title}
         >
@@ -228,6 +240,7 @@ export function SideBarPanel({
             aria-label={Icon ? title : toggleLabel}
             title={open ? 'Drag to resize' : 'Click or drag to open'}
           >
+            {showSidebarIcons && <HeaderIcon aria-hidden />}
             <PanelTitle>{title}</PanelTitle>
             <Caret
               aria-hidden
@@ -322,6 +335,15 @@ const HeaderButton = styled.button`
   min-width: 0;
   text-align: start;
   gap: 0.5rem;
+
+  color: ${p => p.theme.colors.textLight};
+  > svg {
+    flex-shrink: 0;
+  }
+
+  > svg:first-child {
+    font-size: 1rem;
+  }
 
   &[aria-expanded='true'] {
     touch-action: none;

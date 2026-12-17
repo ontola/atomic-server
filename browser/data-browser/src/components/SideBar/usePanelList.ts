@@ -5,6 +5,7 @@ export enum Panel {
   GettingStarted = 'gettingstarted',
   Ontologies = 'ontologies',
   AIChats = 'aichats',
+  Tasks = 'tasks',
   Messages = 'messages',
   Favorites = 'favorites',
   SharedWithMe = 'sharedwithme',
@@ -17,6 +18,7 @@ const OPT_IN: Panel[] = [Panel.Ontologies, Panel.AIChats];
 /** Panels that are visible until someone hides them. */
 const OPT_OUT: Panel[] = [
   Panel.GettingStarted,
+  Panel.Tasks,
   Panel.Messages,
   Panel.Favorites,
   Panel.SharedWithMe,
@@ -82,6 +84,8 @@ export const panelTitle = (panel: Panel): string => {
       return 'Ontologies';
     case Panel.AIChats:
       return 'AI Chats';
+    case Panel.Tasks:
+      return 'My tasks';
     case Panel.Messages:
       return 'Messages';
     case Panel.Favorites:

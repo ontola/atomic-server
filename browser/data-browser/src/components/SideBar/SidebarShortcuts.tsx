@@ -1,9 +1,4 @@
-import { useLocation } from '@tanstack/react-router';
-import { useCurrentAgent } from '@tomic/react';
-import { LuListChecks } from 'react-icons/lu';
 import { styled } from 'styled-components';
-import { useNavigateWithTransition } from '../../hooks/useNavigateWithTransition';
-import { paths } from '../../routes/paths';
 
 export const Shortcut = styled.button.attrs({ type: 'button' })`
   display: flex;
@@ -68,27 +63,3 @@ export const ShortcutGrid = styled.div<{ $icons: boolean }>`
     display: ${p => (p.$icons ? 'block' : 'none')};
   }
 `;
-
-export function MyTasksShortcut({ onItemClick }: { onItemClick: () => void }) {
-  const [agent] = useCurrentAgent();
-  const navigate = useNavigateWithTransition();
-  const active = useLocation({ select: l => l.pathname === paths.myTasks });
-
-  if (!agent) return null;
-
-  return (
-    <Shortcut
-      title='My tasks'
-      aria-label='My tasks'
-      aria-current={active ? 'page' : undefined}
-      data-testid='sidebar-my-tasks-button'
-      onClick={() => {
-        navigate(paths.myTasks);
-        onItemClick();
-      }}
-    >
-      <LuListChecks aria-hidden />
-      <span>Tasks</span>
-    </Shortcut>
-  );
-}
