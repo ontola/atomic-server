@@ -1,3 +1,4 @@
+import { textFilter } from '../../helpers/textFilter';
 import { useMemo } from 'react';
 import {
   core,
@@ -42,8 +43,8 @@ function title(resource?: Resource) {
 /** Keep the query on this device. Read only the assigned message or
  * checklist line, never match text in an unrelated part of its source. */
 export function useTaskSearch(assigned: Resource[], query: string): Resource[] {
-  const search = query.trim().toLowerCase();
-  const active = !!search;
+  const search = textFilter(query);
+  const active = !!search.term;
   const rows = useMemo(
     () => (active ? assigned.map(reference) : []),
     [active, assigned],
@@ -88,12 +89,7 @@ export function useTaskSearch(assigned: Resource[], query: string): Resource[] {
         }
       }
 
-      const text = fields
-        .filter(f => typeof f === 'string')
-        .join(' ')
-        .toLowerCase();
-
-      return { task, text, target };
+      return { task, fields, target };
     });
   }, [rows, sources, ready]);
 
@@ -104,17 +100,12 @@ export function useTaskSearch(assigned: Resource[], query: string): Resource[] {
   );
   const targets = useResources(targetIds);
 
-  if (!search) return assigned;
-  const words = search.split(/\s+/);
+  if (!active) return assigned;
 
-  return index
-    .filter(({ text, target }) => {
-      const context =
-        target && title(loaded(targets.get(target)))?.toLowerCase();
-
-      return words.every(
-        word => text.includes(word) || context?.includes(word),
-      );
-    })
+  return search
+    .filter(index, ({ fields, target }) => [
+      ...fields,
+      target && title(loaded(targets.get(target))),
+    ])
     .map(({ task }) => task);
 }

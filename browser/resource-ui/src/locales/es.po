@@ -20,6 +20,7 @@ msgid "Failed to regenerate AI chat message"
 msgstr "Error al regenerar el mensaje de chat de IA"
 
 #: ../data-browser/src/chunks/AI/AISidebar.tsx
+#: ../data-browser/src/routes/PanelRoutes.tsx
 msgid "New Chat"
 msgstr "Nuevo Chat"
 
@@ -1333,7 +1334,7 @@ msgstr "Plantillas"
 msgid "Search settings..."
 msgstr "Buscar ajustes..."
 
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/PanelPage/PanelPage.tsx
 #: ../data-browser/src/routes/AppSettings.tsx
 #: ../data-browser/src/routes/NewResource/NewRoute.tsx
 #: ../data-browser/src/routes/NewResource/NewRoute.tsx
@@ -6273,6 +6274,7 @@ msgstr "Tus tipos de recursos"
 msgid "Choose a class by URL"
 msgstr "Elegir una clase por URL"
 
+#: ../data-browser/src/routes/IntegrationStore.tsx
 #: ../data-browser/src/routes/NewResource/NewRoute.tsx
 msgid "Build with AI"
 msgstr "Crear con IA"
@@ -8016,10 +8018,6 @@ msgstr "Usuario"
 msgid "This workspace could not be read on this device. Try opening it again."
 msgstr "No se ha podido leer este espacio de trabajo en este dispositivo. Intenta abrirlo de nuevo."
 
-#: ../data-browser/src/routes/IntegrationStore.tsx
-msgid "No integrations match your search."
-msgstr "Ninguna integración coincide con tu búsqueda."
-
 #. 0: ' '
 #: ../data-browser/src/helpers/privateHomeNudge.tsx
 msgid "Your home is ready. Have data elsewhere?{0} <0>Connect another device or restore a backup</0>."
@@ -8641,7 +8639,6 @@ msgid "Use this secret and sign out"
 msgstr "Usar este secreto y cerrar sesión"
 
 #: ../data-browser/src/components/MetaSetter.tsx
-#: ../data-browser/src/components/Notifications/NotificationList.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SideBar/usePanelList.ts
@@ -10370,6 +10367,7 @@ msgstr "No se puede acceder a la IA incluida ahora mismo. Comprueba tu conexión
 msgid "Messages"
 msgstr "Mensajes"
 
+#: ../data-browser/src/routes/PanelRoutes.tsx
 #: ../data-browser/src/views/Conversation/NewMessageDialog.tsx
 msgid "New message"
 msgstr "Nuevo mensaje"
@@ -12212,7 +12210,7 @@ msgstr "Esta unidad no está en un servidor. Las personas a las que invites solo
 msgid "A Cloud Server keeps this drive online for everyone, so nobody has to keep a browser open."
 msgstr "Un servidor en la nube mantiene esta unidad en línea para todos, así que nadie tiene que mantener un navegador abierto."
 
-#: ../data-browser/src/routes/PanelRoutes.tsx
+#: ../data-browser/src/components/PanelPage/PanelPage.tsx
 msgid "Search messages"
 msgstr "Buscar mensajes"
 
@@ -12220,7 +12218,7 @@ msgstr "Buscar mensajes"
 msgid "Search by name"
 msgstr "Buscar por nombre"
 
-#: ../data-browser/src/routes/PanelRoutes.tsx
+#: ../data-browser/src/components/PanelPage/PanelPage.tsx
 msgid "No matches"
 msgstr "No hay coincidencias"
 
@@ -12471,29 +12469,19 @@ msgstr "Se ha agotado el tiempo de espera al obtener {0}"
 #: ../data-browser/src/components/MetaSetter.tsx
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SideBar/usePanelList.ts
-#: ../data-browser/src/routes/IntegrationStore.tsx
 #: ../data-browser/src/views/Drive/DriveSettingsDialog.tsx
 msgid "Apps"
 msgstr "Aplicaciones"
 
-#: ../data-browser/src/routes/IntegrationStore.tsx
-msgid "Install apps into your drive, connect integrations and keep your work in sync. Add automations when you need them."
-msgstr "Instala aplicaciones en tu unidad, conecta integraciones y mantén tu trabajo sincronizado. Añade automatizaciones cuando las necesites."
-
-#: ../data-browser/src/routes/IntegrationStore.tsx
+#: ../data-browser/src/components/PanelPage/PanelPage.tsx
 msgid "Search apps"
 msgstr "Buscar aplicaciones"
-
-#: ../data-browser/src/routes/IntegrationStore.tsx
-msgid "Search apps, integrations, domains or standards"
-msgstr "Buscar aplicaciones, integraciones, dominios o estándares"
 
 #: ../data-browser/src/routes/IntegrationStore.tsx
 msgid "Loading apps…"
 msgstr "Cargando aplicaciones…"
 
 #: ../data-browser/src/components/SideBar/AppsPanel.tsx
-#: ../data-browser/src/routes/IntegrationStore.tsx
 #: ../data-browser/src/routes/IntegrationStore.tsx
 msgid "Discover apps"
 msgstr "Descubrir aplicaciones"
@@ -13054,17 +13042,12 @@ msgid "Show Apps panel"
 msgstr "Mostrar panel «Aplicaciones»"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-#: ../data-browser/src/routes/IntegrationStore.tsx
 msgid "Build an app with AI"
 msgstr "Crea una app con IA"
 
 #: ../data-browser/src/routes/IntegrationStore.tsx
 msgid "Guide: publishing an app"
 msgstr "Guía: publicar una app"
-
-#: ../data-browser/src/routes/IntegrationStore.tsx
-msgid "Missing an app? Build it yourself with AI"
-msgstr "¿Te falta una app? Créala tú mismo con IA"
 
 #: ../data-browser/src/routes/IntegrationStore.tsx
 msgid "<0/> Show experimental apps"
@@ -13570,10 +13553,6 @@ msgstr "Ajustes de apps"
 #: ../data-browser/src/routes/IntegrationStore.tsx
 msgid "<0/> App settings"
 msgstr "<0/> Ajustes de apps"
-
-#: ../data-browser/src/routes/IntegrationStore.tsx
-msgid "Describe what you want and the assistant builds it in your drive. Share it, host your own marketplace, or submit it to the community marketplace."
-msgstr "Describe lo que quieres y el asistente lo crea en tu drive. Compártelo, aloja tu propio mercado o envíalo al mercado de la comunidad."
 
 #: ../data-browser/src/views/Importer/WebImport.tsx
 msgid "Back to the plain link"
@@ -14108,6 +14087,7 @@ msgstr "La Bóveda en la nube no respondió a tiempo."
 #: ../data-browser/src/actions/appMenuItems.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/hooks/useNewTask.ts
 msgid "New task"
 msgstr "Nueva tarea"
@@ -14121,7 +14101,6 @@ msgid "Add a task assigned to you in this drive."
 msgstr "Añade una tarea asignada a ti en esta unidad."
 
 #: ../data-browser/src/actions/appMenuItems.tsx
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/SideBar/usePanelList.ts
 msgid "My tasks"
 msgstr "Mis tareas"
@@ -14146,7 +14125,6 @@ msgstr "Más adelante"
 msgid "No date"
 msgstr "Sin fecha"
 
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/SideBar/TasksPanel.tsx
 msgid "Loading tasks"
 msgstr "Cargando tareas"
@@ -14939,16 +14917,8 @@ msgid "No AI chats yet."
 msgstr "Todavía no hay chats con IA."
 
 #: ../data-browser/src/routes/PanelRoutes.tsx
-msgid "<0/> New Chat"
-msgstr "<0/> Nuevo chat"
-
-#: ../data-browser/src/routes/PanelRoutes.tsx
 msgid "No messages yet."
 msgstr "Todavía no hay mensajes."
-
-#: ../data-browser/src/routes/PanelRoutes.tsx
-msgid "<0/> New message"
-msgstr "<0/> Nuevo mensaje"
 
 #: ../data-browser/src/routes/PanelRoutes.tsx
 msgid "No ontologies in this drive."
@@ -15032,8 +15002,7 @@ msgstr "<0/> Esta semana"
 msgid "Task status"
 msgstr "Estado de la tarea"
 
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/PanelPage/PanelPage.tsx
 msgid "Search tasks"
 msgstr "Buscar tareas"
 
@@ -15402,3 +15371,27 @@ msgstr "<0/> Código QR"
 #: ../data-browser/src/components/ShareLink.tsx
 msgid "<0/> Embed"
 msgstr "<0/> Insertar"
+
+#: ../data-browser/src/components/PanelPage/PanelPage.tsx
+msgid "Search notifications"
+msgstr "Buscar notificaciones"
+
+#: ../data-browser/src/components/PanelPage/PanelPage.tsx
+msgid "Search AI chats"
+msgstr "Buscar chats de IA"
+
+#: ../data-browser/src/components/PanelPage/PanelPage.tsx
+msgid "Search favorites"
+msgstr "Buscar favoritos"
+
+#: ../data-browser/src/components/PanelPage/PanelPage.tsx
+msgid "Search shared items"
+msgstr "Buscar elementos compartidos"
+
+#: ../data-browser/src/components/PanelPage/PanelPage.tsx
+msgid "Search ontologies"
+msgstr "Buscar ontologías"
+
+#: ../data-browser/src/components/PanelPage/PanelPage.tsx
+msgid "Reset search"
+msgstr "Restablecer búsqueda"

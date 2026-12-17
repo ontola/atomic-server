@@ -91,17 +91,22 @@ test.describe('conversations', () => {
       .click();
     await expect(bob).toHaveURL(/\/app\/messages/);
     const inbox = bob.getByRole('main');
-    await expect(
-      inbox.getByRole('searchbox', { name: 'Search messages' }),
-    ).toBeVisible();
-    await expect(
-      inbox.getByRole('button', { name: 'New message' }),
-    ).toBeVisible();
+    const search = inbox.getByRole('searchbox', { name: 'Search messages' });
     const conversation = inbox.getByTestId('conversation-item').first();
     await expect(conversation).toHaveAttribute(
       'href',
       (await item.getAttribute('href'))!,
     );
+    await search.fill('no such person');
+    await expect(conversation).toHaveCount(0);
+    // Starting a new conversation stays available even with no matches.
+    await inbox.getByRole('button', { name: 'New message' }).click();
+    const dialog = bob.getByRole('dialog');
+    await expect(dialog.getByRole('textbox', { name: 'Who' })).toBeVisible();
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(search).toHaveValue('no such person');
+    await search.press('Escape');
+    await expect(search).toHaveValue('');
     await conversation.click();
     await expect(bob.getByText(hello)).toBeVisible({ timeout: 30_000 });
 

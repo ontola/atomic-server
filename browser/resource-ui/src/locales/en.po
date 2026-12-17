@@ -20,6 +20,7 @@ msgid "Failed to regenerate AI chat message"
 msgstr "Failed to regenerate AI chat message"
 
 #: ../data-browser/src/chunks/AI/AISidebar.tsx
+#: ../data-browser/src/routes/PanelRoutes.tsx
 msgid "New Chat"
 msgstr "New Chat"
 
@@ -1333,7 +1334,7 @@ msgstr "Templates"
 msgid "Search settings..."
 msgstr "Search settings..."
 
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/PanelPage/PanelPage.tsx
 #: ../data-browser/src/routes/AppSettings.tsx
 #: ../data-browser/src/routes/NewResource/NewRoute.tsx
 #: ../data-browser/src/routes/NewResource/NewRoute.tsx
@@ -6279,6 +6280,7 @@ msgstr "Your resource types"
 msgid "Choose a class by URL"
 msgstr "Choose a class by URL"
 
+#: ../data-browser/src/routes/IntegrationStore.tsx
 #: ../data-browser/src/routes/NewResource/NewRoute.tsx
 msgid "Build with AI"
 msgstr "Build with AI"
@@ -8022,10 +8024,6 @@ msgstr "User"
 msgid "This workspace could not be read on this device. Try opening it again."
 msgstr "This workspace could not be read on this device. Try opening it again."
 
-#: ../data-browser/src/routes/IntegrationStore.tsx
-msgid "No integrations match your search."
-msgstr "No integrations match your search."
-
 #. 0: ' '
 #: ../data-browser/src/helpers/privateHomeNudge.tsx
 msgid "Your home is ready. Have data elsewhere?{0} <0>Connect another device or restore a backup</0>."
@@ -8647,7 +8645,6 @@ msgid "Use this secret and sign out"
 msgstr "Use this secret and sign out"
 
 #: ../data-browser/src/components/MetaSetter.tsx
-#: ../data-browser/src/components/Notifications/NotificationList.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SideBar/usePanelList.ts
@@ -10376,6 +10373,7 @@ msgstr "Included AI isn't reachable right now. Check your connection and sign-in
 msgid "Messages"
 msgstr "Messages"
 
+#: ../data-browser/src/routes/PanelRoutes.tsx
 #: ../data-browser/src/views/Conversation/NewMessageDialog.tsx
 msgid "New message"
 msgstr "New message"
@@ -12218,7 +12216,7 @@ msgstr "This drive is not on a server. People you invite can open it only while 
 msgid "A Cloud Server keeps this drive online for everyone, so nobody has to keep a browser open."
 msgstr "A Cloud Server keeps this drive online for everyone, so nobody has to keep a browser open."
 
-#: ../data-browser/src/routes/PanelRoutes.tsx
+#: ../data-browser/src/components/PanelPage/PanelPage.tsx
 msgid "Search messages"
 msgstr "Search messages"
 
@@ -12226,7 +12224,7 @@ msgstr "Search messages"
 msgid "Search by name"
 msgstr "Search by name"
 
-#: ../data-browser/src/routes/PanelRoutes.tsx
+#: ../data-browser/src/components/PanelPage/PanelPage.tsx
 msgid "No matches"
 msgstr "No matches"
 
@@ -12477,29 +12475,19 @@ msgstr "Timed out fetching {0}"
 #: ../data-browser/src/components/MetaSetter.tsx
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SideBar/usePanelList.ts
-#: ../data-browser/src/routes/IntegrationStore.tsx
 #: ../data-browser/src/views/Drive/DriveSettingsDialog.tsx
 msgid "Apps"
 msgstr "Apps"
 
-#: ../data-browser/src/routes/IntegrationStore.tsx
-msgid "Install apps into your drive, connect integrations and keep your work in sync. Add automations when you need them."
-msgstr "Install apps into your drive, connect integrations and keep your work in sync. Add automations when you need them."
-
-#: ../data-browser/src/routes/IntegrationStore.tsx
+#: ../data-browser/src/components/PanelPage/PanelPage.tsx
 msgid "Search apps"
 msgstr "Search apps"
-
-#: ../data-browser/src/routes/IntegrationStore.tsx
-msgid "Search apps, integrations, domains or standards"
-msgstr "Search apps, integrations, domains or standards"
 
 #: ../data-browser/src/routes/IntegrationStore.tsx
 msgid "Loading apps…"
 msgstr "Loading apps…"
 
 #: ../data-browser/src/components/SideBar/AppsPanel.tsx
-#: ../data-browser/src/routes/IntegrationStore.tsx
 #: ../data-browser/src/routes/IntegrationStore.tsx
 msgid "Discover apps"
 msgstr "Discover apps"
@@ -13060,17 +13048,12 @@ msgid "Show Apps panel"
 msgstr "Show Apps panel"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-#: ../data-browser/src/routes/IntegrationStore.tsx
 msgid "Build an app with AI"
 msgstr "Build an app with AI"
 
 #: ../data-browser/src/routes/IntegrationStore.tsx
 msgid "Guide: publishing an app"
 msgstr "Guide: publishing an app"
-
-#: ../data-browser/src/routes/IntegrationStore.tsx
-msgid "Missing an app? Build it yourself with AI"
-msgstr "Missing an app? Build it yourself with AI"
 
 #: ../data-browser/src/routes/IntegrationStore.tsx
 msgid "<0/> Show experimental apps"
@@ -13576,10 +13559,6 @@ msgstr "App settings"
 #: ../data-browser/src/routes/IntegrationStore.tsx
 msgid "<0/> App settings"
 msgstr "<0/> App settings"
-
-#: ../data-browser/src/routes/IntegrationStore.tsx
-msgid "Describe what you want and the assistant builds it in your drive. Share it, host your own marketplace, or submit it to the community marketplace."
-msgstr "Describe what you want and the assistant builds it in your drive. Share it, host your own marketplace, or submit it to the community marketplace."
 
 #: ../data-browser/src/views/Importer/WebImport.tsx
 msgid "Back to the plain link"
@@ -14114,6 +14093,7 @@ msgstr "Cloud Vault did not answer in time."
 #: ../data-browser/src/actions/appMenuItems.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/hooks/useNewTask.ts
 msgid "New task"
 msgstr "New task"
@@ -14127,7 +14107,6 @@ msgid "Add a task assigned to you in this drive."
 msgstr "Add a task assigned to you in this drive."
 
 #: ../data-browser/src/actions/appMenuItems.tsx
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/SideBar/usePanelList.ts
 msgid "My tasks"
 msgstr "My tasks"
@@ -14152,7 +14131,6 @@ msgstr "Later"
 msgid "No date"
 msgstr "No date"
 
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/SideBar/TasksPanel.tsx
 msgid "Loading tasks"
 msgstr "Loading tasks"
@@ -14945,16 +14923,8 @@ msgid "No AI chats yet."
 msgstr "No AI chats yet."
 
 #: ../data-browser/src/routes/PanelRoutes.tsx
-msgid "<0/> New Chat"
-msgstr "<0/> New Chat"
-
-#: ../data-browser/src/routes/PanelRoutes.tsx
 msgid "No messages yet."
 msgstr "No messages yet."
-
-#: ../data-browser/src/routes/PanelRoutes.tsx
-msgid "<0/> New message"
-msgstr "<0/> New message"
 
 #: ../data-browser/src/routes/PanelRoutes.tsx
 msgid "No ontologies in this drive."
@@ -15038,8 +15008,7 @@ msgstr "<0/> This week"
 msgid "Task status"
 msgstr "Task status"
 
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/PanelPage/PanelPage.tsx
 msgid "Search tasks"
 msgstr "Search tasks"
 
@@ -15408,3 +15377,27 @@ msgstr "<0/> QR code"
 #: ../data-browser/src/components/ShareLink.tsx
 msgid "<0/> Embed"
 msgstr "<0/> Embed"
+
+#: ../data-browser/src/components/PanelPage/PanelPage.tsx
+msgid "Search notifications"
+msgstr "Search notifications"
+
+#: ../data-browser/src/components/PanelPage/PanelPage.tsx
+msgid "Search AI chats"
+msgstr "Search AI chats"
+
+#: ../data-browser/src/components/PanelPage/PanelPage.tsx
+msgid "Search favorites"
+msgstr "Search favorites"
+
+#: ../data-browser/src/components/PanelPage/PanelPage.tsx
+msgid "Search shared items"
+msgstr "Search shared items"
+
+#: ../data-browser/src/components/PanelPage/PanelPage.tsx
+msgid "Search ontologies"
+msgstr "Search ontologies"
+
+#: ../data-browser/src/components/PanelPage/PanelPage.tsx
+msgid "Reset search"
+msgstr "Reset search"

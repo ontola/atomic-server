@@ -1,11 +1,8 @@
 import { useResource } from '@tomic/react';
-import { useEffect, type JSX } from 'react';
+import type { JSX } from 'react';
 import { useConversations } from '../../helpers/conversations/useConversations';
 import { ConversationIcon } from '../../views/Conversation/ConversationIcon';
-import {
-  ConversationTitle,
-  useMemberNames,
-} from '../../views/Conversation/ConversationTitle';
+import { ConversationTitle } from '../../views/Conversation/ConversationTitle';
 import {
   SideBarMenuItemLink,
   SideBarMenuRow,
@@ -53,25 +50,12 @@ export function MessagesPanel({
 /** One conversation as a menu row, titled with who is in it. */
 export function ConversationLink({
   subject,
-  query = '',
-  onMatch,
   onClick,
 }: {
   subject: string;
-  /** Only conversations with a member whose name contains this show. */
-  query?: string;
-  onMatch?: (match: boolean) => void;
   onClick?: () => void;
 }): JSX.Element | null {
   const resource = useResource(subject);
-  const names = useMemberNames(resource);
-  const needle = query.trim().toLowerCase();
-  const match =
-    needle === '' || names.some(name => name.toLowerCase().includes(needle));
-
-  useEffect(() => onMatch?.(match), [match, onMatch]);
-
-  if (!match) return null;
 
   return (
     <SideBarMenuItemLink

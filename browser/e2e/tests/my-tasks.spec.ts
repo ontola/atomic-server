@@ -8,6 +8,7 @@ import {
   FRONTEND_URL,
   getCurrentSubject,
   newDrive,
+  openTaskInput,
   reloadReconnected,
   searchInput,
   smoke,
@@ -60,9 +61,7 @@ async function openMyTasks(page: Page) {
 }
 
 async function addTask(page: Page, name: string) {
-  const input = page
-    .getByRole('main')
-    .getByRole('textbox', { name: 'New task', exact: true });
+  const input = await openTaskInput(page.getByRole('main'));
   await input.fill(name);
   // A second Return while saving must not create another copy.
   await page.keyboard.press('Enter');
@@ -389,6 +388,11 @@ test.describe('My tasks', () => {
     const agenda = 'Review workshop agenda';
     await addTask(page, notes);
     await addTask(page, agenda);
+    await page.keyboard.press('Escape');
+    await expect(main.getByRole('textbox', { name: 'New task' })).toBeHidden();
+    await expect(
+      main.getByRole('button', { name: 'New task', exact: true }),
+    ).toBeFocused();
     await main.evaluate(element => {
       element.addEventListener('animationstart', event => {
         if ((event.target as Element).closest('[data-completing]'))
@@ -401,6 +405,10 @@ test.describe('My tasks', () => {
     await expect(completed).toHaveCount(0);
     await expect(main).not.toHaveAttribute('data-saw-completion', 'yes');
 
+    // Whitespace alone must not switch from Open to All.
+    await search.fill('  ');
+    await expect(open).toBeVisible();
+    await expect(completed).toHaveCount(0);
     await search.fill('notes');
     await expect(
       status.getByRole('button', { name: /^All\b/, pressed: true }),
@@ -413,7 +421,8 @@ test.describe('My tasks', () => {
     await status.getByRole('button', { name: /^Done\b/ }).click();
     await expect(open).toHaveCount(0);
     await expect(completed).toBeVisible();
-    await search.clear();
+    await search.press('Escape');
+    await expect(search).toHaveValue('');
     await expect(
       status.getByRole('button', { name: /^Open\b/, pressed: true }),
     ).toBeVisible();

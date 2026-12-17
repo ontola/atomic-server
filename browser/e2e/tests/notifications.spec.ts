@@ -201,6 +201,16 @@ test.describe('notifications', () => {
     await expect(list.getByRole('listitem')).toHaveCount(2, {
       timeout: 30_000,
     });
+    const search = page.getByRole('searchbox', {
+      name: 'Search notifications',
+    });
+    await search.fill('COME BACK');
+    await expect(list.getByRole('listitem')).toHaveCount(1);
+    await expect(list).toContainText(away);
+    await expect(compact.getByRole('listitem')).toHaveCount(2);
+    await search.press('Escape');
+    await expect(search).toHaveValue('');
+    await expect(list.getByRole('listitem')).toHaveCount(2);
     await expect(
       (await openAccountMenu(page)).getByLabel('Notifications, 1 unread'),
     ).toBeVisible();

@@ -38,6 +38,13 @@ describe('findChatMatches', () => {
     });
   });
 
+  it('matches words in one message or member name, never across people', () => {
+    expect(findChatMatches('Lisbon  FLIGHT', candidates)).toEqual([
+      { subject: 'ai1', kind: 'ai', via: 'message' },
+    ]);
+    expect(findChatMatches('Bob Carol', candidates)).toEqual([]);
+  });
+
   it('lists name matches before message matches', () => {
     const [first] = findChatMatches('alice', candidates);
     expect(first.via).toBe('name');

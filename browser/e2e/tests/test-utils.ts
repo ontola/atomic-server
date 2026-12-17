@@ -252,6 +252,19 @@ export function expectUnreadableDriveRefusals(
     );
 }
 export const editableTitle = (page: Page) => page.getByTestId('editable-title');
+
+/** Repeated quick adds keep the editor open after Enter. */
+export async function openTaskInput(main: Locator) {
+  const field = main.getByRole('textbox', { name: 'New task', exact: true });
+
+  if (!(await field.isVisible())) {
+    await main.getByRole('button', { name: 'New task', exact: true }).click();
+    await expect(field).toBeFocused();
+  }
+
+  return field;
+}
+
 export const currentDriveTitle = (page: Page) =>
   page.getByTestId('current-drive-title');
 /**

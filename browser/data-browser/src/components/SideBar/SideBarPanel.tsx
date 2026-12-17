@@ -2,16 +2,7 @@ import { styled } from 'styled-components';
 import { FaCheck, FaChevronDown } from 'react-icons/fa6';
 import { Collapse } from '@tomic/ui/components/Collapse';
 import { useId, useRef, useState, type JSX } from 'react';
-import {
-  LuBlocks,
-  LuBell,
-  LuListChecks,
-  LuMessagesSquare,
-  LuNetwork,
-  LuSparkles,
-  LuStar,
-  LuUsersRound,
-} from 'react-icons/lu';
+import { panelIcons } from './panelIcons';
 import { useResizable } from '@tomic/ui/hooks/useResizable';
 import { useLocalStorage } from '@tomic/resource-ui/hooks/useLocalStorage';
 import { useLocation } from '@tanstack/react-router';
@@ -31,17 +22,6 @@ const ROW_HEIGHT = 32;
 const MAX_HEIGHT = 1200;
 /** Movement before a press on the header becomes a drag, not a click. */
 const DRAG_THRESHOLD = 6;
-
-const panelIcons = {
-  [Panel.Tasks]: LuListChecks,
-  [Panel.Notifications]: LuBell,
-  [Panel.Messages]: LuMessagesSquare,
-  [Panel.AIChats]: LuSparkles,
-  [Panel.Favorites]: LuStar,
-  [Panel.SharedWithMe]: LuUsersRound,
-  [Panel.Ontologies]: LuNetwork,
-  [Panel.Apps]: LuBlocks,
-};
 
 const panelPaths = {
   [Panel.Tasks]: paths.myTasks,

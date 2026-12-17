@@ -4,6 +4,7 @@ import {
   before,
   getCurrentSubject,
   newResource,
+  openTaskInput,
   waitForSynced,
 } from './test-utils';
 
@@ -78,7 +79,7 @@ test('a task added on My tasks can be completed from its resource and appears un
 }) => {
   const tasks = await openTasks(page);
   const title = 'Schedule interviews';
-  const input = tasks.getByRole('textbox', { name: 'New task', exact: true });
+  const input = await openTaskInput(tasks);
   await input.fill(title);
   await input.press('Enter');
   await tasks.getByRole('link', { name: title, exact: true }).click();

@@ -100,8 +100,17 @@ test('narrow sidebar stacks panels and keeps disclosure separate from opening a 
   await title('Favorites').click();
   await expect(page).toHaveURL(/\/app\/favorites/);
   await expect(main.getByText('Projects', { exact: true })).toBeVisible();
+  const search = main.getByRole('searchbox', { name: 'Search favorites' });
+  await search.fill('missing');
+  await expect(main.getByRole('status')).toContainText('No matches');
+  await expect(main.getByText('Projects', { exact: true })).toHaveCount(0);
+  await expect(sidebar.getByTestId('favorite-item')).toBeVisible();
+  // A filter belongs to its page, even when both pages use the same list.
   await title('Shared with me').click();
   await expect(page).toHaveURL(/\/app\/shared-with-me/);
+  await expect(
+    main.getByRole('searchbox', { name: 'Search shared items' }),
+  ).toHaveValue('');
   await expect(main.getByText('Projects', { exact: true })).toBeVisible();
   await title('Apps').click();
   await expect(page).toHaveURL(/\/app\/apps/);
@@ -125,6 +134,11 @@ test('right-clicking a panel title configures panels without following the title
     .getByRole('button', { name: 'Ontologies', exact: true })
     .click();
   await expect(page).toHaveURL(/\/app\/ontologies/);
+  await expect(
+    page
+      .getByRole('main')
+      .getByRole('searchbox', { name: 'Search ontologies' }),
+  ).toBeVisible();
 });
 
 test('a checkbox completes a real assignment and the full My tasks page reflects the change', async ({
@@ -275,6 +289,10 @@ test('task timer follows the current task between the compact panel and the full
   await expect(current).toHaveAttribute('data-paused', 'false');
   await expect(checks).toHaveCount(4);
   await main.getByRole('button', { name: 'This week', exact: true }).click();
+  await expect(main.getByRole('button', { name: 'New task' })).toBeHidden();
+  await expect(
+    main.getByRole('searchbox', { name: 'Search tasks' }),
+  ).toBeHidden();
   const weekly = main.getByRole('region', {
     name: 'My completed intervals this week',
   });

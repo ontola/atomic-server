@@ -20,6 +20,7 @@ msgid "Failed to regenerate AI chat message"
 msgstr "Gagal membuat ulang pesan obrolan AI"
 
 #: ../data-browser/src/chunks/AI/AISidebar.tsx
+#: ../data-browser/src/routes/PanelRoutes.tsx
 msgid "New Chat"
 msgstr "Obrolan baru"
 
@@ -1333,7 +1334,7 @@ msgstr "Templat"
 msgid "Search settings..."
 msgstr "Cari pengaturan..."
 
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/PanelPage/PanelPage.tsx
 #: ../data-browser/src/routes/AppSettings.tsx
 #: ../data-browser/src/routes/NewResource/NewRoute.tsx
 #: ../data-browser/src/routes/NewResource/NewRoute.tsx
@@ -6277,6 +6278,7 @@ msgstr "Jenis sumber daya Anda"
 msgid "Choose a class by URL"
 msgstr "Pilih kelas berdasarkan URL"
 
+#: ../data-browser/src/routes/IntegrationStore.tsx
 #: ../data-browser/src/routes/NewResource/NewRoute.tsx
 msgid "Build with AI"
 msgstr "Buat dengan AI"
@@ -8020,10 +8022,6 @@ msgstr "Pengguna"
 msgid "This workspace could not be read on this device. Try opening it again."
 msgstr "Ruang kerja ini tidak dapat dibaca di perangkat ini. Coba buka lagi."
 
-#: ../data-browser/src/routes/IntegrationStore.tsx
-msgid "No integrations match your search."
-msgstr "Tidak ada integrasi yang cocok dengan pencarian Anda."
-
 #. 0: ' '
 #: ../data-browser/src/helpers/privateHomeNudge.tsx
 msgid "Your home is ready. Have data elsewhere?{0} <0>Connect another device or restore a backup</0>."
@@ -8644,7 +8642,6 @@ msgid "Use this secret and sign out"
 msgstr "Gunakan kunci rahasia ini dan keluar"
 
 #: ../data-browser/src/components/MetaSetter.tsx
-#: ../data-browser/src/components/Notifications/NotificationList.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SideBar/usePanelList.ts
@@ -10373,6 +10370,7 @@ msgstr "AI bawaan paket tidak dapat dihubungi saat ini. Periksa koneksi dan stat
 msgid "Messages"
 msgstr "Pesan"
 
+#: ../data-browser/src/routes/PanelRoutes.tsx
 #: ../data-browser/src/views/Conversation/NewMessageDialog.tsx
 msgid "New message"
 msgstr "Pesan baru"
@@ -12215,7 +12213,7 @@ msgstr "Drive ini tidak berada di server. Orang yang Anda undang hanya dapat mem
 msgid "A Cloud Server keeps this drive online for everyone, so nobody has to keep a browser open."
 msgstr "Cloud Server menjaga drive ini tetap online untuk semua orang, sehingga tidak ada yang harus membiarkan browser tetap terbuka."
 
-#: ../data-browser/src/routes/PanelRoutes.tsx
+#: ../data-browser/src/components/PanelPage/PanelPage.tsx
 msgid "Search messages"
 msgstr "Cari pesan"
 
@@ -12223,7 +12221,7 @@ msgstr "Cari pesan"
 msgid "Search by name"
 msgstr "Cari berdasarkan nama"
 
-#: ../data-browser/src/routes/PanelRoutes.tsx
+#: ../data-browser/src/components/PanelPage/PanelPage.tsx
 msgid "No matches"
 msgstr "Tidak ada yang cocok"
 
@@ -12474,29 +12472,19 @@ msgstr "Waktu habis saat mengambil {0}"
 #: ../data-browser/src/components/MetaSetter.tsx
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SideBar/usePanelList.ts
-#: ../data-browser/src/routes/IntegrationStore.tsx
 #: ../data-browser/src/views/Drive/DriveSettingsDialog.tsx
 msgid "Apps"
 msgstr "Aplikasi"
 
-#: ../data-browser/src/routes/IntegrationStore.tsx
-msgid "Install apps into your drive, connect integrations and keep your work in sync. Add automations when you need them."
-msgstr "Instal aplikasi ke drive Anda, hubungkan integrasi, dan jaga pekerjaan tetap sinkron. Tambahkan otomatisasi saat diperlukan."
-
-#: ../data-browser/src/routes/IntegrationStore.tsx
+#: ../data-browser/src/components/PanelPage/PanelPage.tsx
 msgid "Search apps"
 msgstr "Cari aplikasi"
-
-#: ../data-browser/src/routes/IntegrationStore.tsx
-msgid "Search apps, integrations, domains or standards"
-msgstr "Cari aplikasi, integrasi, domain, atau standar"
 
 #: ../data-browser/src/routes/IntegrationStore.tsx
 msgid "Loading apps…"
 msgstr "Memuat aplikasi…"
 
 #: ../data-browser/src/components/SideBar/AppsPanel.tsx
-#: ../data-browser/src/routes/IntegrationStore.tsx
 #: ../data-browser/src/routes/IntegrationStore.tsx
 msgid "Discover apps"
 msgstr "Temukan aplikasi"
@@ -13049,17 +13037,12 @@ msgid "Show Apps panel"
 msgstr "Tampilkan panel ‘Aplikasi’"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-#: ../data-browser/src/routes/IntegrationStore.tsx
 msgid "Build an app with AI"
 msgstr "Buat aplikasi dengan AI"
 
 #: ../data-browser/src/routes/IntegrationStore.tsx
 msgid "Guide: publishing an app"
 msgstr "Panduan: menerbitkan aplikasi"
-
-#: ../data-browser/src/routes/IntegrationStore.tsx
-msgid "Missing an app? Build it yourself with AI"
-msgstr "Aplikasi tidak ada? Buat sendiri dengan AI"
 
 #: ../data-browser/src/routes/IntegrationStore.tsx
 msgid "<0/> Show experimental apps"
@@ -13565,10 +13548,6 @@ msgstr "Pengaturan aplikasi"
 #: ../data-browser/src/routes/IntegrationStore.tsx
 msgid "<0/> App settings"
 msgstr "<0/> Pengaturan aplikasi"
-
-#: ../data-browser/src/routes/IntegrationStore.tsx
-msgid "Describe what you want and the assistant builds it in your drive. Share it, host your own marketplace, or submit it to the community marketplace."
-msgstr "Jelaskan apa yang Anda inginkan dan asisten akan membuatnya di drive Anda. Bagikan, host marketplace Anda sendiri, atau kirimkan ke marketplace komunitas."
 
 #: ../data-browser/src/views/Importer/WebImport.tsx
 msgid "Back to the plain link"
@@ -14103,6 +14082,7 @@ msgstr "Cloud Vault tidak menjawab tepat waktu."
 #: ../data-browser/src/actions/appMenuItems.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/hooks/useNewTask.ts
 msgid "New task"
 msgstr "Tugas baru"
@@ -14116,7 +14096,6 @@ msgid "Add a task assigned to you in this drive."
 msgstr "Tambahkan tugas yang ditugaskan kepada Anda di drive ini."
 
 #: ../data-browser/src/actions/appMenuItems.tsx
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/SideBar/usePanelList.ts
 msgid "My tasks"
 msgstr "Tugas saya"
@@ -14141,7 +14120,6 @@ msgstr "Nanti"
 msgid "No date"
 msgstr "Tanpa tanggal"
 
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/SideBar/TasksPanel.tsx
 msgid "Loading tasks"
 msgstr "Memuat tugas"
@@ -14934,16 +14912,8 @@ msgid "No AI chats yet."
 msgstr "Belum ada obrolan AI."
 
 #: ../data-browser/src/routes/PanelRoutes.tsx
-msgid "<0/> New Chat"
-msgstr "<0/> Obrolan baru"
-
-#: ../data-browser/src/routes/PanelRoutes.tsx
 msgid "No messages yet."
 msgstr "Belum ada pesan."
-
-#: ../data-browser/src/routes/PanelRoutes.tsx
-msgid "<0/> New message"
-msgstr "<0/> Pesan baru"
 
 #: ../data-browser/src/routes/PanelRoutes.tsx
 msgid "No ontologies in this drive."
@@ -15027,8 +14997,7 @@ msgstr "<0/> Minggu ini"
 msgid "Task status"
 msgstr "Status tugas"
 
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/PanelPage/PanelPage.tsx
 msgid "Search tasks"
 msgstr "Cari tugas"
 
@@ -15397,3 +15366,27 @@ msgstr "<0/> Kode QR"
 #: ../data-browser/src/components/ShareLink.tsx
 msgid "<0/> Embed"
 msgstr "<0/> Sematkan"
+
+#: ../data-browser/src/components/PanelPage/PanelPage.tsx
+msgid "Search notifications"
+msgstr "Cari notifikasi"
+
+#: ../data-browser/src/components/PanelPage/PanelPage.tsx
+msgid "Search AI chats"
+msgstr "Cari obrolan AI"
+
+#: ../data-browser/src/components/PanelPage/PanelPage.tsx
+msgid "Search favorites"
+msgstr "Cari favorit"
+
+#: ../data-browser/src/components/PanelPage/PanelPage.tsx
+msgid "Search shared items"
+msgstr "Cari item yang dibagikan"
+
+#: ../data-browser/src/components/PanelPage/PanelPage.tsx
+msgid "Search ontologies"
+msgstr "Cari ontologi"
+
+#: ../data-browser/src/components/PanelPage/PanelPage.tsx
+msgid "Reset search"
+msgstr "Atur ulang pencarian"

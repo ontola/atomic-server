@@ -7,6 +7,7 @@ import {
   devDrive,
   signInJourney,
   editableTitle,
+  openTaskInput,
   sideBarDriveSwitcher,
   sidebarResourceLink,
   waitForSynced,
@@ -205,7 +206,7 @@ test('Welcome Tasks is the same board as My tasks, including quick add and no sa
 }) => {
   const main = await openTasks(page);
   const timer = await lesson(page, 'timer');
-  const add = main.getByRole('textbox', { name: 'New task' });
+  const add = await openTaskInput(main);
   await add.fill('Plan the first event');
   await add.press('Enter');
   await expect(
@@ -421,7 +422,7 @@ journeyTest(
       .poll(() => lesson(page, 'timer'))
       .toMatchObject({ private: true, mine: true, done: false });
     const practice = await lesson(page, 'timer');
-    const field = main.getByRole('textbox', { name: 'New task' });
+    const field = await openTaskInput(main);
     await field.fill('Book a venue');
     await field.press('Enter');
     const row = main

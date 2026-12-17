@@ -52,22 +52,15 @@ export function appShareLink(
 /** The catalog's app entries this visitor is offered, under the same gates as the rest of the page. */
 export function visibleCatalogApps(
   entries: CatalogEntry[],
-  options: { query: string; showExperimental: boolean; showApi: boolean },
+  options: { showExperimental: boolean; showApi: boolean },
 ): CatalogEntry[] {
-  return entries
-    .filter(
-      entry =>
-        entry.app &&
-        entry.enabled &&
-        (!entry.experimental || options.showExperimental) &&
-        (!entry.requiresApiPlugins || options.showApi),
-    )
-    .filter(({ app }) =>
-      [app!.name, app!.description ?? '', app!.id]
-        .join(' ')
-        .toLocaleLowerCase()
-        .includes(options.query),
-    );
+  return entries.filter(
+    entry =>
+      entry.app &&
+      entry.enabled &&
+      (!entry.experimental || options.showExperimental) &&
+      (!entry.requiresApiPlugins || options.showApi),
+  );
 }
 
 /**
@@ -81,20 +74,14 @@ export function visibleCatalogApps(
  * like any other.
  */
 export function CatalogApps({
-  entries,
+  entries: apps,
   drive,
-  query,
-  showExperimental,
-  showApi,
   highlight,
 }: {
   /** An app (shortname) to scroll to and mark, from a shared link. */
   highlight?: string;
   entries: CatalogEntry[];
   drive: string;
-  query: string;
-  showExperimental: boolean;
-  showApi: boolean;
 }): React.JSX.Element | null {
   const store = useStore();
   const navigate = useNavigateWithTransition();
@@ -116,11 +103,6 @@ export function CatalogApps({
     refresh().catch(() => setInstalled([]));
   }, [refresh]);
 
-  const apps = visibleCatalogApps(entries, {
-    query,
-    showExperimental,
-    showApi,
-  });
   const found = apps.some(({ app }) => app!.id === highlight);
 
   useEffect(() => {
@@ -177,7 +159,7 @@ export function CatalogApps({
           a table of their own. Each is a published version; installing checks
           its code against the catalog before anything is saved.
         </p>
-        <Grid>
+        <AppGrid>
           {apps.map(entry => {
             const app = entry.app!;
             const mine = installed.find(i => i.id === app.id);
@@ -193,7 +175,7 @@ export function CatalogApps({
               >
                 <Column gap='1rem'>
                   <Row justify='space-between' center>
-                    <Avatar aria-hidden>{app.emoji ?? '🧩'}</Avatar>
+                    <AppAvatar aria-hidden>{app.emoji ?? '🧩'}</AppAvatar>
                     <Muted>
                       {mine
                         ? `Installed ${mine.version ?? '(unknown version)'}`
@@ -249,7 +231,7 @@ export function CatalogApps({
               </Card>
             );
           })}
-        </Grid>
+        </AppGrid>
       </Column>
       <Dialog {...shareDialogProps} width='30rem'>
         {shareOpen && sharing?.app && (
@@ -275,13 +257,13 @@ export function CatalogApps({
   );
 }
 
-const Grid = styled.div`
+export const AppGrid = styled.div`
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
   gap: 1rem;
   align-items: start;
 `;
-const Avatar = styled.div`
+export const AppAvatar = styled.div`
   display: grid;
   place-items: center;
   width: 2.8rem;

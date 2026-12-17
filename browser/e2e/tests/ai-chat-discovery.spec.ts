@@ -74,4 +74,26 @@ test('AI chat discovery includes both duplicate folders and root chats, scoped t
       panel.getByRole('link', { name: title, exact: true }),
     ).toBeVisible();
   }
+
+  await panel.getByRole('button', { name: 'AI Chats', exact: true }).click();
+  const main = page.getByRole('main');
+  const search = main.getByRole('searchbox', { name: 'Search AI chats' });
+  const create = main.getByRole('button', { name: 'New Chat' });
+  await expect(search).toBeVisible();
+  await page.setViewportSize({ width: 360, height: 780 });
+  await expect(search).toBeInViewport({ ratio: 1 });
+  await expect(create).toBeInViewport({ ratio: 1 });
+  await expect(main.getByText('Other drive conversation')).toHaveCount(0);
+  await search.fill('  PHONE  ');
+  await expect(main.getByText('Phone conversation')).toBeVisible();
+  await expect(main.getByText('Desktop conversation')).toHaveCount(0);
+  await search.fill('nonexistent chat');
+  await expect(main.getByRole('status')).toContainText('No matches');
+  await main.getByRole('button', { name: 'Clear search' }).click();
+  await expect(search).toHaveValue('');
+  await expect(main.getByText('Desktop conversation')).toBeVisible();
+  await create.click();
+  await expect(
+    page.getByTestId('ai-sidebar').locator('[contenteditable=true]'),
+  ).toBeVisible();
 });

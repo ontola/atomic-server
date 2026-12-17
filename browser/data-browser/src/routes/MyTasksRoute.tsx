@@ -16,19 +16,19 @@ function MyTasksPage(): React.JSX.Element {
 
   return (
     <Main>
-      <ContainerNarrow>
-        {agent?.subject ? (
-          <MyTasksList
-            me={agent.subject}
-            filters={filters}
-            onChange={search =>
-              void navigate({ search, replace: true, resetScroll: false })
-            }
-          />
-        ) : (
+      {agent?.subject ? (
+        <MyTasksList
+          me={agent.subject}
+          filters={filters}
+          onChange={search =>
+            void navigate({ search, replace: true, resetScroll: false })
+          }
+        />
+      ) : (
+        <ContainerNarrow>
           <p>Sign in to see the tasks assigned to you.</p>
-        )}
-      </ContainerNarrow>
+        </ContainerNarrow>
+      )}
     </Main>
   );
 }

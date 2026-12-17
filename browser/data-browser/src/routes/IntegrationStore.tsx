@@ -2,6 +2,8 @@ import { usePluginClass } from '../chunks/PluginRuns/runScript';
 import { NewAutomation } from '../chunks/PluginRuns/NewAutomation';
 import { ConnectedIntegration } from '../chunks/PluginRuns/ConnectedIntegration';
 import {
+  AppGrid,
+  AppAvatar,
   CatalogApps,
   visibleCatalogApps,
 } from '../chunks/PluginRuns/CatalogApps';
@@ -34,7 +36,6 @@ import {
   type JSONValue,
   type PublishedRelease,
 } from '@tomic/react';
-import { ResourceInline } from '@tomic/resource-ui/views/ResourceInline/ResourceInline';
 import {
   InstallationReviewDialog,
   type PendingInstallation,
@@ -43,11 +44,21 @@ import toast from 'react-hot-toast';
 import { appRoute } from './RootRoutes';
 import { pathNames, paths } from './paths';
 import { Main } from '@components/Main';
-import { ContainerWide } from '@tomic/ui/components/Containers';
+import {
+  PanelPage,
+  PanelCreate,
+  PanelResourceRow,
+  PanelList,
+  PanelEmpty,
+} from '@components/PanelPage/PanelPage';
+import {
+  usePanelSearch,
+  useFilteredResources,
+} from '@components/PanelPage/usePanelSearch';
+import { Panel } from '@components/SideBar/usePanelList';
 import { Card } from '@tomic/ui/components/Card';
 import { Column, Row } from '@tomic/ui/components/Row';
 import { Button } from '@tomic/ui/components/Button';
-import { Input } from '@tomic/ui/components/forms/InputStyles';
 import { Checkbox, CheckboxLabel } from '@tomic/ui/components/forms/Checkbox';
 import { useSettings } from '@helpers/AppSettings';
 import { useAISidebar } from '@components/AI/AISidebarContext';
@@ -185,7 +196,7 @@ function IntegrationStore(): React.JSX.Element {
       active = false;
     };
   }, [store, drive]);
-  const [search, setSearch] = useState('');
+  const search = usePanelSearch();
   const [creating, setCreating] = useState<string>();
   const [pending, setPending] = useState<
     PendingInstallation & { entry: Listing }
@@ -295,231 +306,216 @@ function IntegrationStore(): React.JSX.Element {
     navigate(constructOpenURL(subject));
   };
 
-  const query = search.trim().toLocaleLowerCase();
   // Only offer the toggle when the catalog has something behind it: a checkbox
   // that reveals nothing reads as broken.
   const hasExperimentalPlugins = hasExperimentalEntries(catalogEntries);
-  const visible = (showExperimentalPlugins ? listings : [])?.filter(entry =>
-    [entry.name, entry.description, ...entry.domains, ...entry.standards]
-      .join(' ')
-      .toLocaleLowerCase()
-      .includes(query),
+  const visible = search.filter(
+    showExperimentalPlugins ? (listings ?? []) : [],
+    entry => [
+      entry.name,
+      entry.description,
+      ...entry.domains,
+      ...entry.standards,
+    ],
   );
-  const appsShown = visibleCatalogApps(catalogEntries, {
-    query,
-    showExperimental: showExperimentalPlugins,
-    showApi: showApiPlugins,
-  }).length;
-  const nothingToDiscover = catalogReady && !visible?.length && !appsShown;
+  const apps = search.filter(
+    visibleCatalogApps(catalogEntries, {
+      showExperimental: showExperimentalPlugins,
+      showApi: showApiPlugins,
+    }),
+    entry => [entry.app?.name, entry.app?.description, entry.app?.id],
+  );
+  const connections = useFilteredResources(search, installed);
+  const releases = useFilteredResources(search, installations);
+  const workflows = useFilteredResources(search, automations);
+  const noResults =
+    !connections.length && !releases.length && !workflows.length;
+  const nothingToDiscover =
+    catalogReady &&
+    (!showExperimentalPlugins || listings || catalogError) &&
+    noResults &&
+    !visible.length &&
+    !apps.length;
 
   return (
     <Main>
       {marketplace && !marketplaceUrls.includes(marketplace) && (
         <AddMarketplaceDialog url={marketplace} />
       )}
-      <ContainerWide>
-        <Column gap='2rem'>
-          <Header>
-            <div>
-              <Icon>
-                <FaPlug aria-hidden />
-              </Icon>
-              <h1>Apps</h1>
-              <p>
-                Install apps into your drive, connect integrations and keep your
-                work in sync. Add automations when you need them.
-              </p>
-            </div>
-            <Button
-              subtle
-              onClick={() => navigate(`${paths.appSettings}?section=apps`)}
-            >
-              <FaGear aria-hidden />
-              App settings
-            </Button>
-          </Header>
-          <section aria-label='Discover apps'>
-            <Column gap='1rem'>
-              <h2>Discover apps</h2>
-              <Input
-                aria-label='Search apps'
-                placeholder='Search apps, integrations, domains or standards'
-                value={search}
-                onChange={event => setSearch(event.target.value)}
-              />
-              {error && <Card role='alert'>{error}</Card>}
-              {catalogEntriesErrors.map(message => (
-                <Card key={message} role='alert'>
-                  {message}
-                </Card>
-              ))}
-              {!catalogReady && <p>Loading apps…</p>}
-              {showExperimentalPlugins && catalogError && (
-                <Card role='alert'>{catalogError}</Card>
-              )}
-              {showExperimentalPlugins && !listings && !catalogError && (
-                <p>Loading integrations…</p>
-              )}
-              {hasExperimentalPlugins && (
-                <CheckboxLabel>
-                  <Checkbox
-                    checked={showExperimentalPlugins}
-                    onChange={value =>
-                      setVisibility('show-experimental-plugins', value)
-                    }
-                  />
-                  Show experimental apps
-                </CheckboxLabel>
-              )}
-              {nothingToDiscover && <DiscoverEmptyState searching={!!query} />}
-              {drive && (
-                <CatalogApps
-                  entries={catalogEntries}
-                  drive={drive}
-                  query={query}
-                  showExperimental={showExperimentalPlugins}
-                  showApi={showApiPlugins}
-                  highlight={app}
-                />
-              )}
-              <Column gap='0.75rem'>
-                {visible && visible.length > 0 && (
-                  <>
-                    <h2>Community apps</h2>
-                    <p>
-                      Published releases. Open one to review what it can do
-                      before installing it into this drive, or create a draft to
-                      adapt its code.
-                    </p>
-                  </>
-                )}
-              </Column>
-              <Grid>
-                {visible?.map(entry => (
-                  <Card key={entry.subject} data-release={entry.releaseId}>
-                    <Column gap='1rem'>
-                      <Row justify='space-between' center>
-                        <Avatar aria-hidden>{entry.emoji || <FaPlug />}</Avatar>
-                        <Badge>Unverified</Badge>
-                      </Row>
-                      <div>
-                        <h2>{entry.name}</h2>
-                        <Description>{entry.description}</Description>
-                      </div>
-                      <Row wrapItems gap='0.4rem'>
-                        {entry.domains.map(domain => (
-                          <Tag key={domain}>{domain}</Tag>
-                        ))}
-                      </Row>
-                      {entry.standards.length > 0 && (
-                        <details>
-                          <summary>Linked standards</summary>
-                          <ul>
-                            {entry.standards
-                              .filter(standard =>
-                                /^https?:\/\//i.test(standard),
-                              )
-                              .map(standard => (
-                                <li key={standard}>
-                                  <a
-                                    href={standard}
-                                    target='_blank'
-                                    rel='noreferrer'
-                                  >
-                                    {standard}
-                                  </a>
-                                </li>
-                              ))}
-                          </ul>
-                        </details>
-                      )}
-                      <details>
-                        <summary>Publisher and release</summary>
-                        <Identity>
-                          {entry.publisher}
-                          <br />
-                          {entry.release}
-                        </Identity>
-                      </details>
-                      <Button
-                        disabled={!drive || creating !== undefined}
-                        onClick={() => openReview(entry)}
-                      >
-                        {creating === entry.releaseId ? 'Opening…' : 'Open'}
-                      </Button>
-                    </Column>
-                  </Card>
-                ))}
-              </Grid>
-              <Card>
-                <Row center justify='space-between' gap='1rem' wrapItems>
-                  <div>
-                    <BuildTitle>
-                      Missing an app? Build it yourself with AI
-                    </BuildTitle>
-                    <Description>
-                      Describe what you want and the assistant builds it in your
-                      drive. Share it, host your own marketplace, or submit it
-                      to the community marketplace.
-                    </Description>
-                  </div>
-                  <Row center gap='1rem' wrapItems>
-                    <Button onClick={() => askAI({ prompt: BUILD_APP_PROMPT })}>
-                      Build an app with AI
-                    </Button>
-                    <a
-                      href='https://docs.atomicdata.dev/plugins/publishing-apps'
-                      target='_blank'
-                      rel='noreferrer'
-                    >
-                      Guide: publishing an app
-                    </a>
-                  </Row>
-                </Row>
+      <PanelPage
+        panel={Panel.Apps}
+        search={search}
+        action={
+          <Button
+            subtle
+            onClick={() => navigate(`${paths.appSettings}?section=apps`)}
+          >
+            <FaGear aria-hidden />
+            App settings
+          </Button>
+        }
+        create={
+          <PanelCreate onClick={() => askAI({ prompt: BUILD_APP_PROMPT })}>
+            Build with AI
+          </PanelCreate>
+        }
+      >
+        <Section aria-label='Discover apps'>
+          <Column gap='1rem'>
+            {error && <Card role='alert'>{error}</Card>}
+            {catalogEntriesErrors.map(message => (
+              <Card key={message} role='alert'>
+                {message}
               </Card>
-            </Column>
-          </section>
-          {(installed.length > 0 || installations.length > 0) && (
-            <section aria-label='Your integrations'>
-              <h2>Your connections</h2>
-              <Grid>
-                {installed.map(subject => (
+            ))}
+            {!catalogReady && <p>Loading apps…</p>}
+            {showExperimentalPlugins && catalogError && (
+              <Card role='alert'>{catalogError}</Card>
+            )}
+            {showExperimentalPlugins && !listings && !catalogError && (
+              <p>Loading integrations…</p>
+            )}
+            {hasExperimentalPlugins && (
+              <CheckboxLabel>
+                <Checkbox
+                  checked={showExperimentalPlugins}
+                  onChange={value =>
+                    setVisibility('show-experimental-plugins', value)
+                  }
+                />
+                Show experimental apps
+              </CheckboxLabel>
+            )}
+            {nothingToDiscover && (
+              <PanelEmpty search={search} title='No apps to show here.' />
+            )}
+            {drive && (
+              <CatalogApps entries={apps} drive={drive} highlight={app} />
+            )}
+            {visible.length > 0 && (
+              <>
+                <h2>Community apps</h2>
+                <p>
+                  Published releases. Open one to review what it can do before
+                  installing it into this drive, or create a draft to adapt its
+                  code.
+                </p>
+                <AppGrid>
+                  {visible.map(entry => (
+                    <Card key={entry.subject} data-release={entry.releaseId}>
+                      <Column gap='1rem'>
+                        <Row justify='space-between' center>
+                          <AppAvatar aria-hidden>
+                            {entry.emoji || <FaPlug />}
+                          </AppAvatar>
+                          <Badge>Unverified</Badge>
+                        </Row>
+                        <div>
+                          <h3>{entry.name}</h3>
+                          <Description>{entry.description}</Description>
+                        </div>
+                        <Row wrapItems gap='0.4rem'>
+                          {entry.domains.map(domain => (
+                            <Tag key={domain}>{domain}</Tag>
+                          ))}
+                        </Row>
+                        {entry.standards.length > 0 && (
+                          <details>
+                            <summary>Linked standards</summary>
+                            <ul>
+                              {entry.standards
+                                .filter(standard =>
+                                  /^https?:\/\//i.test(standard),
+                                )
+                                .map(standard => (
+                                  <li key={standard}>
+                                    <a
+                                      href={standard}
+                                      target='_blank'
+                                      rel='noreferrer'
+                                    >
+                                      {standard}
+                                    </a>
+                                  </li>
+                                ))}
+                            </ul>
+                          </details>
+                        )}
+                        <details>
+                          <summary>Publisher and release</summary>
+                          <Identity>
+                            {entry.publisher}
+                            <br />
+                            {entry.release}
+                          </Identity>
+                        </details>
+                        <Button
+                          disabled={!drive || creating !== undefined}
+                          onClick={() => openReview(entry)}
+                        >
+                          {creating === entry.releaseId ? 'Opening…' : 'Open'}
+                        </Button>
+                      </Column>
+                    </Card>
+                  ))}
+                </AppGrid>
+              </>
+            )}
+          </Column>
+        </Section>
+        {(connections.length > 0 || releases.length > 0) && (
+          <Section aria-label='Your integrations'>
+            <h2>Your connections</h2>
+            {connections.length > 0 && (
+              <AppGrid>
+                {connections.map(subject => (
                   <ConnectedIntegration
                     key={subject}
                     subject={subject}
                     drive={drive!}
                   />
                 ))}
-                {installations.map(subject => (
-                  <Card key={subject} data-installation={subject}>
-                    <ResourceInline subject={subject} />
-                  </Card>
-                ))}
-              </Grid>
-            </section>
-          )}
-          {drive && (
-            <section aria-label='Your automations'>
-              <Row center justify='space-between'>
-                <h2>Your automations</h2>
-                <NewAutomation
-                  drive={drive}
-                  connections={installed}
-                  workspace={workspace}
-                />
-              </Row>
-              {automations.length === 0 && <AutomationEmptyState />}
-              <Grid>
-                {automations.map(subject => (
-                  <Card key={subject}>
-                    <ResourceInline subject={subject} />
-                  </Card>
-                ))}
-              </Grid>
-            </section>
-          )}
-        </Column>
-      </ContainerWide>
+              </AppGrid>
+            )}
+            {releases.length > 0 && (
+              <PanelList items={releases}>
+                {subject => (
+                  <PanelResourceRow
+                    key={subject}
+                    subject={subject}
+                    data-installation={subject}
+                  />
+                )}
+              </PanelList>
+            )}
+          </Section>
+        )}
+        {drive && (!search.term || workflows.length > 0) && (
+          <Section aria-label='Your automations'>
+            <Row center wrapItems justify='space-between'>
+              <h2>Your automations</h2>
+              <NewAutomation
+                subtle
+                drive={drive}
+                connections={installed}
+                workspace={workspace}
+              />
+            </Row>
+            <PanelList items={workflows} empty={<AutomationEmptyState />}>
+              {subject => <PanelResourceRow key={subject} subject={subject} />}
+            </PanelList>
+          </Section>
+        )}
+        {!search.term && (
+          <a
+            href='https://docs.atomicdata.dev/plugins/publishing-apps'
+            target='_blank'
+            rel='noreferrer'
+          >
+            Guide: publishing an app
+          </a>
+        )}
+      </PanelPage>
       <InstallationReviewDialog
         pending={pending}
         onClose={() => setPending(undefined)}
@@ -537,51 +533,25 @@ function IntegrationStore(): React.JSX.Element {
   );
 }
 
-const Header = styled.header`
+const Section = styled.section`
   display: flex;
-  justify-content: space-between;
-  align-items: start;
-  flex-wrap: wrap;
-  gap: 1rem;
-  padding: 2rem 0 0;
-  > div {
-    flex: 1 1 20rem;
+  flex-direction: column;
+  gap: 0.75rem;
+  & + & {
+    border-top: 1px solid ${p => p.theme.colors.bg2};
+    padding-top: 1.25rem;
   }
-  > button {
-    flex: none;
-    white-space: nowrap;
+  h3 {
+    font-size: 1rem;
+    margin: 0;
   }
-  h1 {
-    margin: 0.8rem 0;
+  h2 {
+    font-size: 1.125rem;
+    margin: 0;
   }
   p {
-    max-width: 42rem;
     color: ${p => p.theme.colors.textLight};
   }
-`;
-const BuildTitle = styled.h3`
-  margin: 0 0 0.25rem;
-  font-size: 1.05rem;
-`;
-const Icon = styled.div`
-  color: ${p => p.theme.colors.main};
-  font-size: 2rem;
-`;
-const Grid = styled.div`
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
-  gap: 1rem;
-  align-items: start;
-`;
-const Avatar = styled.div`
-  display: grid;
-  place-items: center;
-  width: 2.8rem;
-  height: 2.8rem;
-  border-radius: ${p => p.theme.radius};
-  background: ${p => p.theme.colors.bg2};
-  font-size: 1.3rem;
-  font-weight: bold;
 `;
 const Badge = styled.span`
   color: ${p => p.theme.colors.textLight};
@@ -608,16 +578,6 @@ function AutomationEmptyState() {
     <p>
       No automations yet. Create one to respond to events from your connected
       apps.
-    </p>
-  );
-}
-
-function DiscoverEmptyState({ searching }: { searching: boolean }) {
-  return (
-    <p>
-      {searching
-        ? 'No integrations match your search.'
-        : 'No apps to show here.'}
     </p>
   );
 }

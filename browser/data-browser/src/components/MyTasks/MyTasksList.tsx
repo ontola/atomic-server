@@ -1,5 +1,14 @@
 import { useRef, useState } from 'react';
 import {
+  PanelPage,
+  PanelLoading,
+  PanelList,
+  PanelEmpty,
+  PanelCreate,
+} from '../PanelPage/PanelPage';
+import { usePanelSearch } from '../PanelPage/usePanelSearch';
+import { Panel } from '../SideBar/usePanelList';
+import {
   InputStyled,
   InputWrapper,
 } from '@tomic/ui/components/forms/InputStyles';
@@ -8,7 +17,6 @@ import {
   FaPlus,
   FaRegCircle,
   FaRegCircleCheck,
-  FaMagnifyingGlass,
 } from 'react-icons/fa6';
 import { calendarDateToLocalDate } from '@tomic/ui/helpers/dates/calendarDate';
 import { LuClock3 } from 'react-icons/lu';
@@ -28,7 +36,6 @@ import {
   TASK_COMPLETION_MS,
 } from '@tomic/table-page/TablePage/Issues/IssueRow';
 import { selectStatusModel } from '@tomic/table-page/TablePage/Issues/issueStatus';
-import { LoaderBlock } from '@tomic/ui/components/Loader';
 import { Button, ButtonClean } from '@tomic/ui/components/Button';
 import { useNewTask } from '../../hooks/useNewTask';
 import { useSettings } from '../../helpers/AppSettings';
@@ -103,10 +110,13 @@ export function MyTasksList({
   const today = useToday();
   const timer = useTaskTimer();
   const [week, setWeek] = useState(false);
-  const [query, setQuery] = useState('');
+  const [creating, setCreating] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const canCreate = useCanWrite(useResource(drive));
   const [searchStatus, setSearchStatus] =
     useState<TaskFilters['status']>('all');
-  const searching = !!query.trim();
+  const search = usePanelSearch(() => setSearchStatus('all'));
+  const searching = !!search.term;
   const status = searching ? searchStatus : filters.status;
   const showDone = status === 'done';
   const showAll = status === 'all';
@@ -122,7 +132,11 @@ export function MyTasksList({
     else onChange({ ...filters, status: next });
   };
 
-  const { tasks, pending, failed } = useAssignedTasks(me, filters.scope, query);
+  const { tasks, pending, failed } = useAssignedTasks(
+    me,
+    filters.scope,
+    search.term,
+  );
   const visible =
     !showDone && completing.size
       ? tasks.map(task => completing.get(task.subject) ?? task)
@@ -180,10 +194,23 @@ export function MyTasksList({
   };
 
   return (
-    <Column>
-      <Header>
-        <h1>My tasks</h1>
-        {!week && (
+    <PanelPage
+      panel={Panel.Tasks}
+      search={week ? undefined : search}
+      create={
+        canCreate &&
+        drive && (
+          <PanelCreate
+            ref={trigger}
+            aria-expanded={creating}
+            onClick={() => setCreating(!creating)}
+          >
+            New task
+          </PanelCreate>
+        )
+      }
+      action={
+        !week && (
           <Scope role='group' aria-label='Drives'>
             <ScopeButton
               aria-pressed={!all}
@@ -198,87 +225,74 @@ export function MyTasksList({
               All drives
             </ScopeButton>
           </Scope>
-        )}
-      </Header>
-      <div hidden={week}>
-        <QuickTask
-          key={drive}
-          drive={drive}
-          all={all}
-          onAdded={() => {
-            setQuery('');
-            if (filters.status === 'done')
-              onChange({ ...filters, status: undefined });
-          }}
-        />
-      </div>
-      <Toolbar>
-        <Status role='group' aria-label='Task status'>
-          <StatusButton
-            aria-pressed={!week && !status}
-            onClick={() => changeStatus(undefined)}
-          >
-            <FaRegCircle aria-hidden /> Open{' '}
-            <Badge>{counting ? '…' : openCount}</Badge>
-          </StatusButton>
-          <StatusButton
-            aria-pressed={!week && showDone}
-            onClick={() => changeStatus('done')}
-          >
-            <FaRegCircleCheck aria-hidden /> Done{' '}
-            <Badge>{counting ? '…' : done.length}</Badge>
-          </StatusButton>
-          <StatusButton
-            aria-pressed={!week && showAll}
-            onClick={() => changeStatus('all')}
-          >
-            <FaListCheck aria-hidden /> All{' '}
-            <Badge>{counting ? '…' : tasks.length}</Badge>
-          </StatusButton>
-          <StatusButton aria-pressed={week} onClick={() => setWeek(true)}>
-            <LuClock3 aria-hidden /> This week
-          </StatusButton>
-        </Status>
-        {!week && (
-          <Search>
-            <FaMagnifyingGlass aria-hidden />
-            <InputStyled
-              type='search'
-              aria-label='Search tasks'
-              placeholder='Search tasks'
-              value={query}
-              onChange={event => {
-                if (!searching) setSearchStatus('all');
-                setQuery(event.target.value);
-              }}
-              onKeyDown={event => {
-                if (event.key === 'Escape' && query) {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  setQuery('');
-                }
-              }}
-            />
-          </Search>
-        )}
-      </Toolbar>
+        )
+      }
+    >
+      {canCreate && drive && creating && (
+        <div hidden={week}>
+          <QuickTask
+            key={drive}
+            drive={drive}
+            all={all}
+            onClose={() => {
+              setCreating(false);
+              trigger.current?.focus();
+            }}
+            onAdded={() => {
+              search.change('');
+
+              if (filters.status === 'done')
+                onChange({ ...filters, status: undefined });
+            }}
+          />
+        </div>
+      )}
+      <Status role='group' aria-label='Task status'>
+        <StatusButton
+          aria-pressed={!week && !status}
+          onClick={() => changeStatus(undefined)}
+        >
+          <FaRegCircle aria-hidden /> Open{' '}
+          <Badge>{counting ? '…' : openCount}</Badge>
+        </StatusButton>
+        <StatusButton
+          aria-pressed={!week && showDone}
+          onClick={() => changeStatus('done')}
+        >
+          <FaRegCircleCheck aria-hidden /> Done{' '}
+          <Badge>{counting ? '…' : done.length}</Badge>
+        </StatusButton>
+        <StatusButton
+          aria-pressed={!week && showAll}
+          onClick={() => changeStatus('all')}
+        >
+          <FaListCheck aria-hidden /> All{' '}
+          <Badge>{counting ? '…' : tasks.length}</Badge>
+        </StatusButton>
+        <StatusButton aria-pressed={week} onClick={() => setWeek(true)}>
+          <LuClock3 aria-hidden /> This week
+        </StatusButton>
+      </Status>
       {pinned && (
-        <List
+        <PanelList
+          items={[pinned]}
           data-testid='active-task-timer'
           data-paused={timer?.paused}
           aria-label='Current task'
         >
-          <MyTaskRow
-            key={pinned}
-            me={me}
-            subject={pinned}
-            done={false}
-            completing={completing.has(pinned)}
-            today={today}
-            showDrive={all}
-            onToggleClosed={toggle}
-          />
-        </List>
+          {subject => (
+            <MyTaskRow
+              key={subject}
+              me={me}
+              subject={subject}
+              done={false}
+              completing={completing.has(pinned)}
+              today={today}
+              showDrive={all}
+              onToggleClosed={toggle}
+            />
+          )}
+        </PanelList>
       )}
       {week ? (
         <TaskTimeWeek
@@ -290,7 +304,7 @@ export function MyTasksList({
         />
       ) : (
         <>
-          {pending && empty && <Skeleton />}
+          {pending && empty && <PanelLoading />}
           {failed && (
             <Notice role='status'>
               {all
@@ -299,28 +313,18 @@ export function MyTasksList({
             </Notice>
           )}
           {!pending && !failed && empty && (
-            <Empty role='status'>
-              <EmptyIcon>
-                {showDone || done.length > 0 ? (
-                  <FaRegCircleCheck aria-hidden />
-                ) : (
-                  <FaListCheck aria-hidden />
-                )}
-              </EmptyIcon>
-              <h2>
-                {searching
-                  ? 'No matching tasks'
-                  : showDone
-                    ? 'No completed tasks'
-                    : showAll
-                      ? 'No tasks assigned to you'
-                      : 'No open tasks assigned to you'}
-              </h2>
-              {searching ? (
-                <Button subtle onClick={() => setQuery('')}>
-                  Clear search
-                </Button>
-              ) : showDone ? (
+            <PanelEmpty
+              search={search}
+              noMatches='No matching tasks'
+              title={
+                showDone
+                  ? 'No completed tasks'
+                  : showAll
+                    ? 'No tasks assigned to you'
+                    : 'No open tasks assigned to you'
+              }
+            >
+              {showDone ? (
                 <p>Tasks appear here when you mark them done.</p>
               ) : done.length ? (
                 <Button subtle onClick={() => changeStatus('done')}>
@@ -332,7 +336,7 @@ export function MyTasksList({
                   appear here.
                 </p>
               )}
-            </Empty>
+            </PanelEmpty>
           )}
           {!empty &&
             groups.map(({ group, tasks: inGroup }) => (
@@ -342,8 +346,8 @@ export function MyTasksList({
                     {groupTitle(group)} <Badge>{inGroup.length}</Badge>
                   </GroupTitle>
                 )}
-                <List data-testid={`my-tasks-${group}`}>
-                  {inGroup.map(task => (
+                <PanelList items={inGroup} data-testid={`my-tasks-${group}`}>
+                  {task => (
                     <MyTaskRow
                       key={task.subject}
                       me={me}
@@ -356,8 +360,8 @@ export function MyTasksList({
                       showDrive={all}
                       onToggleClosed={toggle}
                     />
-                  ))}
-                </List>
+                  )}
+                </PanelList>
               </section>
             ))}
           {!all && !searching && !showDone && !pending && !failed && (
@@ -367,28 +371,29 @@ export function MyTasksList({
           )}
         </>
       )}
-    </Column>
+    </PanelPage>
   );
 }
 
 function QuickTask({
   drive,
   all,
+  onClose,
   onAdded,
 }: {
   drive: string;
   all: boolean;
+  onClose: () => void;
   onAdded: () => void;
 }): React.JSX.Element | null {
   const resource = useResource(drive);
   const [driveTitle] = useTitle(resource);
-  const canCreate = useCanWrite(resource);
   const newTask = useNewTask();
   const input = useRef<HTMLInputElement>(null);
   const [title, setTitle] = useState('');
   const [saving, setSaving] = useState(false);
 
-  if (!canCreate || !newTask) return null;
+  if (!newTask) return null;
 
   return (
     <Entry
@@ -416,6 +421,18 @@ function QuickTask({
       <FaPlus aria-hidden />
       <InputStyled
         ref={input}
+        autoFocus
+        onKeyDown={event => {
+          if (
+            event.key === 'Escape' &&
+            !saving &&
+            !event.nativeEvent.isComposing
+          ) {
+            event.preventDefault();
+            event.stopPropagation();
+            onClose();
+          }
+        }}
         aria-label='New task'
         placeholder={
           all
@@ -526,15 +543,6 @@ function MyTaskRow({
   );
 }
 
-function Skeleton(): React.JSX.Element {
-  return (
-    <div aria-busy='true' aria-label='Loading tasks'>
-      <SkeletonRow />
-      <SkeletonRow />
-    </div>
-  );
-}
-
 const SourceLink = styled(AtomicLink)`
   color: inherit;
   text-decoration: none;
@@ -543,25 +551,6 @@ const SourceLink = styled(AtomicLink)`
     color: ${p => p.theme.colors.main};
     text-decoration: underline;
   }
-`;
-
-const Column = styled.div`
-  display: flex;
-  flex-direction: column;
-  gap: 1.25rem;
-  padding-top: 0.5rem;
-
-  h1 {
-    margin: 0;
-  }
-`;
-
-const Header = styled.div`
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
 `;
 
 const Entry = styled(InputWrapper)`
@@ -580,36 +569,10 @@ const Entry = styled(InputWrapper)`
   }
 `;
 
-const Toolbar = styled.div`
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap-reverse;
-  gap: 0.6rem 1rem;
-  border-bottom: 1px solid ${p => p.theme.colors.bg2};
-`;
-
-const Search = styled(InputWrapper)`
-  flex: 1 1 10rem;
-  max-width: 14rem;
-  padding-inline-start: 0.65rem;
-  font-size: 0.9rem;
-  margin-bottom: 0.4rem;
-
-  input {
-    min-width: 0;
-  }
-  @container (max-width: 31rem) {
-    flex-basis: 100%;
-    max-width: none;
-    margin-bottom: 0;
-  }
-`;
-
 const Status = styled.div`
+  border-bottom: 1px solid ${p => p.theme.colors.bg2};
   display: flex;
   gap: 1rem;
-  align-self: flex-end;
   flex-wrap: wrap;
   @container (max-width: 33rem) {
     width: 100%;
@@ -691,65 +654,10 @@ const Notice = styled.p`
   color: ${p => p.theme.colors.textLight};
 `;
 
-const Empty = styled.div`
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  padding: clamp(2rem, 10cqw, 4rem) 1rem;
-  gap: 0.625rem;
-
-  h2,
-  p {
-    margin: 0;
-  }
-  h2 {
-    font-size: 1.125rem;
-  }
-  p {
-    max-width: 22rem;
-    text-wrap: balance;
-    line-height: 1.5;
-    color: ${p => p.theme.colors.textLight};
-  }
-`;
-
-const EmptyIcon = styled.div`
-  display: grid;
-  place-items: center;
-  width: 3.25rem;
-  aspect-ratio: 1;
-  border-radius: 50%;
-  margin-bottom: 0.35rem;
-  font-size: 1.5rem;
-  color: ${p => p.theme.colors.main};
-  background: ${p => p.theme.colors.mainSelectedBg};
-`;
-
 const GroupTitle = styled.h2`
   display: flex;
   gap: 0.5rem;
   align-items: center;
   font-size: 1rem;
   margin: 0 0 0.5rem;
-`;
-
-const List = styled.ul`
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  min-width: 0;
-
-  & > li {
-    margin: 0;
-  }
-
-  & > li:first-child {
-    border-top: none;
-  }
-`;
-
-const SkeletonRow = styled(LoaderBlock)`
-  height: 3.25rem;
-  margin-bottom: 2px;
 `;
