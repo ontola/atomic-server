@@ -13,6 +13,15 @@ SHARED = {
     "curve25519-dalek", "tokio", "reqwest", "object_store",
 }
 
+# Server-only extra versions: an optional Server feature that SaaS does not
+# build pins an older release next to the shared one. For these, every SaaS
+# version must also be the Server's; the Server may have more.
+SERVER_EXTRAS = {
+    # lancedb 0.26 (`vector-search`) pins object_store 0.12, without the
+    # cloud features. Newer lancedb still pulls 0.13 through datafusion.
+    "object_store",
+}
+
 
 def read_toml(path):
     return tomllib.loads(path.read_text())
@@ -64,6 +73,8 @@ def check_pair(server, saas):
     a, b = versions(server), versions(saas)
     names = SHARED | {name for name in a.keys() & b.keys() if name.startswith("loro-")}
     for name in sorted(names):
+        if name in SERVER_EXTRAS and b.get(name) and b[name] <= a.get(name, set()):
+            continue
         if not a.get(name) or a.get(name) != b.get(name):
             errors.append(
                 f"{name}: Server={sorted(a.get(name, []))}, SaaS={sorted(b.get(name, []))}; "
