@@ -112,6 +112,39 @@ it('reads the full synced index for this drive, including tasks past 1,000', asy
   expect(local.mock.calls.map(([opts]) => opts.drive)).toEqual([home, home]);
 });
 
+it('shares overlapping panel and page reads only while they are pending', async () => {
+  store.registerUnhostedDrive(home);
+  store.registerUnhostedDrive(work);
+  const gate = Promise.withResolvers<void>();
+  const local = vi
+    .spyOn(store, 'queryLocalDb')
+    .mockImplementation(async ({ drive }) => {
+      await gate.promise;
+
+      return { subjects: [drive + '-task'], count: 1, resources: [] };
+    });
+  const panel = renderHook(() => useMyTasks('drive'));
+  const page = renderHook(() => useMyTasks('all'));
+  await waitFor(() => expect(local).toHaveBeenCalledTimes(4));
+  gate.resolve();
+  await waitFor(() => expect(page.result.current.loading).toBe(false));
+  expect(panel.result.current.subjects).toEqual(['atomic:home-task']);
+  expect(page.result.current.subjects.sort()).toEqual([
+    'atomic:home-task',
+    'atomic:work-task',
+  ]);
+  expect(local.mock.calls.map(([opts]) => opts.drive).sort()).toEqual([
+    home,
+    home,
+    work,
+    work,
+  ]);
+  panel.unmount();
+  const reopened = renderHook(() => useMyTasks('drive'));
+  await waitFor(() => expect(reopened.result.current.loading).toBe(false));
+  expect(local).toHaveBeenCalledTimes(6);
+});
+
 it('does not report an empty drive when the desktop connection times out', async () => {
   store.setServerConnected(false);
   vi.spyOn(store, 'waitForServerConnected').mockResolvedValue(false);

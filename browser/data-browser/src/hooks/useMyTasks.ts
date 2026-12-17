@@ -26,10 +26,35 @@ export interface MyTasksResult {
 const DRIVE = 'https://atomicdata.dev/properties/drive';
 const PARALLEL_QUERIES = 4;
 
+// The sidebar and full page can ask for the same drive simultaneously, even
+// with different scopes. Share only reads in progress, never a settled result.
+const pendingReads = new WeakMap<Store, Map<string, Promise<string[]>>>();
+
+function assignedSubjects(store: Store, drive: string, value: string) {
+  let reads = pendingReads.get(store);
+
+  if (!reads) {
+    reads = new Map();
+    pendingReads.set(store, reads);
+  }
+
+  // The current and legacy agent spellings are distinct index queries.
+  const key = JSON.stringify([drive, value]);
+  const existing = reads.get(key);
+  if (existing) return existing;
+
+  const request = readAssignments(store, drive, value).finally(() =>
+    reads.delete(key),
+  );
+  reads.set(key, request);
+
+  return request;
+}
+
 /** Read the whole local index for synced drives, without a page limit.
  * The collection can also ask the server for drives not yet synced and
  * on desktop. Never send an unhosted drive's query to a server. */
-async function assignedSubjects(store: Store, drive: string, value: string) {
+async function readAssignments(store: Store, drive: string, value: string) {
   const property = taskSchema.properties.assignees;
   const localOnly = store.isUnhostedDrive(drive);
 
