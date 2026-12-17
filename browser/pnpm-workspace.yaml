@@ -81,6 +81,16 @@ overrides:
   vitest: '>=4.1.12 <5.0.0'
   ws: '>=8.23.0 <9.0.0'
   'zod@4': '>=4.6.6 <5.0.0'
+  # Major bumps for transitive consumers whose API use is unchanged (Dec 2026).
+  # workbox-build calls only globSync(pattern, { cwd, follow, ignore }).
+  'workbox-build>glob': '>=14.0.6 <15.0.0'
+  '@sentry/bundler-plugins>glob': '>=14.0.6 <15.0.0'
+  # The lint tooling's own later releases in the same major moved to
+  # minimatch 11 without other changes (eslint 10.16, typescript-eslint 8.74).
+  # eslint is an auto-installed peer here, so pin its minimatch directly.
+  '@typescript-eslint/utils': '>=8.76.0 <9.0.0'
+  'eslint>minimatch': '>=11.0.8 <12.0.0'
+  '@eslint/config-array>minimatch': '>=11.0.8 <12.0.0'
 
 # React 19 replays memo initializers; warn only when the types object changes.
 # Why each patch exists and when it can go: see patches/README.md.
