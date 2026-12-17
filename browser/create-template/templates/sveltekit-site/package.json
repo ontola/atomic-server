@@ -40,8 +40,8 @@
 	},
 	"type": "module",
 	"dependencies": {
-		"@tomic/lib": "^0.41.4",
-		"@tomic/svelte": "^0.41.4",
+		"@tomic/lib": "^0.41.5",
+		"@tomic/svelte": "^0.41.5",
 		"loro-crdt": "^1.12.1",
 		"svelte-markdown": "^0.4.1"
 	}

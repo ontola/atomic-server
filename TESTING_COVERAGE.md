@@ -1625,7 +1625,13 @@ mounts without resetting or re-registering the global parser.
 classifies both the structured code and the older server message as blocking,
 not terminal; the outbox's existing tests cover bounded retries and keeping
 blocked edits pending. `lib/src/sync/outbox.rs` checks the same verdict for
-native clients.
+native clients. The TS outbox does not retry a causality refusal: its
+`local-outbox.test.ts` checks one rebase per entry and a park on the second
+conflict, and `store.causality-conflict.test.ts` that the store refetches once,
+merges, re-applies the dropped property and the rebased delta wins on a copy of
+the server doc. Not covered: a real server (no `*.integration.test.ts` or e2e
+reproduces a doc that lost the server's history), and native clients still treat
+it as blocking without a rebase.
 
 ### Datatype tags across property edits
 

@@ -19,6 +19,8 @@ import {
   runBounded,
   BLOCK_AFTER_FAILURES,
   REPORT_AFTER_FAILURES,
+  droppedPropertiesOf,
+  isCausalityConflictRefusal,
   type OutboxEntry,
 } from './local-outbox.js';
 import { commitToJsonADObject, type Commit } from './commit.js';
@@ -239,6 +241,100 @@ describe('LocalOutbox.drain', () => {
     outbox.clearGenesis(SUBJECT);
     outbox.clearDirty(SUBJECT);
     expect(outbox.size).toBe(0);
+  });
+});
+
+describe('a causality-conflict refusal (Sentry ATOMIC-BROWSER-7W)', () => {
+  const CONFLICT =
+    'Commit\'s Loro update produced no state changes — its writes were silently dropped by LWW against stored state. The client\'s Loro doc wasn\'t seeded from the server\'s current state. Refetch the resource and retry the commit. subject=did:ad:x dropped=["https://atomicdata.dev/properties/icon", "https://atomicdata.dev/properties/description"]';
+
+  const conflictError = () =>
+    new AtomicError(CONFLICT, ErrorType.Server, ErrorCode.CAUSALITY_CONFLICT);
+
+  const isConflictError = (_: OutboxEntry, e: unknown) =>
+    isCausalityConflictRefusal(
+      e instanceof Error ? e.message : String(e),
+      e instanceof AtomicError ? e.code : undefined,
+    );
+
+  it('reads the dropped properties from the refusal', ({ expect }) => {
+    expect(droppedPropertiesOf(CONFLICT)).toEqual([
+      'https://atomicdata.dev/properties/icon',
+      'https://atomicdata.dev/properties/description',
+    ]);
+    expect(droppedPropertiesOf('no list here')).toBeUndefined();
+  });
+
+  it('rebases once instead of retrying the same delta, then parks', async ({
+    expect,
+  }) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const outbox = new LocalOutbox();
+    outbox.markDirty(SUBJECT);
+    const drainSubject = vi.fn(async () => {
+      throw conflictError();
+    });
+    const onConflict = vi.fn(async () => 'rebased' as const);
+    const onRepeatedFailure = vi.fn();
+    const onBlocked = vi.fn();
+    const ctx = {
+      sort: (e: readonly OutboxEntry[]) => [...e],
+      drainSubject,
+      isConflictError,
+      onConflict,
+      onRepeatedFailure,
+      onBlocked,
+      isBlockingError: () => true,
+    };
+
+    await outbox.drain(ctx);
+    expect(onConflict).toHaveBeenCalledOnce();
+    expect(outbox.getEntry(SUBJECT)?.blocked).toBeFalsy();
+    // Not a failure: no backoff stands between the rebase and its drain.
+    expect(outbox.getEntry(SUBJECT)?.failures ?? 0).toBe(0);
+
+    // The rebased commit is refused the same way: parked, not refetched again.
+    await outbox.drain(ctx);
+    expect(drainSubject).toHaveBeenCalledTimes(2);
+    expect(onConflict).toHaveBeenCalledOnce();
+    expect(outbox.getEntry(SUBJECT)?.blocked).toBe(true);
+    expect(onBlocked).toHaveBeenCalledOnce();
+
+    for (let i = 0; i < BLOCK_AFTER_FAILURES; i++) await outbox.drain(ctx);
+    expect(drainSubject).toHaveBeenCalledTimes(2);
+    expect(onRepeatedFailure).not.toHaveBeenCalled();
+
+    // A fresh edit re-arms both the block and the one rebase.
+    outbox.markDirty(SUBJECT);
+    await outbox.drain(ctx);
+    expect(onConflict).toHaveBeenCalledTimes(2);
+  });
+
+  it('a rebase with nothing left to send settles; a skip keeps the rebase', async ({
+    expect,
+  }) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const outbox = new LocalOutbox();
+    outbox.markDirty(SUBJECT);
+    const ctx = {
+      sort: (e: readonly OutboxEntry[]) => [...e],
+      drainSubject: async () => {
+        throw conflictError();
+      },
+      isConflictError,
+      onConflict: vi.fn(async () => 'skip' as const),
+    };
+
+    await outbox.drain(ctx);
+    expect(outbox.getEntry(SUBJECT)?.rebasedAfterConflict).toBeFalsy();
+
+    ctx.onConflict.mockImplementation(async () => {
+      outbox.clearDirty(SUBJECT);
+
+      return 'settled' as never;
+    });
+    await outbox.drain(ctx);
+    expect(outbox.getEntry(SUBJECT)).toBeUndefined();
   });
 });
 
