@@ -64,7 +64,7 @@ const model = selectStatusModel(taskSchema.properties.status, [
 export function MyTasksList({ me }: { me: string }): React.JSX.Element {
   const store = useStore();
   const { tasks, pending, failed, scope } = useAssignedTasks(me);
-  const timer = useTaskTimer(me);
+  const timer = useTaskTimer();
   const groups = groupTasks(
     tasks.filter(task => task.subject !== timer?.task),
     new Date(),

@@ -66,7 +66,6 @@ export interface TaskLike {
   due: unknown;
   status: unknown;
   completedAt?: unknown;
-  workflowDone?: boolean;
   createdAt?: number;
 }
 
@@ -81,8 +80,7 @@ export function groupTasks<T extends TaskLike>(
   const byGroup = new Map<DueGroup, T[]>();
 
   for (const task of tasks) {
-    if (task.workflowDone ?? isResourceDone(task.completedAt, task.status))
-      continue;
+    if (isResourceDone(task.completedAt, task.status)) continue;
 
     const group = dueGroup(task.due, today);
     const list = byGroup.get(group) ?? [];

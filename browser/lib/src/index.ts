@@ -392,7 +392,12 @@ export {
 } from './plugin-install.js';
 export * from './integration-actions.js';
 
-export * from './task-schema.js';
+export {
+  taskSchema,
+  isResourceDone,
+  taskWorkflowOf,
+  type TaskWorkflow,
+} from './task-schema.js';
 export {
   workSchema,
   contactSchema,

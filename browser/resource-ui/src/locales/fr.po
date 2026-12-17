@@ -15111,44 +15111,18 @@ msgid "Current task"
 msgstr "Tâche en cours"
 
 #: ../data-browser/src/helpers/tasks/taskTimer.ts
-msgid "Task timers require browser lock support."
-msgstr "Les minuteurs de tâche nécessitent la prise en charge des verrous du navigateur (Web Locks)."
-
-#: ../data-browser/src/helpers/tasks/taskTimer.ts
 msgid "Task time"
 msgstr "Temps des tâches"
 
-#: ../table-page/src/TablePage/Kanban/TaskWorkflowEditor.tsx
-msgid "This table already uses a different status property."
-msgstr "Ce tableau utilise déjà une autre propriété de statut."
+#. 0: lowerRowName
+#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
+msgid "Reopen {0}s to this column"
+msgstr "Rouvrir les éléments {0} dans cette colonne"
 
-#: ../table-page/src/TablePage/Kanban/TaskWorkflowEditor.tsx
-msgid "Remove mapping"
-msgstr "Supprimer l’association"
+#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
+msgid "Start work in this column"
+msgstr "Commencer le travail dans cette colonne"
 
-#. 0.0: lanes.map(lane => ( <option key={lane} value={lane}> {tags.get(lane)?.title ?? lane} </option> ))
-#: ../table-page/src/TablePage/Kanban/TaskWorkflowEditor.tsx
-msgid "Reopen to <0><0>Choose a column</0> {0}</0>"
-msgstr "Rouvrir dans <0><0>Choisir une colonne</0> {0}</0>"
-
-#. 0.0: lanes.map(lane => ( <option key={lane} value={lane}> {tags.get(lane)?.title ?? lane} </option> ))
-#: ../table-page/src/TablePage/Kanban/TaskWorkflowEditor.tsx
-msgid "Start work in <0><0>Choose a column</0> {0}</0>"
-msgstr "Commencer le travail dans <0><0>Choisir une colonne</0> {0}</0>"
-
-#. 0.0: lanes.map(lane => ( <option key={lane} value={lane}> {tags.get(lane)?.title ?? lane} </option> ))
-#: ../table-page/src/TablePage/Kanban/TaskWorkflowEditor.tsx
-msgid "Mark done in <0><0>Choose a column</0> {0}</0>"
-msgstr "Marquer comme terminé dans <0><0>Choisir une colonne</0> {0}</0>"
-
-#: ../table-page/src/TablePage/Kanban/TaskWorkflowEditor.tsx
-msgid "Save task workflow"
-msgstr "Enregistrer le workflow des tâches"
-
-#: ../table-page/src/TablePage/Kanban/TaskWorkflowEditor.tsx
-msgid "Task workflow"
-msgstr "Workflow des tâches"
-
-#: ../table-page/src/TablePage/Kanban/TaskWorkflowEditor.tsx
-msgid "Set the meanings of these columns for the whole table, not just this board."
-msgstr "Définissez la signification de ces colonnes pour tout le tableau, pas seulement pour ce tableau Kanban."
+#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
+msgid "Mark done in this column"
+msgstr "Marquer comme terminé dans cette colonne"

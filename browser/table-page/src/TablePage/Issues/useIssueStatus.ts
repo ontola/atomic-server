@@ -3,7 +3,6 @@ import {
   Property,
   Resource,
   useResources,
-  isWorkflowComplete,
   type TaskWorkflow,
 } from '@tomic/react';
 import { useMemo } from 'react';
@@ -75,12 +74,8 @@ export function useIssueStatus(
         kind: 'select',
         property: workflow.status,
         openTag: workflow.todo,
-        closedTag: workflow.complete,
-        closedTags: new Set([
-          workflow.complete,
-          ...(workflow.terminal ?? []),
-          ...tagSubjects.filter(tag => isWorkflowComplete(workflow, tag)),
-        ]),
+        closedTag: workflow.done,
+        closedTags: new Set([workflow.done]),
       };
     }
 

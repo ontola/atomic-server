@@ -6,7 +6,6 @@ import {
   Resource,
   core,
   dataBrowser,
-  parseTaskWorkflow,
   taskSchema,
   unknownSubject,
   useResource,
@@ -34,7 +33,12 @@ import {
 import { styled } from 'styled-components';
 import { useDragSensors } from '@tomic/table';
 import { LoaderBlock } from '@tomic/ui/components/Loader';
-import { TaskWorkflowEditor } from './TaskWorkflowEditor.js';
+import {
+  taskRoles,
+  toggleTaskRole,
+  useTaskWorkflow,
+  type TaskRole,
+} from './useTaskWorkflow.js';
 import { KanbanColumn, UNCATEGORIZED_COLUMN_ID } from './KanbanColumn.js';
 import { KanbanCard } from './KanbanCard.js';
 import { ExpandedRowDialog } from '../ExpandedRowDialog.js';
@@ -113,7 +117,11 @@ export function KanbanView({
     table,
     dataBrowser.properties.tableRowDefaults,
   );
-  const [workflow] = useValue(table, taskSchema.properties.workflow);
+  const {
+    workflow,
+    status: workflowStatus,
+    roles: workflowRoles,
+  } = useTaskWorkflow(table);
   const defaultValue =
     groupBy && rowDefaults && typeof rowDefaults === 'object'
       ? (rowDefaults as Record<string, JSONValue>)[groupBy]
@@ -512,14 +520,6 @@ export function KanbanView({
 
   return (
     <>
-      {!readOnly && groupBy && columnTags.length >= 3 && (
-        <TaskWorkflowEditor
-          key={groupBy}
-          table={table}
-          property={groupBy}
-          lanes={columnTags}
-        />
-      )}
       <DndContext
         sensors={sensors}
         // The reorder is driven by `onDragMove` reading the pointer + live card
@@ -545,7 +545,27 @@ export function KanbanView({
                   fields={cardFields}
                   rowName={tableClass.title || 'Row'}
                   readOnly={readOnly}
-                  showTaskTimer={!!parseTaskWorkflow(workflow)}
+                  showTaskTimer={
+                    groupBy === taskSchema.properties.status || !!workflow
+                  }
+                  taskRoles={
+                    // The canonical status already means Todo, Doing, Done.
+                    isUncategorized ||
+                    !groupBy ||
+                    groupBy === taskSchema.properties.status
+                      ? undefined
+                      : (Object.keys(taskRoles) as TaskRole[]).filter(
+                          role =>
+                            workflowStatus === groupBy &&
+                            workflowRoles[role] === columnId,
+                        )
+                  }
+                  onToggleTaskRole={role =>
+                    groupBy &&
+                    void toggleTaskRole(table, groupBy, role, columnId).catch(
+                      error => store.notifyError(error as Error),
+                    )
+                  }
                   isDropTarget={columnId === dropTargetColumn}
                   isDefault={!isUncategorized && columnId === defaultTag}
                   onSetDefault={

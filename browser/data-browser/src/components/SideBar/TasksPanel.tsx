@@ -77,7 +77,7 @@ function TaskList({ me, onItemClick }: TasksPanelProps & { me: string }) {
   // Keep the check visible briefly while the save starts, including when
   // several tasks are completed in quick succession.
   const [checking, setChecking] = useState(() => new Map<string, TaskLike>());
-  const timer = useTaskTimer(me);
+  const timer = useTaskTimer();
   const visible = tasks
     .filter(task => task.subject !== timer?.task)
     .map(task => checking.get(task.subject) ?? task);

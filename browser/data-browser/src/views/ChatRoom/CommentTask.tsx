@@ -121,7 +121,7 @@ export function CommentTaskLine({
 
   const toggle = async (checked: boolean) => {
     try {
-      await setDone(resource, checked);
+      await setDone(resource, checked, store);
     } catch (error) {
       store.notifyError(error as Error);
     }

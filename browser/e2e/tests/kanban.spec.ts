@@ -510,23 +510,12 @@ test.describe('kanban', () => {
   });
 });
 
-test('mapped task workflow separates personal timing from shared status', async ({
+test('starting a task timer moves the card to Doing, pausing leaves it there', async ({
   page,
 }) => {
   await before({ page });
   await createIssueTracker(page, 'Bugs');
-  await page.getByText('Task workflow', { exact: true }).click();
   const statusBase = 'https://atomicdata.dev/task/v1/';
-  await page
-    .getByLabel('Reopen to')
-    .selectOption({ value: statusBase + 'todo' });
-  await page
-    .getByLabel('Start work in')
-    .selectOption({ value: statusBase + 'doing' });
-  await page
-    .getByLabel('Mark done in')
-    .selectOption({ value: statusBase + 'done' });
-  await page.getByRole('button', { name: 'Save task workflow' }).click();
 
   const todo = column(page, 'todo');
   const doing = column(page, 'doing');

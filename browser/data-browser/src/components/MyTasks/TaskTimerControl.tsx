@@ -1,16 +1,23 @@
 import {
-  useCallback,
+  createContext,
+  use,
   useEffect,
-  useMemo,
+  useRef,
   useState,
-  useSyncExternalStore,
+  type PropsWithChildren,
 } from 'react';
 import {
+  core,
+  dataBrowser,
+  StoreEvents,
   unknownSubject,
-  useResource,
   useCurrentAgent,
-  useTitle,
+  useNumber,
+  useResource,
+  useString,
   useStore,
+  useTitle,
+  workSchema,
   type Resource,
 } from '@tomic/react';
 import { LuPause, LuPlay } from 'react-icons/lu';
@@ -18,36 +25,111 @@ import { styled } from 'styled-components';
 import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
 import { AtomicLink } from '@tomic/resource-ui/components/AtomicLink';
 import {
-  elapsed,
+  findTimeLog,
   formatElapsed,
   pauseTaskTimer,
-  readTimer,
   startTaskTimer,
-  subscribeTimer,
-  timerSnapshot,
 } from '../../helpers/tasks/taskTimer';
 import { startMappedTask } from '../../helpers/tasks/workflow';
 import { TaskTimeWeek } from './TaskTimeWeek';
 import { useTaskLink } from './useTaskLink';
 import { ResourceLinkNavigationContext } from '../ResourceLinkNavigationContext';
 
-const empty = () => '';
+const { start, end } = workSchema.properties;
 
-export function useTaskTimer(me: string) {
-  const subscribe = useCallback(
-    (change: () => void) => subscribeTimer(me, change),
-    [me],
+const TaskTimerContext = createContext<{
+  latest?: string;
+  show: (subject: string) => void;
+}>({ show: () => undefined });
+
+/**
+ * Finds the current agent's newest work interval in their synced Task time
+ * table, once for the whole app, and again when a row of that table changes
+ * here or arrives from another device.
+ */
+export function TaskTimerProvider({ children }: PropsWithChildren) {
+  const store = useStore();
+  const [agent] = useCurrentAgent();
+  const me = agent?.subject;
+  const [found, setFound] = useState<{ me: string; latest?: string }>();
+  const table = useRef<string>(undefined);
+  const latest = found && found.me === me ? found.latest : undefined;
+
+  useEffect(() => {
+    if (!me) return;
+
+    let cancelled = false;
+    let asking = false;
+
+    const find = () => {
+      asking = true;
+
+      findTimeLog(store, me)
+        .then(log => {
+          table.current = log.table?.subject;
+          if (!cancelled) setFound({ me, latest: log.latest?.subject });
+        })
+        .catch(error => {
+          if (!cancelled) store.notifyError(error as Error);
+        })
+        .finally(() => {
+          asking = false;
+        });
+    };
+
+    find();
+
+    // A new interval, from this tab, another tab or another device. Loading
+    // rows while asking notifies too; those are the answer, not news.
+    const unsubscribe = store.on(StoreEvents.ResourceUpdated, resource => {
+      if (
+        !asking &&
+        typeof resource.get(start) === 'number' &&
+        resource.get(dataBrowser.properties.about) !== undefined &&
+        (!table.current ||
+          resource.get(core.properties.parent) === table.current)
+      )
+        find();
+    });
+
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [store, me]);
+
+  return (
+    <TaskTimerContext
+      value={{
+        latest,
+        show: subject => me && setFound({ me, latest: subject }),
+      }}
+    >
+      {children}
+    </TaskTimerContext>
   );
-  const snapshot = useCallback(() => {
-    try {
-      return timerSnapshot(me);
-    } catch {
-      return '';
-    }
-  }, [me]);
-  const serialized = useSyncExternalStore(subscribe, snapshot, empty);
+}
 
-  return useMemo(() => readTimer(serialized), [serialized]);
+/** The current agent's newest work interval; `paused` once it has ended. */
+export function useTaskTimer() {
+  const { latest } = use(TaskTimerContext);
+  const row = useResource(latest ?? unknownSubject);
+  const [task] = useString(row, dataBrowser.properties.about);
+  const [table] = useString(row, core.properties.parent);
+  const [startedAt] = useNumber(row, start);
+  const [endedAt] = useNumber(row, end);
+
+  if (!latest || row.error || !task || !table || startedAt === undefined)
+    return undefined;
+
+  return {
+    row,
+    task,
+    table,
+    startedAt,
+    endedAt,
+    paused: endedAt !== undefined,
+  };
 }
 
 export function TaskTimerButton({
@@ -64,6 +146,8 @@ export function TaskTimerButton({
   running?: boolean;
 }) {
   const store = useStore();
+  const timer = useTaskTimer();
+  const { show } = use(TaskTimerContext);
   const [pending, setPending] = useState(false);
   const label = running
     ? 'Pause task timer'
@@ -75,10 +159,10 @@ export function TaskTimerButton({
     setPending(true);
 
     try {
-      if (running) await pauseTaskTimer(store, me, resource.subject);
+      if (running && timer) await pauseTaskTimer(store, me, timer.row);
       else {
-        await startTaskTimer(store, me, resource, title);
-        if (!paused) await startMappedTask(store, resource, me);
+        show((await startTaskTimer(store, me, resource, title)).subject);
+        if (!paused) await startMappedTask(store, resource);
       }
     } catch (error) {
       store.notifyError(error as Error);
@@ -109,18 +193,19 @@ export function ActiveTaskTimer({
   compact?: boolean;
   onItemClick?: () => void;
 }) {
-  const timer = useTaskTimer(me);
+  const timer = useTaskTimer();
   const resource = useResource(timer?.task ?? unknownSubject);
   const { title, linkTo, onOpen } = useTaskLink(resource);
   const [now, setNow] = useState(Date.now);
+  const paused = timer?.paused ?? true;
 
   useEffect(() => {
-    if (!timer || timer.paused) return;
+    if (paused) return;
 
     const id = window.setInterval(() => setNow(Date.now()), 250);
 
     return () => window.clearInterval(id);
-  }, [timer]);
+  }, [paused]);
 
   if (!timer) return null;
 
@@ -133,7 +218,7 @@ export function ActiveTaskTimer({
       <Headline>
         <span>{timer.paused ? 'Paused' : 'Working on'}</span>
         <time aria-label='Elapsed task time'>
-          {formatElapsed(elapsed(timer, now))}
+          {formatElapsed(Math.max(0, (timer.endedAt ?? now) - timer.startedAt))}
         </time>
         <TaskTimerButton
           me={me}
@@ -208,11 +293,11 @@ const TaskTitle = styled(AtomicLink)`
   text-overflow: ellipsis;
 `;
 
-/** Host slot for a mapped task board. The visual state is local to this viewer. */
+/** Host slot for the cards of a task board. */
 export function KanbanTaskTimerControl({ resource }: { resource: Resource }) {
   const [agent] = useCurrentAgent();
   const [title] = useTitle(resource);
-  const timer = useTaskTimer(agent?.subject ?? '');
+  const timer = useTaskTimer();
   const current = timer?.task === resource.subject;
   if (!agent?.subject) return null;
 

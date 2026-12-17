@@ -15117,44 +15117,18 @@ msgid "Current task"
 msgstr "Huidige taak"
 
 #: ../data-browser/src/helpers/tasks/taskTimer.ts
-msgid "Task timers require browser lock support."
-msgstr "Taaktimers vereisen ondersteuning voor browservergrendeling (Web Locks)."
-
-#: ../data-browser/src/helpers/tasks/taskTimer.ts
 msgid "Task time"
 msgstr "Taaktijd"
 
-#: ../table-page/src/TablePage/Kanban/TaskWorkflowEditor.tsx
-msgid "This table already uses a different status property."
-msgstr "Deze tabel gebruikt al een andere statuseigenschap."
+#. 0: lowerRowName
+#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
+msgid "Reopen {0}s to this column"
+msgstr "Heropende {0} naar deze kolom"
 
-#: ../table-page/src/TablePage/Kanban/TaskWorkflowEditor.tsx
-msgid "Remove mapping"
-msgstr "Koppeling verwijderen"
+#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
+msgid "Start work in this column"
+msgstr "Werk starten in deze kolom"
 
-#. 0.0: lanes.map(lane => ( <option key={lane} value={lane}> {tags.get(lane)?.title ?? lane} </option> ))
-#: ../table-page/src/TablePage/Kanban/TaskWorkflowEditor.tsx
-msgid "Reopen to <0><0>Choose a column</0> {0}</0>"
-msgstr "Heropenen naar <0><0>Kies een kolom</0> {0}</0>"
-
-#. 0.0: lanes.map(lane => ( <option key={lane} value={lane}> {tags.get(lane)?.title ?? lane} </option> ))
-#: ../table-page/src/TablePage/Kanban/TaskWorkflowEditor.tsx
-msgid "Start work in <0><0>Choose a column</0> {0}</0>"
-msgstr "Werk starten in <0><0>Kies een kolom</0> {0}</0>"
-
-#. 0.0: lanes.map(lane => ( <option key={lane} value={lane}> {tags.get(lane)?.title ?? lane} </option> ))
-#: ../table-page/src/TablePage/Kanban/TaskWorkflowEditor.tsx
-msgid "Mark done in <0><0>Choose a column</0> {0}</0>"
-msgstr "Afronden in <0><0>Kies een kolom</0> {0}</0>"
-
-#: ../table-page/src/TablePage/Kanban/TaskWorkflowEditor.tsx
-msgid "Save task workflow"
-msgstr "Taakworkflow opslaan"
-
-#: ../table-page/src/TablePage/Kanban/TaskWorkflowEditor.tsx
-msgid "Task workflow"
-msgstr "Taakworkflow"
-
-#: ../table-page/src/TablePage/Kanban/TaskWorkflowEditor.tsx
-msgid "Set the meanings of these columns for the whole table, not just this board."
-msgstr "Stel de betekenis van deze kolommen in voor de hele tabel, niet alleen voor dit bord."
+#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
+msgid "Mark done in this column"
+msgstr "Afronden in deze kolom"

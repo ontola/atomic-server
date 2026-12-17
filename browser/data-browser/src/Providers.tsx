@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react';
 import type { BugsnagErrorBoundary } from '@bugsnag/plugin-react';
 import { AtomicResourceUIHost } from './AtomicResourceUIHost';
+import { TaskTimerProvider } from './components/MyTasks/TaskTimerControl';
 import { StyleSheetManager, type ShouldForwardProp } from 'styled-components';
 import { DatabaseUpgradeNotice } from './components/DatabaseUpgradeNotice';
 import { DialogGlobalContextProvider } from './components/Dialog/DialogGlobalContextProvider';
@@ -115,9 +116,11 @@ export const Providers: React.FC<React.PropsWithChildren> = ({ children }) => {
                                             <ResourceContextMenuProvider>
                                               <NewResourceUIProvider>
                                                 <FollowProvider>
-                                                  <NavWrapper>
-                                                    {children}
-                                                  </NavWrapper>
+                                                  <TaskTimerProvider>
+                                                    <NavWrapper>
+                                                      {children}
+                                                    </NavWrapper>
+                                                  </TaskTimerProvider>
                                                 </FollowProvider>
                                               </NewResourceUIProvider>
                                             </ResourceContextMenuProvider>

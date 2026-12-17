@@ -9,9 +9,6 @@ import {
   core,
   useResources,
   useResource,
-  useValue,
-  parseTaskWorkflow,
-  taskSchema,
   useStore,
 } from '@tomic/react';
 import {
@@ -31,6 +28,7 @@ import { useAllMembers } from '../helpers/useAllMembers.js';
 import { useCreateRow } from '../helpers/useCreateRow.js';
 import { IssueRow } from './IssueRow.js';
 import { useIssueStatus } from './useIssueStatus.js';
+import { useTaskWorkflow } from '../Kanban/useTaskWorkflow.js';
 import {
   isIssueClosed,
   matchesIssueFilter,
@@ -71,8 +69,7 @@ export function IssuesView({
 }: IssuesViewProps): JSX.Element {
   const store = useStore();
   const table = useResource(tableSubject);
-  const [mapping] = useValue(table, taskSchema.properties.workflow);
-  const workflow = parseTaskWorkflow(mapping);
+  const { workflow } = useTaskWorkflow(table);
 
   const { model, status } = useIssueStatus(
     tableClass,

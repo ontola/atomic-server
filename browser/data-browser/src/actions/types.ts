@@ -41,7 +41,6 @@ export interface ActionContext {
   drive?: string;
   /** Subscribed values used to refresh action availability as the drive loads. */
   parent: string | undefined;
-  parentResource?: Resource;
   trashFolder: string | undefined;
   /**
    * The page title renders its own "Add icon" / "Add cover" buttons, so the

@@ -194,27 +194,28 @@ document. Project defaults to the source drive. Billable is editable on the
 row and starts unchecked. The log does not add fields to shared tasks or
 follow their access rights.
 
-A browser-local pointer restores the current task across reloads. A Web Lock
-serializes changes between tabs for that identity and origin. This is not a
-protocol for a single live timer across devices. The intervals themselves
-use normal Atomic sync and can be corrected in the table when necessary.
-There are no per-tick writes, invoices, team permissions, workflow status
-changes or implicit task-commit grouping.
+The current timer is the newest row of that table: running while it has no
+end. Every device reads it from the synced table, and Flutter can do the same
+later. Starting a task first ends the open interval, so there is at most one.
+Two devices that start at the same moment can still each close the old
+interval and open one; the rows can be corrected in the table. There are no
+per-tick writes, invoices, team permissions or implicit task-commit grouping.
 
 ## Table workflow roles
 
-A table writer can configure one status property's Reopen, Doing and Complete
-roles from its Board. The mapping is stored on the table as `task/v1/workflow`,
-using the property's and tags' subjects, not the current board view or column
-titles. Users can rename or reorder columns without changing their meaning.
-Configured tables move a single Todo to Doing only when the user explicitly
-starts work and may edit the row. Starting from another status, pausing,
-resuming and dragging never change the timer and status as one operation:
-dragging changes the selected status without starting any timer, and pausing
-changes only personal time. Completion preserves a terminal status and
-otherwise assigns the chosen Complete; reopening assigns the configured Todo
-without starting work. The canonical task/v1 statuses keep their existing
-meanings and dates.
+A table writer picks, from a Board column's menu, which option of the grouped
+select property means Todo, Doing and Done. They are stored on the table as
+ordinary typed properties: `task/v1/status-property` and `todo-status`,
+`doing-status` and `done-status` (atomicURL), so they hold the property's and
+tags' subjects, not column titles. Until all three roles are set the table has
+no workflow. The canonical `task/v1/status` already has these meanings and is
+never mapped.
+
+The mapped column is display only. `completed-at` stays what every client
+(web, Rust `tasks::my_tasks`, Flutter) reads as done: marking done stamps it
+and moves the row to the Done column; reopening clears it and moves a row in
+Done back to Todo. Starting work moves a single Todo to Doing, if the person
+may edit the row. On a mapped table, dragging a card only changes the column.
 
 ### DocFeed pilot boundary
 

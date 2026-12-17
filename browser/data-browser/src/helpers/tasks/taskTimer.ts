@@ -1,5 +1,6 @@
 import {
   canonicalizeScheme,
+  CollectionBuilder,
   commits,
   core,
   dataBrowser,
@@ -11,8 +12,8 @@ import { buildTableFromSpec } from '@tomic/table-page/TablePage/createTableFromS
 import { TABLE_TEMPLATES } from '@tomic/table-page/TablePage/tableTemplates';
 
 const DRIVE = 'https://atomicdata.dev/properties/drive';
-const TIMER_CHANGE = 'atomic:task-timer-change';
 const { start, end, project, billable } = workSchema.properties;
+const { about } = dataBrowser.properties;
 
 function subjectOf(resource: Resource, property: string): string | undefined {
   const value = resource.get(property);
@@ -20,73 +21,8 @@ function subjectOf(resource: Resource, property: string): string | undefined {
   return typeof value === 'string' ? value : undefined;
 }
 
-export type TaskTimer = {
-  task: string;
-  entry: string;
-  table: string;
-  startedAt: number;
-  elapsedMs: number;
-  paused: boolean;
-};
-
-function key(agent: string) {
-  return `atomic.taskTimer.v1:${canonicalizeScheme(agent)}`;
-}
-
-export function timerSnapshot(agent: string): string {
-  return localStorage.getItem(key(agent)) ?? '';
-}
-
-export function readTimer(serialized: string): TaskTimer | undefined {
-  try {
-    const value = JSON.parse(serialized);
-    if (
-      typeof value?.task === 'string' &&
-      typeof value.entry === 'string' &&
-      typeof value.table === 'string' &&
-      Number.isFinite(value.startedAt) &&
-      Number.isFinite(value.elapsedMs) &&
-      value.elapsedMs >= 0 &&
-      typeof value.paused === 'boolean'
-    )
-      return value;
-  } catch {
-    // Invalid local state must not prevent opening My tasks.
-  }
-}
-
-export function subscribeTimer(
-  agent: string,
-  callback: () => void,
-): () => void {
-  const receive = (event: Event) => {
-    if (
-      !(event instanceof StorageEvent) ||
-      !event.key ||
-      event.key === key(agent)
-    )
-      callback();
-  };
-
-  window.addEventListener(TIMER_CHANGE, receive);
-  window.addEventListener('storage', receive);
-
-  return () => {
-    window.removeEventListener(TIMER_CHANGE, receive);
-    window.removeEventListener('storage', receive);
-  };
-}
-
-function saveTimer(agent: string, timer: TaskTimer) {
-  localStorage.setItem(key(agent), JSON.stringify(timer));
-  window.dispatchEvent(new Event(TIMER_CHANGE));
-}
-
-export function elapsed(timer: TaskTimer, now: number): number {
-  return (
-    timer.elapsedMs + (timer.paused ? 0 : Math.max(0, now - timer.startedAt))
-  );
-}
+const same = (a: string | undefined, b: string) =>
+  a !== undefined && canonicalizeScheme(a) === canonicalizeScheme(b);
 
 export function formatElapsed(milliseconds: number): string {
   const seconds = Math.floor(milliseconds / 1000);
@@ -101,69 +37,99 @@ export function formatElapsed(milliseconds: number): string {
 }
 
 function requireAgent(store: Store, agent: string) {
-  if (store.getAgent()?.subject !== agent)
+  if (!same(store.getAgent()?.subject, agent))
     throw new Error('The active account changed.');
 }
 
+/** Whether only `agent` may read, write or append to `resource`. */
 function onlyMe(resource: Resource, agent: string) {
-  const allowed = [
+  return [
     core.properties.read,
     core.properties.write,
     'https://atomicdata.dev/properties/append',
   ]
     .flatMap(property => resource.getSubjects(property))
-    .every(
-      subject => canonicalizeScheme(subject) === canonicalizeScheme(agent),
-    );
-
-  return allowed && !resource.get(core.properties.parent);
+    .every(subject => same(subject, agent));
 }
 
-// Serialize start/pause/switch for this identity across same-origin tabs. Do
-// not claim a cross-device lock when offline or start without a lock.
-function exclusive<T>(agent: string, action: () => Promise<T>): Promise<T> {
-  if (!navigator.locks)
-    return Promise.reject(
-      new Error('Task timers require browser lock support.'),
-    );
+const INSTALLATION = 'atomic.task-time.v1';
 
-  return navigator.locks.request(key(agent), action);
-}
-
-async function ensureLog(
+/**
+ * The agent's Task time table: the table in their private drive that the
+ * timer installed (its `localId` names the installation, so a rename keeps
+ * it), and its newest interval. That interval has no end while its timer
+ * runs. Starting a timer closes the open interval first, so there is never
+ * more than one.
+ */
+export async function findTimeLog(
   store: Store,
   agent: string,
-  prior: TaskTimer | undefined,
-) {
+): Promise<{ table?: Resource; latest?: Resource }> {
+  requireAgent(store, agent);
+  const tables = new CollectionBuilder(store)
+    .setProperty(core.properties.parent)
+    .setValue(await store.privateDriveSubject())
+    .addFilter({
+      property: core.properties.isA,
+      value: dataBrowser.classes.table,
+    })
+    .setPageSize(50)
+    .build();
+  let table: Resource | undefined;
+
+  for await (const subject of tables) {
+    const candidate = await store.getResource(subject);
+    if (candidate.error) throw candidate.error;
+    const localId = candidate.get(core.properties.localId);
+
+    if (
+      typeof localId === 'string' &&
+      localId.startsWith(`installation:${INSTALLATION}:`)
+    ) {
+      table = candidate;
+      break;
+    }
+  }
+
+  if (!table) return {};
+
+  const [subject] = await new CollectionBuilder(store)
+    .setProperty(core.properties.parent)
+    .setValue(table.subject)
+    .setSortBy(start)
+    .setSortDesc(true)
+    .setPageSize(1)
+    .build()
+    .getMembersOnPage(0);
+
+  if (!subject) return { table };
+
+  const latest = await store.getResource(subject);
+  if (latest.error) throw latest.error;
+
+  return { table, latest };
+}
+
+/** The Task time table, created on first use from the Time tracker template. */
+async function logTable(store: Store, agent: string, table?: Resource) {
   const drive = await store.getResource(await store.privateDriveSubject());
   requireAgent(store, agent);
-  if (drive.error || !onlyMe(drive, agent) || !(await drive.canWrite(agent))[0])
+
+  if (
+    drive.error ||
+    drive.get(core.properties.parent) ||
+    !onlyMe(drive, agent) ||
+    !(await drive.canWrite(agent))[0]
+  )
     throw new Error('Task timers need your unshared private drive.');
 
-  if (prior) {
-    const existing = await store.getResource(prior.table);
-    requireAgent(store, agent);
-    if (
-      existing.error ||
-      canonicalizeScheme(subjectOf(existing, core.properties.parent) ?? '') !==
-        canonicalizeScheme(drive.subject) ||
-      ![
-        core.properties.read,
-        core.properties.write,
-        'https://atomicdata.dev/properties/append',
-      ]
-        .flatMap(property => existing.getSubjects(property))
-        .every(
-          subject => canonicalizeScheme(subject) === canonicalizeScheme(agent),
-        )
-    )
-      throw new Error('The task time log is missing or not private.');
+  if (table) {
+    const classSubject = subjectOf(table, core.properties.classtype);
 
-    const classSubject = subjectOf(existing, core.properties.classtype);
-    if (!classSubject)
-      throw new Error('The task time log is missing its row class.');
+    if (!onlyMe(table, agent) || !classSubject)
+      throw new Error('The task time log is not private.');
 
-    return { tableSubject: existing.subject, classSubject };
+    return { tableSubject: table.subject, classSubject };
   }
 
   const template = TABLE_TEMPLATES.find(
@@ -179,110 +145,69 @@ async function ensureLog(
       rowName: template.rowName,
       columns: [
         ...template.spec.columns,
-        {
-          name: 'Task',
-          type: 'relation',
-          propertySubject: dataBrowser.properties.about,
-        },
+        { name: 'Task', type: 'relation', propertySubject: about },
       ],
     },
     {
       parent: drive.subject,
       driveSubject: drive.subject,
       addToOntology: async () => {},
-      installationKey: 'atomic.task-time.v1',
+      installationKey: INSTALLATION,
     },
   );
 }
 
-async function closeInterval(
-  store: Store,
-  agent: string,
-  state: TaskTimer,
-  at: number,
-) {
-  const row = await store.getResource(state.entry);
-  requireAgent(store, agent);
-  if (
-    row.error ||
-    canonicalizeScheme(subjectOf(row, core.properties.parent) ?? '') !==
-      canonicalizeScheme(state.table) ||
-    canonicalizeScheme(subjectOf(row, dataBrowser.properties.about) ?? '') !==
-      canonicalizeScheme(state.task)
-  )
-    throw new Error('The active time entry could not be found.');
-  const saved = row.get(end);
-  if (typeof saved === 'number') return saved;
-  const stamp = Math.max(at, state.startedAt);
-  await row.set(end, stamp);
-  requireAgent(store, agent);
-  await row.save();
-
-  return stamp;
-}
-
+/** Ends the open interval `row`. */
 export async function pauseTaskTimer(
   store: Store,
   agent: string,
-  task: string,
+  row: Resource,
 ) {
-  await exclusive(agent, async () => {
-    requireAgent(store, agent);
-    const prior = readTimer(timerSnapshot(agent));
-    if (!prior || prior.task !== task || prior.paused) return;
-    const at = await closeInterval(store, agent, prior, Date.now());
-    saveTimer(agent, { ...prior, paused: true, elapsedMs: elapsed(prior, at) });
-  });
+  requireAgent(store, agent);
+  const from = row.get(start);
+
+  if (row.get(end) !== undefined || typeof from !== 'number') return;
+
+  await row.set(end, Math.max(Date.now(), from));
+  await row.save();
 }
 
+/**
+ * Starts a new interval on `task`, after closing the open one. Returns the
+ * open interval: the new row, or the one that already runs for `task`.
+ */
 export async function startTaskTimer(
   store: Store,
   agent: string,
   task: Resource,
   title: string,
-) {
-  await exclusive(agent, async () => {
-    requireAgent(store, agent);
-    const prior = readTimer(timerSnapshot(agent));
-    if (prior?.task === task.subject && !prior.paused) return;
+): Promise<Resource> {
+  const { table, latest } = await findTimeLog(store, agent);
+  const open = latest?.get(end) === undefined ? latest : undefined;
 
-    const log = await ensureLog(store, agent, prior);
-    requireAgent(store, agent);
+  if (open && same(subjectOf(open, about), task.subject)) return open;
 
-    if (prior && !prior.paused) {
-      const stopped = await closeInterval(store, agent, prior, Date.now());
-      saveTimer(agent, {
-        ...prior,
-        paused: true,
-        elapsedMs: elapsed(prior, stopped),
-      });
-    }
+  const log = await logTable(store, agent, table);
+  if (open) await pauseTaskTimer(store, agent, open);
 
-    const startedAt = Date.now();
-    const source = task.get(DRIVE);
-    const row = await store.newResource({
-      parent: log.tableSubject,
-      isA: log.classSubject,
-      propVals: {
-        [core.properties.name]: title,
-        [commits.properties.createdAt]: startedAt,
-        [start]: startedAt,
-        [billable]: false,
-        [dataBrowser.properties.about]: task.subject,
-        ...(typeof source === 'string' ? { [project]: source } : {}),
-      },
-    });
-    requireAgent(store, agent);
-    await row.save();
-    saveTimer(agent, {
-      task: task.subject,
-      table: log.tableSubject,
-      entry: row.subject,
-      startedAt,
-      elapsedMs: prior?.task === task.subject ? prior.elapsedMs : 0,
-      paused: false,
-    });
+  const startedAt = Date.now();
+  const source = task.get(DRIVE);
+  const row = await store.newResource({
+    parent: log.tableSubject,
+    isA: log.classSubject,
+    propVals: {
+      [core.properties.name]: title,
+      [commits.properties.createdAt]: startedAt,
+      [start]: startedAt,
+      [billable]: false,
+      [about]: task.subject,
+      ...(typeof source === 'string' ? { [project]: source } : {}),
+    },
   });
+  requireAgent(store, agent);
+  await row.save();
+
+  return row;
 }
 
 export type WorkInterval = {
@@ -326,43 +251,46 @@ export function groupWeek(
   );
 }
 
+/**
+ * The finished intervals of this week in the log `table`, newest first. Reads
+ * back from the newest start and stops at the first interval that started
+ * before Monday: intervals never overlap, so no older one reaches this week.
+ */
 export async function readTimeLog(
   store: Store,
   agent: string,
-  subject: string,
+  table: string,
+  now: Date,
 ) {
-  requireAgent(store, agent);
-  const table = await store.getResource(subject);
-  if (table.error) throw table.error;
-  const collection = await table.getChildrenCollection(100);
-  const subjects = await collection.getAllMembers();
+  const week = thisWeek(now);
   const result: WorkInterval[] = [];
+  const rows = new CollectionBuilder(store)
+    .setProperty(core.properties.parent)
+    .setValue(table)
+    .setSortBy(start)
+    .setSortDesc(true)
+    .setPageSize(50)
+    .build();
 
-  // Collection pages may not hydrate each child. Use bounded fan-out.
-  for (let offset = 0; offset < subjects.length; offset += 20) {
+  for await (const subject of rows) {
     requireAgent(store, agent);
-    const rows = await Promise.all(
-      subjects
-        .slice(offset, offset + 20)
-        .map(member => store.getResource(member)),
-    );
+    const row = await store.getResource(subject);
+    if (row.error) throw row.error;
+    const from = row.get(start);
+    const to = row.get(end);
+    if (typeof from !== 'number') continue;
 
-    for (const row of rows) {
-      if (row.error) throw row.error;
-      const from = row.get(start);
-      const to = row.get(end);
-      if (typeof from !== 'number' || typeof to !== 'number') continue;
+    if (typeof to === 'number')
       result.push({
         start: from,
         end: to,
         billable: row.get(billable) === true,
-        task: subjectOf(row, dataBrowser.properties.about),
+        task: subjectOf(row, about),
         project: subjectOf(row, project),
       });
-    }
-  }
 
-  requireAgent(store, agent);
+    if (from < week.start) break;
+  }
 
   return result;
 }

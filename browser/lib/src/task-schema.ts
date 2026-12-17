@@ -1,11 +1,10 @@
-import { canonicalizeScheme } from './subject.js';
+import type { Resource } from './resource.js';
 
 /** Experimental task vocabulary v1. Embedded in AtomicServer defaults. */
 const base = 'https://atomicdata.dev/task/v1/';
 
 export const taskSchema = {
   properties: {
-    workflow: `${base}workflow`,
     status: `${base}status`,
     body: `${base}body`,
     /** Legacy free-text label. New tables use `assignees`. */
@@ -18,6 +17,15 @@ export const taskSchema = {
      * document, a message), so anything assignable can be finished.
      */
     completedAt: `${base}completed-at`,
+    /**
+     * On a table: the select property whose options are its rows' workflow
+     * states, with the options for the three roles below. The column only
+     * shows the state; `completedAt` stays what marks a row done.
+     */
+    statusProperty: `${base}status-property`,
+    todoStatus: `${base}todo-status`,
+    doingStatus: `${base}doing-status`,
+    doneStatus: `${base}done-status`,
   },
   tags: {
     Todo: `${base}todo`,
@@ -45,98 +53,32 @@ export type TaskWorkflow = {
   status: string;
   todo: string;
   doing: string;
-  complete: string;
-  terminal?: string[];
+  done: string;
 };
 
-export const builtInTaskWorkflow: TaskWorkflow = {
-  status: taskSchema.properties.status,
-  todo: taskSchema.tags.Todo,
-  doing: taskSchema.tags.Doing,
-  complete: taskSchema.tags.Done,
-};
+/**
+ * A table's task workflow: which options of which property mean Todo, Doing
+ * and Done. Undefined until a writer has picked all three roles. The
+ * canonical `status` already has those meanings, so it is never mapped.
+ */
+export function taskWorkflowOf(
+  table: Pick<Resource, 'subject' | 'get'>,
+): TaskWorkflow | undefined {
+  const { statusProperty, todoStatus, doingStatus, doneStatus } =
+    taskSchema.properties;
+  const [status, todo, doing, done] = [
+    statusProperty,
+    todoStatus,
+    doingStatus,
+    doneStatus,
+  ].map(property => table.get(property) as string | undefined);
 
-export function parseTaskWorkflow(value: unknown): TaskWorkflow | undefined {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return;
-  const { status, todo, doing, complete, terminal } = value as Record<
-    string,
-    unknown
-  >;
-  if (
-    typeof status !== 'string' ||
-    typeof todo !== 'string' ||
-    typeof doing !== 'string' ||
-    typeof complete !== 'string' ||
-    !status ||
-    !todo ||
-    !doing ||
-    !complete ||
-    new Set([todo, doing, complete].map(canonicalizeScheme)).size !== 3 ||
-    (terminal !== undefined &&
-      (!Array.isArray(terminal) ||
-        terminal.some(
-          tag =>
-            typeof tag !== 'string' ||
-            !tag ||
-            sameWorkflowId(tag, todo) ||
-            sameWorkflowId(tag, doing),
-        )))
-  )
-    return;
-  // The canonical vocabulary already has cross-client meaning. Don't let a
-  // table reinterpret it; map other select properties by their own tag IDs.
-  if (status === builtInTaskWorkflow.status)
-    return todo === builtInTaskWorkflow.todo &&
-      doing === builtInTaskWorkflow.doing &&
-      complete === builtInTaskWorkflow.complete &&
-      (!terminal?.length || terminal.every(tag => tag === complete))
-      ? builtInTaskWorkflow
-      : undefined;
+  if (!status || !todo || !doing || !done) return undefined;
 
-  return { status, todo, doing, complete, ...(terminal ? { terminal } : {}) };
-}
-
-export function sameWorkflowId(a: unknown, b: string): boolean {
-  return (
-    typeof a === 'string' && canonicalizeScheme(a) === canonicalizeScheme(b)
-  );
-}
-
-export function isWorkflowComplete(
-  workflow: TaskWorkflow,
-  value: unknown,
-): boolean {
-  return [value]
-    .flat()
-    .some(tag =>
-      [workflow.complete, ...(workflow.terminal ?? [])].some(done =>
-        sameWorkflowId(tag, done),
-      ),
+  if (status === taskSchema.properties.status)
+    throw new Error(
+      `${table.subject} maps task/v1/status, which keeps its own Todo, Doing and Done.`,
     );
-}
 
-export function workflowStatusChange(
-  workflow: TaskWorkflow,
-  value: unknown,
-  action: 'start' | 'done' | 'reopen',
-): string | undefined {
-  if (action === 'start') {
-    // Change only a single mapped Todo state; never overwrite review,
-    // blocked, completed, or multiple values.
-    const tags = [value].flat().filter(tag => typeof tag === 'string');
-
-    return tags.length === 1 && sameWorkflowId(tags[0], workflow.todo)
-      ? workflow.doing
-      : undefined;
-  }
-
-  const done = isWorkflowComplete(workflow, value);
-
-  return action === 'done'
-    ? done
-      ? undefined
-      : workflow.complete
-    : done
-      ? workflow.todo
-      : undefined;
+  return { status, todo, doing, done };
 }

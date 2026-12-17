@@ -4,7 +4,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
-- Task timers: `TaskTimerControl`, `TaskTimeWeek` and `helpers/tasks/taskTimer.ts` log personal work intervals to a private Task time table (Time tracker template plus a task relation), coordinated across tabs with a Web Lock. `@tomic/lib` exports `parseTaskWorkflow`, `workflowStatusChange`, `isWorkflowComplete` and `taskSchema.properties.workflow`, which map a table's status property to todo, doing and complete roles; the Kanban `TaskWorkflowEditor` edits that mapping and `ResourceUIHost` gains a `TaskTimerControl` slot for cards. (#3012)
+- Task timers: `TaskTimerProvider`, `TaskTimerControl`, `TaskTimeWeek` and `helpers/tasks/taskTimer.ts` log personal work intervals to a private Task time table (Time tracker template plus a task relation). The current timer is the newest row of that table, found by one query, not browser storage. `@tomic/lib` exports `taskWorkflowOf`, which reads a table's `taskSchema.properties.statusProperty`, `todoStatus`, `doingStatus` and `doneStatus`; Kanban column menus set them, and `ResourceUIHost` gains a `TaskTimerControl` slot for cards. `setDone` now takes the store. (#3012)
 - The sidebar groups shortcuts into a grid of labeled icons. The My tasks panel shows one line per open task. Check it off with one click, open the full list for deadlines or drag the header to resize the panel. Panel headers use matching icons.
 
 - A reload shows the first page about 300 ms sooner: `ImportResolutionNotice` is imported directly instead of lazily, so it no longer suspends the first render of every resource page. (#2450)
