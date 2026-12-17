@@ -1,6 +1,6 @@
 import { Resource, useStore } from '@tomic/react';
 import { useEffect, useMemo } from 'react';
-import { hasUserContent, isUnsavedDraft } from './draftRow.js';
+import { isDraftReadyToSave } from './draftRow.js';
 import { CursorMode, useTableEditorContext } from '@tomic/table';
 
 /** Delay before persisting a row the user has moved off of *while still
@@ -58,7 +58,9 @@ export function useMaterializeWhenDeselected(
   const scheduler = useMemo(
     () =>
       store.createSaveScheduler(resource, {
-        shouldSave: () => isUnsavedDraft(resource) && hasUserContent(resource),
+        // A row missing a required value stays a local draft: its warning
+        // indicator says so, and it saves once the value is filled in.
+        shouldSave: () => isDraftReadyToSave(resource, store),
         onError: () => undefined,
       }),
     [store, resource],
