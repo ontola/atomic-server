@@ -1,4 +1,6 @@
 {{#title Atomic Commits: Concepts}}
+
+[Task activity preview](task-activity.md) groups retained authorized changes without a separate log.
 # Atomic Commits: Concepts
 
 ## Commit

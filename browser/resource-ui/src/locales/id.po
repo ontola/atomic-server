@@ -15121,3 +15121,152 @@ msgstr "Mulai kerja di kolom ini"
 #: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
 msgid "Mark done in this column"
 msgstr "Tandai selesai di kolom ini"
+
+#. 0: invalid
+#: ../data-browser/src/components/Share/ShareDialog.tsx
+msgid "{0} is not an email address."
+msgstr "{0} bukan alamat email."
+
+#: ../data-browser/src/components/Share/EmailInviteInput.tsx
+#: ../data-browser/src/components/Share/EmailInviteInput.tsx
+msgid "Add people by email"
+msgstr "Tambahkan orang melalui email"
+
+#. 0: hidden
+#: ../data-browser/src/components/SideBar/SideBarMoreRow.tsx
+msgid "{0} more, open to see all"
+msgstr "{0} lainnya, buka untuk melihat semua"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "<0/> Open <1/>"
+msgstr "<0/> Terbuka <1/>"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "<0/> Done <1/>"
+msgstr "<0/> Selesai <1/>"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Task status"
+msgstr "Status tugas"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "This drive"
+msgstr "Drive ini"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Some drives couldn’t be loaded."
+msgstr "Beberapa drive tidak dapat dimuat."
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Couldn’t load tasks for this drive."
+msgstr "Tugas di drive ini tidak dapat dimuat."
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "No completed tasks"
+msgstr "Belum ada tugas yang selesai"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Tasks appear here when you mark them done."
+msgstr "Tugas yang Anda tandai selesai akan muncul di sini."
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "View completed tasks"
+msgstr "Lihat tugas yang selesai"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Tasks assigned to you on documents, messages and table rows appear here."
+msgstr "Tugas yang diberikan kepada Anda di dokumen, pesan, dan baris tabel akan muncul di sini."
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Completed tasks"
+msgstr "Tugas selesai"
+
+#. 0: driveDisplayName(driveTitle, drive)
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "New task in {0}"
+msgstr "Tugas baru di {0}"
+
+#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
+msgid "This task is no longer assigned to you."
+msgstr "Tugas ini tidak lagi diberikan kepada Anda."
+
+#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
+msgid "Reassigned"
+msgstr "Dialihkan"
+
+#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Reassign"
+msgstr "Alihkan"
+
+#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
+msgid "Choose someone to replace you. Other assignees stay assigned."
+msgstr "Pilih orang yang akan menggantikan Anda. Penerima tugas lainnya tidak berubah."
+
+#. 0: label
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Reassign {0}"
+msgstr "Alihkan {0}"
+
+#: ../data-browser/src/actions/resourceActions.tsx
+msgid "Move this task to Done in My tasks."
+msgstr "Pindahkan tugas ini ke Selesai di Tugas saya."
+
+#: ../data-browser/src/components/Assign/ReassignPeople.tsx
+msgid "Recent people"
+msgstr "Kontak terbaru"
+
+#: ../data-browser/src/components/Assign/ReassignPeople.tsx
+msgid "In this drive"
+msgstr "Di drive ini"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "<0/> All <1/>"
+msgstr "<0/> Semua <1/>"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Search tasks"
+msgstr "Cari tugas"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "No matching tasks"
+msgstr "Tidak ada tugas yang cocok"
+
+#. 0: title
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Set due date for {0}"
+msgstr "Tetapkan tenggat untuk {0}"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Tomorrow"
+msgstr "Besok"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Next week"
+msgstr "Minggu depan"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Snooze 1 day"
+msgstr "Tunda 1 hari"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Snooze 1 week"
+msgstr "Tunda 1 minggu"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Shared due date"
+msgstr "Tenggat bersama"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "No tasks assigned to you"
+msgstr "Tidak ada tugas yang diberikan kepada Anda"
+
+#: ../data-browser/src/routes/AppSettings.tsx
+msgid "Show Getting started shortcut"
+msgstr "Tampilkan pintasan ‘Memulai’"
+
+#: ../data-browser/src/chunks/Templates/welcome.ts
+msgid "Select **Getting started** in the sidebar to see the next steps in **My tasks**."
+msgstr "Pilih **Memulai** di bilah samping untuk melihat langkah berikutnya di **Tugas saya**."
+

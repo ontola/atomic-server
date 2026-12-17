@@ -81,7 +81,7 @@ function TaskList({ me, onItemClick }: TasksPanelProps & { me: string }) {
   const visible = tasks
     .filter(task => task.subject !== timer?.task)
     .map(task => checking.get(task.subject) ?? task);
-  const groups = groupTasks(visible, new Date());
+  const { open: groups } = groupTasks(visible, new Date());
 
   const complete = (task: TaskLike) => {
     const { subject } = task;

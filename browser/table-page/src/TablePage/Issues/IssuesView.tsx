@@ -20,7 +20,7 @@ import {
   type JSX,
 } from 'react';
 import { styled } from 'styled-components';
-import { FaRegCircleDot, FaRegCircleCheck } from 'react-icons/fa6';
+import { FaRegCircle, FaRegCircleCheck } from 'react-icons/fa6';
 import { LoaderBlock } from '@tomic/ui/components/Loader';
 import { Button } from '@tomic/ui/components/Button';
 import { InputStyled } from '@tomic/ui/components/forms/InputStyles';
@@ -285,7 +285,7 @@ export function IssuesView({
             $active={filter === 'open'}
             onClick={() => setFilter('open')}
           >
-            <FaRegCircleDot aria-hidden />
+            <FaRegCircle aria-hidden />
             <span>{open.length} Open</span>
           </StateTab>
           <StateTab

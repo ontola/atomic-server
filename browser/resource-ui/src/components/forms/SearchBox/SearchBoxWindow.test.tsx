@@ -337,7 +337,11 @@ describe('agent picker', () => {
     return store;
   }
 
-  function showAgents(store: Store, searchValue: string) {
+  function showAgents(
+    store: Store,
+    searchValue: string,
+    excludeAgent?: string,
+  ) {
     render(
       <StoreContext.Provider value={store}>
         <ThemeProvider
@@ -347,6 +351,7 @@ describe('agent picker', () => {
           <SearchBoxWindow
             searchValue={searchValue}
             isA={core.classes.agent}
+            excludeAgent={excludeAgent}
             triggerRef={createRef()}
             onExit={vi.fn()}
             onChange={vi.fn()}
@@ -374,6 +379,12 @@ describe('agent picker', () => {
       'Sanne de Vries',
       'Team Trivia (app)',
     ]);
+  });
+
+  it('omits the person being replaced, including an alternate spelling from search', () => {
+    fixture.serverResults = [ME.replace('atomic:', 'did:ad:')];
+    const results = showAgents(storeWithDriveMembers(), '', ME);
+    expect(listed(results)).toEqual(['Sanne de Vries']);
   });
 
   it('finds me and members by name, though search does not', () => {

@@ -5,6 +5,7 @@ through a second reader’s ten-second deadline. It checks subscription cleanup,
 a private error result without an internal ID, and a late success with one GET.
 `websockets.test.ts` checks that GET and GET_MANY timeouts are transport errors
 and that a second GET on reconnect loads the previously unavailable document.
+`get-started.spec.ts` and `desktop-app.spec.ts` cover the progress link, opening the group from filtered My tasks, folding it on a second device, mobile actions and the existing Drive checklist. `GettingStartedPanel.test.tsx` verifies visibility, completion and the transition to Next steps.
 
 Row actions (#2552): `ConfiguredViewDialogs.test.tsx` verifies that removing the last or selected tag disables Save and restoring the tag recovers the open draft and edited label. Integer/float cases retain unfinished text, enforce the existing parsers, and accept zero after repair. `RowActionFields.test.tsx` covers raw numeric input even with legacy empty or stale options, and unrestricted literals.
 
@@ -3768,6 +3769,27 @@ checks for code moves, not new schema-validation or persistence semantics.
 Rust and browser tests cover issuer-signed invitation origins (including `atomic.localhost`), peer refusal for limited tokens, and the server's acceptance ledger. The Iroh invite integration test completes a device challenge before a peer receives the invitation.
 
 Rust and TypeScript protocol tests cover the 100-entry SYNC_PUSH boundary and incomplete frames. Rust tests reject every truncated prefix of an enveloped SYNC_PUSH and a GET_MANY_RESULT. Sync engine tests cover reversed parent chains and repeated subject deltas. Plugin archive tests check expanded sizes and ordinary package reads. Flutter sign-in link tests cover accepting the verified account, declining it, and a concurrent local account change.
+
+My tasks. `my-tasks.spec.ts` exercises the left checkbox with a mouse and
+keyboard, search across statuses, switching back to the original filter,
+opening the project, setting and removing a deadline and moving the shared
+due date forward twice. A snoozed task stays visible in Open after a reload.
+It also checks focus after one click on an empty task body,
+types with the keyboard and verifies the saved text after a reload. Filling
+the editor through a locator would give it focus and mask a regression.
+The checkbox tests verify hover feedback, a checked state during the exit
+animation and the reduced motion path. `IssueRow.test.tsx` covers repeated
+clicks during completion, read-only rows and ordinary issues.
+`useTaskSearch.test.ts` covers assigned messages and checklist lines, project
+names and skipping source reads for empty queries. `TaskSchedule.test.tsx`
+covers future and overdue dates, calendar boundaries and daylight saving.
+`useToday.test.ts` checks local midnight and returning after sleep.
+
+Reassign suggestions. `recentPeople.test.ts` checks the five-person limit,
+per-account and per-drive history, one-to-one conversations, former members,
+aliases and co-assignees. `my-tasks.spec.ts` selects a suggested writer by
+name, checks the notification, switches drives and verifies the suggestion
+follows the task in All drives. It also exercises cancellation and typed search.
 
 Notification tests in `lib/src/notify/tests.rs` cover direct and inherited grants, changes after queueing, independently shared unread items, and the delivery channels. Mentions (`mention` kind): the same file covers a comment mention reaching the mentioned agent once (an edit without a new mention is quiet, a new one tells only the one it adds), own and muted mentions, a mention of someone who cannot read the thread, an Inbox made in the private drive of someone who had none, a mention right after the drive was shared, and the markup parser. `chatMention.test.ts` covers a re-picked mention storing the last pick, `mentionSearch.test.ts` people ranked before documents, `CommandList.test.tsx` (resource-ui) the highlight staying on its item when later results arrive. Playwright: `mention-notification.spec.ts` (the owner mentions an invited member in a comment; the member gets the server notification and opens the thread from it). Not covered: mentions in documents (no notification is sent for those), push or mail for a mention. Assigned comments (`assigned` kind through a comment's task resource): `notify/tests.rs` covers the notification being about the commented item with the entry as source and the message as body, no second mention when the entry gets its `task` link, and taking a comment yourself being quiet; `commentTask.test.ts` the task resource and entry link, `inbox.test.ts` opening the comments for it; Playwright `comment-assign.spec.ts` (the owner assigns a comment to an invited member, who finds it in My tasks, gets the notification, opens the comment from it and marks it done). Not covered: Assign to me on a comment by a member without write rights (the menu hides it). The native client helper tests cover the exact private push origin, including port matching. Server-side push requests use the filtered DNS resolver and disable redirects and proxies.
 

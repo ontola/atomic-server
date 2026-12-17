@@ -1,18 +1,23 @@
 import {
   core,
   dataBrowser,
+  isResourceDone,
   server,
+  taskSchema,
   useArray,
   useFileObjectUrl,
   useResource,
   useString,
   useSubject,
+  useValue,
   type Resource,
 } from '@tomic/react';
 import type { IconType } from 'react-icons';
+import { FaAtom } from 'react-icons/fa6';
 import { styled } from 'styled-components';
 import { getIconForClass } from '../helpers/iconMap.js';
 import { AvatarImg } from './AvatarImg.js';
+import { TaskStateIcon } from './TaskStateIcon.js';
 
 import type { JSX } from 'react';
 
@@ -68,7 +73,55 @@ export function ResourceGlyph({
   const Icon =
     fallbackIcon ?? getIconForClass(isA[0], undefined, classShortname);
 
+  if (!fallbackIcon && Icon === FaAtom) {
+    return (
+      <RowGlyph
+        resource={resource}
+        rowClass={classResource}
+        shortname={classShortname}
+        className={className}
+      />
+    );
+  }
+
   return <Icon className={className} />;
+}
+
+// Task tables have per-drive row classes. The shared status column also
+// identifies custom task rows before they have a value. Being assigned alone
+// doesn't change the icon of a document, message or unrelated table row.
+function RowGlyph({
+  resource,
+  rowClass,
+  shortname,
+  className,
+}: {
+  resource: Resource;
+  rowClass: Resource;
+  shortname?: string;
+  className?: string;
+}) {
+  const { status, completedAt } = taskSchema.properties;
+  const [value] = useValue(resource, status);
+  const [completed] = useValue(resource, completedAt);
+  const [required] = useArray(rowClass, core.properties.requires);
+  const [recommended] = useArray(rowClass, core.properties.recommends);
+
+  if (
+    shortname === 'task' ||
+    value !== undefined ||
+    required.includes(status) ||
+    recommended.includes(status)
+  ) {
+    return (
+      <TaskStateIcon
+        done={isResourceDone(completed, value)}
+        className={className}
+      />
+    );
+  }
+
+  return <FaAtom className={className} />;
 }
 
 interface GlyphImageProps {

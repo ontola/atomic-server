@@ -1,11 +1,16 @@
 import { commits, taskSchema, useResources, type Resource } from '@tomic/react';
-import { useMyTasks } from '../../hooks/useMyTasks';
+import { useMyTasks, type TaskScope } from '../../hooks/useMyTasks';
 import { isAssignedTo } from '../../helpers/tasks/myTasks';
+import { useTaskSearch } from './useTaskSearch';
 
 /** Re-check assignment as the resources load, since the original query may
  * have matched a task that was since assigned to somebody else. */
-export function useAssignedTasks(me: string) {
-  const { subjects, loading, failed, scope } = useMyTasks();
+export function useAssignedTasks(
+  me: string,
+  scope: TaskScope = 'drive',
+  query = '',
+) {
+  const { subjects, loading, failed } = useMyTasks(scope);
   const resources = useResources(subjects);
   const pending =
     loading || subjects.some(subject => resources.get(subject)?.loading);
@@ -21,7 +26,7 @@ export function useAssignedTasks(me: string) {
         !r.loading &&
         isAssignedTo(r.get(taskSchema.properties.assignees), me),
     );
-  const tasks = assigned.map(r => ({
+  const tasks = useTaskSearch(assigned, query).map(r => ({
     subject: r.subject,
     due: r.get(taskSchema.properties.dueDate),
     status: r.get(taskSchema.properties.status),
@@ -29,5 +34,5 @@ export function useAssignedTasks(me: string) {
     createdAt: r.get(commits.properties.createdAt) as number | undefined,
   }));
 
-  return { tasks, pending, failed: unavailable, scope };
+  return { tasks, pending, failed: unavailable };
 }

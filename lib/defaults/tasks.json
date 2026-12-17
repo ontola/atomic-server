@@ -1,5 +1,19 @@
 [
   {
+    "@id": "https://atomicdata.dev/task/v1/activity-key",
+    "https://atomicdata.dev/properties/isA": [
+      "https://atomicdata.dev/classes/Property"
+    ],
+    "https://atomicdata.dev/properties/name": "Task activity key",
+    "https://atomicdata.dev/properties/shortname": "activity-key",
+    "https://atomicdata.dev/properties/description": "Opaque key for matching task work on existing Loro changes. Do not copy it outside the task.",
+    "https://atomicdata.dev/properties/datatype": "https://atomicdata.dev/datatypes/string",
+    "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/task/v1",
+    "https://atomicdata.dev/properties/read": [
+      "https://atomicdata.dev/agents/publicAgent"
+    ]
+  },
+  {
     "@id": "https://atomicdata.dev/task/v1/status",
     "https://atomicdata.dev/properties/isA": [
       "https://atomicdata.dev/classes/Property",
@@ -214,7 +228,8 @@
       "https://atomicdata.dev/task/v1/status-property",
       "https://atomicdata.dev/task/v1/todo-status",
       "https://atomicdata.dev/task/v1/doing-status",
-      "https://atomicdata.dev/task/v1/done-status"
+      "https://atomicdata.dev/task/v1/done-status",
+      "https://atomicdata.dev/task/v1/activity-key"
     ],
     "https://atomicdata.dev/properties/read": [
       "https://atomicdata.dev/agents/publicAgent"

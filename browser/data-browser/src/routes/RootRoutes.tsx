@@ -7,6 +7,7 @@ import {
   useLocation,
 } from '@tanstack/react-router';
 import { useStore } from '@tomic/react';
+import { WorkingTaskNotice } from '../components/MyTasks/TaskWork';
 import { useEffect, useState } from 'react';
 import { pathNames, paths } from './paths';
 // import { TanStackRouterDevtools } from '@tanstack/router-devtools';
@@ -58,6 +59,7 @@ export const rootRoute = createRootRoute({
         {/* Silently keep the device's Atomic agent aligned with the signed-in
             Managed Sync account (no-op when there's no managed session). */}
         <IdentityReconcileGate>
+          <WorkingTaskNotice />
           <Outlet />
         </IdentityReconcileGate>
         {/* Consumes scanned/tapped atomic://pair deep links (QR pairing). */}

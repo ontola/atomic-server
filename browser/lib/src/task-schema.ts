@@ -26,6 +26,7 @@ export const taskSchema = {
     todoStatus: `${base}todo-status`,
     doingStatus: `${base}doing-status`,
     doneStatus: `${base}done-status`,
+    activityKey: `${base}activity-key`,
   },
   tags: {
     Todo: `${base}todo`,

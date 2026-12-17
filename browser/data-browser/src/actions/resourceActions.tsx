@@ -460,7 +460,7 @@ export const resourceActions: ActionDefinition[] = [
     helper: ctx =>
       isDoneCtx(ctx)
         ? 'Mark this as not done, so it is open again in My tasks.'
-        : 'Mark this as done. It leaves My tasks.',
+        : 'Move this task to Done in My tasks.',
     keywords: [
       'done',
       'complete',

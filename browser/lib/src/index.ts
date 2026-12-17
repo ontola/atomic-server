@@ -399,6 +399,11 @@ export {
   type TaskWorkflow,
 } from './task-schema.js';
 export {
+  isTaskActivityKey,
+  randomTaskActivityKey,
+  type TaskActivityEntry,
+} from './task-activity.js';
+export {
   workSchema,
   contactSchema,
   pipelineSchema,

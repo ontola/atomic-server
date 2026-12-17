@@ -48,11 +48,12 @@ describe('localDateKey', () => {
 });
 
 describe('groupTasks', () => {
-  it('drops done tasks, orders the groups and sorts by due date', () => {
-    const groups = groupTasks(
+  it('separates done tasks, orders the groups and sorts by due date', () => {
+    const { open: groups, done } = groupTasks(
       [
         { subject: 'later', due: '2027-02-01', status: [Todo] },
         { subject: 'done', due: '2026-12-01', status: [Done] },
+        { subject: 'latest', due: undefined, status: [Done], completedAt: 4 },
         // The status decides: a stale stamp does not hide a reopened task.
         {
           subject: 'reopened',
@@ -76,6 +77,11 @@ describe('groupTasks', () => {
       today,
     );
 
+    expect(done.map(t => t.subject)).toEqual([
+      'latest',
+      'message-done',
+      'done',
+    ]);
     expect(groups.map(g => g.group)).toEqual([
       'overdue',
       'today',

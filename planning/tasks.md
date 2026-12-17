@@ -1,6 +1,6 @@
 # Tasks: assignees, My tasks, assignment notifications
 
-Status: **Phase 1 built, 2026-12-10 (not yet merged).** Strategy:
+Status: **My tasks and reassignment, 2026-12-16.** Strategy:
 [Atomic tasks strategy](https://claude.ai/artifact/Qkhcks96vc1GQqGNvaNHvV).
 A task is a role any table row plays through the shared `task/v1` vocabulary
 (`lib/defaults/tasks.json`, `browser/lib/src/task-schema.ts`); Atomic gets no
@@ -17,9 +17,13 @@ project-management module.
 - **Picker**: the relation picker lists me and the drive's members, not the
   public agent; search is the fallback.
 - **My tasks**: an icon next to the Inbox bell and a Cmd+K item, page at
-  `/app/my-tasks`. One `queryLocalDb` lookup per agent spelling, no drive
-  scope, so it covers every drive on this device (7 to 10 ms for 300 rows);
-  without a local database, the open drive's collection.
+  `/app/my-tasks`. Start in This drive. All drives includes the drives in
+  the switcher. Enter adds a task to the active drive in either view.
+  Open tasks use an empty circle and completed tasks a green check, as
+  in Issues. The accent color marks the selected filter.
+- **Reassign** transfers your place on a writable task in one edit. Use
+  the task's drive for the picker, preserve other assignees and leave
+  status and due date alone. The regular Assign action adds a person.
 - **Notifications** (`assigned` kind, `lib/src/notify.rs`): the notifier
   watches drives a local Inbox owner shares with someone. Each drive event of
   a commit carries its signer and the row's version vectors before and after,
@@ -27,7 +31,10 @@ project-management module.
   Loro history and tells whoever the commit added, naming the signer. No
   per-row state. Drives watched only for this skip every event that does not
   touch assignees. A replica (peer sync) carries no commit and is told by the
-  node that took the commit.
+  node that took the commit. The signer never gets their own assignment
+  notification. A desktop node's default agent can also sign as a person.
+  The My tasks smoke test checks a handoff between two accounts, from
+  cancelling the picker through opening the notification and reading it.
 - **Any resource is assignable** (2026-12-11): "Assign…", "Assign to me" and
   "Mark done" / "Reopen" are resource actions (context menu, Cmd+J), for any
   class you may write except conversations and properties. The picker is the

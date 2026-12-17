@@ -8,8 +8,15 @@ import {
   useString,
   type Resource,
 } from '@tomic/react';
-import type { JSX } from 'react';
-import { FaCircleCheck, FaRegCircle } from 'react-icons/fa6';
+import { useId, type JSX } from 'react';
+import {
+  FaChevronDown,
+  FaChevronRight,
+  FaCircleCheck,
+  FaRegCircle,
+  FaRocket,
+} from 'react-icons/fa6';
+import { ButtonClean } from '@tomic/ui/components/Button';
 import { styled } from 'styled-components';
 import { useSettings } from '@helpers/AppSettings';
 import { useAISidebar } from '@components/AI/AISidebarContext';
@@ -25,11 +32,13 @@ import { useNewRoute } from '@helpers/useNewRoute';
 import { openSaveWorkDialog } from '@components/SaveWork/saveWorkDialogState';
 import {
   IconSlot,
+  SideBarMenuItemLink,
   SideBarMenuRow,
+  SideBarMenuRowIcon,
   SideBarMenuRowLabel,
 } from './SideBarMenuItem';
 import { userSettingProps, useUserSetting } from '@hooks/useUserSetting';
-import { SideBarPanel } from './SideBarPanel';
+import { SIDEBAR_BAR_HEIGHT, SIDEBAR_BAR_HEIGHT_TOUCH } from './SidebarCSSVars';
 import { Panel, usePanelList } from './usePanelList';
 import { hideHoverUiHint, showUiHint, type UiHintTarget } from '@hooks/uiHint';
 import { Dialog, useDialog } from '../Dialog';
@@ -43,21 +52,20 @@ import { openExternal } from '@helpers/openExternal';
 import { paths } from '../../routes/paths';
 import { useSyncStatus } from './syncStatus';
 
-/** Where the list is shown: the sidebar panel, or a section of the drive page. */
-export type GettingStartedPlacement = 'sidebar' | 'page';
+export type GettingStartedPlacement = 'sidebar' | 'page' | 'tasks';
+
+type PanelProps = {
+  placement?: GettingStartedPlacement;
+  /** The shortcut requests an expanded group, even after a previous collapse. */
+  reveal?: boolean;
+  onCollapse?: () => void;
+};
 
 /**
- * The first things worth trying, on a drive of your own: a sidebar panel, or a
- * section of the drive page (so it is also found where the sidebar is closed).
- * Every tick is derived from what exists, so deleting a drive un-ticks it.
- * Folding the panel is the panel's own, always reversible; it goes away by
- * itself once every step is done.
+ * The sidebar shortcut, My tasks group and drive page share the same steps.
+ * Progress is inferred from this drive. No assignments are created.
  */
-export function GettingStartedPanel({
-  placement = 'sidebar',
-}: {
-  placement?: GettingStartedPlacement;
-}): JSX.Element | null {
+export function GettingStartedPanel(props: PanelProps): JSX.Element | null {
   const { drive } = useSettings();
   const resource = useResource(drive);
   const canEdit = useCanWrite(resource);
@@ -68,7 +76,7 @@ export function GettingStartedPanel({
   const mine = writers?.[0];
 
   return canEdit && !isPrivate && agent && mine === agent.subject ? (
-    <Steps drive={resource} placement={placement} />
+    <Steps drive={resource} {...props} />
   ) : null;
 }
 
@@ -77,10 +85,11 @@ const SIDEBAR_TARGETS: UiHintTarget[] = ['new-row'];
 
 function Steps({
   drive,
-  placement,
-}: {
+  placement = 'sidebar',
+  reveal,
+  onCollapse,
+}: PanelProps & {
   drive: Resource;
-  placement: GettingStartedPlacement;
 }): JSX.Element | null {
   const [name] = useString(drive, core.properties.name);
   const progress = useOnboardingProgress(drive.subject, name);
@@ -89,11 +98,124 @@ function Steps({
   const steps = advanced ? progress.advancedSteps : progress.steps;
   const doneCount = advanced ? progress.advancedDoneCount : progress.doneCount;
   const { enabledPanels } = usePanelList();
-  const [panelOpen, setPanelOpen] = useUserSetting<boolean>(
+  const { setSideBarLocked } = useSettings();
+
+  if (doneCount === steps.length) return null;
+  const panelTitle = advanced ? 'Next steps' : 'Getting started';
+  const count = (
+    <Count>
+      {doneCount} of {steps.length}
+    </Count>
+  );
+
+  if (placement === 'sidebar') {
+    if (!enabledPanels.has(Panel.GettingStarted)) return null;
+
+    return (
+      <SideBarMenuItemLink
+        clean
+        path={`${paths.myTasks}?gettingStarted=true`}
+        data-testid='getting-started'
+        title={panelTitle}
+        onClickCapture={() => {
+          if (sidebarCoversPage()) setSideBarLocked(false);
+        }}
+      >
+        <ShortcutRow>
+          <SideBarMenuRowIcon>
+            <FaRocket aria-hidden />
+          </SideBarMenuRowIcon>
+          <SideBarMenuRowLabel>{panelTitle}</SideBarMenuRowLabel>
+          {count}
+        </ShortcutRow>
+      </SideBarMenuItemLink>
+    );
+  }
+
+  const rows = (
+    <StepRows
+      drive={drive}
+      steps={steps}
+      markDesktopDownloadOpened={progress.markDesktopDownloadOpened}
+    />
+  );
+
+  if (placement === 'page') {
+    return (
+      <section aria-label={panelTitle} data-testid='getting-started-page'>
+        <SectionHeading>
+          <SectionTitle>{panelTitle}</SectionTitle>
+          {count}
+        </SectionHeading>
+        <PageSteps>{rows}</PageSteps>
+      </section>
+    );
+  }
+
+  return (
+    <TaskGroup
+      title={panelTitle}
+      count={count}
+      reveal={reveal}
+      onCollapse={onCollapse}
+    >
+      {rows}
+    </TaskGroup>
+  );
+}
+
+function TaskGroup({
+  title,
+  count,
+  reveal,
+  onCollapse,
+  children,
+}: Pick<PanelProps, 'reveal' | 'onCollapse'> & {
+  title: string;
+  count: JSX.Element;
+  children: JSX.Element;
+}) {
+  const id = useId();
+  // Keep the existing per-user fold preference when moving out of the sidebar.
+  const [expanded, setExpanded] = useUserSetting<boolean>(
     userSettingProps.onboardingPanelOpen,
     'gettingStartedPanelHeight.open',
     true,
   );
+  const open = reveal || expanded;
+
+  return (
+    <Group aria-label={title} data-testid='getting-started-tasks'>
+      <GroupToggle
+        type='button'
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={() => {
+          setExpanded(!open);
+          if (open && reveal) onCollapse?.();
+        }}
+      >
+        <FaRocket aria-hidden />
+        <strong>{title}</strong>
+        {count}
+        {open ? <FaChevronDown aria-hidden /> : <FaChevronRight aria-hidden />}
+      </GroupToggle>
+      <div id={id} hidden={!open}>
+        {open && children}
+      </div>
+    </Group>
+  );
+}
+
+function StepRows({
+  drive,
+  steps,
+  markDesktopDownloadOpened,
+}: {
+  drive: Resource;
+  steps: OnboardingStep[];
+  markDesktopDownloadOpened: () => void;
+}): JSX.Element {
   const { openChat, askAI } = useAISidebar();
   const [dialogProps, showMessageDialog, closeMessageDialog, messageOpen] =
     useDialog();
@@ -108,18 +230,11 @@ function Steps({
   const onlyOnThisDevice =
     !!syncStatus.drive && store.isUnhostedDrive(syncStatus.drive);
 
-  // The hint's target has to be in view. From the sidebar drawer that means
-  // closing it, for a target on the page. From the page it means opening it,
-  // for a target in the sidebar.
+  // From a page, open the drawer only for a hint in the sidebar.
   const closeDrawer = (target: UiHintTarget) => {
     if (!sidebarCoversPage()) return;
-    setSideBarLocked(placement === 'page' && SIDEBAR_TARGETS.includes(target));
+    setSideBarLocked(SIDEBAR_TARGETS.includes(target));
   };
-
-  if (doneCount === steps.length) return null;
-  // Hidden from the sidebar by choice; the drive page section stays.
-  if (placement === 'sidebar' && !enabledPanels.has(Panel.GettingStarted))
-    return null;
 
   const copy: Record<
     OnboardingStep['id'],
@@ -237,19 +352,13 @@ function Steps({
       hint: 'Open your drives from the Dock or taskbar, also offline',
       pointer: 'Get the desktop app',
       run: () => {
-        progress.markDesktopDownloadOpened();
+        markDesktopDownloadOpened();
         void openExternal(DESKTOP_DOWNLOAD_URL);
       },
     },
   };
 
-  const count = (
-    <Count>
-      {doneCount} of {steps.length}
-    </Count>
-  );
-
-  const rows = (
+  return (
     <>
       <Dialog {...dialogProps} width='30rem'>
         {messageOpen && <NewMessageDialogBody onDone={closeMessageDialog} />}
@@ -307,12 +416,7 @@ function Steps({
           // A drawer that is out of view has nothing to point at.
           if (!target) return;
 
-          if (
-            placement === 'page' &&
-            sidebarCoversPage() &&
-            SIDEBAR_TARGETS.includes(target)
-          )
-            return;
+          if (sidebarCoversPage() && SIDEBAR_TARGETS.includes(target)) return;
 
           showUiHint(target, pointer, {
             hover: true,
@@ -351,35 +455,6 @@ function Steps({
       })}
     </>
   );
-
-  const panelTitle = advanced ? 'Next steps' : 'Getting started';
-
-  if (placement === 'page') {
-    return (
-      <section aria-label={panelTitle} data-testid='getting-started-page'>
-        <SectionHeading>
-          <SectionTitle>{panelTitle}</SectionTitle>
-          {count}
-        </SectionHeading>
-        <PageSteps>{rows}</PageSteps>
-      </section>
-    );
-  }
-
-  return (
-    <SideBarPanel
-      title={panelTitle}
-      panel={Panel.GettingStarted}
-      heightStorageKey='gettingStartedPanelHeight'
-      initialHeight={280}
-      open={panelOpen}
-      onOpenChange={setPanelOpen}
-      data-testid='getting-started'
-      actions={count}
-    >
-      {rows}
-    </SideBarPanel>
-  );
 }
 
 /**
@@ -405,6 +480,67 @@ function pointAt(
 
 /** Below the width where the sidebar is a drawer over the page (see SideBar). */
 const sidebarCoversPage = () => window.matchMedia('(max-width: 599px)').matches;
+
+const ShortcutRow = styled(SideBarMenuRow)`
+  min-height: ${SIDEBAR_BAR_HEIGHT};
+  padding-inline: 0.125rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  gap: 0.25rem;
+
+  ${IconSlot} {
+    width: 1rem;
+    margin: 0;
+  }
+  small {
+    padding: 0;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+
+  @media (pointer: coarse) {
+    min-height: ${SIDEBAR_BAR_HEIGHT_TOUCH};
+  }
+`;
+
+const Group = styled.section`
+  border: 1px solid ${p => p.theme.colors.bg2};
+  border-radius: ${p => p.theme.radius};
+  padding: 0.125rem 0.5rem;
+
+  button {
+    min-height: 2.25rem;
+    color: ${p => p.theme.colors.text};
+    @media (pointer: coarse) {
+      min-height: 2.75rem;
+    }
+  }
+  button[data-done='true'] {
+    color: ${p => p.theme.colors.textLight};
+    text-decoration: line-through;
+  }
+`;
+
+const GroupToggle = styled(ButtonClean)`
+  display: flex;
+  width: 100%;
+  align-items: center;
+  text-align: start;
+  padding: 0.5rem;
+  gap: 0.625rem;
+  border-radius: ${p => p.theme.radius};
+  strong {
+    flex: 1;
+    overflow-wrap: anywhere;
+  }
+  svg {
+    font-size: 0.8rem;
+    color: ${p => p.theme.colors.main};
+  }
+  &:hover {
+    background: ${p => p.theme.colors.bg1};
+  }
+`;
 
 /** A sidebar menu row that is a button: same box, font and hover as the rest. */
 const StepRow = styled(SideBarMenuRow)`
