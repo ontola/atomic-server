@@ -15,6 +15,8 @@
 # the owner's account through the Claude app) also skip it: the comment must
 # carry no `performed_via_github_app`. The website and the GitHub mobile app
 # set none, so only the owner typing `/release` in person tags a release.
+# The gate is the owner's personal credentials, not a device: `gh` with the
+# owner's own token (for example on his Mac) also posts with no app.
 # Change OWNER_ID below (both places) to hand this to someone else.
 #
 # issue_comment workflows always run the workflow file from the default
@@ -72,7 +74,7 @@ jobs:
       github.event.issue.pull_request &&
       github.event.comment.user.id == 2183313 &&
       !github.event.comment.performed_via_github_app &&
-      contains(github.event.comment.body, '/release')
+      startsWith(github.event.comment.body, '/release')
     runs-on: ubuntu-latest
     timeout-minutes: 180
     permissions:
