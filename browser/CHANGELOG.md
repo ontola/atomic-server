@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+## [v0.41.6] - 2026-12-17
+
 - A reload shows the first page about 300 ms sooner: `ImportResolutionNotice` is imported directly instead of lazily, so it no longer suspends the first render of every resource page. (#2450)
 - A query page opened while the local database is busy (a reload) no longer shows an empty list: a local read that came back after the server had answered put the previous visit's page back over the fresh one. A stored query answer now never replaces one already loaded.
 - `LocalOutbox`: a `CAUSALITY_CONFLICT` refusal is no longer retried with backoff. The drain calls the new `onConflict` hook once per entry (`isConflictError` classifies it); the store refetches the resource, merges it into the local Loro doc and sets the local values of the properties the refusal names as dropped (`droppedPropertiesOf`) again, as a fresh edit. A second conflict parks the entry through `onBlocked`.
@@ -27,7 +29,6 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - Table row numbers, checkboxes and comments stay in place on hover and selection. Click a number to open its row. A small dot marks unread comments.
 - Desktop settings offer retry and remount after a virtual-drive final save fails.
 - Connect an app or agent: a dialog in the AI settings and under Connected apps, in the web app as well as the desktop app, with the steps to connect Claude, ChatGPT, Claude Code, Codex, Cursor, Gemini CLI or another MCP client to the server that hosts your drive, a prompt to paste into the agent, and a live check that turns to Connected when the agent makes its first request. The server marks an issued MCP agent with `used-at` on its first call to `/mcp`. New guide: [Connect AI agents (MCP)](https://docs.atomicdata.dev/app/connect-ai-agents.html).
-- Connect an app or agent: a dialog in the AI settings, in the web app as well as the desktop app, with the steps to connect Claude, ChatGPT, Claude Code, Codex, Cursor, Gemini CLI or another MCP client to the server that hosts your drive, a prompt to paste into the agent, and a live check that turns to Connected when the agent makes its first request. The server marks an issued MCP agent with `used-at` on its first call to `/mcp`. New guide: [Connect AI agents (MCP)](https://docs.atomicdata.dev/app/connect-ai-agents.html).
 - A drive app shown as a table tab learns which saved View that tab is: `store.getData()` returns `view` next to `table`, so an app can keep settings per tab.
 - A browser with local storage can use verified Property datatypes received when a drive connects or restored from Cloud Vault.
 
