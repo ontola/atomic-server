@@ -7,6 +7,7 @@ import {
   FRONTEND_URL,
   getCurrentSubject,
   newResource,
+  proxyEmbeddedNode,
   setTitle,
   typeInSearch,
   waitForSynced,
@@ -57,6 +58,8 @@ test('the floating launcher searches in the main window without loading a second
   await waitForSynced(page);
 
   // Two real pages. Only the native event relay between them is simulated.
+  // Both now count as the desktop app, which reads its embedded node.
+  await proxyEmbeddedNode(context);
   await context.addInitScript(() => {
     const channel = new BroadcastChannel('launcher-test');
     const handlers = new Map<string, (event: { payload: unknown }) => void>();

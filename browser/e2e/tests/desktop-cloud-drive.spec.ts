@@ -309,6 +309,23 @@ for (const placement of ['enrolled', 'shared', 'shared, disconnected']) {
 
       if (shared) {
         // A fresh read must see the end time, not just the optimistic UI.
+        if (proxied) {
+          // As above, the HTTP-only proxy stands in for a connected node.
+          // The timer looks up its log at startup, so mark the new store
+          // connected as soon as it exists, before its first query.
+          await page.addInitScript(() => {
+            let store: typeof window.store;
+            Object.defineProperty(window, 'store', {
+              configurable: true,
+              get: () => store,
+              set(value: typeof window.store) {
+                store = value;
+                value.setServerConnected(true);
+              },
+            });
+          });
+        }
+
         await page.reload();
         await expect(currentDriveTitle(page)).toHaveText('Dev drive');
         await tasks.click();
