@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- An edit the server keeps refusing as depending on changes it does not have is no longer resent without end (one edit was resent about 250 times in two hours). After the retry with the whole edit history is refused too, the app fetches the server's copy once, keeps your unsent changes on top of it and sends them again; if it cannot tell which changes are yours (for example on a copy restored without its history), it stops and says the change could not be synced.
 - Updated dependencies to fix known vulnerabilities.
 - A store seeded by an older build now gets this build's schema for the built-in classes and properties (`requires`, `recommends`, `datatype`, `classtype`, `isA`, `shortname`, `allowsOnly`, `constraints`, `isDynamic`) when it opens, not only the defaults it lacked. Other values, such as a description written on the server, are kept. On atomicdata.dev the Folder class still required `display-style`, so moving anything to the Trash failed there with "Property https://atomicdata.dev/property/display-style missing".
 - A server's own vocabulary (on atomicdata.dev: the ontologies under `/ontology/`) is no longer left out of `parent=` and other collection queries as if it were another server's. The sidebar of the atomicdata.dev root drive showed the demo resources but not its ontologies.

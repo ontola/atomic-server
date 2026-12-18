@@ -21,6 +21,7 @@ import {
   REPORT_AFTER_FAILURES,
   droppedPropertiesOf,
   isCausalityConflictRefusal,
+  isPendingDepsRefusal,
   type OutboxEntry,
 } from './local-outbox.js';
 import { commitToJsonADObject, type Commit } from './commit.js';
@@ -335,6 +336,106 @@ describe('a causality-conflict refusal (Sentry ATOMIC-BROWSER-7W)', () => {
     });
     await outbox.drain(ctx);
     expect(outbox.getEntry(SUBJECT)).toBeUndefined();
+  });
+});
+
+describe('a repeated pending-deps refusal (Sentry ATOMIC-SERVER-R)', () => {
+  const pendingDeps = () =>
+    new AtomicError(
+      "Commit's Loro update depends on ops the server does not have — the " +
+        'update was parked as pending and none of its changes could be applied.',
+      ErrorType.Server,
+      ErrorCode.PENDING_DEPS,
+    );
+
+  const isPendingDepsError = (_: OutboxEntry, e: unknown) =>
+    isPendingDepsRefusal(
+      e instanceof Error ? e.message : String(e),
+      e instanceof AtomicError ? e.code : undefined,
+    );
+
+  /** Drain with the backoff window cleared, as if each retry were due. */
+  const drainDue = async (outbox: LocalOutbox, ctx: object) => {
+    const entry = outbox.getEntry(SUBJECT);
+    if (entry) entry.lastAttemptAt = 0;
+    await outbox.drain(ctx as never);
+  };
+
+  it('retries once, recovers once, then parks and reports once', async ({
+    expect,
+  }) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const outbox = new LocalOutbox();
+    outbox.markDirty(SUBJECT);
+    const drainSubject = vi.fn(async () => {
+      throw pendingDeps();
+    });
+    const onConflict = vi.fn(async () => 'rebased' as const);
+    const onRepeatedFailure = vi.fn();
+    const onBlocked = vi.fn();
+    const ctx = {
+      sort: (e: readonly OutboxEntry[]) => [...e],
+      drainSubject,
+      isPendingDepsError,
+      onConflict,
+      onRepeatedFailure,
+      onBlocked,
+      isBlockingError: () => false,
+    };
+
+    // First refusal: an ordinary retry (the caller rewound its cursor).
+    await drainDue(outbox, ctx);
+    expect(onConflict).not.toHaveBeenCalled();
+    expect(outbox.getEntry(SUBJECT)?.failures).toBe(1);
+
+    // Second: the self-contained retry was refused too, so recover once.
+    await drainDue(outbox, ctx);
+    expect(onConflict).toHaveBeenCalledOnce();
+    expect(outbox.getEntry(SUBJECT)?.blocked).toBeFalsy();
+
+    // Third: parked, announced and reported, each once.
+    await drainDue(outbox, ctx);
+    expect(outbox.getEntry(SUBJECT)?.blocked).toBe(true);
+    expect(onBlocked).toHaveBeenCalledOnce();
+    expect(onRepeatedFailure).toHaveBeenCalledOnce();
+
+    for (let i = 0; i < BLOCK_AFTER_FAILURES * 2; i++) {
+      await drainDue(outbox, ctx);
+    }
+
+    expect(drainSubject).toHaveBeenCalledTimes(3);
+    expect(onConflict).toHaveBeenCalledOnce();
+    expect(onRepeatedFailure).toHaveBeenCalledOnce();
+
+    // A fresh edit re-arms the entry, its retry and its one recovery.
+    outbox.markDirty(SUBJECT);
+    await drainDue(outbox, ctx);
+    await drainDue(outbox, ctx);
+    expect(onConflict).toHaveBeenCalledTimes(2);
+  });
+
+  it('a success in between starts the count again', async ({ expect }) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const outbox = new LocalOutbox();
+    outbox.markDirty(SUBJECT);
+    let refuse = true;
+    const onConflict = vi.fn(async () => 'rebased' as const);
+    const ctx = {
+      sort: (e: readonly OutboxEntry[]) => [...e],
+      drainSubject: async () => {
+        if (refuse) throw pendingDeps();
+      },
+      isPendingDepsError,
+      onConflict,
+    };
+
+    await drainDue(outbox, ctx);
+    refuse = false;
+    await drainDue(outbox, ctx);
+    expect(outbox.getEntry(SUBJECT)?.pendingDepsRefusals).toBeUndefined();
+    refuse = true;
+    await drainDue(outbox, ctx);
+    expect(onConflict).not.toHaveBeenCalled();
   });
 });
 
