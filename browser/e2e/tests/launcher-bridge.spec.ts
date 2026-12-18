@@ -2,8 +2,10 @@ import { ai, core } from '@tomic/lib';
 import { expect, test } from './fixtures';
 import {
   before,
+  editableTitle,
   editTitle,
   FRONTEND_URL,
+  getCurrentSubject,
   newResource,
   setTitle,
   typeInSearch,
@@ -40,8 +42,10 @@ test('the floating launcher searches in the main window without loading a second
   await editor.blur();
   await waitForSynced(page);
   const documentUrl = page.url();
+  const doc = await getCurrentSubject(page);
   await newResource('folder', page);
   await setTitle(page, 'Planning');
+  const folder = await getCurrentSubject(page);
   await waitForSynced(page);
 
   // Two real pages. Only the native event relay between them is simulated.
@@ -101,11 +105,54 @@ test('the floating launcher searches in the main window without loading a second
   await panel.getByRole('option').first().hover();
   await expect(preview).toContainText('Planning');
   await expect(preview).not.toContainText(notes);
+  // A chat matches synchronously. The current drive then supplies the
+  // local index and the combined local + hosted result in quick succession.
+  const history = await panel.evaluateHandle(() => {
+    const changes: string[][] = [];
+    new MutationObserver(() => {
+      const titles = Array.from(
+        document.querySelectorAll('[role=option] .title'),
+        el => el.textContent || '',
+      );
+      if (titles.length) changes.push(titles);
+    }).observe(document.getElementById('results')!, { childList: true });
+
+    return changes;
+  });
+  await page.evaluate(
+    ({ local, hosted }) => {
+      const store = window.store;
+      const search = store.search.bind(store);
+
+      store.search = async (q, opts) => {
+        if (q !== 'a' || Array.isArray(opts?.parents)) return search(q, opts);
+        await new Promise(resolve => setTimeout(resolve, 12));
+        opts?.onPartial?.([local]);
+        await new Promise(resolve => setTimeout(resolve, 18));
+
+        return [local, hosted];
+      };
+    },
+    { local: doc, hosted: folder },
+  );
+  await input.fill('a');
+  await expect(
+    panel.getByRole('option').filter({ hasText: 'Budget meeting' }),
+  ).toBeVisible();
+  await expect(
+    panel.getByRole('option').filter({ hasText: 'Planning' }),
+  ).toBeVisible();
+  expect(await history.jsonValue()).toEqual([
+    ['Ask about Budget', 'Planning', 'Budget meeting'],
+  ]);
   await input.fill('new meeting');
   await expect(
     panel.getByTestId('palette-action-app-new-meeting'),
   ).toBeVisible();
   await expect(preview).toBeHidden();
+  const taskTitle = 'Review José’s Q4 plan & milestones';
+  const fallback = panel.getByRole('option', { name: /New task "/ });
+  await expect(fallback).toHaveCount(0);
   await input.press('Escape');
   await panel.evaluate(() =>
     window.dispatchEvent(new CustomEvent('atomic-launcher-show')),
@@ -115,6 +162,7 @@ test('the floating launcher searches in the main window without loading a second
   await input.fill('Budget');
   const results = panel.getByRole('option').and(panel.locator('.result'));
   await expect(results).toHaveCount(2);
+  await expect(fallback).toHaveCount(0);
   await expect(results).toContainText(['Budget meeting', 'Ask about Budget']);
   await expect(
     panel.getByRole('option').filter({ hasText: 'Ask about Budget' }),
@@ -136,6 +184,19 @@ test('the floating launcher searches in the main window without loading a second
   ).toEqual([]);
   await input.press('Enter');
   await expect(page).toHaveURL(documentUrl);
+  await panel.evaluate(() =>
+    window.dispatchEvent(new CustomEvent('atomic-launcher-show')),
+  );
+  await input.fill(`  ${taskTitle}  `);
+  await expect(fallback).toContainText(`New task "${taskTitle}"`);
+  await expect(panel.getByRole('option').first()).toContainText(
+    'Start AI Chat',
+  );
+  await input.press('ArrowDown');
+  await expect(fallback).toHaveAttribute('aria-selected', 'true');
+  await input.press('Enter');
+  await expect(editableTitle(page)).toHaveText(taskTitle);
+  await waitForSynced(page);
   await typeInSearch(page, 'Budget');
   const overlay = page.getByTestId('overlay-panel');
   const matches = overlay

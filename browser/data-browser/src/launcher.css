@@ -204,7 +204,7 @@ button {
 }
 
 .result .title,
-.aiChat .icon {
+.fallback .icon {
   color: var(--main);
 }
 

@@ -27,6 +27,7 @@ let session = crypto.randomUUID();
 let revision = 0;
 let rows: LauncherResults['rows'] = [];
 let selected = 0;
+let chosen: string | undefined;
 let picking = false;
 let pickError = '';
 let retry: number | undefined;
@@ -35,8 +36,9 @@ function current(message: LauncherRequest | LauncherResults | LauncherPreview) {
   return message.session === session && message.revision === revision;
 }
 
-function select(index: number, scroll = true) {
+function select(index: number, scroll = true, userInput = true) {
   if (!rows[index]) return;
+  if (userInput) chosen = rows[index].id;
   list
     .querySelector('[aria-selected="true"]')
     ?.setAttribute('aria-selected', 'false');
@@ -147,7 +149,6 @@ function render(result: LauncherResults | LauncherPreview) {
   input.setAttribute('aria-label', result.placeholder);
   status.textContent = pickError || result.error || '';
   // Later hits can arrive while navigating the same query.
-  const previous = selected > 0 && rows[selected]?.id;
   rows = result.rows;
   const fragment = document.createDocumentFragment();
   rows.forEach((row, index) => {
@@ -192,8 +193,10 @@ function render(result: LauncherResults | LauncherPreview) {
   select(
     Math.max(
       0,
-      rows.findIndex(row => row.id === previous),
+      rows.findIndex(row => row.id === chosen),
     ),
+    true,
+    false,
   );
 }
 
@@ -241,6 +244,7 @@ function search(error = '') {
   picking = false;
   pickError = error;
   selected = 0;
+  chosen = undefined;
   rows = [];
   updatePreview();
   list.replaceChildren();

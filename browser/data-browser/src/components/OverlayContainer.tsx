@@ -22,6 +22,7 @@ import { runAction } from '../actions/runAction';
 import { useActionContext } from '../actions/useActionContext';
 import type { ActionDefinition } from '../actions/types';
 import { useNavigateWithTransition } from '../hooks/useNavigateWithTransition';
+import { useNewTask } from '../hooks/useNewTask';
 import { constructOpenURL } from '../helpers/navigation';
 import { useCurrentSubject } from '../helpers/useCurrentSubject';
 import {
@@ -37,6 +38,7 @@ import {
   core,
   dataBrowser,
   useArray,
+  useCanWrite,
   useResource,
   useResources,
   useString,
@@ -58,6 +60,7 @@ import { ErrorBoundary } from '../views/ErrorPage';
 import { ErrorLook } from './ErrorLook';
 import { useAllDrives } from '../hooks/useAllDrives';
 import { useOtherDriveSearch } from '../hooks/useOtherDriveSearch';
+import { useWaitingForHits } from '../hooks/useWaitingForHits';
 import { driveDisplayName } from '../helpers/driveDisplayName';
 import {
   mergeRecents,
@@ -68,7 +71,7 @@ import {
 } from '../helpers/crossDriveSearch';
 
 import { InlineFormattedResourceList } from '@tomic/resource-ui/components/InlineFormattedResourceList';
-import { FaMagnifyingGlass, FaComments } from 'react-icons/fa6';
+import { FaMagnifyingGlass, FaComments, FaListCheck } from 'react-icons/fa6';
 import ResourceCard from '../views/Card/ResourceCard';
 import ResourceRow from '@tomic/resource-ui/views/ResourceRow';
 import { useSearchHits } from '../routes/Search/useSearchHits';
@@ -314,7 +317,7 @@ const ActionShortcut = styled.kbd`
   font-family: inherit;
 `;
 
-const AIChatRow = styled.button<{ $selected?: boolean }>`
+const FallbackRow = styled.button<{ $selected?: boolean }>`
   display: flex;
   align-items: center;
   width: 100%;
@@ -335,6 +338,10 @@ const AIChatRow = styled.button<{ $selected?: boolean }>`
 
   span {
     flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   svg {
@@ -370,11 +377,26 @@ function parseSearchTags(
   };
 }
 
+type PaletteFallback = {
+  kind: 'fallback';
+  id: 'ai' | 'task';
+  title: string;
+  icon: string;
+};
+
 type PaletteRow =
   | { kind: 'action'; action: ActionDefinition }
   | { kind: 'place'; item: MenuItemMinimial }
   | { kind: 'result'; subject: string }
-  | { kind: 'aiChat' };
+  | PaletteFallback;
+
+function paletteKey(row: PaletteRow) {
+  if (row.kind === 'result') return row.subject;
+  if (row.kind === 'action') return 'action:' + row.action.id;
+  if (row.kind === 'place') return 'place:' + row.item.id;
+
+  return row.id;
+}
 
 const handleStartAIChat = async (
   q: string,
@@ -418,6 +440,8 @@ function usePaletteResults(
   const currentSubject = launcher ? undefined : pageSubject;
   const actionCtx = useActionContext(currentSubject ?? '');
   const driveResource = useResource<Server.Drive>(drive);
+  const canWrite = useCanWrite(driveResource);
+  const newTask = useNewTask();
   const [driveTags] = useArray(driveResource, dataBrowser.properties.tagList);
   const tagResources = useResources(driveTags);
 
@@ -436,8 +460,13 @@ function usePaletteResults(
   // (as the in-app palette does), the others in the cross-drive search below.
   const acrossDrives = !scope && filterIsEmpty;
   const allDrivesEqual = !!launcher && acrossDrives;
-  const { results: driveResults, error } = useServerSearch(searchQuery, {
+  const {
+    results: driveResults,
+    error,
+    loading: driveLoading,
+  } = useServerSearch(searchQuery, {
     debounce: 0,
+    resetOnChange: true,
     parents: scope || drive,
     include: true,
     filters,
@@ -454,7 +483,7 @@ function usePaletteResults(
     allDrives,
     allDrivesEqual ? Infinity : undefined,
   );
-  const otherHits = useOtherDriveSearch(
+  const { hits: otherHits, loading: otherLoading } = useOtherDriveSearch(
     searchQuery,
     otherDriveList,
     acrossDrives,
@@ -487,15 +516,25 @@ function usePaletteResults(
         .map(recent => recent.subject)
         .filter(subject => subject !== currentSubject)
     : results;
-  const { listed, resources, chatBySubject, gone } = useSearchHits(
-    searchQuery,
-    candidates,
-    {
-      drive,
-      includeChats: acrossDrives && !showRecent,
-      limit: showRecent ? 8 : MAX_HITS_TOTAL,
-    },
+  const {
+    listed: ranked,
+    resources,
+    chatBySubject,
+    gone,
+  } = useSearchHits(searchQuery, candidates, {
+    drive,
+    includeChats: acrossDrives && !showRecent,
+    limit: showRecent ? 8 : MAX_HITS_TOTAL,
+  });
+  const waiting = useWaitingForHits(
+    JSON.stringify([query, drive, scope]),
+    !showRecent &&
+      (driveLoading ||
+        otherLoading ||
+        ranked.some(s => resources.get(s)?.loading)),
+    ranked.length > 0,
   );
+  const listed = waiting ? [] : ranked;
   const driveHits = new Set(driveResults);
 
   if (!showRecent) {
@@ -526,12 +565,40 @@ function usePaletteResults(
       : [];
   const placeHits = usePaletteItems(query);
   const commandCount = actionHits.length + placeHits.length;
-  const showAIChatRow = !!privateDrive && query && listed.length === 0;
+  const title = query.trim();
+  const fallbacks: PaletteFallback[] = [];
+
+  if (title && !waiting && !listed.length) {
+    if (privateDrive)
+      fallbacks.push({
+        kind: 'fallback',
+        id: 'ai',
+        title: `Start AI Chat with "${title}"`,
+        icon: '✦',
+      });
+    if (!commandCount && canWrite && newTask)
+      fallbacks.push({
+        kind: 'fallback',
+        id: 'task',
+        title: `New task "${title}"`,
+        icon: '☑',
+      });
+  }
+
+  async function openNamedTask(open: (path: string) => void) {
+    if (!canWrite || !newTask || !title) return false;
+    const subject = await newTask(title);
+    if (!subject) return false;
+    open(constructOpenURL(subject));
+
+    return true;
+  }
+
   const rows: PaletteRow[] = [
     ...actionHits.map(action => ({ kind: 'action' as const, action })),
     ...placeHits.map(item => ({ kind: 'place' as const, item })),
     ...listed.map(subject => ({ kind: 'result' as const, subject })),
-    ...(showAIChatRow ? [{ kind: 'aiChat' as const }] : []),
+    ...fallbacks,
   ];
 
   return {
@@ -549,7 +616,8 @@ function usePaletteResults(
     chatBySubject,
     listed,
     showRecent,
-    showAIChatRow,
+    fallbacks,
+    openNamedTask,
     rows,
     allDrivesEqual,
     resources,
@@ -570,7 +638,8 @@ function DesktopSearch({ request }: { request: LauncherRequest }) {
     chatBySubject,
     listed,
     showRecent,
-    showAIChatRow,
+    fallbacks,
+    openNamedTask,
     resources,
   } = usePaletteResults(query, undefined, true);
   const {
@@ -622,13 +691,7 @@ function DesktopSearch({ request }: { request: LauncherRequest }) {
     });
   }
 
-  if (showAIChatRow)
-    rows.push({
-      id: 'ai',
-      kind: 'aiChat',
-      title: `Start AI Chat with "${query}"`,
-      icon: '✦',
-    });
+  rows.push(...fallbacks);
 
   useLauncherResults(
     request,
@@ -654,7 +717,11 @@ function DesktopSearch({ request }: { request: LauncherRequest }) {
       }
 
       const row = rows.find(item => item.id === id);
-      if (row?.kind === 'place') launcherHandlers.run(row.id.slice(6));
+      if (row?.kind === 'fallback' && row.id === 'task') {
+        // A failed pick must unlock the panel so the user can try again.
+        if (!(await openNamedTask(launcherHandlers.open)))
+          throw new Error('Could not add the task');
+      } else if (row?.kind === 'place') launcherHandlers.run(row.id.slice(6));
       else if (row?.kind === 'result')
         launcherHandlers.open(constructOpenURL(row.id));
       else throw new Error('This result is no longer available.');
@@ -704,7 +771,7 @@ function SearchOverlay({
   const resultsRef = useRef<HTMLDivElement | null>(null);
 
   const [query, setQuery] = useState(pendingSearchOverlayQuery);
-  const [selectedIndex, setSelected] = useState(0);
+  const [selectedKey, setSelectedKey] = useState<string>();
 
   const {
     store,
@@ -721,11 +788,22 @@ function SearchOverlay({
     chatBySubject,
     listed,
     showRecent,
-    showAIChatRow,
+    fallbacks,
+    openNamedTask,
     rows,
     allDrivesEqual,
   } = usePaletteResults(query, scope, !!launcher);
   const totalItemCount = rows.length;
+  // Keep the user's choice if a slower drive supplies a better match.
+  const selectedIndex = Math.max(
+    0,
+    rows.findIndex(row => paletteKey(row) === selectedKey),
+  );
+
+  const setSelected = (index: number) => {
+    const row = rows[index];
+    if (row) setSelectedKey(paletteKey(row));
+  };
 
   useEffect(() => {
     // The launcher autofocuses on mount, before its first visible frame.
@@ -738,7 +816,7 @@ function SearchOverlay({
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setQuery(e.target.value);
-    setSelected(0);
+    setSelectedKey(undefined);
   };
 
   const activateRow = async (row: PaletteRow | undefined): Promise<void> => {
@@ -781,6 +859,13 @@ function SearchOverlay({
       return;
     }
 
+    if (row.id === 'task') {
+      if (!launcher) close();
+      await openNamedTask(navigate);
+
+      return;
+    }
+
     if (privateDrive) {
       await handleStartAIChat(query, store, privateDrive, navigate);
       close();
@@ -791,11 +876,11 @@ function SearchOverlay({
     switch (e.key) {
       case 'ArrowDown':
         e.preventDefault();
-        setSelected(prev => (prev >= totalItemCount - 1 ? prev : prev + 1));
+        setSelected(Math.min(totalItemCount - 1, selectedIndex + 1));
         break;
       case 'ArrowUp':
         e.preventDefault();
-        setSelected(prev => (prev > 0 ? prev - 1 : 0));
+        setSelected(Math.max(0, selectedIndex - 1));
         break;
       case 'Enter':
         // Shift+Enter belongs to the chat shortcut, even on a creation action.
@@ -970,28 +1055,23 @@ function SearchOverlay({
                       />
                     );
                   })}
-                  {showAIChatRow && (
-                    <AIChatRow
-                      data-index={commandCount + listed.length}
-                      $selected={selectedIndex === commandCount + listed.length}
-                      onClick={async () => {
-                        if (!privateDrive) {
-                          return;
-                        }
+                  {fallbacks.map((row, offset) => {
+                    const index = commandCount + listed.length + offset;
+                    const Icon = row.id === 'task' ? FaListCheck : FaComments;
 
-                        await handleStartAIChat(
-                          query,
-                          store,
-                          privateDrive,
-                          navigate,
-                        );
-                        close();
-                      }}
-                    >
-                      <FaComments size={16} />
-                      <span>Start AI Chat with "{query}"</span>
-                    </AIChatRow>
-                  )}
+                    return (
+                      <FallbackRow
+                        key={row.id}
+                        data-search-fallback
+                        data-index={index}
+                        $selected={selectedIndex === index}
+                        onClick={() => void activateRow(row)}
+                      >
+                        <Icon size={16} />
+                        <span>{row.title}</span>
+                      </FallbackRow>
+                    );
+                  })}
                 </Column>
               </ResultsArea>
             </ResultsList>

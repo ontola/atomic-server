@@ -17,6 +17,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - A view-only plugin package can be the page of a class's resources: `plugin.json` lists them in `viewClasses`, and `/plugin-list` offers its active Installations as the default view of those classes.
 - A plugin catalog (marketplace) can offer packaged plugins: an entry names one view-only plugin zip (`plugin.json` and `ui.js`) and its hash; packages that run code on the server still go through the drive settings upload. Installing it from Apps publishes the zip to the node once, shows its permissions for review and creates an Installation; drives on the node share that one Release, and a newer catalog version is offered as an update. An entry marked `listed: false` is not shown on the Apps page; it is installed only when something asks for it by id.
 - The floating Option/Alt+A search panel now reuses the main desktop window’s search and data, avoiding a second app startup.
+- Search now shows fast results together and keeps your selection when slower drives respond. If there are no matches, you can create a task from your search in the current writable drive.
+
 - My tasks now tells you which drive couldn’t load, what went wrong and how to retry while keeping other tasks visible.
 
 - Search now ranks chats alongside other resources. A title match comes before a match inside a message.

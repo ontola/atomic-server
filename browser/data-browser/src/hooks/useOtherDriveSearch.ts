@@ -1,11 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useStore } from '@tomic/react';
 import {
   MAX_HITS_TOTAL,
   MAX_SEARCHED_DRIVES,
 } from '../helpers/crossDriveSearch';
 
-const DEBOUNCE_MS = 150;
+const DEBOUNCE_MS = 30;
 const NONE: string[] = [];
 
 /**
@@ -19,34 +19,39 @@ export function useOtherDriveSearch(
   query: string,
   drives: string[],
   enabled: boolean,
-): string[] {
+) {
   const store = useStore();
-  const [hits, setHits] = useState<string[]>(NONE);
   const drivesKey = drives.join('\n');
   const active = enabled && !!query && drives.length > 0;
+  const request = useMemo(
+    () => ({ query, drivesKey, active }),
+    [query, drivesKey, active],
+  );
+  const [response, setResponse] = useState<{
+    request: typeof request;
+    hits: string[];
+    loading: boolean;
+  }>();
 
   useEffect(() => {
-    if (!active) {
-      setHits(NONE);
-
-      return;
-    }
+    if (!active) return;
 
     let cancelled = false;
-
-    const report = (subjects: string[]) => {
-      if (!cancelled) {
-        setHits(subjects);
-      }
-    };
 
     const timer = setTimeout(() => {
       const all = drivesKey.split('\n');
       const limit = MAX_HITS_TOTAL;
       let local: string[] = [];
       let hosted: string[] = [];
-      const publish = () =>
-        report([...new Set([...local, ...hosted])].slice(0, limit));
+
+      const publish = (loading = true) => {
+        if (!cancelled)
+          setResponse({
+            request,
+            hits: [...new Set([...local, ...hosted])].slice(0, limit),
+            loading,
+          });
+      };
 
       const localSearch = store
         .search(query, {
@@ -54,10 +59,6 @@ export function useOtherDriveSearch(
           include: true,
           limit,
           localOnly: true,
-          onPartial: subjects => {
-            local = subjects;
-            publish();
-          },
         })
         .then(subjects => {
           local = subjects;
@@ -85,14 +86,16 @@ export function useOtherDriveSearch(
               .catch(() => undefined)
           : Promise.resolve();
 
-      void Promise.all([localSearch, hostedSearch]);
+      void Promise.all([localSearch, hostedSearch]).then(() => publish(false));
     }, DEBOUNCE_MS);
 
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [store, query, drivesKey, active]);
+  }, [store, query, drivesKey, active, request]);
 
-  return active ? hits : NONE;
+  return active && response?.request === request
+    ? response
+    : { hits: NONE, loading: active };
 }

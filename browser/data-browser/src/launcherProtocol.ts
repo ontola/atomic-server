@@ -25,7 +25,7 @@ export interface LauncherPreview {
 
 export interface LauncherRow {
   id: string;
-  kind: 'place' | 'result' | 'aiChat';
+  kind: 'place' | 'result' | 'fallback';
   title: string;
   icon?: string;
   heading?: string;

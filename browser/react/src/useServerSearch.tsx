@@ -18,6 +18,8 @@ interface SearchOptsHook extends SearchOpts {
    */
   debounce?: number;
   allowEmptyQuery?: boolean;
+  /** Clear stale hits immediately for keyboard-selectable results. */
+  resetOnChange?: boolean;
 }
 
 /** Escape values for use in filter string */
@@ -29,29 +31,54 @@ export function useServerSearch(
   query: string | undefined,
   opts: SearchOptsHook = {},
 ): SearchResults {
-  const { debounce = 50, allowEmptyQuery = false, ...searchOpts } = opts;
+  const {
+    debounce = 50,
+    allowEmptyQuery = false,
+    resetOnChange = false,
+    ...searchOpts
+  } = opts;
   const store = useStore();
   const [results, setResults] = useState<string[]>([]);
   const [error, setError] = useState<Error | undefined>(undefined);
   const [loading, setLoading] = useState(false);
-  const debouncedQuery = useDebounce(query, debounce) ?? '';
+  const delayed = useDebounce(query, debounce);
+  const debouncedQuery =
+    (resetOnChange && debounce === 0 ? query : delayed) ?? '';
 
-  // Memoize searchOpts by content, not reference. searchOpts is a new object
-  // every render (destructured from the caller's inline object literal).
+  // Inline options are a new object each render. Only data affects the
+  // query signature. The hook supplies its own onPartial below.
   const searchOptsKey = JSON.stringify(searchOpts);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const memoizedSearchOpts = useMemo(() => searchOpts, [searchOptsKey]);
+  const memoizedSearchOpts = useMemo<SearchOpts>(
+    () => JSON.parse(searchOptsKey),
+    [searchOptsKey],
+  );
 
-  useOnValueChange(() => {
-    if (debouncedQuery) {
-      setLoading(true);
-    }
+  useOnValueChange(
+    () => {
+      if (resetOnChange) {
+        setResults([]);
+        setError(undefined);
+        setLoading(!!debouncedQuery || allowEmptyQuery);
 
-    if (!debouncedQuery && !allowEmptyQuery) {
-      setResults([]);
-      setLoading(false);
-    }
-  }, [debouncedQuery, allowEmptyQuery]);
+        return;
+      }
+
+      if (debouncedQuery) {
+        setLoading(true);
+      }
+
+      if (!debouncedQuery && !allowEmptyQuery) {
+        setResults([]);
+        setLoading(false);
+      }
+    },
+    [
+      debouncedQuery,
+      allowEmptyQuery,
+      resetOnChange ? searchOptsKey : undefined,
+    ],
+    resetOnChange,
+  );
 
   const updateResults = useEffectEvent(
     (r: string[], relevantQuery: string, relevantOpts: SearchOpts) => {
@@ -78,12 +105,11 @@ export function useServerSearch(
     // for something that exists. While results are empty, retry a bounded
     // number of times so a freshly-indexed resource appears on its own.
     let cancelled = false;
-    let attempt = 0;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     const MAX_RETRIES = 4;
     const RETRY_DELAY_MS = 2000;
 
-    const runSearch = () => {
+    const runSearch = (attempt = 0) => {
       // Show local hits right away; `loading` stays true until the server
       // answered, so the UI can combine early results with a pending state.
       const onPartial = (partial: string[]) => {
@@ -105,8 +131,10 @@ export function useServerSearch(
           setError(undefined);
 
           if (r.length === 0 && attempt < MAX_RETRIES) {
-            attempt++;
-            retryTimer = setTimeout(runSearch, RETRY_DELAY_MS);
+            retryTimer = setTimeout(
+              () => runSearch(attempt + 1),
+              RETRY_DELAY_MS,
+            );
           }
         })
         .catch(e => {
@@ -121,8 +149,10 @@ export function useServerSearch(
           // that exists. Retry on the same bounded schedule as the empty-result
           // path above; only give up — and clear — once retries are exhausted.
           if (attempt < MAX_RETRIES) {
-            attempt++;
-            retryTimer = setTimeout(runSearch, RETRY_DELAY_MS);
+            retryTimer = setTimeout(
+              () => runSearch(attempt + 1),
+              RETRY_DELAY_MS,
+            );
           } else {
             setResults([]);
           }
@@ -151,6 +181,10 @@ export function useServerSearch(
       removeCachedSearchResults(store);
     };
   }, [store]);
+
+  if (resetOnChange && (query ?? '') !== debouncedQuery) {
+    return { results: [], loading: !!query || allowEmptyQuery };
+  }
 
   return {
     results,

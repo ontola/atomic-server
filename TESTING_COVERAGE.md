@@ -1,3 +1,10 @@
+Search palettes. `launcher-bridge.spec.ts` counts visible result lists for
+a single letter as chat, partial and final results arrive. It also checks
+keyboard creation from the floating window. `my-tasks.spec.ts` checks click
+creation, the title and assignment in the in-app palette. `launcher.test.ts`
+and `useWaitingForHits.test.ts` cover selection, query changes, slow replies
+and when to offer creation actions.
+
 Partial task lists. `my-tasks.spec.ts` simulates a timeout on one of two
 drives, checks the drive name and recovery advice, and retries on a narrow
 screen without losing the other drive’s tasks. It also checks the sidebar.
