@@ -10,6 +10,23 @@ describe('getSearchResultHint', () => {
     ).toBe('cat');
   });
 
+  it('prefers the full phrase over an earlier token and preserves its casing', () => {
+    expect(
+      getSearchResultHint('cat dog', {
+        document: 'Cat resting. Cat Dogwood on the next line.',
+      })?.match,
+    ).toBe('Cat Dog');
+  });
+
+  it('finds a prefix deep in a long field in preference to a title match', () => {
+    expect(
+      getSearchResultHint('budget', {
+        document: 'Notes for the meeting. '.repeat(2000) + 'Budgeting',
+        title: 'Budget',
+      }),
+    ).toMatchObject({ field: 'document', match: 'Budget', after: 'ing' });
+  });
+
   it('preserves original offsets after Unicode lowercase expansion', () => {
     expect(
       getSearchResultHint('needle', {
@@ -21,6 +38,16 @@ describe('getSearchResultHint', () => {
         document: 'İstanbul',
       })?.match,
     ).toBe('İ');
+    expect(
+      getSearchResultHint('i\u0307stanbul b', {
+        document: 'İstanbul budget',
+      })?.match,
+    ).toBe('İstanbul b');
+    expect(getSearchResultHint('i', { document: 'İstanbul' })?.match).toBe('İ');
+  });
+
+  it('uses per-code-point casing including a final Greek sigma', () => {
+    expect(getSearchResultHint('ΟΣ', { document: 'οσα' })?.match).toBe('οσ');
   });
 
   it('does not treat a substring inside a word as an exact match', () => {

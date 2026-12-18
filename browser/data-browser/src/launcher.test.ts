@@ -57,7 +57,13 @@ it('only opens a selection from the current launcher query and session', async (
   fireEvent.input(input, { target: { value: 'draft' } });
   reply(initial);
   sendPreview(first, 'Outdated first');
-  expect(preview.hidden).toBe(true);
+  expect(preview.hidden).toBe(false);
+  expect(preview.textContent).toContain('Updated first');
+  expect(preview.textContent).not.toContain('Outdated first');
+  const list = document.getElementById('results')!;
+  expect(list.inert).toBe(true);
+  expect(list.children).toHaveLength(2);
+  fireEvent.click(list.firstElementChild!);
   press('Enter');
   await Promise.resolve();
   expect(invoke).toHaveBeenCalledTimes(1);
@@ -65,7 +71,15 @@ it('only opens a selection from the current launcher query and session', async (
   expect(query.query).toBe('draft');
 
   reply(query);
+  expect(list.inert).toBe(false);
+  expect(preview.textContent).toContain('Updated first');
+  await vi.advanceTimersByTimeAsync(60);
+  expect(request().query).toBe('draft');
+  expect(request().preview).toBe('one');
+  sendPreview(request(), 'New draft excerpt');
+  expect(preview.querySelector('mark')?.textContent).toBe('draft');
   press('ArrowDown');
+  expect(preview.textContent).not.toContain('New draft excerpt');
   await vi.advanceTimersByTimeAsync(60);
   expect(request().preview).toBe('two');
   sendPreview(request(), 'A <b>draft</b>');

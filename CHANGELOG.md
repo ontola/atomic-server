@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Search keeps the list and preview visible as you type. Desktop search checks drives on the same server in one request.
+
 - Reloading the desktop app now retries a missing page when its drive connects to the cloud and reads private task timers from their home drive. Switching servers no longer triggers an alert for an interrupted read.
 
 - Search now shows fast results together and keeps your selection when slower drives respond. If there are no matches, you can create a task from your search in the current writable drive.

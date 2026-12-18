@@ -26,7 +26,7 @@ it('bounds waiting for a slow drive and resets when typing and deleting', () => 
     ({ key, hits }) => useWaitingForHits(key, true, hits),
     { initialProps: { key: 'a', hits: true } },
   );
-  act(() => vi.advanceTimersByTime(100));
+  act(() => vi.advanceTimersByTime(48));
   expect(result.current).toBe(false);
   rerender({ key: 'ab', hits: false });
   act(() => vi.advanceTimersByTime(100));

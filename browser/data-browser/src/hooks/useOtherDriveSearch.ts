@@ -5,7 +5,6 @@ import {
   MAX_SEARCHED_DRIVES,
 } from '../helpers/crossDriveSearch';
 
-const DEBOUNCE_MS = 30;
 const NONE: string[] = [];
 
 /**
@@ -38,60 +37,57 @@ export function useOtherDriveSearch(
 
     let cancelled = false;
 
-    const timer = setTimeout(() => {
-      const all = drivesKey.split('\n');
-      const limit = MAX_HITS_TOTAL;
-      let local: string[] = [];
-      let hosted: string[] = [];
+    const all = drivesKey.split('\n');
+    const limit = MAX_HITS_TOTAL;
+    let local: string[] = [];
+    let hosted: string[] = [];
 
-      const publish = (loading = true) => {
-        if (!cancelled)
-          setResponse({
-            request,
-            hits: [...new Set([...local, ...hosted])].slice(0, limit),
-            loading,
-          });
-      };
+    const publish = (loading = true) => {
+      if (!cancelled)
+        setResponse({
+          request,
+          hits: [...new Set([...local, ...hosted])].slice(0, limit),
+          loading,
+        });
+    };
 
-      const localSearch = store
-        .search(query, {
-          parents: all,
-          include: true,
-          limit,
-          localOnly: true,
-        })
-        .then(subjects => {
-          local = subjects;
-          publish();
-        })
-        .catch(() => undefined);
+    const localSearch = store
+      .search(query, {
+        parents: all,
+        include: true,
+        limit,
+        localOnly: true,
+      })
+      .then(subjects => {
+        local = subjects;
+        publish();
+      })
+      .catch(() => undefined);
 
-      const hostedDrives = all
-        .filter(drive => !store.isUnhostedDrive(drive))
-        .slice(0, MAX_SEARCHED_DRIVES);
+    const hostedDrives = all
+      .filter(drive => !store.isUnhostedDrive(drive))
+      .slice(0, MAX_SEARCHED_DRIVES);
 
-      const hostedSearch =
-        hostedDrives.length > 0
-          ? store
-              .search(query, {
-                parents: hostedDrives,
-                include: true,
-                limit,
-                serverOnly: true,
-              })
-              .then(subjects => {
-                hosted = subjects;
-                publish();
-              })
-              .catch(() => undefined)
-          : Promise.resolve();
+    const hostedSearch =
+      hostedDrives.length > 0
+        ? store
+            .search(query, {
+              parents: hostedDrives,
+              include: true,
+              limit,
+              serverOnly: true,
+            })
+            .then(subjects => {
+              hosted = subjects;
+              publish();
+            })
+            .catch(() => undefined)
+        : Promise.resolve();
 
-      void Promise.all([localSearch, hostedSearch]).then(() => publish(false));
-    }, DEBOUNCE_MS);
+    void Promise.all([localSearch, hostedSearch]).then(() => publish(false));
 
     return () => {
       cancelled = true;
-      clearTimeout(timer);
     };
   }, [store, query, drivesKey, active, request]);
 

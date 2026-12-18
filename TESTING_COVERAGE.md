@@ -4,6 +4,14 @@ host discovery, a confirmed 404 and leaving the page or switching drives.
 `websockets.test.ts` and `errorHandler.test.ts` distinguish interrupted reads
 from cancelled writes and connection errors during a server switch.
 
+Search while typing. `launcher-bridge.spec.ts` checks that the floating
+and in-app palettes each issue one desktop search for two parent scopes,
+observe no blank intermediate list and prevent opening an outdated result
+while the next lookup is held. `launcher.test.ts` checks stale clicks,
+Enter and preview replies. `loadedMessageTexts.test.ts` covers reuse,
+edits and eviction. `searchResultHint.test.ts` checks long snippets,
+Unicode offsets and match priority.
+
 Search palettes. `launcher-bridge.spec.ts` counts visible result lists for
 a single letter as chat, partial and final results arrive. It also checks
 keyboard creation from the floating window. `my-tasks.spec.ts` checks click

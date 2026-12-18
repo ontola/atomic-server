@@ -20,6 +20,7 @@ const previewMeta = document.getElementById('preview-meta')!;
 const previewText = document.getElementById('preview-text')!;
 const previewItems = document.getElementById('preview-children')!;
 let previewId: string | null = null;
+let previewRevision = 0;
 let selection = 0;
 let previewTimer: number | undefined;
 let details: LauncherPreview | undefined;
@@ -53,10 +54,13 @@ function select(index: number, scroll = true, userInput = true) {
 function updatePreview(row?: LauncherResults['rows'][number]) {
   const id = row?.kind === 'result' ? row.id : null;
 
-  if (previewId !== id) {
+  if (previewId !== id || (id && previewRevision !== revision)) {
     clearTimeout(previewTimer);
-    details = undefined;
+    // Narrowing the query often leaves the same document selected. Keep
+    // its excerpt until the updated one arrives, re-highlighting below.
+    if (previewId !== id) details = undefined;
     previewId = id;
+    previewRevision = revision;
     selection++;
     preview.scrollTop = 0;
 
@@ -140,6 +144,8 @@ function render(result: LauncherResults | LauncherPreview) {
   }
 
   clearTimeout(retry);
+  list.inert = false;
+  list.removeAttribute('aria-busy');
 
   for (const [key, value] of Object.entries(result.theme)) {
     document.documentElement.style.setProperty(`--${key}`, value);
@@ -240,16 +246,25 @@ function pick(id?: string) {
 
 function search(error = '') {
   clearTimeout(retry);
+  clearTimeout(previewTimer);
   revision++;
   picking = false;
   pickError = error;
   selected = 0;
   chosen = undefined;
   rows = [];
-  updatePreview();
-  list.replaceChildren();
+  // Keep the last frame in place while typing, but never activate its
+  // items or accept a preview from an earlier revision.
+  list.inert = true;
+  list.setAttribute('aria-busy', 'true');
+
+  if (!input.value.trim() || error) {
+    updatePreview();
+    list.replaceChildren();
+    count.textContent = '';
+  }
+
   status.textContent = error;
-  count.textContent = '';
   input.removeAttribute('aria-activedescendant');
   input.setAttribute('aria-expanded', 'false');
   void send({ session, revision, query: input.value });
