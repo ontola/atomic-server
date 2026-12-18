@@ -417,8 +417,9 @@ const CARGO_HOME_MUSL = '/root/.cargo';
 // stale, and that install fails with ERR_PNPM_WORKSPACE_PKG_NOT_FOUND as soon
 // as a `workspace:*` dependency points at a package whose manifest is not in
 // the container (batch #3041 died that way on `@tomic/edit-mode`). So the
-// containers mount all of them, from this one list. `jsTestIntegrationWithWasm`
-// checks it against the real directory and fails fast when a package is added.
+// containers mount all of them, from this one list.
+// scripts/dagger-ci-regression.test.mjs checks it against the real directory,
+// so adding a package without listing it here fails the Dagger unit tests.
 const BROWSER_WORKSPACE_PACKAGES = [
   'cli',
   'create-template',
@@ -1324,15 +1325,6 @@ export class AtomicServer {
     const wasmPkg = preparedWasm ?? this.wasmBuild();
 
     const browser = this.source.directory('browser');
-    const manifests = (await browser.glob('*/package.json'))
-      .map((path) => path.split('/')[0])
-      .sort();
-    const listed = [...BROWSER_WORKSPACE_PACKAGES].sort();
-    if (manifests.join(',') !== listed.join(',')) {
-      throw new Error(
-        `BROWSER_WORKSPACE_PACKAGES in .dagger/src/index.ts is out of date: browser/ has ${manifests.join(', ')}; the list has ${listed.join(', ')}.`,
-      );
-    }
     const pnpmContainer = dag
       .container()
       .from(NODE_IMAGE)
