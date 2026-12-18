@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- The floating desktop search panel now uses a small interface that sends queries to the main window. Opening it no longer loads another copy of the app or its WebAssembly modules.
+
 - Pause a running task from another desktop drive, even while that drive is connecting. Time entries and retries stay on your private drive’s server.
 
 - Pause a running timer directly from the collapsed My tasks panel. Hover or focus the elapsed time to reveal the pause button.

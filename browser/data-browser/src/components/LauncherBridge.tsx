@@ -8,12 +8,10 @@ import { get } from 'idb-keyval';
 import { AGENT_FALLBACK_KEY, AGENT_IDB_KEY } from '../helpers/agentStorage';
 import { serverURLStorage } from '../helpers/serverURLStorage';
 
-// The desktop launcher (Option/Alt+A from any app, `desktop/src/launcher.rs`)
-// is a second window running this same app at `/app/launcher`. The shell tells
-// it to start over by dispatching LAUNCHER_SHOW_EVENT, and hands what was
-// picked to the main window as LAUNCHER_OPEN_EVENT (detail: an app path), or,
-// for an app-menu item (New resource, Settings…), as LAUNCHER_RUN_EVENT
-// (detail: the item's id): those run code of the main window.
+// The native Option/Alt+A panel loads launcher.html. useLauncherRequest
+// connects it to the main window's palette. The /app/launcher route remains
+// available as a standalone fallback. Both use the native open/run commands
+// to focus the main window and dispatch an app path or a menu item ID here.
 
 export const LAUNCHER_SHOW_EVENT = 'atomic-launcher-show';
 export const LAUNCHER_OPEN_EVENT = 'atomic-launcher-open';

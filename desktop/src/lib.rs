@@ -627,6 +627,8 @@ pub fn run() {
       mcp_stdio::mcp_import,
       updates::pending_update,
       updates::install_update,
+      launcher::launcher_request,
+      launcher::launcher_results,
       launcher::launcher_open,
       launcher::launcher_run,
       launcher::launcher_hide
@@ -656,6 +658,8 @@ pub fn run() {
     mcp_stdio::mcp_import,
     updates::pending_update,
     updates::install_update,
+    launcher::launcher_request,
+    launcher::launcher_results,
     launcher::launcher_open,
     launcher::launcher_run,
     launcher::launcher_hide

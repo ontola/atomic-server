@@ -1,3 +1,9 @@
+Floating desktop search. `launcher-bridge.spec.ts` connects the lightweight
+panel and the main app in two browser pages with a simulated native relay.
+It checks recent items, queries, creation actions and navigation, and verifies
+that the panel loads no app store or WASM. `launcher.test.ts` exercises the
+panel keyboard controls and stale responses.
+
 Cross-drive timers. `desktop-cloud-drive.spec.ts` starts a timer on the
 private drive, switches to a connected or still connecting team server,
 and verifies that only the private node gets the pause and that it survives

@@ -937,6 +937,7 @@ msgid "Add description"
 msgstr "Add description"
 
 #: ../data-browser/src/components/OverlayContainer.tsx
+#: ../data-browser/src/components/OverlayContainer.tsx
 #: ../data-browser/src/views/Drive/DrivePage.tsx
 msgid "Resources"
 msgstr "Resources"
@@ -1158,6 +1159,7 @@ msgid "Resource is loading..."
 msgstr "Resource is loading..."
 
 #: ../data-browser/src/components/OverlayContainer.tsx
+#: ../data-browser/src/components/OverlayContainer.tsx
 msgid "Search for resources..."
 msgstr "Search for resources..."
 
@@ -1167,6 +1169,8 @@ msgid "esc"
 msgstr "esc"
 
 #. 0: query
+#. 0: query
+#: ../data-browser/src/components/OverlayContainer.tsx
 #: ../data-browser/src/components/OverlayContainer.tsx
 msgid "Start AI Chat with \"{0}\""
 msgstr "Start AI Chat with \"{0}\""
@@ -5581,6 +5585,7 @@ msgstr "Lock or unlock the sidebar."
 
 #: ../data-browser/src/chunks/PluginRuns/IntegrationActions.tsx
 #: ../data-browser/src/components/OverlayContainer.tsx
+#: ../data-browser/src/components/OverlayContainer.tsx
 msgid "Actions"
 msgstr "Actions"
 
@@ -7702,6 +7707,7 @@ msgid "This is taking longer than it should. The person who invited you needs to
 msgstr "This is taking longer than it should. The person who invited you needs to have this drive open in their browser. Try again, or ask them for a new invitation."
 
 #: ../data-browser/src/chunks/AI/AISidebar.tsx
+#: ../data-browser/src/components/OverlayContainer.tsx
 #: ../data-browser/src/routes/NewResource/creationCatalog.ts
 #: ../data-browser/src/routes/Search/ChatMatchRow.tsx
 msgid "AI chat"
@@ -8798,6 +8804,7 @@ msgstr "Search everywhere"
 msgid "Searching in {0}"
 msgstr "Searching in {0}"
 
+#: ../data-browser/src/components/OverlayContainer.tsx
 #: ../data-browser/src/components/OverlayContainer.tsx
 msgid "Recently opened"
 msgstr "Recently opened"
@@ -12090,6 +12097,7 @@ msgstr "You can’t change this drive on the server"
 msgid "This drive could not sync"
 msgstr "This drive could not sync"
 
+#: ../data-browser/src/components/OverlayContainer.tsx
 #: ../data-browser/src/components/OverlayContainer.tsx
 msgid "Chats"
 msgstr "Chats"
