@@ -352,6 +352,7 @@ export class Collection {
   private static legacyQueryServers = new WeakMap<Store, Set<string>>();
   private legacyQuery = false;
   private readonly preferServer: boolean;
+  private readonly throwOnError: boolean;
   private legacyMembers?: Promise<string[]>;
 
   public constructor(
@@ -359,12 +360,13 @@ export class Collection {
     server: string,
     params: CollectionParams,
     noFetch = false,
-    options: { preferServer?: boolean } = {},
+    options: { preferServer?: boolean; throwOnError?: boolean } = {},
   ) {
     this.store = store;
     this.server = server;
     this.params = params;
     this.preferServer = !!options.preferServer;
+    this.throwOnError = !!options.throwOnError;
 
     if (!noFetch) {
       store.registerBulkRefreshable(this);
@@ -380,6 +382,9 @@ export class Collection {
       // Reproducible under `ATOMIC_TEST_CPU_THROTTLE=5` via
       // `perf-sidebar-reload.spec.ts`.
       this._waitForReady = this.refresh();
+      // Fetching starts at construction. A reader may await readiness later,
+      // so handle the rejection now without replacing the rejected promise.
+      if (this.throwOnError) void this._waitForReady.catch(() => undefined);
     }
 
     this.clearPages = this.clearPages.bind(this);
@@ -1101,13 +1106,6 @@ export class Collection {
       return;
     }
 
-    if (this.store.serverConnected) {
-      await this.fetchPageFromServer(page).catch(() => undefined);
-      this.retryAfterDriveSync();
-
-      return;
-    }
-
     // The local DB couldn't answer and the socket isn't up yet — the cold-load
     // window. This wait used to be reserved for stores with no OPFS at all,
     // which left the far more common case (OPFS present, index not populated
@@ -1118,10 +1116,14 @@ export class Collection {
     // flips after AUTH_OK — which is why the sidebar came up empty when signed
     // in and full when signed out. Being offline for real costs one bounded
     // wait, and the page still ends up empty, which is the truth then.
-    await this.store.waitForServerConnected(3000);
+    if (!this.store.serverConnected) {
+      await this.store.waitForServerConnected(3000);
+    }
 
     if (this.store.serverConnected) {
-      await this.fetchPageFromServer(page).catch(() => undefined);
+      await this.fetchPageFromServer(page).catch(error => {
+        if (this.throwOnError) throw error;
+      });
       this.retryAfterDriveSync();
     }
   }
@@ -1624,6 +1626,7 @@ export class Collection {
         page_size: '500',
       },
       true,
+      { throwOnError: this.throwOnError },
     );
     await raw.fetchPageFromServer(0);
     const candidates = await raw.getAllMembers();
@@ -1765,6 +1768,7 @@ export class Collection {
         return this.fetchPageFromServer(page);
       }
 
+      if (this.throwOnError) throw resource.error;
       throw new Error(
         `Invalid collection: resource has error: ${resource.error}`,
       );

@@ -15056,14 +15056,6 @@ msgid "Current task"
 msgstr "Current task"
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "Some drives couldn’t be loaded."
-msgstr "Some drives couldn’t be loaded."
-
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "Couldn’t load tasks for this drive."
-msgstr "Couldn’t load tasks for this drive."
-
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 msgid "No matching tasks"
 msgstr "No matching tasks"
 
@@ -15278,10 +15270,6 @@ msgstr "Adding tasks…"
 #: ../data-browser/src/components/SideBar/NotificationsPanel.tsx
 msgid "No notifications yet."
 msgstr "No notifications yet."
-
-#: ../data-browser/src/components/SideBar/TasksPanel.tsx
-msgid "Some tasks couldn’t be loaded."
-msgstr "Some tasks couldn’t be loaded."
 
 #. 0: title
 #. 0: title
@@ -15498,3 +15486,60 @@ msgstr "Retrying automatically every 10 seconds."
 #: ../data-browser/src/components/Notifications/useOpenNotification.ts
 msgid "This item was not found in the current drive. Open its drive and try again."
 msgstr "This item was not found in the current drive. Open its drive and try again."
+
+#. 0: driveName(drive)
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "Couldn’t load tasks from {0}"
+msgstr "Couldn’t load tasks from {0}"
+
+#. 0: name
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "Couldn’t open one task in {0}"
+msgstr "Couldn’t open one task in {0}"
+
+#. 0: count; 1: name
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "Couldn’t open {0} tasks in {1}"
+msgstr "Couldn’t open {0} tasks in {1}"
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "This account doesn’t have access. Ask the owner to share it with you."
+msgstr "This account doesn’t have access. Ask the owner to share it with you."
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "Couldn’t reach the server. Check your connection."
+msgstr "Couldn’t reach the server. Check your connection."
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "This server isn’t set up to sync this drive. Check your sync settings."
+msgstr "This server isn’t set up to sync this drive. Check your sync settings."
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "The requested data couldn’t be found."
+msgstr "The requested data couldn’t be found."
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "The request timed out. Try again in a moment."
+msgstr "The request timed out. Try again in a moment."
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "The server couldn’t complete the request. Try again later."
+msgstr "The server couldn’t complete the request. Try again later."
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "Open the drive to check whether its data is available."
+msgstr "Open the drive to check whether its data is available."
+
+#. 0: issues.length - 1
+#: ../data-browser/src/components/Drives/DriveLoadNotice.tsx
+msgid "More loading issues ({0})"
+msgstr "More loading issues ({0})"
+
+#: ../data-browser/src/components/Drives/DriveLoadNotice.tsx
+msgid "<0/> Retry"
+msgstr "<0/> Retry"
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "The data isn’t available on this device. Check your sync settings."
+msgstr "The data isn’t available on this device. Check your sync settings."

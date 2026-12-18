@@ -1,3 +1,4 @@
+import { taskSchema } from '@tomic/lib';
 import { test, expect, type Page } from './fixtures';
 import {
   acceptInvite,
@@ -58,6 +59,41 @@ async function openMyTasks(page: Page) {
   await page.getByTestId('tasks-open-page').click();
   await expect(page).toHaveURL(/\/app\/my-tasks/);
   await expect(page.getByRole('heading', { name: 'My tasks' })).toBeVisible();
+}
+
+async function failTaskReads(page: Page, subjectToFail: string) {
+  // Fail assignment reads for one drive only, even when the
+  // browser already has a copy. Restore the real index before retrying.
+  await page.evaluate(
+    ({ drive, property }) => {
+      const store = window.store;
+      const synced = store.hasCompletedDriveSyncFor;
+      const query = store.queryLocalDb;
+      store.hasCompletedDriveSyncFor = subject =>
+        subject === drive || synced.call(store, subject);
+
+      store.queryLocalDb = async params => {
+        if (params.drive === drive && params.property === property) {
+          throw new DOMException(
+            'Timeout fetching private query parameters',
+            'TimeoutError',
+          );
+        }
+
+        return query.call(store, params);
+      };
+
+      window.addEventListener(
+        'recover-drive',
+        () => {
+          store.hasCompletedDriveSyncFor = synced;
+          store.queryLocalDb = query;
+        },
+        { once: true },
+      );
+    },
+    { drive: subjectToFail, property: taskSchema.properties.assignees },
+  );
 }
 
 async function addTask(page: Page, name: string) {
@@ -670,6 +706,61 @@ test.describe('My tasks', () => {
       await memberContext.close();
     },
   );
+
+  test('shows failed task reads in the compact panel', async ({ page }) => {
+    const drive = await getCurrentSubject(page);
+    await failTaskReads(page, drive);
+    const panel = page.getByTestId('tasks-panel');
+    await panel.getByRole('button', { name: 'Expand My tasks' }).click();
+    const notice = panel.getByTestId('drive-load-notice');
+    await expect(notice).toContainText('Couldn’t load tasks from Dev drive');
+    const retry = notice.getByRole('button', { name: 'Retry' });
+    await expect(retry).toBeEnabled();
+    await expect(retry).toBeInViewport();
+    await page.evaluate(() => window.dispatchEvent(new Event('recover-drive')));
+    await retry.click();
+    await expect(notice).toBeHidden();
+    await expect(
+      panel.getByText('No open tasks assigned to you'),
+    ).toBeVisible();
+  });
+
+  test('identifies a failed drive and retries without losing other tasks', async ({
+    page,
+  }) => {
+    const drive = await getCurrentSubject(page);
+    await openMyTasks(page);
+    await addTask(page, 'Plan the workshop');
+    await newDrive(page);
+    await openMyTasks(page);
+    await addTask(page, 'Review the proposal');
+
+    await failTaskReads(page, drive);
+
+    const main = page.getByRole('main');
+    const notice = main.getByTestId('drive-load-notice');
+    await main.getByRole('button', { name: 'All drives' }).click();
+    await expect(notice).toContainText('Couldn’t load tasks from Dev drive');
+    await expect(notice).toContainText('The request timed out');
+    await expect(notice).not.toContainText('private query parameters');
+    await expect(
+      main.getByText('Review the proposal', { exact: true }),
+    ).toBeVisible();
+    await expect(notice.getByRole('button', { name: 'Retry' })).toBeEnabled();
+    await page.setViewportSize({ width: 390, height: 760 });
+    await expect(
+      notice.getByRole('button', { name: 'Retry' }),
+    ).toBeInViewport();
+    await page.evaluate(() => window.dispatchEvent(new Event('recover-drive')));
+    await notice.getByRole('button', { name: 'Retry' }).click();
+    await expect(notice).toBeHidden();
+    await expect(
+      main.getByText('Plan the workshop', { exact: true }),
+    ).toBeVisible();
+    await expect(
+      main.getByText('Review the proposal', { exact: true }),
+    ).toBeVisible();
+  });
 
   test('defaults to this drive and can include another drive', async ({
     page,
