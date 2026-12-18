@@ -1740,7 +1740,9 @@ export class Collection {
     const resource =
       await this.store.fetchResourceFromServer<Collections.Collection>(
         subject,
-        options,
+        this.server !== this.store.getServerUrl()
+          ? { ...options, drive: this.params.drive }
+          : options,
       );
 
     if (!resource) {

@@ -8,6 +8,7 @@ import {
   encodeGenesisCert,
   privateDriveCert,
   resolveDriveOrigins,
+  schemeAlias,
   server,
   signGenesisCert,
   Store,
@@ -173,6 +174,7 @@ describe('desktop drive routing', () => {
       store.setDrive(home);
       store.setDrive(HOME);
       expect(store.getServerUrl()).toBe(LOCAL);
+      expect(store.getServerUrl(home)).toBe(HOST);
     },
   );
 
@@ -367,6 +369,56 @@ describe('desktop drive routing', () => {
     expect(serverURLStorage.get()).toBeUndefined();
   });
 
+  it('keeps the private time log on the embedded node while visiting a hosted team', async () => {
+    const personal = await store.privateDriveSubject();
+    const interval = 'atomic:interval';
+    store.hydrateResourceFromJsonAd(
+      interval,
+      JSON.stringify({
+        '@id': interval,
+        'https://atomicdata.dev/properties/drive': schemeAlias(personal),
+      }),
+    );
+    remember();
+    store.setDrive(DRIVE);
+
+    expect(store.getServerUrl(personal)).toBe(LOCAL);
+    expect(store.serverForSubject(interval)).toBe(LOCAL);
+    expect(store.getServerUrl(DRIVE)).toBe(HOST);
+    expect(store.getServerUrl()).toBe(HOST);
+    expect(origins).toEqual([HOST]);
+  });
+
+  it('uses the personal enrollment even when only the team drive was opened', async () => {
+    const personal = await store.privateDriveSubject();
+    const agent = store.getAgent()!.subject;
+    rememberDesktopHosting(store, agent, [
+      {
+        drive_subject: schemeAlias(personal)!,
+        agent_subject: agent ?? null,
+        status: 'Active',
+        resource_count: 7,
+        http_origin: OTHER,
+      },
+      {
+        drive_subject: DRIVE,
+        agent_subject: agent ?? null,
+        status: 'Active',
+        resource_count: 10,
+        http_origin: HOST,
+      },
+    ]);
+    store.setDrive(DRIVE);
+
+    expect(store.getServerUrl(personal)).toBe(OTHER);
+    expect(store.getServerUrl()).toBe(HOST);
+    expect(origins).toEqual([HOST]);
+
+    stop();
+    store.setServerUrl(HOST);
+    expect(store.getServerUrl(personal)).toBe(HOST);
+  });
+
   it('rechecks expired host metadata even when the previous remote root is still in memory', async () => {
     const now = vi.spyOn(Date, 'now');
 
@@ -406,12 +458,14 @@ describe('desktop drive routing', () => {
     expect(store.getServerUrl()).toBe(LOCAL);
   });
 
-  it('leaves a manually selected server in charge', () => {
+  it('leaves a manually selected server in charge', async () => {
+    const personal = await store.privateDriveSubject();
     serverURLStorage.set(OTHER, true);
     store.setServerUrl(OTHER);
     remember();
     store.setDrive(DRIVE);
     expect(store.getServerUrl()).toBe(OTHER);
+    expect(store.getServerUrl(personal)).toBe(OTHER);
     expect(origins).not.toContain(HOST);
   });
 

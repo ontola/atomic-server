@@ -180,7 +180,10 @@ export class CollectionBuilder {
 
     const driveOrigin = httpOrigin(params.drive);
     const server =
-      this.server ?? parentOrigin ?? driveOrigin ?? this.store.getServerUrl();
+      this.server ??
+      parentOrigin ??
+      driveOrigin ??
+      this.store.getServerUrl(params.drive);
 
     // A deep link can be opened while the local personal drive is selected.
     // Do not send that unrelated default scope to the remote parent server.

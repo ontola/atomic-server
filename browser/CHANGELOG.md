@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Pause a running task from another desktop drive, even while that drive is connecting. Time entries and retries stay on your private drive’s server.
+
 - Pause a running timer directly from the collapsed My tasks panel. Hover or focus the elapsed time to reveal the pause button.
 
 - See current assignees above the discussion, even before the first comment. On tables without a visible Assignees column, the avatar beside the row number opens its thread. Newly saved rows show their discussion controls immediately.

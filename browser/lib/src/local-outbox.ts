@@ -1084,7 +1084,7 @@ export class LocalOutbox {
    *  per-entry backoff. Returns 0 when something is due now, or undefined when
    *  the outbox is empty. `Store.scheduleOutboxDrain` uses this to wake at the
    *  right time instead of busy-retrying a failing entry. */
-  nextDueAt(): number | undefined {
+  nextDueAt(canSend?: (subject: string) => boolean): number | undefined {
     let soonest: number | undefined;
 
     const now = Date.now();
@@ -1093,7 +1093,7 @@ export class LocalOutbox {
       // Blocked entries never become due on their own — they wait for a fresh
       // `markDirty`. Excluding them lets `nextDueAt` return undefined when
       // nothing is drainable, so the scheduler doesn't arm a no-op timer.
-      if (e.blocked) continue;
+      if (e.blocked || (canSend && !canSend(e.subject))) continue;
 
       const due = this.dueAtOf(e, now);
 

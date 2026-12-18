@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- On desktop, pausing a task after switching drives saves the time to the server that holds your private log.
+
 - Hover over the timer beside My tasks or focus it with Tab to pause without opening the panel.
 
 - See who is assigned above the comments on a resource. On tables without a visible Assignees column, click the avatar beside a row number to open its discussion.
