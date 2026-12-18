@@ -80,7 +80,7 @@ jobs:
           fi
           echo "ref=$RUN_SHA" >> "$GITHUB_OUTPUT"
           echo "tags=joepmeneer/atomic-server:develop,ghcr.io/ontola/atomic-server:develop" >> "$GITHUB_OUTPUT"
-          # Same check as deploy_staging.yml: a pipeline that finishes after a
+          # Same check as deploy_develop.yml: a pipeline that finishes after a
           # newer develop commit landed must not move `:develop` backwards.
           tip=$(gh api "repos/$REPO/branches/develop" --jq .commit.sha)
           if [ "$RUN_SHA" = "$tip" ]; then
