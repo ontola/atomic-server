@@ -1,3 +1,7 @@
+Full-page team chat. `chat-log.spec.ts` checks the message viewport against
+the title and composer at desktop and mobile widths and scrolls to both
+ends to check that the first and last messages clear the faded edges.
+
 Assigning people. `recentPeople.test.ts` covers membership, account and
 drive boundaries. `comment-assign.spec.ts` checks that the next assignment
 offers the last successful pick once. `doc-assign.spec.ts` and
