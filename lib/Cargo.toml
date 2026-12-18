@@ -42,7 +42,7 @@ pkarr = { version = "5.0.3", default-features = false, features = [
 ], optional = true }
 anyhow = { version = "1", optional = true }
 futures = "0.3"
-ed25519-dalek = { version = "2", features = ["rand_core"] }
+ed25519-dalek = "3"
 serde = { version = "1", features = ["derive"] }
 serde_jcs = "0.2"
 oxrdf = { version = "0.3.5", optional = true }
@@ -58,11 +58,11 @@ chacha20poly1305 = { version = "0.10", default-features = false, features = [
 ], optional = true }
 # X25519 for end-to-end encrypted conversations (`conversation`). Rides the
 # `db` feature alongside chacha20poly1305.
-x25519-dalek = { version = "2", features = ["static_secrets"], optional = true }
+x25519-dalek = { version = "3", features = ["static_secrets"], optional = true }
 # X-Wing (X25519 + ML-KEM-768) for hybrid key wrapping in `conversation`.
 # Pure Rust, builds for WASM. `hazmat` exposes `encapsulate_deterministic`,
 # which takes the 64 random bytes from `rand` 0.8 so no rand_core 0.10 shim is
-# needed. It pulls in its own x25519-dalek 3 next to the 2 above.
+# needed. It shares x25519-dalek 3 with the dependency above.
 x-wing = { version = "0.1.1", features = ["hazmat", "zeroize"], optional = true }
 # Compresses the large values in the store (`db::compressed_kv`). Pure Rust, so
 # it builds for WASM too.

@@ -5,7 +5,7 @@ use atomic_lib::{
     errors::AtomicResult,
 };
 use futures::TryStreamExt;
-use object_store::{aws::AmazonS3Builder, path::Path, ObjectStore};
+use object_store::{aws::AmazonS3Builder, path::Path, ObjectStore, ObjectStoreExt};
 use std::sync::Arc;
 
 pub struct ObjectBlobBackend {
@@ -21,7 +21,7 @@ impl ObjectBlobBackend {
         })
     }
     fn path(&self, key: &[u8]) -> Path {
-        self.prefix.child(hex::encode(key))
+        self.prefix.clone().join(hex::encode(key))
     }
 }
 
