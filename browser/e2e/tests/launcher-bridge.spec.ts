@@ -87,6 +87,14 @@ test('the floating launcher searches in the main window without loading a second
       },
     });
   });
+  // Use a second known parent in drive history so the desktop palettes
+  // must include both scopes in the same index lookup.
+  await page.evaluate(parent => {
+    localStorage.setItem(
+      'driveHistory:' + window.store.getAgent()!.subject,
+      JSON.stringify([parent]),
+    );
+  }, folder);
   await page.reload();
   await expect(page.getByRole('main')).toContainText('Planning');
   await expect(page).not.toHaveURL(documentUrl);
@@ -114,7 +122,7 @@ test('the floating launcher searches in the main window without loading a second
         document.querySelectorAll('[role=option] .title'),
         el => el.textContent || '',
       );
-      if (titles.length) changes.push(titles);
+      changes.push(titles);
     }).observe(document.getElementById('results')!, { childList: true });
 
     return changes;
@@ -125,7 +133,7 @@ test('the floating launcher searches in the main window without loading a second
       const search = store.search.bind(store);
 
       store.search = async (q, opts) => {
-        if (q !== 'a' || Array.isArray(opts?.parents)) return search(q, opts);
+        if (q !== 'a') return search(q, opts);
         await new Promise(resolve => setTimeout(resolve, 12));
         opts?.onPartial?.([local]);
         await new Promise(resolve => setTimeout(resolve, 18));
@@ -136,6 +144,10 @@ test('the floating launcher searches in the main window without loading a second
     { local: doc, hosted: folder },
   );
   await input.fill('a');
+  await expect(panel.locator('#results')).not.toHaveAttribute(
+    'aria-busy',
+    'true',
+  );
   await expect(
     panel.getByRole('option').filter({ hasText: 'Budget meeting' }),
   ).toBeVisible();
@@ -159,11 +171,23 @@ test('the floating launcher searches in the main window without loading a second
   );
   await expect(input).toHaveValue('');
   await expect(input).toBeFocused();
+  const scopes: string[][] = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (url.pathname === '/search' && url.searchParams.get('q') === 'Budget')
+      scopes.push((url.searchParams.get('parents') ?? '').split(','));
+  });
   await input.fill('Budget');
+  await expect(panel.locator('#results')).not.toHaveAttribute(
+    'aria-busy',
+    'true',
+  );
   const results = panel.getByRole('option').and(panel.locator('.result'));
   await expect(results).toHaveCount(2);
   await expect(fallback).toHaveCount(0);
   await expect(results).toContainText(['Budget meeting', 'Ask about Budget']);
+  expect(scopes).toEqual([expect.arrayContaining([folder])]);
+  expect(scopes[0].length).toBeGreaterThan(1);
   await expect(
     panel.getByRole('option').filter({ hasText: 'Ask about Budget' }),
   ).toHaveCount(1);
@@ -204,6 +228,37 @@ test('the floating launcher searches in the main window without loading a second
     .filter({ hasText: /budget/i });
   await expect(matches).toHaveCount(2);
   await expect(matches).toContainText(['Budget meeting', 'Ask about Budget']);
+  expect(scopes).toHaveLength(2);
+  expect(scopes[1]).toEqual(scopes[0]);
+
+  // Hold a new query open. Its predecessor stays painted, but pressing
+  // Enter must never open the outdated result.
+  const release = await page.evaluateHandle(() => {
+    const store = window.store;
+    const search = store.search.bind(store);
+    let resume!: () => void;
+    const gate = new Promise<void>(resolve => {
+      resume = resolve;
+    });
+
+    store.search = async (q, opts) => {
+      if (q === 'Planning') await gate;
+
+      return search(q, opts);
+    };
+
+    return () => resume();
+  });
+  const field = overlay.locator('input').first();
+  await field.fill('Planning');
+  const pending = overlay.locator('[aria-busy=true][inert]');
+  await expect(pending).toContainText('Budget meeting');
+  await field.press('Enter');
+  await expect(pending).toBeVisible();
+  await release.evaluate(resume => resume());
+  await expect(overlay.locator('[data-index]').first()).toContainText(
+    'Planning',
+  );
 
   await page.goto(FRONTEND_URL + '/app/search?query=Budget');
   const search = page.getByRole('main');

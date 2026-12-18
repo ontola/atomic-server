@@ -63,6 +63,7 @@ export function useLauncherResults(
   request: LauncherRequest,
   results: LauncherResults,
   activate: (id: string) => Promise<void>,
+  waiting: boolean,
 ) {
   const last = useRef<string>('');
   const handled = useRef<LauncherRequest | undefined>(undefined);
@@ -80,9 +81,10 @@ export function useLauncherResults(
       return;
     }
 
+    if (waiting) return;
     const serialized = JSON.stringify(results);
     if (last.current === serialized) return;
     last.current = serialized;
     void invoke('launcher_results', { results });
-  }, [request, results, activate]);
+  }, [request, results, activate, waiting]);
 }

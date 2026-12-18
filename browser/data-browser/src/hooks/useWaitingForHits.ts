@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 
 /** Rank chats, local hits and server results together if they arrive quickly.
- * Release available hits after 100 ms even if a server is still pending.
+ * Allow a short head start for the main index before showing partial hits.
+ * The complete response is always released immediately.
  * Only offer creation actions early if the search has actually finished. */
 export function useWaitingForHits(
   key: string,
@@ -16,7 +17,7 @@ export function useWaitingForHits(
 
   useEffect(() => {
     if (!pending) return;
-    const local = setTimeout(() => setElapsed({ request, empty: false }), 100);
+    const local = setTimeout(() => setElapsed({ request, empty: false }), 48);
     const empty = setTimeout(() => setElapsed({ request, empty: true }), 500);
 
     return () => {

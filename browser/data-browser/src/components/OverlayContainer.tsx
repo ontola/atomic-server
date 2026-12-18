@@ -1,4 +1,5 @@
 import {
+  memo,
   useEffect,
   useRef,
   useState,
@@ -67,6 +68,7 @@ import {
   matchOtherDrive,
   mergeSearchHits,
   MAX_HITS_TOTAL,
+  MAX_SEARCHED_DRIVES,
   otherDrives,
 } from '../helpers/crossDriveSearch';
 
@@ -456,10 +458,30 @@ function usePaletteResults(
   const filterIsEmpty = Object.keys(filters).length === 0;
   const tags = tagSubjects;
 
-  // The launcher searches every drive: the current drive with its own search
-  // (as the in-app palette does), the others in the cross-drive search below.
+  // Both desktop palettes can search the node in one pass. A browser
+  // database also covers local-only drives, so keep its broader local scope.
   const acrossDrives = !scope && filterIsEmpty;
   const allDrivesEqual = !!launcher && acrossDrives;
+  const { drives: allDrives } = useAllDrives();
+  const otherDriveList = otherDrives(
+    drive,
+    allDrives,
+    allDrivesEqual ? Infinity : undefined,
+  );
+  const combined =
+    acrossDrives &&
+    drive &&
+    otherDriveList.length > 0 &&
+    !store.getClientDb() &&
+    store.serverConnected &&
+    !store.isUnhostedDrive(drive)
+      ? [
+          drive,
+          ...otherDriveList
+            .filter(other => !store.isUnhostedDrive(other))
+            .slice(0, MAX_SEARCHED_DRIVES),
+        ]
+      : undefined;
   const {
     results: driveResults,
     error,
@@ -467,31 +489,38 @@ function usePaletteResults(
   } = useServerSearch(searchQuery, {
     debounce: 0,
     resetOnChange: true,
-    parents: scope || drive,
+    parents: combined ?? (scope || drive),
     include: true,
     filters,
-    limit: 10,
+    limit: combined ? MAX_HITS_TOTAL : 10,
     allowEmptyQuery: !filterIsEmpty,
   });
 
-  // Without a scope the palette covers every drive in the switcher: the
-  // current drive first, then the others, each result labelled with its drive.
-  // Tags belong to one drive, so a tag filter keeps the search in this one.
-  const { drives: allDrives } = useAllDrives();
-  const otherDriveList = otherDrives(
-    drive,
-    allDrives,
-    allDrivesEqual ? Infinity : undefined,
-  );
   const { hits: otherHits, loading: otherLoading } = useOtherDriveSearch(
     searchQuery,
     otherDriveList,
-    acrossDrives,
+    acrossDrives && !combined,
   );
-  const results = mergeSearchHits(driveResults, otherHits, { total: Infinity });
-  // Which drive a hit is in is only worked out for the rows that are shown,
-  // from the parent chain the store has loaded (see `otherDriveOf` below).
+  const hits = combined
+    ? driveResults
+    : mergeSearchHits(driveResults, otherHits, { total: Infinity });
   const driveOf = new Map<string, string>();
+
+  // Keep the in-app tie break for equally relevant titles. A single
+  // combined response can interleave drives in the index's own order.
+  if (combined && !allDrivesEqual) {
+    for (const subject of hits) {
+      const other = matchOtherDrive(
+        store.driveOfSubject(subject),
+        otherDriveList,
+      );
+      if (other) driveOf.set(subject, other);
+    }
+  }
+
+  const results = driveOf.size
+    ? [...hits].sort((a, b) => Number(driveOf.has(a)) - Number(driveOf.has(b)))
+    : hits;
 
   // Nothing typed yet: offer what was opened recently, most recent first,
   // minus the page already open.
@@ -526,13 +555,27 @@ function usePaletteResults(
     includeChats: acrossDrives && !showRecent,
     limit: showRecent ? 8 : MAX_HITS_TOTAL,
   });
+  const actionHits =
+    currentSubject && !launcher
+      ? matchActionsForPalette(query, resourceActions, actionCtx)
+      : [];
+  const placeHits = usePaletteItems(query);
+  const commandCount = actionHits.length + placeHits.length;
+  const title = query.trim();
+  // Don't briefly replace the list with a partial command match (e.g.
+  // "bu" while typing "budget"). Complete commands stay instant.
+  const exactCommand =
+    commandCount > 0 &&
+    (placeHits.some(item => item.label.toLowerCase() === title.toLowerCase()) ||
+      actionHits.some(
+        action => action.label(actionCtx).toLowerCase() === title.toLowerCase(),
+      ));
   const waiting = useWaitingForHits(
     JSON.stringify([query, drive, scope]),
     !showRecent &&
-      (driveLoading ||
-        otherLoading ||
-        ranked.some(s => resources.get(s)?.loading)),
-    ranked.length > 0,
+      !exactCommand &&
+      (driveLoading || (otherLoading && !driveResults.length)),
+    ranked.length > 0 || commandCount > 0,
   );
   const listed = waiting ? [] : ranked;
   const driveHits = new Set(driveResults);
@@ -559,13 +602,6 @@ function usePaletteResults(
     }
   }, [agentSubject, goneRecents]);
 
-  const actionHits =
-    currentSubject && !launcher
-      ? matchActionsForPalette(query, resourceActions, actionCtx)
-      : [];
-  const placeHits = usePaletteItems(query);
-  const commandCount = actionHits.length + placeHits.length;
-  const title = query.trim();
   const fallbacks: PaletteFallback[] = [];
 
   if (title && !waiting && !listed.length) {
@@ -619,6 +655,7 @@ function usePaletteResults(
     fallbacks,
     openNamedTask,
     rows,
+    waiting: waiting && !error,
     allDrivesEqual,
     resources,
   };
@@ -640,6 +677,7 @@ function DesktopSearch({ request }: { request: LauncherRequest }) {
     showRecent,
     fallbacks,
     openNamedTask,
+    waiting,
     resources,
   } = usePaletteResults(query, undefined, true);
   const {
@@ -726,6 +764,7 @@ function DesktopSearch({ request }: { request: LauncherRequest }) {
         launcherHandlers.open(constructOpenURL(row.id));
       else throw new Error('This result is no longer available.');
     },
+    waiting,
   );
 
   // Only preview a result the current search actually offered. In particular,
@@ -749,6 +788,15 @@ function DesktopSearch({ request }: { request: LauncherRequest }) {
     />
   );
 }
+
+// During a lookup, keep the previous list and preview mounted together.
+// The parent disables interaction and holds no activatable stale rows.
+const SearchFrame = memo(
+  ({ children }: { children: React.ReactNode; waiting: boolean }) => (
+    <>{children}</>
+  ),
+  (_, next) => next.waiting,
+);
 
 function SearchOverlay({
   launcher,
@@ -791,6 +839,7 @@ function SearchOverlay({
     fallbacks,
     openNamedTask,
     rows,
+    waiting,
     allDrivesEqual,
   } = usePaletteResults(query, scope, !!launcher);
   const totalItemCount = rows.length;
@@ -873,6 +922,8 @@ function SearchOverlay({
   };
 
   const handleKeyDown = async (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (waiting && e.key !== 'Escape') return;
+
     switch (e.key) {
       case 'ArrowDown':
         e.preventDefault();
@@ -960,149 +1011,164 @@ function SearchOverlay({
           </ScopeClear>
         </ScopeChip>
       )}
-      {error && !commandCount && !listed.length ? (
-        <ErrorLook style={{ padding: '1rem' }}>{error.message}</ErrorLook>
-      ) : (
-        <>
-          {tags.length > 0 && (
-            <Row
-              center
-              gap='1ch'
-              style={{
-                padding: '0.5rem 1rem',
-                borderBottom: '1px solid',
-                fontSize: '0.875rem',
-              }}
-            >
-              <TagHeading>With Tags:</TagHeading>
-              <InlineFormattedResourceList subjects={tags} />
-            </Row>
-          )}
+      <div style={{ display: 'contents' }} inert={waiting} aria-busy={waiting}>
+        <SearchFrame
+          key={JSON.stringify([drive, store.getAgent()?.subject, scope])}
+          waiting={waiting}
+        >
+          {error && !commandCount && !listed.length ? (
+            <ErrorLook style={{ padding: '1rem' }}>{error.message}</ErrorLook>
+          ) : (
+            <>
+              {tags.length > 0 && (
+                <Row
+                  center
+                  gap='1ch'
+                  style={{
+                    padding: '0.5rem 1rem',
+                    borderBottom: '1px solid',
+                    fontSize: '0.875rem',
+                  }}
+                >
+                  <TagHeading>With Tags:</TagHeading>
+                  <InlineFormattedResourceList subjects={tags} />
+                </Row>
+              )}
 
-          <PanelContent>
-            <ResultsList>
-              <ResultsArea ref={resultsRef}>
-                <Column gap='0'>
-                  {commandCount > 0 && <SectionHeading>Actions</SectionHeading>}
-                  {actionHits.map((action, index) => (
-                    <ActionRow
-                      key={action.id}
-                      data-index={index}
-                      data-testid={`palette-action-${action.id}`}
-                      $selected={index === selectedIndex}
-                      onClick={() => {
-                        setSelected(index);
-                        void activateRow({ kind: 'action', action });
-                      }}
-                    >
-                      {action.icon?.(actionCtx)}
-                      <span>{action.label(actionCtx)}</span>
-                      {action.shortcut && (
-                        <ActionShortcut>
-                          {displayShortcut(action.shortcut)}
-                        </ActionShortcut>
+              <PanelContent>
+                <ResultsList>
+                  <ResultsArea ref={resultsRef}>
+                    <Column gap='0'>
+                      {commandCount > 0 && (
+                        <SectionHeading>Actions</SectionHeading>
                       )}
-                    </ActionRow>
-                  ))}
-                  {placeHits.map((item, placeIndex) => {
-                    const index = actionHits.length + placeIndex;
+                      {actionHits.map((action, index) => (
+                        <ActionRow
+                          key={action.id}
+                          data-index={index}
+                          data-testid={`palette-action-${action.id}`}
+                          $selected={index === selectedIndex}
+                          onClick={() => {
+                            setSelected(index);
+                            void activateRow({ kind: 'action', action });
+                          }}
+                        >
+                          {action.icon?.(actionCtx)}
+                          <span>{action.label(actionCtx)}</span>
+                          {action.shortcut && (
+                            <ActionShortcut>
+                              {displayShortcut(action.shortcut)}
+                            </ActionShortcut>
+                          )}
+                        </ActionRow>
+                      ))}
+                      {placeHits.map((item, placeIndex) => {
+                        const index = actionHits.length + placeIndex;
 
-                    return (
-                      <ActionRow
-                        key={item.id}
-                        data-index={index}
-                        data-testid={`palette-action-${item.id}`}
-                        $selected={index === selectedIndex}
-                        onClick={() => {
-                          setSelected(index);
-                          void activateRow({ kind: 'place', item });
-                        }}
-                      >
-                        {item.icon}
-                        <span>{item.label}</span>
-                      </ActionRow>
-                    );
-                  })}
-                  {error && <ErrorLook>{error.message}</ErrorLook>}
-                  {showRecent && listed.length > 0 && (
-                    <SectionHeading>Recently opened</SectionHeading>
-                  )}
-                  {!showRecent && listed.length > 0 && commandCount > 0 && (
-                    <SectionHeading>Resources</SectionHeading>
-                  )}
-                  {listed.map((subject, resultIndex) => {
-                    const index = commandCount + resultIndex;
+                        return (
+                          <ActionRow
+                            key={item.id}
+                            data-index={index}
+                            data-testid={`palette-action-${item.id}`}
+                            $selected={index === selectedIndex}
+                            onClick={() => {
+                              setSelected(index);
+                              void activateRow({ kind: 'place', item });
+                            }}
+                          >
+                            {item.icon}
+                            <span>{item.label}</span>
+                          </ActionRow>
+                        );
+                      })}
+                      {error && <ErrorLook>{error.message}</ErrorLook>}
+                      {showRecent && listed.length > 0 && (
+                        <SectionHeading>Recently opened</SectionHeading>
+                      )}
+                      {!showRecent && listed.length > 0 && commandCount > 0 && (
+                        <SectionHeading>Resources</SectionHeading>
+                      )}
+                      {listed.map((subject, resultIndex) => {
+                        const index = commandCount + resultIndex;
 
-                    return (
-                      <ResultCard
-                        key={subject}
-                        query={searchQuery}
-                        subject={subject}
-                        conversationTitle={chatBySubject.get(subject)?.title}
-                        otherDrive={
-                          allDrivesEqual || driveOf.get(subject) !== drive
-                            ? driveOf.get(subject)
-                            : undefined
-                        }
-                        index={index}
-                        selected={index === selectedIndex}
-                        onSelect={() => {
-                          setSelected(index);
-                          setTimeout(() => {
-                            void activateRow({ kind: 'result', subject });
-                          }, 80);
-                        }}
-                      />
-                    );
-                  })}
-                  {fallbacks.map((row, offset) => {
-                    const index = commandCount + listed.length + offset;
-                    const Icon = row.id === 'task' ? FaListCheck : FaComments;
+                        return (
+                          <ResultCard
+                            key={subject}
+                            query={searchQuery}
+                            subject={subject}
+                            conversationTitle={
+                              chatBySubject.get(subject)?.title
+                            }
+                            otherDrive={
+                              allDrivesEqual || driveOf.get(subject) !== drive
+                                ? driveOf.get(subject)
+                                : undefined
+                            }
+                            index={index}
+                            selected={index === selectedIndex}
+                            onSelect={() => {
+                              setSelected(index);
+                              void activateRow({ kind: 'result', subject });
+                            }}
+                          />
+                        );
+                      })}
+                      {fallbacks.map((row, offset) => {
+                        const index = commandCount + listed.length + offset;
+                        const Icon =
+                          row.id === 'task' ? FaListCheck : FaComments;
 
-                    return (
-                      <FallbackRow
-                        key={row.id}
-                        data-search-fallback
-                        data-index={index}
-                        $selected={selectedIndex === index}
-                        onClick={() => void activateRow(row)}
-                      >
-                        <Icon size={16} />
-                        <span>{row.title}</span>
-                      </FallbackRow>
-                    );
-                  })}
-                </Column>
-              </ResultsArea>
-            </ResultsList>
-          </PanelContent>
+                        return (
+                          <FallbackRow
+                            key={row.id}
+                            data-search-fallback
+                            data-index={index}
+                            $selected={selectedIndex === index}
+                            onClick={() => void activateRow(row)}
+                          >
+                            <Icon size={16} />
+                            <span>{row.title}</span>
+                          </FallbackRow>
+                        );
+                      })}
+                    </Column>
+                  </ResultsArea>
+                </ResultsList>
+              </PanelContent>
 
-          <FooterRow>
-            <FooterHints>
-              <span>
-                <kbd>↑</kbd> <kbd>↓</kbd> navigate
-              </span>
-              <span>
-                <kbd>↵</kbd> open / run
-              </span>
-              <span>
-                <kbd>⇧↵</kbd> chat
-              </span>
-              <span>
-                <kbd>esc</kbd> close
-              </span>
-            </FooterHints>
-            {!showRecent && listed.length > 0 && (
-              <span>{plural(listed.length, ['# result', '# results'])}</span>
-            )}
-          </FooterRow>
-          {!launcher && selectedRow?.kind === 'result' && (
-            <PreviewFloat>
-              <CardPreview subject={selectedRow.subject} query={searchQuery} />
-            </PreviewFloat>
+              <FooterRow>
+                <FooterHints>
+                  <span>
+                    <kbd>↑</kbd> <kbd>↓</kbd> navigate
+                  </span>
+                  <span>
+                    <kbd>↵</kbd> open / run
+                  </span>
+                  <span>
+                    <kbd>⇧↵</kbd> chat
+                  </span>
+                  <span>
+                    <kbd>esc</kbd> close
+                  </span>
+                </FooterHints>
+                {!showRecent && listed.length > 0 && (
+                  <span>
+                    {plural(listed.length, ['# result', '# results'])}
+                  </span>
+                )}
+              </FooterRow>
+              {!launcher && selectedRow?.kind === 'result' && (
+                <PreviewFloat>
+                  <CardPreview
+                    subject={selectedRow.subject}
+                    query={searchQuery}
+                  />
+                </PreviewFloat>
+              )}
+            </>
           )}
-        </>
-      )}
+        </SearchFrame>
+      </div>
       <ConfirmationDialog
         title={confirmingAction?.confirmation?.title(actionCtx) ?? ''}
         show={confirmingAction !== undefined}
@@ -1218,7 +1284,36 @@ function MatchHint({ subject, query }: HintProps): JSX.Element | null {
   >;
   const [title] = useTitle(resource);
   const [description] = useString(resource, core.properties.description);
+  const fields = { query, title, description };
+
+  if (
+    resource.hasClasses(dataBrowser.classes.documentV2) ||
+    resource.hasClasses(dataBrowser.classes.meeting)
+  )
+    return <DocumentHint resource={resource} {...fields} />;
+
+  return <HintLine {...fields} />;
+}
+
+interface HintFields {
+  query: string;
+  title?: string;
+  description?: string;
+  document?: string | null;
+}
+
+function DocumentHint({
+  resource,
+  ...fields
+}: HintFields & {
+  resource: Resource<DataBrowser.DocumentV2 | DataBrowser.Meeting>;
+}) {
   const document = useDocumentText(resource);
+
+  return <HintLine {...fields} document={document} />;
+}
+
+function HintLine({ query, title, description, document }: HintFields) {
   const hint = useMemo(
     () => getSearchResultHint(query, { title, description, document }),
     [query, title, description, document],

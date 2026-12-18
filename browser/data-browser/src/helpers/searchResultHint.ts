@@ -68,49 +68,33 @@ export function getSearchResultHint(
 }
 
 function findTextMatch(text: string, query: string): TextMatch | null {
-  const queryTokens = tokenize(query);
-  const words = [...text.matchAll(WORD_RE)];
-  const normalized = normalizeWithOffsets(text);
-  const lowerQuery = normalizeWithOffsets(query).text;
+  // Only inspect the prefix at each word boundary. A match near the
+  // start of a long document can return before reading the rest.
+  const lowerQuery = lowercase(query);
 
-  // A phrase may start only at a token boundary, just like the KV index.
-  // Preserve source offsets: lowercasing İ, for example, adds a code unit.
-  let start = 0;
-
-  for (const word of words) {
-    while (normalized.starts[start] < word.index) {
-      start++;
-    }
-
-    if (normalized.text.startsWith(lowerQuery, start)) {
-      return {
-        index: word.index,
-        length: normalized.ends[start + lowerQuery.length - 1] - word.index,
-      };
-    }
+  for (const word of text.matchAll(WORD_RE)) {
+    const length = prefixLength(text, word.index, lowerQuery);
+    if (length) return { index: word.index, length };
   }
 
   // Exhaust exact/prefix candidates before considering any fuzzy match.
-  for (const token of queryTokens) {
-    for (const wordMatch of words) {
-      const word = wordMatch[0];
-      const lowerWord = normalizeWithOffsets(word);
+  const queryTokens = tokenize(query);
 
-      if (lowerWord.text.startsWith(token)) {
-        return {
-          index: wordMatch.index,
-          length: lowerWord.ends[token.length - 1],
-        };
-      }
+  for (const token of queryTokens) {
+    if (token === lowerQuery) continue;
+
+    for (const word of text.matchAll(WORD_RE)) {
+      const length = prefixLength(word[0], 0, token);
+      if (length) return { index: word.index, length };
     }
   }
 
   for (const token of queryTokens) {
-    for (const wordMatch of words) {
-      if (
-        Array.from(token).length >= 2 &&
-        fuzzyPrefixMatches(token, normalizeWithOffsets(wordMatch[0]).text)
-      ) {
+    const chars = Array.from(token);
+    if (chars.length < 2) continue;
+
+    for (const wordMatch of text.matchAll(WORD_RE)) {
+      if (fuzzyPrefixMatches(chars, lowercase(wordMatch[0]))) {
         return { index: wordMatch.index, length: wordMatch[0].length };
       }
     }
@@ -119,36 +103,40 @@ function findTextMatch(text: string, query: string): TextMatch | null {
   return null;
 }
 
+const NON_ASCII = /[\u0080-\uFFFF]/;
+
 /** Locale-independent per-code-point casing, matching Rust's tokenizer. */
-function normalizeWithOffsets(value: string) {
-  let text = '';
-  const starts: number[] = [];
-  const ends: number[] = [];
+function lowercase(value: string) {
+  return NON_ASCII.test(value)
+    ? Array.from(value, character => character.toLowerCase()).join('')
+    : value.toLowerCase();
+}
+
+function prefixLength(text: string, start: number, query: string) {
+  // Keep the source length separate: one İ lowercases to two code units.
   let offset = 0;
+  let length = 0;
 
-  for (const character of value) {
+  for (const character of text.slice(start)) {
     const lower = character.toLowerCase();
-    text += lower;
+    length += character.length;
 
-    for (let i = 0; i < lower.length; i++) {
-      starts.push(offset);
-      ends.push(offset + character.length);
+    if (offset + lower.length >= query.length) {
+      return lower.startsWith(query.slice(offset)) ? length : 0;
     }
 
-    offset += character.length;
+    if (!query.startsWith(lower, offset)) return 0;
+    offset += lower.length;
   }
 
-  return { text, starts, ends };
+  return 0;
 }
 
 function tokenize(value: string): string[] {
-  return [...value.matchAll(WORD_RE)].map(
-    match => normalizeWithOffsets(match[0]).text,
-  );
+  return [...value.matchAll(WORD_RE)].map(match => lowercase(match[0]));
 }
 
-function fuzzyPrefixMatches(query: string, word: string): boolean {
-  const queryChars = Array.from(query);
+function fuzzyPrefixMatches(queryChars: string[], word: string): boolean {
   const wordChars = Array.from(word);
   const minLength = Math.max(1, queryChars.length - 1);
   const maxLength = Math.min(wordChars.length, queryChars.length + 1);
