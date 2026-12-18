@@ -9,12 +9,12 @@ import { test, expect } from './fixtures';
 import {
   acceptInvite,
   before,
-  clickAccountMenuItem,
   editTitle,
   FRONTEND_URL,
   getCurrentSubject,
   newResource,
   openCurrentDrive,
+  openNotifications,
   spaUrl,
   timestamp,
   topBarShareButton,
@@ -102,7 +102,7 @@ test.describe('mentions in documents', () => {
     await waitForSynced(page);
 
     // The server tells the member, naming the document and quoting the line.
-    await clickAccountMenuItem(guest, 'Notifications');
+    await openNotifications(guest);
     const notification = guest
       .getByRole('list', { name: 'Notifications' })
       .getByRole('button', {

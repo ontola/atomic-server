@@ -7,7 +7,14 @@ import {
   Store,
   StoreEvents,
 } from '@tomic/lib';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { useStore } from './hooks.js';
 
 export type CollectionItemProps = { collection: Collection; index: number };
@@ -144,6 +151,15 @@ export function useCollection(
 ): UseCollectionResult {
   const store = useStore();
   const queryFilterMemo = useQueryFilterMemo(queryFilter);
+  // A DID can move from the embedded node to its host while the query
+  // stays mounted. Key the result by server, but leave an omitted override
+  // undefined for CollectionBuilder to infer an HTTP parent's authority.
+  const subscribe = useCallback(
+    (notify: () => void) => store.on(StoreEvents.ServerURLChanged, notify),
+    [store],
+  );
+  const getServer = () => server ?? store.getServerUrl();
+  const queryServer = useSyncExternalStore(subscribe, getServer, getServer);
   // Stable scalar dep for the extra AND filters (hooks can't depend on an
   // array literal directly — see `filtersKey`).
   const filtersDep = filtersKey(queryFilterMemo.filters);
@@ -159,7 +175,9 @@ export function useCollection(
     expressionFiltersKey(queryFilterMemo.expression_filters),
     String(pageSize),
     server ?? '',
+    queryServer,
     String(includeNested),
+    String(preferServer),
   ].join('\0');
 
   // Build collection once, reuse on remount. Only rebuild when query params change.
@@ -167,6 +185,7 @@ export function useCollection(
   // is state. They differ only while a remembered result is shown during the
   // background reload.
   const collectionRef = useRef<Collection | null>(null);
+  const builtFor = useRef({ store, queryIdentity });
   const [remembered] = useState(() =>
     lastReadyCollections.get(store)?.get(queryIdentity),
   );
@@ -219,18 +238,8 @@ export function useCollection(
 
     if (
       !col ||
-      col.property !== queryFilterMemo.property ||
-      col.value !== queryFilterMemo.value ||
-      col.drive !== queryFilterMemo.drive ||
-      filtersKey(col.filters) !== filtersKey(queryFilterMemo.filters) ||
-      col.sortBy !== queryFilterMemo.sort_by ||
-      col.sortDesc !== !!queryFilterMemo.sort_desc ||
-      // Baked into the page subject the store answers, like sort — a changed
-      // aggregation needs a new collection, not a refresh.
-      aggregationKey(col.aggregation) !==
-        aggregationKey(queryFilterMemo.aggregation) ||
-      expressionFiltersKey(col.expressionFilters) !==
-        expressionFiltersKey(queryFilterMemo.expression_filters)
+      builtFor.current.store !== store ||
+      builtFor.current.queryIdentity !== queryIdentity
     ) {
       const built = buildCollection(
         store,
@@ -242,6 +251,7 @@ export function useCollection(
       );
       col = built.__internalObject;
       collectionRef.current = col;
+      builtFor.current = { store, queryIdentity };
     }
 
     let cancelled = false;

@@ -1,6 +1,6 @@
 # Tasks: assignees, My tasks, assignment notifications
 
-Status: **Phase 1 built, 2026-12-10 (not yet merged).** Strategy:
+Status: **Task views, private timers and onboarding, 2026-12-17.** Strategy:
 [Atomic tasks strategy](https://claude.ai/artifact/Qkhcks96vc1GQqGNvaNHvV).
 A task is a role any table row plays through the shared `task/v1` vocabulary
 (`lib/defaults/tasks.json`, `browser/lib/src/task-schema.ts`); Atomic gets no
@@ -16,10 +16,28 @@ project-management module.
   column on the shared property; no new column type.
 - **Picker**: the relation picker lists me and the drive's members, not the
   public agent; search is the fallback.
-- **My tasks**: an icon next to the Inbox bell and a Cmd+K item, page at
-  `/app/my-tasks`. One `queryLocalDb` lookup per agent spelling, no drive
-  scope, so it covers every drive on this device (7 to 10 ms for 300 rows);
-  without a local database, the open drive's collection.
+- **My tasks** opens from the panel title or Cmd+K at `/app/my-tasks`.
+  The caret folds the panel. Assignments open with a task bar above the
+  resource so an assigned comment stays in its original context. On the
+  task's own page the bar omits the duplicate title and description.
+  All drives includes the drives in
+  the switcher. Enter adds a task to the active drive in either view.
+  Open tasks use an empty circle and completed tasks a green check, as
+  in Issues. The accent color marks the selected filter.
+- **Task list** is an optional saved view for tables with the shared Status
+  and Assignees properties. It uses the same checklist as My tasks, with
+  the table's filtered rows and search. New tasks go into that table and
+  are assigned to their creator. Each open group has a plus with an
+  editable local date. Overdue suggests yesterday, Today uses today,
+  This week suggests tomorrow, Later uses next Monday and No date
+  leaves the date blank. My tasks and Task list remember the same New task
+  setting per agent on this device. Table default preserves table defaults.
+  No date clears them. Today, Tomorrow and Next week (Monday) follow the
+  local calendar. Choosing a specific date or using a section's plus
+  overrides the setting for one task.
+- **Reassign** transfers your place on a writable task in one edit. Use
+  the task's drive for the picker, preserve other assignees and leave
+  status and due date alone. The regular Assign action adds a person.
 - **Notifications** (`assigned` kind, `lib/src/notify.rs`): the notifier
   watches drives a local Inbox owner shares with someone. Each drive event of
   a commit carries its signer and the row's version vectors before and after,
@@ -27,7 +45,10 @@ project-management module.
   Loro history and tells whoever the commit added, naming the signer. No
   per-row state. Drives watched only for this skip every event that does not
   touch assignees. A replica (peer sync) carries no commit and is told by the
-  node that took the commit.
+  node that took the commit. The signer never gets their own assignment
+  notification. A desktop node's default agent can also sign as a person.
+  The My tasks smoke test checks a handoff between two accounts, from
+  cancelling the picker through opening the notification and reading it.
 - **Any resource is assignable** (2026-12-11): "Assign…", "Assign to me" and
   "Mark done" / "Reopen" are resource actions (context menu, Cmd+J), for any
   class you may write except conversations and properties. The picker is the
@@ -165,7 +186,7 @@ project-management module.
 
 ## Follow-ups
 
-- [ ] Playwright spec for My tasks and New task.
+- [x] Playwright coverage for My tasks and New task in `my-tasks.spec.ts`.
 - [ ] Due-date reminders (`due` kind).
 - [ ] Assignment notifications for drives no server hosts.
 - [x] Flutter: My tasks (2026-12-15). A Home section (`HomeSection.tasks`,
@@ -178,3 +199,68 @@ project-management module.
   menu still opens its page with the empty text.
 - [ ] Flutter: assignee picker.
 - [ ] My tasks for drives not yet stored on this device (#2472).
+
+## Personal task timers
+
+Start from an assignment in My tasks or its compact sidebar panel. Both
+surfaces show the same current task and clock. Pause ends that work interval;
+Resume creates a new interval. Starting another task closes the previous
+interval. The sidebar pins the current task above at most three assignments.
+Folding the panel moves the running clock into its heading. In short windows
+the panel pages move into More, leaving the drive tree scrollable.
+
+The first use creates an ordinary **Task time** table from the Time tracker
+template on the acting identity's unshared private drive. Each interval is a
+normal row with work/v1 start, end and project fields. The task relation
+points at the assignment. Project defaults to the source drive. The report
+totals completed intervals by project or task. Existing billing metadata is
+left alone. Time stays in the personal drive even for a shared assignment.
+
+Play and Resume link edits to existing items in the same hosted drive.
+The tab that started the interval remembers its ID through a reload. Synced
+timers from other devices show time only. Pause, completion and switching
+stop the previous link before writing to the time log. A viewer needs
+access to both the task and the edited item to see a link in Task activity.
+
+New accounts use the Tasks board in the Welcome drive for practice. Its
+assigned rows are also the rows in My tasks. Automatic progress stops if the
+drive is shared. Existing accounts can opt into a personal practice board.
+The document lesson opens the original welcome document and completes on a
+local body edit. The timer and completion lessons open the board. Lessons
+about features such as sharing open a hint at the relevant control.
+
+The current timer is the newest row of that table: running while it has no
+end. Every device reads it from the synced table, and Flutter can do the same
+later. Starting a task first ends the open interval, so there is at most one.
+Two devices that start at the same moment can still each close the old
+interval and open one; the rows can be corrected in the table. There are no
+per-tick writes, invoices or team permissions for time logs.
+
+## Table workflow roles
+
+A table writer picks, from a Board column's menu, which option of the grouped
+select property means Todo, Doing and Done. They are stored on the table as
+ordinary typed properties: `task/v1/status-property` and `todo-status`,
+`doing-status` and `done-status` (atomicURL), so they hold the property's and
+tags' subjects, not column titles. Until all three roles are set the table has
+no workflow. The canonical `task/v1/status` already has these meanings and is
+never mapped.
+
+For a custom workflow, `completed-at` is the cross-client completion signal.
+Dragging a card into Done stamps it. Moving it out clears it in the same edit.
+The checkbox also moves the card, and starting work moves a single Todo to
+Doing when the user may edit the row. Column names alone have no effect.
+
+### DocFeed pilot boundary
+
+A private Task time table is the first slice, not a team timesheet. To add
+team reporting, choose the approved report readers and a dedicated private
+hours drive first. A synthetic test should prove each person can edit their
+own table while report readers can only read the agreed records and regular
+task viewers see no time data. Do not copy private history or infer a shared
+project from the destination drive. The report combines one closed week across
+those identities, grouping by person, source project/drive and task, with
+billable time separate. Explicitly flag overlapping intervals for review.
+Clockify import needs provider-qualified source IDs for idempotency, and an
+agreed project/person mapping. Compare one closed week before changing the
+system of record.

@@ -4,6 +4,11 @@ import { TEMPLATE_CATALOG } from '../chunks/Templates/catalog';
 import { planTemplate } from '../chunks/Templates/model';
 import { welcomeTemplate } from '../chunks/Templates/welcome';
 import { onboardingKeys } from '../hooks/useOnboardingProgress';
+import type { WelcomeTable } from './tasks/onboardingBoard';
+
+/** One-shot invitation for this new identity. A remembered Welcome drive
+ * alone must never start writing assignments into an existing account. */
+export const newWelcomeDrive = new WeakMap<Store, WelcomeTable>();
 
 /**
  * Build the "Welcome to Atomic" drive for the agent that just started, as a
@@ -20,7 +25,8 @@ export async function startWelcomeDrive(
   const { instantiateTemplate } =
     await import('../chunks/Templates/instantiate');
   // Built now, so the title, names and text are in the current language.
-  const plan = planTemplate(welcomeTemplate(), TEMPLATE_CATALOG, true);
+  // The actual practice assignments will fill Tasks. No unrelated examples.
+  const plan = planTemplate(welcomeTemplate(), TEMPLATE_CATALOG);
   const drive = await store.createDrive(plan.title, {
     personal: false,
     unhosted: store.isUnhostedDrive(personalDrive),
@@ -36,7 +42,7 @@ export async function startWelcomeDrive(
   // someone just arriving. Other listeners (collections, backup) already ran.
   store.consumeRecentlyCreated(drive.subject);
 
-  // Remembered so the Getting started card can tell it from a project drive
+  // Remembered so task progress can tell it from a project drive
   // after it is renamed: on the personal drive, so every device knows, and
   // locally as the fallback if that write fails.
   try {
@@ -54,8 +60,14 @@ export async function startWelcomeDrive(
       JSON.stringify(drive.subject),
     );
   } catch {
-    /* The card then counts this drive as a project: a tick too early. */
+    /* The server preference is the primary copy. */
   }
+
+  newWelcomeDrive.set(store, {
+    drive: drive.subject,
+    table: subjects['project-tasks/table'],
+    document: subjects.welcome,
+  });
 
   return { drive: drive.subject, landing: subjects.welcome };
 }

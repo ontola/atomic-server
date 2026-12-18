@@ -72,12 +72,16 @@ afterEach(() => {
   store.fetchResourceFromServer.mockReset();
 });
 
-function show(props: { error?: Error; vault?: boolean } = {}) {
+function show(
+  props: { error?: Error; vault?: boolean } = {
+    error: new Error('not available locally'),
+  },
+) {
   render(
     <ThemeProvider theme={buildTheme(false, '#1b50d8')}>
       <DriveUnavailable
         subject='atomic:unhosted-drive'
-        error={props.error ?? new Error('not available locally')}
+        error={props.error}
         vault={props.vault}
       />
     </ThemeProvider>,
@@ -173,6 +177,19 @@ describe('DriveUnavailable wording', () => {
 });
 
 describe('DriveUnavailable with a vault backup', () => {
+  it('retries a timed-out placeholder without starting a restore', () => {
+    settings.agent = { subject: 'did:ad:agent:x' };
+    vaultState.current = {
+      status: { state: 'on', details: { confirmed_objects: 3 } },
+      busy: false,
+      restore: vi.fn(),
+    };
+    show({ error: undefined });
+
+    expect(screen.getByRole('button', { name: 'Retry now' })).toBeTruthy();
+    expect(vaultState.current.restore).not.toHaveBeenCalled();
+  });
+
   it('shows the restore, not the retry panel', () => {
     settings.agent = { subject: 'did:ad:agent:x' };
     vaultState.current = {

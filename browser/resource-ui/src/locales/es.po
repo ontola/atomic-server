@@ -20,7 +20,7 @@ msgid "Failed to regenerate AI chat message"
 msgstr "Error al regenerar el mensaje de chat de IA"
 
 #: ../data-browser/src/chunks/AI/AISidebar.tsx
-#: ../data-browser/src/components/SideBar/AIPanel.tsx
+#: ../data-browser/src/routes/PanelRoutes.tsx
 msgid "New Chat"
 msgstr "Nuevo Chat"
 
@@ -123,13 +123,13 @@ msgstr "Agentes de IA"
 #: ../data-browser/src/components/ConnectAppForm.tsx
 #: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
 #: ../data-browser/src/components/MoveResourceDialog.tsx
+#: ../data-browser/src/components/MyTasks/TaskGroupCreate.tsx
 #: ../data-browser/src/components/ParentPicker/ParentPickerDialog.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/CreateResourceDialog.tsx
-#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewFormDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.tsx
 #: ../data-browser/src/views/Conversation/NewMessageDialog.tsx
 #: ../data-browser/src/views/Installation/AssignRights.tsx
@@ -177,7 +177,6 @@ msgstr "Nombre del agente"
 #: ../data-browser/src/chunks/FormBuilder/PageSettingsPanel.tsx
 #: ../table-page/src/TablePage/DerivedColumnDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewDashboardDialog.tsx
-#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewFormDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.tsx
 msgid "Name"
 msgstr "Nombre"
@@ -326,6 +325,7 @@ msgstr "Agentes"
 
 #: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
 #: ../data-browser/src/chunks/Templates/TemplateChat.tsx
+#: ../table-page/src/TablePage/TaskAssignees.tsx
 msgid "You"
 msgstr "Tú"
 
@@ -616,6 +616,7 @@ msgid "Thinking"
 msgstr "Pensando"
 
 #: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
+#: ../data-browser/src/components/MyTasks/TaskWork.tsx
 #: ../data-browser/src/routes/DataRoute.tsx
 #: ../data-browser/src/views/File/FilePreview.tsx
 #: src/views/File/FilePreviewThumbnail.tsx
@@ -908,7 +909,7 @@ msgstr "Ya tengo una cuenta"
 msgid "Retry"
 msgstr "Reintentar"
 
-#. 0: resource.subject
+#. 0: label
 #: ../data-browser/src/views/ErrorPage.tsx
 msgid "Could not open {0}"
 msgstr "No se pudo abrir {0}"
@@ -1085,6 +1086,7 @@ msgid "Space"
 msgstr "Espacio"
 
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/BasicInstanceHandlers.ts
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
 msgid "Canvas"
 msgstr "Lienzo"
 
@@ -1226,6 +1228,7 @@ msgid "Uninstall"
 msgstr "Desinstalar"
 
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/BasicInstanceHandlers.ts
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
 msgid "Folder"
 msgstr "Carpeta"
 
@@ -1236,6 +1239,7 @@ msgstr "Sala de chat"
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/BasicInstanceHandlers.ts
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/BasicInstanceHandlers.ts
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
 msgid "Document"
 msgstr "Documento"
 
@@ -1330,6 +1334,7 @@ msgstr "Plantillas"
 msgid "Search settings..."
 msgstr "Buscar ajustes..."
 
+#: ../data-browser/src/components/PanelPage/PanelPage.tsx
 #: ../data-browser/src/routes/AppSettings.tsx
 #: ../data-browser/src/routes/NewResource/NewRoute.tsx
 #: ../data-browser/src/routes/NewResource/NewRoute.tsx
@@ -1436,9 +1441,13 @@ msgstr "Error: Se esperaba atomic:node:<node-id>"
 msgid "This device"
 msgstr "Este dispositivo"
 
+#: ../data-browser/src/components/MyTasks/QuickTask.tsx
+#: ../data-browser/src/components/MyTasks/QuickTask.tsx
+#: ../data-browser/src/components/MyTasks/TaskGroupCreate.tsx
+#: ../data-browser/src/components/MyTasks/TaskGroupCreate.tsx
+#: ../data-browser/src/components/Settings/IntegrationSettings.tsx
 #: ../table-page/src/TablePage/PropertyForm/ExternalPropertyDialog.tsx
 #: src/components/EditLanguagesDialog.tsx
-#: ../data-browser/src/components/Settings/IntegrationSettings.tsx
 msgid "Add"
 msgstr "Añadir"
 
@@ -1526,6 +1535,7 @@ msgid "Write"
 msgstr "Escribir"
 
 #: ../data-browser/src/components/Drives/DriveRow.tsx
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
 #: ../data-browser/src/routes/UnavailableLazyRoute.tsx
 msgid "Unavailable"
 msgstr "No disponible"
@@ -1753,12 +1763,13 @@ msgstr "Elige si este recurso aparece en tus favoritos."
 
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
+#: ../data-browser/src/components/MyTasks/TaskBar.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/forms/OpenAddressForm.tsx
 #: ../data-browser/src/routes/IntegrationStore.tsx
 #: ../table-page/src/DashboardPage/blocks/ViewBlock.tsx
-#: ../table-page/src/TablePage/Issues/IssueRow.tsx
 #: ../table-page/src/TablePage/Kanban/KanbanCard.tsx
+#: src/components/TaskStateIcon.tsx
 msgid "Open"
 msgstr "Abrir"
 
@@ -1925,7 +1936,6 @@ msgid "Shortname"
 msgstr "Shortname"
 
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/CreateResourceDialog.tsx
-#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewFormDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.tsx
 #: ../data-browser/src/views/Drive/DriveHome.tsx
 #: ../table-page/src/TablePage/PropertyForm/NewPropertyDialog.tsx
@@ -1946,6 +1956,7 @@ msgstr "Pulsa Intro para editar. Tab y Mayús+Tab cambian de celda. Esc cancela 
 
 #: ../data-browser/src/chunks/FormBuilder/FieldOptions/LinkOptionsDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.tsx
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
 #: ../data-browser/src/views/OntologyPage/Class/NewClassInstanceButton.tsx
 #: ../table-page/src/DashboardPage/BlockConfigDialog.tsx
 msgid "Table"
@@ -2498,6 +2509,7 @@ msgstr "Enlace copiado al portapapeles"
 
 #: ../data-browser/src/components/Drives/DriveRow.tsx
 #: ../data-browser/src/components/ResourceContextMenu/ParentContextMenuTrigger.tsx
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../table-page/src/TablePage/ExpandedRowDialog.tsx
 msgid "More"
 msgstr "Más"
@@ -2893,6 +2905,7 @@ msgstr "Texto"
 msgid "Number"
 msgstr "Número"
 
+#: ../data-browser/src/chunks/FormBuilder/FormScheduleSection.tsx
 #: src/components/forms/InputDate.tsx
 msgid "Enter a valid date and time"
 msgstr "Introduce una fecha y una hora válidas"
@@ -3287,6 +3300,7 @@ msgstr "Configurando el calendario…"
 msgid "Subtract 15 minutes"
 msgstr "Restar 15 minutos"
 
+#: ../data-browser/src/chunks/FormBuilder/FormScheduleSection.tsx
 #: ../ui/src/components/forms/CalendarPanel.tsx
 #: ../ui/src/components/forms/CalendarPanel.tsx
 msgid "Time"
@@ -3304,6 +3318,8 @@ msgstr "Aplicar"
 msgid "Choose date and time"
 msgstr "Elegir fecha y hora"
 
+#: ../data-browser/src/components/MyTasks/QuickTask.tsx
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 #: ../ui/src/components/forms/DatePicker.tsx
 msgid "Choose date"
 msgstr "Elegir fecha"
@@ -3334,6 +3350,7 @@ msgid "Previous month"
 msgstr "Mes anterior"
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 #: ../table-page/src/TablePage/Calendar/CalendarView.tsx
 #: ../ui/src/components/forms/CalendarPanel.tsx
 msgid "Today"
@@ -3899,6 +3916,7 @@ msgstr "Vinculando dispositivo"
 
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 #: ../data-browser/src/chunks/PluginRuns/WorkspaceControls.tsx
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
 #: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/SyncProblemBanner.tsx
@@ -4024,6 +4042,7 @@ msgid "Ending meeting"
 msgstr "Finalizando reunión"
 
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/BasicInstanceHandlers.ts
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
 msgid "Meeting"
 msgstr "Reunión"
 
@@ -4116,7 +4135,6 @@ msgstr "Tus datos están en el dispositivo al que tienes conexión."
 #: ../data-browser/src/components/ConnectServerDialog.tsx
 #: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 #: ../data-browser/src/components/SyncProblemBanner.tsx
 msgid "Connect a device"
 msgstr "Conectar un dispositivo"
@@ -5073,6 +5091,7 @@ msgstr "Indica qué hace el botón"
 msgid "That table has no row class yet"
 msgstr "Esa tabla aún no tiene una clase de fila"
 
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
 #: ../table-page/src/TablePage/useTableView.ts
 msgid "Dashboard"
 msgstr "Panel"
@@ -5261,11 +5280,9 @@ msgstr "{0} recursos"
 
 #. 0: formatBytes(usedBytes); 1: formatBytes(quotaBytes)
 #. 0: progress.done; 1: progress.total
-#. 0: doneCount; 1: steps.length
 #. 0: formatBytes(usedBytes); 1: formatBytes(quotaBytes)
 #: ../data-browser/src/components/Cloud/UsageMeter.tsx
 #: ../data-browser/src/components/DatabaseUpgradeNotice.tsx
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "{0} of {1}"
 msgstr "{0} de {1}"
@@ -5434,6 +5451,7 @@ msgid "Could not update your list: no private drive is set up for this account y
 msgstr "No se ha podido actualizar tu lista: aún no hay ninguna unidad privada configurada para esta cuenta."
 
 #: ../data-browser/src/actions/appActions.ts
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 msgid "Drives"
@@ -6260,6 +6278,7 @@ msgstr "Tus tipos de recursos"
 msgid "Choose a class by URL"
 msgstr "Elegir una clase por URL"
 
+#: ../data-browser/src/routes/IntegrationStore.tsx
 #: ../data-browser/src/routes/NewResource/NewRoute.tsx
 msgid "Build with AI"
 msgstr "Crear con IA"
@@ -7585,10 +7604,6 @@ msgstr "Establecer enlace"
 msgid "Page edit"
 msgstr "Edición de página"
 
-#: ../data-browser/src/components/SideBar/SideBarPanel.tsx
-msgid "Drag to resize"
-msgstr "Arrastra para cambiar el tamaño"
-
 #: ../data-browser/src/chunks/Website/WebsitePage.tsx
 msgid "AI edit"
 msgstr "Edición con IA"
@@ -7682,6 +7697,7 @@ msgid "This is taking longer than it should. The person who invited you needs to
 msgstr "Esto está tardando más de lo debido. La persona que te ha invitado debe tener esta unidad abierta en su navegador. Vuelve a intentarlo o pídele una invitación nueva."
 
 #: ../data-browser/src/chunks/AI/AISidebar.tsx
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
 #: ../data-browser/src/routes/Search/ChatMatchRow.tsx
 msgid "AI chat"
 msgstr "Chat de IA"
@@ -7986,10 +8002,12 @@ msgid "<0/> Copy link"
 msgstr "<0/> Copiar enlace"
 
 #: ../data-browser/src/chunks/FormBuilder/ConditionsEditor.tsx
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/TaskBar.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 #: ../data-browser/src/views/ChatRoom/CommentTask.tsx
 #: ../data-browser/src/views/Installation/InstallationPage.tsx
+#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
+#: src/components/TaskStateIcon.tsx
 msgid "Done"
 msgstr "Hecho"
 
@@ -8004,10 +8022,6 @@ msgstr "Usuario"
 #: ../data-browser/src/helpers/syncPresentation.ts
 msgid "This workspace could not be read on this device. Try opening it again."
 msgstr "No se ha podido leer este espacio de trabajo en este dispositivo. Intenta abrirlo de nuevo."
-
-#: ../data-browser/src/routes/IntegrationStore.tsx
-msgid "No integrations match your search."
-msgstr "Ninguna integración coincide con tu búsqueda."
 
 #. 0: ' '
 #: ../data-browser/src/helpers/privateHomeNudge.tsx
@@ -8103,6 +8117,7 @@ msgid "Numbered list"
 msgstr "Lista numerada"
 
 #: ../data-browser/src/chunks/RTE/FormattingToolbar.tsx
+#: ../table-page/src/TablePage/tableViewKinds.ts
 msgid "Task list"
 msgstr "Lista de tareas"
 
@@ -8256,6 +8271,7 @@ msgid "Invite link copied"
 msgstr "Enlace de invitación copiado"
 
 #: ../data-browser/src/components/Share/copyInviteLink.ts
+#: ../data-browser/src/components/ShareLink.tsx
 msgid "Could not copy the link. Select it and copy it by hand."
 msgstr "No se ha podido copiar el enlace. Selecciónalo y cópialo manualmente."
 
@@ -8433,7 +8449,7 @@ msgstr ""
 ""
 
 #: ../data-browser/src/chunks/FormBuilder/PublishToggle.tsx
-#: ../table-page/src/TablePage/Issues/IssueRow.tsx
+#: src/components/TaskStateIcon.tsx
 msgid "Closed"
 msgstr "Cerrado"
 
@@ -8449,6 +8465,8 @@ msgid "Reopen"
 msgstr "Reabrir"
 
 #. 0: title
+#. 0: title
+#: ../table-page/src/TablePage/Issues/IssueRow.tsx
 #: ../table-page/src/TablePage/Issues/IssueRow.tsx
 msgid "Reopen {0}"
 msgstr "Reabrir {0}"
@@ -8619,10 +8637,7 @@ msgstr "Usar este secreto y cerrar sesión"
 
 #: ../data-browser/src/components/MetaSetter.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
-#: ../data-browser/src/components/Notifications/NotificationList.tsx
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+#: ../data-browser/src/components/SideBar/usePanelList.ts
 #: ../data-browser/src/routes/AppSettings.tsx
 msgid "Notifications"
 msgstr "Notificaciones"
@@ -8656,6 +8671,7 @@ msgstr "{0} en {1}"
 #: ../data-browser/src/components/Notifications/MessageNotifier.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
+#: ../table-page/src/TablePage/TaskAssignees.tsx
 msgid "Someone"
 msgstr "Alguien"
 
@@ -8668,13 +8684,11 @@ msgid "Mark all as read"
 msgstr "Marcar todo como leído"
 
 #. 0: unread
+#. 0: unread
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
+#: ../data-browser/src/components/SideBar/NotificationsPanel.tsx
 msgid "Notifications, {0} unread"
 msgstr "Notificaciones, {0} sin leer"
-
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
-msgid "Messages, comments and replies for you"
-msgstr "Mensajes, comentarios y respuestas para ti"
 
 #: ../data-browser/src/components/IdentityReconcileGate.tsx
 msgid "Bringing your workspace…"
@@ -8777,10 +8791,6 @@ msgstr "Abiertos recientemente"
 #: ../data-browser/src/routes/AppSettings.tsx
 msgid "Search settings"
 msgstr "Ajustes de búsqueda"
-
-#: ../data-browser/src/components/SideBar/SideBarPanel.tsx
-msgid "Click or drag to open"
-msgstr "Haz clic o arrastra para abrir"
 
 #: ../data-browser/src/actions/appMenuItems.tsx
 msgid "Open sync settings"
@@ -9172,23 +9182,12 @@ msgid "QR code for the form link"
 msgstr "Código QR del enlace del formulario"
 
 #: ../data-browser/src/chunks/FormBuilder/ShareLinkPanel.tsx
-msgid "Share form view"
-msgstr "Vista para compartir el formulario"
-
-#: ../data-browser/src/chunks/FormBuilder/ShareLinkPanel.tsx
-msgid "Link"
-msgstr "Enlace"
-
-#: ../data-browser/src/chunks/FormBuilder/ShareLinkPanel.tsx
-msgid "Embed"
-msgstr "Insertar"
-
-#: ../data-browser/src/chunks/FormBuilder/ShareLinkPanel.tsx
 msgid "This form is invite only — the plain link and embed won't open without a valid invite code. Create and copy invite links in Settings → Form access."
 msgstr "Este formulario es solo con invitación: el enlace simple y la versión insertada no se abrirán sin un código de invitación válido. Crea y copia enlaces de invitación en Ajustes → Acceso al formulario."
 
 #: ../data-browser/src/chunks/FormBuilder/ShareLinkPanel.tsx
-#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewFormDialog.tsx
+#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/createForm.ts
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
 msgid "Form"
 msgstr "Formulario"
 
@@ -9201,6 +9200,7 @@ msgid "Form access"
 msgstr "Acceso al formulario"
 
 #: ../data-browser/src/chunks/FormBuilder/SettingsTab.tsx
+#: ../data-browser/src/chunks/Templates/welcome.ts
 msgid "Schedule"
 msgstr "Programación"
 
@@ -9318,8 +9318,8 @@ msgstr "Eliminar tabla"
 msgid "New form"
 msgstr "Nuevo formulario"
 
+#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/createForm.ts
 #: ../table-page/src/TablePage/CreateTableFormDialog.tsx
-#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewFormDialog.tsx
 msgid "Page 1"
 msgstr "Página 1"
 
@@ -9600,24 +9600,9 @@ msgstr "Aún no hay respuestas numéricas"
 msgid "No answers yet"
 msgstr "Aún no hay respuestas"
 
-#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewFormDialog.tsx
-#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewFormDialog.tsx
-#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewFormDialog.tsx
+#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/createForm.ts
 msgid "Response"
 msgstr "Respuesta"
-
-#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewFormDialog.tsx
-#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewFormDialog.tsx
-msgid "New Form"
-msgstr "Nuevo formulario"
-
-#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewFormDialog.tsx
-msgid "Each response is a"
-msgstr "Cada respuesta es un elemento de tipo"
-
-#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewFormDialog.tsx
-msgid "Names the class of a single submission — e.g. every response of a Job Application form is an Application."
-msgstr "Indica la clase de un envío individual; por ejemplo, cada respuesta de un formulario de solicitud de empleo es una solicitud."
 
 #: ../data-browser/src/chunks/AI/AgentConfig.tsx
 msgid "New Agent"
@@ -9649,20 +9634,8 @@ msgid "Profile"
 msgstr "Perfil"
 
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
-msgid "See and edit the current Agent / User"
-msgstr "Ver y editar el agente o usuario actual"
-
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
-msgid "Sign in, or create a new Agent / User"
-msgstr "Iniciar sesión o crear un agente o usuario nuevo"
-
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
 msgid "Report a bug or suggest an improvement"
 msgstr "Informar de un error o sugerir una mejora"
-
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
-msgid "Account and app menu"
-msgstr "Menú de cuenta y aplicación"
 
 #: src/chunks/RTE/ImagePicker.tsx
 msgid "Choose an image"
@@ -10030,9 +10003,11 @@ msgid "The server isn't reachable."
 msgstr "No se puede acceder al servidor."
 
 #: ../data-browser/src/views/DriveUnavailable.tsx
+#: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "Retrying…"
 msgstr "Reintentando…"
 
+#: ../data-browser/src/views/DriveUnavailable.tsx
 #: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "Retry now"
 msgstr "Reintentar ahora"
@@ -10374,7 +10349,7 @@ msgstr "No se puede acceder a la IA incluida ahora mismo. Comprueba tu conexión
 msgid "Messages"
 msgstr "Mensajes"
 
-#: ../data-browser/src/components/SideBar/MessagesPanel.tsx
+#: ../data-browser/src/routes/PanelRoutes.tsx
 #: ../data-browser/src/views/Conversation/NewMessageDialog.tsx
 msgid "New message"
 msgstr "Nuevo mensaje"
@@ -10639,6 +10614,7 @@ msgid "Your plan"
 msgstr "Tu plan"
 
 #: ../data-browser/src/components/Cloud/ServiceRow.tsx
+#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
 msgid "Current"
 msgstr "Actual"
 
@@ -12216,16 +12192,15 @@ msgstr "Esta unidad no está en un servidor. Las personas a las que invites solo
 msgid "A Cloud Server keeps this drive online for everyone, so nobody has to keep a browser open."
 msgstr "Un servidor en la nube mantiene esta unidad en línea para todos, así que nadie tiene que mantener un navegador abierto."
 
-#: ../data-browser/src/components/SideBar/MessagesPanel.tsx
-#: ../data-browser/src/components/SideBar/MessagesPanel.tsx
+#: ../data-browser/src/components/PanelPage/PanelPage.tsx
 msgid "Search messages"
 msgstr "Buscar mensajes"
 
-#: ../data-browser/src/components/SideBar/MessagesPanel.tsx
+#: ../data-browser/src/routes/PanelRoutes.tsx
 msgid "Search by name"
 msgstr "Buscar por nombre"
 
-#: ../data-browser/src/components/SideBar/MessagesPanel.tsx
+#: ../data-browser/src/components/PanelPage/PanelPage.tsx
 msgid "No matches"
 msgstr "No hay coincidencias"
 
@@ -12286,6 +12261,7 @@ msgid "Chat with AI about this resource"
 msgstr "Chatear con la IA sobre este recurso"
 
 #: ../data-browser/src/actions/resourceActions.tsx
+#: ../data-browser/src/views/ChatRoom/ChatRoomView.tsx
 msgid "Add a comment"
 msgstr "Añadir un comentario"
 
@@ -12313,6 +12289,7 @@ msgstr "Tiempo entre"
 msgid "Days since"
 msgstr "Días desde"
 
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
 #: ../table-page/src/TablePage/DerivedColumnDialog.tsx
 msgid "Total"
 msgstr "Total"
@@ -12415,6 +12392,7 @@ msgid "<0/> Leave a redirect at the old location"
 msgstr "<0/> Dejar una redirección en la ubicación anterior"
 
 #: ../data-browser/src/components/ConnectDrivePicker.tsx
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 msgid "All drives"
 msgstr "Todas las unidades"
 
@@ -12423,21 +12401,13 @@ msgid "Talk to the AI"
 msgstr "Habla con la IA"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Ask it to find, write or organize things in your drive"
-msgstr "Pídele que busque, escriba u organice cosas en tu unidad"
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Invite someone"
 msgstr "Invitar a alguien"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-#: ../data-browser/src/components/SideBar/usePanelList.ts
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Getting started"
 msgstr "Primeros pasos"
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Needs an AI source: your own key or Ollama"
-msgstr "Necesita una fuente de IA: tu propia clave u Ollama"
 
 #: ../data-browser/src/views/getting-started/WorkspaceLoading.tsx
 msgid "Setting up your workspace on this device…"
@@ -12480,31 +12450,20 @@ msgid "Timed out fetching {0}"
 msgstr "Se ha agotado el tiempo de espera al obtener {0}"
 
 #: ../data-browser/src/components/MetaSetter.tsx
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SideBar/usePanelList.ts
-#: ../data-browser/src/routes/IntegrationStore.tsx
 #: ../data-browser/src/views/Drive/DriveSettingsDialog.tsx
 msgid "Apps"
 msgstr "Aplicaciones"
 
-#: ../data-browser/src/routes/IntegrationStore.tsx
-msgid "Install apps into your drive, connect integrations and keep your work in sync. Add automations when you need them."
-msgstr "Instala aplicaciones en tu unidad, conecta integraciones y mantén tu trabajo sincronizado. Añade automatizaciones cuando las necesites."
-
-#: ../data-browser/src/routes/IntegrationStore.tsx
+#: ../data-browser/src/components/PanelPage/PanelPage.tsx
 msgid "Search apps"
 msgstr "Buscar aplicaciones"
-
-#: ../data-browser/src/routes/IntegrationStore.tsx
-msgid "Search apps, integrations, domains or standards"
-msgstr "Buscar aplicaciones, integraciones, dominios o estándares"
 
 #: ../data-browser/src/routes/IntegrationStore.tsx
 msgid "Loading apps…"
 msgstr "Cargando aplicaciones…"
 
 #: ../data-browser/src/components/SideBar/AppsPanel.tsx
-#: ../data-browser/src/routes/IntegrationStore.tsx
 #: ../data-browser/src/routes/IntegrationStore.tsx
 msgid "Discover apps"
 msgstr "Descubrir aplicaciones"
@@ -12543,10 +12502,6 @@ msgstr "Tiendas"
 #: ../data-browser/src/components/Settings/IntegrationSettings.tsx
 msgid "Add marketplace URL"
 msgstr "Añadir URL de tienda"
-
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
-msgid "Discover apps and integrations"
-msgstr "Descubrir aplicaciones e integraciones"
 
 #: ../data-browser/src/embed/MeetingChatOverlay.tsx
 #: ../data-browser/src/embed/MeetingChatOverlay.tsx
@@ -12632,10 +12587,6 @@ msgstr "Añadir a mi cuenta"
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Don't add, keep it in this browser only"
 msgstr "No añadir, conservar solo en este navegador"
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Give your drive a name: a team, company, class or household"
-msgstr "Pon nombre a tu unidad: un equipo, una empresa, una clase o un hogar"
 
 #: ../data-browser/src/chunks/PluginRuns/PluginPage.tsx
 msgid "Scripts run on a server, and this device has none. Open this drive on a server to run it."
@@ -12784,11 +12735,11 @@ msgstr "Guardando tu trabajo en tu cuenta…"
 msgid "Switch back to your previous drive here"
 msgstr "Vuelve aquí a tu unidad anterior"
 
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
 msgid "Click to name your drive"
 msgstr "Haz clic aquí para ponerle nombre a tu unidad"
 
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
 msgid "Talk to the AI here"
 msgstr "Habla aquí con la IA"
 
@@ -12796,19 +12747,7 @@ msgstr "Habla aquí con la IA"
 msgid "Make something"
 msgstr "Crea algo"
 
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Add a document or table to this drive"
-msgstr "Añade un documento o una tabla a esta unidad"
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Make a document or table here"
-msgstr "Crea aquí un documento o una tabla"
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Share this drive with a teammate or a friend"
-msgstr "Comparte esta unidad con un compañero o un amigo"
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
 msgid "Share this drive here"
 msgstr "Comparte esta unidad aquí"
 
@@ -12820,10 +12759,6 @@ msgstr "Comparte esta unidad aquí"
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Your account"
 msgstr "Tu cuenta"
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Only saved on this device"
-msgstr "Solo guardado en este dispositivo"
 
 #: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 msgid "You are signed in, but saving your work to your account did not finish. Check your connection and try again."
@@ -13062,10 +12997,6 @@ msgstr "Para más personas, usa un Cloud Server"
 msgid "Only this browser can open your work. Sign in or register with your email, or connect another device, so you can open it elsewhere and don't lose access."
 msgstr "Solo este navegador puede abrir tu trabajo. Inicia sesión o regístrate con tu correo, o conecta otro dispositivo, para poder abrirlo en otro lugar y no perder el acceso."
 
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Register your email or connect a device to open it elsewhere"
-msgstr "Registra tu correo o conecta un dispositivo para abrirlo en otro lugar"
-
 #. 0: host
 #: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 msgid "Your email and an encrypted backup of your identity go to {0}."
@@ -13089,17 +13020,12 @@ msgid "Show Apps panel"
 msgstr "Mostrar panel «Aplicaciones»"
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-#: ../data-browser/src/routes/IntegrationStore.tsx
 msgid "Build an app with AI"
 msgstr "Crea una app con IA"
 
 #: ../data-browser/src/routes/IntegrationStore.tsx
 msgid "Guide: publishing an app"
 msgstr "Guía: publicar una app"
-
-#: ../data-browser/src/routes/IntegrationStore.tsx
-msgid "Missing an app? Build it yourself with AI"
-msgstr "¿Te falta una app? Créala tú mismo con IA"
 
 #: ../data-browser/src/routes/IntegrationStore.tsx
 msgid "<0/> Show experimental apps"
@@ -13297,10 +13223,6 @@ msgid "Everything is stored on this device and only you can read it. You can edi
 msgstr "Todo se guarda en este dispositivo y solo tú puedes leerlo. Puedes editar o eliminar cualquier cosa aquí, también este documento."
 
 #: ../data-browser/src/chunks/Templates/welcome.ts
-msgid "The **Getting started** panel in the sidebar shows the next steps."
-msgstr "El panel **Primeros pasos** de la barra lateral muestra los siguientes pasos."
-
-#: ../data-browser/src/chunks/Templates/welcome.ts
 msgid "Tasks"
 msgstr "Tareas"
 
@@ -13340,11 +13262,7 @@ msgstr "Flecha: arrastra de un bloque a otro y los sigue cuando se mueven; selec
 msgid "Make a table"
 msgstr "Crea una tabla"
 
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Tables with your own columns, like a small database"
-msgstr "Tablas con tus propias columnas, como una pequeña base de datos"
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
 msgid "Make a table here"
 msgstr "Crea una tabla aquí"
 
@@ -13352,35 +13270,15 @@ msgstr "Crea una tabla aquí"
 msgid "Make a form"
 msgstr "Crea un formulario"
 
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Collect answers from anyone with a link"
-msgstr "Recoge respuestas de cualquiera con un enlace"
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
 msgid "Click New, then choose Form"
 msgstr "Haz clic en Nuevo y elige Formulario"
 
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Next steps"
-msgstr "Siguientes pasos"
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Describe what you need and the AI builds it in your drive"
-msgstr "Describe lo que necesitas y la IA lo construye en tu drive"
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
 msgid "Build an app with AI here"
 msgstr "Crea aquí una app con IA"
 
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Send someone a message"
-msgstr "Envía un mensaje a alguien"
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Write to someone you invited, like a colleague or friend"
-msgstr "Escribe a alguien a quien hayas invitado, como un colega o un amigo"
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
 msgid "Send a message here"
 msgstr "Envía un mensaje aquí"
 
@@ -13541,19 +13439,10 @@ msgstr "Passkey, código de recuperación o secreto"
 msgid "Your secret"
 msgstr "Tu secreto"
 
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Register here"
-msgstr "Regístrate aquí"
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+#: ../data-browser/src/components/MyTasks/TaskBar.tsx
 #: ../data-browser/src/views/getting-started/chrome.tsx
 msgid "Get the desktop app"
 msgstr "Descarga la aplicación de escritorio"
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Open your drives from the Dock or taskbar, also offline"
-msgstr "Abre tus unidades desde el Dock o la barra de tareas, también sin conexión"
 
 #: ../data-browser/src/components/Notifications/DesktopUpdateNotice.tsx
 msgid "Installing the update…"
@@ -13642,10 +13531,6 @@ msgstr "Ajustes de apps"
 #: ../data-browser/src/routes/IntegrationStore.tsx
 msgid "<0/> App settings"
 msgstr "<0/> Ajustes de apps"
-
-#: ../data-browser/src/routes/IntegrationStore.tsx
-msgid "Describe what you want and the assistant builds it in your drive. Share it, host your own marketplace, or submit it to the community marketplace."
-msgstr "Describe lo que quieres y el asistente lo crea en tu drive. Compártelo, aloja tu propio mercado o envíalo al mercado de la comunidad."
 
 #: ../data-browser/src/views/Importer/WebImport.tsx
 msgid "Back to the plain link"
@@ -13752,10 +13637,6 @@ msgstr "Imprimir este documento en un archivo PDF"
 #: ../data-browser/src/components/AI/AISettings.tsx
 msgid "Sign in to use Included AI, or add your own OpenRouter key or Ollama server below."
 msgstr "Inicia sesión para usar la IA incluida, o añade abajo tu propia clave de OpenRouter o servidor Ollama."
-
-#: ../data-browser/src/routes/AppSettings.tsx
-msgid "Show Getting started panel"
-msgstr "Mostrar panel «Primeros pasos»"
 
 #: ../data-browser/src/routes/AppSettings.tsx
 msgid "Show Ontologies panel"
@@ -13938,10 +13819,6 @@ msgstr "Tengo mi secreto"
 #: ../data-browser/src/components/EncryptionKeyPublisher.tsx
 msgid "Encryption key publication is blocked."
 msgstr "La publicación de la clave de cifrado está bloqueada."
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Back up this drive"
-msgstr "Hacer una copia de seguridad de esta unidad"
 
 #: ../data-browser/src/components/HostingHint.tsx
 msgid "A Cloud Server keeps your drives online, so any browser can open them."
@@ -14186,11 +14063,19 @@ msgid "Cloud Vault did not answer in time."
 msgstr "La Bóveda en la nube no respondió a tiempo."
 
 #: ../data-browser/src/actions/appMenuItems.tsx
-#: ../data-browser/src/actions/appMenuItems.tsx
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/QuickTask.tsx
+#: ../data-browser/src/components/MyTasks/TableTaskList.tsx
+#: ../data-browser/src/components/MyTasks/TableTaskList.tsx
+#: ../data-browser/src/components/MyTasks/TaskGroupCreate.tsx
+#: ../data-browser/src/components/MyTasks/TaskGroupCreate.tsx
+#: ../data-browser/src/hooks/useNewTask.ts
 msgid "New task"
 msgstr "Nueva tarea"
 
-#: ../data-browser/src/actions/appMenuItems.tsx
+#: ../data-browser/src/components/MyTasks/TaskGroupCreate.tsx
+#: ../data-browser/src/hooks/useNewTask.ts
 msgid "Could not add the task"
 msgstr "No se pudo añadir la tarea"
 
@@ -14199,9 +14084,7 @@ msgid "Add a task assigned to you in this drive."
 msgstr "Añade una tarea asignada a ti en esta unidad."
 
 #: ../data-browser/src/actions/appMenuItems.tsx
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+#: ../data-browser/src/components/SideBar/usePanelList.ts
 msgid "My tasks"
 msgstr "Mis tareas"
 
@@ -14222,15 +14105,11 @@ msgid "Later"
 msgstr "Más adelante"
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/QuickTask.tsx
 msgid "No date"
 msgstr "Sin fecha"
 
-#. 0: formatDueDate(due)
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "Due {0}"
-msgstr "Vence {0}"
-
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/SideBar/TasksPanel.tsx
 msgid "Loading tasks"
 msgstr "Cargando tareas"
 
@@ -14357,6 +14236,8 @@ msgid "Checking atomic.place for a cloud server or backup."
 msgstr "Comprobando en atomic.place si hay un servidor en la nube o una copia de seguridad."
 
 #: ../data-browser/src/components/Drives/DriveRow.tsx
+#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
+#: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "This drive could not be loaded."
 msgstr "No se pudo cargar esta unidad."
 
@@ -14466,6 +14347,8 @@ msgid "Something here lives on a server on your own computer or home network. To
 msgstr "Algo de aquí está en un servidor de tu propio ordenador o de tu red doméstica. Para mostrarlo, tu navegador preguntará si este sitio puede acceder a otras aplicaciones y servicios de este dispositivo. Solo se contactará con {0}; no se explora nada más de tu red."
 
 #: ../data-browser/src/actions/resourceActions.tsx
+#: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
+#: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
 #: ../data-browser/src/views/ChatRoom/CommentTask.tsx
 msgid "Assign…"
 msgstr "Asignar…"
@@ -14491,10 +14374,6 @@ msgstr "Marcar como hecho"
 #: ../data-browser/src/actions/resourceActions.tsx
 msgid "Mark this as not done, so it is open again in My tasks."
 msgstr "Marcar como no hecho, para que vuelva a estar abierto en Mis tareas."
-
-#: ../data-browser/src/actions/resourceActions.tsx
-msgid "Mark this as done. It leaves My tasks."
-msgstr "Marcar como hecho. Sale de Mis tareas."
 
 #: ../table-page/src/TablePage/ExpandedRowDialog.tsx
 msgid "Open as page"
@@ -14523,18 +14402,6 @@ msgstr "Asignado"
 #: ../data-browser/src/components/Assign/AssignDialogHost.tsx
 msgid "Search people"
 msgstr "Buscar personas"
-
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "Everything assigned to you in the drives stored on this device."
-msgstr "Todo lo que tienes asignado en las unidades guardadas en este dispositivo."
-
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "Everything assigned to you in this drive."
-msgstr "Todo lo que tienes asignado en esta unidad."
-
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "Nothing assigned to you. Assign yourself to a row, a document or a message (Assign in its menu), and it shows up here."
-msgstr "No tienes nada asignado. Asígnate una fila, un documento o un mensaje (Asignar en su menú) y aparecerá aquí."
 
 #: src/components/forms/ValueForm/AssignMeButton.tsx
 msgid "<0/> Assign me"
@@ -14585,7 +14452,8 @@ msgid "{0} assigned you a comment on {1}"
 msgstr "{0} te asignó un comentario en {1}"
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/TaskBar.tsx
+#: ../data-browser/src/components/MyTasks/useTaskLink.ts
 msgid "Comment"
 msgstr "Comentario"
 
@@ -14594,17 +14462,21 @@ msgid "Done. Press to reopen."
 msgstr "Hecho. Pulsa para reabrir."
 
 #: ../data-browser/src/views/ChatRoom/CommentTask.tsx
+#: ../table-page/src/TablePage/RowCommentButton.tsx
 msgid "Assigned to"
 msgstr "Asignado a"
 
 #. 0: formatDueDate(value)
 #. 0: formatDueDate(value)
+#. 0: formatDueDate(value)
 #: ../data-browser/src/components/DueDateChip.tsx
 #: ../data-browser/src/components/DueDateChip.tsx
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "<0/> Due {0}"
 msgstr "<0/> Vence {0}"
 
 #: ../data-browser/src/components/DueDateChip.tsx
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "Due date"
 msgstr "Fecha de vencimiento"
 
@@ -14618,6 +14490,7 @@ msgstr "Cambiar la fecha de vencimiento"
 
 #: ../data-browser/src/components/DueDateChip.tsx
 #: ../data-browser/src/components/DueDateChip.tsx
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "Remove due date"
 msgstr "Quitar la fecha de vencimiento"
 
@@ -14815,6 +14688,7 @@ msgid "No notifications yet. Messages, comments, replies and assignments will ap
 msgstr "Aún no hay notificaciones. Aquí aparecerán los mensajes, comentarios, respuestas y tareas asignadas."
 
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
+#: ../data-browser/src/components/SideBar/NotificationsPanel.tsx
 msgid "Notifications need a private drive."
 msgstr "Necesitas una unidad privada para recibir notificaciones."
 
@@ -14827,7 +14701,8 @@ msgstr "{0}: {1} mensajes en {2}"
 msgid "<0/> All notifications"
 msgstr "<0/> Todas las notificaciones"
 
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/TaskBar.tsx
+#: ../data-browser/src/components/MyTasks/useTaskLink.ts
 msgid "Checklist item"
 msgstr "Elemento de la lista"
 
@@ -15056,3 +14931,564 @@ msgstr "Catálogo"
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
 msgid "Every app here is a published version, and installing checks its code against the catalog before anything is saved. Some apps run in their own frame and keep their rows in a table of their own. Others are shared plugins that show you what they ask for before you install them."
 msgstr "Cada app aquí es una versión publicada, y al instalarla se comprueba su código con el catálogo antes de guardar nada. Algunas apps se ejecutan en su propio marco y guardan sus filas en una tabla propia. Otras son plugins compartidos que te muestran lo que piden antes de que los instales."
+#: ../data-browser/src/actions/resourceActions.tsx
+msgid "Move this task to Done in My tasks."
+msgstr "Mover esta tarea a Hechas en Mis tareas."
+
+#: ../data-browser/src/routes/AppSettings.tsx
+msgid "Show My tasks panel"
+msgstr "Mostrar el panel Mis tareas"
+
+#: ../data-browser/src/components/SideBar/SideBarHomePanels.tsx
+#: ../data-browser/src/routes/PanelRoutes.tsx
+msgid "No favorites yet."
+msgstr "Todavía no hay favoritos."
+
+#: ../data-browser/src/components/SideBar/SideBarHomePanels.tsx
+#: ../data-browser/src/routes/PanelRoutes.tsx
+msgid "Nothing has been shared with you yet."
+msgstr "Todavía no se ha compartido nada contigo."
+
+#: ../data-browser/src/components/SideBar/AIPanel.tsx
+#: ../data-browser/src/routes/PanelRoutes.tsx
+msgid "No AI chats yet."
+msgstr "Todavía no hay chats con IA."
+
+#: ../data-browser/src/components/SideBar/MessagesPanel.tsx
+#: ../data-browser/src/routes/PanelRoutes.tsx
+msgid "No messages yet."
+msgstr "Todavía no hay mensajes."
+
+#: ../data-browser/src/routes/PanelRoutes.tsx
+msgid "No ontologies in this drive."
+msgstr "No hay ontologías en esta unidad."
+
+#: ../data-browser/src/chunks/Templates/welcome.ts
+#: ../data-browser/src/components/MyTasks/TaskBar.tsx
+#: ../data-browser/src/helpers/tasks/taskTimer.ts
+msgid "Task"
+msgstr "Tarea"
+
+#: ../data-browser/src/chunks/Templates/welcome.ts
+msgid "Board"
+msgstr "Tablero"
+
+#: ../data-browser/src/chunks/Templates/welcome.ts
+msgid "Assigned to me"
+msgstr "Asignadas a mí"
+
+#: ../data-browser/src/chunks/Templates/welcome.ts
+msgid "All tasks"
+msgstr "Todas las tareas"
+
+#: ../data-browser/src/chunks/Templates/welcome.ts
+msgid "Open **My tasks** in the sidebar for a few things to try. Check off a task when you finish it."
+msgstr "Abre **Mis tareas** en la barra lateral para probar algunas funciones. Marca cada tarea cuando la termines."
+
+#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
+msgid "This task is no longer assigned to you."
+msgstr "Esta tarea ya no está asignada a ti."
+
+#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
+msgid "Reassigned"
+msgstr "Reasignada"
+
+#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
+#: ../data-browser/src/components/MyTasks/TaskActions.tsx
+msgid "Reassign"
+msgstr "Reasignar"
+
+#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
+msgid "Choose someone to replace you. Other assignees stay assigned."
+msgstr "Elige quién se encargará de la tarea en tu lugar. Las demás asignaciones se mantienen."
+
+#: ../data-browser/src/components/Assign/ReassignPeople.tsx
+msgid "Recent people"
+msgstr "Contactos recientes"
+
+#: ../data-browser/src/components/Assign/ReassignPeople.tsx
+msgid "In this drive"
+msgstr "En esta unidad"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Completed tasks"
+msgstr "Tareas completadas"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "This drive"
+msgstr "Esta unidad"
+
+#. 0: ' '
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "<0/> Open{0} <1/>"
+msgstr "<0/> Abiertas{0} <1/>"
+
+#. 0: ' '
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "<0/> Done{0} <1/>"
+msgstr "<0/> Hechas{0} <1/>"
+
+#. 0: ' '
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "<0/> All{0} <1/>"
+msgstr "<0/> Todas{0} <1/>"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "<0/> This week"
+msgstr "<0/> Esta semana"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Task status"
+msgstr "Estado de la tarea"
+
+#: ../data-browser/src/components/PanelPage/PanelPage.tsx
+msgid "Search tasks"
+msgstr "Buscar tareas"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Current task"
+msgstr "Tarea actual"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Some drives couldn’t be loaded."
+msgstr "No se pudieron cargar algunas unidades."
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Couldn’t load tasks for this drive."
+msgstr "No se pudieron cargar las tareas de esta unidad."
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "No matching tasks"
+msgstr "No hay tareas coincidentes"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "No completed tasks"
+msgstr "No hay tareas completadas"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "No tasks assigned to you"
+msgstr "No tienes tareas asignadas"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/SideBar/TasksPanel.tsx
+msgid "No open tasks assigned to you"
+msgstr "No tienes tareas pendientes asignadas"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Tasks appear here when you mark them done."
+msgstr "Las tareas aparecen aquí cuando las marcas como hechas."
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "View completed tasks"
+msgstr "Ver tareas completadas"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Tasks assigned to you on documents, messages and table rows appear here."
+msgstr "Aquí aparecen las tareas que se te asignan en documentos, mensajes y filas de tablas."
+
+#. 0: driveDisplayName(driveTitle, drive)
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "New task in {0}"
+msgstr "Nueva tarea en {0}"
+
+#. 0: title
+#: ../data-browser/src/components/MyTasks/TaskActions.tsx
+msgid "Reassign {0}"
+msgstr "Reasignar {0}"
+
+#: ../data-browser/src/components/MyTasks/TaskBar.tsx
+msgid "<0/> My tasks"
+msgstr "<0/> Mis tareas"
+
+#: ../data-browser/src/components/MyTasks/TaskBar.tsx
+#: ../data-browser/src/components/MyTasks/TaskBar.tsx
+msgid "Close task bar"
+msgstr "Cerrar la barra de tareas"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Snooze 1 day"
+msgstr "Posponer 1 día"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Snooze 1 week"
+msgstr "Posponer 1 semana"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Tomorrow"
+msgstr "Mañana"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Next week"
+msgstr "Próxima semana"
+
+#. 0: title
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Set due date for {0}"
+msgstr "Establecer fecha de vencimiento para {0}"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Shared due date"
+msgstr "Fecha de vencimiento compartida"
+
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "Pause task timer"
+msgstr "Pausar el temporizador de la tarea"
+
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "Resume task timer"
+msgstr "Reanudar el temporizador de la tarea"
+
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "Start task timer"
+msgstr "Iniciar el temporizador de la tarea"
+
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "Elapsed task time"
+msgstr "Tiempo transcurrido en la tarea"
+
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+msgid "Open time log <0/>"
+msgstr "Abrir registro de tiempo <0/>"
+
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+msgid "<0/> Private time log"
+msgstr "<0/> Registro de tiempo privado"
+
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+msgid "Couldn’t load your time log."
+msgstr "No se pudo cargar tu registro de tiempo."
+
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+msgid "Loading time log"
+msgstr "Cargando el registro de tiempo"
+
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+msgid "By project"
+msgstr "Por proyecto"
+
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+msgid "By task"
+msgstr "Por tarea"
+
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+msgid "Group by"
+msgstr "Agrupar por"
+
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+msgid "Refresh week"
+msgstr "Actualizar semana"
+
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+msgid "Start a task timer and pause it to see your time here."
+msgstr "Inicia el temporizador de una tarea y páusalo para ver tu tiempo aquí."
+
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+msgid "My completed intervals this week"
+msgstr "Mis intervalos completados esta semana"
+
+#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+msgid "Unassigned"
+msgstr "Sin asignar"
+
+#. 0: title
+#: ../data-browser/src/components/MyTasks/TaskWork.tsx
+msgid "Task activity for {0}"
+msgstr "Actividad de la tarea {0}"
+
+#: ../data-browser/src/components/MyTasks/TaskWork.tsx
+msgid "Could not read task activity."
+msgstr "No se pudo leer la actividad de la tarea."
+
+#: ../data-browser/src/components/MyTasks/TaskWork.tsx
+msgid "No linked edits yet."
+msgstr "Todavía no hay cambios vinculados."
+
+#: ../data-browser/src/components/MyTasks/TaskWork.tsx
+#: ../data-browser/src/components/MyTasks/TaskWork.tsx
+msgid "Task activity"
+msgstr "Actividad de la tarea"
+
+#: ../data-browser/src/components/Notifications/NotificationList.tsx
+msgid "Recent notifications"
+msgstr "Notificaciones recientes"
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Track time on this task"
+msgstr "Registrar el tiempo de esta tarea"
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Open My tasks and press Play beside this task. Pause the timer to finish the task. You can review your private time log in My tasks."
+msgstr "Abre «Mis tareas» y pulsa el botón de inicio junto a esta tarea. Pausa el temporizador para completarla. Puedes consultar tu registro de tiempo privado en «Mis tareas»."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Check off this task"
+msgstr "Marcar esta tarea como hecha"
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Click the circle to the left of the title in My tasks. Find the task again under Done to reopen it."
+msgstr "En «Mis tareas», haz clic en el círculo a la izquierda del título. Para reabrir la tarea, búscala en «Hecho»."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Open your welcome drive from the top of the sidebar. Click the title, type a new name and press Enter."
+msgstr "Abre tu unidad de bienvenida en la parte superior de la barra lateral. Haz clic en el título, escribe un nombre nuevo y pulsa Intro."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "If you want to collaborate, open your welcome drive and choose Share. Check who can read the drive before sending an invitation. You can also check off this task to skip it."
+msgstr "Si quieres colaborar, abre tu unidad de bienvenida y elige «Compartir». Comprueba quién puede leer la unidad antes de enviar una invitación. También puedes marcar esta tarea como hecha para omitirla."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Choose New, then Table. Try a template or add your own columns. Switch to a board view to arrange rows by status."
+msgstr "Elige «Nuevo» y luego «Tabla». Prueba una plantilla o añade tus propias columnas. Cambia a la vista de tablero para organizar las filas por estado."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Choose New, then Form. Add a question and preview the form before you share it."
+msgstr "Elige «Nuevo» y luego «Formulario». Añade una pregunta y revisa la vista previa antes de compartir el formulario."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Send a message"
+msgstr "Enviar un mensaje"
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Open Messages in the sidebar. Choose the plus button, pick a person and send a message."
+msgstr "Abre «Mensajes» en la barra lateral. Pulsa el botón más, elige a una persona y envíale un mensaje."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Open AI and ask it to suggest a checklist for your next project."
+msgstr "Abre la IA y pídele que te proponga una lista de verificación para tu próximo proyecto."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Start a new AI chat and describe the app you want. Try asking for a dashboard for one of your tables."
+msgstr "Inicia un nuevo chat con IA y describe la aplicación que quieres. Prueba a pedirle un panel para una de tus tablas."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "<0/> Add practice tasks"
+msgstr "<0/> Añadir tareas de práctica"
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Adding tasks…"
+msgstr "Añadiendo tareas…"
+
+#: ../data-browser/src/components/SideBar/NotificationsPanel.tsx
+msgid "No notifications yet."
+msgstr "Todavía no hay notificaciones."
+
+#: ../data-browser/src/components/SideBar/TasksPanel.tsx
+msgid "Some tasks couldn’t be loaded."
+msgstr "No se pudieron cargar algunas tareas."
+
+#. 0: title
+#. 0: title
+#: ../data-browser/src/components/SideBar/TasksPanel.tsx
+#: ../table-page/src/TablePage/Issues/IssueRow.tsx
+msgid "Done {0}"
+msgstr "Completar {0}"
+
+#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
+msgid "Open Sync & devices here"
+msgstr "Abre aquí Sincronización y dispositivos"
+
+#: ../data-browser/src/helpers/tasks/taskTimer.ts
+msgid "Task time"
+msgstr "Tiempo de tareas"
+
+#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
+msgid "Todo"
+msgstr "Por hacer"
+
+#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
+msgid "Doing"
+msgstr "En curso"
+
+#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
+msgid "Blocked"
+msgstr "Bloqueada"
+
+#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
+msgid "When reopened"
+msgstr "Al reabrir"
+
+#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
+msgid "When the timer starts"
+msgstr "Al iniciar el temporizador"
+
+#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
+msgid "When completed"
+msgstr "Al completar"
+
+#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
+msgid "Move tasks here"
+msgstr "Mover tareas aquí"
+
+#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
+msgid "Choose New to see what you can make"
+msgstr "Elige «Nuevo» para ver qué puedes crear"
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Choose New in the sidebar and add something of your choice to your welcome drive."
+msgstr "Elige «Nuevo» en la barra lateral y añade lo que quieras a tu unidad de bienvenida."
+
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
+msgid "Chat room"
+msgstr "Sala de chat"
+
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
+msgid "Ontology"
+msgstr "Ontología"
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Open Sync & devices in Settings to link your email address."
+msgstr "Abre «Sincronización y dispositivos» en Configuración para vincular tu dirección de correo electrónico."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Add Atomic to your home screen"
+msgstr "Añadir Atomic a la pantalla de inicio"
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Open Atomic in your mobile browser. Choose Add to Home Screen from the Share menu or Install app from the browser menu. Open Atomic from the new icon."
+msgstr "Abre Atomic en el navegador de tu móvil. Elige «Añadir a pantalla de inicio» en el menú Compartir o «Instalar aplicación» en el menú del navegador. Abre Atomic con el nuevo icono."
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Install the desktop app"
+msgstr "Instalar la aplicación de escritorio"
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Download Atomic on your computer, open the app and sign in with the same account."
+msgstr "Descarga Atomic en tu ordenador, abre la aplicación e inicia sesión con la misma cuenta."
+
+#: ../data-browser/src/components/ShareLink.tsx
+msgid "<0/> QR code"
+msgstr "<0/> Código QR"
+
+#: ../data-browser/src/components/ShareLink.tsx
+msgid "<0/> Embed"
+msgstr "<0/> Insertar"
+
+#: ../data-browser/src/components/PanelPage/PanelPage.tsx
+msgid "Search notifications"
+msgstr "Buscar notificaciones"
+
+#: ../data-browser/src/components/PanelPage/PanelPage.tsx
+msgid "Search AI chats"
+msgstr "Buscar chats de IA"
+
+#: ../data-browser/src/components/PanelPage/PanelPage.tsx
+msgid "Search favorites"
+msgstr "Buscar favoritos"
+
+#: ../data-browser/src/components/PanelPage/PanelPage.tsx
+msgid "Search shared items"
+msgstr "Buscar elementos compartidos"
+
+#: ../data-browser/src/components/PanelPage/PanelPage.tsx
+msgid "Search ontologies"
+msgstr "Buscar ontologías"
+
+#: ../data-browser/src/components/PanelPage/PanelPage.tsx
+msgid "Reset search"
+msgstr "Restablecer búsqueda"
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Set your name"
+msgstr "Elige tu nombre"
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Open your profile, enter the name others will see and press Enter."
+msgstr "Abre tu perfil, escribe el nombre que verán los demás y pulsa Intro."
+
+#: ../data-browser/src/helpers/tasks/onboardingGuide.ts
+msgid "Enter your name here"
+msgstr "Escribe aquí tu nombre"
+
+#: ../data-browser/src/routes/AppSettings.tsx
+msgid "Show Notifications panel"
+msgstr "Mostrar el panel de notificaciones"
+
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+msgid "More sidebar items"
+msgstr "Más elementos de la barra lateral"
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Edit the document"
+msgstr "Edita el documento"
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Type a sentence or select some text and make it bold."
+msgstr "Escribe una frase o selecciona un texto y ponlo en negrita."
+
+#: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
+msgid "<0/> Comments"
+msgstr "<0/> Comentarios"
+
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "Pause timer and stop linking edits in this drive"
+msgstr "Pausar el temporizador y dejar de vincular los cambios de esta unidad"
+
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "Pause timer · Time only"
+msgstr "Pausar temporizador · Solo tiempo"
+
+#: ../data-browser/src/components/MyTasks/TaskTimerControl.tsx
+msgid "Track time and link edits in this drive to this task"
+msgstr "Registrar el tiempo y vincular los cambios de esta unidad a esta tarea"
+
+#: ../data-browser/src/components/MyTasks/TaskWork.tsx
+msgid "View linked edits"
+msgstr "Ver los cambios vinculados"
+
+#: ../data-browser/src/components/MyTasks/TaskWork.tsx
+msgid "Only people with access to both items can see the link."
+msgstr "Solo las personas con acceso a ambos elementos pueden ver el vínculo."
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Couldn’t load some rows."
+msgstr "No se pudieron cargar algunas filas."
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "No tasks"
+msgstr "No hay tareas"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "No open tasks"
+msgstr "No hay tareas pendientes"
+
+#: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
+#: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Assignees"
+msgstr "Personas asignadas"
+
+#. 0: formatDueDate(preset)
+#: ../data-browser/src/components/MyTasks/TaskGroupCreate.tsx
+msgid "Add task due {0}"
+msgstr "Añadir tarea con fecha límite el {0}"
+
+#: ../data-browser/src/components/MyTasks/TaskGroupCreate.tsx
+msgid "Add task without a due date"
+msgstr "Añadir tarea sin fecha límite"
+
+#: ../data-browser/src/components/MyTasks/QuickTask.tsx
+msgid "Table default"
+msgstr "De la tabla"
+
+#: ../data-browser/src/components/MyTasks/QuickTask.tsx
+#: ../data-browser/src/components/MyTasks/QuickTask.tsx
+msgid "Default due date"
+msgstr "Fecha límite por defecto"
+
+#. 0: input.desktopVaultHost
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "Cloud Vault is enabled at {0}. This device uses a local copy of the drive."
+msgstr "Cloud Vault está activado en {0}. Este dispositivo usa una copia local de la unidad."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Merge latest backup"
+msgstr "Combinar la última copia de seguridad"
+
+#: ../data-browser/src/views/DriveUnavailable.tsx
+msgid "Retrying automatically every 10 seconds."
+msgstr "Se reintenta automáticamente cada 10 segundos."
+
+#: ../data-browser/src/components/Notifications/useOpenNotification.ts
+msgid "This item was not found in the current drive. Open its drive and try again."
+msgstr "No se encontró este elemento en la unidad actual. Abre la unidad que lo contiene e inténtalo de nuevo."

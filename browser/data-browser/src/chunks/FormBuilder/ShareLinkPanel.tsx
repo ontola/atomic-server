@@ -1,7 +1,7 @@
 import { core, forms, Resource, useNumber, useString } from '@tomic/react';
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { styled } from 'styled-components';
-import { FaCode, FaLink, FaShareNodes } from 'react-icons/fa6';
+import { FaShareNodes } from 'react-icons/fa6';
 import {
   Dialog,
   DialogContent,
@@ -11,7 +11,6 @@ import {
 import { Column, Row } from '@tomic/ui/components/Row';
 import { ShareLink } from '@components/ShareLink';
 import { CodeBlock } from '@tomic/resource-ui/components/CodeBlock';
-import { Tabs } from '@components/Tabs';
 import { Button } from '@tomic/ui/components/Button';
 import { useNavigateWithTransition } from '../../hooks/useNavigateWithTransition';
 import { getAccountServiceUrl } from '@helpers/managed/cloudSync';
@@ -114,7 +113,7 @@ export function ShareLinkPanel({
         <FaShareNodes />
         Share
       </Button>
-      <Dialog {...dialogProps} width='44rem'>
+      <Dialog {...dialogProps} width='30rem'>
         {isOpen && (
           <>
             <DialogTitle>
@@ -142,7 +141,7 @@ function PanelContent({
   const inviteOnly = access === 'invite-only';
 
   return (
-    <Inner gap='0.75rem'>
+    <Column gap='0.875rem'>
       {inviteOnly && (
         <InviteOnlyNote>
           This form is invite only — the plain link and embed won&apos;t open
@@ -150,21 +149,12 @@ function PanelContent({
           → Form access.
         </InviteOnlyNote>
       )}
-      <StyledTabs
-        label='Share form view'
-        tabs={[
-          { label: 'Link', value: 'link', icon: <FaLink /> },
-          { label: 'Embed', value: 'embed', icon: <FaCode /> },
-        ]}
-      >
-        <Tabs.Panel value='link'>
-          <ShareLink url={shareUrl} qrAlt='QR code for the form link' />
-        </Tabs.Panel>
-        <Tabs.Panel value='embed'>
-          <EmbedView shareUrl={shareUrl} formName={formName} />
-        </Tabs.Panel>
-      </StyledTabs>
-    </Inner>
+      <ShareLink
+        url={shareUrl}
+        qrAlt='QR code for the form link'
+        embed={<EmbedView shareUrl={shareUrl} formName={formName} />}
+      />
+    </Column>
   );
 }
 
@@ -211,17 +201,8 @@ function buildEmbedSnippet(shareUrl: string, formName: string): string {
 </script>`;
 }
 
-const Inner = styled(Column)`
-  padding: ${p => p.theme.size()};
-  align-items: center;
-  min-width: 14rem;
-`;
-
-const StyledTabs = styled(Tabs)`
-  width: 100%;
-`;
-
 const EmbedHint = styled.p`
+  margin: 0;
   font-size: 0.8rem;
   color: ${p => p.theme.colors.textLight};
 `;

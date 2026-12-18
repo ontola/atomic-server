@@ -142,6 +142,56 @@ describe('shouldAutoEnroll', () => {
     expect(shouldAutoEnroll(base)).toBe(true);
   });
 
+  it('leaves hosted drives to desktop routing even if the embedded node has a copy', () => {
+    const desktop = {
+      route: 'default',
+      embedded: true,
+      hasDriveRoot: true,
+      resourceCount: 2,
+    } as const;
+    expect(shouldAutoEnroll({ ...base, desktop })).toBe(false);
+    expect(
+      shouldAutoEnroll({
+        ...base,
+        desktop: { ...desktop, route: 'checking' },
+      }),
+    ).toBe(false);
+    expect(
+      shouldAutoEnroll({
+        ...base,
+        desktop: { ...desktop, route: 'remote', embedded: false },
+      }),
+    ).toBe(false);
+  });
+
+  it('waits for a populated embedded source before uploading a newly paid drive', () => {
+    const paid = { ...base, accountEnrolled: false, paidPlanActive: true };
+    const desktop = {
+      route: 'default',
+      embedded: true,
+      hasDriveRoot: true,
+    } as const;
+    expect(shouldAutoEnroll({ ...paid, desktop })).toBe(false);
+    expect(
+      shouldAutoEnroll({ ...paid, desktop: { ...desktop, resourceCount: 0 } }),
+    ).toBe(false);
+    expect(
+      shouldAutoEnroll({
+        ...paid,
+        desktop: { ...desktop, resourceCount: 1, hasDriveRoot: false },
+      }),
+    ).toBe(false);
+    expect(
+      shouldAutoEnroll({
+        ...paid,
+        desktop: { ...desktop, resourceCount: 3, route: 'checking' },
+      }),
+    ).toBe(false);
+    expect(
+      shouldAutoEnroll({ ...paid, desktop: { ...desktop, resourceCount: 3 } }),
+    ).toBe(true);
+  });
+
   it('enrolls a paid drive that is not enrolled yet', () => {
     expect(
       shouldAutoEnroll({

@@ -15,7 +15,9 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
+  useRef,
   useState,
   type JSX,
 } from 'react';
@@ -205,8 +207,32 @@ function TableViewTabsContent({
 }): JSX.Element {
   // A table with no saved views yet still shows one implicit "Default View" tab.
   const tabs = views.length > 0 ? views : [undefined];
+  const strip = useRef<HTMLDivElement>(null);
+
+  // A newly added view is at the far end of the strip. Keep the selected
+  // tab visible on narrow screens without scrolling the surrounding page.
+  useLayoutEffect(() => {
+    const bar = strip.current;
+    const selected = bar?.querySelector('[aria-selected="true"]');
+    if (!bar || !selected || typeof ResizeObserver === 'undefined') return;
+
+    const observer = new ResizeObserver(() => {
+      if (bar.scrollWidth <= bar.clientWidth) return;
+      const bounds = bar.getBoundingClientRect();
+      const tab = selected.getBoundingClientRect();
+      if (tab.left < bounds.left) bar.scrollLeft += tab.left - bounds.left;
+      else if (tab.right > bounds.right)
+        bar.scrollLeft += tab.right - bounds.right;
+    });
+    observer.observe(bar);
+    observer.observe(selected);
+
+    return () => observer.disconnect();
+  }, [activeView, tabs.length]);
+
   const apps = appsForClass(driveApps.apps, rowClass);
   const typesBySubject = useViewTypes(views);
+  const { TaskListView } = useResourceUIHost();
   const store = useStore();
   const { tableSubject } = useContext(TablePageContext);
   const tableResource = useResource(tableSubject);
@@ -260,8 +286,15 @@ function TableViewTabsContent({
     return {};
   }, [activeView, currentKind, savedEnd, savedGroupBy]);
   const offeredKinds = useMemo(
-    () => offeredViewKinds(catalog, allColumns, savedBindings, currentKind),
-    [catalog, allColumns, savedBindings, currentKind],
+    () =>
+      offeredViewKinds(
+        catalog,
+        allColumns,
+        savedBindings,
+        currentKind,
+        !!TaskListView,
+      ),
+    [catalog, allColumns, savedBindings, currentKind, TaskListView],
   );
   const setupKinds = useMemo(
     () => setupRequiredKinds(catalog, allColumns, savedBindings, currentKind),
@@ -378,7 +411,7 @@ function TableViewTabsContent({
         onDragEnd={handleDragEnd}
       >
         <SortableContext items={views} strategy={horizontalListSortingStrategy}>
-          <Tabs role='tablist'>
+          <Tabs ref={strip} role='tablist'>
             {tabs.map((subject, i) => (
               <ViewTab
                 key={subject ?? `implicit-${i}`}

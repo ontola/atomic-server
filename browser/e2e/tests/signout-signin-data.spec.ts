@@ -21,11 +21,11 @@
 import { test, expect, type Page } from './storage-fixtures';
 import {
   before,
-  clickAccountMenuItem,
   clickSignOut,
   getCurrentSubject,
   getDevDriveSecret,
   newResource,
+  openAgentPage,
   setTitle,
   signInJourney,
   timestamp,
@@ -107,7 +107,7 @@ async function signOut(page: Page) {
     dialog.accept();
   });
 
-  await clickAccountMenuItem(page, 'Profile');
+  await openAgentPage(page);
   await clickSignOut(page);
   await expect(page.getByRole('button', { name: 'Get started' })).toBeVisible();
 }
@@ -177,7 +177,7 @@ test.describe('sign-out / sign-in round trip', signInJourney, () => {
   test('a guest is asked before signing out and Cancel keeps them signed in', async ({
     page,
   }) => {
-    await clickAccountMenuItem(page, 'Profile');
+    await openAgentPage(page);
     await page.getByRole('button', { name: /Show \/ hide sidebar/ }).click();
     await page.setViewportSize({ width: 390, height: 844 });
     const signOutButton = page.locator('[data-test="sign-out"]');

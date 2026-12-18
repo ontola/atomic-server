@@ -1,6 +1,7 @@
 import { styled, css } from 'styled-components';
 import {
   useResource,
+  useResourceSnapshot,
   useString,
   useTitle,
   useArray,
@@ -14,6 +15,7 @@ import {
 import { AtomicLink } from '@tomic/resource-ui/components/AtomicLink';
 import { useBackForward } from '../hooks/useNavigateWithTransition';
 import { sameDrive } from '../helpers/driveSubjects';
+import { useDrivePresentation } from './Drives/useDrivePresentation';
 import { useIsPrivateDrive } from '../hooks/useIsPrivateDrive';
 import { useQueryTitle } from '@tomic/resource-ui/hooks/useQueryTitle';
 import { useSettings } from '../helpers/AppSettings';
@@ -166,29 +168,35 @@ function TagSelectPopoverWrapper({ resource }: { resource: Resource }) {
 }
 
 /** Direct parent breadcrumb only. Hidden if the parent is unauthorized. */
-function DirectParent({ subject }: { subject: string }): JSX.Element | null {
+function DirectParent({
+  subject,
+  driveLabel,
+}: {
+  subject: string;
+  driveLabel: string;
+}): JSX.Element | null {
   const { drive, setDrive } = useSettings();
-  const resource = useResource(subject, { allowIncomplete: true });
+  const { resource, error } = useResourceSnapshot(subject, {
+    allowIncomplete: true,
+  });
   const [title] = useTitle(resource);
+  const currentDrive = sameDrive(subject, drive);
 
-  if (resource.error || resource.isUnauthorized()) {
-    return null;
-  }
+  if (error) return null;
 
   return (
     <>
-      {!sameDrive(subject, drive) &&
-        resource.getClasses()[0] === server.classes.drive && (
-          <Button
-            title={`Set ${title} as current drive`}
-            subtle
-            onClick={() => setDrive(subject)}
-          >
-            Set Drive
-          </Button>
-        )}
+      {!currentDrive && resource.getClasses()[0] === server.classes.drive && (
+        <Button
+          title={`Set ${title} as current drive`}
+          subtle
+          onClick={() => setDrive(subject)}
+        >
+          Set Drive
+        </Button>
+      )}
       <Breadcrumb clean subject={subject}>
-        {title}
+        {currentDrive ? driveLabel : title}
       </Breadcrumb>
       <Divider>/</Divider>
     </>
@@ -207,7 +215,7 @@ function TagPageLink({ subject }: { subject: string }): JSX.Element {
 /** Breadcrumb list and actions bar */
 export function NavBar({ resource: resourceProp }: NavBarProps): JSX.Element {
   const { drive, sideBarLocked, setSideBarLocked } = useSettings();
-  const driveResource = useResource(drive);
+  const driveView = useDrivePresentation(drive);
 
   /**
    * The resource the user is actually looking at, if any. App routes
@@ -217,12 +225,16 @@ export function NavBar({ resource: resourceProp }: NavBarProps): JSX.Element {
   const contextResource =
     resourceProp &&
     resourceProp.subject &&
-    resourceProp.subject !== 'unknown-subject'
+    resourceProp.subject !== 'unknown-subject' &&
+    !(
+      sameDrive(resourceProp.subject, drive) &&
+      (driveView.pending || driveView.error)
+    )
       ? resourceProp
       : undefined;
 
   /** Falls back to the drive so the breadcrumb still names where you are. */
-  const resource = contextResource ?? driveResource;
+  const resource = contextResource ?? driveView.resource;
 
   const [parent] = useString(resource, core.properties.parent);
   const { changes, revertResource, acceptChanges } = useAIChanges();
@@ -369,12 +381,14 @@ export function NavBar({ resource: resourceProp }: NavBarProps): JSX.Element {
       <CrumbGroup $iconOnly={iconOnly}>
         {contextResource ? (
           <>
-            {parent && <DirectParent subject={parent} />}
+            {parent && (
+              <DirectParent subject={parent} driveLabel={driveView.label} />
+            )}
             <EditableBreadcrumb key={resource.subject} resource={resource} />
           </>
         ) : drive ? (
           <Breadcrumb clean subject={drive}>
-            {title}
+            {driveView.label}
           </Breadcrumb>
         ) : null}
       </CrumbGroup>

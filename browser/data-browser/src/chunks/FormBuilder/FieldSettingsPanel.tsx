@@ -15,7 +15,7 @@ import {
   useResource,
   useString,
 } from '@tomic/react';
-import { useEffect, useRef, useState, type JSX } from 'react';
+import { useEffect, useRef, useState, type JSX, type RefObject } from 'react';
 import { styled } from 'styled-components';
 import { FaPencil } from 'react-icons/fa6';
 import Field, { FieldLabel } from '@tomic/resource-ui/components/forms/Field';
@@ -53,6 +53,7 @@ import { ConditionsEditor } from './ConditionsEditor';
 import { PanelHeader } from './PanelHeader';
 
 interface FieldSettingsPanelProps {
+  labelRef: RefObject<HTMLInputElement | null>;
   fieldSubject: string;
   ownsSchema: boolean;
   tableSubject?: string;
@@ -61,6 +62,7 @@ interface FieldSettingsPanelProps {
 }
 
 export function FieldSettingsPanel({
+  labelRef,
   fieldSubject,
   ownsSchema,
   tableSubject,
@@ -121,7 +123,11 @@ export function FieldSettingsPanel({
       <Panel>
         {header}
         <Field label='Heading text' required>
-          <FieldLabelInput field={field} renameField={renameField} />
+          <FieldLabelInput
+            labelRef={labelRef}
+            field={field}
+            renameField={renameField}
+          />
         </Field>
         <Divider />
         <ConditionsEditor
@@ -177,7 +183,11 @@ export function FieldSettingsPanel({
     <Panel>
       {header}
       <Field label='Label' required>
-        <FieldLabelInput field={field} renameField={renameField} />
+        <FieldLabelInput
+          labelRef={labelRef}
+          field={field}
+          renameField={renameField}
+        />
       </Field>
       {/* Keyed on the field: selecting another question remounts the row, so a
           half-finished edit never carries over to the next one. */}
@@ -272,6 +282,7 @@ const TYPES_WITHOUT_OPTIONS = new Set<FormFieldType>([
 ]);
 
 interface FieldLabelInputProps {
+  labelRef: RefObject<HTMLInputElement | null>;
   field: Resource;
   renameField: (field: Resource, newLabel: string) => Promise<void>;
 }
@@ -282,17 +293,13 @@ interface FieldLabelInputProps {
  * Table column label in sync.
  */
 function FieldLabelInput({
+  labelRef,
   field,
   renameField,
 }: FieldLabelInputProps): JSX.Element {
   const [name] = useString(field, core.properties.name);
   const [draft, setDraft] = useState(name ?? '');
   const debounced = useDebounce(draft, 100);
-
-  useEffect(() => {
-    setDraft(name ?? '');
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [field.subject]);
 
   useEffect(() => {
     if (debounced.trim() && debounced !== (name ?? '')) {
@@ -304,8 +311,15 @@ function FieldLabelInput({
   return (
     <InputWrapper>
       <InputStyled
+        ref={labelRef}
         data-testid='field-label-input'
         value={draft}
+        onBlur={() => {
+          // A quick switch unmounts this panel before its debounce fires.
+          if (draft !== debounced && draft.trim() && draft !== name) {
+            void renameField(field, draft);
+          }
+        }}
         onChange={e => setDraft(e.target.value)}
       />
     </InputWrapper>

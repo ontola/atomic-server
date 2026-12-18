@@ -129,7 +129,13 @@ function NewResourceSelector() {
       (enableAI ||
         !('subject' in item) ||
         item.subject !== ai.classes.aiChat) &&
-      matchesCreationSearch(query, item.title, item.description, 'blank'),
+      matchesCreationSearch(
+        query,
+        item.title,
+        'label' in item ? item.label() : '',
+        item.description,
+        'blank',
+      ),
   );
   const tables = (hideTemplates ? [] : CREATION_TABLE_TEMPLATES).filter(item =>
     matchesCreationSearch(
@@ -205,16 +211,18 @@ function NewResourceSelector() {
   };
 
   const openCreation = async (item: (typeof basic)[number]) => {
-    if ('subject' in item) {
-      showNewResourceUI(item.subject, destination);
-
-      return;
-    }
-
     if (creating) return;
     setCreating(true);
 
     try {
+      // Keep choices disabled while a handler builds a resource such as a
+      // form with its own response table. Dialog handlers return immediately.
+      if ('subject' in item) {
+        await showNewResourceUI(item.subject, destination);
+
+        return;
+      }
+
       const { createDriveResource } = await import('./createDriveResource');
       const subject = await createDriveResource(
         item.shortname,
@@ -337,7 +345,7 @@ function NewResourceSelector() {
                     onClick={() => void openCreation(item)}
                   >
                     <Icon aria-hidden />
-                    {item.title}
+                    {'label' in item ? item.label() : item.title}
                   </BasicChoice>
                 );
               })}

@@ -123,6 +123,7 @@ describe('Unreachable server', () => {
     // Reconnecting used to retry only resources whose error message started
     // with the `Offline:` marker this file writes — never the raw fetch
     // failure, which is the common way to get here.
+    store.setServerConnected(true);
     store.refetchOfflineErroredResources();
     await new Promise(resolve => setTimeout(resolve, 0));
 

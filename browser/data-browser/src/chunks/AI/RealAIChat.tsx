@@ -11,6 +11,7 @@ import { HostedAICredits } from './HostedAICredits';
 import { compactionTokens } from './usageMetadata';
 import { isTextLikeFile } from './toolHistory';
 import { useNavigateWithTransition } from '@hooks/useNavigateWithTransition';
+import { paths } from '../../routes/paths';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Column, Row } from '@tomic/ui/components/Row';
 import { useAtomicMCPTools } from './useAtomicTools';
@@ -1393,7 +1394,7 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
                             </TokensUsed>
                           )}
                           <SettingsLink
-                            href='/app/settings?section=ai'
+                            href={paths.aiSettings}
                             onClick={event => {
                               if (
                                 event.metaKey ||
@@ -1403,7 +1404,7 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
                               )
                                 return;
                               event.preventDefault();
-                              navigate('/app/settings?section=ai');
+                              navigate(paths.aiSettings);
                               setControlsOpen(false);
                             }}
                           >

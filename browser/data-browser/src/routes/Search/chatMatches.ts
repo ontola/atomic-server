@@ -1,4 +1,6 @@
 // @wc-ignore-file
+import { textFilter } from '../../helpers/textFilter';
+
 export type ChatMatchKind = 'dm' | 'ai';
 
 export interface ChatCandidate {
@@ -15,13 +17,6 @@ export interface ChatMatch {
   kind: ChatMatchKind;
   /** What matched: a name or title, or the text of a message. */
   via: 'name' | 'message';
-}
-
-/** Case-insensitive substring match; an empty query matches nothing. */
-export function includesQuery(text: string, query: string): boolean {
-  const needle = query.trim().toLowerCase();
-
-  return needle !== '' && text.toLowerCase().includes(needle);
 }
 
 /** The readable text of an AI chat log entry: `t`, or the text parts of
@@ -55,15 +50,16 @@ export function findChatMatches(
   query: string,
   candidates: ChatCandidate[],
 ): ChatMatch[] {
-  if (query.trim() === '') return [];
+  const search = textFilter(query);
+  if (!search.term) return [];
 
   const byName: ChatMatch[] = [];
   const byMessage: ChatMatch[] = [];
 
   for (const { subject, kind, names, texts = [] } of candidates) {
-    if (names.some(name => includesQuery(name, query))) {
+    if (names.some(search.matchesText)) {
       byName.push({ subject, kind, via: 'name' });
-    } else if (texts.some(text => includesQuery(text, query))) {
+    } else if (texts.some(search.matchesText)) {
       byMessage.push({ subject, kind, via: 'message' });
     }
   }

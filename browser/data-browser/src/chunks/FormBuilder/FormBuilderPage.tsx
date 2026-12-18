@@ -12,7 +12,7 @@ import {
   useResource,
   useString,
 } from '@tomic/react';
-import { useEffect, useId, useState, type JSX } from 'react';
+import { useEffect, useId, useRef, useState, type JSX } from 'react';
 import { styled } from 'styled-components';
 import { EditableTitle } from '@tomic/resource-ui/components/EditableTitle';
 import type { ResourcePageProps } from '@views/ResourcePage';
@@ -58,6 +58,7 @@ export function FormBuilderPage({ resource }: ResourcePageProps): JSX.Element {
   const [activeTab, setActiveTab] = useState<BuilderTab>('fields');
   const [activePage, setActivePage] = useState<string | undefined>(pages[0]);
   const [selectedField, setSelectedField] = useState<string | undefined>();
+  const labelRef = useRef<HTMLInputElement>(null);
 
   // Keep the active page valid as pages are added/removed/reordered.
   useEffect(() => {
@@ -147,6 +148,8 @@ export function FormBuilderPage({ resource }: ResourcePageProps): JSX.Element {
               )}
               {activePage && dataClassSubject && (
                 <FieldList
+                  key={activePage}
+                  labelRef={labelRef}
                   ownsSchema={ownsSchema}
                   tableSubject={tableSubject}
                   form={resource}
@@ -160,6 +163,8 @@ export function FormBuilderPage({ resource }: ResourcePageProps): JSX.Element {
             <SettingsSlot>
               {selectedField && dataClassSubject ? (
                 <FieldSettingsPanel
+                  key={selectedField}
+                  labelRef={labelRef}
                   ownsSchema={ownsSchema}
                   tableSubject={tableSubject}
                   fieldSubject={selectedField}

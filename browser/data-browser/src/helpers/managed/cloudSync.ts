@@ -26,6 +26,7 @@ import { getManagedAccount, noteManagedSessionChanged } from './session';
 import { safePortalUrl } from './api';
 import { createManagedSyncEnrollment, genesisCertOf } from './enrollment';
 import { getManagedEnrollments } from './enrollmentApi';
+import { sameDrive } from '../driveSubjects';
 import type { ManagedInfo } from '../managedServer';
 import { isRunningInTauri } from '../tauri';
 import { isE2E } from '../../config';
@@ -96,15 +97,15 @@ export function isAccountServiceNode(url: string): boolean {
 }
 
 /**
- * Whether `drive` already has a live enrollment on the control plane. Returns
- * throws when the account or enrollment lookup is unavailable. Callers must
+ * Whether `drive` already has a live enrollment on the control plane.
+ * Throws when the account or enrollment lookup is unavailable. Callers must
  * keep that state unknown; it is not evidence that hosting is disabled.
  */
 export async function driveHasCloudEnrollment(drive: string): Promise<boolean> {
   const enrollments = await getManagedEnrollments(true);
 
   return enrollments.some(
-    e => e.drive_subject === drive && e.status !== 'Disabled',
+    e => sameDrive(drive, e.drive_subject) && e.status !== 'Disabled',
   );
 }
 

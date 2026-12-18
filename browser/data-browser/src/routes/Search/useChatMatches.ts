@@ -22,11 +22,26 @@ import {
  * also match on messages, but only pages this session already loaded.
  */
 export function useChatMatches(query: string, enabled: boolean): ChatMatch[] {
+  const { privateDrive } = usePrivateDrive();
+
+  return useChatMatchesFor(
+    enabled ? query : '',
+    useConversations(),
+    useDriveChats(privateDrive),
+  );
+}
+
+/** The global search and full pages use the same local-only chat index.
+ * A panel supplies just its own subjects and only subscribes during search. */
+export function useChatMatchesFor(
+  query: string,
+  conversations: string[],
+  chats: string[],
+): ChatMatch[] {
   const store = useStore();
   const me = store.getAgent()?.subject;
-  const { privateDrive } = usePrivateDrive();
-  const dms = useStableSubjects(useConversations());
-  const aiChats = useStableSubjects(useDriveChats(privateDrive));
+  const dms = useStableSubjects(conversations);
+  const aiChats = useStableSubjects(chats);
   const dmResources = useResources(dms);
   const aiResources = useResources(aiChats);
 
@@ -43,7 +58,7 @@ export function useChatMatches(query: string, enabled: boolean): ChatMatch[] {
   ]);
   const memberResources = useResources(memberList);
 
-  if (!enabled || query.trim() === '') return [];
+  if (query.trim() === '') return [];
 
   const candidates: ChatCandidate[] = [
     ...dms.map(
@@ -76,9 +91,9 @@ function loadedMessageTexts(
 ): string[] {
   return knownPages(store, scopeKey(core.properties.parent, chat)).flatMap(
     page =>
-      store
-        .getResourceLoading(page)
-        .listChatLogEntries()
-        .map(({ entry }) => entryText(entry)),
+      store.resources
+        .get(page)
+        ?.listChatLogEntries()
+        .map(({ entry }) => entryText(entry)) ?? [],
   );
 }

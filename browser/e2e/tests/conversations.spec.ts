@@ -63,8 +63,19 @@ test.describe('conversations', () => {
     const bobSubject = await agentSubject(bob);
     await waitForEncryptionKey(bobSubject);
 
-    // Alice has no conversations yet, so the Messages panel is hidden. She
-    // starts one from Bob's agent page.
+    // Alice can reach New message even before her first conversation.
+    const emptyMessages = page.getByTestId('messages-panel');
+    await expect(emptyMessages.getByRole('status')).toHaveText(
+      'No messages yet.',
+    );
+    await emptyMessages
+      .getByRole('button', { name: 'Messages', exact: true })
+      .click();
+    await expect(
+      page.getByRole('main').getByRole('button', { name: 'New message' }),
+    ).toBeVisible();
+
+    // Start the conversation from Bob's agent page.
     await openSubject(page, bobSubject);
     await expect(
       page.getByRole('button', { name: 'Send message' }),
@@ -80,9 +91,34 @@ test.describe('conversations', () => {
 
     // Bob finds it in his Messages panel without a link, and reads it.
     await bob.reload();
-    const item = bob.getByTestId('conversation-item').first();
+    const messages = bob.getByTestId('messages-panel');
+    const item = messages.getByTestId('conversation-item').first();
     await expect(item).toBeVisible({ timeout: 30_000 });
-    await item.click();
+    await expect(
+      messages.getByRole('button', { name: /Search messages|New message/ }),
+    ).toHaveCount(0);
+    await messages
+      .getByRole('button', { name: 'Messages', exact: true })
+      .click();
+    await expect(bob).toHaveURL(/\/app\/messages/);
+    const inbox = bob.getByRole('main');
+    const search = inbox.getByRole('searchbox', { name: 'Search messages' });
+    const conversation = inbox.getByTestId('conversation-item').first();
+    await expect(conversation).toHaveAttribute(
+      'href',
+      (await item.getAttribute('href'))!,
+    );
+    await search.fill('no such person');
+    await expect(conversation).toHaveCount(0);
+    // Starting a new conversation stays available even with no matches.
+    await inbox.getByRole('button', { name: 'New message' }).click();
+    const dialog = bob.getByRole('dialog');
+    await expect(dialog.getByRole('textbox', { name: 'Who' })).toBeVisible();
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(search).toHaveValue('no such person');
+    await search.press('Escape');
+    await expect(search).toHaveValue('');
+    await conversation.click();
     await expect(bob.getByText(hello)).toBeVisible({ timeout: 30_000 });
 
     // And his answer reaches Alice while she has the conversation open.

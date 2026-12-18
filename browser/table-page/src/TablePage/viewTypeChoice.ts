@@ -68,12 +68,7 @@ const TEMPLATE_VIEW_NAMES: ReadonlySet<string> = new Set(
 );
 
 const GENERIC_VIEW_NAMES: ReadonlySet<string> = new Set(
-  [
-    'Default View',
-    'Untitled view',
-    'View',
-    ...VIEW_KINDS.map(k => VIEW_KIND_LABELS[k]),
-  ].map(n => n.toLowerCase()),
+  ['Default View', 'Untitled view', 'View'].map(n => n.toLowerCase()),
 );
 
 /**
@@ -94,6 +89,9 @@ export function isDefaultViewName(
 
   if (!n) return true;
   if (GENERIC_VIEW_NAMES.has(n) || TEMPLATE_VIEW_NAMES.has(n)) return true;
+  // Resolve translated labels after the host has loaded its language.
+  if (VIEW_KINDS.some(kind => VIEW_KIND_LABELS[kind].toLowerCase() === n))
+    return true;
   if (appName && n === appName.trim().toLowerCase()) return true;
 
   return typeKey === 'table' && /^all\s/.test(n);

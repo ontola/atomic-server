@@ -9,6 +9,7 @@ import { registerCustomCreateActions } from './components/forms/NewForm/CustomCr
 import { registerCustomDeleteDialogs } from './components/ResourceContextMenu/customDeleteDialogs';
 import { serverURLStorage } from './helpers/serverURLStorage';
 import { driveStorage } from './helpers/driveStorage';
+import { embeddedNodeFetch } from './helpers/embeddedNodeFetch';
 import { getLocalServerOrigin, isRunningInTauri } from './helpers/tauri';
 import {
   isOriginWithoutNode,
@@ -29,6 +30,10 @@ import { ProxyConnectReturn } from './chunks/AppPage/ProxyConnectReturn';
 import { router } from './routes/Router';
 
 import { errorHandler } from './handlers/errorHandler';
+import {
+  installDesktopDriveRouting,
+  prepareDesktopDrive,
+} from './helpers/managed/desktopDrive';
 import { registerRefusedDriveHealing } from './helpers/managed/refusedDrive';
 import { PerformanceProfiler, attachStoreToProfiler } from './helpers/profiler';
 
@@ -150,6 +155,12 @@ const store = new Store({
   requireOnlineWrites: isRunningInTauri(),
 });
 
+if (isRunningInTauri()) {
+  store.injectFetch(embeddedNodeFetch(getLocalServerOrigin()));
+  const stop = installDesktopDriveRouting(store);
+  if (import.meta.hot) import.meta.hot.dispose(stop);
+}
+
 const initialDrive = driveStorage.get();
 
 if (initialDrive) {
@@ -161,6 +172,7 @@ if (initialDrive) {
   if (Client.isBareHttpOrigin(initialDrive)) {
     driveStorage.set('');
   } else {
+    if (isRunningInTauri()) await prepareDesktopDrive(store, initialDrive);
     store.setDrive(initialDrive);
   }
 }
@@ -204,8 +216,8 @@ bootstrap(store);
 
 // Initialize the WASM ClientDb in a background worker.
 // Non-blocking — the app works without it.
-// Skipped under Tauri (embedded server makes OPFS redundant) or when the
-// user explicitly opted out via the Sync page toggle.
+// Tauri defaults to the embedded node, including after account sign-in.
+// The Sync page's local database toggle overrides the platform default.
 import { initClientDb } from './helpers/initClientDb';
 import { isClientDbEnabled } from './helpers/clientDbMode';
 

@@ -1,4 +1,5 @@
-import { dataBrowser, core, classes, ai, canvas } from '@tomic/react';
+import { dataBrowser, core, classes, ai, canvas, forms } from '@tomic/react';
+import { createForm } from './createForm';
 import { registerBasicInstanceHandler } from '../useNewResourceUI';
 import { DEFAULT_AICHAT_NAME } from '../../../AI/aiContstants';
 
@@ -7,6 +8,8 @@ import { DEFAULT_AICHAT_NAME } from '../../../AI/aiContstants';
  * This is where they can have hardcoded default values or custom logic.
  */
 export const registerBasicInstanceHandlers = () => {
+  registerBasicInstanceHandler(forms.classes.form, createForm);
+
   registerBasicInstanceHandler(
     dataBrowser.classes.folder,
     async (parent, createAndNavigate) => {

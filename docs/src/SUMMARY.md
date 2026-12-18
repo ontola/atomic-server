@@ -79,6 +79,7 @@
   - [Permissions and identity](atomic-sync/permissions-and-identity.md)
   - [Commits (signed writes)](commits/intro.md)
     - [Concepts](commits/concepts.md)
+    - [Task activity preview](commits/task-activity.md)
     - [Compared to](commits/compare.md)
   - [Drive reconciliation](atomic-sync/drive-reconciliation.md)
   - [Interpreting a Drive after sync or restore](atomic-sync/interpretation-dependencies.md)
