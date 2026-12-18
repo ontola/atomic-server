@@ -96,8 +96,10 @@ async function resolveDriveClass(
       // where the app frame belongs, on a page that is demonstrably an app.
       //
       // So only the server gets to say "no ontology". One read settles it, and
-      // it is a read this hook would not otherwise do.
-      if (!fromServer) {
+      // it is a read this hook would not otherwise do. A copy the store
+      // already got from the server in this session is that answer, so it
+      // does not need asking twice: opening a drive read it a moment ago.
+      if (!fromServer && !store.wasReadFromServer(drive)) {
         return { ok: false, error: undefined };
       }
 
@@ -141,8 +143,11 @@ function useDriveClass(
         shortname,
         () => cancelled,
         // The cache cannot answer differently than it did a moment ago, so
-        // every pass after the first goes to the server.
-        failures > 0,
+        // every pass after the first goes to the server. Unless the server
+        // has answered since: a drive whose host was still being found
+        // (a Cloud Server drive after a local miss) has been fetched by the
+        // routing meanwhile, and that answer is the one this pass wants.
+        failures > 0 && !store.wasReadFromServer(drive),
       );
 
       if (cancelled) return;

@@ -930,6 +930,10 @@ export class Store {
    */
   private _withoutLoroHistory = new Map<string, 'projection' | 'stored'>();
 
+  /** Subjects whose whole state a server answered with in this session; see
+   *  {@link wasReadFromServer}. Keyed by resolved subject. */
+  private _readFromServer = new Set<string>();
+
   /** Agent subjects already re-checked against the server this session — see
    *  the agent branch in {@link fetchResourceWithLocalFallback}. */
   private _revalidatedAgents: Set<string> = new Set();
@@ -3133,6 +3137,22 @@ export class Store {
   }
 
   /**
+   * True once a server has answered with this resource's whole state in this
+   * session: an HTTP read without an error, or a WebSocket GET snapshot that
+   * imported completely. False for a copy that only came from the local
+   * database, from peers, or from partial live pushes, which may be stale or
+   * incomplete. Lets a caller trust an ABSENT property without asking the
+   * server again. False again once the cached copy carries an error.
+   */
+  public wasReadFromServer(subject: string): boolean {
+    const resolved = this.resolveSubject(subject);
+
+    return (
+      this._readFromServer.has(resolved) && !this.resources.get(resolved)?.error
+    );
+  }
+
+  /**
    * Normalizes a subject: if it is a relative path, it becomes a full URL using the server's base URL.
    * DIDs and full HTTP URLs are returned as-is.
    */
@@ -3611,6 +3631,13 @@ export class Store {
             isComputedResult(change.resource.subject)),
       });
 
+      if (change.source === 'http-fetch') {
+        const resolved = this.resolveSubject(change.subject);
+
+        if (change.resource.error) this._readFromServer.delete(resolved);
+        else this._readFromServer.add(resolved);
+      }
+
       return 'applied';
     }
 
@@ -3712,6 +3739,10 @@ export class Store {
     // Full state: the doc holds the real history now, merged or replaced.
     if (change.replaceLoroDocsFromRemote && complete) {
       this._withoutLoroHistory.delete(subject);
+
+      if (change.source === 'ws-pending-get') {
+        this._readFromServer.add(this.resolveSubject(subject));
+      }
     }
 
     // Commit-detail resources (`did:ad:commit:<sig>`) carry a single
@@ -7154,6 +7185,7 @@ export class Store {
     // A subsequently loaded resource must not inherit the old cache stamp.
     this.lastPersisted.delete(resolved);
     this._withoutLoroHistory.delete(resolved);
+    this._readFromServer.delete(resolved);
 
     if (this.resources.delete(resolved)) {
       if (shouldNotify) {
