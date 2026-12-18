@@ -2676,12 +2676,19 @@ export async function pretendToBeTheApp(page: Page) {
   const realOrigin = nodeReachableServerUrl(SERVER_URL);
 
   if (realOrigin !== embeddedOrigin) {
+    // The page signs the URLs it requests for `localhost:9883`, and the
+    // server checks a signature against the origin it is addressed by. Name
+    // the embedded origin as the forwarded host (a loopback name every server
+    // answers for), as the real embedded node is addressed.
+    const forwardedHost = new URL(embeddedOrigin).host;
+
     await page.route(`${embeddedOrigin}/**`, async route => {
-      const rewritten = route
-        .request()
-        .url()
-        .replace(embeddedOrigin, realOrigin);
-      const response = await route.fetch({ url: rewritten });
+      const request = route.request();
+      const { host: _host, ...headers } = await request.allHeaders();
+      const response = await route.fetch({
+        url: request.url().replace(embeddedOrigin, realOrigin),
+        headers: { ...headers, 'x-forwarded-host': forwardedHost },
+      });
       await route.fulfill({ response });
     });
   }

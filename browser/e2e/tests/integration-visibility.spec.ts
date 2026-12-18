@@ -170,7 +170,7 @@ test('experimental plugins default off, behind an unlock, and the preference sur
   await page.setViewportSize(desktopViewport);
 
   await page
-    .getByRole('textbox', { name: 'Search apps' })
+    .getByRole('searchbox', { name: 'Search apps' })
     .fill('github-issues');
   await expect(
     integrations.getByRole('heading', { name: 'GitHub Issues' }),
