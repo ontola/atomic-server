@@ -91,6 +91,7 @@ export async function findTimeLog(
   const home = await store.privateDriveSubject();
   const tables = new CollectionBuilder(store)
     .setDrive(home)
+    .setIncludeNested(store.requireOnlineWrites)
     .setProperty(core.properties.parent)
     .setValue(home)
     .addFilter({
@@ -119,6 +120,7 @@ export async function findTimeLog(
 
   const [subject] = await new CollectionBuilder(store)
     .setDrive(home)
+    .setIncludeNested(store.requireOnlineWrites)
     .setProperty(core.properties.parent)
     .setValue(table.subject)
     .setSortBy(start)
@@ -339,6 +341,7 @@ export async function readTimeLog(
   const result: WorkInterval[] = [];
   const rows = new CollectionBuilder(store)
     .setDrive(await store.privateDriveSubject())
+    .setIncludeNested(store.requireOnlineWrites)
     .setProperty(core.properties.parent)
     .setValue(table)
     .setSortBy(start)

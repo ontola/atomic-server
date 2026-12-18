@@ -9,6 +9,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - The drive list always includes the drive that is open and the server's home drive (`ATOMIC_HOME_DRIVE`, such as the root of atomicdata.dev). The drive you signed in on was missing from it.
 - Signing in from the account menu while viewing a drive (such as atomicdata.dev) keeps that drive open, instead of switching to your own.
 - The drive list, drive settings and drive page name the server that hosts a drive, such as `atomicdata.dev` or `192.168.1.20:9883`, where they used to say "Remote". Its tooltip names the server too. "Remote" remains only when the app knows no server for the drive. A server the app connects to by IP address or `localhost` is named after its computer, such as `IRO`, when it reports that name. (#3018)
+- Pause a running task from another desktop drive, even while that drive is connecting. Time entries and retries stay on your private drive’s server.
+
 - Pause a running timer directly from the collapsed My tasks panel. Hover or focus the elapsed time to reveal the pause button.
 
 - See current assignees above the discussion, even before the first comment. On tables without a visible Assignees column, the avatar beside the row number opens its thread. Newly saved rows show their discussion controls immediately.

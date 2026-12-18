@@ -1,3 +1,9 @@
+Cross-drive timers. `desktop-cloud-drive.spec.ts` starts a timer on the
+private drive, switches to a connected or still connecting team server,
+and verifies that only the private node gets the pause and that it survives
+reload. `desktopDrive.test.ts` covers personal hosting and server preferences.
+`store.test.ts` checks snapshot recovery while the team socket is down.
+
 Sidebar timer. `sidebar-shortcuts.spec.ts` checks that hover and keyboard
 focus reveal Pause in the collapsed header. Pausing stops task attribution
 without expanding the panel or navigating away, and the full page can resume.
