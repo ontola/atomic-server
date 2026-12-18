@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
-import { collections, Resource, Store, taskSchema } from '@tomic/react';
+import {
+  collections,
+  ErrorType,
+  Resource,
+  Store,
+  taskSchema,
+} from '@tomic/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useMyTasks, type TaskScope } from './useMyTasks';
 
@@ -18,7 +24,11 @@ vi.mock('../helpers/AppSettings', () => ({
   useSettings: () => ({ drive: home, agent: { subject: me } }),
 }));
 vi.mock('./useAllDrives', () => ({
-  useAllDrives: () => ({ drives: ['did:ad:home', work], loading: false }),
+  useAllDrives: () => ({
+    drives: ['did:ad:home', work],
+    loading: false,
+    catalogName: (drive: string) => (drive === work ? 'Project' : undefined),
+  }),
 }));
 
 beforeEach(() => {
@@ -75,8 +85,10 @@ it('scopes the desktop query and live changes, then asks each known drive once p
     update('atomic:live', 'did:ad:home', ['did:ad:me']);
   });
   expect(result.current.subjects).toEqual(['atomic:first', 'atomic:live']);
+  expect(result.current.driveBySubject.get('atomic:live')).toBe(home);
   await act(async () => update('atomic:live', home, []));
   expect(result.current.subjects).toEqual(['atomic:first']);
+  expect(result.current.driveBySubject.has('atomic:live')).toBe(false);
 
   queries.length = 0;
   rerender('all');
@@ -154,6 +166,27 @@ it('does not report an empty drive when the desktop connection times out', async
   expect(result.current.failed).toBe(true);
 });
 
+it('distinguishes a failed assignment query from a successful empty drive', async () => {
+  store.injectFetch(async input => {
+    const url = new URL(String(input));
+    if (url.searchParams.get('drive') === work)
+      return new Response('Access denied', { status: 401 });
+
+    return new Response(
+      JSON.stringify({
+        '@id': url.href,
+        [collections.properties.members]: [],
+        [collections.properties.totalMembers]: 0,
+      }),
+    );
+  });
+  const { result } = renderHook(() => useMyTasks('all'));
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  expect(result.current.failures).toMatchObject([
+    { drive: work, error: { type: ErrorType.Unauthorized } },
+  ]);
+});
+
 it('keeps partial results and never sends unhosted task queries to a server', async () => {
   store.registerUnhostedDrive(home);
   store.registerUnhostedDrive(work);
@@ -171,12 +204,100 @@ it('keeps partial results and never sends unhosted task queries to a server', as
   const { result } = renderHook(() => useMyTasks('all'));
 
   await waitFor(() => expect(result.current.loading).toBe(false));
-  expect(result.current).toEqual({
+  expect(result.current).toMatchObject({
     subjects: ['atomic:task'],
     loading: false,
     failed: true,
   });
+  expect(result.current.failures).toMatchObject([
+    { drive: work, error: { type: ErrorType.Transport } },
+  ]);
+  expect(result.current.catalogName(work)).toBe('Project');
+  expect(result.current.driveBySubject.get('atomic:task')).toBe(home);
   expect(remote).not.toHaveBeenCalled();
+});
+
+it('retries only failed queries, keeping other assignments and live changes visible', async () => {
+  store.registerUnhostedDrive(home);
+  store.registerUnhostedDrive(work);
+  const error = new Error('Assignment index timed out');
+  const gate = Promise.withResolvers<void>();
+  const local = vi
+    .spyOn(store, 'queryLocalDb')
+    .mockImplementation(async ({ drive, value }) => {
+      if (drive === work && value === me) throw error;
+
+      return { subjects: [drive + '-task'], count: 1, resources: [] };
+    });
+  const { result } = renderHook(() => useMyTasks('all'));
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  expect(result.current.failures[0].error).toBe(error);
+  expect(local).toHaveBeenCalledTimes(4);
+  local.mockClear().mockImplementation(async () => {
+    await gate.promise;
+
+    return { subjects: ['did:ad:recovered'], count: 1, resources: [] };
+  });
+  await act(async () => {
+    result.current.retry();
+    result.current.retry();
+    update('atomic:live', work);
+  });
+  expect(local).toHaveBeenCalledTimes(1);
+  expect(local).toHaveBeenCalledWith(
+    expect.objectContaining({ drive: work, value: me }),
+  );
+  expect(result.current.loading).toBe(true);
+  expect(result.current.subjects).toEqual([
+    'atomic:home-task',
+    'atomic:work-task',
+    'atomic:live',
+  ]);
+  gate.resolve();
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  expect(result.current.failures).toEqual([]);
+  expect(result.current.failed).toBe(false);
+  expect(result.current.driveBySubject.get('atomic:recovered')).toBe(work);
+  expect(result.current.subjects).toContain('atomic:live');
+});
+
+it('drops diagnostics and an in-flight retry when leaving All drives', async () => {
+  store.registerUnhostedDrive(home);
+  store.registerUnhostedDrive(work);
+  const gate = Promise.withResolvers<void>();
+  const local = vi
+    .spyOn(store, 'queryLocalDb')
+    .mockImplementation(async ({ drive }) =>
+      drive === work
+        ? null
+        : { subjects: ['atomic:here'], count: 1, resources: [] },
+    );
+  const { result, rerender } = renderHook(
+    (scope: TaskScope) => useMyTasks(scope),
+    {
+      initialProps: 'all' as TaskScope,
+    },
+  );
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  const retry = result.current.retry;
+  local.mockImplementation(async ({ drive }) => {
+    if (drive === work) {
+      await gate.promise;
+      throw new Error('Late error');
+    }
+
+    return { subjects: ['atomic:here'], count: 1, resources: [] };
+  });
+  await act(async () => retry());
+  expect(result.current.loading).toBe(true);
+  rerender('drive');
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  await act(async () => gate.resolve());
+  expect(result.current.failures).toEqual([]);
+  expect(result.current.subjects).toEqual(['atomic:here']);
+  local.mockClear();
+  retry();
+  expect(local).not.toHaveBeenCalled();
 });
 
 it('ignores a late response after switching to this drive', async () => {

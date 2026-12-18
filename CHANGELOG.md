@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- My tasks now tells you which drive couldn’t load, what went wrong and how to retry while keeping other tasks visible.
+
 - Search now ranks chats alongside other resources. A title match comes before a match inside a message.
 
 - The floating Option/Alt+A search panel reuses the main desktop window’s search and data. Hover over a result or use the arrow keys to preview it.

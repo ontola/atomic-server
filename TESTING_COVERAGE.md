@@ -1,3 +1,12 @@
+Partial task lists. `my-tasks.spec.ts` simulates a timeout on one of two
+drives, checks the drive name and recovery advice, and retries on a narrow
+screen without losing the other drive’s tasks. It also checks the sidebar.
+`useAssignedTasks.test.ts` covers partial failures, safe error messages and
+local or hosted retries for individual tasks. `useMyTasks.test.ts` checks
+failed reads across agent spellings, selective retries and scope changes.
+`collectionBuilder.test.ts` checks that callers can opt into receiving a
+failed server read when no local page was available.
+
 Floating desktop search. `launcher-bridge.spec.ts` connects the lightweight
 panel and the main app in two browser pages with a simulated native relay.
 It checks recent items, document preview text, arrow and mouse selection,
