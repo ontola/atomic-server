@@ -1,9 +1,9 @@
+import { useOptionalResourceUIHost } from '@tomic/resource-ui/ResourceUIHost';
 import { resourceTheme } from '@tomic/resource-ui/theme';
 import {
   Property,
   core,
   taskSchema,
-  useArray,
   useResource,
   useStore,
   useString,
@@ -21,9 +21,10 @@ import {
   useState,
   type JSX,
 } from 'react';
-import { FaUpRightFromSquare } from 'react-icons/fa6';
-import { AtomicLink } from '@tomic/resource-ui/components/AtomicLink';
-import { AgentAvatar } from '@tomic/resource-ui/components/Presence/AgentAvatar';
+import { LuArrowUpRight } from 'react-icons/lu';
+import { Card as BaseCard } from '@tomic/ui/components/Card';
+import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
+import { TaskAssignees } from '../TaskAssignees.js';
 import ValueComp from '@tomic/resource-ui/components/ValueComp';
 import { useResourceContextMenu } from '@tomic/resource-ui/components/ResourceContextMenu/ResourceContextMenuContext';
 import { RemoteCellPresence, TablePresenceContext } from '../TablePresence.js';
@@ -39,6 +40,7 @@ interface KanbanCardProps {
   /** Fields to preview on the card (already excludes the group-by property). */
   fields: Property[];
   readOnly: boolean;
+  showTaskTimer?: boolean;
   /** Open the row in the expanded (modal) view. */
   onOpen?: (subject: string) => void;
 }
@@ -52,9 +54,11 @@ export function KanbanCard({
   columnId,
   fields,
   readOnly,
+  showTaskTimer,
   onOpen,
 }: KanbanCardProps): JSX.Element {
   const store = useStore();
+  const TimerControl = useOptionalResourceUIHost()?.TaskTimerControl;
   const resource = useResource(subject);
   const [title] = useTitle(resource);
   const { openResourceMenu } = useResourceContextMenu();
@@ -191,19 +195,25 @@ export function KanbanCard({
             <span data-title-text>{shownTitle || subject}</span>
           </CardTitle>
         )}
-        {/* Explicit way to open the resource — a title-only card is otherwise
-         * all edit-on-click, leaving no plain area to click through. */}
-        <OpenButton
-          type='button'
-          title='Open'
-          onClick={e => {
-            e.stopPropagation();
-            handleClick();
-          }}
+        <CardActions
           {...stopDragProps}
+          onKeyDown={e => e.stopPropagation()}
+          onClick={e => e.stopPropagation()}
         >
-          <FaUpRightFromSquare />
-        </OpenButton>
+          {showTaskTimer && TimerControl && (
+            <TimerControl resource={resource} />
+          )}
+          {/* Title clicks edit in place. Keep an explicit open action on touch. */}
+          <IconButton
+            type='button'
+            title='Open'
+            edgeAlign='end'
+            size='0.875rem'
+            onClick={handleClick}
+          >
+            <LuArrowUpRight />
+          </IconButton>
+        </CardActions>
       </CardHead>
       {fields.map(field => (
         <CardField key={field.subject} field={field} resource={resource} />
@@ -277,9 +287,8 @@ function CardTitleEditor({
     el.focus();
     const at = caret === 'end' ? el.value.length : caret;
     el.setSelectionRange(at, at);
-    // Only on open: the caret must not jump while typing.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    // The click offset is fixed for this edit, so typing cannot move it.
+  }, [caret]);
 
   // Grow with the text, measured before paint so the box never flashes at
   // one row.
@@ -343,7 +352,17 @@ function CardField({
   const label = columnLabel(name, field.shortname ?? field.subject);
 
   if (field.subject === taskSchema.properties.assignees) {
-    return <CardAssignees resource={resource} label={label} />;
+    return (
+      <TaskAssignees
+        resource={resource}
+        label={label}
+        assigneeProps={{
+          ...stopDragProps,
+          onClick: e => e.stopPropagation(),
+          onContextMenu: e => e.stopPropagation(),
+        }}
+      />
+    );
   }
 
   const value = resource.get(field.subject);
@@ -362,84 +381,13 @@ function CardField({
   );
 }
 
-function CardAssignees({
-  resource,
-  label,
-}: {
-  resource: ReturnType<typeof useResource>;
-  label: string;
-}): JSX.Element | null {
-  const [agents] = useArray(resource, taskSchema.properties.assignees);
-
-  if (!agents.length) return null;
-
-  return (
-    <Assignees role='group' aria-label={label} title={label}>
-      {agents.map(subject => (
-        <CardAssignee key={subject} subject={subject} label={label} />
-      ))}
-    </Assignees>
-  );
-}
-
-function CardAssignee({ subject, label }: { subject: string; label: string }) {
-  const agent = useResource(subject);
-  const [name] = useTitle(agent);
-
-  return (
-    <Assignee
-      {...stopDragProps}
-      onClick={e => e.stopPropagation()}
-      onContextMenu={e => e.stopPropagation()}
-    >
-      <AtomicLink
-        subject={subject}
-        title={`${label} · ${name}`}
-        aria-label={name}
-        draggable={false}
-      >
-        <AgentAvatar agentSubject={subject} size='1.45rem' />
-        <span>{name}</span>
-      </AtomicLink>
-    </Assignee>
-  );
-}
-
-const Assignees = styled.div`
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem 0.65rem;
-  font-size: 0.85em;
-`;
-
-const Assignee = styled.div`
-  min-width: 0;
-  max-width: 100%;
-
-  & > a {
-    display: flex;
-    align-items: center;
-    gap: 0.3rem;
-    color: ${p => resourceTheme(p.theme).colors.textLight};
-  }
-
-  & > a > span {
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
-`;
-
-const Card = styled.div<{ $dragging: boolean; $remoteDragging: boolean }>`
+const Card = styled(BaseCard)<{ $dragging: boolean; $remoteDragging: boolean }>`
   /* Anchor for the presence ring + name tag. */
   position: relative;
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
   padding: 0.6rem 0.75rem;
-  background-color: ${p => resourceTheme(p.theme).colors.bg};
-  border: 1px solid ${p => resourceTheme(p.theme).colors.bg2};
-  border-radius: ${p => resourceTheme(p.theme).radius};
   cursor: pointer;
   box-shadow: ${p =>
     p.$dragging || p.$remoteDragging
@@ -449,22 +397,44 @@ const Card = styled.div<{ $dragging: boolean; $remoteDragging: boolean }>`
   /* A slight lift while a REMOTE session drags it — mirrors the drag
    * overlay they see, without moving the card out of its slot. */
   transform: ${p => (p.$remoteDragging ? 'rotate(1.5deg)' : 'none')};
-  transition: transform 0.15s ease-in-out;
+  transition:
+    transform 0.15s ease-in-out,
+    box-shadow 0.15s ease-in-out;
   user-select: none;
 
-  &:hover {
-    border-color: ${p => resourceTheme(p.theme).colors.main};
+  @media (hover: hover) {
+    &:hover {
+      box-shadow: ${p => resourceTheme(p.theme).boxShadowSoft};
+    }
   }
 `;
 
 const CardHead = styled.div`
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   gap: 0.25rem;
 `;
 
+const CardActions = styled.div`
+  display: flex;
+  align-items: center;
+  margin-inline-start: auto;
+  margin-block: -0.175rem;
+  color: ${p => resourceTheme(p.theme).colors.textLight};
+
+  @media (pointer: coarse) {
+    margin-block: 0;
+    & button {
+      min-width: 2.25rem;
+      min-height: 2.25rem;
+    }
+  }
+`;
+
 const CardTitle = styled.span<{ $editable: boolean }>`
-  flex: 1;
+  /* Let the actions wrap together if elapsed time would crowd the title. */
+  flex: 1 1 7rem;
   min-width: 0;
   font-weight: bold;
   line-height: 1.4;
@@ -481,35 +451,10 @@ const CardTitle = styled.span<{ $editable: boolean }>`
     }`}
 `;
 
-const OpenButton = styled.button`
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: 1.4rem;
-  width: 1.4rem;
-  border: none;
-  border-radius: ${p => resourceTheme(p.theme).radius};
-  background-color: transparent;
-  color: ${p => resourceTheme(p.theme).colors.textLight};
-  cursor: pointer;
-  opacity: 0;
-  transition: opacity 0.1s ease-in-out;
-
-  &:hover {
-    background-color: ${p => resourceTheme(p.theme).colors.bg1};
-    color: ${p => resourceTheme(p.theme).colors.text};
-  }
-
-  ${Card}:hover & {
-    opacity: 1;
-  }
-`;
-
 const TitleInput = styled.textarea`
   /* The exact box and text metrics of CardTitle, so the card doesn't resize
    * when editing starts. The focus ring is a box-shadow: it takes no space. */
-  flex: 1;
+  flex: 1 1 7rem;
   min-width: 0;
   display: block;
   margin: 0;

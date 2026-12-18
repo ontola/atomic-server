@@ -68,25 +68,27 @@ export function appShareLink(
 /** The catalog's app entries this visitor is offered, under the same gates as the rest of the page. */
 export function visibleCatalogApps(
   entries: CatalogEntry[],
-  options: { query: string; showExperimental: boolean; showApi: boolean },
+  options: { query?: string; showExperimental: boolean; showApi: boolean },
 ): CatalogEntry[] {
-  return entries
-    .filter(
-      entry =>
-        (entry.app || entry.plugin) &&
-        entry.enabled &&
-        entry.listed &&
-        (!entry.experimental || options.showExperimental) &&
-        (!entry.requiresApiPlugins || options.showApi),
-    )
-    .map(entry => ({ entry, item: offeredItem(entry) }))
-    .filter(({ item }) =>
-      [item.name, item.description ?? '', item.id]
-        .join(' ')
-        .toLocaleLowerCase()
-        .includes(options.query),
-    )
-    .map(({ entry }) => entry);
+  const query = options.query?.trim().toLocaleLowerCase() ?? '';
+
+  return entries.filter(
+    entry =>
+      (entry.app || entry.plugin) &&
+      entry.enabled &&
+      entry.listed &&
+      (!entry.experimental || options.showExperimental) &&
+      (!entry.requiresApiPlugins || options.showApi) &&
+      (!query ||
+        [
+          offeredItem(entry).name,
+          offeredItem(entry).description ?? '',
+          offeredItem(entry).id,
+        ]
+          .join(' ')
+          .toLocaleLowerCase()
+          .includes(query)),
+  );
 }
 
 /**
@@ -103,20 +105,14 @@ export function visibleCatalogApps(
  * like any other.
  */
 export function CatalogApps({
-  entries,
+  entries: apps,
   drive,
-  query,
-  showExperimental,
-  showApi,
   highlight,
 }: {
   /** An app (shortname) to scroll to and mark, from a shared link. */
   highlight?: string;
   entries: CatalogEntry[];
   drive: string;
-  query: string;
-  showExperimental: boolean;
-  showApi: boolean;
 }): React.JSX.Element | null {
   const store = useStore();
   const navigate = useNavigateWithTransition();
@@ -145,11 +141,6 @@ export function CatalogApps({
     refresh().catch(() => setInstalled([]));
   }, [refresh]);
 
-  const apps = visibleCatalogApps(entries, {
-    query,
-    showExperimental,
-    showApi,
-  });
   const found = apps.some(entry => offeredItem(entry).id === highlight);
 
   useEffect(() => {
@@ -260,7 +251,7 @@ export function CatalogApps({
           shared plugins that show you what they ask for before you install
           them.
         </p>
-        <Grid>
+        <AppGrid>
           {apps.map(entry => {
             const app = offeredItem(entry);
             const mine = installed.find(i => i.id === app.id);
@@ -286,7 +277,7 @@ export function CatalogApps({
               >
                 <Column gap='1rem'>
                   <Row justify='space-between' center>
-                    <Avatar aria-hidden>{app.emoji ?? '🧩'}</Avatar>
+                    <AppAvatar aria-hidden>{app.emoji ?? '🧩'}</AppAvatar>
                     <Muted>
                       {!mine
                         ? `Version ${app.version}`
@@ -341,7 +332,7 @@ export function CatalogApps({
               </Card>
             );
           })}
-        </Grid>
+        </AppGrid>
       </Column>
       <Dialog {...shareDialogProps} width='30rem'>
         {shareOpen && sharing && (
@@ -373,13 +364,13 @@ export function CatalogApps({
   );
 }
 
-const Grid = styled.div`
+export const AppGrid = styled.div`
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
   gap: 1rem;
   align-items: start;
 `;
-const Avatar = styled.div`
+export const AppAvatar = styled.div`
   display: grid;
   place-items: center;
   width: 2.8rem;

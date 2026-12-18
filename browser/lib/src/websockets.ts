@@ -112,6 +112,10 @@ interface BackgroundDatabaseContext {
   stopWaiting?: () => void;
 }
 
+// A client-initiated handoff says nothing about a subject's readability.
+// Keep it distinct from a network failure or a cancelled worker operation.
+export class RetiredSocketError extends RequestCancelledError {}
+
 /** How long a drive's sync probe waits so the screen's first reads are not
  *  queued behind the version-vector scan. */
 const SYNC_PROBE_DELAY_MS = 2000;
@@ -421,7 +425,7 @@ export class WSClient {
 
   private rejectAllPending(reason: string, cancellation = false): void {
     const err = cancellation
-      ? new RequestCancelledError(reason)
+      ? new RetiredSocketError(reason)
       : new AtomicError(reason, ErrorType.Server);
 
     // Fail any in-flight `waitForTag` calls (e.g. an AUTH_OK that
@@ -490,7 +494,7 @@ export class WSClient {
     this.authPromise = Promise.resolve();
 
     const createSocket = () => {
-      this.connection.abort(new RequestCancelledError('WebSocket replaced'));
+      this.connection.abort(new RetiredSocketError('WebSocket replaced'));
       this.rejectAllPending('WebSocket replaced', true);
       this.connection = new AbortController();
       const { signal } = this.connection;
@@ -688,9 +692,7 @@ export class WSClient {
     this._closed = true;
     clearTimeout(this.envelopeDrain);
     this.discardBackground(this.backgroundContext);
-    this.connection.abort(
-      new RequestCancelledError('WebSocket closed by client'),
-    );
+    this.connection.abort(new RetiredSocketError('WebSocket closed by client'));
 
     if (this._retryTimer) {
       clearTimeout(this._retryTimer);
@@ -733,7 +735,7 @@ export class WSClient {
 
   public async authenticate(fetchAll?: boolean): Promise<void> {
     if (this._closed)
-      throw new RequestCancelledError('WebSocket closed by client');
+      throw new RetiredSocketError('WebSocket closed by client');
     const agent = this.store.getAgent();
 
     if (!agent?.subject) return;
@@ -1004,6 +1006,10 @@ export class WSClient {
   }
 
   private requireOpen(action: string): void {
+    // close() may have run between authenticate() and this continuation.
+    if (this._closed)
+      throw new RetiredSocketError('WebSocket closed by client');
+
     if (this.readyState !== WebSocket.OPEN) {
       throw new AtomicError(
         `WebSocket not open, cannot ${action}`,
@@ -1051,7 +1057,12 @@ export class WSClient {
     if (!this.supportsGetMany) {
       return Promise.all(
         subjects.map(subject =>
-          this.fetch(subject).catch((e: unknown) => asError(e)),
+          this.fetch(subject).catch((e: unknown) => {
+            // A cancellation belongs to the whole request, just as on GET_MANY.
+            if (e instanceof RetiredSocketError) throw e;
+
+            return asError(e);
+          }),
         ),
       );
     }

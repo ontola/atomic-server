@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
-import { Resource, Store, taskSchema } from '@tomic/react';
+import { core, Resource, Store, taskSchema } from '@tomic/react';
 import { setDone } from './done';
 
 const { status, completedAt } = taskSchema.properties;
 const { Todo, Doing, Done } = taskSchema.tags;
 
 async function resource(values: Record<string, unknown> = {}) {
-  const store = new Store({ serverUrl: 'https://example.com' });
+  const store = new Store({ connect: false });
   store.injectFetch(async () => {
     throw new Error('Unexpected network access');
   });
@@ -19,38 +19,94 @@ async function resource(values: Record<string, unknown> = {}) {
 
   const save = vi.spyOn(r, 'save').mockResolvedValue(undefined as never);
 
-  return { r, save };
+  return { r, save, store };
 }
 
 describe('setDone', () => {
   it('marks a resource without a status done by completed-at alone', async () => {
-    const { r, save } = await resource();
-    await setDone(r, true);
+    const { r, save, store } = await resource();
+    await setDone(r, true, store);
     expect(typeof r.get(completedAt)).toBe('number');
     expect(r.get(status)).toBeUndefined();
     expect(save).toHaveBeenCalled();
 
-    await setDone(r, false);
+    await setDone(r, false, store);
     expect(r.get(completedAt)).toBeUndefined();
   });
 
   it('moves a task status along: Done, and Todo when reopened', async () => {
-    const { r } = await resource({ [status]: [Doing] });
-    await setDone(r, true);
+    const { r, store } = await resource({ [status]: [Doing] });
+    await setDone(r, true, store);
     expect(r.get(status)).toEqual([Done]);
     expect(typeof r.get(completedAt)).toBe('number');
 
-    await setDone(r, false);
+    await setDone(r, false, store);
     expect(r.get(status)).toEqual([Todo]);
     expect(r.get(completedAt)).toBeUndefined();
   });
 
   it('stamps a legacy Done row that has no completed-at', async () => {
-    const { r } = await resource({ [status]: [Done] });
+    const { r, store } = await resource({ [status]: [Done] });
     // A row from before completed-at: Done, but never stamped.
     r.remove(completedAt);
-    await setDone(r, true);
+    await setDone(r, true, store);
     expect(r.get(status)).toEqual([Done]);
     expect(typeof r.get(completedAt)).toBe('number');
+  });
+});
+
+describe('setDone on a table with a task workflow', () => {
+  const column = 'https://example.com/stage';
+  const [queued, building, shipped] = ['queued', 'building', 'shipped'].map(
+    tag => `https://example.com/${tag}`,
+  );
+
+  async function mappedRow(stage: string) {
+    const { r, store } = await resource({
+      [core.properties.parent]: 'https://example.com/table',
+      [column]: [stage],
+    });
+    const table = new Resource('https://example.com/table');
+    table.setStore(store);
+
+    for (const [prop, value] of [
+      [taskSchema.properties.statusProperty, column],
+      [taskSchema.properties.todoStatus, queued],
+      [taskSchema.properties.doingStatus, building],
+      [taskSchema.properties.doneStatus, shipped],
+    ])
+      await table.set(prop, value, false);
+
+    store.addResource(table);
+
+    return { r, store };
+  }
+
+  it('moves the row to the Done column and stamps completed-at, which every client reads', async () => {
+    const { r, store } = await mappedRow(building);
+    await setDone(r, true, store);
+    expect(r.get(column)).toEqual([shipped]);
+    expect(typeof r.get(completedAt)).toBe('number');
+    expect(r.get(status)).toBeUndefined();
+
+    await setDone(r, false, store);
+    expect(r.get(column)).toEqual([queued]);
+    expect(r.get(completedAt)).toBeUndefined();
+  });
+
+  it('keeps an existing canonical task status consistent with the mapped lane in one save', async () => {
+    const { r, store } = await mappedRow(building);
+    await r.set(status, [Doing], false);
+    await setDone(r, true, store);
+    expect(r.save).toHaveBeenCalledTimes(1);
+    expect(r.get(column)).toEqual([shipped]);
+    expect(r.get(status)).toEqual([Done]);
+    expect(r.get(completedAt)).toEqual(expect.any(Number));
+
+    await setDone(r, false, store);
+    expect(r.save).toHaveBeenCalledTimes(2);
+    expect(r.get(column)).toEqual([queued]);
+    expect(r.get(status)).toEqual([Todo]);
+    expect(r.get(completedAt)).toBeUndefined();
   });
 });

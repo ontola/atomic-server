@@ -265,7 +265,7 @@ test.describe('resource context menu', () => {
 
     // Clicking the trigger while the menu is open closes it (no blur-then-
     // reopen race), and the menu must not cover its trigger.
-    const moreButton = page.getByRole('button', { name: 'More' });
+    const moreButton = page.getByRole('button', { name: 'More', exact: true });
     await moreButton.click();
     await expect(menu).toBeVisible();
     const menuBox = await menu.boundingBox();

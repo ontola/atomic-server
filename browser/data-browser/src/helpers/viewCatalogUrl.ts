@@ -5,7 +5,7 @@ import {
   validDefault,
 } from './runtimeSetting';
 
-const DEFAULT_VIEW_CATALOG_URL =
+export const DEFAULT_VIEW_CATALOG_URL =
   'https://ontola.github.io/atomic-plugins/views/catalog.json';
 const storageKey = 'view-catalog-url';
 

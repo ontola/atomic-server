@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:atomic_chat/atomic_chat.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -30,6 +32,7 @@ TaskItem task(String id,
 class TasksApi extends FakeApi {
   List<TaskItem> tasks;
   final List<(String, bool)> done = [];
+  Completer<void>? saving;
   TasksApi(this.tasks);
 
   @override
@@ -38,6 +41,7 @@ class TasksApi extends FakeApi {
   @override
   Future<void> setTaskDone(String subject, bool isDone) async {
     done.add((subject, isDone));
+    await saving?.future;
     tasks = [
       for (final t in tasks)
         if (t.subject != subject) t
@@ -94,22 +98,31 @@ void main() {
     });
 
     testWidgets(
-        'My tasks lists the open tasks with their status and where they are',
+        'My tasks keeps one line in the panel and details on the full page',
         (tester) async {
       _tablet(tester);
       final api = TasksApi([
-        task('a', status: taskDoing),
+        task('a', status: taskDoing, due: '2021-01-01'),
         task('b', parent: ''),
       ]);
       await tester.pumpWidget(_shell(api));
       await tester.pumpAndSettle();
       expect(find.text('My tasks'), findsOneWidget);
       expect(find.text('Task a'), findsOneWidget);
-      expect(find.text('Doing · Sprint · Team'), findsOneWidget);
-      expect(find.text('Todo · Team'), findsOneWidget);
+      final title = tester.widget<Text>(find.text('Task a'));
+      expect(title.maxLines, 1);
+      expect(title.overflow, TextOverflow.ellipsis);
+      expect(find.text('Doing · Sprint · Team'), findsNothing);
+      expect(find.text('Todo · Team'), findsNothing);
+      expect(find.byKey(const Key('task-due')), findsNothing);
       // Below Notifications, as in the default order.
       expect(tester.getTopLeft(find.text('My tasks')).dy,
           greaterThan(tester.getTopLeft(find.text('Notifications')).dy));
+      await tester.tap(find.text('My tasks'));
+      await tester.pumpAndSettle();
+      expect(find.text('Doing · Sprint · Team'), findsOneWidget);
+      expect(find.text('Todo · Team'), findsOneWidget);
+      expect(find.byKey(const Key('task-due')), findsOneWidget);
       await _done(tester);
     });
 
@@ -124,6 +137,30 @@ void main() {
       expect(_controller(tester).topKind, ShellPage.listOf('tasks'));
       expect(find.byKey(const Key('list-empty')), findsOneWidget);
       expect(find.textContaining('Nothing assigned to you'), findsWidgets);
+      await _done(tester);
+    });
+
+    testWidgets('the left check is available even when icons are hidden',
+        (tester) async {
+      addTearDown(() => AppSidebarIcons.show.value = true);
+      final api = TasksApi([task('a')]);
+      await tester.pumpWidget(_shell(api));
+      await tester.pumpAndSettle();
+      final header = find.byKey(const ValueKey('home-panel-tasks'));
+      final icon = find.descendant(
+          of: header, matching: find.byIcon(Icons.checklist_rounded));
+      final check = find.byKey(const ValueKey('task-done-a'));
+      expect(icon, findsOneWidget);
+      expect(tester.getSize(check).width, greaterThanOrEqualTo(44));
+      expect(tester.getRect(check).right,
+          lessThanOrEqualTo(tester.getRect(find.text('Task a')).left));
+      AppSidebarIcons.show.value = false;
+      await tester.pumpAndSettle();
+      expect(icon, findsNothing);
+      await tester.tap(check);
+      await tester.pumpAndSettle();
+      expect(api.done, [('a', true)]);
+      expect(find.byType(ResourceView), findsNothing);
       await _done(tester);
     });
 
@@ -142,6 +179,67 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('task-done-b')));
       await tester.pumpAndSettle();
       expect(find.text('My tasks'), findsNothing);
+      await _done(tester);
+    });
+
+    testWidgets(
+        'a slow save leaves the panel immediately, a failure restores it',
+        (tester) async {
+      _tablet(tester);
+      final api = TasksApi([task('a'), task('b')])..saving = Completer<void>();
+      await tester.pumpWidget(_shell(api));
+      await tester.pumpAndSettle();
+      final check = find.byKey(const ValueKey('task-done-a'));
+      await tester.tap(check);
+      await tester.pumpAndSettle();
+      expect(check, findsNothing);
+      expect(find.text('Task b'), findsOneWidget);
+      api.saving!.completeError(StateError('Could not write'));
+      await tester.pumpAndSettle();
+      expect(check, findsOneWidget);
+      api.saving = null;
+      await tester.tap(find.text('Try again').first);
+      await tester.pumpAndSettle();
+      expect(api.done, [('a', true), ('a', true)]);
+      expect(check, findsNothing);
+      await _done(tester);
+    });
+
+    testWidgets('dragging a heading resizes the panel and keeps its height',
+        (tester) async {
+      HomeLayout.fresh = HomeLayout.closed.openOnly(HomeSection.tasks);
+      final api = TasksApi([task('a'), task('b'), task('c'), task('d')]);
+      await tester.pumpWidget(_shell(api));
+      await tester.pumpAndSettle();
+      final heading = find.byKey(const ValueKey('home-panel-tasks'));
+      final body = find.byKey(const ValueKey('home-panel-body-tasks'));
+      final original = tester.getSize(body).height;
+      await tester.drag(heading, const Offset(0, 100));
+      await tester.pumpAndSettle();
+      final resized = tester.getSize(body).height;
+      expect(resized, lessThan(original));
+      // Scrolling the body reaches the later rows without resizing it.
+      await tester.drag(body, const Offset(0, -180));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(body).height, resized);
+      final showAll = find.byKey(const ValueKey('section-show-all-tasks'));
+      expect(tester.getRect(body).contains(tester.getCenter(showAll)), isTrue);
+      await tester.tap(find.byKey(const ValueKey('home-panel-toggle-tasks')));
+      await tester.pumpAndSettle();
+      expect(body, findsNothing);
+      await tester.tap(find.byKey(const ValueKey('home-panel-toggle-tasks')));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(body).height, resized);
+      await _done(tester);
+      await tester.pumpWidget(_shell(api));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(body).height, resized);
+      await tester.drag(heading, const Offset(0, -130));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(body).height, original);
+      await tester.tap(showAll);
+      await tester.pumpAndSettle();
+      expect(_controller(tester).topKind, ShellPage.listOf('tasks'));
       await _done(tester);
     });
 

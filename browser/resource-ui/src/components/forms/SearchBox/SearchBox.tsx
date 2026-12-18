@@ -41,6 +41,8 @@ interface SearchBoxProps {
   scopes?: string[];
   /** The drive whose people and resources to search. The open drive by default. */
   drive?: string;
+  /** Hide the person whose assignment is being transferred. */
+  excludeAgent?: string;
   allowsOnly?: string[];
   placeholder?: string;
   disabled?: boolean;
@@ -62,6 +64,7 @@ export function SearchBox({
   isA,
   scopes,
   drive,
+  excludeAgent,
   placeholder,
   disabled,
   className,
@@ -250,6 +253,7 @@ export function SearchBox({
               onChange={setInputValue}
               scopes={scopes}
               drive={drive}
+              excludeAgent={excludeAgent}
               isA={isA}
               placeholder={placeholderText}
               triggerRef={triggerRef}

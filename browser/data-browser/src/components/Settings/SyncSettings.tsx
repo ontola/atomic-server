@@ -51,6 +51,7 @@ import {
   useStore,
   useProperty,
   useResource,
+  useArray,
   useString,
   truncateUrl,
   Datatype,
@@ -58,6 +59,7 @@ import {
   nodeId as parseNodeId,
   nodeSubject,
   core,
+  server as serverOntology,
 } from '@tomic/react';
 import { styled, keyframes, css, type DefaultTheme } from 'styled-components';
 import {
@@ -111,6 +113,7 @@ import {
   sameAgent,
 } from '../../helpers/managed/recovery';
 import { useHasPairedDevice } from '../../hooks/useHasPairedDevice';
+import { useDesktopDriveRoute } from '../../hooks/useDesktopDriveRoute';
 import { useDriveVault } from '../../helpers/managed/useDriveVault';
 import { Card } from '../../components/Card';
 import {
@@ -702,6 +705,7 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
   const [status, setStatus] = useState<StoreSyncStatus>(() =>
     store.getSyncStatus(),
   );
+  const desktopRoute = useDesktopDriveRoute(status.drive ?? '');
   const [commitLog, setCommitLog] = useState<CommitLogEntry[]>(() =>
     store.getCommitLog(),
   );
@@ -712,10 +716,9 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
   const { setServer, setDrive, baseURL } = useSettings();
   // The portal does not know the name of a drive this account only belongs to,
   // so the links to it carry the name this app shows.
-  const [driveName] = useString(
-    useResource(status.drive ?? undefined),
-    core.properties.name,
-  );
+  const driveRoot = useResource(status.drive ?? undefined);
+  const [driveName] = useString(driveRoot, core.properties.name);
+  const [driveClasses] = useArray(driveRoot, core.properties.isA);
   const [hostedCopy, setHostedCopy] = useState<{
     drive: string;
     origin: string;
@@ -1063,7 +1066,7 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
   useEffect(() => {
     const drive = status.drive;
 
-    if (!drive || !store.getAgent()) {
+    if (!drive || !store.getAgent() || desktopRoute === 'checking') {
       setDriveMissing(false);
 
       return;
@@ -1080,7 +1083,7 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
     return () => {
       cancelled = true;
     };
-  }, [status.drive, store]);
+  }, [status.drive, status.serverUrl, desktopRoute, store]);
 
   useEffect(() => {
     const drive = status.drive;
@@ -1244,7 +1247,10 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
     ? new URL(status.serverUrl).hostname
     : undefined;
   const embeddedActive =
-    isNode && !!serverHostname && isLoopbackHost(serverHostname);
+    isNode &&
+    desktopRoute !== 'remote' &&
+    !!serverHostname &&
+    isLoopbackHost(serverHostname);
   // Show a server connection card whenever the active server isn't this
   // device's own embedded one (browser: always; Tauri: only a real remote) —
   // and is a server at all. The hosted build's shared origin is not (see
@@ -1296,6 +1302,16 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
     }
   });
 
+  // A desktop drive's temporary host isn't saved as a global server choice.
+  // Show the live connection here without making it the next drive's default.
+  if (
+    desktopRoute === 'remote' &&
+    showServerConn &&
+    !connectionServers.some(server => sameOrigin(server, status.serverUrl))
+  ) {
+    connectionServers.push(status.serverUrl);
+  }
+
   const accountPortalUrl = getAccountServiceUrl(managedInfo);
   // A portal is configured, rather than only the default service known.
   const hostedBuild = getManagedPortalUrl(managedInfo) !== null;
@@ -1329,7 +1345,7 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
       return `${serverHostname ?? 'This server'} doesn’t offer hosting, so it can’t be switched on from here.`;
     }
 
-    if (cloudEnrolled === null) {
+    if (cloudEnrolled === null || desktopRoute === 'checking') {
       // The enrollment list needs a portal session. Without one the answer
       // never arrives, so say what would get it instead of waiting forever.
       return managedAccount
@@ -1347,6 +1363,14 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
   /** Evaluated once: three JSX call sites want the same answer. */
   const cloudServerBlocked = cloudServerBlocker();
 
+  const desktopVaultHost =
+    embeddedActive &&
+    managedAccount &&
+    accountPortalUrl &&
+    vault.status.state === 'on'
+      ? serverLabel(accountPortalUrl)
+      : undefined;
+
   function summaryLine(): string {
     return syncSummary({
       missing: driveMissing,
@@ -1355,6 +1379,7 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
       hosting: cloudEnrolled,
       managed: hostedBuild,
       vaultOn: vault.status.state === 'on' || vault.status.state === 'other',
+      desktopVaultHost,
     });
   }
 
@@ -1602,6 +1627,15 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
       nodeInfoLoaded: managedInfoServer === status.serverUrl,
       currentServerManaged: managedInfo.managed,
       paidPlanActive: planActive && subscriptionSource === 'stripe',
+      desktop:
+        isNode && !unhostedDrive
+          ? {
+              route: desktopRoute,
+              embedded: embeddedActive,
+              hasDriveRoot: driveClasses.includes(serverOntology.classes.drive),
+              resourceCount: nodeUsage?.resourceCount,
+            }
+          : undefined,
     });
   /**
    * The one case that still asks: a plan that was not bought, such as Cloud
@@ -1752,6 +1786,22 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
         status: {
           tone: 'busy',
           text: 'Moving this drive to Cloud Server. It switches on by itself; you can keep working.',
+        },
+        actions: managePlan,
+      };
+    }
+
+    // The account already has this plan. A pending or unavailable host
+    // isn't a reason to show the upgrade button again.
+    if (isNode && accountEnrolled && !unhostedDrive) {
+      return {
+        state: 'off',
+        standing: 'current',
+        status: {
+          tone: 'muted',
+          text:
+            cloudServerBlocked ??
+            statusLabel(embeddedActive ? 'offline' : 'unknown'),
         },
         actions: managePlan,
       };
@@ -2116,6 +2166,7 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
       <ServiceRows>
         <VaultPanel
           vault={vault}
+          mergeOnly={isNode}
           included={serverRow.standing === 'current'}
           onRestored={() => window.location.reload()}
         />
@@ -2285,6 +2336,7 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
               services are listed above, so the old "not syncing anywhere"
               wording now sat under entries proving otherwise. */}
         {!driveMissing &&
+          !desktopVaultHost &&
           connectionCount === 0 &&
           connectionServers.length === 0 && (
             <EmptyConnections>

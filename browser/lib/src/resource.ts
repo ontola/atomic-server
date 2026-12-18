@@ -1405,7 +1405,11 @@ export class Resource<C extends OptionalClass = any> {
   private _stagedCommitToken?: string;
 
   private stagedCommitToken(): string {
-    this._stagedCommitToken ??= `c-${ulid().toLowerCase()}`;
+    if (!this._stagedCommitToken) {
+      const token = `c-${ulid().toLowerCase()}`;
+      this._stagedCommitToken =
+        this._store?.taskWorkMessage(this, token) ?? token;
+    }
 
     return this._stagedCommitToken;
   }
@@ -1441,6 +1445,19 @@ export class Resource<C extends OptionalClass = any> {
 
       doc.commit({ timestamp: Date.now(), message: this.stagedCommitToken() });
     });
+  }
+
+  public finishTaskWorkBoundary(): void {
+    if (!this._stagedCommitToken) {
+      // A caller may have opened a Loro transaction directly without arming
+      // an authored marker. Seal it without inheriting the new task.
+      if (!this._loroDoc || this._loroDoc.getPendingTxnLength() === 0) return;
+
+      this._stagedCommitToken = `c-${ulid().toLowerCase()}`;
+    }
+
+    this.sealPendingEdits();
+    this._stagedCommitToken = undefined;
   }
 
   public exportLoroDeltaForDrain(

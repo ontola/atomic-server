@@ -119,7 +119,8 @@ const AppSettings: React.FunctionComponent = () => {
 
   const { enabledPanels, enablePanel, disablePanel } = usePanelList();
   const panelPreferences: [Panel, string][] = [
-    [Panel.GettingStarted, 'Show Getting started panel'],
+    [Panel.Notifications, 'Show Notifications panel'],
+    [Panel.Tasks, 'Show My tasks panel'],
     [Panel.Messages, 'Show Messages panel'],
     [Panel.Favorites, 'Show Favorites panel'],
     [Panel.SharedWithMe, 'Show Shared with me panel'],

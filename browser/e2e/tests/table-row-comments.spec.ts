@@ -51,6 +51,61 @@ async function openRowComments(page: Page, rowIndex: number) {
 test.describe('table row comments', () => {
   test.beforeEach(before);
 
+  test('a context menu assignment stays visible without adding a comment', async ({
+    page,
+  }) => {
+    await createTableFromDialog(page, { name: 'Team' });
+    await waitForGridMounted(page);
+    await setGridCell(page, 2, 2, 'Prepare the release');
+    await setGridCell(page, 3, 2, 'Plan the next sprint');
+    await waitForRowsMaterialized(page);
+
+    const row = page.locator('[aria-rowindex="2"]');
+    const marker = row.getByTestId('row-assignment-button');
+    await expect(marker).toHaveCount(0);
+    await row.locator('[aria-colindex="2"]').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Assign…' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('button', { name: 'Search people' }).click();
+    await page
+      .getByTestId('searchbox-results')
+      .getByText(/Dev User/)
+      .first()
+      .click();
+    await expect(dialog).toHaveCount(0);
+    await page.getByRole('heading', { name: 'Team' }).first().hover();
+    await expect(marker).toBeVisible();
+    await expect(page.getByTestId('row-assignment-button')).toHaveCount(1);
+    await expect(bubble(page, 2)).toHaveAttribute('data-persistent', '');
+    await expect(bubble(page, 2)).toHaveAccessibleName(/Dev User/);
+    await marker.click();
+
+    const panel = page.getByTestId('comments-panel');
+    const assigned = panel.getByTestId('comment-assignees');
+    await expect(assigned).toContainText('Dev User');
+    await expect(panel.locator('[data-entry-key]')).toHaveCount(0);
+    await openRowComments(page, 3);
+    await expect(panel.getByTestId('comments-panel-subtitle')).toHaveText(
+      'Plan the next sprint',
+    );
+    await expect(assigned).toHaveCount(0);
+    await openRowComments(page, 3);
+
+    await waitForSynced(page);
+    await page.reload();
+    await waitForGridMounted(page);
+    await expect(marker).toBeVisible();
+    await openRowComments(page, 2);
+    await expect(assigned).toContainText('Dev User');
+    await expect(panel.locator('[data-entry-key]')).toHaveCount(0);
+    const input = panel.getByLabel('Chat input');
+    await input.fill('Ready for review');
+    await input.press('Enter');
+    await expect(bubble(page, 2)).toHaveAccessibleName(/\(1\)/);
+    await expect(marker).toBeVisible();
+    await expect(assigned).toContainText('Dev User');
+  });
+
   test('each row carries its own thread, reachable from the gutter', async ({
     page,
   }) => {

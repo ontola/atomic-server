@@ -1,4 +1,5 @@
-import { useResource, type Resource } from '@tomic/react';
+import { useResourceSnapshot, type Resource } from '@tomic/react';
+import { useIsUnsavedDraft } from './draftRow.js';
 import { useEffect, type JSX } from 'react';
 import { styled } from 'styled-components';
 import { FaEllipsisVertical, FaExpand } from 'react-icons/fa6';
@@ -15,9 +16,11 @@ import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
 import { useResourceContextMenu } from '@tomic/resource-ui/components/ResourceContextMenu/ResourceContextMenuContext';
 import {
   useNavigateWithTransition,
+  useOptionalResourceUIHost,
   useResourceNavigation,
 } from '@tomic/resource-ui/ResourceUIHost';
 import { SHOWN_ELSEWHERE_PROPS } from '@tomic/resource-ui/helpers/hiddenProperties';
+import { rowIsCommentable } from './RowCommentButton.js';
 import {
   CalendarRowFields,
   readRowRepeat,
@@ -40,7 +43,9 @@ export function ExpandedRowDialog({
   calendar,
 }: ExpandedRowDialogProps): JSX.Element {
   const { tableRef } = useTableEditorContext();
-  const resource = useResource(subject);
+  const RowComments = useOptionalResourceUIHost()?.RowComments;
+  const { resource, loading, error } = useResourceSnapshot(subject);
+  const isDraft = useIsUnsavedDraft(resource);
   const [dialogProps, show, , isOpen] = useDialog({
     bindShow: bindOpen,
     triggerRef: tableRef,
@@ -84,6 +89,13 @@ export function ExpandedRowDialog({
                 ...(repeatProp ? [repeatProp] : []),
               ]}
             />
+            {RowComments &&
+              !loading &&
+              !error &&
+              rowIsCommentable({
+                new: isDraft,
+                subject: resource.subject,
+              }) && <RowComments key={subject} subject={subject} />}
           </DialogContent>
         </>
       )}

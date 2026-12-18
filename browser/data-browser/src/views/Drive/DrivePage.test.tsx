@@ -106,9 +106,6 @@ vi.mock('@tomic/ui/components/IconButton/IconButton', () => ({
     <button>{children}</button>
   ),
 }));
-vi.mock('@components/SideBar/GettingStartedPanel', () => ({
-  GettingStartedPanel: () => <div />,
-}));
 vi.mock('./DriveSettingsDialog', () => ({
   DriveSettingsDialog: () => <div />,
 }));

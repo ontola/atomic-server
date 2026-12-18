@@ -1,0 +1,23 @@
+import { taskSchema, type Resource } from '@tomic/react';
+
+/**
+ * Apply the shared task state to a pending edit. Callers set any custom
+ * workflow column themselves and save once, together with this change.
+ */
+export async function applyTaskCompletion(resource: Resource, done: boolean) {
+  const { status, completedAt } = taskSchema.properties;
+  const current = resource.get(status);
+  const isDoneStatus = [current].flat().includes(taskSchema.tags.Done);
+
+  if (current !== undefined && isDoneStatus !== done) {
+    await resource.set(status, [
+      done ? taskSchema.tags.Done : taskSchema.tags.Todo,
+    ]);
+  }
+
+  if (done && resource.get(completedAt) === undefined) {
+    await resource.set(completedAt, Date.now(), false);
+  } else if (!done && resource.get(completedAt) !== undefined) {
+    resource.remove(completedAt);
+  }
+}

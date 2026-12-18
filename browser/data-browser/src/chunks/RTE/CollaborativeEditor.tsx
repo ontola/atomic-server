@@ -179,7 +179,7 @@ export default function CollaborativeEditor({
               taskResource.get(taskSchema.properties.status),
             );
 
-            if (done !== checked) await setDone(taskResource, checked);
+            if (done !== checked) await setDone(taskResource, checked, store);
           })
           .catch(error => store.notifyError(error as Error));
       },

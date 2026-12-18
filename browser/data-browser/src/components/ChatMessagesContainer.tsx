@@ -26,6 +26,8 @@ interface ChatMessagesContainerProps {
   /** When this value changes, force-scroll to the bottom and re-attach, e.g. after the user sends a message. */
   scrollToBottomTrigger?: number;
   fullView?: boolean;
+  /** Fit short discussions to their content and scroll longer ones. */
+  compact?: boolean;
 }
 
 export const ChatMessagesContainer: React.FC<
@@ -36,6 +38,7 @@ export const ChatMessagesContainer: React.FC<
   scrollToCompactTrigger,
   scrollToBottomTrigger,
   fullView,
+  compact,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   // Whether the reader has touched the list yet (see READER_SCROLL_EVENTS).
@@ -253,7 +256,7 @@ export const ChatMessagesContainer: React.FC<
   }, []);
 
   return (
-    <MessagesContainer ref={scrollRef} $fullView={fullView}>
+    <MessagesContainer ref={scrollRef} $fullView={fullView} $compact={compact}>
       <Column ref={containerRef}>{children}</Column>
     </MessagesContainer>
   );
@@ -264,10 +267,14 @@ export const ChatMessagesContainer: React.FC<
  * right panel or the full-page chat window), so chats look the same
  * everywhere instead of rendering as an inset box.
  */
-const MessagesContainer = styled(ScrollArea)<{ $fullView?: boolean }>`
+const MessagesContainer = styled(ScrollArea)<{
+  $fullView?: boolean;
+  $compact?: boolean;
+}>`
   overflow: auto;
   min-height: 0;
-  height: 100%;
+  height: ${p => (p.$compact ? 'auto' : '100%')};
+  max-height: ${p => (p.$compact ? 'min(18rem, 36dvh)' : 'none')};
   padding: ${p => (p.$fullView ? '0.25rem 0' : p.theme.size())};
 
   @media (max-width: 600px) {
@@ -280,5 +287,6 @@ const MessagesContainer = styled(ScrollArea)<{ $fullView?: boolean }>`
    * Start only: message chips still bleed into the panel's right padding. */
   ${ScrollViewPort} {
     padding-inline-start: 4px;
+    max-height: inherit;
   }
 `;

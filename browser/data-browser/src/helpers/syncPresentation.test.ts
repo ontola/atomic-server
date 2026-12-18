@@ -25,6 +25,22 @@ describe('drive-specific sync presentation', () => {
       'Cloud Vault is on',
     );
   });
+  it('identifies the desktop backup service without implying a successful restore', () => {
+    const settings = {
+      ...base,
+      vaultOn: true,
+      desktopVaultHost: 'atomic.place',
+    };
+    expect(syncSummary(settings)).toBe(
+      'Cloud Vault is enabled at atomic.place. This device uses a local copy of the drive.',
+    );
+    expect(syncSummary({ ...settings, missing: true })).toContain(
+      'could not be read',
+    );
+    expect(syncSummary({ ...settings, vaultOn: false })).not.toContain(
+      'Cloud Vault',
+    );
+  });
   it('says an unhosted drive on a managed node is not stored on a server', () => {
     const summary = syncSummary({
       ...base,

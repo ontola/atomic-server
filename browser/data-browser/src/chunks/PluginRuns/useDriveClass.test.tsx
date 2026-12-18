@@ -33,10 +33,14 @@ const driveResource = (ontology?: string, error?: Error) => ({
 function storeWhere(
   read: (subject: string) => Promise<unknown>,
   refetch?: (subject: string) => Promise<unknown>,
+  /** Whether the store's copy came from the server in this session. */
+  readFromServer: boolean | (() => boolean) = false,
 ): Store {
   return {
     getResource: read,
     fetchResourceFromServer: refetch ?? read,
+    wasReadFromServer: () =>
+      typeof readFromServer === 'function' ? readFromServer() : readFromServer,
     subscribe: () => () => undefined,
   } as unknown as Store;
 }
@@ -124,6 +128,90 @@ describe('useAppClass', () => {
     await new Promise(resolve => setTimeout(resolve, 800));
     expect(cached).toBe(1);
     expect(fetched).toBe(1);
+  });
+
+  it('trusts a drive the server just answered with, without asking again', async () => {
+    findSchema.mockResolvedValue({ classes: {} });
+    let cached = 0;
+    let fetched = 0;
+    const store = storeWhere(
+      async () => {
+        cached++;
+
+        return driveResource(undefined);
+      },
+      async () => {
+        fetched++;
+
+        return driveResource(undefined);
+      },
+      // Opening the drive fetched it from the server a moment ago.
+      true,
+    );
+
+    const { result } = renderHook(() => useAppClass(DRIVE), {
+      wrapper: wrapper(store),
+    });
+
+    await waitFor(() => expect(cached).toBe(1));
+    await new Promise(resolve => setTimeout(resolve, 800));
+    expect(result.current).toBeUndefined();
+    expect(cached).toBe(1);
+    expect(fetched).toBe(0);
+  });
+
+  it('still asks the server when the store only has a cached copy', async () => {
+    findSchema.mockResolvedValue({ classes: { app: APP_CLASS } });
+    let fetched = 0;
+    const store = storeWhere(
+      // The local database's copy predates the drive gaining its ontology.
+      async () => driveResource(undefined),
+      async () => {
+        fetched++;
+
+        return driveResource(ONTOLOGY);
+      },
+      false,
+    );
+
+    const { result } = renderHook(() => useAppClass(DRIVE), {
+      wrapper: wrapper(store),
+    });
+
+    await waitFor(() => expect(result.current).toBe(APP_CLASS));
+    expect(fetched).toBe(1);
+  });
+
+  it('uses the answer the server gave meanwhile instead of fetching again', async () => {
+    findSchema.mockResolvedValue({ classes: {} });
+    let cached = 0;
+    let fetched = 0;
+    // The first read is a local miss; the drive's host is found and read from
+    // it while this hook waits to try again.
+    const store = storeWhere(
+      async () => {
+        cached++;
+
+        return cached === 1
+          ? driveResource(undefined, new Error('Not found'))
+          : driveResource(undefined);
+      },
+      async () => {
+        fetched++;
+
+        return driveResource(undefined);
+      },
+      () => cached > 0,
+    );
+
+    const { result } = renderHook(() => useAppClass(DRIVE), {
+      wrapper: wrapper(store),
+    });
+
+    await waitFor(() => expect(cached).toBe(2));
+    await new Promise(resolve => setTimeout(resolve, 800));
+    expect(result.current).toBeUndefined();
+    expect(fetched).toBe(0);
   });
 
   it('reports a class the drive does have', async () => {

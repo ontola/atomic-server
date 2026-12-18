@@ -16,12 +16,12 @@ import {
   acceptInvite,
   before,
   browserDay,
-  clickAccountMenuItem,
   editableTitle,
   FRONTEND_URL,
   getCurrentSubject,
   newResource,
   openCurrentDrive,
+  openNotifications,
   spaUrl,
   timestamp,
   topBarShareButton,
@@ -90,7 +90,7 @@ async function waitForNotification(
   guest: Page,
   item: ReturnType<Page['getByRole']>,
 ) {
-  await clickAccountMenuItem(guest, 'Notifications');
+  await openNotifications(guest);
   await expect(async () => {
     if (!(await item.isVisible())) {
       await guest.reload();

@@ -2,21 +2,28 @@ import { useCallback, useMemo } from 'react';
 import { useLocalStorage } from '../../hooks/useLocalStorage';
 
 export enum Panel {
-  GettingStarted = 'gettingstarted',
-  Ontologies = 'ontologies',
-  AIChats = 'aichats',
+  Notifications = 'notifications',
+  Tasks = 'tasks',
   Messages = 'messages',
   Favorites = 'favorites',
   SharedWithMe = 'sharedwithme',
+  AIChats = 'aichats',
+  Ontologies = 'ontologies',
   Apps = 'apps',
 }
 
-/** Panels that start hidden and are switched on in settings. */
+/** Keep More and the panel chooser in the same order as the sidebar. */
+export function availablePanels(signedIn: boolean) {
+  return signedIn ? Object.values(Panel) : [Panel.Ontologies, Panel.Apps];
+}
+
+/** Stored with the original opt-in preferences. AI Chats defaults to on. */
 const OPT_IN: Panel[] = [Panel.Ontologies, Panel.AIChats];
 
 /** Panels that are visible until someone hides them. */
 const OPT_OUT: Panel[] = [
-  Panel.GettingStarted,
+  Panel.Notifications,
+  Panel.Tasks,
   Panel.Messages,
   Panel.Favorites,
   Panel.SharedWithMe,
@@ -76,12 +83,14 @@ export const usePanelList = (): {
 /** The name each panel shows in its header and in the panel menu. */
 export const panelTitle = (panel: Panel): string => {
   switch (panel) {
-    case Panel.GettingStarted:
-      return 'Getting started';
     case Panel.Ontologies:
       return 'Ontologies';
     case Panel.AIChats:
       return 'AI Chats';
+    case Panel.Notifications:
+      return 'Notifications';
+    case Panel.Tasks:
+      return 'My tasks';
     case Panel.Messages:
       return 'Messages';
     case Panel.Favorites:

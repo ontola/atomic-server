@@ -406,7 +406,17 @@ export {
 } from './plugin-install.js';
 export * from './integration-actions.js';
 
-export { taskSchema, isResourceDone } from './task-schema.js';
+export {
+  taskSchema,
+  isResourceDone,
+  taskWorkflowOf,
+  type TaskWorkflow,
+} from './task-schema.js';
+export {
+  isTaskActivityKey,
+  randomTaskActivityKey,
+  type TaskActivityEntry,
+} from './task-activity.js';
 export {
   workSchema,
   contactSchema,

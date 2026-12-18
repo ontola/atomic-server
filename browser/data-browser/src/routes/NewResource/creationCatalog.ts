@@ -2,55 +2,66 @@ import { ai, canvas, core, dataBrowser, forms } from '@tomic/lib';
 import { TABLE_TEMPLATES } from '@tomic/table-page/TablePage/tableTemplates';
 import { templates } from '../../components/Template/template';
 
+// Keep the English title searchable alongside the label in the current locale.
 export const BASIC_CREATIONS = [
   {
     subject: dataBrowser.classes.table,
     title: 'Table',
+    label: () => 'Table',
     description: 'Organize data in rows, boards and other views.',
   },
   {
     subject: dataBrowser.classes.documentV2,
     title: 'Document',
+    label: () => 'Document',
     description: 'Write notes, plans or something worth sharing.',
   },
   {
     subject: dataBrowser.classes.folder,
     title: 'Folder',
+    label: () => 'Folder',
     description: 'Keep related work together.',
   },
   {
     subject: dataBrowser.classes.dashboard,
     title: 'Dashboard',
+    label: () => 'Dashboard',
     description: 'Bring tables, charts and resources together.',
   },
   {
     subject: dataBrowser.classes.meeting,
     title: 'Meeting',
+    label: () => 'Meeting',
     description: 'Capture a conversation and its notes.',
   },
   {
     subject: dataBrowser.classes.chatroom,
     title: 'Chat room',
+    label: () => 'Chat room',
     description: 'Start a conversation with your team.',
   },
   {
     subject: canvas.classes.canvas,
     title: 'Canvas',
+    label: () => 'Canvas',
     description: 'Arrange ideas on a shared canvas.',
   },
   {
     subject: core.classes.ontology,
     title: 'Ontology',
+    label: () => 'Ontology',
     description: 'Define reusable resource types and properties.',
   },
   {
     subject: forms.classes.form,
     title: 'Form',
+    label: () => 'Form',
     description: 'Collect answers from anyone with a link, into a table.',
   },
   {
     subject: ai.classes.aiChat,
     title: 'AI chat',
+    label: () => 'AI chat',
     description: 'Start a dedicated conversation with an assistant.',
   },
 ];

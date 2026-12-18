@@ -124,6 +124,9 @@ export interface ChatViewProps {
   /** Drop the message container's own padding — for hosts (panels) whose
    *  chrome already pads; message rows keep their inline padding. */
   noContainerPadding?: boolean;
+  /** A conversation below editable fields. Keep the empty thread compact
+   * and leave the dialog's focus on the row. */
+  inlineComments?: boolean;
   /** Subject keying "who is typing" presence: the resource for a comment
    *  thread, or the chatroom for a meeting/chat. Omit to disable the hint. */
   threadSubject?: string;
@@ -143,9 +146,12 @@ export function ChatView({
   inputRef: inputRefProp,
   viewTransition = false,
   noContainerPadding = false,
+  inlineComments = false,
   threadSubject,
   assignable = false,
 }: ChatViewProps) {
+  const [agent] = useCurrentAgent();
+  const canCompose = !inlineComments || !!agent;
   const [newMessageVal, setNewMessage] = useState('');
   const [isReplyTo, setReplyTo] = useState<string | undefined>(undefined);
   const internalInputRef = useRef<HTMLTextAreaElement>(null);
@@ -176,7 +182,7 @@ export function ChatView({
     return () => clearTimeout(timer);
   }, [messagesLoading, settled]);
 
-  const disableSend = newMessageVal.length === 0;
+  const disableSend = !canCompose || newMessageVal.length === 0;
 
   // Older messages are added ABOVE the ones being read. Keep the message that
   // was at the top where it was (browsers without scroll anchoring would
@@ -441,41 +447,47 @@ export function ChatView({
 
   return (
     <ViewWrapper>
-      <ScrollAreaWrapper>
-        <ChatMessagesContainer
-          enableAutoScroll
-          scrollToBottomTrigger={scrollToBottomTrigger}
-          fullView={noContainerPadding}
-        >
-          {messagesLoading ? (
-            <Spinner centered />
-          ) : messages.length === 0 ? (
-            <EmptyChatState>
-              <FaMessage />
-              <p>No messages yet</p>
-              <span>Be the first to say something</span>
-            </EmptyChatState>
-          ) : (
-            <>
-              {olderCount > 0 && (
-                <LoadOlder
-                  ref={olderRowRef}
-                  type='button'
-                  onClick={handleLoadOlder}
-                >
-                  {`Show older messages (${olderCount})`}
-                </LoadOlder>
-              )}
-              {messages.map(message => (
-                <Appear key={message} animate={settled}>
-                  <Message subject={message} setReplyTo={handleReply} />
-                </Appear>
-              ))}
-            </>
-          )}
-        </ChatMessagesContainer>
-      </ScrollAreaWrapper>
-      {isReplyTo && (
+      {(!inlineComments || messages.length > 0 || messagesLoading) && (
+        <ScrollAreaWrapper>
+          <ChatMessagesContainer
+            enableAutoScroll
+            compact={inlineComments}
+            scrollToBottomTrigger={scrollToBottomTrigger}
+            fullView={noContainerPadding}
+          >
+            {messagesLoading ? (
+              <Spinner centered />
+            ) : messages.length === 0 ? (
+              <EmptyChatState>
+                <FaMessage />
+                <p>No messages yet</p>
+                <span>Be the first to say something</span>
+              </EmptyChatState>
+            ) : (
+              <>
+                {olderCount > 0 && (
+                  <LoadOlder
+                    ref={olderRowRef}
+                    type='button'
+                    onClick={handleLoadOlder}
+                  >
+                    {`Show older messages (${olderCount})`}
+                  </LoadOlder>
+                )}
+                {messages.map(message => (
+                  <Appear key={message} animate={settled}>
+                    <Message
+                      subject={message}
+                      setReplyTo={canCompose ? handleReply : undefined}
+                    />
+                  </Appear>
+                ))}
+              </>
+            )}
+          </ChatMessagesContainer>
+        </ScrollAreaWrapper>
+      )}
+      {canCompose && isReplyTo && (
         <Detail>
           <MessageLine subject={isReplyTo} />
           <Button icon subtle onClick={() => setReplyTo(undefined)}>
@@ -484,47 +496,49 @@ export function ChatView({
         </Detail>
       )}
       <TypingIndicator typers={typers} />
-      <ComposerWrapper>
-        {openHint && !openTrigger && <CommandHint onPick={pickHint} />}
-        {assignCommand && (
-          <AssignBar
-            command={assignCommand}
-            due={due}
-            onDueChange={changeDue}
-            onCancel={cancelAssign}
-          />
-        )}
-        {openTrigger && (
-          <ChatMentionPicker
-            trigger={openTrigger}
-            onSelect={handleSelectMention}
-            handleRef={pickerRef}
-          />
-        )}
-        <MessageForm onSubmit={sendMessage} $viewTransition={viewTransition}>
-          <MessageInput
-            aria-label='Chat input'
-            rows={1}
-            ref={inputRef}
-            autoFocus
-            value={newMessageVal}
-            onChange={handleChangeMessageText}
-            onKeyDown={handleKeyDown}
-            onKeyUp={syncCaret}
-            onClick={syncCaret}
-            onBlur={stopTyping}
-            placeholder={'type a message'}
-          />
-          <SendButton
-            title='Send message [enter]'
-            disabled={disableSend}
-            clean
-            onClick={() => sendMessage()}
-          >
-            Send
-          </SendButton>
-        </MessageForm>
-      </ComposerWrapper>
+      {canCompose && (
+        <ComposerWrapper>
+          {openHint && !openTrigger && <CommandHint onPick={pickHint} />}
+          {assignCommand && (
+            <AssignBar
+              command={assignCommand}
+              due={due}
+              onDueChange={changeDue}
+              onCancel={cancelAssign}
+            />
+          )}
+          {openTrigger && (
+            <ChatMentionPicker
+              trigger={openTrigger}
+              onSelect={handleSelectMention}
+              handleRef={pickerRef}
+            />
+          )}
+          <MessageForm onSubmit={sendMessage} $viewTransition={viewTransition}>
+            <MessageInput
+              aria-label='Chat input'
+              rows={1}
+              ref={inputRef}
+              autoFocus={!inlineComments}
+              value={newMessageVal}
+              onChange={handleChangeMessageText}
+              onKeyDown={handleKeyDown}
+              onKeyUp={syncCaret}
+              onClick={syncCaret}
+              onBlur={stopTyping}
+              placeholder={inlineComments ? 'Add a comment' : 'type a message'}
+            />
+            <SendButton
+              title='Send message [enter]'
+              disabled={disableSend}
+              clean
+              onClick={() => sendMessage()}
+            >
+              Send
+            </SendButton>
+          </MessageForm>
+        </ComposerWrapper>
+      )}
     </ViewWrapper>
   );
 }
@@ -625,7 +639,7 @@ function sealedText(state: SealedState & { sealed: true }): string {
 interface MessageProps {
   subject: string;
   /** Is called when the `reply` button is pressed */
-  setReplyTo: SetReplyToType;
+  setReplyTo?: SetReplyToType;
 }
 
 /** How many characters are shown at max by default in a message */
@@ -654,7 +668,7 @@ interface MessageViewProps {
   editing?: React.ReactNode;
   onEdit?: () => void;
   onDelete?: () => void;
-  onReply: () => void;
+  onReply?: SetReplyToType;
   onCopyUrl: () => void;
   /** The "more" menu (Assign…, Assign to me). */
   menu?: React.ReactNode;
@@ -731,9 +745,14 @@ function MessageView({
                 <FaTrash />
               </IconButton>
             )}
-            <IconButton onClick={onReply} title='Reply to this message'>
-              <FaReply />
-            </IconButton>
+            {onReply && (
+              <IconButton
+                onClick={() => onReply(about)}
+                title='Reply to this message'
+              >
+                <FaReply />
+              </IconButton>
+            )}
             <IconButton onClick={onCopyUrl} title='Copy link to this message'>
               <FaLink />
             </IconButton>
@@ -800,7 +819,7 @@ function ResourceMessage({ subject, setReplyTo }: MessageProps) {
       createdBy={createdBy}
       replyTo={replyTo}
       onEdit={canWrite ? () => navigate(editURL(subject)) : undefined}
-      onReply={() => setReplyTo(subject)}
+      onReply={setReplyTo}
       onCopyUrl={handleCopyUrl}
       // An old Message is a resource: it holds its own assignees.
       task={subject}
@@ -817,7 +836,7 @@ function LogMessage({
   setReplyTo,
 }: {
   id: string;
-  setReplyTo: SetReplyToType;
+  setReplyTo?: SetReplyToType;
 }) {
   const store = useStore();
   const [agent] = useCurrentAgent();
@@ -900,7 +919,7 @@ function LogMessage({
       }
       onEdit={isMine ? () => setEditingText(entry.t) : undefined}
       onDelete={isMine ? handleDelete : undefined}
-      onReply={() => setReplyTo(id)}
+      onReply={setReplyTo}
       onCopyUrl={handleCopyUrl}
       task={taskOfEntry(entry)}
       focused={focused}
@@ -1261,6 +1280,7 @@ const SendButton = styled(Button)`
 
 const MessageInput = styled.textarea`
   box-sizing: border-box;
+  min-width: 0;
   resize: none;
   color: ${p => p.theme.colors.text};
   background: none;

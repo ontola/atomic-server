@@ -135,8 +135,10 @@ export function MessageNotifier(): null {
   });
 
   const open = useEffectEvent((n: MessageNotification) => {
-    void openTarget(n.target, n.openComments);
-    readAbout(n.target);
+    void openTarget(n.target, {
+      comments: n.openComments,
+      onOpen: () => readAbout(n.target),
+    });
   });
 
   // Opening something reads what the Inbox says about it, and so does coming

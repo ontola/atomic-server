@@ -67,20 +67,36 @@ export interface TaskLike {
   status: unknown;
   completedAt?: unknown;
   createdAt?: number;
+  onboardingStep?: string;
+}
+
+/** Older boards started with two demos. Reorder only the practice slots,
+ * keeping every personal task in its usual place and the board untouched. */
+function orderPracticeTasks<T extends TaskLike>(tasks: T[]): T[] {
+  const demo = (task: T) =>
+    task.onboardingStep === 'timer' || task.onboardingStep === 'finish';
+  if (!tasks.some(demo)) return tasks;
+
+  const practice = tasks.filter(task => task.onboardingStep);
+  practice.sort((a, b) => Number(demo(a)) - Number(demo(b)));
+  let next = 0;
+
+  return tasks.map(task => (task.onboardingStep ? practice[next++] : task));
 }
 
 /**
- * Open tasks per group, in group order, leaving out empty groups. Within a
- * group the earliest due date comes first, then the oldest task.
+ * Open tasks by due date, completed tasks by most recent completion.
+ * Legacy tasks without a completion timestamp follow the dated ones.
  */
-export function groupTasks<T extends TaskLike>(
-  tasks: T[],
-  today: Date,
-): Array<{ group: DueGroup; tasks: T[] }> {
+export function groupTasks<T extends TaskLike>(tasks: T[], today: Date) {
   const byGroup = new Map<DueGroup, T[]>();
+  const done: T[] = [];
 
   for (const task of tasks) {
-    if (isResourceDone(task.completedAt, task.status)) continue;
+    if (isResourceDone(task.completedAt, task.status)) {
+      done.push(task);
+      continue;
+    }
 
     const group = dueGroup(task.due, today);
     const list = byGroup.get(group) ?? [];
@@ -97,10 +113,19 @@ export function groupTasks<T extends TaskLike>(
     return (a.createdAt ?? 0) - (b.createdAt ?? 0);
   };
 
-  return DUE_GROUPS.filter(group => byGroup.has(group)).map(group => ({
-    group,
-    tasks: byGroup.get(group)!.sort(order),
-  }));
+  const open = DUE_GROUPS.filter(group => byGroup.has(group)).map(group => {
+    const sorted = byGroup.get(group)!.sort(order);
+
+    return {
+      group,
+      tasks: group === 'noDate' ? orderPracticeTasks(sorted) : sorted,
+    };
+  });
+  const timestamp = (task: T) =>
+    typeof task.completedAt === 'number' ? task.completedAt : 0;
+  done.sort((a, b) => timestamp(b) - timestamp(a));
+
+  return { open, done };
 }
 
 /** Whether `assignees` names `agent`, in either spelling of its scheme. */

@@ -38,12 +38,15 @@ export function VaultPanel({
   vault,
   onRestored,
   included = false,
+  mergeOnly = false,
 }: {
   vault: UseVaultBackup;
   /** Called after a successful restore, so the host can refresh its view. */
   onRestored?: () => void;
   /** Cloud Server is on, so the vault is part of it rather than the plan. */
   included?: boolean;
+  /** A native node merges the latest state. Point-in-time rollback needs the browser database. */
+  mergeOnly?: boolean;
 }) {
   const {
     status,
@@ -112,6 +115,8 @@ export function VaultPanel({
   // not list any (older, or unreachable just now) keeps the plain restore.
   async function handleRestoreClick() {
     if (status.state !== 'on') return;
+
+    if (mergeOnly) return handleRestore();
 
     const listed = await getVaultUsage(status.enrollment.drive_pseudonym)
       .then(usage => usage.snapshots ?? [])
@@ -368,7 +373,8 @@ export function VaultPanel({
               onClick={() => void handleRestoreClick()}
               disabled={busy}
             >
-              <FaRotateLeft /> <span>Restore</span>
+              <FaRotateLeft />{' '}
+              <span>{mergeOnly ? 'Merge latest backup' : 'Restore'}</span>
             </Button>
             <Button
               data-testid='vault-download'

@@ -65,14 +65,19 @@ export function useChildren(
   const [subjects, setSubjects] = useState<string[]>([]);
   const [{ total, read }, setPage] = useState({ total: 0, read: 0 });
   const disabled = !parentSubject;
+  const server = store.getServerUrl();
+  const root = drive ?? store.getDrive();
 
-  // The hook stays mounted when the sidebar switches drives. Reset the list
-  // during render so children from the previous parent or drive cannot be
-  // shown while the new query loads.
-  const [scope, setScope] = useState({ parentSubject, drive });
+  // The sidebar stays mounted when a drive switches to its hosting node.
+  // Clear the previous list while the new query loads, even for the same DID.
+  const [scope, setScope] = useState({ parentSubject, drive, server });
 
-  if (scope.parentSubject !== parentSubject || scope.drive !== drive) {
-    setScope({ parentSubject, drive });
+  if (
+    scope.parentSubject !== parentSubject ||
+    scope.drive !== drive ||
+    scope.server !== server
+  ) {
+    setScope({ parentSubject, drive, server });
     setSubjects([]);
     setPage({ total: 0, read: 0 });
   }
@@ -96,7 +101,15 @@ export function useChildren(
       sort_by: commits.properties.createdAt,
       sort_desc: false,
     },
-    { pageSize },
+    {
+      pageSize,
+      // The sidebar needs each child's sort key and label. Ask for the
+      // resources with the root page instead of fetching them one by one.
+      includeNested:
+        !!parentSubject &&
+        !!root &&
+        canonicalizeScheme(parentSubject) === canonicalizeScheme(root),
+    },
   );
 
   /**
@@ -148,6 +161,7 @@ export function useChildren(
     // `useCollection` keeps the previous collection while a new query loads.
     // Wait for the collection for this parent and drive before reading it.
     if (
+      !ready ||
       collection.value !== parentSubject ||
       (drive && collection.drive !== drive)
     )
@@ -241,7 +255,16 @@ export function useChildren(
     return () => {
       cancelled = true;
     };
-  }, [collection, disabled, drive, limit, parentSubject, sortMembers, store]);
+  }, [
+    collection,
+    disabled,
+    drive,
+    limit,
+    parentSubject,
+    ready,
+    sortMembers,
+    store,
+  ]);
 
   /**
    * Re-sort when any current child's `sortOrder` (or `createdAt`)

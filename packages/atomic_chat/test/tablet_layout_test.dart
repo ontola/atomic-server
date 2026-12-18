@@ -996,19 +996,20 @@ void main() {
       });
     }
 
-    testWidgets('a heading is one tap target across the whole row',
+    testWidgets('a heading has separate open and fold targets',
         (tester) async {
       _size(tester, _phone);
       await tester.pumpWidget(_shell(_api()));
       await _settle(tester);
       final heading = find.byKey(const ValueKey('home-panel-favorites'));
       final ink = find.descendant(of: heading, matching: find.byType(InkWell));
-      expect(tester.getSize(ink).width, _phone.width);
-      // A tap still folds it.
-      await tester.tap(heading);
+      expect(ink, findsNWidgets(2));
+      final toggle = find.byKey(const ValueKey('home-panel-toggle-favorites'));
+      expect(tester.getSize(toggle).width, greaterThanOrEqualTo(44));
+      await tester.tap(toggle);
       await _settle(tester);
       expect(find.text('Plans'), findsNothing);
-      await tester.tap(heading);
+      await tester.tap(toggle);
       await _settle(tester);
       expect(find.text('Plans'), findsOneWidget);
       await _done(tester);

@@ -8,6 +8,7 @@ import {
   within,
 } from '@testing-library/react';
 import {
+  type Agent,
   core,
   Datatype,
   type Property,
@@ -22,7 +23,7 @@ import { KanbanCard } from './KanbanCard.js';
 
 afterEach(cleanup);
 
-function renderCard(names: string[]) {
+function renderCard(names: (string | undefined)[], showTaskTimer = false) {
   const store = new Store({ serverUrl: 'https://example.com', connect: false });
   const field: Property = {
     subject: taskSchema.properties.assignees,
@@ -38,12 +39,27 @@ function renderCard(names: string[]) {
   ]);
   store.addResource(column);
   const subjects = names.map((name, i) => {
-    const agent = new Resource(`https://example.com/agent/${i}`);
-    agent.applyHydratedValues([[core.properties.name, name]]);
+    const agent = new Resource(
+      name
+        ? `https://example.com/agent/${i}`
+        : `atomic:agent:${String(i).repeat(43)}`,
+    );
+    agent.applyHydratedValues(
+      name
+        ? [[core.properties.name, name]]
+        : [[core.properties.isA, [core.classes.agent]]],
+    );
     store.addResource(agent);
 
     return agent.subject;
   });
+
+  if (subjects.length) {
+    vi.spyOn(store, 'getAgent').mockReturnValue({
+      subject: subjects[0],
+    } as Agent);
+  }
+
   const row = new Resource('https://example.com/task');
   row.applyHydratedValues([
     [core.properties.name, 'Plan launch'],
@@ -51,26 +67,51 @@ function renderCard(names: string[]) {
   ]);
   store.addResource(row);
   const onOpen = vi.fn();
+  const drag = vi.fn();
+  const startTimer = vi.fn();
   const navigate = vi.fn(async () => {});
 
   render(
     <StoreContext value={store}>
       <ThemeProvider
         theme={buildTheme()}
-        hostOverrides={{ navigateWithTransition: navigate }}
+        hostOverrides={{
+          navigateWithTransition: navigate,
+          TaskTimerControl: () => (
+            <button type='button' onClick={startTimer}>
+              Start task timer
+            </button>
+          ),
+        }}
       >
-        <KanbanCard
-          subject={row.subject}
-          fields={[field]}
-          readOnly={false}
-          onOpen={onOpen}
-        />
+        <div role='presentation' onMouseDown={drag} onTouchStart={drag}>
+          <KanbanCard
+            subject={row.subject}
+            fields={[field]}
+            readOnly={false}
+            showTaskTimer={showTaskTimer}
+            onOpen={onOpen}
+          />
+        </div>
       </ThemeProvider>
     </StoreContext>,
   );
 
-  return { onOpen, navigate };
+  return { onOpen, navigate, startTimer, drag };
 }
+
+it('keeps timer presses separate from card drags and opening a task', () => {
+  const { onOpen, startTimer, drag } = renderCard([], true);
+  const timer = screen.getByRole('button', { name: 'Start task timer' });
+  fireEvent.mouseDown(timer);
+  fireEvent.touchStart(timer);
+  fireEvent.click(timer);
+  expect(startTimer).toHaveBeenCalledOnce();
+  expect(drag).not.toHaveBeenCalled();
+  expect(onOpen).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Open' }));
+  expect(onOpen).toHaveBeenCalledOnce();
+});
 
 it('labels the group with the column name and keeps profile clicks separate from card clicks', () => {
   const { onOpen, navigate } = renderCard(['Ada', 'Grace']);
@@ -90,6 +131,21 @@ it('labels the group with the column name and keeps profile clicks separate from
   expect(onOpen).not.toHaveBeenCalled();
   fireEvent.click(screen.getByTestId('kanban-card'));
   expect(onOpen).toHaveBeenCalledWith('https://example.com/task');
+});
+
+it('labels nameless assignees without exposing their IDs in names or avatar tooltips', () => {
+  renderCard([undefined, undefined]);
+  const group = screen.getByRole('group', { name: 'Owners' });
+  expect(group.textContent).not.toContain('atomic:agent:');
+
+  for (const name of ['You', 'Someone']) {
+    const link = within(group).getByRole('link', { name });
+    expect(link.textContent).toContain(name);
+    expect(link.title).toBe(`Owners · ${name}`);
+    expect(
+      link.querySelector('[data-agent-avatar]')?.getAttribute('title'),
+    ).toBe(name);
+  }
 });
 
 it('omits empty assignments', () => {

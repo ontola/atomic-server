@@ -254,17 +254,6 @@ export interface OutboxDrainContext {
 }
 
 /**
- * Pattern-match server error messages that mean "this drain will never
- * succeed, no matter how many times we retry." Returning `true` drops
- * the offending entry from the outbox; `false` keeps it queued for the
- * next drain.
- *
- * Conservative by design — only patterns we're certain are terminal go
- * here. A false positive silently discards a user write, which is worse
- * than retrying forever. Add new entries only with the server-side error
- * string they correspond to.
- */
-/**
  * Whether `subject` names a Commit. Re-exported from `commit.ts` so outbox
  * callers keep a stable import.
  */
@@ -1390,16 +1379,12 @@ export class LocalOutbox {
             live.failures >= BLOCK_AFTER_FAILURES &&
             ctx.isBlockingError?.(live, e)
           ) {
-            console.warn(
-              '[Outbox] blocking entry (stopped retrying after',
-              live.failures,
-              'failures) —',
-              live.subject,
-              '—',
-              live.lastAttemptError,
+            this.park(
+              live,
+              e,
+              ctx,
+              `stopped retrying after ${live.failures} failures`,
             );
-            live.blocked = true;
-            ctx.onBlocked?.(live, e);
           }
         }
       }
@@ -1434,15 +1419,8 @@ export class LocalOutbox {
     onPark?: () => void,
   ): Promise<void> {
     const park = () => {
-      console.warn(
-        '[Outbox] blocking entry after a refusal its recovery could not fix —',
-        live.subject,
-        '—',
-        live.lastAttemptError,
-      );
-      live.blocked = true;
       onPark?.();
-      ctx.onBlocked?.(live, e);
+      this.park(live, e, ctx, 'after a refusal its recovery could not fix');
     };
 
     if (live.rebasedAfterConflict || !ctx.onConflict) {
@@ -1466,6 +1444,23 @@ export class LocalOutbox {
     } else if (outcome === 'park' && this.entries.get(live.subject) === live) {
       park();
     }
+  }
+
+  /** Stop retrying `live` until a `markDirty` re-arms it, and report it. */
+  private park(
+    live: OutboxEntry,
+    e: unknown,
+    ctx: OutboxDrainContext,
+    reason: string,
+  ): void {
+    console.warn(
+      `[Outbox] blocking entry (${reason}) —`,
+      live.subject,
+      '—',
+      live.lastAttemptError,
+    );
+    live.blocked = true;
+    ctx.onBlocked?.(live, e);
   }
 
   /**

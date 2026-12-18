@@ -1,5 +1,6 @@
 // @wc-ignore-file
-import { useEffect, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useSearch } from '@tanstack/react-router';
 import {
   contacts,
   core,
@@ -11,7 +12,11 @@ import {
   useCollection,
   useCollectionPage,
   useCurrentAgent,
+  useLoroDoc,
+  unknownSubject,
+  useResource,
   useResources,
+  useString,
 } from '@tomic/react';
 import {
   WELCOME_PART_COUNT,
@@ -28,7 +33,11 @@ import { usePrivateDriveSync } from './usePrivateDriveSync';
 import { useDriveApps } from '@chunks/AppPage/useDriveApps';
 import { useConversations } from '@helpers/conversations/useConversations';
 import { userSettingProps, useUserSetting } from './useUserSetting';
-import { isRunningInTauri } from '../helpers/tauri';
+import {
+  currentDevice,
+  runningInstalled,
+  type InstallDevice,
+} from '../helpers/tasks/installation';
 import {
   isBackedUpInVault,
   onVaultChanged,
@@ -39,7 +48,9 @@ import {
 } from '../helpers/managed/binding';
 
 export type OnboardingStepId =
+  | 'profile'
   | 'name'
+  | 'edit'
   | 'create'
   | 'ai'
   | 'invite'
@@ -48,7 +59,7 @@ export type OnboardingStepId =
   | 'form'
   | 'app'
   | 'message'
-  | 'desktop';
+  | InstallDevice;
 
 /** What a step is waiting for before its button can do anything. */
 export type OnboardingNeed = 'ai-source' | 'backup';
@@ -67,9 +78,6 @@ export interface OnboardingStep {
 export const onboardingKeys = {
   /** The drive `startWelcomeDrive` made; it stays the Welcome drive when renamed. */
   welcomeDrive: (agent?: string) => `atomic.gettingStarted.welcome:${agent}`,
-  /** The desktop download step was clicked; nothing else records that. */
-  desktopDownload: (agent?: string) =>
-    `atomic.gettingStarted.desktopDownload:${agent}`,
 };
 
 const same = (a: string, b?: string) =>
@@ -85,7 +93,9 @@ export function isDefaultDriveName(name: string | undefined): boolean {
 }
 
 export interface OnboardingInput {
+  profileName?: string;
   driveName?: string;
+  editedDocument?: boolean;
   /** Visible children of the drive the panel is for, and how many its template gave. */
   childCount: number;
   templateChildCount: number;
@@ -112,10 +122,8 @@ export interface OnboardingInput {
   hasApp?: boolean;
   /** The agent is in at least one conversation. */
   hasConversation?: boolean;
-  /** Running inside the desktop app, where the download step is left out. */
-  inDesktopApp?: boolean;
-  /** The download step was clicked. */
-  desktopDownloadOpened?: boolean;
+  device?: InstallDevice;
+  installed?: boolean;
 }
 
 /** The steps in order, each with a derived `done` and, if blocked, why. */
@@ -123,7 +131,9 @@ export function deriveOnboardingSteps(
   input: OnboardingInput,
 ): OnboardingStep[] {
   return [
+    { id: 'profile', done: !!input.profileName?.trim() },
     { id: 'name', done: !isDefaultDriveName(input.driveName) },
+    { id: 'edit', done: !!input.editedDocument },
     { id: 'create', done: input.childCount > input.templateChildCount },
     { id: 'invite', done: input.otherAgentsOnDrives || !!input.inviteSent },
     {
@@ -156,13 +166,12 @@ export function deriveAdvancedSteps(input: OnboardingInput): OnboardingStep[] {
       needs: input.aiAvailable ? undefined : 'ai-source',
     },
     { id: 'message', done: !!input.hasConversation },
-    { id: 'desktop', done: !!input.desktopDownloadOpened },
+    // A mobile install cannot finish a desktop assignment (or vice versa).
+    { id: input.device ?? 'desktop', done: !!input.installed },
   ];
 
-  return steps.filter(step =>
-    step.id === 'desktop'
-      ? !input.inDesktopApp
-      : aiEnabled || (step.id !== 'ai' && step.id !== 'app'),
+  return steps.filter(
+    step => aiEnabled || (step.id !== 'ai' && step.id !== 'app'),
   );
 }
 
@@ -200,8 +209,47 @@ function useOnlyOnThisDevice(drive: string): boolean {
   );
 }
 
-export function useOnboardingProgress(drive: string, driveName?: string) {
+/** Listen from the first render, even while the practice rows are being
+ * created. After a reload the assignment itself points at the document.
+ * Only the editor's local body transactions count, never title changes,
+ * initial layout or remote updates. */
+export function useEditedWelcomeDocument(landing?: string, task?: string) {
+  const row = useResource(task);
+  const [about] = useString(row, dataBrowser.properties.about);
+  const subject = landing ?? about;
+  // Don't fetch a document just to follow progress in the sidebar.
+  const current = useSearch({
+    strict: false,
+    select: search => search.subject,
+  });
+  const resource = useResource(
+    subject && same(subject, current) ? subject : undefined,
+  );
+  const doc = useLoroDoc(resource);
+  const [edited, setEdited] = useState<string>();
+
+  useEffect(() => {
+    if (!doc || !subject || subject === edited || !same(subject, current))
+      return;
+
+    return doc.getMap('doc').subscribe(event => {
+      if (event.by === 'local' && event.origin === 'loroSyncPlugin')
+        setEdited(subject);
+    });
+  }, [doc, subject, current, edited]);
+
+  return !!subject && subject === edited;
+}
+
+export function useOnboardingProgress(
+  drive: string,
+  driveName?: string,
+  practiceTable?: string,
+  editedDocument = false,
+) {
   const [agent] = useCurrentAgent();
+  const profile = useResource(agent?.subject ?? unknownSubject);
+  const [profileName] = useString(profile, core.properties.name);
   const { privateDrive } = usePrivateDrive();
   const { enableAI, availableProviders } = useAISettings();
   const chats = useDriveChats(privateDrive);
@@ -210,21 +258,35 @@ export function useOnboardingProgress(drive: string, driveName?: string) {
     onboardingKeys.welcomeDrive(agent?.subject),
     undefined,
   );
-  const [desktopDownloadOpened, setDesktopDownloadOpened] =
-    useUserSetting<boolean>(
-      userSettingProps.desktopDownloadOpened,
-      onboardingKeys.desktopDownload(agent?.subject),
-      false,
-    );
+  const [installed, setInstalled] = useState(runningInstalled);
+  useEffect(() => {
+    if (installed) return;
+    const onInstall = () => setInstalled(true);
+    window.addEventListener('appinstalled', onInstall);
+
+    return () => window.removeEventListener('appinstalled', onInstall);
+  }, [installed]);
   const accountLinked = useIsLinkedToAccount();
   const onlyOnThisDevice = useOnlyOnThisDevice(drive);
-  const { subjects: children } = useVisibleDriveChildren(drive);
+  const { subjects } = useVisibleDriveChildren(drive);
   // The Welcome template fills its drive; anything past that is the person's.
   const isWelcome = same(drive, welcomeDrive);
+  const children = isWelcome
+    ? subjects
+    : subjects.filter(subject => !same(subject, practiceTable));
   const templateChildCount = isWelcome ? WELCOME_PART_COUNT : 0;
   // Already loaded by the children query above, so this adds no requests.
   const childResources = useResources(children);
-  const childClasses = [...childResources.values()].map(r => r.getClasses());
+  const childClasses = [...childResources.values()]
+    .filter(r => {
+      const key = r.get(core.properties.localId);
+
+      return (
+        typeof key !== 'string' ||
+        !key.startsWith('installation:atomic.task-time.v1:')
+      );
+    })
+    .map(r => r.getClasses());
   // Only the panel's own drive: fetching every saved drive to look for other
   // members hits legacy drives on dead servers on every render.
   const shared = same(drive, privateDrive) ? [] : [drive];
@@ -273,7 +335,9 @@ export function useOnboardingProgress(drive: string, driveName?: string) {
   );
   const conversations = useConversations();
   const basics: OnboardingInput = {
+    profileName,
     driveName,
+    editedDocument,
     childCount: children.length,
     templateChildCount,
     hasAIChat: chats.length > 0,
@@ -284,10 +348,8 @@ export function useOnboardingProgress(drive: string, driveName?: string) {
     accountLinked,
     onlyOnThisDevice,
   };
-  // Only the advanced round asks what apps the drive has, so the panel costs
-  // no extra query for as long as the basics are what it shows.
-  const advancedShown = deriveOnboardingSteps(basics).every(s => s.done);
-  const { apps } = useDriveApps(advancedShown ? drive : undefined);
+  // Practice tasks are independent, so an app may be created before an invite.
+  const { apps } = useDriveApps(drive);
   const input: OnboardingInput = {
     ...basics,
     // The Welcome template's Tasks table is not the person's own.
@@ -297,8 +359,8 @@ export function useOnboardingProgress(drive: string, driveName?: string) {
     hasForm: childClasses.some(c => c.includes(forms.classes.form)),
     hasApp: apps.length > 0,
     hasConversation: conversations.length > 0,
-    inDesktopApp: isRunningInTauri(),
-    desktopDownloadOpened,
+    device: currentDevice(),
+    installed,
   };
   const steps = deriveOnboardingSteps(input);
   const advancedSteps = deriveAdvancedSteps(input);
@@ -309,6 +371,5 @@ export function useOnboardingProgress(drive: string, driveName?: string) {
     doneCount: count(steps),
     advancedSteps,
     advancedDoneCount: count(advancedSteps),
-    markDesktopDownloadOpened: () => setDesktopDownloadOpened(true),
   };
 }
