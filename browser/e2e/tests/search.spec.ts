@@ -131,6 +131,38 @@ test.describe('search', async () => {
     await expect(page.getByRole('heading', { name: targetName })).toBeVisible();
   });
 
+  test('text search breaks title ties using repeated full-page opens', async ({
+    page,
+  }) => {
+    await newResource('folder', page);
+    await setTitle(page, 'Trip notes');
+    const notes = await getCurrentSubject(page);
+    await newResource('folder', page);
+    await setTitle(page, 'Trip receipts');
+    const receipts = await getCurrentSubject(page);
+    await waitForSynced(page);
+    await openSubject(page, notes);
+    await expect(
+      page.getByRole('heading', { name: 'Trip notes' }),
+    ).toBeVisible();
+
+    // Both titles start with Trip. Force the index to put the once-opened
+    // folder first, regardless of incidental server scoring.
+    await page.evaluate(
+      async ids => {
+        const store = window.store;
+        await Promise.all(ids.map(id => store.getResource(id)));
+        const search = store.search.bind(store);
+        store.search = async (q, opts) =>
+          q === 'Trip' ? ids : search(q, opts);
+      },
+      [receipts, notes],
+    );
+    await typeInSearch(page, 'Trip');
+    const rows = page.getByTestId('overlay-panel').locator('[data-index]');
+    await expect(rows).toContainText(['Trip notes', 'Trip receipts']);
+  });
+
   test('scoped search', async ({ page }) => {
     // Two folders and two documents made through the UI, two index waits and a
     // reload: about 10 s of body alone, 29 s at four workers (plus 16 s for

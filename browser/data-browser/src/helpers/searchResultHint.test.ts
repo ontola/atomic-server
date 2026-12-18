@@ -2,6 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { getSearchResultHint } from './searchResultHint';
 
 describe('getSearchResultHint', () => {
+  it('highlights all the consecutive title tokens, including the original separators', () => {
+    expect(
+      getSearchResultHint('1,2,3', { title: 'Test 1, 2, 3...' }),
+    ).toMatchObject({
+      before: 'Test ',
+      match: '1, 2, 3',
+      after: '...',
+    });
+  });
+
   it('prefers an exact token over an earlier fuzzy token', () => {
     expect(
       getSearchResultHint('cat dog', {

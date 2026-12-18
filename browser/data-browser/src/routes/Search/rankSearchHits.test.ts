@@ -45,3 +45,53 @@ it('keeps the original order for recents, tag filters and equally relevant match
   expect(rankSearchHits('', subjects, () => undefined, 2)).toEqual(['b', 'a']);
   expect(rankSearchHits('café', subjects, () => 'My café')).toEqual(subjects);
 });
+
+it('prefers consecutive whole title tokens over date fragments and partial numbers', () => {
+  const phrase = 'Test 1, 2, 3...';
+  const hits = [
+    'ontola/usertest-findings · 2026-10-23',
+    '1,2,30',
+    'Test 3, 2, 1',
+    'Test 1 20 31',
+    '123',
+    phrase,
+  ];
+
+  for (const query of ['1,2,3', '1 2 3', '1, 2, 3']) {
+    expect(rankSearchHits(query, hits, title => title)[0]).toBe(phrase);
+  }
+});
+
+it('ranks a word sequence above scattered terms and preserves literal punctuation', () => {
+  const hits = [
+    'café du monde',
+    'a café-monde',
+    'Café Monde guide',
+    'CAFÉ MONDE',
+  ];
+  expect(rankSearchHits('café monde', hits, title => title)).toEqual(
+    hits.toReversed(),
+  );
+  expect(rankSearchHits('C++', ['C', 'Learn C++'], title => title)[0]).toBe(
+    'Learn C++',
+  );
+});
+
+it('uses frequent opens only for similar title hits, before limiting the list', () => {
+  const hits = ['message', 'prefix', 'other', 'middle', 'exact'];
+  const opens = new Map([
+    ['message', 50],
+    ['middle', 30],
+    ['other', 3],
+    ['prefix', 1],
+  ]);
+  expect(
+    rankSearchHits('project', hits, id => titles.get(id), 3, opens),
+  ).toEqual(['exact', 'other', 'prefix']);
+  expect(rankSearchHits('', hits, () => undefined, 2, opens)).toEqual(
+    hits.slice(0, 2),
+  );
+  expect(
+    rankSearchHits('body', hits, () => undefined, Infinity, opens),
+  ).toEqual(hits);
+});

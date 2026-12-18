@@ -58,12 +58,8 @@ export function findChatMatches(
   const byName: ChatMatch[] = [];
   const byMessage: ChatMatch[] = [];
 
-  const matchesTitle = search.titleOnly
-    ? search.wordPrefixes
-    : search.matchesText;
-
   for (const { subject, kind, names, texts } of candidates) {
-    if (names.some(matchesTitle)) {
+    if (names.some(search.matchesTitle)) {
       byName.push({
         subject,
         kind,
