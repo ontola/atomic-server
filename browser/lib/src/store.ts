@@ -4814,8 +4814,9 @@ export class Store {
     localId: string,
   ): Promise<Resource | undefined> {
     let subjects: string[];
+    const local = this.noServer || this.isUnhostedSubject(drive);
 
-    if (this.noServer || this.isUnhostedSubject(drive)) {
+    if (local) {
       // No server holds this drive, so none can answer `/query` for it: the
       // local database is the authority (the host's, without a server; this
       // device's, for an unhosted drive). Asking the origin instead reads an
@@ -4835,9 +4836,13 @@ export class Store {
     const matches: Resource[] = [];
 
     for (const subject of subjects) {
-      const resource = await this.fetchResourceFromServer(subject, {
-        noWebSocket: true,
-      });
+      // A match the local database named is read from it. Until it is in
+      // memory the store can't tell it belongs to an unhosted drive, so
+      // `fetchResourceFromServer` would ask the origin (HTML from a static
+      // app host, logged as "null is unreachable").
+      const resource = local
+        ? await this.getLocalResource(subject)
+        : await this.fetchResourceFromServer(subject, { noWebSocket: true });
       if (resource.error) throw resource.error;
       const actualParent = resource.get(core.properties.parent);
       if (
