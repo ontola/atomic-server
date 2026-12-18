@@ -53,6 +53,7 @@ const _sectionCollapseCurve = Curves.easeInCubic;
 /// How a section folds and what holding its heading does.
 typedef _Fold = ({
   bool collapsed,
+  VoidCallback onOpen,
   VoidCallback onToggle,
   VoidCallback onHold,
   HomeSection section,
@@ -116,11 +117,23 @@ class _ChatsScreenState extends State<ChatsScreen> {
   /// My tasks as last read, for the "Show all" page, which stays open while
   /// a task is marked done and must drop it too.
   final _taskList = ValueNotifier<List<TaskItem>>(const []);
+  List<TaskItem> _assigned = const [];
+  final _completing = <String>{};
+  int _taskRead = 0;
+
+  // Both lists use the same optimistic result, even if a refresh arrives
+  // while one or more checkboxes are still being saved.
+  List<TaskItem> _visibleTasks() => _taskList.value = [
+        for (final task in _assigned)
+          if (!_completing.contains(task.subject)) task,
+      ];
 
   Future<List<TaskItem>> _loadTasks() async {
+    final read = ++_taskRead;
     final list = await widget.api.myTasks();
-    if (mounted) _taskList.value = list;
-    return list;
+    if (!mounted || read != _taskRead) return _taskList.value;
+    _assigned = list;
+    return _visibleTasks();
   }
 
   Future<List<NotificationItem>> _loadNotifications() async =>
@@ -398,7 +411,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
   /// little as needed when heading and rows fit in the room above the bottom
   /// bar (none when they already do), and with the heading at the top when
   /// the section is taller than that. Runs after the frame that lays out the
-  /// rows. The hold menu and a tap on a heading both use it. The rows are
+  /// rows. The hold menu and a tap on a chevron both use it. The rows are
   /// still growing then, so the scroll aims at the section's full height
   /// ([growth] more than it has now) and takes as long as the unfolding
   /// ([duration]), so both end together.
@@ -874,54 +887,54 @@ class _ChatsScreenState extends State<ChatsScreen> {
   /// sections' empty text (the web app's first sentence).
   String get _noTasks => tOf(context)('Nothing assigned to you');
 
-  /// One of My tasks, as the web app's list shows it: the resource's icon
-  /// and title, under it its status and where it is, at the right when it is
-  /// due and a check that marks it done. A tap opens it (a message opens
-  /// what it belongs to).
-  Widget _taskRow(TaskItem task) => Builder(builder: (context) {
+  /// Checking the box completes a task. Tapping the title opens its resource
+  /// (a message opens what it belongs to).
+  Widget _taskRow(TaskItem task, {bool panel = false}) =>
+      Builder(builder: (context) {
         final t = tOf(context);
         final c = context.appColors;
-        final lead = leadingOf(task.picture, task.emoji, task.className);
+        final title = task.title.isEmpty ? t('Untitled') : task.title;
         final status = switch (task.status) {
           taskTodo => t('Todo'),
           taskDoing => t('Doing'),
           taskBlocked => t('Blocked'),
           _ => '',
         };
-        final where = [
-          status,
-          task.parentName,
-          task.driveName,
-        ].where((s) => s.isNotEmpty).join(' · ');
-        final due = dueLabel(task.due, DateTime.now(),
-            t: t, localizations: MaterialLocalizations.of(context));
+        final where = panel
+            ? ''
+            : [
+                status,
+                task.parentName,
+                task.driveName,
+              ].where((s) => s.isNotEmpty).join(' · ');
+        final due = panel
+            ? ''
+            : dueLabel(task.due, DateTime.now(),
+                t: t, localizations: MaterialLocalizations.of(context));
         return ResourceRow(
           key: ValueKey('task-${task.subject}'),
           subject: task.open.isEmpty ? null : task.open,
-          icon: lead.icon,
-          image: lead.image,
-          shape: lead.shape,
-          showInitial: lead.initial,
-          title: task.title.isEmpty ? t('Untitled') : task.title,
+          leadingAction: Tooltip(
+            message: t('Mark done'),
+            child: Checkbox(
+              key: ValueKey('task-done-${task.subject}'),
+              semanticLabel: '${t('Mark done')} $title',
+              shape: const CircleBorder(),
+              value: false,
+              onChanged: (_) => _markTaskDone(task),
+            ),
+          ),
+          title: title,
           detail: where,
           // One line, so long table or drive names don't make rows uneven.
           detailWidget: where.isEmpty
               ? null
               : Text(where, maxLines: 1, overflow: TextOverflow.ellipsis),
-          trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-            if (due.isNotEmpty)
-              Text(due,
+          trailing: due.isEmpty
+              ? null
+              : Text(due,
                   key: const Key('task-due'),
                   style: TextStyle(color: c.textSecondary, fontSize: 12)),
-            IconButton(
-              key: ValueKey('task-done-${task.subject}'),
-              tooltip: t('Mark done'),
-              visualDensity: VisualDensity.compact,
-              icon: Icon(Icons.radio_button_unchecked,
-                  size: 20, color: c.textSecondary),
-              onPressed: () => _markTaskDone(task),
-            ),
-          ]),
           onTap: task.open.isEmpty
               ? null
               : () {
@@ -932,33 +945,45 @@ class _ChatsScreenState extends State<ChatsScreen> {
                           drive: drive,
                           subject: task.open,
                           title: task.open == task.subject ? task.title : '',
-                          classUrl: task.open == task.subject
-                              ? task.classUrl
-                              : ''),
+                          classUrl:
+                              task.open == task.subject ? task.classUrl : ''),
                       drive: drive,
                       subject: task.open);
                 },
         );
       });
 
-  /// Marks [task] done (as the web app does) and lists My tasks again, where
-  /// it is no longer.
-  void _markTaskDone(TaskItem task) {
+  Future<void> _markTaskDone(TaskItem task) async {
+    if (!_completing.add(task.subject)) return;
     HapticFeedback.lightImpact();
-    // Gone at once from the home and the "Show all" page; the reload below
-    // confirms it.
-    _taskList.value = [
-      for (final t in _taskList.value)
-        if (t.subject != task.subject) t
-    ];
-    widget.api.setTaskDone(task.subject, true).then((_) {
+    setState(() {
+      _tasks = Future.value(_visibleTasks());
+    });
+    try {
+      await widget.api.setTaskDone(task.subject, true);
       if (!mounted) return;
+      _completing.remove(task.subject);
+      _assigned = _assigned.where((t) => t.subject != task.subject).toList();
       setState(() {
         _tasks = _loadTasks();
       });
-    }, onError: (Object e) {
-      debugPrint('Task ${task.subject} not marked done: $e');
-    });
+    } catch (_) {
+      if (!mounted) return;
+      _completing.remove(task.subject);
+      setState(() {
+        _tasks = Future.value(_visibleTasks());
+      });
+      final t = tOf(context);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('${t('Mark done')} · ${task.title}'),
+        action: SnackBarAction(
+          label: t('Try again'),
+          onPressed: () {
+            if (mounted) _markTaskDone(task);
+          },
+        ),
+      ));
+    }
   }
 
   /// A conversation: who is in it, the newest message and when it was sent.
@@ -1080,6 +1105,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
   Widget _sectionFor(HomeSection id, AppColors c, {bool divider = false}) {
     final fold = (
       collapsed: _layout.collapsed.contains(id),
+      onOpen: () => _openSectionPage(id),
       onToggle: () {
         final opening = _layout.collapsed.contains(id);
         if (opening) {
@@ -1124,7 +1150,8 @@ class _ChatsScreenState extends State<ChatsScreen> {
           // Like Messages and Favorites: no panel for someone who has
           // nothing assigned; the Home menu still opens its empty page.
           hideEmpty: true,
-          rows: (list) => [for (final task in list) _taskRow(task)],
+          rows: (list) =>
+              [for (final task in list) _taskRow(task, panel: true)],
           onShowAll: (_) => _openAllTasks(id),
         );
       case HomeSection.drives:
@@ -1608,6 +1635,44 @@ class _SectionState<T> extends State<_Section<T>>
   late final Animation<double> _shape;
   final GlobalKey _bodyKey = GlobalKey();
 
+  // The automatic layout still sets the upper bound when the window shrinks.
+  // A drag on this panel's header can reserve less room for its rows.
+  double? _height;
+  double _dragBottom = 0;
+  String get _heightKey => 'home_panel_height_${widget.fold.section.name}';
+
+  Future<void> _restoreHeight() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted || _height != null) return;
+    final saved = prefs.getDouble(_heightKey);
+    if (saved != null && saved.isFinite && saved > 0) {
+      setState(() => _height = saved);
+    }
+  }
+
+  void _startResize(DragStartDetails details) {
+    final box = _bodyKey.currentContext?.findRenderObject();
+    final height = box is RenderBox && box.hasSize ? box.size.height : 0.0;
+    _dragBottom = details.globalPosition.dy + height;
+  }
+
+  void _resize(DragUpdateDetails details) {
+    final min = SidebarMetrics.of(context).rowHeight;
+    final height = math.max(min, _dragBottom - details.globalPosition.dy);
+    setState(() => _height = height >= widget.bodyMax ? null : height);
+  }
+
+  Future<void> _saveHeight(DragEndDetails _) async {
+    final key = _heightKey;
+    final height = _height;
+    final prefs = await SharedPreferences.getInstance();
+    if (height == null) {
+      await prefs.remove(key);
+    } else {
+      await prefs.setDouble(key, height);
+    }
+  }
+
   /// How long unfolding takes now (none with reduced motion).
   Duration get expandDuration => _reduced ? Duration.zero : _sectionExpand;
 
@@ -1633,6 +1698,7 @@ class _SectionState<T> extends State<_Section<T>>
   @override
   void initState() {
     super.initState();
+    _restoreHeight();
     _open =
         AnimationController(vsync: this, value: widget.fold.collapsed ? 0 : 1);
     _shape = CurvedAnimation(
@@ -1684,16 +1750,13 @@ class _SectionState<T> extends State<_Section<T>>
     if (list != null && list.isNotEmpty) widget.onShowAll(list);
   }
 
-  /// The heading: one tap target across the whole row (a tap folds the
-  /// section, a hold opens the dialog to show, hide and move sections). The
-  /// title is at the rows' 16 dp inset, the chevron at the right turns
-  /// instead of changing.
+  /// The icon and title open the full list. Only the chevron folds the
+  /// panel. Holding or dragging either part still customizes the sidebar.
   Widget _foldHeading(BuildContext context) {
     final unread = _list == null ? 0 : (widget.badge?.call(_list!) ?? 0);
     final c = context.appColors;
     final fold = widget.fold;
-    final label = '${widget.title}${unread > 0 ? ', $unread unread' : ''}, '
-        '${fold.collapsed ? 'collapsed' : 'expanded'}';
+    final label = '${widget.title}${unread > 0 ? ', $unread unread' : ''}';
     final m = SidebarMetrics.of(context);
     final compact = m.compact;
     final titleStyle = compact
@@ -1705,6 +1768,18 @@ class _SectionState<T> extends State<_Section<T>>
           size: compact ? m.chevronSize : 22, color: c.textSecondary),
     );
     final content = Row(children: [
+      if (SidebarIconsScope.of(context)) ...[
+        SizedBox(
+          width: m.iconSlot,
+          child: Align(
+            alignment:
+                compact ? Alignment.center : AlignmentDirectional.centerStart,
+            child: Icon(homeSectionIcon(fold.section),
+                size: m.iconSize, color: c.textSecondary),
+          ),
+        ),
+        SizedBox(width: m.gap),
+      ],
       Expanded(
         // The app's section-header style: full-strength text on
         // the band, so headers read apart from the rows.
@@ -1733,46 +1808,69 @@ class _SectionState<T> extends State<_Section<T>>
                   fontWeight: FontWeight.w600)),
         ),
       ],
-      SizedBox(width: compact ? 4 : 4),
-      if (compact)
-        SizedBox(
-            key: const Key('panel-chevron'),
-            width: m.chevronSlot,
-            height: m.chevronSlot,
-            child: Center(child: chevron))
-      else
-        chevron,
     ]);
     final band = Material(
       color: c.sectionBand,
-      child: InkWell(
-        mouseCursor: WidgetStateMouseCursor.clickable,
-        onTap: fold.onToggle,
-        onLongPress: fold.onHold,
-        child: Padding(
-          padding: EdgeInsets.symmetric(
-              horizontal: m.hPad, vertical: compact ? 2 : 0),
-          child: content,
-        ),
-      ),
-    );
-    final key = ValueKey('home-panel-${fold.section.name}');
-    return Semantics(
-      container: true,
-      button: true,
-      expanded: !fold.collapsed,
-      label: label,
-      onTap: fold.onToggle,
-      onLongPress: fold.onHold,
-      child: ExcludeSemantics(
-        child: compact
-            ? ConstrainedBox(
-                key: key,
+      child: Row(children: [
+        Expanded(
+          child: Semantics(
+            container: true,
+            button: true,
+            label: label,
+            onTap: fold.onOpen,
+            onLongPress: fold.onHold,
+            excludeSemantics: true,
+            child: InkWell(
+              onTap: fold.onOpen,
+              onLongPress: fold.onHold,
+              child: Container(
                 constraints: BoxConstraints(minHeight: m.headerHeight),
-                child: band)
-            : SizedBox(
-                key: key, height: 48, width: double.infinity, child: band),
-      ),
+                padding: EdgeInsetsDirectional.only(start: m.hPad),
+                child: content,
+              ),
+            ),
+          ),
+        ),
+        Semantics(
+          key: ValueKey('home-panel-toggle-${fold.section.name}'),
+          container: true,
+          button: true,
+          expanded: !fold.collapsed,
+          label: '${fold.collapsed ? 'Expand' : 'Collapse'} ${widget.title}',
+          onTap: fold.onToggle,
+          onLongPress: fold.onHold,
+          excludeSemantics: true,
+          child: InkWell(
+            onTap: fold.onToggle,
+            onLongPress: fold.onHold,
+            child: Padding(
+              // Keep the glyph on the same grid as the drive tree while
+              // making the entire trailing area a touch target.
+              padding: EdgeInsetsDirectional.only(
+                  start: compact ? 4 : m.hPad, end: m.hPad),
+              child: SizedBox(
+                height: m.headerHeight,
+                child: Center(
+                  widthFactor: 1,
+                  child: compact
+                      ? SizedBox.square(
+                          key: const Key('panel-chevron'),
+                          dimension: m.chevronSlot,
+                          child: Center(child: chevron))
+                      : chevron,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ]),
+    );
+    return GestureDetector(
+      key: ValueKey('home-panel-${fold.section.name}'),
+      onVerticalDragStart: fold.collapsed || !hasRows ? null : _startResize,
+      onVerticalDragUpdate: fold.collapsed || !hasRows ? null : _resize,
+      onVerticalDragEnd: fold.collapsed || !hasRows ? null : _saveHeight,
+      child: band,
     );
   }
 
@@ -1867,7 +1965,8 @@ class _SectionState<T> extends State<_Section<T>>
     if (!widget.bodyMax.isFinite) return body;
     // A bottom panel: its rows scroll inside the room it has.
     return ConstrainedBox(
-      constraints: BoxConstraints(maxHeight: widget.bodyMax),
+      constraints: BoxConstraints(
+          maxHeight: math.min(_height ?? widget.bodyMax, widget.bodyMax)),
       child: SingleChildScrollView(
           key: ValueKey('home-panel-body-${widget.fold.section.name}'),
           child: body),

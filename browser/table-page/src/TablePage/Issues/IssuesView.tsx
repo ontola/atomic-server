@@ -8,6 +8,7 @@ import {
   commits,
   core,
   useResources,
+  useResource,
   useStore,
 } from '@tomic/react';
 import {
@@ -19,7 +20,7 @@ import {
   type JSX,
 } from 'react';
 import { styled } from 'styled-components';
-import { FaRegCircleDot, FaRegCircleCheck } from 'react-icons/fa6';
+import { FaRegCircle, FaRegCircleCheck } from 'react-icons/fa6';
 import { LoaderBlock } from '@tomic/ui/components/Loader';
 import { Button } from '@tomic/ui/components/Button';
 import { InputStyled } from '@tomic/ui/components/forms/InputStyles';
@@ -27,6 +28,7 @@ import { useAllMembers } from '../helpers/useAllMembers.js';
 import { useCreateRow } from '../helpers/useCreateRow.js';
 import { IssueRow } from './IssueRow.js';
 import { useIssueStatus } from './useIssueStatus.js';
+import { useTaskWorkflow } from '../Kanban/useTaskWorkflow.js';
 import {
   isIssueClosed,
   matchesIssueFilter,
@@ -66,6 +68,8 @@ export function IssuesView({
   readOnly,
 }: IssuesViewProps): JSX.Element {
   const store = useStore();
+  const table = useResource(tableSubject);
+  const { workflow } = useTaskWorkflow(table);
 
   const { model, status } = useIssueStatus(
     tableClass,
@@ -73,6 +77,7 @@ export function IssuesView({
     viewGroupBy,
     setViewGroupBy,
     !readOnly,
+    workflow,
   );
 
   // "GitHub issue number", "Ticket number", "Number": the first integer column
@@ -280,7 +285,7 @@ export function IssuesView({
             $active={filter === 'open'}
             onClick={() => setFilter('open')}
           >
-            <FaRegCircleDot aria-hidden />
+            <FaRegCircle aria-hidden />
             <span>{open.length} Open</span>
           </StateTab>
           <StateTab

@@ -15,9 +15,9 @@ import { ErrorLook } from '../../ErrorLook';
 import { useCallback, useEffect, useState, type JSX } from 'react';
 import { useSettings } from '../../../helpers/AppSettings';
 
-export function OntologiesPanel(): JSX.Element | null {
+export function useOntologies() {
   const store = useStore();
-  const [ontologies, setOntologies] = useState<string[]>([]);
+  const [ontologies, setOntologies] = useState<string[]>();
   const { drive } = useSettings();
 
   const search = useCallback(async () => {
@@ -34,17 +34,37 @@ export function OntologiesPanel(): JSX.Element | null {
   }, [store, drive]);
 
   useEffect(() => {
-    search().then(setOntologies);
+    let cancelled = false;
 
-    // If the drive was just created we need to wait for search to index the new ontology. So we search again after 5 seconds.
-    setTimeout(() => {
-      search().then(setOntologies);
-    }, 5000);
-  }, [drive, search]);
+    const load = () => {
+      void search()
+        .then(subjects => {
+          if (!cancelled) setOntologies(subjects);
+        })
+        .catch(error => {
+          if (!cancelled) store.notifyError(error as Error);
+        });
+    };
+
+    load();
+    // A freshly created drive's ontology can still be indexing.
+    const retry = window.setTimeout(load, 5000);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(retry);
+    };
+  }, [store, search]);
+
+  return ontologies;
+}
+
+export function OntologiesPanel(): JSX.Element | null {
+  const ontologies = useOntologies();
 
   return (
     <Wrapper>
-      {ontologies.map(subject => (
+      {ontologies?.map(subject => (
         <Item key={subject} subject={subject} />
       ))}
     </Wrapper>

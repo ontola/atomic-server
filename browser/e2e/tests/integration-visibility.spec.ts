@@ -225,11 +225,18 @@ test('existing connections remain visible while both discovery categories are hi
     page.getByRole('main').getByRole('heading', { name: 'New app', level: 1 }),
   ).toBeVisible(SCHEMA_CREATED);
   await page.goto(new URL('/app/apps', page.url()).href);
-  await expect(
-    page
-      .getByRole('region', { name: 'Your integrations' })
-      .getByRole('link', { name: 'New app', exact: true }),
-  ).toBeVisible();
+  const connection = page
+    .getByRole('region', { name: 'Your integrations' })
+    .getByRole('link', { name: 'New app', exact: true });
+  await expect(connection).toBeVisible();
+  const search = page.getByRole('searchbox', { name: 'Search apps' });
+  await search.fill('missing');
+  await expect(connection).toHaveCount(0);
+  await search.fill('app NEW');
+  await expect(connection).toBeVisible();
+  await page.getByRole('button', { name: 'Reset search' }).click();
+  await expect(search).toHaveValue('');
+  await expect(search).toBeFocused();
 });
 
 test('IAP discovery can be enabled without eligible Drive apps', async ({

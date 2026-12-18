@@ -1,8 +1,65 @@
+Sidebar timer. `sidebar-shortcuts.spec.ts` checks that hover and keyboard
+focus reveal Pause in the collapsed header. Pausing stops task attribution
+without expanding the panel or navigating away, and the full page can resume.
+
+Resource assignments. `table-row-comments.spec.ts` assigns a newly saved
+row from the context menu and checks the avatar, empty discussion, switching
+rows, reload and first comment count. `task-list-view.spec.ts` checks the same
+assignee in the row preview. `RowCommentButton.test.tsx` covers removal, a
+visible Assignees column, unread comments and large counts.
+
+The replication endpoint tests in `server/src/plugins/replicate.rs` check that
+missing drives, incomplete roots and ordinary resources cannot establish a
+replica or connect to a saved destination at startup. Existing targets are
+preserved. A zero-item mismatch does not imply a permission error.
+
+Tasks and row discussions. `sidebar-shortcuts.spec.ts` checks the drive scroll area with many expanded panels, temporary overflow into More at 420px, restoring panels and the running clock in a folded narrow sidebar. `my-tasks.spec.ts` checks Play, reload, Pause, Resume, attribution across a delayed save and access to both resources. `taskTimer.test.ts` covers late or cancelled setup and pausing before a time log write. `IssueRow.test.tsx` and `my-tasks.spec.ts` open the correct thread from a completed task by keyboard and on mobile. `kanban.spec.ts` checks independent conversations on two cards, a narrow dialog and the same messages on the full page. `ExpandedRowDialog.test.tsx` and `ChatRoomView.test.tsx` cover drafts and signed-out readers. `get-started.spec.ts` and `desktop-app.spec.ts` cover the welcome document and completion after editing. `ai-chat-discovery.spec.ts` covers the new chat action with AI enabled or disabled.
+
+Welcome and sidebar. `get-started.spec.ts` checks the first three tasks, profile focus, independent completion for profile and drive names, and an existing named agent. It exercises mobile profile navigation and task scope from More. `myTasks.test.ts` covers older practice lists without moving personal, dated or completed tasks. `sidebar-shortcuts.spec.ts` checks empty panels, hiding and restoring a panel across reload, opening hidden panels without pinning them, and account alignment at 200px. `notifications.spec.ts` checks that the inbox and unread count move between the panel and More without duplicates.
+
+`textFilter.test.ts` covers word matching across fields, blank queries and order. `chatMatches.test.ts` checks name priority and keeps matches within one message or member name. `useConversationMemberships.test.ts` checks that concurrent readers share a single refresh, stop on unmount and isolate late results after account or server changes.
+
+Full-page sidebar panels. `sidebar-shortcuts.spec.ts`, `ai-chat-discovery.spec.ts`, `conversations.spec.ts`, `notifications.spec.ts`, `my-tasks.spec.ts`, `integration-visibility.spec.ts` and `integration-store-install.spec.ts` cover local filters, clearing and refocusing, creation during search, keyboard quick add, navigation, compact panel independence and narrow screens.
+
+`sidebar-shortcuts.spec.ts` checks full-page navigation and independent carets at 200px, keyboard access, multiple panels and completing an assignment in a single line without dates. It checks the full list after a reload. `sidebar-section-resize.spec.ts` covers dragging the panel header, saved heights and tapping a checkbox on mobile. Flutter tests in `my_tasks_section_test.dart` and `drive_home_test.dart` cover compact rows, completion, failed saves, icons and resizing.
+
+`initClientDb.handoff.test.ts` checks same-account worker handoff during reload. `useMyTasks.test.ts` verifies simultaneous panels only query once per drive and agent spelling.
+
 Background reads. `browser/lib/src/store.test.ts` holds a shared load open
 through a second reader’s ten-second deadline. It checks subscription cleanup,
 a private error result without an internal ID, and a late success with one GET.
 `websockets.test.ts` checks that GET and GET_MANY timeouts are transport errors
 and that a second GET on reconnect loads the previously unavailable document.
+`get-started.spec.ts` and `desktop-app.spec.ts` cover shared task IDs between the Welcome board and My tasks, contextual hints, completion, private timers and mobile actions. `task-context.spec.ts` checks that the task bar affects the assignment when showing another resource or an assigned comment. `notifications.spec.ts` covers sidebar unread state and full-page navigation.
+
+`desktopDrive.test.ts` exercises a missing home during sign-in with and without a linked account. It checks that the hosting lookup stays scoped to the drive, returning to a local drive works, and a public replica cannot displace a pending Vault recovery.
+
+Desktop Cloud Server routing. The previous desktop tests seeded and read the
+same node, and the managed catalog test stopped at the drive list.
+`desktop-cloud-drive.spec.ts` switches from a real embedded test node with
+a cached missing drive to a separate simulated host with the socket handshake
+held open. It asserts a real child is visible after at most one root and two
+nested page reads, zero per-child requests, and a working switch back. It
+covers a subscription owner, a member, and restarting on the hosted drive.
+`driveSyncStatus.test.ts` checks that discovery, remote drives and empty
+local copies do not trigger an upload. `useOpenNotification.test.tsx` checks
+the route change, missing targets and read receipts. The enrolled desktop
+test opens a private inbox notification before and after the chat is available.
+`useAtomicTools.hosts.test.tsx` captures the first Build Drive app request
+with a simulated provider and checks the tool schemas on the wire.
+`desktopDrive.test.ts` verifies signed genesis certificates for pkarr
+candidates, ignores stale answers and respects explicitly selected servers.
+The startup case holds a real private home read open until the enrollment
+response arrives. It checks the first child, listens for transient errors
+throughout startup and rejects requests to a stale replica. A second cold start
+refuses the first HTTP requests with the socket disconnected. The home and
+its child must load automatically without a transient error or restore action.
+`embeddedNodeFetch.test.ts` covers shared readiness probes, cancellation,
+timeout, writes and remote origins. WebSocket tests
+cover intentional close during single and batched reads, an arriving member,
+and the same subject being read immediately on a replacement node.
+
+The Cloud Vault sync tests restore two distinct records with the same import identity twice, check that both survive and ensure a new duplicate is rejected. Desktop storage selection, the Cloud Vault host summary and merging the latest backup without a browser snapshot request are covered by `clientDbMode.test.ts`, `syncPresentation.test.ts` and `VaultPanel.test.tsx`.
 
 Row actions (#2552): `ConfiguredViewDialogs.test.tsx` verifies that removing the last or selected tag disables Save and restoring the tag recovers the open draft and edited label. Integer/float cases retain unfinished text, enforce the existing parsers, and accept zero after repair. `RowActionFields.test.tsx` covers raw numeric input even with legacy empty or stale options, and unrestricted literals.
 
@@ -432,6 +489,21 @@ Issues view: `TablePage/Issues/issueStatus.test.ts` covers reading open/closed
 status tags and booleans, picking close/reopen targets, and title/`#number`
 filtering; `browser/e2e/tests/issues-view.spec.ts` covers the Issues view for
 tracker tables.
+
+`browser/e2e/tests/task-list-view.spec.ts` checks saved Task list tabs,
+date-group creation and reload, board membership, opening discussions,
+completion, searching completed rows and keeping the active tab visible on a
+phone. It also checks that quick entry remembers a due date choice across
+reloads and that section dates take precedence. `QuickTask.test.tsx` covers
+per-agent defaults, week rollover and retrying a one-off date.
+`task-context.spec.ts` checks that the compact task bar retains its controls
+without duplicating the title on the task page, and keeps the title when
+showing an assigned comment.
+`TaskGroupCreate.test.tsx` covers local dates, clear, retry and cancel.
+`TableViewTabs.test.tsx`, `viewCatalog.test.ts` and `taskList.test.ts` cover
+eligible tables, adding and changing views, and saved filter defaults.
+`newTask.test.ts` checks the first save with an explicit, inherited or cleared
+due date.
 
 Table cell readability (#1808): `helpers/dates/dateInput.test.ts` covers
 reading typed dates (unpadded, year-first, locale order in en-GB/en-US/de/nl,
@@ -3783,6 +3855,27 @@ checks for code moves, not new schema-validation or persistence semantics.
 Rust and browser tests cover issuer-signed invitation origins (including `atomic.localhost`), peer refusal for limited tokens, and the server's acceptance ledger. The Iroh invite integration test completes a device challenge before a peer receives the invitation.
 
 Rust and TypeScript protocol tests cover the 100-entry SYNC_PUSH boundary and incomplete frames. Rust tests reject every truncated prefix of an enveloped SYNC_PUSH and a GET_MANY_RESULT. Sync engine tests cover reversed parent chains and repeated subject deltas. Plugin archive tests check expanded sizes and ordinary package reads. Flutter sign-in link tests cover accepting the verified account, declining it, and a concurrent local account change.
+
+My tasks. `my-tasks.spec.ts` exercises the left checkbox with a mouse and
+keyboard, search across statuses, switching back to the original filter,
+opening the project, setting and removing a deadline and moving the shared
+due date forward twice. A snoozed task stays visible in Open after a reload.
+It also checks focus after one click on an empty task body,
+types with the keyboard and verifies the saved text after a reload. Filling
+the editor through a locator would give it focus and mask a regression.
+The checkbox tests verify hover feedback, a checked state during the exit
+animation and the reduced motion path. `IssueRow.test.tsx` covers repeated
+clicks during completion, read-only rows and ordinary issues.
+`useTaskSearch.test.ts` covers assigned messages and checklist lines, project
+names and skipping source reads for empty queries. `TaskSchedule.test.tsx`
+covers future and overdue dates, calendar boundaries and daylight saving.
+`useToday.test.ts` checks local midnight and returning after sleep.
+
+Reassign suggestions. `recentPeople.test.ts` checks the five-person limit,
+per-account and per-drive history, one-to-one conversations, former members,
+aliases and co-assignees. `my-tasks.spec.ts` selects a suggested writer by
+name, checks the notification, switches drives and verifies the suggestion
+follows the task in All drives. It also exercises cancellation and typed search.
 
 Notification tests in `lib/src/notify/tests.rs` cover direct and inherited grants, changes after queueing, independently shared unread items, and the delivery channels. Mentions (`mention` kind): the same file covers a comment mention reaching the mentioned agent once (an edit without a new mention is quiet, a new one tells only the one it adds), own and muted mentions, a mention of someone who cannot read the thread, an Inbox made in the private drive of someone who had none, a mention right after the drive was shared, and the markup parser. `chatMention.test.ts` covers a re-picked mention storing the last pick, `mentionSearch.test.ts` people ranked before documents, `CommandList.test.tsx` (resource-ui) the highlight staying on its item when later results arrive. Playwright: `mention-notification.spec.ts` (the owner mentions an invited member in a comment; the member gets the server notification and opens the thread from it). Not covered: mentions in documents (no notification is sent for those), push or mail for a mention. Assigned comments (`assigned` kind through a comment's task resource): `notify/tests.rs` covers the notification being about the commented item with the entry as source and the message as body, no second mention when the entry gets its `task` link, and taking a comment yourself being quiet; `commentTask.test.ts` the task resource and entry link, `inbox.test.ts` opening the comments for it; Playwright `comment-assign.spec.ts` (the owner assigns a comment to an invited member, who finds it in My tasks, gets the notification, opens the comment from it and marks it done). Not covered: Assign to me on a comment by a member without write rights (the menu hides it). The native client helper tests cover the exact private push origin, including port matching. Server-side push requests use the filtered DNS resolver and disable redirects and proxies.
 

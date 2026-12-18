@@ -481,4 +481,50 @@ mod tests {
             vec!["Reopened"]
         );
     }
+
+    /// A table with a task workflow maps its own select column (here
+    /// "stage") to Todo, Doing and Done, for display. The web's `setDone`
+    /// moves the row to the mapped Done option and stamps `completed-at`, as
+    /// for any resource, so this side sees it as done without knowing the
+    /// mapping; reopened, it is open again.
+    #[tokio::test]
+    async fn a_row_completed_on_the_web_in_a_mapped_table_is_done_here() {
+        let d = Device::new().await;
+        let me = me(&d);
+        let stage = "https://example.com/stage";
+        let table = d
+            .store
+            .create_resource(urls::TABLE, &d.drive, "Releases", None)
+            .await
+            .unwrap();
+        let row = task(&d, &table, "Ship it", &[&me], None, None).await;
+        let mut r = d
+            .store
+            .get_resource(&Subject::from(row.as_str()))
+            .await
+            .unwrap();
+        // What the web writes on Done: the mapped column and the stamp.
+        r.set_unsafe(
+            stage.into(),
+            Value::ResourceArray(vec!["https://example.com/shipped".into()]),
+        )
+        .unwrap();
+        r.set_unsafe(COMPLETED_AT.into(), Value::Timestamp(5_000))
+            .unwrap();
+        d.node.save_locally(&mut r).await.unwrap();
+        assert!(my_tasks(&d.store, &me).await.unwrap().is_empty());
+
+        // Reopened on the web: back to the mapped Todo, the stamp removed.
+        r.set_unsafe(
+            stage.into(),
+            Value::ResourceArray(vec!["https://example.com/queued".into()]),
+        )
+        .unwrap();
+        r.remove_propval(COMPLETED_AT).unwrap();
+        d.node.save_locally(&mut r).await.unwrap();
+        assert_eq!(
+            titles(&my_tasks(&d.store, &me).await.unwrap()),
+            vec!["Ship it"]
+        );
+    }
 }

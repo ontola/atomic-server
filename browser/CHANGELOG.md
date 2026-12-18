@@ -7,6 +7,39 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - The drive list always includes the drive that is open and the server's home drive (`ATOMIC_HOME_DRIVE`, such as the root of atomicdata.dev). The drive you signed in on was missing from it.
 - Signing in from the account menu while viewing a drive (such as atomicdata.dev) keeps that drive open, instead of switching to your own.
 - The drive list, drive settings and drive page name the server that hosts a drive, such as `atomicdata.dev` or `192.168.1.20:9883`, where they used to say "Remote". Its tooltip names the server too. "Remote" remains only when the app knows no server for the drive. A server the app connects to by IP address or `localhost` is named after its computer, such as `IRO`, when it reports that name. (#3018)
+- Pause a running timer directly from the collapsed My tasks panel. Hover or focus the elapsed time to reveal the pause button.
+
+- See current assignees above the discussion, even before the first comment. On tables without a visible Assignees column, the avatar beside the row number opens its thread. Newly saved rows show their discussion controls immediately.
+
+- Desktop opens existing Cloud Server drives before offering an upload. If a chat is still unavailable after a retry, its notification stays in the inbox. Included AI sends app and form tools without recursive schema references.
+
+- Choose a default due date beside New task in My tasks and Task list. Pick a specific date for one task without changing the default. Opening a task now keeps the controls in a compact bar above a single editable title.
+
+- Add a Task list view to tables with task status and assignee fields. Use the plus beside a date group in My tasks or Task list to create a task with an editable due date.
+
+- Short windows move sidebar panels into More and keep the drive list scrollable. The folded My tasks panel shows the running timer.
+- Read and post comments in row previews, including Kanban cards. Open a discussion from its comment count in My tasks and issue lists.
+- Press Play to track time and link edits to existing items in the same hosted drive. Pause, finish or switch tasks to stop. Open task history to see the linked edits.
+- New welcome boards include editing the first document. AI Chats offers New Chat even when AI still needs setup.
+
+- Welcome tasks start with setting your name. The timer and checkbox exercises come last. Click your name to open your profile, or use the three dots beside it to open hidden panels and other actions. Enabled panels stay visible when empty.
+
+- Full pages opened from the sidebar share a search bar and a consistent place to create tasks, messages, AI chats and apps. Escape clears a search. The Messages page and sidebar now show the same conversations as soon as you open them.
+
+- Selecting a form date sets a local opening or closing time automatically. New questions start with their label selected, and Copy link and Open come first when sharing. The welcome tasks now suggest an installation for your device.
+- New forms open directly in the editor with the default title selected for renaming. The onboarding hint for creating an item points to the sidebar’s New button even when shortcuts appear.
+
+- A replacement app instance for the same account reconnects to its local database. This avoids a five-second wait after a development reload. My tasks and its sidebar share outstanding reads.
+- Track time from My tasks, the sidebar, a task bar or a Kanban card. Your first timer creates a private Task time table on your personal drive. This week totals finished intervals by task or project. Moving a card into or out of a mapped Done column updates completion across clients.
+- Open a full page from a sidebar heading. The caret folds the panel, and dragging the header resizes it. The Notifications panel lists unread items. My tasks keeps a one-click checkbox even on the current task. Open an assignment to see its controls above the document, comment or other resource it concerns.
+- Preview task-scoped work and verified activity in My tasks on hosted drives.
+- The Tasks board in a new Welcome drive and My tasks now show the same assignments. Try the timer and checkbox on the board, or open a task for guidance at the relevant control. Existing users can add practice tasks from My tasks.
+- Reassign in My tasks suggests up to five people from the task’s drive. Recent contacts come first, even when you open the task from All drives.
+- Selecting **Click to set body** on a task puts the cursor in the editor. Other Markdown fields also follow the form’s autofocus setting.
+- Hover over a checkbox in My tasks to preview the check or see how to reopen a task. Completing a task saves immediately and briefly animates the check and row unless you prefer reduced motion.
+- Search open and completed assignments in **My tasks** or see them together in **All**. Open the project from a task and use the calendar to set a deadline. Snooze moves the shared deadline by one day or one week, starting from today for overdue tasks.
+- My tasks lets you add a task with Enter, switch between this drive and all your drives, and view or reopen completed tasks. Use the checkbox on the left to complete or reopen a task. Creating a task from search selects its title for immediate editing.
+- Reassign a task from My tasks while keeping other assignees. New assignees with an inbox on the same server get a notification, including when you assign from the desktop app. Tasks and issues use a hollow circle for open items and a green check for completed ones. Search results show the same status icons for tasks.
 - Accepting an invite to a folder (or another part) of a drive whose root you cannot read now opens that drive, instead of your own private drive. The drive is saved to your drive list, so you can switch back to it, and it goes by the shared folder's name; the sidebar lists the parts of it you can read. (#2992)
 - A new table row that still misses a value its class requires is no longer saved when you leave it. It stays on this device with its warning marker until you fill in the required values, then saves. Before, the server refused it and every further edit on the row showed another error. (#2994)
 - Dashes stay in place while you type a shortname in the New Class and New Property dialogs of an ontology: typing `my-class` no longer gives `myclass`. A trailing dash is dropped when you save. (#2993)
@@ -41,6 +74,13 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - Connect an app or agent: a dialog in the AI settings and under Connected apps, in the web app as well as the desktop app, with the steps to connect Claude, ChatGPT, Claude Code, Codex, Cursor, Gemini CLI or another MCP client to the server that hosts your drive, a prompt to paste into the agent, and a live check that turns to Connected when the agent makes its first request. The server marks an issued MCP agent with `used-at` on its first call to `/mcp`. New guide: [Connect AI agents (MCP)](https://docs.atomicdata.dev/app/connect-ai-agents.html).
 - A drive app shown as a table tab learns which saved View that tab is: `store.getData()` returns `view` next to `table`, so an app can keep settings per tab.
 - A browser with local storage can use verified Property datatypes received when a drive connects or restored from Cloud Vault.
+
+- Desktop sign-in can open an existing Cloud Server drive directly from its account or the hosting directory. Switching back to a local drive keeps its original server.
+
+- Desktop keeps a personal drive on its local node during startup and labels it Local. When the local server is still starting, the drive waits for it without flashing a connection error or a restore prompt. Switching nodes no longer leaves cancelled requests as red errors in the sidebar and drive lists.
+
+- Desktop opens Cloud Server drives on the server that hosts them, including shared drives. The first page includes the contents of the drive. The app keeps the local server available when you switch back and shows a retry option if it cannot load a drive.
+- Desktop uses its embedded database by default and avoids an unnecessary browser storage error. Sync & devices shows the Cloud Vault host and lets you merge the latest backup into the local drive.
 
 ## [v0.41.5] - 2026-12-15
 

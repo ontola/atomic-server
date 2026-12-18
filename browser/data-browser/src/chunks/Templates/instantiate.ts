@@ -8,6 +8,7 @@ import {
   type Resource,
 } from '@tomic/react';
 import { TABLE_TEMPLATES } from '@tomic/table-page/TablePage/tableTemplates';
+import { welcomeTaskLabels } from './welcome';
 import { instantiateTableTemplate } from './instantiateTable';
 import { addToOntology, driveOntology } from '../../hooks/useAddToOntology';
 
@@ -103,11 +104,15 @@ export async function instantiateTemplate(
 
   for (const part of plan.parts) {
     if (part.kind === 'table') {
+      const labels =
+        plan.release.id === 'welcome' && part.catalogId === 'project-tasks'
+          ? welcomeTaskLabels()
+          : undefined;
       const result = await instantiateTableTemplate(
         store,
         part.catalogId,
         part.name,
-        undefined,
+        labels?.row,
         {
           parent: target.parent,
           driveSubject: target.drive,
@@ -120,6 +125,7 @@ export async function instantiateTemplate(
             ),
         },
         plan.examples,
+        labels?.views,
       );
       subjects[part.key] = result.tableSubject;
     } else if (part.kind === 'canvas') {

@@ -1,20 +1,48 @@
 import { resourceTheme } from '@tomic/resource-ui/theme';
 import { Property } from '@tomic/react';
+import { taskSchema } from '@tomic/lib';
 import { useDroppable } from '@dnd-kit/core';
 import { styled } from 'styled-components';
 import { mix, setLightness } from 'polished';
 import { useCallback, useMemo, useRef, useState, type JSX } from 'react';
-import { FaEllipsis, FaPlus, FaStar } from 'react-icons/fa6';
+import {
+  FaCheck,
+  FaCircleCheck,
+  FaEllipsis,
+  FaStopwatch,
+  FaPlus,
+  FaRotateLeft,
+  FaStar,
+} from 'react-icons/fa6';
+import type { IconType } from 'react-icons';
 import { useTagData } from '@tomic/resource-ui/components/Tag/index';
 import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
 import { SkeletonButton } from '@tomic/ui/components/SkeletonButton';
 import { InputStyled } from '@tomic/ui/components/forms/InputStyles';
 import {
+  DIVIDER,
   DropdownMenu,
   type DropdownItem,
 } from '@tomic/resource-ui/components/Dropdown/index';
 import { buildDefaultTrigger } from '@tomic/resource-ui/components/Dropdown/DefaultTrigger';
 import { KanbanCard } from './KanbanCard.js';
+import type { TaskRole } from './useTaskWorkflow.js';
+
+/** These four tags are shared vocabulary. Custom tags keep their own labels. */
+function columnLabel(subject: string, label: string) {
+  switch (subject) {
+    case taskSchema.tags.Todo:
+      return 'Todo';
+    case taskSchema.tags.Doing:
+      return 'Doing';
+    case taskSchema.tags.Blocked:
+      return 'Blocked';
+    case taskSchema.tags.Done:
+      return 'Done';
+    default:
+      return label;
+  }
+}
 
 /** Placeholder subject passed to `useTagData` for the uncategorized column,
  *  which has no tag — its data is loaded but never rendered. */
@@ -34,6 +62,10 @@ interface KanbanColumnProps {
    *  "Add …" affordances instead of a hardcoded "card". */
   rowName: string;
   readOnly: boolean;
+  showTaskTimer?: boolean;
+  /** The task workflow roles this column has. Absent where none can be set. */
+  taskRoles?: TaskRole[];
+  onToggleTaskRole?: (role: TaskRole) => void;
   /** True when the dragged card would drop into this column — highlights the
    *  whole column. Replaces the raw `isOver` flag, which never fired for a
    *  column that already had cards (a card intercepts the drop target). */
@@ -56,6 +88,9 @@ export function KanbanColumn({
   fields,
   rowName,
   readOnly,
+  showTaskTimer,
+  taskRoles,
+  onToggleTaskRole,
   isDropTarget = false,
   isDefault = false,
   onSetDefault,
@@ -89,22 +124,49 @@ export function KanbanColumn({
   }, [draft, onAddCard]);
 
   const lowerRowName = rowName.toLowerCase();
-  const menuItems = useMemo(
-    (): DropdownItem[] =>
-      onSetDefault
-        ? [
-            {
-              id: 'default-lane',
-              label: isDefault
-                ? `Stop starting new ${lowerRowName}s here`
-                : `Start new ${lowerRowName}s here`,
-              icon: <FaStar />,
-              onClick: () => onSetDefault(!isDefault),
-            },
-          ]
-        : [],
-    [onSetDefault, isDefault, lowerRowName],
-  );
+  const menuItems = useMemo((): DropdownItem[] => {
+    const items: DropdownItem[] = onSetDefault
+      ? [
+          {
+            id: 'default-lane',
+            label: isDefault
+              ? `Stop starting new ${lowerRowName}s here`
+              : `Start new ${lowerRowName}s here`,
+            icon: <FaStar />,
+            onClick: () => onSetDefault(!isDefault),
+          },
+        ]
+      : [];
+
+    if (!taskRoles || !onToggleTaskRole) return items;
+
+    const roles: [TaskRole, string, IconType][] = [
+      ['todo', 'When reopened', FaRotateLeft],
+      ['doing', 'When the timer starts', FaStopwatch],
+      ['done', 'When completed', FaCircleCheck],
+    ];
+
+    return [
+      ...items,
+      DIVIDER,
+      {
+        id: 'task-workflow',
+        label: 'Move tasks here',
+        header: true,
+        disabled: true,
+        onClick: () => undefined,
+      },
+      ...roles.map(([role, label, Icon]) => ({
+        id: `task-role-${role}`,
+        label,
+        icon: <Icon />,
+        suffix: taskRoles.includes(role) && (
+          <FaCheck role='img' aria-label='Current' />
+        ),
+        onClick: () => onToggleTaskRole(role),
+      })),
+    ];
+  }, [onSetDefault, isDefault, lowerRowName, taskRoles, onToggleTaskRole]);
 
   const openAdder = useCallback(() => {
     setAdding(true);
@@ -116,7 +178,9 @@ export function KanbanColumn({
     <Column data-testid='kanban-column'>
       <ColumnHeader $bg={headerColor}>
         {tagSubject ? (
-          <ColumnHeaderTitle>{tagText}</ColumnHeaderTitle>
+          <ColumnHeaderTitle>
+            {columnLabel(tagSubject, tagText)}
+          </ColumnHeaderTitle>
         ) : (
           <NoStatus>No status</NoStatus>
         )}
@@ -135,7 +199,11 @@ export function KanbanColumn({
           </HeaderAdd>
         )}
         {!readOnly && menuItems.length > 0 && (
-          <DropdownMenu Trigger={LaneMenuTrigger} items={menuItems} />
+          <DropdownMenu
+            Trigger={LaneMenuTrigger}
+            items={menuItems}
+            searchable={false}
+          />
         )}
       </ColumnHeader>
       <CardList
@@ -152,6 +220,7 @@ export function KanbanColumn({
             columnId={columnId}
             fields={fields}
             readOnly={readOnly}
+            showTaskTimer={showTaskTimer}
             onOpen={onOpenCard}
           />
         ))}

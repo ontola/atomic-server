@@ -13,6 +13,41 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Signing in from the account menu while viewing a drive (such as atomicdata.dev) keeps that drive open, instead of switching to your own.
 - A view-only plugin package can be the page of a class's resources: `plugin.json` lists them in `viewClasses`, and `/plugin-list` offers its active Installations as the default view of those classes.
 - A plugin catalog (marketplace) can offer packaged plugins: an entry names one view-only plugin zip (`plugin.json` and `ui.js`) and its hash; packages that run code on the server still go through the drive settings upload. Installing it from Apps publishes the zip to the node once, shows its permissions for review and creates an Installation; drives on the node share that one Release, and a newer catalog version is offered as an update. An entry marked `listed: false` is not shown on the Apps page; it is installed only when something asks for it by id.
+- Hover over the timer beside My tasks or focus it with Tab to pause without opening the panel.
+
+- See who is assigned above the comments on a resource. On tables without a visible Assignees column, click the avatar beside a row number to open its discussion.
+
+- Skip replication when this device has no local drive to send. Keep the saved destination for when the drive becomes available again. A mismatch between copies no longer implies an access denial.
+
+- Desktop checks for an existing Cloud Server drive before starting an upload. Notifications retry missing items on the selected drive. Included AI sends simpler tool descriptions for apps and forms.
+
+- Remember the default due date for new tasks on this device. The task bar now shows the task title only when you're viewing a different item.
+
+- Add a Task list view to tables with task status and assignee fields. Use the plus beside a date group to add a task with its due date already filled in.
+
+- Short windows move sidebar panels into More and keep the drive list scrollable. The folded My tasks panel shows the running timer.
+- Read and post comments in row previews, including Kanban cards. Open a discussion from its comment count in My tasks and issue lists.
+- Press Play to track time and link edits to existing items in the same hosted drive. Pause, finish or switch tasks to stop. Open task history to see the linked edits.
+- New welcome boards include editing the first document. AI Chats offers New Chat even when AI still needs setup.
+
+- Welcome tasks start with setting your name. The timer and checkbox exercises come last. Click your name to open your profile, or use the three dots beside it to open hidden panels and other actions. Enabled panels stay visible when empty.
+
+- Full pages opened from the sidebar share a search bar and a consistent place to create tasks, messages, AI chats and apps. Escape clears a search. The Messages page and sidebar now show the same conversations as soon as you open them.
+
+- Selecting a form date sets a local opening or closing time automatically. New questions start with their label selected, and Copy link and Open come first when sharing. The welcome tasks now suggest an installation for your device.
+- New forms open directly in the editor with the default title selected for renaming. The onboarding hint for creating an item points to the sidebar’s New button even when shortcuts appear.
+
+- A replacement app instance for the same account reconnects to its local database. This avoids a five-second wait after a development reload. My tasks and its sidebar share outstanding reads.
+- Track time from My tasks, the sidebar, a task bar or a Kanban card. Your first timer creates a private Task time table on your personal drive. This week totals finished intervals by task or project. Moving a card into or out of a mapped Done column updates completion across clients.
+- Open a full page from a sidebar heading. The caret folds the panel, and dragging the header resizes it. The Notifications panel lists unread items. My tasks keeps a one-click checkbox even on the current task. Open an assignment to see its controls above the document, comment or other resource it concerns.
+- Preview task-scoped work and verified activity in My tasks on hosted drives.
+- The Tasks board in a new Welcome drive and My tasks now show the same assignments. Try the timer and checkbox on the board, or open a task for guidance at the relevant control. Existing users can add practice tasks from My tasks.
+- Reassign in My tasks suggests up to five people from the task’s drive. Recent contacts come first, even when you open the task from All drives.
+- Selecting **Click to set body** on a task puts the cursor in the editor. Other Markdown fields also follow the form’s autofocus setting.
+- Hover over a checkbox in My tasks to preview the check or see how to reopen a task. Completing a task saves immediately and briefly animates the check and row unless you prefer reduced motion.
+- Search open and completed assignments in **My tasks** or see them together in **All**. Open the project from a task and use the calendar to set a deadline. Snooze moves the shared deadline by one day or one week, starting from today for overdue tasks.
+- My tasks lets you add a task with Enter, switch between this drive and all your drives, and view or reopen completed tasks. Use the checkbox on the left to complete or reopen a task. Creating a task from search selects its title for immediate editing.
+- Reassign a task from My tasks while keeping other assignees. New assignees with an inbox on the same server get a notification, including when you assign from the desktop app. Tasks and issues use a hollow circle for open items and a green check for completed ones. Search results show the same status icons for tasks.
 - Android: debug, profile and local release builds of the Flutter app are now `io.ontola.atomic.debug`, named "atomic.place (debug)", following Ontola's engineering guidelines. A copy installed under the old `io.ontola.atomic.dev` stays as a separate app with its own data; uninstall it by hand. (#3008)
 - The drive list, drive settings and drive page name the server that hosts a drive, such as `atomicdata.dev` or `192.168.1.20:9883`, where they used to say "Remote". Its tooltip names the server too. "Remote" remains only when the app knows no server for the drive. A server the app connects to by IP address or `localhost` is named after its computer, such as `IRO`, when it reports that name. (#3018)
 - `/server` reports the computer's name (`name`): the one set with `--device-name` / `ATOMIC_DEVICE_NAME`, or else the OS hostname. A server with a public `ATOMIC_DOMAIN` reports it only when a device name was set, so it does not reveal its hostname. (#3018)
@@ -62,6 +97,13 @@ Merged pull requests:
 - Batch: table keyboard, row hover controls, Kanban avatars (from develop-tablepage) #2998
 - Batch 2026-12-15 (d): connect apps and agents, proxy services for custom views, virtual-drive save recovery, invite e2e fix #2964
 - Batch 2026-12-15 (c): assign and @mention in documents, syncables terms, template e2e fix #2949
+
+- Desktop sign-in can open an existing Cloud Server drive directly from its account or the hosting directory. Switching back to a local drive keeps its original server.
+
+- Desktop keeps a personal drive on its local node during startup and labels it Local. When the local server is still starting, the drive waits for it without flashing a connection error or a restore prompt. Switching nodes no longer leaves cancelled requests as red errors in the sidebar and drive lists.
+
+- Desktop opens Cloud Server drives on the server that hosts them, including shared drives. The first page includes the contents of the drive. The app keeps the local server available when you switch back and shows a retry option if it cannot load a drive.
+- Cloud Vault restore keeps both resources when separate records share an import identity. You can review the conflict after the rest of the drive has loaded.
 
 ## [v0.41.5] - 2026-12-15
 

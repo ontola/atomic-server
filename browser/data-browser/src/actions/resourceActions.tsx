@@ -460,7 +460,7 @@ export const resourceActions: ActionDefinition[] = [
     helper: ctx =>
       isDoneCtx(ctx)
         ? 'Mark this as not done, so it is open again in My tasks.'
-        : 'Mark this as done. It leaves My tasks.',
+        : 'Move this task to Done in My tasks.',
     keywords: [
       'done',
       'complete',
@@ -473,7 +473,7 @@ export const resourceActions: ActionDefinition[] = [
     icon: ctx => (isDoneCtx(ctx) ? <FaRotateLeft /> : <FaCheck />),
     // Only something assigned has anyone to finish it.
     available: ctx => canAssign(ctx) && assigneesOf(ctx).length > 0,
-    run: ctx => setDone(ctx.resource, !isDoneCtx(ctx)),
+    run: ctx => setDone(ctx.resource, !isDoneCtx(ctx), ctx.store),
   },
   {
     id: 'copyLink',

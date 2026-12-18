@@ -531,21 +531,19 @@ test.describe('data-browser', async () => {
   }) => {
     await newResource('folder', page);
 
-    // No Favorites panel before anything is favorited.
-    await expect(page.getByTestId('favorites')).toBeHidden();
+    const favorites = page.getByTestId('favorites');
+    await expect(favorites.getByRole('status')).toHaveText('No favorites yet.');
 
     // Favorite the current resource via its context menu.
     await contextMenuClick('favorite', page);
 
-    // The Favorites panel appears with the favorited resource.
-    await expect(page.getByTestId('favorites')).toBeVisible({ timeout: 15000 });
-    await expect(
-      page.getByTestId('favorites').getByTestId('favorite-item').first(),
-    ).toBeVisible();
+    const item = favorites.getByTestId('favorite-item');
+    await expect(item).toBeVisible({ timeout: 15000 });
 
-    // Toggling it off (same menu item) removes the panel again.
+    // Removing the last item leaves the panel available.
     await contextMenuClick('favorite', page);
-    await expect(page.getByTestId('favorites')).toBeHidden();
+    await expect(item).toHaveCount(0);
+    await expect(favorites.getByRole('status')).toHaveText('No favorites yet.');
   });
 
   test('quick edit text typing ux', async ({ page }) => {

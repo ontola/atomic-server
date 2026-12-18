@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { isResourceDone, taskSchema } from './task-schema.js';
+import { isResourceDone, taskSchema, taskWorkflowOf } from './task-schema.js';
 import { Resource } from './resource.js';
 import { Store } from './store.js';
 import { Datatype } from './datatypes.js';
@@ -133,5 +133,56 @@ describe('done', () => {
     await resource.set(completedAt, 5, false);
     await resource.set(taskSchema.properties.body, 'Text', false);
     expect(resource.get(completedAt)).toBe(5);
+  });
+});
+
+describe('taskWorkflowOf', () => {
+  const { statusProperty, todoStatus, doingStatus, doneStatus } =
+    taskSchema.properties;
+
+  async function table(values: Record<string, string>) {
+    const store = new Store({ serverUrl: 'https://example.com' });
+    const resource = new Resource('https://example.com/table');
+    resource.setStore(store);
+
+    for (const [prop, value] of Object.entries(values))
+      await resource.set(prop, value, false);
+
+    return resource;
+  }
+
+  const roles = {
+    [todoStatus]: 'https://example.com/queued',
+    [doingStatus]: 'https://example.com/building',
+    [doneStatus]: 'https://example.com/shipped',
+  };
+
+  it('reads the four typed properties, and nothing until all are set', async () => {
+    expect(
+      taskWorkflowOf(
+        await table({
+          [statusProperty]: 'https://example.com/stage',
+          ...roles,
+        }),
+      ),
+    ).toEqual({
+      status: 'https://example.com/stage',
+      todo: 'https://example.com/queued',
+      doing: 'https://example.com/building',
+      done: 'https://example.com/shipped',
+    });
+    expect(
+      taskWorkflowOf(
+        await table({ [statusProperty]: 'https://example.com/stage' }),
+      ),
+    ).toBeUndefined();
+  });
+
+  it('refuses to remap the canonical status', async () => {
+    const mapped = await table({
+      [statusProperty]: taskSchema.properties.status,
+      ...roles,
+    });
+    expect(() => taskWorkflowOf(mapped)).toThrow(/keeps its own/);
   });
 });

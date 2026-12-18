@@ -3,6 +3,7 @@ import {
   Client,
   core,
   dataBrowser,
+  sameAgent,
   useResources,
   useServerSearch,
   useStore,
@@ -84,6 +85,7 @@ interface SearchBoxWindowProps {
   scopes?: string[];
   /** The drive to search in; the open drive by default. */
   drive?: string;
+  excludeAgent?: string;
   placeholder?: string;
   allowsOnly?: string[];
   triggerRef: RefObject<HTMLButtonElement | null>;
@@ -103,6 +105,7 @@ export function SearchBoxWindow({
   isA,
   scopes,
   drive: driveProp,
+  excludeAgent,
   placeholder,
   triggerRef,
   allowsOnly,
@@ -129,11 +132,18 @@ export function SearchBoxWindow({
   // outside the drive, so the drive-scoped search below never finds them. App
   // identities, which do live in the drive, go last. A caller that passes
   // `scopes` or `allowsOnly` asked for exactly those.
-  const results = useAgentOptions(
+  const matches = useAgentOptions(
     drive,
     scopes || allowsOnly ? undefined : isA,
     searchValue,
     searchResults,
+  );
+  const results = useMemo(
+    () =>
+      excludeAgent
+        ? matches.filter(result => !sameAgent(result, excludeAgent))
+        : matches,
+    [matches, excludeAgent],
   );
 
   const showCreateOption =

@@ -38,6 +38,26 @@ function setup(overrides: Partial<DiscoveryDeps> = {}) {
 }
 
 describe('discoverHomeServer', () => {
+  it('verifies the current public name once for both known aliases and keeps unrelated hosts intact', async () => {
+    const verifyGenesis = vi.fn(async () => true);
+    const { store, persist, deps } = setup({
+      resolveOrigins: async () => [
+        'https://node1.atomicserver.eu',
+        'https://node1.atomic.place',
+        'https://other.atomicserver.eu',
+      ],
+      verifyGenesis,
+    });
+    expect(await discoverHomeServer(store, DRIVE, persist, deps)).toBe(true);
+    expect(verifyGenesis.mock.calls).toEqual([
+      ['https://node1.atomic.place', DRIVE],
+      ['https://other.atomicserver.eu', DRIVE],
+    ]);
+    expect(store.setServerUrl).toHaveBeenCalledWith(
+      'https://node1.atomic.place',
+    );
+  });
+
   it('connects to the first announced origin that is a node', async () => {
     const { store, persist, deps } = setup({
       verifyGenesis: async origin => origin === 'https://b.example',

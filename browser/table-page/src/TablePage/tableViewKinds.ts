@@ -6,6 +6,7 @@ import {
   FaStopwatch,
   FaChartPie,
   FaRegCircleDot,
+  FaListCheck,
 } from 'react-icons/fa6';
 
 /**
@@ -22,6 +23,7 @@ import {
  */
 export const VIEW_KINDS = [
   'table',
+  'tasks',
   'kanban',
   'calendar',
   'timer',
@@ -60,6 +62,9 @@ export function appViewOf(kind: string | undefined): string | undefined {
 
 export const VIEW_KIND_LABELS: Record<ViewKind, string> = {
   table: 'Table',
+  get tasks() {
+    return /* @wc-include */ 'Task list';
+  },
   kanban: 'Kanban',
   calendar: 'Calendar',
   timer: 'Timer',
@@ -69,6 +74,7 @@ export const VIEW_KIND_LABELS: Record<ViewKind, string> = {
 
 export const VIEW_KIND_ICONS: Record<ViewKind, IconType> = {
   table: FaTable,
+  tasks: FaListCheck,
   kanban: FaTableColumns,
   calendar: FaCalendarDays,
   timer: FaStopwatch,

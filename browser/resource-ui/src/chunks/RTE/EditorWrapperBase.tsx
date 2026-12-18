@@ -149,6 +149,7 @@ export const EditorWrapperBase = styled.div<{ hideEditor: boolean }>`
 
       input[type='checkbox'] {
         cursor: pointer;
+        accent-color: ${p => resourceTheme(p.theme).colors.success};
       }
 
       ul[data-type='taskList'] {

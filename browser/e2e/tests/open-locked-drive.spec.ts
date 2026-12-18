@@ -3,11 +3,11 @@
 import { test, expect } from './fixtures';
 import {
   before,
-  clickAccountMenuItem,
   clickSignOut,
   getCurrentSubject,
   getDevDriveSecret,
   FRONTEND_URL,
+  openAgentPage,
   signInJourney,
 } from './test-utils';
 
@@ -26,7 +26,7 @@ test.describe('open-locked-drive', signInJourney, () => {
     expect(driveTitle).toBeTruthy();
 
     page.on('dialog', dialog => dialog.accept());
-    await clickAccountMenuItem(page, 'Profile');
+    await openAgentPage(page);
     await clickSignOut(page);
     await expect(
       page.getByRole('button', { name: 'Get started' }),

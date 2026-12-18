@@ -1,6 +1,22 @@
 import { useEffect } from 'react';
-import { dataBrowser, useResource, useStore, useTitle } from '@tomic/react';
+import { useLocation } from '@tanstack/react-router';
+import { useInView } from 'react-intersection-observer';
+import { FaUserPlus } from 'react-icons/fa6';
+import { LuMessageCircle } from 'react-icons/lu';
+import {
+  dataBrowser,
+  taskSchema,
+  useArray,
+  useResource,
+  useStore,
+  useTitle,
+} from '@tomic/react';
+import { TaskAssignees } from '@tomic/table-page/TablePage/TaskAssignees';
+import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
 import { styled } from 'styled-components';
+import { canAssign } from '../../actions/resourceActions';
+import { useActionContext } from '../../actions/useActionContext';
+import { openAssignDialog } from '../Assign/assignDialogState';
 import { RightPanel } from '../RightPanel/RightPanel';
 import { useRightPanel } from '../RightPanel/RightPanelContext';
 import { useContextualPanel } from '../RightPanel/useContextualPanel';
@@ -20,13 +36,14 @@ import { Column } from '@tomic/ui/components/Row';
  */
 export const CommentsPanelContainer: React.FC = () => {
   const [pageSubject] = useCurrentSubject();
+  const pathname = useLocation({ select: location => location.pathname });
   const { commentSubject, clearCommentTarget } = useRightPanel();
   // The panel's scope outlives a navigation (it is keyed by agent + drive), so
   // a thread opened for something on *this* page — a table row — must not
   // follow the user to the next one.
   useEffect(() => {
     clearCommentTarget();
-  }, [pageSubject, clearCommentTarget]);
+  }, [pageSubject, pathname, clearCommentTarget]);
   const subject = commentSubject ?? pageSubject;
   const isOpen = useContextualPanel('comments', subject);
 
@@ -55,7 +72,7 @@ function CommentsPanel({
       {/* Which row you are commenting on isn't visible from the panel
        * otherwise — the page behind it still shows the whole table. */}
       {isRowThread && <ThreadSubtitle subject={subject} />}
-      <Comments subject={subject} />
+      <Comments key={subject} subject={subject} />
     </PanelWrapper>
   );
 }
@@ -67,23 +84,45 @@ function ThreadSubtitle({ subject }: { subject: string }) {
   return <Subtitle data-testid='comments-panel-subtitle'>{title}</Subtitle>;
 }
 
-function Comments({ subject }: { subject: string }) {
+export function RowComments({ subject }: { subject: string }) {
+  // The thread can sit below a long list of fields. Merely opening a row
+  // shouldn't clear its unread marker.
+  const { ref, inView } = useInView({ threshold: 0.4 });
+
+  return (
+    <Discussion ref={ref} data-testid='row-comments'>
+      <PanelTitle>
+        <LuMessageCircle aria-hidden /> Comments
+      </PanelTitle>
+      <Comments subject={subject} inline visible={inView} />
+    </Discussion>
+  );
+}
+
+function Comments({
+  subject,
+  inline = false,
+  visible = true,
+}: {
+  subject: string;
+  inline?: boolean;
+  visible?: boolean;
+}) {
   const store = useStore();
   const resource = useResource(subject);
+  const [assignees] = useArray(resource, taskSchema.properties.assignees);
   const { messages, loading, olderCount, loadOlder, send } = useChatMessages(
     subject,
     dataBrowser.properties.about,
   );
   const [, markSeen] = useLastSeenComments(subject);
 
-  // Everything in the thread is visible while the panel is open — mark the
-  // rendered messages as seen.
   const seenCount = messages.length + olderCount;
   useEffect(() => {
-    if (seenCount > 0) {
+    if (visible && seenCount > 0) {
       markSeen(seenCount);
     }
-  }, [seenCount, markSeen]);
+  }, [visible, seenCount, markSeen]);
 
   const handleSend = async (
     text: string,
@@ -98,18 +137,70 @@ function Comments({ subject }: { subject: string }) {
   };
 
   return (
-    <ChatView
-      assignable
-      messages={messages}
-      loading={loading}
-      olderCount={olderCount}
-      onLoadOlder={loadOlder}
-      onSend={handleSend}
-      noContainerPadding
-      threadSubject={subject}
-    />
+    <>
+      {assignees.length > 0 && <CommentAssignees subject={subject} />}
+      <ChatView
+        assignable
+        inlineComments={inline}
+        messages={messages}
+        loading={loading}
+        olderCount={olderCount}
+        onLoadOlder={loadOlder}
+        onSend={handleSend}
+        noContainerPadding
+        threadSubject={subject}
+      />
+    </>
   );
 }
+
+function CommentAssignees({ subject }: { subject: string }) {
+  const ctx = useActionContext(subject);
+
+  return (
+    <AssignmentStrip data-testid='comment-assignees'>
+      <span>Assignees</span>
+      <TaskAssignees resource={ctx.resource} label='Assignees' />
+      {canAssign(ctx) && (
+        <IconButton
+          type='button'
+          title='Assign…'
+          aria-label='Assign…'
+          onClick={() => openAssignDialog(subject)}
+        >
+          <FaUserPlus aria-hidden />
+        </IconButton>
+      )}
+    </AssignmentStrip>
+  );
+}
+
+const AssignmentStrip = styled.div`
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.5rem;
+  flex-shrink: 0;
+  max-height: 5rem;
+  overflow: auto;
+  margin-bottom: ${p => p.theme.size(1)};
+  color: ${p => p.theme.colors.textLight};
+  font-size: 0.85rem;
+`;
+
+const Discussion = styled.section`
+  margin-block-start: ${p => p.theme.size(3)};
+  padding-block-end: 0.25rem;
+  textarea {
+    scroll-margin-block-end: 0.25rem;
+  }
+  border-top: 1px solid ${p => p.theme.colors.bg2};
+  h2 {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+`;
 
 const PanelWrapper = styled(Column)`
   height: 100%;

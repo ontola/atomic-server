@@ -66,9 +66,10 @@ TS constants regenerated with `@tomic/cli` (`ad-generate ontologies`) into
 
 ### 5. Submissions reuse the existing Table feature end-to-end
 
-The "New Form" flow mirrors `NewTableDialog.tsx`: create a data **Class** (one
-Property per question, added to the drive's default ontology), create a **Table**
-with `classtype` = that class, create the **Form** resource pointing at both.
+Choosing **New → Form** opens the builder with the title “Form” selected.
+The user can rename it immediately or start adding fields. The creation handler
+adds a **Response** class to the drive’s default ontology, creates a **Table**
+with that class as its `classtype`, and links the **Form** to both.
 Submission rows are children of the table with `isA` = data class — exactly what
 `useTableData.ts` queries. Results-in-a-table then costs nothing.
 
@@ -85,13 +86,13 @@ the Form class, so it must be present in the Form's *genesis* commit — the
 server rejects a genesis commit missing a required property outright (500,
 "Property ... missing. Is required in class Form"). That means the Table's
 subject has to exist before the Form's does, which conflicts with wanting the
-Table's `parent` to be the Form. `NewFormDialog.tsx` resolves this by
+Table's `parent` to be the Form. `createForm.ts` resolves this by
 creating the Table first with a temporary `parent` (the same outer `parent`
 the Form itself gets), including `form-target-table` in the Form's genesis
 `propVals`, then re-parenting the Table to the Form's subject in a follow-up
 commit inside `onCreated` (alongside creating the starter page). The Table is
-briefly parented outside the Form for one commit but this resolves before the
-dialog closes.
+briefly parented outside the Form for one commit. The builder opens after
+the move.
 
 Rationale: the table is an implementation detail of "this form's collected
 data", not an independent resource someone browses to on its own — nesting it
@@ -227,11 +228,9 @@ Deliverable: form classes exist on every server; TS constants available.
 Deliverable: create and edit a form with basic fields; submissions class/table
 wired up; no public runtime yet.
 
-- [x] **New > Form**: `NewFormDialog` under
-      `components/forms/NewForm/CustomCreateActions/CustomForms/`, registered like
-      `NewTableDialog`. On create: data Class (into default ontology, same logic as
-      `NewTableDialog.tsx:54-75`) → Table (`classtype` = class, parent = form or
-      folder) → Form resource (one starter page).
+- [x] **New → Form** runs `components/forms/NewForm/CustomCreateActions/createForm.ts`.
+      It creates the response class, table, form and first page before opening
+      the builder.
 - [x] **FormBuilderPage** as a lazy chunk (`src/chunks/FormBuilder/`, route
       registered in `views/ResourcePage.tsx` switch on the new class) — follow the
       `TablePage` chunk pattern so the builder doesn't bloat the main bundle.
@@ -381,13 +380,9 @@ Deliverable: pleasant creator experience around the collected data. The
 results *summary/aggregate view* (bar charts, histograms) is deferred to
 **Phase 5b** below — this phase only wires up the raw submissions grid.
 
-- [ ] Architecture change: results Table becomes a **child** of the Form
-      (decision #6 above), reached via a **"Results" tab** in
-      `FormBuilderPage` next to the existing field-builder view (which becomes
-      a "Fields" tab). `NewFormDialog.tsx` creates the Form first, then the
-      Table parented to it (mirrors how the starter page is already created
-      in `onCreated`). `ResourceSideBar.tsx`'s `hideChildren` gets
-      `forms.classes.form` added.
+- [x] The results Table becomes a child of the Form (decision #6 above).
+      Open it from the **Results** tab in `FormBuilderPage`. The sidebar hides
+      the form’s internal resources.
 - [x] Results tab renders the existing `TableResource` component
       (`chunks/TablePage/TableResource.tsx`) against the target table — full
       grid functionality for free, no new table UI.
@@ -513,9 +508,9 @@ results *summary/aggregate view* (bar charts, histograms) is deferred to
 
 Rough priority order:
 
-[x] **Embedding** — DONE. `<iframe>` snippet with a copy button in a new
-   "Embed" tab inside `ShareLinkPanel`'s popover (alongside the existing
-   Link tab); `?embed=1` drops the full-viewport shell styling client-side;
+[x] **Embedding** — DONE. The share dialog shows Copy link and Open first.
+   Expand Embed to copy the `<iframe>` snippet or QR code to scan the link.
+   `?embed=1` drops the full-viewport shell styling client-side.
    `frame-ancestors` opened up; `postMessage` height auto-resize.
 
 - **`frame-ancestors *`, not an allow-list.** Published forms already have
@@ -921,9 +916,11 @@ Rough priority order:
     the same dead link. The moment is rendered in **UTC** and says so: the
     server has no visitor timezone to work with. The builder shows the same
     moments in the *owner's* locale/timezone instead.
-- **UI**: a "Schedule" collapsible in the Settings tab (two `datetime-local`
-    fields, a live status line that re-evaluates every 30 s so it flips on its
-    own, and the inverted-window warning), plus a "Scheduled" / "Closed" badge
+- **UI**: The Schedule section in Settings uses the shared calendar and
+    separate time fields. Selecting a date saves it immediately with a local
+    default of 00:00 for Opens or 23:59 for Closes. Changing the date keeps
+    the selected time. The status updates every 30 seconds. An inverted
+    window shows a warning. A "Scheduled" / "Closed" badge appears
     next to the Publish button — otherwise "Unpublish" would be the only
     signal on a form no visitor can currently open.
 - **Found along the way**: the submit rate limiter (10/60 s, a process-global

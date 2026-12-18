@@ -657,6 +657,34 @@ async fn a_new_assignee_is_told_once_without_following_anything() {
 }
 
 #[tokio::test]
+async fn desktop_owner_handing_off_a_task_notifies_only_the_new_assignee() {
+    let w = World::new().await;
+    // The embedded node adopts the signed-in person as its default agent.
+    w.store.set_default_agent(w.bert.clone());
+    let n = w.notifier();
+    n.tick(crate::utils::now()).await.unwrap();
+    let task = create_as(
+        &w.store,
+        &w.bert,
+        TASK,
+        Some(&w.council),
+        "Prepare the agenda",
+        vec![(ASSIGNEES, agents(&[&w.bert]))],
+    )
+    .await;
+    assert!(n.tick(later()).await.unwrap().is_empty());
+
+    edit_as(&w.store, &w.bert, &task, ASSIGNEES, agents(&[&w.anna])).await;
+    let deliveries = n.tick(later()).await.unwrap();
+    assert_eq!(deliveries.len(), 1);
+    assert_eq!(deliveries[0].agent, w.anna.subject.to_string());
+    assert_eq!(deliveries[0].kind, "assigned");
+    assert_eq!(pure(&deliveries[0].about), pure(&task));
+    assert_eq!(w.inbox_items().await.len(), 1);
+    assert!(n.tick(later() + 60_000).await.unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn own_and_muted_assignments_are_quiet() {
     let w = World::new().await;
     let team = create_as(

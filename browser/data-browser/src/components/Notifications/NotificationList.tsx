@@ -6,6 +6,7 @@ import {
   core,
   useResource,
   useResourceSnapshot,
+  useResources,
   useStore,
   useString,
   useTitle,
@@ -15,7 +16,10 @@ import Markdown from '@tomic/resource-ui/components/datatypes/Markdown';
 import { formatTimeAgo } from '@tomic/resource-ui/helpers/formatTimeAgo';
 import { Button } from '@tomic/ui/components/Button';
 import { Column, Row } from '@tomic/ui/components/Row';
-import { LoaderBlock } from '@tomic/ui/components/Loader';
+import { PanelPage, PanelList, PanelEmpty } from '../PanelPage/PanelPage';
+import { usePanelSearch, type PanelSearch } from '../PanelPage/usePanelSearch';
+import { Panel } from '../SideBar/usePanelList';
+import { useStableSubjects } from '../../hooks/useStableSubjects';
 import { useInbox } from '../../hooks/useInbox';
 import {
   commentOf,
@@ -44,6 +48,7 @@ function reportReadError() {
 export function NotificationList(): React.JSX.Element {
   const store = useStore();
   const { items, unread, loading, privateDrive } = useInbox();
+  const search = usePanelSearch();
   const markAllRead = () =>
     void markRead(
       store,
@@ -51,39 +56,81 @@ export function NotificationList(): React.JSX.Element {
     ).catch(reportReadError);
 
   return (
-    <ContainerNarrow>
-      <Column gap='1.5rem'>
-        <Row center justify='space-between' wrapItems>
-          <h1>Notifications</h1>
-          {unread > 0 && (
-            <Button subtle onClick={markAllRead}>
-              Mark all as read
-            </Button>
-          )}
-        </Row>
-        {items.length === 0 && !loading && (
-          <Empty role='status'>
-            {privateDrive
-              ? 'No notifications yet. Messages, comments, replies and assignments will appear here.'
-              : 'Notifications need a private drive.'}
-          </Empty>
-        )}
-        <List aria-label='Notifications' aria-busy={loading}>
-          {loading &&
-            items.length === 0 &&
-            [0, 1, 2].map(i => (
-              <li key={i}>
-                <SkeletonRow />
-              </li>
-            ))}
-          {groupNotifications(items).map(group => (
-            <li key={group.key}>
-              <Notification group={group} />
-            </li>
-          ))}
-        </List>
-      </Column>
-    </ContainerNarrow>
+    <PanelPage
+      panel={Panel.Notifications}
+      search={search}
+      action={
+        unread > 0 && (
+          <Button subtle onClick={markAllRead}>
+            Mark all as read
+          </Button>
+        )
+      }
+    >
+      <NotificationRows
+        items={items}
+        loading={loading}
+        search={search}
+        empty={
+          privateDrive
+            ? 'No notifications yet. Messages, comments, replies and assignments will appear here.'
+            : 'Notifications need a private drive.'
+        }
+      />
+    </PanelPage>
+  );
+}
+
+export function NotificationRows({
+  items,
+  loading,
+  onPanelOpen,
+  search,
+  empty,
+}: Pick<ReturnType<typeof useInbox>, 'items' | 'loading'> & {
+  onPanelOpen?: () => void;
+  search?: PanelSearch;
+  empty?: string;
+}) {
+  const groups = groupNotifications(items);
+  const related = useResources(
+    useStableSubjects(
+      search?.term
+        ? [
+            ...new Set(
+              groups.flatMap(g =>
+                g.about ? [...g.actors, g.about] : g.actors,
+              ),
+            ),
+          ]
+        : [],
+    ),
+  );
+  // Keep the entire group and its unread state when an older message matches.
+  const visible = search
+    ? search.filter(groups, group => [
+        ...group.actors.map(actor => related.get(actor)?.title),
+        group.about && related.get(group.about)?.title,
+        ...group.items.flatMap(item => [
+          item.get(core.properties.name),
+          item.get(core.properties.description),
+        ]),
+      ])
+    : groups;
+
+  return (
+    <PanelList
+      items={visible}
+      loading={loading}
+      empty={empty && <PanelEmpty search={search} title={empty} />}
+      aria-label={onPanelOpen ? 'Recent notifications' : 'Notifications'}
+    >
+      {group => (
+        <li key={group.key}>
+          <Notification group={group} onPanelOpen={onPanelOpen} />
+        </li>
+      )}
+    </PanelList>
   );
 }
 
@@ -108,9 +155,11 @@ export function NotificationPage({
 function Notification({
   group,
   detail,
+  onPanelOpen,
 }: {
   group: NotificationGroup;
   detail?: boolean;
+  onPanelOpen?: () => void;
 }) {
   const store = useStore();
   const openTarget = useOpenNotification();
@@ -124,30 +173,32 @@ function Notification({
       {formatTimeAgo(date)}
     </When>
   );
+  const avatarSize = onPanelOpen ? '1.25rem' : '2rem';
   const avatar = group.actors[0] ? (
-    <AgentAvatar agentSubject={group.actors[0]} size='2rem' />
+    <AgentAvatar agentSubject={group.actors[0]} size={avatarSize} />
   ) : (
-    <FaBell size='2rem' aria-hidden />
+    <FaBell size={avatarSize} aria-hidden />
   );
 
   const open = () => {
-    if (!detail && group.unread) {
-      void markRead(
-        store,
-        group.items.map(n => n.subject),
-      ).catch(reportReadError);
-    }
-
     // An assigned document item: the document, scrolled to the item.
     const docItem = documentItemOf(latest);
 
-    if (docItem) focusItem(docItem);
+    void openTarget(group.about ?? latest.subject, {
+      comments: docItem ? false : () => opensComments(store, group),
+      comment: commentOf(latest),
+      onOpen: () => {
+        onPanelOpen?.();
+        if (docItem) focusItem(docItem);
 
-    void openTarget(
-      group.about ?? latest.subject,
-      docItem ? false : opensComments(store, group),
-      commentOf(latest),
-    );
+        if (!detail && group.unread) {
+          void markRead(
+            store,
+            group.items.map(n => n.subject),
+          ).catch(reportReadError);
+        }
+      },
+    });
   };
 
   if (detail) {
@@ -179,13 +230,19 @@ function Notification({
   }
 
   return (
-    <Item type='button' onClick={open} data-unread={group.unread || undefined}>
+    <Item
+      type='button'
+      onClick={open}
+      data-panel={onPanelOpen ? '' : undefined}
+      title={onPanelOpen ? title : undefined}
+      data-unread={group.unread || undefined}
+    >
       {avatar}
       <Text>
         <Title>{title}</Title>
-        {body && <Body>{body}</Body>}
+        {!onPanelOpen && body && <Body>{body}</Body>}
       </Text>
-      {time}
+      {!onPanelOpen && time}
       {group.unread && <Dot role='img' aria-label='Unread' />}
     </Item>
   );
@@ -227,28 +284,6 @@ const Heading = styled.h1`
   overflow-wrap: anywhere;
 `;
 
-const Empty = styled.p`
-  color: ${p => p.theme.colors.textLight};
-`;
-
-const SkeletonRow = styled(LoaderBlock)`
-  height: 3.25rem;
-`;
-
-const List = styled.ul`
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-
-  & > li {
-    list-style: none;
-    margin: 0;
-  }
-`;
-
 const Item = styled.button`
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto 0.5rem;
@@ -276,6 +311,23 @@ const Item = styled.button`
     background: ${p => p.theme.colors.bg1};
   }
 
+  &[data-panel] {
+    grid-template-columns: auto minmax(0, 1fr) 0.5rem;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.35rem 0.5rem;
+    font-size: 0.875rem;
+    background: transparent;
+
+    &:not([data-unread]) {
+      color: ${p => p.theme.colors.textLight};
+    }
+
+    @media (pointer: coarse) {
+      min-height: 2.75rem;
+    }
+  }
+
   &:hover,
   &:focus-visible {
     background: ${p => p.theme.colors.bg2};
@@ -296,6 +348,10 @@ const Title = styled.span`
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
+
+  button[data-panel] & {
+    -webkit-line-clamp: 2;
+  }
 
   button:not([data-unread]) & {
     font-weight: 400;

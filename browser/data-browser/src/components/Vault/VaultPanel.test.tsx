@@ -225,3 +225,26 @@ it('shows the usual summary without a problem', () => {
   expect(screen.queryByTestId('vault-too-large')).toBeNull();
   expect(screen.getByTestId('vault-summary')).toBeTruthy();
 });
+
+it('merges the current backup on a native node without requesting a rollback snapshot', async () => {
+  const vault = vaultWith(1000);
+  const network = vi
+    .fn()
+    .mockRejectedValue(new Error('Unexpected snapshot request'));
+  vi.stubGlobal('fetch', network);
+
+  try {
+    render(
+      <ThemeProvider theme={theme}>
+        <VaultPanel vault={vault} mergeOnly />
+      </ThemeProvider>,
+    );
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Merge latest backup' }),
+    );
+    await waitFor(() => expect(vault.restore).toHaveBeenCalledWith(undefined));
+    expect(network).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
