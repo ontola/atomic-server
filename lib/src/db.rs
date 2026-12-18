@@ -1978,7 +1978,7 @@ impl Db {
         );
         builder.set(
             urls::DESCRIPTION.into(),
-            Value::String("Your private drive.".into()),
+            Value::String("Your personal drive.".into()),
         );
 
         let commit =

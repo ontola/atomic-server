@@ -78,7 +78,7 @@ export function useDriveMenu() {
     entry.isPrivate
       ? {
           id: 'drive-private',
-          label: 'Your private drive cannot be removed',
+          label: 'Your personal drive cannot be removed',
           disabled: true,
           onClick: () => undefined,
         }

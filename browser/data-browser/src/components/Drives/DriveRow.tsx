@@ -112,7 +112,7 @@ export function DriveGlyph({ entry }: { entry: DriveEntry }): JSX.Element {
   );
 }
 
-/** Private badge, where the drive is hosted, and a check on the current one. */
+/** Personal badge, where the drive is hosted, and a check on the current one. */
 export function DriveSuffix({ entry }: { entry: DriveEntry }): JSX.Element {
   return (
     <Suffix>
