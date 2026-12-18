@@ -1,3 +1,10 @@
+Search while typing. `prefix_scans_match_exhaustive_postings` compares the
+optimized index to a full scan. Scope tests cover unrelated roots and
+unindexed ancestors. Database tests check buffered reads, snapshot parity,
+permission filtering and full document fetch counts. `useServerSearch.test.tsx`
+checks immediate queries for redundant renders. `rankSearchHits.test.ts`
+checks which rows can reuse a matching title instead of reading the body.
+
 Full-page team chat. `chat-log.spec.ts` checks the message viewport against
 the title and composer at desktop and mobile widths and scrolls to both
 ends to check that the first and last messages clear the faded edges.

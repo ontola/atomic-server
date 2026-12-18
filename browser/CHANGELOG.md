@@ -10,6 +10,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - Signing in from the account menu while viewing a drive (such as atomicdata.dev) keeps that drive open, instead of switching to your own.
 - The drive list, drive settings and drive page name the server that hosts a drive, such as `atomicdata.dev` or `192.168.1.20:9883`, where they used to say "Remote". Its tooltip names the server too. "Remote" remains only when the app knows no server for the drive. A server the app connects to by IP address or `localhost` is named after its computer, such as `IRO`, when it reports that name. (#3018)
 - The floating desktop search panel now uses a small interface that sends queries to the main window. Opening it no longer loads another copy of the app or its WebAssembly modules.
+- In-app and floating search now skip an extra render per keystroke. A matching title supplies the result hint, so the list can appear without opening the whole document for an excerpt.
+
 - In full-page team chats, messages fade as they scroll past the title or composer. The first and last messages remain fully visible at either end of the conversation.
 - Assign and Reassign share one inline search field. Start typing right away, or choose from up to five suggestions for the item's drive with the mouse or arrow keys and Enter.
 - Both search palettes and the search page recognize consecutive words and numbers in titles across common separators. Repeated opens on this device break ties between similar titles.
