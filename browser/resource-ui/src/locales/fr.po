@@ -937,6 +937,7 @@ msgid "Add description"
 msgstr "Ajouter une description"
 
 #: ../data-browser/src/components/OverlayContainer.tsx
+#: ../data-browser/src/components/OverlayContainer.tsx
 #: ../data-browser/src/views/Drive/DrivePage.tsx
 msgid "Resources"
 msgstr "Ressources"
@@ -1158,6 +1159,7 @@ msgid "Resource is loading..."
 msgstr "La ressource est en cours de chargement..."
 
 #: ../data-browser/src/components/OverlayContainer.tsx
+#: ../data-browser/src/components/OverlayContainer.tsx
 msgid "Search for resources..."
 msgstr "Rechercher des ressources..."
 
@@ -1167,6 +1169,8 @@ msgid "esc"
 msgstr "échap"
 
 #. 0: query
+#. 0: query
+#: ../data-browser/src/components/OverlayContainer.tsx
 #: ../data-browser/src/components/OverlayContainer.tsx
 msgid "Start AI Chat with \"{0}\""
 msgstr "Lancer une discussion IA avec « {0} »"
@@ -5575,6 +5579,7 @@ msgstr "Verrouiller ou déverrouiller la barre latérale."
 
 #: ../data-browser/src/chunks/PluginRuns/IntegrationActions.tsx
 #: ../data-browser/src/components/OverlayContainer.tsx
+#: ../data-browser/src/components/OverlayContainer.tsx
 msgid "Actions"
 msgstr "Actions"
 
@@ -7697,6 +7702,7 @@ msgid "This is taking longer than it should. The person who invited you needs to
 msgstr "Cela prend plus de temps que prévu. La personne qui vous a invité doit garder ce lecteur ouvert dans son navigateur. Réessayez ou demandez-lui une nouvelle invitation."
 
 #: ../data-browser/src/chunks/AI/AISidebar.tsx
+#: ../data-browser/src/components/OverlayContainer.tsx
 #: ../data-browser/src/routes/NewResource/creationCatalog.ts
 #: ../data-browser/src/routes/Search/ChatMatchRow.tsx
 msgid "AI chat"
@@ -8784,6 +8790,7 @@ msgstr "Rechercher partout"
 msgid "Searching in {0}"
 msgstr "Recherche dans {0}"
 
+#: ../data-browser/src/components/OverlayContainer.tsx
 #: ../data-browser/src/components/OverlayContainer.tsx
 msgid "Recently opened"
 msgstr "Ouverts récemment"
@@ -12076,6 +12083,7 @@ msgstr "Vous ne pouvez pas modifier ce lecteur sur le serveur"
 msgid "This drive could not sync"
 msgstr "Ce lecteur n’a pas pu être synchronisé"
 
+#: ../data-browser/src/components/OverlayContainer.tsx
 #: ../data-browser/src/components/OverlayContainer.tsx
 msgid "Chats"
 msgstr "Discussions"

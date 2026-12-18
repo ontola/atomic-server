@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type JSX, useMemo } from 'react';
 import { plural } from '@tomic/resource-ui/helpers/plural';
 import { useHotkeys } from 'react-hotkeys-hook';
-import { styled } from 'styled-components';
+import { styled, useTheme } from 'styled-components';
+import { useLauncherRequest, useLauncherResults } from './useLauncherRequest';
+import type { LauncherRequest, LauncherRow } from '../launcherProtocol';
 import { displayShortcut, shortcuts } from '../actions/shortcuts';
 import { listShortcutHelp } from '../actions/catalog';
 import { matchActionsForPalette } from '../actions/matchActions';
@@ -83,7 +85,11 @@ import {
 import { withoutUnavailable } from '@tomic/resource-ui/helpers/unavailableResources';
 import { useDocumentText } from '../hooks/useDocumentText';
 import { getSearchResultHint } from '../helpers/searchResultHint';
-import { LAUNCHER_SHOW_EVENT, type LauncherHandlers } from './LauncherBridge';
+import {
+  LAUNCHER_SHOW_EVENT,
+  launcherHandlers,
+  type LauncherHandlers,
+} from './LauncherBridge';
 
 export { closeOverlay, openSearchOverlay, openShortcutsOverlay };
 
@@ -380,65 +386,50 @@ type PaletteRow =
   | { kind: 'result'; subject: string }
   | { kind: 'aiChat' };
 
-function SearchOverlay({
-  launcher,
-}: {
-  /** Set in the desktop launcher window: results open in the main window. */
-  launcher?: LauncherHandlers;
-}): JSX.Element {
-  const inputRef = useRef<HTMLInputElement | null>(null);
+const handleStartAIChat = async (
+  q: string,
+  s: Store,
+  d: string,
+  n: (url: string) => void,
+): Promise<void> => {
+  const chatResource = await s.newResource<Ai.AiChat>({
+    parent: d,
+    isA: ai.classes.aiChat,
+    propVals: {
+      [core.properties.name]: DEFAULT_AICHAT_NAME,
+    },
+  });
+
+  await chatResource.save();
+
+  // The chat has no messages yet, so the query can't be attached to one
+  // until AIChatPage mounts — hand it off via the pending-first-message
+  // map instead of (incorrectly) using it as the chat's title.
+  const trimmed = q.trim();
+
+  if (trimmed) {
+    setPendingFirstMessage(chatResource.subject, trimmed);
+  }
+
+  n(constructOpenURL(chatResource.subject));
+};
+
+/** Both palettes subscribe to the main window's store and use the same
+ * ranking, actions, chat matches and recent resources. */
+function usePaletteResults(
+  query: string,
+  scope: string | undefined,
+  launcher: boolean,
+) {
   const { drive } = useSettings();
   const { privateDrive } = usePrivateDrive();
-  const { scope: urlScope } = useQueryScopeHandler();
-  // "Search children" opens this palette limited to one resource; the chip
-  // under the input shows that and can lift it.
-  const [scopeOverride, setScopeOverride] = useState<string | null>(
-    () => pendingSearchOverlayScope() ?? null,
-  );
-  const scope = scopeOverride ?? urlScope;
-  const routerNavigate = useNavigateWithTransition();
-  const navigate = launcher ? launcher.open : routerNavigate;
-  const close = launcher ? launcher.close : closeOverlay;
   const store = useStore();
-  const [currentSubject] = useCurrentSubject();
+  const [pageSubject] = useCurrentSubject();
+  const currentSubject = launcher ? undefined : pageSubject;
   const actionCtx = useActionContext(currentSubject ?? '');
-  const [confirmingAction, setConfirmingAction] = useState<ActionDefinition>();
   const driveResource = useResource<Server.Drive>(drive);
   const [driveTags] = useArray(driveResource, dataBrowser.properties.tagList);
   const tagResources = useResources(driveTags);
-
-  const handleStartAIChat = async (
-    q: string,
-    s: Store,
-    d: string,
-    n: (url: string) => void,
-  ): Promise<void> => {
-    const chatResource = await s.newResource<Ai.AiChat>({
-      parent: d,
-      isA: ai.classes.aiChat,
-      propVals: {
-        [core.properties.name]: DEFAULT_AICHAT_NAME,
-      },
-    });
-
-    await chatResource.save();
-
-    // The chat has no messages yet, so the query can't be attached to one
-    // until AIChatPage mounts — hand it off via the pending-first-message
-    // map instead of (incorrectly) using it as the chat's title.
-    const trimmed = q.trim();
-
-    if (trimmed) {
-      setPendingFirstMessage(chatResource.subject, trimmed);
-    }
-
-    n(constructOpenURL(chatResource.subject));
-  };
-
-  const resultsRef = useRef<HTMLDivElement | null>(null);
-
-  const [query, setQuery] = useState(pendingSearchOverlayQuery);
-  const [selectedIndex, setSelected] = useState(0);
 
   const { searchQuery, tagSubjects } = useMemo(
     () => parseSearchTags(query, tagResources),
@@ -487,13 +478,15 @@ function SearchOverlay({
   // minus the page already open.
   const showRecent = !query.trim() && filterIsEmpty && !scope;
   const agentSubject = store.getAgent()?.subject;
-  const recents = mergeRecents(
-    // otherDriveList excludes this drive, even in the desktop launcher.
-    { drive, subjects: getRecentResources(agentSubject, drive) },
-    getAllRecentResources(agentSubject).filter(other =>
-      otherDriveList.includes(other.drive),
-    ),
-  );
+  const recents = showRecent
+    ? mergeRecents(
+        // otherDriveList excludes this drive, even in the desktop launcher.
+        { drive, subjects: getRecentResources(agentSubject, drive) },
+        getAllRecentResources(agentSubject).filter(other =>
+          otherDriveList.includes(other.drive),
+        ),
+      )
+    : [];
 
   if (showRecent) {
     recents.forEach(recent => driveOf.set(recent.subject, recent.drive));
@@ -509,11 +502,12 @@ function SearchOverlay({
     : results.filter(subject => !chatSubjects.has(subject));
   // Deleted or trashed resources (possibly from an earlier session or another
   // device) are hidden, and forgotten when they were only a recent.
+  const resources = useResources(useStableSubjects(candidates));
   const { available, gone } = withoutUnavailable(
     store,
     drive,
     candidates,
-    useResources(useStableSubjects(candidates)),
+    resources,
   );
   const listed = showRecent ? available.slice(0, 8) : available;
   const driveHits = new Set(driveResults);
@@ -569,6 +563,205 @@ function SearchOverlay({
     ...listed.map(subject => ({ kind: 'result' as const, subject })),
     ...(showAIChatRow ? [{ kind: 'aiChat' as const }] : []),
   ];
+
+  return {
+    store,
+    privateDrive,
+    drive,
+    driveOf,
+    searchQuery,
+    tags,
+    error,
+    actionCtx,
+    actionHits,
+    placeHits,
+    commandCount,
+    chatMatches,
+    chatCount,
+    listed,
+    showRecent,
+    resultOffset,
+    showAIChatRow,
+    rows,
+    total,
+    allDrivesEqual,
+    resources,
+  };
+}
+
+/** Only transfer display text and stable selection IDs to the floating
+ * window. The original items and all action handlers stay here. */
+function DesktopSearch({ request }: { request: LauncherRequest }) {
+  const { query, revision, session } = request;
+  const {
+    store,
+    privateDrive,
+    driveOf,
+    searchQuery,
+    error,
+    placeHits,
+    chatMatches,
+    listed,
+    showRecent,
+    showAIChatRow,
+    resources,
+  } = usePaletteResults(query, undefined, true);
+  const {
+    colors: { bg, bg1, bg2, text, textLight, main },
+    radius,
+  } = useTheme();
+  const drives = useResources(
+    useStableSubjects([...new Set(driveOf.values())]),
+  );
+  const chats = useResources(
+    useStableSubjects(chatMatches.map(hit => hit.subject)),
+  );
+  const rows: LauncherRow[] = placeHits.map((item, index) => ({
+    id: 'place:' + item.id,
+    title: item.label,
+    kind: 'place',
+    heading: index === 0 ? 'Actions' : undefined,
+    icon: item.id.startsWith('app-new-') ? '+' : '→',
+  }));
+
+  for (const [index, match] of chatMatches.entries()) {
+    const resource = chats.get(match.subject);
+    const members = resource?.get(core.properties.read);
+    const names =
+      match.kind === 'dm' && Array.isArray(members)
+        ? members
+            .filter(
+              member =>
+                typeof member === 'string' &&
+                member !== store.getAgent()?.subject,
+            )
+            .map(member => store.resources.get(String(member))?.title)
+            .filter(Boolean)
+            .join(', ')
+        : '';
+    rows.push({
+      id: match.subject,
+      kind: 'chat',
+      title: names || resource?.title || match.subject,
+      heading: index === 0 ? 'Chats' : undefined,
+      icon: match.kind === 'ai' ? '✦' : '💬',
+      drive: match.kind === 'ai' ? 'AI chat' : undefined,
+    });
+  }
+
+  for (const [index, subject] of listed.entries()) {
+    const resource = resources.get(subject);
+    const title = resource?.title || subject;
+    const emoji = resource?.get(dataBrowser.properties.emoji);
+    const host = driveOf.get(subject);
+    const description = resource?.get(core.properties.description);
+    const hint =
+      searchQuery &&
+      getSearchResultHint(searchQuery, {
+        title,
+        description: typeof description === 'string' ? description : undefined,
+      });
+    rows.push({
+      id: subject,
+      kind: 'result',
+      title,
+      icon: typeof emoji === 'string' ? emoji : '↗',
+      heading: !showRecent && !index && rows.length ? 'Resources' : undefined,
+      detail:
+        hint && hint.field !== 'title'
+          ? hint.before + hint.match + hint.after
+          : undefined,
+      drive: host ? driveDisplayName(drives.get(host)?.title, host) : undefined,
+    });
+  }
+
+  if (showAIChatRow)
+    rows.push({
+      id: 'ai',
+      kind: 'aiChat',
+      title: `Start AI Chat with "${query}"`,
+      icon: '✦',
+    });
+
+  useLauncherResults(
+    request,
+    {
+      session,
+      revision,
+      rows,
+      error: error?.message,
+      theme: { bg, bg1, bg2, text, textLight, main, radius },
+      placeholder: 'Search for resources...',
+      recentLabel: 'Recently opened',
+    },
+    async id => {
+      if (id === 'ai' && privateDrive) {
+        await handleStartAIChat(
+          query,
+          store,
+          privateDrive,
+          launcherHandlers.open,
+        );
+
+        return;
+      }
+
+      const row = rows.find(item => item.id === id);
+      if (row?.kind === 'place') launcherHandlers.run(row.id.slice(6));
+      else if (row?.kind === 'result' || row?.kind === 'chat')
+        launcherHandlers.open(constructOpenURL(row.id));
+      else throw new Error('This result is no longer available.');
+    },
+  );
+
+  return null;
+}
+
+function SearchOverlay({
+  launcher,
+}: {
+  /** Set in the desktop launcher window: results open in the main window. */
+  launcher?: LauncherHandlers;
+}): JSX.Element {
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const { scope: urlScope } = useQueryScopeHandler();
+  // "Search children" opens this palette limited to one resource; the chip
+  // under the input shows that and can lift it.
+  const [scopeOverride, setScopeOverride] = useState<string | null>(
+    () => pendingSearchOverlayScope() ?? null,
+  );
+  const scope = scopeOverride ?? urlScope;
+  const routerNavigate = useNavigateWithTransition();
+  const navigate = launcher ? launcher.open : routerNavigate;
+  const close = launcher ? launcher.close : closeOverlay;
+  const [confirmingAction, setConfirmingAction] = useState<ActionDefinition>();
+  const resultsRef = useRef<HTMLDivElement | null>(null);
+
+  const [query, setQuery] = useState(pendingSearchOverlayQuery);
+  const [selectedIndex, setSelected] = useState(0);
+
+  const {
+    store,
+    privateDrive,
+    drive,
+    driveOf,
+    searchQuery,
+    tags,
+    error,
+    actionCtx,
+    actionHits,
+    placeHits,
+    commandCount,
+    chatMatches,
+    chatCount,
+    listed,
+    showRecent,
+    resultOffset,
+    showAIChatRow,
+    rows,
+    total,
+    allDrivesEqual,
+  } = usePaletteResults(query, scope, !!launcher);
   const totalItemCount = rows.length;
 
   useEffect(() => {
@@ -1154,9 +1347,8 @@ const NoShortcutsFound = styled.div`
 // ─── OverlayContainer ──────────────────────────────────────────────────────────
 
 /**
- * The Cmd+K palette alone, filling the window: the desktop launcher
- * (`/app/launcher`, opened with Option/Alt+A from any app). The window is
- * hidden rather than closed, so each time it is shown the palette starts over.
+ * Full-window palette for the /app/launcher fallback. The native panel loads
+ * launcher.html and sends its queries to DesktopSearch in the main window.
  */
 export function LauncherPalette({
   handlers,
@@ -1180,7 +1372,18 @@ export function LauncherPalette({
   );
 }
 
-export function OverlayContainer(): JSX.Element | null {
+export function OverlayContainer(): JSX.Element {
+  const request = useLauncherRequest();
+
+  return (
+    <>
+      {request && <DesktopSearch request={request} />}
+      <InAppOverlay />
+    </>
+  );
+}
+
+function InAppOverlay(): JSX.Element | null {
   const [overlay, setOverlayState] = useState<OverlayType>(getOverlay);
   const [, setPreviewState] = useState({
     results: [] as string[],

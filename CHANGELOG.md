@@ -16,6 +16,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Signing in from the account menu while viewing a drive (such as atomicdata.dev) keeps that drive open, instead of switching to your own.
 - A view-only plugin package can be the page of a class's resources: `plugin.json` lists them in `viewClasses`, and `/plugin-list` offers its active Installations as the default view of those classes.
 - A plugin catalog (marketplace) can offer packaged plugins: an entry names one view-only plugin zip (`plugin.json` and `ui.js`) and its hash; packages that run code on the server still go through the drive settings upload. Installing it from Apps publishes the zip to the node once, shows its permissions for review and creates an Installation; drives on the node share that one Release, and a newer catalog version is offered as an update. An entry marked `listed: false` is not shown on the Apps page; it is installed only when something asks for it by id.
+- The floating Option/Alt+A search panel now reuses the main desktop window’s search and data, avoiding a second app startup.
+
 - On desktop, pausing a task after switching drives saves the time to the server that holds your private log.
 
 - Hover over the timer beside My tasks or focus it with Tab to pause without opening the panel.

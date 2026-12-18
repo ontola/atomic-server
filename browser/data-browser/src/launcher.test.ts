@@ -1,0 +1,63 @@
+// @vitest-environment jsdom
+import { fireEvent } from '@testing-library/dom';
+import { expect, it, vi } from 'vitest';
+import html from '../launcher.html?raw';
+import type { LauncherRequest } from './launcherProtocol';
+
+const invoke = vi.fn();
+const listen = vi.fn();
+vi.mock('@tauri-apps/api/core', () => ({ invoke }));
+vi.mock('@tauri-apps/api/event', () => ({ listen }));
+
+it('only opens a selection from the current launcher query and session', async () => {
+  const shell = new DOMParser().parseFromString(html, 'text/html');
+  document.body.replaceChildren(...Array.from(shell.body.children));
+  HTMLElement.prototype.scrollIntoView = vi.fn();
+  await import('./launcher');
+
+  const input = document.querySelector('input')!;
+  const press = (key: string) => fireEvent.keyDown(input, { key });
+  const request = (): LauncherRequest => invoke.mock.lastCall![1].request;
+  const reply = (lookup: LauncherRequest) =>
+    listen.mock.calls[0][1]({
+      payload: {
+        ...lookup,
+        theme: {},
+        placeholder: 'Search',
+        rows: [
+          { kind: 'result', id: 'one', title: 'First' },
+          { kind: 'result', id: 'two', title: 'Second' },
+        ],
+      },
+    });
+
+  expect(document.activeElement).toBe(input);
+  const initial = request();
+  reply(initial);
+  fireEvent.input(input, { target: { value: 'draft' } });
+  reply(initial);
+  press('Enter');
+  await Promise.resolve();
+  expect(invoke).toHaveBeenCalledTimes(2);
+  const query = request();
+  expect(query.query).toBe('draft');
+
+  reply(query);
+  press('ArrowDown');
+  press('Enter');
+  await Promise.resolve();
+  expect(invoke).toHaveBeenLastCalledWith('launcher_request', {
+    request: { ...query, pick: 'two' },
+  });
+
+  input.blur();
+  window.dispatchEvent(new CustomEvent('atomic-launcher-show'));
+  await Promise.resolve();
+  expect(request().session).not.toBe(initial.session);
+  expect(input.value).toBe('');
+  expect(document.activeElement).toBe(input);
+  reply(initial);
+  expect(document.querySelector('[data-index]')).toBeNull();
+  press('Escape');
+  expect(invoke).toHaveBeenLastCalledWith('launcher_hide');
+});
