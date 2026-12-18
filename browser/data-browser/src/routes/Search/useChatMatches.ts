@@ -2,11 +2,11 @@
 import { core, useResources, useStore } from '@tomic/react';
 import { useStableSubjects } from '../../hooks/useStableSubjects';
 import { useConversations } from '../../helpers/conversations/useConversations';
-import { knownPages, scopeKey } from '@tomic/resource-ui/helpers/chatLog';
+import { loadedMessageTexts } from './loadedMessageTexts';
+import { searchableTitle } from './rankSearchHits';
 import { usePrivateDrive } from '../../hooks/usePrivateDrive';
 import { useDriveChats } from '../../components/SideBar/AIPanel';
 import {
-  entryText,
   findChatMatches,
   type ChatCandidate,
   type ChatMatch,
@@ -40,8 +40,8 @@ export function useChatMatchesFor(
 ): ChatMatch[] {
   const store = useStore();
   const me = store.getAgent()?.subject;
-  const dms = useStableSubjects(conversations);
-  const aiChats = useStableSubjects(chats);
+  const dms = useStableSubjects(query.trim() ? conversations : []);
+  const aiChats = useStableSubjects(query.trim() ? chats : []);
   const dmResources = useResources(dms);
   const aiResources = useResources(aiChats);
 
@@ -65,8 +65,8 @@ export function useChatMatchesFor(
       (subject): ChatCandidate => ({
         subject,
         kind: 'dm',
-        names: membersOf(subject).map(
-          member => memberResources.get(member)?.title ?? member,
+        names: membersOf(subject).flatMap(
+          member => searchableTitle(memberResources.get(member)) ?? [],
         ),
       }),
     ),
@@ -74,26 +74,11 @@ export function useChatMatchesFor(
       (subject): ChatCandidate => ({
         subject,
         kind: 'ai',
-        names: [aiResources.get(subject)?.title ?? ''],
-        texts: loadedMessageTexts(store, subject),
+        names: [searchableTitle(aiResources.get(subject)) ?? ''],
+        texts: () => loadedMessageTexts(store, subject),
       }),
     ),
   ];
 
   return findChatMatches(query, candidates);
-}
-
-/** Text of the pages of an AI chat this client already knows and has in
- *  memory; nothing is fetched. */
-function loadedMessageTexts(
-  store: ReturnType<typeof useStore>,
-  chat: string,
-): string[] {
-  return knownPages(store, scopeKey(core.properties.parent, chat)).flatMap(
-    page =>
-      store.resources
-        .get(page)
-        ?.listChatLogEntries()
-        .map(({ entry }) => entryText(entry)) ?? [],
-  );
 }

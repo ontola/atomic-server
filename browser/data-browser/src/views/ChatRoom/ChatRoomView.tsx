@@ -117,10 +117,10 @@ export interface ChatViewProps {
   assignable?: boolean;
   /** Pass a ref to control composer focus from outside (e.g. after a title edit). */
   inputRef?: React.RefObject<HTMLTextAreaElement | null>;
-  /** Give the composer the `chat-input` view-transition-name. Only ONE
-   *  mounted chat may do this (the full-page ChatRoom) — duplicate names
-   *  make the browser skip view transitions with a warning. */
+  /** Only one mounted composer may own the `chat-input` view transition. */
   viewTransition?: boolean;
+  /** Scroll up to the title and composer in a standalone team chat. */
+  fadeEdges?: boolean;
   /** Drop the message container's own padding — for hosts (panels) whose
    *  chrome already pads; message rows keep their inline padding. */
   noContainerPadding?: boolean;
@@ -145,6 +145,7 @@ export function ChatView({
   onSend,
   inputRef: inputRefProp,
   viewTransition = false,
+  fadeEdges = false,
   noContainerPadding = false,
   inlineComments = false,
   threadSubject,
@@ -446,12 +447,13 @@ export function ChatView({
   }, [newMessageVal, inputRef]);
 
   return (
-    <ViewWrapper>
+    <ViewWrapper $fadeEdges={fadeEdges}>
       {(!inlineComments || messages.length > 0 || messagesLoading) && (
         <ScrollAreaWrapper>
           <ChatMessagesContainer
             enableAutoScroll
             compact={inlineComments}
+            fadeEdges={fadeEdges}
             scrollToBottomTrigger={scrollToBottomTrigger}
             fullView={noContainerPadding}
           >
@@ -547,8 +549,8 @@ export interface ChatRoomViewProps {
   resource: Resource;
   /** Pass a ref to control composer focus from outside (e.g. after a title edit). */
   inputRef?: React.RefObject<HTMLTextAreaElement | null>;
-  /** See {@link ChatViewProps.viewTransition}. */
-  viewTransition?: boolean;
+  /** Only the standalone room owns the composer transition and fades its edges. */
+  fullPage?: boolean;
   /** See {@link ChatViewProps.noContainerPadding}. */
   noContainerPadding?: boolean;
 }
@@ -560,7 +562,7 @@ export interface ChatRoomViewProps {
 export function ChatRoomView({
   resource,
   inputRef,
-  viewTransition,
+  fullPage,
   noContainerPadding,
 }: ChatRoomViewProps) {
   const { messages, loading, olderCount, loadOlder, send } = useChatMessages(
@@ -582,7 +584,8 @@ export function ChatRoomView({
       onLoadOlder={loadOlder}
       onSend={handleSend}
       inputRef={inputRef}
-      viewTransition={viewTransition}
+      viewTransition={fullPage}
+      fadeEdges={fullPage}
       noContainerPadding={noContainerPadding}
       threadSubject={resource.subject}
     />
@@ -1319,12 +1322,12 @@ const MessageForm = styled.form<{ $viewTransition?: boolean }>`
   }
 `;
 
-const ViewWrapper = styled.div`
+const ViewWrapper = styled.div<{ $fadeEdges: boolean }>`
   display: flex;
   flex-direction: column;
   flex: 1;
   min-height: 0;
-  gap: ${p => p.theme.size(2)};
+  gap: ${p => p.theme.size(p.$fadeEdges ? 1 : 2)};
 `;
 
 const ScrollAreaWrapper = styled.div`

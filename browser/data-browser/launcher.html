@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Search</title>
+    <link rel="stylesheet" href="./src/launcher.css" />
+    <script type="module" src="./src/launcher.ts"></script>
+  </head>
+  <body>
+    <main data-testid="overlay-panel">
+      <header>
+        <svg
+          width="16"
+          height="16"
+          viewBox="0 0 16 16"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          aria-hidden="true"
+        >
+          <circle cx="6.5" cy="6.5" r="5.5" />
+          <path d="M11 11l4 4" stroke-linecap="round" />
+        </svg>
+        <input
+          autofocus
+          role="combobox"
+          aria-controls="results"
+          aria-expanded="false"
+          aria-autocomplete="list"
+          aria-label="Search"
+          placeholder="Search for resources..."
+          autocomplete="off"
+          autocorrect="off"
+          autocapitalize="off"
+          spellcheck="false"
+        />
+        <button type="button" aria-label="Close">esc</button>
+      </header>
+      <div role="status" id="status"></div>
+      <div class="content">
+        <div role="listbox" id="results" aria-label="Results"></div>
+        <aside id="preview" aria-labelledby="preview-title" hidden>
+          <div id="preview-type"></div>
+          <h2 id="preview-title"></h2>
+          <div id="preview-meta"></div>
+          <div id="preview-text"></div>
+          <ul id="preview-children"></ul>
+        </aside>
+      </div>
+      <footer>
+        <span><kbd>↑</kbd> <kbd>↓</kbd> navigate</span>
+        <span><kbd>↵</kbd> open / run</span>
+        <span><kbd>⇧↵</kbd> chat</span>
+        <span><kbd>esc</kbd> close</span>
+        <output></output>
+      </footer>
+    </main>
+  </body>
+</html>

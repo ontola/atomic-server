@@ -1,3 +1,4 @@
+import { taskSchema } from '@tomic/lib';
 import { test, expect, type Page } from './fixtures';
 import {
   acceptInvite,
@@ -14,6 +15,7 @@ import {
   smoke,
   spaUrl,
   topBarShareButton,
+  typeInSearch,
   waitForSynced,
 } from './test-utils';
 
@@ -58,6 +60,41 @@ async function openMyTasks(page: Page) {
   await page.getByTestId('tasks-open-page').click();
   await expect(page).toHaveURL(/\/app\/my-tasks/);
   await expect(page.getByRole('heading', { name: 'My tasks' })).toBeVisible();
+}
+
+async function failTaskReads(page: Page, subjectToFail: string) {
+  // Fail assignment reads for one drive only, even when the
+  // browser already has a copy. Restore the real index before retrying.
+  await page.evaluate(
+    ({ drive, property }) => {
+      const store = window.store;
+      const synced = store.hasCompletedDriveSyncFor;
+      const query = store.queryLocalDb;
+      store.hasCompletedDriveSyncFor = subject =>
+        subject === drive || synced.call(store, subject);
+
+      store.queryLocalDb = async params => {
+        if (params.drive === drive && params.property === property) {
+          throw new DOMException(
+            'Timeout fetching private query parameters',
+            'TimeoutError',
+          );
+        }
+
+        return query.call(store, params);
+      };
+
+      window.addEventListener(
+        'recover-drive',
+        () => {
+          store.hasCompletedDriveSyncFor = synced;
+          store.queryLocalDb = query;
+        },
+        { once: true },
+      );
+    },
+    { drive: subjectToFail, property: taskSchema.properties.assignees },
+  );
 }
 
 async function addTask(page: Page, name: string) {
@@ -579,6 +616,7 @@ test.describe('My tasks', () => {
       await expect(
         dialog.getByRole('heading', { name: 'Reassign' }),
       ).toBeVisible();
+      await expect(dialog.getByPlaceholder('Search people')).toBeFocused();
       await expect(
         dialog.getByText('In this drive', { exact: true }),
       ).toBeVisible();
@@ -634,9 +672,7 @@ test.describe('My tasks', () => {
       const local = 'Book the meeting room';
       await addTask(page, local);
       await page.getByRole('button', { name: `Reassign ${local}` }).click();
-      await expect(
-        dialog.getByRole('button', { name: 'Search people' }),
-      ).toBeVisible();
+      await expect(dialog.getByPlaceholder('Search people')).toBeFocused();
       await expect(writer).toHaveCount(0);
       await expect(recent).toHaveCount(0);
       await dialog.getByRole('button', { name: 'Cancel' }).click();
@@ -653,13 +689,12 @@ test.describe('My tasks', () => {
       ).toHaveAccessibleName(name);
       await expect(writer).toHaveCount(1);
       await expect(writer.locator('[data-agent-avatar]')).toBeVisible();
-      await dialog.getByRole('button', { name: 'Search people' }).click();
+      await expect(dialog.getByPlaceholder('Search people')).toBeFocused();
       await page.keyboard.type('Mira');
-      await page
-        .getByTestId('searchbox-results')
-        .getByText(name)
-        .first()
-        .click({ timeout: 20_000 });
+      await expect(writer).toBeVisible();
+      await page.keyboard.press('ArrowDown');
+      await expect(writer).toBeFocused();
+      await page.keyboard.press('Enter');
       await expect(dialog).toBeHidden();
       await expect(transfer).toHaveCount(0);
       await waitForSynced(page);
@@ -670,6 +705,81 @@ test.describe('My tasks', () => {
       await memberContext.close();
     },
   );
+
+  test('an unmatched search creates a named task assigned to me', async ({
+    page,
+  }) => {
+    const title = 'Outline the spring launch';
+    await typeInSearch(page, `  ${title}  `);
+    const overlay = page.getByTestId('overlay-panel');
+    const task = overlay.getByRole('button', { name: `New task "${title}"` });
+    await expect(task).toBeVisible();
+    await task.click();
+    await expect(overlay).toBeHidden();
+    await expect(editableTitle(page)).toHaveText(title);
+    await waitForSynced(page);
+    await openMyTasks(page);
+    await expect(
+      page
+        .getByRole('main')
+        .getByRole('checkbox', { name: `Done ${title}`, exact: true }),
+    ).toHaveCount(1);
+  });
+
+  test('shows failed task reads in the compact panel', async ({ page }) => {
+    const drive = await getCurrentSubject(page);
+    await failTaskReads(page, drive);
+    const panel = page.getByTestId('tasks-panel');
+    await panel.getByRole('button', { name: 'Expand My tasks' }).click();
+    const notice = panel.getByTestId('drive-load-notice');
+    await expect(notice).toContainText('Couldn’t load tasks from Dev drive');
+    const retry = notice.getByRole('button', { name: 'Retry' });
+    await expect(retry).toBeEnabled();
+    await expect(retry).toBeInViewport();
+    await page.evaluate(() => window.dispatchEvent(new Event('recover-drive')));
+    await retry.click();
+    await expect(notice).toBeHidden();
+    await expect(
+      panel.getByText('No open tasks assigned to you'),
+    ).toBeVisible();
+  });
+
+  test('identifies a failed drive and retries without losing other tasks', async ({
+    page,
+  }) => {
+    const drive = await getCurrentSubject(page);
+    await openMyTasks(page);
+    await addTask(page, 'Plan the workshop');
+    await newDrive(page);
+    await openMyTasks(page);
+    await addTask(page, 'Review the proposal');
+
+    await failTaskReads(page, drive);
+
+    const main = page.getByRole('main');
+    const notice = main.getByTestId('drive-load-notice');
+    await main.getByRole('button', { name: 'All drives' }).click();
+    await expect(notice).toContainText('Couldn’t load tasks from Dev drive');
+    await expect(notice).toContainText('The request timed out');
+    await expect(notice).not.toContainText('private query parameters');
+    await expect(
+      main.getByText('Review the proposal', { exact: true }),
+    ).toBeVisible();
+    await expect(notice.getByRole('button', { name: 'Retry' })).toBeEnabled();
+    await page.setViewportSize({ width: 390, height: 760 });
+    await expect(
+      notice.getByRole('button', { name: 'Retry' }),
+    ).toBeInViewport();
+    await page.evaluate(() => window.dispatchEvent(new Event('recover-drive')));
+    await notice.getByRole('button', { name: 'Retry' }).click();
+    await expect(notice).toBeHidden();
+    await expect(
+      main.getByText('Plan the workshop', { exact: true }),
+    ).toBeVisible();
+    await expect(
+      main.getByText('Review the proposal', { exact: true }),
+    ).toBeVisible();
+  });
 
   test('defaults to this drive and can include another drive', async ({
     page,

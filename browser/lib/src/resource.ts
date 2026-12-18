@@ -4119,7 +4119,10 @@ export class Resource<C extends OptionalClass = any> {
       throw new Error('No agent has been set, you cannot save.');
     }
 
-    if (this.store.requireOnlineWrites && !this.store.canCommit) {
+    if (
+      this.store.requireOnlineWrites &&
+      !this.store.canCommitSubject(this.subject)
+    ) {
       throw new Error(
         'The local node is not connected; this change was not saved.',
       );
@@ -4200,7 +4203,7 @@ export class Resource<C extends OptionalClass = any> {
         }
       }
 
-      if (!this.store.canCommit) {
+      if (!this.store.canCommitSubject(this.subject)) {
         // Offline: the snapshot and the outbox entry are written together.
         const checkpointed = await this.saveOffline(hasChanges);
 
@@ -4279,7 +4282,12 @@ export class Resource<C extends OptionalClass = any> {
       return { status: 'persisted', boundary };
     } catch (e) {
       if (isNetworkError(e)) {
-        this.store.setServerConnected(false);
+        if (
+          this.store.serverForSubject(this.subject) ===
+          this.store.getServerUrl()
+        ) {
+          this.store.setServerConnected(false);
+        }
 
         if (this.store.requireOnlineWrites) {
           this.commitError = e;

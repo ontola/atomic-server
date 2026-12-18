@@ -131,7 +131,7 @@ test.describe('assign a comment', () => {
     await page.getByTestId('menu-item-assign').click();
     const dialog = page.getByRole('dialog');
     await expect(dialog.getByRole('heading', { name: 'Assign' })).toBeVisible();
-    await dialog.getByRole('button', { name: 'Search people' }).click();
+    await expect(dialog.getByPlaceholder('Search people')).toBeFocused();
     await page.keyboard.type('Mira');
     await page
       .getByTestId('searchbox-results')
@@ -147,6 +147,29 @@ test.describe('assign a comment', () => {
       task.getByRole('checkbox', { name: 'Done' }),
     ).not.toBeChecked();
     await waitForSynced(page);
+
+    // The next assignment can reuse this drive's last pick without typing.
+    const followUp = 'Check the totals';
+    await input.pressSequentially(followUp);
+    await input.press('Enter');
+    const next = panel
+      .locator('[data-entry-key]')
+      .filter({ hasText: followUp });
+    await next.hover();
+    await next.getByRole('button', { name: 'More actions' }).click();
+    await page.getByTestId('menu-item-assign').click();
+    await expect(dialog.getByPlaceholder('Search people')).toBeFocused();
+    await expect(
+      dialog.getByText('Recent assignees', { exact: true }),
+    ).toBeVisible();
+    await expect(
+      dialog.getByTestId('assign-person').first(),
+    ).toHaveAccessibleName(name);
+    await expect(dialog.getByRole('button', { name, exact: true })).toHaveCount(
+      1,
+    );
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
 
     // The member finds it in My tasks; its title opens the comment.
     const myTasks = new URL('/app/my-tasks', FRONTEND_URL);

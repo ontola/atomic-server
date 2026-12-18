@@ -19,6 +19,7 @@ import { setDone } from '../../helpers/tasks/done';
 import { groupTasks, type TaskLike } from '../../helpers/tasks/myTasks';
 import { TaskTimerButton, useTaskTimer } from '../MyTasks/TaskTimerControl';
 import { useAssignedTasks } from '../MyTasks/useAssignedTasks';
+import { DriveLoadNotice } from '../Drives/DriveLoadNotice';
 import { useTaskLink } from '../MyTasks/useTaskLink';
 import { SideBarMenuItemLink, SideBarMenuRow } from './SideBarMenuItem';
 
@@ -74,7 +75,7 @@ function TaskList({
   includePrivate,
 }: TasksPanelProps & { me: string }) {
   const store = useStore();
-  const { tasks, pending, failed } = useAssignedTasks(
+  const { tasks, pending, loadNotice } = useAssignedTasks(
     me,
     includePrivate ? 'all' : 'drive',
   );
@@ -121,13 +122,13 @@ function TaskList({
     );
   };
 
-  if (pending && !rows.length)
+  if (pending && !rows.length && !loadNotice)
     return <Loading aria-busy='true' aria-label='Loading tasks' />;
 
   return (
     <>
-      {failed && <Notice role='status'>Some tasks couldn’t be loaded.</Notice>}
-      {!failed && !rows.length && (
+      {loadNotice && <DriveLoadNotice {...loadNotice} compact />}
+      {!loadNotice && !rows.length && (
         <Notice role='status'>No open tasks assigned to you</Notice>
       )}
       {rows.map(task => (

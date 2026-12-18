@@ -1,11 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useStore } from '@tomic/react';
 import {
   MAX_HITS_TOTAL,
   MAX_SEARCHED_DRIVES,
 } from '../helpers/crossDriveSearch';
 
-const DEBOUNCE_MS = 150;
 const NONE: string[] = [];
 
 /**
@@ -19,80 +18,80 @@ export function useOtherDriveSearch(
   query: string,
   drives: string[],
   enabled: boolean,
-): string[] {
+) {
   const store = useStore();
-  const [hits, setHits] = useState<string[]>(NONE);
   const drivesKey = drives.join('\n');
   const active = enabled && !!query && drives.length > 0;
+  const request = useMemo(
+    () => ({ query, drivesKey, active }),
+    [query, drivesKey, active],
+  );
+  const [response, setResponse] = useState<{
+    request: typeof request;
+    hits: string[];
+    loading: boolean;
+  }>();
 
   useEffect(() => {
-    if (!active) {
-      setHits(NONE);
-
-      return;
-    }
+    if (!active) return;
 
     let cancelled = false;
 
-    const report = (subjects: string[]) => {
-      if (!cancelled) {
-        setHits(subjects);
-      }
+    const all = drivesKey.split('\n');
+    const limit = MAX_HITS_TOTAL;
+    let local: string[] = [];
+    let hosted: string[] = [];
+
+    const publish = (loading = true) => {
+      if (!cancelled)
+        setResponse({
+          request,
+          hits: [...new Set([...local, ...hosted])].slice(0, limit),
+          loading,
+        });
     };
 
-    const timer = setTimeout(() => {
-      const all = drivesKey.split('\n');
-      const limit = MAX_HITS_TOTAL;
-      let local: string[] = [];
-      let hosted: string[] = [];
-      const publish = () =>
-        report([...new Set([...local, ...hosted])].slice(0, limit));
+    const localSearch = store
+      .search(query, {
+        parents: all,
+        include: true,
+        limit,
+        localOnly: true,
+      })
+      .then(subjects => {
+        local = subjects;
+        publish();
+      })
+      .catch(() => undefined);
 
-      const localSearch = store
-        .search(query, {
-          parents: all,
-          include: true,
-          limit,
-          localOnly: true,
-          onPartial: subjects => {
-            local = subjects;
-            publish();
-          },
-        })
-        .then(subjects => {
-          local = subjects;
-          publish();
-        })
-        .catch(() => undefined);
+    const hostedDrives = all
+      .filter(drive => !store.isUnhostedDrive(drive))
+      .slice(0, MAX_SEARCHED_DRIVES);
 
-      const hostedDrives = all
-        .filter(drive => !store.isUnhostedDrive(drive))
-        .slice(0, MAX_SEARCHED_DRIVES);
+    const hostedSearch =
+      hostedDrives.length > 0
+        ? store
+            .search(query, {
+              parents: hostedDrives,
+              include: true,
+              limit,
+              serverOnly: true,
+            })
+            .then(subjects => {
+              hosted = subjects;
+              publish();
+            })
+            .catch(() => undefined)
+        : Promise.resolve();
 
-      const hostedSearch =
-        hostedDrives.length > 0
-          ? store
-              .search(query, {
-                parents: hostedDrives,
-                include: true,
-                limit,
-                serverOnly: true,
-              })
-              .then(subjects => {
-                hosted = subjects;
-                publish();
-              })
-              .catch(() => undefined)
-          : Promise.resolve();
-
-      void Promise.all([localSearch, hostedSearch]);
-    }, DEBOUNCE_MS);
+    void Promise.all([localSearch, hostedSearch]).then(() => publish(false));
 
     return () => {
       cancelled = true;
-      clearTimeout(timer);
     };
-  }, [store, query, drivesKey, active]);
+  }, [store, query, drivesKey, active, request]);
 
-  return active ? hits : NONE;
+  return active && response?.request === request
+    ? response
+    : { hits: NONE, loading: active };
 }

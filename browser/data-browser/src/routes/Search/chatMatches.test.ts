@@ -8,20 +8,67 @@ const candidates: ChatCandidate[] = [
     subject: 'ai1',
     kind: 'ai',
     names: ['Trip planning'],
-    texts: ['Book a flight to Lisbon'],
+    texts: () => ['Book a flight to Lisbon'],
   },
-  { subject: 'ai2', kind: 'ai', names: ['Untitled'], texts: ['alice said'] },
+  {
+    subject: 'ai2',
+    kind: 'ai',
+    names: ['Untitled'],
+    texts: () => ['alice said'],
+  },
 ];
 
 describe('findChatMatches', () => {
+  it('keeps meaningful punctuation in multi-word queries', () => {
+    const chats: ChatCandidate[] = [
+      { subject: 'a', kind: 'ai', names: ['C guide'] },
+      { subject: 'b', kind: 'ai', names: ['Learn C++ guide'] },
+    ];
+    expect(
+      findChatMatches('C++ guide', chats).map(chat => chat.subject),
+    ).toEqual(['b']);
+  });
+
+  it('finds a spaced title by a punctuated phrase even outside the drive index', () => {
+    const chats: ChatCandidate[] = [
+      { subject: 'chat', kind: 'ai', names: ['Test 1, 2, 3...'] },
+      { subject: 'other', kind: 'ai', names: ['Test 1, 2, 30'] },
+    ];
+    expect(findChatMatches('1,2,3', chats)).toEqual([
+      { subject: 'chat', kind: 'ai', via: 'name' },
+    ]);
+  });
+
+  it('only checks title word prefixes for one or two letters', () => {
+    const chats: ChatCandidate[] = [
+      'Random text',
+      'Wie is de beste?',
+      'Untitled Chat',
+    ].map(title => ({
+      subject: title,
+      kind: 'ai',
+      names: [title],
+      texts: () => {
+        throw new Error('Short searches must not read messages');
+      },
+    }));
+    expect(findChatMatches('t', chats).map(chat => chat.subject)).toEqual([
+      'Random text',
+    ]);
+    expect(findChatMatches('te', chats).map(chat => chat.subject)).toEqual([
+      'Random text',
+    ]);
+  });
+
   it('matches member names case-insensitively', () => {
     expect(findChatMatches('ALICE', candidates)).toEqual([
-      { subject: 'dm1', kind: 'dm', via: 'name' },
+      { subject: 'dm1', kind: 'dm', via: 'name', title: 'Alice Jansen' },
       { subject: 'ai2', kind: 'ai', via: 'message' },
     ]);
   });
 
   it('matches any member of a group', () => {
+    expect(findChatMatches('car', candidates)[0].title).toBe('Bob, Carol');
     expect(findChatMatches('car', candidates).map(m => m.subject)).toEqual([
       'dm2',
     ]);

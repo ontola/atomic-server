@@ -1,5 +1,6 @@
 import {
   collections,
+  commits,
   core,
   dataBrowser,
   notifications,
@@ -11,10 +12,12 @@ import {
   currentDriveTitle,
   nodeReachableServerUrl,
   openNotifications,
+  openTaskInput,
   pretendToBeTheApp,
   SERVER_URL,
   sideBarDriveSwitcher,
   smoke,
+  waitForServerConnected,
   waitForSynced,
 } from './test-utils';
 
@@ -29,7 +32,9 @@ const child = {
   [core.properties.name]: 'Folder only on the Cloud Server',
 };
 
-for (const placement of ['enrolled', 'shared']) {
+for (const placement of ['enrolled', 'shared', 'shared, disconnected']) {
+  const shared = placement !== 'enrolled';
+
   test(
     `desktop opens a Cloud Server drive (${placement}) after a local miss and returns to the embedded drive`,
     placement === 'enrolled' ? smoke : {},
@@ -75,7 +80,7 @@ for (const placement of ['enrolled', 'shared']) {
         const { pathname, searchParams } = new URL(route.request().url());
 
         if (pathname === '/api/drives/host') {
-          return placement === 'shared' && searchParams.get('drive') === project
+          return shared && searchParams.get('drive') === project
             ? route.fulfill({ json: { http_origin: cloud } })
             : route.fulfill({ status: 204 });
         }
@@ -107,12 +112,15 @@ for (const placement of ['enrolled', 'shared']) {
       const room = 'atomic:cloud-chat';
       const notice = 'atomic:chat-notification';
       let roomAvailable = false;
+      let publicProfile = {};
       await page.route(`${cloud}/**`, route => {
         const url = new URL(route.request().url());
         const subject = url.searchParams.get('subject') ?? url.href;
         const json: Record<string, unknown> = { '@id': subject };
 
-        if (subject === project) {
+        if (subject === agent) {
+          Object.assign(json, publicProfile);
+        } else if (subject === project) {
           reads.root++;
           json[core.properties.isA] = [server.classes.drive];
           json[core.properties.parent] = agent;
@@ -157,6 +165,55 @@ for (const placement of ['enrolled', 'shared']) {
       expect(await page.evaluate(() => !!window.store.getClientDb())).toBe(
         false,
       );
+      const main = page.getByRole('main');
+      const tasks = page.getByTestId('tasks-open-page');
+      const current = main.getByTestId('active-task-timer');
+      const title = 'Review the draft';
+      const intervalWrites: string[] = [];
+
+      if (shared) {
+        // The Dagger proxy is HTTP only. Allow normal commits against it.
+        if (proxied)
+          await page.evaluate(() => window.store.setServerConnected(true));
+        else await waitForServerConnected(page);
+
+        await tasks.click();
+        const input = await openTaskInput(main);
+        await input.fill(title);
+        await input.press('Enter');
+        const task = main.getByTestId('issue-row').filter({ hasText: title });
+        await task.getByRole('button', { name: 'Start task timer' }).click();
+        await expect(current).toContainText(title, { timeout: 45_000 });
+        await expect(current).toHaveAttribute('data-paused', 'false');
+        await waitForSynced(page);
+        // The connected Cloud Server also knows this test agent's public
+        // profile, including its already published messaging keys.
+        publicProfile = await page.evaluate(() =>
+          window.store.readServerSnapshot(window.store.getAgent()!.subject!),
+        );
+        const interval = await page.evaluate(() =>
+          sessionStorage.getItem('atomic.taskTimer.localInterval'),
+        );
+        if (!interval) throw new Error('Missing private time interval');
+
+        await page.route('**/commit', route => {
+          const request = route.request();
+          if (request.method() !== 'POST') return route.fallback();
+          const origin = new URL(request.url()).origin;
+          const subject = request.postDataJSON()[commits.properties.subject];
+          if (subject !== interval) return route.fallback();
+
+          intervalWrites.push(origin);
+          if (origin === cloud)
+            return route.fulfill({
+              status: 400,
+              body: "Commit's Loro update depends on ops the server does not have — the update was parked as pending.",
+            });
+
+          return route.fallback();
+        });
+      }
+
       const localMiss = await page.evaluate(async did => {
         const resource = await window.store.fetchResourceFromServer(did, {
           noWebSocket: true,
@@ -174,7 +231,6 @@ for (const placement of ['enrolled', 'shared']) {
         embedded,
       );
       await remote.click();
-      const main = page.getByRole('main');
       await expect(main).toHaveAttribute('about', project);
       await expect(
         main.getByText('Folder only on the Cloud Server').first(),
@@ -217,6 +273,30 @@ for (const placement of ['enrolled', 'shared']) {
         await expect(main).toHaveAttribute('about', room);
         await expect(main).toContainText('Feedback');
         await expect(page.getByText(/This item was not found/)).toBeHidden();
+      } else {
+        // The global timer follows us to the shared drive. Its interval
+        // belongs to the embedded private drive, even while we are here.
+        if (placement === 'shared') {
+          // Simulate a connected HTTP-only cloud node. The other case keeps
+          // its unacknowledged socket and cannot commit to the cloud at all.
+          await page.evaluate(() => {
+            window.store.getDefaultWebSocket()?.close();
+            window.store.setServerConnected(true);
+          });
+        }
+
+        await tasks.click();
+        await expect(current).toContainText(title);
+        expect(await page.evaluate(() => window.store.getServerUrl())).toBe(
+          cloud,
+        );
+        await current.getByRole('button', { name: 'Pause task timer' }).click();
+        await expect.poll(() => intervalWrites).toEqual([embedded]);
+        await waitForSynced(page);
+        expect(intervalWrites).toEqual([embedded]);
+        expect(await page.evaluate(() => window.store.getServerUrl())).toBe(
+          cloud,
+        );
       }
 
       await sideBarDriveSwitcher(page).click();
@@ -226,6 +306,32 @@ for (const placement of ['enrolled', 'shared']) {
       expect(await page.evaluate(() => window.store.getServerUrl())).toBe(
         embedded,
       );
+
+      if (shared) {
+        // A fresh read must see the end time, not just the optimistic UI.
+        if (proxied) {
+          // As above, the HTTP-only proxy stands in for a connected node.
+          // The timer looks up its log at startup, so mark the new store
+          // connected as soon as it exists, before its first query.
+          await page.addInitScript(() => {
+            let store: typeof window.store;
+            Object.defineProperty(window, 'store', {
+              configurable: true,
+              get: () => store,
+              set(value: typeof window.store) {
+                store = value;
+                value.setServerConnected(true);
+              },
+            });
+          });
+        }
+
+        await page.reload();
+        await expect(currentDriveTitle(page)).toHaveText('Dev drive');
+        await tasks.click();
+        await expect(current).toContainText(title);
+        await expect(current).toHaveAttribute('data-paused', 'true');
+      }
     },
   );
 }

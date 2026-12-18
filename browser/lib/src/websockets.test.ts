@@ -2,7 +2,7 @@ import { Resource } from './resource.js';
 import { AtomicError, ErrorType, RequestCancelledError } from './error.js';
 import { describe, it, vi, afterEach, expect as assert } from 'vitest';
 import { testStore } from './test-store.js';
-import { WSClient } from './websockets.js';
+import { RetiredReadError, WSClient } from './websockets.js';
 import {
   Tag,
   ErrorCode,
@@ -222,6 +222,10 @@ describe('WSClient handshake', () => {
     for (const request of requests) {
       await expect(request).rejects.toBeInstanceOf(RequestCancelledError);
     }
+
+    await expect(requests[0]).rejects.toBeInstanceOf(RetiredReadError);
+    await expect(requests[1]).rejects.toBeInstanceOf(RetiredReadError);
+    await expect(requests[2]).rejects.not.toBeInstanceOf(RetiredReadError);
   });
 
   it('refetches an unanswered GET on reconnect without exposing the subject in the error', async ({
@@ -304,7 +308,7 @@ describe('WSClient handshake', () => {
       for (const result of await results) {
         assert(result).toMatchObject({
           status: 'rejected',
-          reason: assert.any(RequestCancelledError),
+          reason: assert.any(RetiredReadError),
         });
       }
 

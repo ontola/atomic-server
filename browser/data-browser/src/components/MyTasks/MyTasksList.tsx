@@ -41,6 +41,7 @@ import { setDone } from '../../helpers/tasks/done';
 import { driveDisplayName } from '../../helpers/driveDisplayName';
 
 import { useAssignedTasks } from './useAssignedTasks';
+import { DriveLoadNotice } from '../Drives/DriveLoadNotice';
 import { useTaskLink } from './useTaskLink';
 
 import { DueDateChip } from '../DueDateChip';
@@ -203,7 +204,8 @@ interface TaskListProps {
   me?: string;
   tasks: TaskLike[];
   pending: boolean;
-  failed: boolean;
+  loadNotice?: ReturnType<typeof useAssignedTasks>['loadNotice'];
+  failed?: boolean;
   status: TaskFilters['status'];
   changeStatus: (status: TaskFilters['status']) => void;
   week?: boolean;
@@ -225,7 +227,8 @@ export function TaskList({
   me,
   tasks,
   pending,
-  failed,
+  loadNotice,
+  failed = !!loadNotice,
   status,
   changeStatus,
   week,
@@ -366,14 +369,9 @@ export function TaskList({
       ) : (
         <>
           {pending && empty && <PanelLoading />}
-          {failed && (
-            <Notice role='status'>
-              {table
-                ? 'Couldn’t load some rows.'
-                : all
-                  ? 'Some drives couldn’t be loaded.'
-                  : 'Couldn’t load tasks for this drive.'}
-            </Notice>
+          {loadNotice && <DriveLoadNotice {...loadNotice} />}
+          {failed && table && (
+            <Notice role='status'>Couldn’t load some rows.</Notice>
           )}
           {!pending && !failed && empty && (
             <PanelEmpty
