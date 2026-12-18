@@ -4,6 +4,10 @@ It checks recent items, document preview text, arrow and mouse selection,
 search highlighting, creation actions and navigation, and verifies that the
 panel loads no app store or WASM. `launcher.test.ts` exercises the panel
 keyboard controls, rapid selection changes, plain text and stale responses.
+The same document and chat appear in title relevance order, once each, in
+the desktop launcher, in-app search and full search page. `rankSearchHits.test.ts` and
+`chatMatches.test.ts` cover short title prefixes, name and message matches,
+the shared result limit, stable ties and unnamed resources.
 
 Cross-drive timers. `desktop-cloud-drive.spec.ts` starts a timer on the
 private drive, switches to a connected or still connecting team server,

@@ -828,7 +828,6 @@ msgstr "Recurso Inválido"
 
 #: ../data-browser/src/chunks/AI/formatAIChatReport.ts
 #: ../data-browser/src/components/SideBar/AIPanel.tsx
-#: ../data-browser/src/routes/Search/ChatMatchRow.tsx
 msgid "Untitled Chat"
 msgstr "Chat sin título"
 
@@ -7704,9 +7703,7 @@ msgstr "Esto está tardando más de lo debido. La persona que te ha invitado deb
 
 #: ../data-browser/src/chunks/AI/AISidebar.tsx
 #: ../data-browser/src/components/LauncherResourcePreview.tsx
-#: ../data-browser/src/components/OverlayContainer.tsx
 #: ../data-browser/src/routes/NewResource/creationCatalog.ts
-#: ../data-browser/src/routes/Search/ChatMatchRow.tsx
 msgid "AI chat"
 msgstr "Chat de IA"
 
@@ -8259,7 +8256,6 @@ msgstr "Invitación enviada a {0} personas"
 
 #: ../data-browser/src/components/Presence/PresenceAvatarMenu.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
-#: ../data-browser/src/routes/Search/ChatMatchRow.tsx
 msgid "Message"
 msgstr "Mensaje"
 
@@ -10377,6 +10373,7 @@ msgstr "Este mensaje se envió antes de que te unieras o se ha modificado, así 
 msgid "End-to-end encrypted. Only the people in this conversation can read it."
 msgstr "Cifrado de extremo a extremo. Solo las personas de esta conversación pueden leerlo."
 
+#: ../data-browser/src/views/Card/ResourceCard.tsx
 #: ../data-browser/src/views/Conversation/ConversationTitle.tsx
 msgid "Only you"
 msgstr "Solo tú"
@@ -10957,10 +10954,6 @@ msgstr "Estás sin conexión; no se pueden guardar los cambios"
 #: ../data-browser/src/routes/NewResource/NewRoute.tsx
 msgid "Your resource types could not be loaded."
 msgstr "No se han podido cargar tus tipos de recursos."
-
-#: ../data-browser/src/routes/Search/SearchRoute.tsx
-msgid "Searching for <0/>..."
-msgstr "Buscando <0/>..."
 
 #. 0: results.length; 1: ' '; 2: results.length > 1 ? 'Results' \\: 'Result'; 3: ' '
 #: ../data-browser/src/routes/Search/SearchRoute.tsx
@@ -12086,11 +12079,6 @@ msgstr "No puedes cambiar esta unidad en el servidor"
 #: ../data-browser/src/helpers/syncProblem.ts
 msgid "This drive could not sync"
 msgstr "No se ha podido sincronizar esta unidad"
-
-#: ../data-browser/src/components/OverlayContainer.tsx
-#: ../data-browser/src/components/OverlayContainer.tsx
-msgid "Chats"
-msgstr "Chats"
 
 #: ../data-browser/src/components/SyncProblemBanner.tsx
 msgid "Show technical details"

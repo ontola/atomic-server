@@ -828,7 +828,6 @@ msgstr "Ongeldige resource"
 
 #: ../data-browser/src/chunks/AI/formatAIChatReport.ts
 #: ../data-browser/src/components/SideBar/AIPanel.tsx
-#: ../data-browser/src/routes/Search/ChatMatchRow.tsx
 msgid "Untitled Chat"
 msgstr "Naamloze chat"
 
@@ -7710,9 +7709,7 @@ msgstr "Dit duurt langer dan verwacht. Degene die je heeft uitgenodigd moet deze
 
 #: ../data-browser/src/chunks/AI/AISidebar.tsx
 #: ../data-browser/src/components/LauncherResourcePreview.tsx
-#: ../data-browser/src/components/OverlayContainer.tsx
 #: ../data-browser/src/routes/NewResource/creationCatalog.ts
-#: ../data-browser/src/routes/Search/ChatMatchRow.tsx
 msgid "AI chat"
 msgstr "AI-chat"
 
@@ -8265,7 +8262,6 @@ msgstr "Uitnodiging verzonden naar {0} personen"
 
 #: ../data-browser/src/components/Presence/PresenceAvatarMenu.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
-#: ../data-browser/src/routes/Search/ChatMatchRow.tsx
 msgid "Message"
 msgstr "Bericht"
 
@@ -10383,6 +10379,7 @@ msgstr "Dit bericht is verzonden voordat je deelnam of is gewijzigd, en kan daar
 msgid "End-to-end encrypted. Only the people in this conversation can read it."
 msgstr "End-to-end versleuteld. Alleen de mensen in dit gesprek kunnen dit lezen."
 
+#: ../data-browser/src/views/Card/ResourceCard.tsx
 #: ../data-browser/src/views/Conversation/ConversationTitle.tsx
 msgid "Only you"
 msgstr "Alleen jij"
@@ -10963,10 +10960,6 @@ msgstr "Je bent offline, wijzigingen kunnen niet worden opgeslagen"
 #: ../data-browser/src/routes/NewResource/NewRoute.tsx
 msgid "Your resource types could not be loaded."
 msgstr "Je resourcetypen konden niet worden geladen."
-
-#: ../data-browser/src/routes/Search/SearchRoute.tsx
-msgid "Searching for <0/>..."
-msgstr "Zoeken naar <0/>..."
 
 #. 0: results.length; 1: ' '; 2: results.length > 1 ? 'Results' \\: 'Result'; 3: ' '
 #: ../data-browser/src/routes/Search/SearchRoute.tsx
@@ -12092,11 +12085,6 @@ msgstr "Je kunt deze schijf niet wijzigen op de server"
 #: ../data-browser/src/helpers/syncProblem.ts
 msgid "This drive could not sync"
 msgstr "Deze schijf kon niet worden gesynchroniseerd"
-
-#: ../data-browser/src/components/OverlayContainer.tsx
-#: ../data-browser/src/components/OverlayContainer.tsx
-msgid "Chats"
-msgstr "Chats"
 
 #: ../data-browser/src/components/SyncProblemBanner.tsx
 msgid "Show technical details"
