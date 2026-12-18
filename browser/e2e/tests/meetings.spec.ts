@@ -40,7 +40,9 @@ test('top bar offers no Meet control when no meeting is live', async ({
   await page.waitForLoadState('load');
 
   // Wait until the bar is fully populated before asserting absences.
-  await expect(page.getByRole('button', { name: 'More', exact: true })).toBeVisible({
+  await expect(
+    page.getByRole('button', { name: 'More', exact: true }),
+  ).toBeVisible({
     timeout: 30_000,
   });
 
