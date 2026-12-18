@@ -1767,6 +1767,7 @@ msgstr "Bepaal of deze resource in je favorieten verschijnt."
 
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
+#: ../data-browser/src/components/LauncherResourcePreview.tsx
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/forms/OpenAddressForm.tsx
@@ -7708,6 +7709,7 @@ msgid "This is taking longer than it should. The person who invited you needs to
 msgstr "Dit duurt langer dan verwacht. Degene die je heeft uitgenodigd moet deze schijf in de browser open hebben. Probeer het opnieuw of vraag om een nieuwe uitnodiging."
 
 #: ../data-browser/src/chunks/AI/AISidebar.tsx
+#: ../data-browser/src/components/LauncherResourcePreview.tsx
 #: ../data-browser/src/components/OverlayContainer.tsx
 #: ../data-browser/src/routes/NewResource/creationCatalog.ts
 #: ../data-browser/src/routes/Search/ChatMatchRow.tsx
@@ -8014,6 +8016,7 @@ msgid "<0/> Copy link"
 msgstr "<0/> Link kopiëren"
 
 #: ../data-browser/src/chunks/FormBuilder/ConditionsEditor.tsx
+#: ../data-browser/src/components/LauncherResourcePreview.tsx
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 #: ../data-browser/src/views/ChatRoom/CommentTask.tsx
@@ -10356,6 +10359,7 @@ msgstr "Upload verwerpen"
 msgid "Included AI isn't reachable right now. Check your connection and sign-in, then reload to try again."
 msgstr "Inbegrepen AI is momenteel niet bereikbaar. Controleer je verbinding en aanmelding en laad opnieuw om het nogmaals te proberen."
 
+#: ../data-browser/src/components/LauncherResourcePreview.tsx
 #: ../data-browser/src/components/SideBar/usePanelList.ts
 #: ../data-browser/src/views/AgentPage.tsx
 #: ../data-browser/src/views/AgentPage.tsx

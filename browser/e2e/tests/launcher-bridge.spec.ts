@@ -1,6 +1,7 @@
 import { expect, test } from './fixtures';
 import {
   before,
+  editTitle,
   FRONTEND_URL,
   newResource,
   setTitle,
@@ -12,10 +13,17 @@ test('the floating launcher searches in the main window without loading a second
   context,
 }) => {
   await before({ page });
-  await newResource('folder', page);
-  await setTitle(page, 'Budget meeting');
+  await newResource('document', page);
+  await editTitle('Budget meeting', page);
+  const editor = page.getByLabel('Rich Text Editor');
+  await editor.locator('p').first().click();
+  const notes =
+    'Compare the estimates for the new office and agree on a budget before Friday.';
+  await page.keyboard.insertText(notes);
+  await expect(editor).toContainText(notes);
+  await editor.blur();
   await waitForSynced(page);
-  const folder = page.url();
+  const documentUrl = page.url();
   await newResource('folder', page);
   await setTitle(page, 'Planning');
   await waitForSynced(page);
@@ -61,19 +69,27 @@ test('the floating launcher searches in the main window without loading a second
   });
   await page.reload();
   await expect(page.getByRole('main')).toContainText('Planning');
-  await expect(page).not.toHaveURL(folder);
+  await expect(page).not.toHaveURL(documentUrl);
   const panel = await context.newPage();
   await panel.setViewportSize({ width: 680, height: 460 });
   const requests: string[] = [];
   panel.on('request', request => requests.push(request.url()));
   await panel.goto(FRONTEND_URL + '/launcher.html');
   const input = panel.getByRole('combobox');
+  const preview = panel.getByRole('complementary');
   await expect(input).toBeFocused();
   await expect(panel.getByRole('option').first()).toContainText('Planning');
+  await expect(preview).toContainText('Planning');
+  await input.press('ArrowDown');
+  await expect(preview).toContainText(notes);
+  await panel.getByRole('option').first().hover();
+  await expect(preview).toContainText('Planning');
+  await expect(preview).not.toContainText(notes);
   await input.fill('new meeting');
   await expect(
     panel.getByTestId('palette-action-app-new-meeting'),
   ).toBeVisible();
+  await expect(preview).toBeHidden();
   await input.press('Escape');
   await panel.evaluate(() =>
     window.dispatchEvent(new CustomEvent('atomic-launcher-show')),
@@ -84,6 +100,10 @@ test('the floating launcher searches in the main window without loading a second
   await expect(panel.getByRole('option').first()).toContainText(
     'Budget meeting',
   );
+  await expect(preview).toContainText(notes);
+  await expect(input).toBeFocused();
+  await expect(preview.getByText('Document', { exact: true })).toBeVisible();
+  await expect(preview.locator('mark')).toHaveText('budget');
   expect(await panel.evaluate(() => 'store' in window)).toBe(false);
   expect(
     requests.filter(url =>
@@ -91,5 +111,5 @@ test('the floating launcher searches in the main window without loading a second
     ),
   ).toEqual([]);
   await input.press('Enter');
-  await expect(page).toHaveURL(folder);
+  await expect(page).toHaveURL(documentUrl);
 });

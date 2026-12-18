@@ -3,12 +3,26 @@
 // search and executes picks against its current drive and identity.
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import type { LauncherRequest, LauncherResults } from './launcherProtocol';
+import type {
+  LauncherPreview,
+  LauncherRequest,
+  LauncherResults,
+} from './launcherProtocol';
 
 const input = document.querySelector('input')!;
 const list = document.getElementById('results')!;
 const status = document.getElementById('status')!;
 const count = document.querySelector('output')!;
+const preview = document.getElementById('preview')!;
+const previewTitle = document.getElementById('preview-title')!;
+const previewType = document.getElementById('preview-type')!;
+const previewMeta = document.getElementById('preview-meta')!;
+const previewText = document.getElementById('preview-text')!;
+const previewItems = document.getElementById('preview-children')!;
+let previewId: string | null = null;
+let selection = 0;
+let previewTimer: number | undefined;
+let details: LauncherPreview | undefined;
 let session = crypto.randomUUID();
 let revision = 0;
 let rows: LauncherResults['rows'] = [];
@@ -17,11 +31,11 @@ let picking = false;
 let pickError = '';
 let retry: number | undefined;
 
-function current(message: LauncherRequest | LauncherResults) {
+function current(message: LauncherRequest | LauncherResults | LauncherPreview) {
   return message.session === session && message.revision === revision;
 }
 
-function select(index: number) {
+function select(index: number, scroll = true) {
   if (!rows[index]) return;
   list
     .querySelector('[aria-selected="true"]')
@@ -30,7 +44,65 @@ function select(index: number) {
   const option = document.getElementById(`option-${index}`)!;
   option.setAttribute('aria-selected', 'true');
   input.setAttribute('aria-activedescendant', option.id);
-  option.scrollIntoView({ block: 'nearest' });
+  if (scroll) option.scrollIntoView({ block: 'nearest' });
+  updatePreview(rows[index]);
+}
+
+function updatePreview(row?: LauncherResults['rows'][number]) {
+  const id = row?.kind === 'result' || row?.kind === 'chat' ? row.id : null;
+
+  if (previewId !== id) {
+    clearTimeout(previewTimer);
+    details = undefined;
+    previewId = id;
+    selection++;
+    preview.scrollTop = 0;
+
+    // Let fast key repeats pass without loading every intermediate card.
+    if (row) {
+      const request = {
+        session,
+        revision,
+        query: input.value,
+        preview: id,
+        selection,
+      };
+      previewTimer = window.setTimeout(() => void send(request), 60);
+    }
+  }
+
+  preview.hidden = !id;
+  previewTitle.textContent = id && row ? row.title : '';
+  previewType.textContent = details?.type || '';
+  previewMeta.textContent = id
+    ? [details?.meta, row?.drive]
+        .filter(part => part && part !== details?.type)
+        .join(' · ')
+    : '';
+  const text = id ? details?.text || row?.detail || '' : '';
+  const query = input.value.trim();
+  const start = query ? text.toLowerCase().indexOf(query.toLowerCase()) : -1;
+
+  if (start >= 0) {
+    const mark = document.createElement('mark');
+    mark.textContent = text.slice(start, start + query.length);
+    previewText.replaceChildren(
+      text.slice(0, start),
+      mark,
+      text.slice(start + query.length),
+    );
+  } else {
+    previewText.textContent = text;
+  }
+
+  previewItems.replaceChildren(
+    ...(details?.items ?? []).map(name => {
+      const li = document.createElement('li');
+      li.textContent = name;
+
+      return li;
+    }),
+  );
 }
 
 function element(className: string, text = '') {
@@ -41,8 +113,21 @@ function element(className: string, text = '') {
   return node;
 }
 
-function render(result: LauncherResults) {
+function render(result: LauncherResults | LauncherPreview) {
   if (!current(result)) return;
+
+  if ('preview' in result) {
+    if (
+      !picking &&
+      result.preview === previewId &&
+      result.selection === selection
+    ) {
+      details = result;
+      updatePreview(rows[selected]);
+    }
+
+    return;
+  }
 
   if (picking) {
     // The main window accepts one pick per revision. Refresh before
@@ -90,6 +175,11 @@ function render(result: LauncherResults) {
       if (current(result) && option.isConnected) pick(row.id);
     };
 
+    option.onpointermove = event => {
+      if (event.pointerType === 'mouse' && index !== selected)
+        select(index, false);
+    };
+
     fragment.append(option);
   });
   list.replaceChildren(fragment);
@@ -98,6 +188,7 @@ function render(result: LauncherResults) {
   count.textContent = rows.length
     ? `${rows.length} result${rows.length === 1 ? '' : 's'}`
     : '';
+  if (!rows.length) updatePreview();
   select(
     Math.max(
       0,
@@ -106,7 +197,7 @@ function render(result: LauncherResults) {
   );
 }
 
-const listening = listen<LauncherResults>(
+const listening = listen<LauncherResults | LauncherPreview>(
   'atomic-launcher-results',
   event => render(event.payload),
   { target: 'launcher' },
@@ -119,7 +210,7 @@ async function send(request: LauncherRequest, attempt = 0) {
 
     // On a very early shortcut the main window may still be mounting.
     // Retry only lookups. A pick must never execute twice.
-    if (!request.pick && attempt < 10) {
+    if (!request.pick && request.preview === undefined && attempt < 10) {
       retry = window.setTimeout(() => {
         if (!document.hidden) void send(request, attempt + 1);
       }, 500);
@@ -139,6 +230,7 @@ async function send(request: LauncherRequest, attempt = 0) {
 function pick(id?: string) {
   if (!id || picking) return;
   clearTimeout(retry);
+  clearTimeout(previewTimer);
   picking = true;
   void send({ session, revision, query: input.value, pick: id });
 }
@@ -150,6 +242,7 @@ function search(error = '') {
   pickError = error;
   selected = 0;
   rows = [];
+  updatePreview();
   list.replaceChildren();
   status.textContent = error;
   count.textContent = '';
@@ -160,6 +253,7 @@ function search(error = '') {
 
 function hide() {
   clearTimeout(retry);
+  updatePreview();
   revision++;
   void invoke('launcher_hide');
 }

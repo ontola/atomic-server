@@ -6,6 +6,21 @@ export interface LauncherRequest {
   revision: number;
   query: string;
   pick?: string;
+  /** Selected result in this query, or null when moving onto an action. */
+  preview?: string | null;
+  selection?: number;
+}
+
+/** Only the selected row needs an excerpt. Never transfer resource objects. */
+export interface LauncherPreview {
+  session: string;
+  revision: number;
+  preview: string;
+  selection: number;
+  type?: string;
+  meta?: string;
+  text?: string;
+  items?: string[];
 }
 
 export interface LauncherRow {
