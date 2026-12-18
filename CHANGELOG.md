@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Updated dependencies to fix known vulnerabilities.
 - A store seeded by an older build now gets this build's schema for the built-in classes and properties (`requires`, `recommends`, `datatype`, `classtype`, `isA`, `shortname`, `allowsOnly`, `constraints`, `isDynamic`) when it opens, not only the defaults it lacked. Other values, such as a description written on the server, are kept. On atomicdata.dev the Folder class still required `display-style`, so moving anything to the Trash failed there with "Property https://atomicdata.dev/property/display-style missing".
 - A server's own vocabulary (on atomicdata.dev: the ontologies under `/ontology/`) is no longer left out of `parent=` and other collection queries as if it were another server's. The sidebar of the atomicdata.dev root drive showed the demo resources but not its ontologies.
 - The drive list always includes the drive that is open and the server's home drive (`ATOMIC_HOME_DRIVE`, such as the root of atomicdata.dev). The drive you signed in on was missing from it.

@@ -315,9 +315,13 @@ pub struct Pair {
 /// Returns a new random keypair.
 fn generate_keypair() -> AtomicResult<Pair> {
     use ed25519_dalek::SigningKey;
-    use rand::rngs::OsRng;
+    use rand::{rngs::OsRng, RngCore};
 
-    let signing_key = SigningKey::generate(&mut OsRng);
+    // ed25519-dalek 3 takes a rand_core 0.10 RNG; draw the seed from rand 0.8
+    // the same way `SigningKey::generate` does.
+    let mut seed = [0u8; 32];
+    OsRng.fill_bytes(&mut seed);
+    let signing_key = SigningKey::from_bytes(&seed);
     let public_key = signing_key.verifying_key();
     Ok(Pair {
         private: encode_base64(signing_key.as_bytes()),
