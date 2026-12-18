@@ -323,6 +323,7 @@ test('a checkbox completes a real assignment and the full My tasks page reflects
 
 test('task timer follows the current task between the compact panel and the full page', async ({
   page,
+  browserName,
 }) => {
   await before({ page });
   await page.evaluate(
@@ -400,11 +401,40 @@ test('task timer follows the current task between the compact panel and the full
   expect(clockBox.x + clockBox.width).toBeLessThanOrEqual(
     (await expand.boundingBox())!.x,
   );
-  await panel.getByTestId('tasks-open-page').click();
+  const taskPage = panel.getByTestId('tasks-open-page');
+  const pause = panel.getByRole('button', { name: 'Pause task timer' });
+  const icon = pause.locator('svg');
+  const location = page.url();
+  await expect(icon).toBeHidden();
+  // macOS WebKit includes buttons in keyboard navigation with Option+Tab.
+  const tab =
+    browserName === 'webkit' && process.platform === 'darwin'
+      ? 'Alt+Tab'
+      : 'Tab';
+  await taskPage.press(tab);
+  await expect(pause).toBeFocused();
+  await expect(icon).toBeVisible();
+  await expect(clock).toBeHidden();
+  await pause.press(tab);
+  await expect(expand).toBeFocused();
+  await expect(clock).toBeVisible();
+  await expect(icon).toBeHidden();
+  await pause.hover();
+  await expect(icon).toBeVisible();
+  await expect(clock).toBeHidden();
+  await pause.click();
+  await expect(clock).toHaveCount(0);
+  await expect.poll(workingTask).toBeUndefined();
+  await expect(expand).toHaveAttribute('aria-expanded', 'false');
+  await expect(page).toHaveURL(location);
 
+  await taskPage.click();
   const main = page.getByRole('main');
   const current = main.getByTestId('active-task-timer');
   await expect(current).toContainText(taskTitle);
+  await expect(current).toHaveAttribute('data-paused', 'true');
+  await current.getByRole('button', { name: 'Resume task timer' }).click();
+  await expect(clock).toBeVisible();
   await expect(expand).toBeVisible();
   await current.getByRole('button', { name: 'Pause task timer' }).click();
   await expect(clock).toHaveCount(0);

@@ -1,3 +1,7 @@
+Sidebar timer. `sidebar-shortcuts.spec.ts` checks that hover and keyboard
+focus reveal Pause in the collapsed header. Pausing stops task attribution
+without expanding the panel or navigating away, and the full page can resume.
+
 Resource assignments. `table-row-comments.spec.ts` assigns a newly saved
 row from the context menu and checks the avatar, empty discussion, switching
 rows, reload and first comment count. `task-list-view.spec.ts` checks the same

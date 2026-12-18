@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Pause a running timer directly from the collapsed My tasks panel. Hover or focus the elapsed time to reveal the pause button.
+
 - See current assignees above the discussion, even before the first comment. On tables without a visible Assignees column, the avatar beside the row number opens its thread. Newly saved rows show their discussion controls immediately.
 
 - Desktop opens existing Cloud Server drives before offering an upload. If a chat is still unavailable after a retry, its notification stays in the inbox. Included AI sends app and form tools without recursive schema references.

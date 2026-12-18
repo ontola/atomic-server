@@ -197,6 +197,7 @@ function useIntervalState(latest?: string) {
   return {
     row,
     task,
+    resource,
     table,
     startedAt,
     endedAt,
@@ -212,30 +213,32 @@ function useCompleted(resource: Resource) {
   return isResourceDone(completedAt, status);
 }
 
-export function TaskTimerButton({
-  me,
-  resource,
-  title,
-}: {
-  me: string;
-  resource: Resource;
-  title: string;
-}) {
+type TaskTimerButtonProps = { me: string } & (
+  | { collapsed: true }
+  | { collapsed?: false; resource: Resource; title: string }
+);
+
+export function TaskTimerButton(options: TaskTimerButtonProps) {
+  const { me, collapsed } = options;
   const store = useStore();
-  const latest = useTaskTimer();
-  const timer = latest?.task === resource.subject ? latest : undefined;
+  const { timer: latest, show, linking } = use(TaskTimerContext);
+  const [pending, setPending] = useState(false);
+  // The folded panel can only pause the current task. Resume in the list.
+  const resource = collapsed ? latest?.resource : options.resource;
+  if (!resource || (collapsed && (latest?.paused || latest?.done))) return null;
+
+  const timer =
+    collapsed || latest?.task === resource.subject ? latest : undefined;
   const running = timer && !timer.paused;
   const paused = timer?.paused;
-  const { show, linking } = use(TaskTimerContext);
   const linked = running && linking === resource.subject;
-  const [pending, setPending] = useState(false);
   const label = running
     ? 'Pause task timer'
     : paused
       ? 'Resume task timer'
       : 'Start task timer';
 
-  async function change() {
+  const change = async () => {
     setPending(true);
 
     try {
@@ -255,8 +258,8 @@ export function TaskTimerButton({
             [{ id: 'timer', done: true }],
           );
         }
-      } else {
-        const row = await startTaskTimer(store, me, resource, title);
+      } else if (!collapsed) {
+        const row = await startTaskTimer(store, me, resource, options.title);
         if (!paused)
           await startMappedTask(store, resource).catch(error =>
             store.notifyError(error as Error),
@@ -268,7 +271,7 @@ export function TaskTimerButton({
     }
 
     setPending(false);
-  }
+  };
 
   const hint = running
     ? linked
@@ -284,6 +287,15 @@ export function TaskTimerButton({
     disabled: pending || (!running && (resource.loading || !!resource.error)),
     onClick: () => void change(),
   };
+
+  if (collapsed && timer) {
+    return (
+      <RunningTime type='button' {...props} color='main' size='0.8125rem'>
+        <Elapsed start={timer.startedAt} />
+        <LuPause aria-hidden size='1rem' />
+      </RunningTime>
+    );
+  }
 
   if ((running || paused) && timer) {
     return (
@@ -302,26 +314,33 @@ export function TaskTimerButton({
   );
 }
 
-/** The folded panel shows only a running clock. Paused intervals remain
- * available to resume beside the task in the expanded panel. */
-export function RunningTaskTime() {
-  const timer = useTaskTimer();
-  if (!timer || timer.paused || timer.done) return null;
-
-  return (
-    <RunningTime>
-      <Elapsed start={timer.startedAt} />
-    </RunningTime>
-  );
-}
-
-const RunningTime = styled.span`
+const RunningTime = styled(IconButton)`
   flex-shrink: 0;
-  color: ${p => p.theme.colors.main};
+  aspect-ratio: auto;
+  min-width: 2rem;
+  height: 2rem;
+  padding: 0 0.25rem;
   font-variant-numeric: tabular-nums;
-  font-size: 0.8125rem;
   font-weight: 600;
   white-space: nowrap;
+
+  /* Keep the same hit area and caret position when swapping the clock. */
+  time,
+  svg {
+    grid-area: 1 / 1;
+  }
+  svg {
+    visibility: hidden;
+  }
+  &:hover,
+  &:focus-visible {
+    time {
+      visibility: hidden;
+    }
+    svg {
+      visibility: visible;
+    }
+  }
 `;
 
 // Only tick the visible clock, never the task list or the synced row.
