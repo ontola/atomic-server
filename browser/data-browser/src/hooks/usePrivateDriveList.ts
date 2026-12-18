@@ -13,8 +13,8 @@ const arrayOpts = { commit: true } as const;
  * drive is the one space the user owns and syncs everywhere. The targets they
  * point at may live on any drive/server and are resolved per-pointer.
  *
- * The list loads in two steps, resolving the private drive and reading its
- * array. Without a private drive (signed out or not yet provisioned), the list
+ * The list loads in two steps, resolving the personal drive and reading its
+ * array. Without a personal drive (signed out or not yet provisioned), the list
  * is empty and add/remove surface an error.
  */
 export function usePrivateDriveList(
@@ -39,7 +39,7 @@ export function usePrivateDriveList(
       if (!privateDrive) {
         store.notifyError(
           new Error(
-            'Could not update your list: no private drive is set up for this account yet.',
+            'Could not update your list: no personal drive is set up for this account yet.',
           ),
         );
 

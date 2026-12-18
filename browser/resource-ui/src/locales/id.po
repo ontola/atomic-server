@@ -869,6 +869,7 @@ msgid "This collection is empty"
 msgstr "Koleksi ini kosong"
 
 #: ../data-browser/src/components/NewIdentitySection.tsx
+#: ../data-browser/src/components/Drives/PrivateDriveBadge.tsx
 msgid "Personal"
 msgstr "Pribadi"
 
@@ -3485,7 +3486,7 @@ msgid "{0}'s Drive"
 msgstr "Drive {0}"
 
 #: ../data-browser/src/components/NewIdentitySection.tsx
-msgid "Create a new Agent on this server. We will set your username and create a private drive as your home."
+msgid "Create a new Agent on this server. We will set your username and create a personal drive as your home."
 msgstr "Buat agen baru di server ini. Kami akan mengatur nama pengguna Anda dan membuat drive pribadi sebagai beranda Anda."
 
 #: ../data-browser/src/components/NewIdentitySection.tsx
@@ -5435,23 +5436,23 @@ msgid "This server is run by one person for their own data. You can sign in, or 
 msgstr "Server ini dijalankan oleh satu orang untuk datanya sendiri. Anda dapat masuk atau membuka drive yang mengundang Anda."
 
 #: ../data-browser/src/views/Drive/DrivePage.tsx
-msgid "Your private drive keeps its name. It is tied to your account, not to a project."
+msgid "Your personal drive keeps its name. It is tied to your account, not to a project."
 msgstr "Nama drive pribadi Anda tetap sama. Drive ini terikat ke akun Anda, bukan ke proyek."
 
 #: ../data-browser/src/components/Drives/PrivateDriveBadge.tsx
-msgid "This is your private drive. It holds your drive list, favourites, notifications and chats, and its address comes from your account — so there is only ever one, and it is not a place for a project."
+msgid "This is your personal drive. It holds your drive list, favourites, notifications and chats, and its address comes from your account — so there is only ever one, and it is not a place for a project."
 msgstr "Ini adalah drive pribadi Anda. Drive ini menyimpan daftar drive, favorit, notifikasi, dan obrolan Anda, dan alamatnya berasal dari akun Anda — sehingga hanya ada satu, dan ini bukan tempat untuk proyek."
 
 #: ../data-browser/src/components/Share/ShareDialog.tsx
-msgid "This is your <0>private drive</0>. Sharing it shares your drive list, favourites, notifications and AI chats along with it. To work with someone, make a drive for the work and share that instead."
+msgid "This is your <0>personal drive</0>. Sharing it shares your drive list, favourites, notifications and AI chats along with it. To work with someone, make a drive for the work and share that instead."
 msgstr "Ini adalah <0>drive pribadi</0> Anda. Membagikannya juga membagikan daftar drive, favorit, notifikasi, dan obrolan AI Anda. Untuk bekerja bersama seseorang, buat drive untuk pekerjaan tersebut dan bagikan drive itu."
 
 #: ../data-browser/src/components/NewIdentitySection.tsx
-msgid "Creating your private drive…"
+msgid "Creating your personal drive…"
 msgstr "Membuat drive pribadi Anda…"
 
 #: ../data-browser/src/hooks/usePrivateDriveList.ts
-msgid "Could not update your list: no private drive is set up for this account yet."
+msgid "Could not update your list: no personal drive is set up for this account yet."
 msgstr "Tidak dapat memperbarui daftar Anda: drive pribadi belum disiapkan untuk akun ini."
 
 #: ../data-browser/src/actions/appActions.ts
@@ -5749,10 +5750,6 @@ msgstr "Masukan <0/>"
 #: ../data-browser/src/components/SideBar/FeedbackButton.tsx
 msgid "Email for a reply (optional) <0/>"
 msgstr "Email untuk balasan (opsional) <0/>"
-
-#: ../data-browser/src/components/Drives/PrivateDriveBadge.tsx
-msgid "Private"
-msgstr "Pribadi"
 
 #: ../data-browser/src/components/ResourceContextMenu/index.tsx
 #: src/components/forms/ResourceForm.tsx
@@ -7293,7 +7290,7 @@ msgid "Publish to integration store"
 msgstr "Terbitkan ke toko integrasi"
 
 #: ../data-browser/src/components/Settings/IntegrationSettings.tsx
-msgid "These preferences are saved in your private Atomic drive. Existing connections remain available."
+msgid "These preferences are saved in your personal Atomic drive. Existing connections remain available."
 msgstr "Preferensi ini disimpan di drive Atomic pribadi Anda. Koneksi yang ada tetap tersedia."
 
 #. 0: name
@@ -11877,7 +11874,7 @@ msgid "This item hasn't reached this device yet"
 msgstr "Item ini belum sampai ke perangkat ini"
 
 #: ../data-browser/src/views/DriveUnavailable.tsx
-msgid "Your private drive is kept on your devices. It will appear here once the server or your other device answers."
+msgid "Your personal drive is kept on your devices. It will appear here once the server or your other device answers."
 msgstr "Drive pribadi Anda disimpan di perangkat Anda. Drive akan muncul di sini setelah server atau perangkat Anda yang lain merespons."
 
 #: ../data-browser/src/views/DriveUnavailable.tsx
@@ -14169,7 +14166,7 @@ msgid "Could not delete {0}: {1}"
 msgstr "Tidak dapat menghapus {0}: {1}"
 
 #: ../data-browser/src/components/Drives/DriveMenu.tsx
-msgid "Your private drive cannot be removed"
+msgid "Your personal drive cannot be removed"
 msgstr "Drive pribadi Anda tidak dapat dihapus"
 
 #: ../data-browser/src/components/Drives/DriveMenu.tsx
@@ -14684,7 +14681,7 @@ msgstr "Belum ada notifikasi. Pesan, komentar, balasan, dan tugas yang diberikan
 
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 #: ../data-browser/src/components/SideBar/NotificationsPanel.tsx
-msgid "Notifications need a private drive."
+msgid "Notifications need a personal drive."
 msgstr "Anda memerlukan drive pribadi untuk menerima notifikasi."
 
 #. 0: who; 1: count; 2: on

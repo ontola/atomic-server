@@ -113,7 +113,7 @@ interface IdentityData {
  * Multi-step onboarding flow for creating a new identity.
  * Steps: idle → creating → profile → creating-drive → secret → verify → done
  *
- * After the username step we create one private drive (read/write: agent only) and set it as home.
+ * After the username step we create one personal drive (read/write: agent only) and set it as home.
  */
 export function NewIdentitySection({
   onDone,
@@ -235,7 +235,7 @@ export function NewIdentitySection({
     }
   }, []);
 
-  // ─── Step: Profile → private drive (automatic) ───────────────────────────
+  // ─── Step: Profile → personal drive (automatic) ──────────────────────────
 
   function handleProfileSave({
     name,
@@ -249,7 +249,7 @@ export function NewIdentitySection({
     void createPrivateDrive(trimmed, picture);
   }
 
-  /** One private drive per user on this server; becomes default home / initialDrive. */
+  /** One personal drive per user on this server; becomes default home / initialDrive. */
   async function createPrivateDrive(username: string, picture?: File) {
     if (!identity) return;
 
@@ -534,7 +534,7 @@ export function NewIdentitySection({
         <Column key='idle' gap='1rem'>
           <p key='copy'>
             Create a new Agent on this server. We will set your username and
-            create a private drive as your home.
+            create a personal drive as your home.
           </p>
           {error && <ErrorText key='error'>{error}</ErrorText>}
           <Button key='create' onClick={handleCreate} disabled={loading}>
@@ -563,7 +563,7 @@ export function NewIdentitySection({
 
       {step === 'creating-drive' && (
         <Column key='creating-drive' gap='1rem'>
-          <p>Creating your private drive…</p>
+          <p>Creating your personal drive…</p>
         </Column>
       )}
 

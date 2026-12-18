@@ -869,6 +869,7 @@ msgid "This collection is empty"
 msgstr "Deze collectie is leeg"
 
 #: ../data-browser/src/components/NewIdentitySection.tsx
+#: ../data-browser/src/components/Drives/PrivateDriveBadge.tsx
 msgid "Personal"
 msgstr "Persoonlijk"
 
@@ -3487,8 +3488,8 @@ msgid "{0}'s Drive"
 msgstr "Schijf van {0}"
 
 #: ../data-browser/src/components/NewIdentitySection.tsx
-msgid "Create a new Agent on this server. We will set your username and create a private drive as your home."
-msgstr "Maak een nieuwe agent op deze server. We stellen je gebruikersnaam in en maken een privéschijf als je thuisbasis."
+msgid "Create a new Agent on this server. We will set your username and create a personal drive as your home."
+msgstr "Maak een nieuwe agent op deze server. We stellen je gebruikersnaam in en maken een persoonlijke schijf als je thuisbasis."
 
 #: ../data-browser/src/components/NewIdentitySection.tsx
 msgid "Are you sure you've stored this secret somewhere safe? You cannot recover it if you lose it."
@@ -5437,24 +5438,24 @@ msgid "This server is run by one person for their own data. You can sign in, or 
 msgstr "Deze server wordt door één persoon beheerd voor eigen gegevens. Je kunt inloggen of een schijf openen waarvoor je bent uitgenodigd."
 
 #: ../data-browser/src/views/Drive/DrivePage.tsx
-msgid "Your private drive keeps its name. It is tied to your account, not to a project."
-msgstr "Je privéschijf behoudt zijn naam. Deze is gekoppeld aan je account, niet aan een project."
+msgid "Your personal drive keeps its name. It is tied to your account, not to a project."
+msgstr "Je persoonlijke schijf behoudt zijn naam. Deze is gekoppeld aan je account, niet aan een project."
 
 #: ../data-browser/src/components/Drives/PrivateDriveBadge.tsx
-msgid "This is your private drive. It holds your drive list, favourites, notifications and chats, and its address comes from your account — so there is only ever one, and it is not a place for a project."
-msgstr "Dit is je privéschijf. Deze bevat je schijvenlijst, favorieten, meldingen en chats. Het adres is afgeleid van je account — er is er dus altijd maar één, en het is geen plek voor een project."
+msgid "This is your personal drive. It holds your drive list, favourites, notifications and chats, and its address comes from your account — so there is only ever one, and it is not a place for a project."
+msgstr "Dit is je persoonlijke schijf. Deze bevat je schijvenlijst, favorieten, meldingen en chats. Het adres is afgeleid van je account — er is er dus altijd maar één, en het is geen plek voor een project."
 
 #: ../data-browser/src/components/Share/ShareDialog.tsx
-msgid "This is your <0>private drive</0>. Sharing it shares your drive list, favourites, notifications and AI chats along with it. To work with someone, make a drive for the work and share that instead."
-msgstr "Dit is je <0>privéschijf</0>. Als je deze deelt, deel je ook je schijvenlijst, favorieten, meldingen en AI-chats. Maak om samen te werken een schijf voor het werk en deel die."
+msgid "This is your <0>personal drive</0>. Sharing it shares your drive list, favourites, notifications and AI chats along with it. To work with someone, make a drive for the work and share that instead."
+msgstr "Dit is je <0>persoonlijke schijf</0>. Als je deze deelt, deel je ook je schijvenlijst, favorieten, meldingen en AI-chats. Maak om samen te werken een schijf voor het werk en deel die."
 
 #: ../data-browser/src/components/NewIdentitySection.tsx
-msgid "Creating your private drive…"
-msgstr "Je privéschijf maken…"
+msgid "Creating your personal drive…"
+msgstr "Je persoonlijke schijf maken…"
 
 #: ../data-browser/src/hooks/usePrivateDriveList.ts
-msgid "Could not update your list: no private drive is set up for this account yet."
-msgstr "Kan je lijst niet bijwerken: er is nog geen privéschijf ingesteld voor dit account."
+msgid "Could not update your list: no personal drive is set up for this account yet."
+msgstr "Kan je lijst niet bijwerken: er is nog geen persoonlijke schijf ingesteld voor dit account."
 
 #: ../data-browser/src/actions/appActions.ts
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
@@ -5751,10 +5752,6 @@ msgstr "Feedback <0/>"
 #: ../data-browser/src/components/SideBar/FeedbackButton.tsx
 msgid "Email for a reply (optional) <0/>"
 msgstr "E-mail voor een antwoord (optioneel) <0/>"
-
-#: ../data-browser/src/components/Drives/PrivateDriveBadge.tsx
-msgid "Private"
-msgstr "Privé"
 
 #: ../data-browser/src/components/ResourceContextMenu/index.tsx
 #: src/components/forms/ResourceForm.tsx
@@ -7295,8 +7292,8 @@ msgid "Publish to integration store"
 msgstr "Publiceren in integratiewinkel"
 
 #: ../data-browser/src/components/Settings/IntegrationSettings.tsx
-msgid "These preferences are saved in your private Atomic drive. Existing connections remain available."
-msgstr "Deze voorkeuren worden opgeslagen op je privéschijf in Atomic. Bestaande verbindingen blijven beschikbaar."
+msgid "These preferences are saved in your personal Atomic drive. Existing connections remain available."
+msgstr "Deze voorkeuren worden opgeslagen op je persoonlijke schijf in Atomic. Bestaande verbindingen blijven beschikbaar."
 
 #. 0: name
 #: ../data-browser/src/components/Presence/PresenceAvatarMenu.tsx
@@ -11880,8 +11877,8 @@ msgid "This item hasn't reached this device yet"
 msgstr "Dit item heeft dit apparaat nog niet bereikt"
 
 #: ../data-browser/src/views/DriveUnavailable.tsx
-msgid "Your private drive is kept on your devices. It will appear here once the server or your other device answers."
-msgstr "Je privéschijf wordt bewaard op je apparaten. Deze verschijnt hier zodra de server of je andere apparaat antwoordt."
+msgid "Your personal drive is kept on your devices. It will appear here once the server or your other device answers."
+msgstr "Je persoonlijke schijf wordt bewaard op je apparaten. Deze verschijnt hier zodra de server of je andere apparaat antwoordt."
 
 #: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "This device hasn't kept a copy of the drive and isn't connected to its server yet. It will open as soon as the server answers."
@@ -14180,8 +14177,8 @@ msgid "Could not delete {0}: {1}"
 msgstr "Kon {0} niet verwijderen: {1}"
 
 #: ../data-browser/src/components/Drives/DriveMenu.tsx
-msgid "Your private drive cannot be removed"
-msgstr "Je privéschijf kan niet worden verwijderd"
+msgid "Your personal drive cannot be removed"
+msgstr "Je persoonlijke schijf kan niet worden verwijderd"
 
 #: ../data-browser/src/components/Drives/DriveMenu.tsx
 #: ../data-browser/src/components/Drives/DriveMenu.tsx
@@ -14695,8 +14692,8 @@ msgstr "Nog geen meldingen. Hier verschijnen berichten, opmerkingen, reacties en
 
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 #: ../data-browser/src/components/SideBar/NotificationsPanel.tsx
-msgid "Notifications need a private drive."
-msgstr "Voor meldingen heb je een privéschijf nodig."
+msgid "Notifications need a personal drive."
+msgstr "Voor meldingen heb je een persoonlijke schijf nodig."
 
 #. 0: who; 1: count; 2: on
 #: ../data-browser/src/components/Notifications/notificationHeadline.ts

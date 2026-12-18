@@ -1,5 +1,4 @@
 import { styled } from 'styled-components';
-import { FaLock } from 'react-icons/fa6';
 
 import type { JSX } from 'react';
 
@@ -8,14 +7,13 @@ import type { JSX } from 'react';
  *
  * Next to the title rather than in place of it: the point is to say what this
  * drive is, at the moment someone is about to treat it like any other. The
- * tooltip carries the reason, because "private" alone invites the reading
- * "a drive I have not shared yet", which is the mistake this exists to prevent.
+ * tooltip carries the reason: the badge alone does not say why this drive is
+ * not a place for a project.
  */
 export function PrivateDriveBadge(): JSX.Element {
   return (
-    <Badge title='This is your private drive. It holds your drive list, favourites, notifications and chats, and its address comes from your account — so there is only ever one, and it is not a place for a project.'>
-      <FaLock />
-      <span>Private</span>
+    <Badge title='This is your personal drive. It holds your drive list, favourites, notifications and chats, and its address comes from your account — so there is only ever one, and it is not a place for a project.'>
+      <span>Personal</span>
     </Badge>
   );
 }

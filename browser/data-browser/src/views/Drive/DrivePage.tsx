@@ -104,7 +104,7 @@ function DrivePage({ resource }: ResourcePageProps<Server.Drive>): JSX.Element {
                   // name that lies about what the thing is.
                   lockedReason={
                     isPrivateDrive
-                      ? 'Your private drive keeps its name. It is tied to your account, not to a project.'
+                      ? 'Your personal drive keeps its name. It is tied to your account, not to a project.'
                       : undefined
                   }
                 />

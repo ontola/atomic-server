@@ -869,6 +869,7 @@ msgid "This collection is empty"
 msgstr "Diese Sammlung ist leer"
 
 #: ../data-browser/src/components/NewIdentitySection.tsx
+#: ../data-browser/src/components/Drives/PrivateDriveBadge.tsx
 msgid "Personal"
 msgstr "Persönlich"
 
@@ -3487,8 +3488,8 @@ msgid "{0}'s Drive"
 msgstr "Laufwerk von {0}"
 
 #: ../data-browser/src/components/NewIdentitySection.tsx
-msgid "Create a new Agent on this server. We will set your username and create a private drive as your home."
-msgstr "Erstelle einen neuen Agenten auf diesem Server. Wir legen deinen Benutzernamen fest und erstellen ein privates Laufwerk als deinen Startbereich."
+msgid "Create a new Agent on this server. We will set your username and create a personal drive as your home."
+msgstr "Erstelle einen neuen Agenten auf diesem Server. Wir legen deinen Benutzernamen fest und erstellen ein persönliches Laufwerk als deinen Startbereich."
 
 #: ../data-browser/src/components/NewIdentitySection.tsx
 msgid "Are you sure you've stored this secret somewhere safe? You cannot recover it if you lose it."
@@ -5434,24 +5435,24 @@ msgid "This server is run by one person for their own data. You can sign in, or 
 msgstr "Dieser Server wird von einer Person für ihre eigenen Daten betrieben. Du kannst dich anmelden oder ein Laufwerk öffnen, zu dem du eingeladen wurdest."
 
 #: ../data-browser/src/views/Drive/DrivePage.tsx
-msgid "Your private drive keeps its name. It is tied to your account, not to a project."
-msgstr "Dein privates Laufwerk behält seinen Namen. Es gehört zu deinem Konto, nicht zu einem Projekt."
+msgid "Your personal drive keeps its name. It is tied to your account, not to a project."
+msgstr "Dein persönliches Laufwerk behält seinen Namen. Es gehört zu deinem Konto, nicht zu einem Projekt."
 
 #: ../data-browser/src/components/Drives/PrivateDriveBadge.tsx
-msgid "This is your private drive. It holds your drive list, favourites, notifications and chats, and its address comes from your account — so there is only ever one, and it is not a place for a project."
-msgstr "Dies ist dein privates Laufwerk. Es enthält deine Laufwerkliste, Favoriten, Benachrichtigungen und Chats. Seine Adresse ergibt sich aus deinem Konto. Deshalb gibt es immer nur eines, und es ist kein Ort für ein Projekt."
+msgid "This is your personal drive. It holds your drive list, favourites, notifications and chats, and its address comes from your account — so there is only ever one, and it is not a place for a project."
+msgstr "Dies ist dein persönliches Laufwerk. Es enthält deine Laufwerkliste, Favoriten, Benachrichtigungen und Chats. Seine Adresse ergibt sich aus deinem Konto. Deshalb gibt es immer nur eines, und es ist kein Ort für ein Projekt."
 
 #: ../data-browser/src/components/Share/ShareDialog.tsx
-msgid "This is your <0>private drive</0>. Sharing it shares your drive list, favourites, notifications and AI chats along with it. To work with someone, make a drive for the work and share that instead."
-msgstr "Dies ist dein <0>privates Laufwerk</0>. Wenn du es teilst, teilst du auch deine Laufwerkliste, Favoriten, Benachrichtigungen und KI-Chats. Erstelle für die Zusammenarbeit ein eigenes Laufwerk und teile dieses."
+msgid "This is your <0>personal drive</0>. Sharing it shares your drive list, favourites, notifications and AI chats along with it. To work with someone, make a drive for the work and share that instead."
+msgstr "Dies ist dein <0>persönliches Laufwerk</0>. Wenn du es teilst, teilst du auch deine Laufwerkliste, Favoriten, Benachrichtigungen und KI-Chats. Erstelle für die Zusammenarbeit ein eigenes Laufwerk und teile dieses."
 
 #: ../data-browser/src/components/NewIdentitySection.tsx
-msgid "Creating your private drive…"
-msgstr "Dein privates Laufwerk wird erstellt …"
+msgid "Creating your personal drive…"
+msgstr "Dein persönliches Laufwerk wird erstellt …"
 
 #: ../data-browser/src/hooks/usePrivateDriveList.ts
-msgid "Could not update your list: no private drive is set up for this account yet."
-msgstr "Deine Liste konnte nicht aktualisiert werden: Für dieses Konto ist noch kein privates Laufwerk eingerichtet."
+msgid "Could not update your list: no personal drive is set up for this account yet."
+msgstr "Deine Liste konnte nicht aktualisiert werden: Für dieses Konto ist noch kein persönliches Laufwerk eingerichtet."
 
 #: ../data-browser/src/actions/appActions.ts
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
@@ -5748,10 +5749,6 @@ msgstr "Feedback <0/>"
 #: ../data-browser/src/components/SideBar/FeedbackButton.tsx
 msgid "Email for a reply (optional) <0/>"
 msgstr "E-Mail für eine Antwort (optional) <0/>"
-
-#: ../data-browser/src/components/Drives/PrivateDriveBadge.tsx
-msgid "Private"
-msgstr "Privat"
 
 #: ../data-browser/src/components/ResourceContextMenu/index.tsx
 #: src/components/forms/ResourceForm.tsx
@@ -7292,8 +7289,8 @@ msgid "Publish to integration store"
 msgstr "Im Integrationsstore veröffentlichen"
 
 #: ../data-browser/src/components/Settings/IntegrationSettings.tsx
-msgid "These preferences are saved in your private Atomic drive. Existing connections remain available."
-msgstr "Diese Einstellungen werden in deinem privaten Atomic-Laufwerk gespeichert. Bestehende Verbindungen bleiben verfügbar."
+msgid "These preferences are saved in your personal Atomic drive. Existing connections remain available."
+msgstr "Diese Einstellungen werden in deinem persönlichen Atomic-Laufwerk gespeichert. Bestehende Verbindungen bleiben verfügbar."
 
 #. 0: name
 #: ../data-browser/src/components/Presence/PresenceAvatarMenu.tsx
@@ -11877,8 +11874,8 @@ msgid "This item hasn't reached this device yet"
 msgstr "Dieses Element ist noch nicht auf diesem Gerät angekommen"
 
 #: ../data-browser/src/views/DriveUnavailable.tsx
-msgid "Your private drive is kept on your devices. It will appear here once the server or your other device answers."
-msgstr "Dein privates Laufwerk wird auf deinen Geräten aufbewahrt. Es erscheint hier, sobald der Server oder dein anderes Gerät antwortet."
+msgid "Your personal drive is kept on your devices. It will appear here once the server or your other device answers."
+msgstr "Dein persönliches Laufwerk wird auf deinen Geräten aufbewahrt. Es erscheint hier, sobald der Server oder dein anderes Gerät antwortet."
 
 #: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "This device hasn't kept a copy of the drive and isn't connected to its server yet. It will open as soon as the server answers."
@@ -14177,8 +14174,8 @@ msgid "Could not delete {0}: {1}"
 msgstr "{0} konnte nicht gelöscht werden: {1}"
 
 #: ../data-browser/src/components/Drives/DriveMenu.tsx
-msgid "Your private drive cannot be removed"
-msgstr "Dein privates Laufwerk kann nicht entfernt werden"
+msgid "Your personal drive cannot be removed"
+msgstr "Dein persönliches Laufwerk kann nicht entfernt werden"
 
 #: ../data-browser/src/components/Drives/DriveMenu.tsx
 #: ../data-browser/src/components/Drives/DriveMenu.tsx
@@ -14692,8 +14689,8 @@ msgstr "Noch keine Benachrichtigungen. Nachrichten, Kommentare, Antworten und zu
 
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 #: ../data-browser/src/components/SideBar/NotificationsPanel.tsx
-msgid "Notifications need a private drive."
-msgstr "Für Benachrichtigungen brauchst du ein privates Laufwerk."
+msgid "Notifications need a personal drive."
+msgstr "Für Benachrichtigungen brauchst du ein persönliches Laufwerk."
 
 #. 0: who; 1: count; 2: on
 #: ../data-browser/src/components/Notifications/notificationHeadline.ts

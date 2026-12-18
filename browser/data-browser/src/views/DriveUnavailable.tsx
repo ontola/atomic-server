@@ -27,7 +27,7 @@ export const RETRY_EVERY_MS = 10_000;
  * and offers the vault when there is a backup. Replaces a bare transport
  * error, which read as a crash.
  *
- * `vault` is for the agent's own private drive and anything in it: that drive
+ * `vault` is for the agent's own personal drive and anything in it: that drive
  * lives on the person's devices, so it is never "not on this device", only
  * not arrived yet.
  */
@@ -112,7 +112,7 @@ export function DriveUnavailable({
         {!hasBackup && (
           <Lead>
             {vault
-              ? 'Your private drive is kept on your devices. It will appear here once the server or your other device answers.'
+              ? 'Your personal drive is kept on your devices. It will appear here once the server or your other device answers.'
               : unhosted
                 ? "This drive isn't connected to a server, so it syncs directly between devices. Open it on a device that has it, and it will arrive here."
                 : serverFailed

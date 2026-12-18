@@ -164,7 +164,7 @@ it('does not seed on lookup or install into an account that became shared', asyn
   const { store, drive, install } = world();
   expect(await findOnboardingBoard(store, me)).toBeUndefined();
   await drive.set(read, ['someone else']);
-  await expect(install()).rejects.toThrow('private drive');
+  await expect(install()).rejects.toThrow('personal drive');
   expect(buildTableFromSpec).not.toHaveBeenCalled();
   expect(store.newResource).not.toHaveBeenCalled();
 });

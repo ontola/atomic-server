@@ -70,7 +70,7 @@ export function useDriveMenu() {
     setOpen(prev => ({ entry, point, id: (prev?.id ?? 0) + 1 }));
   };
 
-  // The private drive gets no removal. A drive no server hosts has nowhere
+  // The personal drive gets no removal. A drive no server hosts has nowhere
   // else to be listed from: taking it off the list would strand its data, so
   // it is deleted instead (after asking). One that cannot be read here has
   // nothing to delete, only an entry.
@@ -78,7 +78,7 @@ export function useDriveMenu() {
     entry.isPrivate
       ? {
           id: 'drive-private',
-          label: 'Your private drive cannot be removed',
+          label: 'Your personal drive cannot be removed',
           disabled: true,
           onClick: () => undefined,
         }

@@ -77,7 +77,7 @@ function onlyMe(resource: Resource, agent: string) {
 const INSTALLATION = 'atomic.task-time.v1';
 
 /**
- * The agent's Task time table: the table in their private drive that the
+ * The agent's Task time table: the table in their personal drive that the
  * timer installed (its `localId` names the installation, so a rename keeps
  * it), and its newest interval. That interval has no end while its timer
  * runs. Starting a timer closes the open interval first, so there is never
@@ -146,7 +146,7 @@ async function logTable(store: Store, agent: string, table?: Resource) {
     !onlyMe(drive, agent) ||
     !(await drive.canWrite(agent))[0]
   )
-    throw new Error('Task timers need your unshared private drive.');
+    throw new Error('Task timers need your unshared personal drive.');
 
   if (table) {
     const classSubject = subjectOf(table, core.properties.classtype);
