@@ -87,6 +87,7 @@ type Route = {
   drive: string;
   origin?: string;
   pending?: Promise<void>;
+  missingPage?: { subject: string; error: Error };
 };
 
 function desktopRouter(store: Store) {
@@ -196,6 +197,26 @@ function desktopRouter(store: Store) {
       route.origin = origin;
       store.unregisterUnhostedDrive(drive);
       if (store.getServerUrl() !== origin) store.setServerUrl(origin);
+
+      // The visible page may already have a definitive 404 from the
+      // embedded node. Reconnecting only retries transport failures.
+      const page = route.missingPage;
+
+      if (
+        page &&
+        store.getDrive() === drive &&
+        !store.isDestroyed(page.subject) &&
+        store.resources.get(store.normalizeSubject(page.subject))?.error ===
+          page.error
+      ) {
+        void store
+          .fetchResourceFromServer(page.subject, {
+            drive,
+            noWebSocket: true,
+            setLoading: true,
+          })
+          .catch(() => undefined);
+      }
 
       // Bypass a cached local miss and any in-flight request against the
       // previous node. HTTP works while the live socket is still connecting.
@@ -399,6 +420,31 @@ export function connectDesktopHome(store: RoutingStore, drive: string) {
 
 export function desktopDriveRoute(store: Store, drive: string) {
   return routers.get(store)?.route(drive);
+}
+
+/** Only retry the page still on screen when discovery switches hosts.
+ * The drive root has its own retry. A miss from the host itself is final. */
+export function watchMissingDesktopPage(
+  store: Store,
+  drive: string,
+  subject: string,
+  error: Error,
+) {
+  const route = desktopDriveRoute(store, drive);
+  if (
+    !route?.pending ||
+    route.origin ||
+    !isAtomicIdentifier(subject) ||
+    canonicalizeScheme(subject) === canonicalizeScheme(drive)
+  )
+    return;
+
+  const page = { subject, error };
+  route.missingPage = page;
+
+  return () => {
+    if (route.missingPage === page) route.missingPage = undefined;
+  };
 }
 
 export function subscribeDesktopDrives(store: Store, listener: () => void) {

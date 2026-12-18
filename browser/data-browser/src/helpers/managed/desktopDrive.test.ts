@@ -24,6 +24,7 @@ import {
   installDesktopDriveRouting,
   prepareDesktopDrive,
   rememberDesktopHosting,
+  watchMissingDesktopPage,
 } from './desktopDrive';
 
 vi.mock('../tauri', async importOriginal => ({
@@ -440,6 +441,63 @@ describe('desktop drive routing', () => {
       now.mockRestore();
     }
   });
+
+  it.each(['found', 'missing', 'left page', 'left drive'])(
+    'rechecks only the visible page after a local miss during drive discovery (%s)',
+    async outcome => {
+      const item = 'atomic:page';
+      const reads: string[] = [];
+      store.injectFetch(async input => {
+        const url = new URL(String(input));
+        const subject = url.searchParams.get('subject');
+        if (subject === item) reads.push(url.origin);
+        if (url.origin === HOST && subject === DRIVE)
+          return Response.json(root(DRIVE));
+        if (url.origin === HOST && subject === item && outcome === 'found')
+          return Response.json({ '@id': item, [core.properties.name]: 'Page' });
+
+        return new Response(`DID Resource ${subject} not found locally`, {
+          status: 404,
+        });
+      });
+
+      let finish!: (response: Response) => void;
+      const pending = new Promise<Response>(resolve => {
+        finish = resolve;
+      });
+      requests.mockImplementation(() => pending);
+      rememberDesktopHosting(store, store.getAgent()!.subject, []);
+      store.setDrive(DRIVE);
+      const lookup = desktopDriveRoute(store, DRIVE)?.pending;
+      const local = await store.fetchResourceFromServer(item, {
+        noWebSocket: true,
+      });
+      expect(local.error?.message).toContain('not found locally');
+      const leave = watchMissingDesktopPage(store, DRIVE, item, local.error!);
+      if (outcome === 'left page') leave?.();
+      if (outcome === 'left drive') store.setDrive(HOME);
+      finish(Response.json({ http_origin: HOST }));
+      await lookup;
+
+      if (outcome.startsWith('left')) {
+        expect(reads).toEqual([LOCAL]);
+
+        return;
+      }
+
+      const page = await store.getResource(item);
+      expect(reads).toEqual([LOCAL, HOST]);
+
+      if (outcome === 'missing') {
+        expect(page.error?.message).toContain('not found locally');
+        expect(
+          watchMissingDesktopPage(store, DRIVE, item, page.error!),
+        ).toBeUndefined();
+      } else {
+        expect(page.get(core.properties.name)).toBe('Page');
+      }
+    },
+  );
 
   it('ignores a late directory answer after leaving the drive', async () => {
     let finish!: (response: Response) => void;

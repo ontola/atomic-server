@@ -98,7 +98,11 @@ import {
   makeTaskActivityMessage,
   type TaskActivityEntry,
 } from './task-activity.js';
-import { RetiredSocketError, WSClient } from './websockets.js';
+import {
+  RetiredReadError,
+  RetiredSocketError,
+  WSClient,
+} from './websockets.js';
 import { LoroLoader } from './loro-loader.js';
 import { withDeadline } from './withDeadline.js';
 
@@ -6097,8 +6101,7 @@ export class Store {
         if (res.loading && !res.error && !retired) return;
         if (timer) clearTimeout(timer);
         this.unsubscribe(subjectRaw, cb);
-        if (retired)
-          reject(new RequestCancelledError('Resource read interrupted'));
+        if (retired) reject(new RetiredReadError('Resource read interrupted'));
         else resolve(res);
       };
 

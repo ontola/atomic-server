@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Reloading the desktop app now retries a missing page when its drive connects to the cloud and reads private task timers from their home drive. Switching servers no longer triggers an alert for an interrupted read.
+
 - Search now shows fast results together and keeps your selection when slower drives respond. If there are no matches, you can create a task from your search in the current writable drive.
 
 - My tasks now tells you which drive couldn’t load, what went wrong and how to retry while keeping other tasks visible.
