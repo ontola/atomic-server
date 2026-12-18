@@ -37,6 +37,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 - On desktop, pausing a task after switching drives saves the time to the server that holds your private log.
 
+- Task history needs a signed-in reader and reads a large drive in bounded pages, so it no longer fails on drives with more than 2,000 resources.
 - Hover over the timer beside My tasks or focus it with Tab to pause without opening the panel.
 
 - See who is assigned above the comments on a resource. On tables without a visible Assignees column, click the avatar beside a row number to open its discussion.

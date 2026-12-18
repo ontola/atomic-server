@@ -886,18 +886,36 @@ export class Store {
       );
     }
 
-    const url = new URL('/task-activity', this.serverUrl);
-    url.searchParams.set('subject', subject);
-    const headers = await signRequest(url.toString(), agent, {
-      Accept: 'application/json',
-    });
-    const response = await fetch(url.toString(), { headers });
-    if (!response.ok) throw new Error('Could not read task activity.');
-    const timeline = (await response.json()) as TaskActivityEntry[];
-    if (this.getAgent() !== agent)
-      throw new Error('Task activity account changed.');
+    // The server reads a large drive in pages, each bounded.
+    const timeline: TaskActivityEntry[] = [];
+    let after: string | undefined;
 
-    return timeline;
+    do {
+      const url = new URL('/task-activity', this.serverUrl);
+      url.searchParams.set('subject', subject);
+      if (after) url.searchParams.set('after', after);
+      const headers = await signRequest(url.toString(), agent, {
+        Accept: 'application/json',
+      });
+      const response = await fetch(url.toString(), { headers });
+      if (!response.ok) throw new Error('Could not read task activity.');
+      const page = (await response.json()) as {
+        entries: TaskActivityEntry[];
+        next?: string;
+      };
+      if (this.getAgent() !== agent)
+        throw new Error('Task activity account changed.');
+      timeline.push(...page.entries);
+      after = page.next;
+    } while (after);
+
+    return timeline
+      .sort(
+        (a, b) =>
+          b.envelopeSignedAt - a.envelopeSignedAt ||
+          a.commitId.localeCompare(b.commitId),
+      )
+      .slice(0, 100);
   }
 
   /** Mapping from HTTP aliases to primary subjects (e.g. DIDs) */
