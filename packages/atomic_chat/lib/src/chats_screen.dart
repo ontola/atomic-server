@@ -1821,6 +1821,9 @@ class _SectionState<T> extends State<_Section<T>>
             onLongPress: fold.onHold,
             excludeSemantics: true,
             child: InkWell(
+              // Flutter's default is the platform's: a plain arrow on
+              // desktop. The app points at everything a click opens.
+              mouseCursor: WidgetStateMouseCursor.clickable,
               onTap: fold.onOpen,
               onLongPress: fold.onHold,
               child: Container(
@@ -1841,6 +1844,7 @@ class _SectionState<T> extends State<_Section<T>>
           onLongPress: fold.onHold,
           excludeSemantics: true,
           child: InkWell(
+            mouseCursor: WidgetStateMouseCursor.clickable,
             onTap: fold.onToggle,
             onLongPress: fold.onHold,
             child: Padding(
