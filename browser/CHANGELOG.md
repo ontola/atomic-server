@@ -4,6 +4,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- `store.findByLocalId` reads an unhosted drive from this device instead of asking the server's `/query`. On a hosted app such as app.atomic.place, which has no node behind it, opening Getting started logged "Could not parse JSON" errors, and on a node that does not host the drive the onboarding board was never found.
 - The drive list always includes the drive that is open and the server's home drive (`ATOMIC_HOME_DRIVE`, such as the root of atomicdata.dev). The drive you signed in on was missing from it.
 - Signing in from the account menu while viewing a drive (such as atomicdata.dev) keeps that drive open, instead of switching to your own.
 - The drive list, drive settings and drive page name the server that hosts a drive, such as `atomicdata.dev` or `192.168.1.20:9883`, where they used to say "Remote". Its tooltip names the server too. "Remote" remains only when the app knows no server for the drive. A server the app connects to by IP address or `localhost` is named after its computer, such as `IRO`, when it reports that name. (#3018)

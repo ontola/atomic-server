@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- `store.findByLocalId` reads an unhosted drive from this device instead of asking the server's `/query`. On a hosted app such as app.atomic.place, which has no node behind it, opening Getting started logged "Could not parse JSON" errors, and on a node that does not host the drive the onboarding board was never found.
 - Updated dependencies to fix known vulnerabilities.
 - A store seeded by an older build now gets this build's schema for the built-in classes and properties (`requires`, `recommends`, `datatype`, `classtype`, `isA`, `shortname`, `allowsOnly`, `constraints`, `isDynamic`) when it opens, not only the defaults it lacked. Other values, such as a description written on the server, are kept. On atomicdata.dev the Folder class still required `display-style`, so moving anything to the Trash failed there with "Property https://atomicdata.dev/property/display-style missing".
 - A server's own vocabulary (on atomicdata.dev: the ontologies under `/ontology/`) is no longer left out of `parent=` and other collection queries as if it were another server's. The sidebar of the atomicdata.dev root drive showed the demo resources but not its ontologies.
