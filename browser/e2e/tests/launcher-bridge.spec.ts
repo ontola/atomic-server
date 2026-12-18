@@ -1,3 +1,4 @@
+import { ai, core } from '@tomic/lib';
 import { expect, test } from './fixtures';
 import {
   before,
@@ -5,6 +6,7 @@ import {
   FRONTEND_URL,
   newResource,
   setTitle,
+  typeInSearch,
   waitForSynced,
 } from './test-utils';
 
@@ -13,6 +15,20 @@ test('the floating launcher searches in the main window without loading a second
   context,
 }) => {
   await before({ page });
+  // Save a chat without opening it or sending a prompt. It can also be found
+  // by the drive index, and should only appear once below the title prefix.
+  await page.evaluate(
+    async ({ isA, name }) => {
+      const store = window.store;
+      const chat = await store.newResource({
+        parent: await store.privateDriveSubject(),
+        isA,
+        propVals: { [name]: 'Ask about Budget' },
+      });
+      await chat.save();
+    },
+    { isA: ai.classes.aiChat, name: core.properties.name },
+  );
   await newResource('document', page);
   await editTitle('Budget meeting', page);
   const editor = page.getByLabel('Rich Text Editor');
@@ -97,13 +113,21 @@ test('the floating launcher searches in the main window without loading a second
   await expect(input).toHaveValue('');
   await expect(input).toBeFocused();
   await input.fill('Budget');
-  await expect(panel.getByRole('option').first()).toContainText(
-    'Budget meeting',
-  );
+  const results = panel.getByRole('option').and(panel.locator('.result'));
+  await expect(results).toHaveCount(2);
+  await expect(results).toContainText(['Budget meeting', 'Ask about Budget']);
+  await expect(
+    panel.getByRole('option').filter({ hasText: 'Ask about Budget' }),
+  ).toHaveCount(1);
   await expect(preview).toContainText(notes);
   await expect(input).toBeFocused();
   await expect(preview.getByText('Document', { exact: true })).toBeVisible();
   await expect(preview.locator('mark')).toHaveText('budget');
+  await input.press('ArrowDown');
+  await expect(preview).toContainText('Ask about Budget');
+  await expect(preview).toContainText('AI chat');
+  await input.press('ArrowUp');
+  await expect(preview).toContainText(notes);
   expect(await panel.evaluate(() => 'store' in window)).toBe(false);
   expect(
     requests.filter(url =>
@@ -112,4 +136,16 @@ test('the floating launcher searches in the main window without loading a second
   ).toEqual([]);
   await input.press('Enter');
   await expect(page).toHaveURL(documentUrl);
+  await typeInSearch(page, 'Budget');
+  const overlay = page.getByTestId('overlay-panel');
+  const matches = overlay
+    .locator('[data-index]')
+    .filter({ hasText: /budget/i });
+  await expect(matches).toHaveCount(2);
+  await expect(matches).toContainText(['Budget meeting', 'Ask about Budget']);
+
+  await page.goto(FRONTEND_URL + '/app/search?query=Budget');
+  const search = page.getByRole('main');
+  await expect(search).toContainText('2 Results for Budget');
+  await expect(search).toHaveText(/Budget meeting[\s\S]*Ask about Budget/);
 });

@@ -828,7 +828,6 @@ msgstr "Ressource invalide"
 
 #: ../data-browser/src/chunks/AI/formatAIChatReport.ts
 #: ../data-browser/src/components/SideBar/AIPanel.tsx
-#: ../data-browser/src/routes/Search/ChatMatchRow.tsx
 msgid "Untitled Chat"
 msgstr "Discussion sans titre"
 
@@ -7703,9 +7702,7 @@ msgstr "Cela prend plus de temps que prévu. La personne qui vous a invité doit
 
 #: ../data-browser/src/chunks/AI/AISidebar.tsx
 #: ../data-browser/src/components/LauncherResourcePreview.tsx
-#: ../data-browser/src/components/OverlayContainer.tsx
 #: ../data-browser/src/routes/NewResource/creationCatalog.ts
-#: ../data-browser/src/routes/Search/ChatMatchRow.tsx
 msgid "AI chat"
 msgstr "Discussion avec l’IA"
 
@@ -8258,7 +8255,6 @@ msgstr "Invitation envoyée à {0} personnes"
 
 #: ../data-browser/src/components/Presence/PresenceAvatarMenu.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
-#: ../data-browser/src/routes/Search/ChatMatchRow.tsx
 msgid "Message"
 msgstr "Message"
 
@@ -10385,6 +10381,7 @@ msgstr "Ce message a été envoyé avant votre arrivée ou a été modifié ; il
 msgid "End-to-end encrypted. Only the people in this conversation can read it."
 msgstr "Chiffrement de bout en bout. Seules les personnes de cette conversation peuvent la lire."
 
+#: ../data-browser/src/views/Card/ResourceCard.tsx
 #: ../data-browser/src/views/Conversation/ConversationTitle.tsx
 msgid "Only you"
 msgstr "Vous seul"
@@ -10965,10 +10962,6 @@ msgstr "Vous êtes hors ligne, les modifications ne peuvent pas être enregistr�
 #: ../data-browser/src/routes/NewResource/NewRoute.tsx
 msgid "Your resource types could not be loaded."
 msgstr "Impossible de charger vos types de ressources."
-
-#: ../data-browser/src/routes/Search/SearchRoute.tsx
-msgid "Searching for <0/>..."
-msgstr "Recherche de <0/>..."
 
 #. 0: results.length; 1: ' '; 2: results.length > 1 ? 'Results' \\: 'Result'; 3: ' '
 #: ../data-browser/src/routes/Search/SearchRoute.tsx
@@ -12094,11 +12087,6 @@ msgstr "Vous ne pouvez pas modifier ce lecteur sur le serveur"
 #: ../data-browser/src/helpers/syncProblem.ts
 msgid "This drive could not sync"
 msgstr "Ce lecteur n’a pas pu être synchronisé"
-
-#: ../data-browser/src/components/OverlayContainer.tsx
-#: ../data-browser/src/components/OverlayContainer.tsx
-msgid "Chats"
-msgstr "Discussions"
 
 #: ../data-browser/src/components/SyncProblemBanner.tsx
 msgid "Show technical details"

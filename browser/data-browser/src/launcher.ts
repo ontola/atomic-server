@@ -49,7 +49,7 @@ function select(index: number, scroll = true) {
 }
 
 function updatePreview(row?: LauncherResults['rows'][number]) {
-  const id = row?.kind === 'result' || row?.kind === 'chat' ? row.id : null;
+  const id = row?.kind === 'result' ? row.id : null;
 
   if (previewId !== id) {
     clearTimeout(previewTimer);

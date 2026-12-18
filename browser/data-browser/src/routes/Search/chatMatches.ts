@@ -1,5 +1,5 @@
 // @wc-ignore-file
-import { textFilter } from '../../helpers/textFilter';
+import { searchTerms } from './rankSearchHits';
 
 export type ChatMatchKind = 'dm' | 'ai';
 
@@ -9,12 +9,14 @@ export interface ChatCandidate {
   /** Member names (DM) or the chat title (AI chat). */
   names: string[];
   /** Message text that is already loaded locally. Never fetched for search. */
-  texts?: string[];
+  texts?: () => string[];
 }
 
 export interface ChatMatch {
   subject: string;
   kind: ChatMatchKind;
+  /** A conversation is named after its other members. */
+  title?: string;
   /** What matched: a name or title, or the text of a message. */
   via: 'name' | 'message';
 }
@@ -50,16 +52,25 @@ export function findChatMatches(
   query: string,
   candidates: ChatCandidate[],
 ): ChatMatch[] {
-  const search = textFilter(query);
+  const search = searchTerms(query);
   if (!search.term) return [];
 
   const byName: ChatMatch[] = [];
   const byMessage: ChatMatch[] = [];
 
-  for (const { subject, kind, names, texts = [] } of candidates) {
-    if (names.some(search.matchesText)) {
-      byName.push({ subject, kind, via: 'name' });
-    } else if (texts.some(search.matchesText)) {
+  const matchesTitle = search.titleOnly
+    ? search.wordPrefixes
+    : search.matchesText;
+
+  for (const { subject, kind, names, texts } of candidates) {
+    if (names.some(matchesTitle)) {
+      byName.push({
+        subject,
+        kind,
+        via: 'name',
+        title: kind === 'dm' ? names.join(', ') : undefined,
+      });
+    } else if (!search.titleOnly && texts?.().some(search.matchesText)) {
       byMessage.push({ subject, kind, via: 'message' });
     }
   }

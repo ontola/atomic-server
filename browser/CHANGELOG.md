@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Search shows chats, tasks and documents in one ranked list. Short searches check title word prefixes. Longer searches also find text in locally loaded AI messages.
+
 - Preview a recent item or search result in the floating desktop search panel. The main window handles search and prepares just the selected preview, so opening the panel no longer loads another copy of the app or its WebAssembly modules.
 
 - Pause a running task from another desktop drive, even while that drive is connecting. Time entries and retries stay on your private drive’s server.

@@ -828,7 +828,6 @@ msgstr "Ungültige Ressource"
 
 #: ../data-browser/src/chunks/AI/formatAIChatReport.ts
 #: ../data-browser/src/components/SideBar/AIPanel.tsx
-#: ../data-browser/src/routes/Search/ChatMatchRow.tsx
 msgid "Untitled Chat"
 msgstr "Unbenannter Chat"
 
@@ -7706,9 +7705,7 @@ msgstr "Das dauert länger als erwartet. Die Person, die dich eingeladen hat, mu
 
 #: ../data-browser/src/chunks/AI/AISidebar.tsx
 #: ../data-browser/src/components/LauncherResourcePreview.tsx
-#: ../data-browser/src/components/OverlayContainer.tsx
 #: ../data-browser/src/routes/NewResource/creationCatalog.ts
-#: ../data-browser/src/routes/Search/ChatMatchRow.tsx
 msgid "AI chat"
 msgstr "KI-Chat"
 
@@ -8261,7 +8258,6 @@ msgstr "Einladung an {0} Personen gesendet"
 
 #: ../data-browser/src/components/Presence/PresenceAvatarMenu.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
-#: ../data-browser/src/routes/Search/ChatMatchRow.tsx
 msgid "Message"
 msgstr "Nachricht"
 
@@ -10388,6 +10384,7 @@ msgstr "Diese Nachricht wurde vor deinem Beitritt gesendet oder geändert und ka
 msgid "End-to-end encrypted. Only the people in this conversation can read it."
 msgstr "Ende-zu-Ende-verschlüsselt. Nur die Personen in dieser Unterhaltung können sie lesen."
 
+#: ../data-browser/src/views/Card/ResourceCard.tsx
 #: ../data-browser/src/views/Conversation/ConversationTitle.tsx
 msgid "Only you"
 msgstr "Nur du"
@@ -10968,10 +10965,6 @@ msgstr "Du bist offline, Änderungen können nicht gespeichert werden"
 #: ../data-browser/src/routes/NewResource/NewRoute.tsx
 msgid "Your resource types could not be loaded."
 msgstr "Deine Ressourcentypen konnten nicht geladen werden."
-
-#: ../data-browser/src/routes/Search/SearchRoute.tsx
-msgid "Searching for <0/>..."
-msgstr "Suche nach <0/> …"
 
 #. 0: results.length; 1: ' '; 2: results.length > 1 ? 'Results' \\: 'Result'; 3: ' '
 #: ../data-browser/src/routes/Search/SearchRoute.tsx
@@ -12097,11 +12090,6 @@ msgstr "Du kannst dieses Laufwerk auf dem Server nicht ändern"
 #: ../data-browser/src/helpers/syncProblem.ts
 msgid "This drive could not sync"
 msgstr "Dieses Laufwerk konnte nicht synchronisiert werden"
-
-#: ../data-browser/src/components/OverlayContainer.tsx
-#: ../data-browser/src/components/OverlayContainer.tsx
-msgid "Chats"
-msgstr "Chats"
 
 #: ../data-browser/src/components/SyncProblemBanner.tsx
 msgid "Show technical details"

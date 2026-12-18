@@ -828,7 +828,6 @@ msgstr "Sumber daya tidak valid"
 
 #: ../data-browser/src/chunks/AI/formatAIChatReport.ts
 #: ../data-browser/src/components/SideBar/AIPanel.tsx
-#: ../data-browser/src/routes/Search/ChatMatchRow.tsx
 msgid "Untitled Chat"
 msgstr "Obrolan tanpa judul"
 
@@ -7707,9 +7706,7 @@ msgstr "Ini memakan waktu lebih lama dari seharusnya. Orang yang mengundang Anda
 
 #: ../data-browser/src/chunks/AI/AISidebar.tsx
 #: ../data-browser/src/components/LauncherResourcePreview.tsx
-#: ../data-browser/src/components/OverlayContainer.tsx
 #: ../data-browser/src/routes/NewResource/creationCatalog.ts
-#: ../data-browser/src/routes/Search/ChatMatchRow.tsx
 msgid "AI chat"
 msgstr "Obrolan AI"
 
@@ -8262,7 +8259,6 @@ msgstr "Undangan dikirim ke {0} orang"
 
 #: ../data-browser/src/components/Presence/PresenceAvatarMenu.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
-#: ../data-browser/src/routes/Search/ChatMatchRow.tsx
 msgid "Message"
 msgstr "Pesan"
 
@@ -10388,6 +10384,7 @@ msgstr "Pesan ini dikirim sebelum Anda bergabung, atau telah diubah, sehingga ti
 msgid "End-to-end encrypted. Only the people in this conversation can read it."
 msgstr "Terenkripsi ujung ke ujung. Hanya orang dalam percakapan ini yang dapat membacanya."
 
+#: ../data-browser/src/views/Card/ResourceCard.tsx
 #: ../data-browser/src/views/Conversation/ConversationTitle.tsx
 msgid "Only you"
 msgstr "Hanya Anda"
@@ -10968,10 +10965,6 @@ msgstr "Anda sedang offline, perubahan tidak dapat disimpan"
 #: ../data-browser/src/routes/NewResource/NewRoute.tsx
 msgid "Your resource types could not be loaded."
 msgstr "Jenis sumber daya Anda tidak dapat dimuat."
-
-#: ../data-browser/src/routes/Search/SearchRoute.tsx
-msgid "Searching for <0/>..."
-msgstr "Mencari <0/>..."
 
 #. 0: results.length; 1: ' '; 2: results.length > 1 ? 'Results' \\: 'Result'; 3: ' '
 #: ../data-browser/src/routes/Search/SearchRoute.tsx
@@ -12097,11 +12090,6 @@ msgstr "Anda tidak dapat mengubah drive ini di server"
 #: ../data-browser/src/helpers/syncProblem.ts
 msgid "This drive could not sync"
 msgstr "Drive ini tidak dapat disinkronkan"
-
-#: ../data-browser/src/components/OverlayContainer.tsx
-#: ../data-browser/src/components/OverlayContainer.tsx
-msgid "Chats"
-msgstr "Obrolan"
 
 #: ../data-browser/src/components/SyncProblemBanner.tsx
 msgid "Show technical details"

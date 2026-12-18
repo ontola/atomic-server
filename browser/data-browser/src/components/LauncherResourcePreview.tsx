@@ -17,12 +17,11 @@ import {
   formatDueDate,
   textSnippet,
 } from '../helpers/tasks/myTasks';
-import { textFilter } from '../helpers/textFilter';
 import { getSearchResultHint } from '../helpers/searchResultHint';
 import { useDocumentText } from '../hooks/useDocumentText';
 import type { LauncherPreview } from '../launcherProtocol';
 import type { ChatMatchKind } from '../routes/Search/chatMatches';
-import { loadedMessageTexts } from '../routes/Search/useChatMatches';
+import { chatPreviewText } from '../routes/Search/loadedMessageTexts';
 import { useClassLabel } from './Share/useClassLabel';
 
 type Props = Pick<LauncherPreview, 'session' | 'revision' | 'selection'> & {
@@ -52,11 +51,7 @@ export function LauncherResourcePreview({
   if (chat === 'dm') return <SendPreview {...base} type='Messages' />;
 
   if (chat === 'ai' || resource.hasClasses(ai.classes.aiChat)) {
-    const texts = loadedMessageTexts(store, subject);
-    const search = textFilter(query);
-    const message =
-      (search.term && texts.find(search.matchesText)) ||
-      texts.findLast(text => text.trim());
+    const message = chatPreviewText(store, subject, query);
 
     return (
       <SendPreview {...base} type='AI chat' text={excerpt(message, query)} />
