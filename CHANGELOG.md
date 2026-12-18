@@ -18,7 +18,6 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - A view-only plugin package can be the page of a class's resources: `plugin.json` lists them in `viewClasses`, and `/plugin-list` offers its active Installations as the default view of those classes.
 - A plugin catalog (marketplace) can offer packaged plugins: an entry names one view-only plugin zip (`plugin.json` and `ui.js`) and its hash; packages that run code on the server still go through the drive settings upload. Installing it from Apps publishes the zip to the node once, shows its permissions for review and creates an Installation; drives on the node share that one Release, and a newer catalog version is offered as an update. An entry marked `listed: false` is not shown on the Apps page; it is installed only when something asks for it by id.
 - Search returns results faster while you type. The server skips empty index ranges, reuses drive checks and reads matching items without replaying their edit history.
-
 - Full-page team chats now fade scrolling messages at the title and input field.
 - Assign and Reassign now focus the people search as soon as the dialog opens. Assign lists recent assignees from the same drive first.
 - Search recognizes title phrases across punctuation and spacing. Frequently opened items move up among equally strong title matches on this device.
