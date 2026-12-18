@@ -38,7 +38,16 @@
         <button type="button" aria-label="Close">esc</button>
       </header>
       <div role="status" id="status"></div>
-      <div role="listbox" id="results" aria-label="Results"></div>
+      <div class="content">
+        <div role="listbox" id="results" aria-label="Results"></div>
+        <aside id="preview" aria-labelledby="preview-title" hidden>
+          <div id="preview-type"></div>
+          <h2 id="preview-title"></h2>
+          <div id="preview-meta"></div>
+          <div id="preview-text"></div>
+          <ul id="preview-children"></ul>
+        </aside>
+      </div>
       <footer>
         <span><kbd>↑</kbd> <kbd>↓</kbd> navigate</span>
         <span><kbd>↵</kbd> open / run</span>

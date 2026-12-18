@@ -85,7 +85,7 @@ export function useChatMatchesFor(
 
 /** Text of the pages of an AI chat this client already knows and has in
  *  memory; nothing is fetched. */
-function loadedMessageTexts(
+export function loadedMessageTexts(
   store: ReturnType<typeof useStore>,
   chat: string,
 ): string[] {

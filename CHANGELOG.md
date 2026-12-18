@@ -7,7 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
-- The floating Option/Alt+A search panel now reuses the main desktop window’s search and data, avoiding a second app startup.
+- The floating Option/Alt+A search panel reuses the main desktop window’s search and data. Hover over a result or use the arrow keys to preview it.
 
 - On desktop, pausing a task after switching drives saves the time to the server that holds your private log.
 

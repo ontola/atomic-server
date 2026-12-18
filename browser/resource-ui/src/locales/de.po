@@ -1767,6 +1767,7 @@ msgstr "Festlegen, ob diese Ressource in deinen Favoriten erscheint."
 
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
+#: ../data-browser/src/components/LauncherResourcePreview.tsx
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/forms/OpenAddressForm.tsx
@@ -7704,6 +7705,7 @@ msgid "This is taking longer than it should. The person who invited you needs to
 msgstr "Das dauert länger als erwartet. Die Person, die dich eingeladen hat, muss dieses Laufwerk in ihrem Browser geöffnet haben. Versuche es erneut oder bitte um eine neue Einladung."
 
 #: ../data-browser/src/chunks/AI/AISidebar.tsx
+#: ../data-browser/src/components/LauncherResourcePreview.tsx
 #: ../data-browser/src/components/OverlayContainer.tsx
 #: ../data-browser/src/routes/NewResource/creationCatalog.ts
 #: ../data-browser/src/routes/Search/ChatMatchRow.tsx
@@ -8010,6 +8012,7 @@ msgid "<0/> Copy link"
 msgstr "<0/> Link kopieren"
 
 #: ../data-browser/src/chunks/FormBuilder/ConditionsEditor.tsx
+#: ../data-browser/src/components/LauncherResourcePreview.tsx
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 #: ../data-browser/src/views/ChatRoom/CommentTask.tsx
@@ -10361,6 +10364,7 @@ msgstr "Upload verwerfen"
 msgid "Included AI isn't reachable right now. Check your connection and sign-in, then reload to try again."
 msgstr "Die enthaltene KI ist gerade nicht erreichbar. Prüfe deine Verbindung und Anmeldung und lade dann neu, um es erneut zu versuchen."
 
+#: ../data-browser/src/components/LauncherResourcePreview.tsx
 #: ../data-browser/src/components/SideBar/usePanelList.ts
 #: ../data-browser/src/views/AgentPage.tsx
 #: ../data-browser/src/views/AgentPage.tsx

@@ -3,6 +3,7 @@ import { plural } from '@tomic/resource-ui/helpers/plural';
 import { useHotkeys } from 'react-hotkeys-hook';
 import { styled, useTheme } from 'styled-components';
 import { useLauncherRequest, useLauncherResults } from './useLauncherRequest';
+import { LauncherResourcePreview } from './LauncherResourcePreview';
 import type { LauncherRequest, LauncherRow } from '../launcherProtocol';
 import { displayShortcut, shortcuts } from '../actions/shortcuts';
 import { listShortcutHelp } from '../actions/catalog';
@@ -714,7 +715,28 @@ function DesktopSearch({ request }: { request: LauncherRequest }) {
     },
   );
 
-  return null;
+  // Only preview a result the current search actually offered. In particular,
+  // the launcher cannot request arbitrary subjects from the active store.
+  const subject = request.preview;
+  if (!subject || !request.selection || request.pick) return null;
+  const chat = chatMatches.find(hit => hit.subject === subject);
+  const resource = chat
+    ? chats.get(subject)
+    : listed.includes(subject) && resources.get(subject);
+  if (!resource || resource.loading || resource.error) return null;
+
+  return (
+    <LauncherResourcePreview
+      key={subject}
+      resource={resource}
+      session={session}
+      revision={revision}
+      selection={request.selection}
+      query={searchQuery}
+      drive={driveOf.get(subject)}
+      chat={chat?.kind}
+    />
+  );
 }
 
 function SearchOverlay({

@@ -22,10 +22,12 @@ export function useLauncherRequest() {
         'atomic-launcher-request',
         ({ payload }) => {
           setRequest(previous => {
-            if (payload.pick) {
+            if (payload.pick || payload.preview !== undefined) {
               if (
                 !previous ||
                 previous.pick ||
+                (!payload.pick &&
+                  (payload.selection ?? 0) <= (previous.selection ?? 0)) ||
                 previous.session !== payload.session ||
                 previous.revision !== payload.revision ||
                 previous.query !== payload.query

@@ -10,6 +10,7 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke }));
 vi.mock('@tauri-apps/api/event', () => ({ listen }));
 
 it('only opens a selection from the current launcher query and session', async () => {
+  vi.useFakeTimers();
   const shell = new DOMParser().parseFromString(html, 'text/html');
   document.body.replaceChildren(...Array.from(shell.body.children));
   HTMLElement.prototype.scrollIntoView = vi.fn();
@@ -34,16 +35,39 @@ it('only opens a selection from the current launcher query and session', async (
   expect(document.activeElement).toBe(input);
   const initial = request();
   reply(initial);
+  const preview = document.getElementById('preview')!;
+  const sendPreview = (lookup: LauncherRequest, text: string) =>
+    listen.mock.calls[0][1]({ payload: { ...lookup, text } });
+  await vi.advanceTimersByTimeAsync(60);
+  const first = request();
+  expect(first.preview).toBe('one');
+  sendPreview(first, 'Preview of first');
+  expect(preview.textContent).toContain('Preview of first');
+  press('ArrowDown');
+  expect(preview.textContent).not.toContain('Preview of first');
+  press('ArrowUp');
+  await vi.advanceTimersByTimeAsync(60);
+  sendPreview(request(), 'Updated first');
+  sendPreview(first, 'Outdated first');
+  expect(preview.textContent).toContain('Updated first');
+  invoke.mockClear();
   fireEvent.input(input, { target: { value: 'draft' } });
   reply(initial);
+  sendPreview(first, 'Outdated first');
+  expect(preview.hidden).toBe(true);
   press('Enter');
   await Promise.resolve();
-  expect(invoke).toHaveBeenCalledTimes(2);
+  expect(invoke).toHaveBeenCalledTimes(1);
   const query = request();
   expect(query.query).toBe('draft');
 
   reply(query);
   press('ArrowDown');
+  await vi.advanceTimersByTimeAsync(60);
+  expect(request().preview).toBe('two');
+  sendPreview(request(), 'A <b>draft</b>');
+  expect(preview.querySelector('mark')?.textContent).toBe('draft');
+  expect(preview.querySelector('b')).toBeNull();
   press('Enter');
   await Promise.resolve();
   expect(invoke).toHaveBeenLastCalledWith('launcher_request', {
@@ -60,4 +84,5 @@ it('only opens a selection from the current launcher query and session', async (
   expect(document.querySelector('[data-index]')).toBeNull();
   press('Escape');
   expect(invoke).toHaveBeenLastCalledWith('launcher_hide');
+  vi.useRealTimers();
 });
