@@ -107,6 +107,46 @@ describe('a Store with no server and no client database', () => {
   });
 });
 
+describe('findByLocalId on an unhosted Drive', () => {
+  it('answers from this device, never from `/query` on the origin', async () => {
+    // The origin is a static app host (app.atomic.place): no node behind it.
+    const fetch = vi.fn(async (_url: RequestInfo | URL): Promise<Response> => {
+      throw new Error('test: no node at this origin');
+    });
+    const store = new Store({
+      agent: await freshAgent(),
+      serverUrl: 'http://localhost:6767',
+      inMemory: true,
+      connect: false,
+    });
+    store.injectFetch(fetch);
+
+    const drive = await store.createDrive('Home', { unhosted: true });
+    const board = await store.newResource({
+      parent: drive.subject,
+      propVals: {
+        [core.properties.name]: 'Getting started',
+        [core.properties.localId]: 'atomic.onboarding.v1',
+      },
+    });
+    await board.save();
+
+    const found = await store.findByLocalId(
+      drive.subject,
+      drive.subject,
+      'atomic.onboarding.v1',
+    );
+    expect(found?.subject).toBe(board.subject);
+    await expect(
+      store.findByLocalId(drive.subject, drive.subject, 'atomic.missing'),
+    ).resolves.toBeUndefined();
+    const queried = fetch.mock.calls.filter(([url]) =>
+      String(url).includes('/query'),
+    );
+    expect(queried).toEqual([]);
+  });
+});
+
 describe('a Store without enableLoro()', () => {
   it('writes and reads without anyone loading Loro first', async () => {
     unloadLoro();
