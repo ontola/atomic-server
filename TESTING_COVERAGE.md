@@ -1,3 +1,9 @@
+Desktop refresh. `desktopDrive.test.ts` covers a local miss followed by
+host discovery, a confirmed 404 and leaving the page or switching drives.
+`taskTimer.test.ts` checks private time log queries from a team drive.
+`websockets.test.ts` and `errorHandler.test.ts` distinguish interrupted reads
+from cancelled writes and connection errors during a server switch.
+
 Search palettes. `launcher-bridge.spec.ts` counts visible result lists for
 a single letter as chat, partial and final results arrive. It also checks
 keyboard creation from the floating window. `my-tasks.spec.ts` checks click
