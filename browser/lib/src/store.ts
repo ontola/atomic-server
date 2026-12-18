@@ -1,4 +1,5 @@
 import { isLoroPoisoned } from './loro-health.js';
+import type { VersionVector } from 'loro-crdt';
 import {
   readStoredUnhostedDrives,
   writeStoredUnhostedDrives,
@@ -2145,11 +2146,21 @@ export class Store {
             entry.lastAttemptError ?? '',
             entry.lastAttemptCode,
           ),
-        onConflict: entry =>
-          this.rebaseConflictedEdit(
-            entry.subject,
+        isPendingDepsError: entry =>
+          isPendingDepsRefusal(
             entry.lastAttemptError ?? '',
+            entry.lastAttemptCode,
           ),
+        onConflict: entry =>
+          isPendingDepsRefusal(
+            entry.lastAttemptError ?? '',
+            entry.lastAttemptCode,
+          )
+            ? this.recoverPendingDeps(entry.subject)
+            : this.rebaseConflictedEdit(
+                entry.subject,
+                entry.lastAttemptError ?? '',
+              ),
       });
 
       // Children may call syncDirtyResources themselves. Start them only after
@@ -2229,6 +2240,119 @@ export class Store {
     this.notify(resource);
 
     return 'rebased';
+  }
+
+  /**
+   * The server refused this subject's update as `PENDING_DEPS` a second time,
+   * although the retry carried the whole oplog (the drain rewinds the save
+   * cursor after the first refusal). So the local doc cannot produce an
+   * update the server can import: it holds ops whose history neither side
+   * can supply. The known way to get there is a shallow doc (restored from a
+   * "Discard history" backup, or synced from a peer that holds one) whose
+   * cut includes ops the server never received: a shallow doc exports only
+   * the ops after its cut, whatever version it is asked to export from.
+   *
+   * Recovery, once per entry (the outbox calls it): fetch the server's state,
+   * find the properties written by ops this doc holds and the server does not
+   * (by op id against the server's version vector), replace the local doc
+   * with the server's and set those values again on top, so the next drain
+   * sends a delta from the server's own version.
+   *
+   * Only those properties: there is no `dropped` list here, and re-applying
+   * every value that differs from the server's would undo other devices'
+   * newer writes. When the ops the server lacks cannot all be named (some lie
+   * before the shallow cut, or touch a container outside the `properties`
+   * map, such as a rich-text body) the edit is parked and the person told,
+   * rather than sent partly and the rest of the local doc thrown away.
+   */
+  private async recoverPendingDeps(
+    subject: string,
+  ): Promise<'rebased' | 'settled' | 'skip' | 'park'> {
+    if (isLoroPoisoned()) return 'skip';
+
+    const resource = this.resources.get(subject);
+    if (!resource?.getLoroDoc() || resource.error) return 'park';
+
+    const serverSnapshot = await this.fetchServerLoroSnapshot(subject);
+
+    if (isLoroPoisoned()) return 'skip';
+
+    if (!serverSnapshot?.length || this.resources.get(subject) !== resource) {
+      return 'park';
+    }
+
+    let serverVersion: VersionVector;
+
+    try {
+      serverVersion = LoroLoader.Loro.decodeImportBlobMeta(
+        serverSnapshot,
+        false,
+      ).partialEndVersionVector;
+    } catch {
+      return 'park';
+    }
+
+    const unsent = resource.propertiesWrittenPast(serverVersion);
+    if (!unsent) return 'park';
+
+    const mine = unsent.map(prop => [prop, resource.get(prop)] as const);
+
+    if (!resource.importLoroUpdate(serverSnapshot, true).complete) {
+      return 'park';
+    }
+
+    // The doc now holds exactly the server's ops: export from there.
+    resource.restoreSaveCursor(encodeB64(serverVersion.encode()));
+
+    const same = (a: unknown, b: unknown) =>
+      JSON.stringify(a) === JSON.stringify(b);
+    let changed = false;
+
+    for (const [prop, value] of mine) {
+      if (same(resource.get(prop), value)) continue;
+
+      if (value === undefined) resource.remove(prop);
+      else await resource.set(prop, value as JSONValue, false);
+      changed = true;
+    }
+
+    // The queued local snapshot (and its rewound cursor) is the doc that
+    // could not be sent: replace both, or the next drain merges it back in.
+    const db = this.clientDb;
+    const durable =
+      db?.supportsDurablePersistence === true && db.openState !== 'unavailable';
+    this.outbox.clearBaseVersion(subject);
+
+    if (!changed && !resource.hasOpsPastSaveCursor()) {
+      this.outbox.clearDirty(subject);
+      resource.markSynced();
+      this.addResource(resource, { skipCommitCompare: true });
+      this.emitSyncStatus();
+
+      return 'settled';
+    }
+
+    if (durable) await resource.checkpointPendingSave(undefined, true);
+
+    this.outbox.markDirty(subject);
+    this.notify(resource);
+
+    return 'rebased';
+  }
+
+  /** The server's Loro snapshot of `subject`, read without merging it into
+   *  the store's copy. Undefined when the server sent no Loro state. */
+  private async fetchServerLoroSnapshot(
+    subject: string,
+  ): Promise<Uint8Array | undefined> {
+    const agent = this.getAgent();
+    const { resource } = await this.client.fetchResourceHTTP(subject, {
+      signInfo: agent ? { agent, serverURL: this.getServerUrl() } : undefined,
+      serverURL: this.getServerUrl(),
+    });
+    if (resource.error) throw resource.error;
+
+    return resource.receivedLoroSnapshot();
   }
 
   /**
@@ -4615,6 +4739,41 @@ export class Store {
     return ontology;
   }
 
+  /** Subjects in `drive` with this `localId`, from the local database alone. */
+  private async localSubjectsWithLocalId(
+    drive: string,
+    localId: string,
+  ): Promise<string[]> {
+    // An in-memory Store has no database: the Store itself holds everything.
+    if (!this.clientDb && this.inMemory) {
+      const driveKey = this.normalizeSubject(drive);
+
+      return [...this.resources.values()]
+        .filter(
+          r =>
+            !r.new &&
+            r.get(core.properties.localId) === localId &&
+            this.normalizeSubject(this.driveOf(r.subject)) === driveKey,
+        )
+        .map(r => r.subject);
+    }
+
+    const local = await this.queryLocalDb({
+      drive,
+      property: core.properties.localId,
+      value: localId,
+      limit: 1000,
+    });
+
+    if (!local) {
+      throw new Error(
+        'Local database unavailable; refusing to infer that nothing has this localId',
+      );
+    }
+
+    return local.subjects;
+  }
+
   /** Authoritative import/setup identity lookup; never infer absence from an incomplete cache. */
   public async findByLocalId(
     drive: string,
@@ -4623,22 +4782,13 @@ export class Store {
   ): Promise<Resource | undefined> {
     let subjects: string[];
 
-    if (this.noServer) {
-      // No server to answer `/query`: the host's database is the authority.
-      const local = await this.queryLocalDb({
-        drive,
-        property: core.properties.localId,
-        value: localId,
-        limit: 1000,
-      });
-
-      if (!local) {
-        throw new Error(
-          'Local database unavailable; refusing to infer that nothing has this localId',
-        );
-      }
-
-      subjects = local.subjects;
+    if (this.noServer || this.isUnhostedSubject(drive)) {
+      // No server holds this drive, so none can answer `/query` for it: the
+      // local database is the authority (the host's, without a server; this
+      // device's, for an unhosted drive). Asking the origin instead reads an
+      // empty answer from a node that does not host the drive, or HTML from
+      // a static app host such as app.atomic.place.
+      subjects = await this.localSubjectsWithLocalId(drive, localId);
     } else {
       const { readConnectionSubjects } = await import('./plugin-connection.js');
       subjects = await readConnectionSubjects(
