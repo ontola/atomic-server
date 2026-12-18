@@ -5,6 +5,8 @@ import {
   getRecentResources,
   recentResourcesKey,
   removeRecentResource,
+  repeatedOpens,
+  clearResourceOpens,
 } from './recentResources';
 
 const AGENT = 'did:ad:agent:a';
@@ -81,5 +83,41 @@ describe('recentResources', () => {
     removeRecentResource(undefined, DRIVE, 'did:ad:resource:a');
 
     expect(window.localStorage.length).toBe(0);
+  });
+
+  it('counts repeated navigations per identity, ignoring aliases, reloads and query URLs', () => {
+    const visit = (id: string) => addRecentResource(AGENT, DRIVE, id);
+    visit('atomic:a');
+    visit('did:ad:a');
+    visit(DRIVE);
+    visit('https://example.com/query?term=private');
+    visit('atomic:a');
+    expect(repeatedOpens(AGENT).size).toBe(0);
+
+    visit('atomic:b');
+    visit('atomic:a');
+    expect([...repeatedOpens(AGENT)]).toEqual([['atomic:a', 2]]);
+    expect(repeatedOpens('atomic:agent:b').size).toBe(0);
+    expect(repeatedOpens(undefined).size).toBe(0);
+    removeRecentResource(AGENT, DRIVE, 'did:ad:a');
+    expect(repeatedOpens(AGENT).size).toBe(0);
+  });
+
+  it('ages out old opens and can forget the current account', () => {
+    for (const id of [
+      'a',
+      'b',
+      'a',
+      ...Array.from({ length: 100 }, (_, i) => i),
+      'x',
+      'y',
+      'x',
+    ]) {
+      addRecentResource(AGENT, DRIVE, 'atomic:' + id);
+    }
+
+    expect([...repeatedOpens(AGENT)]).toEqual([['atomic:x', 2]]);
+    clearResourceOpens(AGENT);
+    expect(repeatedOpens(AGENT).size).toBe(0);
   });
 });

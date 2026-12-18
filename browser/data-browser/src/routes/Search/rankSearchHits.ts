@@ -1,9 +1,17 @@
+import { canonicalizeScheme } from '@tomic/lib';
+import {
+  findTitlePhrase,
+  searchTokens,
+  titlePhraseTokens,
+} from '../../helpers/searchResultHint';
 import { textFilter } from '../../helpers/textFilter';
 
 /** Unnamed resources display their identifier. Don't match "t" in "atomic:". */
 export function searchableTitle(resource?: { subject: string; title: string }) {
   return resource?.title === resource?.subject ? undefined : resource?.title;
 }
+
+const BODY_MATCH = 7;
 
 export function searchTerms(query: string) {
   const search = textFilter(query);
@@ -12,42 +20,64 @@ export function searchTerms(query: string) {
   // title word prefixes only. Don't scan chat histories for those queries.
   const titleOnly = words.length === 1 && Array.from(search.term).length < 3;
 
-  function wordPrefixes(value: string) {
-    const tokens = value.toLowerCase().split(/[^\p{L}\p{N}]+/u);
-
+  function wordPrefixes(tokens: string[]) {
     return words.every(word => tokens.some(token => token.startsWith(word)));
   }
 
-  return { ...search, titleOnly, wordPrefixes };
+  // The index splits on punctuation. Compare whole consecutive tokens, so
+  // "1,2,3" matches "Test 1, 2, 3" ahead of a prefix like "1,2,30".
+  // Keep literal matching for single tokens like C++ and #1.
+  const tokens = titlePhraseTokens(query);
+
+  function titleRank(value: string) {
+    const title = value.trim().toLowerCase();
+    if (!title) return BODY_MATCH;
+    if (title === search.term) return 0;
+
+    const phrase = findTitlePhrase(title, tokens);
+    if (phrase?.length === title.length) return 1;
+    if (phrase?.index === 0) return 2;
+    if (phrase) return 3;
+    if (title.startsWith(search.term)) return 4;
+    if (!search.matchesText(title)) return BODY_MATCH;
+
+    return wordPrefixes(searchTokens(title)) ? 5 : 6;
+  }
+
+  function matchesTitle(value: string) {
+    if (titleOnly) return wordPrefixes(searchTokens(value));
+
+    return search.matchesText(value) || !!findTitlePhrase(value, tokens);
+  }
+
+  return { ...search, titleOnly, matchesTitle, titleRank };
 }
 
 /**
- * Rank what the indexes found together. Equal matches retain their original
- * relevance order. In particular a hit in a chat message competes with a
- * document body, and a chat title competes with every other title.
+ * Rank what the indexes found together. Repeated opens break ties within
+ * a title tier. Preserve the index order for body and message matches.
  */
 export function rankSearchHits(
   query: string,
   subjects: string[],
   titleOf: (subject: string) => string | undefined,
   limit = Infinity,
+  opens?: ReadonlyMap<string, number>,
 ): string[] {
   const search = searchTerms(query);
   if (!search.term) return subjects.slice(0, limit);
 
-  function rank(subject: string) {
-    const title = titleOf(subject)?.trim().toLowerCase();
-    if (!title) return 4;
-    if (title === search.term) return 0;
-    if (title.startsWith(search.term)) return 1;
-    if (!search.matchesText(title)) return 4;
-
-    return search.wordPrefixes(title) ? 2 : 3;
-  }
-
   return subjects
-    .map(subject => ({ subject, rank: rank(subject) }))
-    .sort((a, b) => a.rank - b.rank)
+    .map(subject => {
+      const rank = search.titleRank(titleOf(subject) ?? '');
+      const visits =
+        rank === BODY_MATCH
+          ? 0
+          : (opens?.get(canonicalizeScheme(subject)) ?? 0);
+
+      return { subject, rank, visits };
+    })
+    .sort((a, b) => a.rank - b.rank || b.visits - a.visits)
     .slice(0, limit)
     .map(hit => hit.subject);
 }

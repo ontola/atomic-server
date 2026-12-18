@@ -53,7 +53,7 @@ export function getSearchResultHint(
       continue;
     }
 
-    const match = findTextMatch(candidate.text, trimmedQuery);
+    const match = findTextMatch(candidate.text, trimmedQuery, candidate.field);
 
     if (match) {
       return {
@@ -67,7 +67,11 @@ export function getSearchResultHint(
   return null;
 }
 
-function findTextMatch(text: string, query: string): TextMatch | null {
+function findTextMatch(
+  text: string,
+  query: string,
+  field: SearchMatchField,
+): TextMatch | null {
   // Only inspect the prefix at each word boundary. A match near the
   // start of a long document can return before reading the rest.
   const lowerQuery = lowercase(query);
@@ -78,7 +82,12 @@ function findTextMatch(text: string, query: string): TextMatch | null {
   }
 
   // Exhaust exact/prefix candidates before considering any fuzzy match.
-  const queryTokens = tokenize(query);
+  const queryTokens = searchTokens(query);
+
+  if (field === 'title') {
+    const phrase = findTitlePhrase(text, titlePhraseTokens(query, queryTokens));
+    if (phrase) return phrase;
+  }
 
   for (const token of queryTokens) {
     if (token === lowerQuery) continue;
@@ -132,8 +141,33 @@ function prefixLength(text: string, start: number, query: string) {
   return 0;
 }
 
-function tokenize(value: string): string[] {
-  return [...value.matchAll(WORD_RE)].map(match => lowercase(match[0]));
+export function searchTokens(value: string): string[] {
+  return value.match(WORD_RE)?.map(lowercase) ?? [];
+}
+
+/** Ignore common separators, but keep meaningful symbols such as C++ or C#. */
+export function titlePhraseTokens(query: string, tokens = searchTokens(query)) {
+  return /[^\p{L}\p{N}\p{Pd}\s,.:/_]/u.test(query) ? [] : tokens;
+}
+
+/** Match consecutive whole words regardless of separators. Keep the source
+ * offsets for highlighting. Only tokenize titles this way, never long bodies. */
+export function findTitlePhrase(
+  title: string,
+  tokens: string[],
+): TextMatch | null {
+  if (tokens.length < 2) return null;
+  const words = [...title.matchAll(WORD_RE)];
+  const start = words.findIndex(
+    (_, i) =>
+      i + tokens.length <= words.length &&
+      tokens.every((token, j) => lowercase(words[i + j][0]) === token),
+  );
+  if (start < 0) return null;
+  const index = words[start].index;
+  const last = words[start + tokens.length - 1];
+
+  return { index, length: last.index + last[0].length - index };
 }
 
 function fuzzyPrefixMatches(queryChars: string[], word: string): boolean {

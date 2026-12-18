@@ -17,6 +17,7 @@ import {
 import { useNavigate } from '@tanstack/react-router';
 import { paths } from '../routes/paths';
 import { useSettings } from '../helpers/AppSettings';
+import { addRecentResource } from '../helpers/recentResources';
 import { isDrivePlaceholder } from '../components/Drives/useDrivePresentation';
 
 import { ContainerNarrow } from '../components/Containers';
@@ -112,6 +113,8 @@ import type { ResourcePageProps } from '@tomic/resource-ui/ResourceUIHost';
 
 type Props = {
   subject: string;
+  /** Only record full-page navigation after the requested drive is active. */
+  remember?: boolean;
   websiteVersion?: string;
   header?: React.ReactNode;
 };
@@ -128,7 +131,11 @@ const ResourcePage: React.FC<Props> = ({ header, ...props }) => (
   </Main>
 );
 
-function ResourceContent({ subject, websiteVersion }: Omit<Props, 'header'>) {
+function ResourceContent({
+  subject,
+  websiteVersion,
+  remember,
+}: Omit<Props, 'header'>) {
   const {
     resource,
     loading: resourceLoading,
@@ -138,7 +145,7 @@ function ResourceContent({ subject, websiteVersion }: Omit<Props, 'header'>) {
   const [isAList] = useArray(resource, core.properties.isA);
   const isA = isAList[0];
   const isPlugin = useIsPlugin(resource);
-  const { drive } = useSettings();
+  const { drive, agent } = useSettings();
   const placeholder = isDrivePlaceholder(subject, drive, isAList);
   const waiting = !error && (resourceLoading || placeholder);
   const appClass = useAppClass(drive);
@@ -197,6 +204,12 @@ function ResourceContent({ subject, websiteVersion }: Omit<Props, 'header'>) {
   }, [waiting, error, subject]);
 
   const hasLoadedThisSubject = loadedSubject === subject;
+
+  useEffect(() => {
+    if (remember && drive && hasLoadedThisSubject) {
+      addRecentResource(agent?.subject, drive, subject);
+    }
+  }, [remember, drive, hasLoadedThisSubject, agent?.subject, subject]);
 
   if (waiting && !loadingExceeded && (placeholder || !hasLoadedThisSubject)) {
     return <Spinner centered />;

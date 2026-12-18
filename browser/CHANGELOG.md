@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Both search palettes and the search page recognize consecutive words and numbers in titles across common separators. Repeated opens on this device break ties between similar titles.
+
 - Both desktop search windows now query the active node once for multiple drives and keep results visible during typing. Search reuses unchanged chat text and skips document extraction for other resource types.
 
 - Desktop startup retries the visible page after a local miss if discovery finds a host. Private time logs load from their own drive, even with a team drive selected. `RetiredReadError` distinguishes reads cancelled during a WebSocket switch from interrupted saves.

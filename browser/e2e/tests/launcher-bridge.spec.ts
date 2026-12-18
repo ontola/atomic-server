@@ -22,12 +22,15 @@ test('the floating launcher searches in the main window without loading a second
   await page.evaluate(
     async ({ isA, name }) => {
       const store = window.store;
-      const chat = await store.newResource({
-        parent: await store.privateDriveSubject(),
-        isA,
-        propVals: { [name]: 'Ask about Budget' },
-      });
-      await chat.save();
+
+      for (const title of ['Ask about Budget', 'Test 1, 2, 3...']) {
+        const chat = await store.newResource({
+          parent: await store.privateDriveSubject(),
+          isA,
+          propVals: { [name]: title },
+        });
+        await chat.save();
+      }
     },
     { isA: ai.classes.aiChat, name: core.properties.name },
   );
@@ -43,6 +46,11 @@ test('the floating launcher searches in the main window without loading a second
   await waitForSynced(page);
   const documentUrl = page.url();
   const doc = await getCurrentSubject(page);
+  await newResource('folder', page);
+  const dateTitle = 'ontola/usertest-findings · 2026-10-31';
+  await setTitle(page, dateTitle);
+  const dated = await getCurrentSubject(page);
+  await waitForSynced(page);
   await newResource('folder', page);
   await setTitle(page, 'Planning');
   const folder = await getCurrentSubject(page);
@@ -109,6 +117,7 @@ test('the floating launcher searches in the main window without loading a second
   await expect(panel.getByRole('option').first()).toContainText('Planning');
   await expect(preview).toContainText('Planning');
   await input.press('ArrowDown');
+  await input.press('ArrowDown');
   await expect(preview).toContainText(notes);
   await panel.getByRole('option').first().hover();
   await expect(preview).toContainText('Planning');
@@ -128,11 +137,14 @@ test('the floating launcher searches in the main window without loading a second
     return changes;
   });
   await page.evaluate(
-    ({ local, hosted }) => {
+    ({ local, hosted, datedSubject }) => {
       const store = window.store;
       const search = store.search.bind(store);
 
       store.search = async (q, opts) => {
+        // The index found only a date. A locally held conversation has
+        // the complete sequence in its title and must still come first.
+        if (q === '1,2,3') return [datedSubject];
         if (q !== 'a') return search(q, opts);
         await new Promise(resolve => setTimeout(resolve, 12));
         opts?.onPartial?.([local]);
@@ -141,7 +153,7 @@ test('the floating launcher searches in the main window without loading a second
         return [local, hosted];
       };
     },
-    { local: doc, hosted: folder },
+    { local: doc, hosted: folder, datedSubject: dated },
   );
   await input.fill('a');
   await expect(panel.locator('#results')).not.toHaveAttribute(
@@ -157,6 +169,12 @@ test('the floating launcher searches in the main window without loading a second
   expect(await history.jsonValue()).toEqual([
     ['Ask about Budget', 'Planning', 'Budget meeting'],
   ]);
+  await input.fill('1,2,3');
+  await expect(panel.getByRole('option')).toContainText([
+    'Test 1, 2, 3...',
+    dateTitle,
+  ]);
+  await expect(preview).toContainText('Test 1, 2, 3...');
   await input.fill('new meeting');
   await expect(
     panel.getByTestId('palette-action-app-new-meeting'),
@@ -259,6 +277,11 @@ test('the floating launcher searches in the main window without loading a second
   await expect(overlay.locator('[data-index]').first()).toContainText(
     'Planning',
   );
+  await field.fill('1,2,3');
+  await expect(overlay.locator('[data-index]')).toContainText([
+    'Test 1, 2, 3...',
+    dateTitle,
+  ]);
 
   await page.goto(FRONTEND_URL + '/app/search?query=Budget');
   const search = page.getByRole('main');

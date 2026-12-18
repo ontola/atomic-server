@@ -1,4 +1,6 @@
 import { useResources, useStore } from '@tomic/react';
+import { useMemo } from 'react';
+import { repeatedOpens } from '../../helpers/recentResources';
 import { withoutUnavailable } from '@tomic/resource-ui/helpers/unavailableResources';
 import { useStableSubjects } from '../../hooks/useStableSubjects';
 import { rankSearchHits, searchableTitle } from './rankSearchHits';
@@ -20,6 +22,9 @@ export function useSearchHits(
   },
 ) {
   const store = useStore();
+  const agent = store.getAgent()?.subject;
+  // Take one snapshot per search session, never read storage per keystroke.
+  const opens = useMemo(() => repeatedOpens(agent), [agent]);
   const chats = useChatMatches(query, includeChats);
   const chatBySubject = new Map(chats.map(chat => [chat.subject, chat]));
   const candidates = useStableSubjects([
@@ -39,6 +44,7 @@ export function useSearchHits(
       chatBySubject.get(subject)?.title ??
       searchableTitle(resources.get(subject)),
     limit,
+    opens,
   );
 
   return { listed, resources, chatBySubject, gone };

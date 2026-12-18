@@ -19,6 +19,26 @@ const candidates: ChatCandidate[] = [
 ];
 
 describe('findChatMatches', () => {
+  it('keeps meaningful punctuation in multi-word queries', () => {
+    const chats: ChatCandidate[] = [
+      { subject: 'a', kind: 'ai', names: ['C guide'] },
+      { subject: 'b', kind: 'ai', names: ['Learn C++ guide'] },
+    ];
+    expect(
+      findChatMatches('C++ guide', chats).map(chat => chat.subject),
+    ).toEqual(['b']);
+  });
+
+  it('finds a spaced title by a punctuated phrase even outside the drive index', () => {
+    const chats: ChatCandidate[] = [
+      { subject: 'chat', kind: 'ai', names: ['Test 1, 2, 3...'] },
+      { subject: 'other', kind: 'ai', names: ['Test 1, 2, 30'] },
+    ];
+    expect(findChatMatches('1,2,3', chats)).toEqual([
+      { subject: 'chat', kind: 'ai', via: 'name' },
+    ]);
+  });
+
   it('only checks title word prefixes for one or two letters', () => {
     const chats: ChatCandidate[] = [
       'Random text',

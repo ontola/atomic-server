@@ -20,7 +20,6 @@ import { isDriveSignInError } from '../helpers/isDriveSignInError';
 import { openPrivateHome } from '../helpers/openPrivateHome';
 import { privateHomeNudge } from '../helpers/privateHomeNudge';
 import { selectReadableDrive } from '../helpers/readableDrive';
-import { addRecentResource } from '../helpers/recentResources';
 
 export type ShowRouteSearch = {
   subject: string;
@@ -176,15 +175,6 @@ export const ShowComponent: React.FunctionComponent = () => {
     });
   }, [signInFirst, subject, navigate]);
 
-  // Feeds the "recent" list the document `@` menu shows before typing.
-  React.useEffect(() => {
-    if (signInFirst || !drive || !Client.isValidSubject(subject)) return;
-    // Wait until the drive switch above has landed.
-    if (requestedDrive && requestedDrive !== drive) return;
-
-    addRecentResource(agent?.subject, drive, subject);
-  }, [signInFirst, agent, drive, requestedDrive, subject]);
-
   if (signInFirst) {
     return null;
   }
@@ -198,6 +188,7 @@ export const ShowComponent: React.FunctionComponent = () => {
       <ResourcePage
         key={subject}
         subject={subject}
+        remember={!requestedDrive || requestedDrive === drive}
         header={
           task &&
           agent && (

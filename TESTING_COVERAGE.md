@@ -1,3 +1,10 @@
+Search relevance. `rankSearchHits.test.ts`, `chatMatches.test.ts` and
+`searchResultHint.test.ts` cover ordered title phrases, significant symbols
+and original highlight offsets. `recentResources.test.ts` covers per-account
+visit limits and removal. `launcher-bridge.spec.ts` checks both palettes
+with a local chat title against a date hit. `search.spec.ts` checks that
+opening a folder twice breaks a title tie across page loads.
+
 Desktop refresh. `desktopDrive.test.ts` covers a local miss followed by
 host discovery, a confirmed 404 and leaving the page or switching drives.
 `taskTimer.test.ts` checks private time log queries from a team drive.

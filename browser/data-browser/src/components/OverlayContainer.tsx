@@ -94,7 +94,7 @@ import {
   getRecentResources,
   getAllRecentResources,
   removeRecentResource,
-} from '@tomic/resource-ui/helpers/recentResources';
+} from '../helpers/recentResources';
 import { useDocumentText } from '../hooks/useDocumentText';
 import { getSearchResultHint } from '../helpers/searchResultHint';
 import {

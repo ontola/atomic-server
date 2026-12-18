@@ -1,4 +1,5 @@
 import { saveAgentToIDB } from '../agentStorage';
+import { clearResourceOpens } from '../recentResources';
 import { getManagedApiBase, hasManagedApi } from './api';
 import { clearManagedAccountBinding } from './binding';
 import { forgetCachedRecoverySecret } from './recovery';
@@ -28,7 +29,11 @@ export async function signOutEverywhere({
   agentSubject,
   forget = false,
 }: { agentSubject?: string; forget?: boolean } = {}): Promise<void> {
-  if (forget) forgetCachedRecoverySecret(agentSubject);
+  if (forget) {
+    forgetCachedRecoverySecret(agentSubject);
+    clearResourceOpens(agentSubject);
+  }
+
   await endAccountSession();
   await saveAgentToIDB(undefined);
 }
