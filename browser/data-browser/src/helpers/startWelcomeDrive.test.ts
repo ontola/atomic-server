@@ -57,5 +57,6 @@ it('makes the drive, document, table and canvas from the template as it is now',
   expect(newWelcomeDrive.get(store)).toEqual({
     drive: 'did:ad:drive',
     table: 'tasks',
+    document: 'w',
   });
 });

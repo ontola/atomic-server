@@ -27,6 +27,7 @@ function hydrateOntology(withSnapshot: boolean) {
     isOwnedSubject: () => true,
     isUnhostedSubject: () => false,
     notifyResourceUpdated: vi.fn(),
+    taskWorkMessage: (_resource: Resource, token: string) => token,
   } as unknown as Store);
   resource.applyHydratedValues([
     [core.properties.isA, [core.classes.ontology]],
