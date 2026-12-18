@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- In-app and floating search now skip an extra render per keystroke. A matching title supplies the result hint, so the list can appear without opening the whole document for an excerpt.
+
 - In full-page team chats, messages fade as they scroll past the title or composer. The first and last messages remain fully visible at either end of the conversation.
 
 - Assign and Reassign share one inline search field. Start typing right away, or choose from up to five suggestions for the item's drive with the mouse or arrow keys and Enter.

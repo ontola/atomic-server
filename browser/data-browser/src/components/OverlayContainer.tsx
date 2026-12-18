@@ -547,6 +547,7 @@ function usePaletteResults(
     : results;
   const {
     listed: ranked,
+    matchedTitles,
     resources,
     chatBySubject,
     gone,
@@ -650,6 +651,7 @@ function usePaletteResults(
     placeHits,
     commandCount,
     chatBySubject,
+    matchedTitles,
     listed,
     showRecent,
     fallbacks,
@@ -673,6 +675,7 @@ function DesktopSearch({ request }: { request: LauncherRequest }) {
     error,
     placeHits,
     chatBySubject,
+    matchedTitles,
     listed,
     showRecent,
     fallbacks,
@@ -698,16 +701,18 @@ function DesktopSearch({ request }: { request: LauncherRequest }) {
   for (const [index, subject] of listed.entries()) {
     const resource = resources.get(subject);
     const chat = chatBySubject.get(subject);
-    const title = chat?.title || resource?.title || subject;
+    const matchedTitle = matchedTitles.get(subject);
+    const title = matchedTitle || chat?.title || resource?.title || subject;
     const emoji = resource?.get(dataBrowser.properties.emoji);
     const host = driveOf.get(subject);
-    const description = resource?.get(core.properties.description);
-    const hint =
+    const description =
+      !matchedTitle &&
       searchQuery &&
-      getSearchResultHint(searchQuery, {
-        title,
-        description: typeof description === 'string' ? description : undefined,
-      });
+      resource?.get(core.properties.description);
+    const hint =
+      typeof description === 'string' &&
+      description &&
+      getSearchResultHint(searchQuery, { description });
     rows.push({
       id: subject,
       kind: 'result',
@@ -721,10 +726,7 @@ function DesktopSearch({ request }: { request: LauncherRequest }) {
               ? '✦'
               : '↗',
       heading: !showRecent && !index && rows.length ? 'Resources' : undefined,
-      detail:
-        hint && hint.field !== 'title'
-          ? hint.before + hint.match + hint.after
-          : undefined,
+      detail: hint ? hint.before + hint.match + hint.after : undefined,
       drive: host ? driveDisplayName(drives.get(host)?.title, host) : undefined,
     });
   }
@@ -834,6 +836,7 @@ function SearchOverlay({
     placeHits,
     commandCount,
     chatBySubject,
+    matchedTitles,
     listed,
     showRecent,
     fallbacks,
@@ -1096,6 +1099,7 @@ function SearchOverlay({
                             key={subject}
                             query={searchQuery}
                             subject={subject}
+                            matchedTitle={matchedTitles.get(subject)}
                             conversationTitle={
                               chatBySubject.get(subject)?.title
                             }
@@ -1211,6 +1215,7 @@ function SearchScope({ subject }: { subject: string }) {
 
 interface ResultCardProps {
   subject: string;
+  matchedTitle?: string;
   conversationTitle?: string;
   /** Set when the result lives in another drive than the current one. */
   otherDrive?: string;
@@ -1272,8 +1277,13 @@ const ResultHintLine = styled.div`
 
 type HintProps = { subject: string; query: string };
 
-function SearchResultHint(props: HintProps) {
+function SearchResultHint({
+  matchedTitle,
+  ...props
+}: HintProps & { matchedTitle?: string }) {
   if (!props.query.trim() || queryUrl(props.subject)) return null;
+  if (matchedTitle)
+    return <HintLine query={props.query} title={matchedTitle} />;
 
   return <MatchHint {...props} />;
 }
@@ -1345,6 +1355,7 @@ function DriveName({ drive }: { drive: string }): JSX.Element {
 
 const ResultCard: React.FC<ResultCardProps> = ({
   subject,
+  matchedTitle,
   conversationTitle,
   otherDrive,
   query,
@@ -1359,7 +1370,13 @@ const ResultCard: React.FC<ResultCardProps> = ({
       label={conversationTitle}
       glyph={conversationTitle && <MemberIcon subject={subject} />}
     />
-    {!conversationTitle && <SearchResultHint subject={subject} query={query} />}
+    {!conversationTitle && (
+      <SearchResultHint
+        subject={subject}
+        query={query}
+        matchedTitle={matchedTitle}
+      />
+    )}
     {otherDrive && <DriveName drive={otherDrive} />}
   </ResultRowWrapper>
 );

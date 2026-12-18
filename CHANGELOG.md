@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Search returns results faster while you type. The server skips empty index ranges, reuses drive checks and reads matching items without replaying their edit history.
+
 - Full-page team chats now fade scrolling messages at the title and input field.
 
 - Assign and Reassign now focus the people search as soon as the dialog opens. Assign lists recent assignees from the same drive first.

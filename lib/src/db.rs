@@ -3289,6 +3289,83 @@ impl Db {
         crate::search::query(self, query, opts)
     }
 
+    /// Resolve ranked hits like collection members. Check each row's own
+    /// rights, sharing ancestor decisions only within this one request.
+    pub async fn resolve_search_hits(
+        &self,
+        subjects: Vec<String>,
+        for_agent: ForAgent,
+        limit: usize,
+    ) -> Vec<Resource> {
+        let rights = std::sync::Mutex::new(RightsCache::default());
+        let mut resources = Vec::new();
+        for id in subjects {
+            if resources.len() == limit {
+                break;
+            }
+            let subject = Subject::from(id.as_str());
+            // Endpoints and parameterized URLs have their own resolution rules.
+            let url = match &subject {
+                Subject::Internal { url, .. }
+                | Subject::Did { url, .. }
+                | Subject::External(url) => url,
+            };
+            let row = if !self.is_endpoint(url) && url.query().is_none() && url.fragment().is_none()
+            {
+                self.search_row(&subject).await
+            } else {
+                None
+            };
+            if let Some(mut row) = row {
+                if crate::hierarchy::check_rights_cached(
+                    self,
+                    &row,
+                    &for_agent,
+                    crate::hierarchy::Right::Read,
+                    Some(&rights),
+                )
+                .await
+                .is_err()
+                {
+                    continue;
+                }
+                // Like a direct skip_dynamic read, preserve the stored drive
+                // hint on an extended resource and the requested id otherwise.
+                match self.mark_member_incomplete(&mut row).await {
+                    Some(true) => {}
+                    Some(false) => {
+                        row.set_subject(id);
+                    }
+                    None => continue,
+                }
+                resources.push(row);
+                continue;
+            }
+            // Older rows without a persisted snapshot need the deterministic
+            // seed served by a direct read before a client can edit them.
+            if let Ok(response) = self.get_resource_extended(&subject, true, &for_agent).await {
+                resources.push(response.to_single());
+            }
+        }
+        resources
+    }
+
+    /// Read the materialized values and their full snapshot together. A
+    /// concurrent edit must not change the body after the rights check.
+    /// Release the writer lock before checking ancestors or running extenders.
+    async fn search_row(&self, subject: &Subject) -> Option<Resource> {
+        let key = self.normalize_subject(subject).pure_id();
+        let _guard = self.subject_locks.lock(&key).await;
+        let mut row = self.get_resource_shallow(subject).ok()?;
+        if !row.is_native() {
+            // A loroUpdate in the row itself can be just an incremental edit.
+            let snapshot = self.get_loro_snapshot_bytes(&key)?;
+            row.insert_propval_raw(urls::LORO_UPDATE.into(), Value::LoroDoc(snapshot));
+            self.serve_derived_last_commit(&mut row, &key, None);
+        }
+        Some(row)
+    }
+
     /// Sets a function that is called whenever a [Commit::apply] is called.
     /// This can be used to listen to events.
     pub fn set_handle_commit(&mut self, on_commit: HandleCommit) {
@@ -4455,9 +4532,12 @@ impl Db {
             }
         }
 
-        // Same `incomplete` marking as `get_resource_extended(skip_dynamic)`:
-        // tells clients the member may have dynamic properties that a direct
-        // GET would compute.
+        self.mark_member_incomplete(&mut resource).await?;
+        Some(Some(resource))
+    }
+
+    /// Mark a listed resource when a direct GET would add dynamic properties.
+    async fn mark_member_incomplete(&self, resource: &mut Resource) -> Option<bool> {
         let extenders = match self.class_extenders.read() {
             Ok(guard) => guard.clone(),
             Err(_) => return None,
@@ -4470,10 +4550,10 @@ impl Db {
         // from every collection listing and count (planning/silent-failures.md,
         // "A query index silently disagreed with the data it indexes").
         for extender in extenders.iter() {
-            if !extender.can_extend(&resource) {
+            if !extender.can_extend(resource) {
                 continue;
             }
-            match extender.resource_has_extender(&resource) {
+            match extender.resource_has_extender(resource) {
                 Ok(true) => {}
                 Ok(false) => continue,
                 Err(e) => {
@@ -4485,11 +4565,11 @@ impl Db {
                     continue;
                 }
             }
-            match extender.check_scope(&resource, self, None).await {
+            match extender.check_scope(resource, self, None).await {
                 Ok((true, _)) => {
                     resource
                         .insert_propval_raw(crate::urls::INCOMPLETE.into(), Value::Boolean(true));
-                    break;
+                    return Some(true);
                 }
                 Ok((false, _)) => continue,
                 Err(e) => {
@@ -4503,7 +4583,7 @@ impl Db {
             }
         }
 
-        Some(Some(resource))
+        Some(false)
     }
 
     /// Whether a query hit outside the returned page counts towards the

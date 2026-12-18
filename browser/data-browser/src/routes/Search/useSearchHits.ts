@@ -37,7 +37,7 @@ export function useSearchHits(
     candidates,
     resources,
   );
-  const listed = rankSearchHits(
+  const { listed, matchedTitles } = rankSearchHits(
     query,
     available,
     subject =>
@@ -47,5 +47,5 @@ export function useSearchHits(
     opens,
   );
 
-  return { listed, resources, chatBySubject, gone };
+  return { listed, matchedTitles, resources, chatBySubject, gone };
 }
