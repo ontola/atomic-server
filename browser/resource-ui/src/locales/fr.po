@@ -12198,6 +12198,7 @@ msgstr "Rechercher des messages"
 msgid "Search by name"
 msgstr "Rechercher par nom"
 
+#: ../data-browser/src/components/Assign/AssigneePicker.tsx
 #: ../data-browser/src/components/PanelPage/PanelPage.tsx
 msgid "No matches"
 msgstr "Aucun résultat"
@@ -14397,7 +14398,8 @@ msgstr "Correspondance"
 msgid "Assigned"
 msgstr "Assigné"
 
-#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
+#: ../data-browser/src/components/Assign/AssigneePicker.tsx
+#: ../data-browser/src/components/Assign/AssigneePicker.tsx
 msgid "Search people"
 msgstr "Rechercher des personnes"
 
@@ -15000,11 +15002,11 @@ msgstr "Réattribuer"
 msgid "Choose someone to replace you. Other assignees stay assigned."
 msgstr "Choisissez qui prendra votre place. Les autres personnes restent affectées à la tâche."
 
-#: ../data-browser/src/components/Assign/ReassignPeople.tsx
+#: ../data-browser/src/components/Assign/AssigneePicker.tsx
 msgid "Recent people"
 msgstr "Contacts récents"
 
-#: ../data-browser/src/components/Assign/ReassignPeople.tsx
+#: ../data-browser/src/components/Assign/AssigneePicker.tsx
 msgid "In this drive"
 msgstr "Dans ce disque"
 
@@ -15540,3 +15542,11 @@ msgstr "Les données ne sont pas disponibles sur cet appareil. Vérifiez les par
 #: ../data-browser/src/components/OverlayContainer.tsx
 msgid "New task \"{0}\""
 msgstr "Nouvelle tâche \"{0}\""
+
+#: ../data-browser/src/components/Assign/AssigneePicker.tsx
+msgid "Recent assignees"
+msgstr "Dernières personnes assignées"
+
+#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
+msgid "Could not load people for this drive."
+msgstr "Impossible de charger les membres de ce disque."

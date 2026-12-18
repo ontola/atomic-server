@@ -66,7 +66,7 @@ test.describe('table row comments', () => {
     await row.locator('[aria-colindex="2"]').click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Assign…' }).click();
     const dialog = page.getByRole('dialog');
-    await dialog.getByRole('button', { name: 'Search people' }).click();
+    await expect(dialog.getByPlaceholder('Search people')).toBeFocused();
     await page
       .getByTestId('searchbox-results')
       .getByText(/Dev User/)

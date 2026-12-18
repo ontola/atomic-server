@@ -90,7 +90,7 @@ test.describe('assign a line of a document', () => {
     await expect(item).toBeVisible();
     const dialog = page.getByRole('dialog');
     await expect(dialog.getByRole('heading', { name: 'Assign' })).toBeVisible();
-    await dialog.getByRole('button', { name: 'Search people' }).click();
+    await expect(dialog.getByPlaceholder('Search people')).toBeFocused();
     await page.keyboard.type('Mira');
     await page
       .getByTestId('searchbox-results')

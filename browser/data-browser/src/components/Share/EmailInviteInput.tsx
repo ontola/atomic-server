@@ -1,5 +1,6 @@
 import { useRef, type JSX } from 'react';
-import { agentPublicKey, isAgentSubject, sameAgent } from '@tomic/react';
+import { isAgentSubject, sameAgent } from '@tomic/react';
+import { isAgentId } from '../../helpers/agentId';
 import { styled } from 'styled-components';
 import { FaXmark } from 'react-icons/fa6';
 import { AgentAvatar } from '../Presence/AgentAvatar';
@@ -20,16 +21,6 @@ function AgentRecipient({ subject }: { subject: string }) {
       <AgentAvatar agentSubject={subject} size='1.5rem' />
       <ChipLabel>{label}</ChipLabel>
     </>
-  );
-}
-
-/** The agent picker accepts both schemes. For a grant, also require a
- * complete 32-byte public key, not a prefix or a link into a profile. */
-function isAgentId(value: string) {
-  return (
-    isAgentSubject(value) &&
-    !/[?#]/.test(value) &&
-    /^[A-Za-z0-9_+/-]{43}=?$/.test(agentPublicKey(value) ?? '')
   );
 }
 

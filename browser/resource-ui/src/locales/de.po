@@ -12201,6 +12201,7 @@ msgstr "Nachrichten suchen"
 msgid "Search by name"
 msgstr "Nach Namen suchen"
 
+#: ../data-browser/src/components/Assign/AssigneePicker.tsx
 #: ../data-browser/src/components/PanelPage/PanelPage.tsx
 msgid "No matches"
 msgstr "Keine Treffer"
@@ -14400,7 +14401,8 @@ msgstr "Treffer"
 msgid "Assigned"
 msgstr "Zugewiesen"
 
-#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
+#: ../data-browser/src/components/Assign/AssigneePicker.tsx
+#: ../data-browser/src/components/Assign/AssigneePicker.tsx
 msgid "Search people"
 msgstr "Personen suchen"
 
@@ -15003,11 +15005,11 @@ msgstr "Neu zuweisen"
 msgid "Choose someone to replace you. Other assignees stay assigned."
 msgstr "Wähle, wer die Aufgabe von dir übernimmt. Die anderen Zuweisungen bleiben bestehen."
 
-#: ../data-browser/src/components/Assign/ReassignPeople.tsx
+#: ../data-browser/src/components/Assign/AssigneePicker.tsx
 msgid "Recent people"
 msgstr "Letzte Kontakte"
 
-#: ../data-browser/src/components/Assign/ReassignPeople.tsx
+#: ../data-browser/src/components/Assign/AssigneePicker.tsx
 msgid "In this drive"
 msgstr "In diesem Laufwerk"
 
@@ -15543,3 +15545,11 @@ msgstr "Die Daten sind auf diesem Gerät nicht verfügbar. Prüfe deine Synchron
 #: ../data-browser/src/components/OverlayContainer.tsx
 msgid "New task \"{0}\""
 msgstr "Neue Aufgabe \"{0}\""
+
+#: ../data-browser/src/components/Assign/AssigneePicker.tsx
+msgid "Recent assignees"
+msgstr "Zuletzt zugewiesen an"
+
+#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
+msgid "Could not load people for this drive."
+msgstr "Die Personen auf diesem Laufwerk konnten nicht geladen werden."
