@@ -1,3 +1,9 @@
+Assigning people. `recentPeople.test.ts` covers membership, account and
+drive boundaries. `comment-assign.spec.ts` checks that the next assignment
+offers the last successful pick once. `doc-assign.spec.ts` and
+`table-row-comments.spec.ts` check initial focus. `my-tasks.spec.ts`
+checks keyboard selection in the task's drive and notification delivery.
+
 Search relevance. `rankSearchHits.test.ts`, `chatMatches.test.ts` and
 `searchResultHint.test.ts` cover ordered title phrases, significant symbols
 and original highlight offsets. `recentResources.test.ts` covers per-account

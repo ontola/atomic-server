@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Assign and Reassign now focus the people search as soon as the dialog opens. Assign lists recent assignees from the same drive first.
+
 - Search recognizes title phrases across punctuation and spacing. Frequently opened items move up among equally strong title matches on this device.
 
 - Search keeps the list and preview visible as you type. Desktop search checks drives on the same server in one request.

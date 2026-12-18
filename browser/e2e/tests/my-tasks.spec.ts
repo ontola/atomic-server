@@ -616,6 +616,7 @@ test.describe('My tasks', () => {
       await expect(
         dialog.getByRole('heading', { name: 'Reassign' }),
       ).toBeVisible();
+      await expect(dialog.getByPlaceholder('Search people')).toBeFocused();
       await expect(
         dialog.getByText('In this drive', { exact: true }),
       ).toBeVisible();
@@ -671,9 +672,7 @@ test.describe('My tasks', () => {
       const local = 'Book the meeting room';
       await addTask(page, local);
       await page.getByRole('button', { name: `Reassign ${local}` }).click();
-      await expect(
-        dialog.getByRole('button', { name: 'Search people' }),
-      ).toBeVisible();
+      await expect(dialog.getByPlaceholder('Search people')).toBeFocused();
       await expect(writer).toHaveCount(0);
       await expect(recent).toHaveCount(0);
       await dialog.getByRole('button', { name: 'Cancel' }).click();
@@ -690,13 +689,12 @@ test.describe('My tasks', () => {
       ).toHaveAccessibleName(name);
       await expect(writer).toHaveCount(1);
       await expect(writer.locator('[data-agent-avatar]')).toBeVisible();
-      await dialog.getByRole('button', { name: 'Search people' }).click();
+      await expect(dialog.getByPlaceholder('Search people')).toBeFocused();
       await page.keyboard.type('Mira');
-      await page
-        .getByTestId('searchbox-results')
-        .getByText(name)
-        .first()
-        .click({ timeout: 20_000 });
+      await expect(writer).toBeVisible();
+      await page.keyboard.press('ArrowDown');
+      await expect(writer).toBeFocused();
+      await page.keyboard.press('Enter');
       await expect(dialog).toBeHidden();
       await expect(transfer).toHaveCount(0);
       await waitForSynced(page);

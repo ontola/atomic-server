@@ -12209,6 +12209,7 @@ msgstr "Cari pesan"
 msgid "Search by name"
 msgstr "Cari berdasarkan nama"
 
+#: ../data-browser/src/components/Assign/AssigneePicker.tsx
 #: ../data-browser/src/components/PanelPage/PanelPage.tsx
 msgid "No matches"
 msgstr "Tidak ada yang cocok"
@@ -14404,7 +14405,8 @@ msgstr "Kecocokan"
 msgid "Assigned"
 msgstr "Ditugaskan"
 
-#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
+#: ../data-browser/src/components/Assign/AssigneePicker.tsx
+#: ../data-browser/src/components/Assign/AssigneePicker.tsx
 msgid "Search people"
 msgstr "Cari orang"
 
@@ -14957,11 +14959,11 @@ msgstr "Alihkan"
 msgid "Choose someone to replace you. Other assignees stay assigned."
 msgstr "Pilih orang yang akan menggantikan Anda. Penerima tugas lainnya tidak berubah."
 
-#: ../data-browser/src/components/Assign/ReassignPeople.tsx
+#: ../data-browser/src/components/Assign/AssigneePicker.tsx
 msgid "Recent people"
 msgstr "Kontak terbaru"
 
-#: ../data-browser/src/components/Assign/ReassignPeople.tsx
+#: ../data-browser/src/components/Assign/AssigneePicker.tsx
 msgid "In this drive"
 msgstr "Di drive ini"
 
@@ -15497,3 +15499,11 @@ msgstr "Data tidak tersedia di perangkat ini. Periksa pengaturan sinkronisasi An
 #: ../data-browser/src/components/OverlayContainer.tsx
 msgid "New task \"{0}\""
 msgstr "Tugas baru \"{0}\""
+
+#: ../data-browser/src/components/Assign/AssigneePicker.tsx
+msgid "Recent assignees"
+msgstr "Penerima tugas terbaru"
+
+#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
+msgid "Could not load people for this drive."
+msgstr "Tidak dapat memuat anggota drive ini."

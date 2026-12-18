@@ -1,23 +1,20 @@
 import { useCallback, useEffect, useRef, useState, type JSX } from 'react';
 import toast from 'react-hot-toast';
 import { styled } from 'styled-components';
-import { core, sameAgent, taskSchema, useStore } from '@tomic/react';
+import { sameAgent, taskSchema, useStore } from '@tomic/react';
 import { Button } from '@tomic/ui/components/Button';
 import { Dialog, useDialog } from '@tomic/resource-ui/components/Dialog/index';
-import { SearchBox } from '@tomic/resource-ui/components/forms/SearchBox/index';
 import { assignAgent } from '@tomic/resource-ui/components/forms/ValueForm/AssignMeButton';
 import { parseEntryId } from '@tomic/resource-ui/helpers/chatLog';
 import { assignEntry } from '../../helpers/tasks/commentTask';
 import { reassignTask } from '../../helpers/tasks/reassignTask';
 import { rememberAssignee } from '../../helpers/tasks/recentPeople';
-import { ReassignPeople } from './ReassignPeople';
+import { AssigneePicker } from './AssigneePicker';
 import { subscribeAssignDialog, type AssignRequest } from './assignDialogState';
 
 /**
  * Shared picker for adding someone and for transferring your own assignment.
- * The picker is the Assignees field's own (you, then the people of the
- * resource's drive, which need not be the open one);
- * picking someone adds them to `task/v1/assignees` on that resource, whatever
+ * Picking someone adds them to `task/v1/assignees` on that resource, whatever
  * its class. A comment's entry id gets its task resource (`assignEntry`), a
  * document's checklist item its own (`assignDocItem`, as `assign`).
  */
@@ -111,20 +108,15 @@ function AssignDialog({
           {replace && (
             <p>Choose someone to replace you. Other assignees stay assigned.</p>
           )}
-          <SearchBox
-            autoFocus={!replace}
-            value={undefined}
-            isA={core.classes.agent}
-            drive={drive}
-            excludeAgent={replace}
-            placeholder='Search people'
-            onChange={assign}
-          />
-          {replace && drive && (
-            <ReassignPeople
-              subject={subject}
+          {drive === null ? (
+            <p role='alert'>Could not load people for this drive.</p>
+          ) : (
+            <AssigneePicker
+              subject={
+                assignWith || parseEntryId(subject) ? undefined : subject
+              }
               drive={drive}
-              me={replace}
+              replace={replace}
               onPick={assign}
             />
           )}
@@ -140,12 +132,12 @@ function AssignDialog({
 }
 
 /**
- * The drive `subject` lives in: the root of its parent chain. Undefined until
- * known (the picker then searches the open drive).
+ * The drive `subject` lives in. Wait for its root before offering people
+ * because a task may belong to a different drive than the open one.
  */
-function useDriveOf(subject: string, knownDrive?: string): string | undefined {
+function useDriveOf(subject: string, knownDrive?: string) {
   const store = useStore();
-  const [drive, setDrive] = useState<string>();
+  const [drive, setDrive] = useState<string | null>();
 
   useEffect(() => {
     if (knownDrive) return;
@@ -156,9 +148,11 @@ function useDriveOf(subject: string, knownDrive?: string): string | undefined {
       .getResource(parseEntryId(subject)?.page ?? subject)
       .then(resource => store.getResourceAncestry(resource))
       .then(ancestry => {
-        if (live) setDrive(ancestry.at(-1));
+        if (live) setDrive(ancestry.at(-1) ?? null);
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (live) setDrive(null);
+      });
 
     return () => {
       live = false;

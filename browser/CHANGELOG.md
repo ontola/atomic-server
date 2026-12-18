@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Assign and Reassign share one inline search field. Start typing right away, or choose from up to five suggestions for the item's drive with the mouse or arrow keys and Enter.
+
 - Both search palettes and the search page recognize consecutive words and numbers in titles across common separators. Repeated opens on this device break ties between similar titles.
 
 - Both desktop search windows now query the active node once for multiple drives and keep results visible during typing. Search reuses unchanged chat text and skips document extraction for other resource types.

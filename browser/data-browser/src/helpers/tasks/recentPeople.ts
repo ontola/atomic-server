@@ -7,7 +7,7 @@ import { getHiddenConversations } from '../conversations/hiddenConversations';
 const key = (me: string, drive: string) =>
   'atomic.recent-assignees:' + JSON.stringify([me, drive]);
 
-function recentAssignees(me: string, drive: string): string[] {
+export function recentAssignees(me: string, drive: string): string[] {
   try {
     const saved: unknown = JSON.parse(
       localStorage.getItem(key(me, drive)) ?? '[]',
