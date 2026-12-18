@@ -1167,9 +1167,7 @@ msgstr "Buscar recursos..."
 msgid "esc"
 msgstr "esc"
 
-#. 0: query
-#. 0: query
-#: ../data-browser/src/components/OverlayContainer.tsx
+#. 0: title
 #: ../data-browser/src/components/OverlayContainer.tsx
 msgid "Start AI Chat with \"{0}\""
 msgstr "Iniciar chat de IA con \"{0}\""
@@ -15499,3 +15497,8 @@ msgstr "<0/> Reintentar"
 #: ../data-browser/src/helpers/driveLoadReason.ts
 msgid "The data isn’t available on this device. Check your sync settings."
 msgstr "Los datos no están disponibles en este dispositivo. Revisa los ajustes de sincronización."
+
+#. 0: title
+#: ../data-browser/src/components/OverlayContainer.tsx
+msgid "New task \"{0}\""
+msgstr "Nueva tarea \"{0}\""

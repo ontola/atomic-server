@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- The in-app and floating search windows now group quick replies into one list, keep keyboard selection on the same item and offer to create an assigned task from an unmatched query. `useServerSearch` accepts `resetOnChange` to clear stale results when a search changes.
+
 - My tasks and its sidebar panel now show which drives or individual tasks couldn’t load. Retry checks only the failed reads. CollectionBuilder callers can opt into server errors with `build({ throwOnError: true })`.
 
 - Search shows chats, tasks and documents in one ranked list. Short searches check title word prefixes. Longer searches also find text in locally loaded AI messages.

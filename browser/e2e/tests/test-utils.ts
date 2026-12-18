@@ -349,7 +349,7 @@ export async function searchAndOpen(
 ) {
   await typeInSearch(page, query);
   const result = page
-    .locator('[data-index]')
+    .locator('[data-index]:not([data-search-fallback])')
     .filter({ hasText: resultText })
     .first();
   await expect(result).toBeVisible({ timeout: 15000 });

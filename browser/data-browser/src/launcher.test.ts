@@ -19,13 +19,16 @@ it('only opens a selection from the current launcher query and session', async (
   const input = document.querySelector('input')!;
   const press = (key: string) => fireEvent.keyDown(input, { key });
   const request = (): LauncherRequest => invoke.mock.lastCall![1].request;
-  const reply = (lookup: LauncherRequest) =>
+  const reply = (lookup: LauncherRequest, reorder = false) =>
     listen.mock.calls[0][1]({
       payload: {
         ...lookup,
         theme: {},
         placeholder: 'Search',
         rows: [
+          ...(reorder
+            ? [{ kind: 'result', id: 'zero', title: 'Late hit' }]
+            : []),
           { kind: 'result', id: 'one', title: 'First' },
           { kind: 'result', id: 'two', title: 'Second' },
         ],
@@ -68,6 +71,12 @@ it('only opens a selection from the current launcher query and session', async (
   sendPreview(request(), 'A <b>draft</b>');
   expect(preview.querySelector('mark')?.textContent).toBe('draft');
   expect(preview.querySelector('b')).toBeNull();
+  // A better title match arrives after the user chose the second hit.
+  reply(query, true);
+  expect(document.querySelector('[aria-selected=true]')?.textContent).toContain(
+    'Second',
+  );
+  expect(preview.querySelector('mark')?.textContent).toBe('draft');
   press('Enter');
   await Promise.resolve();
   expect(invoke).toHaveBeenLastCalledWith('launcher_request', {

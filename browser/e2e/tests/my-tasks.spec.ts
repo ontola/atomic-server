@@ -15,6 +15,7 @@ import {
   smoke,
   spaUrl,
   topBarShareButton,
+  typeInSearch,
   waitForSynced,
 } from './test-utils';
 
@@ -706,6 +707,26 @@ test.describe('My tasks', () => {
       await memberContext.close();
     },
   );
+
+  test('an unmatched search creates a named task assigned to me', async ({
+    page,
+  }) => {
+    const title = 'Outline the spring launch';
+    await typeInSearch(page, `  ${title}  `);
+    const overlay = page.getByTestId('overlay-panel');
+    const task = overlay.getByRole('button', { name: `New task "${title}"` });
+    await expect(task).toBeVisible();
+    await task.click();
+    await expect(overlay).toBeHidden();
+    await expect(editableTitle(page)).toHaveText(title);
+    await waitForSynced(page);
+    await openMyTasks(page);
+    await expect(
+      page
+        .getByRole('main')
+        .getByRole('checkbox', { name: `Done ${title}`, exact: true }),
+    ).toHaveCount(1);
+  });
 
   test('shows failed task reads in the compact panel', async ({ page }) => {
     const drive = await getCurrentSubject(page);

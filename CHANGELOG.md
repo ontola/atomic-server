@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Search now shows fast results together and keeps your selection when slower drives respond. If there are no matches, you can create a task from your search in the current writable drive.
+
 - My tasks now tells you which drive couldn’t load, what went wrong and how to retry while keeping other tasks visible.
 
 - Search now ranks chats alongside other resources. A title match comes before a match inside a message.
