@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- In full-page team chats, messages fade as they scroll past the title or composer. The first and last messages remain fully visible at either end of the conversation.
+
 - Assign and Reassign share one inline search field. Start typing right away, or choose from up to five suggestions for the item's drive with the mouse or arrow keys and Enter.
 
 - Both search palettes and the search page recognize consecutive words and numbers in titles across common separators. Repeated opens on this device break ties between similar titles.

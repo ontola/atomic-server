@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Full-page team chats now fade scrolling messages at the title and input field.
+
 - Assign and Reassign now focus the people search as soon as the dialog opens. Assign lists recent assignees from the same drive first.
 
 - Search recognizes title phrases across punctuation and spacing. Frequently opened items move up among equally strong title matches on this device.

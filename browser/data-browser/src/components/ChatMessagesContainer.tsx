@@ -1,4 +1,4 @@
-import { styled } from 'styled-components';
+import { css, styled } from 'styled-components';
 import { useEffect, useEffectEvent, useRef } from 'react';
 import { ScrollArea, ScrollViewPort } from '@tomic/ui/components/ScrollArea';
 import { Column } from '@tomic/ui/components/Row';
@@ -26,6 +26,8 @@ interface ChatMessagesContainerProps {
   /** When this value changes, force-scroll to the bottom and re-attach, e.g. after the user sends a message. */
   scrollToBottomTrigger?: number;
   fullView?: boolean;
+  /** Let messages fade under the fixed header and composer in a full-page room. */
+  fadeEdges?: boolean;
   /** Fit short discussions to their content and scroll longer ones. */
   compact?: boolean;
 }
@@ -38,6 +40,7 @@ export const ChatMessagesContainer: React.FC<
   scrollToCompactTrigger,
   scrollToBottomTrigger,
   fullView,
+  fadeEdges,
   compact,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -47,9 +50,10 @@ export const ChatMessagesContainer: React.FC<
   // Whether the view is "stuck" to the bottom. The user detaches by scrolling
   // up while a message streams in, and re-attaches by scrolling back down.
   const stuckToBottomRef = useRef(true);
-  // Read inside the (mount-only) observer without re-subscribing each render.
-  const enableAutoScrollRef = useRef(enableAutoScroll);
-  enableAutoScrollRef.current = enableAutoScroll;
+  // Read the latest setting and reader position without replacing the observer.
+  const shouldFollowNewMessages = useEffectEvent(
+    () => enableAutoScroll && stuckToBottomRef.current,
+  );
   // Last observed scrollHeight: an upward move while the content shrank is
   // the browser clamping, not the reader.
   const lastScrollHeightRef = useRef(0);
@@ -220,9 +224,7 @@ export const ChatMessagesContainer: React.FC<
     if (containerRef.current) {
       // Detect when new messages (or streamed tokens) are added.
       observer = new MutationObserver(mutations => {
-        if (!enableAutoScrollRef.current) return;
-        // Don't yank the user back down if they scrolled up to read.
-        if (!stuckToBottomRef.current) return;
+        if (!shouldFollowNewMessages()) return;
 
         const hasContentChanges = mutations.some(
           mutation =>
@@ -256,7 +258,12 @@ export const ChatMessagesContainer: React.FC<
   }, []);
 
   return (
-    <MessagesContainer ref={scrollRef} $fullView={fullView} $compact={compact}>
+    <MessagesContainer
+      ref={scrollRef}
+      $fullView={fullView}
+      $compact={compact}
+      $fadeEdges={fadeEdges}
+    >
       <Column ref={containerRef}>{children}</Column>
     </MessagesContainer>
   );
@@ -270,16 +277,12 @@ export const ChatMessagesContainer: React.FC<
 const MessagesContainer = styled(ScrollArea)<{
   $fullView?: boolean;
   $compact?: boolean;
+  $fadeEdges?: boolean;
 }>`
   overflow: auto;
   min-height: 0;
   height: ${p => (p.$compact ? 'auto' : '100%')};
   max-height: ${p => (p.$compact ? 'min(18rem, 36dvh)' : 'none')};
-  padding: ${p => (p.$fullView ? '0.25rem 0' : p.theme.size())};
-
-  @media (max-width: 600px) {
-    padding: 0.25rem 0;
-  }
 
   /* The viewport is what scrolls and therefore what clips, so the room for an
    * avatar's keyboard focus ring (2px + 2px offset) has to live here —
@@ -288,5 +291,36 @@ const MessagesContainer = styled(ScrollArea)<{
   ${ScrollViewPort} {
     padding-inline-start: 4px;
     max-height: inherit;
+  }
+
+  ${p =>
+    p.$fadeEdges
+      ? pageMessageEdges
+      : css`
+          padding: ${p.$fullView ? '0.25rem 0' : p.theme.size()};
+
+          @media (max-width: 600px) {
+            padding: 0.25rem 0;
+          }
+        `}
+`;
+
+const pageMessageEdges = css`
+  /* The padding scrolls away with the messages. At either end the first
+   * and last rows sit fully inside the opaque part of the viewport. */
+  ${ScrollViewPort} {
+    --chat-edge: min(1.75rem, 5dvh);
+    padding-block: var(--chat-edge);
+    scroll-padding-block: var(--chat-edge);
+
+    @media (forced-colors: none) and (prefers-contrast: no-preference) {
+      mask-image: linear-gradient(
+        to bottom,
+        transparent 0.25rem,
+        black var(--chat-edge),
+        black calc(100% - var(--chat-edge)),
+        transparent calc(100% - 0.25rem)
+      );
+    }
   }
 `;
