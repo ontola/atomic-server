@@ -3,13 +3,19 @@ import { searchTerms } from './rankSearchHits';
 
 export type ChatMatchKind = 'dm' | 'ai';
 
+/** One readable message of an AI chat, addressed by its log entry id. */
+export interface ChatLine {
+  id: string;
+  text: string;
+}
+
 export interface ChatCandidate {
   subject: string;
   kind: ChatMatchKind;
   /** Member names (DM) or the chat title (AI chat). */
   names: string[];
-  /** Message text that is already loaded locally. Never fetched for search. */
-  texts?: () => string[];
+  /** Messages already in this session's store. Never fetched per query. */
+  messages?: () => ChatLine[];
 }
 
 export interface ChatMatch {
@@ -19,6 +25,8 @@ export interface ChatMatch {
   title?: string;
   /** What matched: a name or title, or the text of a message. */
   via: 'name' | 'message';
+  /** The message that matched, so a result can open the chat there. */
+  hit?: ChatLine;
 }
 
 /** The readable text of an AI chat log entry: `t`, or the text parts of
@@ -58,7 +66,7 @@ export function findChatMatches(
   const byName: ChatMatch[] = [];
   const byMessage: ChatMatch[] = [];
 
-  for (const { subject, kind, names, texts } of candidates) {
+  for (const { subject, kind, names, messages } of candidates) {
     if (names.some(search.matchesTitle)) {
       byName.push({
         subject,
@@ -66,8 +74,9 @@ export function findChatMatches(
         via: 'name',
         title: kind === 'dm' ? names.join(', ') : undefined,
       });
-    } else if (!search.titleOnly && texts?.().some(search.matchesText)) {
-      byMessage.push({ subject, kind, via: 'message' });
+    } else if (!search.titleOnly && messages) {
+      const hit = messages().find(line => search.matchesText(line.text));
+      if (hit) byMessage.push({ subject, kind, via: 'message', hit });
     }
   }
 

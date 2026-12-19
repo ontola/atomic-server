@@ -12128,6 +12128,7 @@ msgid "Search by name"
 msgstr "Cari berdasarkan nama"
 
 #: ../data-browser/src/components/Assign/AssigneePicker.tsx
+#: ../data-browser/src/components/ChatFind.tsx
 #: ../data-browser/src/components/PanelPage/PanelPage.tsx
 msgid "No matches"
 msgstr "Tidak ada yang cocok"
@@ -15579,3 +15580,29 @@ msgstr "Periksa server"
 #: ../data-browser/src/components/LauncherBridge.tsx
 msgid "This action is not available on the current page."
 msgstr "Tindakan ini tidak tersedia di halaman saat ini."
+
+#: ../data-browser/src/components/ChatFind.tsx
+#: ../data-browser/src/components/ChatFind.tsx
+#: ../data-browser/src/components/ChatFind.tsx
+msgid "Find in conversation"
+msgstr "Cari dalam percakapan"
+
+#: ../data-browser/src/components/ChatFind.tsx
+msgid "Previous match"
+msgstr "Kecocokan sebelumnya"
+
+#: ../data-browser/src/components/ChatFind.tsx
+msgid "Next match"
+msgstr "Kecocokan berikutnya"
+
+#: ../data-browser/src/components/ChatFind.tsx
+msgid "Close search"
+msgstr "Tutup pencarian"
+
+#: ../data-browser/src/components/OverlayContainer.tsx
+msgid "Search older AI chats"
+msgstr "Cari obrolan AI yang lebih lama"
+
+#: ../data-browser/src/helpers/searchResultHint.ts
+msgid "In chat"
+msgstr "Dalam obrolan"
