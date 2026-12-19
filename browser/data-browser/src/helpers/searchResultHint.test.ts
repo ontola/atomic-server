@@ -2,6 +2,19 @@ import { describe, expect, it } from 'vitest';
 import { getSearchResultHint } from './searchResultHint';
 
 describe('getSearchResultHint', () => {
+  it('labels the matching AI chat message ahead of other fields', () => {
+    expect(
+      getSearchResultHint('lisbon', {
+        message: 'Book a flight to Lisbon',
+        title: 'Lisbon trip',
+      }),
+    ).toMatchObject({
+      field: 'message',
+      label: 'In chat',
+      match: 'Lisbon',
+    });
+  });
+
   it('highlights all the consecutive title tokens, including the original separators', () => {
     expect(
       getSearchResultHint('1,2,3', { title: 'Test 1, 2, 3...' }),
