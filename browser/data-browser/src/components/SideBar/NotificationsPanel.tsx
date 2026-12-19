@@ -30,7 +30,7 @@ export function NotificationsPanel({
         <PanelNotice>
           {privateDrive
             ? 'No notifications yet.'
-            : 'Notifications need a private drive.'}
+            : 'Notifications need a personal drive.'}
         </PanelNotice>
       ) : (
         <NotificationRows

@@ -39,7 +39,7 @@ test.describe('onboarding', signInJourney, () => {
       .getByRole('button', { name: 'Save and continue', exact: true })
       .click();
 
-    await expect(page.getByText('Creating your private drive')).toBeVisible({
+    await expect(page.getByText('Creating your personal drive')).toBeVisible({
       timeout: 5000,
     });
 

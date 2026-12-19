@@ -169,7 +169,7 @@ async function logTable(store: Store, agent: string, table?: Resource) {
     !onlyMe(drive, agent) ||
     !(await drive.canWrite(agent))[0]
   )
-    throw new Error('Task timers need your unshared private drive.');
+    throw new Error('Task timers need your unshared personal drive.');
 
   if (table) {
     const classSubject = subjectOf(table, core.properties.classtype);

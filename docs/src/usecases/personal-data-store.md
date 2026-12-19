@@ -28,7 +28,7 @@ The same shape works for any app where the person, not the app, should own the r
 
 ## How you would build it
 
-1. **Open a local store.** In Flutter, `AtomicFlutter.open` gives you a node with a database, a signing Agent and a private Drive, with no network needed. See [Flutter / Dart](../flutter.md).
+1. **Open a local store.** In Flutter, `AtomicFlutter.open` gives you a node with a database, a signing Agent and a personal Drive, with no network needed. See [Flutter / Dart](../flutter.md).
    In the browser, a `Store` with an Agent and no server URL is a complete client; create the Drive with `createDrive(name, { unhosted: true })` so no server ever hosts it. See [Store](../js-lib/store.md).
 2. **Describe your data as classes.** Write your Classes and Properties as an ontology and ship it with the app, so the terms are the same in every drive. See [Shipping an ontology with an app](../schema/classes.md#shipping-an-ontology-with-an-app).
 3. **Decide what one record is.** If you import from somewhere else, give every record a stable identity (one resource per day, per lab result), so a second import updates and does not duplicate. See [Choose transports and design for offline edits](../local-first-guide/7-design-decisions.md#define-application-identity).
