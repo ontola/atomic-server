@@ -274,9 +274,15 @@ impl SyncSession {
         // are in flight. A lagged receiver requires a fresh catch-up.
         let mut rx = client.subscribe();
         let db = store.clone();
+        // The client holds this socket's pending catch-ups. The reader keeps
+        // it only weakly, so dropping the last session handle still closes it.
+        let replica = Arc::downgrade(&client);
         reader.spawn(async move {
             while let Ok(msg) = rx.recv().await {
-                if let Err(e) = handle_ws_message(&db, msg).await {
+                let Some(client) = replica.upgrade() else {
+                    return;
+                };
+                if let Err(e) = client.apply_replica_message(&db, msg).await {
                     tracing::warn!("[ws_sync] message error: {e}");
                 }
             }
@@ -490,14 +496,7 @@ impl SyncSession {
     }
 
     async fn catch_up(client: &WsClient, store: &atomic_lib::Db, drive: &str) -> Result<(), String> {
-        use atomic_lib::sync::engine;
-        let subject = atomic_lib::Subject::from(drive);
-        let subjects = engine::collect_drive_subjects(store, &subject).await;
-        let vvs = engine::build_drive_vvs(store, &subjects);
-        client
-            .send_binary(engine::encode_catch_up(&subject.pure_id(), &vvs))
-            .await
-            .map_err(err)
+        client.catch_up_drive(store, drive).await.map_err(err)
     }
 
     /// Post a commit JSON-AD over the open session.
@@ -561,55 +560,6 @@ async fn forward_presence(
             _ => {}
         }
     }
-}
-
-async fn handle_ws_message(store: &atomic_lib::Db, msg: WsMessage) -> Result<(), String> {
-    match msg {
-        WsMessage::DriveSchema { schema } => {
-            store.cache_property_schema(&schema.properties).map_err(err)?;
-        }
-        WsMessage::Update {
-            subject,
-            loro_bytes,
-            ..
-        } => {
-            ws_apply::apply_state_update(store, &subject, &loro_bytes)
-                .await
-                .map_err(err)?;
-        }
-        // The answer to `catch_up_drive`: the state of what this device
-        // lacks or has an older version of.
-        WsMessage::SyncPush { entries, .. } => {
-            ws_apply::apply_state_updates(store, &entries, false)
-                .await
-                .map_err(err)?;
-        }
-        WsMessage::Destroy { subject } => {
-            ws_apply::apply_destroy(store, &subject)
-                .await
-                .map_err(err)?;
-        }
-        // Another session's presence in a drive: onto the ephemeral channel,
-        // where the hub (and WebRTC links) pick it up.
-        WsMessage::PresenceUpdate { subject, update } => {
-            let agent = store
-                .get_default_agent()
-                .map(|a| a.subject.to_string())
-                .unwrap_or_default();
-            store.publish_ephemeral(atomic_lib::db::EphemeralEvent {
-                kind: protocol::ephemeral_kind::PRESENCE,
-                drive: subject,
-                agent,
-                payload: update,
-                from_peer: "ws".into(),
-            });
-        }
-        WsMessage::Error { code, message, .. } => {
-            tracing::warn!("[ws_sync] server error (code {code}): {message}")
-        }
-        _ => {}
-    }
-    Ok(())
 }
 
 // ── Drives a server refused ────────────────────────────────────────────────
@@ -719,35 +669,5 @@ mod denied_tests {
         m.deny("me", d, o, t0);
         m.clear();
         assert!(m.check("me", d, o, t0).is_none());
-    }
-}
-
-#[cfg(test)]
-mod presence_tests {
-    use super::*;
-
-    /// A presence frame from the server lands on the ephemeral channel, tagged
-    /// "ws" so the forwarder does not send it back and the hub applies it.
-    #[tokio::test]
-    async fn server_presence_is_published_as_ws_ephemeral() {
-        let dir = std::env::temp_dir().join(format!("atomic-bridge-presence-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let store = atomic_lib::Db::init_redb_file(&dir, None, &dir.join("uploads")).await.unwrap();
-        let mut events = store.subscribe_ephemeral();
-        handle_ws_message(
-            &store,
-            WsMessage::PresenceUpdate {
-                subject: "did:ad:drive".into(),
-                update: vec![1, 2, 3],
-            },
-        )
-        .await
-        .unwrap();
-        let event = events.recv().await.unwrap();
-        assert_eq!(event.kind, protocol::ephemeral_kind::PRESENCE);
-        assert_eq!(event.drive, "did:ad:drive");
-        assert_eq!(event.payload, vec![1, 2, 3]);
-        assert_eq!(event.from_peer, "ws");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }
