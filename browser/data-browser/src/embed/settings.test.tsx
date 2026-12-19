@@ -2,7 +2,7 @@
 // @wc-ignore-file
 import React from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { ThemeProvider } from 'styled-components';
 import { buildTheme } from '../styling';
 import {
@@ -42,20 +42,6 @@ vi.mock('../helpers/AppSettings', () => ({
 vi.mock('@components/LocaleContext', () => ({
   SUPPORTED_LOCALES: ['en'],
   useLocale: () => ({ locale: 'en', setLocale: () => undefined }),
-}));
-vi.mock('../components/SideBar/usePanelList', () => ({
-  Panel: {
-    Messages: 'm',
-    Favorites: 'f',
-    SharedWithMe: 's',
-    Ontologies: 'o',
-    AIChats: 'a',
-  },
-  usePanelList: () => ({
-    enabledPanels: new Set(),
-    enablePanel: () => undefined,
-    disablePanel: () => undefined,
-  }),
 }));
 vi.mock('@components/Settings', () => ({
   SettingsGroup: ({ children }: React.PropsWithChildren) => <>{children}</>,
@@ -99,7 +85,7 @@ vi.mock('@components/Settings', () => ({
   ),
 }));
 vi.mock('@components/Settings/AccountSettings', () => ({
-  AccountSettings: () => <section aria-label='Account & security' />,
+  AccountSettings: () => <section aria-label='Profile & account' />,
 }));
 vi.mock('@components/Settings/DriveSettings', () => ({
   DriveSettings: () => <section aria-label='Drive' />,
@@ -190,11 +176,11 @@ it('renders the full page outside the embed', async () => {
   renderPage();
 
   // Account and Drive load lazily, out of the embed's bundle.
-  expect(await screen.findByLabelText('Account & security')).toBeTruthy();
+  expect(await screen.findByLabelText('Profile & account')).toBeTruthy();
   expect(await screen.findByLabelText('Drive')).toBeTruthy();
 
   for (const label of [
-    'Account & security',
+    'Profile & account',
     'Drive',
     'Sync & devices',
     'Appearance',
@@ -210,6 +196,17 @@ it('renders the full page outside the embed', async () => {
   expect(screen.getByRole('heading', { name: 'Settings' })).toBeTruthy();
   expect(screen.getByLabelText('Search settings')).toBeTruthy();
   expect(screen.getByText('NavBar position')).toBeTruthy();
+
+  const apps = screen.getByLabelText<HTMLInputElement>('Show Apps panel');
+  const ontologies = screen.getByLabelText<HTMLInputElement>(
+    'Show Ontologies panel',
+  );
+  expect(apps.checked).toBe(true);
+  expect(ontologies.checked).toBe(false);
+  fireEvent.click(apps);
+  fireEvent.click(ontologies);
+  expect(apps.checked).toBe(false);
+  expect(ontologies.checked).toBe(true);
 });
 
 it('renders only Appearance, without the chrome options, in the embed', () => {
@@ -223,7 +220,7 @@ it('renders only Appearance, without the chrome options, in the embed', () => {
   expect(screen.getByText('Hide templates on new resource page')).toBeTruthy();
 
   for (const label of [
-    'Account & security',
+    'Profile & account',
     'Drive',
     'Sync & devices',
     'Accessibility',

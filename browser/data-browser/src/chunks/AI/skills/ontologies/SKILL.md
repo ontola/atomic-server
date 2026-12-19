@@ -40,7 +40,7 @@ Rules to know:
 
 ## Manual route (only for changes `ensure_ontology` cannot express)
 
-Use `create_resource` with the [Ontology](https://atomicdata.dev/class/ontology), [Class](https://atomicdata.dev/classes/Class) and [Property](https://atomicdata.dev/classes/Property) classes: create the ontology first and make it the parent of the classes and properties, then set each class's `requires`/`recommends`, and finally the ontology's `classes` and `properties` arrays.
+Use `create` in `sh` with the [Ontology](https://atomicdata.dev/class/ontology), [Class](https://atomicdata.dev/classes/Class) and [Property](https://atomicdata.dev/classes/Property) classes: create the ontology first and make it the parent of the classes and properties, then set each class's `requires`/`recommends`, and finally the ontology's `classes` and `properties` arrays.
 
 ## Gotchas
 
@@ -50,7 +50,7 @@ Use `create_resource` with the [Ontology](https://atomicdata.dev/class/ontology)
 - **Reuse Existing Properties**: Properties can be used by multiple classes. Do not create two properties for the same thing unless they mean something different. For example a `book` and `article` class can share the same `author` property but should probably not reuse it to refer to the director on a `movie` class.
 - **Prefer standard properties** There are some standard properties in atomic that are prefered over more specific custom properties. These are [name](https://atomicdata.dev/properties/name) (string), [shortname](https://atomicdata.dev/properties/shortname) (slug), [image](https://atomicdata.dev/ontology/data-browser/property/image) (atomicURL pointing to a file resource) and [description](https://atomicdata.dev/properties/description) (markdown). When these are used the UI will automatically use these properties as the resource's title, description etc.
 - **Search Before Create**: Never assume the drive is empty. Always call `find_schema` for existing Classes that might match the user's needs before creating new ones.
-- **Don't predict new subjects**: Resources created by the `create_resource` tool will be assigned a random subject, you can not predict this beforehand and should thus wait to use it until you've actually created the resource.
+- **Don't predict new subjects**: A created resource is assigned a random subject, which `create` prints as `@id`. You can not predict it beforehand: capture it (`id=$(create ... | jq -r '.["@id"]')`) before you use it.
 
 ## Datatypes
 

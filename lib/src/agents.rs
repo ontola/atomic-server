@@ -53,6 +53,83 @@ impl<T: Into<String>> From<T> for ForAgent {
     }
 }
 
+/// A key this process cannot read, only ask to sign: a browser's
+/// non-extractable WebCrypto key. Takes the message, answers the raw 64-byte
+/// Ed25519 signature.
+#[cfg(target_arch = "wasm32")]
+pub type KeyHolder = std::rc::Rc<
+    dyn Fn(Vec<u8>) -> std::pin::Pin<Box<dyn std::future::Future<Output = AtomicResult<Vec<u8>>>>>,
+>;
+
+#[cfg(target_arch = "wasm32")]
+thread_local! {
+    /// The agent (by public key) whose key is held outside, and its holder.
+    static KEY_HOLDER: std::cell::RefCell<Option<(String, KeyHolder)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// While this lives, [`sign_as`] signs for the agent with `public_key`
+/// through `holder` when the [`Agent`] has no private key. Dropping it puts
+/// back the holder that was there before.
+#[cfg(target_arch = "wasm32")]
+pub struct HeldKey(Option<(String, KeyHolder)>);
+
+#[cfg(target_arch = "wasm32")]
+impl HeldKey {
+    pub fn install(public_key: &str, holder: KeyHolder) -> Self {
+        Self(KEY_HOLDER.with(|slot| slot.replace(Some((public_key.to_string(), holder)))))
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+impl Drop for HeldKey {
+    fn drop(&mut self) {
+        KEY_HOLDER.with(|slot| *slot.borrow_mut() = self.0.take());
+    }
+}
+
+/// Signs `message` as `agent` and returns the signature (base64url): with
+/// the agent's private key, or, in a browser, through the holder of its key
+/// ([`HeldKey`]). A signature from a holder is checked against the agent's
+/// public key before it is used.
+pub(crate) async fn sign_as(agent: &Agent, message: &[u8]) -> AtomicResult<String> {
+    if let Some(private_key) = &agent.private_key {
+        use ed25519_dalek::{Signer, SigningKey};
+        let seed: [u8; 32] = decode_base64(private_key)?
+            .try_into()
+            .map_err(|_| "Ed25519 private key must be 32 bytes")?;
+        let key = SigningKey::from_bytes(&seed);
+        if key.verifying_key().as_bytes() != decode_base64(&agent.public_key)?.as_slice() {
+            return Err("Public key does not match private key".into());
+        }
+        return Ok(encode_base64(&key.sign(message).to_bytes()));
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let holder = KEY_HOLDER.with(|slot| {
+            slot.borrow()
+                .as_ref()
+                .filter(|(public_key, _)| *public_key == agent.public_key)
+                .map(|(_, holder)| holder.clone())
+        });
+        if let Some(holder) = holder {
+            use ed25519_dalek::{Signature, VerifyingKey};
+            let signature: [u8; 64] = holder(message.to_vec())
+                .await?
+                .try_into()
+                .map_err(|_| "The key holder did not answer with a 64-byte signature")?;
+            let public_key: [u8; 32] = decode_base64(&agent.public_key)?
+                .try_into()
+                .map_err(|_| "Agent public key must be 32 bytes")?;
+            VerifyingKey::from_bytes(&public_key)
+                .and_then(|key| key.verify_strict(message, &Signature::from_bytes(&signature)))
+                .map_err(|_| "The key holder signed with another key than the agent's")?;
+            return Ok(encode_base64(&signature));
+        }
+    }
+    Err("No private key in agent".into())
+}
+
 /// An Agent can be thought of as a User. Agents are used for authentication and authorization.
 /// The private key of the Agent is used to sign [crate::Commit]s.
 #[derive(Clone)]
@@ -238,9 +315,13 @@ pub struct Pair {
 /// Returns a new random keypair.
 fn generate_keypair() -> AtomicResult<Pair> {
     use ed25519_dalek::SigningKey;
-    use rand::rngs::OsRng;
+    use rand::{rngs::OsRng, RngCore};
 
-    let signing_key = SigningKey::generate(&mut OsRng);
+    // ed25519-dalek 3 takes a rand_core 0.10 RNG; draw the seed from rand 0.8
+    // the same way `SigningKey::generate` does.
+    let mut seed = [0u8; 32];
+    OsRng.fill_bytes(&mut seed);
+    let signing_key = SigningKey::from_bytes(&seed);
     let public_key = signing_key.verifying_key();
     Ok(Pair {
         private: encode_base64(signing_key.as_bytes()),

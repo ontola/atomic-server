@@ -19,23 +19,7 @@ impl WsClient {
         let subjects = engine::collect_drive_subjects(store, &subject).await;
         let vvs = engine::build_drive_vvs(store, &subjects);
         let drive = subject.pure_id();
-        let peers: Vec<_> = vvs
-            .values()
-            .flat_map(|vv| vv.keys().cloned())
-            .collect::<std::collections::BTreeSet<_>>()
-            .into_iter()
-            .collect();
-        let resources = vvs
-            .into_iter()
-            .map(|(subject, vv)| {
-                let counters = peers
-                    .iter()
-                    .map(|p| vv.get(p).copied().unwrap_or(0))
-                    .collect();
-                (subject, counters)
-            })
-            .collect();
-        let frame = protocol::encode_sync(&drive, "", &peers, &resources);
+        let frame = engine::encode_catch_up(&drive, &vvs);
         // Reserve before registering. Even an immediate reply matches and
         // cancelling a blocked send leaves no outstanding request.
         let permit = self.tx.reserve().await.map_err(|_| "WebSocket closed")?;
@@ -68,6 +52,9 @@ impl ServerReplica {
 
     async fn apply(&self, store: &Db, msg: WsMessage) -> AtomicResult<()> {
         match msg {
+            WsMessage::DriveSchema { schema } => {
+                store.cache_property_schema(&schema.properties)?;
+            }
             WsMessage::Update {
                 subject,
                 loro_bytes,

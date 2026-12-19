@@ -33,9 +33,9 @@ export async function handOverAppKey(
  * as the node that holds its key reports it. Integration-proxy connections
  * are delegated to this agent (ontola/atomic-plugins#54).
  *
- * Only apps made with `createApp` have one today. An installed catalog plugin
- * gets its own identity in a later step (#54 decision 2); until then it cannot
- * be given a proxy connection, and this says so rather than guessing.
+ * Apps made with `createApp` have one, and so does an active packaged
+ * plugin's Installation (its app agent, made when the Installation is
+ * activated). Anything else has none, and this says so rather than guessing.
  */
 export async function appAgentOf(
   store: Store,

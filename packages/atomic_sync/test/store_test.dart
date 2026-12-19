@@ -151,9 +151,26 @@ void main() {
     expect(await store.search('home', drive: ''), hasLength(1));
   });
 
-  test('createDrive returns the drive as a resource', () async {
-    final store = Store(backend: backend());
+  test('a late create keeps the drive selected in the meantime', () async {
+    final store = Store(backend: backend(), drive: drive);
+    final pending = store.createDrive('Work');
+    store.drive = 'other';
+    await pending;
+    expect(store.drive, 'other');
+
+    final native = Store(backend: backend(), drive: drive, readDrive: () => 'new');
+    await native.createDrive('Work');
+    expect(native.newResource().parent, 'new');
+  });
+
+  test('createDrive returns the new drive and changes the default parent',
+      () async {
+    final store = Store(backend: backend(), drive: drive);
+    final changes = store.watchDrive().take(2).toList();
     final d = await store.createDrive('Work');
+    expect(await changes, [drive, d.subject]);
+    expect(store.newResource().parent, d.subject);
+    expect(await store.watchDrive().first, d.subject);
     expect(d.name, 'Work');
     expect(d.isA(Classes.drive), isTrue);
   });

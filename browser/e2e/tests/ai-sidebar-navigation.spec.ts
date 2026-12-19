@@ -6,7 +6,7 @@ import {
   setupAIRouteMocks,
 } from './ai-mock';
 
-test('AI chats menu appears for a saved chat and reopens it without page navigation', async ({
+test('AI chats panel starts empty and reopens a saved chat without page navigation', async ({
   page,
 }) => {
   const reports: string[] = [];
@@ -47,7 +47,9 @@ test('AI chats menu appears for a saved chat and reopens it without page navigat
   });
   await before({ page });
   const sidebar = page.getByTestId('sidebar');
-  await expect(sidebar.getByTestId('ai-chats-panel')).toHaveCount(0);
+  const section = sidebar.getByTestId('ai-chats-panel');
+  await expect(section.getByRole('status')).toHaveText('No AI chats yet.');
+  await expect(section.getByRole('link')).toHaveCount(0);
   const location = page.url();
   await openAISidebar(page);
   expect(page.url()).toBe(location);
@@ -59,8 +61,9 @@ test('AI chats menu appears for a saved chat and reopens it without page navigat
   await expect(
     panel.getByText('Saved sidebar answer.', { exact: true }),
   ).toBeVisible();
-  const section = sidebar.getByTestId('ai-chats-panel');
-  const create = section.getByRole('button', { name: 'New Chat', exact: true });
+  await expect(
+    section.getByRole('button', { name: 'New Chat', exact: true }),
+  ).toHaveCount(0);
   await expect(section.getByRole('link')).toHaveCount(1);
   await section
     .getByRole('button', { name: 'Collapse AI Chats', exact: true })
@@ -70,7 +73,7 @@ test('AI chats menu appears for a saved chat and reopens it without page navigat
     .click();
   const saved = section.getByRole('link').first();
   await expect(saved).toBeVisible();
-  await create.click();
+  await panel.getByRole('button', { name: 'New Chat', exact: true }).click();
   await expect(
     panel.getByText('Saved sidebar answer.', { exact: true }),
   ).toHaveCount(0);

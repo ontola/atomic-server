@@ -1,8 +1,9 @@
 import { styled } from 'styled-components';
 import { Details, type DetailsPropsBase } from '@tomic/ui/components/Details';
-import type { PropsWithChildren, ReactNode } from 'react';
+import type { ComponentProps, PropsWithChildren, ReactNode } from 'react';
+import { SegmentedControl } from '../SegmentedControl';
 import { useSettingsSearch, SettingsSearchProvider } from './SettingsSearch';
-import { useEffect, useMemo, useRef } from 'react';
+import { isValidElement, useEffect, useMemo, useRef } from 'react';
 
 /** Container for a group of settings sections. Adds top border and resets Details toggle styling. */
 export const SettingsGroup = styled.div`
@@ -86,22 +87,21 @@ export function extractTextFromChildren(node: ReactNode): string {
   }
 
   // A nested section indexes and filters itself.
-  if (
-    typeof node === 'object' &&
-    'type' in node &&
-    node.type === SettingsSection
-  ) {
-    return '';
+  if (!isValidElement(node) || node.type === SettingsSection) return '';
+
+  // The text of these choices lives in their options, not their children.
+  if (node.type === SegmentedControl) {
+    const props = node.props as ComponentProps<typeof SegmentedControl>;
+
+    return [props['aria-label'], ...props.options.map(o => o.label)].join(' ');
   }
 
-  if (typeof node === 'object' && 'props' in node) {
-    const props = (node as { props: { children?: ReactNode; hint?: string } })
-      .props;
+  const { children, hint } = node.props as {
+    children?: ReactNode;
+    hint?: string;
+  };
 
-    return `${extractTextFromChildren(props.children)} ${props.hint ?? ''}`;
-  }
-
-  return '';
+  return `${extractTextFromChildren(children)} ${hint ?? ''}`;
 }
 
 /** Convenience component: a collapsible settings section with consistent styling.

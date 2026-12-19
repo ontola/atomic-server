@@ -43,10 +43,18 @@ fn main() -> std::io::Result<()> {
     // return Ok(());
 
     const BROWSER_ROOT: &str = "../browser/";
+    // A published crate carries the frontend as one xz archive rather than as
+    // `assets_tmp/` (see `PACKED_ASSETS`). Only use it where there is no
+    // `browser/` to build from, so a dev checkout never embeds a stale archive.
+    let js_dist_tmp = if !Path::new(BROWSER_ROOT).exists() && Path::new(PACKED_ASSETS).exists() {
+        unpack_assets(Path::new(PACKED_ASSETS))?
+    } else {
+        PathBuf::from("./assets_tmp")
+    };
     let dirs: Dirs = {
         Dirs {
             js_dist_source: PathBuf::from("../browser/data-browser/dist"),
-            js_dist_tmp: PathBuf::from("./assets_tmp"),
+            js_dist_tmp,
             form_app_dist_source: PathBuf::from("../browser/form-app/dist"),
             view_client_source: PathBuf::from(
                 "../browser/data-browser/src/chunks/AppPage/viewClient.js",
@@ -216,12 +224,61 @@ fn main() -> std::io::Result<()> {
         start_bundle.elapsed().as_secs_f32()
     );
 
+    // `include_str!(concat!(env!("ATOMIC_ASSETS_DIR"), "/index.html"))` and
+    // friends: the same path the static-file map was built from, wherever that
+    // is (`./assets_tmp` in a checkout, under OUT_DIR in a published crate).
+    let assets_dir = Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").expect("Cargo sets it"))
+        .join(&dirs.js_dist_tmp);
+    println!("cargo:rustc-env=ATOMIC_ASSETS_DIR={}", assets_dir.display());
+
     p!(
         "Total build.rs time: {:.3}s",
         start_total.elapsed().as_secs_f32()
     );
 
     Ok(())
+}
+
+/// The built frontend as the published crate ships it: `assets_tmp/` as a
+/// tar, compressed with `xz -9e`. crates.io rejects any `.crate` over 10 MiB,
+/// and the gzip that wraps a `.crate` compresses each asset in a 32 KiB
+/// window; xz over the whole tar takes the frontend from ~11 MiB to ~7.5 MiB.
+/// Made by `scripts/package-server-crate.sh`, which the release job runs.
+const PACKED_ASSETS: &str = "assets.tar.xz";
+
+/// Unpacks `archive` into `OUT_DIR/assets_tmp` and returns that directory.
+/// Writing next to the sources instead would fail `cargo publish`'s
+/// verification ("Source directory was modified by build.rs"). Skipped when
+/// the directory already holds this archive's contents.
+fn unpack_assets(archive: &Path) -> std::io::Result<PathBuf> {
+    println!("cargo:rerun-if-changed={}", archive.display());
+    let out = PathBuf::from(std::env::var_os("OUT_DIR").expect("Cargo supplies OUT_DIR"));
+    let dest = out.join("assets_tmp");
+    let stamp = out.join("assets_tmp.hash");
+    let hash = blake3::hash(&fs::read(archive)?).to_hex().to_string();
+    if dest.join("index.html").exists() && fs::read_to_string(&stamp).ok().as_deref() == Some(&hash)
+    {
+        return Ok(dest);
+    }
+    let start = Instant::now();
+    let _ = fs::remove_dir_all(&dest);
+    let _ = fs::remove_file(&stamp);
+    let xz = lzma_rust2::XzReader::new(std::io::BufReader::new(fs::File::open(archive)?), false);
+    // The archive's top-level directory is `assets_tmp/`.
+    tar::Archive::new(xz).unpack(&out)?;
+    if !dest.join("index.html").exists() {
+        return Err(std::io::Error::other(format!(
+            "{} has no assets_tmp/index.html",
+            archive.display()
+        )));
+    }
+    fs::write(&stamp, hash)?;
+    p!(
+        "Unpacked {} in {:.3}s",
+        archive.display(),
+        start.elapsed().as_secs_f32()
+    );
+    Ok(dest)
 }
 
 /// Where the content hash of the inputs of the last successful JS build is kept.

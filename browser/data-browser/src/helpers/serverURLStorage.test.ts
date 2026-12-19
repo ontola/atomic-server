@@ -83,3 +83,36 @@ describe('serverURLStorage explicit marking', () => {
     expect(serverURLStorage.wasExplicitlyChosen()).toBe(false);
   });
 });
+
+/**
+ * 0.41.4 stored the account's cloud node as a chosen server on the desktop
+ * app: the sign-in check repointed the app to the node hosting the current
+ * drive through the "chosen" route. The desktop app then read every drive
+ * from that node, including ones only its own node holds. A cloud node of the
+ * account service never outranks the node running beside the app.
+ */
+describe('serverURLStorage.chosenOverEmbeddedNode', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it('heals a cloud node stored as chosen', () => {
+    serverURLStorage.set('https://node1.atomic.place', true);
+
+    expect(serverURLStorage.chosenOverEmbeddedNode()).toBeUndefined();
+  });
+
+  it('keeps a server the person chose themselves', () => {
+    serverURLStorage.set('https://data.example.com', true);
+
+    expect(serverURLStorage.chosenOverEmbeddedNode()).toBe(
+      'https://data.example.com',
+    );
+  });
+
+  it('ignores a server that was not chosen', () => {
+    serverURLStorage.set('https://data.example.com');
+
+    expect(serverURLStorage.chosenOverEmbeddedNode()).toBeUndefined();
+  });
+});

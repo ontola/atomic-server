@@ -7,6 +7,7 @@ import {
   useStore,
   useString,
 } from '@tomic/react';
+import { TaskBar } from '../components/MyTasks/TaskBar';
 import ResourcePage from '../views/ResourcePage';
 import { Search } from './Search/SearchRoute';
 import { About } from './AboutRoute';
@@ -19,10 +20,11 @@ import { isDriveSignInError } from '../helpers/isDriveSignInError';
 import { openPrivateHome } from '../helpers/openPrivateHome';
 import { privateHomeNudge } from '../helpers/privateHomeNudge';
 import { selectReadableDrive } from '../helpers/readableDrive';
-import { addRecentResource } from '../helpers/recentResources';
 
 export type ShowRouteSearch = {
   subject: string;
+  /** The assignment whose context to show above this resource. */
+  task?: string;
   /** Explicit workspace selection, as used by the portal Open action. */
   drive?: string;
   /**
@@ -39,6 +41,10 @@ export const ShowRoute = createRoute({
   getParentRoute: () => appRoute,
   validateSearch: (search): ShowRouteSearch => ({
     subject: (search.subject as string) ?? '',
+    task:
+      typeof search.task === 'string' && Client.isValidSubject(search.task)
+        ? search.task
+        : undefined,
     drive:
       typeof search.drive === 'string' && Client.isValidSubject(search.drive)
         ? search.drive
@@ -52,6 +58,7 @@ export const ShowRoute = createRoute({
 export const ShowComponent: React.FunctionComponent = () => {
   // Value shown in navbar, after Submitting
   const subject = ShowRoute.useSearch({ select: state => state.subject });
+  const task = ShowRoute.useSearch({ select: state => state.task });
   const requestedDrive = ShowRoute.useSearch({ select: state => state.drive });
   const view = ShowRoute.useSearch({ select: state => state.view });
   const { agent, baseURL, drive, setDrive } = useSettings();
@@ -168,15 +175,6 @@ export const ShowComponent: React.FunctionComponent = () => {
     });
   }, [signInFirst, subject, navigate]);
 
-  // Feeds the "recent" list the document `@` menu shows before typing.
-  React.useEffect(() => {
-    if (signInFirst || !drive || !Client.isValidSubject(subject)) return;
-    // Wait until the drive switch above has landed.
-    if (requestedDrive && requestedDrive !== drive) return;
-
-    addRecentResource(agent?.subject, drive, subject);
-  }, [signInFirst, agent, drive, requestedDrive, subject]);
-
   if (signInFirst) {
     return null;
   }
@@ -190,6 +188,24 @@ export const ShowComponent: React.FunctionComponent = () => {
       <ResourcePage
         key={subject}
         subject={subject}
+        remember={!requestedDrive || requestedDrive === drive}
+        header={
+          task &&
+          agent && (
+            <TaskBar
+              key={task}
+              subject={task}
+              target={subject}
+              onClose={() =>
+                void navigate({
+                  to: paths.show,
+                  search: { subject, view },
+                  replace: true,
+                })
+              }
+            />
+          )
+        }
         websiteVersion={
           view?.startsWith('website-version:') ? view.slice(16) : undefined
         }

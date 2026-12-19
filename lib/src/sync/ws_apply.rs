@@ -14,7 +14,16 @@ struct ImportScope {
     source: Option<String>,
     /// Local drive and subject expected from a server catch-up. Checked
     /// against the actual cascade in the same transaction as the destroy.
-    removal: Option<(String, String)>,
+    removal: Option<ExpectedRemoval>,
+}
+
+/// A signed removal a server catch-up may replay.
+#[derive(Clone, Debug)]
+pub(crate) struct ExpectedRemoval {
+    pub drive: String,
+    pub subject: String,
+    /// Subjects with a queued edit, read once per catch-up batch.
+    pub queued: std::sync::Arc<std::collections::HashSet<Vec<u8>>>,
 }
 
 tokio::task_local! {
@@ -55,6 +64,10 @@ pub async fn import_scope<F: Future>(source: Option<String>, f: F) -> F::Output 
 /// A missed deletion is replayed as a signed commit. A missing envelope
 /// can be a cascaded child, which its signed parent deletes with it. Never
 /// convert a missing or rejected signature into an unconditional DESTROY.
+///
+/// Unlike the Iroh (`peer.rs` `apply_peer_remove`) and browser peer paths,
+/// this refuses a removal that would discard a queued edit. Those paths do
+/// not have the guard yet; giving all three one helper is a follow-up.
 #[cfg(feature = "ws")]
 pub(crate) async fn apply_server_removals(
     store: &Db,
@@ -63,6 +76,16 @@ pub(crate) async fn apply_server_removals(
     envelopes: &std::collections::HashMap<String, String>,
 ) {
     use super::engine::{ingest_commit, CommitIngestOpts};
+    if !remove.iter().any(|subject| envelopes.contains_key(subject)) {
+        return;
+    }
+    let queued = match super::outbox::queued_subjects(store) {
+        Ok(queued) => std::sync::Arc::new(queued),
+        Err(e) => {
+            tracing::warn!("Skipping server removals, outbox unreadable: {e}");
+            return;
+        }
+    };
     let opts = CommitIngestOpts::peer();
     let origin = store.get_base_domain();
     for subject in remove {
@@ -72,7 +95,11 @@ pub(crate) async fn apply_server_removals(
         let key = crate::Subject::from_raw(&subject, origin.as_deref()).pure_id();
         let scope = ImportScope {
             source: None,
-            removal: Some((drive.clone(), key)),
+            removal: Some(ExpectedRemoval {
+                drive: drive.clone(),
+                subject: key,
+                queued: queued.clone(),
+            }),
         };
         if let Err(e) = IMPORT_SCOPE
             .scope(scope, ingest_commit(store, json, &opts))
@@ -83,7 +110,7 @@ pub(crate) async fn apply_server_removals(
     }
 }
 
-pub(crate) fn expected_removal() -> Option<(String, String)> {
+pub(crate) fn expected_removal() -> Option<ExpectedRemoval> {
     IMPORT_SCOPE.try_with(|s| s.removal.clone()).ok().flatten()
 }
 
@@ -191,6 +218,25 @@ pub async fn apply_state_updates(
     defer_search: bool,
 ) -> AtomicResult<usize> {
     import_scope(None, async {
+        // Each entry is a read-merge-write of its stored snapshot, and the
+        // write replaces it. Hold every subject's lock from before the first
+        // read until the batch is written, as `import_sync_push` does: a local
+        // commit landing in between was otherwise overwritten by the snapshot
+        // this batch read, and its outbox entry then had nothing left to send
+        // (E1, sync audit 9 Dec). Sorted, so two batches cannot deadlock; the
+        // import-identity locks the write takes come after these, as there.
+        let base_domain = store.get_base_domain();
+        let mut subject_keys: Vec<String> = items
+            .iter()
+            .map(|(subject, _)| crate::Subject::from_raw(subject, base_domain.as_deref()).pure_id())
+            .collect();
+        subject_keys.sort();
+        subject_keys.dedup();
+        let mut subject_guards = Vec::with_capacity(subject_keys.len());
+        for key in &subject_keys {
+            subject_guards.push(store.subject_locks.lock(key).await);
+        }
+
         let mut entries = Vec::with_capacity(items.len());
 
         for (subject, state_bytes) in items {
@@ -207,9 +253,20 @@ pub async fn apply_state_updates(
         }
 
         let applied = entries.len();
-        store
-            .persist_replicated_resources_opts(entries, defer_search)
+        let has_import_identity = entries
+            .iter()
+            .any(|(resource, _)| crate::import_identity::identity(resource).is_some());
+        let written = store
+            .persist_replicated_resources_prepared(entries, defer_search, None)
             .await?;
+        // Change notifications may lead to writes of these same subjects.
+        drop(subject_guards);
+        store.finish_replicated_resources(written).await;
+        // As `persist_replicated_resources_opts`: localId receipts must
+        // survive a process kill before acknowledgement.
+        if has_import_identity {
+            store.flush()?;
+        }
 
         Ok(applied)
     })

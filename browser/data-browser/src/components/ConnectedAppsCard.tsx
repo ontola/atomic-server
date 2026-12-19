@@ -37,28 +37,28 @@ export function ConnectedAppsCard({ home }: { home: string }) {
     return null;
   }
 
-  if (apps.length === 0) {
-    return (
-      <Muted data-test='connected-apps-empty'>
-        No apps yet. An AI assistant connected through the Atomic MCP server
-        shows up here.
-      </Muted>
-    );
-  }
-
   return (
-    <Card data-test='connected-apps'>
-      <List>
-        {apps.map(subject => (
-          <ConnectedApp
-            key={subject}
-            subject={subject}
-            home={home}
-            onRevoked={refresh}
-          />
-        ))}
-      </List>
-    </Card>
+    <List>
+      {apps.length === 0 ? (
+        <Muted data-test='connected-apps-empty'>
+          No apps yet. An AI assistant connected through the Atomic MCP server
+          shows up here.
+        </Muted>
+      ) : (
+        <Card data-test='connected-apps'>
+          <List>
+            {apps.map(subject => (
+              <ConnectedApp
+                key={subject}
+                subject={subject}
+                home={home}
+                onRevoked={refresh}
+              />
+            ))}
+          </List>
+        </Card>
+      )}
+    </List>
   );
 }
 

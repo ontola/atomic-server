@@ -56,7 +56,7 @@ abstract class WebToolBridge {
   Future<String> run(String name, Map<String, dynamic> args);
 }
 
-/// An edit of the model that is held for the person to keep or undo.
+/// An edit of the model, saved already, that the person can keep or undo.
 class PendingChange {
   final String subject;
   final String title;
@@ -81,14 +81,14 @@ class PendingChange {
   }
 }
 
-/// A [WebToolBridge] whose page holds the model's edits for review, as the
-/// web chat does, instead of saving them at once. Each call answers the
-/// edits still held.
+/// A [WebToolBridge] whose page shows the model's edits for review, as the
+/// web chat does: each is saved at once and can be undone. Each call answers
+/// the edits still in review.
 abstract class ReviewableBridge {
-  /// The edits held now.
+  /// The edits in review now.
   Future<List<PendingChange>> pendingChanges();
 
-  /// Saves the edits of [subject], or all of them.
+  /// Keeps the edits of [subject], or all of them: ends their review.
   Future<List<PendingChange>> acceptChanges([String? subject]);
 
   /// Undoes the edits of [subject], or all of them.

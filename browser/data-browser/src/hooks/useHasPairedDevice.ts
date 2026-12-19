@@ -1,10 +1,15 @@
 import { useEffect, useState } from 'react';
-import type { Store } from '@tomic/lib';
+import { canonicalizeScheme, type Store } from '@tomic/lib';
 import { useStore } from '@tomic/react';
 import { PEER_LINK_CHANGED, savedPeerLinks } from '../helpers/browserPeerSync';
 
 function hasPairedDevice(store: Store, drive: string | undefined): boolean {
-  return !!drive && savedPeerLinks(store).some(link => link.drive === drive);
+  const wanted = drive && canonicalizeScheme(drive);
+
+  return (
+    !!wanted &&
+    savedPeerLinks(store).some(l => canonicalizeScheme(l.drive) === wanted)
+  );
 }
 
 /**

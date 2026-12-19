@@ -26,6 +26,8 @@ use atomic_lib::{
 };
 use wasm_bindgen::prelude::*;
 
+mod shell;
+
 /// Initialize panic hook for better error messages in the browser console.
 #[wasm_bindgen(start)]
 pub fn init() {
@@ -1034,6 +1036,32 @@ impl ClientDb {
         serde_wasm_bindgen::to_value(&result).map_err(|e| JsError::new(&e.to_string()))
     }
 
+    /// The `DRIVE_SCHEMA` frames for `drive`: the same block every
+    /// transport sends, once per drive per connection.
+    #[wasm_bindgen(js_name = "driveSchemaFrames")]
+    pub async fn drive_schema_frames(&self, drive: String) -> js_sys::Array {
+        atomic_lib::sync::schema::drive_schema_frames(self.db(), &drive)
+            .await
+            .into_iter()
+            .map(|frame| js_sys::Uint8Array::from(frame.as_slice()))
+            .collect()
+    }
+
+    /// Verify and cache a received `DRIVE_SCHEMA` payload (after the tag).
+    #[wasm_bindgen(js_name = "cacheDriveSchema")]
+    pub fn cache_drive_schema(&self, payload: &[u8]) {
+        atomic_lib::sync::schema::receive(self.db(), payload);
+    }
+
+    #[wasm_bindgen(js_name = "cachedPropertyIdentity")]
+    pub fn cached_property_identity(&self, subject: &str) -> Result<JsValue, JsError> {
+        let identity = self
+            .db()
+            .cached_property_identity(subject)
+            .map_err(to_js_err)?;
+        serde_wasm_bindgen::to_value(&identity).map_err(to_js_err)
+    }
+
     /// Version vectors for just ONE drive's resources, instead of every
     /// resource in every drive (`getAllVersionVectors`). Uses the same
     /// parent-index walk (`collect_drive_subjects`) the server uses, so the
@@ -1442,6 +1470,9 @@ struct VaultExportResult {
     /// Checkpoints only: lanes this object provably subsumes. JS publishes this
     /// verbatim; the control plane prunes against it.
     coverage: std::collections::BTreeMap<String, u32>,
+    /// Checkpoints only: earlier checkpoints this object provably contains.
+    /// JS publishes this with the coverage; the control plane deletes them.
+    contains: Vec<u64>,
     /// The parts the object was cut into, in order, when it did not fit in
     /// one; `sealed` is then its small head. Fetch each with
     /// `vaultExportPart`, upload every part before the head. Empty otherwise.
@@ -1922,6 +1953,7 @@ impl ClientDb {
             unchanged: summary.unchanged,
             tombstones: summary.tombstones,
             coverage: summary.coverage,
+            contains: summary.contains,
             parts,
             bytes: summary.sealed_bytes,
             too_large: summary.too_large,
@@ -2064,6 +2096,11 @@ impl ClientDb {
     /// published is fetched once, because a checkpoint pass writes no segment
     /// and may carry edits that are nowhere else. The decision lives in
     /// `plan_pull` (`lib/src/vault/sync.rs`).
+    ///
+    /// `unsuperseded_checkpoints` is that answer's list of the older
+    /// checkpoints the control plane keeps because nothing contains them.
+    /// When there is nothing else to fetch, the plan is one of those this
+    /// device does not hold, as `anchor`, so the next checkpoint contains it.
     #[wasm_bindgen(js_name = "vaultPullPlan")]
     pub fn vault_pull_plan(
         &self,
@@ -2072,6 +2109,7 @@ impl ClientDb {
         lane_heads: JsValue,
         object_keys: Vec<String>,
         published_checkpoint: Option<f64>,
+        unsuperseded_checkpoints: Option<Vec<f64>>,
     ) -> Result<JsValue, JsError> {
         let heads: std::collections::BTreeMap<String, u32> =
             if lane_heads.is_undefined() || lane_heads.is_null() {
@@ -2082,7 +2120,19 @@ impl ClientDb {
         let state = read_lane_state(self.db(), drive_pseudonym, device_pubkey);
         // A float-to-int cast saturates, and NaN becomes 0 ("unknown").
         let published = published_checkpoint.unwrap_or(0.0) as u64;
-        let plan = plan_pull(&state, device_pubkey, &heads, &object_keys, published);
+        let unsuperseded: Vec<u64> = unsuperseded_checkpoints
+            .unwrap_or_default()
+            .into_iter()
+            .map(|n| n as u64)
+            .collect();
+        let plan = plan_pull(
+            &state,
+            device_pubkey,
+            &heads,
+            &object_keys,
+            published,
+            &unsuperseded,
+        );
 
         serde_wasm_bindgen::to_value(&VaultPullPlan {
             behind: plan.behind,

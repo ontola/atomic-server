@@ -15,11 +15,12 @@ import { effectFetch } from '@helpers/effectFetch';
 import { transition } from '@tomic/ui/helpers/transition';
 import { useAISettings } from './AISettingsContext';
 import { useIsOllamaUrlValid } from './useIsOllamaUrlValid';
-import { LocalNetworkNotice } from './LocalNetworkNotice';
+import { LocalNetworkNotice } from '@components/LocalNetworkNotice';
 import { SettingCheckbox, SettingsSection } from '@components/Settings';
 import { WarningBlock } from '@tomic/ui/components/WarningBlock';
 import { FaCheck, FaTriangleExclamation } from 'react-icons/fa6';
 import { settingsKeywords } from '@components/Settings/settingsKeywords';
+import { ConnectAgentsButton } from '@components/ConnectAgents/ConnectAgentsDialog';
 
 const ProviderModelSettings = React.lazy(
   () => import('@chunks/AI/ProviderModelSettings'),
@@ -134,6 +135,21 @@ const AISettings: React.FC = () => {
         >
           Show AI Chats panel
         </SettingCheckbox>
+        <SettingsSection
+          label='Connect other agents'
+          childSearchKeywords='mcp codex claude chatgpt cursor gemini agent connector endpoint'
+        >
+          <Column>
+            <p>
+              Let Claude, ChatGPT, Claude Code, Codex and other agents read and
+              edit your drives. You approve each one and can revoke it under
+              Connected apps.
+            </p>
+            <div>
+              <ConnectAgentsButton />
+            </div>
+          </Column>
+        </SettingsSection>
         <ConditionalSettings
           enabled={enableAI || needsAccountForAI}
           inert={!enableAI && !needsAccountForAI}

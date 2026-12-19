@@ -142,6 +142,16 @@ pub fn entry_text(entry: &LoroValue) -> Option<&str> {
     }
 }
 
+/// The task resource (`task`) an entry points at once it was assigned: the
+/// app's `ENTRY_TASK` (`helpers/tasks/commentTask.ts`), a resource `about`
+/// the entry that holds its assignees.
+pub fn entry_task(entry: &LoroValue) -> Option<&str> {
+    match field(entry, "task") {
+        Some(LoroValue::String(s)) if !s.is_empty() => Some(s.as_str()),
+        _ => None,
+    }
+}
+
 /// All entries of a doc, sorted by key (so by time).
 pub type Entries = BTreeMap<String, LoroValue>;
 

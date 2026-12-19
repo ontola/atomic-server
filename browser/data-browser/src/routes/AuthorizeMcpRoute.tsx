@@ -23,6 +23,7 @@ import {
 } from '../helpers/hostedMcp';
 import { isRunningInTauri } from '../helpers/tauri';
 import { signInPath } from '../helpers/returnPath';
+import { useAdvertisedMcpUrl } from '../hooks/useAdvertisedMcpUrl';
 import { useNavigateWithTransition } from '../hooks/useNavigateWithTransition';
 import { pathNames, paths } from './paths';
 import { appRoute } from './RootRoutes';
@@ -98,14 +99,24 @@ function AuthorizeMcpPage() {
   const name = search.client_name.trim() || 'An app';
   const host = hostOf(search.redirect_uri);
   const serverHost = hostOf(search.server);
+  const known = [
+    window.location.origin,
+    store.getServerUrl(),
+    drive,
+    privateDrive,
+  ];
+  const trustedDirectly =
+    !!search.server && isTrustedServer(search.server, known);
+  // A gateway that serves the person's server under one shared address (a
+  // hosting provider's) is trusted because that server names it on `/server`.
+  const advertised = useAdvertisedMcpUrl(
+    search.server && !trustedDirectly ? store.getServerUrl() : undefined,
+  );
   const trusted =
-    !!search.server &&
-    isTrustedServer(search.server, [
-      window.location.origin,
-      store.getServerUrl(),
-      drive,
-      privateDrive,
-    ]);
+    trustedDirectly ||
+    (!!search.server &&
+      !!advertised &&
+      isTrustedServer(search.server, [advertised]));
   const selected = (
     picked ?? (drive && available.includes(drive) ? [drive] : [])
   ).filter(subject => available.includes(subject));
@@ -124,6 +135,14 @@ function AuthorizeMcpPage() {
         <p>
           This link is incomplete. Start again from the app that sent you here.
         </p>
+      </ConnectPage>
+    );
+  }
+
+  if (!trusted && advertised === undefined) {
+    return (
+      <ConnectPage>
+        <h1>Connect an app</h1>
       </ConnectPage>
     );
   }

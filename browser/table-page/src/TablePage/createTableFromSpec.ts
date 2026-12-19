@@ -268,6 +268,17 @@ export async function resolveOntologyParent(
     : driveSubject;
 }
 
+/** Naming fields shared by a new row class and a corrected draft. */
+export function rowClassNaming(tableName: string, rowName?: string) {
+  const name = rowName?.trim() || 'Row';
+
+  return {
+    [core.properties.shortname]: stringToSlug(name),
+    [core.properties.name]: name,
+    [core.properties.description]: `Represents a row in the ${tableName} table`,
+  };
+}
+
 /**
  * Creates (but does not save) a table's row class — named after what a single
  * row IS ("Issue", "Employee"), not a generic "row", which reads wrong on
@@ -278,16 +289,11 @@ export async function createRowClass(
   store: Store,
   opts: { parent: string; tableName: string; rowName?: string },
 ): Promise<Resource> {
-  const rowName = opts.rowName?.trim() || 'Row';
-
   return store.newResource({
     parent: opts.parent,
     isA: core.classes.class,
     propVals: {
-      [core.properties.shortname]: stringToSlug(rowName),
-      [core.properties.name]: rowName,
-      [core.properties.description]:
-        `Represents a row in the ${opts.tableName} table`,
+      ...rowClassNaming(opts.tableName, opts.rowName),
       [core.properties.recommends]: [core.properties.name],
     },
   });

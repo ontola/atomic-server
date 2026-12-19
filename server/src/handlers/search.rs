@@ -157,29 +157,11 @@ pub async fn get_resources(
     subjects: Vec<String>,
     limit: usize,
 ) -> AtomicServerResult<Vec<Resource>> {
-    let mut resources: Vec<Resource> = Vec::new();
-
     let for_agent = crate::helpers::get_client_agent(req.headers(), appstate, subject).await?;
-    for s in subjects {
-        match appstate
-            .store
-            .get_resource_extended(&s.clone().into(), true, &for_agent)
-            .await
-        {
-            Ok(r) => {
-                if resources.len() < limit {
-                    resources.push(r.to_single());
-                } else {
-                    break;
-                }
-            }
-            Err(_e) => {
-                tracing::debug!("Skipping search result: {} : {}", s, _e);
-                continue;
-            }
-        }
-    }
-    Ok(resources)
+    Ok(appstate
+        .store
+        .resolve_search_hits(subjects, for_agent, limit)
+        .await)
 }
 
 #[cfg(test)]

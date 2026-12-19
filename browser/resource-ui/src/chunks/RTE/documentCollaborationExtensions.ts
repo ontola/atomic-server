@@ -1,6 +1,7 @@
 import type { Extensions } from '@tiptap/core';
 import { Link } from './Link.js';
-import { TaskList, TaskItem } from '@tiptap/extension-list';
+import { TaskList } from '@tiptap/extension-list';
+import { AssignableTaskItem } from './assignableTaskItem.js';
 import TextAlign from '@tiptap/extension-text-align';
 import { TextStyle } from '@tiptap/extension-text-style';
 import Typography from '@tiptap/extension-typography';
@@ -13,6 +14,8 @@ import {
 } from './ResourceExtension/ResourceNode.js';
 import { ExtendedImage } from './ImagePicker.js';
 import { Note } from './NoteExtention/NoteExtention.js';
+import { ListBackspace } from './listBackspace.js';
+import { PlainTextClipboard } from './plainTextClipboard.js';
 
 export type DocumentCollaborationExtensionOptions = {
   /** When set (e.g. in the live editor), image paste/drop can upload files. */
@@ -60,6 +63,8 @@ export function getDocumentCollaborationCoreExtensions(
         enableTabIndentation: true,
       },
     }),
+    ListBackspace,
+    PlainTextClipboard,
     Note,
     Typography,
     linkExtension,
@@ -87,7 +92,7 @@ export function getDocumentCollaborationResourceAndFormattingExtensions(
       types: ['heading', 'paragraph'],
     }),
     TaskList,
-    TaskItem.configure({
+    AssignableTaskItem.configure({
       nested: true,
     }),
     TextStyle,

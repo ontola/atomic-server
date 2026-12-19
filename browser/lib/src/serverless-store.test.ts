@@ -4,6 +4,7 @@ import { JSCryptoProvider } from './CryptoProvider.js';
 import { enableLoro, LoroLoader } from './loro-loader.js';
 import { core } from './ontologies/core.js';
 import { Store } from './store.js';
+import type { ClientDbWorker } from './client-db.js';
 
 /**
  * The local-first guide (steps 1 and 2) and "Try it in ten minutes": an
@@ -104,6 +105,92 @@ describe('a Store with no server and no client database', () => {
     const store = new Store({ agent: await freshAgent(), inMemory: true });
 
     await expect(store.newResource({})).rejects.toThrow(/parent/);
+  });
+});
+
+describe('findByLocalId on an unhosted Drive', () => {
+  it('answers from this device, never from `/query` on the origin', async () => {
+    // The origin is a static app host (app.atomic.place): no node behind it.
+    const fetch = vi.fn(async (_url: RequestInfo | URL): Promise<Response> => {
+      throw new Error('test: no node at this origin');
+    });
+    const store = new Store({
+      agent: await freshAgent(),
+      serverUrl: 'http://localhost:6767',
+      inMemory: true,
+      connect: false,
+    });
+    store.injectFetch(fetch);
+
+    const drive = await store.createDrive('Home', { unhosted: true });
+    const board = await store.newResource({
+      parent: drive.subject,
+      propVals: {
+        [core.properties.name]: 'Getting started',
+        [core.properties.localId]: 'atomic.onboarding.v1',
+      },
+    });
+    await board.save();
+
+    const found = await store.findByLocalId(
+      drive.subject,
+      drive.subject,
+      'atomic.onboarding.v1',
+    );
+    expect(found?.subject).toBe(board.subject);
+    await expect(
+      store.findByLocalId(drive.subject, drive.subject, 'atomic.missing'),
+    ).resolves.toBeUndefined();
+    const queried = fetch.mock.calls.filter(([url]) =>
+      String(url).includes('/query'),
+    );
+    expect(queried).toEqual([]);
+  });
+
+  it('reads a match that only the local database holds from there', async () => {
+    // A fresh browser that restored the drive from the vault: the board is
+    // in the database, not in memory, and the origin runs no node (its HTML
+    // answer was logged as "[atomic] null is unreachable").
+    const fetch = vi.fn(async (_url: RequestInfo | URL): Promise<Response> => {
+      throw new Error('test: no node at this origin');
+    });
+    const store = new Store({
+      agent: await freshAgent(),
+      serverUrl: 'http://localhost:6767',
+      connect: false,
+    });
+    store.injectFetch(fetch);
+    const drive = 'atomic:home-drive';
+    const board = 'atomic:onboarding-board';
+    store.registerUnhostedDrive(drive);
+    const jsonAd = JSON.stringify({
+      '@id': board,
+      [core.properties.parent]: drive,
+      [core.properties.name]: 'Getting started',
+      [core.properties.localId]: 'atomic.onboarding.v1',
+    });
+    const query = vi.fn(async () => ({ subjects: [board], count: 1 }));
+    store.setClientDb({
+      isReady: true,
+      isInitialized: true,
+      waitForInit: async () => true,
+      waitForReady: async () => true,
+      query,
+      getResourceWithSnapshot: async (subject: string) =>
+        subject === board ? { jsonAd, snapshot: null } : null,
+      getResourcesWithSnapshots: async (subjects: string[]) =>
+        subjects.map(s => (s === board ? { jsonAd, snapshot: null } : null)),
+      putResourceWithSnapshot: async () => {},
+    } as unknown as ClientDbWorker);
+
+    const found = await store.findByLocalId(
+      drive,
+      drive,
+      'atomic.onboarding.v1',
+    );
+    expect(found?.subject).toBe(board);
+    expect(found?.get(core.properties.name)).toBe('Getting started');
+    expect(fetch).not.toHaveBeenCalled();
   });
 });
 

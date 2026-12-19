@@ -43,12 +43,8 @@ export default function AsyncMarkdownEditor({
   onChange,
   onBlur,
 }: AsyncMarkdownEditorProps): React.JSX.Element {
-  const containerRef = usePopoverContainer();
+  const container = usePopoverContainer() ?? document.body;
 
-  /* eslint-disable-next-line react-hooks/refs */
-  const container = containerRef.current ?? document.body;
-
-  /* eslint-disable-next-line react-hooks/refs */
   const [extensions] = useState(() => [
     StarterKit.configure({
       link: false,

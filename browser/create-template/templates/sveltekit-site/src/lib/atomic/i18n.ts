@@ -1,10 +1,10 @@
 import { CollectionBuilder, i18n, type Resource } from "@tomic/lib";
 import { driveFilter, getStore } from "./getStore";
-import { website } from "$lib/ontologies/website";
+import { website } from "#lib/ontologies/website.js";
 import {
   PUBLIC_ATOMIC_DRIVE,
   PUBLIC_WEBSITE_RESOURCE,
-} from "$env/static/public";
+} from "$app/env/public";
 
 /** Used when the website resource does not declare a default language. */
 const FALLBACK_LANGUAGE = "en";

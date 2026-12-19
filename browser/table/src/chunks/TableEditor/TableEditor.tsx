@@ -41,12 +41,12 @@ import { useTableHost } from '../../host.js';
 import { useClickAwayListener } from '@tomic/ui/hooks/useClickAwayListener';
 import { KeyboardInteraction } from './helpers/keyboardHandlers.js';
 import { useAvailableHeight } from './hooks/useAvailableHeight.js';
+import { keepActiveRowInView } from './helpers/keepActiveRowInView.js';
 
 /**
  * Stable no-op defaults avoid telling every row that its callbacks changed
  * when the table only moved its cursor.
  */
-const noop = () => undefined;
 const noopResize = (_sizes: number[]) => undefined;
 
 const NAVIGATION_KEYS = new Set([
@@ -55,9 +55,6 @@ const NAVIGATION_KEYS = new Set([
   'ArrowLeft',
   'ArrowRight',
 ]);
-
-const ARIA_TABLE_USAGE =
-  'Use the arrow keys to navigate the table. Press enter to edit a cell. Press escape to exit edit mode.';
 
 export interface FancyTableProps<T> {
   readOnly?: boolean;
@@ -136,7 +133,7 @@ interface VirtualRowData {
   renderCells: FancyTableProps<unknown>['children'];
   itemCount: number;
   readOnly: boolean;
-  onRowExpand: (index: number) => void;
+  onRowExpand?: (index: number) => void;
   itemKey?: FancyTableProps<unknown>['itemKey'];
   RowHeaderExtra?: FancyTableProps<unknown>['RowHeaderExtra'];
   onRowContextMenu?: FancyTableProps<unknown>['onRowContextMenu'];
@@ -180,7 +177,7 @@ function VirtualTableRow({
         onExpand={onRowExpand}
         isDraftRow={!readOnly && index === itemCount - 1}
         Extra={RowHeaderExtra}
-        onContextMenu={e => onRowContextMenu?.(index, e)}
+        onContextMenu={onRowContextMenu && (e => onRowContextMenu(index, e))}
         RowHeaderAddonComponent={RowHeaderAddonComponent}
       >
         {index + 1}
@@ -228,7 +225,7 @@ function FancyTableInner<T>({
   onUndoCommand,
   onPasteCommand,
   onColumnReorder,
-  onRowExpand = noop,
+  onRowExpand,
   RowHeaderExtra,
   onRowContextMenu,
   renderCellSelectionMenu,
@@ -248,6 +245,7 @@ function FancyTableInner<T>({
     listRef,
     tableRef,
     setCursorMode,
+    setMultiSelectCorner,
     exitEditMode,
     emitInteractionsFired,
     cursorMode,
@@ -279,6 +277,7 @@ function FancyTableInner<T>({
     columnSizes,
     columns,
     onCellResize,
+    itemCount,
   );
 
   const handleClickOutside = useCallback(() => {
@@ -323,8 +322,23 @@ function FancyTableInner<T>({
   // after the unmount, so there's no focus race to fight.
   const handleEscapeCapture = useCallback(
     (e: React.KeyboardEvent<HTMLDivElement>) => {
+      // A portal bubbles through the React tree even outside the grid DOM.
+      // Let the popup handle Escape before the surrounding editor does.
       if (
-        e.key === 'Escape' &&
+        e.key !== 'Escape' ||
+        e.defaultPrevented ||
+        e.nativeEvent.isComposing ||
+        !e.currentTarget.contains(e.target as Node)
+      ) {
+        return;
+      }
+
+      if (cursorMode === CursorMode.MultiSelect) {
+        e.preventDefault();
+        e.stopPropagation();
+        setMultiSelectCorner(undefined, undefined);
+        setCursorMode(CursorMode.Visual);
+      } else if (
         cursorMode === CursorMode.Edit &&
         // Editors that render their own surface (Markdown's Dialog, JSON's
         // inline editor) opt out via this flag and handle Escape themselves.
@@ -340,6 +354,8 @@ function FancyTableInner<T>({
     },
     [
       cursorMode,
+      setCursorMode,
+      setMultiSelectCorner,
       disabledKeyboardInteractions,
       exitEditMode,
       emitInteractionsFired,
@@ -414,7 +430,6 @@ function FancyTableInner<T>({
         return;
       }
 
-      tableRef.current?.focus({ preventScroll: true });
       handleKeyDown(e);
     };
 
@@ -423,7 +438,7 @@ function FancyTableInner<T>({
     return () => {
       document.removeEventListener('keydown', handleOrphanedKey);
     };
-  }, [cursorMode, selectedRow, selectedColumn, tableRef, handleKeyDown]);
+  }, [cursorMode, selectedRow, selectedColumn, handleKeyDown]);
 
   useClearCommands(columns, onClearRow, onClearCells);
 
@@ -473,6 +488,20 @@ function FancyTableInner<T>({
   // screen, where it's virtualized out and stops receiving keystrokes (so
   // rapid Enter-entry silently stops adding rows). Rendering the stable
   // `StyledList` type means only its props update; scroll position is kept.
+  // The grid shrinks for a phone's on-screen keyboard; keep the edited row
+  // rendered, or its editor unmounts and the keyboard closes again (#2943).
+  const handleListResize = useCallback(
+    (size: { height: number }, prevSize: { height: number }) =>
+      keepActiveRowInView(listRef.current?.element, {
+        editing: cursorMode === CursorMode.Edit,
+        selectedRow,
+        rowHeight: rowHeight!,
+        height: size.height,
+        previousHeight: prevSize.height,
+      }),
+    [listRef, cursorMode, selectedRow, rowHeight],
+  );
+
   const renderList = useCallback(
     ({ height }: { height: number | undefined }) => (
       <StyledList
@@ -486,28 +515,25 @@ function FancyTableInner<T>({
           onScroll({ scrollUpdateWasRequested: false });
         }}
         listRef={listRef}
+        onResize={handleListResize}
         rowComponent={VirtualTableRow}
       />
     ),
-    [rowHeight, itemCount, rowProps, listRef, onScroll],
+    [rowHeight, itemCount, rowProps, listRef, onScroll, handleListResize],
   );
-
-  useEffect(() => {
-    if (readOnly) {
-      return;
-    }
-
-    document.addEventListener('paste', triggerPasteCommand);
-
-    return () => {
-      document.removeEventListener('paste', triggerPasteCommand);
-    };
-  }, [triggerPasteCommand, readOnly]);
 
   return (
     <DndWrapper>
       <VisuallyHidden id={ariaUsageId}>
-        <p>{ARIA_TABLE_USAGE}</p>
+        <p>
+          Use arrow keys to move and Shift with arrow keys to select a range.
+        </p>
+        {!readOnly && (
+          <p>
+            Press Enter to edit. Tab and Shift+Tab move between cells. Escape
+            cancels the edit.
+          </p>
+        )}
       </VisuallyHidden>
       <Table
         aria-labelledby={labelledBy}
@@ -522,6 +548,11 @@ function FancyTableInner<T>({
         tabIndex={0}
         onKeyDownCapture={handleEscapeCapture}
         onKeyDown={handleKeyDown}
+        onPaste={
+          readOnly || cursorMode === CursorMode.Edit
+            ? undefined
+            : triggerPasteCommand
+        }
         totalContentHeight={itemCount * rowHeight!}
         columnSizes={columnSizes ?? []}
         ref={tableRef}
@@ -600,12 +631,16 @@ const Table = styled.div.attrs<TableProps>(p => ({
   --table-height: 80vh;
   --table-row-height: ${p => p.rowHeight}px;
   --table-inner-padding: 0.5rem;
-  --table-index-width: 6.75rem;
+  --table-select-width: 1.75rem;
+  --table-menu-width: 0rem;
+  --table-index-width: calc(
+    var(--table-select-width) + 2.5rem + var(--table-menu-width) + 2.5rem
+  );
 
-  /* No hover on touch, and a phone has no width to spare: the gutter shrinks
-     to the tick, the comment bubble and the number (see IndexCell). */
-  @media (hover: none) {
-    --table-index-width: 7rem;
+  /* Touch needs a dedicated button for the right-click menu. */
+  @media (hover: none), (pointer: coarse) {
+    --table-select-width: 2.5rem;
+    --table-menu-width: 2.5rem;
   }
   --table-content-height: ${p => p.totalContentHeight}px;
   background: ${p => tableTheme(p.theme).colors.bg};

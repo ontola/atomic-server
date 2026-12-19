@@ -3,10 +3,6 @@ import { expect, type Page } from '@playwright/test';
 const OPENROUTER_BASE = 'https://openrouter.ai/api/v1';
 const TEST_MODEL = '~google/gemini-flash-latest';
 
-const IS_A = 'https://atomicdata.dev/properties/isA';
-const PARENT = 'https://atomicdata.dev/properties/parent';
-const NAME = 'https://atomicdata.dev/properties/name';
-const DESCRIPTION = 'https://atomicdata.dev/properties/description';
 const BOOKMARK_CLASS = 'https://atomicdata.dev/class/Bookmark';
 const BOOKMARK_URL_PROP = 'https://atomicdata.dev/property/url';
 
@@ -208,10 +204,11 @@ export type ToolCallMockState = {
 
 /**
  * Registers route mocks for a tool-call scenario: the AI creates a resource,
- * edits it, reads it back, then returns a final text response.
+ * edits it and reads it back, each with a script in `sh`, then returns a
+ * final text response.
  *
  * Returns a mutable state object. Set `state.driveUrl` after newDrive() and
- * before sending the first chat message so the create_resource call uses the
+ * before sending the first chat message so the create script uses the
  * correct parent URL.
  */
 export async function setupAIToolCallMocks(
@@ -268,24 +265,20 @@ export async function setupAIToolCallMocks(
           'Cache-Control': 'no-cache',
         },
         body: buildToolCallSSE(
-          'create_resource',
+          'sh',
           {
-            jsonAD: JSON.stringify({
-              [IS_A]: [BOOKMARK_CLASS],
-              [PARENT]: state.driveUrl,
-              [NAME]: 'AI Test Bookmark',
-              [BOOKMARK_URL_PROP]: 'https://example.com',
-            }),
+            script: `create --class ${BOOKMARK_CLASS} --parent ${state.driveUrl} name="AI Test Bookmark" ${BOOKMARK_URL_PROP}=https://example.com | jq -r '.["@id"]'`,
+            description: 'Creating AI Test Bookmark',
           },
           'call_create_1',
         ),
       });
     } else if (callIndex === 1) {
-      // Extract the subject from the create_resource tool result
+      // The create script printed the new subject.
       const toolMessages = messages.filter(m => m.role === 'tool');
       const lastToolContent =
         toolMessages[toolMessages.length - 1]?.content ?? '';
-      const match = /subject (\S+)$/.exec(lastToolContent);
+      const match = /^(\S+:\S+)\s*$/.exec(lastToolContent);
 
       if (match) {
         state.createdSubject = match[1];
@@ -298,11 +291,10 @@ export async function setupAIToolCallMocks(
           'Cache-Control': 'no-cache',
         },
         body: buildToolCallSSE(
-          'edit_atomic_resource',
+          'sh',
           {
-            subject: state.createdSubject,
-            property: DESCRIPTION,
-            value: 'Updated by AI',
+            script: `set ${state.createdSubject} description="Updated by AI"`,
+            description: 'Editing AI Test Bookmark',
           },
           'call_edit_1',
         ),
@@ -315,8 +307,11 @@ export async function setupAIToolCallMocks(
           'Cache-Control': 'no-cache',
         },
         body: buildToolCallSSE(
-          'get_atomic_resource',
-          { subjects: [state.createdSubject], includeCommitData: false },
+          'sh',
+          {
+            script: `cat ${state.createdSubject} | jq -r .description`,
+            description: 'Reading AI Test Bookmark',
+          },
           'call_get_1',
         ),
       });
@@ -364,6 +359,8 @@ export async function setupScriptedToolCallMocks(
   page: Page,
   script: ScriptedToolCall[],
   finalText = 'Done.',
+  /** What the model that applies `edit_document_resource` answers: a JSON Patch. */
+  documentPatch?: object[],
 ): Promise<{ toolResults: string[]; requestBodies: string[] }> {
   const state = { toolResults: [] as string[], requestBodies: [] as string[] };
   let streamingCallCount = 0;
@@ -402,10 +399,15 @@ export async function setupScriptedToolCallMocks(
     const body = route.request().postDataJSON() as Record<string, unknown>;
 
     if (body?.stream !== true) {
+      const compilesPatch =
+        documentPatch && extractRequestText(body).includes('JSON Patch');
+
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: buildJSONCompletionBody(),
+        body: compilesPatch
+          ? buildSummaryCompletionBody(JSON.stringify({ patch: documentPatch }))
+          : buildJSONCompletionBody(),
       });
 
       return;

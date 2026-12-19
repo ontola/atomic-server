@@ -213,7 +213,6 @@ function checkNativeFiles() {
   const dir = pkgDir('atomic_sync_flutter');
   const needed = [
     'rust/Cargo.toml', 'rust/Cargo.lock', 'rust/src/lib.rs', 'rust/src/frb_generated.rs',
-    'rust/vendor/netdev/Cargo.toml', 'rust/vendor/netdev/src/lib.rs',
     'cargokit/run_build_tool.sh', 'cargokit/run_build_tool.cmd', 'cargokit/build_pod.sh',
     'cargokit/cmake/cargokit.cmake', 'cargokit/gradle/plugin.gradle',
     'cargokit/build_tool/pubspec.yaml', 'cargokit/build_tool/pubspec.lock',

@@ -197,7 +197,7 @@ it('says the drive is not backed up when it is too large to store', () => {
 
   expect(screen.queryByTestId('vault-summary')).toBeNull();
   expect(screen.getByTestId('vault-too-large').textContent).toBe(
-    'This drive is not backed up. It needs 80 MB, and Cloud Vault stores at most 64 MB in one backup.',
+    'This drive is not backed up. It needs 80\u00a0MB, and Cloud Vault stores at most 64\u00a0MB in one backup.',
   );
 });
 
@@ -215,7 +215,7 @@ it('says new changes are not backed up when an older copy is stored', () => {
 
   expect(screen.queryByTestId('vault-summary')).toBeNull();
   expect(screen.getByTestId('vault-too-large').textContent).toBe(
-    'New changes are not being backed up. They need 70 MB, and Cloud Vault stores at most 64 MB in one backup.',
+    'New changes are not being backed up. They need 70\u00a0MB, and Cloud Vault stores at most 64\u00a0MB in one backup.',
   );
 });
 
@@ -224,4 +224,27 @@ it('shows the usual summary without a problem', () => {
 
   expect(screen.queryByTestId('vault-too-large')).toBeNull();
   expect(screen.getByTestId('vault-summary')).toBeTruthy();
+});
+
+it('merges the current backup on a native node without requesting a rollback snapshot', async () => {
+  const vault = vaultWith(1000);
+  const network = vi
+    .fn()
+    .mockRejectedValue(new Error('Unexpected snapshot request'));
+  vi.stubGlobal('fetch', network);
+
+  try {
+    render(
+      <ThemeProvider theme={theme}>
+        <VaultPanel vault={vault} mergeOnly />
+      </ThemeProvider>,
+    );
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Merge latest backup' }),
+    );
+    await waitFor(() => expect(vault.restore).toHaveBeenCalledWith(undefined));
+    expect(network).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

@@ -30,7 +30,7 @@ use atomic_lib::{
     agents::ForAgent,
     errors::AtomicResult,
     shell::{Files, Limits, Shell},
-    verbs::{CommitGate, DbBackend, ShellHost, HELP},
+    verbs::{tool_description, CommitGate, DbBackend, ShellHost},
     Subject,
 };
 use serde_json::{json, Value};
@@ -151,16 +151,11 @@ pub fn spec(write: bool) -> Value {
     } else {
         "This connection is read-only: the commands that change data are refused."
     };
-    let description = format!(
-        "Runs a bash script against Atomic Data and returns what it printed, with the exit code when it is not 0. {rights}\n\
-         Bash grammar with built-in commands only: no file system, no network, no other programs. \
-         Data commands print one JSON object per line, keyed by property shortname, with the subject as @id; pipe them into jq.\n\
-         {HELP}\n\
-         Text: jq grep sed head tail wc sort uniq cut tr echo printf cat test xargs date base64 tee. \
-         Shell: pipes, ; && ||, variables, $(...), $((...)), for, while read, if, case, functions, > >> < <<EOF. \
-         Files written with > are kept in a scratch space of this connection between calls; one script runs at a time. COMMAND --help has the options; help lists everything.\n\
-         $DRIVE is the drive commands work in unless you pass --drive or a subject, $DRIVES every drive shared with this connection, $AGENT who you are. \
-         Example: query --class document --limit 5 | jq -r '.name'"
+    let description = tool_description(
+        "Atomic Data",
+        rights,
+        "$DRIVES every drive shared with this connection, $AGENT who you are.",
+        true,
     );
     json!({
         "name": NAME,
@@ -232,7 +227,7 @@ impl CommitGate for Gate {
             .map_err(Into::into)
     }
 
-    fn applied(&self) {
+    fn applied(&self, _response: &atomic_lib::commit::CommitResponse) {
         crate::metrics::commit_applied();
     }
 }
@@ -843,7 +838,6 @@ mod tests {
         let grant = grant(&appstate, true);
         // Three thousand texts of a megabyte, each within jq's limit for
         // one value, kept as sort keys: 3 GiB before this was measured.
-        let started = Instant::now();
         let ran = sh(
             &appstate,
             &grant,
@@ -856,13 +850,13 @@ mod tests {
             "{}",
             ran.output
         );
-        // The memory limit, not the time limit, stopped it. A fixed few
-        // seconds failed on a busy CI machine, where filling 256 MiB is slow.
-        let took = started.elapsed();
-        assert!(
-            took < Duration::from_millis(MAX_MILLIS.unsigned_abs()),
-            "{took:?}"
-        );
+        // This is a memory-cap assertion, not a ten-second benchmark of the
+        // whole call (which also waits for a slot and prepares the backend).
+        // The separate deadline test checks the shell's execution time limit.
+        // A refusal must release the connection's turn, not leave it busy.
+        let next = sh(&appstate, &grant, "echo still available").await;
+        assert_eq!(next.exit_code, 0, "{}", next.output);
+        assert_eq!(next.stdout, "still available\n");
     }
 
     #[actix_rt::test]

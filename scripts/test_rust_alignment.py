@@ -57,6 +57,16 @@ class AlignmentTests(unittest.TestCase):
         p.write_text(p.read_text() + '\n[[package]]\nname="ed25519-dalek"\nversion="3.0.0-rc.1"\nsource="registry+https://example.org"\n')
         self.assertIn("ed25519-dalek:", "\n".join(self.check()))
 
+    def test_server_only_extra_version_is_allowed(self):
+        p = self.server / "Cargo.lock"
+        p.write_text(p.read_text() + '\n[[package]]\nname="object_store"\nversion="0.9.0"\nsource="registry+https://example.org"\n')
+        self.assertEqual(self.check(), [])
+
+    def test_saas_only_extra_version_is_drift(self):
+        p = self.saas / "Cargo.lock"
+        p.write_text(p.read_text() + '\n[[package]]\nname="object_store"\nversion="0.9.0"\nsource="registry+https://example.org"\n')
+        self.assertIn("object_store:", "\n".join(self.check()))
+
     def test_unrelated_dependency_can_differ(self):
         p = self.saas / "Cargo.lock"
         p.write_text(p.read_text() + '\n[[package]]\nname="redb"\nversion="2.6.3"\nsource="registry+https://example.org"\n')

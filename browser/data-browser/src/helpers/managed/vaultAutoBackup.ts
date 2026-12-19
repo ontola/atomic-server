@@ -51,6 +51,7 @@ import {
   keepUnhostedRestoreLocal,
   reopenRestoredDrive,
 } from '../driveData';
+import { startDriveTransfer } from '../driveTransfers';
 import { fetchPrivateDriveSubject } from '../privateDrive';
 import { asError, core, server, type Agent } from '@tomic/react';
 
@@ -580,7 +581,11 @@ async function ensureVaultBackupOnce(
           error instanceof VaultSessionEndedError ||
           // The vault is not answering. The backup would wait on it just as
           // long, holding the drive's lock; the pass failed, and is retried.
-          error instanceof VaultTimeoutError
+          error instanceof VaultTimeoutError ||
+          // Another tab signed in as a different account while this pull
+          // ran, so the control plane no longer knows this enrollment. The
+          // outer handler skips the pass quietly, as it does for a backup.
+          (await accountChangedSince(store, agentSubject, deps, accountEmail))
         ) {
           throw error;
         }
@@ -746,6 +751,7 @@ export async function restoreFromVault(
   // Taken before the first request, so its pagehide listener is registered
   // while this document is still the live one. The catch reads it.
   const pageSignal = pageRequestSignal();
+  let finishTransfer: (() => void) | undefined;
   let sessionEnded = false;
   // The account this restore runs for, once known. `undefined` until then.
   let account: string | null | undefined;
@@ -829,6 +835,7 @@ export async function restoreFromVault(
       };
     }
 
+    finishTransfer = startDriveTransfer(agentSubject, driveSubject);
     const db = await deps.db(store);
 
     if (!db)
@@ -922,6 +929,7 @@ export async function restoreFromVault(
       error: asError(error),
     };
   } finally {
+    finishTransfer?.();
     unsubscribe();
     unsubscribeLogout();
   }
@@ -1141,7 +1149,15 @@ export function watchForVaultBackups(
             !enrolled.has(drive) &&
             !isEmbeddedVaultDrive(store),
         );
-        const existing = remote.length ? await deps.listVaultDrives() : [];
+        // Discovery is only needed for drives whose enrollment is unknown.
+        // Keep those queued on failure and let independent backups proceed.
+        const existing = remote.length
+          ? await deps.listVaultDrives().catch(() => {
+              remote.forEach(retry);
+
+              return [];
+            })
+          : [];
 
         for (const drive of drives) {
           if (

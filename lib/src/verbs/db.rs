@@ -20,9 +20,10 @@ use super::Backend;
 use crate::{
     agents::{Agent, ForAgent},
     atoms::Atom,
+    commit::CommitResponse,
     errors::{AtomicError, AtomicErrorType, AtomicResult},
     storelike::{Query, QueryResult, ResourceResponse},
-    sync::engine::{ingest_commit_json, CommitIngestOpts},
+    sync::engine::{ingest_commit, CommitIngestOpts},
     urls, Commit, Db, Resource, Storelike, Subject,
 };
 
@@ -175,8 +176,92 @@ pub trait CommitGate {
     /// Before the commit is applied; an error stops it.
     async fn before(&self, commit: &Commit) -> AtomicResult<()>;
 
-    /// After it was applied.
-    fn applied(&self) {}
+    /// After it was applied, with what applying it returned.
+    fn applied(&self, _response: &CommitResponse) {}
+}
+
+/// Whether a commit changes a grant: `read`, `write` or `append` of any
+/// resource, or where a drive hangs (`parent`, `drive`). A host whose scripts
+/// are written by a model refuses those in its [`CommitGate`], so granting
+/// access stays a decision a person makes in the app.
+///
+/// Moving another resource (its `parent`) is not counted, although the
+/// folder it lands in then decides who can read it: the agent may move
+/// things in the app too, and a script that could not would be no use for
+/// tidying up. The rights check still decides whether the agent may write
+/// in both places.
+pub async fn changes_sharing(db: &Db, commit: &Commit) -> AtomicResult<bool> {
+    // A destroy changes no grant; the store's rights check decides it.
+    if commit.destroy == Some(true) && commit.loro_update.is_none() {
+        return Ok(false);
+    }
+    let classes = |resource: &Resource| {
+        resource
+            .get(urls::IS_A)
+            .ok()
+            .and_then(|v| v.to_subjects(None).ok())
+            .unwrap_or_default()
+    };
+    let before = match db.get_resource(&commit.subject).await {
+        Ok(resource) => resource,
+        Err(_) => Resource::new(db.normalize_subject(&commit.subject).to_string()),
+    };
+    let was_drive = classes(&before).iter().any(|c| c == urls::DRIVE);
+    let applied = commit.apply_changes(before).await?;
+    let changes = |property: &str| {
+        applied.changed_props.contains(property)
+            || applied.changed_property_keys.iter().any(|k| k == property)
+    };
+    if [urls::READ, urls::WRITE, urls::APPEND]
+        .into_iter()
+        .any(changes)
+    {
+        return Ok(true);
+    }
+    let is_drive = was_drive
+        || classes(&applied.resource_new)
+            .iter()
+            .any(|c| c == urls::DRIVE);
+    Ok(is_drive && [urls::PARENT, urls::DRIVE_PROP].into_iter().any(changes))
+}
+
+/// A script with the short refs an assistant is given (`#<start of a
+/// subject>`, see `browser/lib/src/subject-refs.ts`) written out as the
+/// subjects this store holds. In bash a word that starts with `#` is a
+/// comment, so a ref has to be gone before the shell reads the script. Only
+/// a `#` at the start of a word, followed by eight or more characters of a
+/// subject that is stored here, is replaced; a comment stays a comment.
+pub fn expand_refs(db: &Db, script: &str) -> String {
+    let is_ref = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
+    let mut out = String::with_capacity(script.len());
+    let mut rest = script;
+    let mut before = ' ';
+    while let Some(at) = rest.find('#') {
+        let (head, tail) = rest.split_at(at);
+        out.push_str(head);
+        before = head.chars().next_back().unwrap_or(before);
+        let body: String = tail[1..].chars().take_while(|c| is_ref(*c)).collect();
+        let subject = (body.len() >= 8 && (before.is_whitespace() || "=('\"".contains(before)))
+            .then(|| {
+                ["atomic:", "did:ad:"]
+                    .iter()
+                    .find_map(|scheme| db.subject_with_prefix(&format!("{scheme}{body}")))
+            })
+            .flatten();
+        match subject {
+            Some(subject) => {
+                out.push_str(&subject);
+                rest = &tail[1 + body.len()..];
+            }
+            None => {
+                out.push('#');
+                rest = &tail[1..];
+            }
+        }
+        before = '#';
+    }
+    out.push_str(rest);
+    out
 }
 
 /// The verbs against a [`Db`], as one agent.
@@ -192,6 +277,10 @@ pub struct DbBackend<'a> {
     origin: String,
     exports: Option<&'a dyn Exports>,
     gate: Option<&'a dyn CommitGate>,
+    /// A copy of drives another node hosts (the browser's database): a commit
+    /// is checked as on the hub, except for who owns the subject and for
+    /// writes made at the same time, which a copy expects.
+    replica: bool,
 }
 
 impl<'a> DbBackend<'a> {
@@ -207,7 +296,20 @@ impl<'a> DbBackend<'a> {
             origin: origin.trim_end_matches('/').to_string(),
             exports: None,
             gate: None,
+            replica: false,
         }
+    }
+
+    /// For a store that is a copy of drives hosted elsewhere, see `replica`.
+    ///
+    /// Classes and properties are then read without the rights check: a
+    /// browser's database is one agent's own and holds only what that agent
+    /// was given, and the tab stores vocabulary without the parents that
+    /// would make it readable here. Resources are still read as the agent.
+    pub fn as_replica(mut self) -> Self {
+        self.replica = true;
+        self.store.1 = ForAgent::Sudo;
+        self
     }
 
     /// Lets the backend write, signing as `agent`. Reads stay with the agent
@@ -355,15 +457,16 @@ impl<'a> Backend for DbBackend<'a> {
             .into_resource(&self.store)
             .await?
             .to_json_ad(Some(&self.origin))?;
-        ingest_commit_json(
-            self.db(),
-            &json,
-            &CommitIngestOpts::hub(None, Some(self.origin.clone())),
-        )
-        .await
-        .map_err(|e| self.readable(e, what, "write"))?;
+        let mut opts = CommitIngestOpts::hub(None, Some(self.origin.clone()));
+        if self.replica {
+            opts.enforce_subject_ownership = false;
+            opts.validate_loro_causality = false;
+        }
+        let response = ingest_commit(self.db(), &json, &opts)
+            .await
+            .map_err(|e| self.readable(e, what, "write"))?;
         if let Some(gate) = self.gate {
-            gate.applied();
+            gate.applied(&response);
         }
         Ok(())
     }

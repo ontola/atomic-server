@@ -17,6 +17,7 @@ interface ConfirmationDialogProps {
   title: string;
   confirmLabel?: string;
   onConfirm?: () => void;
+  confirmDisabled?: boolean;
   onCancel?: () => void;
   theme?: ConfirmationDialogTheme;
   show: boolean;
@@ -27,6 +28,7 @@ export function ConfirmationDialog({
   title,
   confirmLabel = 'Confirm',
   onConfirm,
+  confirmDisabled,
   onCancel,
   children,
   show,
@@ -61,6 +63,7 @@ export function ConfirmationDialog({
         </Button>
         <Button
           onClick={() => hideDialog(true)}
+          disabled={confirmDisabled}
           alert={theme === ConfirmationDialogTheme.Alert}
         >
           {confirmLabel}

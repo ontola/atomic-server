@@ -11,6 +11,7 @@ export default function InputMarkdown({
   commit,
   commitDebounceInterval,
   required,
+  autoFocus,
   id,
   labelId,
 }: InputProps): JSX.Element {
@@ -33,6 +34,7 @@ export default function InputMarkdown({
       <MarkdownInput
         key={`${resource.subject}-${property.subject}`}
         initialContent={value}
+        autoFocus={autoFocus}
         id={id}
         labelId={labelId}
         onChange={update}

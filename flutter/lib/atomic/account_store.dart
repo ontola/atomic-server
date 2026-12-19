@@ -244,6 +244,28 @@ class AccountStore {
         : shared.AtomicAccountClient.sessionOrigin(saved);
   }
 
+  /// Where the linked account's Cloud Server hosts [drive], or the one node
+  /// that hosts all of the account's drives (`hostedDriveOrigin`, the web
+  /// app's `resolveHostedDriveOrigin`). Null when no account is linked or the
+  /// portal gives no answer within [timeout]; never throws.
+  static Future<String?> hostedServer(String? drive,
+      {Duration timeout = const Duration(seconds: 5)}) async {
+    try {
+      final saved = await read();
+      if (saved == null) return null;
+      final origin = shared.AtomicAccountClient.sessionOrigin(saved);
+      final client = shared.AtomicAccountClient(origin.toString())
+        ..restoreSession(saved);
+      try {
+        return await client.hostedDriveOriginFor(drive, timeout: timeout);
+      } finally {
+        client.close();
+      }
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// The linked account's AI credits; null when no account is linked or the
   /// portal offers no included AI. Throws when the portal cannot be reached,
   /// so the caller can keep showing the last known balance.

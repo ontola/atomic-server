@@ -202,6 +202,7 @@ async fn pending_delivery_rechecks_the_inbox_and_the_existing_notification() {
         action_required: false,
         title: None,
         body: None,
+        item: None,
     };
     let accepted = notifier
         .write_notification(&owner, &q, later())
@@ -656,6 +657,34 @@ async fn a_new_assignee_is_told_once_without_following_anything() {
 }
 
 #[tokio::test]
+async fn desktop_owner_handing_off_a_task_notifies_only_the_new_assignee() {
+    let w = World::new().await;
+    // The embedded node adopts the signed-in person as its default agent.
+    w.store.set_default_agent(w.bert.clone());
+    let n = w.notifier();
+    n.tick(crate::utils::now()).await.unwrap();
+    let task = create_as(
+        &w.store,
+        &w.bert,
+        TASK,
+        Some(&w.council),
+        "Prepare the agenda",
+        vec![(ASSIGNEES, agents(&[&w.bert]))],
+    )
+    .await;
+    assert!(n.tick(later()).await.unwrap().is_empty());
+
+    edit_as(&w.store, &w.bert, &task, ASSIGNEES, agents(&[&w.anna])).await;
+    let deliveries = n.tick(later()).await.unwrap();
+    assert_eq!(deliveries.len(), 1);
+    assert_eq!(deliveries[0].agent, w.anna.subject.to_string());
+    assert_eq!(deliveries[0].kind, "assigned");
+    assert_eq!(pure(&deliveries[0].about), pure(&task));
+    assert_eq!(w.inbox_items().await.len(), 1);
+    assert!(n.tick(later() + 60_000).await.unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn own_and_muted_assignments_are_quiet() {
     let w = World::new().await;
     let team = create_as(
@@ -747,11 +776,12 @@ async fn team(w: &World, members: &[&Agent]) -> String {
 }
 
 #[tokio::test]
-async fn adding_someone_to_a_row_assigned_before_watching_tells_only_them() {
+async fn adding_someone_to_an_assigned_row_tells_only_them() {
     let w = World::new().await;
     let carol = person(&w.store, "Carol").await;
     let team = team(&w, &[&w.anna, &w.bert, &carol]).await;
-    // Anna was assigned before the notifier watched this drive.
+    // Anna is assigned before the notifier's first round on this drive. The
+    // drive is logged since it was shared, so she is still told, once.
     let task = create_as(
         &w.store,
         &w.bert,
@@ -762,7 +792,9 @@ async fn adding_someone_to_a_row_assigned_before_watching_tells_only_them() {
     )
     .await;
     let n = w.notifier();
-    assert!(n.tick(crate::utils::now()).await.unwrap().is_empty());
+    let first = n.tick(crate::utils::now()).await.unwrap();
+    assert_eq!(first.len(), 1, "{first:?}");
+    assert_eq!(first[0].agent, w.anna.subject.to_string());
 
     edit_as(
         &w.store,
@@ -776,7 +808,7 @@ async fn adding_someone_to_a_row_assigned_before_watching_tells_only_them() {
     assert_eq!(d.len(), 1, "{d:?}");
     assert_eq!(d[0].agent, carol.subject.to_string());
     assert_eq!(d[0].kind, "assigned");
-    assert!(w.inbox_items().await.is_empty(), "Anna was already on it");
+    assert_eq!(w.inbox_items().await.len(), 1, "Anna was already on it");
 }
 
 #[tokio::test]
@@ -818,4 +850,1083 @@ async fn an_assignee_who_edits_the_row_before_the_round_is_still_told() {
     assert_eq!(d[0].agent, w.anna.subject.to_string());
     assert_eq!(d[0].kind, "assigned");
     assert_eq!(d[0].body, "By Bert");
+}
+
+/// A comment thread on `about` in `drive`: a `ChatLog` page, and the client's
+/// copy of its Loro document (kept between calls for a stable peer).
+async fn comment_page(
+    w: &World,
+    agent: &Agent,
+    drive: &str,
+    about: &str,
+) -> (Subject, crate::loro::AtomicLoroDoc) {
+    let page = create_as(
+        &w.store,
+        agent,
+        urls::CHAT_LOG,
+        Some(drive),
+        "Comments",
+        vec![(urls::ABOUT, Value::AtomicUrl(about.into()))],
+    )
+    .await;
+    let page = Subject::from(page);
+    let doc = w
+        .store
+        .get_resource(&page)
+        .await
+        .unwrap()
+        .build_state_doc()
+        .unwrap();
+    (page, doc)
+}
+
+/// Writes entry `key` of `page` as one signed commit, like the chat composer.
+async fn put_comment(
+    w: &World,
+    agent: &Agent,
+    page: &Subject,
+    doc: &crate::loro::AtomicLoroDoc,
+    key: &str,
+    text: &str,
+) {
+    let resource = w.store.get_resource(page).await.unwrap();
+    let vv = doc.oplog_vv();
+    let entry = crate::chat_log::Entry::new(agent.subject.to_string(), text, crate::utils::now());
+    doc.put_entry(key, &entry).unwrap();
+    doc.commit();
+    let mut builder = CommitBuilder::new(page.clone());
+    builder.set_loro_update(doc.export_updates_since(&vv));
+    let commit = builder.sign(agent, &w.store, &resource).await.unwrap();
+    let opts = crate::commit::CommitOpts {
+        validate_signature: true,
+        update_index: true,
+        ..crate::commit::CommitOpts::no_validations_no_index()
+    };
+    w.store.apply_commit(commit, &opts).await.unwrap();
+}
+
+fn mention(agent: &Agent, label: &str) -> String {
+    format!("[@ id=\"{}\" label=\"{label}\"]", agent.subject)
+}
+
+#[test]
+fn mentions_are_read_from_the_composer_markup() {
+    let text = "[@ id=\"did:ad:agent:a\" label=\"Anna\"] and [@ data-id=\"x\" id=\"did:ad:agent:b\" label=\"B &quot;Bo&quot;\"], see [link](x) [@ label=\"no id\"]";
+    assert_eq!(
+        mentioned_ids(text),
+        vec!["did:ad:agent:a".to_string(), "did:ad:agent:b".to_string()]
+    );
+    assert_eq!(
+        plain_text(text),
+        "@Anna and @B \"Bo\", see [link](x) [@ label=\"no id\"]"
+    );
+}
+
+#[tokio::test]
+async fn a_mention_in_a_comment_tells_the_mentioned_agent_once() {
+    let w = World::new().await;
+    let carol = person(&w.store, "Carol").await;
+    let team = team(&w, &[&w.anna, &w.bert, &carol]).await;
+    let doc = create_as(&w.store, &w.bert, TASK, Some(&team), "Budget", vec![]).await;
+    let n = w.notifier();
+    assert!(n.tick(crate::utils::now()).await.unwrap().is_empty());
+
+    let (page, page_doc) = comment_page(&w, &w.bert, &team, &doc).await;
+    let message = format!("{} hoi", mention(&w.anna, "Anna"));
+    put_comment(&w, &w.bert, &page, &page_doc, "k1", &message).await;
+
+    let d = n.tick(crate::utils::now()).await.unwrap();
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0].agent, w.anna.subject.to_string());
+    assert_eq!(d[0].kind, "mention");
+    assert_eq!(pure(&d[0].about), pure(&doc), "opens the commented item");
+    assert_eq!(d[0].title, "Mentioned in Budget");
+    assert_eq!(d[0].body, "Bert: @Anna hoi");
+    let items = w.inbox_items().await;
+    assert_eq!(items.len(), 1);
+    assert_eq!(
+        text(&items[0], NOTIFICATION_KIND).as_deref(),
+        Some("mention")
+    );
+    // The message itself, as `<page>#<entry key>`.
+    let source = text(&items[0], NOTIFICATION_SOURCE).unwrap();
+    assert!(source.ends_with("#k1"), "{source}");
+    assert_eq!(pure(&source), pure(&page.to_string()));
+
+    // Editing the message without a new mention tells nobody again; a new
+    // mention tells only the one it adds.
+    let edited = format!("{} hoi!", mention(&w.anna, "Anna"));
+    put_comment(&w, &w.bert, &page, &page_doc, "k1", &edited).await;
+    assert!(n.tick(later()).await.unwrap().is_empty());
+    let both = format!("{edited} {}", mention(&carol, "Carol"));
+    put_comment(&w, &w.bert, &page, &page_doc, "k1", &both).await;
+    let d = n.tick(later()).await.unwrap();
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0].agent, carol.subject.to_string());
+    assert_eq!(w.inbox_items().await.len(), 1, "Anna heard once");
+}
+
+#[tokio::test]
+async fn own_and_muted_mentions_are_quiet() {
+    let w = World::new().await;
+    let team = team(&w, &[&w.anna, &w.bert]).await;
+    let n = w.notifier();
+    n.tick(crate::utils::now()).await.unwrap();
+    let (page, page_doc) = comment_page(&w, &w.bert, &team, &team).await;
+
+    // Bert names himself.
+    put_comment(
+        &w,
+        &w.bert,
+        &page,
+        &page_doc,
+        "k1",
+        &mention(&w.bert, "Bert"),
+    )
+    .await;
+    assert!(n.tick(later()).await.unwrap().is_empty());
+
+    // Anna does not want to hear about mentions.
+    edit_as(
+        &w.store,
+        &w.anna,
+        &w.inbox,
+        MUTED_KINDS,
+        Value::Json(serde_json::json!(["mention"])),
+    )
+    .await;
+    put_comment(
+        &w,
+        &w.bert,
+        &page,
+        &page_doc,
+        "k2",
+        &mention(&w.anna, "Anna"),
+    )
+    .await;
+    assert!(n.tick(later()).await.unwrap().is_empty());
+    assert!(w.inbox_items().await.is_empty());
+}
+
+#[tokio::test]
+async fn a_mention_of_someone_who_cannot_read_the_comment_is_quiet() {
+    let w = World::new().await;
+    let carol = person(&w.store, "Carol").await;
+    // Anna and Bert share this drive; Carol is not in it.
+    let team = team(&w, &[&w.anna, &w.bert]).await;
+    let n = w.notifier();
+    n.tick(crate::utils::now()).await.unwrap();
+    let (page, page_doc) = comment_page(&w, &w.bert, &team, &team).await;
+    put_comment(
+        &w,
+        &w.bert,
+        &page,
+        &page_doc,
+        "k1",
+        &mention(&carol, "Carol"),
+    )
+    .await;
+    assert!(n.tick(later()).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn someone_without_an_inbox_gets_one_when_first_mentioned() {
+    let w = World::new().await;
+    // Dirk has a private drive on this server but no Inbox yet: no app of
+    // his recorded a notification so far.
+    let dirk = Agent::new(Some("Dirk")).unwrap();
+    w.store
+        .add_resource(&dirk.to_resource().unwrap())
+        .await
+        .unwrap();
+    let own = |a: &Agent| vec![(urls::WRITE, agents(&[a])), (urls::READ, agents(&[a]))];
+    let private = create_as(&w.store, &dirk, urls::DRIVE, None, "Dirk", own(&dirk)).await;
+    edit_as(
+        &w.store,
+        &dirk,
+        &dirk.subject.to_string(),
+        urls::PRIVATE_DRIVE,
+        Value::AtomicUrl(private.clone().into()),
+    )
+    .await;
+    let team = team(&w, &[&w.anna, &w.bert, &dirk]).await;
+    let n = w.notifier();
+    n.tick(crate::utils::now()).await.unwrap();
+
+    let (page, page_doc) = comment_page(&w, &w.bert, &team, &team).await;
+    put_comment(&w, &w.bert, &page, &page_doc, "k1", &mention(&dirk, "Dirk")).await;
+    let d = n.tick(later()).await.unwrap();
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0].agent, dirk.subject.to_string());
+    let drive = w.store.get_resource(&Subject::from(private)).await.unwrap();
+    let inbox = subjects(&drive, INBOX);
+    assert_eq!(inbox.len(), 1, "the Inbox is linked from the drive");
+    assert_eq!(
+        text(
+            &w.store
+                .get_resource(&Subject::from(d[0].notification.clone()))
+                .await
+                .unwrap(),
+            urls::PARENT
+        )
+        .map(|p| pure(&p)),
+        Some(pure(&inbox[0]))
+    );
+}
+
+#[tokio::test]
+async fn a_mention_right_after_sharing_the_drive_is_not_lost() {
+    let w = World::new().await;
+    let solo = create_as(
+        &w.store,
+        &w.bert,
+        urls::DRIVE,
+        None,
+        "Solo",
+        vec![
+            (urls::WRITE, agents(&[&w.bert])),
+            (urls::READ, agents(&[&w.bert])),
+        ],
+    )
+    .await;
+    let n = w.notifier();
+    n.tick(crate::utils::now()).await.unwrap();
+
+    // Bert invites Anna and mentions her before the notifier's next round.
+    edit_as(
+        &w.store,
+        &w.bert,
+        &solo,
+        urls::READ,
+        agents(&[&w.anna, &w.bert]),
+    )
+    .await;
+    let (page, page_doc) = comment_page(&w, &w.bert, &solo, &solo).await;
+    put_comment(
+        &w,
+        &w.bert,
+        &page,
+        &page_doc,
+        "k1",
+        &mention(&w.anna, "Anna"),
+    )
+    .await;
+
+    let d = n.tick(later()).await.unwrap();
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0].kind, "mention");
+}
+
+#[tokio::test]
+async fn a_logged_drive_that_gets_shared_does_not_replay_its_past() {
+    let w = World::new().await;
+    // Dirk has a private drive but no Inbox: telling him would make one.
+    let dirk = Agent::new(Some("Dirk")).unwrap();
+    w.store
+        .add_resource(&dirk.to_resource().unwrap())
+        .await
+        .unwrap();
+    let own = |a: &Agent| vec![(urls::WRITE, agents(&[a])), (urls::READ, agents(&[a]))];
+    let private = create_as(&w.store, &dirk, urls::DRIVE, None, "Dirk", own(&dirk)).await;
+    edit_as(
+        &w.store,
+        &dirk,
+        &dirk.subject.to_string(),
+        urls::PRIVATE_DRIVE,
+        Value::AtomicUrl(private.clone().into()),
+    )
+    .await;
+    // Bert's own drive is logged already (an app reads it), and he assigns
+    // and mentions people there before he shares it.
+    let solo = create_as(&w.store, &w.bert, urls::DRIVE, None, "Solo", own(&w.bert)).await;
+    w.store.enable_drive_events(&solo).unwrap();
+    create_as(
+        &w.store,
+        &w.bert,
+        TASK,
+        Some(&solo),
+        "Old task",
+        vec![(ASSIGNEES, agents(&[&w.anna, &dirk]))],
+    )
+    .await;
+    let (page, page_doc) = comment_page(&w, &w.bert, &solo, &solo).await;
+    let old = format!("{} {}", mention(&w.anna, "Anna"), mention(&dirk, "Dirk"));
+    put_comment(&w, &w.bert, &page, &page_doc, "k1", &old).await;
+
+    edit_as(
+        &w.store,
+        &w.bert,
+        &solo,
+        urls::READ,
+        agents(&[&w.anna, &w.bert, &dirk]),
+    )
+    .await;
+    put_comment(
+        &w,
+        &w.bert,
+        &page,
+        &page_doc,
+        "k2",
+        &mention(&w.anna, "Anna"),
+    )
+    .await;
+
+    let d = w.notifier().tick(later()).await.unwrap();
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0].agent, w.anna.subject.to_string());
+    assert_eq!(d[0].kind, "mention");
+    assert_eq!(d[0].body, "Bert: @Anna");
+    let drive = w.store.get_resource(&Subject::from(private)).await.unwrap();
+    assert!(subjects(&drive, INBOX).is_empty(), "no Inbox for Dirk");
+}
+
+/// What the app does when someone assigns a comment: a task resource, a child
+/// of the comment's page, `about` the entry (`<page>#<key>`) and holding the
+/// assignees; then the entry points at it (`task`), text unchanged.
+async fn assign_comment(
+    w: &World,
+    agent: &Agent,
+    page: &Subject,
+    doc: &crate::loro::AtomicLoroDoc,
+    key: &str,
+    assignees: &[&Agent],
+) -> String {
+    let mut builder = CommitBuilder::new("placeholder".into());
+    builder.set(
+        urls::PARENT.into(),
+        Value::AtomicUrl(page.to_string().into()),
+    );
+    builder.set(
+        urls::ABOUT.into(),
+        Value::AtomicUrl(format!("{page}#{key}").into()),
+    );
+    builder.set(ASSIGNEES.into(), agents(assignees));
+    let commit = Commit::create_did(builder, agent, &w.store).await.unwrap();
+    let task = commit.subject.to_string();
+    let opts = crate::commit::CommitOpts {
+        validate_signature: true,
+        update_index: true,
+        ..crate::commit::CommitOpts::no_validations_no_index()
+    };
+    w.store.apply_commit(commit, &opts).await.unwrap();
+
+    let resource = w.store.get_resource(page).await.unwrap();
+    let vv = doc.oplog_vv();
+    let old = doc.get_entry(key).unwrap();
+    let mut entry = crate::chat_log::Entry::new(
+        crate::chat_log::entry_author(&old).unwrap(),
+        crate::chat_log::entry_text(&old).unwrap(),
+        crate::chat_log::entry_created_at(&old).unwrap(),
+    );
+    entry.extra.insert("task".into(), task.as_str().into());
+    doc.put_entry(key, &entry).unwrap();
+    doc.commit();
+    let mut builder = CommitBuilder::new(page.clone());
+    builder.set_loro_update(doc.export_updates_since(&vv));
+    let commit = builder.sign(agent, &w.store, &resource).await.unwrap();
+    w.store.apply_commit(commit, &opts).await.unwrap();
+    task
+}
+
+#[tokio::test]
+async fn an_assigned_comment_tells_the_assignee_about_the_comment() {
+    let w = World::new().await;
+    let carol = person(&w.store, "Carol").await;
+    let team = team(&w, &[&w.anna, &w.bert, &carol]).await;
+    let item = create_as(&w.store, &w.bert, TASK, Some(&team), "Budget", vec![]).await;
+    let n = w.notifier();
+    assert!(n.tick(crate::utils::now()).await.unwrap().is_empty());
+
+    let (page, page_doc) = comment_page(&w, &w.bert, &team, &item).await;
+    let message = format!("{} check the numbers", mention(&w.anna, "Anna"));
+    put_comment(&w, &w.bert, &page, &page_doc, "k1", &message).await;
+    let d = n.tick(crate::utils::now()).await.unwrap();
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0].kind, "mention");
+
+    // Bert assigns the comment to Anna: told as an assignment, about the
+    // comment, and not mentioned a second time by the entry's new link.
+    assign_comment(&w, &w.bert, &page, &page_doc, "k1", &[&w.anna]).await;
+    let d = n.tick(later()).await.unwrap();
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0].agent, w.anna.subject.to_string());
+    assert_eq!(d[0].kind, "assigned");
+    assert_eq!(pure(&d[0].about), pure(&item), "opens the commented item");
+    assert_eq!(d[0].title, "Assigned to you: comment on Budget");
+    assert_eq!(d[0].body, "Bert: @Anna check the numbers");
+    let assigned: Vec<Resource> = w
+        .inbox_items()
+        .await
+        .into_iter()
+        .filter(|r| text(r, NOTIFICATION_KIND).as_deref() == Some("assigned"))
+        .collect();
+    assert_eq!(assigned.len(), 1);
+    let source = text(&assigned[0], NOTIFICATION_SOURCE).unwrap();
+    assert!(source.ends_with("#k1"), "{source}");
+    assert_eq!(pure(&source), pure(&page.to_string()));
+}
+
+#[tokio::test]
+async fn taking_a_comment_yourself_is_quiet() {
+    let w = World::new().await;
+    let team = team(&w, &[&w.anna, &w.bert]).await;
+    let n = w.notifier();
+    n.tick(crate::utils::now()).await.unwrap();
+    let (page, page_doc) = comment_page(&w, &w.bert, &team, &team).await;
+    put_comment(&w, &w.bert, &page, &page_doc, "k1", "Who takes this?").await;
+    assert!(n.tick(later()).await.unwrap().is_empty());
+
+    // Anna takes it herself: nobody is told. Then Bert adds himself too.
+    let task = assign_comment(&w, &w.anna, &page, &page_doc, "k1", &[&w.anna]).await;
+    assert!(n.tick(later()).await.unwrap().is_empty());
+    edit_as(
+        &w.store,
+        &w.anna,
+        &task,
+        ASSIGNEES,
+        agents(&[&w.anna, &w.bert]),
+    )
+    .await;
+    // Bert has no Inbox in this world; Anna, who did it, hears nothing.
+    assert!(n.tick(later()).await.unwrap().is_empty());
+    assert!(w.inbox_items().await.is_empty());
+}
+
+/// What the composer does for `/assign @Anna tomorrow check this`: the task
+/// first (`about` the entry key it is about to use, the assignees and due
+/// date in it), then the entry, with its mentions and its `task` link in one
+/// commit.
+#[tokio::test]
+async fn a_comment_sent_as_an_assignment_tells_the_assignee_once() {
+    let w = World::new().await;
+    let carol = person(&w.store, "Carol").await;
+    let team = team(&w, &[&w.anna, &w.bert, &carol]).await;
+    let item = create_as(&w.store, &w.bert, TASK, Some(&team), "Budget", vec![]).await;
+    let n = w.notifier();
+    assert!(n.tick(crate::utils::now()).await.unwrap().is_empty());
+    let (page, page_doc) = comment_page(&w, &w.bert, &team, &item).await;
+
+    let mut builder = CommitBuilder::new("placeholder".into());
+    builder.set(
+        urls::PARENT.into(),
+        Value::AtomicUrl(page.to_string().into()),
+    );
+    builder.set(
+        urls::ABOUT.into(),
+        Value::AtomicUrl(format!("{page}#k1").into()),
+    );
+    builder.set(ASSIGNEES.into(), agents(&[&w.anna]));
+    let commit = Commit::create_did(builder, &w.bert, &w.store)
+        .await
+        .unwrap();
+    let task = commit.subject.to_string();
+    let opts = crate::commit::CommitOpts {
+        validate_signature: true,
+        update_index: true,
+        ..crate::commit::CommitOpts::no_validations_no_index()
+    };
+    w.store.apply_commit(commit, &opts).await.unwrap();
+
+    // Anna is assigned and mentioned, Carol only mentioned.
+    let message = format!(
+        "{} check this, {} fyi",
+        mention(&w.anna, "Anna"),
+        mention(&carol, "Carol")
+    );
+    let resource = w.store.get_resource(&page).await.unwrap();
+    let vv = page_doc.oplog_vv();
+    let mut entry =
+        crate::chat_log::Entry::new(w.bert.subject.to_string(), message, crate::utils::now());
+    entry.extra.insert("task".into(), task.as_str().into());
+    page_doc.put_entry("k1", &entry).unwrap();
+    page_doc.commit();
+    let mut builder = CommitBuilder::new(page.clone());
+    builder.set_loro_update(page_doc.export_updates_since(&vv));
+    let commit = builder.sign(&w.bert, &w.store, &resource).await.unwrap();
+    w.store.apply_commit(commit, &opts).await.unwrap();
+
+    let mut d = n.tick(crate::utils::now()).await.unwrap();
+    d.sort_by(|a, b| a.kind.cmp(&b.kind));
+    let got: Vec<(String, String)> = d
+        .iter()
+        .map(|d| (d.agent.clone(), d.kind.clone()))
+        .collect();
+    assert_eq!(
+        got,
+        vec![
+            (w.anna.subject.to_string(), "assigned".to_string()),
+            (carol.subject.to_string(), "mention".to_string()),
+        ],
+        "{d:?}"
+    );
+    assert_eq!(d[0].title, "Assigned to you: comment on Budget");
+    assert_eq!(d[0].body, "Bert: @Anna check this, @Carol fyi");
+    let kinds: Vec<Option<String>> = w
+        .inbox_items()
+        .await
+        .iter()
+        .map(|r| text(r, NOTIFICATION_KIND))
+        .collect();
+    assert_eq!(kinds, vec![Some("assigned".to_string())], "Anna's Inbox");
+}
+
+/// Sets attribute `key` of the first `taskItem` in a document body.
+fn set_task_item_attr(map: &loro::LoroMap, key: &str, value: &str) -> bool {
+    use loro::{Container, ValueOrContainer};
+    let is_item = matches!(
+        map.get("nodeName"),
+        Some(ValueOrContainer::Value(v)) if v.as_string().map(|s| s.as_str()) == Some("taskItem")
+    );
+    if is_item {
+        if let Some(ValueOrContainer::Container(Container::Map(attrs))) = map.get("attributes") {
+            attrs.insert(key, value).unwrap();
+            return true;
+        }
+    }
+    let Some(ValueOrContainer::Container(Container::List(children))) = map.get("children") else {
+        return false;
+    };
+    for i in 0..children.len() {
+        if let Some(ValueOrContainer::Container(Container::Map(child))) = children.get(i) {
+            if set_task_item_attr(&child, key, value) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// What the document editor does for `/assign`: the task's subject is known
+/// before it is saved, the item points at it and the document is saved,
+/// then the task is saved with its assignees and `about` the document.
+async fn assign_doc_item(
+    w: &World,
+    agent: &Agent,
+    document: &str,
+    body: &str,
+    assignees: &[&Agent],
+    legacy_spelling: bool,
+) -> String {
+    let mut builder = CommitBuilder::new("placeholder".into());
+    builder.set(urls::PARENT.into(), Value::AtomicUrl(document.into()));
+    builder.set(urls::ABOUT.into(), Value::AtomicUrl(document.into()));
+    builder.set(ASSIGNEES.into(), agents(assignees));
+    let task_commit = Commit::create_did(builder, agent, &w.store).await.unwrap();
+    let task = task_commit.subject.to_string();
+    let opts = crate::commit::CommitOpts {
+        validate_signature: true,
+        update_index: true,
+        ..crate::commit::CommitOpts::no_validations_no_index()
+    };
+
+    let subject = Subject::from(document.to_string());
+    let resource = w.store.get_resource(&subject).await.unwrap();
+    let doc = resource.build_state_doc().unwrap();
+    let vv = doc.oplog_vv();
+    crate::document_markdown::write_document_text(doc.doc(), body).unwrap();
+    // The app writes the subject as it has it, in either spelling.
+    let attr = if legacy_spelling {
+        crate::identifiers::to_legacy_scheme(&task)
+    } else {
+        crate::identifiers::canonicalize_scheme(&task)
+    };
+    assert!(set_task_item_attr(&doc.doc().get_map("doc"), "task", &attr));
+    doc.commit();
+    let mut builder = CommitBuilder::new(subject);
+    builder.set_loro_update(doc.export_updates_since(&vv));
+    let commit = builder.sign(agent, &w.store, &resource).await.unwrap();
+    w.store.apply_commit(commit, &opts).await.unwrap();
+
+    w.store.apply_commit(task_commit, &opts).await.unwrap();
+    task
+}
+
+#[tokio::test]
+async fn an_assigned_document_item_names_the_document_and_the_item() {
+    let w = World::new().await;
+    let team = team(&w, &[&w.anna, &w.bert]).await;
+    let document = create_as(
+        &w.store,
+        &w.bert,
+        urls::DOCUMENT_V2,
+        Some(&team),
+        "Plan",
+        vec![],
+    )
+    .await;
+    let n = w.notifier();
+    assert!(n.tick(crate::utils::now()).await.unwrap().is_empty());
+
+    let task = assign_doc_item(
+        &w,
+        &w.bert,
+        &document,
+        "Intro\n\n- [ ] Call the plumber\n- [ ] Not this one",
+        &[&w.anna],
+        false,
+    )
+    .await;
+    let d = n.tick(later()).await.unwrap();
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0].agent, w.anna.subject.to_string());
+    assert_eq!(d[0].kind, "assigned");
+    assert_eq!(pure(&d[0].about), pure(&document), "opens the document");
+    assert_eq!(d[0].title, "Bert assigned you something in Plan");
+    assert_eq!(d[0].body, "Call the plumber");
+    let items = w.inbox_items().await;
+    assert_eq!(items.len(), 1);
+    assert_eq!(
+        text(&items[0], NOTIFICATION_SOURCE).map(|s| pure(&s)),
+        Some(pure(&task)),
+        "the task is the source, so the app opens the item"
+    );
+}
+
+#[tokio::test]
+async fn an_assigned_document_item_in_dutch() {
+    let w = World::new().await;
+    edit_as(
+        &w.store,
+        &w.anna,
+        &w.inbox,
+        NOTIFY_LANGUAGE,
+        Value::String("nl".into()),
+    )
+    .await;
+    let team = team(&w, &[&w.anna, &w.bert]).await;
+    let document = create_as(
+        &w.store,
+        &w.bert,
+        urls::DOCUMENT_V2,
+        Some(&team),
+        "Plan",
+        vec![],
+    )
+    .await;
+    let n = w.notifier();
+    assert!(n.tick(crate::utils::now()).await.unwrap().is_empty());
+
+    assign_doc_item(
+        &w,
+        &w.bert,
+        &document,
+        "- [ ] Bel de loodgieter",
+        &[&w.anna],
+        true,
+    )
+    .await;
+    let d = n.tick(later()).await.unwrap();
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0].title, "Bert heeft je iets toegewezen in Plan");
+    assert_eq!(d[0].body, "Bel de loodgieter");
+}
+
+#[tokio::test]
+async fn taking_a_document_item_yourself_is_quiet() {
+    let w = World::new().await;
+    let team = team(&w, &[&w.anna, &w.bert]).await;
+    let document = create_as(
+        &w.store,
+        &w.anna,
+        urls::DOCUMENT_V2,
+        Some(&team),
+        "Plan",
+        vec![],
+    )
+    .await;
+    let n = w.notifier();
+    n.tick(crate::utils::now()).await.unwrap();
+    assign_doc_item(&w, &w.anna, &document, "- [ ] Mine", &[&w.anna], false).await;
+    assert!(n.tick(later()).await.unwrap().is_empty());
+    assert!(w.inbox_items().await.is_empty());
+}
+
+/// One piece of a line in a document body: text, or an `@` resource.
+enum Part<'a> {
+    Text(&'a str),
+    At(&'a str),
+}
+
+/// Appends a line to the body of `document` as `agent`, in one signed commit,
+/// like the editor: a paragraph, or (with `task`) an assigned checklist item.
+async fn add_doc_line(
+    w: &World,
+    agent: &Agent,
+    document: &str,
+    parts: &[Part<'_>],
+    task: Option<&str>,
+) {
+    use loro::{LoroList, LoroMap, LoroText};
+    fn node(parent: &LoroList, name: &str, attrs: &[(&str, &str)]) -> LoroList {
+        let map = parent.push_container(LoroMap::new()).unwrap();
+        map.insert("nodeName", name).unwrap();
+        let a = map.insert_container("attributes", LoroMap::new()).unwrap();
+        for (k, v) in attrs {
+            a.insert(k, *v).unwrap();
+        }
+        map.insert_container("children", LoroList::new()).unwrap()
+    }
+    let subject = Subject::from(document.to_string());
+    let resource = w.store.get_resource(&subject).await.unwrap();
+    let state = resource.build_state_doc().unwrap();
+    let vv = state.oplog_vv();
+    let root = state.doc().get_map("doc");
+    let children = match root.get("children") {
+        Some(loro::ValueOrContainer::Container(loro::Container::List(list))) => list,
+        _ => {
+            root.insert("nodeName", "doc").unwrap();
+            root.insert_container("attributes", LoroMap::new()).unwrap();
+            root.insert_container("children", LoroList::new()).unwrap()
+        }
+    };
+    let line_parent = match task {
+        Some(task) => {
+            let list = node(&children, "taskList", &[]);
+            node(&list, "taskItem", &[("checked", "false"), ("task", task)])
+        }
+        None => children,
+    };
+    let paragraph = node(&line_parent, "paragraph", &[]);
+    for part in parts {
+        match part {
+            Part::Text(t) => {
+                let text = paragraph.push_container(LoroText::new()).unwrap();
+                text.insert(0, t).unwrap();
+            }
+            Part::At(s) => {
+                node(&paragraph, "atomic-data-resource-inline", &[("subject", s)]);
+            }
+        }
+    }
+    state.commit();
+    let mut builder = CommitBuilder::new(subject);
+    builder.set_loro_update(state.export_updates_since(&vv));
+    let commit = builder.sign(agent, &w.store, &resource).await.unwrap();
+    let opts = crate::commit::CommitOpts {
+        validate_signature: true,
+        update_index: true,
+        ..crate::commit::CommitOpts::no_validations_no_index()
+    };
+    w.store.apply_commit(commit, &opts).await.unwrap();
+}
+
+async fn shared_document(w: &World, members: &[&Agent], name: &str) -> String {
+    let team = team(w, members).await;
+    create_as(
+        &w.store,
+        &w.bert,
+        urls::DOCUMENT_V2,
+        Some(&team),
+        name,
+        vec![],
+    )
+    .await
+}
+
+#[tokio::test]
+async fn a_mention_in_a_document_tells_the_person_once() {
+    let w = World::new().await;
+    let carol = person(&w.store, "Carol").await;
+    let document = shared_document(&w, &[&w.anna, &w.bert, &carol], "Plan").await;
+    let n = w.notifier();
+    assert!(n.tick(crate::utils::now()).await.unwrap().is_empty());
+
+    let anna = w.anna.subject.to_string();
+    add_doc_line(
+        &w,
+        &w.bert,
+        &document,
+        &[
+            Part::Text("Can "),
+            Part::At(&anna),
+            Part::Text("  check the   numbers? "),
+        ],
+        None,
+    )
+    .await;
+    let d = n.tick(later()).await.unwrap();
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0].agent, anna);
+    assert_eq!(d[0].kind, "mention");
+    assert_eq!(pure(&d[0].about), pure(&document), "opens the document");
+    assert_eq!(d[0].title, "Mentioned in Plan");
+    assert_eq!(d[0].body, "Bert: Can @Anna check the numbers?");
+    let items = w.inbox_items().await;
+    assert_eq!(items.len(), 1);
+    assert_eq!(
+        text(&items[0], NOTIFICATION_KIND).as_deref(),
+        Some("mention")
+    );
+    // No line to point at: the notifier's own `<about>#mention-<time>`, so
+    // the app opens the document.
+    let source = text(&items[0], NOTIFICATION_SOURCE).unwrap();
+    assert!(source.contains("#mention-"), "{source}");
+
+    // An edit that mentions nobody new tells nobody; a new mention tells
+    // only the one it adds.
+    add_doc_line(&w, &w.bert, &document, &[Part::Text("More text")], None).await;
+    assert!(n.tick(later()).await.unwrap().is_empty());
+    let carol_id = carol.subject.to_string();
+    add_doc_line(&w, &w.bert, &document, &[Part::At(&carol_id)], None).await;
+    let d = n.tick(later()).await.unwrap();
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0].agent, carol_id);
+    assert_eq!(d[0].body, "Bert: @Carol");
+    assert_eq!(w.inbox_items().await.len(), 1, "Anna heard once");
+
+    // Per mention, like comments: Anna mentioned again in another section
+    // hears about that line (her unread notification counts it).
+    add_doc_line(
+        &w,
+        &w.bert,
+        &document,
+        &[Part::Text("Section two: "), Part::At(&anna)],
+        None,
+    )
+    .await;
+    let d = n.tick(later()).await.unwrap();
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0].agent, anna);
+    assert_eq!(d[0].body, "Bert: Section two: @Anna");
+}
+
+#[tokio::test]
+async fn a_document_edit_without_resource_nodes_is_not_read() {
+    let w = World::new().await;
+    let document = shared_document(&w, &[&w.anna, &w.bert], "Plan").await;
+    add_doc_line(&w, &w.bert, &document, &[Part::Text("Just text")], None).await;
+    let anna = w.anna.subject.to_string();
+    add_doc_line(&w, &w.bert, &document, &[Part::At(&anna)], None).await;
+    let drive = drive_of(
+        &w.store,
+        &w.store
+            .get_resource(&Subject::from(document.clone()))
+            .await
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    let flags: Vec<bool> = w
+        .store
+        .drive_events(&drive, 0, 100)
+        .iter()
+        .filter(|e| pure(&e.subject) == pure(&document))
+        .map(|e| e.resource_nodes)
+        .collect();
+    // Created, the text line, the line with the mention.
+    assert_eq!(flags, vec![false, false, true]);
+}
+
+#[tokio::test]
+async fn own_muted_unreadable_and_non_agent_mentions_in_a_document_are_quiet() {
+    let w = World::new().await;
+    let carol = person(&w.store, "Carol").await;
+    // Carol is not in this drive.
+    let document = shared_document(&w, &[&w.anna, &w.bert], "Plan").await;
+    let other = create_as(
+        &w.store,
+        &w.bert,
+        urls::DOCUMENT_V2,
+        Some(&document),
+        "Other doc",
+        vec![],
+    )
+    .await;
+    let n = w.notifier();
+    n.tick(crate::utils::now()).await.unwrap();
+
+    let bert = w.bert.subject.to_string();
+    let carol_id = carol.subject.to_string();
+    add_doc_line(&w, &w.bert, &document, &[Part::At(&bert)], None).await;
+    add_doc_line(&w, &w.bert, &document, &[Part::At(&other)], None).await;
+    add_doc_line(&w, &w.bert, &document, &[Part::At(&carol_id)], None).await;
+    assert!(n.tick(later()).await.unwrap().is_empty());
+
+    edit_as(
+        &w.store,
+        &w.anna,
+        &w.inbox,
+        MUTED_KINDS,
+        Value::Json(serde_json::json!(["mention"])),
+    )
+    .await;
+    let anna = w.anna.subject.to_string();
+    add_doc_line(&w, &w.bert, &document, &[Part::At(&anna)], None).await;
+    assert!(n.tick(later()).await.unwrap().is_empty());
+    assert!(w.inbox_items().await.is_empty());
+}
+
+/// `/assign` on a line that mentions the assignee, saved in one commit (the
+/// editor saves the document before the task): only `assigned`. Someone else
+/// mentioned on that line still hears about the mention.
+#[tokio::test]
+async fn a_mention_on_a_line_assigned_to_them_is_only_an_assignment() {
+    let w = World::new().await;
+    let carol = person(&w.store, "Carol").await;
+    let document = shared_document(&w, &[&w.anna, &w.bert, &carol], "Plan").await;
+    let n = w.notifier();
+    n.tick(crate::utils::now()).await.unwrap();
+
+    let mut builder = CommitBuilder::new("placeholder".into());
+    builder.set(
+        urls::PARENT.into(),
+        Value::AtomicUrl(document.clone().into()),
+    );
+    builder.set(
+        urls::ABOUT.into(),
+        Value::AtomicUrl(document.clone().into()),
+    );
+    builder.set(ASSIGNEES.into(), agents(&[&w.anna]));
+    let task_commit = Commit::create_did(builder, &w.bert, &w.store)
+        .await
+        .unwrap();
+    let task = task_commit.subject.to_string();
+    let anna = w.anna.subject.to_string();
+    let carol_id = carol.subject.to_string();
+    add_doc_line(
+        &w,
+        &w.bert,
+        &document,
+        &[
+            Part::At(&anna),
+            Part::Text(" call the plumber with "),
+            Part::At(&carol_id),
+        ],
+        Some(&task),
+    )
+    .await;
+    let opts = crate::commit::CommitOpts {
+        validate_signature: true,
+        update_index: true,
+        ..crate::commit::CommitOpts::no_validations_no_index()
+    };
+    w.store.apply_commit(task_commit, &opts).await.unwrap();
+
+    let mut d = n.tick(later()).await.unwrap();
+    d.sort_by(|a, b| a.kind.cmp(&b.kind));
+    let got: Vec<(String, String)> = d
+        .iter()
+        .map(|d| (d.agent.clone(), d.kind.clone()))
+        .collect();
+    assert_eq!(
+        got,
+        vec![
+            (anna.clone(), "assigned".to_string()),
+            (carol_id.clone(), "mention".to_string()),
+        ],
+        "{d:?}"
+    );
+    assert_eq!(d[0].body, "call the plumber with");
+    assert_eq!(d[1].body, "Bert: @Anna call the plumber with @Carol");
+}
+
+/// The task of a document item, readable by Anna (in the team drive), about
+/// a document only Bert can read: no title or item text reaches her.
+#[tokio::test]
+async fn an_item_of_a_document_they_cannot_read_is_quiet() {
+    let w = World::new().await;
+    let team = team(&w, &[&w.anna, &w.bert]).await;
+    let private = create_as(
+        &w.store,
+        &w.bert,
+        urls::DRIVE,
+        None,
+        "Bert's",
+        vec![
+            (urls::WRITE, agents(&[&w.bert])),
+            (urls::READ, agents(&[&w.bert])),
+        ],
+    )
+    .await;
+    let document = create_as(
+        &w.store,
+        &w.bert,
+        urls::DOCUMENT_V2,
+        Some(&private),
+        "Secret plan",
+        vec![],
+    )
+    .await;
+    let n = w.notifier();
+    n.tick(crate::utils::now()).await.unwrap();
+    // Classless, like the editor's: in the team drive, about the document.
+    let mut builder = CommitBuilder::new("placeholder".into());
+    builder.set(urls::PARENT.into(), Value::AtomicUrl(team.into()));
+    builder.set(urls::ABOUT.into(), Value::AtomicUrl(document.into()));
+    builder.set(ASSIGNEES.into(), agents(&[&w.anna]));
+    let commit = Commit::create_did(builder, &w.bert, &w.store)
+        .await
+        .unwrap();
+    let opts = crate::commit::CommitOpts {
+        validate_signature: true,
+        update_index: true,
+        ..crate::commit::CommitOpts::no_validations_no_index()
+    };
+    w.store.apply_commit(commit, &opts).await.unwrap();
+    assert!(n.tick(later()).await.unwrap().is_empty());
+    assert!(w.inbox_items().await.is_empty());
+}
+
+/// The editor saves the document, then the task. When the notifier's round
+/// falls between the two, a mention in the item waits for the task: its
+/// assignee is told once, as `assigned`; anyone else mentioned there still
+/// hears about the mention.
+#[tokio::test]
+async fn a_mention_in_an_item_whose_task_comes_later_skips_only_the_assignee() {
+    let w = World::new().await;
+    let carol = person(&w.store, "Carol").await;
+    let document = shared_document(&w, &[&w.anna, &w.bert, &carol], "Plan").await;
+    let n = w.notifier();
+    n.tick(crate::utils::now()).await.unwrap();
+
+    let mut builder = CommitBuilder::new("placeholder".into());
+    builder.set(
+        urls::PARENT.into(),
+        Value::AtomicUrl(document.clone().into()),
+    );
+    builder.set(
+        urls::ABOUT.into(),
+        Value::AtomicUrl(document.clone().into()),
+    );
+    builder.set(ASSIGNEES.into(), agents(&[&w.anna]));
+    let task_commit = Commit::create_did(builder, &w.bert, &w.store)
+        .await
+        .unwrap();
+    let task = task_commit.subject.to_string();
+    let anna = w.anna.subject.to_string();
+    let carol_id = carol.subject.to_string();
+    add_doc_line(
+        &w,
+        &w.bert,
+        &document,
+        &[Part::At(&anna), Part::Text(" and "), Part::At(&carol_id)],
+        Some(&crate::identifiers::to_legacy_scheme(&task)),
+    )
+    .await;
+    assert!(
+        n.tick(crate::utils::now()).await.unwrap().is_empty(),
+        "waiting for the task"
+    );
+    let opts = crate::commit::CommitOpts {
+        validate_signature: true,
+        update_index: true,
+        ..crate::commit::CommitOpts::no_validations_no_index()
+    };
+    w.store.apply_commit(task_commit, &opts).await.unwrap();
+
+    let mut d = n.tick(later()).await.unwrap();
+    d.sort_by(|a, b| a.kind.cmp(&b.kind));
+    let got: Vec<(String, String)> = d
+        .iter()
+        .map(|d| (d.agent.clone(), d.kind.clone()))
+        .collect();
+    assert_eq!(
+        got,
+        vec![
+            (anna.clone(), "assigned".to_string()),
+            (carol_id.clone(), "mention".to_string()),
+        ],
+        "{d:?}"
+    );
+    assert_eq!(d[1].body, "Bert: @Anna and @Carol");
 }

@@ -176,7 +176,17 @@ async fn load_installed_modules(
 /// Whether a release is a class extender that runs on this node, as opposed
 /// to a sandboxed app or a JS runtime.
 pub fn is_server_module(release: &PluginRelease) -> bool {
-    release.is_wasip2() && release.world != WORLD_SANDBOXED_APP
+    release.is_wasip2() && release.world != WORLD_SANDBOXED_APP && !is_view_only(release)
+}
+
+/// A package with a custom view and no `plugin.wasm`: nothing runs on the
+/// server. Its Installation only gets an identity, like a JS installation,
+/// and its view is served from the package (`plugin_ui.rs`).
+pub fn is_view_only(release: &PluginRelease) -> bool {
+    matches!(
+        Manifest::parse(release.manifest.clone()),
+        Ok(Some(manifest)) if manifest.is_view_only()
+    )
 }
 
 /// The registry id of an Installation's class extender.
@@ -184,12 +194,38 @@ pub fn extender_id(drive_subject: &str, installation: &str) -> String {
     format!("{drive_subject}:{installation}")
 }
 
-pub fn validate_plugin_zip(zip: &mut ZipArchive<impl Read + Seek>) -> AtomicResult<PluginManifest> {
+/// What [`validate_plugin_zip`] found in a package.
+pub struct ValidatedPackage {
+    pub plugin_json: PluginManifest,
+    /// False for a view-only package: `plugin.json` and `ui.js`, nothing that
+    /// runs on the server.
+    pub has_wasm: bool,
+    /// `plugin.json`'s `viewClasses`: the classes a view-only package's view
+    /// is the default view of. Empty when it names none.
+    pub view_classes: Vec<String>,
+}
+
+/// Permissions that only mean something for code running on the server. A
+/// view-only package refuses them, so the consent screen never asks for a
+/// right nothing would use. That includes `network`: its `network.origins`
+/// only govern the module's own HTTP and where its secrets may go, while a
+/// view has `connect-src 'none'` and reaches services through the
+/// integration proxy instead.
+const SERVER_ONLY_PERMISSIONS: [(PermissionType, &str); 5] = [
+    (PermissionType::Network, "network"),
+    (PermissionType::Storage, "storage"),
+    (PermissionType::FullDriveAccess, "full-drive-access"),
+    (PermissionType::ExtendedFuel, "extended-fuel"),
+    (PermissionType::ExtendedMemory, "extended-memory"),
+];
+
+pub fn validate_plugin_zip(
+    zip: &mut ZipArchive<impl Read + Seek>,
+) -> AtomicResult<ValidatedPackage> {
     super::package_archive::check_sizes(zip)?;
-    // Check for plugin.wasm
-    if zip.by_name("plugin.wasm").is_err() {
-        return Err(AtomicError::from("Missing plugin.wasm"));
-    }
+    // A package without `plugin.wasm` is view-only: it must have a `ui.js`,
+    // checked below once the manifest is read.
+    let has_wasm = zip.by_name("plugin.wasm").is_ok();
 
     // Check for plugin.json and read it
     let file = zip
@@ -199,6 +235,7 @@ pub fn validate_plugin_zip(zip: &mut ZipArchive<impl Read + Seek>) -> AtomicResu
     let size = file.size();
     let bytes = super::package_archive::read_file(file, size)?;
     let manifest = PluginManifest::from_reader(bytes.as_slice())?;
+    let view_classes = read_view_classes(&bytes)?;
 
     let mut has_ui_js = false;
 
@@ -228,13 +265,59 @@ pub fn validate_plugin_zip(zip: &mut ZipArchive<impl Read + Seek>) -> AtomicResu
         )));
     }
 
+    if !has_wasm && !has_ui_js {
+        return Err(AtomicError::from(
+            "Missing plugin.wasm (a package without one must have a ui.js view)",
+        ));
+    }
+
     if has_ui_js && !manifest.has_permission(PermissionType::CustomView) {
         return Err(AtomicError::from(
             "Plugin contains ui.js but does not have the 'custom-view' permission.",
         ));
     }
 
-    Ok(manifest)
+    if has_wasm && !view_classes.is_empty() {
+        return Err(AtomicError::from(
+            "viewClasses is only for view-only packages (plugin.json and ui.js, no plugin.wasm).",
+        ));
+    }
+
+    if !has_wasm {
+        for (permission, name) in SERVER_ONLY_PERMISSIONS {
+            if manifest.has_permission(permission) {
+                return Err(AtomicError::from(format!(
+                    "A view-only package cannot request '{name}': without plugin.wasm nothing runs on the server."
+                )));
+            }
+        }
+    }
+
+    Ok(ValidatedPackage {
+        plugin_json: manifest,
+        has_wasm,
+        view_classes,
+    })
+}
+
+/// `plugin.json`'s optional `viewClasses`, a list of class URLs. Read from the
+/// raw JSON rather than added to [`PluginManifest`], whose stored encoding
+/// is positional and older nodes still read.
+fn read_view_classes(plugin_json: &[u8]) -> AtomicResult<Vec<String>> {
+    let value: serde_json::Value = serde_json::from_slice(plugin_json)
+        .map_err(|e| AtomicError::from(format!("Failed to parse plugin manifest: {e}")))?;
+    match value.get("viewClasses") {
+        None | Some(serde_json::Value::Null) => Ok(Vec::new()),
+        Some(classes) => {
+            let classes: Vec<String> = serde_json::from_value(classes.clone()).map_err(|_| {
+                AtomicError::from("plugin.json viewClasses must be a list of class URLs")
+            })?;
+            if classes.is_empty() {
+                return Err("plugin.json viewClasses must list at least one class URL".into());
+            }
+            Ok(classes)
+        }
+    }
 }
 
 /// The `plugin.wasm` inside a validated package.
@@ -277,7 +360,22 @@ pub async fn describe_package(
     db: &Db,
     zip: &mut ZipArchive<impl Read + Seek>,
 ) -> AtomicResult<Manifest> {
-    let plugin_json = validate_plugin_zip(zip)?;
+    let ValidatedPackage {
+        plugin_json,
+        has_wasm,
+        view_classes,
+    } = validate_plugin_zip(zip)?;
+    if !has_wasm {
+        // View-only: no component to ask, nothing to run, one view.
+        let mut manifest = translate_plugin_json(&plugin_json, &[])?;
+        manifest.entrypoints.run = false;
+        manifest.entrypoints.view = Some("ui.js".into());
+        manifest.entrypoints.view_classes = (!view_classes.is_empty()).then_some(view_classes);
+        manifest
+            .validate()
+            .map_err(|e| AtomicError::from(format!("plugin.json does not translate: {e}")))?;
+        return Ok(manifest);
+    }
     let wasm_bytes = wasm_bytes_from_zip(zip)?;
     let class_urls = read_class_urls(db, &wasm_bytes).await?;
     translate_plugin_json(&plugin_json, &class_urls)
@@ -321,6 +419,13 @@ pub async fn activate_module(
     cache_dir: &Path,
     registry: &Arc<HostAbiRegistry>,
 ) -> AtomicResult<PathBuf> {
+    // `is_server_module` keeps view-only releases away from here; it infers
+    // that from the manifest's shape, so fail loudly if the two ever drift.
+    if is_view_only(release) {
+        return Err(AtomicError::from(
+            "a view-only release has no module to activate",
+        ));
+    }
     let package = release
         .package
         .as_deref()

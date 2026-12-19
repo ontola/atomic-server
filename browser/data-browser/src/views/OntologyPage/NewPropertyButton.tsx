@@ -19,7 +19,10 @@ import {
   InputStyled,
   InputWrapper,
 } from '@tomic/ui/components/forms/InputStyles';
-import { stringToSlug } from '@tomic/resource-ui/helpers/stringToSlug';
+import {
+  slugWhileTyping,
+  stringToSlug,
+} from '@tomic/resource-ui/helpers/stringToSlug';
 import { Column } from '@tomic/ui/components/Row';
 import { newProperty } from './ontologyUtils';
 import { toAnchorId } from '../../helpers/toAnchorId';
@@ -38,6 +41,7 @@ export function NewPropertyButton({
   const store = useStore();
   const [inputValue, setInputValue] = useState('');
   const [isValid, setIsValid] = useState(false);
+  const shortname = stringToSlug(inputValue);
   // Shortname and datatype are the property's identity: both are chosen
   // here, before it is created.
   const [datatype, setDatatype] = useState<string>(Datatype.STRING);
@@ -47,7 +51,7 @@ export function NewPropertyButton({
   const [dialogProps, show, hide, isOpen] = useDialog({
     onSuccess: async () => {
       const createdProperty = await newProperty(
-        inputValue,
+        shortname,
         parent,
         store,
         datatype as Datatype,
@@ -61,9 +65,9 @@ export function NewPropertyButton({
   });
 
   const handleShortNameChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const slugValue = stringToSlug(e.target.value);
-    setInputValue(slugValue);
-    validate(slugValue);
+    // Keep the dash being typed; validate and save the settled form (#2993).
+    setInputValue(slugWhileTyping(e.target.value));
+    validate(stringToSlug(e.target.value));
   };
 
   const validate = (value: string) => {

@@ -37,4 +37,11 @@ describe('useHasPairedDevice', () => {
 
     expect(result.current).toBe(true);
   });
+
+  it('matches a link stored under the atomic: spelling', () => {
+    links = [{ drive: 'atomic:drive' }];
+    const { result } = renderHook(() => useHasPairedDevice(DRIVE));
+
+    expect(result.current).toBe(true);
+  });
 });

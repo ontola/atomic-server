@@ -24,7 +24,12 @@ export function effectFetch(
     const pageSignal = pageRequestSignal();
 
     fetch(url, { ...init, signal: controller.signal })
-      .then(r => r.json())
+      .then(r => {
+        // An error status is an error, not a JSON answer to hand the callback.
+        if (!r.ok) throw new Error(`${r.status} ${r.statusText} from ${url}`);
+
+        return r.json();
+      })
       .then(callback)
       .catch(e => {
         if (!controller.signal.aborted && !pageSignal?.aborted) {

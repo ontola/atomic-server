@@ -55,6 +55,7 @@ export const nodeVault = {
           unchanged: number;
           tombstones: number;
           coverage: Record<string, number>;
+          contains?: number[];
         })
       | null
     >('vault_export', {
@@ -82,6 +83,7 @@ export const nodeVault = {
       unchanged: result.unchanged,
       tombstones: result.tombstones,
       coverage: result.coverage,
+      contains: result.contains ?? [],
     };
   },
 

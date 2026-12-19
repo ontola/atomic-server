@@ -1,5 +1,5 @@
 <script>
-  import Image from '$lib/components/Image/Image.svelte';
+  import Image from '#lib/components/Image/Image.svelte';
 </script>
 
 <svelte:head>

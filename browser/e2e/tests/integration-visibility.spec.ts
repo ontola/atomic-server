@@ -5,6 +5,7 @@ test.beforeEach(before);
 
 const ENABLED = 'https://atomicdata.dev/integrations/properties/enabled';
 const SHORTNAME = 'https://atomicdata.dev/properties/shortname';
+const PROXY = 'https://iap-fixture.example';
 
 /** Serve the mock catalog (testdata/atomic-plugins-mock) with exactly these entries enabled. */
 async function enableCatalogEntries(page: Page, shortnames: string[]) {
@@ -21,11 +22,54 @@ async function enableCatalogEntries(page: Page, shortnames: string[]) {
   });
 }
 
+async function mockProxyCatalog(page: Page) {
+  const requests: string[] = [];
+  await page.addInitScript(
+    ({ appOrigin, proxyOrigin }) => {
+      if (
+        window !== window.top ||
+        !['http:', 'https:'].includes(window.location.protocol) ||
+        window.location.origin !== appOrigin
+      )
+        return;
+
+      localStorage.setItem('integration-proxy-url', proxyOrigin);
+    },
+    { appOrigin: new URL(page.url()).origin, proxyOrigin: PROXY },
+  );
+  await page.route(`${PROXY}/catalog/apps`, async route => {
+    requests.push(route.request().url());
+    await route.fulfill({
+      headers: { 'Access-Control-Allow-Origin': '*' },
+      json: {
+        version: 1,
+        platforms: [
+          {
+            id: 'notion',
+            name: 'Notion',
+            description: null,
+            document: '/catalog/notion.yaml',
+          },
+          {
+            id: 'github-issues',
+            name: 'GitHub Issues',
+            description: 'Track issues in GitHub repositories.',
+            document: '/catalog/github-issues.yaml',
+          },
+        ],
+      },
+    });
+  });
+
+  return requests;
+}
+
 test('experimental plugins default off, behind an unlock, and the preference survives reload', async ({
   page,
-}) => {
+}, testInfo) => {
   const catalogRequests: string[] = [];
   await enableCatalogEntries(page, ['fixture-experimental', 'fixture-api']);
+  const proxyRequests = await mockProxyCatalog(page);
   await page.route('**/plugin-catalog', async route => {
     catalogRequests.push(route.request().url());
     await route.fulfill({
@@ -59,10 +103,16 @@ test('experimental plugins default off, behind an unlock, and the preference sur
   const experimentalToggle = page.getByRole('checkbox', {
     name: 'Show experimental apps',
   });
+  const integrations = page.getByRole('region', {
+    name: 'Integration proxy apps',
+    exact: true,
+  });
   await expect(experimentalToggle).toBeVisible();
   await expect(apiToggle).toHaveCount(0);
   await expect(experimentalToggle).not.toBeChecked();
+  await expect(integrations).toHaveCount(0);
   expect(catalogRequests).toHaveLength(0);
+  expect(proxyRequests).toHaveLength(0);
 
   await experimentalToggle.check();
   await expect
@@ -83,8 +133,51 @@ test('experimental plugins default off, behind an unlock, and the preference sur
 
   await page.reload();
   await expect(page.locator('[data-release="fixture-release"]')).toBeVisible();
+  await expect(
+    integrations.getByRole('heading', { name: 'Notion' }),
+  ).toBeVisible();
+  await expect(
+    integrations.locator(`a[href="${PROXY}/catalog/notion.yaml"]`),
+  ).toBeVisible();
+  await expect(
+    integrations.getByRole('heading', { name: 'GitHub Issues' }),
+  ).toBeVisible();
   await expect(experimentalToggle).toBeChecked();
   expect(catalogRequests.length).toBeGreaterThan(0);
+  expect(proxyRequests.length).toBeGreaterThan(0);
+
+  const desktopViewport = page.viewportSize()!;
+  await expect(page.locator('#boot-splash')).toBeHidden();
+  await testInfo.attach('IAP integrations on desktop', {
+    body: await integrations.screenshot(),
+    contentType: 'image/png',
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  // Reopen Apps as on a phone. An open desktop sidebar becomes a drawer
+  // over the service cards when the viewport shrinks.
+  await page.evaluate(() => localStorage.setItem('sideBarOpen', 'false'));
+  await page.reload();
+  await expect(page.getByTestId('sidebar')).toHaveCSS('opacity', '0');
+  await integrations
+    .getByRole('link', { name: /OpenAPI document/ })
+    .first()
+    .click({ trial: true });
+  await expect(page.locator('#boot-splash')).toBeHidden();
+  await testInfo.attach('IAP integrations on mobile', {
+    body: await integrations.screenshot(),
+    contentType: 'image/png',
+  });
+  await page.setViewportSize(desktopViewport);
+
+  await page
+    .getByRole('searchbox', { name: 'Search apps' })
+    .fill('github-issues');
+  await expect(
+    integrations.getByRole('heading', { name: 'GitHub Issues' }),
+  ).toBeVisible();
+  await expect(
+    integrations.getByRole('heading', { name: 'Notion' }),
+  ).toHaveCount(0);
 
   await page.goto(new URL('/app/settings', page.url()).href);
   await page.getByPlaceholder('Search settings...').fill('experimental');
@@ -112,6 +205,7 @@ test('experimental plugins default off, behind an unlock, and the preference sur
   await page.goto(new URL('/app/apps', page.url()).href);
   await expect(experimentalToggle).not.toBeChecked();
   await expect(page.locator('[data-release]')).toHaveCount(0);
+  await expect(integrations).toHaveCount(0);
 });
 
 test('existing connections remain visible while both discovery categories are hidden', async ({
@@ -131,26 +225,42 @@ test('existing connections remain visible while both discovery categories are hi
     page.getByRole('main').getByRole('heading', { name: 'New app', level: 1 }),
   ).toBeVisible(SCHEMA_CREATED);
   await page.goto(new URL('/app/apps', page.url()).href);
-  await expect(
-    page
-      .getByRole('region', { name: 'Your integrations' })
-      .getByRole('link', { name: 'New app', exact: true }),
-  ).toBeVisible();
+  const connection = page
+    .getByRole('region', { name: 'Your integrations' })
+    .getByRole('link', { name: 'New app', exact: true });
+  await expect(connection).toBeVisible();
+  const search = page.getByRole('searchbox', { name: 'Search apps' });
+  await search.fill('missing');
+  await expect(connection).toHaveCount(0);
+  await search.fill('app NEW');
+  await expect(connection).toBeVisible();
+  await page.getByRole('button', { name: 'Reset search' }).click();
+  await expect(search).toHaveValue('');
+  await expect(search).toBeFocused();
 });
 
-test('visibility toggles are hidden when the catalog enables nothing behind them', async ({
+test('IAP discovery can be enabled without eligible Drive apps', async ({
   page,
 }) => {
   // An enabled entry that needs API plugins still has nothing to run it.
   await enableCatalogEntries(page, ['fixture-api']);
+  const proxyRequests = await mockProxyCatalog(page);
   await page.goto(new URL('/app/apps', page.url()).href);
   await expect(page.getByText('No apps to show here.')).toBeVisible();
   await expect(
     page.getByRole('checkbox', { name: 'Show API apps' }),
   ).toHaveCount(0);
+  const experimentalToggle = page.getByRole('checkbox', {
+    name: 'Show experimental apps',
+  });
+  await expect(experimentalToggle).not.toBeChecked();
+  expect(proxyRequests).toHaveLength(0);
+  await experimentalToggle.check();
   await expect(
-    page.getByRole('checkbox', { name: 'Show experimental apps' }),
-  ).toHaveCount(0);
+    page
+      .getByRole('region', { name: 'Integration proxy apps', exact: true })
+      .getByRole('heading', { name: 'Notion' }),
+  ).toBeVisible();
 });
 
 test('Settings offers the experimental toggle to everyone', async ({

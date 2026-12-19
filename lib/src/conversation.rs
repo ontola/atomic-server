@@ -291,7 +291,9 @@ fn wrap(key: &ConversationKey, member: &Member) -> AtomicResult<KeyWrapper> {
         &member.encryption_key,
         "encryption key",
     )?);
-    let ephemeral_secret = StaticSecret::random_from_rng(rand::thread_rng());
+    let mut ephemeral_bytes = [0u8; KEY_LEN];
+    rand::thread_rng().fill_bytes(&mut ephemeral_bytes);
+    let ephemeral_secret = StaticSecret::from(ephemeral_bytes);
     let ephemeral = PublicKey::from(&ephemeral_secret);
     let shared = ephemeral_secret.diffie_hellman(&recipient);
     // A low-order public key makes the shared secret independent of our

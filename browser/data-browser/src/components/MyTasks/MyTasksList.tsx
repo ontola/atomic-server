@@ -1,45 +1,63 @@
+import { useRef, useState } from 'react';
+import {
+  PanelPage,
+  PanelLoading,
+  PanelList,
+  PanelEmpty,
+  PanelCreate,
+} from '../PanelPage/PanelPage';
+import { usePanelSearch, type PanelSearch } from '../PanelPage/usePanelSearch';
+import { Panel } from '../SideBar/usePanelList';
+import { FaListCheck, FaRegCircle, FaRegCircleCheck } from 'react-icons/fa6';
+import { calendarDateToLocalDate } from '@tomic/ui/helpers/dates/calendarDate';
+import { LuClock3 } from 'react-icons/lu';
+import { AtomicLink } from '@tomic/resource-ui/components/AtomicLink';
 import { styled } from 'styled-components';
 import {
-  commits,
-  core,
   taskSchema,
   unknownSubject,
   useCanWrite,
   useResource,
-  useResources,
   useStore,
+  useString,
   useTitle,
-  type Resource,
 } from '@tomic/react';
-import { IssueRow } from '@tomic/table-page/TablePage/Issues/IssueRow';
 import {
-  selectStatusModel,
-  statusValueFor,
-} from '@tomic/table-page/TablePage/Issues/issueStatus';
-import { LoaderBlock } from '@tomic/ui/components/Loader';
-import { useMyTasks } from '../../hooks/useMyTasks';
+  IssueRow,
+  TASK_COMPLETION_MS,
+} from '@tomic/table-page/TablePage/Issues/IssueRow';
+import { selectStatusModel } from '@tomic/table-page/TablePage/Issues/issueStatus';
+import { Button, ButtonClean } from '@tomic/ui/components/Button';
+import { useNewTask } from '../../hooks/useNewTask';
+import { useSettings } from '../../helpers/AppSettings';
 import {
   dueDateKey,
   groupTasks,
   isAssignedTo,
   type DueGroup,
+  type TaskLike,
 } from '../../helpers/tasks/myTasks';
+import { setDone } from '../../helpers/tasks/done';
 import { driveDisplayName } from '../../helpers/driveDisplayName';
 
-const { Todo, Doing, Blocked, Done } = taskSchema.tags;
-/** The drive a stored row belongs to, stamped by the store. */
-const DRIVE = 'https://atomicdata.dev/properties/drive';
+import { useAssignedTasks } from './useAssignedTasks';
+import { DriveLoadNotice } from '../Drives/DriveLoadNotice';
+import { useTaskLink } from './useTaskLink';
 
-/** Open and closed as the shared task vocabulary has them. */
-const model = selectStatusModel(taskSchema.properties.status, [
-  { subject: Todo, title: 'Todo', closed: false },
-  { subject: Doing, title: 'Doing', closed: false },
-  { subject: Blocked, title: 'Blocked', closed: false },
-  { subject: Done, title: 'Done', closed: true },
-]);
+import { DueDateChip } from '../DueDateChip';
+import { TaskAssignees } from '@tomic/table-page/TablePage/TaskAssignees';
+import { TaskGroupCreate } from './TaskGroupCreate';
+import { QuickTask, type CreateTask } from './QuickTask';
+import { TaskActions } from './TaskActions';
+import { StartOnboardingButton } from '../SideBar/GettingStartedPanel';
+import { TaskTimeWeek } from './TaskTimeWeek';
+import { useTaskTimer } from './TaskTimerControl';
+import { useToday } from '../../hooks/useToday';
 
-function groupTitle(group: DueGroup): string {
+function groupTitle(group: DueGroup | 'done'): string {
   switch (group) {
+    case 'done':
+      return 'Completed tasks';
     case 'overdue':
       return 'Overdue';
     case 'today':
@@ -53,109 +71,432 @@ function groupTitle(group: DueGroup): string {
   }
 }
 
-/**
- * Every open row assigned to you, from every drive stored on this device,
- * grouped by due date. A row is a task through the shared `task/v1`
- * vocabulary, whatever table it is in; the rows are the issue list's.
- */
-export function MyTasksList({ me }: { me: string }): React.JSX.Element {
-  const store = useStore();
-  const { subjects, loading, scope } = useMyTasks();
-  const resources = useResources(subjects);
-  const today = new Date();
+const { Todo, Doing, Blocked, Done } = taskSchema.tags;
+/** The drive a stored row belongs to, stamped by the store. */
+const DRIVE = 'https://atomicdata.dev/properties/drive';
 
-  const tasks = subjects
-    .map(subject => resources.get(subject))
-    .filter(
-      (r): r is Resource =>
-        !!r &&
-        !r.error &&
-        // Loaded since the query and no longer assigned to me.
-        (r.loading || isAssignedTo(r.get(taskSchema.properties.assignees), me)),
-    )
-    .map(r => ({
-      subject: r.subject,
-      due: r.get(taskSchema.properties.dueDate),
-      status: r.get(taskSchema.properties.status),
-      createdAt: r.get(commits.properties.createdAt) as number | undefined,
-    }));
-  const groups = groupTasks(tasks, today);
+/** Open and closed as the shared task vocabulary has them. */
+const model = selectStatusModel(taskSchema.properties.status, [
+  { subject: Todo, title: 'Todo', closed: false },
+  { subject: Doing, title: 'Doing', closed: false },
+  { subject: Blocked, title: 'Blocked', closed: false },
+  { subject: Done, title: 'Done', closed: true },
+]);
+
+export interface TaskFilters {
+  scope?: 'all';
+  status?: 'done' | 'all';
+}
+
+interface MyTasksListProps {
+  me: string;
+  filters: TaskFilters;
+  onChange: (filters: TaskFilters) => void;
+}
+
+/** Any resource can be assigned, from a table row to a comment. */
+export function MyTasksList({
+  me,
+  filters,
+  onChange,
+}: MyTasksListProps): React.JSX.Element {
+  const { drive } = useSettings();
+  const all = filters.scope === 'all';
+  const [week, setWeek] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const currentDrive = useResource(drive);
+  const [driveTitle] = useTitle(currentDrive);
+  const canCreate = useCanWrite(currentDrive);
+  const newTask = useNewTask();
+  const [searchStatus, setSearchStatus] =
+    useState<TaskFilters['status']>('all');
+  const search = usePanelSearch(() => setSearchStatus('all'));
+  const status = search.term ? searchStatus : filters.status;
+  const assigned = useAssignedTasks(me, filters.scope, search.term);
+
+  const changeStatus = (next: TaskFilters['status']) => {
+    setWeek(false);
+    if (search.term) setSearchStatus(next);
+    else onChange({ ...filters, status: next });
+  };
+
+  const create =
+    canCreate && drive && newTask
+      ? async (name: string, due?: string | null) => {
+          if (!(await newTask(name, due))) return false;
+          search.change('');
+          if (filters.status === 'done')
+            onChange({ ...filters, status: undefined });
+
+          return true;
+        }
+      : undefined;
+  const placeholder = all
+    ? `New task in ${driveDisplayName(driveTitle, drive)}`
+    : 'New task';
+
+  return (
+    <PanelPage
+      panel={Panel.Tasks}
+      search={week ? undefined : search}
+      create={
+        create && (
+          <PanelCreate
+            ref={trigger}
+            aria-expanded={creating}
+            onClick={() => setCreating(!creating)}
+          >
+            New task
+          </PanelCreate>
+        )
+      }
+      action={
+        !week && (
+          <Scope role='group' aria-label='Drives'>
+            <ScopeButton
+              aria-pressed={!all}
+              onClick={() => onChange({ ...filters, scope: undefined })}
+            >
+              This drive
+            </ScopeButton>
+            <ScopeButton
+              aria-pressed={all}
+              onClick={() => onChange({ ...filters, scope: 'all' })}
+            >
+              All drives
+            </ScopeButton>
+          </Scope>
+        )
+      }
+    >
+      {create && creating && (
+        <div hidden={week}>
+          <QuickTask
+            me={me}
+            key={drive}
+            placeholder={placeholder}
+            onCreate={create}
+            onClose={() => {
+              setCreating(false);
+              trigger.current?.focus();
+            }}
+          />
+        </div>
+      )}
+      <TaskList
+        {...assigned}
+        me={me}
+        status={status}
+        changeStatus={changeStatus}
+        week={week}
+        onShowWeek={() => setWeek(true)}
+        all={all}
+        search={search}
+        onCreate={create}
+        placeholder={placeholder}
+      />
+    </PanelPage>
+  );
+}
+
+interface TaskListProps {
+  me?: string;
+  tasks: TaskLike[];
+  pending: boolean;
+  loadNotice?: ReturnType<typeof useAssignedTasks>['loadNotice'];
+  failed?: boolean;
+  status: TaskFilters['status'];
+  changeStatus: (status: TaskFilters['status']) => void;
+  week?: boolean;
+  onShowWeek?: () => void;
+  all?: boolean;
+  search?: Pick<PanelSearch, 'term' | 'clear'>;
+  onCreate?: CreateTask;
+  placeholder?: string;
+  table?: {
+    openRow: (subject: string) => void;
+    readOnly: boolean;
+    createButton?: React.ReactNode;
+  };
+}
+
+/** One checklist for assigned resources and for the rows of a saved table view.
+ * The caller owns membership, search, and the destination for new tasks. */
+export function TaskList({
+  me,
+  tasks,
+  pending,
+  loadNotice,
+  failed = !!loadNotice,
+  status,
+  changeStatus,
+  week,
+  onShowWeek,
+  all = false,
+  search,
+  onCreate,
+  placeholder,
+  table,
+}: TaskListProps) {
+  const store = useStore();
+  const today = useToday();
+  const timer = useTaskTimer();
+  const searching = !!search?.term;
+  const showDone = status === 'done';
+  const showAll = status === 'all';
+  // Keep the row in its group while the completion check draws.
+  const [completing, setCompleting] = useState(
+    () => new Map<string, TaskLike>(),
+  );
+  const visible =
+    !showDone && completing.size
+      ? tasks.map(task => completing.get(task.subject) ?? task)
+      : tasks;
+  const { open, done } = groupTasks(visible, calendarDateToLocalDate(today)!);
+  const openCount = tasks.length - done.length;
+  const counting = pending && !tasks.length;
+  const pinned =
+    !table &&
+    timer &&
+    (!timer.done || completing.has(timer.task)) &&
+    (week || (!searching && !showDone))
+      ? timer.task
+      : undefined;
+  const groups = [
+    ...(!showDone ? open : []),
+    ...(showDone || showAll ? [{ group: 'done' as const, tasks: done }] : []),
+  ]
+    .map(group => ({
+      ...group,
+      tasks: group.tasks.filter(task => task.subject !== pinned),
+    }))
+    .filter(group => group.tasks.length);
+  const empty = !pinned && groups.length === 0;
 
   const toggle = async (subject: string, toClosed: boolean) => {
-    const target = statusValueFor(model, toClosed);
+    const task = toClosed
+      ? tasks.find(item => item.subject === subject)
+      : completing.get(subject);
+    const finish = () =>
+      setCompleting(previous => {
+        if (!task || previous.get(subject) !== task) return previous;
+        const next = new Map(previous);
+        next.delete(subject);
 
-    if (target === undefined) return;
+        return next;
+      });
+
+    if (!toClosed && task) {
+      // Reopening from Done can interrupt a check in Open or All.
+      finish();
+    } else if (
+      task &&
+      !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
+      setCompleting(previous => new Map(previous).set(subject, task));
+      window.setTimeout(finish, TASK_COMPLETION_MS);
+    }
 
     try {
-      const resource = store.getResourceLoading(subject);
-      await resource.set(model.property, target);
-      await resource.save();
+      await setDone(store.getResourceLoading(subject), toClosed, store);
     } catch (error) {
+      finish();
       store.notifyError(error as Error);
     }
   };
 
   return (
-    <Column>
-      <h1>My tasks</h1>
-      <Scope>
-        {scope === 'device'
-          ? 'Rows assigned to you in the drives stored on this device.'
-          : 'Rows assigned to you in this drive.'}
-      </Scope>
-      {loading && <Skeleton />}
-      {!loading && groups.length === 0 && (
-        <Empty>
-          Nothing assigned to you. Add yourself to the Assignees of a row in a
-          task table, and it shows up here.
-        </Empty>
+    <>
+      <Status role='group' aria-label='Task status'>
+        <StatusButton
+          aria-pressed={!week && !status}
+          onClick={() => changeStatus(undefined)}
+        >
+          <FaRegCircle aria-hidden /> Open{' '}
+          <Badge>{counting ? '…' : openCount}</Badge>
+        </StatusButton>
+        <StatusButton
+          aria-pressed={!week && showDone}
+          onClick={() => changeStatus('done')}
+        >
+          <FaRegCircleCheck aria-hidden /> Done{' '}
+          <Badge>{counting ? '…' : done.length}</Badge>
+        </StatusButton>
+        <StatusButton
+          aria-pressed={!week && showAll}
+          onClick={() => changeStatus('all')}
+        >
+          <FaListCheck aria-hidden /> All{' '}
+          <Badge>{counting ? '…' : tasks.length}</Badge>
+        </StatusButton>
+        {onShowWeek && (
+          <StatusButton aria-pressed={week} onClick={onShowWeek}>
+            <LuClock3 aria-hidden /> This week
+          </StatusButton>
+        )}
+        {table?.createButton}
+      </Status>
+      {pinned && (
+        <PanelList
+          items={[pinned]}
+          data-testid='active-task-timer'
+          data-paused={timer?.paused}
+          aria-label='Current task'
+        >
+          {subject => (
+            <MyTaskRow
+              key={subject}
+              me={me}
+              subject={subject}
+              done={false}
+              completing={completing.has(pinned)}
+              today={today}
+              showDrive={all}
+              onToggleClosed={toggle}
+            />
+          )}
+        </PanelList>
       )}
-      {groups.map(({ group, tasks: inGroup }) => (
-        <section key={group} aria-label={groupTitle(group)}>
-          <GroupTitle>
-            {groupTitle(group)} <Count>{inGroup.length}</Count>
-          </GroupTitle>
-          <List data-testid={`my-tasks-${group}`}>
-            {inGroup.map(task => (
-              <MyTaskRow
-                key={task.subject}
-                subject={task.subject}
-                onToggleClosed={toggle}
-              />
+      {week && me ? (
+        <TaskTimeWeek
+          key={me}
+          me={me}
+          today={today}
+          latest={timer?.endedAt}
+          table={timer?.table}
+        />
+      ) : (
+        <>
+          {pending && empty && <PanelLoading />}
+          {loadNotice && <DriveLoadNotice {...loadNotice} />}
+          {failed && table && (
+            <Notice role='status'>Couldn’t load some rows.</Notice>
+          )}
+          {!pending && !failed && empty && (
+            <PanelEmpty
+              search={search}
+              noMatches='No matching tasks'
+              title={
+                showDone
+                  ? 'No completed tasks'
+                  : table
+                    ? showAll
+                      ? 'No tasks'
+                      : 'No open tasks'
+                    : showAll
+                      ? 'No tasks assigned to you'
+                      : 'No open tasks assigned to you'
+              }
+            >
+              {showDone ? (
+                <p>Tasks appear here when you mark them done.</p>
+              ) : done.length ? (
+                <Button subtle onClick={() => changeStatus('done')}>
+                  View completed tasks
+                </Button>
+              ) : (
+                !table && (
+                  <p>
+                    Tasks assigned to you on documents, messages and table rows
+                    appear here.
+                  </p>
+                )
+              )}
+            </PanelEmpty>
+          )}
+          {!empty &&
+            groups.map(({ group, tasks: inGroup }) => (
+              <section key={group} aria-label={groupTitle(group)}>
+                {!showDone && (
+                  <GroupHeader>
+                    <GroupTitle>
+                      {groupTitle(group)} <Badge>{inGroup.length}</Badge>
+                    </GroupTitle>
+                    {group !== 'done' && onCreate && (
+                      <TaskGroupCreate
+                        group={group}
+                        today={today}
+                        placeholder={placeholder}
+                        onCreate={(name, due) => onCreate(name, due ?? null)}
+                      />
+                    )}
+                  </GroupHeader>
+                )}
+                <PanelList items={inGroup} data-testid={`my-tasks-${group}`}>
+                  {task => (
+                    <MyTaskRow
+                      key={task.subject}
+                      me={me}
+                      table={table}
+                      subject={task.subject}
+                      done={group === 'done'}
+                      completing={
+                        group !== 'done' && completing.has(task.subject)
+                      }
+                      today={today}
+                      showDrive={all}
+                      onToggleClosed={toggle}
+                    />
+                  )}
+                </PanelList>
+              </section>
             ))}
-          </List>
-        </section>
-      ))}
-    </Column>
+          {!table && !all && !searching && !showDone && !pending && !failed && (
+            <div>
+              <StartOnboardingButton />
+            </div>
+          )}
+        </>
+      )}
+    </>
   );
 }
 
 function MyTaskRow({
+  me,
+  table,
   subject,
+  done,
+  completing,
+  today,
+  showDrive,
   onToggleClosed,
 }: {
+  me?: string;
+  table?: TaskListProps['table'];
   subject: string;
+  done: boolean;
+  completing: boolean;
+  today: string;
+  showDrive: boolean;
   onToggleClosed: (subject: string, closed: boolean) => Promise<void>;
 }): React.JSX.Element {
   const resource = useResource(subject);
-  const canWrite = useCanWrite(resource);
-  const parent = resource.get(core.properties.parent);
-  const table = useResource(
-    typeof parent === 'string' ? parent : unknownSubject,
-  );
-  const [tableTitle] = useTitle(table);
+  const canWrite = useCanWrite(resource) && !table?.readOnly;
+  const { title, linkTo, parent, comment, docItem, path, onGuideClick } =
+    useTaskLink(resource);
   // Stamped on every row the drive holds; the parent chain is not loaded.
-  const driveValue = resource.get(DRIVE);
-  const driveSubject = typeof driveValue === 'string' ? driveValue : undefined;
-  const drive = useResource(driveSubject ?? unknownSubject);
+  const [driveSubject] = useString(resource, DRIVE);
+  const drive = useResource(
+    showDrive && driveSubject ? driveSubject : unknownSubject,
+  );
   const [driveTitle] = useTitle(drive);
-  const due = dueDateKey(resource.get(taskSchema.properties.dueDate));
-  const where = [
-    typeof parent === 'string' ? tableTitle : undefined,
-    driveSubject ? driveDisplayName(driveTitle, driveSubject) : undefined,
-  ]
-    .filter(Boolean)
-    .join(' · ');
+  const [dueValue] = useString(resource, taskSchema.properties.dueDate);
+  const due = dueDateKey(dueValue);
+  // A row straight in the drive names that drive once.
+  const source = table
+    ? undefined
+    : comment || docItem
+      ? linkTo
+      : parent !== driveSubject
+        ? parent
+        : undefined;
+  const [sourceTitle] = useTitle(useResource(source ?? unknownSubject));
+  const driveName =
+    showDrive && driveSubject
+      ? driveDisplayName(driveTitle, driveSubject)
+      : undefined;
 
   return (
     <IssueRow
@@ -164,83 +505,177 @@ function MyTaskRow({
       numberProp={undefined}
       readOnly={!canWrite}
       onToggleClosed={onToggleClosed}
-      closeLabel='Done'
+      taskDone={done}
+      completing={completing}
+      title={title}
+      linkTo={table ? subject : linkTo}
+      linkPath={table ? undefined : path}
+      onTitleClickCapture={
+        table
+          ? event => {
+              if (
+                event.button !== 0 ||
+                event.metaKey ||
+                event.ctrlKey ||
+                event.shiftKey ||
+                event.altKey
+              )
+                return;
+              event.preventDefault();
+              event.stopPropagation();
+              table.openRow(subject);
+            }
+          : onGuideClick
+      }
       meta={
         <>
-          {due && <span>Due {formatDue(due)}</span>}
-          {where && <span>{where}</span>}
+          {table && <TaskAssignees resource={resource} label='Assignees' />}
+          {comment && <span>Comment</span>}
+          {docItem && <span>Document</span>}
+
+          {source && (
+            <SourceLink subject={source} clean>
+              {sourceTitle}
+            </SourceLink>
+          )}
+          {source && driveName && <span aria-hidden>·</span>}
+          {driveName && driveSubject && (
+            <SourceLink subject={driveSubject} clean>
+              {driveName}
+            </SourceLink>
+          )}
+
+          {!canWrite && !done && due && <DueDateChip value={due} />}
         </>
+      }
+      actions={
+        me && (
+          <TaskActions
+            canReassign={
+              !table ||
+              isAssignedTo(resource.get(taskSchema.properties.assignees), me)
+            }
+            resource={resource}
+            me={me}
+            title={title}
+            today={today}
+            done={done}
+            canWrite={canWrite}
+            driveSubject={driveSubject}
+            due={due}
+          />
+        )
       }
     />
   );
 }
 
-/** `2026-12-12` as the reader's short date. */
-function formatDue(key: string): string {
-  const [y, m, d] = key.split('-').map(Number);
-
-  return new Date(y, m - 1, d).toLocaleDateString(undefined, {
-    day: 'numeric',
-    month: 'short',
-  });
-}
-
-function Skeleton(): React.JSX.Element {
-  return (
-    <div aria-busy='true' aria-label='Loading tasks'>
-      <SkeletonRow />
-      <SkeletonRow />
-    </div>
-  );
-}
-
-const Column = styled.div`
-  display: flex;
-  flex-direction: column;
-  gap: ${p => p.theme.size(3)};
-
-  h1 {
-    margin-bottom: 0;
+const SourceLink = styled(AtomicLink)`
+  color: inherit;
+  text-decoration: none;
+  &:hover,
+  &:focus-visible {
+    color: ${p => p.theme.colors.main};
+    text-decoration: underline;
   }
 `;
 
-const Scope = styled.p`
+const Status = styled.div`
+  border-bottom: 1px solid ${p => p.theme.colors.bg2};
+  display: flex;
+  gap: 1rem;
+  flex-wrap: wrap;
+  @container (max-width: 33rem) {
+    width: 100%;
+    justify-content: space-between;
+    gap: 0.25rem;
+    svg {
+      display: none;
+    }
+  }
+`;
+
+const Badge = styled.span`
+  font-size: 0.8rem;
+  font-weight: 500;
+  line-height: 1.5;
+  text-align: center;
+  min-width: 1.5em;
+  padding-inline: 0.35em;
+  border-radius: 1em;
+  background: ${p => p.theme.colors.bg1};
+  color: ${p => p.theme.colors.textLight};
+`;
+
+const StatusButton = styled(ButtonClean)`
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.625rem 0.1rem;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: ${p => p.theme.colors.textLight};
+
+  &:hover,
+  &[aria-pressed='true'] {
+    color: ${p => p.theme.colors.main};
+  }
+  &[aria-pressed='true'] {
+    border-color: currentColor;
+  }
+  &[aria-pressed='true'] ${Badge} {
+    background: ${p => p.theme.colors.mainSelectedBg};
+    color: ${p => p.theme.colors.mainSelectedFg};
+  }
+`;
+
+const Scope = styled.div`
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: ${p => p.theme.radius};
+
+  @container (max-width: 22rem) {
+    width: 100%;
+  }
+`;
+
+const ScopeButton = styled(ButtonClean)`
+  flex: 1 0 auto;
+  padding: 0.35rem 0.75rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: ${p => p.theme.colors.textLight};
+  border-radius: calc(${p => p.theme.radius} - 2px);
+
+  &:hover,
+  &[aria-pressed='true'] {
+    color: ${p => p.theme.colors.text};
+  }
+  &[aria-pressed='true'] {
+    background: ${p => p.theme.colors.mainSelectedBg};
+    color: ${p => p.theme.colors.mainSelectedFg};
+  }
+`;
+
+const Notice = styled.p`
   margin: 0;
   color: ${p => p.theme.colors.textLight};
 `;
 
-const Empty = styled.p`
-  color: ${p => p.theme.colors.textLight};
+const GroupHeader = styled.div`
+  display: flex;
+  gap: 0.35rem;
+  align-items: center;
+  margin-bottom: 0.5rem;
 `;
 
 const GroupTitle = styled.h2`
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
   font-size: 1rem;
-  margin: 0 0 0.25rem;
-`;
-
-const Count = styled.span`
-  color: ${p => p.theme.colors.textLight};
-  font-weight: normal;
-`;
-
-const List = styled.ul`
-  list-style: none;
   margin: 0;
-  padding: 0;
-  border: 1px solid ${p => p.theme.colors.bg2};
-  border-radius: ${p => p.theme.radius};
-  overflow: hidden;
-
-  & > li {
-    margin: 0;
-  }
-
-  & > li:first-child {
-    border-top: none;
-  }
-`;
-
-const SkeletonRow = styled(LoaderBlock)`
-  height: 3.25rem;
-  margin-bottom: 2px;
 `;

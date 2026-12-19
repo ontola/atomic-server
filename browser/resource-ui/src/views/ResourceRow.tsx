@@ -4,6 +4,9 @@ import { ResourceInline } from './ResourceInline/ResourceInline.js';
 import { ErrorLook } from '../components/ErrorLook.js';
 import { styled } from 'styled-components';
 import { ResourceGlyph } from '../components/ResourceGlyph.js';
+import { AtomicLink } from '../components/AtomicLink.js';
+import { queryUrl } from '../helpers/queryUrl.js';
+import { useQueryTitle } from '../hooks/useQueryTitle.js';
 import { useResourceNavigation } from '../ResourceUIHost.js';
 import { useNavigateWithTransition } from '../ResourceUIHost.js';
 
@@ -18,6 +21,9 @@ type Props = {
   tabbable?: boolean;
   /** Quiet content aligned to the right end of the row. */
   trailing?: ReactNode;
+  /** Conversations use their members' names and avatars as the row label. */
+  label?: string;
+  glyph?: ReactNode;
 };
 
 const RootDiv = styled.div<{ $clickable?: boolean }>`
@@ -35,6 +41,8 @@ function ResourceRow({
   className,
   tabbable,
   trailing,
+  label,
+  glyph,
 }: Props): JSX.Element {
   const resource = useResource(subject);
   const [title] = useTitle(resource);
@@ -74,10 +82,24 @@ function ResourceRow({
     >
       {/* One glyph per row: the custom icon or emoji, else the class icon. */}
       <IconWrapper>
-        <ResourceGlyph resource={resource} />
+        {glyph ?? <ResourceGlyph resource={resource} />}
       </IconWrapper>
       <Content>
-        {clickable ? (
+        {label ? (
+          clickable ? (
+            <AtomicLink subject={subject} untabbable={!tabbable}>
+              {label}
+            </AtomicLink>
+          ) : (
+            <b>{label}</b>
+          )
+        ) : queryUrl(subject) ? (
+          <QueryLabel
+            subject={subject}
+            clickable={clickable}
+            tabbable={tabbable}
+          />
+        ) : clickable ? (
           <ResourceInline
             untabbable={!tabbable}
             subject={subject}
@@ -93,6 +115,19 @@ function ResourceRow({
       </Content>
       {trailing}
     </RootDiv>
+  );
+}
+
+// Plain rows need no subscriptions to a query's parent or class.
+function QueryLabel({ subject, clickable, tabbable }: Props) {
+  const title = useQueryTitle({ subject });
+
+  return clickable ? (
+    <AtomicLink subject={subject} untabbable={!tabbable}>
+      {title}
+    </AtomicLink>
+  ) : (
+    <b>{title}</b>
   );
 }
 

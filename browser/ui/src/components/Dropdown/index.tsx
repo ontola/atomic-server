@@ -60,6 +60,8 @@ export type MenuItemMinimial = {
    * the filter query matches its label/keywords.
    */
   searchOnly?: boolean;
+  /** Right-click on the item, for a menu about the thing the item names. */
+  onContextMenu?: (event: React.MouseEvent) => void;
 };
 
 export type DropdownItem = typeof DIVIDER | MenuItemMinimial;
@@ -83,6 +85,8 @@ export interface DropdownMenuProps {
    */
   searchPlaceholder?: string;
   searchLabel?: string;
+  /** Non-interactive progress above the choices while more items load. */
+  loadingStatus?: ReactNode;
   /** Shown when the filter query matches nothing. */
   noMatchText?: string;
   /**
@@ -201,6 +205,7 @@ export function DropdownMenu({
   searchable = true,
   searchPlaceholder,
   searchLabel,
+  loadingStatus,
   noMatchText,
   noMatchItem,
   bindActive = () => undefined,
@@ -325,6 +330,10 @@ export function DropdownMenu({
     const menuRect = { width: menu.offsetWidth, height: menu.offsetHeight };
 
     if (anchorPoint) {
+      // In a modal dialog the menu is positioned against the dialog (its
+      // transform makes it the containing block), the point against the
+      // viewport.
+      const offset = dialog?.getBoundingClientRect() ?? { x: 0, y: 0 };
       const left =
         anchorPoint.x + menuRect.width > window.innerWidth
           ? anchorPoint.x - menuRect.width
@@ -334,8 +343,8 @@ export function DropdownMenu({
           ? anchorPoint.y - menuRect.height
           : anchorPoint.y;
 
-      menu.style.left = `${Math.max(0, left)}px`;
-      menu.style.top = `${Math.max(visibleTop + 8, Math.min(preferredTop, visibleBottom - menuRect.height - 8))}px`;
+      menu.style.left = `${Math.max(0, left) - offset.x}px`;
+      menu.style.top = `${Math.max(visibleTop + 8, Math.min(preferredTop, visibleBottom - menuRect.height - 8)) - offset.y}px`;
 
       return;
     }
@@ -644,7 +653,8 @@ export function DropdownMenu({
                 />
               </SearchInputWrapper>
             )}
-            {noMatch && (
+            {loadingStatus}
+            {noMatch && !loadingStatus && (
               <NoResults>{noMatchText ?? 'No matching actions'}</NoResults>
             )}
             {normalizedItems.map((props, i) => {
@@ -664,6 +674,7 @@ export function DropdownMenu({
                 header,
                 keepOpen,
                 danger,
+                onContextMenu,
               } = props;
 
               return (
@@ -687,6 +698,16 @@ export function DropdownMenu({
                   suffix={suffix}
                   header={header}
                   danger={danger}
+                  onContextMenu={
+                    onContextMenu &&
+                    ((event: React.MouseEvent) => {
+                      // The item's own menu takes over. Close this one without
+                      // refocusing the trigger, which would close the new one.
+                      event.preventDefault();
+                      setIsActive(false);
+                      onContextMenu(event);
+                    })
+                  }
                   // In searchable mode focus stays in the filter input;
                   // selection is shown by highlight + scrolled into view.
                   focusOnSelect={!searchable}

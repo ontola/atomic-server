@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useStore } from '@tomic/react';
+import { useServerURL, useStore } from '@tomic/react';
+import { getLocalServerOrigin, isRunningInTauri } from '../helpers/tauri';
 import { canonicalizeScheme } from '@tomic/lib';
 import { hasManagedApi, managedFetch } from '../helpers/managed/api';
 import type { ManagedEnrollmentSummary } from '../helpers/managed/enrollmentApi';
@@ -9,7 +10,10 @@ import {
   type VaultEnrollment,
 } from '../helpers/managed/vault';
 import { getManagedAccount } from '../helpers/managed/session';
+import { rememberDesktopHosting } from '../helpers/managed/desktopDrive';
 import { driveHostingState } from '../helpers/managed/driveHostingState';
+import { driveServerLabel } from '../helpers/serverUrl';
+import { knownServerName } from '../helpers/managedServer';
 
 type Services = {
   agent: string | undefined;
@@ -20,7 +24,20 @@ type Services = {
 /** Fetch once per menu opening, never once per drive. Unknown is not Off. */
 export function useDriveHostingStates() {
   const store = useStore();
+  const [origin] = useServerURL();
   const agent = store.getAgent()?.subject;
+  // A desktop Vault home is served by this device's embedded HTTP node.
+  // The unhosted registry only tracks drives in browser storage.
+  const personal = store.getAgent()?.privateDrive;
+  const active = store.getDrive();
+  const embeddedHome =
+    personal &&
+    isRunningInTauri() &&
+    origin === getLocalServerOrigin() &&
+    active &&
+    canonicalizeScheme(active) === canonicalizeScheme(personal)
+      ? canonicalizeScheme(personal)
+      : undefined;
   const [services, setServices] = useState<Services | null>(null);
   const [unavailable, setUnavailable] = useState(false);
   const generation = useRef(0);
@@ -39,19 +56,26 @@ export function useDriveHostingStates() {
         return;
       }
 
-      const [response, vaults] = await Promise.all([
+      const [servers, vaults] = await Promise.all([
         // Opening the menu is an explicit refresh. A short metadata cache
         // can still hold the empty placement from before the first upload.
-        managedFetch('/sync-enrollments', { cache: 'no-store' }),
+        managedFetch('/sync-enrollments', { cache: 'no-store' }).then(
+          async response => {
+            if (!response.ok) throw new Error('Hosting status unavailable');
+            const body = await response.json();
+            const list = Array.isArray(body) ? body : body.enrollments;
+
+            if (!Array.isArray(list)) throw new Error('Invalid hosting status');
+            // Routing must not wait for the encrypted backup list.
+            if (request === generation.current)
+              rememberDesktopHosting(store, agent, list);
+
+            return list;
+          },
+        ),
         listVaultDrives(),
       ]);
 
-      if (!response.ok) throw new Error('Hosting status unavailable');
-
-      const body = await response.json();
-      const servers = Array.isArray(body) ? body : body.enrollments;
-
-      if (!Array.isArray(servers)) throw new Error('Invalid hosting status');
       if (request !== generation.current) return;
 
       setServices({ servers, vaults, agent });
@@ -62,7 +86,7 @@ export function useDriveHostingStates() {
       setServices(null);
       setUnavailable(true);
     }
-  }, [offered, agent]);
+  }, [offered, agent, store]);
 
   useEffect(() => {
     void refresh();
@@ -78,20 +102,37 @@ export function useDriveHostingStates() {
 
   return {
     refresh,
-    states: (subject: string) => {
+    /** One drive's hosting: a dot colour, a short label and its tooltip. */
+    state: (subject: string) => {
       const canonical = canonicalizeScheme(subject);
-      const labels = driveHostingState(
-        store.isUnhostedDrive(subject),
+      const { kind, labels, hints } = driveHostingState(
+        store.isUnhostedDrive(subject) || embeddedHome === canonical,
         current?.servers.find(
           e => canonicalizeScheme(e.drive_subject) === canonical,
         ),
         findVaultEnrollment(current?.vaults ?? [], subject),
+        driveServerLabel(
+          subject,
+          store.getServerUrl(),
+          knownServerName(store.getServerUrl()),
+        ),
       );
 
-      if (offered && !current)
+      if (offered && !current) {
         labels.push(unavailable ? 'Cloud unknown' : 'Checking cloud…');
+        hints.push(
+          unavailable
+            ? 'Could not reach atomic.place to check for a cloud server or backup.'
+            : 'Checking atomic.place for a cloud server or backup.',
+        );
+      }
 
-      return labels.join(' · ');
+      return {
+        kind,
+        label: labels.join(' · '),
+        hint: hints.join(' '),
+        known: !offered || !!current,
+      };
     },
   };
 }

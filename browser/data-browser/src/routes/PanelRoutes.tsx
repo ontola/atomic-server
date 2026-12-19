@@ -1,0 +1,197 @@
+import { createRoute } from '@tanstack/react-router';
+import { core, urls } from '@tomic/react';
+import { useAISettings } from '../components/AI/AISettingsContext';
+import { useAISidebar } from '../components/AI/AISidebarContext';
+import { Dialog, useDialog } from '../components/Dialog';
+import { Main } from '../components/Main';
+import {
+  PanelPage,
+  PanelList,
+  PanelResourceRow,
+  PanelCreate,
+  PanelEmpty,
+} from '../components/PanelPage/PanelPage';
+import {
+  usePanelSearch,
+  useFilteredResources,
+} from '../components/PanelPage/usePanelSearch';
+import { useDriveChats } from '../components/SideBar/AIPanel';
+import { ConversationLink } from '../components/SideBar/MessagesPanel';
+import { useOntologies } from '../components/SideBar/OntologySideBar/OntologiesPanel';
+import { Panel } from '../components/SideBar/usePanelList';
+import { showWebAI } from '../embed/settings';
+import { useSettings } from '../helpers/AppSettings';
+import { useConversations } from '../helpers/conversations/useConversations';
+import { useNavigateWithTransition } from '../hooks/useNavigateWithTransition';
+import { usePrivateDrive } from '../hooks/usePrivateDrive';
+import { usePrivateDriveList } from '../hooks/usePrivateDriveList';
+import { NewMessageDialogBody } from '../views/Conversation/NewMessageDialog';
+import { UiHint } from '../components/UiHint';
+import { useChatMatchesFor } from './Search/useChatMatches';
+import { pathNames, paths } from './paths';
+import { appRoute } from './RootRoutes';
+
+function ResourcePanel({
+  panel,
+  subjects,
+  empty,
+  create,
+}: {
+  panel: Panel;
+  subjects?: string[];
+  empty: string;
+  create?: React.ReactNode;
+}) {
+  const search = usePanelSearch();
+  const messages = panel === Panel.Messages;
+  const ai = panel === Panel.AIChats;
+  const searchChats = search.term && (messages || ai);
+  const candidates = searchChats && subjects ? subjects : [];
+  const matches = useChatMatchesFor(
+    search.term,
+    messages ? candidates : [],
+    ai ? candidates : [],
+  );
+  const resources = useFilteredResources(
+    search,
+    searchChats ? [] : (subjects ?? []),
+  );
+  const results = searchChats ? matches.map(hit => hit.subject) : resources;
+
+  return (
+    <Main>
+      <PanelPage
+        panel={panel}
+        search={search}
+        create={create}
+        placeholder={messages ? 'Search by name' : undefined}
+      >
+        <PanelList
+          items={results}
+          loading={!subjects}
+          empty={<PanelEmpty search={search} title={empty} />}
+        >
+          {subject => (
+            <PanelResourceRow key={subject} subject={subject}>
+              {messages ? <ConversationLink subject={subject} /> : undefined}
+            </PanelResourceRow>
+          )}
+        </PanelList>
+      </PanelPage>
+    </Main>
+  );
+}
+
+function PrivateList({
+  panel,
+}: {
+  panel: Panel.Favorites | Panel.SharedWithMe;
+}) {
+  const favorites = panel === Panel.Favorites;
+  const [subjects, , , { loading }] = usePrivateDriveList(
+    favorites ? urls.properties.favorites : core.properties.sharedWithMe,
+  );
+
+  return (
+    <ResourcePanel
+      panel={panel}
+      subjects={loading ? undefined : subjects}
+      empty={
+        favorites
+          ? 'No favorites yet.'
+          : 'Nothing has been shared with you yet.'
+      }
+    />
+  );
+}
+
+function AIChatsPage() {
+  const { agent } = useSettings();
+  const navigate = useNavigateWithTransition();
+  const { privateDrive, loading } = usePrivateDrive();
+  const chats = useDriveChats(privateDrive);
+  const { openChat } = useAISidebar();
+  const { enableAI } = useAISettings();
+
+  function newChat() {
+    // Hosted guests can sign in or configure a provider here. Keep an
+    // explicit choice to disable AI until the user changes it in Settings.
+    if (!enableAI) return navigate(paths.aiSettings);
+    openChat(undefined, { withoutContext: true });
+  }
+
+  return (
+    <ResourcePanel
+      panel={Panel.AIChats}
+      subjects={loading ? undefined : chats}
+      empty='No AI chats yet.'
+      create={
+        agent &&
+        showWebAI() && <PanelCreate onClick={newChat}>New Chat</PanelCreate>
+      }
+    />
+  );
+}
+
+function MessagesPage() {
+  const conversations = useConversations();
+  const [dialog, show, close, visible] = useDialog();
+
+  return (
+    <>
+      <ResourcePanel
+        panel={Panel.Messages}
+        subjects={conversations}
+        empty='No messages yet.'
+        create={
+          <UiHint target='new-message'>
+            <PanelCreate onClick={() => show()}>New message</PanelCreate>
+          </UiHint>
+        }
+      />
+      <Dialog {...dialog} width='30rem'>
+        {visible && <NewMessageDialogBody onDone={close} />}
+      </Dialog>
+    </>
+  );
+}
+
+function OntologiesPage() {
+  const ontologies = useOntologies();
+
+  return (
+    <ResourcePanel
+      panel={Panel.Ontologies}
+      subjects={ontologies}
+      empty='No ontologies in this drive.'
+    />
+  );
+}
+
+const getParentRoute = () => appRoute;
+
+export const MessagesRoute = createRoute({
+  getParentRoute,
+  path: pathNames.messages,
+  component: MessagesPage,
+});
+export const AIChatsRoute = createRoute({
+  getParentRoute,
+  path: pathNames.aiChats,
+  component: AIChatsPage,
+});
+export const FavoritesRoute = createRoute({
+  getParentRoute,
+  path: pathNames.favorites,
+  component: () => <PrivateList panel={Panel.Favorites} />,
+});
+export const SharedWithMeRoute = createRoute({
+  getParentRoute,
+  path: pathNames.sharedWithMe,
+  component: () => <PrivateList panel={Panel.SharedWithMe} />,
+});
+export const OntologiesRoute = createRoute({
+  getParentRoute,
+  path: pathNames.ontologies,
+  component: OntologiesPage,
+});

@@ -19,14 +19,19 @@ import {
 import {
   core,
   StoreContext,
+  taskSchema,
   unknownSubject,
+  useArray,
   useMemberFromCollection,
   useResource,
   type Store,
 } from '@tomic/react';
+import { AgentAvatar } from '@tomic/resource-ui/components/Presence/AgentAvatar';
 import { resourceTheme } from '@tomic/resource-ui/theme';
 import { defaultUITheme } from '@tomic/ui/theme';
 import { testStore } from '../../lib/src/test-store.js';
+import { useIsUnsavedDraft } from '../../table-page/src/TablePage/draftRow.js';
+import { useAssigneeName } from '../../table-page/src/TablePage/TaskAssignees.js';
 
 // Keep real Loro signing/materialization while loading its Node WASM entry.
 vi.mock('loro-crdt/web', () => import('loro-crdt/nodejs'));
@@ -66,7 +71,14 @@ function compiledRowComments() {
     'react/compiler-runtime': createRequire(filename)('react/compiler-runtime'),
     'styled-components': { styled },
     'react-icons/fa6': { FaMessage, FaRegMessage },
-    '@tomic/react': { unknownSubject, useMemberFromCollection, useResource },
+    '@tomic/react': {
+      taskSchema,
+      unknownSubject,
+      useArray,
+      useMemberFromCollection,
+      useResource,
+    },
+    '@tomic/resource-ui/components/Presence/AgentAvatar': { AgentAvatar },
     '@tomic/resource-ui/theme': { resourceTheme },
     '@tomic/resource-ui/context/RightPanelContext': {
       useRightPanel: () => ({
@@ -79,6 +91,8 @@ function compiledRowComments() {
       useCommentCount: () => ({ count: 0, hasUnseen: false }),
     },
     './tablePageContext.js': { TablePageContext },
+    './TaskAssignees.js': { useAssigneeName },
+    './draftRow.js': { useIsUnsavedDraft },
   };
   const executable = compiled.code
     .replace(

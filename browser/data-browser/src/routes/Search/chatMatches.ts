@@ -1,4 +1,6 @@
 // @wc-ignore-file
+import { searchTerms } from './rankSearchHits';
+
 export type ChatMatchKind = 'dm' | 'ai';
 
 export interface ChatCandidate {
@@ -7,21 +9,16 @@ export interface ChatCandidate {
   /** Member names (DM) or the chat title (AI chat). */
   names: string[];
   /** Message text that is already loaded locally. Never fetched for search. */
-  texts?: string[];
+  texts?: () => string[];
 }
 
 export interface ChatMatch {
   subject: string;
   kind: ChatMatchKind;
+  /** A conversation is named after its other members. */
+  title?: string;
   /** What matched: a name or title, or the text of a message. */
   via: 'name' | 'message';
-}
-
-/** Case-insensitive substring match; an empty query matches nothing. */
-export function includesQuery(text: string, query: string): boolean {
-  const needle = query.trim().toLowerCase();
-
-  return needle !== '' && text.toLowerCase().includes(needle);
 }
 
 /** The readable text of an AI chat log entry: `t`, or the text parts of
@@ -55,15 +52,21 @@ export function findChatMatches(
   query: string,
   candidates: ChatCandidate[],
 ): ChatMatch[] {
-  if (query.trim() === '') return [];
+  const search = searchTerms(query);
+  if (!search.term) return [];
 
   const byName: ChatMatch[] = [];
   const byMessage: ChatMatch[] = [];
 
-  for (const { subject, kind, names, texts = [] } of candidates) {
-    if (names.some(name => includesQuery(name, query))) {
-      byName.push({ subject, kind, via: 'name' });
-    } else if (texts.some(text => includesQuery(text, query))) {
+  for (const { subject, kind, names, texts } of candidates) {
+    if (names.some(search.matchesTitle)) {
+      byName.push({
+        subject,
+        kind,
+        via: 'name',
+        title: kind === 'dm' ? names.join(', ') : undefined,
+      });
+    } else if (!search.titleOnly && texts?.().some(search.matchesText)) {
       byMessage.push({ subject, kind, via: 'message' });
     }
   }

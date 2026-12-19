@@ -2,6 +2,7 @@ import {
   forms,
   Resource,
   server,
+  useFileObjectUrl,
   useResource,
   useStore,
   useString,
@@ -123,9 +124,12 @@ function TagImage({ subject }: { subject: string }): JSX.Element {
     | string
     | undefined;
   const file = useResource(fileSubject);
-  const url = fileSubject
-    ? (file.get(server.properties.downloadUrl) as string | undefined)
-    : undefined;
+  const url = useFileObjectUrl(
+    file,
+    fileSubject
+      ? (file.get(server.properties.downloadUrl) as string | undefined)
+      : undefined,
+  );
 
   return url ? (
     <Thumbnail src={url} alt='' />

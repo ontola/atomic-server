@@ -208,6 +208,11 @@ export class Agent implements AgentInterface {
     return this.#cryptoProvider.sign(message);
   }
 
+  /** See {@link CryptoProvider.signingKey}. */
+  public async signingKey(): Promise<CryptoKey | undefined> {
+    return this.#cryptoProvider.signingKey?.();
+  }
+
   /** Sign raw bytes (base64url signature). Used to mint a resource's DID from
    * its binary genesis certificate. */
   public async signBytes(data: Uint8Array): Promise<string> {

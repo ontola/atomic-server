@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { PUBLIC_WEBSITE_RESOURCE } from '$env/static/public';
-	import { website, type Website } from '$lib/ontologies/website';
+	import { PUBLIC_WEBSITE_RESOURCE } from '$app/env/public';
+	import { website, type Website } from '#lib/ontologies/website.js';
 	import { getResource } from '@tomic/svelte';
 	import MenuItem from '../views/MenuItem/MenuItem.svelte';
 	import Container from './Layout/Container.svelte';

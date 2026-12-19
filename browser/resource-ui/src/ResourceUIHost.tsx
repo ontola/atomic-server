@@ -5,7 +5,13 @@ import {
   type PropsWithChildren,
   type ReactNode,
 } from 'react';
-import type { Agent, Resource, OptionalClass } from '@tomic/react';
+import type {
+  Agent,
+  Collection,
+  JSONValue,
+  Resource,
+  OptionalClass,
+} from '@tomic/react';
 import type { AtomicWasmModule } from './helpers/loadAtomicWasm.js';
 import type { DriveApps } from './helpers/driveApps.js';
 import type { AppFrameHostProps } from './collectionView.js';
@@ -35,10 +41,27 @@ export interface ResourceHistory {
 }
 export type WorkspaceSection = 'connections' | 'automations';
 
+/** A host's task controls over the current table view's filtered rows. */
+export interface TaskListViewProps {
+  table: Resource;
+  collection: Collection;
+  ready: boolean;
+  readOnly: boolean;
+  quickFilterQuery: string;
+  clearQuickFilter: () => void;
+  openRow: (subject: string) => void;
+  createRow: (
+    name: string,
+    extra?: Record<string, JSONValue | null>,
+  ) => Promise<Resource>;
+}
+
 /** Shell integration only; record fields and all built-in table views remain SDK-aware components. */
 export interface ResourceUIHost {
   settings: {
     drive: string;
+    /** Every drive of the user, the current one included. */
+    drives?: string[];
     contentLanguage: string;
     setContentLanguage: (language: string) => void;
     agent: Agent | undefined;
@@ -71,6 +94,14 @@ export interface ResourceUIHost {
   errorFallback: ComponentType<{ error: Error; clearError: () => void }>;
   loading?: { hold: () => () => void; delay: (centered: boolean) => number };
   feedback?: ReactNode;
+  TaskTimerControl?: ComponentType<{ resource: Resource }>;
+  TaskListView?: ComponentType<TaskListViewProps>;
+  /** The same discussion as the host's comments panel, inside an open row. */
+  RowComments?: ComponentType<{ subject: string }>;
+  /** Return true when the host handled a guided task in place. */
+  openTaskGuide?: (row: Resource) => boolean;
+  /** Use the host's built-in board controls and task workflow instead of catalog renderers. */
+  preferNativeTaskViews?: boolean;
   FeedbackButton?: ComponentType<{ reportError?: Error }>;
 }
 const ResourceUIHostContext = createContext<ResourceUIHost | undefined>(

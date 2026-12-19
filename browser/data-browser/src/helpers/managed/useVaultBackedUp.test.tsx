@@ -108,14 +108,14 @@ describe('useVaultBackedUp', () => {
     await waitFor(() => expect(result.current).toBe(false));
   });
 
-  it('is false on failure (not signed in, offline)', async () => {
+  it('is unknown (null), not false, on failure (offline, no portal)', async () => {
     next = async () => {
-      throw new Error('not signed in');
+      throw new Error('offline');
     };
 
     const { result } = renderHook(() => useVaultBackedUp('atomic:x', true));
 
-    await waitFor(() => expect(result.current).toBe(false));
+    await waitFor(() => expect(result.current).toBe(null));
   });
 
   it('does not ask when not enabled', () => {

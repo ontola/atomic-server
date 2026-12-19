@@ -399,6 +399,10 @@ pub fn config_routes(app: &mut actix_web::web::ServiceConfig) {
             .to(handlers::drive_usage::handle_drive_usage_breakdown),
     )
     .service(
+        web::resource("/task-activity")
+            .route(web::get().to(handlers::task_activity::handle_task_activity)),
+    )
+    .service(
         web::resource("/history-attribution")
             .to(handlers::history_attribution::handle_history_attribution),
     )

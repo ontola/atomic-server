@@ -1,4 +1,5 @@
 import { isDev } from '../config';
+import { isAccountServiceNode } from './managed/cloudSync';
 
 const ServerURLStorageKEY = 'serverUrl';
 const KnownServersKEY = 'knownServers';
@@ -55,6 +56,20 @@ export const serverURLStorage = {
     } catch {
       return false;
     }
+  },
+  /**
+   * The server that outranks a device's own embedded node: one the person
+   * chose, unless it is a cloud node of the account service. 0.41.4 stored
+   * such a node as chosen by itself (the sign-in check repointed the app to
+   * the node hosting the current drive), and the embedded node syncs with it
+   * anyway. Indistinguishable from choosing it by hand, so that loses too.
+   */
+  chosenOverEmbeddedNode(): string | undefined {
+    const url = this.get();
+
+    return url && this.wasExplicitlyChosen() && !isAccountServiceNode(url)
+      ? url
+      : undefined;
   },
   get(): string | undefined {
     try {

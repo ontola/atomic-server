@@ -2,6 +2,7 @@ mod launcher;
 mod mcp_import;
 mod mcp_stdio;
 mod mcp_store;
+#[cfg(not(windows))]
 mod menu;
 mod system_tray;
 mod updates;
@@ -243,6 +244,9 @@ mod vault_ipc {
     /// Checkpoints only: the lanes this object provably subsumes, which is what
     /// `POST /checkpoint` publishes and what pruning acts on.
     pub coverage: std::collections::BTreeMap<String, u32>,
+    /// Checkpoints only: earlier checkpoints this one provably contains,
+    /// published with the coverage so the control plane can delete them.
+    pub contains: Vec<u64>,
   }
 
   pub fn kind_name(kind: SegmentKind) -> &'static str {
@@ -388,6 +392,7 @@ async fn vault_export(
       unchanged: summary.unchanged,
       tombstones: summary.tombstones,
       coverage: summary.coverage,
+      contains: summary.contains,
     }))
   })
   .await
@@ -466,24 +471,35 @@ async fn vault_import(
   .await
 }
 
-/// Start the read-only NFS virtual drive (unix only). Returns the current status, including the `mount` command to run.
+/// Start and mount the writable NFS virtual drive on Unix.
 #[cfg(unix)]
 #[tauri::command]
-fn virtual_drive_start(
+async fn virtual_drive_start(
   node: tauri::State<'_, std::sync::Arc<EmbeddedNode>>,
   vfs: tauri::State<'_, std::sync::Arc<vfs::VfsController>>,
 ) -> Result<vfs::VfsStatus, String> {
   let store = node.require_store()?;
-  vfs.start(store)?;
-
-  Ok(vfs.status())
+  let vfs = vfs.inner().clone();
+  tokio::task::spawn_blocking(move || {
+    vfs.start(store)?;
+    Ok(vfs.status())
+  })
+  .await
+  .map_err(|e| e.to_string())?
 }
 
 #[cfg(unix)]
 #[tauri::command]
-fn virtual_drive_stop(vfs: tauri::State<'_, std::sync::Arc<vfs::VfsController>>) -> vfs::VfsStatus {
-  vfs.stop();
-  vfs.status()
+async fn virtual_drive_stop(
+  vfs: tauri::State<'_, std::sync::Arc<vfs::VfsController>>,
+) -> Result<vfs::VfsStatus, String> {
+  let vfs = vfs.inner().clone();
+  tokio::task::spawn_blocking(move || {
+    vfs.stop()?;
+    Ok(vfs.status())
+  })
+  .await
+  .map_err(|e| e.to_string())?
 }
 
 #[cfg(unix)]
@@ -611,6 +627,8 @@ pub fn run() {
       mcp_stdio::mcp_import,
       updates::pending_update,
       updates::install_update,
+      launcher::launcher_request,
+      launcher::launcher_results,
       launcher::launcher_open,
       launcher::launcher_run,
       launcher::launcher_hide
@@ -640,6 +658,8 @@ pub fn run() {
     mcp_stdio::mcp_import,
     updates::pending_update,
     updates::install_update,
+    launcher::launcher_request,
+    launcher::launcher_results,
     launcher::launcher_open,
     launcher::launcher_run,
     launcher::launcher_hide
@@ -719,11 +739,16 @@ pub fn run() {
       #[cfg(feature = "updater")]
       updates::watch(app.handle().clone());
 
-      let menu = crate::menu::build(app.handle())?;
-      app.handle().set_menu(menu)?;
-      app
-        .handle()
-        .on_menu_event(|app, event| crate::menu::on_event(app, event.id().as_ref()));
+      // On Windows the page draws the title bar and a menu bar would sit on top
+      // of it. The page and WebView2 handle the shortcuts there.
+      #[cfg(not(windows))]
+      {
+        let menu = crate::menu::build(app.handle())?;
+        app.handle().set_menu(menu)?;
+        app
+          .handle()
+          .on_menu_event(|app, event| crate::menu::on_event(app, event.id().as_ref()));
+      }
       system_tray::setup(app, &config)?;
       launcher::setup(app.handle());
 

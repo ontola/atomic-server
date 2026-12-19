@@ -19,6 +19,13 @@ export const serverProps = {
   hostMode: 'https://atomicdata.dev/properties/server/hostMode',
   acceptsNewDrives: 'https://atomicdata.dev/properties/server/acceptsNewDrives',
   ownerSet: 'https://atomicdata.dev/properties/server/ownerSet',
+  /** A gateway's `/mcp` that serves this node under another origin. */
+  mcpUrl: 'https://atomicdata.dev/properties/server/mcpUrl',
+  /**
+   * The computer's name (`--device-name`, else its hostname). Only a server
+   * without a domain of its own reports it, unless its operator set one.
+   */
+  name: 'https://atomicdata.dev/properties/name',
 } as const;
 
 /** Property URLs of a nested `Peer` — a device the server syncs with. */

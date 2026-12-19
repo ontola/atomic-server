@@ -112,6 +112,10 @@ export async function handleRequest(
   proxy?: ProxyHost,
   /** This frame's `apply` and `undo` history. */
   changes?: ViewChanges,
+  /** The saved View of `table` this app is the tab of, if any. */
+  view?: string,
+  /** The resource this app is the default view of, if any. */
+  pageOf?: string,
 ): Promise<unknown> {
   switch (request.op) {
     case 'apply':
@@ -130,6 +134,10 @@ export async function handleRequest(
       return app;
 
     case 'data': {
+      // The page of one resource: the app's package is the default view of
+      // that resource's class, so the resource is all it is pointed at.
+      if (pageOf) return { resource: pageOf };
+
       // The table it was pointed at, if any, and its own otherwise. So one
       // app can be its own thing on its own page and a view of someone
       // else's rows on a table tab, without knowing which it is.
@@ -156,6 +164,9 @@ export async function handleRequest(
           | string
           | undefined,
         ...(tables ? { tables } : {}),
+        // The tab this app is on, so it can tell its tabs apart. Only with a
+        // table: a View is always a table's tab, so one without is ignored.
+        ...(table && view ? { view } : {}),
       };
     }
 
@@ -348,6 +359,29 @@ export async function handleRequest(
       return proxy
         ? await proxy.connections(required(request.platform, 'platform'))
         : [];
+
+    // The public OpenAPI document the configured proxy serves for a platform,
+    // as text. It holds no credential and needs no connection; the frame
+    // cannot fetch it itself (`connect-src 'none'`).
+    case 'proxyPlatforms': {
+      if (!proxy)
+        throw new Error('This host cannot reach the integration proxy.');
+
+      return {
+        origin: proxy.origin,
+        platforms: await proxyPlatforms(proxy.origin),
+      };
+    }
+
+    case 'proxyDocument': {
+      if (!proxy)
+        throw new Error('This host cannot reach the integration proxy.');
+
+      return await proxyDocument(
+        proxy.origin,
+        required(request.platform, 'platform'),
+      );
+    }
 
     // Subscriptions are wired by the caller, which owns the frame it has to
     // post back to.
@@ -796,6 +830,126 @@ async function proxyFetch(
   }
 
   return { status: response.status, headers: out, text };
+}
+
+const PLATFORM_ID = /^[a-z0-9-]{1,80}$/;
+
+/**
+ * `GET /catalog/<platform>.yaml` from the proxy at `origin`, and the optional
+ * `<platform>.selection.json` next to it. Text only: the frame parses it.
+ */
+export async function proxyDocument(
+  origin: string,
+  platform: string,
+): Promise<{ text: string; selection?: string }> {
+  if (!PLATFORM_ID.test(platform)) throw new Error('Invalid platform');
+
+  const read = async (file: string) => {
+    const response = await fetch(new URL(`/catalog/${file}`, origin).href, {
+      credentials: 'omit',
+      redirect: 'error',
+      referrerPolicy: 'no-referrer',
+      signal: AbortSignal.timeout(PROXY_TIMEOUT),
+    });
+
+    if (response.status === 404) return undefined;
+
+    if (!response.ok)
+      throw new Error(
+        `The integration catalog answered HTTP ${response.status}`,
+      );
+
+    return await limitedText(response);
+  };
+
+  const [text, selection] = await Promise.all([
+    read(`${platform}.yaml`),
+    read(`${platform}.selection.json`),
+  ]);
+
+  if (text === undefined)
+    throw new Error(`The integration catalog has no platform ${platform}`);
+
+  return { text, ...(selection === undefined ? {} : { selection }) };
+}
+
+/** One service the integration proxy offers: public metadata only. */
+export interface ProxyPlatform {
+  id: string;
+  name: string;
+  description?: string;
+}
+
+/**
+ * The services the integration proxy offers, from its `/catalog/apps` index
+ * (at most 1,000). A proxy without that index answers 404, and then its
+ * `/catalog` list of ids is used, each named by its id.
+ */
+export async function proxyPlatforms(origin: string): Promise<ProxyPlatform[]> {
+  const read = async (path: string) => {
+    const response = await fetch(new URL(path, origin).href, {
+      credentials: 'omit',
+      redirect: 'error',
+      referrerPolicy: 'no-referrer',
+      signal: AbortSignal.timeout(PROXY_TIMEOUT),
+    });
+
+    if (response.status === 404) return undefined;
+
+    if (!response.ok)
+      throw new Error(
+        `The integration catalog answered HTTP ${response.status}`,
+      );
+
+    return JSON.parse(await limitedText(response)) as unknown;
+  };
+
+  const text = (value: unknown, max: number) =>
+    typeof value === 'string' && value.trim()
+      ? value.trim().slice(0, max)
+      : undefined;
+  const found = new Map<string, ProxyPlatform>();
+  const index = await read('/catalog/apps');
+
+  if (index !== undefined) {
+    const platforms =
+      index && typeof index === 'object' && !Array.isArray(index)
+        ? (index as { platforms?: unknown }).platforms
+        : undefined;
+
+    if (!Array.isArray(platforms))
+      throw new Error('The integration catalog index has no platforms');
+
+    for (const entry of platforms.slice(0, 1000)) {
+      const { id, name, description } = (entry ?? {}) as Record<
+        string,
+        unknown
+      >;
+
+      if (typeof id !== 'string' || !PLATFORM_ID.test(id) || found.has(id))
+        continue;
+
+      const summary = text(description, 500);
+      found.set(id, {
+        id,
+        name: text(name, 200) ?? id,
+        ...(summary ? { description: summary } : {}),
+      });
+    }
+
+    return [...found.values()];
+  }
+
+  const ids = await read('/catalog');
+
+  if (!Array.isArray(ids))
+    throw new Error('The integration catalog is not a list of services');
+
+  for (const id of ids.slice(0, 1000))
+    if (typeof id === 'string' && PLATFORM_ID.test(id))
+      found.set(id, { id, name: id });
+
+  return [...found.values()];
 }
 
 async function limitedText(response: Response): Promise<string> {

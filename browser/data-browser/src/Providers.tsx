@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react';
 import type { BugsnagErrorBoundary } from '@bugsnag/plugin-react';
 import { AtomicResourceUIHost } from './AtomicResourceUIHost';
+import { TaskTimerProvider } from './components/MyTasks/TaskTimerControl';
 import { StyleSheetManager, type ShouldForwardProp } from 'styled-components';
 import { DatabaseUpgradeNotice } from './components/DatabaseUpgradeNotice';
 import { DialogGlobalContextProvider } from './components/Dialog/DialogGlobalContextProvider';
@@ -12,7 +13,6 @@ import { MetaSetter } from './components/MetaSetter';
 import { NavWrapper } from './components/Navigation';
 import { NetworkIndicator } from './components/NetworkIndicator';
 import { PopoverContainer } from '@tomic/ui/components/Popover';
-import { SkipNav } from './components/SkipNav';
 import { ControlLockProvider } from '@tomic/ui/hooks/useControlLock';
 import { useKeyboardInset } from './hooks/useKeyboardInset';
 import { ThemeWrapper, GlobalStyle } from './styling';
@@ -115,11 +115,12 @@ export const Providers: React.FC<React.PropsWithChildren> = ({ children }) => {
                                           <CustomContextItemsProvider>
                                             <ResourceContextMenuProvider>
                                               <NewResourceUIProvider>
-                                                <SkipNav />
                                                 <FollowProvider>
-                                                  <NavWrapper>
-                                                    {children}
-                                                  </NavWrapper>
+                                                  <TaskTimerProvider>
+                                                    <NavWrapper>
+                                                      {children}
+                                                    </NavWrapper>
+                                                  </TaskTimerProvider>
                                                 </FollowProvider>
                                               </NewResourceUIProvider>
                                             </ResourceContextMenuProvider>

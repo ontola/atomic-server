@@ -702,7 +702,7 @@ test('HTTP runtime width is opt-in and reaches native service and JS integration
   }
 });
 
-test('the vault wasm tests run in Node on their own target volume', async () => {
+test('the vault and shell wasm tests run in Node on their own target volume', async () => {
   const pipeline = new AtomicServer(source());
   resetCalls();
   await pipeline.wasmTest();
@@ -714,6 +714,8 @@ test('the vault wasm tests run in Node on their own target volume', async () => 
     '--node',
     '--test',
     'vault',
+    '--test',
+    'shell',
   ]);
   assert.ok(
     calls.some(
@@ -735,4 +737,29 @@ test('the vault wasm tests run in Node on their own target volume', async () => 
     ),
     false,
   );
+});
+
+test('BROWSER_WORKSPACE_PACKAGES lists every browser workspace package', async () => {
+  const { readdirSync, existsSync } = await import('node:fs');
+  const repo = nodePath.resolve(import.meta.dirname, '..');
+  const indexSource = readFileSync(
+    nodePath.join(repo, '.dagger/src/index.ts'),
+    'utf8',
+  );
+  const block = indexSource.match(
+    /const BROWSER_WORKSPACE_PACKAGES = \[([\s\S]*?)\];/,
+  );
+  assert.ok(block, 'BROWSER_WORKSPACE_PACKAGES not found in index.ts');
+  const listed = [...block[1].matchAll(/'([^']+)'/g)].map((m) => m[1]).sort();
+  const browser = nodePath.join(repo, 'browser');
+  const onDisk = readdirSync(browser, { withFileTypes: true })
+    .filter(
+      (entry) =>
+        entry.isDirectory() &&
+        existsSync(nodePath.join(browser, entry.name, 'package.json')),
+    )
+    .map((entry) => entry.name)
+    .filter((name) => name !== 'node_modules')
+    .sort();
+  assert.deepEqual(listed, onDisk);
 });

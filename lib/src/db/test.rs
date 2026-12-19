@@ -852,6 +852,48 @@ fn parent_query(parent: &Subject, limit: Option<usize>, for_agent: ForAgent) -> 
     }
 }
 
+#[tokio::test]
+async fn search_hits_preserve_snapshots_and_rights_without_full_decodes() {
+    let store = Db::init_temp("search_hit_page").await.unwrap();
+    crate::test_utils::setup_test_env(&store).await.unwrap();
+    let drive = crate::test_utils::create_test_drive(&store).await.unwrap();
+    let folder = genesis_child(&store, &drive).await;
+    let mut ids = Vec::new();
+    for _ in 0..16 {
+        ids.push(genesis_child(&store, &folder).await.to_string());
+    }
+    let expected = store
+        .get_resource_extended(&ids[0].as_str().into(), true, &ForAgent::Sudo)
+        .await
+        .unwrap()
+        .to_single();
+    assert!(expected.get(urls::LORO_UPDATE).is_ok());
+    store.reset_fetch_counters();
+    let page = store
+        .resolve_search_hits(ids.clone(), ForAgent::Sudo, 15)
+        .await;
+    assert_eq!(page.len(), 15);
+    for (row, id) in page.iter().zip(&ids) {
+        assert_eq!(
+            row.get_subject().pure_id(),
+            Subject::from(id.as_str()).pure_id()
+        );
+    }
+    let json = |r: &Resource| {
+        serde_json::from_str::<serde_json::Value>(&r.to_json_ad(None).unwrap()).unwrap()
+    };
+    assert_eq!(json(&expected), json(&page[0]));
+    assert!(store
+        .resolve_search_hits(ids, ForAgent::Public, 15)
+        .await
+        .is_empty());
+    assert_eq!(
+        store.get_resource_call_count(),
+        0,
+        "search decoded a full document"
+    );
+}
+
 /// Synthetic repro from `planning/slow-collection-queries.md`: drive → folder
 /// → form → many private children, queried `parent=form` as a non-authorized
 /// agent. Pins remaining cost to *call counts* (a fresh store's snapshots are
@@ -928,8 +970,9 @@ async fn unauthorized_query_skips_denials_to_fill_the_page() {
     let drive = crate::test_utils::create_test_drive(&store).await.unwrap();
     let form = genesis_child(&store, &drive).await;
 
+    let mut ranked = Vec::new();
     for _ in 0..20 {
-        genesis_child(&store, &form).await;
+        ranked.push(genesis_child(&store, &form).await.to_string());
     }
 
     let mut public_child = Resource::new("did:ad:placeholder".into());
@@ -953,6 +996,11 @@ async fn unauthorized_query_skips_denials_to_fill_the_page() {
         .unwrap()
         .get_subject()
         .clone();
+
+    ranked.push(public_subject.to_string());
+    let visible = store.resolve_search_hits(ranked, ForAgent::Public, 1).await;
+    assert_eq!(visible.len(), 1);
+    assert_eq!(visible[0].get_subject().pure_id(), public_subject.pure_id());
 
     let res = store
         .query(&parent_query(&form, Some(1), urls::PUBLIC_AGENT.into()))
@@ -2148,19 +2196,39 @@ async fn query_after_json_ad_import() {
     );
 }
 
-/// Test that a Loro-only DID genesis commit (mimicking browser behavior)
-/// stores and indexes the resource correctly in a sled-backed Db.
+#[tokio::test]
+async fn did_loro_only_commit_redb() {
+    let store = Db::init_redb(Some("https://localhost".into()))
+        .await
+        .unwrap();
+    check_loro_only_commit(store).await;
+}
+
+#[cfg(feature = "db-sled")]
 #[tokio::test]
 async fn did_loro_only_commit_sled() {
+    let path = std::env::temp_dir().join(format!(
+        "atomic-loro-genesis-{}",
+        crate::utils::random_string(12)
+    ));
+    let store = Db::init(&path, Some("https://localhost".into()))
+        .await
+        .unwrap();
+    check_loro_only_commit(store).await;
+    std::fs::remove_dir_all(path).unwrap();
+}
+
+/// A browser-style genesis with only a Loro update must be retrievable both
+/// by subject and through the property/value index on either backend.
+async fn check_loro_only_commit(store: Db) {
     use crate::agents::Agent;
     use crate::commit::{Commit, CommitBuilder, CommitOpts};
-
-    let store = Db::init_temp("did_loro_commit").await.unwrap();
-    store.populate().await.unwrap();
 
     // Create an agent
     let private_key = "CapMWIhFUT+w7ANv9oCPqrHrwZpkP2JhzF9JnyT6WcI=";
     let agent = Agent::new_from_private_key(None, private_key).unwrap();
+    store.set_default_agent(agent.clone());
+    store.populate().await.unwrap();
     store
         .add_resource(&agent.to_resource().unwrap())
         .await
@@ -2202,16 +2270,24 @@ async fn did_loro_only_commit_sled() {
     let result = store.apply_commit(commit, &opts).await.unwrap();
     assert!(result.resource_new.is_some(), "should have resource_new");
 
-    // Verify the resource is retrievable from the sled-backed store
+    // Direct retrieval and index lookup exercise different storage paths.
     let stored = store
         .get_resource(&did_subject.as_str().into())
         .await
-        .expect("Loro-only DID resource should be retrievable from sled store");
+        .expect("Loro-only DID resource should be retrievable by subject");
 
     assert_eq!(
         stored.get(urls::NAME).unwrap().to_string(),
         "My Property",
-        "Name should be materialized from Loro in sled store"
+        "Name should be materialized from Loro"
+    );
+    let hits = store
+        .query(&Query::new_prop_val(urls::NAME, "My Property"))
+        .await
+        .unwrap();
+    assert!(
+        hits.subjects.contains(&did_subject),
+        "genesis missing from the name index"
     );
 }
 
@@ -7141,4 +7217,71 @@ async fn destroying_resources_whose_parents_loop_ends() {
         );
         assert!(crate::sync::tombstones::is_tombstoned(&store, subject));
     }
+}
+
+/// A single property/value query (the basic path, no `sort_by`, no extra
+/// filters) with a `drive` set must only list that drive's members. The
+/// basic path ignored `drive`, so an app installed in one drive showed up as
+/// installed in every drive the client had synced (issue #2944).
+#[tokio::test]
+async fn unsorted_prop_val_query_is_scoped_to_its_drive() {
+    use crate::commit::{CommitBuilder, CommitOpts};
+
+    let store = Db::init_temp("prop_val_drive_scope").await.unwrap();
+    let agent = store.create_agent(Some("test-agent")).await.unwrap();
+    store.set_default_agent(agent.clone());
+
+    let drive_a = store.create_drive("Drive A").await.unwrap();
+    let drive_b = store.create_drive("Drive B").await.unwrap();
+    let class = "https://example.com/classes/Installation";
+
+    let opts = CommitOpts {
+        update_index: true,
+        ..CommitOpts::no_validations_no_index()
+    };
+    let mut in_a = Vec::new();
+    for (drive, name) in [(&drive_a, "a1"), (&drive_a, "a2"), (&drive_b, "b1")] {
+        let mut b = CommitBuilder::new("placeholder".into());
+        b.set(urls::PARENT.into(), Value::AtomicUrl(drive.clone().into()));
+        b.set(
+            urls::IS_A.into(),
+            Value::ResourceArray(vec![class.to_string().into()]),
+        );
+        b.set(urls::NAME.into(), Value::String(name.to_string()));
+        let commit = crate::commit::Commit::create_did(b, &agent, &store)
+            .await
+            .unwrap();
+        let subject = commit.subject.to_string();
+        store.apply_commit(commit, &opts).await.unwrap();
+        if drive == &drive_a {
+            in_a.push(subject);
+        }
+    }
+
+    let mut query = crate::storelike::Query::new_prop_val(urls::IS_A, class);
+    query.drive = Some(drive_a.clone().into());
+    query.include_nested = true;
+
+    let result = store.query(&query).await.unwrap();
+    let mut got: Vec<String> = result.subjects.iter().map(|s| s.to_string()).collect();
+    got.sort();
+    in_a.sort();
+    assert_eq!(got, in_a, "only drive A's members");
+    assert_eq!(result.count, 2);
+    assert_eq!(result.resources.len(), 2);
+
+    // Without a drive the query still spans every drive.
+    query.drive = None;
+    assert_eq!(store.query(&query).await.unwrap().count, 3);
+
+    // The sorted (indexed) path agrees.
+    query.drive = Some(drive_b.clone().into());
+    query.sort_by = Some(urls::NAME.to_string());
+    assert_eq!(store.query(&query).await.unwrap().count, 1);
+
+    // A parent scopes its own children. Clients default `drive` to the active
+    // drive, so a shared folder in another drive must still list them.
+    let mut children = crate::storelike::Query::new_prop_val(urls::PARENT, &drive_a);
+    children.drive = Some(drive_b.clone().into());
+    assert_eq!(store.query(&children).await.unwrap().count, 2);
 }

@@ -85,6 +85,7 @@ The current list (`protocol::CAPABILITIES`):
 | `keepalive` | Understands `KEEPALIVE (0x41)`, and echoes it over WebSocket. |
 | `commit-ok-slim` | Answers `COMMIT` with the slim `COMMIT_OK` (`[request_id] [commit_id]`) for a client whose `HELLO` lists `commit-ok-slim`. |
 | `sync-probe` | Reads the `probe` and `subjects` keys of a `SYNC (0x30)` JSON tail and answers a stale probe with `SYNC_RESEND (0x38)`. |
+| `drive-schema` | Receives the schema block (`DRIVE_SCHEMA`) of each drive once per connection. |
 | `commit-pace` | Appends the node's write-load hint (`pace_ms`) to the slim `COMMIT_OK` of a client whose `HELLO` lists `commit-pace`, and may refuse a `COMMIT` with `BUSY (12)` when overloaded. See [Write load and pacing](#write-load-and-pacing). |
 | `get-many` | Answers `GET_MANY (0x15)`, a list of subjects, with one `GET_MANY_RESULT (0x16)` holding an `UPDATE` or `ERROR` entry per subject, so a client fetches a whole list in one round trip. |
 
@@ -97,8 +98,8 @@ error. The browser stores the list per origin; the Rust client exposes it as
 too: the browser and `WsClient` send a `HELLO` on open, listing what they
 speak (`protocol::CLIENT_CAPABILITIES`, `CLIENT_CAPABILITIES` in `ws-v2.ts`).
 The server answers nothing (its own list rides on `AUTH_OK`); the list steers
-what that connection is sent from then on. The one name a responder acts on
-today are `commit-ok-slim` and `commit-pace`. A server that predates client `HELLO`s drops the
+what that connection is sent from then on. The capabilities a responder acts on
+include `commit-ok-slim`, `commit-pace` and `drive-schema`. A server that predates client `HELLO`s drops the
 frame unread, and the client gets the pre-2026-09 behaviour.
 
 
@@ -131,6 +132,7 @@ logged and dropped, not answered.
 | `0x36` | *reserved* | nobody | nobody. Previously `QUERY_UPDATE`; retired, never reuse. It has no constant in the code, only this note. |
 | `0x37` | `HELLO` | both peers on an Iroh stream; a WebSocket client on open | Iroh handshake and live loop; the WS handler records the client's capabilities. The WS server never sends one (its capabilities ride on `AUTH_OK`). |
 | `0x38` | `SYNC_RESEND` | responder, answering a `SYNC` probe whose hash is stale | client only (browser, Iroh initiator). Tells the client to send its full version-vector `SYNC`. |
+| `0x39` | `DRIVE_SCHEMA` | either, after capability negotiation | WebSocket, Iroh and WebRTC peers. |
 | `0x40` | `EPHEMERAL` | Iroh peers; WS client and server, both ways | Iroh live loop; WS handler (`require_auth`, then the broadcaster). The server relays between the two transports. |
 | `0x41` | `KEEPALIVE` | both sides, on their own schedule | WS server **echoes** it; Iroh **never** echoes it. |
 | `0x42` | `CHALLENGE` | WS server, as its first frame | client only. Never sent on an Iroh stream. |
@@ -273,6 +275,12 @@ history it imports. The receiver verifies each envelope's signature and that
 it names a subject imported from the same frame before keeping it; a bad
 envelope is dropped, never the push. A decoder that predates the flag stops
 after `count` entries and does not see the section. Each frame contains at most 100 resource entries. Receivers reject incomplete entries and incomplete flagged trailers before importing the frame.
+
+### DRIVE_SCHEMA (0x39)
+
+A peer advertising `drive-schema` receives the schema block of each drive once per connection, before the data that needs it, also when a sync probe finds equal data. The server sends it to a WebSocket client ahead of its first answer to that client's `SYNC`; an Iroh responder ahead of its answer to the dialer's `SYNC`; the Iroh dialer after the responder authenticates back; and each side of a WebRTC link once the link is ready, when the other side's `AUTH_OK` listed the capability. Clients do not send it to a server, which ignores it. See [Interpreting a Drive after sync or restore](atomic-sync/interpretation-dependencies.md).
+
+The tag precedes a UTF-8 JSON object with a `drive` subject and a `properties` map keyed by canonical Property ID. Each value contains the three [Property identity](schema/property-identity.md) fields. Receivers recompute each ID before caching the definition and skip mismatches; the hash is the whole admission check. Receivers ignore fields they do not know, and a block that does not parse is logged and dropped without ending the connection. A frame including its tag is bounded by the 1 MiB sync budget, and a larger block is split over several frames.
 
 ### HELLO (0x37)
 
@@ -522,7 +530,7 @@ Everything else is open to an anonymous socket and gated per subject by
 | `4` | `MISSING_CLASS` | The commit names a class this node does not hold, so validation cannot run. Blocking, not terminal: the class may still arrive. |
 | `5` | `AUTH_REQUIRED` | The frame needs an authenticated session. `request_id = 0`. |
 | `6` | `SYNC_REJECTED` | A commit was refused by node enrollment/quota policy ("not enrolled" is told apart from quota by its message), or a `SYNC_PUSH` was refused as a whole. Keep local edits; stop unbounded retries. Commits carry their request ID; `SYNC_PUSH` uses `request_id = 0` and message `SYNC_PUSH rejected for drive <drive>: <reason>`. |
-| `7` | `UNAUTHORIZED_READ` | A subscription or a read-side reconcile frame was refused. `request_id = 0`. Message: `<FRAME> refused for <subject>: <reason>`. |
+| `7` | `UNAUTHORIZED_READ` | A subscription or a read-side reconcile frame was refused, including a `SYNC` for a drive the node does not hold (reason `drive not held here`). `request_id = 0`. Message: `<FRAME> refused for <subject>: <reason>`. |
 | `8` | `AUTH_FAILED` | An `AUTH` frame was refused. `request_id = 0`. |
 | `9` | `INVALID_SIGNATURE` | A `COMMIT` whose signature does not verify against its signer's key, or that has none. Terminal for that envelope: sign again. |
 | `10` | `IMMUTABLE_COMMIT` | The commit's subject is itself a Commit, which can never be edited. Terminal: drop the entry; nothing is lost. |
@@ -779,7 +787,9 @@ the hash:
 The server recomputes the hash over the subjects this session's agent may
 read and answers `SYNC_OK (0x31)` (in sync, nothing more is exchanged) or
 `SYNC_RESEND (0x38)`. A drive the agent cannot read answers `ERROR`
-`UNAUTHORIZED_READ`.
+`UNAUTHORIZED_READ`. A drive the node does not hold is answered with
+`SYNC_RESEND` when a first upload of it would be admitted (the probe enrolls
+nothing), else with that same `ERROR`.
 
 **2. Full state.** On `SYNC_RESEND` the client sends the version vectors of
 every subject it holds in the drive, computed for the probe:
@@ -789,6 +799,14 @@ every subject it holds in the drive, computed for the probe:
 ```
 
 The server walks the drive once, compares, and answers with the diff.
+
+When the server does not hold the drive and the client sent no entries for it
+either, the two empty states would hash and diff equal. The server then
+answers `ERROR` `UNAUTHORIZED_READ` with message
+`SYNC refused for <drive>: drive not held here`, never `SYNC_OK` or an empty
+`SYNC_DIFF`: a device that only knows the drive's id must not be told it is in
+sync with a node that has none of it. A client that holds entries of the drive
+gets the ordinary diff, so a first upload still works.
 
 A `SYNC` may also carry `"subjects": [...]`, which limits the reconcile to
 that set: the server builds version vectors for just those subjects and
@@ -848,6 +866,17 @@ peer in the drive). A responder without `sync-probe` gets the full `SYNC`
 straight away. If the `SYNC_DIFF` has an empty `push` list the initiator
 sends its pushback immediately and stops reading, rather than waiting for
 `SYNC_PUSH` frames that will not come.
+
+The initiator counts the exchange as complete only when it reaches its end:
+`SYNC_OK`, a `SYNC_DIFF` with an empty `push` list, or the responder's `LAST`
+chunk. A stream that ends (or stays silent for 120 seconds) before that is
+reported as an incomplete sync, never as a success, even when some chunks were
+imported. Its own push is not done when written: the responder answers each
+chunk with `SYNC_OK` or `ERROR` (every responder since 0.41 does), and those
+answers arrive once the link is live. The initiator waits for them, up to 60
+seconds per chunk, before it reports the sync or stamps the peer as synced. A
+`SYNC_REJECTED` fails the sync and closes the link; no answer in time is
+reported as "not confirmed" and keeps the link, since the data may still land.
 
 Both sides then transition to live mode. On the accept side that happens once
 the bulk exchange completes: a probe answered with `SYNC_OK`, a `SYNC_DIFF`

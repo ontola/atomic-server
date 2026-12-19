@@ -35,7 +35,7 @@ pub async fn mcp(
     body: web::Bytes,
     req: HttpRequest,
 ) -> HttpResponse {
-    let origin = crate::context::RequestContext::new(&req, &appstate).origin;
+    let origin = crate::context::RequestContext::for_mcp(&req, &appstate).origin;
 
     let bearer = req
         .headers()
@@ -49,6 +49,9 @@ pub async fn mcp(
         Ok(g) => g,
         Err(e) => return unauthorized(&origin, &e),
     };
+
+    // The app's "Check it works" step waits for this.
+    super::activity::record_first_use(&appstate, &grant).await;
 
     let message: Value = match serde_json::from_slice(&body) {
         Ok(v) => v,

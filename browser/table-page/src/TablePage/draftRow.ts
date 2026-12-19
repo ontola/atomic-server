@@ -4,6 +4,8 @@ import {
   core,
   isAtomicIdentifier,
   useStore,
+  type Core,
+  type Store,
 } from '@tomic/react';
 import { useSyncExternalStore } from 'react';
 
@@ -28,6 +30,32 @@ export function isUnsavedDraft(resource: Resource): boolean {
 /** Whether the row holds anything beyond what creating it wrote. */
 export function hasUserContent(resource: Resource): boolean {
   return resource.getEntries().some(([property]) => !SEEDED.has(property));
+}
+
+/**
+ * Whether the row has a value for every property its classes require. The
+ * server refuses a genesis without them, and a refused genesis is dropped
+ * while the row already counts as saved: every later edit was then sent on its
+ * own and refused again, one error toast per edit (#2994). A class that is not
+ * loaded is skipped; the server stays the authority.
+ */
+export function hasRequiredValues(resource: Resource, store: Store): boolean {
+  return resource
+    .getClasses()
+    .every(classSubject =>
+      (
+        store.getResourceLoading<Core.Class>(classSubject).props.requires ?? []
+      ).every(property => resource.get(property) !== undefined),
+    );
+}
+
+/** A draft row the user has filled in enough to save. */
+export function isDraftReadyToSave(resource: Resource, store: Store): boolean {
+  return (
+    isUnsavedDraft(resource) &&
+    hasUserContent(resource) &&
+    hasRequiredValues(resource, store)
+  );
 }
 
 /**

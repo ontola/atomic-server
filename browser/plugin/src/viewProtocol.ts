@@ -35,6 +35,10 @@ export type ViewOperation =
   | 'proxyConnections'
   /** Ask the person, in host UI, to connect a proxy platform for this app. */
   | 'proxyConnect'
+  /** The public OpenAPI document the integration proxy serves for a platform. */
+  | 'proxyDocument'
+  /** The services the integration proxy offers (`/catalog/apps`). */
+  | 'proxyPlatforms'
   /** A function another app in the drive exports (`POST /host/call`). */
   | 'call'
   /**
@@ -123,6 +127,8 @@ export function isViewRequest(value: unknown): value is ViewRequest {
       'proxyFetch',
       'proxyConnections',
       'proxyConnect',
+      'proxyDocument',
+      'proxyPlatforms',
       'call',
       'confirm',
       'toast',

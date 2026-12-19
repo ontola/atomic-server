@@ -9,7 +9,7 @@ import 'error.dart';
 import 'node.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `atomic_to_sub_resource`, `atomic_to_value`, `build`, `global`, `list_to_propvals`, `new_default`, `node`, `parse`, `pin_drive`, `propvals_to_list`, `push`, `pusher`, `scalar`, `sub_resource_to_value`, `value_to_atomic`
+// These functions are ignored because they are not marked as `pub`: `atomic_to_sub_resource`, `atomic_to_value`, `build`, `global`, `list_to_propvals`, `new_default`, `node`, `parse`, `pin_drive`, `propvals_to_list`, `pusher`, `scalar`, `sub_resource_to_value`, `value_to_atomic`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// [`AtomicStore::get_resource_data`] on the default store.
@@ -228,6 +228,14 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// Favorites that are gone or unreadable are left out.
   Future<String> listFavorites({required int limit});
 
+  /// My tasks: the open resources whose `task/v1/assignees` name this
+  /// device's agent, in every drive on this device, by due date (none last)
+  /// then oldest first, as the web app's My tasks lists them. JSON
+  /// `[{subject, title, class_name, class_url, status, due, created_at, open,
+  /// drive, drive_name, parent_name, emoji?, icon_file?, image_url?}]`.
+  /// Empty without an agent.
+  Future<String> listMyTasks();
+
   /// The notifications in the Inbox of the person's private drive (what the web
   /// app recorded there), newest first, one per source, as JSON `[{subject,
   /// title, body, about, kind, actor, source, occurred_at, read}]`. Read from the
@@ -418,6 +426,10 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// Save the signing agent's name and description (empty removes the
   /// description) as a signed commit, synced like any edit.
   Future<void> setProfile({required String name, required String description});
+
+  /// Marks a resource done (task status Done, `completed-at` stamped) or open
+  /// again, as the web app does. Synced like any other edit.
+  Future<void> setTaskDone({required String subject, required bool done});
 
   /// Create an agent named `name` and its private drive in this store, and
   /// sign with that agent from now on, working in the new drive. Returns

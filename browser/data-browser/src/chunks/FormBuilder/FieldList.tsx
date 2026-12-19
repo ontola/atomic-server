@@ -2,7 +2,7 @@ import { useTableFormColumns } from '@tomic/resource-ui/chunks/FormBuilder/useTa
 import { useFormQuestions } from './useFormQuestions';
 import toast from 'react-hot-toast';
 import { Resource, forms, useArray, useResource, useStore } from '@tomic/react';
-import { useLayoutEffect, useRef, useState, type JSX } from 'react';
+import { useEffect, useRef, useState, type JSX, type RefObject } from 'react';
 import { styled } from 'styled-components';
 import { Column } from '@tomic/ui/components/Row';
 import { AddFieldMenu } from './AddFieldMenu';
@@ -12,6 +12,7 @@ import { useFormFieldPropertySync } from './useFormFieldPropertySync';
 import { FIELD_TYPE_META, type AddableFieldType } from './fieldTypes';
 
 interface FieldListProps {
+  labelRef: RefObject<HTMLInputElement | null>;
   dataClassSubject: string;
   form: Resource;
   ownsSchema: boolean;
@@ -22,6 +23,7 @@ interface FieldListProps {
 }
 
 export function FieldList({
+  labelRef,
   dataClassSubject,
   form,
   ownsSchema,
@@ -52,17 +54,27 @@ export function FieldList({
   const menuRef = useRef<HTMLFieldSetElement>(null);
   const pendingFocus = useRef<HTMLElement | undefined>(undefined);
 
-  useLayoutEffect(() => {
+  const newField = useRef<string | undefined>(undefined);
+
+  // The settings panel is a sibling. Wait until its new input ref is attached.
+  useEffect(() => {
     if (adding) return;
     const target = pendingFocus.current;
     pendingFocus.current = undefined;
 
-    // Disabling a focused trigger blurs it. Restore only abandoned focus;
-    // another field or control the person chose must keep its focus.
-    if (document.activeElement === document.body && target?.isConnected) {
+    const created = newField.current;
+    newField.current = undefined;
+    const active = document.activeElement;
+    if (active !== document.body && !menuRef.current?.contains(active)) return;
+
+    if (created && created === selectedField && labelRef.current) {
+      labelRef.current.focus();
+      labelRef.current.select();
+    } else if (target?.isConnected) {
+      // A refused save or a layout block without a label returns to Add.
       target.focus();
     }
-  }, [adding]);
+  }, [adding, labelRef, selectedField]);
 
   const handleAdd = async (
     type: AddableFieldType,
@@ -85,7 +97,16 @@ export function FieldList({
         existingProperty,
         label: FIELD_TYPE_META[type].label,
       });
-      onSelectField(field.subject);
+      // Don't replace a settings panel the user moved to during the save.
+      const active = document.activeElement;
+
+      if (
+        menuRef.current &&
+        (active === document.body || menuRef.current.contains(active))
+      ) {
+        newField.current = field.subject;
+        onSelectField(field.subject);
+      }
     } catch (error) {
       toast.error((error as Error).message);
     }

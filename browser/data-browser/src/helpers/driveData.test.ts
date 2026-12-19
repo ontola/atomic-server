@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { Store } from '@tomic/lib';
+import { Client, Resource, type Store } from '@tomic/lib';
 import {
   deviceHasDriveData,
   driveHasServer,
+  embeddedNodeHasDrive,
   keepUnhostedRestoreLocal,
 } from './driveData';
 import { isOriginWithoutNode } from './originNode';
@@ -10,6 +11,9 @@ import { getManagedEnrollments } from './managed/enrollmentApi';
 import { fetchManagedInfo, EMPTY_NODE_INFO } from './managedServer';
 
 vi.mock('./originNode', () => ({ isOriginWithoutNode: vi.fn() }));
+vi.mock('./tauri', () => ({
+  getLocalServerOrigin: () => 'http://localhost:9883',
+}));
 vi.mock('./managed/enrollmentApi', () => ({ getManagedEnrollments: vi.fn() }));
 vi.mock('./managedServer', async importOriginal => ({
   ...(await importOriginal<typeof import('./managedServer')>()),
@@ -176,5 +180,41 @@ describe('driveHasServer', () => {
       isUnhostedDrive: () => unhosted,
     };
     expect(driveHasServer(store, 'did:ad:drive')).toBe(has);
+  });
+});
+
+describe('embeddedNodeHasDrive', () => {
+  // The store pointed at a cloud node that does not hold the drive.
+  const agent = { subject: 'did:ad:agent:x' };
+  const store = {
+    getAgent: () => agent,
+    getServerUrl: () => 'https://node1.atomic.place',
+  } as unknown as Store;
+
+  it('asks the embedded node, signed, not the store server', async () => {
+    const fetchHTTP = vi
+      .spyOn(Client.prototype, 'fetchResourceHTTP')
+      .mockResolvedValue({
+        resource: new Resource('atomic:drive'),
+        createdResources: [],
+      });
+
+    expect(await embeddedNodeHasDrive(store, 'atomic:drive')).toBe(true);
+    expect(fetchHTTP).toHaveBeenCalledWith('atomic:drive', {
+      serverURL: 'http://localhost:9883',
+      signInfo: { agent, serverURL: 'http://localhost:9883' },
+    });
+    fetchHTTP.mockRestore();
+  });
+
+  it('is false when the node does not have it', async () => {
+    const missing = new Resource('atomic:drive');
+    missing.setError(new Error('not found'));
+    const fetchHTTP = vi
+      .spyOn(Client.prototype, 'fetchResourceHTTP')
+      .mockResolvedValue({ resource: missing, createdResources: [] });
+
+    expect(await embeddedNodeHasDrive(store, 'atomic:drive')).toBe(false);
+    fetchHTTP.mockRestore();
   });
 });

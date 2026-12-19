@@ -1,4 +1,5 @@
 import { resourceTheme } from '@tomic/resource-ui/theme';
+import { useResourceUIHost } from '@tomic/resource-ui/ResourceUIHost';
 import {
   Collection,
   JSONValue,
@@ -6,6 +7,7 @@ import {
   Resource,
   core,
   dataBrowser,
+  taskSchema,
   unknownSubject,
   useResource,
   useResources,
@@ -32,6 +34,12 @@ import {
 import { styled } from 'styled-components';
 import { useDragSensors } from '@tomic/table';
 import { LoaderBlock } from '@tomic/ui/components/Loader';
+import {
+  taskRoles,
+  toggleTaskRole,
+  useTaskWorkflow,
+  type TaskRole,
+} from './useTaskWorkflow.js';
 import { KanbanColumn, UNCATEGORIZED_COLUMN_ID } from './KanbanColumn.js';
 import { KanbanCard } from './KanbanCard.js';
 import { ExpandedRowDialog } from '../ExpandedRowDialog.js';
@@ -44,6 +52,7 @@ import {
   readSortKey,
 } from '@tomic/resource-ui/helpers/fractionalSortOrder';
 import { setRowDefault } from '../rowDefaults.js';
+import { applyTaskCompletion } from '../taskCompletion.js';
 import { useAllMembers } from '../helpers/useAllMembers.js';
 import { useCreateRow } from '../helpers/useCreateRow.js';
 import { optionSubjects, useColumnConstraint } from '../useColumnConstraint.js';
@@ -110,6 +119,12 @@ export function KanbanView({
     table,
     dataBrowser.properties.tableRowDefaults,
   );
+  const {
+    workflow,
+    status: workflowStatus,
+    roles: workflowRoles,
+  } = useTaskWorkflow(table);
+  const doneLane = workflow?.status === groupBy ? workflow?.done : undefined;
   const defaultValue =
     groupBy && rowDefaults && typeof rowDefaults === 'object'
       ? (rowDefaults as Record<string, JSONValue>)[groupBy]
@@ -217,10 +232,15 @@ export function KanbanView({
   const [expandedSubject, setExpandedSubject] = useState<string>();
   const [showExpanded, setShowExpanded] = useState(false);
 
-  const handleOpenCard = useCallback((subject: string) => {
-    setExpandedSubject(subject);
-    setShowExpanded(true);
-  }, []);
+  const { openTaskGuide } = useResourceUIHost();
+  const handleOpenCard = useCallback(
+    (subject: string) => {
+      if (openTaskGuide?.(store.getResourceLoading(subject))) return;
+      setExpandedSubject(subject);
+      setShowExpanded(true);
+    },
+    [store, openTaskGuide],
+  );
 
   // Create a new card already assigned to a column: a row of the table's class
   // with its group-by property preset to that column's tag (empty for the
@@ -438,12 +458,22 @@ export function KanbanView({
 
         if (columnChanged) {
           await resource.set(groupBy, targetTag ? [targetTag] : []);
+          // Resource.set already handles task/v1/status. On a mapped board
+          // only crossing the Done boundary is a completion or reopen action.
+          if (
+            doneLane &&
+            (currentColumnId === doneLane || targetTag === doneLane)
+          )
+            await applyTaskCompletion(resource, targetTag === doneLane);
         }
 
         await resource.save();
-      })().catch(() => undefined);
+      })().catch(error => {
+        setPreview(null);
+        store.notifyError(error as Error);
+      });
     },
-    [preview, groupBy, store, setActiveCard, buckets, rows],
+    [preview, groupBy, doneLane, store, setActiveCard, buckets, rows],
   );
 
   const handleDragCancel = useCallback(() => {
@@ -533,6 +563,27 @@ export function KanbanView({
                   fields={cardFields}
                   rowName={tableClass.title || 'Row'}
                   readOnly={readOnly}
+                  showTaskTimer={
+                    groupBy === taskSchema.properties.status || !!workflow
+                  }
+                  taskRoles={
+                    // The canonical status already means Todo, Doing, Done.
+                    isUncategorized ||
+                    !groupBy ||
+                    groupBy === taskSchema.properties.status
+                      ? undefined
+                      : (Object.keys(taskRoles) as TaskRole[]).filter(
+                          role =>
+                            workflowStatus === groupBy &&
+                            workflowRoles[role] === columnId,
+                        )
+                  }
+                  onToggleTaskRole={role =>
+                    groupBy &&
+                    void toggleTaskRole(table, groupBy, role, columnId).catch(
+                      error => store.notifyError(error as Error),
+                    )
+                  }
                   isDropTarget={columnId === dropTargetColumn}
                   isDefault={!isUncategorized && columnId === defaultTag}
                   onSetDefault={

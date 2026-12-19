@@ -1,20 +1,52 @@
+// @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { isClientDbEnabled } from './clientDbMode';
+import { isClientDbEnabled, setClientDbEnabled } from './clientDbMode';
+import { serverURLStorage } from './serverURLStorage';
 
-vi.mock('./tauri', () => ({ isRunningInTauri: vi.fn(() => true) }));
+describe('the browser database at startup', () => {
+  afterEach(() => {
+    localStorage.clear();
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
 
-describe('isClientDbEnabled in the desktop app', () => {
-  afterEach(() => vi.unstubAllEnvs());
+  function desktop(hosted: boolean) {
+    vi.stubGlobal('__TAURI_INTERNALS__', {});
+    vi.stubGlobal('__ATOMIC_EMBEDDED_NODE_PORT__', 9892);
+    vi.stubEnv('VITE_ATOMIC_HOSTED_DISTRIBUTION', String(hosted));
+  }
 
-  it('is off for a self-built app, which has its embedded node', () => {
-    vi.stubEnv('VITE_ATOMIC_HOSTED_DISTRIBUTION', '');
+  it.each([true, false])(
+    'uses the embedded node without OPFS in Tauri (hosted = %s)',
+    hosted => {
+      desktop(hosted);
+      expect(isClientDbEnabled()).toBe(false);
+      serverURLStorage.set('http://localhost:9892/', true);
+      expect(isClientDbEnabled()).toBe(false);
+    },
+  );
 
+  it('keeps the hosted cache when the user chose a different server', () => {
+    desktop(true);
+    serverURLStorage.set('https://data.example.com', true);
+    expect(isClientDbEnabled()).toBe(true);
+    setClientDbEnabled(false);
     expect(isClientDbEnabled()).toBe(false);
   });
 
-  it('is on for the hosted app, where new drives live on this device', () => {
-    vi.stubEnv('VITE_ATOMIC_HOSTED_DISTRIBUTION', 'true');
-
+  it('leaves old drive registrations untouched and respects a manual opt-in', () => {
+    desktop(true);
+    const drives = JSON.stringify(['atomic:existing']);
+    localStorage.setItem('atomic.localOnlyDrives', drives);
+    expect(isClientDbEnabled()).toBe(false);
+    setClientDbEnabled(true);
     expect(isClientDbEnabled()).toBe(true);
+    expect(localStorage.getItem('atomic.localOnlyDrives')).toBe(drives);
+  });
+
+  it('enables OPFS in a browser unless explicitly disabled', () => {
+    expect(isClientDbEnabled()).toBe(true);
+    setClientDbEnabled(false);
+    expect(isClientDbEnabled()).toBe(false);
   });
 });

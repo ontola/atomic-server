@@ -54,6 +54,11 @@ pub struct DriveEvent {
     /// both states from the resource's history ([`DriveEvent::states`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub versions: Option<(String, String)>,
+    /// A document commit that wrote an `@` resource node into the body (a
+    /// possible new mention). The notifier reads a document's body only
+    /// after such a commit, not after every keystroke.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub resource_nodes: bool,
 }
 
 impl DriveEvent {
@@ -82,6 +87,29 @@ impl DriveEvent {
         };
         Some((at(before)?, at(after)?))
     }
+}
+
+/// Whether this change gave a drive's rights a second agent. The notifier
+/// watches shared drives (mentions, assignments) but only starts on its next
+/// round; logging from the moment of sharing means a mention right after an
+/// invite is not lost in between.
+fn is_newly_shared_drive(
+    resource: &Resource,
+    classes: &[String],
+    props: &BTreeSet<String>,
+) -> bool {
+    if !classes.iter().any(|c| c == crate::urls::DRIVE)
+        || !(props.contains(crate::urls::READ) || props.contains(crate::urls::WRITE))
+    {
+        return false;
+    }
+    let mut agents = BTreeSet::new();
+    for prop in [crate::urls::READ, crate::urls::WRITE] {
+        if let Ok(list) = resource.get(prop).and_then(|v| v.to_subjects(None)) {
+            agents.extend(list.into_iter().filter(|a| a != crate::urls::PUBLIC_AGENT));
+        }
+    }
+    agents.len() > 1
 }
 
 /// Which events a consumer wants. Every field that is set must match.
@@ -172,7 +200,8 @@ impl PendingEvent {
         // No drive logs yet (the common case, and every first-run `populate`):
         // nothing to find, and walking parents here would only read.
         let installation = classes.iter().any(|c| c == crate::urls::INSTALLATION);
-        if !installation && !store.any_drive_events() {
+        let shared = is_newly_shared_drive(resource, &classes, &props);
+        if !installation && !shared && !store.any_drive_events() {
             return None;
         }
         let parent = resource
@@ -183,12 +212,13 @@ impl PendingEvent {
         // of its parent chain is the drive then.
         let drive = match resource.get_drive() {
             Some(drive) => drive.pure_id(),
+            None if shared => pure(&resource.get_subject().to_string()),
             None => match drive_hint {
                 Some(drive) => pure(drive),
                 None => store.event_ancestors(parent.as_deref()).await?.pop()?,
             },
         };
-        if installation {
+        if installation || shared {
             store.enable_drive_events(&drive).ok()?;
         } else if !store.drive_events_enabled(&drive) {
             return None;
@@ -206,6 +236,7 @@ impl PendingEvent {
                 edges: Vec::new(),
                 signer: None,
                 versions: None,
+                resource_nodes: false,
             },
         })
     }
@@ -229,6 +260,23 @@ impl PendingEvent {
             .and_then(|r| r.loaded_oplog_vv());
         if let (Some(before), Some(after)) = (&response.vv_before, after) {
             self.event.versions = Some((b64(before), b64(&after)));
+        }
+        if self
+            .event
+            .classes
+            .iter()
+            .any(|c| c == crate::urls::DOCUMENT_V2)
+        {
+            if let (Some(before), Some(doc)) = (
+                &response.vv_before,
+                response
+                    .resource_new
+                    .as_ref()
+                    .and_then(|r| r.loaded_state_doc()),
+            ) {
+                self.event.resource_nodes =
+                    crate::document_text::writes_resource_node(doc.doc(), before);
+            }
         }
         self
     }

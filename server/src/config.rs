@@ -34,7 +34,7 @@ pub struct Opts {
     #[clap(long, env = "ATOMIC_INITIALIZE")]
     pub initialize: bool,
 
-    /// Forces a re-import of the built-in ontologies and default server resources, ignoring the defaults fingerprint. Add-only (existing values are kept). Normally unnecessary: the store re-seeds itself on open whenever the built-in defaults changed.
+    /// Forces a re-import of the built-in ontologies and default server resources, ignoring the defaults fingerprint. Adds missing defaults and sets the schema of existing ones (requires, recommends, datatype, ...) to this build's; other values are kept. Normally unnecessary: the store re-seeds itself on open whenever the built-in defaults changed.
     #[clap(long, env = "ATOMIC_REPOPULATE_DEFAULTS")]
     pub repopulate_defaults: bool,
 
@@ -315,6 +315,21 @@ pub struct Opts {
     #[clap(long, env = "ATOMIC_SERVED_DOMAIN_SUFFIX")]
     pub served_domain_suffix: Option<String>,
 
+    /// The public origin of a gateway that serves this server's MCP endpoint
+    /// and its OAuth authorization server under its own name, such as a
+    /// hosting provider's one address for every customer node
+    /// (`https://mcp.example.com`).
+    ///
+    /// The gateway forwards `/mcp`, `/oauth/*` and
+    /// `/.well-known/oauth-*` here with `X-Forwarded-Host` set to its own
+    /// host. Requests for that host are then answered as that origin (issuer,
+    /// resource and the `server` the consent page signs for), and `/server`
+    /// advertises `<origin>/mcp` so the app shows that address under "Connect
+    /// an app or agent". The server's own `/mcp` keeps working. Unset by
+    /// default.
+    #[clap(long, env = "ATOMIC_MCP_PUBLIC_ORIGIN")]
+    pub mcp_public_origin: Option<String>,
+
     /// Other sites that may show this server's app inside a frame, as a
     /// comma-separated list of origins (`https://portal.example.com`,
     /// `http://homeassistant.local:8123`).
@@ -562,6 +577,8 @@ pub struct Config {
     /// serving. Built from `--auto-compact*`; see
     /// [`atomic_lib::db::compaction::CompactionPolicy`].
     pub compaction: atomic_lib::db::compaction::CompactionPolicy,
+    /// `--mcp-public-origin`, parsed and validated.
+    pub mcp_public_origin: Option<McpPublicOrigin>,
 }
 
 impl Config {
@@ -741,6 +758,15 @@ pub fn build_config(opts: Opts) -> AtomicServerResult<Config> {
         origin_list(value.as_deref()).map_err(|e| format!("{flag}: {e}"))?;
     }
 
+    let mcp_public_origin = opts
+        .mcp_public_origin
+        .as_deref()
+        .map(str::trim)
+        .filter(|raw| !raw.is_empty())
+        .map(McpPublicOrigin::parse)
+        .transpose()
+        .map_err(|e| format!("--mcp-public-origin: {e}"))?;
+
     // Resolved before anything binds: Owner mode with an unusable owner must
     // fail here, not after the socket is open. Mirrors the `--https` without
     // `--email` refusal above.
@@ -791,6 +817,7 @@ pub fn build_config(opts: Opts) -> AtomicServerResult<Config> {
 
     Ok(Config {
         host_mode,
+        mcp_public_origin,
         compaction,
         initialize,
         repopulate_defaults,
@@ -816,6 +843,31 @@ pub fn build_config(opts: Opts) -> AtomicServerResult<Config> {
     })
 }
 
+/// The origin a gateway serves this server's MCP endpoint under
+/// (`--mcp-public-origin`), parsed once at startup.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct McpPublicOrigin {
+    /// The origin in its normal form, such as `https://mcp.example.com`.
+    pub origin: String,
+    /// Its host as `Host` / `X-Forwarded-Host` carry it: lowercase, with the
+    /// port only when it is not the scheme's default.
+    pub host: String,
+}
+
+impl McpPublicOrigin {
+    /// One origin, not a list: a comma is not part of any origin.
+    pub fn parse(raw: &str) -> Result<Self, String> {
+        let origin = parse_origin(raw.trim())?;
+        let url = url::Url::parse(&origin).map_err(|e| e.to_string())?;
+        let host = url.host_str().unwrap_or_default().to_ascii_lowercase();
+        let host = match url.port() {
+            Some(port) => format!("{host}:{port}"),
+            None => host,
+        };
+        Ok(Self { origin, host })
+    }
+}
+
 /// Reads a comma-separated list of origins (`--frame-ancestors`,
 /// `--frame-sources`). Each entry has to be exactly an `http` or `https`
 /// origin: scheme, host, optional port. The result is each origin in its
@@ -827,26 +879,32 @@ pub fn origin_list(raw: Option<&str>) -> Result<Vec<String>, String> {
         if entry.is_empty() {
             continue;
         }
-        let not_an_origin = || {
-            format!("`{entry}` is not an origin. Use a scheme, a host and an optional port, like https://example.com or http://192.168.1.10:8123.")
-        };
-        let url = url::Url::parse(entry).map_err(|_| not_an_origin())?;
-        let origin = url.origin().ascii_serialization();
-        if !matches!(url.scheme(), "http" | "https")
-            || url.host_str().is_none_or(str::is_empty)
-            || !url.username().is_empty()
-            || url.password().is_some()
-            || url.query().is_some()
-            || url.fragment().is_some()
-            || url.path() != "/"
-        {
-            return Err(not_an_origin());
-        }
+        let origin = parse_origin(entry)?;
         if !origins.contains(&origin) {
             origins.push(origin);
         }
     }
     Ok(origins)
+}
+
+/// Exactly an `http` or `https` origin (scheme, host, optional port), in its
+/// normal form.
+fn parse_origin(entry: &str) -> Result<String, String> {
+    let not_an_origin = || {
+        format!("`{entry}` is not an origin. Use a scheme, a host and an optional port, like https://example.com or http://192.168.1.10:8123.")
+    };
+    let url = url::Url::parse(entry).map_err(|_| not_an_origin())?;
+    if !matches!(url.scheme(), "http" | "https")
+        || url.host_str().is_none_or(str::is_empty)
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+        || url.path() != "/"
+    {
+        return Err(not_an_origin());
+    }
+    Ok(url.origin().ascii_serialization())
 }
 
 #[cfg(test)]

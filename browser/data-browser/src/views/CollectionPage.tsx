@@ -25,68 +25,56 @@ import Markdown from '@tomic/resource-ui/components/datatypes/Markdown';
 import { NewInstanceButton } from '../components/NewInstanceButton';
 import ResourceCard from './Card/ResourceCard';
 import Table from '../components/Table';
-import { useSubjectParam } from '../helpers/useCurrentSubject';
+import { useCurrentSubject } from '../helpers/useCurrentSubject';
 import { ComboBox, type ComboBoxOption } from '../components/ComboBox';
 import { AtomicLink } from '@tomic/resource-ui/components/AtomicLink';
-import { ResourcePageProps } from './ResourcePage';
+import type { ResourcePageProps } from './ResourcePage';
+import { SegmentedControl } from '../components/SegmentedControl';
 import { useEffectOnce } from '../hooks/useEffectOnce';
 import { Row } from '@tomic/ui/components/Row';
 import { EditableTitle } from '@tomic/resource-ui/components/EditableTitle';
 import { useLocalStorage } from '../hooks/useLocalStorage';
+import { useQueryTitle } from '@tomic/resource-ui/hooks/useQueryTitle';
 
 import type { JSX } from 'react';
 
-const displayStyles = [
-  {
-    id: 'cards',
-    icon: <FaTableCellsLarge />,
-  },
-  {
-    id: 'table',
-    icon: <FaTable />,
-  },
-];
-
-/** A View for collections. Contains logic for switching between various views. */
 function Collection({ resource }: ResourcePageProps): JSX.Element {
+  const queryTitle = useQueryTitle(resource);
   const [description] = useString(resource, properties.description);
   const viewportWidth = useViewport();
-  // If a user is on a smaller screen, it's probably best to show a Cardlist
-  const defaultView = viewportWidth < 700 ? 0 : 1;
-  const [displayStyleIndex, setDisplayStyle] = useLocalStorage(
+  // Keep the numeric preference saved by the original layout toggle.
+  const [layout, setLayout] = useLocalStorage<number>(
     'CollectionDisplayStyle',
-    defaultView,
+    viewportWidth < 700 ? 0 : 1,
   );
+  const showCards = layout === 0;
   const [members] = useArray(resource, properties.collection.members);
   const [valueFilter] = useString(resource, properties.collection.value);
   const [propertyFilter] = useString(resource, properties.collection.property);
-  // We use the currentPage and totalpages from the Collection Resource itself - not the query param. This gives us a default value.
-  const [currentPageQueryParam] = useNumber(
+  const [currentPage = 0] = useNumber(
     resource,
     properties.collection.currentPage,
   );
-  const currentPage: number = currentPageQueryParam || 0;
-  const [totalPagesQP] = useNumber(resource, properties.collection.totalPages);
-  const totalPages: number = totalPagesQP || 1;
+  const [totalPages = 1] = useNumber(
+    resource,
+    properties.collection.totalPages,
+  );
+  const [, setSubject] = useCurrentSubject();
+  const params = new URL(resource.subject).searchParams;
+  const sortBy = params.get('sort_by') ?? undefined;
+  const descending = params.get('sort_desc') === 'true';
 
-  // Query parameters for Collections
-  const [, setPage] = useSubjectParam('current_page');
-  const [sortBy, setSortBy] = useSubjectParam('sort_by');
-
-  // We kind of assume here that all Collections will be filtered by an `is-a` prop and `Class` value.
-  // But we can also have a collection of thing that share the same creator.
-  // If that happens, we need a different approach to rendering the Headers
-  const classResource = useResource(valueFilter);
+  // A filter on e.g. a name or parent does not identify a class.
+  const classSubject =
+    propertyFilter === properties.isA ? valueFilter : undefined;
+  const classResource = useResource(classSubject);
   const [requiredProps] = useArray(classResource, properties.requires);
   const [recommendedProps] = useArray(classResource, properties.recommends);
-  const propsArrayFull = requiredProps.concat(recommendedProps);
+  const columns = requiredProps.concat(recommendedProps);
 
-  // Info about the current Class
   const [classDescription] = useString(classResource, properties.description);
   const [classTitle] = useString(classResource, properties.shortname);
   const [showClassDescription, setShowClassDescription] = React.useState(false);
-
-  const isClass = valueFilter && propertyFilter === properties.isA;
 
   const store = useStore();
 
@@ -96,59 +84,46 @@ function Collection({ resource }: ResourcePageProps): JSX.Element {
     store.fetchResourceFromServer(resource.subject);
   });
 
-  function handleToggleView() {
-    setDisplayStyle(getNextDisplayStyleIndex());
+  function goToPage(page: number) {
+    if (page < 0 || page >= totalPages) return;
+    const url = new URL(resource.subject);
+    url.searchParams.set('current_page', String(page));
+    setSubject(url.href);
   }
 
-  function getNextDisplayStyleIndex() {
-    let newIndex = displayStyleIndex + 1;
-
-    if (newIndex >= displayStyles.length) {
-      newIndex = 0;
-    }
-
-    return newIndex;
+  function sort(by?: string, desc = false) {
+    const url = new URL(resource.subject);
+    if (by) url.searchParams.set('sort_by', by);
+    else url.searchParams.delete('sort_by');
+    if (desc) url.searchParams.set('sort_desc', 'true');
+    else url.searchParams.delete('sort_desc');
+    url.searchParams.delete('current_page');
+    setSubject(url.href);
   }
 
-  function handlePrevPage() {
-    if (currentPage !== 0) {
-      const nextNumber = currentPage - 1;
-      setPage(nextNumber.toString());
-    }
-  }
+  // The hook ignores inputs (including the layout radios) and editable text.
+  useHotkeys('v', () => setLayout(showCards ? 1 : 0));
+  useHotkeys('right', () => goToPage(currentPage + 1));
+  useHotkeys('left', () => goToPage(currentPage - 1));
 
-  function handleNextPage() {
-    if (currentPage !== totalPages - 1) {
-      const nextNumber = currentPage + 1;
-      setPage(nextNumber.toString());
-    }
-  }
-
-  function handleSetSort(by: string | undefined) {
-    setSortBy(by);
-  }
-
-  const displayStyle = displayStyles[displayStyleIndex];
-  const nextDisplayStyle = displayStyles[getNextDisplayStyleIndex()];
-
-  useHotkeys('right', handleNextPage, {}, [currentPage]);
-  useHotkeys('left', handlePrevPage, {}, [currentPage]);
-
-  const Pagination = () => (
-    <Row>
+  const pagination = totalPages > 1 && (
+    <Row center gap='0.5rem'>
       <Button
         subtle
-        onClick={handlePrevPage}
-        title='previous page (left arrow)'
-        disabled={currentPage === 0}
+        onClick={() => goToPage(currentPage - 1)}
+        title='Previous page (left arrow)'
+        disabled={currentPage <= 0}
       >
         <FaArrowLeft />
       </Button>
+      <span>
+        {currentPage + 1} / {totalPages}
+      </span>
       <Button
         subtle
-        onClick={handleNextPage}
-        title='next page (right arrow)'
-        disabled={currentPage === totalPages! - 1}
+        onClick={() => goToPage(currentPage + 1)}
+        title='Next page (right arrow)'
+        disabled={currentPage >= totalPages - 1}
         data-test='next-page'
       >
         <FaArrowRight />
@@ -158,77 +133,79 @@ function Collection({ resource }: ResourcePageProps): JSX.Element {
 
   return (
     <ContainerFull>
-      <EditableTitle resource={resource} />
+      {queryTitle ? (
+        <h1>{queryTitle}</h1>
+      ) : (
+        <EditableTitle resource={resource} />
+      )}
       {description && <Markdown text={description} />}
-      <ButtonsBar>
-        {totalPages! > 1 && <Pagination />}
-        <Button
-          subtle
-          onClick={handleToggleView}
-          title={`use ${nextDisplayStyle.id} view (v)`}
-        >
-          {nextDisplayStyle.icon}
-        </Button>
-        {isClass && (
-          <NewInstanceButton
-            subtle
-            icon
-            klass={valueFilter}
-            parent={resource.getSubjectNoParams()}
-          />
-        )}
-        {isClass && (
-          <Button
-            subtle
-            onClick={() => setShowClassDescription(!showClassDescription)}
-            title={
-              showClassDescription
-                ? `Hide ${classTitle} info`
-                : `Show ${classTitle} info`
-            }
-          >
-            <FaInfo />
-          </Button>
-        )}
-        {isClass && (
-          <DropDownMini>
-            <SortByPicker
-              properties={propsArrayFull}
-              selected={sortBy}
-              onSelect={handleSetSort}
+      <ButtonsBar center wrapItems>
+        {pagination}
+        <SegmentedControl
+          aria-label='Collection layout'
+          options={[
+            {
+              value: 'cards',
+              label: 'Card View (V)',
+              icon: <FaTableCellsLarge />,
+            },
+            { value: 'table', label: 'Table View (V)', icon: <FaTable /> },
+          ]}
+          value={showCards ? 'cards' : 'table'}
+          onChange={view => setLayout(view === 'cards' ? 0 : 1)}
+        />
+        {classSubject && (
+          <>
+            <NewInstanceButton
+              subtle
+              icon
+              klass={classSubject}
+              parent={resource.getSubjectNoParams()}
             />
-          </DropDownMini>
+            <Button
+              subtle
+              onClick={() => setShowClassDescription(!showClassDescription)}
+              aria-expanded={showClassDescription}
+              title={
+                showClassDescription
+                  ? `Hide ${classTitle} info`
+                  : `Show ${classTitle} info`
+              }
+            >
+              <FaInfo />
+            </Button>
+            <DropDownMini>
+              <SortByPicker
+                properties={columns}
+                selected={sortBy}
+                onSelect={sort}
+              />
+            </DropDownMini>
+          </>
         )}
       </ButtonsBar>
-      {showClassDescription && valueFilter && (
+      {showClassDescription && classSubject && (
         <>
-          <AtomicLink subject={valueFilter}>
+          <AtomicLink subject={classSubject}>
             <h3>{classTitle}</h3>
           </AtomicLink>
           <Markdown text={classDescription || ''} />
         </>
       )}
       {members.length === 0 ? (
-        valueFilter ? (
-          <NewInstanceButton klass={valueFilter} parent={resource.subject} />
-        ) : (
-          <>empty</>
-        )
+        <p>This collection is empty</p>
+      ) : showCards ? (
+        <CardList members={members} />
       ) : (
-        <>
-          {displayStyle.id === 'cards' && (
-            <CardList members={members} subject={resource.subject} />
-          )}
-          {displayStyle.id === 'table' && (
-            <Table
-              resource={resource}
-              members={members}
-              columns={propsArrayFull}
-            />
-          )}
-        </>
+        <Table
+          members={members}
+          columns={columns}
+          sortBy={sortBy}
+          descending={descending}
+          onSort={column => sort(column, column === sortBy && !descending)}
+        />
       )}
-      {totalPages! > 1 && <Pagination />}
+      {pagination}
     </ContainerFull>
   );
 }
@@ -246,6 +223,7 @@ function SortByPicker({
   onSelect,
 }: SortByPickerProps): JSX.Element {
   const resources = useResources(subjects);
+  const sortLabel = 'Sort by';
 
   const options = React.useMemo<ComboBoxOption[]>(
     () =>
@@ -262,59 +240,40 @@ function SortByPicker({
       options={options}
       selectedItem={selected}
       onSelect={onSelect}
-      ariaLabel='sort by'
-      placeholder='sort by...'
+      ariaLabel={sortLabel}
+      placeholder={sortLabel}
     />
   );
 }
 
-type CardListProps = {
-  members: string[];
-  subject: string;
-};
-
-function CardList({ members, subject }: CardListProps): JSX.Element {
-  if (members.length === 0) {
-    return <p>This collection is empty</p>;
-  }
-
+function CardList({ members }: { members: string[] }): JSX.Element {
   return (
     <Masonry>
       {members.map((member, index) => (
-        <GridItem key={subject + ' ' + member + index}>
-          <ResourceCard
-            initialInView={index < 10}
-            key={member}
-            subject={member}
-          />
+        <GridItem key={member}>
+          <ResourceCard initialInView={index < 10} subject={member} />
         </GridItem>
       ))}
     </Masonry>
   );
 }
 
-/** Use this to wrap around items to make them fit in the grid */
 const DropDownMini = styled.div`
   display: inline-flex;
-  margin-bottom: 1rem;
-  flex: 1;
+  flex: 1 1 12rem;
   max-width: 20rem;
 `;
 
 const GridItem = styled.div`
   margin: 0;
-  /* display: grid; */
-  /* grid-template-rows: 1fr auto; */
   word-break: break-word;
   overflow: hidden; /* fix for Firefox */
   break-inside: avoid-column;
   margin-bottom: ${p => p.theme.margin}rem;
 `;
 
-const ButtonsBar = styled.div`
-  display: flex;
-  flex-wrap: wrap;
-  gap: ${p => p.theme.margin}rem;
+const ButtonsBar = styled(Row)`
+  margin-block: ${p => p.theme.margin}rem;
 `;
 
 /**
@@ -322,6 +281,7 @@ const ButtonsBar = styled.div`
  * properly with safari, where shadows appear cropped
  */
 const Masonry = styled.div`
+  margin-bottom: ${p => p.theme.margin}rem;
   column-count: 1;
   column-gap: ${props => props.theme.margin}rem;
   overflow: visible;

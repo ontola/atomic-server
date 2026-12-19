@@ -1,5 +1,5 @@
 // @wc-ignore-file
-import { Datatype, dataBrowser } from '@tomic/react';
+import { Datatype, dataBrowser, taskSchema } from '@tomic/react';
 import { describe, expect, it, vi } from 'vitest';
 const schemaSetup = vi.hoisted(() => ({
   createPropertyOnClass: vi.fn(),
@@ -53,6 +53,23 @@ const status = {
 const catalog = parseViewCatalog({ version: 1, entries: [manifest] });
 
 describe('collection view discovery', () => {
+  it('only offers the native Task list with a host and both shared task columns, even offline', () => {
+    const shared = { ...status, subject: taskSchema.properties.status };
+    const assignees = { ...status, subject: taskSchema.properties.assignees };
+
+    for (const source of [catalog, undefined]) {
+      const offered = (columns: (typeof status)[]) =>
+        offeredViewKinds(source, columns, {}, undefined, true);
+      expect(
+        offered([shared, assignees]).filter(kind => kind === 'tasks'),
+      ).toHaveLength(1);
+      expect(offered([status, assignees])).not.toContain('tasks');
+      expect(offered([shared])).not.toContain('tasks');
+      expect(offeredViewKinds(source, [shared, assignees])).not.toContain(
+        'tasks',
+      );
+    }
+  });
   it('does not automatically bind an unrelated checkbox', () => {
     expect(resolveView(catalog[0], [checkbox]).status).toBe('setup');
   });

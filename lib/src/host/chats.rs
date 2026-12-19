@@ -2,10 +2,10 @@
 //! pages under it, one entry per message (`planning/chat-log.md`, "Step 3: AI
 //! chat").
 
-use super::{own_commit_opts, rows::AI_CHAT, LocalWritePusher};
+use super::{create, rows::AI_CHAT, LocalWritePusher};
 use crate::{
     chat_log::Entry, commit::CommitBuilder, errors::AtomicResult, loro::AtomicLoroDoc,
-    runtime::AtomicNode, storelike::Query, urls, Commit, Db, Storelike, Value,
+    runtime::AtomicNode, storelike::Query, urls, Db, Storelike, Value,
 };
 use serde_json::{json, Value as Json};
 
@@ -499,20 +499,11 @@ pub async fn create_ai_chat(
 ) -> AtomicResult<String> {
     let store = node.db();
     let agent = store.get_default_agent()?;
-    let home = store.ensure_private_drive().await?;
+    let home = store.ensure_private_drive_for(&agent).await?;
 
-    let mut builder = CommitBuilder::new("placeholder".into());
-    builder.set(
-        urls::IS_A.into(),
-        Value::ResourceArray(vec![AI_CHAT.into()]),
-    );
+    let mut builder = create::child_builder(&home, AI_CHAT);
     builder.set(urls::NAME.into(), Value::String(name.to_string()));
-    builder.set(urls::PARENT.into(), Value::AtomicUrl(home.as_str().into()));
-    let commit = Commit::create_did(builder, &agent, store).await?;
-    let subject = commit.subject.to_string();
-    let response = node.apply_local_commit(commit, &own_commit_opts()).await?;
-    pusher.push(&response).await;
-    Ok(subject)
+    create::create_and_push(node, pusher, &agent, builder).await
 }
 
 /// Add a message to a chat: `role` is `user` or `assistant`, `parts_json` the
@@ -559,8 +550,7 @@ pub async fn append_entry(
             < crate::chat_log::CHAT_LOG_CAPACITY;
         if room {
             let key = page.add_chat_entry(entry)?;
-            let response = node.save_locally(&mut page).await?;
-            pusher.push(&response).await;
+            super::save_and_push(node, pusher, &mut page).await?;
             return Ok(format!("{}#{key}", newest.subject));
         }
     }
@@ -578,8 +568,7 @@ async fn new_page(
     chat: &str,
     entries: &[Entry],
 ) -> AtomicResult<(String, Vec<String>)> {
-    let store = node.db();
-    let agent = store.get_default_agent()?;
+    let agent = node.db().get_default_agent()?;
     let doc = AtomicLoroDoc::new();
     let keys = entries
         .iter()
@@ -592,10 +581,7 @@ async fn new_page(
     let mut builder = CommitBuilder::new("placeholder".into());
     builder.set(urls::PARENT.into(), parent);
     builder.set_loro_update(doc.export_snapshot());
-    let commit = Commit::create_did(builder, &agent, store).await?;
-    let page = commit.subject.to_string();
-    let response = node.apply_local_commit(commit, &own_commit_opts()).await?;
-    pusher.push(&response).await;
+    let page = create::create_and_push(node, pusher, &agent, builder).await?;
     Ok((page, keys))
 }
 

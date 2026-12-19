@@ -37,7 +37,7 @@ fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 
-/// What an app's write did, for the caller to queue and push.
+/// What an app's write did, for the caller to push.
 pub struct AppWriteOutcome {
     /// The subject that exists now. Differs from what was asked for on a
     /// create, because a DID is minted from the signature.
@@ -259,8 +259,8 @@ fn stamp_import_approval(property: &str, mut value: Json) -> Json {
 /// propVals?, properties? }` with `op` one of `create`, `save`, `remove`,
 /// `destroy`.
 ///
-/// Applies the commit locally. Queueing it in the app agent's outbox and
-/// pushing it on is the caller's job (`EmbedHost` does).
+/// Persists the commit and the app agent's outbox entry together. The
+/// caller can start delivery as soon as the write succeeds.
 pub async fn app_write(
     store: &Db,
     drive: &str,
@@ -289,7 +289,7 @@ pub async fn app_write(
         .ok_or("This app has no key on this device")?;
 
     let writer = Writer {
-        store,
+        store: &store.with_outbox_for(signer.clone()),
         person: ForAgent::AgentSubject(person.subject),
         app: signer.clone(),
     };

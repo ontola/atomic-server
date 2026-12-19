@@ -63,26 +63,20 @@ jobs:
 
       # The published crate has to CONTAIN the built frontend.
       #
-      # `atomic-server` embeds the data-browser, and server/Cargo.toml's
-      # `include` lists `assets_tmp` for exactly that reason. But assets_tmp is
-      # gitignored: it is a build output that `server/build.rs` fills by copying
-      # `browser/data-browser/dist` into it. A fresh CI checkout therefore does
-      # not have it, and `cargo package` assembles the .crate from what is on
-      # disk BEFORE it runs any build script — so publishing straight after
-      # checkout produces a crate with no frontend in it.
+      # `atomic-server` embeds the data-browser. In a checkout build.rs copies
+      # `browser/data-browser/dist` into the gitignored `server/assets_tmp`;
+      # someone running `cargo install atomic-server` has no `browser/`, so the
+      # crate must ship the built assets. It ships them as
+      # `server/assets.tar.xz` (server/Cargo.toml `include`), which build.rs
+      # unpacks into OUT_DIR. `cargo package` assembles the .crate from what is
+      # on disk BEFORE it runs any build script, so the archive has to exist
+      # first: publishing straight after checkout would ship no frontend.
       #
-      # That is not a theoretical concern. Someone running `cargo install
-      # atomic-server` has no `browser/` directory, so build.rs cannot rebuild
-      # the assets there; it depends on assets_tmp having been shipped. The
-      # 0.40.1 crate on crates.io does contain it — because that release was
-      # packaged on a machine that happened to have already built the frontend,
-      # not because anything here guaranteed it.
-      #
-      # Copying dist ourselves rather than letting build.rs do it keeps this to
-      # a JS build instead of also compiling the whole server (~1460 crates)
-      # just to run a build script. The `cargo publish` verification build then
-      # finds assets_tmp already present and skips the JS build entirely — it
-      # runs from target/package/, where `../browser/` does not exist.
+      # Building the frontend here rather than letting build.rs do it keeps
+      # this to a JS build instead of also compiling the whole server (~1460
+      # crates) just to run a build script. The `cargo publish` verification
+      # build then runs from target/package/, where `../browser/` does not
+      # exist, and so tests the same unpack path `cargo install` takes.
       - name: Build the frontend that gets embedded in the crate
         run: |
           set -euo pipefail
@@ -90,36 +84,17 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm run build
           cd ..
-          rm -rf server/assets_tmp
-          cp -r browser/data-browser/dist server/assets_tmp
-          test -f server/assets_tmp/index.html
-          # Same for the published-form runtime: without it the crate's build.rs
-          # writes a placeholder into assets_tmp, which `cargo publish` refuses
-          # ("Source directory was modified by build.rs").
-          test -f browser/form-app/dist/index.html
-          cp -r browser/form-app/dist server/assets_tmp/form-assets
-          # The crate has no browser/, so build.rs cannot copy the app view
-          # client there itself.
-          cp browser/data-browser/src/chunks/AppPage/viewClient.js server/assets_tmp/view-client.js
-
-          # crates.io rejects any .crate over 10 MiB, and these assets are most
-          # of ours — the atomic_wasm and loro_wasm blobs alone are ~9 MiB
-          # uncompressed. Measured 7.4 MiB at v0.41.0-beta.2, so there is room,
-          # but not a lot. Fail here with a readable number rather than at the
-          # upload, which happens AFTER atomic_lib has already gone out and
-          # taken its version number with it.
+          # Stages server/assets_tmp (data-browser dist, form-app dist and
+          # viewClient.js: the crate has no browser/ to copy them from), packs
+          # it into server/assets.tar.xz, the only form server/Cargo.toml
+          # ships, and runs `cargo package` to check the .crate size.
           #
-          # Note `dist` never contains the brotli `.br` siblings: build.rs
-          # writes those into assets_tmp on release builds, downstream of this.
-          # They would add ~4 MiB and put the crate over the limit, so if this
-          # ever starts failing, check that something has not started copying
-          # them in before looking for real asset growth.
-          size=$(du -sm server/assets_tmp | cut -f1)
-          echo "Embedded assets: ${size} MiB uncompressed"
-          if [ "$size" -gt 40 ]; then
-            echo "::error::Embedded assets are ${size} MiB uncompressed — the .crate is likely to exceed the 10 MiB crates.io limit."
-            exit 1
-          fi
+          # crates.io rejects any .crate over 10 MiB. v0.41.4's atomic-server
+          # did exactly that, with a 413, AFTER atomic_lib had already gone out
+          # and taken its version number with it. This step runs before any
+          # publish, and fails above 9.5 MiB so there is warning before the
+          # hard limit.
+          scripts/package-server-crate.sh
 
       # Runs BEFORE publishing, because crates.io is append-only: a version
       # pushed with (say) browser/lib/package.json still on the previous

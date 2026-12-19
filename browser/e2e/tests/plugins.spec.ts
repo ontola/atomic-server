@@ -104,7 +104,7 @@ export function run() { return { intents: [] }; }
 
     // Run appears once the drive's plugin class resolves — the menu subscribes
     // to the ontology, so no reload is needed after the schema is created.
-    await page.getByRole('button', { name: 'More' }).click();
+    await page.getByRole('button', { name: 'More', exact: true }).click();
     await expandAdvancedMenu(page);
 
     const runItem = page.locator('[data-testid="menu-item-run-plugin"]');
@@ -189,7 +189,7 @@ export function run() { return { intents: [] }; }
       await plugin.save();
     });
 
-    await page.getByRole('button', { name: 'More' }).click();
+    await page.getByRole('button', { name: 'More', exact: true }).click();
     await expandAdvancedMenu(page);
     await page.locator('[data-testid="menu-item-run-plugin"]').click();
 

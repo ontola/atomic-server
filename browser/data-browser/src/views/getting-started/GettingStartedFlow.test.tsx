@@ -28,13 +28,14 @@ const state = vi.hoisted(() => ({
   recovery: vi.fn(),
   account: null as { email: string } | null,
   hasData: true,
+  drive: 'did:ad:home',
   agent: { subject: 'did:ad:agent:test' } as { subject: string | undefined },
   agentName: 'Robin' as string | undefined,
   store: {
     ensurePrivateDrive: vi.fn(async () => undefined),
     getServerUrl: () => 'https://node.example',
     getAgent: () => state.agent,
-    getDrive: () => 'did:ad:home',
+    getDrive: () => state.drive,
     privateDriveSubject: async () => 'did:ad:home',
     // The home is titled after its owner, which means reading the Agent. The
     // literal subject is `core.properties.name`; this block is hoisted above
@@ -247,6 +248,7 @@ beforeEach(() => {
   state.account = null;
   state.agent = { subject: 'did:ad:agent:test' };
   state.hasData = true;
+  state.drive = 'did:ad:home';
   state.restoreVault.mockResolvedValue({
     status: 'no-backup',
     reason: 'no backup',
@@ -488,6 +490,20 @@ it.each([true, false])(
     expect(state.restoreVault).not.toHaveBeenCalled();
   },
 );
+
+it('keeps the drive a visitor signed in from open', async () => {
+  // A visitor on atomicdata.dev signs in from the account menu.
+  state.agent = { subject: undefined };
+  state.drive = 'https://node.example/drive/public';
+  await show('?return_to=agent');
+  await act(async () => {
+    fireEvent.change(screen.getByLabelText('Agent secret'), {
+      target: { value: 'test-secret' },
+    });
+  });
+  expect(state.navigate).toHaveBeenCalledWith('/app/settings?section=account');
+  expect(state.setDrive).not.toHaveBeenCalled();
+});
 
 it('returns a drive link to that drive after secret sign-in', async () => {
   await show('?next=did%3Aad%3Ashared&return_to=agent');
