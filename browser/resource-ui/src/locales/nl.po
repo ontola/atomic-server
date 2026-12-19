@@ -3900,10 +3900,6 @@ msgid "Switch to"
 msgstr "Overschakelen naar"
 
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
-msgid "Connect to that device"
-msgstr "Verbinding maken met dat apparaat"
-
-#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Skip for now"
 msgstr "Voorlopig overslaan"
 
@@ -3924,6 +3920,7 @@ msgstr "Apparaat koppelen"
 #: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
 #: ../data-browser/src/components/pairing/PairingFlowProvider.tsx
 #: ../data-browser/src/routes/NewDriveRoute.tsx
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Try again"
 msgstr "Opnieuw proberen"
 
@@ -5925,34 +5922,6 @@ msgstr "Lokale Ollama gebruiken"
 msgid "Connect local Ollama"
 msgstr "Lokale Ollama verbinden"
 
-#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
-msgid "Find your workspace"
-msgstr "Vind je werkruimte"
-
-#: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
-msgid "We couldn’t find a reachable device with your workspace."
-msgstr "We konden geen bereikbaar apparaat met je werkruimte vinden."
-
-#: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
-msgid "Fetch a copy to this device so you can open it here."
-msgstr "Haal een kopie naar dit apparaat zodat je deze hier kunt openen."
-
-#: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
-msgid "Look here"
-msgstr "Hier zoeken"
-
-#: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
-msgid "Address where your workspace lives"
-msgstr "Adres waar je werkruimte staat"
-
-#: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
-msgid "A device was found, but this account cannot read the workspace there."
-msgstr "Er is een apparaat gevonden, maar dit account kan de werkruimte daar niet lezen."
-
-#: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
-msgid "We could not check your workspace. Try again or enter its address below."
-msgstr "We konden je werkruimte niet controleren. Probeer het opnieuw of voer hieronder het adres in."
-
 #: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
 msgid "Connection details"
 msgstr "Verbindingsdetails"
@@ -5984,10 +5953,6 @@ msgstr "Je werkruimte openen"
 #: ../data-browser/src/views/getting-started/WorkspaceLoading.tsx
 msgid "This may take a little while. Please keep this window open."
 msgstr "Dit kan even duren. Houd dit venster open."
-
-#: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
-msgid "We found your workspace"
-msgstr "We hebben je werkruimte gevonden"
 
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
 msgid "Could not add a passkey."
@@ -13842,6 +13807,7 @@ msgstr "Typ het adres van een server die je beheert, zoals https://example.com."
 
 #: ../data-browser/src/components/ConnectDevice.tsx
 #: ../data-browser/src/components/ConnectDevice.tsx
+#: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
 msgid "Server address"
 msgstr "Serveradres"
 
@@ -15440,80 +15406,6 @@ msgstr "Automatisch elke 10 seconden opnieuw proberen."
 msgid "This item was not found in the current drive. Open its drive and try again."
 msgstr "Dit item is niet gevonden in de huidige drive. Open de drive van het item en probeer het opnieuw."
 
-#. 0: driveName(drive)
-#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
-msgid "Couldn’t load tasks from {0}"
-msgstr "Taken uit {0} laden is niet gelukt"
-
-#. 0: name
-#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
-msgid "Couldn’t open one task in {0}"
-msgstr "Eén taak in {0} kon niet worden geopend"
-
-#. 0: count; 1: name
-#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
-msgid "Couldn’t open {0} tasks in {1}"
-msgstr "{0} taken in {1} konden niet worden geopend"
-
-#: ../data-browser/src/helpers/driveLoadReason.ts
-msgid "This account doesn’t have access. Ask the owner to share it with you."
-msgstr "Je hebt met dit account geen toegang. Vraag de eigenaar om je toegang te geven."
-
-#: ../data-browser/src/helpers/driveLoadReason.ts
-#: ../data-browser/src/helpers/driveLoadReason.ts
-msgid "Couldn’t reach the server. Check your connection."
-msgstr "De server is onbereikbaar. Controleer je verbinding."
-
-#: ../data-browser/src/helpers/driveLoadReason.ts
-msgid "This server isn’t set up to sync this drive. Check your sync settings."
-msgstr "Deze server is niet ingesteld om deze schijf te synchroniseren. Controleer je synchronisatie-instellingen."
-
-#: ../data-browser/src/helpers/driveLoadReason.ts
-msgid "The requested data couldn’t be found."
-msgstr "De opgevraagde gegevens zijn niet gevonden."
-
-#: ../data-browser/src/helpers/driveLoadReason.ts
-msgid "The request timed out. Try again in a moment."
-msgstr "De aanvraag duurde te lang. Probeer het zo nog eens."
-
-#: ../data-browser/src/helpers/driveLoadReason.ts
-msgid "The server couldn’t complete the request. Try again later."
-msgstr "De server kon de aanvraag niet verwerken. Probeer het later opnieuw."
-
-#: ../data-browser/src/helpers/driveLoadReason.ts
-msgid "Open the drive to check whether its data is available."
-msgstr "Open de schijf om te controleren of de gegevens beschikbaar zijn."
-
-#. 0: issues.length - 1
-#: ../data-browser/src/components/Drives/DriveLoadNotice.tsx
-msgid "More loading issues ({0})"
-msgstr "Meer laadproblemen ({0})"
-
-#: ../data-browser/src/components/Drives/DriveLoadNotice.tsx
-msgid "<0/> Retry"
-msgstr "<0/> Opnieuw proberen"
-
-#: ../data-browser/src/helpers/driveLoadReason.ts
-msgid "The data isn’t available on this device. Check your sync settings."
-msgstr "De gegevens staan niet op dit apparaat. Controleer je synchronisatie-instellingen."
-
-#. 0: title
-#: ../data-browser/src/components/OverlayContainer.tsx
-msgid "New task \"{0}\""
-msgstr "Nieuwe taak \"{0}\""
-
-#: ../data-browser/src/components/Assign/AssigneePicker.tsx
-msgid "Recent assignees"
-msgstr "Recent toegewezen aan"
-
-#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
-msgid "Could not load people for this drive."
-msgstr "Kan de personen op deze schijf niet laden."
-
-#: ../data-browser/src/components/LauncherBridge.tsx
-msgid "This action is not available on the current page."
-msgstr "Deze actie is niet beschikbaar op de huidige pagina."
-
 #: ../data-browser/src/components/NewIdentitySection.tsx
 msgid "Your personal space on this server. Only you can read and write here."
 msgstr "Je persoonlijke ruimte op deze server. Alleen jij kunt hier lezen en schrijven."
@@ -15558,3 +15450,143 @@ msgstr "Dit is je <0>persoonlijke schijf</0>. Als je deze deelt, deel je ook je 
 #: ../data-browser/src/views/Drive/DrivePage.tsx
 msgid "Your personal drive keeps its name. It is tied to your account, not to a project."
 msgstr "Je persoonlijke schijf behoudt zijn naam. Deze is gekoppeld aan je account, niet aan een project."
+
+#. 0: title
+#: ../data-browser/src/components/OverlayContainer.tsx
+msgid "New task \"{0}\""
+msgstr "Nieuwe taak \"{0}\""
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "This account doesn’t have access. Ask the owner to share it with you."
+msgstr "Je hebt met dit account geen toegang. Vraag de eigenaar om je toegang te geven."
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "Couldn’t reach the server. Check your connection."
+msgstr "De server is onbereikbaar. Controleer je verbinding."
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "The data isn’t available on this device. Check your sync settings."
+msgstr "De gegevens staan niet op dit apparaat. Controleer je synchronisatie-instellingen."
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "This server isn’t set up to sync this drive. Check your sync settings."
+msgstr "Deze server is niet ingesteld om deze schijf te synchroniseren. Controleer je synchronisatie-instellingen."
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "The requested data couldn’t be found."
+msgstr "De opgevraagde gegevens zijn niet gevonden."
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "The request timed out. Try again in a moment."
+msgstr "De aanvraag duurde te lang. Probeer het zo nog eens."
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "The server couldn’t complete the request. Try again later."
+msgstr "De server kon de aanvraag niet verwerken. Probeer het later opnieuw."
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "Open the drive to check whether its data is available."
+msgstr "Open de schijf om te controleren of de gegevens beschikbaar zijn."
+
+#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
+msgid "Could not load people for this drive."
+msgstr "Kan de personen op deze schijf niet laden."
+
+#: ../data-browser/src/components/Assign/AssigneePicker.tsx
+msgid "Recent assignees"
+msgstr "Recent toegewezen aan"
+
+#. 0: issues.length - 1
+#: ../data-browser/src/components/Drives/DriveLoadNotice.tsx
+msgid "More loading issues ({0})"
+msgstr "Meer laadproblemen ({0})"
+
+#: ../data-browser/src/components/Drives/DriveLoadNotice.tsx
+msgid "<0/> Retry"
+msgstr "<0/> Opnieuw proberen"
+
+#. 0: driveName(drive)
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "Couldn’t load tasks from {0}"
+msgstr "Taken uit {0} laden is niet gelukt"
+
+#. 0: name
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "Couldn’t open one task in {0}"
+msgstr "Eén taak in {0} kon niet worden geopend"
+
+#. 0: count; 1: name
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "Couldn’t open {0} tasks in {1}"
+msgstr "{0} taken in {1} konden niet worden geopend"
+
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
+msgid "Pair with another device"
+msgstr ""
+
+#. 0: provider
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
+msgid "Your identity is unlocked on this device. Reconnect to {0} without entering your secret again."
+msgstr ""
+
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
+msgid "Your identity is unlocked on this device. You can try again without entering your secret."
+msgstr ""
+
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
+msgid "Couldn’t open your drive"
+msgstr ""
+
+#. 0: provider
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
+msgid "Sign in to {0} another way"
+msgstr ""
+
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
+msgid "Use another device or server"
+msgstr ""
+
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
+msgid "Cloud Vault details"
+msgstr ""
+
+#: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
+msgid "The connection finished, but your workspace is not available here yet."
+msgstr ""
+
+#: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
+msgid "Looking for your drive…"
+msgstr ""
+
+#: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
+msgid "Fetching your drive…"
+msgstr ""
+
+#: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
+msgid "Found a copy of your drive. Fetch it to open it on this device."
+msgstr ""
+
+#: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
+msgid "This account can’t read the drive on that device."
+msgstr ""
+
+#: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
+msgid "Couldn’t fetch your drive. Check that the other device is online."
+msgstr ""
+
+#: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
+msgid "We couldn’t find a reachable device with your drive."
+msgstr ""
+
+#: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
+msgid "Try fetching again"
+msgstr ""
+
+#: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
+msgid "Check server"
+msgstr ""
+
+#: ../data-browser/src/components/LauncherBridge.tsx
+msgid "This action is not available on the current page."
+msgstr "Deze actie is niet beschikbaar op de huidige pagina."

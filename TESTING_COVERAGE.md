@@ -1,3 +1,5 @@
+`GettingStartedFlow.test.tsx` covers a delayed account response, retry and an unreadable hosted drive. `ConnectDeviceStep.test.tsx` covers explicit peer discovery and distinct states for failed checks and transfers. `desktop-hosted-sign-in.spec.ts` signs into a simulated empty desktop, delays account login past a local miss and tests retry after a service outage. It runs with desktop drive routing and requires the hosted child to appear without peer discovery, a Vault import, a new drive or a persisted server switch.
+
 Search while typing. `prefix_scans_match_exhaustive_postings` compares the
 optimized index to a full scan. Scope tests cover unrelated roots and
 unindexed ancestors. Database tests check buffered reads, snapshot parity,

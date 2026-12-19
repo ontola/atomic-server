@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Agent } from '@tomic/lib';
 import {
   resetAgentSessionAttempts,
+  signInAccountForRecovery,
   signInAccountWithAgent,
 } from './agentSession';
 import { getManagedAccount } from './session';
@@ -15,6 +16,7 @@ import {
   setManagedDeviceToken,
 } from './api';
 import { readManagedAccountBinding } from './binding';
+import { getAccountServiceUrl } from './cloudSync';
 import { canHoldProviderCookie } from './deviceLink';
 import { readCachedBackups } from './recovery';
 import { isRunningInTauri } from '../tauri';
@@ -31,9 +33,7 @@ vi.mock('./api', () => ({
   managedFetch: vi.fn(),
   setManagedDeviceToken: vi.fn(),
 }));
-vi.mock('./cloudSync', () => ({
-  getAccountServiceUrl: () => 'https://atomic.place',
-}));
+vi.mock('./cloudSync', () => ({ getAccountServiceUrl: vi.fn() }));
 vi.mock('../tauri', () => ({ isRunningInTauri: vi.fn() }));
 vi.mock('./binding', () => ({ readManagedAccountBinding: vi.fn() }));
 vi.mock('./deviceLink', () => ({ canHoldProviderCookie: vi.fn() }));
@@ -52,6 +52,7 @@ beforeEach(async () => {
     'js',
   );
   vi.mocked(hasManagedApi).mockReturnValue(true);
+  vi.mocked(getAccountServiceUrl).mockReturnValue('https://atomic.place');
   vi.mocked(getManagedApiBase).mockReturnValue('https://atomic.place/api');
   vi.mocked(getManagedDeviceToken).mockReturnValue(null);
   vi.mocked(canHoldProviderCookie).mockReturnValue(true);
@@ -140,6 +141,23 @@ it('does nothing where the account cookie cannot live, outside the apps', async 
   expect(managedFetch).not.toHaveBeenCalled();
 });
 
+it('allows a self-hosted browser without an account service to open its local home', async () => {
+  vi.mocked(canHoldProviderCookie).mockReturnValue(false);
+  expect(await signInAccountForRecovery(agent)).toBe('unlinked');
+  vi.mocked(hasManagedApi).mockReturnValue(false);
+  expect(await signInAccountForRecovery(agent)).toBe('unlinked');
+  expect(getManagedAccount).not.toHaveBeenCalled();
+  expect(managedFetch).not.toHaveBeenCalled();
+});
+
+it('can recover with an existing linked browser session', async () => {
+  vi.mocked(canHoldProviderCookie).mockReturnValue(false);
+  vi.mocked(getManagedDeviceToken).mockReturnValue('device-token');
+  vi.mocked(getManagedAccount).mockResolvedValue({ email: 'one@example.com' });
+  expect(await signInAccountForRecovery(agent)).toBe('signed-in');
+  expect(managedFetch).not.toHaveBeenCalled();
+});
+
 it('ignores an answer that is not a challenge', async () => {
   vi.mocked(managedFetch).mockResolvedValue(Response.json([]));
 
@@ -151,6 +169,80 @@ describe('in the desktop and Android apps', () => {
   beforeEach(() => {
     vi.mocked(canHoldProviderCookie).mockReturnValue(false);
     vi.mocked(isRunningInTauri).mockReturnValue(true);
+  });
+
+  it('cannot rule out a backup without a configured service', async () => {
+    vi.mocked(hasManagedApi).mockReturnValue(false);
+    expect(await signInAccountForRecovery(agent)).toBe('unavailable');
+    expect(managedFetch).not.toHaveBeenCalled();
+  });
+
+  it('opens a local home on a build without an account service', async () => {
+    vi.mocked(hasManagedApi).mockReturnValue(false);
+    vi.mocked(getAccountServiceUrl).mockReturnValue(null);
+    expect(await signInAccountForRecovery(agent)).toBe('unlinked');
+    expect(getManagedAccount).not.toHaveBeenCalled();
+    expect(managedFetch).not.toHaveBeenCalled();
+  });
+
+  it('uses the working account session without a second challenge', async () => {
+    vi.mocked(getManagedDeviceToken).mockReturnValue('device-token');
+    vi.mocked(getManagedAccount).mockResolvedValue({
+      email: 'one@example.com',
+    });
+    expect(await signInAccountForRecovery(agent)).toBe('signed-in');
+    expect(managedFetch).not.toHaveBeenCalled();
+  });
+
+  it('shares an outstanding account check with workspace recovery', async () => {
+    answerChallenge(
+      Response.json({ signed_in: true, token: 'app-session-token' }),
+    );
+    vi.mocked(getManagedAccount)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ email: 'one@example.com' });
+    const pending = signInAccountWithAgent(agent);
+    const recovery = signInAccountForRecovery(agent);
+    expect(await recovery).toBe('signed-in');
+    expect(await pending).toBe(true);
+    expect(managedFetch).toHaveBeenCalledTimes(2);
+    expect(setManagedDeviceToken).toHaveBeenCalledTimes(1);
+  });
+
+  it('retries an unavailable service and recognizes a verified unlinked identity', async () => {
+    vi.mocked(readManagedAccountBinding).mockReturnValue(null);
+    vi.mocked(managedFetch).mockRejectedValueOnce(new Error('offline'));
+    expect(await signInAccountForRecovery(agent)).toBe('unavailable');
+    answerChallenge(Response.json({ signed_in: false }));
+    expect(await signInAccountForRecovery(agent)).toBe('unlinked');
+    expect(setManagedDeviceToken).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['refused', Response.json({ signed_in: false }, { status: 401 })],
+    ['cookie only', new Response(null, { status: 204 })],
+    ['invalid JSON', new Response('unavailable')],
+    ['unknown result', Response.json({})],
+    ['missing token', Response.json({ signed_in: true })],
+    [
+      'contradictory result',
+      Response.json({ signed_in: false, token: 'unexpected' }),
+    ],
+  ])(
+    'keeps recovery available when the response is %s',
+    async (_, response) => {
+      answerChallenge(response);
+      expect(await signInAccountForRecovery(agent)).toBe('unavailable');
+      expect(setManagedDeviceToken).not.toHaveBeenCalled();
+    },
+  );
+
+  it('requires the new session to work before recovery', async () => {
+    answerChallenge(
+      Response.json({ signed_in: true, token: 'app-session-token' }),
+    );
+    expect(await signInAccountForRecovery(agent)).toBe('unavailable');
+    expect(getManagedAccount).toHaveBeenCalledTimes(2);
   });
 
   it('signs the account in with the pasted secret and keeps the session as a token', async () => {

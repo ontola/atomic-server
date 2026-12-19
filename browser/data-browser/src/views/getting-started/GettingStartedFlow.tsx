@@ -2,7 +2,7 @@ import { HostingHint } from '../../components/HostingHint';
 import { Spinner } from '../../components/Spinner';
 import { serverURLStorage } from '../../helpers/serverURLStorage';
 import { resumeInviteUrl } from '../../helpers/inviteSignup';
-import { signInAccountWithAgent } from '../../helpers/managed/agentSession';
+import { signInAccountForRecovery } from '../../helpers/managed/agentSession';
 import { endAccountSession } from '../../helpers/managed/signOut';
 import { WorkspaceLoading } from './WorkspaceLoading';
 import { PRODUCT_NAME } from '../../helpers/managed';
@@ -10,7 +10,13 @@ import toast from 'react-hot-toast';
 import React, { useEffect, useRef, useState } from 'react';
 import { styled, keyframes } from 'styled-components';
 import { useStore } from '@tomic/react';
-import { Agent, Client, decodeSecret, normalizeSecret } from '@tomic/lib';
+import {
+  Agent,
+  Client,
+  decodeSecret,
+  normalizeSecret,
+  type Store,
+} from '@tomic/lib';
 import { UnlockBackupForm } from '../../components/UnlockBackupForm';
 import { isAgentSecret, sameAgentKey } from '../../helpers/verifyAgentSecret';
 import { parseReturnPath } from '../../helpers/returnPath';
@@ -21,6 +27,7 @@ import { saveAgentToIDB } from '../../helpers/agentStorage';
 import {
   applyBroughtAlong,
   prepareIdentitySwitch,
+  type SwitchOutcome,
 } from '../../helpers/bringAlong';
 import { beat } from '../../helpers/deviceLock';
 import { fetchPrivateDriveSubject } from '../../helpers/privateDrive';
@@ -151,6 +158,67 @@ const SIGN_IN_LOOKUP_TIMEOUT_MS = 8_000;
  * hand, with a progress bar, which is the better place to wait a long time.
  */
 const VAULT_RESTORE_TIMEOUT_MS = 45_000;
+
+type VaultHomeResult = {
+  hasData: boolean;
+  restored: VaultRestoreOutcome;
+  /** Why the vault had nothing, for the connect-device step to show. */
+  vaultReason?: string;
+};
+
+/**
+ * Restore a missing home, and the drives it lists, from Cloud Vault.
+ * `'recover'` sends the device to the connect-device step (a signed-in account
+ * whose session the vault did not accept); `'stale'` means another identity
+ * took over while this ran.
+ */
+async function restoreHomeFromVault(
+  store: Store,
+  target: string,
+  signedIn: boolean,
+  current: () => boolean,
+  canRead: (subject: string) => Promise<boolean>,
+): Promise<VaultHomeResult | 'recover' | 'stale'> {
+  const restored = await withDeadline(
+    restoreFromVault(store, target),
+    VAULT_RESTORE_TIMEOUT_MS,
+    { status: 'failed' as const, error: new Error('timed out') },
+  );
+
+  if (!current()) return 'stale';
+
+  if (
+    signedIn &&
+    restored.status === 'no-backup' &&
+    restored.reason === 'no account session'
+  ) {
+    return 'recover';
+  }
+
+  if (restored.status === 'no-backup')
+    return { hasData: false, restored, vaultReason: restored.reason };
+
+  if (restored.status === 'failed')
+    return { hasData: false, restored, vaultReason: restored.error.message };
+
+  if (restored.status === 'partial') toast.error(restored.error.message);
+
+  const hasData = await canRead(target);
+
+  // The drives the home lists come along too, before anything shows them: a
+  // guest who registered expects their Welcome drive here.
+  if (hasData) {
+    const listed = await withDeadline(
+      restoreListedDrives(store, target),
+      VAULT_RESTORE_TIMEOUT_MS,
+      [],
+    );
+    const partial = listed.find(result => result.status === 'partial');
+    if (partial) toast.error(partial.error.message);
+  }
+
+  return { hasData, restored };
+}
 
 const swapIn = keyframes`
   from {
@@ -629,6 +697,15 @@ export function GettingStartedFlow({
     }
   }
 
+  // Retrying a lookup must not repeat identity migration or ask for a secret.
+  const retryWorkspace = useRef<(() => void) | null>(null);
+  useEffect(
+    () => () => {
+      retryWorkspace.current = null;
+    },
+    [],
+  );
+
   async function handleSignInWithSecret(
     secret: string,
     confirmed?: SecretAccountConflict,
@@ -659,7 +736,7 @@ export function GettingStartedFlow({
       setSecretConflict(null);
       // The identity this browser holds is kept on the device. When it has
       // work, ask before it is left behind (see helpers/bringAlong.ts).
-      const outcome = await prepareIdentitySwitch(
+      const switchOutcome = await prepareIdentitySwitch(
         store,
         newAgent.subject,
         drives =>
@@ -685,10 +762,49 @@ export function GettingStartedFlow({
         );
       }
 
-      // One sign-in: the identity just unlocked signs the account in too, so
-      // the portal is not left asking again. In the background; the app does
-      // not need the account session to open.
-      void signInAccountWithAgent(newAgent, { proven: true });
+      await openWorkspace(newAgent, switchOutcome);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err : new Error('Could not parse that secret.'),
+      );
+      setStep('signin');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function openWorkspace(
+    newAgent: Agent,
+    outcome: SwitchOutcome,
+    refresh = false,
+  ) {
+    let target: string | undefined;
+    const current = () => store.getAgent()?.subject === newAgent.subject;
+
+    const retry = () => {
+      if (retryWorkspace.current !== retry || !current()) return;
+      retryWorkspace.current = null;
+      setStep('opening-workspace');
+      void openWorkspace(newAgent, outcome, true);
+    };
+
+    function offerWorkspaceRecovery(drive?: string, reason?: string) {
+      if (!current()) return;
+      retryWorkspace.current = retry;
+      setMissingDrive(drive);
+      setMissingDriveVaultReason(reason);
+      setStep('connect-device');
+    }
+
+    try {
+      // Start the account request alongside the local read. Only a missing
+      // workspace needs to wait for it before consulting Cloud Vault.
+      const request = signInAccountForRecovery(newAgent);
+      const accountReady = withDeadline(
+        request,
+        SIGN_IN_LOOKUP_TIMEOUT_MS,
+        'timeout' as const,
+      );
 
       if (inviteToken) {
         navigate(resumeInviteUrl(inviteToken));
@@ -711,7 +827,7 @@ export function GettingStartedFlow({
       // holding none of your data — including its offer to restore from the
       // vault.
       setWorkspaceStage('local');
-      const target =
+      target =
         nextDrive ??
         (await withDeadline(
           fetchPrivateDriveSubject(store, newAgent),
@@ -720,27 +836,30 @@ export function GettingStartedFlow({
         ));
 
       // Resolve hosting before a failed read sends this device to Cloud Vault.
-      const hostedByAccount = target
-        ? await connectHostedDrive(store, target, origin =>
-            serverURLStorage.set(origin),
-          )
-        : false;
+      const desktop = isRunningInTauri();
+      const hostedByAccount =
+        target && !desktop
+          ? await connectHostedDrive(store, target, origin =>
+              serverURLStorage.set(origin),
+            )
+          : false;
 
       // No account to ask (or it does not know this drive): the secret alone
       // names the drive, and pkarr says which servers announced it. Only
       // when the server in use does not already have it.
       const hosted =
         hostedByAccount ||
-        (!!target &&
+        (!desktop &&
+          !!target &&
           (await discoverHomeServerForApp(store, target, setBaseURL, subject =>
             deviceHasDriveData(store, subject),
           )));
 
       // Check for existing data before creating anything, so a newly writable
       // home is never mistaken for successful recovery of previous content.
-      const canRead = (subject: string, refresh = hosted) =>
+      const canRead = (subject: string, reload = hosted || refresh) =>
         withDeadline(
-          deviceHasDriveData(store, subject, { refresh }),
+          deviceHasDriveData(store, subject, { refresh: reload }),
           SIGN_IN_LOOKUP_TIMEOUT_MS,
           false,
         );
@@ -778,34 +897,67 @@ export function GettingStartedFlow({
 
       if (!hasData && target && !returnPath) {
         setWorkspaceStage('backup');
-        restored = await withDeadline(
-          restoreFromVault(store, target),
-          VAULT_RESTORE_TIMEOUT_MS,
-          { status: 'failed' as const, error: new Error('timed out') },
-        );
+        const account = await accountReady;
+        if (store.getAgent()?.subject !== newAgent.subject) return;
 
-        if (restored.status === 'partial') toast.error(restored.error.message);
+        // Desktop uses a temporary route for this drive. The account becoming
+        // available invalidates earlier routes. Resolve only after it settles,
+        // before restoring a Vault copy or provisioning a new home.
+        if (desktop && (await connectHostedDrive(store, target, () => {}))) {
+          if (!current()) return;
 
-        if (restored.status === 'restored' || restored.status === 'partial') {
-          hasData = await canRead(target, false);
+          if (!(await canRead(target, false))) {
+            offerWorkspaceRecovery(target);
 
-          // The drives the home lists come along too, before anything shows
-          // them: a guest who registered expects their Welcome drive here.
-          if (hasData) {
-            const listed = await withDeadline(
-              restoreListedDrives(store, target),
-              VAULT_RESTORE_TIMEOUT_MS,
-              [],
-            );
-            const partial = listed.find(result => result.status === 'partial');
-            if (partial) toast.error(partial.error.message);
+            return;
           }
-        } else if (restored.status === 'no-backup') {
-          vaultReason = restored.reason;
-        } else {
-          vaultReason = restored.error.message;
+
+          hasData = true;
+        }
+
+        if (!current()) return;
+
+        if (!hasData) {
+          // A blocked or slow account request used to look like "no backup":
+          // the cached signed-out result won the race and we created an empty
+          // home before the existing one could be restored.
+          if (account === 'unavailable' || account === 'timeout') {
+            offerWorkspaceRecovery(target);
+
+            if (account === 'timeout' && desktop) {
+              // A late successful unlock can resume this attempt once. Navigating
+              // away or clicking Retry invalidates this continuation.
+              void request
+                .then(result => {
+                  if (result === 'signed-in') retry();
+                })
+                .catch(() => undefined);
+            }
+
+            return;
+          }
+
+          const vault = await restoreHomeFromVault(
+            store,
+            target,
+            account === 'signed-in',
+            current,
+            subject => canRead(subject, false),
+          );
+
+          if (vault === 'stale') return;
+
+          if (vault === 'recover') {
+            offerWorkspaceRecovery(target);
+
+            return;
+          }
+
+          ({ hasData, restored, vaultReason } = vault);
         }
       }
+
+      if (!current()) return;
 
       // On an origin with no node no server hosts the account's drive — a
       // restored one exactly like one made here, and one whose data has not
@@ -871,17 +1023,15 @@ export function GettingStartedFlow({
         // Passkey management needs the key, not a downloaded copy of the drive.
         navigate(returnPath);
       } else {
-        setMissingDrive(target);
-        setMissingDriveVaultReason(vaultReason);
-        setStep('connect-device');
+        offerWorkspaceRecovery(target, vaultReason);
       }
     } catch (err) {
-      setError(
-        err instanceof Error ? err : new Error('Could not parse that secret.'),
+      // A failure opening the drive (for example saving the legacy profile
+      // pointer) cannot be resolved by asking for the same secret again.
+      offerWorkspaceRecovery(
+        target,
+        err instanceof Error ? err.message : undefined,
       );
-      setStep('signin');
-    } finally {
-      setLoading(false);
     }
   }
 
@@ -1441,11 +1591,14 @@ export function GettingStartedFlow({
             drive={missingDrive}
             vaultReason={missingDriveVaultReason}
             portalUrl={knownPortalUrl}
+            onRetry={() => retryWorkspace.current?.()}
             onConnected={target => {
+              retryWorkspace.current = null;
               setDrive(target);
               navigate(constructOpenURL(target));
             }}
             onSkip={() => {
+              retryWorkspace.current = null;
               // A deferral, not a dead end: the Sync page offers the same
               // route from its "data is on another device" card.
               //
