@@ -15429,6 +15429,80 @@ msgstr "Mencoba lagi secara otomatis setiap 10 detik."
 msgid "This item was not found in the current drive. Open its drive and try again."
 msgstr "Item ini tidak ditemukan di drive saat ini. Buka drive yang berisi item tersebut dan coba lagi."
 
+#. 0: driveName(drive)
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "Couldn’t load tasks from {0}"
+msgstr "Tugas dari {0} tidak dapat dimuat"
+
+#. 0: name
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "Couldn’t open one task in {0}"
+msgstr "Satu tugas di {0} tidak dapat dibuka"
+
+#. 0: count; 1: name
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "Couldn’t open {0} tasks in {1}"
+msgstr "{0} tugas di {1} tidak dapat dibuka"
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "This account doesn’t have access. Ask the owner to share it with you."
+msgstr "Akun ini tidak memiliki akses. Minta pemilik untuk memberi Anda akses."
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "Couldn’t reach the server. Check your connection."
+msgstr "Server tidak dapat dijangkau. Periksa koneksi Anda."
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "This server isn’t set up to sync this drive. Check your sync settings."
+msgstr "Server ini belum disiapkan untuk menyinkronkan drive ini. Periksa pengaturan sinkronisasi Anda."
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "The requested data couldn’t be found."
+msgstr "Data yang diminta tidak ditemukan."
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "The request timed out. Try again in a moment."
+msgstr "Waktu permintaan habis. Coba lagi sebentar lagi."
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "The server couldn’t complete the request. Try again later."
+msgstr "Server tidak dapat menyelesaikan permintaan. Coba lagi nanti."
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "Open the drive to check whether its data is available."
+msgstr "Buka drive untuk memeriksa apakah datanya tersedia."
+
+#. 0: issues.length - 1
+#: ../data-browser/src/components/Drives/DriveLoadNotice.tsx
+msgid "More loading issues ({0})"
+msgstr "Masalah pemuatan lainnya ({0})"
+
+#: ../data-browser/src/components/Drives/DriveLoadNotice.tsx
+msgid "<0/> Retry"
+msgstr "<0/> Coba lagi"
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "The data isn’t available on this device. Check your sync settings."
+msgstr "Data tidak tersedia di perangkat ini. Periksa pengaturan sinkronisasi Anda."
+
+#. 0: title
+#: ../data-browser/src/components/OverlayContainer.tsx
+msgid "New task \"{0}\""
+msgstr "Tugas baru \"{0}\""
+
+#: ../data-browser/src/components/Assign/AssigneePicker.tsx
+msgid "Recent assignees"
+msgstr "Penerima tugas terbaru"
+
+#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
+msgid "Could not load people for this drive."
+msgstr "Tidak dapat memuat anggota drive ini."
+
+#: ../data-browser/src/components/LauncherBridge.tsx
+msgid "This action is not available on the current page."
+msgstr "Tindakan ini tidak tersedia di halaman saat ini."
+
 #: ../data-browser/src/components/NewIdentitySection.tsx
 msgid "Your personal space on this server. Only you can read and write here."
 msgstr "Ruang pribadi Anda di server ini. Hanya Anda yang dapat membaca dan menulis di sini."
@@ -15473,73 +15547,3 @@ msgstr "Ini adalah <0>drive pribadi</0> Anda. Membagikannya juga membagikan daft
 #: ../data-browser/src/views/Drive/DrivePage.tsx
 msgid "Your personal drive keeps its name. It is tied to your account, not to a project."
 msgstr "Nama drive pribadi Anda tetap sama. Drive ini terikat ke akun Anda, bukan ke proyek."
-
-#. 0: title
-#: ../data-browser/src/components/OverlayContainer.tsx
-msgid "New task \"{0}\""
-msgstr "Tugas baru \"{0}\""
-
-#: ../data-browser/src/helpers/driveLoadReason.ts
-msgid "This account doesn’t have access. Ask the owner to share it with you."
-msgstr "Akun ini tidak memiliki akses. Minta pemilik untuk memberi Anda akses."
-
-#: ../data-browser/src/helpers/driveLoadReason.ts
-#: ../data-browser/src/helpers/driveLoadReason.ts
-msgid "Couldn’t reach the server. Check your connection."
-msgstr "Server tidak dapat dijangkau. Periksa koneksi Anda."
-
-#: ../data-browser/src/helpers/driveLoadReason.ts
-msgid "The data isn’t available on this device. Check your sync settings."
-msgstr "Data tidak tersedia di perangkat ini. Periksa pengaturan sinkronisasi Anda."
-
-#: ../data-browser/src/helpers/driveLoadReason.ts
-msgid "This server isn’t set up to sync this drive. Check your sync settings."
-msgstr "Server ini belum disiapkan untuk menyinkronkan drive ini. Periksa pengaturan sinkronisasi Anda."
-
-#: ../data-browser/src/helpers/driveLoadReason.ts
-msgid "The requested data couldn’t be found."
-msgstr "Data yang diminta tidak ditemukan."
-
-#: ../data-browser/src/helpers/driveLoadReason.ts
-msgid "The request timed out. Try again in a moment."
-msgstr "Waktu permintaan habis. Coba lagi sebentar lagi."
-
-#: ../data-browser/src/helpers/driveLoadReason.ts
-msgid "The server couldn’t complete the request. Try again later."
-msgstr "Server tidak dapat menyelesaikan permintaan. Coba lagi nanti."
-
-#: ../data-browser/src/helpers/driveLoadReason.ts
-msgid "Open the drive to check whether its data is available."
-msgstr "Buka drive untuk memeriksa apakah datanya tersedia."
-
-#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
-msgid "Could not load people for this drive."
-msgstr "Tidak dapat memuat anggota drive ini."
-
-#: ../data-browser/src/components/Assign/AssigneePicker.tsx
-msgid "Recent assignees"
-msgstr "Penerima tugas terbaru"
-
-#. 0: issues.length - 1
-#: ../data-browser/src/components/Drives/DriveLoadNotice.tsx
-msgid "More loading issues ({0})"
-msgstr "Masalah pemuatan lainnya ({0})"
-
-#: ../data-browser/src/components/Drives/DriveLoadNotice.tsx
-msgid "<0/> Retry"
-msgstr "<0/> Coba lagi"
-
-#. 0: driveName(drive)
-#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
-msgid "Couldn’t load tasks from {0}"
-msgstr "Tugas dari {0} tidak dapat dimuat"
-
-#. 0: name
-#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
-msgid "Couldn’t open one task in {0}"
-msgstr "Satu tugas di {0} tidak dapat dibuka"
-
-#. 0: count; 1: name
-#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
-msgid "Couldn’t open {0} tasks in {1}"
-msgstr "{0} tugas di {1} tidak dapat dibuka"

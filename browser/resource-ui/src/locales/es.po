@@ -15434,6 +15434,80 @@ msgstr "Se reintenta automáticamente cada 10 segundos."
 msgid "This item was not found in the current drive. Open its drive and try again."
 msgstr "No se encontró este elemento en la unidad actual. Abre la unidad que lo contiene e inténtalo de nuevo."
 
+#. 0: driveName(drive)
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "Couldn’t load tasks from {0}"
+msgstr "No se pudieron cargar las tareas de {0}"
+
+#. 0: name
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "Couldn’t open one task in {0}"
+msgstr "No se pudo abrir una tarea en {0}"
+
+#. 0: count; 1: name
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "Couldn’t open {0} tasks in {1}"
+msgstr "No se pudieron abrir {0} tareas en {1}"
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "This account doesn’t have access. Ask the owner to share it with you."
+msgstr "Esta cuenta no tiene acceso. Pide al propietario que te dé acceso."
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "Couldn’t reach the server. Check your connection."
+msgstr "No se pudo contactar con el servidor. Comprueba tu conexión."
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "This server isn’t set up to sync this drive. Check your sync settings."
+msgstr "Este servidor no está configurado para sincronizar esta unidad. Revisa los ajustes de sincronización."
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "The requested data couldn’t be found."
+msgstr "No se encontraron los datos solicitados."
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "The request timed out. Try again in a moment."
+msgstr "La solicitud tardó demasiado. Vuelve a intentarlo en un momento."
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "The server couldn’t complete the request. Try again later."
+msgstr "El servidor no pudo completar la solicitud. Vuelve a intentarlo más tarde."
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "Open the drive to check whether its data is available."
+msgstr "Abre la unidad para comprobar si los datos están disponibles."
+
+#. 0: issues.length - 1
+#: ../data-browser/src/components/Drives/DriveLoadNotice.tsx
+msgid "More loading issues ({0})"
+msgstr "Otros problemas de carga ({0})"
+
+#: ../data-browser/src/components/Drives/DriveLoadNotice.tsx
+msgid "<0/> Retry"
+msgstr "<0/> Reintentar"
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "The data isn’t available on this device. Check your sync settings."
+msgstr "Los datos no están disponibles en este dispositivo. Revisa los ajustes de sincronización."
+
+#. 0: title
+#: ../data-browser/src/components/OverlayContainer.tsx
+msgid "New task \"{0}\""
+msgstr "Nueva tarea \"{0}\""
+
+#: ../data-browser/src/components/Assign/AssigneePicker.tsx
+msgid "Recent assignees"
+msgstr "Personas asignadas recientemente"
+
+#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
+msgid "Could not load people for this drive."
+msgstr "No se pudieron cargar las personas de esta unidad."
+
+#: ../data-browser/src/components/LauncherBridge.tsx
+msgid "This action is not available on the current page."
+msgstr "Esta acción no está disponible en la página actual."
+
 #: ../data-browser/src/components/NewIdentitySection.tsx
 msgid "Your personal space on this server. Only you can read and write here."
 msgstr "Tu espacio personal en este servidor. Solo tú puedes leer y escribir aquí."
@@ -15478,73 +15552,3 @@ msgstr "Esta es tu <0>unidad personal</0>. Si la compartes, también compartes t
 #: ../data-browser/src/views/Drive/DrivePage.tsx
 msgid "Your personal drive keeps its name. It is tied to your account, not to a project."
 msgstr "Tu unidad personal conserva su nombre. Está vinculada a tu cuenta, no a un proyecto."
-
-#. 0: title
-#: ../data-browser/src/components/OverlayContainer.tsx
-msgid "New task \"{0}\""
-msgstr "Nueva tarea \"{0}\""
-
-#: ../data-browser/src/helpers/driveLoadReason.ts
-msgid "This account doesn’t have access. Ask the owner to share it with you."
-msgstr "Esta cuenta no tiene acceso. Pide al propietario que te dé acceso."
-
-#: ../data-browser/src/helpers/driveLoadReason.ts
-#: ../data-browser/src/helpers/driveLoadReason.ts
-msgid "Couldn’t reach the server. Check your connection."
-msgstr "No se pudo contactar con el servidor. Comprueba tu conexión."
-
-#: ../data-browser/src/helpers/driveLoadReason.ts
-msgid "The data isn’t available on this device. Check your sync settings."
-msgstr "Los datos no están disponibles en este dispositivo. Revisa los ajustes de sincronización."
-
-#: ../data-browser/src/helpers/driveLoadReason.ts
-msgid "This server isn’t set up to sync this drive. Check your sync settings."
-msgstr "Este servidor no está configurado para sincronizar esta unidad. Revisa los ajustes de sincronización."
-
-#: ../data-browser/src/helpers/driveLoadReason.ts
-msgid "The requested data couldn’t be found."
-msgstr "No se encontraron los datos solicitados."
-
-#: ../data-browser/src/helpers/driveLoadReason.ts
-msgid "The request timed out. Try again in a moment."
-msgstr "La solicitud tardó demasiado. Vuelve a intentarlo en un momento."
-
-#: ../data-browser/src/helpers/driveLoadReason.ts
-msgid "The server couldn’t complete the request. Try again later."
-msgstr "El servidor no pudo completar la solicitud. Vuelve a intentarlo más tarde."
-
-#: ../data-browser/src/helpers/driveLoadReason.ts
-msgid "Open the drive to check whether its data is available."
-msgstr "Abre la unidad para comprobar si los datos están disponibles."
-
-#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
-msgid "Could not load people for this drive."
-msgstr "No se pudieron cargar las personas de esta unidad."
-
-#: ../data-browser/src/components/Assign/AssigneePicker.tsx
-msgid "Recent assignees"
-msgstr "Personas asignadas recientemente"
-
-#. 0: issues.length - 1
-#: ../data-browser/src/components/Drives/DriveLoadNotice.tsx
-msgid "More loading issues ({0})"
-msgstr "Otros problemas de carga ({0})"
-
-#: ../data-browser/src/components/Drives/DriveLoadNotice.tsx
-msgid "<0/> Retry"
-msgstr "<0/> Reintentar"
-
-#. 0: driveName(drive)
-#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
-msgid "Couldn’t load tasks from {0}"
-msgstr "No se pudieron cargar las tareas de {0}"
-
-#. 0: name
-#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
-msgid "Couldn’t open one task in {0}"
-msgstr "No se pudo abrir una tarea en {0}"
-
-#. 0: count; 1: name
-#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
-msgid "Couldn’t open {0} tasks in {1}"
-msgstr "No se pudieron abrir {0} tareas en {1}"

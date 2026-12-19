@@ -1074,6 +1074,56 @@ fn atomic_value_from_tag(lv: &loro::LoroValue, tag: &str) -> Option<Value> {
     }
 }
 
+/// Whether a value materialized by [`loro_value_to_atomic_value_tagged`] can
+/// be a valid write for a Property of `datatype`. Lenient wherever a valid
+/// client's write can come out as another variant, so a correct commit is
+/// never refused:
+/// - Without a tag, the string-likes (markdown, slug, uri, date) read as a
+///   plain `String`, a URL-shaped string as `AtomicUrl`, and a `[`/`{` string
+///   as `ResourceArray`/`NestedResource`.
+/// - JavaScript writes every number as a Loro double, so an integer or a
+///   timestamp can arrive as a whole `Float` (a tag whose shape does not
+///   match falls back to the heuristic).
+/// - A nested resource or translations written as a native map read as `Json`.
+pub fn datatype_accepts(datatype: &crate::datatype::DataType, value: &Value) -> bool {
+    use crate::datatype::DataType as D;
+    let whole = |f: &f64| f.is_finite() && f.fract() == 0.0;
+    match datatype {
+        D::String | D::Markdown | D::Slug | D::Uri | D::Date => matches!(
+            value,
+            Value::String(_)
+                | Value::Markdown(_)
+                | Value::Slug(_)
+                | Value::Uri(_)
+                | Value::Date(_)
+                | Value::AtomicUrl(_)
+                | Value::ResourceArray(_)
+                | Value::NestedResource(_)
+        ),
+        D::Integer | D::Timestamp => match value {
+            Value::Integer(_) | Value::Timestamp(_) => true,
+            Value::Float(f) => whole(f),
+            _ => false,
+        },
+        D::Float => matches!(
+            value,
+            Value::Float(_) | Value::Integer(_) | Value::Timestamp(_)
+        ),
+        D::Boolean => matches!(value, Value::Boolean(_)),
+        D::AtomicUrl => matches!(
+            value,
+            Value::AtomicUrl(_) | Value::NestedResource(_) | Value::String(_) | Value::Json(_)
+        ),
+        D::ResourceArray => matches!(value, Value::ResourceArray(_) | Value::Json(_)),
+        D::LocalizedText => matches!(
+            value,
+            Value::LocalizedText(_) | Value::Json(_) | Value::String(_)
+        ),
+        // Free-form or unknown to this build: nothing to compare.
+        D::Json | D::LoroDoc | D::Unsupported(_) => true,
+    }
+}
+
 /// Convert a Loro value to an Atomic Data Value.
 pub fn loro_value_to_atomic_value(lv: &loro::LoroValue) -> Option<Value> {
     match lv {
@@ -1817,6 +1867,145 @@ mod test {
         let read = AtomicLoroDoc::from_snapshot(&doc.export_snapshot()).unwrap();
         let props = read.get_all_properties();
         assert_eq!(loro_value_to_json(&props["urn:nested"]), json);
+    }
+
+    /// Every tag `datatype_tag` writes, and the untagged shapes a JS client
+    /// or an older writer leaves, read back as a value its Property accepts.
+    #[test]
+    fn datatype_accepts_every_tagged_and_untagged_write() {
+        use crate::datatype::DataType as D;
+        let doc = AtomicLoroDoc::new();
+        let tagged: Vec<(&str, D, Value, Option<&str>)> = vec![
+            ("s", D::String, Value::String("plain".into()), None),
+            (
+                "su",
+                D::String,
+                Value::String("https://example.com".into()),
+                Some("string"),
+            ),
+            (
+                "sj",
+                D::String,
+                Value::String("[draft] {x}".into()),
+                Some("string"),
+            ),
+            (
+                "u",
+                D::AtomicUrl,
+                Value::AtomicUrl("did:ad:target".into()),
+                Some("atomicUrl"),
+            ),
+            (
+                "ra",
+                D::ResourceArray,
+                Value::ResourceArray(vec!["did:ad:x".into()]),
+                Some("resourceArray"),
+            ),
+            (
+                "j",
+                D::Json,
+                Value::Json(serde_json::json!({"a": 1})),
+                Some("json"),
+            ),
+            (
+                "lt",
+                D::LocalizedText,
+                Value::LocalizedText([("en".to_string(), "Hi".to_string())].into()),
+                Some("localizedText"),
+            ),
+            (
+                "md",
+                D::Markdown,
+                Value::Markdown("# hi".into()),
+                Some("markdown"),
+            ),
+            ("sl", D::Slug, Value::Slug("a-slug".into()), Some("slug")),
+            (
+                "uri",
+                D::Uri,
+                Value::Uri("https://example.com/x".into()),
+                Some("uri"),
+            ),
+            ("d", D::Date, Value::Date("2026-12-19".into()), Some("date")),
+            (
+                "ts",
+                D::Timestamp,
+                Value::Timestamp(1_766_000_000_000),
+                Some("timestamp"),
+            ),
+            ("i", D::Integer, Value::Integer(3), None),
+            ("f", D::Float, Value::Float(3.5), None),
+            ("b", D::Boolean, Value::Boolean(true), None),
+        ];
+        for (prop, _, value, tag) in &tagged {
+            assert_eq!(datatype_tag(value), *tag, "{prop}");
+            doc.set_property(prop, value).unwrap();
+        }
+        // Untagged, as a JS client without the Property, or an older doc,
+        // writes them: numbers are doubles, maps are native.
+        let raw = doc.doc().get_map("properties");
+        let untagged: Vec<(&str, D, loro::LoroValue)> = vec![
+            ("md_plain", D::Markdown, "# hi".into()),
+            ("uri_plain", D::Uri, "https://example.com/x".into()),
+            ("s_url", D::String, "https://example.com".into()),
+            ("s_list", D::String, "[\"a\"]".into()),
+            ("i_js", D::Integer, 3.0f64.into()),
+            ("ts_js", D::Timestamp, 1_766_000_000_000f64.into()),
+            ("f_int", D::Float, 3i64.into()),
+            (
+                "u_obj",
+                D::AtomicUrl,
+                "{\"https://atomicdata.dev/properties/name\":\"x\"}".into(),
+            ),
+        ];
+        for (prop, _, value) in &untagged {
+            raw.insert(prop, value.clone()).unwrap();
+        }
+        let lt_map = raw
+            .insert_container("lt_map", loro::LoroMap::new())
+            .unwrap();
+        lt_map.insert("en", "Hi").unwrap();
+        doc.commit();
+
+        let stored = AtomicLoroDoc::from_snapshot(&doc.export_snapshot()).unwrap();
+        let expect: Vec<(&str, D)> = tagged
+            .iter()
+            .map(|(p, d, _, _)| (*p, d.clone()))
+            .chain(untagged.iter().map(|(p, d, _)| (*p, d.clone())))
+            .chain([("lt_map", D::LocalizedText)])
+            .collect();
+        for (prop, datatype) in expect {
+            let value = get_doc_property(&stored, prop).unwrap();
+            assert!(
+                datatype_accepts(&datatype, &value),
+                "{prop}: {datatype:?} refused {value:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn datatype_accepts_refuses_a_value_of_another_kind() {
+        use crate::datatype::DataType as D;
+        let refused: Vec<(D, Value)> = vec![
+            (D::Integer, Value::String("three".into())),
+            (D::Integer, Value::Float(3.5)),
+            (D::Timestamp, Value::Boolean(true)),
+            (D::Float, Value::String("3.5".into())),
+            (D::Boolean, Value::Integer(1)),
+            (D::Boolean, Value::String("true".into())),
+            (D::String, Value::Integer(3)),
+            (D::Markdown, Value::Boolean(false)),
+            (D::AtomicUrl, Value::Integer(3)),
+            (D::ResourceArray, Value::String("did:ad:x".into())),
+            (D::ResourceArray, Value::AtomicUrl("did:ad:x".into())),
+        ];
+        for (datatype, value) in refused {
+            assert!(
+                !datatype_accepts(&datatype, &value),
+                "{datatype:?} accepted {value:?}"
+            );
+        }
+        assert!(datatype_accepts(&D::Json, &Value::Integer(1)));
     }
 
     #[test]
