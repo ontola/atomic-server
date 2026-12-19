@@ -2,7 +2,7 @@ import { core, type Store } from '@tomic/react';
 import { rememberPage, scopeKey } from '@tomic/resource-ui/helpers/chatLog';
 import { LoroDoc } from 'loro-crdt';
 import { expect, it, vi } from 'vitest';
-import { loadedMessageTexts } from './loadedMessageTexts';
+import { loadedMessages, loadedMessageTexts } from './loadedMessageTexts';
 
 vi.mock('loro-crdt', () => import('loro-crdt/nodejs'));
 
@@ -30,4 +30,29 @@ it('reuses unchanged chat text and drops it on edits or eviction', () => {
   resources.clear();
   expect(loadedMessageTexts(store, 'chat')).toEqual([]);
   expect(read).toHaveBeenCalledTimes(2);
+});
+
+it('addresses each line by its log entry, so a hit opens at that message', () => {
+  const doc = new LoroDoc();
+  const store = {
+    resources: new Map([
+      [
+        'log',
+        {
+          getLoroDoc: () => doc,
+          listChatLogEntries: () => [
+            { key: 'k1', entry: { t: 'First' } },
+            { key: 'k2', entry: { t: 'Second' } },
+          ],
+        },
+      ],
+    ]),
+    normalizeSubject: (s: string) => s,
+  } as unknown as Store;
+  rememberPage(store, scopeKey(core.properties.parent, 'chat2'), 'log');
+
+  expect(loadedMessages(store, 'chat2')).toEqual([
+    { id: 'log#k1', text: 'First' },
+    { id: 'log#k2', text: 'Second' },
+  ]);
 });

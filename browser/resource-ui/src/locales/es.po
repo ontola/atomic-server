@@ -12125,6 +12125,7 @@ msgid "Search by name"
 msgstr "Buscar por nombre"
 
 #: ../data-browser/src/components/Assign/AssigneePicker.tsx
+#: ../data-browser/src/components/ChatFind.tsx
 #: ../data-browser/src/components/PanelPage/PanelPage.tsx
 msgid "No matches"
 msgstr "No hay coincidencias"
@@ -15584,3 +15585,29 @@ msgstr "Comprobar servidor"
 #: ../data-browser/src/components/LauncherBridge.tsx
 msgid "This action is not available on the current page."
 msgstr "Esta acción no está disponible en la página actual."
+
+#: ../data-browser/src/components/ChatFind.tsx
+#: ../data-browser/src/components/ChatFind.tsx
+#: ../data-browser/src/components/ChatFind.tsx
+msgid "Find in conversation"
+msgstr "Buscar en la conversación"
+
+#: ../data-browser/src/components/ChatFind.tsx
+msgid "Previous match"
+msgstr "Coincidencia anterior"
+
+#: ../data-browser/src/components/ChatFind.tsx
+msgid "Next match"
+msgstr "Coincidencia siguiente"
+
+#: ../data-browser/src/components/ChatFind.tsx
+msgid "Close search"
+msgstr "Cerrar búsqueda"
+
+#: ../data-browser/src/components/OverlayContainer.tsx
+msgid "Search older AI chats"
+msgstr "Buscar en chats de IA anteriores"
+
+#: ../data-browser/src/helpers/searchResultHint.ts
+msgid "In chat"
+msgstr "En el chat"

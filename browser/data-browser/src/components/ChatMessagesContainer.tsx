@@ -21,6 +21,8 @@ const READER_SCROLL_EVENTS = [
 
 interface ChatMessagesContainerProps {
   enableAutoScroll?: boolean;
+  /** Message selected by Find or opened directly from a search result. */
+  activeMatch?: string;
   /** When this value changes, scroll the compact separator (or bottom) into view. */
   scrollToCompactTrigger?: number;
   /** When this value changes, force-scroll to the bottom and re-attach, e.g. after the user sends a message. */
@@ -37,6 +39,7 @@ export const ChatMessagesContainer: React.FC<
 > = ({
   children,
   enableAutoScroll,
+  activeMatch,
   scrollToCompactTrigger,
   scrollToBottomTrigger,
   fullView,
@@ -52,7 +55,7 @@ export const ChatMessagesContainer: React.FC<
   const stuckToBottomRef = useRef(true);
   // Read the latest setting and reader position without replacing the observer.
   const shouldFollowNewMessages = useEffectEvent(
-    () => enableAutoScroll && stuckToBottomRef.current,
+    () => enableAutoScroll && !activeMatch && stuckToBottomRef.current,
   );
   // Last observed scrollHeight: an upward move while the content shrank is
   // the browser clamping, not the reader.
@@ -257,6 +260,25 @@ export const ChatMessagesContainer: React.FC<
     };
   }, []);
 
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!activeMatch || !container) return;
+
+    const row = Array.from(
+      container.querySelectorAll<HTMLElement>('[data-chat-message]'),
+    ).find(element => element.dataset.chatMessage === activeMatch);
+    if (!row) return;
+
+    // A search jump counts as scrolling by hand. Otherwise an image loading
+    // or a streaming response can immediately pull the reader back down.
+    readerScrolledRef.current = true;
+    stuckToBottomRef.current = false;
+    row.setAttribute('data-search-hit', '');
+    row.scrollIntoView({ block: 'center', behavior: 'instant' });
+
+    return () => row.removeAttribute('data-search-hit');
+  }, [activeMatch]);
+
   return (
     <MessagesContainer
       ref={scrollRef}
@@ -282,6 +304,13 @@ const MessagesContainer = styled(ScrollArea)<{
   overflow: auto;
   min-height: 0;
   height: ${p => (p.$compact ? 'auto' : '100%')};
+
+  [data-chat-message][data-search-hit] {
+    outline: 2px solid ${p => p.theme.colors.main};
+    outline-offset: -2px;
+    border-radius: ${p => p.theme.radius};
+    background: ${p => p.theme.colors.bg1};
+  }
   max-height: ${p => (p.$compact ? 'min(18rem, 36dvh)' : 'none')};
 
   /* The viewport is what scrolls and therefore what clips, so the room for an
