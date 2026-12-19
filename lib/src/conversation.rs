@@ -462,7 +462,14 @@ impl Keyring {
         self.check_format()?;
         let mut keys = Vec::new();
         for epoch in &self.epochs {
-            if let Some(wrapper) = epoch.wrappers.iter().find(|w| w.agent == agent) {
+            // A member's subject has several spellings (`atomic:agent:` or
+            // `did:ad:agent:`, a padded or URL-safe key). The wrapper binds
+            // the spelling it was sealed to, so only the lookup is lenient.
+            if let Some(wrapper) = epoch
+                .wrappers
+                .iter()
+                .find(|w| crate::agents::same_agent(&w.agent, agent))
+            {
                 keys.push(unwrap(wrapper, epoch.epoch, vault_proof)?);
             }
         }
@@ -710,6 +717,36 @@ mod tests {
             .add_epoch(&[member("alice", 1), member("bob", 2)])
             .unwrap();
         keyring
+    }
+
+    #[test]
+    fn a_keyring_opens_for_any_spelling_of_a_member() {
+        // Sealed to `did:ad:agent:`, opened by `atomic:agent:`.
+        let keyring = two_person_keyring();
+        let alice = keyring
+            .open_current("atomic:agent:alice", &proof(1))
+            .unwrap();
+        let bob = keyring.open("atomic:agent:bob", &proof(2)).unwrap();
+        let sealed = seal_message(&alice, ROOM, b"hi").unwrap();
+        assert_eq!(open_message(&bob, ROOM, &sealed).unwrap(), b"hi");
+
+        // Sealed to `atomic:agent:` with a padded standard-alphabet key,
+        // opened by `did:ad:agent:` with the URL-safe key without padding.
+        let mut keyring = Keyring::default();
+        let mut carol = member("x", 3);
+        carol.agent = "atomic:agent:ab+c/d==".into();
+        keyring.add_epoch(&[carol, member("dave", 4)]).unwrap();
+        assert!(keyring
+            .open_current("did:ad:agent:ab-c_d", &proof(3))
+            .is_ok());
+
+        // Another agent is still not a member.
+        assert!(keyring
+            .open_current("atomic:agent:erin", &proof(3))
+            .is_err());
+        assert!(keyring
+            .open_current("did:ad:agent:ab-c_e", &proof(3))
+            .is_err());
     }
 
     #[test]

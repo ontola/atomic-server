@@ -487,6 +487,36 @@ pub fn migrate_legacy_agent_subject(subject: &str) -> String {
     subject.to_string()
 }
 
+/// The public key an agent subject names, in one spelling: `atomic:agent:K`,
+/// `did:ad:agent:K` and the legacy `https://host/agents/K` /
+/// `internal:/agents/K` all give the same key, as do the standard and the
+/// URL-safe base64 alphabet (with or without padding). `None` when the
+/// subject names no agent.
+pub fn agent_key(subject: &str) -> Option<String> {
+    let migrated = migrate_legacy_agent_subject(subject.trim().trim_end_matches('/'));
+    let key = crate::identifiers::agent_public_key(&migrated)?;
+    let key: String = key
+        .trim_end_matches('=')
+        .chars()
+        .map(|c| match c {
+            '-' => '+',
+            '_' => '/',
+            c => c,
+        })
+        .collect();
+    (!key.is_empty()).then_some(key)
+}
+
+/// Whether two subjects name the same agent, whatever their spelling (see
+/// [`agent_key`]). Subjects that name no agent compare as strings.
+pub fn same_agent(a: &str, b: &str) -> bool {
+    match (agent_key(a), agent_key(b)) {
+        (Some(a), Some(b)) => a == b,
+        (None, None) => a == b,
+        _ => false,
+    }
+}
+
 /// The public key a legacy HTTP agent subject (`https://host/agents/{pubkey}`
 /// or `internal:/agents/{pubkey}`) names, or `None` for any other subject.
 ///
