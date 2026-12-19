@@ -1,4 +1,4 @@
-export type SearchMatchField = 'title' | 'description' | 'document';
+export type SearchMatchField = 'title' | 'description' | 'document' | 'message';
 
 export interface SearchResultHint {
   field: SearchMatchField;
@@ -9,6 +9,8 @@ export interface SearchResultHint {
 }
 
 interface SearchableFields {
+  /** The AI chat message a search found. */
+  message?: string | null;
   title?: string | null;
   description?: string | null;
   document?: string | null;
@@ -39,6 +41,7 @@ export function getSearchResultHint(
     label: string;
     text: string | null | undefined;
   }> = [
+    { field: 'message', label: 'In chat', text: fields.message },
     { field: 'document', label: 'In document', text: fields.document },
     {
       field: 'description',

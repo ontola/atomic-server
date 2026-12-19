@@ -8,13 +8,13 @@ const candidates: ChatCandidate[] = [
     subject: 'ai1',
     kind: 'ai',
     names: ['Trip planning'],
-    texts: () => ['Book a flight to Lisbon'],
+    messages: () => [{ id: 'p#1', text: 'Book a flight to Lisbon' }],
   },
   {
     subject: 'ai2',
     kind: 'ai',
     names: ['Untitled'],
-    texts: () => ['alice said'],
+    messages: () => [{ id: 'p#2', text: 'alice said' }],
   },
 ];
 
@@ -48,7 +48,7 @@ describe('findChatMatches', () => {
       subject: title,
       kind: 'ai',
       names: [title],
-      texts: () => {
+      messages: () => {
         throw new Error('Short searches must not read messages');
       },
     }));
@@ -63,7 +63,12 @@ describe('findChatMatches', () => {
   it('matches member names case-insensitively', () => {
     expect(findChatMatches('ALICE', candidates)).toEqual([
       { subject: 'dm1', kind: 'dm', via: 'name', title: 'Alice Jansen' },
-      { subject: 'ai2', kind: 'ai', via: 'message' },
+      {
+        subject: 'ai2',
+        kind: 'ai',
+        via: 'message',
+        hit: { id: 'p#2', text: 'alice said' },
+      },
     ]);
   });
 
@@ -76,7 +81,12 @@ describe('findChatMatches', () => {
 
   it('matches AI chat titles and loaded message text', () => {
     expect(findChatMatches('lisbon', candidates)).toEqual([
-      { subject: 'ai1', kind: 'ai', via: 'message' },
+      {
+        subject: 'ai1',
+        kind: 'ai',
+        via: 'message',
+        hit: { id: 'p#1', text: 'Book a flight to Lisbon' },
+      },
     ]);
     expect(findChatMatches('planning', candidates)[0]).toEqual({
       subject: 'ai1',
@@ -87,7 +97,12 @@ describe('findChatMatches', () => {
 
   it('matches words in one message or member name, never across people', () => {
     expect(findChatMatches('Lisbon  FLIGHT', candidates)).toEqual([
-      { subject: 'ai1', kind: 'ai', via: 'message' },
+      {
+        subject: 'ai1',
+        kind: 'ai',
+        via: 'message',
+        hit: { id: 'p#1', text: 'Book a flight to Lisbon' },
+      },
     ]);
     expect(findChatMatches('Bob Carol', candidates)).toEqual([]);
   });

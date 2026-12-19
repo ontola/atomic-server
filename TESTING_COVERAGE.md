@@ -64,6 +64,12 @@ The same document and chat appear in title relevance order, once each, in
 the desktop launcher, in-app search and full search page. `rankSearchHits.test.ts` and
 `chatMatches.test.ts` cover short title prefixes, name and message matches,
 the shared result limit, stable ties and unnamed resources.
+`aiChatMessages.test.ts` covers the page cap for AI chat history search
+(most recent pages, then older ones on request) and that only pages of the
+person's own listed chats are read. `loadedMessageTexts.test.ts` checks the
+entry id a hit opens at, and `ChatFind.test.tsx` the in-chat find (⌘F,
+stepping, Escape, opening at a search hit). Gap: no e2e for searching a
+saved message in a fresh session and opening it.
 
 Cross-drive timers. `desktop-cloud-drive.spec.ts` starts a timer on the
 private drive, switches to a connected or still connecting team server,

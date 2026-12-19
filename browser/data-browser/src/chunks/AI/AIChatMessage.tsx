@@ -83,7 +83,7 @@ const MessageActionWrapper: React.FC<
   React.PropsWithChildren<MessageProps & { 'data-summary-message'?: true }>
 > = ({ children, message, onDeleteMessage, onRegenerateMessage, ...rest }) => {
   return (
-    <MessageTopWrapper {...rest}>
+    <MessageTopWrapper data-chat-message={message.id} {...rest}>
       <FloatingActionRow>
         {onDeleteMessage && (
           <IconButton

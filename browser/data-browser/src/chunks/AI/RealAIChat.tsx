@@ -32,6 +32,8 @@ import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
 import { Button } from '@tomic/ui/components/Button';
 import { ButtonLink } from '@tomic/resource-ui/components/ButtonLink';
 import { FaXmark, FaPaperclip, FaFile, FaSliders } from 'react-icons/fa6';
+import { useChatFind } from '@components/ChatFind';
+import { savedMessageId } from './chatConversionUtils';
 import { ChatMessagesContainer } from '@components/ChatMessagesContainer';
 import { useStore } from '@tomic/react';
 import { AIProvider } from '@components/AI/aiContstants';
@@ -89,6 +91,8 @@ const AIChatInput = React.lazy(
 );
 
 interface RealAIChatProps {
+  /** Replaces `children` and receives the in-chat find of the full page. */
+  renderHeader?: (find: ReturnType<typeof useChatFind>) => React.ReactNode;
   fullView?: boolean;
   readonly?: boolean;
   initialMessages?: AtomicUIMessage[];
@@ -137,6 +141,7 @@ export const RealAIChat: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
 
 const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
   fullView = false,
+  renderHeader,
   readonly = false,
   initialMessages,
   historicalMessages,
@@ -982,10 +987,35 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
     );
   }, [selectedAgent.autoCompactThresholdPercent, modelContextLength]);
 
+  // The full page also shows messages from before the last compaction.
+  // Search only human-readable text, never tool payloads or reasoning.
+  const findRows = useMemo(() => {
+    if (!fullView || !chatSubject) return [];
+    const chat = store.getResourceLoading(chatSubject);
+    const history = historicalMessages ?? [];
+    const past = new Set(history.map(m => m.id));
+
+    return [...history, ...messages.filter(m => !past.has(m.id))]
+      .filter(
+        m =>
+          !m.metadata?.isSummary &&
+          (m.role === 'user' || m.role === 'assistant'),
+      )
+      .map(m => ({
+        id: m.id,
+        savedId: savedMessageId(chat, m),
+        text: m.parts
+          .flatMap(p => (p.type === 'text' ? [p.text] : []))
+          .join('\n'),
+      }));
+  }, [store, fullView, chatSubject, historicalMessages, messages]);
+  const find = useChatFind(fullView ? chatSubject : undefined, findRows);
+
   return (
     <ChatWindow fullView={fullView} empty={messages.length === 0}>
-      {children}
+      {renderHeader ? renderHeader(find) : children}
       <ChatMessagesContainer
+        activeMatch={find.activeId}
         enableAutoScroll={status === 'streaming' || liveActive}
         scrollToCompactTrigger={scrollToCompactTrigger}
         fullView={fullView}

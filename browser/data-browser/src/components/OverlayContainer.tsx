@@ -73,7 +73,14 @@ import {
 } from '../helpers/crossDriveSearch';
 
 import { InlineFormattedResourceList } from '@tomic/resource-ui/components/InlineFormattedResourceList';
-import { FaMagnifyingGlass, FaComments, FaListCheck } from 'react-icons/fa6';
+import {
+  FaMagnifyingGlass,
+  FaComments,
+  FaListCheck,
+  FaClockRotateLeft,
+} from 'react-icons/fa6';
+import { focusItem } from '../helpers/focusedItem';
+import type { ChatMatch } from '../routes/Search/chatMatches';
 import ResourceCard from '../views/Card/ResourceCard';
 import ResourceRow from '@tomic/resource-ui/views/ResourceRow';
 import { useSearchHits } from '../routes/Search/useSearchHits';
@@ -381,7 +388,7 @@ function parseSearchTags(
 
 type PaletteFallback = {
   kind: 'fallback';
-  id: 'ai' | 'task';
+  id: 'ai' | 'task' | 'older';
   title: string;
   icon: string;
 };
@@ -427,6 +434,11 @@ const handleStartAIChat = async (
 
   n(constructOpenURL(chatResource.subject));
 };
+
+/** A chat found by one of its messages opens at that message. */
+function openChatHit(chat: ChatMatch | undefined) {
+  if (chat?.hit) focusItem(chat.hit.id);
+}
 
 /** Both palettes subscribe to the main window's store and use the same
  * ranking, actions, chat matches and recent resources. */
@@ -551,6 +563,7 @@ function usePaletteResults(
     resources,
     chatBySubject,
     gone,
+    history,
   } = useSearchHits(searchQuery, candidates, {
     drive,
     includeChats: acrossDrives && !showRecent,
@@ -622,6 +635,16 @@ function usePaletteResults(
       });
   }
 
+  // The in-app palette stays open to read older chat pages. The launcher
+  // hides on every pick, so it keeps to the most recent pages.
+  if (title && !launcher && !waiting && history.more)
+    fallbacks.unshift({
+      kind: 'fallback',
+      id: 'older',
+      title: 'Search older AI chats',
+      icon: '⟲',
+    });
+
   async function openNamedTask(open: (path: string) => void) {
     if (!canWrite || !newTask || !title) return false;
     const subject = await newTask(title);
@@ -656,6 +679,7 @@ function usePaletteResults(
     showRecent,
     fallbacks,
     openNamedTask,
+    searchOlderChats: history.searchOlder,
     rows,
     waiting: waiting && !error,
     allDrivesEqual,
@@ -709,10 +733,11 @@ function DesktopSearch({ request }: { request: LauncherRequest }) {
       !matchedTitle &&
       searchQuery &&
       resource?.get(core.properties.description);
-    const hint =
-      typeof description === 'string' &&
-      description &&
-      getSearchResultHint(searchQuery, { description });
+    const hint = chat?.hit
+      ? getSearchResultHint(searchQuery, { message: chat.hit.text })
+      : typeof description === 'string' &&
+        description &&
+        getSearchResultHint(searchQuery, { description });
     rows.push({
       id: subject,
       kind: 'result',
@@ -762,9 +787,11 @@ function DesktopSearch({ request }: { request: LauncherRequest }) {
         if (!(await openNamedTask(launcherHandlers.open)))
           throw new Error('Could not add the task');
       } else if (row?.kind === 'place') launcherHandlers.run(row.id.slice(6));
-      else if (row?.kind === 'result')
+      else if (row?.kind === 'result') {
+        // This runs in the main window, which opens the chat at the hit.
+        openChatHit(chatBySubject.get(row.id));
         launcherHandlers.open(constructOpenURL(row.id));
-      else throw new Error('This result is no longer available.');
+      } else throw new Error('This result is no longer available.');
     },
     waiting,
   );
@@ -841,6 +868,7 @@ function SearchOverlay({
     showRecent,
     fallbacks,
     openNamedTask,
+    searchOlderChats,
     rows,
     waiting,
     allDrivesEqual,
@@ -905,8 +933,16 @@ function SearchOverlay({
     }
 
     if (row.kind === 'result') {
+      openChatHit(chatBySubject.get(row.subject));
       navigate(constructOpenURL(row.subject));
       close();
+
+      return;
+    }
+
+    if (row.id === 'older') {
+      searchOlderChats();
+      inputRef.current?.focus();
 
       return;
     }
@@ -1103,6 +1139,7 @@ function SearchOverlay({
                             conversationTitle={
                               chatBySubject.get(subject)?.title
                             }
+                            message={chatBySubject.get(subject)?.hit?.text}
                             otherDrive={
                               allDrivesEqual || driveOf.get(subject) !== drive
                                 ? driveOf.get(subject)
@@ -1120,7 +1157,11 @@ function SearchOverlay({
                       {fallbacks.map((row, offset) => {
                         const index = commandCount + listed.length + offset;
                         const Icon =
-                          row.id === 'task' ? FaListCheck : FaComments;
+                          row.id === 'task'
+                            ? FaListCheck
+                            : row.id === 'older'
+                              ? FaClockRotateLeft
+                              : FaComments;
 
                         return (
                           <FallbackRow
@@ -1216,6 +1257,8 @@ function SearchScope({ subject }: { subject: string }) {
 interface ResultCardProps {
   subject: string;
   matchedTitle?: string;
+  /** The AI chat message that matched. */
+  message?: string;
   conversationTitle?: string;
   /** Set when the result lives in another drive than the current one. */
   otherDrive?: string;
@@ -1279,9 +1322,11 @@ type HintProps = { subject: string; query: string };
 
 function SearchResultHint({
   matchedTitle,
+  message,
   ...props
-}: HintProps & { matchedTitle?: string }) {
+}: HintProps & { matchedTitle?: string; message?: string }) {
   if (!props.query.trim() || queryUrl(props.subject)) return null;
+  if (message) return <HintLine query={props.query} message={message} />;
   if (matchedTitle)
     return <HintLine query={props.query} title={matchedTitle} />;
 
@@ -1307,6 +1352,7 @@ function MatchHint({ subject, query }: HintProps): JSX.Element | null {
 
 interface HintFields {
   query: string;
+  message?: string;
   title?: string;
   description?: string;
   document?: string | null;
@@ -1323,10 +1369,16 @@ function DocumentHint({
   return <HintLine {...fields} document={document} />;
 }
 
-function HintLine({ query, title, description, document }: HintFields) {
+function HintLine({
+  query,
+  message,
+  title,
+  description,
+  document,
+}: HintFields) {
   const hint = useMemo(
-    () => getSearchResultHint(query, { title, description, document }),
-    [query, title, description, document],
+    () => getSearchResultHint(query, { message, title, description, document }),
+    [query, message, title, description, document],
   );
 
   if (!hint) {
@@ -1356,6 +1408,7 @@ function DriveName({ drive }: { drive: string }): JSX.Element {
 const ResultCard: React.FC<ResultCardProps> = ({
   subject,
   matchedTitle,
+  message,
   conversationTitle,
   otherDrive,
   query,
@@ -1375,6 +1428,7 @@ const ResultCard: React.FC<ResultCardProps> = ({
         subject={subject}
         query={query}
         matchedTitle={matchedTitle}
+        message={message}
       />
     )}
     {otherDrive && <DriveName drive={otherDrive} />}

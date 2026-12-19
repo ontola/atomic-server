@@ -2,7 +2,8 @@
 import { core, useResources, useStore } from '@tomic/react';
 import { useStableSubjects } from '../../hooks/useStableSubjects';
 import { useConversations } from '../../helpers/conversations/useConversations';
-import { loadedMessageTexts } from './loadedMessageTexts';
+import { loadedMessages } from './loadedMessageTexts';
+import { useAIChatHistory } from './aiChatMessages';
 import { searchableTitle } from './rankSearchHits';
 import { usePrivateDrive } from '../../hooks/usePrivateDrive';
 import { useDriveChats } from '../../components/SideBar/AIPanel';
@@ -19,16 +20,22 @@ import {
  *
  * DMs match on member names only. Their messages are sealed, and decrypting
  * every message of every conversation for a search is not worth it. AI chats
- * also match on messages, but only pages this session already loaded.
+ * also match on messages: the pages this session loaded plus the most recent
+ * log pages of the private drive (`useAIChatHistory`).
  */
-export function useChatMatches(query: string, enabled: boolean): ChatMatch[] {
+export function useChatMatches(query: string, enabled: boolean) {
   const { privateDrive } = usePrivateDrive();
-
-  return useChatMatchesFor(
-    enabled ? query : '',
+  const aiChats = useDriveChats(privateDrive);
+  const searching = enabled && query.trim() !== '';
+  const history = useAIChatHistory(privateDrive, aiChats, searching);
+  const chats = useChatMatchesFor(
+    searching ? query : '',
     useConversations(),
-    useDriveChats(privateDrive),
+    aiChats,
+    history.listed,
   );
+
+  return { chats, history: { ...history, more: searching && history.more } };
 }
 
 /** The global search and full pages use the same local-only chat index.
@@ -37,6 +44,8 @@ export function useChatMatchesFor(
   query: string,
   conversations: string[],
   chats: string[],
+  /** Bumped when the history search remembered more pages. */
+  listed = 0,
 ): ChatMatch[] {
   const store = useStore();
   const me = store.getAgent()?.subject;
@@ -58,7 +67,9 @@ export function useChatMatchesFor(
   ]);
   const memberResources = useResources(memberList);
 
-  if (query.trim() === '') return [];
+  // Read `listed` here: the store's pages are not reactive, so this is what
+  // makes the compiled component match again once older pages arrived.
+  if (query.trim() === '' || listed < 0) return [];
 
   const candidates: ChatCandidate[] = [
     ...dms.map(
@@ -75,7 +86,7 @@ export function useChatMatchesFor(
         subject,
         kind: 'ai',
         names: [searchableTitle(aiResources.get(subject)) ?? ''],
-        texts: () => loadedMessageTexts(store, subject),
+        messages: () => loadedMessages(store, subject),
       }),
     ),
   ];

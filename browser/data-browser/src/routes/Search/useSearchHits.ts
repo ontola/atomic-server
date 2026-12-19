@@ -25,7 +25,7 @@ export function useSearchHits(
   const agent = store.getAgent()?.subject;
   // Take one snapshot per search session, never read storage per keystroke.
   const opens = useMemo(() => repeatedOpens(agent), [agent]);
-  const chats = useChatMatches(query, includeChats);
+  const { chats, history } = useChatMatches(query, includeChats);
   const chatBySubject = new Map(chats.map(chat => [chat.subject, chat]));
   const candidates = useStableSubjects([
     ...new Set([...subjects, ...chatBySubject.keys()]),
@@ -47,5 +47,5 @@ export function useSearchHits(
     opens,
   );
 
-  return { listed, matchedTitles, resources, chatBySubject, gone };
+  return { listed, matchedTitles, resources, chatBySubject, gone, history };
 }
