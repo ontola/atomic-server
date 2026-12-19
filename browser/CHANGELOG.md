@@ -3,6 +3,7 @@
 This changelog covers all five packages, as they are (for now) updated as a whole
 
 ## UNRELEASED
+
 - Search finds AI chats by any saved message, not only chats opened in this session: it reads the most recent chat pages, and "Search older AI chats" reads further back. The result shows the matching message and opens the chat at it. Press ⌘F or Ctrl+F in an AI chat to step through matching messages. (replaces the rest of #2977)
 - A live meeting can transcribe a conversation from your phone’s microphone, or a call from your microphone plus the audio of a shared tab, window or screen. Recording starts and stops are posted in the meeting chat. Live waveforms show the volume of each input, with guidance if the microphone stays silent. The transcript is kept in its own resource under the meeting, not in the meeting itself, so its editors can delete it for real with Delete transcript. It shows “You” for your microphone, the recorder’s profile name for other readers and “Others” for shared audio. Each meeting asks you to confirm you have permission to record. Review draft minutes before adding them to your notes. Meeting controls now share one row. (replaces the web part of #2959)
 - Choosing an action in the desktop search panel that the main window cannot run on its current page now says so, instead of doing nothing.
