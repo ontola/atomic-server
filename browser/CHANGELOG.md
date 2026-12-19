@@ -3,7 +3,6 @@
 This changelog covers all five packages, as they are (for now) updated as a whole
 
 ## UNRELEASED
-
 - Choosing an action in the desktop search panel that the main window cannot run on its current page now says so, instead of doing nothing.
 - Signing in on the web to a drive someone else hosts (you are a member, not the one who pays for it) now finds the drive's server from the drive itself, as the desktop app already did. Before, only drives your own account had placed on a server were found. (replaces #2128)
 - When you change local databases, the browser checks empty tables against the server until the new database has synced. A failed local write or a pending upload no longer appears as a completed drive sync, and a late answer to an earlier sync can no longer mark a newer one complete.
