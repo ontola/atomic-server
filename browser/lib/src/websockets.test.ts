@@ -1784,6 +1784,8 @@ describe('WSClient.postCommit', () => {
     await expect(second).rejects.toMatchObject({
       message: 'no write right',
       code: ErrorCode.UNAUTHORIZED_WRITE,
+      // The server answered: the outbox may park it (`isDefiniteRefusal`).
+      refusal: true,
     });
 
     socket.receive(encodeCommitOkSlim(ridA, 'did:ad:commit:sig-abc'));

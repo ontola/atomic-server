@@ -22,8 +22,11 @@ import {
   droppedPropertiesOf,
   isCausalityConflictRefusal,
   isPendingDepsRefusal,
+  isBlockingDrainError,
+  isDefiniteRefusal,
   type OutboxEntry,
 } from './local-outbox.js';
+import { isCommitRefusalResponse } from './client.js';
 import { commitToJsonADObject, type Commit } from './commit.js';
 import { ErrorCode } from './ws-v2.js';
 
@@ -1114,6 +1117,212 @@ describe('LocalOutbox blocking', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('an unknown server refusal (Sentry ATOMIC-SERVER-Z)', () => {
+  const IMPORT_IDENTITY =
+    'Import identity already exists; preview again instead of creating a duplicate';
+
+  /** As `Client.postCommit` and the WS `ERROR` handler build a refusal. */
+  const refusal = (message: string, code?: number, status?: number) => {
+    const e = new AtomicError(message, ErrorType.Server, code);
+    e.refusal = true;
+    e.status = status;
+
+    return e;
+  };
+
+  /** The hooks `Store.syncDirtyResources` passes. */
+  const storeCtx = (drainSubject: () => Promise<void>) => ({
+    sort: (e: readonly OutboxEntry[]) => [...e],
+    drainSubject,
+    isBlockingError: (entry: OutboxEntry, e: unknown) =>
+      isBlockingDrainError(
+        e,
+        entry.lastAttemptError ?? '',
+        entry.lastAttemptCode,
+      ),
+    onBlocked: vi.fn(),
+    onRepeatedFailure: vi.fn(),
+  });
+
+  /** Drain `times` times, each one past the backoff of the last. */
+  async function drainRepeatedly(
+    outbox: LocalOutbox,
+    ctx: ReturnType<typeof storeCtx>,
+    times: number,
+  ) {
+    let now = 0;
+    vi.setSystemTime(now);
+
+    for (let i = 1; i <= times; i++) {
+      await outbox.drain(ctx);
+      now += Math.max(drainBackoffMs(i), PACE_QUIET_MS) + 60_000;
+      vi.setSystemTime(now);
+    }
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    ['an HTTP 500 the server wrote', refusal(IMPORT_IDENTITY, 0, 500)],
+    ['a WS ERROR frame with UNKNOWN', refusal(IMPORT_IDENTITY, 0)],
+    ['a refusal with no code at all', refusal(IMPORT_IDENTITY)],
+    ['an HTTP 400', refusal('Bad request: no such field', 0, 400)],
+    ['a code this client does not know', refusal(IMPORT_IDENTITY, 4242)],
+  ])(
+    'parks %s after BLOCK_AFTER_FAILURES, announcing it once',
+    async (_, error) => {
+      const outbox = new LocalOutbox();
+      outbox.markDirty(SUBJECT);
+      const drainSubject = vi.fn(async () => {
+        throw error;
+      });
+      const ctx = storeCtx(drainSubject);
+
+      await drainRepeatedly(outbox, ctx, BLOCK_AFTER_FAILURES - 1);
+      assert(outbox.getEntry(SUBJECT)?.blocked).toBeFalsy();
+
+      await drainRepeatedly(outbox, ctx, BLOCK_AFTER_FAILURES * 3);
+      assert(outbox.getEntry(SUBJECT)?.blocked).toBe(true);
+      assert(outbox.size).toBe(1);
+      assert(drainSubject).toHaveBeenCalledTimes(BLOCK_AFTER_FAILURES);
+      assert(ctx.onBlocked).toHaveBeenCalledOnce();
+      assert(ctx.onRepeatedFailure).toHaveBeenCalledOnce();
+      assert(outbox.nextDueAt()).toBeUndefined();
+
+      // A fresh edit re-arms it.
+      outbox.markDirty(SUBJECT);
+      assert(outbox.getEntry(SUBJECT)?.blocked).toBeFalsy();
+    },
+  );
+
+  const busy = () => {
+    const e = refusal('Server busy; retry_after_ms=1000', ErrorCode.BUSY, 503);
+    e.retryAfterMs = 1000;
+
+    return e;
+  };
+
+  it.each([
+    ['a fetch TypeError', () => new TypeError('Failed to fetch')],
+    [
+      'a POST that got no response',
+      () =>
+        new AtomicError(
+          'Posting Commit to https://x/commit failed: TypeError: Failed to fetch',
+        ),
+    ],
+    [
+      'a WS COMMIT timeout',
+      () =>
+        new AtomicError('COMMIT timed out after 10000ms.', ErrorType.Server),
+    ],
+    [
+      'a socket that closed mid-flight',
+      () =>
+        new AtomicError(
+          'WebSocket closed before response arrived',
+          ErrorType.Server,
+        ),
+    ],
+    [
+      'a socket that is not open',
+      () =>
+        new AtomicError(
+          'WebSocket not open, cannot post commit',
+          ErrorType.Server,
+        ),
+    ],
+    [
+      'a local database timeout',
+      () => new Error('sendToLeader timed out after 30s'),
+    ],
+    [
+      'a local database crash',
+      () => new Error('ClientDb worker crashed: RuntimeError: unreachable'),
+    ],
+    [
+      // A proxy's error page: no `errorCode`, so `postCommit` leaves it unmarked.
+      'an HTTP 500 the server did not write',
+      () => new AtomicError('<html>Internal Server Error</html>'),
+    ],
+    ['an HTTP 502 from a gateway', () => refusalWith(502)],
+    ['an HTTP 504 from a gateway', () => refusalWith(504)],
+    ['a rate limit that carries no delay', () => refusalWith(429)],
+    ['a BUSY refusal', busy],
+    [
+      'an AUTH_REQUIRED refusal',
+      () => refusal('Authenticate first', ErrorCode.AUTH_REQUIRED),
+    ],
+  ])('keeps retrying %s and never parks it', async (_, makeError) => {
+    const outbox = new LocalOutbox();
+    outbox.markDirty(SUBJECT);
+    const drainSubject = vi.fn(async () => {
+      throw makeError();
+    });
+    const ctx = storeCtx(drainSubject);
+
+    await drainRepeatedly(outbox, ctx, BLOCK_AFTER_FAILURES * 3);
+    assert(outbox.getEntry(SUBJECT)?.blocked).toBeFalsy();
+    assert(ctx.onBlocked).not.toHaveBeenCalled();
+    assert(outbox.nextDueAt()).toBeDefined();
+  });
+
+  /** As `Client.postCommit` marks an HTTP error of this status. */
+  function refusalWith(status: number) {
+    const e = new AtomicError(
+      JSON.stringify({
+        'https://atomicdata.dev/properties/description': 'upstream',
+        'https://atomicdata.dev/properties/errorCode': 0,
+      }),
+      ErrorType.Server,
+    );
+    e.status = status;
+    e.refusal = isCommitRefusalResponse(status, e);
+
+    return e;
+  }
+
+  it('classifies HTTP statuses as postCommit does', ({ expect }) => {
+    const serverBody = () =>
+      new AtomicError(
+        JSON.stringify({
+          'https://atomicdata.dev/properties/description': IMPORT_IDENTITY,
+          'https://atomicdata.dev/properties/errorCode': 0,
+        }),
+      );
+    const proxyBody = () => new AtomicError('<html>Bad Gateway</html>');
+
+    expect(isCommitRefusalResponse(500, serverBody())).toBe(true);
+    expect(isCommitRefusalResponse(500, proxyBody())).toBe(false);
+    expect(isCommitRefusalResponse(400, proxyBody())).toBe(true);
+    expect(isCommitRefusalResponse(401, serverBody())).toBe(true);
+
+    for (const status of [408, 425, 429, 502, 503, 504]) {
+      expect(isCommitRefusalResponse(status, serverBody())).toBe(false);
+    }
+  });
+
+  it('keeps the existing routes for refusals that have one', ({ expect }) => {
+    expect(isDefiniteRefusal(refusal('x', ErrorCode.PENDING_DEPS))).toBe(false);
+    // Parked as before, also without the `refusal` mark.
+    expect(
+      isBlockingDrainError(new Error('x'), 'x', ErrorCode.CAUSALITY_CONFLICT),
+    ).toBe(true);
+    expect(
+      isBlockingDrainError(new Error('x'), 'x', ErrorCode.MISSING_PARENT),
+    ).toBe(true);
+    expect(isBlockingDrainError(new Error('x'), IMPORT_IDENTITY)).toBe(false);
   });
 });
 

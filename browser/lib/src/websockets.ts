@@ -1346,6 +1346,9 @@ export class WSClient {
             );
             // Let the outbox wait out a temporary refusal.
             err.retryAfterMs = busyRetryAfterMs(msg.message, msg.code);
+            // The server answered this COMMIT with a no (see
+            // `AtomicError.refusal`); the outbox decides if it is final.
+            err.refusal = true;
             takePending(this.pendingCommits, msg.requestId)?.reject(err);
           }
         } else if (msg.code === ErrorCode.DEPRECATED_CLIENT) {

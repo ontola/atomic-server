@@ -218,6 +218,17 @@ export class AtomicError extends Error {
    * transport. See `busyRetryAfterMs`.
    */
   public retryAfterMs?: number;
+  /**
+   * Set when the server itself answered and refused the commit: an `ERROR`
+   * frame for a pending COMMIT, or an HTTP `/commit` error that AtomicServer
+   * wrote (see `postCommit`). Unset for anything that is not an answer: no
+   * response, a dropped socket, a timeout, a proxy's gateway error. The
+   * outbox parks a commit that keeps being refused (`isBlockingDrainError`)
+   * and retries the rest without end.
+   */
+  public refusal?: boolean;
+  /** The HTTP status of the response this error was built from, if any. */
+  public status?: number;
 
   /** Creates an AtomicError. The message can be either a plain string, or a JSON-AD Error Resource */
   public constructor(message: string, type = ErrorType.Client, code?: number) {
