@@ -734,14 +734,14 @@ impl Notifier {
             Some(signer) => Some(signer.clone()),
             None => last_signer(&self.store, &resource).await,
         };
-        let server_agent = self
-            .store
-            .get_default_agent()
-            .ok()
-            .map(|a| a.subject.to_string());
+        if let Some(a) = &actor {
+            if self.is_node_identity(&self.agent_id(a), owners).await {
+                return Ok(());
+            }
+        }
 
         for (agent, (depth, rows)) in nearest {
-            if actor.as_deref() == Some(agent) || (actor.is_some() && actor == server_agent) {
+            if actor.as_deref() == Some(agent) {
                 continue;
             }
             // Muted here silences the rest at this level and everything above.
@@ -799,6 +799,32 @@ impl Notifier {
             })?;
         }
         Ok(())
+    }
+
+    /// Whether `actor` (an `agent_id`) is this node's own identity: the
+    /// store's default agent, which signs imports, plugins and template
+    /// setup on a hosted server. Nobody hears about what it does. A desktop
+    /// node adopts the signed-in person as its default agent instead; they
+    /// own an Inbox or a private drive (one only they can read and write),
+    /// and their changes notify others like anyone's.
+    async fn is_node_identity(&self, actor: &str, owners: &HashMap<String, Owner>) -> bool {
+        let Ok(default) = self.store.get_default_agent() else {
+            return false;
+        };
+        if self.agent_id(&default.subject.to_string()) != actor || owners.contains_key(actor) {
+            return false;
+        }
+        let Ok(agent) = self
+            .store
+            .get_resource(&Subject::from(actor.to_string()))
+            .await
+        else {
+            return true;
+        };
+        match text(&agent, urls::PRIVATE_DRIVE) {
+            Some(drive) => !self.private_destination(&Subject::from(pure(&drive)), actor),
+            None => true,
+        }
     }
 
     /// How the notifier spells an agent, so the assignees of a row compare
@@ -871,8 +897,9 @@ impl Notifier {
             return Ok(());
         };
         let actor = self.agent_id(signer);
-        // Desktop nodes adopt the signed-in person as their default agent.
-        // Their assignments still notify others. Exclude the signer below.
+        if self.is_node_identity(&actor, owners).await {
+            return Ok(());
+        }
         let assignees = |r: &Resource| -> Vec<String> {
             subjects(r, ASSIGNEES)
                 .iter()
@@ -1058,12 +1085,7 @@ impl Notifier {
             return Ok(());
         };
         let actor = self.agent_id(signer);
-        let server_agent = self
-            .store
-            .get_default_agent()
-            .ok()
-            .map(|a| self.agent_id(&a.subject.to_string()));
-        if Some(&actor) == server_agent.as_ref() {
+        if self.is_node_identity(&actor, owners).await {
             return Ok(());
         }
         let (Ok(before_doc), Ok(after_doc)) = (before.build_state_doc(), after.build_state_doc())
@@ -1168,12 +1190,7 @@ impl Notifier {
             return Ok(());
         };
         let actor = self.agent_id(signer);
-        let server_agent = self
-            .store
-            .get_default_agent()
-            .ok()
-            .map(|a| self.agent_id(&a.subject.to_string()));
-        if Some(&actor) == server_agent.as_ref() {
+        if self.is_node_identity(&actor, owners).await {
             return Ok(());
         }
         let (before_root, after_root) = (body_of(&before), body_of(&after));

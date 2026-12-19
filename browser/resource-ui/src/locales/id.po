@@ -3898,10 +3898,6 @@ msgid "Switch to"
 msgstr "Beralih ke"
 
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
-msgid "Connect to that device"
-msgstr "Hubungkan ke perangkat tersebut"
-
-#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Skip for now"
 msgstr "Lewati untuk sekarang"
 
@@ -3922,6 +3918,7 @@ msgstr "Memasangkan perangkat"
 #: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
 #: ../data-browser/src/components/pairing/PairingFlowProvider.tsx
 #: ../data-browser/src/routes/NewDriveRoute.tsx
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Try again"
 msgstr "Coba lagi"
 
@@ -5923,34 +5920,6 @@ msgstr "Gunakan Ollama lokal"
 msgid "Connect local Ollama"
 msgstr "Hubungkan Ollama lokal"
 
-#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
-msgid "Find your workspace"
-msgstr "Temukan ruang kerja Anda"
-
-#: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
-msgid "We couldn’t find a reachable device with your workspace."
-msgstr "Kami tidak menemukan perangkat yang dapat dihubungi yang memiliki ruang kerja Anda."
-
-#: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
-msgid "Fetch a copy to this device so you can open it here."
-msgstr "Ambil salinan ke perangkat ini agar Anda dapat membukanya di sini."
-
-#: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
-msgid "Look here"
-msgstr "Cari di sini"
-
-#: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
-msgid "Address where your workspace lives"
-msgstr "Alamat tempat ruang kerja Anda berada"
-
-#: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
-msgid "A device was found, but this account cannot read the workspace there."
-msgstr "Perangkat ditemukan, tetapi akun ini tidak dapat membaca ruang kerja di sana."
-
-#: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
-msgid "We could not check your workspace. Try again or enter its address below."
-msgstr "Kami tidak dapat memeriksa ruang kerja Anda. Coba lagi atau masukkan alamatnya di bawah."
-
 #: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
 msgid "Connection details"
 msgstr "Detail koneksi"
@@ -5982,10 +5951,6 @@ msgstr "Membuka ruang kerja Anda"
 #: ../data-browser/src/views/getting-started/WorkspaceLoading.tsx
 msgid "This may take a little while. Please keep this window open."
 msgstr "Ini mungkin memerlukan sedikit waktu. Biarkan jendela ini tetap terbuka."
-
-#: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
-msgid "We found your workspace"
-msgstr "Kami menemukan ruang kerja Anda"
 
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
 msgid "Could not add a passkey."
@@ -13831,6 +13796,7 @@ msgstr "Ketik alamat server yang kamu jalankan, misalnya https://example.com."
 
 #: ../data-browser/src/components/ConnectDevice.tsx
 #: ../data-browser/src/components/ConnectDevice.tsx
+#: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
 msgid "Server address"
 msgstr "Alamat server"
 
@@ -15543,3 +15509,73 @@ msgstr "Satu tugas di {0} tidak dapat dibuka"
 #: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
 msgid "Couldn’t open {0} tasks in {1}"
 msgstr "{0} tugas di {1} tidak dapat dibuka"
+
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
+msgid "Pair with another device"
+msgstr "Pasangkan dengan perangkat lain"
+
+#. 0: provider
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
+msgid "Your identity is unlocked on this device. Reconnect to {0} without entering your secret again."
+msgstr "Identitas Anda sudah terbuka di perangkat ini. Hubungkan kembali ke {0} tanpa memasukkan rahasia Anda lagi."
+
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
+msgid "Your identity is unlocked on this device. You can try again without entering your secret."
+msgstr "Identitas Anda sudah terbuka di perangkat ini. Anda dapat mencoba lagi tanpa memasukkan rahasia Anda."
+
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
+msgid "Couldn’t open your drive"
+msgstr "Tidak dapat membuka drive Anda"
+
+#. 0: provider
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
+msgid "Sign in to {0} another way"
+msgstr "Masuk ke {0} dengan cara lain"
+
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
+msgid "Use another device or server"
+msgstr "Gunakan perangkat atau server lain"
+
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
+msgid "Cloud Vault details"
+msgstr "Detail Cloud Vault"
+
+#: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
+msgid "The connection finished, but your workspace is not available here yet."
+msgstr "Koneksi selesai, tetapi ruang kerja Anda belum tersedia di sini."
+
+#: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
+msgid "Looking for your drive…"
+msgstr "Mencari drive Anda…"
+
+#: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
+msgid "Fetching your drive…"
+msgstr "Mengambil drive Anda…"
+
+#: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
+msgid "Found a copy of your drive. Fetch it to open it on this device."
+msgstr "Salinan drive Anda ditemukan. Ambil untuk membukanya di perangkat ini."
+
+#: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
+msgid "This account can’t read the drive on that device."
+msgstr "Akun ini tidak dapat membaca drive di perangkat tersebut."
+
+#: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
+msgid "Couldn’t fetch your drive. Check that the other device is online."
+msgstr "Tidak dapat mengambil drive Anda. Pastikan perangkat lain sedang online."
+
+#: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
+msgid "We couldn’t find a reachable device with your drive."
+msgstr "Kami tidak dapat menemukan perangkat yang dapat dijangkau dengan drive Anda."
+
+#: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
+msgid "Try fetching again"
+msgstr "Coba ambil lagi"
+
+#: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
+msgid "Check server"
+msgstr "Periksa server"
+
+#: ../data-browser/src/components/LauncherBridge.tsx
+msgid "This action is not available on the current page."
+msgstr "Tindakan ini tidak tersedia di halaman saat ini."

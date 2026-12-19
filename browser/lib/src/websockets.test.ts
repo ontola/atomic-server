@@ -13,6 +13,7 @@ import {
   EphemeralKind,
   Flags,
   encodeBlobResponse,
+  encodeSyncPush,
 } from './ws-v2.js';
 import {
   decodeHelloCaps,
@@ -27,6 +28,7 @@ import {
 import { LoroLoader } from './loro-loader.js';
 import type { Commit } from './commit.js';
 import type { ClientDbWorker } from './client-db.js';
+import type { DriveSyncSession } from './store.js';
 import { serializeDeterministically } from './commit.js';
 
 /**
@@ -150,6 +152,162 @@ describe('WSClient handshake', () => {
     vi.useRealTimers();
   });
 
+  it.each([true, false])(
+    'only trusts the local index if the last chunk was flushed (success = %s)',
+    async success => {
+      const { client, socket, store } = await connectedClient();
+      const drive = 'atomic:workspace';
+      const flush = vi.fn(async () => {
+        if (!success) throw new Error('test flush failure');
+      });
+      store.setClientDb({
+        isReady: true,
+        waitForReady: async () => true,
+        flush,
+      } as unknown as ClientDbWorker);
+
+      try {
+        // A round whose SYNC_DIFF arrived and that has nothing to upload.
+        store.startDriveSync(drive).uploads = 0;
+        socket.receive(encodeSyncPush(drive, [], true));
+        await vi.waitFor(() => assert(flush).toHaveBeenCalled());
+        await Promise.resolve();
+        assert(store.hasCompletedDriveSyncFor(drive)).toBe(success);
+      } finally {
+        client.close();
+      }
+    },
+  );
+
+  it('keeps a failed local write separate from another drive’s successful flush', async () => {
+    const { client, socket, store } = await connectedClient();
+    const first = 'atomic:first';
+    const other = 'atomic:other';
+    store.setClientDb({
+      flush: async () => undefined,
+    } as unknown as ClientDbWorker);
+    store.startDriveSync(first).uploads = 0;
+    store.startDriveSync(other).uploads = 0;
+    vi.spyOn(store, 'applyDriveUpdate').mockRejectedValueOnce(
+      new Error('put failed'),
+    );
+    socket.receive(
+      encodeSyncPush(
+        first,
+        [{ subject: 'atomic:item', loroBytes: new Uint8Array() }],
+        true,
+      ),
+    );
+    socket.receive(encodeSyncPush(other, [], true));
+    await vi.waitFor(() =>
+      assert(store.hasCompletedDriveSyncFor(other)).toBe(true),
+    );
+    assert(store.hasCompletedDriveSyncFor(first)).toBe(false);
+    assert(store.activeDriveSync(first)).toBeUndefined();
+    client.close();
+  });
+
+  it('discards the previous worker’s late flush even after reattachment', async () => {
+    const { client, socket, store } = await connectedClient();
+    const drive = 'atomic:drive';
+    const gate = Promise.withResolvers<void>();
+    const db = {
+      flush: vi.fn(() => gate.promise),
+    } as unknown as ClientDbWorker;
+    store.setClientDb(db);
+    store.startDriveSync(drive).uploads = 0;
+    socket.receive(encodeSyncPush(drive, [], true));
+    await vi.waitFor(() => assert(db.flush).toHaveBeenCalled());
+    store.setClientDb(undefined);
+    store.setClientDb(db);
+    const fresh = store.startDriveSync(drive);
+    gate.resolve();
+    await gate.promise;
+    assert(store.activeDriveSync(drive)).toBe(fresh);
+    client.close();
+  });
+
+  it('waits for each upload ACK and ignores an ACK after a refusal', async () => {
+    const { client, socket, store } = await connectedClient();
+    const drive = 'did:ad:drive';
+    store.setDrive(drive);
+    const bytes = new TextEncoder().encode(drive);
+    const ack = new Uint8Array([Tag.SYNC_OK, 0, bytes.length, ...bytes]);
+    const round = store.startDriveSync('atomic:drive');
+    round.uploads = 2;
+    socket.receive(ack);
+    assert(store.hasCompletedDriveSyncFor(drive)).toBe(false);
+    socket.receive(ack);
+    assert(store.getSyncStatus().lastDriveSync?.drive).toBe(drive);
+    store.startDriveSync(drive).uploads = 1;
+    socket.receive(
+      encodeError(
+        0,
+        ErrorCode.SYNC_REJECTED,
+        'SYNC_PUSH rejected for drive atomic:drive: quota',
+      ),
+    );
+    socket.receive(ack);
+    assert(store.hasCompletedDriveSyncFor(drive)).toBe(false);
+    assert(store.getSyncStatus().lastDriveSyncError?.drive).toBe(drive);
+    client.close();
+  });
+
+  it('lets a new round skip the replies owed to an abandoned one', async () => {
+    const { client, socket, store } = await connectedClient();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const drive = 'atomic:drive';
+    vi.spyOn(store, 'getClientDb').mockReturnValue(undefined);
+    vi.spyOn(store, 'computeDriveSyncState').mockResolvedValue({
+      drive,
+      driveHash: 'hash',
+      peers: [],
+      resources: {},
+    } as unknown as Awaited<ReturnType<typeof store.computeDriveSyncState>>);
+    const internal = client as unknown as {
+      sendSyncFrame: (drive: string, ...frames: Uint8Array[]) => void;
+      startVVSync: (drive: string, explicit?: boolean) => Promise<void>;
+    };
+    const bytes = new TextEncoder().encode(drive);
+    const ack = new Uint8Array([Tag.SYNC_OK, 0, bytes.length, ...bytes]);
+    const rejected = encodeError(
+      0,
+      ErrorCode.SYNC_REJECTED,
+      `SYNC_PUSH rejected for drive ${drive}: quota`,
+    );
+
+    // Round 1 uploads two chunks; the server refuses the first.
+    const { signal } = (client as unknown as { connection: AbortController })
+      .connection;
+    store.startDriveSync(drive, { signal, skip: 0 }).uploads = 2;
+    internal.sendSyncFrame(drive, new Uint8Array([0]), new Uint8Array([0]));
+    socket.receive(rejected);
+    assert(store.activeDriveSync(drive)).toBeUndefined();
+
+    // Round 2 probes while the second chunk's reply is still on its way.
+    await internal.startVVSync(drive, true);
+    const round = store.activeDriveSync(drive)!;
+    assert(round.skip).toBe(1);
+    socket.receive(ack);
+    assert(store.hasCompletedDriveSyncFor(drive)).toBe(false);
+    assert(store.activeDriveSync(drive)).toBe(round);
+
+    socket.receive(ack);
+    assert(store.hasCompletedDriveSyncFor(drive)).toBe(true);
+
+    // A late refusal is skipped the same way.
+    internal.sendSyncFrame(drive, new Uint8Array([0]));
+    await internal.startVVSync(drive, true);
+    const next = store.activeDriveSync(drive)!;
+    socket.receive(rejected);
+    assert(store.activeDriveSync(drive)).toBe(next);
+    assert(store.getSyncStatus().lastDriveSyncError).toBeUndefined();
+    socket.receive(ack);
+    assert(store.activeDriveSync(drive)).toBeUndefined();
+    assert(store.hasCompletedDriveSyncFor(drive)).toBe(true);
+    client.close();
+  });
+
   it.each([
     'atomic:workspace',
     'did:ad:workspace',
@@ -157,6 +315,7 @@ describe('WSClient handshake', () => {
   ])('attributes a rejected sync to the complete subject %s', async drive => {
     const { client, socket, store } = await connectedClient();
     vi.spyOn(console, 'error').mockImplementation(() => {});
+    store.startDriveSync(drive);
     const failed = vi.spyOn(store, 'failDriveSync');
     const message = `SYNC_PUSH rejected for drive ${drive}: not enrolled`;
     socket.receive(encodeError(0, ErrorCode.SYNC_REJECTED, message));
@@ -1022,7 +1181,7 @@ describe('WSClient drive sync probe', () => {
     const full = vi
       .spyOn(
         client as unknown as {
-          sendFullSyncState: (d: string) => void;
+          sendFullSyncState: (sync: DriveSyncSession) => void;
         },
         'sendFullSyncState',
       )
@@ -1050,7 +1209,7 @@ describe('WSClient drive sync probe', () => {
     ).toEqual({ peers: [], resources: {}, probe: true });
 
     socket.receive(encodeSyncResend('did:ad:drive'));
-    expect(full).toHaveBeenCalledWith('did:ad:drive');
+    expect(full).toHaveBeenCalledWith(store.activeDriveSync('atomic:drive'));
     client.close();
   });
 });
@@ -1063,21 +1222,18 @@ describe('WSClient legacy scheme sync', () => {
   });
 
   it('uses legacy nested subjects in the full sync', async () => {
-    const { client, socket } = await connectedClient();
+    const { client, socket, store } = await connectedClient();
     const internal = client as unknown as {
-      _pendingSyncState: Map<string, unknown>;
-      sendFullSyncState: (drive: string) => void;
+      sendFullSyncState: (sync: DriveSyncSession) => void;
     };
-    internal._pendingSyncState.set('atomic:drive', {
-      state: {
-        drive: 'atomic:drive',
-        driveHash: 'hash',
-        peers: ['1'],
-        resources: { 'atomic:doc': [1] },
-      },
-      current: () => true,
-    });
-    internal.sendFullSyncState('did:ad:drive');
+    const sync = store.startDriveSync('atomic:drive');
+    sync.probe = {
+      drive: 'atomic:drive',
+      driveHash: 'hash',
+      peers: ['1'],
+      resources: { 'atomic:doc': [1] },
+    };
+    internal.sendFullSyncState(sync);
     const frame = framesWithTag(socket, Tag.SYNC).at(-1)!;
     const dl = (frame[1] << 8) | frame[2];
     const ho = 3 + dl;
@@ -1096,13 +1252,22 @@ describe('WSClient legacy scheme sync', () => {
       'https://atomicdata.dev/properties/name',
       'offline edit',
     );
+    const sync = store.startDriveSync('atomic:drive');
     await (
-      client as unknown as { handleSyncDiff: (diff: unknown) => Promise<void> }
-    ).handleSyncDiff({
-      drive: 'did:ad:drive',
-      pull: ['did:ad:doc'],
-      push: [],
-    });
+      client as unknown as {
+        handleSyncDiff: (
+          diff: unknown,
+          sync: DriveSyncSession,
+        ) => Promise<void>;
+      }
+    ).handleSyncDiff(
+      {
+        drive: 'did:ad:drive',
+        pull: ['did:ad:doc'],
+        push: [],
+      },
+      sync,
+    );
     assert(framesWithTag(socket, Tag.SYNC_PUSH)).toHaveLength(1);
     client.close();
   });
@@ -1839,15 +2004,19 @@ describe('WSClient SYNC_DIFF and the outbox', () => {
       },
     );
 
+    const sync = store.startDriveSync('atomic:drive');
     await (
       client as unknown as {
-        handleSyncDiff: (d: unknown) => Promise<void>;
+        handleSyncDiff: (d: unknown, sync: DriveSyncSession) => Promise<void>;
       }
-    ).handleSyncDiff({
-      drive: 'did:ad:drive',
-      pull: ['did:ad:dirty', 'did:ad:clean'],
-      push: [],
-    });
+    ).handleSyncDiff(
+      {
+        drive: 'did:ad:drive',
+        pull: ['did:ad:dirty', 'did:ad:clean'],
+        push: [],
+      },
+      sync,
+    );
 
     expect(exported).toEqual(['atomic:clean']);
     expect(framesWithTag(socket, Tag.SYNC_PUSH)).toHaveLength(1);

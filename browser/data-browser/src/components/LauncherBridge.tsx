@@ -7,6 +7,7 @@ import { useStore } from '@tomic/react';
 import { get } from 'idb-keyval';
 import { AGENT_FALLBACK_KEY, AGENT_IDB_KEY } from '../helpers/agentStorage';
 import { serverURLStorage } from '../helpers/serverURLStorage';
+import toast from 'react-hot-toast';
 
 // The native Option/Alt+A panel loads launcher.html. useLauncherRequest
 // connects it to the main window's palette. The /app/launcher route remains
@@ -85,7 +86,15 @@ export function LauncherRunListener(): JSX.Element | null {
   useEffect(() => {
     const handle = (event: Event) => {
       const id = (event as CustomEvent).detail;
-      items.find(candidate => candidate.id === id)?.onClick();
+      const item = items.find(candidate => candidate.id === id);
+
+      // The launcher offers what the palette offers on some page; the main
+      // window may be on another, or the item may be gone. Say so.
+      if (item) {
+        item.onClick();
+      } else {
+        toast.error('This action is not available on the current page.');
+      }
     };
 
     window.addEventListener(LAUNCHER_RUN_EVENT, handle);

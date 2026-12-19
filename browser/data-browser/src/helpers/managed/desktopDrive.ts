@@ -64,7 +64,8 @@ function nodeOrigin(value: unknown, api: string): string | undefined {
 
 // A team member need not own the subscription. The public directory only
 // returns an origin; the node authenticates reads with the current agent.
-async function sharedHost(api: string, drive: string) {
+// The web sign-in uses it too (`reconcile.ts`).
+export async function sharedHost(api: string, drive: string) {
   const signal = AbortSignal.timeout(1800);
 
   for (const id of [drive, schemeAlias(drive)]) {

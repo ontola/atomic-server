@@ -2,7 +2,8 @@ import { core, isNotFound } from '@tomic/react';
 import { canonicalizeScheme } from '@tomic/lib';
 import { withDeadline } from '../withDeadline';
 import { isRunningInTauri } from '../tauri';
-import { connectDesktopHome } from './desktopDrive';
+import { connectDesktopHome, sharedHost } from './desktopDrive';
+import { getManagedApiBase, hasManagedApi } from './api';
 import { PRODUCT_NAME } from './product';
 import {
   clearManagedAccountBinding,
@@ -149,10 +150,11 @@ export type ServerReconcileResult =
   | { ok: false; expectedOrigin: string };
 
 /**
- * Returns whether the Store's current `serverUrl` origin matches the node
- * actually hosting the active drive, per the signed-in account's
- * enrollments. When there is no Managed session, always ok (self-hosted /
- * unhosted) — mirrors `evaluateIdentityReconciliation`'s short-circuit.
+ * Returns the node actually hosting the active drive: per the signed-in
+ * account's enrollments, else per the account service's answer for the drive
+ * itself (`GET /drives/host`), since a member of a drive someone else hosts
+ * has no enrollment of their own. Without a Managed session it asks only
+ * while signing in (`signingIn`), so opening the app contacts nobody.
  *
  * This exists because `serverUrl` is a single client-side setting (see
  * `Store.setServerUrl`) that isn't derived from a drive's `did:` subject —
@@ -168,15 +170,32 @@ export type ServerReconcileResult =
  */
 async function resolveHostedDriveOrigin(
   currentDriveSubject: string | undefined,
+  signingIn = false,
 ): Promise<string | undefined> {
   if (isRunningInTauri()) return undefined;
 
   const managedAccount = await getManagedAccount().catch(() => null);
+  const fromAccount = managedAccount
+    ? await accountHostedDriveOrigin(currentDriveSubject)
+    : undefined;
 
-  if (!managedAccount) {
+  if (fromAccount) return fromAccount;
+
+  // Hosting belongs to the drive, not to whoever pays for it. Ask about the
+  // drive in view only, never about the saved-drive list.
+  const api = hasManagedApi() ? getManagedApiBase() : '';
+
+  if (!currentDriveSubject || !api || !(managedAccount || signingIn)) {
     return undefined;
   }
 
+  return sharedHost(api, currentDriveSubject).catch(() => undefined);
+}
+
+/** The node this account's own enrollments put the drive on. */
+async function accountHostedDriveOrigin(
+  currentDriveSubject: string | undefined,
+): Promise<string | undefined> {
   const enrollments = await getManagedEnrollments().catch(
     () => [] as ManagedEnrollmentSummary[],
   );
@@ -232,7 +251,7 @@ export async function connectHostedDrive(
 
   // Only race the read: a late lookup must never switch an already restored session.
   const origin = await withDeadline(
-    resolveHostedDriveOrigin(drive),
+    resolveHostedDriveOrigin(drive, true),
     lookupTimeoutMs,
     undefined,
   );

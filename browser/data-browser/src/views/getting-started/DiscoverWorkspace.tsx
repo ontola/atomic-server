@@ -1,11 +1,11 @@
-import { WorkspaceLoading } from './WorkspaceLoading';
 import { useEffect, useState } from 'react';
 import { styled } from 'styled-components';
 import { invoke } from '@tauri-apps/api/core';
 import { useStore } from '@tomic/react';
 import { Button } from '@tomic/ui/components/Button';
 import { Column, Row } from '@tomic/ui/components/Row';
-import { InputStyled } from '@tomic/ui/components/forms/InputStyles';
+import { Input, InputWrapper } from '@tomic/ui/components/forms/InputStyles';
+import { Spinner } from '../../components/Spinner';
 import { normalizeServerUrl } from '../../helpers/serverUrl';
 import { fetchManagedInfo } from '../../helpers/managedServer';
 import {
@@ -20,6 +20,21 @@ interface WorkspacePeer {
   name?: string;
 }
 
+type Discovery =
+  | { phase: 'searching' | 'fetching' }
+  | { phase: 'ready'; peer: WorkspacePeer }
+  | { phase: 'failed'; error: string; peer?: WorkspacePeer };
+
+async function findPeer(drive: string, address?: string) {
+  if (!address) return invoke<WorkspacePeer>('discover_workspace', { drive });
+
+  const { nodeId } = await fetchManagedInfo(normalizeServerUrl(address));
+  if (!nodeId)
+    throw new Error('That address did not return a device pairing ID.');
+
+  return invoke<WorkspacePeer>('discover_workspace', { drive, nodeId });
+}
+
 /** Discovery inspects access; fetching requires the button below. */
 export function DiscoverWorkspace({
   drive,
@@ -29,149 +44,126 @@ export function DiscoverWorkspace({
   onConnected: (drive: string) => void;
 }) {
   const store = useStore();
-  const [peer, setPeer] = useState<WorkspacePeer>();
-  const [phase, setPhase] = useState<'searching' | 'ready' | 'fetching'>(
-    'searching',
-  );
-  const [error, setError] = useState('');
+  const [status, setStatus] = useState<Discovery>({ phase: 'searching' });
   const [address, setAddress] = useState('');
-  const [attempt, setAttempt] = useState(0);
+  const [lookup, setLookup] = useState<{ address?: string }>({});
+
+  // An explicit address can supersede a slow automatic lookup.
   useEffect(() => {
     let cancelled = false;
-    setPeer(undefined);
-    setError('');
-    setPhase('searching');
-    void invoke<WorkspacePeer>('discover_workspace', { drive })
-      .then(found => {
-        if (!cancelled) {
-          setPeer(found);
-          setPhase('ready');
-        }
-      })
-      .catch(e => {
-        if (!cancelled) {
-          setError(String(e));
-          setPhase('ready');
-        }
-      });
+    void findPeer(drive, lookup.address).then(
+      peer => {
+        if (!cancelled) setStatus({ phase: 'ready', peer });
+      },
+      error => {
+        if (!cancelled) setStatus({ phase: 'failed', error: String(error) });
+      },
+    );
 
     return () => {
       cancelled = true;
     };
-  }, [drive, attempt]);
+  }, [drive, lookup]);
 
-  async function findAtAddress() {
-    const url = normalizeServerUrl(address);
-    if (!url) return;
-    setPhase('searching');
-    setPeer(undefined);
-    setError('');
-
-    try {
-      const info = await fetchManagedInfo(url);
-      if (!info.nodeId)
-        throw new Error('That address did not return a device pairing ID.');
-      setPeer(
-        await invoke<WorkspacePeer>('discover_workspace', {
-          drive,
-          nodeId: info.nodeId,
-        }),
-      );
-    } catch (e) {
-      setError(String(e));
-    }
-
-    setPhase('ready');
+  function search(server?: string) {
+    setStatus({ phase: 'searching' });
+    setLookup({ address: server });
   }
 
-  async function fetchWorkspace() {
-    if (!peer) return;
-    setPhase('fetching');
-    setError('');
+  async function fetchWorkspace(peer: WorkspacePeer) {
+    setStatus({ phase: 'fetching' });
 
     try {
       await invoke('fetch_workspace', { drive, nodeId: peer.nodeId });
 
       if (!(await deviceHasDriveData(store, drive, { refresh: true }))) {
-        throw new Error(
-          'The connection finished, but your workspace is not available here yet.',
-        );
+        setStatus({
+          phase: 'failed',
+          peer,
+          error:
+            'The connection finished, but your workspace is not available here yet.',
+        });
+
+        return;
       }
 
       await reopenRestoredDrive(store, drive);
       onConnected(drive);
     } catch (e) {
-      setError(String(e));
-      setPhase('ready');
+      setStatus({ phase: 'failed', peer, error: String(e) });
     }
   }
 
-  return phase === 'searching' || phase === 'fetching' ? (
-    <WorkspaceLoading stage={phase === 'searching' ? 'discovery' : 'fetch'} />
-  ) : (
+  const peer = 'peer' in status ? status.peer : undefined;
+  const denied =
+    status.phase === 'failed' && status.error.includes(UNAUTHORIZED);
+
+  return (
     <Panel>
-      <div role='status' aria-live='polite'>
-        {peer ? (
-          <>
-            <h3>We found your workspace</h3>
-            <p>
-              <strong>{peer.name || peer.nodeId.slice(0, 12)}</strong>
-            </p>
-            <p>Fetch a copy to this device so you can open it here.</p>
-          </>
-        ) : (
-          <p>We couldn’t find a reachable device with your workspace.</p>
-        )}
-      </div>
-      {error && (
-        <div role='alert'>
-          <p>
-            {error.includes(UNAUTHORIZED)
-              ? 'A device was found, but this account cannot read the workspace there.'
-              : 'We could not check your workspace. Try again or enter its address below.'}
-          </p>
+      {status.phase === 'searching' || status.phase === 'fetching' ? (
+        <Row center role='status' aria-busy='true' gap='0.5rem'>
+          <Spinner size='1rem' />
+          {status.phase === 'searching'
+            ? 'Looking for your drive…'
+            : 'Fetching your drive…'}
+        </Row>
+      ) : status.phase === 'ready' ? (
+        <p role='status'>
+          Found a copy of your drive. Fetch it to open it on this device.
+        </p>
+      ) : (
+        <p role='alert'>
+          {denied
+            ? 'This account can’t read the drive on that device.'
+            : peer
+              ? 'Couldn’t fetch your drive. Check that the other device is online.'
+              : 'We couldn’t find a reachable device with your drive.'}
+        </p>
+      )}
+      {(status.phase === 'ready' || status.phase === 'failed') && (
+        <>
           <details>
             <summary>Connection details</summary>
-            <p>{error}</p>
+            {peer && <p>{peer.name || peer.nodeId.slice(0, 12)}</p>}
+            {status.phase === 'failed' && <p>{status.error}</p>}
           </details>
-        </div>
-      )}
-      {peer ? (
-        <Button
-          type='button'
-          onClick={fetchWorkspace}
-          disabled={phase !== 'ready'}
-        >
-          Fetch workspace
-        </Button>
-      ) : (
-        <Button subtle onClick={() => setAttempt(n => n + 1)}>
-          Search again
-        </Button>
+          {peer && !denied ? (
+            <Button type='button' onClick={() => void fetchWorkspace(peer)}>
+              {status.phase === 'failed'
+                ? 'Try fetching again'
+                : 'Fetch workspace'}
+            </Button>
+          ) : (
+            <Button subtle onClick={() => search()}>
+              Search again
+            </Button>
+          )}
+        </>
       )}
       <form
         onSubmit={e => {
           e.preventDefault();
-          void findAtAddress();
+          if (address.trim() && status.phase !== 'fetching')
+            search(address.trim());
         }}
       >
         <Column gap='0.5rem'>
-          <label htmlFor='workspace-address'>
-            Address where your workspace lives
-          </label>
-          <Row gap='0.5rem'>
-            <InputStyled
+          <label htmlFor='workspace-address'>Server address</label>
+          <Row gap='0.5rem' wrapItems>
+            <Input
               id='workspace-address'
               placeholder='your-server.example'
+              autoComplete='off'
+              disabled={status.phase === 'fetching'}
               value={address}
               onChange={e => setAddress(e.target.value)}
             />
             <Button
               type='submit'
               subtle
-              disabled={!address.trim() || phase !== 'ready'}
+              disabled={!address.trim() || status.phase === 'fetching'}
             >
-              Look here
+              Check server
             </Button>
           </Row>
         </Column>
@@ -185,12 +177,13 @@ const Panel = styled.section`
   flex-direction: column;
   gap: 0.75rem;
   font-size: 0.9rem;
-  p,
-  h3 {
+  overflow-wrap: anywhere;
+  p {
     margin: 0;
   }
-  h3 {
-    font-size: 1rem;
+  ${InputWrapper} {
+    flex-basis: 12rem;
+    min-width: 0;
   }
   details {
     color: ${p => p.theme.colors.textLight};

@@ -1451,9 +1451,9 @@ describe('Store', () => {
     expect(store.getSyncStatus().syncingDrives).toEqual(['atomic:one']);
     store.setDrive('atomic:two');
     expect(store.getSyncStatus().syncingDrives).toEqual([]);
-    const cancelOld = store.startDriveSync();
+    const old = store.startDriveSync();
     store.startDriveSync();
-    cancelOld();
+    store.abandonDriveSync(old);
     store.finishDriveSync('atomic:one', 1, Date.now());
     expect(store.getSyncStatus().syncingDrives).toEqual(['atomic:two']);
     store.failDriveSync('did:ad:two', 'refused');
