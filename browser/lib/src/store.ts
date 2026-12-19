@@ -392,7 +392,7 @@ export interface StoreSyncStatus {
     count: number;
     timestamp: number;
   };
-  /** Set when the server refused the last SYNC_PUSH for a drive
+  /** Set after a local sync write failed or the server refused a SYNC_PUSH
    *  (`SYNC_REJECTED`: no write right, quota, not enrolled). Local edits
    *  are kept and offered again on the next handshake. Cleared by the
    *  next successful sync of that drive. */
@@ -402,6 +402,31 @@ export interface StoreSyncStatus {
     code?: number;
     timestamp: number;
   };
+}
+
+/** One reconciliation, scoped to a drive and a local database attachment. */
+export interface DriveSyncSession {
+  drive: string;
+  // SYNC_OK has no request id. Before a diff it answers the probe or full
+  // hash. After a diff each outgoing chunk needs its own acknowledgement.
+  uploads: 'probe' | 'preparing' | number;
+  pulling: boolean;
+  writes: Promise<unknown>[];
+  count: number;
+  /** Replies the server still owed an earlier round of this drive on the
+   * same socket when this one started. Those arrive first and are not ours. */
+  skip: number;
+  started?: Promise<void>;
+  bulk?: boolean;
+  probe?: DriveSyncState;
+  /** The connection the round belongs to. */
+  signal?: AbortSignal;
+}
+
+interface DriveSyncRecord {
+  active?: DriveSyncSession;
+  completed?: StoreSyncStatus['lastDriveSync'];
+  error?: StoreSyncStatus['lastDriveSyncError'];
 }
 
 /** Compact representation of all Loro version vectors in a drive, for sync comparison. */
@@ -1082,8 +1107,7 @@ export class Store {
   readonly collectionPagesAnsweredByServer = new Set<string>();
   private _serverConnected = false;
   private _serverConnectionError: string | undefined;
-  private readonly syncingDrives = new Map<string, symbol>();
-  private _driveSyncPulling = false;
+  private driveSyncs = new Map<string, DriveSyncRecord>();
   /**
    * Saves that a UI layer has scheduled (e.g. `useValue`'s commit
    * debounce) but whose `save()` hasn't run yet. During that window the
@@ -1093,29 +1117,6 @@ export class Store {
    * `planning/completed/outbox-drain-data-loss-race.md`.
    */
   private _scheduledSaves = 0;
-  private _lastDriveSyncError?: {
-    drive: string;
-    message: string;
-    code?: number;
-    timestamp: number;
-  };
-  private _lastDriveSync?: {
-    drive: string;
-    count: number;
-    timestamp: number;
-  };
-  /** Every drive whose sync finished this session. `_lastDriveSync` only
-   *  remembers the most recent one, which is not enough to answer "is the
-   *  local index populated for THIS drive" once more than one is in play —
-   *  see `hasCompletedDriveSyncFor`. */
-  private _syncedDrives = new Set<string>();
-  /** The last finished sync of each drive, by normalized subject. A member
-   *  device syncs several drives (its own plus the shared ones); a single
-   *  "last" slot would let any other drive's sync hide this one's. */
-  private _driveSyncs = new Map<
-    string,
-    { drive: string; count: number; timestamp: number }
-  >();
   private _commitLog: CommitLogEntry[] = [];
   /**
    * Commit-log entry id → that commit's `loroUpdate`, kept only while the
@@ -1392,6 +1393,7 @@ export class Store {
     const attached = !!clientDb && clientDb !== this.clientDb;
 
     if (clientDb !== this.clientDb) {
+      if (this.clientDb) this.resetDriveSyncs();
       this.reads.attach(clientDb);
       this.unsubscribeClientDbOpen?.();
       this.unsubscribeClientDbOpen = undefined;
@@ -1496,17 +1498,9 @@ export class Store {
   public isDriveRefusedByServer(drive: string | undefined): boolean {
     if (!drive || this.isUnhostedDrive(drive)) return false;
 
-    if (
-      this._lastDriveSyncError?.drive === drive &&
-      isNotEnrolledRefusal(
-        this._lastDriveSyncError.message,
-        this._lastDriveSyncError.code,
-      )
-    ) {
-      return true;
-    }
-
     const normalized = this.normalizeSubject(drive);
+    const error = this.driveSyncs.get(normalized)?.error;
+    if (error && isNotEnrolledRefusal(error.message, error.code)) return true;
 
     return this.outbox
       .pending()
@@ -1579,9 +1573,7 @@ export class Store {
         }
       }
 
-      if (this._lastDriveSyncError?.drive === drive) {
-        this._lastDriveSyncError = undefined;
-      }
+      this.driveSyncs.delete(this.normalizeSubject(drive));
 
       this.emitSyncStatus();
 
@@ -3734,6 +3726,23 @@ export class Store {
       this._withoutLoroHistory.delete(subject);
       this.addResource(resource, { skipCommitCompare: true });
     }
+  }
+
+  /** Wait for the same write that applyIncoming started, including a reused
+   * in-flight write. A later successful flush cannot recover a failed put. */
+  public async applyDriveUpdate(
+    subject: string,
+    loroBytes: Uint8Array,
+  ): Promise<void> {
+    const outcome = this.applyIncoming({
+      subject,
+      loroBytes,
+      source: 'ws-sync-push',
+    });
+    if (outcome === 'invalid')
+      throw new Error(`Incomplete sync update for ${subject}`);
+    const write = this.lastPersisted.get(this.resolveSubject(subject));
+    if (write?.db === this.clientDb) await write?.done;
   }
 
   /**
@@ -6831,8 +6840,7 @@ export class Store {
     }
 
     if (!connected) {
-      this.syncingDrives.clear();
-      this._driveSyncPulling = false;
+      this.cancelActiveDriveSyncs();
     }
 
     console.info(`[Store] Server ${connected ? 'connected' : 'disconnected'}`);
@@ -6977,25 +6985,80 @@ export class Store {
     return this.saveStatus.subscribe(resource, callback);
   }
 
-  /** Show progress while computing the probe as well as waiting for the
-   * reply. A cancelled computation must not clear a newer one. */
-  public startDriveSync(drive = this.drive): () => void {
-    const key = drive ? this.normalizeSubject(drive) : '';
-    const round = Symbol();
-    this.syncingDrives.set(key, round);
+  /** @internal End one round, for example a probe cancelled while it was
+   * computed. A newer round of the same drive is left alone. */
+  public abandonDriveSync(sync: DriveSyncSession): void {
+    const record = this.driveSyncs.get(this.driveSyncKey(sync.drive));
+    if (record?.active !== sync) return;
+    record.active = undefined;
     this.emitSyncStatus();
-
-    return () => {
-      if (this.syncingDrives.get(key) !== round) return;
-      this.endDriveSync(key);
-      this.emitSyncStatus();
-    };
   }
 
-  private endDriveSync(drive: string): void {
-    this.syncingDrives.delete('');
-    if (drive) this.syncingDrives.delete(this.normalizeSubject(drive));
-    if (!this.syncingDrives.size) this._driveSyncPulling = false;
+  /** @internal End every unfinished round, or only those of one connection.
+   * Finished syncs and errors are kept: they still describe the local index. */
+  public cancelActiveDriveSyncs(signal?: AbortSignal): void {
+    let changed = false;
+
+    for (const record of this.driveSyncs.values()) {
+      if (record.active && (!signal || record.active.signal === signal)) {
+        record.active = undefined;
+        changed = true;
+      }
+    }
+
+    if (changed) this.emitSyncStatus();
+  }
+
+  /** A new local database or identity has an index no sync has vouched for. */
+  private resetDriveSyncs(): void {
+    this.driveSyncs.clear();
+    this.collectionPagesAnsweredByServer.clear();
+  }
+
+  private driveSyncKey(drive: string): string {
+    return drive ? this.normalizeSubject(drive) : '';
+  }
+
+  private activeDriveSyncKeys(): string[] {
+    return [...this.driveSyncs]
+      .filter(([, record]) => record.active)
+      .map(([key]) => key);
+  }
+
+  private hasActiveDriveSync(): boolean {
+    for (const record of this.driveSyncs.values()) {
+      if (record.active) return true;
+    }
+
+    return false;
+  }
+
+  /** @internal A late write or acknowledgement cannot settle another run. */
+  public activeDriveSync(drive: string): DriveSyncSession | undefined {
+    return this.driveSyncs.get(this.driveSyncKey(drive))?.active;
+  }
+
+  /** Start a reconcile round for `drive`, shown as progress while the probe
+   * is computed and until the server has answered every frame of it. It
+   * replaces an unfinished round; an earlier finished sync stays on record. */
+  public startDriveSync(
+    drive: string = this.drive ?? '',
+    socket?: Pick<DriveSyncSession, 'signal' | 'skip'>,
+  ): DriveSyncSession {
+    const sync: DriveSyncSession = {
+      drive,
+      uploads: 'probe',
+      pulling: false,
+      writes: [],
+      count: 0,
+      skip: socket?.skip ?? 0,
+      signal: socket?.signal,
+    };
+    const key = this.driveSyncKey(drive);
+    this.driveSyncs.set(key, { ...this.driveSyncs.get(key), active: sync });
+    this.emitSyncStatus();
+
+    return sync;
   }
 
   /**
@@ -7022,25 +7085,17 @@ export class Store {
     count: number,
     timestamp: number,
   ): void {
-    this.endDriveSync(drive);
-    this._lastDriveSync = { drive, count, timestamp };
+    this.driveSyncs.delete('');
 
     if (drive) {
-      this._syncedDrives.add(drive);
-      this._driveSyncs.set(this.normalizeSubject(drive), {
-        drive,
-        count,
-        timestamp,
+      const syncedDrive = this.normalizeSubject(drive);
+      this.driveSyncs.set(syncedDrive, {
+        completed: { drive, count, timestamp },
       });
-
-      if (this._lastDriveSyncError?.drive === drive) {
-        this._lastDriveSyncError = undefined;
-      }
 
       // Writes the server refused for a missing parent (a drive root it never
       // received) were parked after their retries. This resync is what offers
       // that parent, so try them once more.
-      const syncedDrive = this.normalizeSubject(drive);
       const rearmed = this.outbox.rearmParentBlocked(
         subject =>
           this.normalizeSubject(
@@ -7054,22 +7109,12 @@ export class Store {
     this.emitSyncStatus();
   }
 
-  /**
-   * The server refused our SYNC_PUSH for `drive` outright (`SYNC_REJECTED`).
-   * Nothing we sent landed, so the drive is not recorded as synced —
-   * `hasCompletedDriveSyncFor` keeps answering false and collection queries
-   * keep asking the server — and nothing local is cleared: the resources we
-   * offered stay as they are and are offered again on the next handshake.
-   * Distinct from `finishDriveSync` so a UI can show "your changes were
-   * refused" instead of a green check.
-   */
+  /** Local persistence failures and refused uploads both leave the drive incomplete. */
   public failDriveSync(drive: string, message: string, code?: number): void {
-    this.endDriveSync(drive);
-    this._lastDriveSyncError = { drive, message, code, timestamp: Date.now() };
-
-    if (drive) {
-      this._syncedDrives.delete(drive);
-    }
+    this.driveSyncs.delete('');
+    this.driveSyncs.set(this.driveSyncKey(drive), {
+      error: { drive, message, code, timestamp: Date.now() },
+    });
 
     this.emitSyncStatus();
 
@@ -7088,60 +7133,27 @@ export class Store {
   /** How long a read waits for the local database before asking the
    *  connected server instead. */
   public localReadDeadlineMs(): number {
-    return this.syncingDrives.size
+    return this.hasActiveDriveSync()
       ? LOCAL_READ_DEADLINE_DURING_SYNC_MS
       : LOCAL_READ_DEADLINE_MS;
   }
 
-  /** True once a drive sync has finished FOR THIS DRIVE in this session.
-   *
-   * Used by collection queries to decide whether an empty local-DB result is
-   * authoritative ("the table has no children") or ambiguous ("the index may
-   * not be populated yet").
-   *
-   * Deliberately per-drive. This used to answer "has ANY sync finished", which
-   * is a different question and wrong for every drive except the synced one: a
-   * session that syncs the user's own (small, new) personal drive would then
-   * treat an empty local result for a DIFFERENT drive — one never synced, so
-   * its index is legitimately empty — as proof that the drive has no children.
-   * The visible effect was a sidebar full of items while signed out (server
-   * answers) that emptied on sign-in (local DB answers 0, and the 0 is
-   * believed).
-   *
-   * An unknown drive returns false, so the caller falls back to the server.
-   * That is the safe direction: a needless `/query` costs a round-trip, while
-   * a wrongly-trusted empty silently hides the user's data. */
-  /** True while the server is sending a drive's resources and they are not all
-   *  saved locally yet: the local database may hold only part of the drive. */
-  public isDriveSyncPulling(): boolean {
-    return this._driveSyncPulling;
+  /** A partially populated local index cannot yet answer collection queries. */
+  public isDriveSyncPulling(drive: string = this.drive ?? ''): boolean {
+    return this.activeDriveSync(drive)?.pulling ?? false;
   }
 
-  /** The server started sending resources for a drive sync. */
-  public startDriveSyncPull(): void {
-    this._driveSyncPulling = true;
-  }
-
-  /** The finished sync of the open drive when there is one, else the most
-   *  recent finished sync of any drive. */
-  private currentDriveSyncRecord() {
-    const own = this.drive
-      ? this._driveSyncs.get(this.normalizeSubject(this.drive))
-      : undefined;
-
-    return own ? { ...own, drive: this.drive! } : this._lastDriveSync;
+  public startDriveSyncPull(drive: string = this.drive ?? ''): void {
+    (this.activeDriveSync(drive) ?? this.startDriveSync(drive)).pulling = true;
   }
 
   public hasCompletedDriveSyncFor(drive: string | undefined): boolean {
-    if (!drive) return false;
-
-    return this._syncedDrives.has(drive);
+    return (
+      !!drive && !!this.driveSyncs.get(this.normalizeSubject(drive))?.completed
+    );
   }
 
-  /**
-   * Calls `callback` once, when a sync of `drive` finishes. Returns a function
-   * that cancels the wait. Does not fire for a sync that has already finished.
-   */
+  /** Fire once when this drive has finished, returning the unsubscribe function. */
   public onceDriveSynced(drive: string, callback: () => void): () => void {
     const off = this.on(StoreEvents.SyncStatusChanged, () => {
       if (!this.hasCompletedDriveSyncFor(drive)) return;
@@ -7166,12 +7178,33 @@ export class Store {
       if (r.isSaving) inFlightSaves++;
     }
 
+    const current = this.drive
+      ? this.driveSyncs.get(this.normalizeSubject(this.drive))
+      : undefined;
+    let lastDriveSync = current?.completed;
+    let lastDriveSyncError = current?.error;
+
+    if (this.drive) {
+      // The public status uses the spelling the caller selected.
+      if (lastDriveSync)
+        lastDriveSync = { ...lastDriveSync, drive: this.drive };
+      if (lastDriveSyncError)
+        lastDriveSyncError = { ...lastDriveSyncError, drive: this.drive };
+    } else {
+      for (const { completed, error } of this.driveSyncs.values()) {
+        if (completed && completed.timestamp >= (lastDriveSync?.timestamp ?? 0))
+          lastDriveSync = completed;
+        if (error && error.timestamp >= (lastDriveSyncError?.timestamp ?? 0))
+          lastDriveSyncError = error;
+      }
+    }
+
     return {
       serverConnected: this._serverConnected,
       serverConnectionError: this._serverConnectionError,
-      syncingDrives: [...this.syncingDrives.keys()],
+      syncingDrives: this.activeDriveSyncKeys(),
       syncInProgress:
-        this.syncingDrives.size > 0 ||
+        this.hasActiveDriveSync() ||
         this.outbox.isDraining ||
         inFlightSaves > 0 ||
         this._scheduledSaves > 0,
@@ -7189,8 +7222,8 @@ export class Store {
       clientDbReady: this.clientDb?.isReady ?? false,
       clientDbAttached: !!this.clientDb,
       clientDbError: this.clientDb?.initError?.message,
-      lastDriveSync: this.currentDriveSyncRecord(),
-      lastDriveSyncError: this._lastDriveSyncError,
+      lastDriveSync,
+      lastDriveSyncError,
     };
   }
 
@@ -7464,6 +7497,8 @@ export class Store {
     // The current drive is an account context, not a server preference. Clear
     // it before reauthenticating, so the next identity never subscribes or
     // reconciles the previous identity's private workspace.
+    if (this.agent?.subject !== agent?.subject) this.resetDriveSyncs();
+
     if (this.agent && this.agent.subject !== agent?.subject) {
       this.stopTaskWork();
       this.setDrive('');
@@ -7842,6 +7877,7 @@ export class Store {
     // overwriting them, which surfaces the previous server's error on the new
     // server's card.
     if (previous && previous !== url) {
+      this.resetDriveSyncs();
       const stale = this.webSockets.get(previous);
 
       if (stale) {
@@ -7920,11 +7956,7 @@ export class Store {
     }
 
     // The socket abandons pending probes when changing workspaces.
-    if (previous !== this.drive && this.syncingDrives.size) {
-      this.syncingDrives.clear();
-      this._driveSyncPulling = false;
-      this.emitSyncStatus();
-    }
+    if (previous !== this.drive) this.cancelActiveDriveSyncs();
 
     this.eventManager.emit(StoreEvents.DriveChanged, drive);
   }
