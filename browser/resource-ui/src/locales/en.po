@@ -2014,7 +2014,7 @@ msgstr "Ok"
 msgid "Table"
 msgstr "Table"
 
-#. 0: opts.tableName
+#. 0: tableName
 #: ../table-page/src/TablePage/createTableFromSpec.ts
 msgid "Represents a row in the {0} table"
 msgstr "Represents a row in the {0} table"

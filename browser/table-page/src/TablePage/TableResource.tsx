@@ -28,7 +28,7 @@ import { useHandleCopyCommand } from './helpers/useHandleCopyCommand.js';
 import { useHandlePaste } from './helpers/useHandlePaste.js';
 import {
   useTableHistory,
-  createResourceDeletedHistoryItem,
+  createResourceTrashedHistoryItem,
 } from './helpers/useTableHistory.js';
 import {
   TablePageContext,
@@ -1307,6 +1307,35 @@ const TableResourceContent: React.FC<
       writable: canWrite,
     });
 
+  // Rows go to the drive's Trash, not into oblivion, so a bulk delete stays
+  // restorable. Moves run in parallel: the Trash folder is created first so
+  // they don't race to create it.
+  const trashRows = useCallback(
+    async (subjects: string[]) => {
+      const drive = store.getDrive();
+
+      if (!drive) {
+        throw new Error('No drive to put the Trash in.');
+      }
+
+      await store.getOrCreateTrashFolder(drive);
+      const moved = await Promise.all(
+        subjects.map(async subject =>
+          (await store.trash(subject, drive)) ? subject : undefined,
+        ),
+      );
+
+      // A move changes `parent`, which fires collection updates before the
+      // local index has the write; re-read once the moves are saved.
+      await invalidateCollection();
+
+      return moved
+        .filter((subject): subject is string => !!subject)
+        .map(subject => createResourceTrashedHistoryItem(subject, drive));
+    },
+    [store, invalidateCollection],
+  );
+
   const deleteRowSubjects = useCallback(
     async (subjects: string[]) => {
       if (!canActOnRows()) return;
@@ -1337,12 +1366,12 @@ const TableResourceContent: React.FC<
         return;
       }
 
+      const trashed = await trashRows(resources.map(row => row.subject));
+
       // One undo step restores the whole batch.
-      addItemsToHistoryStack(resources.map(createResourceDeletedHistoryItem));
+      addItemsToHistoryStack(trashed);
 
       for (const row of resources) {
-        await row.destroy();
-
         if (canActOnRows() && !sessionSubjects.has(row.subject)) {
           decrementMemberCount();
         }
@@ -1351,6 +1380,7 @@ const TableResourceContent: React.FC<
     [
       newRowSubjects,
       store,
+      trashRows,
       clearRowSelection,
       canActOnRows,
       addItemsToHistoryStack,
@@ -1565,31 +1595,22 @@ const TableResourceContent: React.FC<
 
       const rowResource = store.getResourceLoading(subject);
 
-      // A draft that was never saved has no server resource to destroy —
+      // A draft that was never saved has nothing to move to the Trash —
       // removing it from `newRowSubjects` above is enough.
       if (isUnsavedDraft(rowResource)) {
         return;
       }
 
-      addItemsToHistoryStack(createResourceDeletedHistoryItem(rowResource));
-
-      await rowResource.destroy();
+      addItemsToHistoryStack(await trashRows([subject]));
 
       if (isMember && canActOnRows()) {
         decrementMemberCount();
       }
-
-      // No explicit invalidateCollection — `removeResource()` (called by
-      // `destroy()`) emits `ResourceRemoved`, and `useCollection`'s listener
-      // surgically strips the row from the cached page via
-      // `applyResourceChange`. Calling `refresh()` here would re-fetch from
-      // the local WASM DB (which still contains the just-destroyed row, since
-      // `removeResource` doesn't tombstone there) and clobber the optimistic
-      // update back to the pre-delete state.
     },
     [
       rowCollection,
       store,
+      trashRows,
       addItemsToHistoryStack,
       gridMemberCount,
       gridNewRowSubjects,
