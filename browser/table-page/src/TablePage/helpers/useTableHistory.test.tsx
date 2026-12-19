@@ -5,15 +5,17 @@ import type { Resource } from '@tomic/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import {
   createResourceCreatedHistoryItem,
+  createResourceTrashedHistoryItem,
   useTableHistory,
 } from './useTableHistory.js';
 
-const { getResourceLoading } = vi.hoisted(() => ({
+const { getResourceLoading, restore } = vi.hoisted(() => ({
   getResourceLoading: vi.fn(),
+  restore: vi.fn(),
 }));
 vi.mock('@tomic/react', async importOriginal => ({
   ...(await importOriginal<typeof import('@tomic/react')>()),
-  useStore: () => ({ getResourceLoading }),
+  useStore: () => ({ getResourceLoading, restore }),
 }));
 
 afterEach(cleanup);
@@ -51,4 +53,25 @@ it('retains the failed and unattempted undo steps without repeating the successf
   expect(first).toHaveBeenCalledOnce();
   expect(second).toHaveBeenCalledTimes(2);
   expect(third).toHaveBeenCalledOnce();
+});
+
+it('undoes a deleted batch by restoring its rows from the Trash', async () => {
+  restore.mockResolvedValue(undefined);
+  const invalidate = vi.fn();
+  const { result } = renderHook(() => useTableHistory(invalidate));
+  act(() =>
+    result.current.addItemsToHistoryStack([
+      createResourceTrashedHistoryItem('did:ad:row1', 'did:ad:drive'),
+      createResourceTrashedHistoryItem('did:ad:row2', 'did:ad:drive'),
+    ]),
+  );
+
+  await act(async () => {
+    await result.current.undoLastItem();
+  });
+  expect(restore.mock.calls).toEqual([
+    ['did:ad:row1', 'did:ad:drive'],
+    ['did:ad:row2', 'did:ad:drive'],
+  ]);
+  expect(invalidate).toHaveBeenCalledOnce();
 });

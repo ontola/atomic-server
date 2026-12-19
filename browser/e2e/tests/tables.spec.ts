@@ -705,6 +705,31 @@ test.describe('tables', async () => {
     await expect(page.getByRole('gridcell', { name: 'rowA' })).toBeVisible();
     await expect(page.getByRole('gridcell', { name: 'rowC' })).toBeVisible();
     await expect(toolbar).toBeHidden();
+
+    // Deleted rows are parked in the drive's Trash, not destroyed.
+    await expect
+      .poll(() =>
+        page.evaluate(
+          names => {
+            const store = window.store;
+            const drive = store.getDrive();
+
+            return names.map(name => {
+              for (const resource of store.resources.values()) {
+                const entries: [string, unknown][] = resource.getEntries();
+
+                if (entries.some(([, value]) => value === name)) {
+                  return store.isTrashed(resource, drive);
+                }
+              }
+
+              return undefined;
+            });
+          },
+          ['rowA', 'rowB', 'rowC', 'rowD'],
+        ),
+      )
+      .toEqual([false, true, false, true]);
   });
 
   test('right-click a row header and a multi-cell selection', async ({

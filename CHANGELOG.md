@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Deleting rows in a table, one or several at once, moves them to the drive's Trash instead of deleting them for good. Undo brings them back where they were, and you can also restore them from the Trash.
 - Apps offers experimental integration discovery even without eligible Drive apps, searches provider metadata, and links each service to its OpenAPI document.
 - Opening a drive or an ordinary table now leaves Syncables code unloaded until a Sync feature is used.
 - Restore experimental integration apps and their catalog for connected drives.
