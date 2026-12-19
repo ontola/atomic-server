@@ -13,7 +13,7 @@ const english = {
   name: 'Your name',
   profile: 'More profile fields',
   signOut: 'Sign out',
-  privateBadge: 'Private',
+  personalBadge: 'Personal',
   appearance: 'Appearance',
   switchDrive: 'Switch Drive',
 };
@@ -34,7 +34,7 @@ const languages: Array<{
       name: 'Tu nombre',
       profile: 'Más campos del perfil',
       signOut: 'Cerrar sesión',
-      privateBadge: 'Privado',
+      personalBadge: 'Personal',
       appearance: 'Apariencia',
       switchDrive: 'Cambiar de unidad',
     },
@@ -48,7 +48,7 @@ const languages: Array<{
       name: 'Votre nom',
       profile: 'Plus de champs de profil',
       signOut: 'Se déconnecter',
-      privateBadge: 'Privé',
+      personalBadge: 'Personnel',
       appearance: 'Apparence',
       switchDrive: 'Changer de lecteur',
     },
@@ -62,7 +62,7 @@ const languages: Array<{
       name: 'Dein Name',
       profile: 'Weitere Profilfelder',
       signOut: 'Abmelden',
-      privateBadge: 'Privat',
+      personalBadge: 'Persönlich',
       appearance: 'Darstellung',
       switchDrive: 'Laufwerk wechseln',
     },
@@ -77,7 +77,7 @@ const languages: Array<{
       name: 'Je naam',
       profile: 'Meer profielvelden',
       signOut: 'Uitloggen',
-      privateBadge: 'Privé',
+      personalBadge: 'Persoonlijk',
       appearance: 'Uiterlijk',
       switchDrive: 'Van schijf wisselen',
     },
@@ -92,7 +92,7 @@ const languages: Array<{
       name: 'Nama Anda',
       profile: 'Kolom profil lainnya',
       signOut: 'Keluar',
-      privateBadge: 'Pribadi',
+      personalBadge: 'Pribadi',
       appearance: 'Tampilan',
       switchDrive: 'Ganti drive',
     },
@@ -148,7 +148,7 @@ async function expectDriveMenu(
     .click();
   const menu = page.getByRole('menu');
   await expect(
-    menu.getByText(labels.privateBadge, { exact: true }),
+    menu.getByText(labels.personalBadge, { exact: true }),
   ).toBeVisible();
   await expect(menu.getByText(driveTitle, { exact: true })).toBeVisible();
   await expect(menu).not.toContainText(/\[i18n-404:/);

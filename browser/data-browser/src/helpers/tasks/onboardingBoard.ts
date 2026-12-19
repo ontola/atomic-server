@@ -81,7 +81,7 @@ async function privateDrive(store: Store, agent: string) {
     !(await drive.canWrite(agent))[0] ||
     !same(store.getAgent()?.subject, agent)
   )
-    throw new Error('Getting started needs your unshared private drive.');
+    throw new Error('Getting started needs your unshared personal drive.');
 
   return drive;
 }

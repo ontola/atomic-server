@@ -156,7 +156,7 @@ describe('drive menu', () => {
     fireEvent.contextMenu(screen.getByText('did:ad:home'));
 
     expect(
-      await screen.findByText('Your private drive cannot be removed'),
+      await screen.findByText('Your personal drive cannot be removed'),
     ).toBeTruthy();
     expect(screen.queryByText('Remove from my list')).toBeNull();
   });

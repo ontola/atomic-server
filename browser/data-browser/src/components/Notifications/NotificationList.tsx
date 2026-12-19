@@ -74,7 +74,7 @@ export function NotificationList(): React.JSX.Element {
         empty={
           privateDrive
             ? 'No notifications yet. Messages, comments, replies and assignments will appear here.'
-            : 'Notifications need a private drive.'
+            : 'Notifications need a personal drive.'
         }
       />
     </PanelPage>
