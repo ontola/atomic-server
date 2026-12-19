@@ -9,6 +9,7 @@ import { registerCustomCreateActions } from './components/forms/NewForm/CustomCr
 import { registerCustomDeleteDialogs } from './components/ResourceContextMenu/customDeleteDialogs';
 import { serverURLStorage } from './helpers/serverURLStorage';
 import { driveStorage } from './helpers/driveStorage';
+import { restoredDrive } from './helpers/homeDrive';
 import { embeddedNodeFetch } from './helpers/embeddedNodeFetch';
 import { getLocalServerOrigin, isRunningInTauri } from './helpers/tauri';
 import {
@@ -161,20 +162,19 @@ if (isRunningInTauri()) {
   if (import.meta.hot) import.meta.hot.dispose(stop);
 }
 
-const initialDrive = driveStorage.get();
+const storedDrive = driveStorage.get();
+// A stored *bare origin* used to be the pre-DID stand-in for a drive and would
+// still move `serverUrl`, so it is not restored — unless it is the server's
+// home drive (atomicdata.dev's root). No drive at all starts in the home drive
+// too. An HTTP URL with a path is a real legacy drive and is safe to restore:
+// `setDrive` will not follow a foreign origin. See `restoredDrive`.
+const initialDrive = restoredDrive(storedDrive);
+
+if (initialDrive !== (storedDrive ?? '')) driveStorage.set(initialDrive);
 
 if (initialDrive) {
-  // A stored *bare origin* used to be the pre-DID stand-in for a
-  // drive and would still move `serverUrl`. Skip that restore — the
-  // home server comes from `serverURLStorage`, not from `drive`.
-  // An HTTP URL with a path is a real legacy drive and is safe to
-  // restore: `setDrive` will not follow a foreign origin.
-  if (Client.isBareHttpOrigin(initialDrive)) {
-    driveStorage.set('');
-  } else {
-    if (isRunningInTauri()) await prepareDesktopDrive(store, initialDrive);
-    store.setDrive(initialDrive);
-  }
+  if (isRunningInTauri()) await prepareDesktopDrive(store, initialDrive);
+  store.setDrive(initialDrive);
 }
 
 // On an origin with no node, a signed-in device with no drive of its own
