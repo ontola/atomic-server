@@ -177,6 +177,7 @@ import {
   isSettledDestroyRefusal,
   isTerminalCommitError,
   isUnrecoverableCommitError,
+  isBlockingDrainError,
   isBenignTerminalCommitError,
   isMissingParentRefusal,
   isCausalityConflictRefusal,
@@ -2117,8 +2118,11 @@ export class Store {
             this.fetchResourceFromServer(entry.subject).catch(() => undefined);
           }
         },
-        isBlockingError: entry =>
-          isUnrecoverableCommitError(
+        // Any definite refusal parks after `BLOCK_AFTER_FAILURES`, named or
+        // not; only failures to get an answer retry without end.
+        isBlockingError: (entry, e) =>
+          isBlockingDrainError(
+            e,
             entry.lastAttemptError ?? '',
             entry.lastAttemptCode,
           ),
