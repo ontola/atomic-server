@@ -660,7 +660,7 @@ async fn a_new_assignee_is_told_once_without_following_anything() {
 async fn desktop_owner_handing_off_a_task_notifies_only_the_new_assignee() {
     let w = World::new().await;
     // The embedded node adopts the signed-in person as its default agent.
-    w.store.set_default_agent(w.bert.clone());
+    sign_in_on_desktop(&w, &w.bert).await;
     let n = w.notifier();
     n.tick(crate::utils::now()).await.unwrap();
     let task = create_as(
@@ -682,6 +682,108 @@ async fn desktop_owner_handing_off_a_task_notifies_only_the_new_assignee() {
     assert_eq!(pure(&deliveries[0].about), pure(&task));
     assert_eq!(w.inbox_items().await.len(), 1);
     assert!(n.tick(later() + 60_000).await.unwrap().is_empty());
+}
+
+/// A desktop node: `agent` signs in, gets a private drive and becomes the
+/// node's default agent.
+async fn sign_in_on_desktop(w: &World, agent: &Agent) {
+    let own = vec![
+        (urls::WRITE, agents(&[agent])),
+        (urls::READ, agents(&[agent])),
+    ];
+    let private = create_as(&w.store, agent, urls::DRIVE, None, "Private", own).await;
+    edit_as(
+        &w.store,
+        agent,
+        &agent.subject.to_string(),
+        urls::PRIVATE_DRIVE,
+        Value::AtomicUrl(private.into()),
+    )
+    .await;
+    w.store.set_default_agent(agent.clone());
+}
+
+#[tokio::test]
+async fn what_the_server_agent_does_is_quiet() {
+    let w = World::new().await;
+    // The hosted server's own agent (imports, plugins, template setup), made
+    // the way `atomic-server` makes it: no private drive.
+    let server = w.store.create_agent(Some("server")).await.unwrap();
+    w.store.set_default_agent(server.clone());
+    let shared = create_as(
+        &w.store,
+        &server,
+        urls::DRIVE,
+        None,
+        "Imported",
+        vec![
+            (urls::WRITE, agents(&[&server, &w.anna])),
+            (urls::READ, agents(&[&server, &w.anna])),
+        ],
+    )
+    .await;
+    let n = w.notifier();
+    n.tick(crate::utils::now()).await.unwrap();
+
+    create_as(
+        &w.store,
+        &server,
+        TASK,
+        Some(&shared),
+        "Imported task",
+        vec![(ASSIGNEES, agents(&[&w.anna]))],
+    )
+    .await;
+    let (page, page_doc) = comment_page(&w, &server, &shared, &shared).await;
+    put_comment(
+        &w,
+        &server,
+        &page,
+        &page_doc,
+        "k1",
+        &mention(&w.anna, "Anna"),
+    )
+    .await;
+    let d = n.tick(later()).await.unwrap();
+    assert!(d.is_empty(), "{d:?}");
+    assert!(w.inbox_items().await.is_empty());
+
+    // An assignment by a person still tells Anna.
+    create_as(
+        &w.store,
+        &w.bert,
+        TASK,
+        Some(&w.council),
+        "By a person",
+        vec![(ASSIGNEES, agents(&[&w.anna]))],
+    )
+    .await;
+    let d = n.tick(later()).await.unwrap();
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0].agent, w.anna.subject.to_string());
+}
+
+#[tokio::test]
+async fn a_desktop_owner_mentioning_someone_notifies_them() {
+    let w = World::new().await;
+    sign_in_on_desktop(&w, &w.bert).await;
+    let n = w.notifier();
+    n.tick(crate::utils::now()).await.unwrap();
+
+    let (page, page_doc) = comment_page(&w, &w.bert, &w.council, &w.council).await;
+    put_comment(
+        &w,
+        &w.bert,
+        &page,
+        &page_doc,
+        "k1",
+        &mention(&w.anna, "Anna"),
+    )
+    .await;
+    let d = n.tick(later()).await.unwrap();
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0].agent, w.anna.subject.to_string());
+    assert_eq!(d[0].kind, "mention");
 }
 
 #[tokio::test]

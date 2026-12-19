@@ -1447,12 +1447,19 @@ impl Commit {
                 crate::envelopes::check_retention_value(&applied.resource_new)?;
             }
         }
-        // Value constraints from the resource's classes, and the shape of a
-        // Class's own `constraints` map. Reconcile writes snapshots straight
-        // to the store and never gets here; peer commits opt out.
+        // Value constraints from the resource's classes, the shape of a
+        // Class's own `constraints` map, and the datatype and `allowsOnly` of
+        // each Property the commit changed (#2160). Reconcile writes snapshots
+        // straight to the store and never gets here; peer commits opt out.
         if opts.validate_schema && opts.validate_constraints {
             crate::class_constraints::validate_constraints_prop(&applied.resource_new)?;
             crate::class_constraints::check_resource(store, &applied.resource_new).await?;
+            crate::class_constraints::check_changed_properties(
+                store,
+                &applied.resource_new,
+                &applied.changed_props,
+            )
+            .await?;
         }
 
         let commit_resource: Resource = commit.into_resource(store).await?;
@@ -3806,6 +3813,211 @@ mod test {
         )
         .await
         .unwrap();
+    }
+
+    /// A client commit is refused when a property it changes breaks its
+    /// Property's datatype or `allowsOnly` (#2160). Untouched bad data does not
+    /// block an edit, a class `constraints` map may allow more options than
+    /// the Property, and a peer-style apply keeps what it gets.
+    #[tokio::test]
+    async fn property_datatype_and_allows_only_are_enforced_on_client_commits() {
+        let (store, agent) = store_with_known_agent().await;
+        let opts = CommitOpts {
+            validate_schema: true,
+            validate_constraints: true,
+            validate_signature: true,
+            validate_timestamp: false,
+            validate_loro_causality: false,
+            validate_rights: false,
+            validate_for_agent: None,
+            update_index: true,
+            source_id: None,
+        };
+        let count_prop = "https://localhost/properties/count";
+        let color_prop = "https://localhost/properties/color";
+        let notes_prop = "https://localhost/properties/notes";
+        let red = "https://localhost/colors/red";
+        let blue = "https://localhost/colors/blue";
+
+        for (subject, name, datatype, allows) in [
+            (count_prop, "count", crate::urls::INTEGER, None),
+            (color_prop, "color", crate::urls::ATOMIC_URL, Some(red)),
+            (notes_prop, "notes", crate::urls::MARKDOWN, None),
+        ] {
+            let mut p = Resource::new(subject.into());
+            p.set_unsafe(
+                crate::urls::IS_A.into(),
+                Value::ResourceArray(vec![crate::urls::PROPERTY.to_string().into()]),
+            )
+            .unwrap();
+            p.set_unsafe(crate::urls::SHORTNAME.into(), Value::String(name.into()))
+                .unwrap();
+            p.set_unsafe(
+                crate::urls::DESCRIPTION.into(),
+                Value::String("desc".into()),
+            )
+            .unwrap();
+            p.set_unsafe(
+                crate::urls::DATATYPE_PROP.into(),
+                Value::AtomicUrl(datatype.into()),
+            )
+            .unwrap();
+            if let Some(allows) = allows {
+                p.set_unsafe(
+                    crate::urls::ALLOWS_ONLY.into(),
+                    Value::ResourceArray(vec![allows.into()]),
+                )
+                .unwrap();
+            }
+            store.add_resource(&p).await.unwrap();
+        }
+
+        async fn commit_doc(
+            store: &crate::Store,
+            agent: &crate::agents::Agent,
+            subject: &str,
+            props: &[(&str, Value)],
+            opts: &CommitOpts,
+        ) -> AtomicResult<()> {
+            let doc = crate::loro::AtomicLoroDoc::new();
+            for (prop, value) in props {
+                doc.set_property(prop, value)?;
+            }
+            let mut builder = CommitBuilder::new(subject.into());
+            builder.set_loro_update(doc.export_snapshot());
+            let commit = builder
+                .sign(agent, store, &Resource::new(subject.into()))
+                .await?;
+            store.apply_commit(commit, opts).await.map(|_| ())
+        }
+        let name = |n: &str| (crate::urls::NAME, Value::String(n.into()));
+
+        commit_doc(
+            &store,
+            &agent,
+            "https://localhost/ok",
+            &[
+                name("ok"),
+                (count_prop, Value::Integer(3)),
+                (color_prop, Value::AtomicUrl(red.into())),
+                (notes_prop, Value::Markdown("# hi".into())),
+            ],
+            &opts,
+        )
+        .await
+        .unwrap();
+
+        // What a JavaScript client writes: the number as a double, the
+        // Markdown untagged.
+        let doc = crate::loro::AtomicLoroDoc::new();
+        doc.set_property(crate::urls::NAME, &Value::String("js".into()))
+            .unwrap();
+        let props = doc.doc().get_map("properties");
+        props.insert(count_prop, 3.0f64).unwrap();
+        props.insert(notes_prop, "plain text").unwrap();
+        doc.commit();
+        let mut builder = CommitBuilder::new("https://localhost/js".into());
+        builder.set_loro_update(doc.export_snapshot());
+        let commit = builder
+            .sign(
+                &agent,
+                &store,
+                &Resource::new("https://localhost/js".into()),
+            )
+            .await
+            .unwrap();
+        store.apply_commit(commit, &opts).await.unwrap();
+
+        let err = commit_doc(
+            &store,
+            &agent,
+            "https://localhost/wrong_type",
+            &[name("x"), (count_prop, Value::String("three".into()))],
+            &opts,
+        )
+        .await
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains("Value for count breaks datatype"), "{err}");
+
+        let err = commit_doc(
+            &store,
+            &agent,
+            "https://localhost/wrong_choice",
+            &[name("x"), (color_prop, Value::AtomicUrl(blue.into()))],
+            &opts,
+        )
+        .await
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains("Value for color breaks allowsOnly"), "{err}");
+
+        // A class may offer more options than the Property: its map wins.
+        let class_subject = "https://localhost/palette";
+        commit_doc(
+            &store,
+            &agent,
+            class_subject,
+            &[
+                (
+                    crate::urls::IS_A,
+                    Value::ResourceArray(vec![crate::urls::CLASS.to_string().into()]),
+                ),
+                (crate::urls::SHORTNAME, Value::String("palette".into())),
+                (crate::urls::DESCRIPTION, Value::String("desc".into())),
+                (
+                    crate::urls::CONSTRAINTS,
+                    Value::Json(serde_json::json!({ color_prop: { "enum": [red, blue] } })),
+                ),
+            ],
+            &opts,
+        )
+        .await
+        .unwrap();
+        commit_doc(
+            &store,
+            &agent,
+            "https://localhost/blue_in_palette",
+            &[
+                (
+                    crate::urls::IS_A,
+                    Value::ResourceArray(vec![class_subject.to_string().into()]),
+                ),
+                name("x"),
+                (color_prop, Value::AtomicUrl(blue.into())),
+            ],
+            &opts,
+        )
+        .await
+        .unwrap();
+
+        // A peer-style apply keeps the bad value.
+        let peer_opts = CommitOpts {
+            validate_constraints: false,
+            ..opts.clone()
+        };
+        commit_doc(
+            &store,
+            &agent,
+            "https://localhost/legacy",
+            &[name("legacy"), (count_prop, Value::String("three".into()))],
+            &peer_opts,
+        )
+        .await
+        .unwrap();
+
+        // A client edit that does not touch the bad property still passes.
+        let legacy = store
+            .get_resource(&"https://localhost/legacy".into())
+            .await
+            .unwrap();
+        let doc = legacy.build_state_doc().unwrap();
+        doc.set_property(crate::urls::NAME, &Value::String("renamed".into()))
+            .unwrap();
+        let mut builder = CommitBuilder::new("https://localhost/legacy".into());
+        builder.set_loro_update(doc.export_snapshot());
+        let commit = builder.sign(&agent, &store, &legacy).await.unwrap();
+        store.apply_commit(commit, &opts).await.unwrap();
     }
 
     /// A commit whose Loro delta depends on ops the server never received

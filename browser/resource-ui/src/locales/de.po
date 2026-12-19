@@ -14934,6 +14934,7 @@ msgstr "Katalog"
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
 msgid "Every app here is a published version, and installing checks its code against the catalog before anything is saved. Some apps run in their own frame and keep their rows in a table of their own. Others are shared plugins that show you what they ask for before you install them."
 msgstr "Jede App hier ist eine veröffentlichte Version, und bei der Installation wird ihr Code mit dem Katalog abgeglichen, bevor etwas gespeichert wird. Manche Apps laufen in ihrem eigenen Rahmen und speichern ihre Zeilen in einer eigenen Tabelle. Andere sind geteilte Plugins, die dir zeigen, was sie anfordern, bevor du sie installierst."
+
 #: ../data-browser/src/actions/resourceActions.tsx
 msgid "Move this task to Done in My tasks."
 msgstr "Verschiebe diese Aufgabe in „Meine Aufgaben“ nach „Erledigt“."
@@ -15553,3 +15554,7 @@ msgstr "Zuletzt zugewiesen an"
 #: ../data-browser/src/components/Assign/AssignDialogHost.tsx
 msgid "Could not load people for this drive."
 msgstr "Die Personen auf diesem Laufwerk konnten nicht geladen werden."
+
+#: ../data-browser/src/components/LauncherBridge.tsx
+msgid "This action is not available on the current page."
+msgstr "Diese Aktion ist auf der aktuellen Seite nicht verfügbar."
