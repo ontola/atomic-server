@@ -15517,69 +15517,69 @@ msgstr "No se pudieron abrir {0} tareas en {1}"
 
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Pair with another device"
-msgstr ""
+msgstr "Vincular con otro dispositivo"
 
 #. 0: provider
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Your identity is unlocked on this device. Reconnect to {0} without entering your secret again."
-msgstr ""
+msgstr "Tu identidad está desbloqueada en este dispositivo. Vuelve a conectarte a {0} sin introducir tu secreto otra vez."
 
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Your identity is unlocked on this device. You can try again without entering your secret."
-msgstr ""
+msgstr "Tu identidad está desbloqueada en este dispositivo. Puedes volver a intentarlo sin introducir tu secreto."
 
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Couldn’t open your drive"
-msgstr ""
+msgstr "No se pudo abrir tu unidad"
 
 #. 0: provider
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Sign in to {0} another way"
-msgstr ""
+msgstr "Iniciar sesión en {0} de otra forma"
 
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Use another device or server"
-msgstr ""
+msgstr "Usar otro dispositivo o servidor"
 
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Cloud Vault details"
-msgstr ""
+msgstr "Detalles de Cloud Vault"
 
 #: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
 msgid "The connection finished, but your workspace is not available here yet."
-msgstr ""
+msgstr "La conexión ha terminado, pero tu espacio de trabajo aún no está disponible aquí."
 
 #: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
 msgid "Looking for your drive…"
-msgstr ""
+msgstr "Buscando tu unidad…"
 
 #: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
 msgid "Fetching your drive…"
-msgstr ""
+msgstr "Obteniendo tu unidad…"
 
 #: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
 msgid "Found a copy of your drive. Fetch it to open it on this device."
-msgstr ""
+msgstr "Se encontró una copia de tu unidad. Obtenla para abrirla en este dispositivo."
 
 #: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
 msgid "This account can’t read the drive on that device."
-msgstr ""
+msgstr "Esta cuenta no puede leer la unidad de ese dispositivo."
 
 #: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
 msgid "Couldn’t fetch your drive. Check that the other device is online."
-msgstr ""
+msgstr "No se pudo obtener tu unidad. Comprueba que el otro dispositivo esté en línea."
 
 #: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
 msgid "We couldn’t find a reachable device with your drive."
-msgstr ""
+msgstr "No encontramos ningún dispositivo accesible con tu unidad."
 
 #: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
 msgid "Try fetching again"
-msgstr ""
+msgstr "Intentar obtenerla de nuevo"
 
 #: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
 msgid "Check server"
-msgstr ""
+msgstr "Comprobar servidor"
 
 #: ../data-browser/src/components/LauncherBridge.tsx
 msgid "This action is not available on the current page."
