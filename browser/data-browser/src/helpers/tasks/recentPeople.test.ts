@@ -3,7 +3,12 @@ import { beforeEach, expect, it } from 'vitest';
 import { conversations, core, Resource, Store } from '@tomic/react';
 import { addRecentResource } from '../recentResources';
 import { hideConversation } from '../conversations/hiddenConversations';
-import { recentPeople, rememberAssignee, suggestPeople } from './recentPeople';
+import {
+  recentAssignees,
+  recentPeople,
+  rememberAssignee,
+  suggestPeople,
+} from './recentPeople';
 
 const me = 'atomic:agent:me';
 const drive = 'atomic:workspace';
@@ -14,6 +19,21 @@ const [a, b, c, d, e, f, g] = members;
 const store = new Store({ serverUrl: 'https://example.com', connect: false });
 
 beforeEach(() => localStorage.clear());
+
+it('offers recent assignees before other drive members, including me, when assigning', () => {
+  addRecentResource(me, drive, d);
+  rememberAssignee(me, 'atomic:unrelated', e);
+  rememberAssignee(a, drive, f);
+  rememberAssignee(me, drive, b);
+  rememberAssignee(me, drive, c);
+  rememberAssignee(me, drive, 'atomic:agent:former-member');
+
+  const history = recentAssignees(me, drive);
+  expect(suggestPeople([me, ...members], history, ['did:ad:agent:c'])).toEqual({
+    recent: [b],
+    others: [me, a, d, e],
+  });
+});
 
 it('keeps picks per account and drive and moves the latest pick to the top', () => {
   for (const person of [a, b, me, 'did:ad:agent:a']) {

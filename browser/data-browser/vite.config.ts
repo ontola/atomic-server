@@ -757,6 +757,15 @@ export default defineConfig(({ mode }) => {
       assetsInlineLimit: (filePath: string) =>
         filePath.endsWith('.worker.js') ? false : undefined,
       rollupOptions: {
+        // The native panel loads a standalone input and result list. Keep
+        // the application and its WASM dependencies on the main entry.
+        input:
+          isTauri || process.env.VITE_E2E === 'true'
+            ? {
+                index: path.resolve(__dirname, 'index.html'),
+                launcher: path.resolve(__dirname, 'launcher.html'),
+              }
+            : undefined,
         output: {
           entryFileNames: `assets/[name]-[hash].js`,
           chunkFileNames: `assets/chunk_[name]-[hash].js`,

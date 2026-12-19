@@ -20,7 +20,11 @@ import { DriveLoading } from '../components/Drives/DriveLoading';
 import { useDesktopDriveRoute } from '../hooks/useDesktopDriveRoute';
 import { usePrivateDrive } from '../hooks/usePrivateDrive';
 import { isPrivateDrive } from '../helpers/isPrivateDrive';
-import { isDriveNotOnThisDevice } from '../helpers/isDriveNotOnThisDevice';
+import {
+  isDidMissingLocally,
+  isDriveNotOnThisDevice,
+} from '../helpers/isDriveNotOnThisDevice';
+import { watchMissingDesktopPage } from '../helpers/managed/desktopDrive';
 import { driveDisplayName } from '../helpers/driveDisplayName';
 import { sameDrive } from '../helpers/driveSubjects';
 
@@ -40,7 +44,15 @@ function ErrorPage({
   const { agent, baseURL, drive } = useSettings();
   const store = useStore();
   const { privateDrive, loading: privateDriveLoading } = usePrivateDrive();
-  const route = useDesktopDriveRoute(resource.subject);
+  const localMiss = isDidMissingLocally(error);
+  const route = useDesktopDriveRoute(
+    localMiss && drive ? drive : resource.subject,
+  );
+  React.useLayoutEffect(() => {
+    if (!localMiss || !drive || !error) return;
+
+    return watchMissingDesktopPage(store, drive, resource.subject, error);
+  }, [store, drive, resource.subject, error, localMiss]);
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -150,7 +162,7 @@ function ErrorPage({
 
   // The desktop router may still be opening the node or resolving a
   // hosted copy. A transient connection failure is no reason to restore.
-  if (route === 'checking' && isTransportError(error))
+  if (route === 'checking' && (localMiss || isTransportError(error)))
     return <DriveLoading syncing={false} />;
 
   // No copy here and nothing to fetch it from right now: an explanation that

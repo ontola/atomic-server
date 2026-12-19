@@ -76,6 +76,25 @@ function onlyMe(resource: Resource, agent: string) {
 
 const INSTALLATION = 'atomic.task-time.v1';
 
+/** A query can return just the member IDs, without embedded rows. On a
+ * desktop reload the store doesn't know those rows belong to the private
+ * drive yet, so a plain GET could send them to the selected team's node. */
+function timeLogMember(store: Store, home: string, subject: string) {
+  if (
+    store.requireOnlineWrites &&
+    isAtomicIdentifier(subject) &&
+    store.getServerUrl(home) !== store.getServerUrl() &&
+    !store.resources.get(store.normalizeSubject(subject))?.isReady()
+  ) {
+    return store.fetchResourceFromServer(subject, {
+      drive: home,
+      setLoading: true,
+    });
+  }
+
+  return store.getResource(subject);
+}
+
 /**
  * The agent's Task time table: the table in their private drive that the
  * timer installed (its `localId` names the installation, so a rename keeps
@@ -91,6 +110,7 @@ export async function findTimeLog(
   const home = await store.privateDriveSubject();
   const tables = new CollectionBuilder(store)
     .setDrive(home)
+    .setIncludeNested(store.requireOnlineWrites)
     .setProperty(core.properties.parent)
     .setValue(home)
     .addFilter({
@@ -102,7 +122,8 @@ export async function findTimeLog(
   let table: Resource | undefined;
 
   for await (const subject of tables) {
-    const candidate = await store.getResource(subject);
+    requireAgent(store, agent);
+    const candidate = await timeLogMember(store, home, subject);
     if (candidate.error) throw candidate.error;
     const localId = candidate.get(core.properties.localId);
 
@@ -119,6 +140,7 @@ export async function findTimeLog(
 
   const [subject] = await new CollectionBuilder(store)
     .setDrive(home)
+    .setIncludeNested(store.requireOnlineWrites)
     .setProperty(core.properties.parent)
     .setValue(table.subject)
     .setSortBy(start)
@@ -129,7 +151,8 @@ export async function findTimeLog(
 
   if (!subject) return { table };
 
-  const latest = await store.getResource(subject);
+  requireAgent(store, agent);
+  const latest = await timeLogMember(store, home, subject);
   if (latest.error) throw latest.error;
 
   return { table, latest };
@@ -337,8 +360,10 @@ export async function readTimeLog(
 ) {
   const week = thisWeek(now);
   const result: WorkInterval[] = [];
+  const home = await store.privateDriveSubject();
   const rows = new CollectionBuilder(store)
-    .setDrive(await store.privateDriveSubject())
+    .setDrive(home)
+    .setIncludeNested(store.requireOnlineWrites)
     .setProperty(core.properties.parent)
     .setValue(table)
     .setSortBy(start)
@@ -348,7 +373,7 @@ export async function readTimeLog(
 
   for await (const subject of rows) {
     requireAgent(store, agent);
-    const row = await store.getResource(subject);
+    const row = await timeLogMember(store, home, subject);
     if (row.error) throw row.error;
     const from = row.get(start);
     const to = row.get(end);

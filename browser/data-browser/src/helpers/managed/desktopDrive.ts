@@ -87,6 +87,7 @@ type Route = {
   drive: string;
   origin?: string;
   pending?: Promise<void>;
+  missingPage?: { subject: string; error: Error };
 };
 
 function desktopRouter(store: Store) {
@@ -105,6 +106,40 @@ function desktopRouter(store: Store) {
 
   function home() {
     return serverURLStorage.chosenOverEmbeddedNode() ?? getLocalServerOrigin();
+  }
+
+  function placement(list: ManagedEnrollmentSummary[], key: string) {
+    return list.find(
+      e =>
+        typeof e?.drive_subject === 'string' &&
+        canonicalizeScheme(e.drive_subject) === key,
+    );
+  }
+
+  function host(e: ManagedEnrollmentSummary, api: string) {
+    return (e.status === 'Active' || e.status === 'Error') &&
+      e.resource_count !== 0
+      ? nodeOrigin(e.http_origin, api)
+      : undefined;
+  }
+
+  // The timer remains available when the user visits another drive. Its
+  // private log must stay on the personal node, even during a socket switch.
+  function serverForDrive(drive: string) {
+    const agent = store.getAgent();
+    if (!agent?.privateDrive) return;
+    const key = canonicalizeScheme(drive);
+    if (canonicalizeScheme(agent.privateDrive) !== key) return;
+    if (serverURLStorage.chosenOverEmbeddedNode()) return;
+    if (active?.drive && canonicalizeScheme(active.drive) === key) return;
+
+    const api = hasManagedApi() ? getManagedApiBase() : '';
+    const personal =
+      placements?.agent === agent.subject && placements?.api === api
+        ? placement(placements.servers, key)
+        : undefined;
+
+    return (personal ? host(personal, api) : shared.get(key)?.origin) ?? home();
   }
 
   function reset() {
@@ -140,6 +175,7 @@ function desktopRouter(store: Store) {
     }
 
     const api = hasManagedApi() ? getManagedApiBase() : '';
+    const agentSubject = agent.subject;
     const key = canonicalizeScheme(drive);
     const remembered = shared.get(key);
 
@@ -162,6 +198,26 @@ function desktopRouter(store: Store) {
       store.unregisterUnhostedDrive(drive);
       if (store.getServerUrl() !== origin) store.setServerUrl(origin);
 
+      // The visible page may already have a definitive 404 from the
+      // embedded node. Reconnecting only retries transport failures.
+      const page = route.missingPage;
+
+      if (
+        page &&
+        store.getDrive() === drive &&
+        !store.isDestroyed(page.subject) &&
+        store.resources.get(store.normalizeSubject(page.subject))?.error ===
+          page.error
+      ) {
+        void store
+          .fetchResourceFromServer(page.subject, {
+            drive,
+            noWebSocket: true,
+            setLoading: true,
+          })
+          .catch(() => undefined);
+      }
+
       // Bypass a cached local miss and any in-flight request against the
       // previous node. HTTP works while the live socket is still connecting.
       return store
@@ -175,25 +231,15 @@ function desktopRouter(store: Store) {
         );
     };
 
-    const placement = (list: ManagedEnrollmentSummary[]) =>
-      list.find(
-        e =>
-          typeof e?.drive_subject === 'string' &&
-          canonicalizeScheme(e.drive_subject) === key,
-      );
-    const host = (e: ManagedEnrollmentSummary) =>
-      (e.status === 'Active' || e.status === 'Error') && e.resource_count !== 0
-        ? nodeOrigin(e.http_origin, api)
-        : undefined;
     const cached =
       placements?.agent === agent.subject &&
       placements.api === api &&
       Date.now() - placements.at < FRESH_MS
         ? placements.servers
         : undefined;
-    const known = cached && placement(cached);
+    const known = cached && placement(cached, key);
     const origin = known
-      ? host(known)
+      ? host(known, api)
       : remembered && Date.now() - remembered.at < FRESH_MS
         ? remembered.origin
         : undefined;
@@ -258,10 +304,16 @@ function desktopRouter(store: Store) {
       if (!current()) return;
 
       if (account) {
-        const owned = placement(
-          cached ?? (await getManagedEnrollments(true).catch(() => [])),
-        );
-        if (owned) return host(owned);
+        const servers =
+          cached ?? (await getManagedEnrollments(true).catch(() => undefined));
+        if (!current()) return;
+
+        if (servers) {
+          if (!cached)
+            placements = { agent: agentSubject, api, at: Date.now(), servers };
+          const owned = placement(servers, key);
+          if (owned) return host(owned, api);
+        }
       }
 
       // Never publish the saved-drive list to a resolver. Only a missing
@@ -307,6 +359,7 @@ function desktopRouter(store: Store) {
 
   return {
     select,
+    serverForDrive,
     async connectForSignIn(drive: string) {
       if (
         !hasManagedApi() ||
@@ -369,6 +422,31 @@ export function desktopDriveRoute(store: Store, drive: string) {
   return routers.get(store)?.route(drive);
 }
 
+/** Only retry the page still on screen when discovery switches hosts.
+ * The drive root has its own retry. A miss from the host itself is final. */
+export function watchMissingDesktopPage(
+  store: Store,
+  drive: string,
+  subject: string,
+  error: Error,
+) {
+  const route = desktopDriveRoute(store, drive);
+  if (
+    !route?.pending ||
+    route.origin ||
+    !isAtomicIdentifier(subject) ||
+    canonicalizeScheme(subject) === canonicalizeScheme(drive)
+  )
+    return;
+
+  const page = { subject, error };
+  route.missingPage = page;
+
+  return () => {
+    if (route.missingPage === page) route.missingPage = undefined;
+  };
+}
+
 export function subscribeDesktopDrives(store: Store, listener: () => void) {
   return routers.get(store)?.subscribe(listener) ?? (() => undefined);
 }
@@ -411,6 +489,7 @@ export async function prepareDesktopDrive(store: Store, drive: string) {
 export function installDesktopDriveRouting(store: Store) {
   const router = desktopRouter(store);
   routers.set(store, router);
+  store.setDriveServerResolver(router.serverForDrive);
   const cleanup = [
     store.on(StoreEvents.DriveChanged, router.select),
     store.on(StoreEvents.AgentChanged, router.reset),
@@ -420,6 +499,7 @@ export function installDesktopDriveRouting(store: Store) {
 
   return () => {
     routers.delete(store);
+    store.setDriveServerResolver(undefined);
     cleanup.forEach(stop => stop());
     router.reset();
   };

@@ -1620,6 +1620,79 @@ export class Resource<C extends OptionalClass = any> {
   }
 
   /**
+   * The properties written by ops this doc holds that `version` (a server's
+   * oplog version) does not include: the local writes that server has never
+   * seen, named by op id rather than by comparing values, so a newer write
+   * another device made on the server never counts as local.
+   *
+   * Undefined when some of those ops cannot be named: they lie before a
+   * shallow doc's cut (their history was discarded), or they touch a
+   * container outside the `properties` map (a rich-text body, chat entries),
+   * which setting a property value again cannot restore. `datatypes` ops are
+   * skipped: `set` writes the tags again.
+   *
+   * @internal store-level drain recovery only (`Store.recoverPendingDeps`).
+   */
+  public propertiesWrittenPast(version: VersionVector): string[] | undefined {
+    const doc = this.getLoroDoc();
+    if (!doc) return undefined;
+
+    this.sealPendingEdits();
+
+    const known = version.toJSON();
+    const cut = doc.isShallow()
+      ? doc.shallowSinceVV().toJSON()
+      : new Map<string, number>();
+    const props = new Set<string>();
+
+    for (const [peer, end] of doc.oplogVersion().toJSON()) {
+      const from = known.get(peer) ?? 0;
+      if (from >= end) continue;
+      if (from < (cut.get(peer) ?? 0)) return undefined;
+
+      const changes = loroCall('exportJsonInIdSpan', doc, () =>
+        doc.exportJsonInIdSpan({ peer, counter: from, length: end - from }),
+      );
+
+      for (const change of changes) {
+        for (const op of change.ops) {
+          if (op.container === 'cid:root-datatypes:Map') continue;
+
+          if (op.container === 'cid:root-properties:Map') {
+            const { key } = op.content as { key?: string };
+            if (typeof key !== 'string') return undefined;
+            props.add(key);
+            continue;
+          }
+
+          // A container nested in a property value (an array's LoroList).
+          const path = doc.getPathToContainer(op.container);
+
+          if (path?.[0] !== 'properties' || typeof path[1] !== 'string') {
+            return undefined;
+          }
+
+          props.add(path[1]);
+        }
+      }
+    }
+
+    props.delete(properties.commit.lastCommit);
+
+    return [...props];
+  }
+
+  /**
+   * The Loro snapshot bytes this resource was parsed with (the `loroUpdate`
+   * a server response carries), before any doc was built from them.
+   *
+   * @internal store-level drain recovery only.
+   */
+  public receivedLoroSnapshot(): Uint8Array | undefined {
+    return Resource.decodeStoredSnapshot(this._loroSnapshotBytes);
+  }
+
+  /**
    * Ops that just arrived from the server are, by definition, already on
    * the server. Fold them into the save cursor so they never read as
    * unsaved local work.
@@ -4046,7 +4119,10 @@ export class Resource<C extends OptionalClass = any> {
       throw new Error('No agent has been set, you cannot save.');
     }
 
-    if (this.store.requireOnlineWrites && !this.store.canCommit) {
+    if (
+      this.store.requireOnlineWrites &&
+      !this.store.canCommitSubject(this.subject)
+    ) {
       throw new Error(
         'The local node is not connected; this change was not saved.',
       );
@@ -4127,7 +4203,7 @@ export class Resource<C extends OptionalClass = any> {
         }
       }
 
-      if (!this.store.canCommit) {
+      if (!this.store.canCommitSubject(this.subject)) {
         // Offline: the snapshot and the outbox entry are written together.
         const checkpointed = await this.saveOffline(hasChanges);
 
@@ -4206,7 +4282,12 @@ export class Resource<C extends OptionalClass = any> {
       return { status: 'persisted', boundary };
     } catch (e) {
       if (isNetworkError(e)) {
-        this.store.setServerConnected(false);
+        if (
+          this.store.serverForSubject(this.subject) ===
+          this.store.getServerUrl()
+        ) {
+          this.store.setServerConnected(false);
+        }
 
         if (this.store.requireOnlineWrites) {
           this.commitError = e;

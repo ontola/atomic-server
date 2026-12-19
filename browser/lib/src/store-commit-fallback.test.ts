@@ -14,6 +14,11 @@ describe('commit transport fallback', () => {
   it.each([
     { message: enrollment, code: undefined, destroy: false },
     { message: enrollment, code: ErrorCode.SYNC_REJECTED, destroy: false },
+    {
+      message: 'Missing Loro ops',
+      code: ErrorCode.PENDING_DEPS,
+      destroy: false,
+    },
     { message: settled, code: undefined, destroy: true },
     { message: settled, code: ErrorCode.DESTROY_SETTLED, destroy: true },
   ])(

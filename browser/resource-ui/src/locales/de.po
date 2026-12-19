@@ -828,7 +828,6 @@ msgstr "Ungültige Ressource"
 
 #: ../data-browser/src/chunks/AI/formatAIChatReport.ts
 #: ../data-browser/src/components/SideBar/AIPanel.tsx
-#: ../data-browser/src/routes/Search/ChatMatchRow.tsx
 msgid "Untitled Chat"
 msgstr "Unbenannter Chat"
 
@@ -936,6 +935,7 @@ msgstr "Als aktuelles Laufwerk festlegen"
 msgid "Add description"
 msgstr "Beschreibung hinzufügen"
 
+#: ../data-browser/src/components/OverlayContainer.tsx
 #: ../data-browser/src/components/OverlayContainer.tsx
 #: ../data-browser/src/views/Drive/DrivePage.tsx
 msgid "Resources"
@@ -1158,6 +1158,7 @@ msgid "Resource is loading..."
 msgstr "Ressource wird geladen …"
 
 #: ../data-browser/src/components/OverlayContainer.tsx
+#: ../data-browser/src/components/OverlayContainer.tsx
 msgid "Search for resources..."
 msgstr "Nach Ressourcen suchen …"
 
@@ -1166,7 +1167,7 @@ msgstr "Nach Ressourcen suchen …"
 msgid "esc"
 msgstr "Esc"
 
-#. 0: query
+#. 0: title
 #: ../data-browser/src/components/OverlayContainer.tsx
 msgid "Start AI Chat with \"{0}\""
 msgstr "KI-Chat mit „{0}“ starten"
@@ -1763,6 +1764,7 @@ msgstr "Festlegen, ob diese Ressource in deinen Favoriten erscheint."
 
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
+#: ../data-browser/src/components/LauncherResourcePreview.tsx
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/forms/OpenAddressForm.tsx
@@ -5578,6 +5580,7 @@ msgstr "Seitenleiste fixieren oder lösen."
 
 #: ../data-browser/src/chunks/PluginRuns/IntegrationActions.tsx
 #: ../data-browser/src/components/OverlayContainer.tsx
+#: ../data-browser/src/components/OverlayContainer.tsx
 msgid "Actions"
 msgstr "Aktionen"
 
@@ -7700,8 +7703,8 @@ msgid "This is taking longer than it should. The person who invited you needs to
 msgstr "Das dauert länger als erwartet. Die Person, die dich eingeladen hat, muss dieses Laufwerk in ihrem Browser geöffnet haben. Versuche es erneut oder bitte um eine neue Einladung."
 
 #: ../data-browser/src/chunks/AI/AISidebar.tsx
+#: ../data-browser/src/components/LauncherResourcePreview.tsx
 #: ../data-browser/src/routes/NewResource/creationCatalog.ts
-#: ../data-browser/src/routes/Search/ChatMatchRow.tsx
 msgid "AI chat"
 msgstr "KI-Chat"
 
@@ -8005,6 +8008,7 @@ msgid "<0/> Copy link"
 msgstr "<0/> Link kopieren"
 
 #: ../data-browser/src/chunks/FormBuilder/ConditionsEditor.tsx
+#: ../data-browser/src/components/LauncherResourcePreview.tsx
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 #: ../data-browser/src/views/ChatRoom/CommentTask.tsx
@@ -8253,7 +8257,6 @@ msgstr "Einladung an {0} Personen gesendet"
 
 #: ../data-browser/src/components/Presence/PresenceAvatarMenu.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
-#: ../data-browser/src/routes/Search/ChatMatchRow.tsx
 msgid "Message"
 msgstr "Nachricht"
 
@@ -8787,6 +8790,7 @@ msgstr "Überall suchen"
 msgid "Searching in {0}"
 msgstr "Suche in {0}"
 
+#: ../data-browser/src/components/OverlayContainer.tsx
 #: ../data-browser/src/components/OverlayContainer.tsx
 msgid "Recently opened"
 msgstr "Kürzlich geöffnet"
@@ -10346,6 +10350,7 @@ msgstr "Upload verwerfen"
 msgid "Included AI isn't reachable right now. Check your connection and sign-in, then reload to try again."
 msgstr "Die enthaltene KI ist gerade nicht erreichbar. Prüfe deine Verbindung und Anmeldung und lade dann neu, um es erneut zu versuchen."
 
+#: ../data-browser/src/components/LauncherResourcePreview.tsx
 #: ../data-browser/src/components/SideBar/usePanelList.ts
 #: ../data-browser/src/views/AgentPage.tsx
 #: ../data-browser/src/views/AgentPage.tsx
@@ -10369,6 +10374,7 @@ msgstr "Diese Nachricht wurde vor deinem Beitritt gesendet oder geändert und ka
 msgid "End-to-end encrypted. Only the people in this conversation can read it."
 msgstr "Ende-zu-Ende-verschlüsselt. Nur die Personen in dieser Unterhaltung können sie lesen."
 
+#: ../data-browser/src/views/Card/ResourceCard.tsx
 #: ../data-browser/src/views/Conversation/ConversationTitle.tsx
 msgid "Only you"
 msgstr "Nur du"
@@ -10949,10 +10955,6 @@ msgstr "Du bist offline, Änderungen können nicht gespeichert werden"
 #: ../data-browser/src/routes/NewResource/NewRoute.tsx
 msgid "Your resource types could not be loaded."
 msgstr "Deine Ressourcentypen konnten nicht geladen werden."
-
-#: ../data-browser/src/routes/Search/SearchRoute.tsx
-msgid "Searching for <0/>..."
-msgstr "Suche nach <0/> …"
 
 #. 0: results.length; 1: ' '; 2: results.length > 1 ? 'Results' \\: 'Result'; 3: ' '
 #: ../data-browser/src/routes/Search/SearchRoute.tsx
@@ -12079,10 +12081,6 @@ msgstr "Du kannst dieses Laufwerk auf dem Server nicht ändern"
 msgid "This drive could not sync"
 msgstr "Dieses Laufwerk konnte nicht synchronisiert werden"
 
-#: ../data-browser/src/components/OverlayContainer.tsx
-msgid "Chats"
-msgstr "Chats"
-
 #: ../data-browser/src/components/SyncProblemBanner.tsx
 msgid "Show technical details"
 msgstr "Technische Details anzeigen"
@@ -12203,6 +12201,7 @@ msgstr "Nachrichten suchen"
 msgid "Search by name"
 msgstr "Nach Namen suchen"
 
+#: ../data-browser/src/components/Assign/AssigneePicker.tsx
 #: ../data-browser/src/components/PanelPage/PanelPage.tsx
 msgid "No matches"
 msgstr "Keine Treffer"
@@ -14402,7 +14401,8 @@ msgstr "Treffer"
 msgid "Assigned"
 msgstr "Zugewiesen"
 
-#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
+#: ../data-browser/src/components/Assign/AssigneePicker.tsx
+#: ../data-browser/src/components/Assign/AssigneePicker.tsx
 msgid "Search people"
 msgstr "Personen suchen"
 
@@ -15005,11 +15005,11 @@ msgstr "Neu zuweisen"
 msgid "Choose someone to replace you. Other assignees stay assigned."
 msgstr "Wähle, wer die Aufgabe von dir übernimmt. Die anderen Zuweisungen bleiben bestehen."
 
-#: ../data-browser/src/components/Assign/ReassignPeople.tsx
+#: ../data-browser/src/components/Assign/AssigneePicker.tsx
 msgid "Recent people"
 msgstr "Letzte Kontakte"
 
-#: ../data-browser/src/components/Assign/ReassignPeople.tsx
+#: ../data-browser/src/components/Assign/AssigneePicker.tsx
 msgid "In this drive"
 msgstr "In diesem Laufwerk"
 
@@ -15051,14 +15051,6 @@ msgstr "Aufgaben suchen"
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 msgid "Current task"
 msgstr "Aktuelle Aufgabe"
-
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "Some drives couldn’t be loaded."
-msgstr "Einige Laufwerke konnten nicht geladen werden."
-
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "Couldn’t load tasks for this drive."
-msgstr "Die Aufgaben auf diesem Laufwerk konnten nicht geladen werden."
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 msgid "No matching tasks"
@@ -15276,10 +15268,6 @@ msgstr "Aufgaben werden hinzugefügt…"
 msgid "No notifications yet."
 msgstr "Noch keine Benachrichtigungen."
 
-#: ../data-browser/src/components/SideBar/TasksPanel.tsx
-msgid "Some tasks couldn’t be loaded."
-msgstr "Einige Aufgaben konnten nicht geladen werden."
-
 #. 0: title
 #. 0: title
 #: ../data-browser/src/components/SideBar/TasksPanel.tsx
@@ -15495,3 +15483,73 @@ msgstr "Automatischer erneuter Versuch alle 10 Sekunden."
 #: ../data-browser/src/components/Notifications/useOpenNotification.ts
 msgid "This item was not found in the current drive. Open its drive and try again."
 msgstr "Dieses Element wurde im aktuellen Laufwerk nicht gefunden. Öffne das zugehörige Laufwerk und versuche es erneut."
+
+#. 0: driveName(drive)
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "Couldn’t load tasks from {0}"
+msgstr "Aufgaben aus {0} konnten nicht geladen werden"
+
+#. 0: name
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "Couldn’t open one task in {0}"
+msgstr "Eine Aufgabe in {0} konnte nicht geöffnet werden"
+
+#. 0: count; 1: name
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "Couldn’t open {0} tasks in {1}"
+msgstr "{0} Aufgaben in {1} konnten nicht geöffnet werden"
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "This account doesn’t have access. Ask the owner to share it with you."
+msgstr "Dieses Konto hat keinen Zugriff. Bitte den Eigentümer um Zugriff."
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "Couldn’t reach the server. Check your connection."
+msgstr "Der Server ist nicht erreichbar. Prüfe deine Verbindung."
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "This server isn’t set up to sync this drive. Check your sync settings."
+msgstr "Dieser Server ist nicht für die Synchronisierung dieses Laufwerks eingerichtet. Prüfe deine Synchronisierungseinstellungen."
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "The requested data couldn’t be found."
+msgstr "Die angeforderten Daten wurden nicht gefunden."
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "The request timed out. Try again in a moment."
+msgstr "Die Anfrage hat zu lange gedauert. Versuche es gleich noch einmal."
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "The server couldn’t complete the request. Try again later."
+msgstr "Der Server konnte die Anfrage nicht bearbeiten. Versuche es später erneut."
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "Open the drive to check whether its data is available."
+msgstr "Öffne das Laufwerk, um zu prüfen, ob die Daten verfügbar sind."
+
+#. 0: issues.length - 1
+#: ../data-browser/src/components/Drives/DriveLoadNotice.tsx
+msgid "More loading issues ({0})"
+msgstr "Weitere Ladeprobleme ({0})"
+
+#: ../data-browser/src/components/Drives/DriveLoadNotice.tsx
+msgid "<0/> Retry"
+msgstr "<0/> Erneut versuchen"
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "The data isn’t available on this device. Check your sync settings."
+msgstr "Die Daten sind auf diesem Gerät nicht verfügbar. Prüfe deine Synchronisierungseinstellungen."
+
+#. 0: title
+#: ../data-browser/src/components/OverlayContainer.tsx
+msgid "New task \"{0}\""
+msgstr "Neue Aufgabe \"{0}\""
+
+#: ../data-browser/src/components/Assign/AssigneePicker.tsx
+msgid "Recent assignees"
+msgstr "Zuletzt zugewiesen an"
+
+#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
+msgid "Could not load people for this drive."
+msgstr "Die Personen auf diesem Laufwerk konnten nicht geladen werden."

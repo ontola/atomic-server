@@ -123,6 +123,14 @@ export interface OutboxEntry {
    *  only; cleared by a successful drain and, with the block, by a fresh
    *  edit. */
   rebasedAfterConflict?: boolean;
+  /** `PENDING_DEPS` refusals since this entry last drained (see
+   *  `OutboxDrainContext.isPendingDepsError`). The first one is retried: the
+   *  drain has rewound the save cursor, so the next attempt sends the whole
+   *  oplog. A second means even that was refused, and the entry goes to the
+   *  once-per-entry `onConflict` recovery (sharing `rebasedAfterConflict`);
+   *  after that it is parked. In memory only; cleared by a successful drain
+   *  and, with the block, by a fresh edit. */
+  pendingDepsRefusals?: number;
   /** Epoch ms before which this entry must not be sent: the server refused
    *  it as BUSY (or rate limited it) and said when to come back. Not a
    *  failure: it is never counted in `failures` and never persisted. */
@@ -227,6 +235,13 @@ export interface OutboxDrainContext {
    *  was made on (`CAUSALITY_CONFLICT`). The same delta can never succeed,
    *  so it is neither retried with backoff nor counted as a failure. */
   isConflictError?: (entry: OutboxEntry, error: unknown) => boolean;
+  /** Optional: the server parked the update as pending (`PENDING_DEPS`): it
+   *  depends on ops the server lacks. The first refusal is retried as an
+   *  ordinary failure (the caller rewinds its cursor so the retry is
+   *  self-contained); a second goes to `onConflict` once, and a third parks
+   *  the entry. Never an endless retry: an entry was seen resent ~250 times
+   *  in two hours (Sentry ATOMIC-SERVER-R). */
+  isPendingDepsError?: (entry: OutboxEntry, error: unknown) => boolean;
   /** Rebase a conflicted entry once: refetch the resource, merge it, and
    *  re-apply the local values as a fresh edit. `'rebased'` drains the entry
    *  again, `'settled'` means nothing was left to send (the caller cleared
@@ -864,6 +879,7 @@ export class LocalOutbox {
         existing.failures = 0;
         existing.rearmedAfterResync = false;
         existing.rebasedAfterConflict = undefined;
+        existing.pendingDepsRefusals = undefined;
       }
 
       existing.blockedNotified = undefined;
@@ -1073,7 +1089,7 @@ export class LocalOutbox {
    *  per-entry backoff. Returns 0 when something is due now, or undefined when
    *  the outbox is empty. `Store.scheduleOutboxDrain` uses this to wake at the
    *  right time instead of busy-retrying a failing entry. */
-  nextDueAt(): number | undefined {
+  nextDueAt(canSend?: (subject: string) => boolean): number | undefined {
     let soonest: number | undefined;
 
     const now = Date.now();
@@ -1082,7 +1098,7 @@ export class LocalOutbox {
       // Blocked entries never become due on their own — they wait for a fresh
       // `markDirty`. Excluding them lets `nextDueAt` return undefined when
       // nothing is drainable, so the scheduler doesn't arm a no-op timer.
-      if (e.blocked) continue;
+      if (e.blocked || (canSend && !canSend(e.subject))) continue;
 
       const due = this.dueAtOf(e, now);
 
@@ -1290,6 +1306,7 @@ export class LocalOutbox {
         if (stillLive) {
           stillLive.failures = 0;
           stillLive.rebasedAfterConflict = undefined;
+          stillLive.pendingDepsRefusals = undefined;
         }
       } catch (e) {
         // "Busy, come back in N ms": the server did not look at the commit.
@@ -1334,6 +1351,17 @@ export class LocalOutbox {
           ctx.onTerminalDrop?.(live, e);
         } else if (ctx.isConflictError?.(live, e)) {
           await this.resolveConflict(live, e, ctx);
+        } else if (this.countPendingDeps(live, e, ctx) > 1) {
+          // Refused again although the retry carried the whole oplog: the
+          // local doc holds ops whose history the server cannot get from it
+          // (a shallow doc, see `Store.recoverPendingDeps`). Retrying sends
+          // the same bytes, so recover once, then park. Reported here, as the
+          // failure streak never reaches `REPORT_AFTER_FAILURES`.
+          await this.resolveConflict(live, e, ctx, () => {
+            if ((live.failures ?? 0) < REPORT_AFTER_FAILURES) {
+              ctx.onRepeatedFailure?.(live, e);
+            }
+          });
         } else {
           // Back off and retry. This includes BLOCKING-classified errors
           // (e.g. 401): they are usually transient ordering races (parent not
@@ -1365,18 +1393,35 @@ export class LocalOutbox {
     }
   }
 
+  /** Count a `PENDING_DEPS` refusal on the entry; 0 for any other error. */
+  private countPendingDeps(
+    live: OutboxEntry,
+    e: unknown,
+    ctx: OutboxDrainContext,
+  ): number {
+    if (!ctx.isPendingDepsError?.(live, e)) return 0;
+    live.pendingDepsRefusals = (live.pendingDepsRefusals ?? 0) + 1;
+
+    return live.pendingDepsRefusals;
+  }
+
   /**
    * A `CAUSALITY_CONFLICT` refusal: the server dropped the delta's writes by
    * LWW because this doc never held the stored state. Sending the same delta
    * again cannot succeed, so rebase it once (refetch, merge, re-apply) and
-   * park it if the rebased commit is refused too.
+   * park it if the rebased commit is refused too. A repeated `PENDING_DEPS`
+   * refusal takes the same once-per-entry route.
    */
   private async resolveConflict(
     live: OutboxEntry,
     e: unknown,
     ctx: OutboxDrainContext,
+    onPark?: () => void,
   ): Promise<void> {
-    const park = () => this.park(live, e, ctx, 'after a causality conflict');
+    const park = () => {
+      onPark?.();
+      this.park(live, e, ctx, 'after a refusal its recovery could not fix');
+    };
 
     if (live.rebasedAfterConflict || !ctx.onConflict) {
       park();

@@ -7,7 +7,9 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- An edit the server keeps refusing as depending on changes it does not have is no longer resent without end (one edit was resent about 250 times in two hours). After the retry with the whole edit history is refused too, the app fetches the server's copy once, keeps your unsent changes on top of it and sends them again; if it cannot tell which changes are yours (for example on a copy restored without its history), it stops and says the change could not be synced.
 - `store.findByLocalId` reads an unhosted drive from this device instead of asking the server's `/query`. On a hosted app such as app.atomic.place, which has no node behind it, opening Getting started logged "Could not parse JSON" errors, and on a node that does not host the drive the onboarding board was never found.
+- `store.findByLocalId` also reads the resources it finds on an unhosted drive from this device. A board that was only in the local database (a drive restored from Cloud Vault on a new browser) was fetched from the server, so on a hosted app with no node behind it Getting started logged "[atomic] null is unreachable".
 - Updated dependencies to fix known vulnerabilities.
 - A store seeded by an older build now gets this build's schema for the built-in classes and properties (`requires`, `recommends`, `datatype`, `classtype`, `isA`, `shortname`, `allowsOnly`, `constraints`, `isDynamic`) when it opens, not only the defaults it lacked. Other values, such as a description written on the server, are kept. On atomicdata.dev the Folder class still required `display-style`, so moving anything to the Trash failed there with "Property https://atomicdata.dev/property/display-style missing".
 - A server's own vocabulary (on atomicdata.dev: the ontologies under `/ontology/`) is no longer left out of `parent=` and other collection queries as if it were another server's. The sidebar of the atomicdata.dev root drive showed the demo resources but not its ontologies.
@@ -15,30 +17,32 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Signing in from the account menu while viewing a drive (such as atomicdata.dev) keeps that drive open, instead of switching to your own.
 - A view-only plugin package can be the page of a class's resources: `plugin.json` lists them in `viewClasses`, and `/plugin-list` offers its active Installations as the default view of those classes.
 - A plugin catalog (marketplace) can offer packaged plugins: an entry names one view-only plugin zip (`plugin.json` and `ui.js`) and its hash; packages that run code on the server still go through the drive settings upload. Installing it from Apps publishes the zip to the node once, shows its permissions for review and creates an Installation; drives on the node share that one Release, and a newer catalog version is offered as an update. An entry marked `listed: false` is not shown on the Apps page; it is installed only when something asks for it by id.
+- Search returns results faster while you type. The server skips empty index ranges, reuses drive checks and reads matching items without replaying their edit history.
+- Full-page team chats now fade scrolling messages at the title and input field.
+- Assign and Reassign now focus the people search as soon as the dialog opens. Assign lists recent assignees from the same drive first.
+- Search recognizes title phrases across punctuation and spacing. Frequently opened items move up among equally strong title matches on this device.
+- Search keeps the list and preview visible as you type. Desktop search checks drives on the same server in one request.
+- Reloading the desktop app now retries a missing page when its drive connects to the cloud and reads private task timers from their home drive. Switching servers no longer triggers an alert for an interrupted read.
+- Search now shows fast results together and keeps your selection when slower drives respond. If there are no matches, you can create a task from your search in the current writable drive.
+- My tasks now tells you which drive couldn’t load, what went wrong and how to retry while keeping other tasks visible.
+- Search now ranks chats alongside other resources. A title match comes before a match inside a message.
+- The floating Option/Alt+A search panel reuses the main desktop window’s search and data. Hover over a result or use the arrow keys to preview it.
+- On desktop, pausing a task after switching drives saves the time to the server that holds your private log.
+- Task history needs a signed-in reader and reads a large drive in bounded pages, so it no longer fails on drives with more than 2,000 resources.
 - Hover over the timer beside My tasks or focus it with Tab to pause without opening the panel.
-
 - See who is assigned above the comments on a resource. On tables without a visible Assignees column, click the avatar beside a row number to open its discussion.
-
 - Skip replication when this device has no local drive to send. Keep the saved destination for when the drive becomes available again. A mismatch between copies no longer implies an access denial.
-
 - Desktop checks for an existing Cloud Server drive before starting an upload. Notifications retry missing items on the selected drive. Included AI sends simpler tool descriptions for apps and forms.
-
 - Remember the default due date for new tasks on this device. The task bar now shows the task title only when you're viewing a different item.
-
 - Add a Task list view to tables with task status and assignee fields. Use the plus beside a date group to add a task with its due date already filled in.
-
 - Short windows move sidebar panels into More and keep the drive list scrollable. The folded My tasks panel shows the running timer.
 - Read and post comments in row previews, including Kanban cards. Open a discussion from its comment count in My tasks and issue lists.
 - Press Play to track time and link edits to existing items in the same hosted drive. Pause, finish or switch tasks to stop. Open task history to see the linked edits.
 - New welcome boards include editing the first document. AI Chats offers New Chat even when AI still needs setup.
-
 - Welcome tasks start with setting your name. The timer and checkbox exercises come last. Click your name to open your profile, or use the three dots beside it to open hidden panels and other actions. Enabled panels stay visible when empty.
-
 - Full pages opened from the sidebar share a search bar and a consistent place to create tasks, messages, AI chats and apps. Escape clears a search. The Messages page and sidebar now show the same conversations as soon as you open them.
-
 - Selecting a form date sets a local opening or closing time automatically. New questions start with their label selected, and Copy link and Open come first when sharing. The welcome tasks now suggest an installation for your device.
 - New forms open directly in the editor with the default title selected for renaming. The onboarding hint for creating an item points to the sidebar’s New button even when shortcuts appear.
-
 - A replacement app instance for the same account reconnects to its local database. This avoids a five-second wait after a development reload. My tasks and its sidebar share outstanding reads.
 - Track time from My tasks, the sidebar, a task bar or a Kanban card. Your first timer creates a private Task time table on your personal drive. This week totals finished intervals by task or project. Moving a card into or out of a mapped Done column updates completion across clients.
 - Open a full page from a sidebar heading. The caret folds the panel, and dragging the header resizes it. The Notifications panel lists unread items. My tasks keeps a one-click checkbox even on the current task. Open an assignment to see its controls above the document, comment or other resource it concerns.

@@ -116,6 +116,10 @@ interface BackgroundDatabaseContext {
 // Keep it distinct from a network failure or a cancelled worker operation.
 export class RetiredSocketError extends RequestCancelledError {}
 
+/** A read cancelled by a client-side socket handoff. A commit interrupted
+ * by the same handoff still needs normal delivery/error handling. */
+export class RetiredReadError extends RetiredSocketError {}
+
 /** How long a drive's sync probe waits so the screen's first reads are not
  *  queued behind the version-vector scan. */
 const SYNC_PROBE_DELAY_MS = 2000;
@@ -427,6 +431,7 @@ export class WSClient {
     const err = cancellation
       ? new RetiredSocketError(reason)
       : new AtomicError(reason, ErrorType.Server);
+    const readError = cancellation ? new RetiredReadError(reason) : err;
 
     // Fail any in-flight `waitForTag` calls (e.g. an AUTH_OK that
     // will never arrive because the socket died mid-handshake).
@@ -444,7 +449,7 @@ export class WSClient {
     ]) {
       for (const pending of requests.values()) {
         clearTimeout(pending.timer);
-        pending.reject(err);
+        pending.reject(requests === this.pendingCommits ? err : readError);
       }
 
       requests.clear();

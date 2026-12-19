@@ -828,7 +828,6 @@ msgstr "Sumber daya tidak valid"
 
 #: ../data-browser/src/chunks/AI/formatAIChatReport.ts
 #: ../data-browser/src/components/SideBar/AIPanel.tsx
-#: ../data-browser/src/routes/Search/ChatMatchRow.tsx
 msgid "Untitled Chat"
 msgstr "Obrolan tanpa judul"
 
@@ -936,6 +935,7 @@ msgstr "Jadikan drive saat ini"
 msgid "Add description"
 msgstr "Tambahkan deskripsi"
 
+#: ../data-browser/src/components/OverlayContainer.tsx
 #: ../data-browser/src/components/OverlayContainer.tsx
 #: ../data-browser/src/views/Drive/DrivePage.tsx
 msgid "Resources"
@@ -1158,6 +1158,7 @@ msgid "Resource is loading..."
 msgstr "Sumber daya sedang dimuat..."
 
 #: ../data-browser/src/components/OverlayContainer.tsx
+#: ../data-browser/src/components/OverlayContainer.tsx
 msgid "Search for resources..."
 msgstr "Cari sumber daya..."
 
@@ -1166,7 +1167,7 @@ msgstr "Cari sumber daya..."
 msgid "esc"
 msgstr "esc"
 
-#. 0: query
+#. 0: title
 #: ../data-browser/src/components/OverlayContainer.tsx
 msgid "Start AI Chat with \"{0}\""
 msgstr "Mulai obrolan AI dengan \"{0}\""
@@ -1763,6 +1764,7 @@ msgstr "Atur apakah sumber daya ini muncul di Favorit Anda."
 
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
+#: ../data-browser/src/components/LauncherResourcePreview.tsx
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/forms/OpenAddressForm.tsx
@@ -5579,6 +5581,7 @@ msgstr "Kunci atau buka kunci bilah samping."
 
 #: ../data-browser/src/chunks/PluginRuns/IntegrationActions.tsx
 #: ../data-browser/src/components/OverlayContainer.tsx
+#: ../data-browser/src/components/OverlayContainer.tsx
 msgid "Actions"
 msgstr "Tindakan"
 
@@ -7701,8 +7704,8 @@ msgid "This is taking longer than it should. The person who invited you needs to
 msgstr "Ini memakan waktu lebih lama dari seharusnya. Orang yang mengundang Anda harus membuka drive ini di browsernya. Coba lagi, atau minta undangan baru."
 
 #: ../data-browser/src/chunks/AI/AISidebar.tsx
+#: ../data-browser/src/components/LauncherResourcePreview.tsx
 #: ../data-browser/src/routes/NewResource/creationCatalog.ts
-#: ../data-browser/src/routes/Search/ChatMatchRow.tsx
 msgid "AI chat"
 msgstr "Obrolan AI"
 
@@ -8006,6 +8009,7 @@ msgid "<0/> Copy link"
 msgstr "<0/> Salin tautan"
 
 #: ../data-browser/src/chunks/FormBuilder/ConditionsEditor.tsx
+#: ../data-browser/src/components/LauncherResourcePreview.tsx
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 #: ../data-browser/src/views/ChatRoom/CommentTask.tsx
@@ -8254,7 +8258,6 @@ msgstr "Undangan dikirim ke {0} orang"
 
 #: ../data-browser/src/components/Presence/PresenceAvatarMenu.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
-#: ../data-browser/src/routes/Search/ChatMatchRow.tsx
 msgid "Message"
 msgstr "Pesan"
 
@@ -8787,6 +8790,7 @@ msgstr "Cari di semua tempat"
 msgid "Searching in {0}"
 msgstr "Mencari di {0}"
 
+#: ../data-browser/src/components/OverlayContainer.tsx
 #: ../data-browser/src/components/OverlayContainer.tsx
 msgid "Recently opened"
 msgstr "Baru dibuka"
@@ -10346,6 +10350,7 @@ msgstr "Buang unggahan"
 msgid "Included AI isn't reachable right now. Check your connection and sign-in, then reload to try again."
 msgstr "AI bawaan paket tidak dapat dihubungi saat ini. Periksa koneksi dan status masuk Anda, lalu muat ulang untuk mencoba lagi."
 
+#: ../data-browser/src/components/LauncherResourcePreview.tsx
 #: ../data-browser/src/components/SideBar/usePanelList.ts
 #: ../data-browser/src/views/AgentPage.tsx
 #: ../data-browser/src/views/AgentPage.tsx
@@ -10369,6 +10374,7 @@ msgstr "Pesan ini dikirim sebelum Anda bergabung, atau telah diubah, sehingga ti
 msgid "End-to-end encrypted. Only the people in this conversation can read it."
 msgstr "Terenkripsi ujung ke ujung. Hanya orang dalam percakapan ini yang dapat membacanya."
 
+#: ../data-browser/src/views/Card/ResourceCard.tsx
 #: ../data-browser/src/views/Conversation/ConversationTitle.tsx
 msgid "Only you"
 msgstr "Hanya Anda"
@@ -10949,10 +10955,6 @@ msgstr "Anda sedang offline, perubahan tidak dapat disimpan"
 #: ../data-browser/src/routes/NewResource/NewRoute.tsx
 msgid "Your resource types could not be loaded."
 msgstr "Jenis sumber daya Anda tidak dapat dimuat."
-
-#: ../data-browser/src/routes/Search/SearchRoute.tsx
-msgid "Searching for <0/>..."
-msgstr "Mencari <0/>..."
 
 #. 0: results.length; 1: ' '; 2: results.length > 1 ? 'Results' \\: 'Result'; 3: ' '
 #: ../data-browser/src/routes/Search/SearchRoute.tsx
@@ -12079,10 +12081,6 @@ msgstr "Anda tidak dapat mengubah drive ini di server"
 msgid "This drive could not sync"
 msgstr "Drive ini tidak dapat disinkronkan"
 
-#: ../data-browser/src/components/OverlayContainer.tsx
-msgid "Chats"
-msgstr "Obrolan"
-
 #: ../data-browser/src/components/SyncProblemBanner.tsx
 msgid "Show technical details"
 msgstr "Tampilkan detail teknis"
@@ -12203,6 +12201,7 @@ msgstr "Cari pesan"
 msgid "Search by name"
 msgstr "Cari berdasarkan nama"
 
+#: ../data-browser/src/components/Assign/AssigneePicker.tsx
 #: ../data-browser/src/components/PanelPage/PanelPage.tsx
 msgid "No matches"
 msgstr "Tidak ada yang cocok"
@@ -14394,7 +14393,8 @@ msgstr "Kecocokan"
 msgid "Assigned"
 msgstr "Ditugaskan"
 
-#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
+#: ../data-browser/src/components/Assign/AssigneePicker.tsx
+#: ../data-browser/src/components/Assign/AssigneePicker.tsx
 msgid "Search people"
 msgstr "Cari orang"
 
@@ -14997,11 +14997,11 @@ msgstr "Alihkan"
 msgid "Choose someone to replace you. Other assignees stay assigned."
 msgstr "Pilih orang yang akan menggantikan Anda. Penerima tugas lainnya tidak berubah."
 
-#: ../data-browser/src/components/Assign/ReassignPeople.tsx
+#: ../data-browser/src/components/Assign/AssigneePicker.tsx
 msgid "Recent people"
 msgstr "Kontak terbaru"
 
-#: ../data-browser/src/components/Assign/ReassignPeople.tsx
+#: ../data-browser/src/components/Assign/AssigneePicker.tsx
 msgid "In this drive"
 msgstr "Di drive ini"
 
@@ -15043,14 +15043,6 @@ msgstr "Cari tugas"
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 msgid "Current task"
 msgstr "Tugas saat ini"
-
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "Some drives couldn’t be loaded."
-msgstr "Beberapa drive tidak dapat dimuat."
-
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "Couldn’t load tasks for this drive."
-msgstr "Tugas di drive ini tidak dapat dimuat."
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 msgid "No matching tasks"
@@ -15268,10 +15260,6 @@ msgstr "Menambahkan tugas…"
 msgid "No notifications yet."
 msgstr "Belum ada notifikasi."
 
-#: ../data-browser/src/components/SideBar/TasksPanel.tsx
-msgid "Some tasks couldn’t be loaded."
-msgstr "Sebagian tugas gagal dimuat."
-
 #. 0: title
 #. 0: title
 #: ../data-browser/src/components/SideBar/TasksPanel.tsx
@@ -15487,3 +15475,73 @@ msgstr "Mencoba lagi secara otomatis setiap 10 detik."
 #: ../data-browser/src/components/Notifications/useOpenNotification.ts
 msgid "This item was not found in the current drive. Open its drive and try again."
 msgstr "Item ini tidak ditemukan di drive saat ini. Buka drive yang berisi item tersebut dan coba lagi."
+
+#. 0: driveName(drive)
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "Couldn’t load tasks from {0}"
+msgstr "Tugas dari {0} tidak dapat dimuat"
+
+#. 0: name
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "Couldn’t open one task in {0}"
+msgstr "Satu tugas di {0} tidak dapat dibuka"
+
+#. 0: count; 1: name
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "Couldn’t open {0} tasks in {1}"
+msgstr "{0} tugas di {1} tidak dapat dibuka"
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "This account doesn’t have access. Ask the owner to share it with you."
+msgstr "Akun ini tidak memiliki akses. Minta pemilik untuk memberi Anda akses."
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "Couldn’t reach the server. Check your connection."
+msgstr "Server tidak dapat dijangkau. Periksa koneksi Anda."
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "This server isn’t set up to sync this drive. Check your sync settings."
+msgstr "Server ini belum disiapkan untuk menyinkronkan drive ini. Periksa pengaturan sinkronisasi Anda."
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "The requested data couldn’t be found."
+msgstr "Data yang diminta tidak ditemukan."
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "The request timed out. Try again in a moment."
+msgstr "Waktu permintaan habis. Coba lagi sebentar lagi."
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "The server couldn’t complete the request. Try again later."
+msgstr "Server tidak dapat menyelesaikan permintaan. Coba lagi nanti."
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "Open the drive to check whether its data is available."
+msgstr "Buka drive untuk memeriksa apakah datanya tersedia."
+
+#. 0: issues.length - 1
+#: ../data-browser/src/components/Drives/DriveLoadNotice.tsx
+msgid "More loading issues ({0})"
+msgstr "Masalah pemuatan lainnya ({0})"
+
+#: ../data-browser/src/components/Drives/DriveLoadNotice.tsx
+msgid "<0/> Retry"
+msgstr "<0/> Coba lagi"
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "The data isn’t available on this device. Check your sync settings."
+msgstr "Data tidak tersedia di perangkat ini. Periksa pengaturan sinkronisasi Anda."
+
+#. 0: title
+#: ../data-browser/src/components/OverlayContainer.tsx
+msgid "New task \"{0}\""
+msgstr "Tugas baru \"{0}\""
+
+#: ../data-browser/src/components/Assign/AssigneePicker.tsx
+msgid "Recent assignees"
+msgstr "Penerima tugas terbaru"
+
+#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
+msgid "Could not load people for this drive."
+msgstr "Tidak dapat memuat anggota drive ini."

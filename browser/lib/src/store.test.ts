@@ -1398,6 +1398,44 @@ describe('Store', () => {
     expect(store.outbox.hasPending(subject)).toBe(false);
   });
 
+  it('retries the private snapshot on its own node while the selected drive is connecting', async ({
+    expect,
+  }) => {
+    const { store, postCommitSpy } = await testStore({
+      requireOnlineWrites: true,
+    });
+    const personal = await store.privateDriveSubject();
+    const home = store.getServerUrl();
+    store.setDriveServerResolver(drive =>
+      drive === personal ? home : undefined,
+    );
+    const row = await store.newResource({
+      parent: personal,
+      propVals: { [core.properties.name]: 'Running' },
+    });
+    await row.save();
+    postCommitSpy.mockClear();
+    store.setServerUrl('https://team.example', { connect: false });
+    expect(store.canCommit).toBe(false);
+    postCommitSpy.mockRejectedValueOnce(
+      new Error(
+        "Commit's Loro update depends on ops the server does not have — the update was parked as pending.",
+      ),
+    );
+    await row.set(core.properties.name, 'Paused', false);
+    await expect(row.save()).rejects.toThrow('parked as pending');
+    await vi.waitFor(
+      () => expect(store.outbox.hasPending(row.subject)).toBe(false),
+      { timeout: 5000 },
+    );
+    expect(postCommitSpy.mock.calls.map(([, endpoint]) => endpoint)).toEqual([
+      home + '/commit',
+      home + '/commit',
+    ]);
+    expect(store.getServerUrl()).toBe('https://team.example');
+    expect(store.canCommit).toBe(false);
+  });
+
   it('tracks drive transfers independently of saves and late replies', ({
     expect,
   }) => {

@@ -828,7 +828,6 @@ msgstr "Ongeldige resource"
 
 #: ../data-browser/src/chunks/AI/formatAIChatReport.ts
 #: ../data-browser/src/components/SideBar/AIPanel.tsx
-#: ../data-browser/src/routes/Search/ChatMatchRow.tsx
 msgid "Untitled Chat"
 msgstr "Naamloze chat"
 
@@ -936,6 +935,7 @@ msgstr "Als huidige schijf instellen"
 msgid "Add description"
 msgstr "Beschrijving toevoegen"
 
+#: ../data-browser/src/components/OverlayContainer.tsx
 #: ../data-browser/src/components/OverlayContainer.tsx
 #: ../data-browser/src/views/Drive/DrivePage.tsx
 msgid "Resources"
@@ -1158,6 +1158,7 @@ msgid "Resource is loading..."
 msgstr "Resource laden..."
 
 #: ../data-browser/src/components/OverlayContainer.tsx
+#: ../data-browser/src/components/OverlayContainer.tsx
 msgid "Search for resources..."
 msgstr "Zoek naar resources..."
 
@@ -1166,7 +1167,7 @@ msgstr "Zoek naar resources..."
 msgid "esc"
 msgstr "esc"
 
-#. 0: query
+#. 0: title
 #: ../data-browser/src/components/OverlayContainer.tsx
 msgid "Start AI Chat with \"{0}\""
 msgstr "AI-chat starten met \"{0}\""
@@ -1763,6 +1764,7 @@ msgstr "Bepaal of deze resource in je favorieten verschijnt."
 
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
+#: ../data-browser/src/components/LauncherResourcePreview.tsx
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/forms/OpenAddressForm.tsx
@@ -5581,6 +5583,7 @@ msgstr "Vergrendel of ontgrendel de zijbalk."
 
 #: ../data-browser/src/chunks/PluginRuns/IntegrationActions.tsx
 #: ../data-browser/src/components/OverlayContainer.tsx
+#: ../data-browser/src/components/OverlayContainer.tsx
 msgid "Actions"
 msgstr "Acties"
 
@@ -7703,8 +7706,8 @@ msgid "This is taking longer than it should. The person who invited you needs to
 msgstr "Dit duurt langer dan verwacht. Degene die je heeft uitgenodigd moet deze schijf in de browser open hebben. Probeer het opnieuw of vraag om een nieuwe uitnodiging."
 
 #: ../data-browser/src/chunks/AI/AISidebar.tsx
+#: ../data-browser/src/components/LauncherResourcePreview.tsx
 #: ../data-browser/src/routes/NewResource/creationCatalog.ts
-#: ../data-browser/src/routes/Search/ChatMatchRow.tsx
 msgid "AI chat"
 msgstr "AI-chat"
 
@@ -8008,6 +8011,7 @@ msgid "<0/> Copy link"
 msgstr "<0/> Link kopiëren"
 
 #: ../data-browser/src/chunks/FormBuilder/ConditionsEditor.tsx
+#: ../data-browser/src/components/LauncherResourcePreview.tsx
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 #: ../data-browser/src/views/ChatRoom/CommentTask.tsx
@@ -8256,7 +8260,6 @@ msgstr "Uitnodiging verzonden naar {0} personen"
 
 #: ../data-browser/src/components/Presence/PresenceAvatarMenu.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
-#: ../data-browser/src/routes/Search/ChatMatchRow.tsx
 msgid "Message"
 msgstr "Bericht"
 
@@ -8790,6 +8793,7 @@ msgstr "Overal zoeken"
 msgid "Searching in {0}"
 msgstr "Zoeken in {0}"
 
+#: ../data-browser/src/components/OverlayContainer.tsx
 #: ../data-browser/src/components/OverlayContainer.tsx
 msgid "Recently opened"
 msgstr "Onlangs geopend"
@@ -10349,6 +10353,7 @@ msgstr "Upload verwerpen"
 msgid "Included AI isn't reachable right now. Check your connection and sign-in, then reload to try again."
 msgstr "Inbegrepen AI is momenteel niet bereikbaar. Controleer je verbinding en aanmelding en laad opnieuw om het nogmaals te proberen."
 
+#: ../data-browser/src/components/LauncherResourcePreview.tsx
 #: ../data-browser/src/components/SideBar/usePanelList.ts
 #: ../data-browser/src/views/AgentPage.tsx
 #: ../data-browser/src/views/AgentPage.tsx
@@ -10372,6 +10377,7 @@ msgstr "Dit bericht is verzonden voordat je deelnam of is gewijzigd, en kan daar
 msgid "End-to-end encrypted. Only the people in this conversation can read it."
 msgstr "End-to-end versleuteld. Alleen de mensen in dit gesprek kunnen dit lezen."
 
+#: ../data-browser/src/views/Card/ResourceCard.tsx
 #: ../data-browser/src/views/Conversation/ConversationTitle.tsx
 msgid "Only you"
 msgstr "Alleen jij"
@@ -10952,10 +10958,6 @@ msgstr "Je bent offline, wijzigingen kunnen niet worden opgeslagen"
 #: ../data-browser/src/routes/NewResource/NewRoute.tsx
 msgid "Your resource types could not be loaded."
 msgstr "Je resourcetypen konden niet worden geladen."
-
-#: ../data-browser/src/routes/Search/SearchRoute.tsx
-msgid "Searching for <0/>..."
-msgstr "Zoeken naar <0/>..."
 
 #. 0: results.length; 1: ' '; 2: results.length > 1 ? 'Results' \\: 'Result'; 3: ' '
 #: ../data-browser/src/routes/Search/SearchRoute.tsx
@@ -12082,10 +12084,6 @@ msgstr "Je kunt deze schijf niet wijzigen op de server"
 msgid "This drive could not sync"
 msgstr "Deze schijf kon niet worden gesynchroniseerd"
 
-#: ../data-browser/src/components/OverlayContainer.tsx
-msgid "Chats"
-msgstr "Chats"
-
 #: ../data-browser/src/components/SyncProblemBanner.tsx
 msgid "Show technical details"
 msgstr "Technische details tonen"
@@ -12206,6 +12204,7 @@ msgstr "Berichten zoeken"
 msgid "Search by name"
 msgstr "Zoeken op naam"
 
+#: ../data-browser/src/components/Assign/AssigneePicker.tsx
 #: ../data-browser/src/components/PanelPage/PanelPage.tsx
 msgid "No matches"
 msgstr "Geen resultaten"
@@ -14405,7 +14404,8 @@ msgstr "Overeenkomst"
 msgid "Assigned"
 msgstr "Toegewezen"
 
-#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
+#: ../data-browser/src/components/Assign/AssigneePicker.tsx
+#: ../data-browser/src/components/Assign/AssigneePicker.tsx
 msgid "Search people"
 msgstr "Zoek personen"
 
@@ -15008,11 +15008,11 @@ msgstr "Opnieuw toewijzen"
 msgid "Choose someone to replace you. Other assignees stay assigned."
 msgstr "Kies wie de taak van je overneemt. Andere toegewezen personen blijven staan."
 
-#: ../data-browser/src/components/Assign/ReassignPeople.tsx
+#: ../data-browser/src/components/Assign/AssigneePicker.tsx
 msgid "Recent people"
 msgstr "Recente contacten"
 
-#: ../data-browser/src/components/Assign/ReassignPeople.tsx
+#: ../data-browser/src/components/Assign/AssigneePicker.tsx
 msgid "In this drive"
 msgstr "In deze schijf"
 
@@ -15054,14 +15054,6 @@ msgstr "Taken zoeken"
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 msgid "Current task"
 msgstr "Huidige taak"
-
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "Some drives couldn’t be loaded."
-msgstr "Sommige schijven konden niet worden geladen."
-
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "Couldn’t load tasks for this drive."
-msgstr "De taken op deze schijf konden niet worden geladen."
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 msgid "No matching tasks"
@@ -15279,10 +15271,6 @@ msgstr "Taken toevoegen…"
 msgid "No notifications yet."
 msgstr "Nog geen meldingen."
 
-#: ../data-browser/src/components/SideBar/TasksPanel.tsx
-msgid "Some tasks couldn’t be loaded."
-msgstr "Sommige taken konden niet worden geladen."
-
 #. 0: title
 #. 0: title
 #: ../data-browser/src/components/SideBar/TasksPanel.tsx
@@ -15498,3 +15486,73 @@ msgstr "Automatisch elke 10 seconden opnieuw proberen."
 #: ../data-browser/src/components/Notifications/useOpenNotification.ts
 msgid "This item was not found in the current drive. Open its drive and try again."
 msgstr "Dit item is niet gevonden in de huidige drive. Open de drive van het item en probeer het opnieuw."
+
+#. 0: driveName(drive)
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "Couldn’t load tasks from {0}"
+msgstr "Taken uit {0} laden is niet gelukt"
+
+#. 0: name
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "Couldn’t open one task in {0}"
+msgstr "Eén taak in {0} kon niet worden geopend"
+
+#. 0: count; 1: name
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "Couldn’t open {0} tasks in {1}"
+msgstr "{0} taken in {1} konden niet worden geopend"
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "This account doesn’t have access. Ask the owner to share it with you."
+msgstr "Je hebt met dit account geen toegang. Vraag de eigenaar om je toegang te geven."
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "Couldn’t reach the server. Check your connection."
+msgstr "De server is onbereikbaar. Controleer je verbinding."
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "This server isn’t set up to sync this drive. Check your sync settings."
+msgstr "Deze server is niet ingesteld om deze schijf te synchroniseren. Controleer je synchronisatie-instellingen."
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "The requested data couldn’t be found."
+msgstr "De opgevraagde gegevens zijn niet gevonden."
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "The request timed out. Try again in a moment."
+msgstr "De aanvraag duurde te lang. Probeer het zo nog eens."
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "The server couldn’t complete the request. Try again later."
+msgstr "De server kon de aanvraag niet verwerken. Probeer het later opnieuw."
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "Open the drive to check whether its data is available."
+msgstr "Open de schijf om te controleren of de gegevens beschikbaar zijn."
+
+#. 0: issues.length - 1
+#: ../data-browser/src/components/Drives/DriveLoadNotice.tsx
+msgid "More loading issues ({0})"
+msgstr "Meer laadproblemen ({0})"
+
+#: ../data-browser/src/components/Drives/DriveLoadNotice.tsx
+msgid "<0/> Retry"
+msgstr "<0/> Opnieuw proberen"
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "The data isn’t available on this device. Check your sync settings."
+msgstr "De gegevens staan niet op dit apparaat. Controleer je synchronisatie-instellingen."
+
+#. 0: title
+#: ../data-browser/src/components/OverlayContainer.tsx
+msgid "New task \"{0}\""
+msgstr "Nieuwe taak \"{0}\""
+
+#: ../data-browser/src/components/Assign/AssigneePicker.tsx
+msgid "Recent assignees"
+msgstr "Recent toegewezen aan"
+
+#: ../data-browser/src/components/Assign/AssignDialogHost.tsx
+msgid "Could not load people for this drive."
+msgstr "Kan de personen op deze schijf niet laden."

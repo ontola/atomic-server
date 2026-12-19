@@ -618,6 +618,122 @@ fn count_ops(tx: &crate::db::trees::Transaction, tree: crate::db::trees::Tree) -
     tx.iter().filter(|op| op.tree == tree).count()
 }
 
+/// Unscoped roots have no ancestors to walk. A folder without any text,
+/// however, has no search row and still needs the resource fallback.
+#[tokio::test]
+async fn scoped_prefix_skips_unrelated_roots_but_walks_unindexed_parents() {
+    let (store, drive) = setup_store("scoped_roots").await;
+    for i in 0..20 {
+        let mut root = Resource::new(format!("atomic:root-{i}"));
+        root.set_unsafe(urls::NAME.into(), Value::String("Zyzzyva".into()))
+            .unwrap();
+        apply_index(&store, &root).await;
+    }
+    let mut folder = Resource::new("atomic:no-text".into());
+    folder
+        .set_unsafe(urls::PARENT.into(), Value::AtomicUrl(drive.clone().into()))
+        .unwrap();
+    apply_index(&store, &folder).await;
+    for i in 0..3 {
+        let mut child = Resource::new(format!("atomic:child-{i}"));
+        child
+            .set_unsafe(urls::NAME.into(), Value::String("Zyzzyva".into()))
+            .unwrap();
+        child
+            .set_unsafe(
+                urls::PARENT.into(),
+                Value::AtomicUrl(folder.get_subject().clone()),
+            )
+            .unwrap();
+        apply_index(&store, &child).await;
+    }
+    store.reset_fetch_counters();
+    let hits = query(&store, "zy", &opts_parents(&drive)).unwrap();
+    assert_eq!(hits.len(), 3);
+    assert!(hits
+        .iter()
+        .all(|hit| hit.subject.as_str().starts_with("atomic:child-")));
+    assert!(store.get_resource_shallow_call_count() <= 2);
+}
+
+/// Compare against exhaustive matching, including the full posting lists
+/// (BM25 needs each term's TFs and global DF exactly once).
+#[tokio::test]
+#[timeout(120000)]
+async fn prefix_scans_match_exhaustive_postings() {
+    use super::{
+        decode_tf, for_each_posting_list, min_prefix_levenshtein, one_edits, posting_from_key,
+        Field,
+    };
+    use crate::db::trees::Tree;
+
+    let (store, drive) = setup_store("prefix_scans").await;
+    for (id, name, description) in [
+        ("one", "Avocado avocado avow café", "Avocado abcdefghijklm"),
+        ("two", "Avocado abcdefghijklmno", "Avow avo abcxefghijklm"),
+        ("three", "Avacado avo caféine", "Avocado avocado"),
+    ] {
+        let r = plain(
+            &store,
+            &drive,
+            &format!("atomic:fts-{id}"),
+            name,
+            description,
+        );
+        apply_index(&store, &r).await;
+    }
+
+    for q in [
+        "a",
+        "av",
+        "avo",
+        "avocado",
+        "avcado",
+        "avocdao",
+        "café",
+        "abcdefghijkl",
+        "abcdefghijklm",
+        "zzzzzz",
+    ] {
+        let len = q.chars().count();
+        let fields: &[Field] = if len < 3 {
+            &[Field::Title]
+        } else {
+            &Field::ALL
+        };
+        let edits = if (3..=12).contains(&len) {
+            one_edits(q)
+        } else {
+            Default::default()
+        };
+        let mut expected = HashMap::new();
+        for pair in store.kv.iter_tree(Tree::SearchPostings) {
+            let (key, val) = pair.unwrap();
+            let field = Field::from_u8(key[0]).unwrap();
+            let (term, id) = posting_from_key(&key, field).unwrap();
+            if fields.contains(&field)
+                && (term.starts_with(q)
+                    || edits.iter().any(|e| term.starts_with(e.as_str()))
+                    || (len > 12 && min_prefix_levenshtein(q, term) <= 1))
+            {
+                expected
+                    .entry((field, term.to_owned()))
+                    .or_insert_with(Vec::new)
+                    .push((id, decode_tf(&val)));
+            }
+        }
+
+        let mut actual = HashMap::new();
+        for_each_posting_list(&store, q, fields, |field, term, postings| {
+            let duplicate = actual.insert((field, term.to_owned()), postings.to_vec());
+            assert!(duplicate.is_none(), "scored {field:?} {term} twice for {q}");
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(actual, expected, "query {q}");
+    }
+}
+
 /// A document of one title and one description word keeps its postings small:
 /// the key ends in an 8-byte id, not the subject, and the term frequency takes
 /// one byte.
@@ -633,9 +749,10 @@ async fn postings_are_keyed_by_a_short_document_id() {
     let mut seen = 0;
     for pair in store.kv.iter_tree(Tree::SearchPostings) {
         let (key, val) = pair.unwrap();
-        let token = super::keys::token_from_posting_key(&key, super::keys::Field::Title)
-            .or_else(|| super::keys::token_from_posting_key(&key, super::keys::Field::Description));
-        if matches!(token.as_deref(), Some("zebrafish" | "grazing")) {
+        let token = super::keys::posting_from_key(&key, super::keys::Field::Title)
+            .or_else(|| super::keys::posting_from_key(&key, super::keys::Field::Description))
+            .map(|(term, _)| term);
+        if matches!(token, Some("zebrafish" | "grazing")) {
             // field (1) + token + 0x00 + 8-byte id
             assert_eq!(key.len(), 1 + token.unwrap().len() + 1 + 8);
             assert_eq!(val.len(), 1);

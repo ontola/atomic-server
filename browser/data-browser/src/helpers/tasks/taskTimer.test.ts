@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  type Agent,
+  Agent,
+  collections,
+  core,
   dataBrowser,
   Resource,
   Store,
@@ -8,12 +10,86 @@ import {
   workSchema,
 } from '@tomic/react';
 import {
+  findTimeLog,
   formatElapsed,
   groupWeek,
   linkTimerEdits,
   pauseTaskTimer,
+  readTimeLog,
   supportsTaskActivity,
 } from './taskTimer';
+
+vi.mock('loro-crdt/web', () => import('loro-crdt/nodejs'));
+
+it.each([true, false])(
+  'loads non-nested personal log members from their own node on team-drive reload (socket connected: %s)',
+  async connected => {
+    const personal = 'https://personal.example.com';
+    const agent = await Agent.generateNonExtractable();
+    const home = 'atomic:home';
+    agent.privateDrive = home;
+    const store = new Store({
+      agent,
+      serverUrl: 'https://team.example.com',
+      connect: false,
+      requireOnlineWrites: true,
+    });
+    store.setDrive('atomic:team');
+    store.setServerConnected(connected);
+    store.setDriveServerResolver(drive =>
+      drive === home ? personal : undefined,
+    );
+    const table = 'atomic:time-log';
+    const interval = 'atomic:interval';
+    const now = new Date();
+    const reads: string[] = [];
+
+    store.injectFetch(async input => {
+      const url = new URL(String(input));
+      reads.push(url.origin);
+
+      if (url.origin !== personal) {
+        return new Response(
+          'Resource not found. DID Resource atomic:time-log not found locally',
+          { status: 404 },
+        );
+      }
+
+      if (url.pathname === '/query') {
+        const tables = url.searchParams.get('value') === home;
+
+        return Response.json({
+          '@id': String(input),
+          [collections.properties.members]: [tables ? table : interval],
+          [collections.properties.totalMembers]: 1,
+        });
+      }
+
+      if (url.searchParams.get('subject') === table)
+        return Response.json({
+          '@id': table,
+          [core.properties.parent]: home,
+          [core.properties.localId]: 'installation:atomic.task-time.v1:time',
+        });
+
+      return Response.json({
+        '@id': interval,
+        [core.properties.parent]: table,
+        [workSchema.properties.start]: now.getTime(),
+        [workSchema.properties.end]: now.getTime() + 1000,
+      });
+    });
+
+    const log = await findTimeLog(store, agent.subject!);
+    expect(log.table?.subject).toBe(table);
+    expect(log.latest?.subject).toBe(interval);
+    store.evictResource(interval, false);
+    expect(await readTimeLog(store, agent.subject!, table, now)).toHaveLength(
+      1,
+    );
+    expect(new Set(reads)).toEqual(new Set([personal]));
+  },
+);
 
 describe('timer activity', () => {
   const me = 'atomic:agent:me';

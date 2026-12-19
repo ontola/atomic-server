@@ -1,4 +1,5 @@
 import { isLoroPoisoned } from './loro-health.js';
+import type { VersionVector } from 'loro-crdt';
 import {
   readStoredUnhostedDrives,
   writeStoredUnhostedDrives,
@@ -98,7 +99,11 @@ import {
   makeTaskActivityMessage,
   type TaskActivityEntry,
 } from './task-activity.js';
-import { RetiredSocketError, WSClient } from './websockets.js';
+import {
+  RetiredReadError,
+  RetiredSocketError,
+  WSClient,
+} from './websockets.js';
 import { LoroLoader } from './loro-loader.js';
 import { withDeadline } from './withDeadline.js';
 
@@ -881,18 +886,36 @@ export class Store {
       );
     }
 
-    const url = new URL('/task-activity', this.serverUrl);
-    url.searchParams.set('subject', subject);
-    const headers = await signRequest(url.toString(), agent, {
-      Accept: 'application/json',
-    });
-    const response = await fetch(url.toString(), { headers });
-    if (!response.ok) throw new Error('Could not read task activity.');
-    const timeline = (await response.json()) as TaskActivityEntry[];
-    if (this.getAgent() !== agent)
-      throw new Error('Task activity account changed.');
+    // The server reads a large drive in pages, each bounded.
+    const timeline: TaskActivityEntry[] = [];
+    let after: string | undefined;
 
-    return timeline;
+    do {
+      const url = new URL('/task-activity', this.serverUrl);
+      url.searchParams.set('subject', subject);
+      if (after) url.searchParams.set('after', after);
+      const headers = await signRequest(url.toString(), agent, {
+        Accept: 'application/json',
+      });
+      const response = await fetch(url.toString(), { headers });
+      if (!response.ok) throw new Error('Could not read task activity.');
+      const page = (await response.json()) as {
+        entries: TaskActivityEntry[];
+        next?: string;
+      };
+      if (this.getAgent() !== agent)
+        throw new Error('Task activity account changed.');
+      timeline.push(...page.entries);
+      after = page.next;
+    } while (after);
+
+    return timeline
+      .sort(
+        (a, b) =>
+          b.envelopeSignedAt - a.envelopeSignedAt ||
+          a.commitId.localeCompare(b.commitId),
+      )
+      .slice(0, 100);
   }
 
   /** Mapping from HTTP aliases to primary subjects (e.g. DIDs) */
@@ -1013,7 +1036,7 @@ export class Store {
    * land instead of stranding until the next user keystroke.
    */
   private scheduleOutboxDrain(): void {
-    if (!this.canCommit) return;
+    if (!this.canCommit && !this.driveServerResolver) return;
     // A trapped Loro instance can't sign anything until the page reloads, so
     // the drain returns at once. Re-arming here would spin on setTimeout(0).
     if (isLoroPoisoned()) return;
@@ -1024,7 +1047,9 @@ export class Store {
     // an existing timer: a fresh edit (due now) must not wait behind a failing
     // entry's backoff window, and a drain that skipped only-backing-off entries
     // must still re-arm so they retry when due.
-    const dueAt = this.outbox.nextDueAt();
+    const dueAt = this.outbox.nextDueAt(
+      this.canCommit ? undefined : subject => this.canCommitSubject(subject),
+    );
 
     // `undefined` means nothing is drainable (e.g. every entry is blocked on an
     // unrecoverable 401). Don't arm a timer — those wait for a fresh edit.
@@ -1039,7 +1064,7 @@ export class Store {
     if (this.outboxDrainTimer) clearTimeout(this.outboxDrainTimer);
     this.outboxDrainTimer = setTimeout(() => {
       this.outboxDrainTimer = undefined;
-      if (!this.canCommit) return;
+      if (!this.canCommit && !this.driveServerResolver) return;
       void this.syncDirtyResources().catch(() => undefined);
     }, delay);
   }
@@ -2104,7 +2129,7 @@ export class Store {
               subject: entry.subject,
               error,
               failures: entry.failures ?? 0,
-              server: this.getServerUrl(),
+              server: this.serverForSubject(entry.subject),
               drive: this.getDrive(),
               ageMs: Math.max(0, Date.now() - entry.enqueuedAt),
               outboxSize: this.outbox.size,
@@ -2145,11 +2170,21 @@ export class Store {
             entry.lastAttemptError ?? '',
             entry.lastAttemptCode,
           ),
-        onConflict: entry =>
-          this.rebaseConflictedEdit(
-            entry.subject,
+        isPendingDepsError: entry =>
+          isPendingDepsRefusal(
             entry.lastAttemptError ?? '',
+            entry.lastAttemptCode,
           ),
+        onConflict: entry =>
+          isPendingDepsRefusal(
+            entry.lastAttemptError ?? '',
+            entry.lastAttemptCode,
+          )
+            ? this.recoverPendingDeps(entry.subject)
+            : this.rebaseConflictedEdit(
+                entry.subject,
+                entry.lastAttemptError ?? '',
+              ),
       });
 
       // Children may call syncDirtyResources themselves. Start them only after
@@ -2232,6 +2267,119 @@ export class Store {
   }
 
   /**
+   * The server refused this subject's update as `PENDING_DEPS` a second time,
+   * although the retry carried the whole oplog (the drain rewinds the save
+   * cursor after the first refusal). So the local doc cannot produce an
+   * update the server can import: it holds ops whose history neither side
+   * can supply. The known way to get there is a shallow doc (restored from a
+   * "Discard history" backup, or synced from a peer that holds one) whose
+   * cut includes ops the server never received: a shallow doc exports only
+   * the ops after its cut, whatever version it is asked to export from.
+   *
+   * Recovery, once per entry (the outbox calls it): fetch the server's state,
+   * find the properties written by ops this doc holds and the server does not
+   * (by op id against the server's version vector), replace the local doc
+   * with the server's and set those values again on top, so the next drain
+   * sends a delta from the server's own version.
+   *
+   * Only those properties: there is no `dropped` list here, and re-applying
+   * every value that differs from the server's would undo other devices'
+   * newer writes. When the ops the server lacks cannot all be named (some lie
+   * before the shallow cut, or touch a container outside the `properties`
+   * map, such as a rich-text body) the edit is parked and the person told,
+   * rather than sent partly and the rest of the local doc thrown away.
+   */
+  private async recoverPendingDeps(
+    subject: string,
+  ): Promise<'rebased' | 'settled' | 'skip' | 'park'> {
+    if (isLoroPoisoned()) return 'skip';
+
+    const resource = this.resources.get(subject);
+    if (!resource?.getLoroDoc() || resource.error) return 'park';
+
+    const serverSnapshot = await this.fetchServerLoroSnapshot(subject);
+
+    if (isLoroPoisoned()) return 'skip';
+
+    if (!serverSnapshot?.length || this.resources.get(subject) !== resource) {
+      return 'park';
+    }
+
+    let serverVersion: VersionVector;
+
+    try {
+      serverVersion = LoroLoader.Loro.decodeImportBlobMeta(
+        serverSnapshot,
+        false,
+      ).partialEndVersionVector;
+    } catch {
+      return 'park';
+    }
+
+    const unsent = resource.propertiesWrittenPast(serverVersion);
+    if (!unsent) return 'park';
+
+    const mine = unsent.map(prop => [prop, resource.get(prop)] as const);
+
+    if (!resource.importLoroUpdate(serverSnapshot, true).complete) {
+      return 'park';
+    }
+
+    // The doc now holds exactly the server's ops: export from there.
+    resource.restoreSaveCursor(encodeB64(serverVersion.encode()));
+
+    const same = (a: unknown, b: unknown) =>
+      JSON.stringify(a) === JSON.stringify(b);
+    let changed = false;
+
+    for (const [prop, value] of mine) {
+      if (same(resource.get(prop), value)) continue;
+
+      if (value === undefined) resource.remove(prop);
+      else await resource.set(prop, value as JSONValue, false);
+      changed = true;
+    }
+
+    // The queued local snapshot (and its rewound cursor) is the doc that
+    // could not be sent: replace both, or the next drain merges it back in.
+    const db = this.clientDb;
+    const durable =
+      db?.supportsDurablePersistence === true && db.openState !== 'unavailable';
+    this.outbox.clearBaseVersion(subject);
+
+    if (!changed && !resource.hasOpsPastSaveCursor()) {
+      this.outbox.clearDirty(subject);
+      resource.markSynced();
+      this.addResource(resource, { skipCommitCompare: true });
+      this.emitSyncStatus();
+
+      return 'settled';
+    }
+
+    if (durable) await resource.checkpointPendingSave(undefined, true);
+
+    this.outbox.markDirty(subject);
+    this.notify(resource);
+
+    return 'rebased';
+  }
+
+  /** The server's Loro snapshot of `subject`, read without merging it into
+   *  the store's copy. Undefined when the server sent no Loro state. */
+  private async fetchServerLoroSnapshot(
+    subject: string,
+  ): Promise<Uint8Array | undefined> {
+    const agent = this.getAgent();
+    const { resource } = await this.client.fetchResourceHTTP(subject, {
+      signInfo: agent ? { agent, serverURL: this.getServerUrl() } : undefined,
+      serverURL: this.getServerUrl(),
+    });
+    if (resource.error) throw resource.error;
+
+    return resource.receivedLoroSnapshot();
+  }
+
+  /**
    * Outbox sort order: agents → current drive → everything else,
    * with shallow-parent before deep within the last tier. Agents
    * must exist on the server before their commits validate (except an
@@ -2242,7 +2390,14 @@ export class Store {
   private sortOutboxEntries = (
     entries: readonly OutboxEntry[],
   ): OutboxEntry[] => {
-    return [...entries].sort((a, b) => {
+    // A private save can proceed over HTTP while the selected drive is
+    // connecting. Keep that drive's queued edits waiting for its own socket.
+    const eligible =
+      this.driveServerResolver && !this.canCommit
+        ? entries.filter(entry => this.canCommitSubject(entry.subject))
+        : [...entries];
+
+    return eligible.sort((a, b) => {
       const [pa, da] = this.outboxTier(a.subject);
       const [pb, db] = this.outboxTier(b.subject);
       if (pa !== pb) return pa - pb;
@@ -2399,7 +2554,9 @@ export class Store {
       return;
     }
 
-    const endpoint = new URL('/commit', this.serverUrl).toString();
+    const commitEndpoint = () =>
+      new URL('/commit', this.serverForSubject(subject)).toString();
+    const endpoint = commitEndpoint();
 
     // Step 0: a queued destroy supersedes everything else for this subject.
     // Handled BEFORE the cold-drain `getResource` below, which would refetch
@@ -2428,7 +2585,7 @@ export class Store {
         db !== this.clientDb ||
         agentAtStart !== this.getAgent() ||
         transportAtStart !== this.commitTransport ||
-        endpoint !== new URL('/commit', this.serverUrl).toString() ||
+        endpoint !== commitEndpoint() ||
         entry !== this.outbox.getEntry(subject) ||
         entry?.signedDestroy
       ) {
@@ -4657,8 +4814,9 @@ export class Store {
     localId: string,
   ): Promise<Resource | undefined> {
     let subjects: string[];
+    const local = this.noServer || this.isUnhostedSubject(drive);
 
-    if (this.noServer || this.isUnhostedSubject(drive)) {
+    if (local) {
       // No server holds this drive, so none can answer `/query` for it: the
       // local database is the authority (the host's, without a server; this
       // device's, for an unhosted drive). Asking the origin instead reads an
@@ -4678,9 +4836,13 @@ export class Store {
     const matches: Resource[] = [];
 
     for (const subject of subjects) {
-      const resource = await this.fetchResourceFromServer(subject, {
-        noWebSocket: true,
-      });
+      // A match the local database named is read from it. Until it is in
+      // memory the store can't tell it belongs to an unhosted drive, so
+      // `fetchResourceFromServer` would ask the origin (HTML from a static
+      // app host, logged as "null is unreachable").
+      const resource = local
+        ? await this.getLocalResource(subject)
+        : await this.fetchResourceFromServer(subject, { noWebSocket: true });
       if (resource.error) throw resource.error;
       const actualParent = resource.get(core.properties.parent);
       if (
@@ -5340,11 +5502,14 @@ export class Store {
     return resource.getPropVals();
   }
 
-  private isUnreachableLoopback(subject: string): boolean {
+  private isUnreachableLoopback(
+    subject: string,
+    serverURL = this.serverUrl,
+  ): boolean {
     return isUnreachableLoopbackSubject(
       subject,
       globalThis.location?.hostname,
-      this.serverUrl,
+      serverURL,
     );
   }
 
@@ -5390,6 +5555,8 @@ export class Store {
        * is a proxy / cache.
        */
       fromProxy?: boolean;
+      /** Drive owning this read, including members not yet cached here. */
+      drive?: string;
       /** Overwrites the existing resource and sets it to loading. */
       setLoading?: boolean;
       /** Do not use WebSockets, use HTTP(S) */
@@ -5494,9 +5661,13 @@ export class Store {
     normalizedSubject: string,
     opts: NonNullable<Parameters<Store['fetchResourceFromServer']>[1]>,
   ): Promise<Resource<C>> {
+    const serverURL = opts.drive
+      ? this.getServerUrl(opts.drive)
+      : this.serverForSubject(normalizedSubject);
+
     // Never ask the network for a loopback subject a hosted page cannot reach:
     // it only triggers a local-network prompt and a CORS error.
-    if (this.isUnreachableLoopback(normalizedSubject)) {
+    if (this.isUnreachableLoopback(normalizedSubject, serverURL)) {
       throw new AtomicError(
         `Not fetched: ${normalizedSubject} is on this device's loopback address, which a hosted page cannot reach.`,
         ErrorType.Transport,
@@ -5507,7 +5678,7 @@ export class Store {
     // waits until the person agreed to the browser's local network prompt.
     if (
       /^https?:\/\//.test(normalizedSubject) &&
-      holdLocalNetworkRequest(normalizedSubject, this.serverUrl)
+      holdLocalNetworkRequest(normalizedSubject, serverURL)
     ) {
       this.refetchAfterLocalNetworkConsent();
       throw localNetworkHeldError(normalizedSubject);
@@ -5522,9 +5693,12 @@ export class Store {
     const fetchSubject =
       subject.startsWith('http') || isAtomicIdentifier(subject)
         ? subject
-        : new URL(subject, this.serverUrl).toString();
+        : new URL(subject, serverURL).toString();
 
-    const ws = this.getWebSocketForSubject(fetchSubject);
+    const ws =
+      serverURL === this.serverUrl
+        ? this.getWebSocketForSubject(fetchSubject)
+        : undefined;
 
     if (
       !opts.fromProxy &&
@@ -5550,16 +5724,16 @@ export class Store {
       }
     } else {
       const signInfo = this.agent
-        ? { agent: this.agent, serverURL: this.getServerUrl() }
+        ? { agent: this.agent, serverURL }
         : undefined;
 
       const fetchVia = (fromProxy: boolean) =>
         this.client.fetchResourceHTTP(fetchSubject, {
-          from: fromProxy ? this.getServerUrl() : undefined,
+          from: fromProxy ? serverURL : undefined,
           method: opts.method,
           body: opts.body,
           signInfo,
-          serverURL: this.getServerUrl(),
+          serverURL,
         });
 
       // Only plain documents, the shape of a vocabulary term. A query or
@@ -5753,9 +5927,31 @@ export class Store {
     }
   }
 
-  /** Returns the base URL of the companion server */
-  public getServerUrl(): string {
-    return this.serverUrl;
+  private driveServerResolver?: (drive: string) => string | undefined;
+
+  /** Resolve a drive to a trusted companion without switching the active drive.
+   * Only the host app supplies origins. Resource fields identify a drive,
+   * never an endpoint to which we would send signed requests. */
+  public setDriveServerResolver(
+    resolve?: (drive: string) => string | undefined,
+  ) {
+    this.driveServerResolver = resolve;
+  }
+
+  /** Returns the base URL of the companion server for this drive. */
+  public getServerUrl(drive?: string): string {
+    return (drive && this.driveServerResolver?.(drive)) || this.serverUrl;
+  }
+
+  public serverForSubject(subject: string): string {
+    if (!this.driveServerResolver) return this.serverUrl;
+    const normalized = this.normalizeSubject(subject);
+    const resource = this.getResolved(normalized);
+    const drive = resource?.get('https://atomicdata.dev/properties/drive');
+
+    return this.getServerUrl(
+      typeof drive === 'string' ? drive : this.driveOf(normalized),
+    );
   }
 
   /**
@@ -6108,8 +6304,7 @@ export class Store {
         if (res.loading && !res.error && !retired) return;
         if (timer) clearTimeout(timer);
         this.unsubscribe(subjectRaw, cb);
-        if (retired)
-          reject(new RequestCancelledError('Resource read interrupted'));
+        if (retired) reject(new RetiredReadError('Resource read interrupted'));
         else resolve(res);
       };
 
@@ -6585,6 +6780,15 @@ export class Store {
    */
   public get canCommit(): boolean {
     return this._serverConnected || this.commitTransport !== undefined;
+  }
+
+  /** A different drive's socket cannot tell us whether this node accepts HTTP. */
+  public canCommitSubject(subject: string): boolean {
+    return (
+      this.canCommit ||
+      (this.requireOnlineWrites &&
+        this.serverForSubject(subject) !== this.serverUrl)
+    );
   }
 
   /**
@@ -8811,6 +9015,7 @@ export class Store {
 
         if (
           isUnrecoverableCommitError(message, code) ||
+          isPendingDepsRefusal(message, code) ||
           isTerminalCommitError(message, code) ||
           (commit.destroy && isSettledDestroyRefusal(message, code))
         ) {

@@ -349,7 +349,7 @@ export async function searchAndOpen(
 ) {
   await typeInSearch(page, query);
   const result = page
-    .locator('[data-index]')
+    .locator('[data-index]:not([data-search-fallback])')
     .filter({ hasText: resultText })
     .first();
   await expect(result).toBeVisible({ timeout: 15000 });
@@ -2670,6 +2670,24 @@ export async function acceptInvite(
  * behind `pairNodeId && …`.
  */
 export async function pretendToBeTheApp(page: Page) {
+  await proxyEmbeddedNode(page);
+  await page.addInitScript(() => {
+    (
+      window as unknown as { __TAURI_INTERNALS__: unknown }
+    ).__TAURI_INTERNALS__ = {
+      // Commands such as `adopt_agent` talk to the real shell. Nothing here
+      // needs their answer, so they resolve to nothing instead of failing.
+      invoke: () => Promise.resolve(null),
+    };
+  });
+}
+
+/**
+ * Serve the desktop app's embedded node (`http://localhost:9883`, see
+ * `getLocalServerOrigin`) from the test server. Use it for any page or context
+ * that sets `__TAURI_INTERNALS__` itself; `pretendToBeTheApp` already does.
+ */
+export async function proxyEmbeddedNode(target: Page | BrowserContext) {
   const embeddedOrigin = 'http://localhost:9883';
   // Fetch from Node via the service-binding host — not SERVER_URL's
   // `atomic.localhost`, which only Chromium can resolve in dagger.
@@ -2682,7 +2700,7 @@ export async function pretendToBeTheApp(page: Page) {
     // answers for), as the real embedded node is addressed.
     const forwardedHost = new URL(embeddedOrigin).host;
 
-    await page.route(`${embeddedOrigin}/**`, async route => {
+    await target.route(`${embeddedOrigin}/**`, async route => {
       const request = route.request();
       const { host: _host, ...headers } = await request.allHeaders();
       const response = await route.fetch({
@@ -2692,14 +2710,4 @@ export async function pretendToBeTheApp(page: Page) {
       await route.fulfill({ response });
     });
   }
-
-  await page.addInitScript(() => {
-    (
-      window as unknown as { __TAURI_INTERNALS__: unknown }
-    ).__TAURI_INTERNALS__ = {
-      // Commands such as `adopt_agent` talk to the real shell. Nothing here
-      // needs their answer, so they resolve to nothing instead of failing.
-      invoke: () => Promise.resolve(null),
-    };
-  });
 }

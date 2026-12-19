@@ -1,25 +1,35 @@
 //! The launcher: Option+A (Alt+A elsewhere) from any app opens a small frameless
-//! window showing the app's Cmd+K search palette (`/app/launcher`). Picking a
-//! result hands it to the main window and hides the launcher again.
+//! window. The lightweight launcher page sends queries to the main window,
+//! where the app's search and local database are already running.
 //!
-//! The launcher is a second webview of the same app, created on the first
-//! shortcut press (so the main window boots and takes the local database
-//! first) and kept hidden afterwards so reopening is instant. It hides itself on Escape (the page calls
-//! `launcher_hide`), on losing focus, and after a result is chosen.
+//! The first shortcut press creates a webview that we reuse on later presses.
+//! It hides on Escape (`launcher_hide`), on losing focus, and after a pick.
 //!
 //! On macOS the window is a non-activating `NSPanel` (via `tauri-nspanel`), like
 //! Spotlight: it takes keyboard focus without activating this app, so the app in
 //! front (even a full-screen one) stays in front and the launcher floats over
 //! it on every Space. A plain window cannot do that: macOS hands focus straight
 //! back to the previous app and the blur handler would hide it again.
-use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, WebviewWindow};
+use std::sync::atomic::{AtomicBool, Ordering};
+use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, WebviewWindow};
 #[cfg(not(target_os = "macos"))]
 use tauri::{WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
 pub const LABEL: &str = "launcher";
+const PAGE: &str = "launcher.html";
 const WIDTH: f64 = 680.0;
 const HEIGHT: f64 = 460.0;
+
+// Hiding the window can itself trigger the blur callback. End the search
+// once per showing, and ignore requests still in flight after dismissal.
+static SHOWN: AtomicBool = AtomicBool::new(false);
+
+fn notify_hidden(app: &AppHandle) {
+  if SHOWN.swap(false, Ordering::Relaxed) {
+    let _ = app.emit_to("main", "atomic-launcher-hidden", ());
+  }
+}
 
 /// Option+A on macOS, Alt+A on Windows and Linux.
 fn shortcut() -> Shortcut {
@@ -77,7 +87,7 @@ mod panel {
 
   pub fn create(app: &AppHandle) -> tauri::Result<()> {
     let panel = PanelBuilder::<_, LauncherPanel>::new(app, LABEL)
-      .url(WebviewUrl::App("app/launcher".into()))
+      .url(WebviewUrl::App(super::PAGE.into()))
       .title("atomic.place launcher")
       .size(Size::Logical(LogicalSize::new(WIDTH, HEIGHT)))
       .resizable(false)
@@ -102,10 +112,12 @@ mod panel {
 
     // Clicking another window or app resigns key: hide, like Spotlight.
     let weak = std::sync::Arc::downgrade(&panel);
+    let handle = app.clone();
     let events = LauncherPanelEvents::new();
     events.window_did_resign_key(move |_| {
       if let Some(panel) = weak.upgrade() {
         panel.hide();
+        super::notify_hidden(&handle);
       }
     });
     // The panel retains the handler.
@@ -166,7 +178,7 @@ fn create_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
 
 #[cfg(not(target_os = "macos"))]
 fn create_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
-  let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("app/launcher".into()))
+  let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App(PAGE.into()))
     .title("atomic.place launcher")
     .inner_size(WIDTH, HEIGHT)
     .resizable(false)
@@ -181,6 +193,7 @@ fn create_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
   window.on_window_event(move |event| {
     if let WindowEvent::Focused(false) = event {
       let _ = handle.hide();
+      notify_hidden(handle.app_handle());
     }
   });
 
@@ -226,6 +239,7 @@ fn toggle(app: &AppHandle) {
   }
 
   place(app, &window);
+  SHOWN.store(true, Ordering::Relaxed);
   show(app, &window);
   // Tells the page to clear the query and focus the input.
   let _ = window.eval("window.dispatchEvent(new CustomEvent('atomic-launcher-show'));");
@@ -253,9 +267,9 @@ fn hide(app: &AppHandle, window: &WebviewWindow) {
   }
   #[cfg(not(target_os = "macos"))]
   {
-    let _ = app;
     let _ = window.hide();
   }
+  notify_hidden(app);
 }
 
 /// Hides the launcher without a pick and returns to the app the person was in
@@ -264,6 +278,34 @@ fn dismiss(app: &AppHandle, window: &WebviewWindow) {
   hide(app, window);
   #[cfg(target_os = "macos")]
   panel::reactivate_previous();
+}
+
+// Tauri supplies the calling webview. Neither the sender nor the destination
+// is taken from the JavaScript payload.
+#[tauri::command]
+pub fn launcher_request(window: WebviewWindow, request: serde_json::Value) -> Result<(), String> {
+  if window.label() != LABEL {
+    return Err("Only the launcher can request a search".into());
+  }
+  if !SHOWN.load(Ordering::Relaxed) {
+    return Ok(());
+  }
+  window
+    .emit_to("main", "atomic-launcher-request", request)
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn launcher_results(window: WebviewWindow, results: serde_json::Value) -> Result<(), String> {
+  if window.label() != "main" {
+    return Err("Only the main window can send search results".into());
+  }
+  if !SHOWN.load(Ordering::Relaxed) {
+    return Ok(());
+  }
+  window
+    .emit_to(LABEL, "atomic-launcher-results", results)
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]

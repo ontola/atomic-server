@@ -8,6 +8,7 @@ import {
   encodeGenesisCert,
   privateDriveCert,
   resolveDriveOrigins,
+  schemeAlias,
   server,
   signGenesisCert,
   Store,
@@ -23,6 +24,7 @@ import {
   installDesktopDriveRouting,
   prepareDesktopDrive,
   rememberDesktopHosting,
+  watchMissingDesktopPage,
 } from './desktopDrive';
 
 vi.mock('../tauri', async importOriginal => ({
@@ -173,6 +175,7 @@ describe('desktop drive routing', () => {
       store.setDrive(home);
       store.setDrive(HOME);
       expect(store.getServerUrl()).toBe(LOCAL);
+      expect(store.getServerUrl(home)).toBe(HOST);
     },
   );
 
@@ -367,6 +370,56 @@ describe('desktop drive routing', () => {
     expect(serverURLStorage.get()).toBeUndefined();
   });
 
+  it('keeps the private time log on the embedded node while visiting a hosted team', async () => {
+    const personal = await store.privateDriveSubject();
+    const interval = 'atomic:interval';
+    store.hydrateResourceFromJsonAd(
+      interval,
+      JSON.stringify({
+        '@id': interval,
+        'https://atomicdata.dev/properties/drive': schemeAlias(personal),
+      }),
+    );
+    remember();
+    store.setDrive(DRIVE);
+
+    expect(store.getServerUrl(personal)).toBe(LOCAL);
+    expect(store.serverForSubject(interval)).toBe(LOCAL);
+    expect(store.getServerUrl(DRIVE)).toBe(HOST);
+    expect(store.getServerUrl()).toBe(HOST);
+    expect(origins).toEqual([HOST]);
+  });
+
+  it('uses the personal enrollment even when only the team drive was opened', async () => {
+    const personal = await store.privateDriveSubject();
+    const agent = store.getAgent()!.subject;
+    rememberDesktopHosting(store, agent, [
+      {
+        drive_subject: schemeAlias(personal)!,
+        agent_subject: agent ?? null,
+        status: 'Active',
+        resource_count: 7,
+        http_origin: OTHER,
+      },
+      {
+        drive_subject: DRIVE,
+        agent_subject: agent ?? null,
+        status: 'Active',
+        resource_count: 10,
+        http_origin: HOST,
+      },
+    ]);
+    store.setDrive(DRIVE);
+
+    expect(store.getServerUrl(personal)).toBe(OTHER);
+    expect(store.getServerUrl()).toBe(HOST);
+    expect(origins).toEqual([HOST]);
+
+    stop();
+    store.setServerUrl(HOST);
+    expect(store.getServerUrl(personal)).toBe(HOST);
+  });
+
   it('rechecks expired host metadata even when the previous remote root is still in memory', async () => {
     const now = vi.spyOn(Date, 'now');
 
@@ -389,6 +442,63 @@ describe('desktop drive routing', () => {
     }
   });
 
+  it.each(['found', 'missing', 'left page', 'left drive'])(
+    'rechecks only the visible page after a local miss during drive discovery (%s)',
+    async outcome => {
+      const item = 'atomic:page';
+      const reads: string[] = [];
+      store.injectFetch(async input => {
+        const url = new URL(String(input));
+        const subject = url.searchParams.get('subject');
+        if (subject === item) reads.push(url.origin);
+        if (url.origin === HOST && subject === DRIVE)
+          return Response.json(root(DRIVE));
+        if (url.origin === HOST && subject === item && outcome === 'found')
+          return Response.json({ '@id': item, [core.properties.name]: 'Page' });
+
+        return new Response(`DID Resource ${subject} not found locally`, {
+          status: 404,
+        });
+      });
+
+      let finish!: (response: Response) => void;
+      const pending = new Promise<Response>(resolve => {
+        finish = resolve;
+      });
+      requests.mockImplementation(() => pending);
+      rememberDesktopHosting(store, store.getAgent()!.subject, []);
+      store.setDrive(DRIVE);
+      const lookup = desktopDriveRoute(store, DRIVE)?.pending;
+      const local = await store.fetchResourceFromServer(item, {
+        noWebSocket: true,
+      });
+      expect(local.error?.message).toContain('not found locally');
+      const leave = watchMissingDesktopPage(store, DRIVE, item, local.error!);
+      if (outcome === 'left page') leave?.();
+      if (outcome === 'left drive') store.setDrive(HOME);
+      finish(Response.json({ http_origin: HOST }));
+      await lookup;
+
+      if (outcome.startsWith('left')) {
+        expect(reads).toEqual([LOCAL]);
+
+        return;
+      }
+
+      const page = await store.getResource(item);
+      expect(reads).toEqual([LOCAL, HOST]);
+
+      if (outcome === 'missing') {
+        expect(page.error?.message).toContain('not found locally');
+        expect(
+          watchMissingDesktopPage(store, DRIVE, item, page.error!),
+        ).toBeUndefined();
+      } else {
+        expect(page.get(core.properties.name)).toBe('Page');
+      }
+    },
+  );
+
   it('ignores a late directory answer after leaving the drive', async () => {
     let finish!: (response: Response) => void;
     const pending = new Promise<Response>(resolve => {
@@ -406,12 +516,14 @@ describe('desktop drive routing', () => {
     expect(store.getServerUrl()).toBe(LOCAL);
   });
 
-  it('leaves a manually selected server in charge', () => {
+  it('leaves a manually selected server in charge', async () => {
+    const personal = await store.privateDriveSubject();
     serverURLStorage.set(OTHER, true);
     store.setServerUrl(OTHER);
     remember();
     store.setDrive(DRIVE);
     expect(store.getServerUrl()).toBe(OTHER);
+    expect(store.getServerUrl(personal)).toBe(OTHER);
     expect(origins).not.toContain(HOST);
   });
 
