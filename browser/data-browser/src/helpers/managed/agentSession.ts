@@ -106,7 +106,11 @@ async function signIn(
   // Signing in is a flow that needs the account service.
   if (proven) engageAccountService(getAccountServiceUrl());
   const native = isRunningInTauri();
-  if (!hasManagedApi()) return native ? 'unavailable' : 'unlinked';
+  // Without an engaged service the apps cannot tell yet whether a backup
+  // exists, unless this build has no account service at all (a FOSS desktop
+  // build): then nothing can hold a backup and the device makes its own home.
+  if (!hasManagedApi())
+    return native && getAccountServiceUrl() ? 'unavailable' : 'unlinked';
   const cookie = canHoldProviderCookie(portalOrigin());
   // The apps keep the session as a token. A token that no longer works is
   // replaced; a working one is found by the account check below.

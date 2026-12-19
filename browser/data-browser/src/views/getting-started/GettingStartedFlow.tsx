@@ -10,7 +10,13 @@ import toast from 'react-hot-toast';
 import React, { useEffect, useRef, useState } from 'react';
 import { styled, keyframes } from 'styled-components';
 import { useStore } from '@tomic/react';
-import { Agent, Client, decodeSecret, normalizeSecret } from '@tomic/lib';
+import {
+  Agent,
+  Client,
+  decodeSecret,
+  normalizeSecret,
+  type Store,
+} from '@tomic/lib';
 import { UnlockBackupForm } from '../../components/UnlockBackupForm';
 import { isAgentSecret, sameAgentKey } from '../../helpers/verifyAgentSecret';
 import { parseReturnPath } from '../../helpers/returnPath';
@@ -152,6 +158,67 @@ const SIGN_IN_LOOKUP_TIMEOUT_MS = 8_000;
  * hand, with a progress bar, which is the better place to wait a long time.
  */
 const VAULT_RESTORE_TIMEOUT_MS = 45_000;
+
+type VaultHomeResult = {
+  hasData: boolean;
+  restored: VaultRestoreOutcome;
+  /** Why the vault had nothing, for the connect-device step to show. */
+  vaultReason?: string;
+};
+
+/**
+ * Restore a missing home, and the drives it lists, from Cloud Vault.
+ * `'recover'` sends the device to the connect-device step (a signed-in account
+ * whose session the vault did not accept); `'stale'` means another identity
+ * took over while this ran.
+ */
+async function restoreHomeFromVault(
+  store: Store,
+  target: string,
+  signedIn: boolean,
+  current: () => boolean,
+  canRead: (subject: string) => Promise<boolean>,
+): Promise<VaultHomeResult | 'recover' | 'stale'> {
+  const restored = await withDeadline(
+    restoreFromVault(store, target),
+    VAULT_RESTORE_TIMEOUT_MS,
+    { status: 'failed' as const, error: new Error('timed out') },
+  );
+
+  if (!current()) return 'stale';
+
+  if (
+    signedIn &&
+    restored.status === 'no-backup' &&
+    restored.reason === 'no account session'
+  ) {
+    return 'recover';
+  }
+
+  if (restored.status === 'no-backup')
+    return { hasData: false, restored, vaultReason: restored.reason };
+
+  if (restored.status === 'failed')
+    return { hasData: false, restored, vaultReason: restored.error.message };
+
+  if (restored.status === 'partial') toast.error(restored.error.message);
+
+  const hasData = await canRead(target);
+
+  // The drives the home lists come along too, before anything shows them: a
+  // guest who registered expects their Welcome drive here.
+  if (hasData) {
+    const listed = await withDeadline(
+      restoreListedDrives(store, target),
+      VAULT_RESTORE_TIMEOUT_MS,
+      [],
+    );
+    const partial = listed.find(result => result.status === 'partial');
+    if (partial) toast.error(partial.error.message);
+  }
+
+  return { hasData, restored };
+}
 
 const swapIn = keyframes`
   from {
@@ -870,48 +937,23 @@ export function GettingStartedFlow({
             return;
           }
 
-          restored = await withDeadline(
-            restoreFromVault(store, target),
-            VAULT_RESTORE_TIMEOUT_MS,
-            { status: 'failed' as const, error: new Error('timed out') },
+          const vault = await restoreHomeFromVault(
+            store,
+            target,
+            account === 'signed-in',
+            current,
+            subject => canRead(subject, false),
           );
 
-          if (store.getAgent()?.subject !== newAgent.subject) return;
+          if (vault === 'stale') return;
 
-          if (
-            account === 'signed-in' &&
-            restored.status === 'no-backup' &&
-            restored.reason === 'no account session'
-          ) {
+          if (vault === 'recover') {
             offerWorkspaceRecovery(target);
 
             return;
           }
 
-          if (restored.status === 'partial')
-            toast.error(restored.error.message);
-
-          if (restored.status === 'restored' || restored.status === 'partial') {
-            hasData = await canRead(target, false);
-
-            // The drives the home lists come along too, before anything shows
-            // them: a guest who registered expects their Welcome drive here.
-            if (hasData) {
-              const listed = await withDeadline(
-                restoreListedDrives(store, target),
-                VAULT_RESTORE_TIMEOUT_MS,
-                [],
-              );
-              const partial = listed.find(
-                result => result.status === 'partial',
-              );
-              if (partial) toast.error(partial.error.message);
-            }
-          } else if (restored.status === 'no-backup') {
-            vaultReason = restored.reason;
-          } else {
-            vaultReason = restored.error.message;
-          }
+          ({ hasData, restored, vaultReason } = vault);
         }
       }
 
@@ -983,10 +1025,13 @@ export function GettingStartedFlow({
       } else {
         offerWorkspaceRecovery(target, vaultReason);
       }
-    } catch {
+    } catch (err) {
       // A failure opening the drive (for example saving the legacy profile
       // pointer) cannot be resolved by asking for the same secret again.
-      offerWorkspaceRecovery(target);
+      offerWorkspaceRecovery(
+        target,
+        err instanceof Error ? err.message : undefined,
+      );
     }
   }
 

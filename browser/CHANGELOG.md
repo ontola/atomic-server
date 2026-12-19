@@ -4,6 +4,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- On a desktop app without an account service (a self-built install), sign-in does not wait for an account: it opens or creates your personal drive as before. If opening your drive fails, the step that follows now says why.
 - Desktop sign-in checks for a hosted drive before restoring a backup. If the account check fails, retry without entering your secret again. Pairing and manual server details stay under a separate option.
 - An account check that is still running or failed no longer counts as an empty Cloud Vault during sign-in. Existing local workspaces still open immediately.
 - An edit the server keeps refusing for a reason the app has no name for is no longer resent without end (one browser sent the same refused edit about 20 times a minute). After about 90 seconds of refusals it stops, keeps the change on this device and says it could not be synced; a new edit or a reload tries again. Edits that get no answer, because you are offline, the connection drops or the server is busy, still wait and retry as before.

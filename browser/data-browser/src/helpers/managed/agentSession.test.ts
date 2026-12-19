@@ -16,6 +16,7 @@ import {
   setManagedDeviceToken,
 } from './api';
 import { readManagedAccountBinding } from './binding';
+import { getAccountServiceUrl } from './cloudSync';
 import { canHoldProviderCookie } from './deviceLink';
 import { readCachedBackups } from './recovery';
 import { isRunningInTauri } from '../tauri';
@@ -32,9 +33,7 @@ vi.mock('./api', () => ({
   managedFetch: vi.fn(),
   setManagedDeviceToken: vi.fn(),
 }));
-vi.mock('./cloudSync', () => ({
-  getAccountServiceUrl: () => 'https://atomic.place',
-}));
+vi.mock('./cloudSync', () => ({ getAccountServiceUrl: vi.fn() }));
 vi.mock('../tauri', () => ({ isRunningInTauri: vi.fn() }));
 vi.mock('./binding', () => ({ readManagedAccountBinding: vi.fn() }));
 vi.mock('./deviceLink', () => ({ canHoldProviderCookie: vi.fn() }));
@@ -53,6 +52,7 @@ beforeEach(async () => {
     'js',
   );
   vi.mocked(hasManagedApi).mockReturnValue(true);
+  vi.mocked(getAccountServiceUrl).mockReturnValue('https://atomic.place');
   vi.mocked(getManagedApiBase).mockReturnValue('https://atomic.place/api');
   vi.mocked(getManagedDeviceToken).mockReturnValue(null);
   vi.mocked(canHoldProviderCookie).mockReturnValue(true);
@@ -174,6 +174,14 @@ describe('in the desktop and Android apps', () => {
   it('cannot rule out a backup without a configured service', async () => {
     vi.mocked(hasManagedApi).mockReturnValue(false);
     expect(await signInAccountForRecovery(agent)).toBe('unavailable');
+    expect(managedFetch).not.toHaveBeenCalled();
+  });
+
+  it('opens a local home on a build without an account service', async () => {
+    vi.mocked(hasManagedApi).mockReturnValue(false);
+    vi.mocked(getAccountServiceUrl).mockReturnValue(null);
+    expect(await signInAccountForRecovery(agent)).toBe('unlinked');
+    expect(getManagedAccount).not.toHaveBeenCalled();
     expect(managedFetch).not.toHaveBeenCalled();
   });
 

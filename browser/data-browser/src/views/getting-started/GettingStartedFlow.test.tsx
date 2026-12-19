@@ -503,6 +503,10 @@ it.each([true, false])(
 it('keeps the drive a visitor signed in from open', async () => {
   // A visitor on atomicdata.dev signs in from the account menu.
   state.agent = { subject: undefined };
+  // The app's `setAgent` is the store's: the identity changes right away.
+  state.setAgent.mockImplementation(agent => {
+    state.agent = agent;
+  });
   state.drive = 'https://node.example/drive/public';
   await show('?return_to=agent');
   await act(async () => {
