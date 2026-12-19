@@ -26,6 +26,14 @@ abstract class AssistantApi {
   /// The agent's drives worth showing (see [visibleDrives]).
   Future<List<DriveInfo>> drives();
 
+  /// The personal drive, always kept in the list. Hosts without drive
+  /// management return null and the picker hides the removal action.
+  Future<String?> privateDriveSubject() async => null;
+
+  /// Forget a saved drive without deleting any of its contents.
+  Future<void> forgetDrive(String subject) =>
+      throw UnsupportedError('AssistantApi.forgetDrive');
+
   /// How many chats [chats] returns at most, and the size of the pages the
   /// full list is read in ([chatsPage]).
   static const chatsPageSize = 50;
@@ -71,6 +79,14 @@ abstract class AssistantApi {
 
   /// Marks a notification read, as the web app does.
   Future<void> markNotificationRead(String subject);
+
+  /// My tasks: the open things assigned to this device's agent in every
+  /// drive on the device, by due date (none last), then oldest first, as the
+  /// web app lists them. A host without tasks lists none.
+  Future<List<TaskItem>> myTasks() async => const [];
+
+  /// Marks [subject] done (or open again), as the web app's My tasks does.
+  Future<void> setTaskDone(String subject, bool done) async {}
 
   /// The person's conversations (DMs and group chats), newest message first.
   Future<List<ConversationRow>> conversations();
@@ -259,6 +275,17 @@ abstract class AssistantApi {
 
   /// Readable text of [subject] (for an AI's context), at most [maxChars].
   Future<String> resourceText(String subject, {int maxChars = 4000});
+
+  /// What a model is told about the `sh` tool ([runShell]); null when this
+  /// host cannot run scripts.
+  String? shellToolDescription() => null;
+
+  /// Runs [script] in the agent shell on this device's store, as the person:
+  /// what it printed, as the model reads it. [drive] is `$DRIVE`, [drives]
+  /// `$DRIVES`. Its writes are saved, shown and synced like any other.
+  Future<String> runShell(String script,
+          {String? drive, List<String> drives = const []}) =>
+      throw UnsupportedError('This host has no shell');
 
   /// Where the connected server's web app shows [subject]. Throws when no
   /// server is connected.

@@ -1,19 +1,23 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 
 const toasted: string[] = [];
+const reported: Error[] = [];
 
 vi.mock('react-hot-toast', () => ({
   default: { error: (m: string) => toasted.push(m) },
 }));
 vi.mock('../helpers/loggingHandlers', () => ({
   handleErrorBugsnag: () => undefined,
-  reportStoreError: () => undefined,
+  reportStoreError: (e: Error) => reported.push(e),
 }));
 
 const { errorHandler } = await import('./errorHandler');
+const { RequestCancelledError, RetiredReadError, SaveQueuedError } =
+  await import('@tomic/react');
 
 beforeEach(() => {
   toasted.length = 0;
+  reported.length = 0;
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
 });
 
@@ -47,5 +51,31 @@ describe('errorHandler', () => {
 
     expect(() => errorHandler({ status: 500 })).not.toThrow();
     expect(toasted[1]).toBeTruthy();
+  });
+
+  it('ignores a retired read during a node switch but still reports interrupted saves and real read errors', () => {
+    errorHandler(new RetiredReadError('Resource read interrupted'));
+    expect(toasted).toEqual([]);
+    expect(reported).toEqual([]);
+
+    const save = new RequestCancelledError(
+      'Save queue changed during delivery',
+    );
+    const read = new Error('Resource read interrupted');
+    errorHandler(save);
+    errorHandler(read);
+    expect(toasted).toEqual([save.message, read.message]);
+    expect(reported).toEqual([save, read]);
+  });
+
+  it('neither shows nor reports a save that is only queued', () => {
+    // A create dialog's `onSuccess` is not awaited, so a `SaveQueuedError`
+    // from one of its saves arrived here as an unhandled rejection: an error
+    // toast and a Sentry event for an edit the outbox still holds and sends.
+    vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    errorHandler(new SaveQueuedError());
+
+    expect(toasted).toEqual([]);
+    expect(reported).toEqual([]);
   });
 });

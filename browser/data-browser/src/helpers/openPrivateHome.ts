@@ -1,5 +1,6 @@
 import toast from 'react-hot-toast';
 import { core, type Store } from '@tomic/lib';
+import { desktopDriveRoute } from './managed/desktopDrive';
 import { deviceHasDriveData } from './driveData';
 import { isOriginWithoutNode } from './originNode';
 import {
@@ -44,7 +45,13 @@ async function prepare(
 ): Promise<'existing' | 'created' | undefined> {
   const agent = store.getAgent();
   if (!agent || (await store.privateDriveSubject()) !== subject) return;
+  const destination = desktopDriveRoute(store, subject);
+  if (destination?.pending) await destination.pending;
+  if (store.getAgent() !== agent) return;
   if (await deviceHasDriveData(store, subject)) return 'existing';
+  // A hosted drive that refused a read must never trigger a local restore
+  // or create a new home on the remote server.
+  if (destination?.origin) return;
 
   const outcome =
     recovery ??

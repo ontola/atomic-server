@@ -8,6 +8,35 @@ use crate::{
     shell::{Clock, Host, Output, Stdin},
 };
 
+/// What a model is told about a tool that runs a script: `data` is what the
+/// script works on, `rights` what it may change and `variables` what
+/// `$DRIVES` and `$AGENT` hold. `every_verb`: also the commands that delete,
+/// share and call apps, for a host that offers them.
+pub fn tool_description(data: &str, rights: &str, variables: &str, every_verb: bool) -> String {
+    let commands: Vec<&str> = HELP
+        .lines()
+        .filter(|line| {
+            every_verb
+                || !["destroy", "share", "call"]
+                    .iter()
+                    .any(|verb| line.trim_start().starts_with(verb))
+        })
+        .collect();
+    format!(
+        "Runs a bash script against {data} and returns what it printed, with the exit code when it is not 0. {rights}\n\
+         Bash grammar with built-in commands only: no file system, no network, no other programs. \
+         Data commands print one JSON object per line, keyed by property shortname, with the subject as @id; pipe them into jq. \
+         Prefer one script that reads, filters and counts over many separate tool calls.\n\
+         {}\n\
+         Text: jq grep sed head tail wc sort uniq cut tr echo printf cat test xargs date base64 tee. \
+         Shell: pipes, ; && ||, variables, $(...), $((...)), for, while read, if, case, functions, > >> < <<EOF. \
+         Files written with > are kept in a scratch space between calls; one script runs at a time. COMMAND --help has the options; help lists everything.\n\
+         $DRIVE is the drive commands work in unless you pass --drive or a subject, {variables} \
+         Example: query --class document --limit 5 | jq -r '.name'",
+        commands.join("\n")
+    )
+}
+
 /// Gives a [`crate::shell::Shell`] the data verbs of a [`Backend`].
 pub struct ShellHost<B: Backend> {
     pub backend: B,

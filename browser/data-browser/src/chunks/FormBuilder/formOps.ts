@@ -12,6 +12,7 @@ import {
   type Store,
 } from '@tomic/react';
 import { z } from 'zod';
+import { toolJsonValue } from '../AI/toolJsonValue';
 import {
   formFieldOptionsSchema,
   FORM_OPTION_KEYS,
@@ -44,7 +45,7 @@ import { stringToSlug } from '@tomic/resource-ui/helpers/stringToSlug';
 
 const nameSchema = z.string().trim().min(1);
 const patchSchema = z
-  .record(z.string(), z.json())
+  .record(z.string(), toolJsonValue)
   .describe(
     'Shallow patch: omitted keys stay unchanged; null removes a key. Resource references inside JSON must be full subjects.',
   );

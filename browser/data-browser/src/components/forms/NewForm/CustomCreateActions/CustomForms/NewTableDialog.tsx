@@ -1,5 +1,5 @@
 import { instantiateTableTemplate } from '../../../../../chunks/Templates/instantiateTable';
-import { dataBrowser, core, useStore } from '@tomic/react';
+import { dataBrowser, core, useStore, type Resource } from '@tomic/react';
 import React, {
   useState,
   useCallback,
@@ -29,7 +29,7 @@ import {
 } from '@tomic/ui/components/forms/InputStyles';
 import type { CustomResourceDialogProps } from '../../useNewResourceUI';
 import { singularize } from '../../../../../helpers/singularize';
-import { useCreateAndNavigate } from '../../../../../hooks/useCreateAndNavigate';
+import { useSaveAndNavigate } from '../../../../../hooks/useCreateAndNavigate';
 import { ResourceSelector } from '../../../ResourceSelector';
 import { Checkbox, CheckboxLabel } from '@tomic/ui/components/forms/Checkbox';
 import { useAddToOntology } from '../../../../../hooks/useAddToOntology';
@@ -40,12 +40,32 @@ import {
 import {
   createRowClass,
   resolveOntologyParent,
+  rowClassNaming,
 } from '@tomic/table-page/TablePage/createTableFromSpec';
 import { useNavigateWithTransition } from '../../../../../hooks/useNavigateWithTransition';
 import { constructOpenURL } from '../../../../../helpers/navigation';
 
 interface NewTableDialogProps extends CustomResourceDialogProps {
   initialExistingClass?: string;
+}
+
+interface BlankTableDraft {
+  rowClass?: Resource;
+  registered: boolean;
+  table?: Resource;
+}
+
+function revealSaveError(element: HTMLSpanElement | null) {
+  element?.scrollIntoView?.({ block: 'nearest' });
+}
+
+/** Carry corrections into the same resource when the first save failed. */
+async function updateDraft(resource: Resource, fields: Record<string, string>) {
+  for (const [property, value] of Object.entries(fields)) {
+    if (resource.get(property) !== value) {
+      await resource.set(property, value);
+    }
+  }
 }
 
 /** The name a table gets when the user doesn't type one: the template's title. */
@@ -90,6 +110,8 @@ export const NewTableDialog: FC<NewTableDialogProps> = ({
   const [rowNameEdited, setRowNameEdited] = useState(false);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string>();
+  const draft = useRef<BlankTableDraft>({ registered: false });
+  const submitting = useRef(false);
   const nameInputRef = useRef<HTMLInputElement>(null);
 
   const hasName = name.trim() !== '';
@@ -100,7 +122,7 @@ export const NewTableDialog: FC<NewTableDialogProps> = ({
       : !hasName || !hasRowName;
 
   const addToOntology = useAddToOntology();
-  const createResourceAndNavigate = useCreateAndNavigate();
+  const saveAndNavigate = useSaveAndNavigate();
   const navigate = useNavigateWithTransition();
 
   const onCancel = useCallback(() => {
@@ -131,15 +153,30 @@ export const NewTableDialog: FC<NewTableDialogProps> = ({
     let classSubject: string;
 
     if (!useExistingClass) {
-      const parentSubject = await resolveOntologyParent(store, driveSubject);
-      const instanceResource = await createRowClass(store, {
-        parent: parentSubject,
-        tableName: name,
-        rowName,
-      });
+      if (!draft.current.rowClass) {
+        const parentSubject = await resolveOntologyParent(store, driveSubject);
+        draft.current.rowClass = await createRowClass(store, {
+          parent: parentSubject,
+          tableName: name,
+          rowName,
+        });
+      } else {
+        await updateDraft(
+          draft.current.rowClass,
+          rowClassNaming(name, rowName),
+        );
+      }
 
-      await addToOntology(instanceResource);
-      classSubject = instanceResource.subject;
+      const rowClass = draft.current.rowClass;
+
+      if (!draft.current.registered) {
+        await addToOntology(rowClass);
+        draft.current.registered = true;
+      } else if (rowClass.hasUnsavedChanges()) {
+        await rowClass.save();
+      }
+
+      classSubject = rowClass.subject;
     } else {
       if (existingClass === undefined) {
         throw new Error('Existing class is undefined');
@@ -148,18 +185,26 @@ export const NewTableDialog: FC<NewTableDialogProps> = ({
       classSubject = existingClass;
     }
 
-    await createResourceAndNavigate(
-      dataBrowser.classes.table,
-      {
-        [core.properties.name]: name,
-        [core.properties.classtype]: classSubject,
-      },
-      {
+    const fields = {
+      [core.properties.name]: name,
+      [core.properties.classtype]: classSubject,
+    };
+
+    if (!draft.current.table) {
+      draft.current.table = await store.newResource({
         parent,
-        skipNavigation,
-        onCreated,
-      },
-    );
+        isA: dataBrowser.classes.table,
+        propVals: fields,
+      });
+    } else {
+      await updateDraft(draft.current.table, fields);
+    }
+
+    await saveAndNavigate(draft.current.table, {
+      skipNavigation,
+      onCreated,
+      throwOnSaveError: true,
+    });
   }, [
     name,
     rowName,
@@ -168,7 +213,7 @@ export const NewTableDialog: FC<NewTableDialogProps> = ({
     useExistingClass,
     existingClass,
     addToOntology,
-    createResourceAndNavigate,
+    saveAndNavigate,
     navigate,
     skipNavigation,
     onCreated,
@@ -191,7 +236,9 @@ export const NewTableDialog: FC<NewTableDialogProps> = ({
     async (e: FormEvent) => {
       e.preventDefault();
 
-      if (saveDisabled || creating) return;
+      if (saveDisabled || submitting.current) return;
+
+      submitting.current = true;
 
       setCreating(true);
       setError(undefined);
@@ -200,11 +247,12 @@ export const NewTableDialog: FC<NewTableDialogProps> = ({
         await create();
         hide(true);
       } catch (err) {
+        submitting.current = false;
         setCreating(false);
         setError(err instanceof Error ? err.message : String(err));
       }
     },
-    [create, hide, saveDisabled, creating],
+    [create, hide, saveDisabled],
   );
 
   useEffect(() => {
@@ -219,7 +267,7 @@ export const NewTableDialog: FC<NewTableDialogProps> = ({
   }, [isOpen]);
 
   return (
-    <Dialog {...dialogProps}>
+    <Dialog {...dialogProps} disableLightDismiss={creating}>
       {isOpen && (
         <>
           <RelativeDialogTitle key='title'>
@@ -234,7 +282,11 @@ export const NewTableDialog: FC<NewTableDialogProps> = ({
                     <strong>
                       {TABLE_TEMPLATES.find(t => t.id === templateId)?.title}
                     </strong>
-                    <Button subtle onClick={() => setShowTemplatePicker(true)}>
+                    <Button
+                      subtle
+                      disabled={creating}
+                      onClick={() => setShowTemplatePicker(true)}
+                    >
                       Change template
                     </Button>
                   </Row>
@@ -245,6 +297,7 @@ export const NewTableDialog: FC<NewTableDialogProps> = ({
                       <TemplateCard
                         key={template.id}
                         type='button'
+                        disabled={creating}
                         $selected={template.id === templateId}
                         onClick={() => {
                           setTemplateId(template.id);
@@ -281,6 +334,7 @@ export const NewTableDialog: FC<NewTableDialogProps> = ({
                 <InputWrapper>
                   <InputStyled
                     ref={nameInputRef}
+                    disabled={creating}
                     placeholder='New Table'
                     value={name}
                     onChange={e => {
@@ -308,6 +362,7 @@ export const NewTableDialog: FC<NewTableDialogProps> = ({
                 >
                   <InputWrapper>
                     <InputStyled
+                      disabled={creating}
                       placeholder='Row'
                       value={rowName}
                       onChange={e => {
@@ -323,6 +378,7 @@ export const NewTableDialog: FC<NewTableDialogProps> = ({
                   <CheckboxLabel key='checkbox'>
                     <Checkbox
                       key='input'
+                      disabled={creating}
                       checked={useExistingClass}
                       onChange={setUseExistingClass}
                     />
@@ -332,7 +388,7 @@ export const NewTableDialog: FC<NewTableDialogProps> = ({
                     {useExistingClass && (
                       <ResourceSelector
                         hideCreateOption
-                        disabled={!useExistingClass}
+                        disabled={creating}
                         isA={core.classes.class}
                         setSubject={setExistingClass}
                         value={existingClass}
@@ -341,10 +397,14 @@ export const NewTableDialog: FC<NewTableDialogProps> = ({
                   </Field>
                 </React.Fragment>
               )}
+              {error && (
+                <InlineErrMessage ref={revealSaveError} role='alert'>
+                  {error}
+                </InlineErrMessage>
+              )}
             </form>
           </WiderDialogContent>
           <DialogActions key='actions'>
-            {error && <InlineErrMessage key='error'>{error}</InlineErrMessage>}
             <Button
               key='cancel'
               onClick={() => hide(false)}

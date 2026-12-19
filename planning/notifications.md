@@ -25,6 +25,33 @@ on #1859 (toasts, OS notifications, Inbox in the private drive).
 - [x] Mail: no mailer in the server. An embedder installs a sink
   (`notifier::set_sink`); otherwise `--notify-webhook` receives each delivery
   as JSON. Daily digests are computed here.
+- [x] Kind `mention` (2026-12-13): a ChatLog entry (comment or chat message)
+  that gains an `[@ id="<agent>" ...]` mention tells that agent, follow or
+  not, if they can read the message and what it is about. Entries before and
+  after the commit are compared, so an edit only tells someone it newly names.
+  The Notification is `about` the commented resource (or the chat), its
+  `notificationSource` is `<page>#<entry key>`. Muted with `mention` in
+  `mutedNotificationKinds`.
+- [x] Kind `mention` in documents (2026-12-15): an `@` person in a document
+  body (an `atomic-data-resource(-inline)` node whose `subject` is an agent)
+  tells that agent the same way. The body before and after the commit is
+  compared (`DriveEvent::states`), per mention like comments: someone
+  mentioned more often than before is told, wherever the new mention is, so
+  a second mention in another section tells them again, and moving or
+  editing around one tells nobody; mentions of documents or rows tell
+  nobody. The Notification is `about` the document, with the line around the
+  new mention (each `@` as its name, at most 280 characters) as body and no
+  source of its own (paragraphs have no id), so it opens the document. A
+  mention on a checklist item assigned to that person is told only as
+  `assigned`; when the item's task is not stored yet (the editor saves the
+  document first), the mention waits a minute for it (`Queued::item`) and
+  the task's `assigned` drops it for its assignees only. An `assigned` about
+  a document item is only delivered when the document is readable too. Cost:
+  the body is read only after a commit that wrote a resource node
+  (`DriveEvent::resource_nodes`, set from the commit's own ops in
+  `with_commit`), not after every keystroke. Not yet: scrolling to the
+  mentioned line, and a mention typed in one commit and assigned in a later
+  one is told twice (as `mention`, then `assigned`).
 - Owner rule: the server only delivers to an Inbox in a drive that exactly one
   agent reads and writes. The destination and every parent or drive granting access must also be private to that agent. So the private drive has to live on (sync to) the
   server; that is the "only Inboxes this server hosts" decision below.

@@ -1,7 +1,7 @@
 name: Deployment Production
 
-# Production normally deploys from deploy_staging.yml: every green `develop`
-# commit goes to staging first and, once staging is healthy, to production. This
+# Production normally deploys from deploy_develop.yml: every green `develop`
+# commit that is still the tip goes straight to production. This
 # workflow is the manual path: redeploy or ROLL BACK production by dispatching it
 # with the commit (sha, branch or tag) you want live. Release tags no longer
 # trigger it; a tag deploy would roll production back to an older commit.

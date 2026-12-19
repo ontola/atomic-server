@@ -84,13 +84,15 @@ pub fn posting_typeahead_prefix(field: Field, token_prefix: &str) -> Vec<u8> {
     key
 }
 
-pub fn token_from_posting_key(key: &[u8], field: Field) -> Option<String> {
+pub fn posting_from_key(key: &[u8], field: Field) -> Option<(&str, DocId)> {
     if key.first().copied() != Some(field as u8) {
         return None;
     }
     let rest = &key[1..];
     let zero = rest.iter().position(|&b| b == 0)?;
-    String::from_utf8(rest[..zero].to_vec()).ok()
+    let token = std::str::from_utf8(&rest[..zero]).ok()?;
+    let id = DocId::from_be_bytes(rest[zero + 1..].try_into().ok()?);
+    Some((token, id))
 }
 
 /// `trigram || 0x00 || term`

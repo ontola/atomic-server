@@ -46,6 +46,18 @@ export type ManagedInfo = {
    * `false` would hide account creation on every server currently running.
    */
   acceptsNewDrives?: boolean;
+  /**
+   * Where MCP clients should connect for this node's data, when a gateway
+   * serves its `/mcp` under another origin (`--mcp-public-origin`). Only an
+   * https URL (http on this machine) ending in `/mcp`; absent otherwise, and
+   * the node's own `/mcp` is the address.
+   */
+  mcpUrl?: string | null;
+  /**
+   * The computer's name, reported by a server without a domain of its own
+   * (or one whose operator named it). See {@link knownServerName}.
+   */
+  name?: string | null;
 };
 
 /** What a node reports when it is unreachable, or says nothing about itself. */
@@ -62,6 +74,28 @@ const DEFAULT = EMPTY_NODE_INFO;
 
 const readString = (value: unknown): string | null =>
   typeof value === 'string' && value.length > 0 ? value : null;
+
+/** Names servers reported in `/server`, by origin. */
+const serverNames = new Map<string, string>();
+
+function originKey(serverUrl: string): string | undefined {
+  try {
+    return new URL(serverUrl).origin;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The name a server gave itself in its last `/server` answer, if any. Read
+ * from what earlier {@link fetchManagedInfo} calls saw (the app asks its own
+ * server at boot), so naming a server costs no request of its own.
+ */
+export function knownServerName(serverUrl: string | undefined): string | null {
+  const key = serverUrl ? originKey(serverUrl) : undefined;
+
+  return (key ? serverNames.get(key) : undefined) ?? null;
+}
 
 export async function fetchManagedInfo(
   serverUrl: string,
@@ -85,6 +119,13 @@ export async function fetchManagedInfo(
     const data = await res.json();
 
     const rawPortalUrl = readString(data?.[serverProps.portalUrl]);
+    const name = readString(data?.[serverProps.name]);
+    const key = originKey(serverUrl);
+
+    if (key) {
+      if (name) serverNames.set(key, name);
+      else serverNames.delete(key);
+    }
 
     // In local dev the user-facing portal runs on localhost, but a managed node
     // reports its public dashboard URL (typically a tunnel that isn't reachable
@@ -153,11 +194,47 @@ export async function fetchManagedInfo(
       // Only an explicit `false` closes this. Absent means an older node, which
       // accepts new Drives.
       acceptsNewDrives: data?.[serverProps.acceptsNewDrives] !== false,
+      mcpUrl: safeMcpUrl(readString(data?.[serverProps.mcpUrl])),
+      name,
     };
   } catch {
     // Older/self-hosted nodes have no such endpoint — treat as non-managed.
     return DEFAULT;
   }
+}
+
+/**
+ * A node's advertised MCP address, if it is one an agent can be pointed at:
+ * an https URL (http only on this machine) whose path is `/mcp`, without
+ * credentials, query or fragment. Anything else is dropped.
+ */
+export function safeMcpUrl(value: string | null | undefined): string | null {
+  if (!value) return null;
+
+  let url: URL;
+
+  try {
+    url = new URL(value);
+  } catch {
+    return null;
+  }
+
+  const schemeOk =
+    url.protocol === 'https:' ||
+    (url.protocol === 'http:' && isLoopbackHost(url.hostname));
+
+  if (
+    !schemeOk ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash ||
+    url.pathname !== '/mcp'
+  ) {
+    return null;
+  }
+
+  return url.href;
 }
 
 /**

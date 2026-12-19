@@ -132,7 +132,11 @@ describe('describeSyncProblem', () => {
       ],
     });
 
-    expect(problem).toMatchObject({ cause: 'you', key: 'no-access' });
+    expect(problem).toMatchObject({
+      cause: 'you',
+      key: 'no-access',
+      actions: ['review-identity', 'try-again'],
+    });
   });
 
   it('treats parked changes with an unknown error as ours, already reported', () => {

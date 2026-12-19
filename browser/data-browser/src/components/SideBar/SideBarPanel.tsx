@@ -1,15 +1,26 @@
 import { styled } from 'styled-components';
-import { FaChevronDown } from 'react-icons/fa6';
+import { FaCheck, FaChevronDown } from 'react-icons/fa6';
 import { Collapse } from '@tomic/ui/components/Collapse';
-import { useRef, useState, type JSX } from 'react';
+import { useId, useRef, useState, type JSX } from 'react';
+import { panelIcons } from './panelIcons';
 import { useResizable } from '@tomic/ui/hooks/useResizable';
 import { useLocalStorage } from '@tomic/resource-ui/hooks/useLocalStorage';
+import { useLocation } from '@tanstack/react-router';
+import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
+import { useNavigateWithTransition } from '../../hooks/useNavigateWithTransition';
+import { panelPaths } from './panelNavigation';
+import { useSettings } from '../../helpers/AppSettings';
 import { useLongPress } from '@hooks/useLongPress';
-import { FaCheck } from 'react-icons/fa6';
 import { DropdownMenu } from '@tomic/resource-ui/components/Dropdown/index';
 import { AutoOpenTrigger } from '@tomic/ui/components/Dropdown/AutoOpenTrigger';
-import { Panel, panelTitle, usePanelList } from './usePanelList';
-import { SIDEBAR_BAR_HEIGHT, SIDEBAR_BAR_HEIGHT_TOUCH } from './SidebarCSSVars';
+import {
+  Panel,
+  availablePanels,
+  panelTitle,
+  usePanelList,
+} from './usePanelList';
+import { HeaderButton, HeaderRow, HeaderTitle } from './SidebarSectionHeader';
+import { SIDEBAR_BAR_HEIGHT_TOUCH } from './SidebarCSSVars';
 
 /** Height of one row in a sidebar section; anything shorter shows nothing. */
 const ROW_HEIGHT = 32;
@@ -18,85 +29,86 @@ const MAX_HEIGHT = 1200;
 const DRAG_THRESHOLD = 6;
 
 export interface SideBarPanelProps {
-  title: string;
+  panel: Panel;
+  /** Optional initial filters for the full page. */
+  pageURL?: string;
+  pageLabel?: string;
+  badge?: React.ReactNode;
+  /** A summary that moves into the panel's content when expanded. */
+  collapsedSummary?: React.ReactNode;
+  /** Override the panel name when the header depends on its contents. */
+  title?: string;
   /** Stable, untranslated key for the section's height preference. */
   heightStorageKey: string;
   initialHeight?: number;
-  /** Header buttons; a function gets `openPanel` to unfold a closed section. */
-  actions?:
-    | React.ReactNode
-    | ((api: { openPanel: () => void }) => React.ReactNode);
-  /** When false, section starts collapsed */
-  defaultOpen?: boolean;
-  /** When set, a context menu on the header lists the panels to show or hide. */
-  panel?: Panel;
   /**
    * Controlled open state, for a panel whose fold state is stored elsewhere
    * (the user's settings). Without these it lives in localStorage.
    */
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
-  /** Tighter padding when nested inside the drive tree (e.g. Shared with me) */
-  embedded?: boolean;
   'data-testid'?: string;
 }
 
 export function SideBarPanel({
   children,
-  title,
+  panel,
+  pageURL,
+  pageLabel,
+  badge,
+  collapsedSummary,
+  title = panelTitle(panel),
   heightStorageKey,
   initialHeight = 320,
-  actions,
-  defaultOpen = false,
-  embedded = false,
-  panel,
   open: controlledOpen,
   onOpenChange,
   'data-testid': dataTestId,
 }: React.PropsWithChildren<SideBarPanelProps>): JSX.Element {
+  const sectionId = useId();
+  const { agent, showSidebarIcons, sideBarDockable, setSideBarLocked } =
+    useSettings();
+  const navigate = useNavigateWithTransition();
+  const path = panelPaths[panel];
+  const current = useLocation({
+    select: location => location.pathname === path,
+  });
+  const HeaderIcon = panelIcons[panel];
   const [localOpen, setLocalOpen] = useLocalStorage(
     `${heightStorageKey}.open`,
-    defaultOpen,
+    false,
   );
   const open = controlledOpen ?? localOpen;
   const setOpen = onOpenChange ?? setLocalOpen;
   const contentRef = useRef<HTMLDivElement>(null);
-  // The last height a drag ended at that showed at least one row. Ending a
-  // drag below that is a request to close the section; opening it again comes
-  // back at this height.
   const [storedHeight, setStoredHeight] = useLocalStorage(
     heightStorageKey,
     initialHeight,
   );
+
+  // Both drag directions close below one row and keep the last usable height.
+  const finishResize = (height: number) => {
+    if (height >= ROW_HEIGHT) {
+      setStoredHeight(height);
+    } else {
+      setOpen(false);
+    }
+  };
+
   const { size, dragAreaListeners, isDragging, setSize } = useResizable({
     initialSize: storedHeight,
-    // Free all the way down: the old 60px floor (two rows) left no way to
-    // shrink a section away short of the header's toggle.
     minSize: 0,
     maxSize: MAX_HEIGHT,
     targetRef: contentRef,
     edge: 'bottom',
     mode: 'delta',
     threshold: DRAG_THRESHOLD,
-    // Remembered when a drag ends, so a drag that ends in a close keeps the
-    // height the section had before it.
-    onResizeEnd: height => {
-      if (height >= ROW_HEIGHT) {
-        setStoredHeight(height);
-
-        return;
-      }
-
-      // Close from where the drag left it; the height to reopen at is set
-      // when the section opens again.
-      setOpen(false);
-    },
+    onResizeEnd: finishResize,
   });
 
   // Dragging a closed section's header opens it and follows the pointer, the
   // same gesture as resizing an open one: up is taller.
   const [openingDrag, setOpeningDrag] = useState(false);
-  const suppressToggle = useRef(false);
+  const suppressNavigation = useRef(false);
 
   const startOpeningDrag = (event: React.PointerEvent<HTMLElement>) => {
     if (event.button !== 0 || event.isPrimary === false) return;
@@ -110,7 +122,7 @@ export function SideBarPanel({
 
       if (!opened) {
         opened = true;
-        suppressToggle.current = true;
+        suppressNavigation.current = true;
         setOpeningDrag(true);
         setSize(0);
         setOpen(true);
@@ -126,12 +138,7 @@ export function SideBarPanel({
       window.removeEventListener('pointercancel', end);
       if (!opened) return;
       setOpeningDrag(false);
-
-      if (height >= ROW_HEIGHT) {
-        setStoredHeight(height);
-      } else {
-        setOpen(false);
-      }
+      finishResize(height);
     };
 
     window.addEventListener('pointermove', move);
@@ -143,80 +150,100 @@ export function SideBarPanel({
   const [menuPoint, setMenuPoint] = useState<{ x: number; y: number }>();
   const longPress = useLongPress(setMenuPoint);
 
-  const toggle = () => {
-    if (suppressToggle.current) {
-      suppressToggle.current = false;
-
-      return;
-    }
-
-    if (!open) setSize(storedHeight);
-    setOpen(!open);
-  };
-
   const openPanel = () => {
     if (open) return;
     setSize(storedHeight);
     setOpen(true);
   };
 
+  const toggle = () => {
+    if (open) setOpen(false);
+    else openPanel();
+  };
+
+  const toggleLabel = `${open ? 'Collapse' : 'Expand'} ${title}`;
+  const interactions: React.ButtonHTMLAttributes<HTMLButtonElement> = {
+    ...longPress.handlers,
+    onClick: () => {
+      navigate(pageURL ?? path);
+      if (!sideBarDockable) setSideBarLocked(false);
+    },
+    onPointerDown: e => {
+      suppressNavigation.current = false;
+      longPress.handlers.onPointerDown(e);
+      (open ? dragAreaListeners.onPointerDown : startOpeningDrag)?.(e);
+    },
+    onContextMenu: e => {
+      e.preventDefault();
+      setMenuPoint({ x: e.clientX, y: e.clientY });
+    },
+    // A drag or long press on the title must not navigate on release.
+    onClickCapture: e => {
+      if (
+        longPress.consumeClick() ||
+        (suppressNavigation.current && e.detail !== 0)
+      ) {
+        e.preventDefault();
+        e.stopPropagation();
+
+        return;
+      }
+
+      dragAreaListeners.onClickCapture?.(e);
+    },
+  };
+
   return (
-    <Wrapper $embedded={embedded} data-testid={dataTestId}>
+    <Section data-testid={dataTestId} role='group' aria-label={title}>
       <HeaderRow>
-        <HeaderButton
+        <PanelButton
           type='button'
-          onClick={toggle}
-          aria-expanded={open}
-          aria-label={`${open ? 'Collapse' : 'Expand'} ${title}`}
-          title={open ? 'Drag to resize' : 'Click or drag to open'}
-          $dragging={isDragging || openingDrag}
-          onPointerDown={e => {
-            if (panel) longPress.handlers.onPointerDown(e);
-            (open ? dragAreaListeners.onPointerDown : startOpeningDrag)?.(e);
-          }}
-          onPointerMove={panel ? longPress.handlers.onPointerMove : undefined}
-          onPointerUp={panel ? longPress.handlers.onPointerUp : undefined}
-          onPointerCancel={
-            panel ? longPress.handlers.onPointerCancel : undefined
+          {...interactions}
+          data-testid={
+            panel === Panel.Notifications
+              ? 'sidebar-notifications-button'
+              : `${panel}-open-page`
           }
-          onContextMenu={
-            panel
-              ? e => {
-                  e.preventDefault();
-                  setMenuPoint({ x: e.clientX, y: e.clientY });
-                }
-              : undefined
-          }
-          // Always attached: a drag that closes the section re-renders it
-          // closed before the click that ends the drag arrives, and that
-          // click must not open it straight back up.
-          onClickCapture={e => {
-            if (panel && longPress.consumeClick()) {
-              e.preventDefault();
-              e.stopPropagation();
-
-              return;
-            }
-
-            dragAreaListeners.onClickCapture?.(e);
-          }}
+          aria-label={pageLabel ?? title}
+          aria-current={current ? 'page' : undefined}
+          title={title}
         >
-          <PanelTitle>{title}</PanelTitle>
+          {showSidebarIcons && <HeaderIcon aria-hidden />}
+          <HeaderTitle>{title}</HeaderTitle>
+          {badge}
+        </PanelButton>
+        {!open && collapsedSummary}
+        <ToggleButton
+          type='button'
+          title={toggleLabel}
+          aria-label={toggleLabel}
+          aria-expanded={open}
+          aria-controls={sectionId}
+          onClick={toggle}
+        >
           <Caret
             aria-hidden
             $open={open}
             $dragging={isDragging || openingDrag}
           />
-        </HeaderButton>
-        {typeof actions === 'function' ? actions({ openPanel }) : actions}
+        </ToggleButton>
       </HeaderRow>
-      {panel && menuPoint && (
+      <StyledCollapse open={open} $instant={openingDrag}>
+        <PanelContent
+          id={sectionId}
+          ref={contentRef}
+          style={{ maxHeight: size }}
+        >
+          {children}
+        </PanelContent>
+      </StyledCollapse>
+      {menuPoint && (
         <DropdownMenu
           Trigger={AutoOpenTrigger}
           searchable={false}
           anchorPoint={menuPoint}
           bindActive={active => !active && setMenuPoint(undefined)}
-          items={Object.values(Panel).map(item => {
+          items={availablePanels(!!agent).map(item => {
             const enabled = enabledPanels.has(item);
 
             return {
@@ -233,129 +260,63 @@ export function SideBarPanel({
           })}
         />
       )}
-      <StyledCollapse open={open} $embedded={embedded} $instant={openingDrag}>
-        <PanelContent ref={contentRef} style={{ maxHeight: size }}>
-          {children}
-        </PanelContent>
-      </StyledCollapse>
-    </Wrapper>
+    </Section>
   );
 }
 
-const HeaderRow = styled.div`
-  display: flex;
-  align-items: center;
-  gap: 0.25rem;
-  min-height: ${SIDEBAR_BAR_HEIGHT};
-
-  @media (pointer: coarse) {
-    min-height: ${SIDEBAR_BAR_HEIGHT_TOUCH};
-  }
-`;
-
-const PanelTitle = styled.span`
-  font-size: 0.75rem;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+export const PanelNotice = styled.p.attrs({ role: 'status' })`
+  margin: 0.25rem 0.5rem;
   color: ${p => p.theme.colors.textLight};
-  text-align: start;
-  white-space: nowrap;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  font-size: 0.875rem;
 `;
 
 /** Shows the section can fold: points down while open, right while closed. */
 const Caret = styled(FaChevronDown)<{ $open: boolean; $dragging: boolean }>`
-  margin-left: auto;
   flex-shrink: 0;
   font-size: 0.65rem;
   color: ${p => p.theme.colors.textLight};
-  opacity: ${p => (p.$dragging ? 1 : 0)};
+  opacity: ${p => (p.$dragging ? 1 : 0.55)};
   transform: rotate(${p => (p.$open ? 0 : -90)}deg);
   transition:
     transform 150ms ease,
     opacity 150ms ease;
 `;
 
-const HeaderButton = styled.button<{ $dragging: boolean }>`
-  background: none;
-  border: none;
-  margin: 0;
-  padding: 0.35rem 0.5rem;
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  cursor: pointer;
-  border-radius: ${p => p.theme.radius};
-  box-sizing: border-box;
-  width: 100%;
-  min-width: 0;
-  text-align: start;
-  gap: 0.5rem;
+const ToggleButton = styled(IconButton)`
+  flex-shrink: 0;
+  font-size: 1rem;
 
-  &[aria-expanded='true'] {
-    touch-action: none;
-    user-select: none;
-    cursor: row-resize;
-  }
-
-  &:focus-visible ${Caret} {
+  &:hover ${Caret}, &:focus-visible ${Caret} {
     opacity: 1;
   }
-  @media (hover: hover) {
-    &:hover ${Caret} {
-      opacity: 1;
-    }
+  @media (pointer: coarse) {
+    width: ${SIDEBAR_BAR_HEIGHT_TOUCH};
+    height: ${SIDEBAR_BAR_HEIGHT_TOUCH};
   }
+`;
 
+const PanelButton = styled(HeaderButton)`
   /* Callout and text selection would fight the long-press menu. */
+  touch-action: none;
   -webkit-touch-callout: none;
   user-select: none;
-  align-self: stretch;
-
-  @media (pointer: coarse) {
-    ${Caret} {
-      opacity: 0.5;
-    }
-  }
-
-  @media (hover: hover) {
-    &:hover {
-      background-color: ${p => p.theme.colors.bg1};
-    }
-
-    &:hover ${PanelTitle} {
-      color: ${p => p.theme.colors.text};
-    }
-  }
-
-  &:focus-visible {
-    outline: 2px solid ${p => p.theme.colors.main};
-    outline-offset: 2px;
-  }
 `;
 
 const PanelContent = styled.div`
   overflow-y: auto;
-  overscroll-behavior-y: contain;
 `;
 
-const StyledCollapse = styled(Collapse)<{
-  $embedded: boolean;
-  $instant: boolean;
-}>`
+const StyledCollapse = styled(Collapse)<{ $instant: boolean }>`
   /* Following a drag: the pointer sets the height, not the animation. */
   ${p => (p.$instant ? 'transition: none;' : '')}
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
   padding-inline: 0;
-  padding-bottom: ${p => (p.$embedded ? '0.35rem' : '0')};
+  padding-bottom: 0;
 `;
 
-const Wrapper = styled.div<{ $embedded: boolean }>`
+const Section = styled.div`
   display: flex;
   flex-direction: column;
   align-items: stretch;
@@ -364,12 +325,4 @@ const Wrapper = styled.div<{ $embedded: boolean }>`
   min-width: 0;
   max-height: fit-content;
   box-sizing: border-box;
-
-  ${p =>
-    p.$embedded
-      ? `
-    margin-top: 0.5rem;
-    padding-top: 0.25rem;
-  `
-      : ''}
 `;

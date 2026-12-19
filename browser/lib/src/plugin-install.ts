@@ -14,6 +14,7 @@ import { Datatype } from './datatypes.js';
 import { core } from './ontologies/core.js';
 import { server, type Server } from './ontologies/server.js';
 import type { Store } from './store.js';
+import type { Resource } from './resource.js';
 import type { JSONValue } from './value.js';
 
 export const RUNTIME_JS = 'atomic-js/1';
@@ -320,8 +321,20 @@ export async function updateInstallationRelease(
   installation: string,
   options: UpdateReleaseOptions,
 ): Promise<void> {
-  const { release, grants, config, version } = options;
   const resource = await store.getResource<Server.Installation>(installation);
+  await setInstallationRelease(resource, options);
+  await resource.save();
+}
+
+/**
+ * Sets what `updateInstallationRelease` changes on an Installation, without
+ * saving, so a caller can add its own changes to the same commit.
+ */
+export async function setInstallationRelease(
+  resource: Pick<Resource, 'set'>,
+  options: UpdateReleaseOptions,
+): Promise<void> {
+  const { release, grants, config, version } = options;
 
   await resource.set(
     server.properties.releaseId,
@@ -349,8 +362,6 @@ export async function updateInstallationRelease(
   if (config !== undefined) {
     await resource.set(server.properties.config, config, false, Datatype.JSON);
   }
-
-  await resource.save();
 }
 
 type InstallStore = Pick<Store, 'getAgent' | 'getServerUrl'>;

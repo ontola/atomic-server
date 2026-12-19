@@ -8,11 +8,8 @@
 //! host's [`LocalWritePusher`], like every other local edit. It builds on the
 //! stored state, so the Loro history the resource has here is kept.
 
-use super::{own_commit_opts, profiles::AgentProfiles, LocalWritePusher};
-use crate::{
-    commit::CommitBuilder, errors::AtomicResult, runtime::AtomicNode, urls, Commit, Db, Resource,
-    Storelike, Value,
-};
+use super::{create, profiles::AgentProfiles, LocalWritePusher};
+use crate::{errors::AtomicResult, runtime::AtomicNode, urls, Db, Resource, Storelike, Value};
 use serde_json::{json, Map, Value as Json};
 
 /// The agent's picture: a File resource (what the web app's profile editor
@@ -305,12 +302,7 @@ pub async fn upload_own_picture(
     let hex = hash.to_hex().to_string();
     store.put_blob(hash.as_bytes(), bytes).await?;
 
-    let mut builder = CommitBuilder::new("placeholder".into());
-    builder.set(
-        urls::IS_A.into(),
-        Value::ResourceArray(vec![urls::FILE.into()]),
-    );
-    builder.set(urls::PARENT.into(), Value::AtomicUrl(drive.into()));
+    let mut builder = create::child_builder(drive, urls::FILE);
     builder.set(urls::FILENAME.into(), Value::String(filename.into()));
     builder.set(urls::FILESIZE.into(), Value::Integer(bytes.len() as i64));
     builder.set(urls::MIMETYPE.into(), Value::String(mimetype));
@@ -328,11 +320,7 @@ pub async fn upload_own_picture(
             )),
         );
     }
-    let commit = Commit::create_did(builder, &agent, store).await?;
-    let subject = commit.subject.to_string();
-    let response = node.apply_local_commit(commit, &own_commit_opts()).await?;
-    pusher.push(&response).await;
-    Ok(subject)
+    create::create_and_push(node, pusher, &agent, builder).await
 }
 
 /// Save the agent's own profile: `name` (required), `description` (empty
@@ -378,8 +366,7 @@ pub async fn set_own_profile(
             resource.set_unsafe(ICON.into(), Value::AtomicUrl(file.into()))?;
         }
     }
-    let response = node.save_locally(&mut resource).await?;
-    pusher.push(&response).await;
+    super::save_and_push(node, pusher, &mut resource).await?;
     // The agent in memory carries the name too (what the app shows for "you").
     agent.name = Some(name.to_string());
     store.set_default_agent(agent);

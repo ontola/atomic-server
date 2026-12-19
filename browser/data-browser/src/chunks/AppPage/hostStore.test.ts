@@ -376,6 +376,49 @@ describe('writing as the app', () => {
     ).resolves.toEqual({ table: 'did:ad:other', rowClass: undefined });
   });
 
+  it('names the saved View it is the tab of', async () => {
+    const store = fakeStore();
+    const data = (table: string) =>
+      handleRequest(
+        store,
+        APP,
+        DRIVE,
+        req('data'),
+        table,
+        undefined,
+        undefined,
+        'did:ad:view',
+      );
+
+    await expect(data('did:ad:other')).resolves.toEqual({
+      table: 'did:ad:other',
+      rowClass: undefined,
+      view: 'did:ad:view',
+    });
+    // Not a tab of a saved View: nothing to name, as before.
+    await expect(
+      handleRequest(store, APP, DRIVE, req('data'), 'did:ad:other'),
+    ).resolves.not.toHaveProperty('view');
+  });
+
+  it('names the resource it is the default view of, and nothing else', async () => {
+    const store = fakeStore();
+
+    await expect(
+      handleRequest(
+        store,
+        APP,
+        DRIVE,
+        req('data'),
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        'did:ad:github-platform',
+      ),
+    ).resolves.toEqual({ resource: 'did:ad:github-platform' });
+  });
+
   it('refuses an operation it does not implement', async () => {
     const store = fakeStore();
 
@@ -678,6 +721,159 @@ describe('proxyFetch', () => {
     );
 
     await expect(call({})).rejects.toThrow('exceeds 10 MB');
+  });
+});
+
+describe('proxyDocument', () => {
+  const proxy = {
+    capability: vi.fn(),
+    connections: vi.fn(),
+    origin: 'https://proxy.example',
+  };
+  const call = (platform: unknown, withProxy = true) =>
+    handleRequest(
+      fakeStore(),
+      APP,
+      DRIVE,
+      req('proxyDocument', { platform }),
+      undefined,
+      withProxy ? proxy : undefined,
+    );
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('reads the API document and its selection from the catalog', async () => {
+    const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+      expect(init.credentials).toBe('omit');
+      expect(init.redirect).toBe('error');
+
+      return url.endsWith('.yaml')
+        ? new Response('openapi: 3.1.0')
+        : new Response('{"paths":[]}');
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(call('pets')).resolves.toEqual({
+      text: 'openapi: 3.1.0',
+      selection: '{"paths":[]}',
+    });
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      'https://proxy.example/catalog/pets.yaml',
+      'https://proxy.example/catalog/pets.selection.json',
+    ]);
+  });
+
+  it('leaves the selection out when the catalog has none', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) =>
+        url.endsWith('.yaml')
+          ? new Response('openapi: 3.1.0')
+          : new Response('', { status: 404 }),
+      ),
+    );
+
+    await expect(call('pets')).resolves.toEqual({ text: 'openapi: 3.1.0' });
+  });
+
+  it('refuses a platform that is not a catalog id, before fetching', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    for (const platform of ['../secrets', 'Pets', 'a/b', '', 'x'.repeat(81)])
+      await expect(call(platform)).rejects.toThrow();
+
+    await expect(call('pets', false)).rejects.toThrow(
+      'cannot reach the integration proxy',
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('reports a missing platform and a failing catalog', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('', { status: 404 })),
+    );
+    await expect(call('pets')).rejects.toThrow('has no platform pets');
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('', { status: 502 })),
+    );
+    await expect(call('pets')).rejects.toThrow('HTTP 502');
+  });
+});
+
+describe('proxyPlatforms', () => {
+  const proxy = {
+    capability: vi.fn(),
+    connections: vi.fn(),
+    origin: 'https://proxy.example',
+  };
+  const call = () =>
+    handleRequest(
+      fakeStore(),
+      APP,
+      DRIVE,
+      req('proxyPlatforms'),
+      undefined,
+      proxy,
+    );
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('lists the services from the app index, skipping invalid entries', async () => {
+    const fetchMock = vi.fn(async () =>
+      Response.json({
+        version: 1,
+        platforms: [
+          { id: 'github', name: 'GitHub', description: ' Issues and PRs ' },
+          { id: 'pets', name: '' },
+          { id: '../x', name: 'Bad' },
+          { id: 'github', name: 'Duplicate' },
+          null,
+        ],
+      }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(call()).resolves.toEqual({
+      origin: 'https://proxy.example',
+      platforms: [
+        { id: 'github', name: 'GitHub', description: 'Issues and PRs' },
+        { id: 'pets', name: 'pets' },
+      ],
+    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://proxy.example/catalog/apps',
+      expect.objectContaining({ credentials: 'omit', redirect: 'error' }),
+    );
+  });
+
+  it('falls back to the list of ids on a proxy without an index', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) =>
+        url.endsWith('/catalog/apps')
+          ? new Response('', { status: 404 })
+          : Response.json(['pets', 'Bad id', 'github']),
+      ),
+    );
+
+    await expect(call()).resolves.toMatchObject({
+      platforms: [
+        { id: 'pets', name: 'pets' },
+        { id: 'github', name: 'github' },
+      ],
+    });
+  });
+
+  it('reports a failing catalog', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('', { status: 500 })),
+    );
+    await expect(call()).rejects.toThrow('HTTP 500');
   });
 });
 

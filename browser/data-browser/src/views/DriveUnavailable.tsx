@@ -10,6 +10,8 @@ import {
   canRestoreFromVault,
 } from '../components/Vault/VaultRestoreAction';
 import { useSettings } from '../helpers/AppSettings';
+import { DriveLoading } from '../components/Drives/DriveLoading';
+import { useDesktopDriveRoute } from '../hooks/useDesktopDriveRoute';
 import { useDriveVault } from '../helpers/managed/useDriveVault';
 import { resumePeerLinks } from '../helpers/browserPeerSync';
 
@@ -35,7 +37,7 @@ export function DriveUnavailable({
   vault = false,
 }: {
   subject: string;
-  error: Error;
+  error?: Error;
   vault?: boolean;
 }): JSX.Element {
   const store = useStore();
@@ -44,8 +46,12 @@ export function DriveUnavailable({
   // Only a request that really failed may blame the server.
   const serverFailed = isServerUnreachable(error);
   const [retrying, setRetrying] = useState(false);
-  const driveVault = useDriveVault(agent ? subject : null);
-  const hasBackup = !!agent && canRestoreFromVault(driveVault);
+  // A slow placeholder isn't evidence of a missing copy. Keep retrying the
+  // read, but don't start a restore unless the read actually failed.
+  const route = useDesktopDriveRoute(subject);
+  const canRecover = !!agent && !!error && route === 'default';
+  const driveVault = useDriveVault(canRecover ? subject : null);
+  const hasBackup = canRecover && canRestoreFromVault(driveVault);
 
   const retry = async () => {
     setRetrying(true);
@@ -57,12 +63,13 @@ export function DriveUnavailable({
     } catch {
       // Still unreachable: this screen already says so. An unhosted subject
       // that isn't stored throws here on every attempt.
-    } finally {
-      setRetrying(false);
     }
+
+    setRetrying(false);
   };
 
   useEffect(() => {
+    if (route === 'checking') return;
     const timer = setInterval(() => {
       resumePeerLinks(store);
       // A failed attempt is the expected case here, not an error to report.
@@ -70,7 +77,23 @@ export function DriveUnavailable({
     }, RETRY_EVERY_MS);
 
     return () => clearInterval(timer);
-  }, [store, subject]);
+  }, [store, subject, route]);
+
+  if (route === 'checking') return <DriveLoading syncing={false} />;
+
+  if (route === 'remote') {
+    return (
+      <ContainerNarrow>
+        <Column gap='1rem'>
+          <h1>This drive could not be loaded.</h1>
+          <p>Retrying automatically every 10 seconds.</p>
+          <Button onClick={retry} disabled={retrying}>
+            {retrying ? 'Retrying…' : 'Retry now'}
+          </Button>
+        </Column>
+      </ContainerNarrow>
+    );
+  }
 
   return (
     <ContainerNarrow>
@@ -156,7 +179,7 @@ export function DriveUnavailable({
         <Details>
           <summary>Technical details</summary>
           <code>{subject}</code>
-          <p>{error.message}</p>
+          {error && <p>{error.message}</p>}
         </Details>
       </Column>
     </ContainerNarrow>
@@ -278,6 +301,7 @@ const Hint = styled.div`
 const Details = styled.details`
   color: ${p => p.theme.colors.textLight};
   font-size: 0.9rem;
+  overflow-wrap: anywhere;
 
   code {
     display: block;

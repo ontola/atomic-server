@@ -15,9 +15,10 @@
  *   aiCall(id, method, args)   one of these, answered on the app's channel:
  *                              `{method:'aiResult', callId, ok, payload}`
  *
- * Edits of the model are held for review, as in the web chat (`aiReview.ts`):
- * `aiCall` also takes `changes` (the held edits), `accept` and `revert` (one
- * subject, or all when none is given); each answers the edits still held.
+ * Edits of the model are saved and shown for review, as in the web chat
+ * (`aiReview.ts`): `aiCall` also takes `changes` (the edits in review),
+ * `accept` (keep) and `revert` (undo), for one subject or all when none is
+ * given; each answers the edits still in review.
  *
  * Tools that need the web app's own screen are left out ({@link
  * EMBED_TOOL_DENYLIST}): the app has no page to navigate, no dialog to open.
@@ -45,6 +46,7 @@ export interface AiToolDescription {
  * is dropped from the list and refused when called.
  */
 export const EMBED_TOOL_DENYLIST: Record<string, string> = {
+  sh: 'The app runs scripts itself, on its own store (the bridge’s run_shell); the page has no database to run them on.',
   navigate_to_resource:
     'Navigates the web app to a page; the app has no such page to move.',
   open_share_settings:
@@ -78,7 +80,7 @@ export interface AiToolsSource {
    * tool that did is reported as failed (see {@link aiRunTool}).
    */
   uiEffects?(): number;
-  /** The model's edits held for the person to keep or undo. */
+  /** The model's edits, saved already, for the person to keep or undo. */
   review?: AiReview;
 }
 
@@ -219,7 +221,7 @@ export async function aiRunTool(
   }
 }
 
-/** `changes`, `accept` or `revert`: the edits still held afterwards, as JSON. */
+/** `changes`, `accept` or `revert`: the edits still in review afterwards, as JSON. */
 async function reviewCall(
   method: 'changes' | 'accept' | 'revert',
   arg: unknown,

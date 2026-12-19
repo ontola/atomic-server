@@ -1,11 +1,11 @@
 //! Functions useful in the server
 
-use actix_web::cookie::Cookie;
 use actix_web::http::header::{HeaderMap, HeaderValue};
 use actix_web::http::Uri;
 use atomic_lib::agents::ForAgent;
 use atomic_lib::authentication::AuthValues;
 use atomic_lib::AtomicError;
+use cookie::Cookie;
 use percent_encoding::percent_decode_str;
 use std::str::FromStr;
 

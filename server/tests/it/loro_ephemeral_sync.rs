@@ -1,17 +1,5 @@
-//! Integration test: Loro ephemeral updates (cursor / presence) propagate
-//! from one WS client to other subscribers of the same subject.
-//!
-//! Pins the migration contract introduced in #1173 (Yjs → Loro): the
-//! live-cursor sync moved from y-protocols awareness frames to Loro
-//! ephemeral updates broadcast through `CommitMonitor`. The same
-//! `LORO_SYNC_SUBSCRIBE`-keyed map drives both document sync AND
-//! ephemeral cursor fan-out (`commit_monitor.rs`'s drive subscribers
-//! handle persisted edits; the Loro maps on the same actor handle
-//! real-time-only presence). A future cleanup that splits the maps without rewiring
-//! the ephemeral handler would silently strand cursors — that's the
-//! regression this test catches.
-//!
-//! Run with: cargo test -p atomic-server --test loro_ephemeral_sync
+//! Edits and cursors share a subscription but have different write rules.
+//! Check both on one connection, including sender suppression.
 
 use atomic_lib::{
     client::{
@@ -22,8 +10,24 @@ use atomic_lib::{
 };
 use std::time::Duration;
 
-/// Start an AtomicServer on a random port in a background thread.
 use crate::common::{start_server, wait_for_server};
+
+async fn next_update(rx: &mut tokio::sync::broadcast::Receiver<WsMessage>) -> WsMessage {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let msg = rx.recv().await.expect("socket closed");
+            match msg {
+                WsMessage::LoroSyncUpdate { .. } | WsMessage::LoroEphemeralUpdate { .. } => {
+                    return msg
+                }
+                WsMessage::Error { message, .. } => panic!("{message}"),
+                _ => {}
+            }
+        }
+    })
+    .await
+    .expect("no document or cursor update")
+}
 
 #[tokio::test]
 async fn ephemeral_update_broadcasts_to_other_subscribers() -> AtomicResult<()> {
@@ -73,63 +77,35 @@ async fn ephemeral_update_broadcasts_to_other_subscribers() -> AtomicResult<()> 
     // Let both subscriptions register in the broadcaster's map.
     tokio::time::sleep(Duration::from_millis(300)).await;
 
-    // ----- Alice sends an ephemeral update -----
-    // The bytes are opaque to the server (it just relays); the production
-    // payload would be `EphemeralStore.encodeAll()` from loro-crdt.
-    // A non-empty distinctive blob is enough to verify the relay.
-    let cursor_bytes: Vec<u8> = b"alice-cursor-blob".to_vec();
-    ws_a.send_loro_ephemeral_update(&subject, &cursor_bytes)
+    ws_a.send_loro_ephemeral_update(&subject, b"alice-cursor")
         .await?;
+    assert!(matches!(
+        next_update(&mut rx_b).await,
+        WsMessage::LoroEphemeralUpdate { subject: s, update } if s == subject && update == b"alice-cursor"
+    ));
 
-    // ----- Bob should receive it within 5s -----
-    let received = tokio::time::timeout(Duration::from_secs(5), async {
-        loop {
-            match rx_b.recv().await {
-                Ok(WsMessage::LoroEphemeralUpdate { subject: s, update }) => {
-                    if s == subject {
-                        return Ok::<Vec<u8>, atomic_lib::errors::AtomicError>(update);
-                    }
-                }
-                Ok(WsMessage::Error { message, .. }) => {
-                    tracing::warn!("WS B error: {}", message);
-                }
-                Ok(_) => continue,
-                Err(e) => {
-                    return Err(format!("WS B channel closed: {}", e).into());
-                }
-            }
-        }
-    })
-    .await
-    .map_err(|_| "Timeout: Bob did not receive the ephemeral update within 5 seconds")??;
+    // Bob can read and share a cursor, but cannot edit. The next delivered
+    // frame also proves that Alice did not get her own cursor back.
+    ws_b.send_loro_sync_update(&subject, b"bob-edit").await?;
+    ws_b.send_loro_ephemeral_update(&subject, b"bob-cursor")
+        .await?;
+    assert!(matches!(
+        next_update(&mut rx_a).await,
+        WsMessage::LoroEphemeralUpdate { subject: s, update } if s == subject && update == b"bob-cursor"
+    ));
 
-    assert_eq!(
-        received, cursor_bytes,
-        "Bob should receive the exact bytes Alice broadcast"
-    );
+    ws_a.send_loro_sync_update(&subject, b"alice-edit").await?;
+    assert!(matches!(
+        next_update(&mut rx_b).await,
+        WsMessage::LoroSyncUpdate { subject: s, update } if s == subject && update == b"alice-edit"
+    ));
 
-    // ----- Sender suppression: Alice should NOT receive her own update -----
-    // The broadcaster skips the originating address (`subscriber.addr ==
-    // sender_addr` check in `commit_monitor.rs`). A regression that
-    // forgot to skip self would echo every cursor move back to the typer
-    // and double-render their own caret.
-    let echo = tokio::time::timeout(Duration::from_millis(400), async {
-        loop {
-            match rx_a.recv().await {
-                Ok(WsMessage::LoroEphemeralUpdate { subject: s, .. }) if s == subject => {
-                    return true;
-                }
-                Ok(_) => continue,
-                Err(_) => return false,
-            }
-        }
-    })
-    .await;
-
-    assert!(
-        echo.is_err(),
-        "Sender should not receive its own ephemeral update (got echo)"
-    );
-
+    // A final cursor from Bob follows the edit, without an echo to Alice.
+    ws_b.send_loro_ephemeral_update(&subject, b"next-cursor")
+        .await?;
+    assert!(matches!(
+        next_update(&mut rx_a).await,
+        WsMessage::LoroEphemeralUpdate { subject: s, update } if s == subject && update == b"next-cursor"
+    ));
     Ok(())
 }

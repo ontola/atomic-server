@@ -1,3 +1,4 @@
+import { serverFromEntryUrl } from './helpers/entryServer';
 import { StoreContext, Store, enableLoro, Client } from '@tomic/react';
 
 import { isDev, isE2E } from './config';
@@ -8,6 +9,7 @@ import { registerCustomCreateActions } from './components/forms/NewForm/CustomCr
 import { registerCustomDeleteDialogs } from './components/ResourceContextMenu/customDeleteDialogs';
 import { serverURLStorage } from './helpers/serverURLStorage';
 import { driveStorage } from './helpers/driveStorage';
+import { embeddedNodeFetch } from './helpers/embeddedNodeFetch';
 import { getLocalServerOrigin, isRunningInTauri } from './helpers/tauri';
 import {
   isOriginWithoutNode,
@@ -28,6 +30,10 @@ import { ProxyConnectReturn } from './chunks/AppPage/ProxyConnectReturn';
 import { router } from './routes/Router';
 
 import { errorHandler } from './handlers/errorHandler';
+import {
+  installDesktopDriveRouting,
+  prepareDesktopDrive,
+} from './helpers/managed/desktopDrive';
 import { registerRefusedDriveHealing } from './helpers/managed/refusedDrive';
 import { PerformanceProfiler, attachStoreToProfiler } from './helpers/profiler';
 
@@ -55,22 +61,9 @@ const defaultServerUrl = isRunningInTauri()
 // here, synchronously, before `new Store(...)` below — `adoptDriveFromDeepLink`
 // (further down this file) fetches against the Store's `serverUrl`
 // immediately and runs before any async reconciliation
-// (`IdentityReconcileGate`) would get a chance to fix it.
-const searchServerUrl = (() => {
-  const raw = new URLSearchParams(window.location.search).get('server');
-
-  if (!raw) return undefined;
-
-  try {
-    const url = new URL(raw);
-
-    return url.protocol === 'http:' || url.protocol === 'https:'
-      ? url.origin
-      : undefined;
-  } catch {
-    return undefined;
-  }
-})();
+// (`IdentityReconcileGate`) would get a chance to fix it. The MCP consent
+// page's `?server=` is not a choice of server (see `serverFromEntryUrl`).
+const searchServerUrl = serverFromEntryUrl(window.location.href);
 
 if (searchServerUrl) {
   // Following a `?server=` link is choosing that server.
@@ -95,13 +88,13 @@ const storedIsValid =
  * launch, ignoring the node running in the same process, showing "Could not
  * reach the server" for drives sitting on disk.
  *
- * So on Tauri the bar is an explicit choice (see `wasExplicitlyChosen`).
+ * So on Tauri the bar is an explicit choice (see `chosenOverEmbeddedNode`).
  * Anything else loses to the embedded node, including a value stored before
  * this distinction existed — those get one reset, back to the node that was
  * always the right answer.
  */
 const embeddedNodeWins =
-  isRunningInTauri() && !serverURLStorage.wasExplicitlyChosen();
+  isRunningInTauri() && !serverURLStorage.chosenOverEmbeddedNode();
 
 const serverUrl =
   storedIsValid && !embeddedNodeWins ? storedServerUrl! : defaultServerUrl;
@@ -162,6 +155,12 @@ const store = new Store({
   requireOnlineWrites: isRunningInTauri(),
 });
 
+if (isRunningInTauri()) {
+  store.injectFetch(embeddedNodeFetch(getLocalServerOrigin()));
+  const stop = installDesktopDriveRouting(store);
+  if (import.meta.hot) import.meta.hot.dispose(stop);
+}
+
 const initialDrive = driveStorage.get();
 
 if (initialDrive) {
@@ -173,6 +172,7 @@ if (initialDrive) {
   if (Client.isBareHttpOrigin(initialDrive)) {
     driveStorage.set('');
   } else {
+    if (isRunningInTauri()) await prepareDesktopDrive(store, initialDrive);
     store.setDrive(initialDrive);
   }
 }
@@ -216,8 +216,8 @@ bootstrap(store);
 
 // Initialize the WASM ClientDb in a background worker.
 // Non-blocking — the app works without it.
-// Skipped under Tauri (embedded server makes OPFS redundant) or when the
-// user explicitly opted out via the Sync page toggle.
+// Tauri defaults to the embedded node, including after account sign-in.
+// The Sync page's local database toggle overrides the platform default.
 import { initClientDb } from './helpers/initClientDb';
 import { isClientDbEnabled } from './helpers/clientDbMode';
 
@@ -236,7 +236,7 @@ if (isClientDbEnabled()) {
 {
   const home = store.getDrive();
 
-  if (!locked && home) void store.getResource(home);
+  if (!locked && home) store.getResourceLoading(home);
 }
 
 store.parseMetaTags();

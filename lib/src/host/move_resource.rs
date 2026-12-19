@@ -135,9 +135,7 @@ pub async fn move_resource(
         resource.set_unsafe(urls::PARENT.into(), Value::AtomicUrl(new_parent.into()))?;
     }
     resource.set_unsafe(urls::SORT_ORDER.into(), Value::Float(order))?;
-    let response = node.save_locally(&mut resource).await?;
-    pusher.push(&response).await;
-    Ok(())
+    super::save_and_push(node, pusher, &mut resource).await
 }
 
 #[cfg(test)]

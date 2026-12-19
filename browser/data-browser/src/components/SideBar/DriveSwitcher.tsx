@@ -1,196 +1,78 @@
-import { useEffect, useMemo, useState } from 'react';
-import { lazyDriveSubjects } from '../../helpers/lazyDriveSubjects';
-import { driveDisplayName } from '../../helpers/driveDisplayName';
-import { canonicalizeScheme } from '@tomic/lib';
-import styled from 'styled-components';
-import { useAccountDriveCatalog } from '../../hooks/useAccountDriveCatalog';
-import { useDriveHostingStates } from '../../hooks/useDriveHostingStates';
-import { Resource, core, server, useResources, useStore } from '@tomic/react';
-import {
-  FaCaretDown,
-  FaGear,
-  FaHouse,
-  FaPlus,
-  FaSquareCheck,
-  FaRegCircle,
-  FaCloud,
-} from 'react-icons/fa6';
+import { useEffect, useState, type MouseEvent } from 'react';
+import { server } from '@tomic/react';
+import { FaGear, FaPlus, FaCloud } from 'react-icons/fa6';
 import { useSettings } from '../../helpers/AppSettings';
 import { constructOpenURL } from '../../helpers/navigation';
-import { useDriveHistory } from '../../hooks/useDriveHistory';
 import { useDriveVisits } from '../../hooks/useDriveVisits';
-import { useSavedDrives } from '../../hooks/useSavedDrives';
-import { usePrivateDrive } from '../../hooks/usePrivateDrive';
 import { paths } from '../../routes/paths';
 import {
   type DropdownItem,
   DIVIDER,
   DropdownMenu,
 } from '@tomic/resource-ui/components/Dropdown/index';
-import { buildDefaultTrigger } from '@tomic/resource-ui/components/Dropdown/DefaultTrigger';
 import type { DropdownTriggerComponent } from '@tomic/ui/components/Dropdown/DropdownTrigger';
 import { useNewResourceUI } from '../forms/NewForm/useNewResourceUI';
 import { useNavigateWithTransition } from '../../hooks/useNavigateWithTransition';
+import { DriveGlyph, DriveSuffix, useDriveEntries } from '../Drives/DriveRow';
+import { DriveLoading } from '../Drives/DriveLoading';
+import { useDriveMenu } from '../Drives/DriveMenu';
 
 const MAX_SHOWN_DRIVES = 10;
 
-const DefaultTrigger = buildDefaultTrigger(
-  <FaCaretDown />,
-  () => 'Switch Drive',
-);
-
-function getTitle(resource: Resource): string {
-  return driveDisplayName(
-    resource.get(core.properties.name) as string | undefined,
-    resource.subject,
-  );
-}
-
 /**
- * Quick-switch between the user's drives: private drive plus the 10 most recently
- * visited drives. The others are found by typing in the filter, and all of
- * them are listed in the Drive section of settings.
+ * Quick-switch between the user's drives: the first 10 of the list the Drives
+ * settings show (private drive, then most recently visited). The others are
+ * found by typing in the filter. Right-click a drive to remove it.
  */
 export function DriveSwitcher({
-  Trigger = DefaultTrigger,
+  Trigger,
   onSwitch,
 }: {
-  Trigger?: DropdownTriggerComponent;
-  /** Called when a drive is picked, e.g. to close the mobile sidebar. */
-  onSwitch?: () => unknown;
+  Trigger: DropdownTriggerComponent;
+  /** Close the mobile sidebar before navigating away from the menu. */
+  onSwitch: () => unknown;
 }) {
-  const hosting = useDriveHostingStates();
-  const badge = (subject: string) => (
-    <HostingState>{hosting.states(subject)}</HostingState>
-  );
   const navigate = useNavigateWithTransition();
   const { drive, setDrive, agent } = useSettings();
-  const { privateDrive } = usePrivateDrive();
-  const [savedDrives] = useSavedDrives();
-  const [history, addToHistory] = useDriveHistory(savedDrives, 5);
-
-  // The private drive leads the menu; keep it out of the lists below.
-  const catalog = useAccountDriveCatalog(
-    privateDrive ? [privateDrive, ...savedDrives] : savedDrives,
-  );
-  // Canonical spelling: the private drive can be `did:ad:` in one list and
-  // `atomic:` in another, which showed it twice.
-  const same = (a: string, b: string | undefined) =>
-    !!b && canonicalizeScheme(a) === canonicalizeScheme(b);
-  const myDrives = catalog.subjects.filter(
-    subject => !same(subject, privateDrive),
-  );
-  const recentDrives = history.filter(
-    subject =>
-      !same(subject, privateDrive) &&
-      !catalog.removed.some(removed => same(subject, removed)) &&
-      !myDrives.some(mine => same(subject, mine)),
-  );
-
-  const [driveVisits, recordVisit] = useDriveVisits();
+  const [, recordVisit] = useDriveVisits();
 
   // Record a visit whenever the active drive changes (also via links).
   useEffect(() => {
     if (drive) recordVisit(drive);
   }, [drive, recordVisit]);
 
-  // One list: saved + recent drives, deduped, most recently visited first,
-  // never visited ones after in their original order.
-  const merged: string[] = [];
-
-  for (const subject of [...myDrives, ...recentDrives]) {
-    if (!merged.some(m => same(subject, m))) merged.push(subject);
-  }
-
-  const visitTime = (subject: string) =>
-    driveVisits[canonicalizeScheme(subject)] ?? 0;
-  // Array.prototype.sort is stable, so ties keep their original order.
-  const sortedDrives = merged.sort((a, b) => visitTime(b) - visitTime(a));
-  const shownDrives = sortedDrives.slice(0, MAX_SHOWN_DRIVES);
-  // The rest only show up while typing in the filter, so a drive outside the
-  // top 10 (a new device, a fresh origin) is still findable. Their names come
-  // from the catalog: loading every drive just to label it would defeat lazy
-  // loading of other drives.
-  const searchOnlyDrives = sortedDrives.slice(MAX_SHOWN_DRIVES);
-
-  // The switcher is always mounted, so fetching here would hit every legacy
-  // drive on every render. Only fetch once the menu has been opened; labels
-  // fall back to the account catalog until then. Memoized: `useResources`
-  // needs a stable array.
-  const store = useStore();
+  // The switcher is always mounted: fetch its drives only once it has been
+  // opened, and never the ones past the top 10 (shown only when filtering).
   const [opened, setOpened] = useState(false);
-  const shownKey = shownDrives.join('\n');
-  const fetchable = useMemo(
-    () =>
-      lazyDriveSubjects(shownDrives, {
-        opened,
-        isLocal: s => store.isUnhostedDrive(s),
-        isLoaded: s => store.resources.has(store.normalizeSubject(s)),
-      }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [shownKey, opened, store],
+  const { entries, refreshHosting, loading, syncing } = useDriveEntries(
+    opened,
+    MAX_SHOWN_DRIVES,
   );
-  const shownDrivesMap = useResources(fetchable);
+  const { openMenu, menu } = useDriveMenu();
+
+  const open = (path: string) => {
+    onSwitch();
+    void navigate(path);
+  };
 
   const switchTo = (subject: string) => {
     setDrive(subject);
-    addToHistory(subject);
-    recordVisit(subject);
-    onSwitch?.();
-    navigate(constructOpenURL(subject));
+    open(constructOpenURL(subject));
   };
 
   const createNewResource = useNewResourceUI();
 
   const items: DropdownItem[] = [
-    ...(privateDrive &&
-    !catalog.removed.some(removed => same(privateDrive, removed))
-      ? [
-          {
-            id: privateDrive,
-            label: 'Private drive',
-            helper: 'Switch to your personal drive.',
-            suffix: badge(privateDrive),
-            disabled: false,
-            onClick: (): void => switchTo(privateDrive),
-            icon: privateDrive === drive ? <FaSquareCheck /> : <FaHouse />,
-          },
-        ]
-      : []),
-    ...shownDrives.map(subject => {
-      const resource = shownDrivesMap.get(subject);
-      // Not fetched while closed: an unloaded entry is not an error.
-      const label =
-        resource && !resource.error
-          ? getTitle(resource)
-          : catalog.entries.find(e => e.drive_subject === subject)
-              ?.drive_name || driveDisplayName(undefined, subject);
-
-      return {
-        id: subject,
-        suffix: badge(subject),
-        label,
-        helper: `Switch to ${label}`,
-        disabled: false,
-        onClick: (): void => switchTo(subject),
-        icon: subject === drive ? <FaSquareCheck /> : <FaRegCircle />,
-      };
-    }),
-    ...searchOnlyDrives.map(subject => {
-      const label =
-        catalog.entries.find(e => e.drive_subject === subject)?.drive_name ||
-        driveDisplayName(undefined, subject);
-
-      return {
-        id: subject,
-        label,
-        helper: `Switch to ${label}`,
-        searchOnly: true,
-        disabled: false,
-        onClick: (): void => switchTo(subject),
-        icon: subject === drive ? <FaSquareCheck /> : <FaRegCircle />,
-      };
-    }),
+    ...entries.map((entry, i) => ({
+      id: entry.subject,
+      label: entry.label,
+      helper: `Switch to ${entry.label}`,
+      icon: <DriveGlyph entry={entry} />,
+      suffix: <DriveSuffix entry={entry} />,
+      searchOnly: i >= MAX_SHOWN_DRIVES,
+      onClick: (): void => switchTo(entry.subject),
+      onContextMenu: (e: MouseEvent) => openMenu(entry, e),
+    })),
     DIVIDER,
     {
       id: 'new-drive',
@@ -198,7 +80,7 @@ export function DriveSwitcher({
       icon: <FaPlus />,
       helper: 'Create a new drive',
       onClick: (): void =>
-        createNewResource(server.classes.drive, agent?.subject ?? ''),
+        void createNewResource(server.classes.drive, agent?.subject ?? ''),
       disabled: !agent,
     },
     {
@@ -206,38 +88,35 @@ export function DriveSwitcher({
       label: 'View all drives',
       icon: <FaGear />,
       helper: 'View and organize all your drives.',
-      onClick: (): void => {
-        void navigate(paths.driveSettings);
-      },
+      onClick: () => open(paths.driveSettings),
     },
     {
       id: 'drive-hosting',
       label: 'Storage and hosting',
       icon: <FaCloud />,
       helper:
-        'Local stays on your devices. Vault is encrypted backup. Server hosts a readable copy. Remote is another connected server.',
+        'Local stays on your devices. Vault is encrypted backup. Cloud server hosts a readable copy. Any other name is the server that hosts the drive.',
       onClick: () =>
-        navigate(`${paths.sync}&drive=${encodeURIComponent(drive ?? '')}`),
+        open(`${paths.sync}&drive=${encodeURIComponent(drive ?? '')}`),
     },
   ];
 
   return (
-    <DropdownMenu
-      Trigger={Trigger}
-      items={items}
-      bindActive={active => {
-        if (active) {
-          setOpened(true);
-          void hosting.refresh();
+    <>
+      <DropdownMenu
+        Trigger={Trigger}
+        items={items}
+        loadingStatus={
+          (loading || syncing) && <DriveLoading list syncing={syncing} />
         }
-      }}
-    />
+        bindActive={active => {
+          if (active) {
+            setOpened(true);
+            void refreshHosting();
+          }
+        }}
+      />
+      {menu}
+    </>
   );
 }
-
-const HostingState = styled.span`
-  margin-left: auto;
-  font-size: 0.75rem;
-  color: ${p => p.theme.colors.textLight};
-  white-space: nowrap;
-`;

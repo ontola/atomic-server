@@ -29,6 +29,8 @@ export function colorForAgent(agentSubject: string): string {
 
 interface AgentAvatarProps {
   agentSubject: string;
+  /** Match the calling view's label, including its fallback for unnamed people. */
+  displayName?: string;
   /** Diameter, any CSS size. Defaults to 1.6rem (navbar facepile). */
   size?: string;
   /** Show a green "online" dot (agent has a live presence entry). */
@@ -52,12 +54,14 @@ interface AgentAvatarProps {
  */
 export function AgentAvatar({
   agentSubject,
+  displayName,
   size = '1.6rem',
   online = false,
   following = false,
 }: AgentAvatarProps): React.JSX.Element {
   const agentResource = useResource(agentSubject);
-  const [name] = useTitle(agentResource);
+  const [title] = useTitle(agentResource);
+  const name = displayName ?? title;
   const [iconFile] = useSubject(agentResource, dataBrowser.properties.icon);
   const [imageFile] = useString(agentResource, dataBrowser.properties.image);
   const [imageUrl] = useString(agentResource, dataBrowser.properties.imageUrl);

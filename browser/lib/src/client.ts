@@ -116,6 +116,31 @@ function retryAfterMsOf(response: Response, message: string): number {
   return busyRetryAfterMs(message, ErrorCode.BUSY) ?? DEFAULT_BUSY_RETRY_MS;
 }
 
+/** Statuses that say "not now" rather than "no": a timeout, too early, too
+ *  many requests, or a gateway that could not reach the server. */
+const TRANSIENT_COMMIT_STATUSES: ReadonlySet<number> = new Set([
+  408, 425, 429, 502, 503, 504,
+]);
+
+/**
+ * Whether an HTTP `/commit` error response is the server refusing the commit,
+ * rather than a failure to get an answer from it. A 4xx is the request being
+ * refused. A 5xx counts only when AtomicServer wrote it: its error body always
+ * carries `errorCode` (`server/src/errors.rs`), even `0`, so a proxy's error
+ * page or a crashed backend reads as transient. Refusals the server raises
+ * without a type of their own (such as "Import identity already exists",
+ * Sentry ATOMIC-SERVER-Z) come as a 500 with that body.
+ */
+export function isCommitRefusalResponse(
+  status: number,
+  error: AtomicError,
+): boolean {
+  if (TRANSIENT_COMMIT_STATUSES.has(status)) return false;
+  if (status >= 400 && status < 500) return true;
+
+  return status >= 500 && error.code !== undefined;
+}
+
 /** Origins whose unreachability was already reported. */
 const warnedUnreachable = new Set<string>();
 
@@ -532,7 +557,10 @@ export class Client {
 
       console.error('[postCommit] Server error body:', body);
       console.error('[postCommit] Commit sent:', serialized);
-      throw new AtomicError(body, ErrorType.Server);
+      const error = new AtomicError(body, ErrorType.Server);
+      error.status = response.status;
+      error.refusal = isCommitRefusalResponse(response.status, error);
+      throw error;
     }
 
     const pace = Number(response.headers?.get(PACE_HEADER));

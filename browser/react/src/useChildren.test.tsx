@@ -1,5 +1,5 @@
-import { renderHook, waitFor } from '@testing-library/react';
-import type { Store } from '@tomic/lib';
+import { act, renderHook, waitFor } from '@testing-library/react';
+import { core, Resource, Store } from '@tomic/lib';
 import { createElement, useEffect, type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { StoreContext } from './hooks.js';
@@ -13,10 +13,12 @@ class FakeCollection {
   public refreshed = false;
   public stale = false;
   public emptyUntilRefresh = false;
+  public pageSizes = new Set<number | undefined>();
 
   public constructor(
     public readonly value: string,
     private readonly children: string[],
+    public readonly drive?: string,
   ) {}
 
   public get totalMembers() {
@@ -41,13 +43,20 @@ const collections = new Map<string, FakeCollection>();
 let lagging: { for: string; showing: string } | undefined;
 
 vi.mock('./useCollection.js', () => ({
-  useCollection: ({ value }: { value: string | undefined }) => {
+  useCollection: (
+    { value, drive }: { value?: string; drive?: string },
+    { pageSize }: { pageSize?: number },
+  ) => {
     const parent = value ?? '';
     const shown = lagging?.for === parent ? lagging.showing : parent;
 
+    const collection =
+      collections.get(shown) ?? new FakeCollection(parent, [], drive);
+    collection.pageSizes.add(pageSize);
+
     return {
-      collection: collections.get(shown) ?? new FakeCollection(parent, []),
-      ready: shown === parent,
+      collection,
+      ready: shown === parent && collection.drive === drive,
     };
   },
 }));
@@ -55,6 +64,8 @@ vi.mock('./useCollection.js', () => ({
 const notified: Error[] = [];
 
 const store = {
+  getServerUrl: () => 'https://example.com',
+  getDrive: () => undefined,
   on: () => () => {},
   isDestroyed: () => false,
   notifyError: (e: Error) => notified.push(e),
@@ -133,6 +144,92 @@ describe('useChildren across parents', () => {
     lagging = undefined;
     rerender({ parent: B });
     await waitFor(() => expect(result.current.subjects).toEqual(bChildren));
+  });
+
+  it('waits for the displayed drive when cached children have the same parent but a different drive', async () => {
+    const personalDrive = 'atomic:personal-drive';
+    const restoredDrive = 'atomic:restored-drive';
+    const seen: string[][] = [];
+    collections.set(A, new FakeCollection(A, aChildren, personalDrive));
+
+    const { result, rerender } = renderHook(
+      ({ drive }: { drive: string }) => {
+        const children = useChildren(A, { drive });
+
+        useEffect(() => {
+          seen.push(children.subjects);
+        });
+
+        return children;
+      },
+      { wrapper, initialProps: { drive: personalDrive } },
+    );
+    await waitFor(() => expect(result.current.subjects).toEqual(aChildren));
+
+    seen.length = 0;
+    rerender({ drive: restoredDrive });
+    expect(result.current.loading).toBe(true);
+    expect(seen).toEqual([[]]);
+
+    collections.set(A, new FakeCollection(A, bChildren, restoredDrive));
+    rerender({ drive: restoredDrive });
+    await waitFor(() => expect(result.current.subjects).toEqual(bChildren));
+  });
+
+  it('does not count repeated updates beyond the read limit as new children', async () => {
+    const live = new Store({
+      serverUrl: 'https://example.com',
+      connect: false,
+    });
+    const resources = aChildren.map(subject => {
+      const child = new Resource(subject);
+      child.applyHydratedValues([[core.properties.parent, A]]);
+      live.addResource(child);
+
+      return child;
+    });
+    const { result } = renderHook(() => useChildren(A, { limit: 2 }), {
+      wrapper: ({ children }: { children: ReactNode }) =>
+        createElement(StoreContext.Provider, { value: live }, children),
+    });
+    await waitFor(() =>
+      expect(result.current.subjects).toEqual(aChildren.slice(0, 2)),
+    );
+    expect(result.current.total).toBe(3);
+
+    // Another view hydrates and then updates the child already in the total.
+    act(() => {
+      live.addResource(resources[2], { skipCommitCompare: true });
+      live.addResource(resources[2], { skipCommitCompare: true });
+    });
+    expect(result.current.total).toBe(3);
+    expect(result.current.subjects).toEqual(aChildren.slice(0, 2));
+  });
+
+  it('keeps the collection page size fixed when reading more children', async () => {
+    const children = Array.from({ length: 101 }, (_, i) => `${A}/${i}`);
+    const collection = new FakeCollection(A, children);
+    collections.set(A, collection);
+    const { result, rerender } = renderHook(
+      ({ limit }) => useChildren(A, { limit, pageSize: 50 }),
+      { wrapper, initialProps: { limit: 50 } },
+    );
+    await waitFor(() =>
+      expect(result.current.subjects).toEqual(children.slice(0, 50)),
+    );
+    expect(result.current.hasMore).toBe(true);
+
+    rerender({ limit: 100 });
+    await waitFor(() =>
+      expect(result.current.subjects).toEqual(children.slice(0, 100)),
+    );
+    expect(result.current.hasMore).toBe(true);
+
+    rerender({ limit: 150 });
+    await waitFor(() => expect(result.current.subjects).toEqual(children));
+    expect(result.current.hasMore).toBe(false);
+    expect(result.current.total).toBe(101);
+    expect(collection.pageSizes).toEqual(new Set([50]));
   });
 
   it('re-reads a first answer that was empty before the index had the children', async () => {

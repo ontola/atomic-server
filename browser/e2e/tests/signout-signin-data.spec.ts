@@ -18,61 +18,18 @@
  *     be opened, and the cache silently empties even though the server still
  *     has everything. That is exactly what "the content is gone" looks like.
  */
-import { test as base, expect, type Page, webkit } from './fixtures';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { test, expect, type Page } from './storage-fixtures';
 import {
   before,
-  clickAccountMenuItem,
   clickSignOut,
   getCurrentSubject,
   getDevDriveSecret,
   newResource,
+  openAgentPage,
   setTitle,
   signInJourney,
   timestamp,
 } from './test-utils';
-
-// WebKit's ephemeral contexts on macOS reject OPFS even though regular
-// profiles support it. These tests assert persistence, so use an isolated
-// regular profile rather than exercising private-browsing storage policy.
-const test = base.extend({
-  context: async (
-    { browserName, context, headless, viewport, locale, timezoneId },
-    use,
-  ) => {
-    if (browserName !== 'webkit' || process.platform !== 'darwin') {
-      await use(context);
-
-      return;
-    }
-
-    const profile = await mkdtemp(join(tmpdir(), 'atomic-webkit-storage-'));
-    const persistent = await webkit.launchPersistentContext(profile, {
-      headless,
-      viewport,
-      locale,
-      timezoneId,
-    });
-    await persistent.addInitScript(() => {
-      if (
-        window !== window.top ||
-        !['http:', 'https:'].includes(window.location.protocol)
-      )
-        return;
-
-      localStorage.setItem('viewTransitionsEnabled', 'false');
-    });
-
-    try {
-      await use(persistent);
-    } finally {
-      await persistent.close();
-      await rm(profile, { recursive: true, force: true });
-    }
-  },
-});
 
 const SESSION_KEY_PREFIX = 'atomic.clientdb.session-key.';
 // New sign-ins write only the v2 (secret envelope) record; the v1 prefix
@@ -150,7 +107,7 @@ async function signOut(page: Page) {
     dialog.accept();
   });
 
-  await clickAccountMenuItem(page, 'Profile');
+  await openAgentPage(page);
   await clickSignOut(page);
   await expect(page.getByRole('button', { name: 'Get started' })).toBeVisible();
 }
@@ -220,21 +177,32 @@ test.describe('sign-out / sign-in round trip', signInJourney, () => {
   test('a guest is asked before signing out and Cancel keeps them signed in', async ({
     page,
   }) => {
-    await clickAccountMenuItem(page, 'Profile');
-    await page.click('[data-test="sign-out"]');
+    await openAgentPage(page);
+    await page.getByRole('button', { name: /Show \/ hide sidebar/ }).click();
+    await page.setViewportSize({ width: 390, height: 844 });
+    const signOutButton = page.locator('[data-test="sign-out"]');
+    await signOutButton.click();
 
     const dialog = page.getByRole('dialog').filter({
       has: page.getByRole('heading', { name: 'Sign out and lose your key?' }),
     });
     await expect(dialog).toBeVisible();
+
+    // The guest must be able to reach the safe alternatives even on a phone.
+    for (const name of ['Cancel', 'Sign out anyway', 'Save my work first']) {
+      const action = dialog.getByRole('button', { name, exact: true });
+      await expect(action).toBeInViewport({ ratio: 1 });
+      await action.click({ trial: true });
+    }
+
+    await test.info().attach('Guest sign-out at phone width', {
+      body: await dialog.screenshot(),
+      contentType: 'image/png',
+    });
     await dialog.getByRole('button', { name: 'Cancel' }).click();
     await expect(dialog).toBeHidden();
 
-    await expect(
-      page.locator(
-        '[data-testid="account-menu-trigger"][data-signed-in="true"]',
-      ),
-    ).toBeVisible();
+    await expect(signOutButton).toBeVisible();
     await expect(page.getByRole('button', { name: 'Get started' })).toHaveCount(
       0,
     );

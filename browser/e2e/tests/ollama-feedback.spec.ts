@@ -8,7 +8,9 @@ test.beforeEach(async ({ page }) => {
 });
 test.beforeEach(before);
 
-test('feedback in the account menu highlights on hover', async ({ page }) => {
+test('feedback in the sidebar More menu highlights on hover', async ({
+  page,
+}) => {
   const menu = await openAccountMenu(page);
   const feedback = menu.getByRole('menuitem', {
     name: 'Feedback',

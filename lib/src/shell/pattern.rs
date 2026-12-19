@@ -321,6 +321,7 @@ mod tests {
             let last = pattern.trim_end_matches('$').chars().last().unwrap_or('x');
             let mut text = unit.repeat((bytes - 8) / unit.len());
             text.push(last);
+            let pace = crate::shell::pace::Pace::start();
             let started = std::time::Instant::now();
             let found = matcher.is_match(&text).expect("it fits");
             let all = matcher.each(&text, &Clock::unlimited(), |_| Ok(false));
@@ -334,14 +335,10 @@ mod tests {
             if took > slowest.0 {
                 slowest = (took, pattern.clone());
             }
-            // A busy CI machine took 7 s for one debug search; the limit only
-            // has to tell a bounded search from a runaway one.
-            let most = if cfg!(debug_assertions) {
-                20_000
-            } else {
-                5_000
-            };
-            assert!(took.as_millis() < most, "{pattern}: {took:?}");
+            // On a quiet machine; more by as much as this one is slower now.
+            let quiet = if cfg!(debug_assertions) { 6_000 } else { 1_500 };
+            let most = pace.allow(std::time::Duration::from_millis(quiet));
+            assert!(took < most, "{pattern}: {took:?}, allowed {most:?}");
         }
         println!("SEARCH slowest {:?}: {}", slowest.0, slowest.1);
     }

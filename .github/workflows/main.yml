@@ -290,6 +290,12 @@ jobs:
         with:
           components: clippy
 
+      # Resolve the full path dependency graph before building either embed.
+      # --no-deps misses stale versions of atomic_lib and atomic-server.
+      - name: Check the paired SaaS lockfile
+        working-directory: atomic-saas
+        run: cargo metadata --locked --format-version 1 > /dev/null
+
       - name: Install pnpm
         uses: pnpm/action-setup@v4
         with:

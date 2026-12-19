@@ -1,5 +1,6 @@
 import { HostingHint } from '../../components/HostingHint';
 import { Spinner } from '../../components/Spinner';
+import { serverURLStorage } from '../../helpers/serverURLStorage';
 import { resumeInviteUrl } from '../../helpers/inviteSignup';
 import { signInAccountWithAgent } from '../../helpers/managed/agentSession';
 import { endAccountSession } from '../../helpers/managed/signOut';
@@ -9,7 +10,7 @@ import toast from 'react-hot-toast';
 import React, { useEffect, useRef, useState } from 'react';
 import { styled, keyframes } from 'styled-components';
 import { useStore } from '@tomic/react';
-import { Agent, decodeSecret, normalizeSecret } from '@tomic/lib';
+import { Agent, Client, decodeSecret, normalizeSecret } from '@tomic/lib';
 import { UnlockBackupForm } from '../../components/UnlockBackupForm';
 import { isAgentSecret, sameAgentKey } from '../../helpers/verifyAgentSecret';
 import { parseReturnPath } from '../../helpers/returnPath';
@@ -32,6 +33,8 @@ import { openPrivateHome } from '../../helpers/openPrivateHome';
 import { privateHomeNudge } from '../../helpers/privateHomeNudge';
 import { withDeadline } from '../../helpers/withDeadline';
 import { constructOpenURL } from '../../helpers/navigation';
+import { sameDrive } from '../../helpers/driveSubjects';
+import { getHomeDrive } from '../../helpers/homeDrive';
 import { paths } from '../../routes/paths';
 import { Button } from '@tomic/ui/components/Button';
 import { Column } from '@tomic/ui/components/Row';
@@ -166,7 +169,7 @@ export function GettingStartedFlow({
   useWelcomeLayoutEffect();
   const store = useStore();
   const navigate = useNavigateWithTransition();
-  const { setAgent, setDrive, setServer, setBaseURL, baseURL } = useSettings();
+  const { setAgent, setDrive, setBaseURL, baseURL } = useSettings();
   // When the connected node is "managed" (reports a dashboard/portal URL via
   // /node-info), account creation goes through the portal (email
   // verification). Self-hosted / FOSS nodes report nothing here, so we keep the
@@ -247,6 +250,19 @@ export function GettingStartedFlow({
   // IndexedDB before the first render, so it is here on a cold load of the
   // portal's link too.
   const [heldAgent] = useState(() => store.getAgent()?.subject);
+  // The drive a visitor was reading when they chose to sign in, such as the
+  // public root of atomicdata.dev. Signing in from a page (`return_to`) goes
+  // back to that page and keeps this drive open; it is not a reason to switch
+  // to the account's own. A bare origin is no drive (see `App.tsx`), unless
+  // the server names it as its home drive.
+  const [viewedDrive] = useState(() => {
+    const open = heldAgent ? undefined : store.getDrive();
+
+    return open &&
+      (!Client.isBareHttpOrigin(open) || sameDrive(open, getHomeDrive()))
+      ? open
+      : undefined;
+  });
   /**
    * What a portal link (`from_portal`) does with the identity this browser
    * holds. It never replaces it unasked: the email link signs the account in
@@ -705,7 +721,9 @@ export function GettingStartedFlow({
 
       // Resolve hosting before a failed read sends this device to Cloud Vault.
       const hostedByAccount = target
-        ? await connectHostedDrive(store, target, setServer)
+        ? await connectHostedDrive(store, target, origin =>
+            serverURLStorage.set(origin),
+          )
         : false;
 
       // No account to ask (or it does not know this drive): the secret alone
@@ -801,7 +819,7 @@ export function GettingStartedFlow({
         store.registerUnhostedDrive(target);
       }
 
-      setDrive(target ?? '');
+      if (!(returnPath && viewedDrive)) setDrive(target ?? '');
 
       // Recover first, but connecting a device is optional for the identity's
       // own home. A foreign requested workspace must never be synthesized.

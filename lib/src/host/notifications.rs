@@ -161,8 +161,7 @@ pub async fn mark_notification_read(
             continue;
         }
         n.set_unsafe(READ_AT.into(), Value::Timestamp(now))?;
-        let response = node.save_locally(&mut n).await?;
-        pusher.push(&response).await;
+        super::save_and_push(node, pusher, &mut n).await?;
         written += 1;
     }
     Ok(written)

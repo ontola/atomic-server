@@ -1468,7 +1468,8 @@
       "https://atomicdata.dev/properties/server/hostMode",
       "https://atomicdata.dev/properties/server/acceptsNewDrives",
       "https://atomicdata.dev/properties/server/ownerSet",
-      "https://atomicdata.dev/properties/server/homeDrive"
+      "https://atomicdata.dev/properties/server/homeDrive",
+      "https://atomicdata.dev/properties/server/mcpUrl"
     ],
     "https://atomicdata.dev/properties/requires": [
       "https://atomicdata.dev/properties/shortname"
@@ -1712,6 +1713,16 @@
     ],
     "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/properties",
     "https://atomicdata.dev/properties/shortname": "portal-url"
+  },
+  {
+    "@id": "https://atomicdata.dev/properties/server/mcpUrl",
+    "https://atomicdata.dev/properties/datatype": "https://atomicdata.dev/datatypes/string",
+    "https://atomicdata.dev/properties/description": "Where MCP clients connect to reach this server's data, when a gateway serves its MCP endpoint under another origin. Absent when the server's own /mcp is the address.",
+    "https://atomicdata.dev/properties/isA": [
+      "https://atomicdata.dev/classes/Property"
+    ],
+    "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/properties",
+    "https://atomicdata.dev/properties/shortname": "mcp-url"
   },
   {
     "@id": "https://atomicdata.dev/properties/server/homeDrive",

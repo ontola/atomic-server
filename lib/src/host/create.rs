@@ -2,10 +2,10 @@
 //! them: a class, a name and the drive as parent, signed by this device's
 //! agent and queued in the outbox like every other local write.
 
-use super::{own_commit_opts, LocalWritePusher};
+use super::{apply_and_push, LocalWritePusher};
 use crate::{
-    commit::CommitBuilder, errors::AtomicResult, runtime::AtomicNode, urls, Commit, Storelike,
-    Value,
+    agents::Agent, commit::CommitBuilder, errors::AtomicResult, runtime::AtomicNode, urls, Commit,
+    Storelike, Value,
 };
 
 /// The name a resource gets when none was given.
@@ -35,27 +35,37 @@ pub async fn create_resource_of_class(
         "" => UNTITLED,
         name => name,
     };
-    let store = node.db();
-    let agent = store.get_default_agent()?;
-
-    let mut builder = CommitBuilder::new("placeholder".into());
-    builder.set(
-        urls::IS_A.into(),
-        Value::ResourceArray(vec![class_url.into()]),
-    );
+    let agent = node.db().get_default_agent()?;
+    let mut builder = child_builder(drive, class_url);
     builder.set(urls::NAME.into(), Value::String(name.to_string()));
-    builder.set(urls::PARENT.into(), Value::AtomicUrl(drive.into()));
-    let commit = Commit::create_did(builder, &agent, store).await?;
+    create_and_push(node, pusher, &agent, builder).await
+}
+
+pub(super) fn child_builder(parent: &str, class: &str) -> CommitBuilder {
+    let mut builder = CommitBuilder::new("placeholder".into());
+    builder.set(urls::IS_A.into(), Value::ResourceArray(vec![class.into()]));
+    builder.set(urls::PARENT.into(), Value::AtomicUrl(parent.into()));
+    builder
+}
+
+/// Create a DID resource with the agent that prepared its contents. A host
+/// may have already used this identity to encrypt the content or set rights.
+pub async fn create_and_push(
+    node: &AtomicNode,
+    pusher: &dyn LocalWritePusher,
+    agent: &Agent,
+    builder: CommitBuilder,
+) -> AtomicResult<String> {
+    let commit = Commit::create_did(builder, agent, node.db()).await?;
     let subject = commit.subject.to_string();
-    let response = node.apply_local_commit(commit, &own_commit_opts()).await?;
-    pusher.push(&response).await;
+    apply_and_push(node, pusher, commit).await?;
     Ok(subject)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::host::{lists, test_support::Device, NoPush};
+    use crate::host::{lists, save_and_push, test_support::Device, NoPush};
 
     #[tokio::test]
     async fn a_document_is_created_under_the_drive_by_the_device_agent() {
@@ -124,22 +134,33 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_write_is_queued_and_pushed() {
-        struct Count(std::sync::atomic::AtomicUsize);
+    async fn push_runs_once_after_each_queued_write_and_skips_failures() {
+        struct Observe(AtomicNode, std::sync::Mutex<Vec<String>>);
         #[async_trait::async_trait]
-        impl LocalWritePusher for Count {
-            async fn push(&self, _: &crate::commit::CommitResponse) {
-                self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        impl LocalWritePusher for Observe {
+            async fn push(&self, response: &crate::commit::CommitResponse) {
+                let subject = response.commit.subject.to_string();
+                assert!(self.0.outbox().has_pending(&subject));
+                self.1.lock().unwrap().push(subject);
             }
         }
         let d = Device::new().await;
-        let pushed = Count(Default::default());
+        let pushed = Observe(d.node.clone(), Default::default());
         let subject =
             create_resource_of_class(&d.node, &pushed, &d.drive, urls::DOCUMENT_V2, "Queued")
                 .await
                 .unwrap();
-        assert_eq!(pushed.0.load(std::sync::atomic::Ordering::SeqCst), 1);
-        assert!(d.node.outbox().has_pending(&subject));
+        // Simulate delivery so the edit must queue the subject again.
+        d.node.outbox().clear(&subject).unwrap();
+        let id = subject.as_str().into();
+        let mut doc = d.store.get_resource(&id).await.unwrap();
+        doc.set_unsafe(urls::NAME.into(), Value::String("Edited".into()))
+            .unwrap();
+        save_and_push(&d.node, &pushed, &mut doc).await.unwrap();
+
+        d.store.clear_default_agent();
+        assert!(save_and_push(&d.node, &pushed, &mut doc).await.is_err());
+        assert_eq!(*pushed.1.lock().unwrap(), [subject.clone(), subject]);
     }
 
     #[tokio::test]

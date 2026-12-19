@@ -18,6 +18,7 @@ import {
   useString,
   useSubject,
   useTypingPresence,
+  unknownSubject,
 } from '@tomic/react';
 import { memo, useRef, useState, useEffect, useLayoutEffect } from 'react';
 import {
@@ -74,6 +75,23 @@ import {
   ChatMentionPicker,
   type ChatMentionPickerHandle,
 } from './ChatMentionPicker';
+import { CommentTaskLine, CommentTaskMenu } from './CommentTask';
+import { AssignBar, CommandHint } from './ComposerAssign';
+import {
+  completeCommand,
+  findAssignCommand,
+  findCommandHint,
+  insertAssignCommand,
+  removeAssignToken,
+  removeDueWords,
+  stripAssignCommand,
+} from '../../helpers/assignCommand';
+import {
+  saveEntryTask,
+  taskOfEntry,
+  type EntryAssignment,
+} from '../../helpers/tasks/commentTask';
+import { focusItem, useIsFocusedItem } from '../../helpers/focusedItem';
 import {
   useSealedMessage,
   type SealedState,
@@ -87,17 +105,28 @@ export interface ChatViewProps {
   /** Messages older than the ones listed; shows a "load older" row when > 0. */
   olderCount?: number;
   onLoadOlder?: () => void;
-  /** Persists a message. Throwing restores the composer text and shows the error. */
-  onSend: (text: string, replyTo?: string) => Promise<void>;
+  /** Persists a message. Throwing restores the composer text and shows the
+   *  error. `assign` is given when it is sent as an assignment. */
+  onSend: (
+    text: string,
+    replyTo?: string,
+    assign?: EntryAssignment,
+  ) => Promise<void>;
+  /** Offer `/assign` (and Cmd/Ctrl+J) in the composer: chats and comments,
+   *  not end-to-end encrypted conversations. */
+  assignable?: boolean;
   /** Pass a ref to control composer focus from outside (e.g. after a title edit). */
   inputRef?: React.RefObject<HTMLTextAreaElement | null>;
-  /** Give the composer the `chat-input` view-transition-name. Only ONE
-   *  mounted chat may do this (the full-page ChatRoom) — duplicate names
-   *  make the browser skip view transitions with a warning. */
+  /** Only one mounted composer may own the `chat-input` view transition. */
   viewTransition?: boolean;
+  /** Scroll up to the title and composer in a standalone team chat. */
+  fadeEdges?: boolean;
   /** Drop the message container's own padding — for hosts (panels) whose
    *  chrome already pads; message rows keep their inline padding. */
   noContainerPadding?: boolean;
+  /** A conversation below editable fields. Keep the empty thread compact
+   * and leave the dialog's focus on the row. */
+  inlineComments?: boolean;
   /** Subject keying "who is typing" presence: the resource for a comment
    *  thread, or the chatroom for a meeting/chat. Omit to disable the hint. */
   threadSubject?: string;
@@ -116,9 +145,14 @@ export function ChatView({
   onSend,
   inputRef: inputRefProp,
   viewTransition = false,
+  fadeEdges = false,
   noContainerPadding = false,
+  inlineComments = false,
   threadSubject,
+  assignable = false,
 }: ChatViewProps) {
+  const [agent] = useCurrentAgent();
+  const canCompose = !inlineComments || !!agent;
   const [newMessageVal, setNewMessage] = useState('');
   const [isReplyTo, setReplyTo] = useState<string | undefined>(undefined);
   const internalInputRef = useRef<HTMLTextAreaElement>(null);
@@ -129,6 +163,10 @@ export function ChatView({
   const [dismissedAt, setDismissedAt] = useState<number>();
   const pickerRef = useRef<ChatMentionPickerHandle>(null);
   const [mentions, setMentions] = useState<RecordedMention[]>([]);
+  // A due date picked on the `/assign` date chip, over a typed one.
+  const [dueOverride, setDueOverride] = useState<string>();
+  // Start index of a `/as…` hint closed with Escape.
+  const [hintDismissedAt, setHintDismissedAt] = useState<number>();
 
   const { typers, notifyTyping, stopTyping } = useTypingPresence(threadSubject);
 
@@ -145,7 +183,7 @@ export function ChatView({
     return () => clearTimeout(timer);
   }, [messagesLoading, settled]);
 
-  const disableSend = newMessageVal.length === 0;
+  const disableSend = !canCompose || newMessageVal.length === 0;
 
   // Older messages are added ABOVE the ones being read. Keep the message that
   // was at the top where it was (browsers without scroll anchoring would
@@ -177,6 +215,13 @@ export function ChatView({
     if (scroller) scroller.scrollTop += delta;
   }, [messages]);
 
+  // `/assign @Michiel tomorrow …`: the assignees and the due date, shown as
+  // chips above the input; the text keeps what was typed.
+  const assignCommand = assignable
+    ? findAssignCommand(newMessageVal, mentions)
+    : undefined;
+  const due = assignCommand ? (dueOverride ?? assignCommand.due) : undefined;
+
   const sendMessage = async (e?: React.SyntheticEvent) => {
     e?.preventDefault();
 
@@ -184,28 +229,93 @@ export function ChatView({
       return;
     }
 
+    if (assignCommand && assignCommand.assignees.length === 0) {
+      toast.error('Type @ and pick who to assign this to');
+
+      return;
+    }
+
     const messageBackup = newMessageVal;
     const replyBackup = isReplyTo;
     const mentionsBackup = mentions;
+    const dueBackup = dueOverride;
+    // The command and the date words go; the mentions stay mentions.
+    const text = assignCommand
+      ? stripAssignCommand(messageBackup, assignCommand)
+      : messageBackup;
+    const assign = assignCommand
+      ? { assignees: assignCommand.assignees, dueDate: due }
+      : undefined;
 
     try {
       setScrollToBottomTrigger(prev => prev + 1);
       setNewMessage('');
       setMentions([]);
+      setDueOverride(undefined);
       // The message shows up before the server has answered, so the reply
       // state is cleared with the text: the next message is a plain one.
       setReplyTo(undefined);
       stopTyping();
       await onSend(
-        serializeMentions(messageBackup, mentionsBackup),
+        serializeMentions(text, mentionsBackup),
         replyBackup,
+        assign,
       );
     } catch (err) {
       setNewMessage(messageBackup);
       setMentions(mentionsBackup);
+      setDueOverride(dueBackup);
       setReplyTo(replyBackup);
       toast.error(err.message);
     }
+  };
+
+  /** Puts `text` in the composer with the caret at `at`. */
+  const replaceText = (text: string, at: number) => {
+    setNewMessage(text);
+    setCaret(at);
+    requestAnimationFrame(() => {
+      inputRef.current?.focus();
+      inputRef.current?.setSelectionRange(at, at);
+    });
+  };
+
+  const cancelAssign = () => {
+    if (!assignCommand) return;
+    const text = removeAssignToken(newMessageVal, assignCommand);
+    setDueOverride(undefined);
+    replaceText(text, Math.min(caret, text.length));
+  };
+
+  const changeDue = (next: string | undefined) => {
+    if (next) {
+      setDueOverride(next);
+      inputRef.current?.focus();
+
+      return;
+    }
+
+    setDueOverride(undefined);
+
+    if (assignCommand?.dueRange) {
+      const text = removeDueWords(newMessageVal, assignCommand);
+      replaceText(text, Math.min(caret, text.length));
+    }
+  };
+
+  const commandHint =
+    assignable && !assignCommand
+      ? findCommandHint(newMessageVal, caret)
+      : undefined;
+  const openHint =
+    commandHint && commandHint.start !== hintDismissedAt
+      ? commandHint
+      : undefined;
+
+  const pickHint = () => {
+    if (!openHint) return;
+    const result = completeCommand(newMessageVal, openHint);
+    replaceText(result.text, result.caret);
   };
 
   const mentionTrigger = findMentionTrigger(newMessageVal, caret);
@@ -234,6 +344,46 @@ export function ChatView({
   };
 
   const handleKeyDown: React.KeyboardEventHandler<HTMLTextAreaElement> = e => {
+    // Cmd/Ctrl+J opens the resource menu everywhere else; in the composer it
+    // starts an assignment. Stopped here, so the menu's document listener
+    // does not see it.
+    if (
+      assignable &&
+      (e.metaKey || e.ctrlKey) &&
+      !e.altKey &&
+      !e.shiftKey &&
+      e.key.toLowerCase() === 'j'
+    ) {
+      e.preventDefault();
+      e.stopPropagation();
+      const result = insertAssignCommand(
+        newMessageVal,
+        e.currentTarget.selectionStart,
+        assignCommand,
+      );
+      setDismissedAt(undefined);
+      replaceText(result.text, result.caret);
+      notifyTyping();
+
+      return;
+    }
+
+    if (openHint) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setHintDismissedAt(openHint.start);
+
+        return;
+      }
+
+      if (e.key === 'Enter' || e.key === 'Tab') {
+        e.preventDefault();
+        pickHint();
+
+        return;
+      }
+    }
+
     if (openTrigger) {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -255,6 +405,9 @@ export function ChatView({
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       sendMessage();
+    } else if (e.key === 'Escape' && assignCommand) {
+      e.preventDefault();
+      cancelAssign();
     } else if (e.key === 'Escape') {
       inputRef.current?.blur();
     }
@@ -294,42 +447,49 @@ export function ChatView({
   }, [newMessageVal, inputRef]);
 
   return (
-    <ViewWrapper>
-      <ScrollAreaWrapper>
-        <ChatMessagesContainer
-          enableAutoScroll
-          scrollToBottomTrigger={scrollToBottomTrigger}
-          fullView={noContainerPadding}
-        >
-          {messagesLoading ? (
-            <Spinner centered />
-          ) : messages.length === 0 ? (
-            <EmptyChatState>
-              <FaMessage />
-              <p>No messages yet</p>
-              <span>Be the first to say something</span>
-            </EmptyChatState>
-          ) : (
-            <>
-              {olderCount > 0 && (
-                <LoadOlder
-                  ref={olderRowRef}
-                  type='button'
-                  onClick={handleLoadOlder}
-                >
-                  {`Show older messages (${olderCount})`}
-                </LoadOlder>
-              )}
-              {messages.map(message => (
-                <Appear key={message} animate={settled}>
-                  <Message subject={message} setReplyTo={handleReply} />
-                </Appear>
-              ))}
-            </>
-          )}
-        </ChatMessagesContainer>
-      </ScrollAreaWrapper>
-      {isReplyTo && (
+    <ViewWrapper $fadeEdges={fadeEdges}>
+      {(!inlineComments || messages.length > 0 || messagesLoading) && (
+        <ScrollAreaWrapper>
+          <ChatMessagesContainer
+            enableAutoScroll
+            compact={inlineComments}
+            fadeEdges={fadeEdges}
+            scrollToBottomTrigger={scrollToBottomTrigger}
+            fullView={noContainerPadding}
+          >
+            {messagesLoading ? (
+              <Spinner centered />
+            ) : messages.length === 0 ? (
+              <EmptyChatState>
+                <FaMessage />
+                <p>No messages yet</p>
+                <span>Be the first to say something</span>
+              </EmptyChatState>
+            ) : (
+              <>
+                {olderCount > 0 && (
+                  <LoadOlder
+                    ref={olderRowRef}
+                    type='button'
+                    onClick={handleLoadOlder}
+                  >
+                    {`Show older messages (${olderCount})`}
+                  </LoadOlder>
+                )}
+                {messages.map(message => (
+                  <Appear key={message} animate={settled}>
+                    <Message
+                      subject={message}
+                      setReplyTo={canCompose ? handleReply : undefined}
+                    />
+                  </Appear>
+                ))}
+              </>
+            )}
+          </ChatMessagesContainer>
+        </ScrollAreaWrapper>
+      )}
+      {canCompose && isReplyTo && (
         <Detail>
           <MessageLine subject={isReplyTo} />
           <Button icon subtle onClick={() => setReplyTo(undefined)}>
@@ -338,38 +498,49 @@ export function ChatView({
         </Detail>
       )}
       <TypingIndicator typers={typers} />
-      <ComposerWrapper>
-        {openTrigger && (
-          <ChatMentionPicker
-            trigger={openTrigger}
-            onSelect={handleSelectMention}
-            handleRef={pickerRef}
-          />
-        )}
-        <MessageForm onSubmit={sendMessage} $viewTransition={viewTransition}>
-          <MessageInput
-            aria-label='Chat input'
-            rows={1}
-            ref={inputRef}
-            autoFocus
-            value={newMessageVal}
-            onChange={handleChangeMessageText}
-            onKeyDown={handleKeyDown}
-            onKeyUp={syncCaret}
-            onClick={syncCaret}
-            onBlur={stopTyping}
-            placeholder={'type a message'}
-          />
-          <SendButton
-            title='Send message [enter]'
-            disabled={disableSend}
-            clean
-            onClick={() => sendMessage()}
-          >
-            Send
-          </SendButton>
-        </MessageForm>
-      </ComposerWrapper>
+      {canCompose && (
+        <ComposerWrapper>
+          {openHint && !openTrigger && <CommandHint onPick={pickHint} />}
+          {assignCommand && (
+            <AssignBar
+              command={assignCommand}
+              due={due}
+              onDueChange={changeDue}
+              onCancel={cancelAssign}
+            />
+          )}
+          {openTrigger && (
+            <ChatMentionPicker
+              trigger={openTrigger}
+              onSelect={handleSelectMention}
+              handleRef={pickerRef}
+            />
+          )}
+          <MessageForm onSubmit={sendMessage} $viewTransition={viewTransition}>
+            <MessageInput
+              aria-label='Chat input'
+              rows={1}
+              ref={inputRef}
+              autoFocus={!inlineComments}
+              value={newMessageVal}
+              onChange={handleChangeMessageText}
+              onKeyDown={handleKeyDown}
+              onKeyUp={syncCaret}
+              onClick={syncCaret}
+              onBlur={stopTyping}
+              placeholder={inlineComments ? 'Add a comment' : 'type a message'}
+            />
+            <SendButton
+              title='Send message [enter]'
+              disabled={disableSend}
+              clean
+              onClick={() => sendMessage()}
+            >
+              Send
+            </SendButton>
+          </MessageForm>
+        </ComposerWrapper>
+      )}
     </ViewWrapper>
   );
 }
@@ -378,8 +549,8 @@ export interface ChatRoomViewProps {
   resource: Resource;
   /** Pass a ref to control composer focus from outside (e.g. after a title edit). */
   inputRef?: React.RefObject<HTMLTextAreaElement | null>;
-  /** See {@link ChatViewProps.viewTransition}. */
-  viewTransition?: boolean;
+  /** Only the standalone room owns the composer transition and fades its edges. */
+  fullPage?: boolean;
   /** See {@link ChatViewProps.noContainerPadding}. */
   noContainerPadding?: boolean;
 }
@@ -391,25 +562,30 @@ export interface ChatRoomViewProps {
 export function ChatRoomView({
   resource,
   inputRef,
-  viewTransition,
+  fullPage,
   noContainerPadding,
 }: ChatRoomViewProps) {
   const { messages, loading, olderCount, loadOlder, send } = useChatMessages(
     resource.subject,
   );
 
-  const handleSend = (text: string, replyTo?: string) =>
-    send(text, { parent: resource.subject, replyTo });
+  const handleSend = (
+    text: string,
+    replyTo?: string,
+    assign?: EntryAssignment,
+  ) => send(text, { parent: resource.subject, replyTo, assign });
 
   return (
     <ChatView
+      assignable
       messages={messages}
       loading={loading}
       olderCount={olderCount}
       onLoadOlder={loadOlder}
       onSend={handleSend}
       inputRef={inputRef}
-      viewTransition={viewTransition}
+      viewTransition={fullPage}
+      fadeEdges={fullPage}
       noContainerPadding={noContainerPadding}
       threadSubject={resource.subject}
     />
@@ -466,7 +642,7 @@ function sealedText(state: SealedState & { sealed: true }): string {
 interface MessageProps {
   subject: string;
   /** Is called when the `reply` button is pressed */
-  setReplyTo: SetReplyToType;
+  setReplyTo?: SetReplyToType;
 }
 
 /** How many characters are shown at max by default in a message */
@@ -495,8 +671,14 @@ interface MessageViewProps {
   editing?: React.ReactNode;
   onEdit?: () => void;
   onDelete?: () => void;
-  onReply: () => void;
+  onReply?: SetReplyToType;
   onCopyUrl: () => void;
+  /** The "more" menu (Assign…, Assign to me). */
+  menu?: React.ReactNode;
+  /** The resource that holds the message's assignees, once assigned. */
+  task?: string;
+  /** Just opened from elsewhere (My tasks, a notification): scroll to it. */
+  focused?: boolean;
 }
 
 /** The look of one message: avatar, author and time, actions and the text. */
@@ -513,14 +695,34 @@ function MessageView({
   onDelete,
   onReply,
   onCopyUrl,
+  menu,
+  task,
+  focused,
 }: MessageViewProps) {
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!focused) return;
+
+    ref.current?.scrollIntoView({ block: 'center' });
+    // Highlighted once; the next open of the same comment scrolls again.
+    const timeout = setTimeout(() => focusItem(undefined), 3000);
+
+    return () => clearTimeout(timeout);
+  }, [focused]);
+
   function handleCopyText() {
     navigator.clipboard.writeText(text || '');
     toast.success('Copied message text to clipboard');
   }
 
   return (
-    <MessageComponent about={about} data-entry-key={entryKey}>
+    <MessageComponent
+      ref={ref}
+      about={about}
+      data-entry-key={entryKey}
+      data-focused={focused || undefined}
+    >
       {createdBy ? (
         <PresenceAvatarMenu
           agentSubject={createdBy}
@@ -546,15 +748,21 @@ function MessageView({
                 <FaTrash />
               </IconButton>
             )}
-            <IconButton onClick={onReply} title='Reply to this message'>
-              <FaReply />
-            </IconButton>
+            {onReply && (
+              <IconButton
+                onClick={() => onReply(about)}
+                title='Reply to this message'
+              >
+                <FaReply />
+              </IconButton>
+            )}
             <IconButton onClick={onCopyUrl} title='Copy link to this message'>
               <FaLink />
             </IconButton>
             <IconButton onClick={handleCopyText} title='Copy message text'>
               <FaCopy />
             </IconButton>
+            {menu}
           </MessageActions>
         </MessageDetails>
         {/* markExternalLinks routes links through AtomicLink: subject links
@@ -566,6 +774,7 @@ function MessageView({
             markExternalLinks
           />
         )}
+        {task && <CommentTaskLine task={task} />}
       </MessageBody>
     </MessageComponent>
   );
@@ -613,8 +822,13 @@ function ResourceMessage({ subject, setReplyTo }: MessageProps) {
       createdBy={createdBy}
       replyTo={replyTo}
       onEdit={canWrite ? () => navigate(editURL(subject)) : undefined}
-      onReply={() => setReplyTo(subject)}
+      onReply={setReplyTo}
       onCopyUrl={handleCopyUrl}
+      // An old Message is a resource: it holds its own assignees.
+      task={subject}
+      menu={
+        <CommentTaskMenu target={subject} task={subject} canAssign={canWrite} />
+      }
     />
   );
 }
@@ -625,12 +839,15 @@ function LogMessage({
   setReplyTo,
 }: {
   id: string;
-  setReplyTo: SetReplyToType;
+  setReplyTo?: SetReplyToType;
 }) {
   const store = useStore();
   const [agent] = useCurrentAgent();
-  const { entry, key } = useChatLogEntry(id);
+  const { entry, key, page } = useChatLogEntry(id);
   const [editingText, setEditingText] = useState<string>();
+  // Assigning someone else's message changes its entry: a writer's right.
+  const canAssign = useCanWrite(useResource(page ?? unknownSubject));
+  const focused = useIsFocusedItem(id);
 
   if (!entry || !key) {
     return <MessageComponent about={id} />;
@@ -705,8 +922,17 @@ function LogMessage({
       }
       onEdit={isMine ? () => setEditingText(entry.t) : undefined}
       onDelete={isMine ? handleDelete : undefined}
-      onReply={() => setReplyTo(id)}
+      onReply={setReplyTo}
       onCopyUrl={handleCopyUrl}
+      task={taskOfEntry(entry)}
+      focused={focused}
+      menu={
+        <CommentTaskMenu
+          target={id}
+          task={taskOfEntry(entry)}
+          canAssign={canAssign}
+        />
+      }
     />
   );
 }
@@ -1036,6 +1262,10 @@ const MessageComponent = styled.div`
   &:hover ${MessageActions}, &:focus-within ${MessageActions} {
     opacity: 1;
   }
+
+  &[data-focused] ${MessageBody} {
+    background: ${p => p.theme.colors.mainSelectedBg};
+  }
 `;
 
 const SendButton = styled(Button)`
@@ -1053,6 +1283,7 @@ const SendButton = styled(Button)`
 
 const MessageInput = styled.textarea`
   box-sizing: border-box;
+  min-width: 0;
   resize: none;
   color: ${p => p.theme.colors.text};
   background: none;
@@ -1091,12 +1322,12 @@ const MessageForm = styled.form<{ $viewTransition?: boolean }>`
   }
 `;
 
-const ViewWrapper = styled.div`
+const ViewWrapper = styled.div<{ $fadeEdges: boolean }>`
   display: flex;
   flex-direction: column;
   flex: 1;
   min-height: 0;
-  gap: ${p => p.theme.size(2)};
+  gap: ${p => p.theme.size(p.$fadeEdges ? 1 : 2)};
 `;
 
 const ScrollAreaWrapper = styled.div`
@@ -1378,10 +1609,13 @@ export function useChatMessages(
     {
       parent,
       replyTo,
+      assign,
     }: {
       /** Rights anchor of the log: the ChatRoom, or the drive's Comments folder. */
       parent: string;
       replyTo?: string;
+      /** Sent as an assignment (`/assign` in the composer). */
+      assign?: EntryAssignment;
     },
   ) => {
     const known = pagesReady
@@ -1395,6 +1629,27 @@ export function useChatMessages(
       replyTo,
       pages: known,
       scope: scopeKey(property, subject),
+      // The first message of a thread starts its page: list it now, not once
+      // the page is saved and the server's query has it.
+      onNewPage: logPages.addKnownPages,
+      prepareEntry: assign
+        ? async (id, pageIsNew) => {
+            // The message goes out either way; a task that can not be made
+            // (no write rights on the chat) is said, not silently dropped.
+            try {
+              return await saveEntryTask(store, {
+                id,
+                pageIsNew,
+                chatParent: parent,
+                ...assign,
+              });
+            } catch (error) {
+              store.notifyError(error as Error);
+
+              return undefined;
+            }
+          }
+        : undefined,
     });
     logPages.refresh();
   };

@@ -15,6 +15,8 @@ import {
 } from '../../hooks/useResizable';
 import { useCombineRefs } from '@tomic/ui/hooks/useCombineRefs';
 import { AccountMenu } from './AccountMenu';
+import { NotificationsPanel } from './NotificationsPanel';
+import { useInbox } from '../../hooks/useInbox';
 import { SideBarHomePanels } from './SideBarHomePanels';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { useSidebarSwipe } from '../../hooks/useSidebarSwipe';
@@ -22,26 +24,26 @@ import { Column } from '@tomic/ui/components/Row';
 import { AppsPanel } from './AppsPanel';
 import { OntologiesPanel } from './OntologySideBar/OntologiesPanel';
 import { SideBarPanel } from './SideBarPanel';
-import { Panel, panelTitle, usePanelList } from './usePanelList';
+import { TasksPanel, useIncludePrivateTasks } from './TasksPanel';
+import { panelURL } from './panelNavigation';
+import { Panel, availablePanels, usePanelList } from './usePanelList';
 import { SIDEBAR_WIDTH_PROP } from './SidebarCSSVars';
 import { useRef, type JSX } from 'react';
 import { CalculatedPageHeight } from '@tomic/ui/globalCssVars';
 import { AIChatsPanel } from './AIPanel';
-import { GettingStartedPanel } from './GettingStartedPanel';
+import { OnboardingTasks } from './GettingStartedPanel';
 import { ChromeTheme } from '../../styling';
 import { PanelBackdrop, PanelLayout, panelTransition } from '../PanelLayout';
 import { useRightPanel } from '../RightPanel/RightPanelContext';
 import { RIGHT_PANEL_OVERLAY_BREAKPOINT } from '../RightPanel/layout';
-
-/** Amount of pixels where the sidebar automatically shows */
-export const SIDEBAR_TOGGLE_WIDTH = 600;
 
 const SideBarDriveMemo = React.memo(SideBarDrive);
 
 export function SideBar(): JSX.Element {
   const targetRef = useRef<HTMLDivElement>(null);
 
-  const { drive, sideBarLocked, setSideBarLocked } = useSettings();
+  const { drive, agent, sideBarDockable, sideBarLocked, setSideBarLocked } =
+    useSettings();
   const [isRearanging, setIsRearanging] = React.useState(false);
   const {
     handleDragStart,
@@ -55,11 +57,6 @@ export function SideBar(): JSX.Element {
   } = useSidebarDnd(setIsRearanging);
   const { activePanel } = useRightPanel();
   const [ref, hoveringOverSideBar, listeners] = useHover<HTMLElement>();
-  // Check if the window is small enough to hide the sidebar
-  const isWideScreen = useMediaQuery(
-    `(min-width: ${SIDEBAR_TOGGLE_WIDTH}px)`,
-    true,
-  );
   const rightPanelOverlays = useMediaQuery(
     `(max-width: ${RIGHT_PANEL_OVERLAY_BREAKPOINT - 1}px)`,
   );
@@ -82,25 +79,19 @@ export function SideBar(): JSX.Element {
     onClose: () => setSideBarLocked(false),
   });
 
-  const { enabledPanels } = usePanelList();
+  const Panels = agent ? SignedInPanels : PanelStack;
 
   const mountRefs = useCombineRefs([ref, targetRef]);
 
-  /**
-   * This is called when the user presses a menu Item, which should result in a
-   * closed menu in mobile context
-   */
   const closeSideBar = React.useCallback(() => {
-    // If the window is small, close the sidebar on click
-    if (!isWideScreen) {
-      setSideBarLocked(false);
-    }
-  }, [isWideScreen, setSideBarLocked]);
+    if (!sideBarDockable) setSideBarLocked(false);
+  }, [sideBarDockable, setSideBarLocked]);
 
+  const docked = sideBarDockable && sideBarLocked;
   const sidebarVisible =
     sideBarLocked ||
     (hoveringOverSideBar &&
-      isWideScreen &&
+      sideBarDockable &&
       !(rightPanelOverlays && activePanel));
 
   return (
@@ -108,14 +99,14 @@ export function SideBar(): JSX.Element {
       data-side-panel='left'
       $width={SIDEBAR_WIDTH_PROP.var()}
       $size={size}
-      $expanded={isWideScreen && sideBarLocked}
+      $expanded={docked}
       $dragging={isDragging}
     >
       <ChromeTheme>
         <StyledNav
           ref={mountRefs}
           data-testid='sidebar'
-          locked={isWideScreen && sideBarLocked}
+          locked={docked}
           exposed={sidebarVisible}
           $dragging={isDragging}
           {...listeners}
@@ -150,39 +141,17 @@ export function SideBar(): JSX.Element {
                 scroll position survive the drag. */}
             <SidebarDropZones draggingResource={draggingResource} />
             <MenuWrapper $hidden={!!draggingResource}>
-              {/* Siblings need distinct keys: with the same key, a drive
-                  switch left the old Getting started panel mounted too. */}
-              <Column gap='0.125rem' align='stretch'>
-                <GettingStartedPanel key={`getting-started:${drive}`} />
-                <SideBarHomePanels onItemClick={closeSideBar} />
-                {enabledPanels.has(Panel.AIChats) && (
-                  <AIChatsPanel key={`ai-chats:${drive}`} />
-                )}
-                {enabledPanels.has(Panel.Ontologies) && (
-                  <SideBarPanel
-                    title={panelTitle(Panel.Ontologies)}
-                    panel={Panel.Ontologies}
-                    heightStorageKey='ontologiesPanelHeight'
-                    initialHeight={160}
-                    key={`ontologies:${drive}`}
-                  >
-                    <OntologiesPanel />
-                  </SideBarPanel>
-                )}
-                {enabledPanels.has(Panel.Apps) && (
-                  <AppsPanel onItemClick={closeSideBar} key={drive} />
-                )}
-                <AccountMenu onItemClick={closeSideBar} />
-              </Column>
+              <OnboardingTasks key={drive} />
+              <Panels
+                key={agent?.subject}
+                drive={drive}
+                onItemClick={closeSideBar}
+              />
             </MenuWrapper>
             {createPortal(
               <DragOverlay dropAnimation={animateDrop}>
                 {draggingResource && (
-                  <SidebarItemTitle
-                    subject={draggingResource}
-                    hideActionButtons
-                    isDragging
-                  />
+                  <SidebarItemTitle subject={draggingResource} dragPreview />
                 )}
               </DragOverlay>,
               document.body,
@@ -199,10 +168,82 @@ export function SideBar(): JSX.Element {
       </ChromeTheme>
       <SideBarOverlay
         onClick={() => setSideBarLocked(false)}
-        $visible={sideBarLocked && !isWideScreen}
+        $visible={sideBarLocked && !sideBarDockable}
         aria-hidden
       />
     </SideBarContainer>
+  );
+}
+
+type PanelStackProps = { drive: string; onItemClick: () => void };
+
+/** The panel and the account menu share one subscription to the private inbox. */
+function SignedInPanels(props: PanelStackProps) {
+  const inbox = useInbox();
+
+  const includePrivate = useIncludePrivateTasks();
+
+  return (
+    <PanelStack {...props} inbox={inbox} includePrivate={includePrivate} />
+  );
+}
+
+function PanelStack({
+  drive,
+  onItemClick,
+  inbox,
+  includePrivate = false,
+}: PanelStackProps & {
+  inbox?: ReturnType<typeof useInbox>;
+  includePrivate?: boolean;
+}) {
+  const { enabledPanels } = usePanelList();
+  // The drive header, account row and seven folded panels alone take about
+  // 24rem. In a short window put the shortcuts in More without changing
+  // which panels the user pinned, expanded or resized.
+  const compact = useMediaQuery('(max-height: 34rem)');
+  const showNotifications = enabledPanels.has(Panel.Notifications);
+  const hiddenPanels = availablePanels(!!inbox)
+    .filter(panel => compact || !enabledPanels.has(panel))
+    .map(panel => ({ panel, url: panelURL(panel, includePrivate) }));
+
+  return (
+    <>
+      <PanelList gap='0.125rem' align='stretch' $compact={compact}>
+        {inbox && showNotifications && (
+          <NotificationsPanel inbox={inbox} onItemClick={onItemClick} />
+        )}
+        {enabledPanels.has(Panel.Tasks) && (
+          <TasksPanel
+            includePrivate={includePrivate}
+            key={`tasks:${drive}`}
+            onItemClick={onItemClick}
+          />
+        )}
+        <SideBarHomePanels onItemClick={onItemClick} />
+        {enabledPanels.has(Panel.AIChats) && (
+          <AIChatsPanel key={`ai-chats:${drive}`} />
+        )}
+        {enabledPanels.has(Panel.Ontologies) && (
+          <SideBarPanel
+            panel={Panel.Ontologies}
+            heightStorageKey='ontologiesPanelHeight'
+            initialHeight={160}
+            key={`ontologies:${drive}`}
+          >
+            <OntologiesPanel />
+          </SideBarPanel>
+        )}
+        {enabledPanels.has(Panel.Apps) && (
+          <AppsPanel onItemClick={onItemClick} key={drive} />
+        )}
+      </PanelList>
+      <AccountMenu
+        onItemClick={onItemClick}
+        hiddenPanels={hiddenPanels}
+        unread={showNotifications && !compact ? 0 : (inbox?.unread ?? 0)}
+      />
+    </>
   );
 }
 
@@ -237,13 +278,25 @@ const MenuWrapper = styled.div<{ $hidden?: boolean }>`
   display: ${p => (p.$hidden ? 'none' : 'flex')};
   margin-top: auto;
   flex-direction: column;
-  justify-items: flex-end;
-  justify-content: end;
+  min-height: 0;
+  gap: 0.125rem;
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
   /* Same horizontal inset as drive {@link SideBarDrive} ListWrapper */
   padding-inline: ${p => p.theme.margin}rem;
+`;
+
+// Several expanded panels can exceed even a tall window. Let their stack
+// scroll independently of both the drive and the account row.
+const PanelList = styled(Column)<{ $compact: boolean }>`
+  display: ${p => (p.$compact ? 'none' : 'flex')};
+  overflow-y: auto;
+  /* At the end of a panel, a swipe can continue to the next panel. */
+  overscroll-behavior-y: contain;
+  & > * {
+    flex-shrink: 0;
+  }
 `;
 
 const SideBarContainer = styled(PanelLayout).attrs<{ $size: string }>(p => ({

@@ -2,7 +2,15 @@
 import { generateText, type LanguageModel } from 'ai';
 import { applyPatch } from 'fast-json-patch';
 import type { Operation } from 'fast-json-patch';
-import { dataBrowser, getClassNames, useStore, type Store } from '@tomic/react';
+import {
+  dataBrowser,
+  getClassNames,
+  spanSince,
+  undoSpan,
+  useStore,
+  type Resource,
+  type Store,
+} from '@tomic/react';
 import type { JSONContent } from '@tiptap/core';
 import { z } from 'zod';
 import { useGetModel } from './useModel';
@@ -234,14 +242,15 @@ export async function runDocumentEdit(
   subject: string,
   instruction: string,
   edit: string,
-  beforeApply: () => void,
+  /** The edit is saved; `undo` takes it back and leaves later changes. */
+  onEdited: (before: Resource, undo: () => Promise<void>) => void,
 ): Promise<string> {
   const resource = await store.getResource(subject);
 
   if (!hasDocumentContent(resource)) {
     const classes = await getClassNames(resource, store);
 
-    return `Error: Resource ${subject} has no editable document content: it is ${classes ? `a ${classes}` : 'not a known class'}, and only a document-v2 or a meeting has a body. To write a document, create one with create_resource using "@class": "${dataBrowser.classes.documentV2}" and edit that.`;
+    return `Error: Resource ${subject} has no editable document content: it is ${classes ? `a ${classes}` : 'not a known class'}, and only a document-v2 or a meeting has a body. To write a document, create one in sh (create --class ${dataBrowser.classes.documentV2} --parent SUBJECT name=TITLE) and edit that.`;
   }
 
   const model = getModel(editModel);
@@ -348,11 +357,10 @@ export async function runDocumentEdit(
     return `Error: Document edit failed after ${MAX_PATCH_ATTEMPTS} attempts.`;
   }
 
-  try {
-    flushSync(() => {
-      beforeApply();
-    });
+  const before = resource.clone();
+  let versionBefore = loroDoc.oplogVersion();
 
+  try {
     const freshRead = readDocumentV2TiptapJson(resource, store);
 
     if (!freshRead.ok) {
@@ -382,12 +390,35 @@ export async function runDocumentEdit(
       loroDoc,
       subject,
       patchedJson: patchedToApply,
+      // What the person typed up to the write itself is theirs, not part of
+      // this edit.
+      beforeWrite: () => {
+        resource.sealPendingEdits();
+        versionBefore = loroDoc.oplogVersion();
+      },
     });
   } catch (e) {
     return `Error writing Tiptap content to Loro: ${e}`;
   }
 
-  // Intentionally no resource.save(): keep edits local until the user confirms in the UI.
+  resource.sealPendingEdits();
+  const span = spanSince(loroDoc, versionBefore);
+
+  if (!span)
+    return `The document ${subject} already reads like that: nothing was changed.`;
+
+  // Saved like anything typed, so collaborators see it at once. The review
+  // offers the undo.
+  try {
+    resource.markDirty();
+    await resource.save();
+  } catch (e) {
+    return `Error: The edit was made but could not be saved: ${e}`;
+  }
+
+  flushSync(() => {
+    onEdited(before, () => undoSpan(store, subject, span));
+  });
 
   return `Document edit successful for ${subject}`;
 }
@@ -403,7 +434,7 @@ export function useDocumentEditAgent(
     subject: string,
     instruction: string,
     edit: string,
-    beforeApply: () => void,
+    onEdited: (before: Resource, undo: () => Promise<void>) => void,
   ) =>
     runDocumentEdit(
       store,
@@ -412,6 +443,6 @@ export function useDocumentEditAgent(
       subject,
       instruction,
       edit,
-      beforeApply,
+      onEdited,
     );
 }

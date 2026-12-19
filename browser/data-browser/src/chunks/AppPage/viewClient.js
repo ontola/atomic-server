@@ -177,6 +177,35 @@ window.addEventListener('keydown', event => {
   });
 });
 
+/**
+ * Right-click on a row opens the host's resource menu, as it does everywhere
+ * else in the app. The contract: a view marks each row with
+ * `data-atomic-subject="<subject>"`. `data-kanban-card-subject` is only a
+ * fallback for the Kanban view published before that contract; new views
+ * must not rely on it, and it goes once Kanban ships `data-atomic-subject`.
+ * Text fields keep the browser's menu (paste, spelling), and a view that
+ * handles the event itself calls `preventDefault()`. The host opens the menu
+ * only right after a user interaction, so `store.collection.openMenu` from
+ * anything but a gesture does nothing.
+ */
+const ROW_SELECTOR = '[data-atomic-subject], [data-kanban-card-subject]';
+
+if (collectionPort) {
+  window.addEventListener('contextmenu', event => {
+    if (event.defaultPrevented) return;
+    const target = event.target;
+    if (typeof target?.closest !== 'function') return;
+    if (target.closest('input, textarea, [contenteditable="true"]')) return;
+    const row = target.closest(ROW_SELECTOR);
+    const subject =
+      row?.dataset?.atomicSubject ?? row?.dataset?.kanbanCardSubject;
+    if (!subject) return;
+
+    event.preventDefault();
+    store.collection.openMenu(subject, event).catch(() => undefined);
+  });
+}
+
 function send(op, payload) {
   const id = ++nextId;
 
@@ -303,6 +332,9 @@ export const store = {
       send('collection', { action: 'patch', subject, props }),
     open: subject => send('collection', { action: 'open', subject }),
     navigate: subject => send('collection', { action: 'navigate', subject }),
+    /** The host's resource menu for a row, at a MouseEvent or `{ x, y }`. */
+    openMenu: (subject, at) =>
+      send('collection', { action: 'menu', subject, ...point(at) }),
     setDefault: (property, value) =>
       send('collection', { action: 'setDefault', property, value }),
     /** Publish hover or drag on a visible row. Pass null to clear it. */
@@ -321,6 +353,9 @@ export const store = {
    * A table rather than a folder, so the same rows are sortable, filterable
    * and editable outside the app without the app implementing any of that.
    * Create rows with this as their parent and class and they show up in both.
+   *
+   * On a table tab, `view` is the saved View that tab is, so two tabs of the
+   * same app can keep different settings.
    */
   async getData() {
     return send('data', {});
@@ -630,6 +665,24 @@ export const store = {
      */
     async connect({ platform }) {
       return send('proxyConnect', { platform });
+    },
+
+    /**
+     * The integration proxy in use and the services it offers:
+     * `{ origin, platforms: [{ id, name, description? }] }`. Needs no
+     * connection.
+     */
+    async platforms() {
+      return send('proxyPlatforms', {});
+    },
+
+    /**
+     * The public OpenAPI document the integration proxy serves for
+     * `platform`: `{ text, selection? }`, both as text (YAML, and JSON for
+     * the optional query selection). Needs no connection.
+     */
+    async document({ platform }) {
+      return send('proxyDocument', { platform });
     },
   },
 };

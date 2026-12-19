@@ -3,11 +3,13 @@ import {
   Collection,
   core,
   dataBrowser,
+  taskSchema,
   unknownSubject,
   type AggregateFunction,
   type Aggregation,
   useCanWrite,
   useStore,
+  useValue,
   type DataBrowser,
   type ExpressionFilter,
   type Property,
@@ -36,7 +38,12 @@ import {
   type TablePageContextType,
 } from './tablePageContext.js';
 import { TableNewRow, TableRow } from './TableRow.js';
-import { hasUserContent, isSavedDraft, isUnsavedDraft } from './draftRow.js';
+import {
+  hasUserContent,
+  isDraftReadyToSave,
+  isSavedDraft,
+  isUnsavedDraft,
+} from './draftRow.js';
 import { resolveRowSubject } from './resolveRowSubject.js';
 import type { TableColumn } from './useTableColumns.js';
 import { useTableData } from './useTableData.js';
@@ -49,6 +56,7 @@ import {
   useRef,
 } from 'react';
 import { FancyTable } from '@tomic/resource-ui/chunks/TableEditor/TableEditor';
+import { Spinner } from '@tomic/resource-ui/components/Spinner';
 import { DEFAULT_SIZE_PX } from '@tomic/table';
 import { NewColumnButton } from './NewColumnButton.js';
 import { ColumnRemovalDialog } from './ColumnRemovalDialog.js';
@@ -60,6 +68,7 @@ import { CellSelectionMenu } from './CellSelectionMenu.js';
 import { useResourceContextMenu } from '@tomic/resource-ui/components/ResourceContextMenu/ResourceContextMenuContext';
 import { TableViewTabs } from './TableViewTabs.js';
 import { VIEW_KIND_LABELS } from './tableViewKinds.js';
+import { hasTaskColumns, taskListPresets } from './taskList.js';
 import { ExpandedRowDialog } from './ExpandedRowDialog.js';
 import { RowCommentButton } from './RowCommentButton.js';
 import { KanbanView } from './Kanban/KanbanView.js';
@@ -128,6 +137,9 @@ const columnToKey = (column: TableColumn) => column.key;
 /** Draft rows minted ahead, so adding a row never waits on a signature. */
 const DRAFT_POOL_SIZE = 2;
 
+/** The longest the page loader waits for the class, its columns and views. */
+const SCHEMA_WAIT_MS = 3000;
+
 const NO_ROWS: string[] = [];
 
 /**
@@ -156,10 +168,12 @@ export const TableResource: React.FC<TableResourceProps> = ({
 }) => {
   const {
     AppFrame,
+    TaskListView,
     reportError,
     navigateWithTransition,
     links,
     viewCatalogUrl: hostCatalogUrl,
+    preferNativeTaskViews,
   } = useResourceUIHost();
   const viewCatalogUrl = catalogOverride ?? hostCatalogUrl;
   const store = useStore();
@@ -225,6 +239,7 @@ export const TableResource: React.FC<TableResourceProps> = ({
     allColumns,
     hideColumn,
     showColumn,
+    schemaLoading,
   } = useTableData(resource, viewSubject, embedded);
 
   const [catalog, setCatalog] = useState<{
@@ -246,8 +261,19 @@ export const TableResource: React.FC<TableResourceProps> = ({
     };
   }, [viewCatalogUrl]);
 
+  // The sandboxed board cannot access the private timer or edit the table's
+  // workflow. Even a board without roles needs its column menu to set them.
+  // Explicit catalogs and app views still choose their own renderers.
+  const [workflowProperty] = useValue(
+    resource,
+    taskSchema.properties.statusProperty,
+  );
+  const nativeTaskView =
+    preferNativeTaskViews &&
+    catalogOverride === undefined &&
+    (viewKind === 'kanban' || (viewKind === 'issues' && !!workflowProperty));
   const manifest =
-    viewCatalogUrl && catalog?.url === viewCatalogUrl
+    !nativeTaskView && viewCatalogUrl && catalog?.url === viewCatalogUrl
       ? catalog.entries.find(entry => entry.id === viewKind)
       : undefined;
   const rendererVersion = viewRenderer?.version;
@@ -343,6 +369,10 @@ export const TableResource: React.FC<TableResourceProps> = ({
 
   // A dashboard or an app shows no rows of its own, so there's nothing to narrow.
   const showsRows = appView === undefined && viewKind !== 'dashboard';
+  const ActiveTaskList =
+    viewKind === 'tasks' && hasTaskColumns(allColumns)
+      ? TaskListView
+      : undefined;
 
   // The visible stored columns, each language of a split column on its own:
   // what the quick filter reads a row's text from.
@@ -394,6 +424,9 @@ export const TableResource: React.FC<TableResourceProps> = ({
       return true;
     });
   }, [columnProperties]);
+  const assigneesVisible = uniqueColumnProperties.some(
+    property => property.subject === taskSchema.properties.assignees,
+  );
 
   // The timer doesn't replace the grid, it augments it: a start/stop button
   // appended to the real columns, a Duration derived column, plus a toolbar
@@ -411,7 +444,7 @@ export const TableResource: React.FC<TableResourceProps> = ({
     void invalidateCollection();
   }, [invalidateCollection]);
   const createCollectionRow = useCreateRow(resource.subject, tableClass);
-  const createFrameRow = useCallback(
+  const createNamedRow = useCallback(
     async (properties: Record<string, JSONValue | null>) => {
       const name = properties[core.properties.name];
 
@@ -1034,7 +1067,7 @@ export const TableResource: React.FC<TableResourceProps> = ({
     for (const subject of newRowSubjectsRef.current) {
       const row = store.getResourceLoading(subject);
 
-      if (isUnsavedDraft(row) && hasUserContent(row)) {
+      if (isDraftReadyToSave(row, store)) {
         void row.save().catch(() => undefined);
       }
     }
@@ -1221,6 +1254,10 @@ export const TableResource: React.FC<TableResourceProps> = ({
 
   const [showExpandedRowDialog, setShowExpandedRowDialog] = useState(false);
   const [expandedRowSubject, setExpandedRowSubject] = useState<string>();
+  const openRow = useCallback((subject: string) => {
+    setExpandedRowSubject(subject);
+    setShowExpandedRowDialog(true);
+  }, []);
 
   // Resolve the mapping the grid actually drew, including its session drafts.
   const subjectAtRow = useCallback(
@@ -1240,13 +1277,12 @@ export const TableResource: React.FC<TableResourceProps> = ({
         // no row to inspect yet, and is not collection member zero.
         if (isUnsavedDraft(row) && !hasUserContent(row)) return;
 
-        setExpandedRowSubject(subject);
-        setShowExpandedRowDialog(true);
+        openRow(subject);
       } catch (error) {
         reportError(error);
       }
     },
-    [subjectAtRow, store, reportError],
+    [subjectAtRow, store, reportError, openRow],
   );
 
   const { selectedRows, toggleRowSelected, clearRowSelection, canActOnRows } =
@@ -1422,6 +1458,7 @@ export const TableResource: React.FC<TableResourceProps> = ({
       splitLanguageSubjects: viewSplitLanguages,
       toggleSplitLanguages,
       classProperties: allColumns,
+      assigneesVisible,
       rowActions: viewRowActions,
       addRowAction,
       updateRowAction,
@@ -1465,6 +1502,7 @@ export const TableResource: React.FC<TableResourceProps> = ({
       viewSplitLanguages,
       toggleSplitLanguages,
       allColumns,
+      assigneesVisible,
       viewRowActions,
       addRowAction,
       updateRowAction,
@@ -1658,6 +1696,34 @@ export const TableResource: React.FC<TableResourceProps> = ({
     viewKey: collectionFrameKey,
   });
 
+  // Until the row class, its columns and the views are known, the grid has no
+  // columns and the tabs no names. Show one loader until then, for at most
+  // SCHEMA_WAIT_MS, so a read that never lands (offline, a server that is
+  // gone) does not hold it forever. The rows are not waited for (see
+  // `itemCount`). Once the table is up it stays up: adding a column, a view
+  // or a filter must not swap it out.
+  const [shownFor, setShownFor] = useState<string>();
+  const [waitedFor, setWaitedFor] = useState<string>();
+  const loading = schemaLoading && waitedFor !== resource.subject;
+
+  useEffect(() => {
+    if (!loading) return;
+    const giveUp = setTimeout(
+      () => setWaitedFor(resource.subject),
+      SCHEMA_WAIT_MS,
+    );
+
+    return () => clearTimeout(giveUp);
+  }, [loading, resource.subject]);
+
+  if (shownFor !== resource.subject && !loading) {
+    setShownFor(resource.subject);
+  }
+
+  if (shownFor !== resource.subject && loading) {
+    return <Spinner centered />;
+  }
+
   return (
     <TablePageContext value={tablePageContext}>
       {columnRemoval && (
@@ -1711,7 +1777,8 @@ export const TableResource: React.FC<TableResourceProps> = ({
               derivedColumns={derivedSpecs}
             />
           )}
-          {quickFilter.active &&
+          {!ActiveTaskList &&
+            quickFilter.active &&
             !quickFilter.loading &&
             quickFilter.matches.length === 0 && (
               <NoMatches role='status'>
@@ -1749,6 +1816,7 @@ export const TableResource: React.FC<TableResourceProps> = ({
                 app={appView}
                 drive={store.getDrive()!}
                 table={resource.subject}
+                view={activeView}
               />
             </AppViewWrapper>
           ) : ready &&
@@ -1830,7 +1898,7 @@ export const TableResource: React.FC<TableResourceProps> = ({
                             },
                           }
                         : undefined,
-                    createRow: createFrameRow,
+                    createRow: createNamedRow,
                     setDefault: (property, value) =>
                       setRowDefault(resource, property, value),
                     navigate: subject => {
@@ -1838,10 +1906,14 @@ export const TableResource: React.FC<TableResourceProps> = ({
                         links.constructOpenURL(subject),
                       );
                     },
-                    openRow: subject => {
-                      setExpandedRowSubject(subject);
-                      setShowExpandedRowDialog(true);
-                    },
+                    openRow,
+                    openMenu: (subject, { x, y }) =>
+                      openResourceMenu(subject, {
+                        clientX: x,
+                        clientY: y,
+                        preventDefault: () => undefined,
+                        stopPropagation: () => undefined,
+                      } as React.MouseEvent),
                   }}
                   onFallback={() => setNativeFallback(collectionFrameKey)}
                   overlay={dashboardFrame.overlay}
@@ -1888,6 +1960,24 @@ export const TableResource: React.FC<TableResourceProps> = ({
               setViewGroupBy={setViewGroupBy}
               readOnly={!canWrite}
             />
+          ) : ActiveTaskList ? (
+            <ActiveTaskList
+              key={activeView}
+              table={resource}
+              collection={rowCollection}
+              ready={ready && !quickFilter.loading}
+              readOnly={!canWrite}
+              quickFilterQuery={quickFilterQuery}
+              clearQuickFilter={() => setQuickFilterText('')}
+              openRow={openRow}
+              createRow={(name, extra) =>
+                createNamedRow({
+                  ...taskListPresets(resource, queryFilters),
+                  ...extra,
+                  [core.properties.name]: name,
+                })
+              }
+            />
           ) : viewKind === 'issues' ? (
             <IssuesView
               tableSubject={resource.subject}
@@ -1930,14 +2020,15 @@ export const TableResource: React.FC<TableResourceProps> = ({
                 columns={gridColumns}
                 columnSizes={gridColumnSizes}
                 // The session's empty entry row is local state: it needs
-                // nothing from the collection, so it is not gated on `ready`.
-                // Gating it made a fresh table wait for the collection's first
-                // fetch, and when the socket is not authenticated yet that fetch
-                // sits out a 3s `waitForServerConnected` grace period
-                // (`Collection.fetchPage`) before an empty page lands — five
-                // seconds with no row to type into. Members that arrive during
-                // load shift the row's index, not its key (`itemKey` offsets by
-                // `memberCount`), so nothing remounts.
+                // nothing from the collection, so neither it nor the page
+                // loader above is gated on `ready`. Gating it made a fresh
+                // table wait for the collection's first fetch, and when the
+                // socket is not authenticated yet that fetch sits out a 3s
+                // `waitForServerConnected` grace period (`Collection.fetchPage`)
+                // before an empty page lands: five seconds with no row to type
+                // into. Members that arrive during load shift the row's index,
+                // not its key (`itemKey` offsets by `memberCount`), so nothing
+                // remounts.
                 itemCount={gridMemberCount + gridNewRowSubjects.length}
                 itemKey={itemKey}
                 columnToKey={columnToKey}

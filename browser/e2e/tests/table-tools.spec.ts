@@ -58,10 +58,17 @@ test.describe('assistant table tools', () => {
           aggregates: [{ function: 'sum', column: 'Rate' }],
         }),
       },
-      // 4. Read the configuration back.
+      // 4. Read the configuration back, with the recipe the prompt gives.
       {
-        tool: 'describe_table',
-        args: results => ({ table: tableFromResults(results) }),
+        tool: 'sh',
+        args: results => ({
+          description: 'Reading the table',
+          script: `t=${tableFromResults(results)}
+cat "$t" | jq '{name, classtype, default: .["table-default-view"]}'
+cat $(cat "$t" | jq -r '.["table-views"][]') | jq -c 'with_entries(select(.key | test("^(@id|name|view-)")))'
+c=$(cat "$t" | jq -r .classtype)
+cat $(cat "$c" | jq -r '(.requires // []) + (.recommends // []) | .[]') | jq -c '{id: .["@id"], name, shortname, datatype}'`,
+        }),
       },
     ];
 
@@ -86,11 +93,22 @@ test.describe('assistant table tools', () => {
     expect(results).toContain('Project');
     // ...the added column exists and reported its subject...
     expect(results).toContain('Rate');
-    // ...and describe_table read the view config back, including what the
-    // configure_view call just set.
+    // ...configure_view answered with the view as it is now...
     expect(results).toContain('All entries');
     expect(results).toContain('sortBy');
     expect(results).toContain('aggregates');
+
+    // ...and the script read the table back: its views with what
+    // configure_view just set, and its columns by name.
+    const read = state.toolResults[state.toolResults.length - 1];
+    expect(read).toContain('"name": "Consulting hours"');
+    expect(read).toMatch(/"name":"All entries".*"view-sort-desc":true/);
+    expect(read).toMatch(/"view-aggregates":\[\{"function":"sum"/);
+    expect(read).toMatch(/"name":"Timer".*"view-kind":"timer"/);
+    expect(read).toMatch(
+      /"name":"Rate","shortname":"rate","datatype":"[^"]*integer"/,
+    );
+    expect(read).not.toContain('last-commit');
 
     // And the table really is configured: open it and look. Addressed by subject
     // (the tool results carry shortened refs, and the sidebar lists lazily).
@@ -129,5 +147,61 @@ test.describe('assistant table tools', () => {
     await expect(page.getByTestId('table-totals')).toContainText('Sum', {
       timeout: 15_000,
     });
+  });
+  test('a dashboard is read back with cat, as the prompt says', async ({
+    page,
+  }) => {
+    const dashboardFromResults = (results: string[]) =>
+      /"dashboard"\s*:\s*"([^"]+)"/.exec(results.join('\n'))![1];
+
+    const state = await setupScriptedToolCallMocks(
+      page,
+      [
+        {
+          tool: 'create_table_from_template',
+          args: () => ({ template: 'time-tracker', name: 'Studio hours' }),
+        },
+        {
+          tool: 'create_dashboard',
+          args: results => ({
+            name: 'Studio overview',
+            blocks: [
+              { kind: 'text', title: 'About', text: 'Hours this month.' },
+              {
+                kind: 'stat',
+                title: 'Entries',
+                table: tableFromResults(results),
+                view: 'All entries',
+                measure: { function: 'count' },
+              },
+            ],
+          }),
+        },
+        {
+          tool: 'sh',
+          args: results => ({
+            description: 'Reading the dashboard',
+            script: `d=${dashboardFromResults(results)}
+cat "$d" | jq -c '{name, blocks: .["dashboard-blocks"], layout: .["dashboard-layout"]}'
+cat $(cat "$d" | jq -r '.["dashboard-blocks"][]') | jq -c 'with_entries(select(.key | test("^(@id|name|block-)")))'`,
+          }),
+        },
+      ],
+      'Made the dashboard.',
+    );
+
+    await enableAIForTesting(page);
+    await before({ page });
+    await sendChatMessage(page, 'Make a dashboard for the studio hours');
+    await expect(page.getByText('Made the dashboard.')).toBeVisible({
+      timeout: 60_000,
+    });
+
+    const read = state.toolResults[state.toolResults.length - 1];
+    expect(read).toMatch(/"name":"Studio overview","blocks":\["/);
+    expect(read).toMatch(/"block-kind":"text".*"name":"About"/);
+    expect(read).toMatch(
+      /"block-aggregate":.*"block-kind":"stat".*"block-source":".*"block-view":".*"name":"Entries"/,
+    );
   });
 });

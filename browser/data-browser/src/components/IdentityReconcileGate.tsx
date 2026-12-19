@@ -4,6 +4,7 @@ import { useStore, type Store } from '@tomic/react';
 import { useLocation, useNavigate } from '@tanstack/react-router';
 import * as Sentry from '@sentry/react';
 import { useSettings } from '../helpers/AppSettings';
+import { serverURLStorage } from '../helpers/serverURLStorage';
 import { endAccountSession } from '../helpers/managed/signOut';
 import { archiveStoredAgent } from '../helpers/agentStorage';
 import {
@@ -184,7 +185,7 @@ export function IdentityReconcileGate({
   children,
 }: GateProps): React.JSX.Element {
   const store = useStore();
-  const { agent, setServer } = useSettings();
+  const { agent } = useSettings();
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const [checking, setChecking] = useState(true);
@@ -330,8 +331,10 @@ export function IdentityReconcileGate({
       );
       if (!isCurrent()) return;
 
+      // Stored as inferred, not chosen: nobody picked it.
       if (!serverResult.ok) {
-        setServer(serverResult.expectedOrigin);
+        store.setServerUrl(serverResult.expectedOrigin);
+        serverURLStorage.set(serverResult.expectedOrigin);
       }
 
       // Announce this device to the account's device directory, seed KnownPeers
@@ -348,7 +351,7 @@ export function IdentityReconcileGate({
       setChecking(false);
       hasCheckedOnceRef.current = true;
     },
-    [agent?.subject, skip, store, navigate, setServer, pathname],
+    [agent?.subject, skip, store, navigate, pathname],
   );
 
   useEffect(() => {

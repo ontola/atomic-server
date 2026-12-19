@@ -176,6 +176,32 @@ export const testFilePath = (filename: string) => {
 };
 
 export const timestamp = () => new Date().toLocaleTimeString();
+
+/**
+ * A day `offset` days from today, as the browser sees it. The browser has its
+ * own time zone (`timezoneId` in playwright.config.ts) and the test runner
+ * may not: around midnight their "tomorrow" differs, so never compute a
+ * date the app shows with the runner's `new Date()`.
+ */
+export async function browserDay(page: Page, offset = 0) {
+  return page.evaluate(days => {
+    const date = new Date();
+    date.setDate(date.getDate() + days);
+    const pad = (n: number) => String(n).padStart(2, '0');
+
+    return {
+      /** `YYYY-MM-DD`, what a date input takes. */
+      iso: `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`,
+      /** "16 Dec", how the app shows it. */
+      short: date.toLocaleDateString(undefined, {
+        day: 'numeric',
+        month: 'short',
+      }),
+      /** Of today, not of the day: Sunday is 0. */
+      todayWeekday: new Date().getDay(),
+    };
+  }, offset);
+}
 // Scoped to the sidebar: the drive page header has its own "Switch Drive"
 // chevron next to the title.
 export const sideBarDriveSwitcher = (page: Page) =>
@@ -200,10 +226,45 @@ export const sidebarNewResourceButton = (page: Page) =>
 /**
  * Top bar Share control. `getByRole('button', { name: 'Share' })` matches twice because
  * ShareDialog wraps the trigger in a `div[role="button"]` around the real `<button>`.
+ * The text must be exactly "Share": the current-page breadcrumb is a button too,
+ * and a title such as "Shared Log" contains it.
  */
 export const topBarShareButton = (page: Page) =>
-  page.locator('[aria-label="navigation"] button').filter({ hasText: 'Share' });
+  page
+    .locator('[aria-label="navigation"] button')
+    .filter({ hasText: /^Share$/ });
+/**
+ * Someone invited to part of a drive has that drive open without being able to
+ * read its root, so the server refuses the drive-wide subscriptions and the
+ * app logs that. Syncing the readable part of such a drive is #2995.
+ */
+export function expectUnreadableDriveRefusals(
+  diagnostics: Pick<DiagnosticCollector, 'expect'>,
+) {
+  for (const frame of ['SUB', 'PRESENCE_SUBSCRIBE', 'SYNC'])
+    diagnostics.expect(
+      'warning',
+      new RegExp(`^\\[WS\\] refused: ${frame} refused for .*Unauthorized`),
+      'The invitee cannot read the root of the drive they now have open.',
+      10,
+      undefined,
+      { optional: true },
+    );
+}
 export const editableTitle = (page: Page) => page.getByTestId('editable-title');
+
+/** Repeated quick adds keep the editor open after Enter. */
+export async function openTaskInput(main: Locator) {
+  const field = main.getByRole('textbox', { name: 'New task', exact: true });
+
+  if (!(await field.isVisible())) {
+    await main.getByRole('button', { name: 'New task', exact: true }).click();
+    await expect(field).toBeFocused();
+  }
+
+  return field;
+}
+
 export const currentDriveTitle = (page: Page) =>
   page.getByTestId('current-drive-title');
 /**
@@ -288,7 +349,7 @@ export async function searchAndOpen(
 ) {
   await typeInSearch(page, query);
   const result = page
-    .locator('[data-index]')
+    .locator('[data-index]:not([data-search-fallback])')
     .filter({ hasText: resultText })
     .first();
   await expect(result).toBeVisible({ timeout: 15000 });
@@ -645,10 +706,8 @@ export async function signIn(page: Page, secret?: string) {
     name: 'Sign in',
     exact: true,
   });
-  // The sidebar's user row, which opens the account menu. It carries
-  // `data-signed-in` once there is an agent, and reads "Sign in"
-  // before that.
-  const settings = page.locator(
+  // The sidebar identity button opens the profile or starts sign-in directly.
+  const profile = page.locator(
     '[data-testid="account-menu-trigger"][data-signed-in="true"]',
   );
   const login = page
@@ -666,26 +725,20 @@ export async function signIn(page: Page, secret?: string) {
   // for a second browser context whose local database opened late (batch
   // #1915, runs 1 and 7). This only waits longer when boot is slow.
   await expect(
-    input.or(signInButton).or(settings).or(login).first(),
+    input.or(signInButton).or(profile).or(login).first(),
   ).toBeVisible({ timeout: 45_000 });
-  // Not "is the settings link visible": the signed-in layout renders from
-  // stored state and can be up before the agent is in the store, so that
-  // check returned for sessions that had no agent at all. Ask the store.
+  // The signed-in layout can render before the store has its agent.
   if (await page.evaluate(() => !!window.store?.getAgent())) return;
 
   if (!(await input.isVisible())) {
-    // Navigate directly: the sidebar login link opens a new tab and may
-    // unmount while onboarding takes over the initial route.
-    if (!(await signInButton.isVisible()))
-      await page.goto(`${FRONTEND_URL}/app/welcome`);
-    // Same story: an action's own 10s default, guarding a button that only
-    // renders once onboarding has settled. 52ms to 5947ms at four workers.
-    await signInButton.click({ timeout: 20_000 });
+    // On public drives the identity button takes us directly to unlock.
+    // On the welcome screen use its Sign in action instead.
+    await login.or(signInButton).first().click({ timeout: 20_000 });
   }
 
   await enterSecret(page, secret ?? (await getDevDriveSecret(page)));
-  await expect(settings).toBeVisible({ timeout: 20000 });
-  // The settings link appears from the signed-in layout, which can render
+  await expect(profile).toBeVisible({ timeout: 20000 });
+  // The profile button appears in the signed-in layout, which can render
   // before the agent is actually in the store. Callers navigate straight
   // afterwards, and a page that loads without an agent reads its drive
   // unauthenticated, never adopts one, and so never gets a presence manager
@@ -1192,7 +1245,8 @@ export async function waitForClassInstanceSearchable(
 }
 
 export async function openAgentPage(page: Page) {
-  await page.goto(`${FRONTEND_URL}/app/settings?section=profile`);
+  await page.getByTestId('account-menu-trigger').click();
+  await expect(page).toHaveURL(/\/app\/settings\?section=profile/);
 }
 
 /** Opens the users' profile, sets a username, saves, reloads and verifies the change persisted. */
@@ -1441,6 +1495,16 @@ export async function newResource(klass: string, page: Page) {
         .waitFor({ state: 'visible', timeout: 10000 }),
     ]);
   }
+}
+
+/** New → Form opens the builder directly. Rename on the page when needed. */
+export async function createForm(page: Page, title?: string): Promise<string> {
+  await newResource('form', page);
+  await expect(page.getByTitle('Add field')).toBeVisible({ timeout: 15000 });
+
+  if (title) await setTitle(page, title);
+
+  return getCurrentSubject(page);
 }
 
 /**
@@ -2186,27 +2250,30 @@ export async function editTitle(title: string, page: Page) {
   await waitForSynced(page);
 }
 
-/**
- * Opens the account menu behind the user row at the bottom of the sidebar
- * (Profile, Notifications, Apps, Sync, Feedback, About) and returns
- * it. Settings is not in it: that is the gear button beside the user row,
- * `sidebar-settings-button`.
- */
+// The panel title opens the full list. Its caret only expands the preview.
+export async function openNotifications(page: Page) {
+  await page.getByTestId('sidebar-notifications-button').click();
+  await expect(page).toHaveURL(/\/app\/notifications/);
+  await expect(
+    page.getByRole('heading', { name: 'Notifications', exact: true }),
+  ).toBeVisible();
+}
+
+/** Open the More menu next to the sidebar identity button. */
 export async function openAccountMenu(page: Page): Promise<Locator> {
   const sidebar = page.getByTestId('sidebar');
   await sidebar.hover();
-  await sidebar.getByTestId('account-menu-trigger').click();
+  await sidebar.getByTestId('sidebar-more-button').click();
   const menu = page.getByRole('menu');
   await expect(menu).toBeVisible();
 
   return menu;
 }
 
-/** Picks an item from the sidebar's account menu. */
+/** Pick an item from the sidebar’s More menu. */
 export async function clickAccountMenuItem(page: Page, name: string) {
   const menu = await openAccountMenu(page);
-  // Not `exact`: an item's trailing badge (Notifications' unread count) is
-  // part of its accessible name.
+  // Some items include a keyboard shortcut in their accessible name.
   await menu.getByRole('menuitem', { name: new RegExp(`^${name}\\b`) }).click();
 }
 
@@ -2222,9 +2289,14 @@ export async function clickSignOut(page: Page) {
   await anyway.click({ timeout: 3000 }).catch(() => {});
 }
 
-export async function clickSidebarItem(text: string, page: Page) {
-  await page.getByTestId('sidebar').getByRole('link', { name: text }).click();
-}
+/** Match the resource's own row, excluding its nested children and other sidebar panels. */
+export const sidebarResourceRow = (page: Page, name: string) =>
+  page.getByTestId('sidebar').locator('[data-sidebar-id]', {
+    has: page.getByRole('link', { name, exact: true }),
+  });
+
+export const sidebarResourceLink = (page: Page, name: string) =>
+  sidebarResourceRow(page, name).getByRole('link');
 
 /**
  * Reveal the actions behind the "Advanced" toggle of the open resource context
@@ -2537,7 +2609,14 @@ export async function acceptInvite(
   });
   await acceptBtn.click();
 
-  await page.getByLabel('Full name', { exact: true }).fill(name);
+  // The form only appears once the new agent's genesis commit is saved, and
+  // that save waits for the browser's local database (OPFS) to open. On a
+  // fresh context under CI load the open alone takes ~14 s, so the 10 s
+  // default action timeout on `fill` expired while the page still said
+  // "Creating your account…" (notifications.spec.ts, 29 Nov).
+  const fullName = page.getByLabel('Full name', { exact: true });
+  await expect(fullName).toBeVisible({ timeout: 45000 });
+  await fullName.fill(name);
   await page
     .getByRole('button', { name: 'Save and continue', exact: true })
     .click();
@@ -2591,22 +2670,7 @@ export async function acceptInvite(
  * behind `pairNodeId && …`.
  */
 export async function pretendToBeTheApp(page: Page) {
-  const embeddedOrigin = 'http://localhost:9883';
-  // Fetch from Node via the service-binding host — not SERVER_URL's
-  // `atomic.localhost`, which only Chromium can resolve in dagger.
-  const realOrigin = nodeReachableServerUrl(SERVER_URL);
-
-  if (realOrigin !== embeddedOrigin) {
-    await page.route(`${embeddedOrigin}/**`, async route => {
-      const rewritten = route
-        .request()
-        .url()
-        .replace(embeddedOrigin, realOrigin);
-      const response = await route.fetch({ url: rewritten });
-      await route.fulfill({ response });
-    });
-  }
-
+  await proxyEmbeddedNode(page);
   await page.addInitScript(() => {
     (
       window as unknown as { __TAURI_INTERNALS__: unknown }
@@ -2616,4 +2680,34 @@ export async function pretendToBeTheApp(page: Page) {
       invoke: () => Promise.resolve(null),
     };
   });
+}
+
+/**
+ * Serve the desktop app's embedded node (`http://localhost:9883`, see
+ * `getLocalServerOrigin`) from the test server. Use it for any page or context
+ * that sets `__TAURI_INTERNALS__` itself; `pretendToBeTheApp` already does.
+ */
+export async function proxyEmbeddedNode(target: Page | BrowserContext) {
+  const embeddedOrigin = 'http://localhost:9883';
+  // Fetch from Node via the service-binding host — not SERVER_URL's
+  // `atomic.localhost`, which only Chromium can resolve in dagger.
+  const realOrigin = nodeReachableServerUrl(SERVER_URL);
+
+  if (realOrigin !== embeddedOrigin) {
+    // The page signs the URLs it requests for `localhost:9883`, and the
+    // server checks a signature against the origin it is addressed by. Name
+    // the embedded origin as the forwarded host (a loopback name every server
+    // answers for), as the real embedded node is addressed.
+    const forwardedHost = new URL(embeddedOrigin).host;
+
+    await target.route(`${embeddedOrigin}/**`, async route => {
+      const request = route.request();
+      const { host: _host, ...headers } = await request.allHeaders();
+      const response = await route.fetch({
+        url: request.url().replace(embeddedOrigin, realOrigin),
+        headers: { ...headers, 'x-forwarded-host': forwardedHost },
+      });
+      await route.fulfill({ response });
+    });
+  }
 }

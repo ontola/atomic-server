@@ -412,6 +412,50 @@ function resolveHostProfile(value: string): HostProfile {
 const CARGO_HOME_BOOKWORM = '/usr/local/cargo';
 const CARGO_HOME_MUSL = '/root/.cargo';
 
+// Every package of the browser pnpm workspace (each `browser/*/package.json`).
+// pnpm 11 re-runs `pnpm install` before `pnpm run` when node_modules looks
+// stale, and that install fails with ERR_PNPM_WORKSPACE_PKG_NOT_FOUND as soon
+// as a `workspace:*` dependency points at a package whose manifest is not in
+// the container (batch #3041 died that way on `@tomic/edit-mode`). So the
+// containers mount all of them, from this one list.
+// scripts/dagger-ci-regression.test.mjs checks it against the real directory,
+// so adding a package without listing it here fails the Dagger unit tests.
+const BROWSER_WORKSPACE_PACKAGES = [
+  'cli',
+  'create-template',
+  'data-browser',
+  'e2e',
+  'edit-mode',
+  'form-app',
+  'form-renderer',
+  'lib',
+  'mcp',
+  'plugin',
+  'react',
+  'resource-ui',
+  'service-ui',
+  'svelte',
+  'table',
+  'table-page',
+  'ui',
+  'utils',
+];
+
+function withWorkspaceManifests(
+  container: Container,
+  browser: Directory,
+  root: string,
+): Container {
+  return BROWSER_WORKSPACE_PACKAGES.reduce(
+    (c, pkg) =>
+      c.withFile(
+        `${root}/${pkg}/package.json`,
+        browser.file(`${pkg}/package.json`),
+      ),
+    container,
+  );
+}
+
 @object()
 export class AtomicServer {
   source: Directory;
@@ -942,7 +986,9 @@ export class AtomicServer {
     // (see the symlinks below). A fresh name keeps older branches, which
     // mount it with private locks, out of this cache.
     const flutterCargoCache = dag.cacheVolume('flutter-cargo-shared-locks-v1');
-    const flutterRustTarget = this.targetCache('flutter-plugin-rust-target');
+    // v2: the v1 volume on Hetzner-CPX42 held a corrupt atomic_lib rlib
+    // (rust-lld undefined symbols); a new name starts every runner clean.
+    const flutterRustTarget = this.targetCache('flutter-plugin-rust-target-v2');
     const flutterPubCache = dag.cacheVolume('flutter-pub-cache');
     const flutterRustup = dag.cacheVolume('flutter-rustup');
     const pathPrefix = 'export PATH="$HOME/.cargo/bin:$PATH"';
@@ -1073,8 +1119,8 @@ export class AtomicServer {
   }
 
   /**
-   * Runs the vault bindings' tests (`wasm/tests/vault.rs`) in Node, through
-   * the real wasm boundary. `atomic_lib` proves the format natively; these
+   * Runs the bindings' tests (`wasm/tests/vault.rs`, and `shell.rs` for the
+   * agent shell) in Node, through the real wasm boundary. `atomic_lib` proves the format natively; these
    * are the only tests of what a browser actually calls (`vaultExport`,
    * `vaultImport`, `vaultPullPlan`, the snapshot merge on write), and they
    * ran nowhere until 2026-12-10.
@@ -1094,7 +1140,7 @@ export class AtomicServer {
           dag.container().from(NODE_IMAGE).file('/usr/local/bin/node'),
         ),
       // The rustflags come from `wasm/.cargo/config.toml`.
-      ['wasm-pack', 'test', '--node', '--test', 'vault'],
+      ['wasm-pack', 'test', '--node', '--test', 'vault', '--test', 'shell'],
     ).stdout();
   }
 
@@ -1304,69 +1350,17 @@ export class AtomicServer {
       .withWorkdir('/repo/browser');
 
     // Mount workspace package manifests for caching and `pnpm install`.
-    const installed = pnpmContainer
+    const installed = withWorkspaceManifests(
+      pnpmContainer,
+      browser,
+      '/repo/browser',
+    )
       .withFile('/repo/browser/package.json', browser.file('package.json'))
       .withFile('/repo/browser/pnpm-lock.yaml', browser.file('pnpm-lock.yaml'))
       .withDirectory('/repo/browser/patches', browser.directory('patches'))
       .withFile(
         '/repo/browser/pnpm-workspace.yaml',
         browser.file('pnpm-workspace.yaml'),
-      )
-      .withFile(
-        '/repo/browser/data-browser/package.json',
-        browser.file('data-browser/package.json'),
-      )
-      .withFile(
-        '/repo/browser/ui/package.json',
-        browser.file('ui/package.json'),
-      )
-      .withFile(
-        '/repo/browser/utils/package.json',
-        browser.file('utils/package.json'),
-      )
-      .withFile(
-        '/repo/browser/table/package.json',
-        browser.file('table/package.json'),
-      )
-      .withFile(
-        '/repo/browser/resource-ui/package.json',
-        browser.file('resource-ui/package.json'),
-      )
-      .withFile(
-        '/repo/browser/table-page/package.json',
-        browser.file('table-page/package.json'),
-      )
-      .withFile(
-        '/repo/browser/lib/package.json',
-        browser.file('lib/package.json'),
-      )
-      .withFile(
-        '/repo/browser/react/package.json',
-        browser.file('react/package.json'),
-      )
-      .withFile(
-        '/repo/browser/svelte/package.json',
-        browser.file('svelte/package.json'),
-      )
-      .withFile(
-        '/repo/browser/cli/package.json',
-        browser.file('cli/package.json'),
-      )
-      .withFile(
-        '/repo/browser/create-template/package.json',
-        browser.file('create-template/package.json'),
-      )
-      .withFile(
-        '/repo/browser/plugin/package.json',
-        browser.file('plugin/package.json'),
-      )
-      .withFile(
-        '/repo/browser/mcp/package.json',
-        browser.file('mcp/package.json'),
-      )
-      .withFile(
-        '/repo/browser/e2e/package.json',
-        browser.file('e2e/package.json'),
       )
       // The lib's tsconfig.json extends the workspace-level tsconfigs.
       .withFile('/repo/browser/tsconfig.json', browser.file('tsconfig.json'))
@@ -1617,48 +1611,15 @@ export class AtomicServer {
       .withWorkdir('/app');
 
     // Copy workspace files first for caching node_modules.
-    const workspaceContainer = pnpmContainer
+    const workspaceContainer = withWorkspaceManifests(
+      pnpmContainer,
+      browser,
+      '/app',
+    )
       .withFile('/app/package.json', browser.file('package.json'))
       .withFile('/app/pnpm-lock.yaml', browser.file('pnpm-lock.yaml'))
       .withDirectory('/app/patches', browser.directory('patches'))
       .withFile('/app/pnpm-workspace.yaml', browser.file('pnpm-workspace.yaml'))
-      .withFile(
-        '/app/data-browser/package.json',
-        browser.file('data-browser/package.json'),
-      )
-      .withFile('/app/ui/package.json', browser.file('ui/package.json'))
-      .withFile('/app/utils/package.json', browser.file('utils/package.json'))
-      .withFile('/app/table/package.json', browser.file('table/package.json'))
-      .withFile(
-        '/app/resource-ui/package.json',
-        browser.file('resource-ui/package.json'),
-      )
-      .withFile(
-        '/app/table-page/package.json',
-        browser.file('table-page/package.json'),
-      )
-      .withFile('/app/lib/package.json', browser.file('lib/package.json'))
-      .withFile('/app/react/package.json', browser.file('react/package.json'))
-      .withFile('/app/svelte/package.json', browser.file('svelte/package.json'))
-      .withFile('/app/cli/package.json', browser.file('cli/package.json'))
-      .withFile(
-        '/app/create-template/package.json',
-        browser.file('create-template/package.json'),
-      )
-      .withFile('/app/plugin/package.json', browser.file('plugin/package.json'))
-      .withFile('/app/e2e/package.json', browser.file('e2e/package.json'))
-      // The published-form runtime and its renderer. Without their manifests
-      // here, the install gives `form-app` no node_modules and no link to
-      // `@tomic/form-renderer`, so its typecheck and build cannot resolve
-      // either (or `altcha`).
-      .withFile(
-        '/app/form-app/package.json',
-        browser.file('form-app/package.json'),
-      )
-      .withFile(
-        '/app/form-renderer/package.json',
-        browser.file('form-renderer/package.json'),
-      )
       // Cache pnpm's content-addressable store across CI runs. Without
       // this, every push re-downloaded all node_modules from the
       // registry — adding ~30-60s per run depending on registry latency.
@@ -3471,11 +3432,15 @@ export class AtomicServer {
           store_dir=\${data_dir:-\$HOME/.local/share/atomic-data}/store &&
           ls -1t ~/atomic-store-2*.redb 2>/dev/null | tail -n +2 | xargs -r rm -f &&
           ls -1t ~/atomic-server-2* 2>/dev/null | tail -n +4 | xargs -r rm -f &&
+          ls -1dt ~/atomic-store-sled-* 2>/dev/null | tail -n +2 | xargs -r rm -rf &&
           if [ -f "$store_dir/atomic.redb" ]; then store_kb=$(du -k "$store_dir/atomic.redb" | cut -f1); else store_kb=$(du -sk "$store_dir" 2>/dev/null | cut -f1); fi &&
           need_kb=$(( \${store_kb:-0} + 1048576 )) &&
           free_kb=$(df -Pk ~ | awk "NR==2 {print \\$4}") &&
           if [ "$free_kb" -lt "$need_kb" ]; then
-            echo "Not enough disk for the store backup: $free_kb KB free, $need_kb KB needed. Nothing was changed." >&2; false;
+            echo "Not enough disk for the store backup: $free_kb KB free, $need_kb KB needed. Nothing was changed." >&2;
+            echo "Largest entries in $HOME:" >&2;
+            du -sh ~/* ~/.[!.]* 2>/dev/null | sort -h | tail -15 >&2;
+            false;
           fi &&
           echo "${binarySha}  $HOME/atomic-server-x86_64-unknown-linux-musl" | sha256sum -c - &&
           mv ~/atomic-server-x86_64-unknown-linux-musl ~/atomic-server &&

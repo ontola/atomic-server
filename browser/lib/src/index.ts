@@ -55,6 +55,7 @@ export * from './client.js';
 export * from './genesis.js';
 export * from './commit.js';
 export * from './error.js';
+export { RetiredReadError } from './websockets.js';
 export * from './withDeadline.js';
 export * from './pkarr.js';
 export * from './datatypes.js';
@@ -108,6 +109,7 @@ export * from './lens-ensure.js';
 export * from './subject.js';
 export * from './value.js';
 export * from './urls.js';
+export * from './local-network.js';
 export * from './truncate.js';
 export * from './collection.js';
 export * from './collectionBuilder.js';
@@ -136,6 +138,8 @@ export * from './subject-refs.js';
 export * from './standard-class-alias.js';
 export * from './class-schema.js';
 export * from './assistant-tools.js';
+export * from './shell.js';
+export { spanSince, undoSpan, type Span } from './undo-span.js';
 export * from './CryptoProvider.js';
 export {
   ClientDbWorker,
@@ -296,12 +300,25 @@ export {
   installCatalogApp,
   parseCatalogApp,
   readInstalledCatalogApps,
+  recordCatalogProvenance,
+  setCatalogProvenance,
   resolveModuleUrl,
   subresourceIntegrity,
   updateCatalogApp,
   type CatalogApp,
   type InstalledCatalogApp,
 } from './catalog-app.js';
+export {
+  catalogPackageProperties,
+  fetchCatalogPackage,
+  installCatalogPackage,
+  isViewOnlyRelease,
+  parseCatalogPackage,
+  publishCatalogPackage,
+  updateCatalogPackage,
+  type CatalogPackage,
+  type PublishedCatalogPackage,
+} from './catalog-package.js';
 export {
   parseManifest,
   validateManifest,
@@ -372,6 +389,7 @@ export {
 } from './plugin-connection.js';
 export {
   installRelease,
+  setInstallationRelease,
   updateInstallationRelease,
   publishZipRelease,
   readInstallationReview,
@@ -389,7 +407,17 @@ export {
 } from './plugin-install.js';
 export * from './integration-actions.js';
 
-export { taskSchema } from './task-schema.js';
+export {
+  taskSchema,
+  isResourceDone,
+  taskWorkflowOf,
+  type TaskWorkflow,
+} from './task-schema.js';
+export {
+  isTaskActivityKey,
+  randomTaskActivityKey,
+  type TaskActivityEntry,
+} from './task-activity.js';
 export {
   workSchema,
   contactSchema,

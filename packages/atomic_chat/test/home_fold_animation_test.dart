@@ -21,7 +21,7 @@ Widget _shell(FakeApi api) => app(AppShell(
       home: ChatsScreen(drive: 'did:ad:home', api: api),
     ));
 
-Finder _heading(String name) => find.byKey(ValueKey('home-panel-$name'));
+Finder _toggle(String name) => find.byKey(ValueKey('home-panel-toggle-$name'));
 
 /// The animated box around the favorites rows: the clip while folding, the
 /// rows' own boundary at rest (no clip, fade or opacity layer then).
@@ -39,7 +39,7 @@ Finder get _box {
 
 double _turns(WidgetTester tester) => tester
     .widget<RotationTransition>(find.descendant(
-        of: _heading('favorites'), matching: find.byType(RotationTransition)))
+        of: _toggle('favorites'), matching: find.byType(RotationTransition)))
     .turns
     .value;
 
@@ -69,7 +69,7 @@ void main() {
     expect(full, greaterThan(100));
     expect(_turns(tester), 0);
 
-    await tester.tap(_heading('favorites'));
+    await tester.tap(_toggle('favorites'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 40));
     final mid = tester.getSize(_box.first).height;
@@ -92,7 +92,7 @@ void main() {
     expect(find.text('Fav 0'), findsNothing);
     expect(_turns(tester), -0.25);
 
-    await tester.tap(_heading('favorites'));
+    await tester.tap(_toggle('favorites'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 40));
     final mid = tester.getSize(_box.first).height;
@@ -129,13 +129,13 @@ void main() {
     addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
     await boot(tester, {});
 
-    await tester.tap(_heading('favorites'));
+    await tester.tap(_toggle('favorites'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 1));
     expect(find.text('Fav 0'), findsNothing);
     expect(_turns(tester), -0.25);
 
-    await tester.tap(_heading('favorites'));
+    await tester.tap(_toggle('favorites'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 1));
     expect(find.text('Fav 0'), findsOneWidget);

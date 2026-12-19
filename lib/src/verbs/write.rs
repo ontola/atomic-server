@@ -76,6 +76,69 @@ fn write_value(
     resource.live_doc()?.set_property(&property.subject, value)
 }
 
+/// A property that allows only some resources (the tags of a select column)
+/// also takes them by name: `status=Lead` for the tag named Lead. A word
+/// that is neither a subject nor one of the names is an error that lists the
+/// names.
+pub async fn by_name<B: Backend>(
+    cx: Cx<'_, B>,
+    raw: &Value,
+    property: &Property,
+) -> AtomicResult<Value> {
+    let Some(allowed) = property.allows_only.as_ref().filter(|a| !a.is_empty()) else {
+        return Ok(raw.clone());
+    };
+    let list = match raw {
+        Value::String(text) if text.trim_start().starts_with('[') => {
+            serde_json::from_str::<Vec<Value>>(text).ok()
+        }
+        Value::Array(list) => Some(list.clone()),
+        _ => None,
+    };
+    let given: Vec<Value> = list.clone().unwrap_or_else(|| vec![raw.clone()]);
+    let mut names: Vec<(String, &String)> = Vec::new();
+    let mut subjects = Vec::new();
+    for item in given {
+        let Some(word) = item.as_str().map(str::trim) else {
+            subjects.push(item);
+            continue;
+        };
+        if word.contains(':') || allowed.iter().any(|subject| subject == word) {
+            subjects.push(json!(word));
+            continue;
+        }
+        if names.is_empty() {
+            for subject in allowed {
+                if let Ok(tag) = cx.b.fetch(subject).await {
+                    if let Ok(name) = tag.get(urls::NAME).or_else(|_| tag.get(urls::SHORTNAME)) {
+                        names.push((name.to_string(), subject));
+                    }
+                }
+            }
+        }
+        let found = names
+            .iter()
+            .find(|(name, _)| name.to_lowercase() == word.to_lowercase());
+        match found {
+            Some((_, subject)) => subjects.push(json!(subject)),
+            None => {
+                let known: Vec<&str> = names.iter().map(|(name, _)| name.as_str()).collect();
+                return Err(format!(
+                    "{} does not allow '{word}'. Allowed: {}. Nothing was saved.",
+                    property.shortname,
+                    known.join(", ")
+                )
+                .into());
+            }
+        }
+    }
+    Ok(match (list, raw) {
+        (Some(_), Value::String(_)) => json!(json!(subjects).to_string()),
+        (Some(_), _) => json!(subjects),
+        _ => subjects.pop().unwrap_or_else(|| raw.clone()),
+    })
+}
+
 /// `prop value` or `prop=value [prop=value]...` into pairs.
 pub fn pairs(args: &[String]) -> AtomicResult<Vec<(String, String)>> {
     if let [property, value] = args {
@@ -108,7 +171,7 @@ pub async fn set<B: Backend>(cx: Cx<'_, B>, subject: &str, args: &[String]) -> A
     row.insert("@id".into(), json!(subject));
     for (name, raw) in &pairs {
         let property = resolve_property(cx, drive.as_deref(), &resource, name).await?;
-        let value = parse_value(raw, &property)?;
+        let value = json_value(&by_name(cx, &json!(raw), &property).await?, &property)?;
         row.insert(property.shortname.clone(), shown(&value));
         write_value(&mut resource, &property, &value)?;
     }
@@ -248,6 +311,9 @@ pub async fn create<B: Backend>(cx: Cx<'_, B>, opts: CreateOpts) -> AtomicResult
                 continue;
             }
             let property = resolve_property(cx, Some(&drive), &resource, name)
+                .await
+                .map_err(|e| format!("{}: {e}", input.origin))?;
+            let raw = &by_name(cx, raw, &property)
                 .await
                 .map_err(|e| format!("{}: {e}", input.origin))?;
             let value = json_value(raw, &property).map_err(|e| format!("{}: {e}", input.origin))?;

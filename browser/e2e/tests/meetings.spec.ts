@@ -1,9 +1,11 @@
 import { test, expect, type Page } from './fixtures';
 import {
   before,
+  editTitle,
   expandAdvancedMenu,
   getCurrentSubject,
   getDevDriveSecret,
+  sidebarResourceLink,
   signIn,
   FRONTEND_URL,
   smoke,
@@ -38,7 +40,9 @@ test('top bar offers no Meet control when no meeting is live', async ({
   await page.waitForLoadState('load');
 
   // Wait until the bar is fully populated before asserting absences.
-  await expect(page.getByRole('button', { name: 'More' })).toBeVisible({
+  await expect(
+    page.getByRole('button', { name: 'More', exact: true }),
+  ).toBeVisible({
     timeout: 30_000,
   });
 
@@ -50,7 +54,7 @@ test('top bar offers no Meet control when no meeting is live', async ({
 
   // The More menu no longer quick-starts meetings or drafts either; both
   // go through the New page.
-  await page.getByRole('button', { name: 'More' }).click();
+  await page.getByRole('button', { name: 'More', exact: true }).click();
   await expandAdvancedMenu(page);
   await expect(page.getByTestId('menu-item-favorite')).toBeVisible();
   await expect(page.getByTestId('menu-item-meeting')).toHaveCount(0);
@@ -75,7 +79,15 @@ test(
     const meeting = await getCurrentSubject(page);
     expect(meeting).toBeTruthy();
     const agendaText = 'Approve launch plan';
-    await page.getByLabel('Rich Text Editor').fill(agendaText);
+    const editor = page.getByLabel('Rich Text Editor');
+    await expect(editor).toHaveAttribute('contenteditable', 'true', {
+      timeout: 30000,
+    });
+    await editTitle('Launch meeting', page);
+    await expect(editor).toBeFocused();
+    await expect(editor).toHaveAttribute('aria-readonly', 'false');
+    await expect(page.getByTitle('Show formatting toolbar')).toBeVisible();
+    await editor.fill(agendaText);
     await expect(page.getByText(agendaText)).toBeVisible();
 
     expect(
@@ -197,7 +209,7 @@ test('start a meeting, join it, follow along, and end it', async ({
   });
 
   // 3. A navigates; B follows along and the trail logs the visit.
-  await pageA.getByRole('button', { name: 'MeetingTarget' }).first().click();
+  await sidebarResourceLink(pageA, 'MeetingTarget').click();
   await expect(pageB).toHaveURL(
     new RegExp(
       encodeURIComponent(folder).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),

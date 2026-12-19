@@ -26,6 +26,15 @@ Future<void> markNotificationRead({required String subject}) =>
     RustLib.instance.api
         .crateApiAssistantMarkNotificationRead(subject: subject);
 
+/// [`AtomicStore::list_my_tasks`] on the default store.
+Future<String> listMyTasks() =>
+    RustLib.instance.api.crateApiAssistantListMyTasks();
+
+/// [`AtomicStore::set_task_done`] on the default store.
+Future<void> setTaskDone({required String subject, required bool done}) =>
+    RustLib.instance.api
+        .crateApiAssistantSetTaskDone(subject: subject, done: done);
+
 /// [`AtomicStore::list_activity`] on the default store.
 Future<List<ActivityEntry>> listActivity(
         {required int limit, required bool includeOwn}) =>
@@ -181,6 +190,25 @@ Future<String> importAiChat(
         {required String name, required String entriesJson}) =>
     RustLib.instance.api
         .crateApiAssistantImportAiChat(name: name, entriesJson: entriesJson);
+
+/// One script of the assistant in the agent shell (`atomic_lib::host::shell`),
+/// as this device's agent, on the default store. `drive` is `$DRIVE`, where
+/// commands work unless told otherwise; `drives` is `$DRIVES`. Without
+/// `write` every change is refused. Answers `{text, exitCode, changed}`:
+/// `text` is what the model reads. It runs on a thread of its own, within
+/// the shell's limits (10 s, a 64 KiB script, capped output); what it wrote
+/// is queued and pushed like any other local write.
+Future<String> runShell(
+        {required String script,
+        String? drive,
+        required List<String> drives,
+        required bool write}) =>
+    RustLib.instance.api.crateApiAssistantRunShell(
+        script: script, drive: drive, drives: drives, write: write);
+
+/// What the model is told about the tool that calls [`run_shell`].
+String shellToolDescription({required bool write}) =>
+    RustLib.instance.api.crateApiAssistantShellToolDescription(write: write);
 
 /// One line of the activity feed.
 class ActivityEntry {

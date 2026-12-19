@@ -3,13 +3,7 @@ import { flushSync } from 'react-dom';
 import styled from 'styled-components';
 import type { JSONContent } from '@tiptap/core';
 import { Button } from '@tomic/ui/components/Button';
-import {
-  dataBrowser,
-  StoreEvents,
-  useResource,
-  useStore,
-  type Resource,
-} from '@tomic/react';
+import { useResource, useStore, type Resource } from '@tomic/react';
 import { Dialog, useDialog } from '@tomic/resource-ui/components/Dialog/index';
 import {
   ResourceDiff,
@@ -28,12 +22,6 @@ import {
   hasDocumentContent,
   readDocumentV2TiptapJson,
 } from '@tomic/resource-ui/chunks/RTE/readDocumentV2TiptapJson';
-import { applyPatchedJsonToLoroDocCollaborative } from '@chunks/RTE/applyPatchedJsonToLoroDocCollaborative';
-import {
-  ensureAIReviewPersistHoldInstalled,
-  holdAIReviewEdits,
-  releaseAIReviewEdits,
-} from '@chunks/AI/aiReviewPersistHold';
 import type { AIChangesContextType } from '@tomic/resource-ui/components/AIChangesContext';
 
 export const AIChangesRuntime: React.FC<{
@@ -48,18 +36,15 @@ export const AIChangesRuntime: React.FC<{
   const [oldDocumentSnapshots, setOldDocumentSnapshots] = useState<
     Record<string, JSONContent>
   >({});
+  // Every edit is saved already; this is what takes each back.
+  const [undos, setUndos] = useState<Record<string, () => Promise<void>>>({});
 
   const [dialogProps, showDialog, hideDialog, dialogVisible] = useDialog();
 
   const hasReportedReadyRef = useRef(false);
 
-  useEffect(() => {
-    ensureAIReviewPersistHoldInstalled(store);
-  }, [store]);
-
   const removeTrackedChange = useCallback(
     (subject: string) => {
-      releaseAIReviewEdits(store, subject);
       let nextCount = 0;
       flushSync(() => {
         setChanges(prev => {
@@ -80,20 +65,24 @@ export const AIChangesRuntime: React.FC<{
 
           return next;
         });
+        setUndos(prev => {
+          const next = { ...prev };
+          delete next[subject];
+
+          return next;
+        });
       });
 
       if (nextCount === 0) {
         hideDialog();
       }
     },
-    [hideDialog, store],
+    [hideDialog],
   );
 
   const reportAIEdit = useCallback(
-    (originalResource: Resource) => {
+    (originalResource: Resource, undo: () => Promise<void>) => {
       const subject = originalResource.subject;
-      holdAIReviewEdits(store, subject);
-
       let documentSnapshot: JSONContent | undefined;
 
       if (hasDocumentContent(originalResource)) {
@@ -105,6 +94,15 @@ export const AIChangesRuntime: React.FC<{
       }
 
       flushSync(() => {
+        // Each undo takes back its own edit, so the newest goes first.
+        setUndos(prev => {
+          const earlier = prev[subject];
+
+          return {
+            ...prev,
+            [subject]: earlier ? () => undo().then(earlier) : undo,
+          };
+        });
         setOldResources(prev => {
           if (prev[subject]) return prev;
 
@@ -139,41 +137,24 @@ export const AIChangesRuntime: React.FC<{
 
   const revertResource = useCallback(
     async (subject: string) => {
-      const currentResource = await store.getResource(subject);
-      const snapshotJson = oldDocumentSnapshots[subject];
+      try {
+        await undos[subject]?.();
+      } catch (error) {
+        console.error(error);
+        toast.error('Failed to save changes');
 
-      if (snapshotJson && hasDocumentContent(currentResource)) {
-        const loroDoc = currentResource.getLoroDoc();
-
-        if (loroDoc) {
-          await applyPatchedJsonToLoroDocCollaborative({
-            store,
-            loroDoc,
-            subject,
-            patchedJson: snapshotJson,
-          });
-        }
-      } else {
-        await currentResource.refresh();
+        return;
       }
 
       removeTrackedChange(subject);
     },
-    [store, oldDocumentSnapshots, removeTrackedChange],
+    [undos, removeTrackedChange],
   );
 
+  // Saved already: keeping it only ends the review.
   const acceptChanges = useCallback(
-    async (resource: Resource) => {
-      try {
-        releaseAIReviewEdits(store, resource.subject);
-        resource.markDirty();
-        await resource.save();
-      } catch (error) {
-        console.error(error);
-        toast.error('Failed to save changes');
-      }
-    },
-    [store],
+    async (resource: Resource) => removeTrackedChange(resource.subject),
+    [removeTrackedChange],
   );
 
   useEffect(() => {
@@ -203,20 +184,6 @@ export const AIChangesRuntime: React.FC<{
 
   return (
     <>
-      {changes.map(subject => (
-        <ResourceSavedListener
-          key={subject}
-          subject={subject}
-          onRemove={removeTrackedChange}
-        />
-      ))}
-      {changes.map(subject => (
-        <OldSnapshotScalarSyncListener
-          key={`scalar-sync-${subject}`}
-          subject={subject}
-          oldResource={oldResources[subject]}
-        />
-      ))}
       {changes.length > 0 && (
         <FloatingReviewEditsButton
           onClick={() => {
@@ -248,45 +215,6 @@ export const AIChangesRuntime: React.FC<{
       </Dialog>
     </>
   );
-};
-
-/**
- * Merges scalar property updates from collaborators into the pre-AI snapshot.
- * Document body is frozen at edit time — never merge Loro doc updates here.
- */
-const OldSnapshotScalarSyncListener: React.FC<{
-  subject: string;
-  oldResource: Resource;
-}> = ({ subject, oldResource }) => {
-  const store = useStore();
-
-  useEffect(() => {
-    return store.subscribe(subject, newR => {
-      oldResource.merge(newR, {
-        omitKeysFromMerge: [dataBrowser.properties.documentContent],
-      });
-    });
-  }, [subject, store, oldResource]);
-
-  return null;
-};
-
-/** Clears AI edit tracking when `StoreEvents.ResourceSaved` fires (save from any UI). */
-const ResourceSavedListener: React.FC<{
-  subject: string;
-  onRemove: (subject: string) => void;
-}> = ({ subject, onRemove }) => {
-  const store = useStore();
-
-  useEffect(() => {
-    return store.on(StoreEvents.ResourceSaved, resource => {
-      if (resource.subject === subject) {
-        onRemove(subject);
-      }
-    });
-  }, [store, subject, onRemove]);
-
-  return null;
 };
 
 interface FloatingReviewEditsButtonProps {
@@ -350,14 +278,15 @@ const ConfirmChangesButtons: React.FC<ConfirmChangesButtonsProps> = ({
   onConfirm,
 }) => {
   return (
-    <Row>
-      <IconButton title='Revert Changes' onClick={onRevert}>
+    <Row center>
+      <span>Saved</span>
+      <IconButton title='Undo' onClick={onRevert}>
         <FaXmark />
       </IconButton>
       <IconButton
         variant={IconButtonVariant.Colored}
         color='main'
-        title='Confirm Changes'
+        title='Keep'
         onClick={onConfirm}
       >
         <FaCheck />

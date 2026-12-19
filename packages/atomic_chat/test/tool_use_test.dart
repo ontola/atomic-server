@@ -64,7 +64,7 @@ class _Api extends UnimplementedApi {
   final HostedAi ai;
   final List<ChatEntry> history;
   final added = <(String, List<Map<String, dynamic>>)>[];
-  final searched = <String>[];
+  final scripts = <String>[];
 
   @override
   Future<HostedAi?> hostedAi() async => ai;
@@ -76,24 +76,15 @@ class _Api extends UnimplementedApi {
   Future<void> addEntry(String chat, String role, List<ChatPart> parts) async =>
       added.add((role, [for (final p in parts) p.toJson()]));
   @override
-  Future<List<SearchHit>> search(String query, {String? drive}) async {
-    searched.add(query);
-    return [
-      (
-        subject: 'did:ad:lisbon',
-        title: 'Lisbon trip',
-        className: 'document',
-        classUrl: '',
-        drive: 'did:ad:d',
-        score: 1,
-        emoji: null, picture: null
-      ),
-    ];
-  }
-
+  Future<List<DriveInfo>> drives() async => const [];
   @override
-  Future<String> resourceText(String subject, {int maxChars = 4000}) async =>
-      'Text of $subject';
+  String? shellToolDescription() => 'Runs a script.';
+  @override
+  Future<String> runShell(String script,
+      {String? drive, List<String> drives = const []}) async {
+    scripts.add(script);
+    return 'Lisbon trip';
+  }
 }
 
 Widget _app(Widget home) => MaterialApp(
@@ -118,8 +109,9 @@ void main() {
       final fake = _Fake([
         () => Stream.fromIterable([
               _text('Let me look. '),
-              _call(0, id: 'c1', name: 'semantic_search', args: '{"query":'),
-              _call(0, args: '"Lisbon","description":"Searching for Lisbon"}'),
+              _call(0, id: 'c1', name: 'sh', args: '{"script":'),
+              _call(0,
+                  args: '"search Lisbon","description":"Searching for Lisbon"}'),
             ]),
         () => Stream.fromIterable([_text('Found '), _text('it.')]),
       ]);
@@ -139,31 +131,26 @@ void main() {
         AiTextDelta,
       ]);
       final started = (_events[1] as AiToolStarted).part;
-      expect(started.toolName, 'semantic_search');
+      expect(started.toolName, 'sh');
       expect(started.input,
-          {'query': 'Lisbon', 'description': 'Searching for Lisbon'});
+          {'script': 'search Lisbon', 'description': 'Searching for Lisbon'});
       final finished = (_events[2] as AiToolFinished).part;
       expect(finished.state, ToolState.outputAvailable);
-      expect(finished.output, [
-        {
-          'subject': 'did:ad:lisbon',
-          'title': 'Lisbon trip',
-          'chunk': 'Text of did:ad:lisbon'
-        }
-      ]);
-      expect(api.searched, ['Lisbon']);
+      expect(finished.output, 'Lisbon trip');
+      expect(api.scripts, ['search Lisbon']);
       // The second request has the call and its result.
       final second = fake.requests[1];
       final call = second[second.length - 2];
       expect(call['role'], 'assistant');
       expect(call['content'], 'Let me look. ');
-      expect(call['tool_calls'][0]['function']['name'], 'semantic_search');
+      expect(call['tool_calls'][0]['function']['name'], 'sh');
       expect(second.last['role'], 'tool');
       expect(second.last['tool_call_id'], 'c1');
-      expect(jsonDecode(second.last['content'] as String), finished.output);
-      // Tools are offered, by the web app's names.
+      // What the script printed goes to the model as it is.
+      expect(second.last['content'], finished.output);
+      // The shell is the one tool, by the web app's name for it.
       expect([for (final t in fake.toolLists.first!) t['function']['name']],
-          ['semantic_search', 'get_atomic_resource']);
+          ['sh']);
     });
 
     test('an unknown tool and a failing tool are failures the model hears of',
@@ -171,7 +158,7 @@ void main() {
       final fake = _Fake([
         () => Stream.fromIterable([
               _call(0, id: 'a', name: 'delete_everything', args: '{}'),
-              _call(1, id: 'b', name: 'get_atomic_resource', args: '{}'),
+              _call(1, id: 'b', name: 'sh', args: '{}'),
             ]),
         () => Stream.fromIterable([_text('Sorry.')]),
       ]);
@@ -186,7 +173,7 @@ void main() {
       expect(failed.map((p) => p.state),
           [ToolState.outputError, ToolState.outputError]);
       expect(failed[0].errorText, 'Unknown tool delete_everything');
-      expect(failed[1].errorText, 'No subjects given');
+      expect(failed[1].errorText, 'No script given');
       expect(fake.requests[1].where((m) => m['role'] == 'tool').length, 2);
     });
 
@@ -195,7 +182,7 @@ void main() {
         for (var i = 0; i < 20; i++)
           () => Stream.fromIterable([
                 _call(0,
-                    id: 'c$i', name: 'semantic_search', args: '{"query":"q"}'),
+                    id: 'c$i', name: 'sh', args: '{"script":"ls"}'),
               ]),
       ]);
       final events = await fake.ai().run(
@@ -340,6 +327,15 @@ void main() {
       expect(
           toolLabel(const ToolPart(
               toolCallId: '1',
+              toolName: 'sh',
+              state: ToolState.outputAvailable,
+              input: {'script': 'ls', 'description': 'Listing the drive'})),
+          'Listing the drive');
+      expect(toolLabel(const ToolPart(toolCallId: '1', toolName: 'sh')),
+          'Running a script');
+      expect(
+          toolLabel(const ToolPart(
+              toolCallId: '1',
               toolName: 'run_plugin',
               state: ToolState.outputAvailable)),
           'Used tool run plugin');
@@ -356,9 +352,9 @@ void main() {
         () => Stream.fromIterable([
               _call(0,
                   id: 'c1',
-                  name: 'semantic_search',
-                  args:
-                      '{"query":"Lisbon","description":"Looking for Lisbon"}'),
+                  name: 'sh',
+                  args: '{"script":"search Lisbon",'
+                      '"description":"Looking for Lisbon"}'),
             ]),
         () => second.stream,
       ]);
@@ -377,38 +373,38 @@ void main() {
       await tester.tap(find.byKey(const Key('tool-step-c1')));
       await tester.pump();
       expect(find.byKey(const Key('tool-result-c1')), findsOneWidget);
-      expect(find.text('1 result: Lisbon trip'), findsOneWidget);
-      expect(find.textContaining('"query": "Lisbon"'), findsOneWidget);
+      expect(find.text('Lisbon trip'), findsOneWidget);
+      expect(find.textContaining('"script": "search Lisbon"'), findsOneWidget);
 
       await second.close();
       await tester.pumpAndSettle();
       expect(api.added.map((a) => a.$1), ['user', 'assistant']);
       final saved = api.added.last.$2;
-      expect(saved.map((p) => p['type']), ['tool-semantic_search', 'text']);
+      expect(saved.map((p) => p['type']), ['tool-sh', 'text']);
       expect(saved.first['state'], 'output-available');
     });
 
     testWidgets('a running step spins; Stop marks it stopped and keeps it',
         (tester) async {
-      final gate = Completer<List<SearchHit>>();
+      final gate = Completer<String>();
       final fake = _Fake([
         () => Stream.fromIterable([
               _call(0,
-                  id: 'c1', name: 'semantic_search', args: '{"query":"x"}'),
+                  id: 'c1', name: 'sh', args: '{"script":"ls"}'),
             ]),
       ]);
-      final api = _SlowSearch(fake.ai(), gate.future);
+      final api = _SlowShell(fake.ai(), gate.future);
       await tester.pumpWidget(_app(ChatScreen(api: api)));
       await tester.pumpAndSettle();
       await _type(tester, 'Search');
       await tester.pump(const Duration(milliseconds: 50));
-      expect(find.text('Searching your drives for “x”…'), findsOneWidget);
+      expect(find.text('Running a script…'), findsOneWidget);
 
       await tester.tap(find.byKey(const Key('chat-stop')));
       await tester.pumpAndSettle();
       expect(find.byIcon(Icons.close_rounded), findsOneWidget);
       expect(api.added.last.$2.single['errorText'], 'Stopped');
-      gate.complete(const []);
+      gate.complete('');
     });
 
     testWidgets('history shows tool steps as the web stored them',
@@ -451,9 +447,11 @@ void main() {
   });
 }
 
-class _SlowSearch extends _Api {
-  _SlowSearch(super.ai, this.gate);
-  final Future<List<SearchHit>> gate;
+class _SlowShell extends _Api {
+  _SlowShell(super.ai, this.gate);
+  final Future<String> gate;
   @override
-  Future<List<SearchHit>> search(String query, {String? drive}) => gate;
+  Future<String> runShell(String script,
+          {String? drive, List<String> drives = const []}) =>
+      gate;
 }

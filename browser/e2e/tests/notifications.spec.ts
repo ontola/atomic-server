@@ -13,10 +13,11 @@
  */
 import { test, expect, type Page } from './fixtures';
 import {
+  expectUnreadableDriveRefusals,
   before,
-  clickAccountMenuItem,
   openCurrentDrive,
   openAccountMenu,
+  openNotifications,
   editableTitle,
   getCurrentSubject,
   newResource,
@@ -43,6 +44,16 @@ async function send(page: Page, text: string) {
   await expect(page.getByText(text)).toBeVisible({ timeout: 15_000 });
 }
 
+async function expectNoDuplicateShortcuts(page: Page) {
+  const menu = await openAccountMenu(page);
+  await expect(
+    menu.getByRole('menuitem', {
+      name: /^(Profile|Sign in|Notifications|Apps)\b/,
+    }),
+  ).toHaveCount(0);
+  await page.keyboard.press('Escape');
+}
+
 test.describe('notifications', () => {
   test.beforeEach(before);
 
@@ -50,8 +61,11 @@ test.describe('notifications', () => {
     page,
     browser,
     context,
+    browserDiagnostics,
   }) => {
     test.slow();
+    // The other person is invited to the chat, not to its drive (#2992).
+    expectUnreadableDriveRefusals(browserDiagnostics);
 
     // Stub the OS side and let the test decide when the window has focus.
     await page.addInitScript(() => {
@@ -174,16 +188,43 @@ test.describe('notifications', () => {
     // Both are in the Inbox: the one opened from the toast is read, the one
     // announced while away is not.
     await page.evaluate(() => (window.__blurred = false));
-    await clickAccountMenuItem(page, 'Notifications');
-    const list = page.getByRole('list', { name: 'Notifications' });
+    const panel = page.getByTestId('notifications-panel');
+    const bell = panel.getByTestId('sidebar-notifications-button');
+    await expect(bell).toHaveAccessibleName('Notifications, 1 unread', {
+      timeout: 20_000,
+    });
+    await expect(page.getByTestId('sidebar-notifications-button')).toHaveCount(
+      1,
+    );
+
+    // The caret opens the compact list in place. Only the title navigates.
+    const beforeExpand = page.url();
+    await panel.getByRole('button', { name: 'Expand Notifications' }).click();
+    const compact = panel.getByRole('list', { name: 'Recent notifications' });
+    await expect(compact.getByRole('listitem')).toHaveCount(2);
+    await expect(compact.getByLabel('Unread')).toHaveCount(1);
+    await expect(page).toHaveURL(beforeExpand);
+    await bell.click();
+    await expect(
+      panel.getByRole('button', { name: 'Collapse Notifications' }),
+    ).toHaveAttribute('aria-expanded', 'true');
+    const list = page.getByRole('list', { name: 'Notifications', exact: true });
     await expect(list.getByRole('listitem')).toHaveCount(2, {
       timeout: 30_000,
     });
-    await expect(
-      (await openAccountMenu(page)).getByLabel('Notifications, 1 unread'),
-    ).toBeVisible();
-    await page.keyboard.press('Escape');
+    const search = page.getByRole('searchbox', {
+      name: 'Search notifications',
+    });
+    await search.fill('COME BACK');
+    await expect(list.getByRole('listitem')).toHaveCount(1);
+    await expect(list).toContainText(away);
+    await expect(compact.getByRole('listitem')).toHaveCount(2);
+    await search.press('Escape');
+    await expect(search).toHaveValue('');
+    await expect(list.getByRole('listitem')).toHaveCount(2);
+    await expectNoDuplicateShortcuts(page);
     const awayItem = list.getByRole('button', { name: new RegExp(away) });
+    await expect(bell).toHaveAccessibleName('Notifications, 1 unread');
     await expect(awayItem.getByLabel('Unread')).toBeVisible();
     await expect(
       list
@@ -191,19 +232,46 @@ test.describe('notifications', () => {
         .getByLabel('Unread'),
     ).toHaveCount(0);
 
+    await test.step('More keeps a hidden inbox and its unread count accessible', async () => {
+      const toggleNotifications = async () => {
+        await page.getByTestId('tasks-open-page').click({ button: 'right' });
+        await page
+          .getByRole('menuitem', { name: 'Notifications', exact: true })
+          .click();
+        await page.keyboard.press('Escape');
+      };
+
+      await toggleNotifications();
+      await expect(panel).toHaveCount(0);
+      await page.getByTestId('sidebar-settings-button').click();
+      await expect(page).toHaveURL(/\/app\/settings/);
+      const more = await openAccountMenu(page);
+      const inbox = more.getByRole('menuitem', { name: /^Notifications\b/ });
+      await expect(inbox.getByLabel('Notifications, 1 unread')).toBeVisible();
+      await inbox.click();
+      await expect(awayItem.getByLabel('Unread')).toBeVisible();
+      await toggleNotifications();
+      await expect(bell).toHaveAccessibleName('Notifications, 1 unread');
+      await expectNoDuplicateShortcuts(page);
+    });
+
     await page.getByRole('button', { name: 'Mark all as read' }).click();
     await expect(awayItem.getByLabel('Unread')).toHaveCount(0);
-    const menu = await openAccountMenu(page);
-    await expect(
-      menu.getByRole('menuitem', { name: /^Notifications\b/ }),
-    ).toBeVisible();
-    await expect(menu.getByLabel(/^Notifications, \d+ unread$/)).toHaveCount(0);
-    await page.keyboard.press('Escape');
+    await expect(compact.getByLabel('Unread')).toHaveCount(0);
+    await expect(bell).toHaveAccessibleName('Notifications');
+    await expectNoDuplicateShortcuts(page);
 
-    await awayItem.click();
+    await compact
+      .getByRole('button', { name: /Notify Chat/ })
+      .first()
+      .click();
     await expect(
       page.getByRole('heading', { name: 'Notify Chat' }),
     ).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId('comments-panel')).not.toHaveAttribute(
+      'data-open',
+      '',
+    );
 
     await guestContext.close();
   });
@@ -322,6 +390,16 @@ test.describe('notifications', () => {
     await expect(
       page.getByRole('heading', { name: 'Comment Folder' }),
     ).toBeVisible({ timeout: 15_000 });
+
+    // The reply should open the same thread from the bell and from the toast.
+    const thread = page.getByTestId('comments-panel');
+    await expect(thread.getByText(replyText)).toBeVisible();
+    await page.getByTestId('navbar-comments-button').click();
+    await expect(thread).not.toHaveAttribute('data-open', '');
+    await openNotifications(page);
+    const inbox = page.getByRole('list', { name: 'Notifications' });
+    await inbox.getByRole('button').filter({ hasText: replyText }).click();
+    await expect(thread.getByText(replyText)).toBeVisible();
 
     // ... and a plain comment, once the owner has gone elsewhere again.
     await page.getByTestId('sidebar-settings-button').click();

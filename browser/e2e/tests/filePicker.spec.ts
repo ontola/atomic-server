@@ -18,7 +18,10 @@ import {
 
 const ONTOLOGY_NAME = 'filepicker-test';
 
-const uploadFile = async (page: Page, fileName: string) => {
+const uploadFile = async (
+  page: Page,
+  file: string | { name: string; mimeType: string; buffer: Buffer },
+) => {
   await openNewResourcePage(page);
 
   const fileChooserPromise = page.waitForEvent('filechooser');
@@ -29,7 +32,10 @@ const uploadFile = async (page: Page, fileName: string) => {
 
   const fileChooser = await fileChooserPromise;
 
-  await fileChooser.setFiles(testFilePath(fileName));
+  const fileName = typeof file === 'string' ? file : file.name;
+  await fileChooser.setFiles(
+    typeof file === 'string' ? testFilePath(file) : file,
+  );
 
   // After upload, the file's name appears in the breadcrumbs and the sidebar
   // tree at the same time. Pin to the breadcrumb so the assertion is unique.
@@ -101,6 +107,49 @@ const createModel = async (page: Page) => {
 
 test.describe('File Picker', () => {
   test.beforeEach(before);
+
+  test('reduced data asks before previewing each large file', async ({
+    page,
+  }) => {
+    await page.evaluate(() => {
+      const match = window.matchMedia.bind(window);
+      window.matchMedia = query =>
+        match(query === '(prefers-reduced-data: reduce)' ? 'all' : query);
+    });
+
+    // Keep both files above the reduced-data limit (100 KiB) and below 10 MiB.
+    const notes = (name: string, title: string) => ({
+      name,
+      mimeType: 'text/markdown',
+      buffer: Buffer.from(
+        `# ${title}\n\nTwo herons were feeding near the footbridge.\n\n` +
+          '- West bank water level 42 cm\n'.repeat(3500),
+      ),
+    });
+    await uploadFile(page, notes('Water levels.md', 'Lake measurements'));
+    await uploadFile(page, notes('Field notes.md', 'Spring bird survey'));
+
+    const main = page.getByRole('main');
+    const load = main.getByRole('button', { name: /Load anyway/ });
+    const heading = main.getByRole('heading', { name: 'Spring bird survey' });
+    await expect(load).toBeVisible();
+    await expect(heading).toHaveCount(0);
+    await load.click();
+    await expect(heading).toBeVisible();
+
+    await page
+      .getByTestId('sidebar')
+      .getByText('Water levels.md', { exact: true })
+      .click();
+    await expect(
+      page.getByLabel('Breadcrumbs').getByText('Water levels.md'),
+    ).toBeVisible();
+    await expect(load).toBeVisible();
+    await expect(heading).toHaveCount(0);
+    await expect(
+      main.getByRole('heading', { name: 'Lake measurements' }),
+    ).toHaveCount(0);
+  });
 
   // Uploaded SVGs used to show as broken images everywhere the app previews a
   // local file: `useFileObjectUrl` built the `blob:` URL from an untyped Blob,

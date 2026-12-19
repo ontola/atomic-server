@@ -227,7 +227,7 @@ export const useSidebarDnd = (
             { duration: TRASH_DROP_MS, easing: 'ease-in', fill: 'forwards' },
           );
 
-          animation.onfinish = () => resolve();
+          animation.onfinish = animation.oncancel = () => resolve();
         });
       }
 
@@ -301,34 +301,25 @@ export const useSidebarDnd = (
     setDraggingResource(event.active.id as string);
   };
 
-  // Escape or a cancelled touch ends a drag without a drop: leave drag mode so
-  // the panels come back.
-  const handleDragCancel = () => {
-    lastDropRef.current = undefined;
+  const finishDrag = () => {
     setDraggingResource(undefined);
     onIsRearangingChange(false);
-    waitForSaveRef.current = Promise.resolve();
   };
 
-  const handleDragEnd = async (event: DragEndEvent) => {
-    // Set synchronously: `animateDrop` runs before any state update lands.
-    lastDropRef.current = isZoneData(event.over?.data.current)
-      ? { zone: event.over.data.current.zone }
-      : undefined;
+  const handleDragCancel = () => {
+    lastDropRef.current = undefined;
+    waitForSaveRef.current = undefined;
+    finishDrag();
+  };
 
-    if (!event.over) {
-      setDraggingResource(undefined);
-      onIsRearangingChange(false);
-      waitForSaveRef.current = Promise.resolve();
-
-      return;
-    }
+  const saveDrop = async (event: DragEndEvent) => {
+    if (!event.over) return;
 
     const subject = event.active.id as string;
 
     if (isZoneData(event.over.data.current)) {
       // The Favorites drop animation waits on this; Trash does not (see above).
-      const promise = handleZoneDrop(event.over.data.current.zone, subject, {
+      return handleZoneDrop(event.over.data.current.zone, subject, {
         favorites,
         addFavorite,
         moveToTrash: s => moveToTrash(store, s, drive),
@@ -338,17 +329,6 @@ export const useSidebarDnd = (
             .hasClasses(conversations.classes.conversation),
         leaveConversation: s => leaveConversation(store, s),
       });
-
-      waitForSaveRef.current = promise;
-
-      try {
-        await promise;
-      } finally {
-        setDraggingResource(undefined);
-        onIsRearangingChange(false);
-      }
-
-      return;
     }
 
     const { renderedUnder } = event.active.data
@@ -363,10 +343,6 @@ export const useSidebarDnd = (
 
     // The user should not be able to nest a folder inside itself.
     if (subject === dropParent) {
-      onIsRearangingChange(false);
-      setDraggingResource(undefined);
-      waitForSaveRef.current = Promise.resolve();
-
       return;
     }
 
@@ -378,9 +354,6 @@ export const useSidebarDnd = (
 
     if (blocked) {
       toast.error(blocked);
-      onIsRearangingChange(false);
-      setDraggingResource(undefined);
-      waitForSaveRef.current = Promise.resolve();
 
       return;
     }
@@ -392,10 +365,6 @@ export const useSidebarDnd = (
       renderedUnder === dropParent &&
       (prevSubject === subject || nextSubject === subject)
     ) {
-      setDraggingResource(undefined);
-      onIsRearangingChange(false);
-      waitForSaveRef.current = Promise.resolve();
-
       return;
     }
 
@@ -411,31 +380,28 @@ export const useSidebarDnd = (
       readSortKey(nextResource),
     );
 
-    const promise = (async () => {
-      // Re-parent if necessary. The live `useChildren` query on the new
-      // parent picks up the change automatically.
-      if (renderedUnder !== dropParent) {
-        await resource.set(core.properties.parent, dropParent);
-      }
-
-      await resource.set(dataBrowser.properties.sortOrder, newSortOrder);
-      await resource.save();
-    })();
-
-    waitForSaveRef.current = promise;
-
-    // A failed save must still leave drag mode, or the overlay and the
-    // drop zones stay on screen.
-    try {
-      await promise;
-    } finally {
-      setDraggingResource(undefined);
-      onIsRearangingChange(false);
+    if (renderedUnder !== dropParent) {
+      await resource.set(core.properties.parent, dropParent);
     }
+
+    await resource.set(dataBrowser.properties.sortOrder, newSortOrder);
+    await resource.save();
+  };
+
+  const handleDragEnd = (event: DragEndEvent) => {
+    // animateDrop reads these synchronously, before any state update lands.
+    lastDropRef.current = isZoneData(event.over?.data.current)
+      ? { zone: event.over.data.current.zone }
+      : undefined;
+    const pending = saveDrop(event);
+    waitForSaveRef.current = pending;
+
+    // Always restore the panels, even after a blocked or failed move.
+    return pending.finally(finishDrag);
   };
 
   const dndExplanation: string = sidebarKeyboardDndEnabled
-    ? 'To rearange items, press space or enter to start dragging. While dragging, use the arrow keys to move the item in any given direction. Press space or enter again to drop the item in its new position, or press escape to cancel.'
+    ? 'Press Space or Enter to pick up this item. Move it with the arrow keys. Press Space or Enter to drop it, or Escape to cancel.'
     : 'Keyboard support for drag and drop is disabled. Enable it in the settings.';
 
   const describeTarget = (data: unknown): string => {

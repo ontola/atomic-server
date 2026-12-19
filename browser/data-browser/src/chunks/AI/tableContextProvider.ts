@@ -71,6 +71,6 @@ export const getTableContextForAgent = async (
     `Row class: ${shortenSubject(rowClass)}`,
     `Rows: ${total}${shownNote}`,
     ...(rows.length > 0 ? [JSON.stringify(rows)] : []),
-    `To add rows: call create_resource ONCE with an ARRAY of compact objects, each {"@class": "${shortenSubject(rowClass)}", "@parent": "${shortenSubject(table.subject)}", "name": …, plus the schema shortnames above (tag names for select values)}. createdAt is added automatically. No further reads needed.`,
+    `To add rows, in sh: pipe one JSON object per row into  create --class ${rowClass} --parent ${table.subject} --json -  with "name" and the schema shortnames above as keys (tag names for select values). createdAt is added automatically. No further reads needed.`,
   ].join('\n');
 };

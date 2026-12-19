@@ -464,13 +464,11 @@ mod peer_sync_tests {
             .unwrap();
 
         let (node_id_a, router_a) = peer::start(db_a.clone()).await.unwrap();
-        let ep_b = iroh::Endpoint::builder()
-            .discovery_n0()
+        let ep_b = iroh::Endpoint::builder(iroh::endpoint::presets::N0)
             .bind()
             .await
             .unwrap();
-        ep_b.add_node_addr(router_a.endpoint().node_addr().await.unwrap())
-            .unwrap();
+        crate::sync::peer::add_endpoint_addr(&ep_b, router_a.endpoint().addr()).unwrap();
 
         // Bob is not Alice. That is not the question being asked.
         let imported = peer::sync_drive_with_peer_using(
@@ -496,7 +494,7 @@ mod peer_sync_tests {
     /// handshake `SYNC` → `SYNC_PUSH` exchange, and the `BLOB_REQUEST` /
     /// `BLOB_RESPONSE` frames running over QUIC streams.
     ///
-    /// Uses `discovery_n0()` so the test depends on iroh.network relays;
+    /// Uses the n0 preset so the test depends on the n0 relays;
     /// other tests in this module already do the same.
     #[cfg(feature = "iroh")]
     #[tokio::test]
@@ -543,13 +541,12 @@ mod peer_sync_tests {
 
         // Bring up A's Iroh listener and a client endpoint for B.
         let (node_id_a, router_a) = peer::start(db_a.clone()).await.unwrap();
-        let ep_b = iroh::Endpoint::builder()
-            .discovery_n0()
+        let ep_b = iroh::Endpoint::builder(iroh::endpoint::presets::N0)
             .bind()
             .await
             .unwrap();
-        let node_addr_a = router_a.endpoint().node_addr().await.unwrap();
-        ep_b.add_node_addr(node_addr_a).unwrap();
+        let node_addr_a = router_a.endpoint().addr();
+        crate::sync::peer::add_endpoint_addr(&ep_b, node_addr_a).unwrap();
 
         let imported =
             peer::sync_drive_with_peer_using(&ep_b, &node_id_a.to_string(), &drive_a, &db_b, true)
@@ -902,11 +899,15 @@ mod peer_sync_tests {
         db_b.load_agent_from_secret(&secret).await.unwrap();
 
         // Create a separate Iroh endpoint for Device B
-        let ep_b = iroh::Endpoint::builder().bind().await.unwrap();
+        let ep_b = iroh::Endpoint::builder(iroh::endpoint::presets::Minimal)
+            .relay_mode(iroh::RelayMode::Default)
+            .bind()
+            .await
+            .unwrap();
 
         // Tell Device B how to reach Device A (localhost direct address)
-        let node_addr_a = _router_a.endpoint().node_addr().await.unwrap();
-        ep_b.add_node_addr(node_addr_a).unwrap();
+        let node_addr_a = _router_a.endpoint().addr();
+        crate::sync::peer::add_endpoint_addr(&ep_b, node_addr_a).unwrap();
 
         // Sync using the explicit endpoint
         let result = peer::sync_drive_with_peer_using(
@@ -991,20 +992,19 @@ mod peer_sync_tests {
         db_b.set_default_agent(agent_b.clone());
 
         // Create a separate Iroh endpoint for Device B
-        let ep_b = iroh::Endpoint::builder()
-            .discovery_n0()
+        let ep_b = iroh::Endpoint::builder(iroh::endpoint::presets::N0)
             .bind()
             .await
             .unwrap();
 
         // Tell Device B how to reach Device A
-        let node_addr_a = _router_a.endpoint().node_addr().await.unwrap();
-        ep_b.add_node_addr(node_addr_a).unwrap();
+        let node_addr_a = _router_a.endpoint().addr();
+        crate::sync::peer::add_endpoint_addr(&ep_b, node_addr_a).unwrap();
 
         let node_id_for_sync = if via_pkarr {
             // Discover Device A's NodeID via pkarr relay
             // Filter out Device B's own NodeID (in tests, the global ENDPOINT is Device A's)
-            let my_node_id_b = ep_b.node_id().to_string();
+            let my_node_id_b = ep_b.id().to_string();
             let discovered_node_id =
                 crate::discovery::resolve_node_ids_filtered(&drive_a, Some(my_node_id_b.as_str()))
                     .await
@@ -1126,13 +1126,12 @@ mod peer_sync_tests {
         println!("Device A NodeID: {node_id_a}");
 
         // Device B needs its own endpoint (can't reuse global — same process)
-        let ep_b = iroh::Endpoint::builder()
-            .discovery_n0()
-            .discovery_local_network()
+        let ep_b = iroh::Endpoint::builder(iroh::endpoint::presets::N0)
+            .address_lookup(iroh_mdns_address_lookup::MdnsAddressLookup::builder())
             .bind()
             .await
             .unwrap();
-        let node_id_b = ep_b.node_id();
+        let node_id_b = ep_b.id();
         println!("Device B NodeID: {node_id_b}");
 
         // === QR scan: Device B gets Device A's NodeID ===
@@ -1141,8 +1140,8 @@ mod peer_sync_tests {
         println!("QR code: {qr_content}");
 
         // Device B adds Device A's address (on same machine, use direct addr)
-        let node_addr_a = router_a.endpoint().node_addr().await.unwrap();
-        ep_b.add_node_addr(node_addr_a).unwrap();
+        let node_addr_a = router_a.endpoint().addr();
+        crate::sync::peer::add_endpoint_addr(&ep_b, node_addr_a).unwrap();
 
         // === Device B syncs with Device A ===
         let count_b =
@@ -1222,15 +1221,14 @@ mod peer_sync_tests {
 
         // === Start Iroh, sync ===
         let (node_id_a, router_a) = peer::start(db_a.clone()).await.unwrap();
-        let ep_b = iroh::Endpoint::builder()
-            .discovery_n0()
-            .discovery_local_network()
+        let ep_b = iroh::Endpoint::builder(iroh::endpoint::presets::N0)
+            .address_lookup(iroh_mdns_address_lookup::MdnsAddressLookup::builder())
             .bind()
             .await
             .unwrap();
 
-        let node_addr_a = router_a.endpoint().node_addr().await.unwrap();
-        ep_b.add_node_addr(node_addr_a).unwrap();
+        let node_addr_a = router_a.endpoint().addr();
+        crate::sync::peer::add_endpoint_addr(&ep_b, node_addr_a).unwrap();
 
         let count =
             peer::sync_drive_with_peer_using(&ep_b, &node_id_a.to_string(), &drive_a, &db_b, true)
@@ -1352,14 +1350,13 @@ mod peer_sync_tests {
         db_b.load_agent_from_secret(&secret).await.unwrap();
 
         let (node_id_a, router_a) = peer::start(db_a.clone()).await.unwrap();
-        let ep_b = iroh::Endpoint::builder()
-            .discovery_n0()
-            .discovery_local_network()
+        let ep_b = iroh::Endpoint::builder(iroh::endpoint::presets::N0)
+            .address_lookup(iroh_mdns_address_lookup::MdnsAddressLookup::builder())
             .bind()
             .await
             .unwrap();
-        let node_addr_a = router_a.endpoint().node_addr().await.unwrap();
-        ep_b.add_node_addr(node_addr_a).unwrap();
+        let node_addr_a = router_a.endpoint().addr();
+        crate::sync::peer::add_endpoint_addr(&ep_b, node_addr_a).unwrap();
 
         let count =
             peer::sync_drive_with_peer_using(&ep_b, &node_id_a.to_string(), &drive_a, &db_b, true)
@@ -1412,14 +1409,13 @@ mod peer_sync_tests {
 
         // === Start Iroh on both, do initial sync ===
         let (node_id_a, router_a) = peer::start(db_a.clone()).await.unwrap();
-        let ep_b = iroh::Endpoint::builder()
-            .discovery_n0()
-            .discovery_local_network()
+        let ep_b = iroh::Endpoint::builder(iroh::endpoint::presets::N0)
+            .address_lookup(iroh_mdns_address_lookup::MdnsAddressLookup::builder())
             .bind()
             .await
             .unwrap();
-        let node_addr_a = router_a.endpoint().node_addr().await.unwrap();
-        ep_b.add_node_addr(node_addr_a).unwrap();
+        let node_addr_a = router_a.endpoint().addr();
+        crate::sync::peer::add_endpoint_addr(&ep_b, node_addr_a).unwrap();
 
         let count =
             peer::sync_drive_with_peer_using(&ep_b, &node_id_a.to_string(), &drive_a, &db_b, true)
@@ -1507,14 +1503,13 @@ mod peer_sync_tests {
         db_b.load_agent_from_secret(&secret).await.unwrap();
 
         let (node_id_a, router_a) = peer::start(db_a.clone()).await.unwrap();
-        let ep_b = iroh::Endpoint::builder()
-            .discovery_n0()
-            .discovery_local_network()
+        let ep_b = iroh::Endpoint::builder(iroh::endpoint::presets::N0)
+            .address_lookup(iroh_mdns_address_lookup::MdnsAddressLookup::builder())
             .bind()
             .await
             .unwrap();
-        let node_addr_a = router_a.endpoint().node_addr().await.unwrap();
-        ep_b.add_node_addr(node_addr_a).unwrap();
+        let node_addr_a = router_a.endpoint().addr();
+        crate::sync::peer::add_endpoint_addr(&ep_b, node_addr_a).unwrap();
 
         // Initial sync
         peer::sync_drive_with_peer_using(&ep_b, &node_id_a.to_string(), &drive_a, &db_b, true)
@@ -1598,13 +1593,12 @@ mod peer_sync_tests {
 
         // Initial sync
         let (node_id_a, router_a) = peer::start(db_a.clone()).await.unwrap();
-        let ep_b = iroh::Endpoint::builder()
-            .discovery_n0()
+        let ep_b = iroh::Endpoint::builder(iroh::endpoint::presets::N0)
             .bind()
             .await
             .unwrap();
-        let node_addr_a = router_a.endpoint().node_addr().await.unwrap();
-        ep_b.add_node_addr(node_addr_a).unwrap();
+        let node_addr_a = router_a.endpoint().addr();
+        crate::sync::peer::add_endpoint_addr(&ep_b, node_addr_a).unwrap();
 
         let count =
             peer::sync_drive_with_peer_using(&ep_b, &node_id_a.to_string(), &drive_a, &db_b, true)
@@ -2935,6 +2929,30 @@ mod peer_sync_tests {
             compute_drive_hash(&vvs),
             "de5fa2ae25000adf0d47d40b795e133c763328398301079ab56971d11862fbac",
         );
+    }
+
+    #[test]
+    fn dense_sync_preserves_hash_and_wire_spelling_while_catch_up_forces_a_diff() {
+        use crate::sync::{engine, protocol};
+        use std::collections::HashMap;
+        let vvs = HashMap::from([
+            ("atomic:a".into(), HashMap::from([("p2".into(), 3)])),
+            ("atomic:b".into(), HashMap::from([("p1".into(), 2)])),
+        ]);
+        let frame = engine::encode_dense_sync("atomic:d", &vvs, Some(engine::WireScheme::LEGACY));
+        let full = protocol::decode_sync(&frame[1..]).unwrap();
+        assert_eq!(full.drive, "did:ad:d");
+        assert_eq!(full.drive_hash, engine::compute_drive_hash(&vvs));
+        assert_eq!(full.peers, ["p1", "p2"]);
+        assert_eq!(full.resources["did:ad:a"], [0, 3]);
+        assert_eq!(full.resources["did:ad:b"], [2, 0]);
+
+        let frame = engine::encode_catch_up("atomic:d", &vvs);
+        let catch_up = protocol::decode_sync(&frame[1..]).unwrap();
+        assert!(catch_up.drive_hash.is_empty());
+        assert_eq!(catch_up.peers, full.peers);
+        assert_eq!(catch_up.resources["atomic:a"], [0, 3]);
+        assert_eq!(catch_up.resources["atomic:b"], [2, 0]);
     }
 
     /// The hash a drive with many peers is compared by must not depend on how

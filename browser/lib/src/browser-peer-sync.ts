@@ -4,8 +4,19 @@ import type { ClientDbWorker } from './client-db.js';
 import type { Store } from './store.js';
 import { createAuthentication } from './authentication.js';
 import { isLoopbackHost } from './urls.js';
+import {
+  hasLocalNetworkConsent,
+  holdLocalNetworkRequest,
+  onLocalNetworkChange,
+} from './local-network.js';
 import { WebRtcPeer } from './webrtc-peer.js';
-import { Tag, decodeCommit, encodeAuth, encodeSync } from './ws-v2.js';
+import {
+  Tag,
+  decodeAuthOk,
+  decodeCommit,
+  encodeAuth,
+  encodeSync,
+} from './ws-v2.js';
 import type { WebRtcTransport } from './webrtc-transport.js';
 
 export interface BrowserPeerOptions {
@@ -81,6 +92,7 @@ export class BrowserPeerSync {
   private readonly retryDelays = new Map<string, number>();
   private readonly readyAt = new Map<string, number>();
   private reconnect?: ReturnType<typeof setTimeout>;
+  private unsubLocalNetwork?: () => void;
   private stopped = false;
   private lastError = '';
   private iceServers: RTCIceServer[] = [];
@@ -113,6 +125,8 @@ export class BrowserPeerSync {
   close(): void {
     this.stopped = true;
     clearTimeout(this.reconnect);
+    this.unsubLocalNetwork?.();
+    this.unsubLocalNetwork = undefined;
     for (const timer of this.retries.values()) clearTimeout(timer);
     this.retries.clear();
     this.retryDelays.clear();
@@ -162,6 +176,27 @@ export class BrowserPeerSync {
       this.store.getClientDb() !== this.db
     ) {
       this.close();
+
+      return;
+    }
+
+    // A signalling service on the home network waits until the person agreed
+    // to reach its origin; connect when they do.
+    if (
+      holdLocalNetworkRequest(
+        this.options.signalingUrl,
+        this.store.getServerUrl?.(),
+      )
+    ) {
+      this.options.onStatus?.(
+        'Waiting for permission to reach the local network',
+      );
+      this.unsubLocalNetwork ??= onLocalNetworkChange(() => {
+        if (!hasLocalNetworkConsent(this.options.signalingUrl)) return;
+        this.unsubLocalNetwork?.();
+        this.unsubLocalNetwork = undefined;
+        this.connect();
+      });
 
       return;
     }
@@ -447,6 +482,8 @@ class BrowserPeerConnection {
     let challenged = false;
     let authenticated = false;
     let accepted = false;
+    // The peer accepts DRIVE_SCHEMA (its AUTH_OK said so).
+    let sendSchema = false;
     let started = false;
     let pendingAuth: Record<string, unknown> | undefined;
     const timeout = setTimeout(() => {
@@ -485,6 +522,7 @@ class BrowserPeerConnection {
           if (!challenged || accepted)
             throw new Error('Unexpected authentication acknowledgement');
           accepted = true;
+          sendSchema = decodeAuthOk(frame.subarray(1)).includes('drive-schema');
         } else {
           if (frame[0] === Tag.AUTH && !authenticated) {
             if (frame.length > 8192)
@@ -540,6 +578,14 @@ class BrowserPeerConnection {
 
         if (authenticated && accepted && !started) {
           started = true;
+
+          if (sendSchema) {
+            for (const schema of await this.db!.driveSchemaFrames(
+              this.options.drive,
+            ))
+              await pipe.send(schema);
+          }
+
           clearTimeout(timeout);
           const path = await peer.connectionPath();
           this.onReady(path);

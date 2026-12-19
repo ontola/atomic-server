@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { core, type Resource } from '@tomic/lib';
 	import { Image } from '@tomic/svelte';
-	import type { ImageGalleryBlock } from '$lib/ontologies/website';
+	import type { ImageGalleryBlock } from '#lib/ontologies/website.js';
 
 	interface Props {
 		resource: Resource<ImageGalleryBlock>;

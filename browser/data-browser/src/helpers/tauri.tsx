@@ -60,6 +60,17 @@ export function hasOverlayTitleBar(): boolean {
 }
 
 /**
+ * The Windows desktop app has no native title bar (`desktop/tauri.windows.conf.json`):
+ * the page draws the window buttons in its top right corner, over the top bar.
+ */
+export function hasWindowControls(): boolean {
+  return isRunningInTauri() && /Win/.test(navigator.platform);
+}
+
+/** Three buttons of 46px, the size Windows uses. */
+export const WINDOW_CONTROLS_WIDTH = 138;
+
+/**
  * Whether the window controls are covering the top-left corner right now: they
  * are in a normal window and gone in full screen, where the bar should use the
  * whole width again.

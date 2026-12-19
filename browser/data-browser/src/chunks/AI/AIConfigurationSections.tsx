@@ -3,8 +3,6 @@ import { Column } from '@tomic/ui/components/Row';
 import { AgentConfigTab, useAIAgentConfig } from './AgentConfig';
 import { SkillsConfigTab } from './SkillsConfigTab';
 import { MCPConfigTab } from './MCPConfigTab';
-import { LetAgentsUseAtomic } from './LetAgentsUseAtomic';
-import { isRunningInTauri } from '../../helpers/tauri';
 
 export default function AIConfigurationSections() {
   const { agents, defaultAgentId, setDefaultAgentId } = useAIAgentConfig();
@@ -37,14 +35,6 @@ export default function AIConfigurationSections() {
       >
         <MCPConfigTab />
       </SettingsSection>
-      {isRunningInTauri() && (
-        <SettingsSection
-          label='Let other agents use Atomic'
-          childSearchKeywords='mcp codex claude code cursor agent endpoint local'
-        >
-          <LetAgentsUseAtomic />
-        </SettingsSection>
-      )}
     </Column>
   );
 }

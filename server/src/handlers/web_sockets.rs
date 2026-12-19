@@ -26,7 +26,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::{
-    actor_messages::SendFrame,
+    actor_messages::{EphemeralSource, EphemeralUpdate, SendFrame},
     appstate::AppState,
     commit_monitor::CommitMonitor,
     errors::{AtomicServerError, AtomicServerResult},
@@ -162,7 +162,7 @@ pub struct WebSocketConnection {
     /// Held while a `SYNC` or `SYNC_PUSH` runs off the worker thread, so this
     /// connection's reconcile frames still run one at a time, in the order
     /// they arrived. The lock queues its waiters first come, first served.
-    sync_frames: Arc<tokio::sync::Mutex<()>>,
+    sync_frames: Arc<tokio::sync::Mutex<atomic_lib::sync::schema::SchemaSent>>,
 }
 
 #[derive(Message)]
@@ -528,20 +528,38 @@ impl WebSocketConnection {
                 // this worker serves) waited behind it, so a device opening a
                 // large drive saw nothing until its sync had been computed.
                 let off_worker = matches!(bin[0], ws_v2::tag::SYNC | ws_v2::tag::SYNC_PUSH);
+                let caps = self.client_capabilities.clone();
                 let sync_frames = self.sync_frames.clone();
-                let work = async move {
-                    atomic_lib::sync::engine::handle_frame_full_for_caps(
+                let work = move |mut sent: Option<
+                    tokio::sync::OwnedMutexGuard<atomic_lib::sync::schema::SchemaSent>,
+                >| async move {
+                    let mut out = atomic_lib::sync::engine::handle_frame_full_for_caps(
                         &bin_vec, &store, &mut agent, wire,
                     )
-                    .await
+                    .await;
+                    // The drive's schema goes ahead of the first answer to a
+                    // SYNC on this connection, also when the hashes match.
+                    if bin_vec[0] == ws_v2::tag::SYNC
+                        && out
+                            .frames
+                            .first()
+                            .is_some_and(|frame| frame.first() != Some(&ws_v2::tag::ERROR))
+                    {
+                        if let (Some(sent), Some(drive)) =
+                            (sent.as_mut(), ws_v2::sync_drive(&bin_vec[1..]))
+                        {
+                            let schema = sent.offer(&store, drive, &caps).await;
+                            out.frames.splice(0..0, schema);
+                        }
+                    }
+                    out
                 };
                 ctx.spawn(
                     async move {
                         if off_worker {
-                            let _turn = sync_frames.lock().await;
-                            run_off_worker(work).await
+                            run_off_worker(work(Some(sync_frames.lock_owned().await))).await
                         } else {
-                            work.await
+                            work(None).await
                         }
                     }
                     .into_actor(self)
@@ -685,43 +703,13 @@ impl WebSocketConnection {
                     tracing::debug!(connection = %self.connection_id, "malformed EPHEMERAL");
                     return;
                 };
-                let subject = atomic_lib::Subject::from(decoded.drive);
-                let agent = self.agent.to_string();
-                let addr = Some(ctx.address());
-                use atomic_lib::sync::protocol::ephemeral_kind;
-                match decoded.kind {
-                    ephemeral_kind::DOC => {
-                        self.commit_monitor_addr
-                            .do_send(crate::actor_messages::LoroSyncUpdate {
-                                subject,
-                                agent,
-                                update: decoded.payload,
-                                addr,
-                            });
-                    }
-                    ephemeral_kind::LORO => {
-                        self.commit_monitor_addr.do_send(
-                            crate::actor_messages::LoroEphemeralUpdate {
-                                subject,
-                                agent,
-                                update: decoded.payload,
-                                addr,
-                            },
-                        );
-                    }
-                    ephemeral_kind::PRESENCE => {
-                        self.commit_monitor_addr
-                            .do_send(crate::actor_messages::PresenceUpdate {
-                                subject,
-                                agent,
-                                update: decoded.payload,
-                                addr,
-                            });
-                    }
-                    other => {
-                        tracing::debug!("Unknown EPHEMERAL kind {other}");
-                    }
-                }
+                self.commit_monitor_addr.do_send(EphemeralUpdate {
+                    source: EphemeralSource::Socket(ctx.address()),
+                    kind: decoded.kind,
+                    subject: decoded.drive.into(),
+                    agent: self.agent.to_string(),
+                    update: decoded.payload,
+                });
             }
 
             _ => {
@@ -907,84 +895,10 @@ struct RbsrItemsRequest {
 impl Handler<SendFrame> for WebSocketConnection {
     type Result = ();
 
-    /// Receives a pre-encoded `UPDATE` / `DESTROY` wire frame from
-    /// `CommitMonitor`'s fanout and writes it to the WebSocket. The
-    /// encoding work happened once at the fanout site; here we hand
-    /// the `Arc<[u8]>` to `Bytes::from_owner` so actix shares ownership
-    /// without copying the bytes.
+    /// `CommitMonitor` encodes once per broadcast. `Bytes::from_owner`
+    /// lets Actix share the frame without copying it per connection.
     fn handle(&mut self, msg: SendFrame, ctx: &mut ws::WebsocketContext<Self>) {
         ctx.binary(actix_web::web::Bytes::from_owner(msg.frame));
-    }
-}
-
-/// The three live-collaboration fan-outs leave as one `EPHEMERAL (0x40)`
-/// frame, the kind byte telling them apart.
-fn send_ephemeral(
-    kind: u8,
-    subject: &atomic_lib::Subject,
-    agent: &str,
-    update: &[u8],
-    ctx: &mut ws::WebsocketContext<WebSocketConnection>,
-) {
-    ctx.binary(atomic_lib::sync::protocol::encode_ephemeral(
-        kind,
-        subject.as_str(),
-        agent,
-        update,
-    ));
-}
-
-impl Handler<crate::actor_messages::LoroSyncUpdate> for WebSocketConnection {
-    type Result = ();
-
-    fn handle(
-        &mut self,
-        msg: crate::actor_messages::LoroSyncUpdate,
-        ctx: &mut ws::WebsocketContext<Self>,
-    ) {
-        send_ephemeral(
-            atomic_lib::sync::protocol::ephemeral_kind::DOC,
-            &msg.subject,
-            &msg.agent,
-            &msg.update,
-            ctx,
-        );
-    }
-}
-
-impl Handler<crate::actor_messages::LoroEphemeralUpdate> for WebSocketConnection {
-    type Result = ();
-
-    fn handle(
-        &mut self,
-        msg: crate::actor_messages::LoroEphemeralUpdate,
-        ctx: &mut ws::WebsocketContext<Self>,
-    ) {
-        send_ephemeral(
-            atomic_lib::sync::protocol::ephemeral_kind::LORO,
-            &msg.subject,
-            &msg.agent,
-            &msg.update,
-            ctx,
-        );
-    }
-}
-
-impl Handler<crate::actor_messages::PresenceUpdate> for WebSocketConnection {
-    type Result = ();
-
-    fn handle(
-        &mut self,
-        msg: crate::actor_messages::PresenceUpdate,
-        ctx: &mut ws::WebsocketContext<Self>,
-    ) {
-        send_ephemeral(
-            atomic_lib::sync::protocol::ephemeral_kind::PRESENCE,
-            &msg.subject,
-            &msg.agent,
-            &msg.update,
-            ctx,
-        );
     }
 }
 

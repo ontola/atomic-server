@@ -172,6 +172,18 @@ Request them after the view has loaded, ideally from a person's action.
 Calls that wait on the person (`confirm`, `menu`, `share`, the pickers, `form`,
 `openExternal`, `fetchPublicDocument`, `download`) have no timeout. Every other call fails after 60 seconds without an answer.
 
+### Integration proxy
+
+A view can call third-party APIs through the [integration proxy](../app/apps.md) the person uses. The frame never gets the person's credentials: the host checks each call and adds a short-lived capability.
+
+| Call | Resolves to | Notes |
+| --- | --- | --- |
+| `store.proxy.connections({ platform })` | `[{ connectionId, platform }]` | Connections for `platform` delegated to this app. |
+| `store.proxy.connect({ platform })` | `{ status, connectionId?, platform? }` | Asks the person to connect, in the host's own UI. |
+| `store.proxy.request({ platform, connectionId, path, method?, query?, body?, ifMatch? })` | `{ status, headers, body }` | One provider call. `body` is parsed when it is JSON. |
+| `store.proxy.platforms()` | `{ origin, platforms: [{ id, name, description? }] }` | The proxy in use and the services it offers, from its `/catalog/apps` index (or the ids in `/catalog` on an older proxy). Needs no connection. |
+| `store.proxy.document({ platform })` | `{ text, selection? }` | The proxy's public OpenAPI document for `platform` as YAML text, and its optional query selection as JSON text. Needs no connection. `platform` is a catalog id such as `github`. |
+
 ### Keyboard
 
 Keys your view does not handle are passed to the Data Browser, so its shortcuts (search, Escape to close) keep working while focus is in your view. Only Escape and keys held with Ctrl, Cmd or Alt are passed on, and never the text editing ones (select all, copy, paste, cut, undo, redo). Call `event.preventDefault()` on a key your view handles itself and the Data Browser will not see it.
@@ -217,6 +229,12 @@ store.onThemeChange(({ colorScheme }) => chart.setDark(colorScheme === 'dark'));
 .saved { color: var(--t-color-success); }
 ```
 
+## As a table tab
+
+A packaged plugin's view can also be a tab on a table. A View in the table's `table-views` whose `view-kind` is the subject of the plugin's Installation renders that Installation's `ui.js` in the same frame drive apps use, with the same `store` (including `store.getData()` for the table, and `store.proxy`). The module exports `view({ root, store })`. Every Installation of a Release shares that Release's `ui.js`, so installing the plugin in many drives does not copy its code into each one.
+
+Such a view writes as the Installation's own agent, within the Installation's write scope, and integration-proxy connections are delegated to that agent.
+
 ## Catalog collection views
 
 The Table page can open a catalog module as a collection view. A bundle has a
@@ -238,6 +256,7 @@ schema setup. A collection renderer works through `store.collection`:
 | `sort(property)` | Cycles the host's sort for a visible property. |
 | `open(subject)` | Opens the host's resource editor for a row in this view. |
 | `navigate(subject)` | Opens that row's page in the host. |
+| `openMenu(subject, at)` | Opens the host's resource menu for a row, at a `MouseEvent` or `{ x, y }` in the frame. Only honoured right after a user interaction (a click or key in the frame), so call it from an event handler. A right-click on an element with `data-atomic-subject` does this without any code (`data-kanban-card-subject` is a legacy fallback for the published Kanban view; mark rows with `data-atomic-subject`); a view that handles the right-click itself calls `preventDefault()`. |
 | `setDefault(property, value)` | Sets a bound select property's default; pass `null` to clear it. |
 | `setPresence(subject, dragging)` | Announces an active row when the host supplies presence; pass `null` to clear it. |
 

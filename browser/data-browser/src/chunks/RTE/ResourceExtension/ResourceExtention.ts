@@ -6,7 +6,12 @@ import { getIconForClass } from '@tomic/resource-ui/helpers/iconMap';
 import { PluginKey } from '@tiptap/pm/state';
 import { placeCaretAfterSelectedNode } from './placeCaretAfterSelectedNode';
 import { dismissableRenderer } from '@tomic/resource-ui/chunks/RTE/SlashMenu/CommandsExtension';
-import { findMentionSubjects } from '@tomic/resource-ui/helpers/mentionSearch';
+import {
+  findDriveMembers,
+  findMentionSubjects,
+  rankMentions,
+} from '@tomic/resource-ui/helpers/mentionSearch';
+import { FaUser } from 'react-icons/fa6';
 
 const resourceSuggestionPluginKey = new PluginKey('resourceSuggestion');
 
@@ -42,19 +47,19 @@ export const buildResourceSuggestion = (
   currentSubject?: string,
 ): Partial<SuggestionOptions> => ({
   items: async ({ query }: { query: string }): Promise<SuggestionItem[]> => {
-    const results = await findMentionSubjects(
-      store,
-      drive,
-      query,
-      currentSubject,
-    );
+    // People first: the drive's members, then what search found. Mentioning
+    // a person notifies them (the server's `mention` notification).
+    const [members, results] = await Promise.all([
+      findDriveMembers(store, drive, query, store.getAgent()?.subject),
+      findMentionSubjects(store, drive, query, currentSubject),
+    ]);
 
-    const resources = await Promise.all(results.map(x => store.getResource(x)));
+    const found = await Promise.all(results.map(x => store.getResource(x)));
 
-    return resources.map(r => ({
+    return rankMentions(members, found).map(({ resource: r, isPerson }) => ({
       title: r.title,
       id: r.subject,
-      icon: getIconForClass(r.getClasses()[0]),
+      icon: isPerson ? FaUser : getIconForClass(r.getClasses()[0]),
       command: ({ editor, range }) => {
         const subject = r.subject;
         const isBlockContext = getIsBlockContext(editor, range);

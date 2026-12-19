@@ -280,36 +280,7 @@ async fn build_sync_frame(store: &Db, drive: &str) -> Vec<u8> {
     let drive_subject = crate::Subject::from_raw(drive, store.get_base_domain().as_deref());
     let subjects = engine::collect_drive_subjects(store, &drive_subject).await;
     let vvs = engine::build_drive_vvs(store, &subjects);
-    let drive_hash = engine::compute_drive_hash(&vvs);
-
-    let peers: Vec<String> = vvs
-        .values()
-        .flat_map(|vv| vv.keys().cloned())
-        .collect::<std::collections::BTreeSet<_>>()
-        .into_iter()
-        .collect();
-    let peer_index: std::collections::HashMap<&str, usize> = peers
-        .iter()
-        .enumerate()
-        .map(|(i, p)| (p.as_str(), i))
-        .collect();
-
-    let mut resources: std::collections::HashMap<String, Vec<i32>> =
-        std::collections::HashMap::new();
-
-    for (subject, vv) in &vvs {
-        let mut counters = vec![0i32; peers.len()];
-
-        for (peer_id, &counter) in vv {
-            if let Some(&idx) = peer_index.get(peer_id.as_str()) {
-                counters[idx] = counter;
-            }
-        }
-
-        resources.insert(subject.clone(), counters);
-    }
-
-    protocol::encode_sync(drive, &drive_hash, &peers, &resources)
+    engine::encode_dense_sync(drive, &vvs, None)
 }
 
 #[cfg(test)]

@@ -37,7 +37,7 @@ pub fn help(verb: &str) -> Option<&'static str> {
         "query" => "query --class CLASS [--where COND]... [--parent SUBJECT] [--drive DRIVE] [--sort PROP] [--desc] [--limit N] [--full-urls] [--as FORMAT]\n  Resources of a class. COND is prop=value, also > >= < <= and ~ (contains). Repeat --where; all must hold.\n  List the classes with: query --class class",
         "search" => "search WORDS [--parent SUBJECT] [--drive DRIVE] [--limit N] [--as FORMAT]\n  Full-text search in names, descriptions and document text, best hit first.",
         "create" => "create --class CLASS [--parent SUBJECT] (prop=value... | --json OBJECT | --json -)\n  New resources. --json - reads one JSON object per line (or one array) from stdin and creates each.\n  Prints {@id, name} per resource.",
-        "set" => "set SUBJECT PROPERTY VALUE | set SUBJECT prop=value...\n  Changes properties in one commit.",
+        "set" => "set SUBJECT PROPERTY VALUE | set SUBJECT prop=value...\n  Changes properties in one commit. A select column takes a tag by its name: status=Lead.",
         "remove" => "remove SUBJECT PROPERTY...\n  Removes properties in one commit.",
         "destroy" => "destroy SUBJECT...\n  Deletes resources.",
         "share" => "share SUBJECT [--read AGENT]... [--write AGENT]... [--revoke AGENT]... [--public]\n  Changes who may read and write. AGENT is an agent id, or public.",

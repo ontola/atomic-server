@@ -595,7 +595,7 @@ void main() {
       }
     });
 
-    testWidgets('a tap on a heading folds its section', (tester) async {
+    testWidgets('a tap on a chevron folds its section', (tester) async {
       final api = FakeApi(
         chatList: [
           (subject: 'c1', name: 'A chat', lastActivity: 0, emoji: null)
@@ -605,11 +605,11 @@ void main() {
           .pumpWidget(app(ChatsScreen(drive: 'did:ad:drive', api: api)));
       await tester.pumpAndSettle();
       expect(find.text('A chat'), findsOneWidget);
-      await tester.tap(find.text('AI chats'));
+      await tester.tap(find.byKey(const ValueKey('home-panel-toggle-chats')));
       await tester.pumpAndSettle();
       expect(find.text('A chat'), findsNothing);
       expect(find.text('AI chats'), findsOneWidget);
-      await tester.tap(find.text('AI chats'));
+      await tester.tap(find.byKey(const ValueKey('home-panel-toggle-chats')));
       await tester.pumpAndSettle();
       expect(find.text('A chat'), findsOneWidget);
     });
@@ -1159,12 +1159,12 @@ void main() {
       await tester.pumpWidget(app(ChatsScreen(drive: 'did:ad:a', api: api)));
       await tester.pumpAndSettle();
       ResourceView.serverFactory = () async => throw 'no server in a test';
-      // "Manage drives…" in the switcher lists them; a drive opens as its page.
+      // The current drive's own page is available from the row menu.
       await tester.tap(find.byKey(const Key('current-drive-switch')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('drive-switcher-manage')));
+      await tester.tap(find.byTooltip('Actions for Alpha'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Alpha').last);
+      await tester.tap(find.text('Open drive'));
       await tester.pumpAndSettle();
       final page = tester.widget<ResourceView>(find.byType(ResourceView));
       expect(page.subject, 'did:ad:a');

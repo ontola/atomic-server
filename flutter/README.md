@@ -181,3 +181,12 @@ The Dart package is `atomic_app` and the Rust crate is `atomic_flutter_rust`.
 Android's internal Kotlin namespace remains `com.ontola.atomiccanvas_flutter`;
 it is not the installed application ID. Existing development installs with the
 old application IDs remain separate and their local data is not migrated.
+
+Only a build signed with the Play upload key carries `io.ontola.atomic`.
+Debug, profile and local release builds (signed with the debug key) are
+`io.ontola.atomic.debug`, named "atomic.place (debug)", so they install next to
+the Play version. Builds before December 2026 used `io.ontola.atomic.dev`;
+such an install stays a separate app until you remove it. A device
+that had a debug-key build under `io.ontola.atomic` cannot install the Play
+version ("another user has already installed an incompatible version") until
+that build is removed for every user on the device.

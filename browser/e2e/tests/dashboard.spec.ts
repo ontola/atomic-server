@@ -337,8 +337,14 @@ test.describe('dashboards', () => {
     // form, which renders `dashboard-blocks` and `dashboard-layout` as raw JSON
     // fields — asking for a layout before any blocks exist to lay out.
     await newResource('dashboard', page);
-    await page.getByTestId('new-dashboard-name').fill('Overview');
-    await page.getByTestId('new-dashboard-create').click();
+    const name = page.getByTestId('new-dashboard-name');
+    const create = page.getByTestId('new-dashboard-create');
+    await name.fill('   ');
+    await expect(create).toBeDisabled();
+    await name.press('Enter');
+    await expect(name).toBeFocused();
+    await name.fill('  Overview  ');
+    await create.click();
 
     await expect(
       page.getByRole('textbox', { name: 'Set a title' }),

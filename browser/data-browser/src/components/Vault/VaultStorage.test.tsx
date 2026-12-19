@@ -17,12 +17,10 @@ import type { VaultUsage } from '../../helpers/managed/vault';
 
 const theme = buildTheme(false, '#1b50d8');
 const usageMock = vi.hoisted(() => vi.fn());
-const deleteMock = vi.hoisted(() => vi.fn());
 
 vi.mock('../../helpers/managed/vault', async importOriginal => ({
   ...(await importOriginal<typeof import('../../helpers/managed/vault')>()),
   getVaultUsage: usageMock,
-  deleteVaultSnapshot: deleteMock,
 }));
 
 const usage = (over: Partial<VaultUsage> = {}): VaultUsage =>
@@ -75,7 +73,6 @@ HTMLDialogElement.prototype.close = function close() {
 afterEach(() => {
   cleanup();
   usageMock.mockReset();
-  deleteMock.mockReset();
 });
 
 it('compresses without touching the undo window', async () => {
@@ -98,7 +95,7 @@ it('asks before discarding history and states the space gained', async () => {
   fireEvent.click(await screen.findByTestId('vault-discard-history'));
 
   expect((await screen.findByTestId('vault-discard-warning')).textContent).toBe(
-    'The backup will keep only its newest snapshot, and about 1.4 MB will be freed.',
+    'The backup will keep only its newest snapshot, and about 1.4\u00a0MB will be freed.',
   );
   expect(onCompact).not.toHaveBeenCalled();
 
@@ -173,21 +170,21 @@ it('shows a bar and a legend with counts and sizes', async () => {
   show();
 
   expect((await screen.findByTestId('vault-storage-total')).textContent).toBe(
-    '117 MB of 10 GB used',
+    '117\u00a0MB of 10\u00a0GB used',
   );
   // Chunks of a snapshot's image add to its size, not to the count.
   expect(screen.getByTestId('vault-storage-snapshots').textContent).toContain(
-    'Snapshots · 2 · 21 MB',
+    'Snapshots · 2 snapshots · 21\u00a0MB',
   );
   expect(screen.getByTestId('vault-storage-history').textContent).toContain(
-    'Change history · 148 packs · 97 MB',
+    'Change history · 148 packs · 97\u00a0MB',
   );
   expect(screen.getByTestId('vault-storage-other').textContent).toContain(
-    '1.0 MB',
+    '1.0\u00a0MB',
   );
   expect(
     screen.getByTestId('vault-storage-bar').getAttribute('aria-label'),
-  ).toContain('Snapshots: 21 MB');
+  ).toContain('Snapshots: 21\u00a0MB');
   expect(screen.queryByTestId('vault-storage-files')).toBeNull();
 });
 
@@ -199,10 +196,10 @@ it('explains what remains of the history when the server says', async () => {
 
   expect(explain.textContent).toContain('Latest changes');
   expect(screen.getByTestId('vault-history-uncovered').textContent).toContain(
-    '80 MB',
+    '80\u00a0MB',
   );
   expect(screen.getByTestId('vault-history-undo').textContent).toContain(
-    '11 MB',
+    '11\u00a0MB',
   );
   // Nothing can be freed, so that row stays out.
   expect(screen.queryByTestId('vault-history-freeable')).toBeNull();
@@ -245,82 +242,60 @@ it('hides the history actions when there is nothing to gain', async () => {
   expect(screen.queryByTestId('vault-history')).toBeNull();
 });
 
-const manageable = (over: Partial<VaultUsage> = {}) =>
-  usage({
-    history: {
-      lanes: 2,
-    } as never,
+const withSnapshots = (over: Partial<VaultUsage> = {}) =>
+  rich({
     snapshots: [
-      { id: 'new', created_at: 1_700_000_000, bytes: 2 * MB, is_latest: true },
-      { id: 'old', created_at: 1_690_000_000, bytes: 4 * MB, is_latest: false },
+      { id: 'new', created_at: 1_700_000_000, bytes: 6 * MB, is_latest: true },
+      {
+        id: 'old',
+        created_at: 1_690_000_000,
+        bytes: 15 * MB,
+        is_latest: false,
+      },
     ],
     ...over,
   });
 
-const lastDialog = () => {
-  const dialogs = document.querySelectorAll('dialog');
-
-  return dialogs[dialogs.length - 1] as HTMLElement;
-};
-
-it('lists snapshots; the latest is always kept and has no delete button', async () => {
-  usageMock.mockResolvedValue(manageable());
+it('shows snapshots as one line with the date of the latest', async () => {
+  usageMock.mockResolvedValue(withSnapshots());
   show();
 
-  const latest = await screen.findByTestId('vault-snapshot-new');
-  expect(latest.textContent).toContain('Always kept');
-  expect(screen.queryByTestId('vault-snapshot-delete-new')).toBeNull();
-  expect(screen.getByTestId('vault-snapshot-delete-old')).toBeTruthy();
+  const line = await screen.findByTestId('vault-storage-snapshots');
+  const latest = new Date(1_700_000_000 * 1000).toLocaleDateString('en', {
+    dateStyle: 'medium',
+  });
+  expect(line.textContent).toContain('Snapshots · 2 snapshots · 21\u00a0MB');
+  expect(screen.getByTestId('vault-snapshots-latest').textContent).toBe(
+    `, latest ${latest}`,
+  );
+  // No list of snapshots to delete one by one: older ones go by themselves.
+  expect(screen.queryByText('Delete')).toBeNull();
+  expect(screen.queryByText('Always kept')).toBeNull();
 });
 
-it('says older snapshots are removed automatically when only the latest exists', async () => {
+it('says today for a snapshot taken today, and counts one snapshot', async () => {
+  const now = Math.floor(Date.now() / 1000);
   usageMock.mockResolvedValue(
-    manageable({
+    rich({
+      by_kind: [{ kind: 'checkpoint', objects: 1, bytes: 6 * MB }],
       snapshots: [
-        { id: 'new', created_at: 1_700_000_000, bytes: MB, is_latest: true },
+        { id: 'new', created_at: now, bytes: 6 * MB, is_latest: true },
       ],
     }),
   );
   show();
 
-  expect(
-    (await screen.findByTestId('vault-snapshots-only-latest')).textContent,
-  ).toContain('removed automatically');
-});
-
-it('deletes an older snapshot after confirming, then reloads usage', async () => {
-  usageMock.mockResolvedValue(manageable());
-  deleteMock.mockResolvedValue({ bytes_reclaimed: 4 * MB });
-  const onChanged = vi.fn();
-  show({ onChanged });
-
-  fireEvent.click(await screen.findByTestId('vault-snapshot-delete-old'));
-  expect(deleteMock).not.toHaveBeenCalled();
-  fireEvent.click(within(lastDialog()).getByText('Delete snapshot'));
-
-  await screen.findByTestId('vault-storage-message');
-  expect(deleteMock).toHaveBeenCalledWith('p', 'old');
-  expect(usageMock).toHaveBeenCalledTimes(2);
-  expect(onChanged).toHaveBeenCalled();
-});
-
-it('shows an error when deleting a snapshot fails', async () => {
-  usageMock.mockResolvedValue(manageable());
-  deleteMock.mockRejectedValue(new Error('nope'));
-  show();
-
-  fireEvent.click(await screen.findByTestId('vault-snapshot-delete-old'));
-  fireEvent.click(within(lastDialog()).getByText('Delete snapshot'));
-
-  expect((await screen.findByTestId('vault-storage-error')).textContent).toBe(
-    'nope',
+  const line = await screen.findByTestId('vault-storage-snapshots');
+  expect(line.textContent).toContain('Snapshots · 1 snapshot · 6.0\u00a0MB');
+  expect(screen.getByTestId('vault-snapshots-latest').textContent).toBe(
+    ', latest today',
   );
 });
 
-it('hides snapshot management on a server that does not send them', async () => {
-  usageMock.mockResolvedValue(usage());
+it('leaves the date out on a server that does not list snapshots', async () => {
+  usageMock.mockResolvedValue(rich());
   show();
 
-  await screen.findByTestId('vault-storage-total');
-  expect(screen.queryByTestId('vault-snapshots')).toBeNull();
+  await screen.findByTestId('vault-storage-snapshots');
+  expect(screen.queryByTestId('vault-snapshots-latest')).toBeNull();
 });

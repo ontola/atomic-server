@@ -11,6 +11,7 @@ import { HostedAICredits } from './HostedAICredits';
 import { compactionTokens } from './usageMetadata';
 import { isTextLikeFile } from './toolHistory';
 import { useNavigateWithTransition } from '@hooks/useNavigateWithTransition';
+import { paths } from '../../routes/paths';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Column, Row } from '@tomic/ui/components/Row';
 import { useAtomicMCPTools } from './useAtomicTools';
@@ -32,7 +33,7 @@ import { Button } from '@tomic/ui/components/Button';
 import { ButtonLink } from '@tomic/resource-ui/components/ButtonLink';
 import { FaXmark, FaPaperclip, FaFile, FaSliders } from 'react-icons/fa6';
 import { ChatMessagesContainer } from '@components/ChatMessagesContainer';
-import { useStore, type Resource } from '@tomic/react';
+import { useStore } from '@tomic/react';
 import { AIProvider } from '@components/AI/aiContstants';
 import {
   AIAgent,
@@ -52,19 +53,11 @@ import { MessageContextItem } from './MessageContextItem';
 
 import { ComboBox } from '@components/ComboBox';
 import { effectFetch } from '@helpers/effectFetch';
-
-type OllamaModel = {
-  name: string;
-  model: string;
-  size: number;
-  details: {
-    format: string;
-    parent_model: string;
-    family: string;
-    parameter_size: string;
-    quantization_level: string;
-  };
-};
+import {
+  ollamaModels as parseOllamaModels,
+  ollamaTagsUrl,
+  type OllamaModel,
+} from '@components/AI/ollamaTags';
 import { useProcessMessages } from './useProcessMessages';
 import { AISetupPanel } from './AISetupPanel';
 import { useOpenRouterModels } from './useOpenRouterModels';
@@ -202,14 +195,9 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
       return;
     }
 
-    return effectFetch(`${ollamaEndpoint}/api/tags`, {
-      method: 'GET',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-    })(
+    return effectFetch(ollamaTagsUrl(ollamaEndpoint))(
       data => {
-        setOllamaModels(data.models || []);
+        setOllamaModels(parseOllamaModels(data) ?? []);
       },
       e => {
         console.error('Failed to fetch Ollama models:', e);
@@ -447,9 +435,7 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
   const { tools: atomicTools } = useAtomicMCPTools({
     editModel: activeModel,
     hosted: liveActive && !openRouterApiKey,
-    onResourceEdited: (originalResource: Resource) => {
-      reportAIEdit(originalResource);
-    },
+    onResourceEdited: reportAIEdit,
   });
 
   const transport = useClientOnlyTransport({
@@ -1074,7 +1060,9 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
                 )}
                 {accountServiceHost &&
                   activeModel.provider === AIProvider.OpenRouter && (
-                    <Button onClick={openSaveWorkDialog}>Sign in</Button>
+                    <Button onClick={() => openSaveWorkDialog()}>
+                      Sign in
+                    </Button>
                   )}
                 <Button onClick={openAISettings}>
                   {hostedAI?.enabled
@@ -1406,7 +1394,7 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
                             </TokensUsed>
                           )}
                           <SettingsLink
-                            href='/app/settings?section=ai'
+                            href={paths.aiSettings}
                             onClick={event => {
                               if (
                                 event.metaKey ||
@@ -1416,7 +1404,7 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
                               )
                                 return;
                               event.preventDefault();
-                              navigate('/app/settings?section=ai');
+                              navigate(paths.aiSettings);
                               setControlsOpen(false);
                             }}
                           >

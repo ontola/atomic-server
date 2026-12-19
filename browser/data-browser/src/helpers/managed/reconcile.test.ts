@@ -9,6 +9,12 @@ import { AtomicError, ErrorType } from '@tomic/react';
 import { setManagedDeviceToken } from './api';
 import type { ManagedEnrollmentSummary } from './enrollmentApi';
 
+const inTauri = vi.hoisted(() => ({ value: false }));
+vi.mock('../tauri', async importOriginal => ({
+  ...(await importOriginal<typeof import('../tauri')>()),
+  isRunningInTauri: () => inTauri.value,
+}));
+
 /**
  * `evaluateServerReconciliation` calls `getManagedAccount()` /
  * `getManagedEnrollments()` internally (both plain `fetch` wrappers against
@@ -121,6 +127,54 @@ describe('evaluateServerReconciliation', () => {
       expect(store.setServerUrl).not.toHaveBeenCalled();
     },
   );
+
+  /**
+   * The desktop app reads every drive through its own node, which syncs with
+   * the cloud node itself. 0.41.4 repointed it to the cloud node hosting the
+   * current drive (and stored that as chosen), after which another drive that
+   * only the device's node holds read as "not found".
+   */
+  describe('on the desktop app', () => {
+    beforeEach(() => {
+      inTauri.value = true;
+    });
+    afterEach(() => {
+      inTauri.value = false;
+    });
+
+    it('keeps the embedded node for a drive hosted on a cloud node', async () => {
+      mockFetch({
+        account: { email: 'a@example.com' },
+        enrollments: [enrollment({})],
+      });
+
+      expect(
+        await evaluateServerReconciliation(
+          'http://localhost:9883',
+          'atomic:drive1',
+        ),
+      ).toEqual({ ok: true });
+    });
+
+    it('does not connect sign-in to the cloud node', async () => {
+      mockFetch({
+        account: { email: 'a@example.com' },
+        enrollments: [enrollment({})],
+      });
+      const store = {
+        waitForServerConnected: vi.fn().mockResolvedValue(true),
+        setServerUrl: vi.fn(),
+        unregisterUnhostedDrive: vi.fn(),
+      };
+      const persist = vi.fn();
+
+      expect(await connectHostedDrive(store, 'atomic:drive1', persist)).toBe(
+        false,
+      );
+      expect(store.setServerUrl).not.toHaveBeenCalled();
+      expect(persist).not.toHaveBeenCalled();
+    });
+  });
 
   it('does not switch to another subscribed drive', async () => {
     mockFetch({

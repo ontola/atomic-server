@@ -13,7 +13,7 @@ use redb::{
 use crate::errors::AtomicResult;
 
 use super::{
-    kv_store::{KvIter, KvPair, KvStore},
+    kv_store::{KeyReader, KvIter, KvPair, KvStore, ValueReader},
     trees::{Method, Operation, Tree},
 };
 
@@ -367,6 +367,65 @@ impl RedbStore {
             flush_lock: std::sync::Mutex::new(()),
         })
     }
+
+    fn write_batch(&self, operations: &[Operation], durable: bool) -> AtomicResult<()> {
+        if operations.is_empty() {
+            return Ok(());
+        }
+
+        // If in batch mode, buffer the operations instead of committing
+        {
+            let mut buf = self.batch_buffer.lock().unwrap();
+            if let Some(buffer) = buf.as_mut() {
+                if durable {
+                    return Err("cannot commit a durable write during a buffered batch".into());
+                }
+                for op in operations {
+                    buffer.push(op);
+                }
+                return Ok(());
+            }
+        }
+
+        let mut tx = self
+            .db
+            .begin_write()
+            .map_err(|e| format!("redb write tx: {e}"))?;
+        if durable {
+            // Immediate durability is the default. Also persist allocator
+            // state for quick recovery after the app is killed.
+            tx.set_quick_repair(true);
+        } else {
+            tx.set_durability(redb::Durability::None)
+                .map_err(|e| format!("redb set_durability: {e}"))?;
+        }
+        {
+            for op in operations {
+                let mut table = tx
+                    .open_table(table_def(op.tree))
+                    .map_err(|e| format!("redb open table: {e}"))?;
+
+                match op.method {
+                    Method::Insert => {
+                        let val = op.val.as_deref().unwrap_or(b"");
+                        table
+                            .insert(op.key.as_slice(), val)
+                            .map_err(|e| format!("redb batch insert: {e}"))?;
+                    }
+                    Method::Delete => {
+                        table
+                            .remove(op.key.as_slice())
+                            .map_err(|e| format!("redb batch remove: {e}"))?;
+                    }
+                }
+            }
+        }
+        tx.commit().map_err(|e| format!("redb commit batch: {e}"))?;
+        if !durable {
+            self.dirty.store(true, Ordering::SeqCst);
+        }
+        Ok(())
+    }
 }
 
 /// Compute the exclusive upper bound for a prefix scan.
@@ -386,6 +445,22 @@ fn prefix_upper_bound(prefix: &[u8]) -> Option<Vec<u8>> {
     None
 }
 
+impl RedbStore {
+    /// The table owns a guard keeping its read transaction alive.
+    fn read_table(
+        &self,
+        tree: Tree,
+    ) -> AtomicResult<redb::ReadOnlyTable<&'static [u8], &'static [u8]>> {
+        let tx = self
+            .db
+            .begin_read()
+            .map_err(|e| format!("redb read tx: {e}"))?;
+        Ok(tx
+            .open_table(table_def(tree))
+            .map_err(|e| format!("redb open table: {e}"))?)
+    }
+}
+
 impl KvStore for RedbStore {
     fn get(&self, tree: Tree, key: &[u8]) -> AtomicResult<Option<Vec<u8>>> {
         // Read-your-writes: check the batch buffer first
@@ -397,17 +472,36 @@ impl KvStore for RedbStore {
                 }
             }
         }
-        let tx = self
-            .db
-            .begin_read()
-            .map_err(|e| format!("redb read tx: {e}"))?;
-        let table = tx
-            .open_table(table_def(tree))
-            .map_err(|e| format!("redb open table: {e}"))?;
-
+        let table = self.read_table(tree)?;
         let result = table.get(key).map_err(|e| format!("redb get: {e}"))?;
-
         Ok(result.map(|guard| guard.value().to_vec()))
+    }
+
+    fn value_reader(&self, tree: Tree) -> ValueReader<'_> {
+        // A batch can change before it commits. Keep get's read-your-writes
+        // behavior there, including buffered deletes.
+        if self.batch_buffer.lock().unwrap().is_none() {
+            if let Ok(table) = self.read_table(tree) {
+                return Box::new(move |key| {
+                    let row = table.get(key).map_err(|e| format!("redb get: {e}"))?;
+                    Ok(row.map(|guard| guard.value().to_vec()))
+                });
+            }
+        }
+        Box::new(move |key| self.get(tree, key))
+    }
+
+    fn key_reader(&self, tree: Tree) -> KeyReader<'_> {
+        // Like contains_key, this checks committed keys only.
+        let Ok(table) = self.read_table(tree) else {
+            return Box::new(move |key| self.contains_key(tree, key));
+        };
+        Box::new(move |key| {
+            Ok(table
+                .get(key)
+                .map_err(|e| format!("redb contains_key: {e}"))?
+                .is_some())
+        })
     }
 
     fn insert(&self, tree: Tree, key: &[u8], val: &[u8]) -> AtomicResult<()> {
@@ -429,14 +523,7 @@ impl KvStore for RedbStore {
     }
 
     fn contains_key(&self, tree: Tree, key: &[u8]) -> AtomicResult<bool> {
-        let tx = self
-            .db
-            .begin_read()
-            .map_err(|e| format!("redb read tx: {e}"))?;
-        let table = tx
-            .open_table(table_def(tree))
-            .map_err(|e| format!("redb open table: {e}"))?;
-
+        let table = self.read_table(tree)?;
         let result = table
             .get(key)
             .map_err(|e| format!("redb contains_key: {e}"))?;
@@ -630,53 +717,11 @@ impl KvStore for RedbStore {
     }
 
     fn apply_batch(&self, operations: &[Operation]) -> AtomicResult<()> {
-        if operations.is_empty() {
-            return Ok(());
-        }
+        self.write_batch(operations, false)
+    }
 
-        // If in batch mode, buffer the operations instead of committing
-        {
-            let mut buf = self.batch_buffer.lock().unwrap();
-            if let Some(buffer) = buf.as_mut() {
-                for op in operations {
-                    buffer.push(op);
-                }
-                return Ok(());
-            }
-        }
-
-        let mut tx = self
-            .db
-            .begin_write()
-            .map_err(|e| format!("redb write tx: {e}"))?;
-        // EXPERIMENT: relax durability to avoid an fsync per commit (was
-        // set_quick_repair(true) → 2PC + Immediate fsync ≈ 23ms/commit).
-        tx.set_durability(redb::Durability::None)
-            .map_err(|e| format!("redb set_durability: {e}"))?;
-        {
-            for op in operations {
-                let mut table = tx
-                    .open_table(table_def(op.tree))
-                    .map_err(|e| format!("redb open table: {e}"))?;
-
-                match op.method {
-                    Method::Insert => {
-                        let val = op.val.as_deref().unwrap_or(b"");
-                        table
-                            .insert(op.key.as_slice(), val)
-                            .map_err(|e| format!("redb batch insert: {e}"))?;
-                    }
-                    Method::Delete => {
-                        table
-                            .remove(op.key.as_slice())
-                            .map_err(|e| format!("redb batch remove: {e}"))?;
-                    }
-                }
-            }
-        }
-        tx.commit().map_err(|e| format!("redb commit batch: {e}"))?;
-        self.dirty.store(true, Ordering::SeqCst);
-        Ok(())
+    fn apply_durable_batch(&self, operations: &[Operation]) -> AtomicResult<()> {
+        self.write_batch(operations, true)
     }
 
     fn flush(&self) -> AtomicResult<()> {

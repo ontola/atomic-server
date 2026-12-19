@@ -93,6 +93,27 @@ it('serves a settled answer without asking again within the TTL', async () => {
   expect(fetchMock).toHaveBeenCalledTimes(2);
 });
 
+it('notifies reconciliation when the returning tab discovers a new account cookie', async () => {
+  fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+  await getManagedAccount();
+  const changed = vi.fn();
+  const unsubscribe = onManagedSessionChanged(changed);
+
+  try {
+    fetchMock.mockImplementation(async () =>
+      Response.json({ email: 'account-a' }),
+    );
+    window.dispatchEvent(new Event('focus'));
+    await vi.waitFor(() => expect(changed).toHaveBeenCalledTimes(1));
+
+    window.dispatchEvent(new Event('pageshow'));
+    await getManagedAccount();
+    expect(changed).toHaveBeenCalledTimes(1);
+  } finally {
+    unsubscribe();
+  }
+});
+
 it('forgets the settled answer when the user returns to the tab', async () => {
   fetchMock.mockClear();
   fetchMock.mockImplementation(async () => new Response(null, { status: 204 }));
