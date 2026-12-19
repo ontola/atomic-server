@@ -6,6 +6,7 @@ By far most changes relate to `atomic-server`, so if not specified, assume the c
 See [STATUS.md](server/STATUS.md) to learn more about which features will remain stable.
 
 ## UNRELEASED
+
 - Search finds AI chats by any saved message, not only chats opened in this session: it reads the most recent chat pages, and "Search older AI chats" reads further back. The result shows the matching message and opens the chat at it. Press ⌘F or Ctrl+F in an AI chat to step through matching messages. (replaces the rest of #2977)
 - On a server with a home drive (atomicdata.dev), opening or reloading any page other than `/`, such as `/ontology/core`, now shows that drive in the sidebar and breadcrumb. Before, the sidebar was empty and the drive had no name until you opened `/`.
 - A hosted server no longer notifies people about tasks its own agent assigns (imports, plugins, template setup), as it already did not for its other changes. On the desktop app, where the signed-in person is the node's agent, their @mentions in comments and documents now notify the people they mention, like their assignments already did.

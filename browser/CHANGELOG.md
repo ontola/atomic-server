@@ -3,6 +3,7 @@
 This changelog covers all five packages, as they are (for now) updated as a whole
 
 ## UNRELEASED
+
 - Search finds AI chats by any saved message, not only chats opened in this session: it reads the most recent chat pages, and "Search older AI chats" reads further back. The result shows the matching message and opens the chat at it. Press ⌘F or Ctrl+F in an AI chat to step through matching messages. (replaces the rest of #2977)
 - On a server with a home drive (atomicdata.dev), opening or reloading any page other than `/`, such as `/ontology/core`, now shows that drive in the sidebar and breadcrumb. Before, the sidebar was empty and the drive had no name until you opened `/`.
 - Choosing an action in the desktop search panel that the main window cannot run on its current page now says so, instead of doing nothing.
