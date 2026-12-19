@@ -3,10 +3,11 @@ import { AppVerifierProvider } from '@chunks/AppPage/AppVerifierContext';
 import { AppSetupProvider } from './AppSetup/AppSetupProvider';
 import * as React from 'react';
 import { type JSX, lazy, Suspense, useEffect, useMemo, useRef } from 'react';
-import { styled } from 'styled-components';
+import { styled, type DefaultTheme } from 'styled-components';
 
 import { OnboardingFeedback } from './OnboardingFeedback';
 import { SideBar } from './SideBar';
+import { SkipNav } from './SkipNav';
 import { ShareDialogHost } from './Share/ShareDialogHost';
 import { AssignDialogHost } from './Assign/AssignDialogHost';
 import { SaveWorkDialogHost } from './SaveWork/SaveWorkDialog';
@@ -34,8 +35,10 @@ import { useRootWelcomeLayout } from '../context/RootWelcomeLayoutContext';
 import { isHostedDistribution } from '../helpers/managedServer';
 import {
   hasOverlayTitleBar,
+  hasWindowControls,
   isRunningInTauri,
   useWindowControlsInset,
+  WINDOW_CONTROLS_WIDTH,
 } from '../helpers/tauri';
 import { isEmbedded } from '../helpers/embedMode';
 import { MeetingChatOverlay } from '../embed/MeetingChatOverlay';
@@ -104,6 +107,7 @@ export function NavWrapper({ children }: NavWrapperProps): JSX.Element {
       <AISidebarContextProvider>
         <AppVerifierProvider>
           <AppSetupProvider>
+            {!hideGlobalChrome && <SkipNav />}
             {/* The single app-wide resource context menu (right-click). Mounted here
              * so its actions have the AI-sidebar, dialog, and router contexts. */}
             <ResourceContextMenuHost />
@@ -120,6 +124,11 @@ export function NavWrapper({ children }: NavWrapperProps): JSX.Element {
             <SideBarWrapper
               top={navbarTop}
               fullViewportContent={hideGlobalChrome}
+              // The Windows window buttons (WindowControls.tsx) still sit at
+              // the top right, so keep their strip free of page content.
+              $windowStrip={
+                hideGlobalChrome && !launcher && hasWindowControls()
+              }
             >
               {!hideGlobalChrome && <SideBar />}
               <Content ref={contentRef}>{children}</Content>
@@ -222,6 +231,7 @@ const TopBar = React.memo(function TopBar({
         aria-label='navigation'
         top={top}
         $inset={controlsInset}
+        $windowControls={hasWindowControls()}
         data-tauri-drag-region={hasOverlayTitleBar() ? 'deep' : undefined}
       >
         <NavBarContent resource={resource} />
@@ -230,7 +240,11 @@ const TopBar = React.memo(function TopBar({
   );
 });
 
-const NavBarStyled = styled.div<{ top: boolean; $inset: boolean }>`
+const NavBarStyled = styled.div<{
+  top: boolean;
+  $inset: boolean;
+  $windowControls: boolean;
+}>`
   position: fixed;
   ${p => (p.top ? 'top: 0;' : 'bottom: 0;')}
   left: 0;
@@ -244,15 +258,33 @@ const NavBarStyled = styled.div<{ top: boolean; $inset: boolean }>`
   container-type: inline-size;
   /* Room for the macOS window controls that sit over this bar. */
   ${p => (p.top && p.$inset ? 'padding-left: 4.75rem;' : '')}
+  /* And for the Windows ones at the other end (WindowControls.tsx). */
+  ${p =>
+    p.top && p.$windowControls
+      ? `padding-right: ${WINDOW_CONTROLS_WIDTH}px;`
+      : ''}
 
   @media print {
     display: none;
   }
 `;
 
+/** What the bars above and below the page take off its height. With the navbar
+ *  at the bottom, the Windows title bar still needs its strip at the top. Pages
+ *  without any bars keep only that strip. */
+const barsHeight = (p: {
+  top: boolean;
+  fullViewportContent?: boolean;
+  theme: DefaultTheme;
+}) =>
+  !p.top && !p.fullViewportContent && hasWindowControls()
+    ? `2 * ${p.theme.heights.breadCrumbBar}`
+    : p.theme.heights.breadCrumbBar;
+
 const SideBarWrapper = styled.div<{
   top: boolean;
   fullViewportContent?: boolean;
+  $windowStrip?: boolean;
 }>`
   /* Subtract the on-screen keyboard (see useKeyboardInset). On Android the
      webview is covered by the keyboard rather than resized for it, so 100dvh
@@ -261,22 +293,22 @@ const SideBarWrapper = styled.div<{
      above it — off the top of the screen. Shrinking instead means the field is
      already visible and nothing scrolls. */
   ${p =>
-    p.fullViewportContent
+    p.fullViewportContent && !p.$windowStrip
       ? CalculatedPageHeight.define(
           'min(calc(100dvh - var(--keyboard-inset, 0px)), var(--visible-viewport-height, 100dvh))',
         )
       : CalculatedPageHeight.define(
-          `min(calc(100dvh - ${p.theme.heights.breadCrumbBar} - var(--keyboard-inset, 0px)), calc(var(--visible-viewport-height, 100dvh) - ${p.theme.heights.breadCrumbBar}))`,
+          `min(calc(100dvh - ${barsHeight(p)} - var(--keyboard-inset, 0px)), calc(var(--visible-viewport-height, 100dvh) - ${barsHeight(p)}))`,
         )}
   display: flex;
   height: ${CalculatedPageHeight.var()};
   position: fixed;
   ${p => {
     if (p.fullViewportContent) {
-      return 'top: 0;';
+      return `top: ${p.$windowStrip ? p.theme.heights.breadCrumbBar : '0px'};`;
     }
 
-    return `top: ${p.top ? p.theme.heights.breadCrumbBar : '0px'};`;
+    return `top: ${p.top || hasWindowControls() ? p.theme.heights.breadCrumbBar : '0px'};`;
   }}
   left: 0;
   right: 0;

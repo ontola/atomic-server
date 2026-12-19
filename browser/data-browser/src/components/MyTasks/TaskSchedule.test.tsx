@@ -1,0 +1,85 @@
+// @vitest-environment jsdom
+// @wc-ignore-file
+import { fireEvent, cleanup, render, screen } from '@testing-library/react';
+import { ThemeProvider } from 'styled-components';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { buildTheme } from '../../styling';
+import { formatDueDate } from '../../helpers/tasks/myTasks';
+import { DropdownContainer } from '../Dropdown/DropdownContainer';
+import { TaskSchedule } from './TaskSchedule';
+
+const theme = buildTheme(false, '#1b50d8');
+
+beforeEach(() => {
+  Element.prototype.scrollIntoView = vi.fn();
+});
+afterEach(cleanup);
+
+function openCalendar(today: string, value?: string) {
+  const onChange = vi.fn();
+  render(
+    <ThemeProvider theme={theme}>
+      <DropdownContainer>
+        <TaskSchedule
+          title='Call'
+          today={today}
+          value={value}
+          onChange={onChange}
+        />
+      </DropdownContainer>
+    </ThemeProvider>,
+  );
+  const button = screen.getByRole('button', { name: 'Set due date for Call' });
+  if (value) expect(button.textContent).toContain(formatDueDate(value));
+  fireEvent.click(button);
+  expect(screen.getByText('Shared due date')).toBeTruthy();
+
+  return onChange;
+}
+
+it.each([
+  ['2026-12-13', '2026-12-14'],
+  ['2026-12-14', '2026-12-21'],
+])('offers an undated task the following Monday from %s', (today, monday) => {
+  const onChange = openCalendar(today);
+  expect(screen.getByText('Today')).toBeTruthy();
+  expect(screen.getByText('Tomorrow')).toBeTruthy();
+  expect(screen.getByText('Choose date')).toBeTruthy();
+  expect(screen.queryByText(/Snooze|Remove due date/)).toBeNull();
+  fireEvent.click(screen.getByText('Next week'));
+  expect(onChange).toHaveBeenCalledWith(monday);
+});
+
+it.each([
+  // Overdue, due today and in the future. Oct 25 is a 25-hour day in Amsterdam.
+  ['2026-12-31', '2026-12-01', 'Snooze 1 week', '2027-01-07'],
+  ['2028-02-28', '2028-02-28', 'Snooze 1 day', '2028-02-29'],
+  ['2026-10-22', '2026-10-25', 'Snooze 1 day', '2026-10-26'],
+  ['2026-10-22', '2026-10-25', 'Snooze 1 week', '2026-11-01'],
+])(
+  'on %s, a deadline of %s and %s give %s',
+  async (today, due, label, expected) => {
+    const onChange = openCalendar(today, due);
+    expect(screen.queryByText(/Today|Tomorrow|Next week/)).toBeNull();
+    const option = await screen.findByRole('menuitem', {
+      name: new RegExp(label),
+    });
+    expect(option.textContent).toContain(formatDueDate(expected));
+    fireEvent.click(option);
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(expected);
+  },
+);
+
+it('allows changing or clearing the same deadline', () => {
+  const onChange = openCalendar('2026-12-16', '2026-12-23');
+  fireEvent.click(screen.getByText('Choose date'));
+  const input = screen.getByLabelText('Due date') as HTMLInputElement;
+  expect(input.value).toBe('2026-12-23');
+  fireEvent.change(input, { target: { value: '2026-12-18' } });
+  expect(onChange).toHaveBeenCalledWith('2026-12-18');
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Set due date for Call' }),
+  );
+  fireEvent.click(screen.getByText('Remove due date'));
+  expect(onChange).toHaveBeenLastCalledWith(undefined);
+});

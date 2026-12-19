@@ -1,40 +1,28 @@
-import type { JSX } from 'react';
+import { FaChevronDown } from 'react-icons/fa6';
 import { styled } from 'styled-components';
-import { AtomicLink } from '@tomic/resource-ui/components/AtomicLink';
 import { SideBarItem } from './SideBarItem';
 
-/** Children the sidebar lists per folder; the rest are on the folder's page. */
-export const SIDEBAR_CHILD_LIMIT = 50;
-
-interface SideBarMoreRowProps {
-  /** The folder whose page lists every child. */
-  parent: string;
-  hidden: number;
-  onClick?: () => unknown;
-}
-
-/** Stands in for the children of a folder that the sidebar does not list. */
-export function SideBarMoreRow({
-  parent,
-  hidden,
-  onClick,
-}: SideBarMoreRowProps): JSX.Element {
+export function SideBarMoreRow({ onClick }: { onClick: () => void }) {
   return (
-    <StyledLink subject={parent} clean data-testid='sidebar-more'>
-      <MoreItem onClick={onClick}>{hidden} more, open to see all</MoreItem>
-    </StyledLink>
+    <MoreItem
+      as='button'
+      type='button'
+      data-testid='sidebar-more'
+      onClick={onClick}
+    >
+      <FaChevronDown aria-hidden='true' />
+      Show more
+    </MoreItem>
   );
 }
 
-const StyledLink = styled(AtomicLink)`
-  display: block;
-  width: 100%;
-`;
-
 const MoreItem = styled(SideBarItem)`
-  box-sizing: border-box;
   width: 100%;
-  padding-left: 1.6rem;
-  font-size: 0.85rem;
-  font-style: italic;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  gap: 0.6rem;
+  padding-left: 0.6rem;
+  font: inherit;
+  font-size: 0.9rem;
 `;

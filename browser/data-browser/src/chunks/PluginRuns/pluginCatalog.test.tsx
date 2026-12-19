@@ -74,9 +74,16 @@ describe('parseCatalogEntries', () => {
         shortname: 'fixture-api',
         experimental: false,
         enabled: true,
+        listed: true,
         requiresApiPlugins: true,
       },
     ]);
+  });
+
+  it('reads an entry marked as not listed', () => {
+    expect(
+      parseCatalogEntries([row({ [`${P}listed`]: false })])[0]?.listed,
+    ).toBe(false);
   });
 
   it('defaults to experimental and disabled', () => {
@@ -85,6 +92,7 @@ describe('parseCatalogEntries', () => {
         shortname: 'fixture-api',
         experimental: true,
         enabled: false,
+        listed: true,
         requiresApiPlugins: false,
       },
     ]);
@@ -126,6 +134,28 @@ describe('parseCatalogEntries', () => {
     });
   });
 
+  it('reads a packaged plugin, resolving its zip against the catalog', () => {
+    const [entry] = parseCatalogEntries(
+      [
+        row({
+          'https://atomicdata.dev/properties/name': 'Fixture',
+          [`${P}version`]: '0.1.0',
+          [`${P}plugin-package`]: 'packages/fixture/0.1.0/fixture.zip',
+          [`${P}plugin-package-integrity`]: 'sha384-AAAA',
+        }),
+      ],
+      'https://plugins.test/integrations/catalog.json',
+    );
+    expect(entry.app).toBeUndefined();
+    expect(entry.plugin).toMatchObject({
+      id: 'fixture-api',
+      version: '0.1.0',
+      package:
+        'https://plugins.test/integrations/packages/fixture/0.1.0/fixture.zip',
+      integrity: 'sha384-AAAA',
+    });
+  });
+
   it('returns nothing for a non-array catalog', () => {
     expect(parseCatalogEntries({})).toEqual([]);
     expect(parseCatalogEntries(null)).toEqual([]);
@@ -137,6 +167,7 @@ describe('hasExperimentalEntries', () => {
     shortname: 'x',
     experimental: true,
     enabled: true,
+    listed: true,
     requiresApiPlugins: false,
     ...flags,
   });
@@ -145,10 +176,11 @@ describe('hasExperimentalEntries', () => {
     expect(hasExperimentalEntries([entry({})])).toBe(true);
   });
 
-  it('ignores disabled, stable and API-plugin entries', () => {
+  it('ignores disabled, unlisted, stable and API-plugin entries', () => {
     expect(
       hasExperimentalEntries([
         entry({ enabled: false }),
+        entry({ listed: false }),
         entry({ experimental: false }),
         entry({ requiresApiPlugins: true }),
       ]),
@@ -161,6 +193,7 @@ describe('mergeCatalogs', () => {
     shortname,
     experimental: false,
     enabled: true,
+    listed: true,
     requiresApiPlugins: false,
     catalogUrl,
   });

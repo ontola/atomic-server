@@ -111,6 +111,45 @@ function sameOrigin(a: string | undefined, b: string): boolean {
   }
 }
 
+// The production proxy keeps this exact alias for old links. Relay records
+// retain earlier announcements, so verify the public name before using it.
+// Other atomicserver.eu hosts may have no corresponding atomic.place route.
+export function publicNodeOrigin(origin: string): string {
+  return origin === 'https://node1.atomicserver.eu'
+    ? 'https://node1.atomic.place'
+    : origin;
+}
+
+// Shared with desktop drive selection. Resolving a record alone must never
+// change either the current node or the stored server preference.
+export async function verifiedDriveOrigin(
+  drive: string,
+  currentOrigin: string | undefined,
+  deps: Pick<DiscoveryDeps, 'resolveOrigins' | 'verifyGenesis'> = {
+    resolveOrigins: subject =>
+      resolveDriveOrigins(subject, { timeoutMs: 2000 }),
+    verifyGenesis: (origin, subject) =>
+      serverServesGenesis(origin, subject, 1800),
+  },
+): Promise<string | undefined> {
+  // Deduped and capped: anyone who knows the DID can add names to the record.
+  const origins = [
+    ...new Set((await deps.resolveOrigins(drive)).map(publicNodeOrigin)),
+  ]
+    .filter(origin => !sameOrigin(currentOrigin, origin))
+    .slice(0, MAX_CANDIDATES);
+
+  // Check together so one dead origin does not eat the whole deadline, but
+  // keep the announced order when several pass. A genesis certificate that
+  // verifies against the DID already proves the origin is a node holding
+  // this drive, so no separate `/server` probe is needed.
+  const ok = await Promise.all(
+    origins.map(origin => deps.verifyGenesis(origin, drive)),
+  );
+
+  return origins.find((_, i) => ok[i]);
+}
+
 /**
  * After a secret sign-in on a device that knows no server for the person's
  * drive, ask pkarr which servers announced it and move the app to the first
@@ -143,20 +182,7 @@ export async function discoverHomeServer(
   const lookup = async (): Promise<string | undefined> => {
     if (await deps.hasDriveData(drive)) return undefined;
 
-    // Deduped and capped: anyone who knows the DID can add names to the record.
-    const origins = [...new Set(await deps.resolveOrigins(drive))]
-      .filter(origin => !sameOrigin(store.getServerUrl(), origin))
-      .slice(0, MAX_CANDIDATES);
-
-    // Check together so one dead origin does not eat the whole deadline, but
-    // keep the announced order when several pass. A genesis certificate that
-    // verifies against the DID already proves the origin is a node holding
-    // this drive, so no separate `/server` probe is needed.
-    const ok = await Promise.all(
-      origins.map(origin => deps.verifyGenesis(origin, drive)),
-    );
-
-    return origins.find((_, i) => ok[i]);
+    return verifiedDriveOrigin(drive, store.getServerUrl(), deps);
   };
 
   try {

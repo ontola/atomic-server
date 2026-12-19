@@ -20,6 +20,24 @@ test.describe('command palette actions', () => {
     await expect(page).toHaveURL(/history/);
   });
 
+  test('cmd+k creates a meeting or document with Enter', async ({ page }) => {
+    await typeInSearch(page, 'nieuwe meeting');
+    await expect(
+      page.getByTestId('palette-action-app-new-meeting'),
+    ).toHaveAttribute('data-index', '0');
+    await page.keyboard.press('Enter');
+    await expect(
+      page.getByText('agenda', { exact: true }).first(),
+    ).toBeVisible();
+
+    await typeInSearch(page, 'new document');
+    await expect(
+      page.getByTestId('palette-action-app-new-document'),
+    ).toHaveAttribute('data-index', '0');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#document-editor')).toBeVisible();
+  });
+
   test('cmd+k does not interleave actions into a resource-name query', async ({
     page,
   }) => {

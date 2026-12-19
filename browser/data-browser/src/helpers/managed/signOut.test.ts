@@ -5,6 +5,7 @@ import { getManagedApiBase, hasManagedApi } from './api';
 import { logoutManagedSession } from './session';
 import { forgetCachedRecoverySecret } from './recovery';
 import { saveAgentToIDB } from '../agentStorage';
+import { clearResourceOpens } from '../recentResources';
 import { clearManagedAccountBinding } from './binding';
 
 vi.mock('./api', () => ({
@@ -14,6 +15,7 @@ vi.mock('./api', () => ({
 vi.mock('./session', () => ({ logoutManagedSession: vi.fn() }));
 vi.mock('./recovery', () => ({ forgetCachedRecoverySecret: vi.fn() }));
 vi.mock('../agentStorage', () => ({ saveAgentToIDB: vi.fn() }));
+vi.mock('../recentResources', () => ({ clearResourceOpens: vi.fn() }));
 vi.mock('./binding', () => ({ clearManagedAccountBinding: vi.fn() }));
 
 beforeEach(() => {
@@ -35,6 +37,7 @@ it('ends the account session before the key leaves the device', async () => {
 
   expect(order).toEqual(['account', 'key']);
   expect(forgetCachedRecoverySecret).toHaveBeenCalledWith('did:ad:agent:a');
+  expect(clearResourceOpens).toHaveBeenCalledWith('did:ad:agent:a');
 });
 
 it('drops the account binding, so the account row no longer shows it', async () => {
@@ -47,6 +50,7 @@ it('keeps the cached backup unless asked to forget it', async () => {
   await signOutEverywhere({ agentSubject: 'did:ad:agent:a' });
 
   expect(forgetCachedRecoverySecret).not.toHaveBeenCalled();
+  expect(clearResourceOpens).not.toHaveBeenCalled();
 });
 
 it('returns only to the portal it came from', () => {

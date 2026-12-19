@@ -352,6 +352,7 @@ export class Collection {
   private static legacyQueryServers = new WeakMap<Store, Set<string>>();
   private legacyQuery = false;
   private readonly preferServer: boolean;
+  private readonly throwOnError: boolean;
   private legacyMembers?: Promise<string[]>;
 
   public constructor(
@@ -359,12 +360,13 @@ export class Collection {
     server: string,
     params: CollectionParams,
     noFetch = false,
-    options: { preferServer?: boolean } = {},
+    options: { preferServer?: boolean; throwOnError?: boolean } = {},
   ) {
     this.store = store;
     this.server = server;
     this.params = params;
     this.preferServer = !!options.preferServer;
+    this.throwOnError = !!options.throwOnError;
 
     if (!noFetch) {
       store.registerBulkRefreshable(this);
@@ -380,6 +382,9 @@ export class Collection {
       // Reproducible under `ATOMIC_TEST_CPU_THROTTLE=5` via
       // `perf-sidebar-reload.spec.ts`.
       this._waitForReady = this.refresh();
+      // Fetching starts at construction. A reader may await readiness later,
+      // so handle the rejection now without replacing the rejected promise.
+      if (this.throwOnError) void this._waitForReady.catch(() => undefined);
     }
 
     this.clearPages = this.clearPages.bind(this);
@@ -1002,6 +1007,29 @@ export class Collection {
       return;
     }
 
+    // On desktop the drive's node can answer a signed HTTP query while
+    // the new socket is still authenticating. Nested pages also need HTTP
+    // once connected: a socket GET carries only the query's own snapshot,
+    // without the referenced children. Keep the socket fallback on failure.
+    if (
+      this.store.requireOnlineWrites &&
+      (!this.store.serverConnected || this.params.include_nested) &&
+      !this.store.getClientDb() &&
+      this.params.property === core.properties.parent &&
+      this.params.drive &&
+      canonicalizeScheme(this.params.drive) ===
+        canonicalizeScheme(this.params.value) &&
+      !this.store.isUnhostedSubject(this.params.value)
+    ) {
+      try {
+        await this.fetchPageFromServer(page, { noWebSocket: true });
+
+        return;
+      } catch {
+        // The socket may still come up.
+      }
+    }
+
     // A list that grows large is cheaper for the server to sort and page than
     // for this client to build every member of. Wait briefly for the
     // connection; without one the local database answers as usual.
@@ -1078,13 +1106,6 @@ export class Collection {
       return;
     }
 
-    if (this.store.serverConnected) {
-      await this.fetchPageFromServer(page).catch(() => undefined);
-      this.retryAfterDriveSync();
-
-      return;
-    }
-
     // The local DB couldn't answer and the socket isn't up yet — the cold-load
     // window. This wait used to be reserved for stores with no OPFS at all,
     // which left the far more common case (OPFS present, index not populated
@@ -1095,10 +1116,14 @@ export class Collection {
     // flips after AUTH_OK — which is why the sidebar came up empty when signed
     // in and full when signed out. Being offline for real costs one bounded
     // wait, and the page still ends up empty, which is the truth then.
-    await this.store.waitForServerConnected(3000);
+    if (!this.store.serverConnected) {
+      await this.store.waitForServerConnected(3000);
+    }
 
     if (this.store.serverConnected) {
-      await this.fetchPageFromServer(page).catch(() => undefined);
+      await this.fetchPageFromServer(page).catch(error => {
+        if (this.throwOnError) throw error;
+      });
       this.retryAfterDriveSync();
     }
   }
@@ -1601,6 +1626,7 @@ export class Collection {
         page_size: '500',
       },
       true,
+      { throwOnError: this.throwOnError },
     );
     await raw.fetchPageFromServer(0);
     const candidates = await raw.getAllMembers();
@@ -1703,7 +1729,10 @@ export class Collection {
     this._syncRetry = this.store.onceDriveSynced(drive, retry);
   }
 
-  private async fetchPageFromServer(page: number): Promise<void> {
+  private async fetchPageFromServer(
+    page: number,
+    options?: { noWebSocket: boolean },
+  ): Promise<void> {
     if (
       this.legacyQuery ||
       (/^https?:\/\//.test(this.params.drive ?? '') &&
@@ -1712,7 +1741,12 @@ export class Collection {
       return this.fetchLegacyPage(page);
     const subject = this.buildSubject(page);
     const resource =
-      await this.store.fetchResourceFromServer<Collections.Collection>(subject);
+      await this.store.fetchResourceFromServer<Collections.Collection>(
+        subject,
+        this.server !== this.store.getServerUrl()
+          ? { ...options, drive: this.params.drive }
+          : options,
+      );
 
     if (!resource) {
       throw new Error('Invalid collection: resource does not exist');
@@ -1734,6 +1768,7 @@ export class Collection {
         return this.fetchPageFromServer(page);
       }
 
+      if (this.throwOnError) throw resource.error;
       throw new Error(
         `Invalid collection: resource has error: ${resource.error}`,
       );

@@ -42,6 +42,8 @@ This document might not be entirely up to date. If you need anything that is not
 - `src/components/ChatMessagesContainer.tsx` - Stick-to-bottom scroll container for chat-like message lists (auto-scrolls on new content unless the user scrolled up). Used by the AI chat and ChatRoom views.
 - `src/components/RightPanel/RightPanel.tsx` - Resizable drawer docked to the right of the screen; combine with `RightPanelContext` so panels (AI sidebar, Comments) are mutually exclusive.
 - `src/components/PanelLayout.tsx` - Shared animated width slot, transition timing and floating-panel backdrop for the left sidebar and right panels. Width transitions pause while resizing.
+- `src/components/PanelPage/PanelPage.tsx` - Full-page counterpart of a sidebar panel. Put `PanelPage` inside the route's `Main`, pass `usePanelSearch()` for local filtering and a `PanelCreate` for the primary action when applicable. Use `PanelList` with keyed list items and `PanelEmpty` for empty results. `PanelResourceRow` wraps the shared clickable, keyboard-accessible `ResourceRow`. Use a custom item for controls like task checkboxes.
+- `src/components/PanelPage/usePanelSearch.ts` - Use `useFilteredResources(search, subjects)` for names and descriptions or `search.filter(items, fields)` to select other fields. All words must match. Only build expensive indexes while `search.term` is set.
 - `src/components/SideBar/SideBarPanel.tsx` - Collapsible sidebar section with a header that supports mouse, pen and touch height resizing. Uses a stable height preference key; header actions remain separate from the drag/toggle target.
 
 ## Resource Views
@@ -84,6 +86,7 @@ These components help with rendering resources in different contexts.
 - `src/components/forms/Checkbox.tsx` - Themed checkbox input.
 - `src/components/forms/RadioInput.tsx` - Themed radio input.
 - `src/components/forms/SliderInput.tsx` - Themed range input.
+- `@tomic/ui/components/forms/DatePicker` - Local date text with a calendar and optional 24-hour time. Use `onTextChange` for drafts and `onPick` for completed choices or clearing. The caller controls persistence.
 - `src/components/forms/MarkdownInput.tsx` - Themed markdown input.
 - `src/components/forms/EmojiInput.tsx` - Themed emoji input.
 - `src/components/ComboBox.tsx` - Filterable combobox using Downshift and QuickScore, with optional CSS anchor positioning.

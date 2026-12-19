@@ -365,7 +365,7 @@ async fn query_sorted_indexed_inner(
         // `totalMembers: N, members: []` drift (issue #286).
         let mut should_count = true;
         if in_selection {
-            if !q.include_external && !subject.is_local() {
+            if !q.include_external && !store.hosts_subject(&subject) {
                 should_count = false;
             } else if q.for_agent != crate::agents::ForAgent::Sudo
                 || q.include_nested

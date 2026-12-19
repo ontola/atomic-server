@@ -16,8 +16,12 @@ repository secrets below, it builds an IPA and uploads to TestFlight:
 
 Use an App Store Connect API key authorized to manage this app's signing. Keep
 its P8 in the password manager; never commit it. `testflight.py` creates a
-certificate and provisioning profile for the run and cleans up only those
-resources afterwards. Other apps' certificates and profiles are untouched.
+Distribution certificate once and reuses it: the workflow caches its private key
+(encrypted with a key derived from the P8) and `testflight.py` only deletes the
+run's own provisioning profile. It never revokes the certificate, because every
+revoke makes Apple email the account owner. If the cache is lost, the next run
+creates a new certificate; Apple allows only a few, so revoke old "Atomic Place CI"
+ones by hand if Apple refuses a new one. Other apps' certificates are untouched.
 
 The version comes from pubspec.yaml; the monotonically increasing build number
 comes from github.run_number. Keep the workflow identity when shipping later

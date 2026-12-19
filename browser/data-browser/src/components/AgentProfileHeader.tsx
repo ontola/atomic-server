@@ -10,6 +10,8 @@ import {
 } from '@tomic/react';
 import { AvatarCropper } from '@tomic/resource-ui/components/AvatarCropper';
 import { ResourceGlyph } from '@tomic/resource-ui/components/ResourceGlyph';
+import { UiHint } from './UiHint';
+import { useUiHint } from '../hooks/uiHint';
 import { useUpload } from '@tomic/resource-ui/hooks/useUpload';
 import { useSettings } from '../helpers/AppSettings';
 import { fetchManagedInfo } from '../helpers/managedServer';
@@ -74,6 +76,13 @@ export function AgentProfileHeader({ subject }: { subject: string }) {
   const [pendingFile, setPendingFile] = useState<File>();
   const inputRef = useRef<HTMLInputElement | null>(null);
 
+  const nameInput = useRef<HTMLInputElement>(null);
+  const { text: nameHint } = useUiHint('profile-name');
+
+  useEffect(() => {
+    if (ready && nameHint) nameInput.current?.focus();
+  }, [ready, nameHint]);
+
   // Keep the field in step with the resource once it loads (or changes
   // elsewhere), without clobbering what the user is currently typing.
   const [focused, setFocused] = useState(false);
@@ -136,27 +145,30 @@ export function AgentProfileHeader({ subject }: { subject: string }) {
 
       <NameField>
         <NameLabel htmlFor='agent-display-name'>Your name</NameLabel>
-        <NameInput
-          id='agent-display-name'
-          data-test='agent-name-input'
-          disabled={!ready}
-          value={draft}
-          placeholder='Add your name'
-          onChange={e => setDraft(e.target.value)}
-          onFocus={() => setFocused(true)}
-          onBlur={() => {
-            setFocused(false);
-            void commitName();
-          }}
-          onKeyDown={e => {
-            if (e.key === 'Enter') e.currentTarget.blur();
+        <UiHint target='profile-name'>
+          <NameInput
+            ref={nameInput}
+            id='agent-display-name'
+            data-test='agent-name-input'
+            disabled={!ready}
+            value={draft}
+            placeholder='Add your name'
+            onChange={e => setDraft(e.target.value)}
+            onFocus={() => setFocused(true)}
+            onBlur={() => {
+              setFocused(false);
+              void commitName();
+            }}
+            onKeyDown={e => {
+              if (e.key === 'Enter') e.currentTarget.blur();
 
-            if (e.key === 'Escape') {
-              setDraft(name ?? '');
-              e.currentTarget.blur();
-            }
-          }}
-        />
+              if (e.key === 'Escape') {
+                setDraft(name ?? '');
+                e.currentTarget.blur();
+              }
+            }}
+          />
+        </UiHint>
         <NameHint>Others can see this. Change it whenever.</NameHint>
         {account ? (
           // The account email isn't editable here — it's the control plane's

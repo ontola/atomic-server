@@ -7,16 +7,19 @@ export function NewAutomation({
   connections,
   workspace,
   onStart,
+  subtle,
 }: {
   drive: string;
   connections: string[];
   workspace?: string;
+  subtle?: boolean;
   onStart?: () => void;
 }) {
   const { askAI } = useAISidebar();
 
   return (
     <Button
+      subtle={subtle}
       onClick={() => {
         onStart?.();
         askAI(newAutomationAssistantAsk(drive, connections, workspace));

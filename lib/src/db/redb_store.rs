@@ -13,7 +13,7 @@ use redb::{
 use crate::errors::AtomicResult;
 
 use super::{
-    kv_store::{KvIter, KvPair, KvStore},
+    kv_store::{KeyReader, KvIter, KvPair, KvStore, ValueReader},
     trees::{Method, Operation, Tree},
 };
 
@@ -445,6 +445,22 @@ fn prefix_upper_bound(prefix: &[u8]) -> Option<Vec<u8>> {
     None
 }
 
+impl RedbStore {
+    /// The table owns a guard keeping its read transaction alive.
+    fn read_table(
+        &self,
+        tree: Tree,
+    ) -> AtomicResult<redb::ReadOnlyTable<&'static [u8], &'static [u8]>> {
+        let tx = self
+            .db
+            .begin_read()
+            .map_err(|e| format!("redb read tx: {e}"))?;
+        Ok(tx
+            .open_table(table_def(tree))
+            .map_err(|e| format!("redb open table: {e}"))?)
+    }
+}
+
 impl KvStore for RedbStore {
     fn get(&self, tree: Tree, key: &[u8]) -> AtomicResult<Option<Vec<u8>>> {
         // Read-your-writes: check the batch buffer first
@@ -456,17 +472,36 @@ impl KvStore for RedbStore {
                 }
             }
         }
-        let tx = self
-            .db
-            .begin_read()
-            .map_err(|e| format!("redb read tx: {e}"))?;
-        let table = tx
-            .open_table(table_def(tree))
-            .map_err(|e| format!("redb open table: {e}"))?;
-
+        let table = self.read_table(tree)?;
         let result = table.get(key).map_err(|e| format!("redb get: {e}"))?;
-
         Ok(result.map(|guard| guard.value().to_vec()))
+    }
+
+    fn value_reader(&self, tree: Tree) -> ValueReader<'_> {
+        // A batch can change before it commits. Keep get's read-your-writes
+        // behavior there, including buffered deletes.
+        if self.batch_buffer.lock().unwrap().is_none() {
+            if let Ok(table) = self.read_table(tree) {
+                return Box::new(move |key| {
+                    let row = table.get(key).map_err(|e| format!("redb get: {e}"))?;
+                    Ok(row.map(|guard| guard.value().to_vec()))
+                });
+            }
+        }
+        Box::new(move |key| self.get(tree, key))
+    }
+
+    fn key_reader(&self, tree: Tree) -> KeyReader<'_> {
+        // Like contains_key, this checks committed keys only.
+        let Ok(table) = self.read_table(tree) else {
+            return Box::new(move |key| self.contains_key(tree, key));
+        };
+        Box::new(move |key| {
+            Ok(table
+                .get(key)
+                .map_err(|e| format!("redb contains_key: {e}"))?
+                .is_some())
+        })
     }
 
     fn insert(&self, tree: Tree, key: &[u8], val: &[u8]) -> AtomicResult<()> {
@@ -488,14 +523,7 @@ impl KvStore for RedbStore {
     }
 
     fn contains_key(&self, tree: Tree, key: &[u8]) -> AtomicResult<bool> {
-        let tx = self
-            .db
-            .begin_read()
-            .map_err(|e| format!("redb read tx: {e}"))?;
-        let table = tx
-            .open_table(table_def(tree))
-            .map_err(|e| format!("redb open table: {e}"))?;
-
+        let table = self.read_table(tree)?;
         let result = table
             .get(key)
             .map_err(|e| format!("redb contains_key: {e}"))?;

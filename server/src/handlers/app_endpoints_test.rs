@@ -944,3 +944,406 @@ async fn plugin_routes_bind_the_body_with_v2() {
     .await;
     assert_eq!(garbled.status(), 400);
 }
+
+/// Publishes a package with a `ui.js` view (and, `with_wasm`, a server
+/// module) and installs it in the fixture's drive. Returns the Installation.
+async fn install_view_package(fixture: &Fixture, with_wasm: bool) -> String {
+    install_view_package_with(fixture, with_wasm, serde_json::json!({}))
+        .await
+        .unwrap()
+}
+
+/// [`install_view_package`], with `extra` merged into its `plugin.json`.
+async fn install_view_package_with(
+    fixture: &Fixture,
+    with_wasm: bool,
+    extra: serde_json::Value,
+) -> atomic_lib::errors::AtomicResult<String> {
+    use std::io::Write;
+
+    let db = &fixture.appstate.store;
+    let mut plugin_json = serde_json::json!({
+        "name": "module",
+        "namespace": "example",
+        "version": "1.0.0",
+        "description": "A view in a package",
+        "author": "Ontola",
+        "permissions": [{"permission": "custom-view", "reason": "its view is a table tab"}],
+    });
+    for (key, value) in extra.as_object().expect("an object") {
+        plugin_json[key] = value.clone();
+    }
+    let mut files = vec![
+        ("plugin.json", plugin_json.to_string().into_bytes()),
+        (
+            "ui.js",
+            b"export function view({ root }) { root.textContent = 'packaged'; }".to_vec(),
+        ),
+    ];
+    if with_wasm {
+        files.push((
+            "plugin.wasm",
+            include_bytes!("../../../testdata/host-abi/module.wasm").to_vec(),
+        ));
+    }
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for (name, bytes) in files {
+        zip.start_file(name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(&bytes).unwrap();
+    }
+    let package = zip.finish().unwrap().into_inner();
+    let (id, _, _) = crate::plugins::release::publish_package(db, &package, None).await?;
+    Ok(genesis(
+        db,
+        vec![
+            (
+                urls::IS_A,
+                Value::ResourceArray(vec![urls::INSTALLATION.into()]),
+            ),
+            (
+                urls::PARENT,
+                Value::AtomicUrl(fixture.drive.as_str().into()),
+            ),
+            (urls::NAME, Value::String("module".into())),
+            (urls::NAMESPACE, Value::String("example".into())),
+            (urls::RELEASE_PROP, Value::String(id.clone())),
+            (urls::RELEASE_ID, Value::String(id)),
+            (urls::INSTALLATION_STATUS, Value::String("active".into())),
+            (
+                urls::GRANTS,
+                Value::Json(serde_json::json!(["custom-view"])),
+            ),
+        ],
+    )
+    .await)
+}
+
+/// A packaged plugin's Installation, as a frame's `app`: one shared Release
+/// holds its `ui.js`, so its view is served from that package rather than from
+/// a source string copied into the drive.
+#[actix_rt::test]
+async fn an_installation_view_is_served_from_its_release() {
+    let fixture = fixture("installation_view").await;
+    let installation = install_view_package(&fixture, true).await;
+    assert_installation_view_served(&fixture, &installation).await;
+}
+
+/// A package that is only a view (no `plugin.wasm`) installs with its own
+/// identity, registers no class extender, and serves its view the same way.
+#[actix_rt::test]
+async fn a_view_only_package_installs_and_serves_its_view() {
+    let fixture = fixture("view_only_package").await;
+    let installation = install_view_package(&fixture, false).await;
+    assert!(
+        fixture
+            .appstate
+            .store
+            .get_class_extenders_on_drive(&fixture.drive)
+            .is_empty(),
+        "a view-only package runs nothing on the server",
+    );
+    assert_installation_view_served(&fixture, &installation).await;
+}
+
+/// The classes a view-only package's `viewClasses` names.
+const VIEW_CLASSES: [&str; 2] = [
+    "https://example.com/classes/Platform",
+    "https://example.com/classes/Principal",
+];
+
+async fn plugin_list(fixture: &Fixture) -> serde_json::Value {
+    let service = test::init_service(
+        App::new()
+            .app_data(Data::new(fixture.appstate.clone()))
+            .configure(crate::routes::config_routes),
+    )
+    .await;
+    let listed = test::call_service(
+        &service,
+        signed(
+            &format!("/plugin-list?drive={}", urlencoding::encode(&fixture.drive)),
+            &fixture.appstate,
+        )
+        .to_request(),
+    )
+    .await;
+    assert_eq!(listed.status(), 200);
+    serde_json::from_str(&body_of(listed)).expect("json")
+}
+
+/// A view-only package that names `viewClasses` is listed as the default view
+/// of those classes, by its Installation, so a resource of one opens in it.
+#[actix_rt::test]
+async fn a_view_only_package_is_the_default_view_of_its_view_classes() {
+    let fixture = fixture("view_classes_listed").await;
+    let installation = install_view_package_with(
+        &fixture,
+        false,
+        serde_json::json!({ "viewClasses": VIEW_CLASSES }),
+    )
+    .await
+    .unwrap();
+
+    let list = plugin_list(&fixture).await;
+    let item = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["app"] == installation.as_str())
+        .unwrap_or_else(|| panic!("the Installation is listed: {list}"));
+    assert_eq!(item["classes"], serde_json::json!(VIEW_CLASSES));
+    assert_eq!(item["plugin"], "example.module");
+    assert_eq!(item["resource"], installation.as_str());
+}
+
+/// Without `viewClasses` a view-only package is only a table tab: it is the
+/// default view of nothing.
+#[actix_rt::test]
+async fn a_view_only_package_without_view_classes_is_not_listed() {
+    let fixture = fixture("view_classes_absent").await;
+    install_view_package(&fixture, false).await;
+    assert_eq!(plugin_list(&fixture).await, serde_json::json!([]));
+}
+
+/// A paused Installation's view is not offered as anyone's default view.
+#[actix_rt::test]
+async fn a_paused_installation_is_not_a_default_view() {
+    let fixture = fixture("view_classes_paused").await;
+    let installation = install_view_package_with(
+        &fixture,
+        false,
+        serde_json::json!({ "viewClasses": VIEW_CLASSES }),
+    )
+    .await
+    .unwrap();
+    let db = &fixture.appstate.store;
+    let mut resource = db
+        .get_resource(&installation.as_str().into())
+        .await
+        .unwrap();
+    resource
+        .set(
+            urls::INSTALLATION_STATUS.into(),
+            Value::String("paused".into()),
+            db,
+        )
+        .await
+        .unwrap();
+    resource.save(db).await.unwrap();
+    assert_eq!(plugin_list(&fixture).await, serde_json::json!([]));
+}
+
+/// `viewClasses` is for view-only packages: a package with a server module
+/// declares what it extends through the module itself.
+#[actix_rt::test]
+async fn a_server_module_cannot_declare_view_classes() {
+    let fixture = fixture("view_classes_wasm").await;
+    let err = install_view_package_with(
+        &fixture,
+        true,
+        serde_json::json!({ "viewClasses": VIEW_CLASSES }),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        err.message
+            .contains("viewClasses is only for view-only packages"),
+        "{}",
+        err.message
+    );
+}
+
+/// `viewClasses` entries are class URLs.
+#[actix_rt::test]
+async fn view_classes_must_be_class_urls() {
+    let fixture = fixture("view_classes_invalid").await;
+    for (classes, expected) in [
+        (serde_json::json!("https://example.com/c"), "must be a list"),
+        (serde_json::json!(["not a url"]), "relative URL"),
+        (serde_json::json!(["mailto:a@b.c"]), "must be class URLs"),
+        (
+            serde_json::json!(["https://example.com/c", "https://example.com/c"]),
+            "must be unique",
+        ),
+        (serde_json::json!([]), "at least one class URL"),
+    ] {
+        let err = install_view_package_with(
+            &fixture,
+            false,
+            serde_json::json!({ "viewClasses": classes }),
+        )
+        .await
+        .unwrap_err();
+        assert!(err.message.contains(expected), "{classes}: {}", err.message);
+    }
+}
+
+/// A view-only package publishing `plugin.json` with these permissions.
+async fn publish_view_only(
+    fixture: &Fixture,
+    permissions: serde_json::Value,
+) -> atomic_lib::errors::AtomicResult<(
+    String,
+    atomic_lib::db::plugin_release::PluginRelease,
+    crate::plugins::manifest::Manifest,
+)> {
+    use std::io::Write;
+
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    zip.start_file("plugin.json", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    zip.write_all(
+        serde_json::json!({
+            "name": "view",
+            "namespace": "example",
+            "version": "1.0.0",
+            "description": "A view and nothing else",
+            "author": "Ontola",
+            "permissions": permissions,
+        })
+        .to_string()
+        .as_bytes(),
+    )
+    .unwrap();
+    zip.start_file("ui.js", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    zip.write_all(b"export function view() {}").unwrap();
+    let package = zip.finish().unwrap().into_inner();
+    crate::plugins::release::publish_package(&fixture.appstate.store, &package, None).await
+}
+
+#[actix_rt::test]
+async fn a_view_only_package_cannot_ask_for_server_rights() {
+    let fixture = fixture("view_only_server_rights").await;
+    for permission in [
+        "network",
+        "storage",
+        "full-drive-access",
+        "extended-fuel",
+        "extended-memory",
+    ] {
+        let err = publish_view_only(
+            &fixture,
+            serde_json::json!([
+                {"permission": "custom-view", "reason": "its view"},
+                {"permission": permission, "reason": "asked for anyway"},
+            ]),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            err.message.contains(&format!(
+                "A view-only package cannot request '{permission}'"
+            )),
+            "{permission}: {}",
+            err.message
+        );
+    }
+}
+
+#[actix_rt::test]
+async fn a_view_only_release_is_never_activated_as_a_module() {
+    let fixture = fixture("view_only_activate").await;
+    let (id, release, _) = publish_view_only(
+        &fixture,
+        serde_json::json!([{"permission": "custom-view", "reason": "its view"}]),
+    )
+    .await
+    .unwrap();
+    assert!(!crate::plugins::wasm::is_server_module(&release));
+    let dir = tempfile::tempdir().unwrap();
+    let err = crate::plugins::wasm::activate_module(
+        &fixture.appstate.store,
+        fixture.drive.as_str(),
+        "did:ad:installation",
+        &id,
+        &release,
+        dir.path(),
+        dir.path(),
+        &std::sync::Arc::default(),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        err.message.contains("no module to activate"),
+        "{}",
+        err.message
+    );
+}
+
+async fn assert_installation_view_served(fixture: &Fixture, installation: &str) {
+    let db = &fixture.appstate.store;
+    let service = test::init_service(
+        App::new()
+            .app_data(Data::new(fixture.appstate.clone()))
+            .configure(crate::routes::config_routes),
+    )
+    .await;
+    let minted = test::call_service(
+        &service,
+        signed("/plugin-view-token", &fixture.appstate)
+            .method(actix_web::http::Method::POST)
+            .insert_header(("Content-Type", "application/json"))
+            .set_payload(format!(
+                r#"{{"drive":{:?},"plugin":{:?}}}"#,
+                fixture.drive, installation,
+            ))
+            .to_request(),
+    )
+    .await;
+    assert_eq!(minted.status(), 200);
+    let token: serde_json::Value = serde_json::from_str(&body_of(minted)).expect("json");
+    let token = token["token"].as_str().expect("a token").to_string();
+
+    let served = test::call_service(
+        &service,
+        TestRequest::with_uri(&format!(
+            "/plugin-ui?drive={}&plugin={}&token={token}&format=js",
+            urlencoding::encode(&fixture.drive),
+            urlencoding::encode(installation),
+        ))
+        .to_request(),
+    )
+    .await;
+    assert_eq!(served.status(), 200);
+    assert!(body_of(served).contains("'packaged'"));
+
+    // The frame writes as the Installation's own agent, which activation gave it.
+    assert!(db
+        .get_app_agent_info(&AppAgentKey::new(&fixture.drive, installation))
+        .unwrap()
+        .is_some());
+}
+
+/// Without `plugin.wasm` a package must at least be a view.
+#[actix_rt::test]
+async fn a_package_with_neither_module_nor_view_is_refused() {
+    use std::io::Write;
+
+    let fixture = fixture("empty_package").await;
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    zip.start_file("plugin.json", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    zip.write_all(
+        serde_json::json!({
+            "name": "empty",
+            "namespace": "example",
+            "version": "1.0.0",
+            "description": "Nothing in it",
+            "author": "Ontola",
+        })
+        .to_string()
+        .as_bytes(),
+    )
+    .unwrap();
+    let package = zip.finish().unwrap().into_inner();
+    let err = crate::plugins::release::publish_package(&fixture.appstate.store, &package, None)
+        .await
+        .unwrap_err();
+    assert!(
+        err.message.contains("Missing plugin.wasm"),
+        "{}",
+        err.message
+    );
+}

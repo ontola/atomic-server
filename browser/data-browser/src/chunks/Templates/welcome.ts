@@ -5,6 +5,23 @@ export const WELCOME_PART_COUNT = 3;
 
 const TASKS_LINK = '{{project-tasks/table}}';
 const SKETCH_LINK = '{{sketch}}';
+// Match the original catalog names even when the displayed names are translated.
+const ASSIGNED_VIEW = /* @wc-ignore */ 'Assigned to me';
+const ALL_TASKS_VIEW = /* @wc-ignore */ 'All tasks';
+
+/** Only the names stored on new Welcome views are localized. Column
+ * references and the shared task status identifiers stay unchanged. */
+export function welcomeTaskLabels() {
+  return {
+    row: 'Task',
+    views: {
+      Board: 'Board',
+      [ASSIGNED_VIEW]: 'Assigned to me',
+      Schedule: 'Schedule',
+      [ALL_TASKS_VIEW]: 'All tasks',
+    },
+  };
+}
 
 /** The Welcome drive's title, in the language the app is in right now. */
 export function welcomeDriveTitle(): string {
@@ -34,7 +51,7 @@ export function welcomeTemplate(): TemplateDefinition {
           `In it you will find a ${TASKS_LINK} table to keep track of things and a ${SKETCH_LINK} canvas to draw on.`,
           'Select text in this document to make it **bold**, a heading or a list.',
           'Everything is stored on this device and only you can read it. You can edit or delete anything here, including this document.',
-          'The **Getting started** panel in the sidebar shows the next steps.',
+          'Open **My tasks** in the sidebar for a few things to try. Check off a task when you finish it.',
         ].join('\n'),
       },
       {

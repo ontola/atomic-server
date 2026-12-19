@@ -2,7 +2,7 @@ import { Resource } from './resource.js';
 import { AtomicError, ErrorType, RequestCancelledError } from './error.js';
 import { describe, it, vi, afterEach, expect as assert } from 'vitest';
 import { testStore } from './test-store.js';
-import { WSClient } from './websockets.js';
+import { RetiredReadError, WSClient } from './websockets.js';
 import {
   Tag,
   ErrorCode,
@@ -222,6 +222,185 @@ describe('WSClient handshake', () => {
     for (const request of requests) {
       await expect(request).rejects.toBeInstanceOf(RequestCancelledError);
     }
+
+    await expect(requests[0]).rejects.toBeInstanceOf(RetiredReadError);
+    await expect(requests[1]).rejects.toBeInstanceOf(RetiredReadError);
+    await expect(requests[2]).rejects.not.toBeInstanceOf(RetiredReadError);
+  });
+
+  it('refetches an unanswered GET on reconnect without exposing the subject in the error', async ({
+    expect,
+  }) => {
+    await LoroLoader.initializeLoro();
+    const { client, socket, store } = await connectedClient();
+    vi.spyOn(client, 'authenticate').mockResolvedValue(undefined);
+    vi.spyOn(store, 'getWebSocketForSubject').mockReturnValue(client);
+    vi.useFakeTimers();
+
+    const subject = 'atomic:private-document';
+    const read = store.getResource(subject);
+    await vi.advanceTimersByTimeAsync(10_000);
+    const failed = await read;
+    expect(failed.loading).toBe(false);
+    expect(failed.error).toMatchObject({
+      type: ErrorType.Transport,
+      message: 'Timed out waiting for the resource to load.',
+    });
+
+    // The reconnect pass retries transport errors and skips server refusals.
+    store.refetchOfflineErroredResources();
+    await vi.advanceTimersByTimeAsync(0);
+    const gets = framesWithTag(socket, Tag.GET);
+    expect(gets).toHaveLength(2);
+    const doc = new LoroLoader.Loro.LoroDoc();
+    const name = 'https://atomicdata.dev/properties/name';
+    doc.getMap('properties').set(name, 'Recovered');
+    doc.commit();
+    socket.receive(
+      updateFrame(
+        requestIdOf(gets[1]),
+        subject,
+        doc.export({ mode: 'snapshot' }),
+      ),
+    );
+    const recovered = await store.getResource(subject);
+    expect(recovered.error).toBeUndefined();
+    expect(recovered.get(name)).toBe('Recovered');
+    client.close();
+  });
+
+  it.each(['single', 'get-many', 'fallback'] as const)(
+    'retires the %s read without a resource error when switching nodes',
+    async kind => {
+      const { client, socket, store } = await connectedClient();
+      vi.spyOn(client, 'authenticate').mockResolvedValue(undefined);
+      vi.spyOn(store, 'getWebSocketForSubject').mockReturnValue(client);
+      if (kind === 'get-many') socket.receive(encodeAuthOk(['get-many']));
+
+      const subject = 'atomic:sidebar-child';
+      const first =
+        kind === 'single'
+          ? store.getResource(subject)
+          : store.getResources([subject]);
+      const tag = kind === 'get-many' ? Tag.GET_MANY : Tag.GET;
+      await vi.waitFor(() =>
+        assert(framesWithTag(socket, tag)).toHaveLength(1),
+      );
+
+      // The sidebar and the activity list can both be waiting on the same
+      // read. Neither should ever render the cancelled socket as an error.
+      const fetch = vi.spyOn(store, 'fetchResourceFromServer');
+      const pending = store.getResourceLoading(subject);
+
+      if (kind !== 'single') {
+        await vi.waitFor(() => assert(fetch).toHaveBeenCalledOnce());
+      }
+
+      const errors: Error[] = [];
+      const unsubscribe = store.subscribe(subject, resource => {
+        if (resource.error) errors.push(resource.error);
+      });
+      const second = store.getResource(subject);
+      const results = Promise.allSettled([first, second]);
+
+      client.close();
+
+      for (const result of await results) {
+        assert(result).toMatchObject({
+          status: 'rejected',
+          reason: assert.any(RetiredReadError),
+        });
+      }
+
+      assert(errors).toEqual([]);
+      assert(pending.error).toBeUndefined();
+      assert(store.resources.has(subject)).toBe(false);
+      assert(store.isDestroyed(subject)).toBe(false);
+      unsubscribe();
+
+      // No automatic replay of a departed drive's children. Only a fresh
+      // lookup may ask the current node for this subject.
+      store.refetchOfflineErroredResources();
+      assert(fetch).toHaveBeenCalledTimes(kind === 'single' ? 0 : 1);
+      store.setServerConnected(true);
+      store.injectFetch(
+        async () =>
+          new Response(
+            JSON.stringify({
+              '@id': subject,
+              'https://atomicdata.dev/properties/name': 'Current',
+            }),
+            { headers: { 'Content-Type': 'application/ad+json' } },
+          ),
+      );
+      const fresh = await store.getResource(subject);
+      assert(fresh.get('https://atomicdata.dev/properties/name')).toBe(
+        'Current',
+      );
+    },
+  );
+
+  it.each([false, true])(
+    'the new host can start a GET immediately on handoff (setLoading: %s)',
+    async setLoading => {
+      const { client, socket, store } = await connectedClient();
+      vi.spyOn(client, 'authenticate').mockResolvedValue(undefined);
+      const sockets = (
+        store as unknown as { webSockets: Map<string, WSClient> }
+      ).webSockets;
+      sockets.set(store.getServerUrl(), client);
+      const subject = 'atomic:team-drive';
+      const pending = store.getResourceLoading(subject);
+      await vi.waitFor(() =>
+        assert(framesWithTag(socket, Tag.GET)).toHaveLength(1),
+      );
+
+      const reply = Promise.withResolvers<Response>();
+      const fetch = vi.fn(async () => reply.promise);
+      store.injectFetch(fetch);
+      store.setServerUrl('https://new.example');
+      const fresh = store.fetchResourceFromServer(subject, {
+        noWebSocket: true,
+        setLoading,
+      });
+      const result = Promise.allSettled([fresh]);
+      await vi.waitFor(() => assert(fetch).toHaveBeenCalledOnce());
+      assert(store.resources.get(subject)).toBe(pending);
+      assert(pending.error).toBeUndefined();
+      reply.resolve(
+        new Response(
+          JSON.stringify({
+            '@id': subject,
+            'https://atomicdata.dev/properties/name': 'Current',
+          }),
+          { headers: { 'Content-Type': 'application/ad+json' } },
+        ),
+      );
+      assert((await result)[0]).toEqual({
+        status: 'fulfilled',
+        value: pending,
+      });
+      assert(pending.isReady()).toBe(true);
+    },
+  );
+
+  it('does not replace a fresh collection member with a late cancelled GET', async () => {
+    const { client, socket, store } = await connectedClient();
+    vi.spyOn(client, 'authenticate').mockResolvedValue(undefined);
+    vi.spyOn(store, 'getWebSocketForSubject').mockReturnValue(client);
+    const subject = 'atomic:preloaded';
+    const pending = store.getResourceLoading(subject);
+    await vi.waitFor(() =>
+      assert(framesWithTag(socket, Tag.GET)).toHaveLength(1),
+    );
+    client.close();
+    const current = new Resource(subject);
+    current.loading = false;
+    store.addResource(current, { skipCommitCompare: true });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert(store.getResourceLoading(subject)).toBe(pending);
+    assert(pending.isReady()).toBe(true);
+    assert(pending.error).toBeUndefined();
   });
 
   it('cancels authentication when closed while awaiting the server challenge', async ({
@@ -804,6 +983,31 @@ describe('WSClient drive sync probe', () => {
       client.close();
     },
   );
+
+  it('caches a received drive schema and uploads none', async ({ expect }) => {
+    const { client, socket, store } = await connectedClient();
+    const frame = Uint8Array.of(Tag.DRIVE_SCHEMA, 1, 2);
+    const db = {
+      driveSchemaFrames: vi.fn(async () => [frame]),
+      cacheDriveSchema: vi.fn(async () => {}),
+    };
+    vi.spyOn(store, 'getClientDb').mockReturnValue(
+      db as unknown as ClientDbWorker,
+    );
+    vi.spyOn(store, 'computeDriveSyncState').mockResolvedValue({
+      drive: 'atomic:drive',
+      driveHash: 'abc123',
+      peers: [],
+      resources: {},
+    } as Awaited<ReturnType<typeof store.computeDriveSyncState>>);
+    socket.receive(encodeAuthOk(['drive-schema', 'canonical-scheme']));
+    await client.resyncDrive('atomic:drive');
+    expect(framesWithTag(socket, Tag.DRIVE_SCHEMA)).toEqual([]);
+    expect(db.driveSchemaFrames).not.toHaveBeenCalled();
+    socket.receive(frame);
+    expect(db.cacheDriveSchema).toHaveBeenCalledWith(frame.subarray(1));
+    client.close();
+  });
 
   it('probes with a binary SYNC and sends the full state on SYNC_RESEND', async ({
     expect,
@@ -1580,6 +1784,8 @@ describe('WSClient.postCommit', () => {
     await expect(second).rejects.toMatchObject({
       message: 'no write right',
       code: ErrorCode.UNAUTHORIZED_WRITE,
+      // The server answered: the outbox may park it (`isDefiniteRefusal`).
+      refusal: true,
     });
 
     socket.receive(encodeCommitOkSlim(ridA, 'did:ad:commit:sig-abc'));
@@ -1795,11 +2001,14 @@ describe('WSClient.fetchMany', () => {
     const fetch = vi.spyOn(client, 'fetch');
     socket.receive(encodeAuthOk(['get-many']));
     vi.useFakeTimers();
-    const timedOut = expect(client.fetchMany(['did:ad:a'])).rejects.toThrow(
-      /GET_MANY .* timed out/,
-    );
+    const request = client.fetchMany(['did:ad:a']).catch((e: unknown) => e);
     await vi.advanceTimersByTimeAsync(10_000);
-    await timedOut;
+    const error = await request;
+    expect(error).toBeInstanceOf(AtomicError);
+    expect(error).toMatchObject({
+      type: ErrorType.Transport,
+      message: 'Timed out waiting for the resources to load.',
+    });
 
     const id = requestIdOf(framesWithTag(socket, Tag.GET_MANY)[0]);
     socket.receive(

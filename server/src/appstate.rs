@@ -157,6 +157,7 @@ impl AppState {
                 .mcp_public_origin
                 .as_ref()
                 .map(|gateway| crate::mcp::oauth::resource_url(&gateway.origin)),
+            public_domain: plugins::server_info::domain_is_public(&config.opts.domain),
         };
 
         // Register all built-in endpoints

@@ -13,12 +13,12 @@ import { test, expect } from './fixtures';
 import {
   acceptInvite,
   before,
-  clickAccountMenuItem,
   editableTitle,
   FRONTEND_URL,
   getCurrentSubject,
   newResource,
   openCurrentDrive,
+  openNotifications,
   spaUrl,
   timestamp,
   topBarShareButton,
@@ -98,7 +98,7 @@ test.describe('mention notifications', () => {
     await waitForSynced(page);
 
     // The server tells the person mentioned, in their own Inbox.
-    await clickAccountMenuItem(guest, 'Notifications');
+    await openNotifications(guest);
     const item = guest
       .getByRole('list', { name: 'Notifications' })
       .getByRole('button', { name: /mentioned you in Mention Folder/ });

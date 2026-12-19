@@ -80,7 +80,7 @@ export function DriveSwitcher({
       icon: <FaPlus />,
       helper: 'Create a new drive',
       onClick: (): void =>
-        createNewResource(server.classes.drive, agent?.subject ?? ''),
+        void createNewResource(server.classes.drive, agent?.subject ?? ''),
       disabled: !agent,
     },
     {
@@ -95,7 +95,7 @@ export function DriveSwitcher({
       label: 'Storage and hosting',
       icon: <FaCloud />,
       helper:
-        'Local stays on your devices. Vault is encrypted backup. Cloud server hosts a readable copy. Remote is another connected server.',
+        'Local stays on your devices. Vault is encrypted backup. Cloud server hosts a readable copy. Any other name is the server that hosts the drive.',
       onClick: () =>
         open(`${paths.sync}&drive=${encodeURIComponent(drive ?? '')}`),
     },

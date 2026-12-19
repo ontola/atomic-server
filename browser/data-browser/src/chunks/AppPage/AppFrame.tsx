@@ -3,7 +3,9 @@ import { viewSession } from '@helpers/extensions/viewSession';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { styled } from 'styled-components';
 import {
+  core,
   errorMessageFromResponse,
+  server,
   signRequest,
   useCurrentAgent,
   useResource,
@@ -85,6 +87,7 @@ function InstalledAppFrame(props: Parameters<typeof AppFrameSession>[0]) {
         props.drive,
         props.table,
         props.view,
+        props.resource,
         identityRevision,
         actor?.subject,
       ])}
@@ -115,6 +118,7 @@ function AppFrameSession({
   drive,
   table,
   view,
+  resource: pageOf,
   onOutcome,
   silent,
   withoutData,
@@ -135,6 +139,12 @@ function AppFrameSession({
    * show different things.
    */
   view?: string;
+  /**
+   * The resource this app is the page of, when its package's view is the
+   * default view of that resource's class. `getData()` then answers
+   * `{ resource }`.
+   */
+  resource?: string;
   /**
    * Told once, when the app either finishes rendering or fails.
    *
@@ -198,6 +208,21 @@ function AppFrameSession({
       // Read through the store rather than from a passed resource, so this
       // depends on a subject string instead of a proxy whose identity churns.
       const resource = await store.getResource(app);
+
+      // A packaged plugin's Installation is its own entry point: its code is
+      // the `ui.js` of the Release it pins, which every Installation of that
+      // Release shares, instead of a source string copied into the drive.
+      const classes = resource.get(core.properties.isA);
+
+      if (
+        Array.isArray(classes) &&
+        classes.includes(server.classes.installation)
+      ) {
+        if (!cancelled) setEntrypoint(app);
+
+        return;
+      }
+
       const value = await schemaValue(store, schema, resource, 'entrypoint');
       const found = typeof value === 'string' ? value : undefined;
 
@@ -398,7 +423,17 @@ function AppFrameSession({
         return;
       }
 
-      void answer(store, app, drive, table, data, session.post, changes, view);
+      void answer(
+        store,
+        app,
+        drive,
+        table,
+        data,
+        session.post,
+        changes,
+        view,
+        pageOf,
+      );
     };
 
     // The `srcdoc` shell is this build's own, and always asks for a port.
@@ -421,6 +456,8 @@ function AppFrameSession({
     app,
     drive,
     table,
+    view,
+    pageOf,
     src,
     srcDoc,
     handleUI,
@@ -567,9 +604,9 @@ function AppFrameSession({
         // touch this page.
         sandbox='allow-scripts allow-modals'
         // So an app can go full screen (`element.requestFullscreen()`); a
-        // frame is not allowed to without it.
+        // frame is not allowed to without it. `allow` alone: Chrome warns
+        // that it overrides a legacy `allowfullscreen` next to it.
         allow='fullscreen'
-        allowFullScreen
         title='App'
       />
     </Wrapper>
@@ -602,6 +639,7 @@ async function answer(
   post: (reply: HostReply) => void,
   changes: ViewChanges,
   view?: string,
+  resource?: string,
 ): Promise<void> {
   try {
     post({
@@ -615,6 +653,7 @@ async function answer(
         proxyHost(store, app, drive),
         changes,
         view,
+        resource,
       ),
     });
   } catch (e) {

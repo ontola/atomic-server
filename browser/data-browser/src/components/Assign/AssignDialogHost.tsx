@@ -1,31 +1,31 @@
 import { useCallback, useEffect, useRef, useState, type JSX } from 'react';
 import toast from 'react-hot-toast';
 import { styled } from 'styled-components';
-import { core, taskSchema, useStore } from '@tomic/react';
+import { sameAgent, taskSchema, useStore } from '@tomic/react';
 import { Button } from '@tomic/ui/components/Button';
 import { Dialog, useDialog } from '@tomic/resource-ui/components/Dialog/index';
-import { SearchBox } from '@tomic/resource-ui/components/forms/SearchBox/index';
 import { assignAgent } from '@tomic/resource-ui/components/forms/ValueForm/AssignMeButton';
 import { parseEntryId } from '@tomic/resource-ui/helpers/chatLog';
 import { assignEntry } from '../../helpers/tasks/commentTask';
-import { subscribeAssignDialog, type AssignWith } from './assignDialogState';
+import { reassignTask } from '../../helpers/tasks/reassignTask';
+import { rememberAssignee } from '../../helpers/tasks/recentPeople';
+import { AssigneePicker } from './AssigneePicker';
+import { subscribeAssignDialog, type AssignRequest } from './assignDialogState';
 
 /**
- * Shows the agent picker when something calls `openAssignDialog(subject)`.
- * The picker is the Assignees field's own (you, then the people of the
- * resource's drive, which need not be the open one);
- * picking someone adds them to `task/v1/assignees` on that resource, whatever
+ * Shared picker for adding someone and for transferring your own assignment.
+ * Picking someone adds them to `task/v1/assignees` on that resource, whatever
  * its class. A comment's entry id gets its task resource (`assignEntry`), a
  * document's checklist item its own (`assignDocItem`, as `assign`).
  */
 export function AssignDialogHost(): JSX.Element | null {
-  const [open, setOpen] = useState<{ subject: string; assign?: AssignWith }>();
+  const [open, setOpen] = useState<AssignRequest>();
   const [request, setRequest] = useState(0);
 
   useEffect(
     () =>
-      subscribeAssignDialog((subject, assign) => {
-        setOpen({ subject, assign });
+      subscribeAssignDialog(selection => {
+        setOpen(selection);
         setRequest(r => r + 1);
       }),
     [],
@@ -41,10 +41,10 @@ export function AssignDialogHost(): JSX.Element | null {
 function AssignDialog({
   subject,
   assign: assignWith,
+  replace,
+  drive: taskDrive,
   onClosed,
-}: {
-  subject: string;
-  assign?: AssignWith;
+}: AssignRequest & {
   onClosed: () => void;
 }): JSX.Element {
   const store = useStore();
@@ -57,19 +57,31 @@ function AssignDialog({
     if (!open) onClosedRef.current();
   }, []);
   const [dialogProps, show, close] = useDialog({ bindShow });
-  const drive = useDriveOf(subject);
+  const drive = useDriveOf(subject, taskDrive);
 
   useEffect(() => {
     show();
   }, [show]);
 
   const assign = async (agent: string | undefined) => {
-    if (!agent) return;
+    if (!agent || (replace && sameAgent(replace, agent))) return;
+    const me = store.getAgent()?.subject;
 
     close(true);
 
     try {
-      if (assignWith) {
+      if (replace) {
+        const resource = await store.getResource(subject);
+
+        if (
+          !sameAgent(store.getAgent()?.subject ?? '', replace) ||
+          !(await reassignTask(resource, replace, agent))
+        ) {
+          toast.error('This task is no longer assigned to you.');
+
+          return;
+        }
+      } else if (assignWith) {
         await assignWith(agent);
       } else if (parseEntryId(subject)) {
         // A comment: its task resource holds the assignees.
@@ -79,7 +91,8 @@ function AssignDialog({
         await assignAgent(resource, taskSchema.properties.assignees, agent);
       }
 
-      toast.success('Assigned');
+      if (me && drive) rememberAssignee(me, drive, agent);
+      toast.success(replace ? 'Reassigned' : 'Assigned');
     } catch (error) {
       store.notifyError(error as Error);
     }
@@ -88,18 +101,25 @@ function AssignDialog({
   return (
     <Dialog {...dialogProps}>
       <Dialog.Title>
-        <h1>Assign</h1>
+        <h1>{replace ? 'Reassign' : 'Assign'}</h1>
       </Dialog.Title>
       <Dialog.Content>
         <Padded>
-          <SearchBox
-            autoFocus
-            value={undefined}
-            isA={core.classes.agent}
-            drive={drive}
-            placeholder='Search people'
-            onChange={assign}
-          />
+          {replace && (
+            <p>Choose someone to replace you. Other assignees stay assigned.</p>
+          )}
+          {drive === null ? (
+            <p role='alert'>Could not load people for this drive.</p>
+          ) : (
+            <AssigneePicker
+              subject={
+                assignWith || parseEntryId(subject) ? undefined : subject
+              }
+              drive={drive}
+              replace={replace}
+              onPick={assign}
+            />
+          )}
         </Padded>
       </Dialog.Content>
       <Dialog.Actions>
@@ -112,14 +132,15 @@ function AssignDialog({
 }
 
 /**
- * The drive `subject` lives in: the root of its parent chain. Undefined until
- * known (the picker then searches the open drive).
+ * The drive `subject` lives in. Wait for its root before offering people
+ * because a task may belong to a different drive than the open one.
  */
-function useDriveOf(subject: string): string | undefined {
+function useDriveOf(subject: string, knownDrive?: string) {
   const store = useStore();
-  const [drive, setDrive] = useState<string>();
+  const [drive, setDrive] = useState<string | null>();
 
   useEffect(() => {
+    if (knownDrive) return;
     let live = true;
 
     // A comment (`<page>#<key>`) is in its page's drive.
@@ -127,16 +148,18 @@ function useDriveOf(subject: string): string | undefined {
       .getResource(parseEntryId(subject)?.page ?? subject)
       .then(resource => store.getResourceAncestry(resource))
       .then(ancestry => {
-        if (live) setDrive(ancestry.at(-1));
+        if (live) setDrive(ancestry.at(-1) ?? null);
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (live) setDrive(null);
+      });
 
     return () => {
       live = false;
     };
-  }, [store, subject]);
+  }, [store, subject, knownDrive]);
 
-  return drive;
+  return knownDrive ?? drive;
 }
 
 const Padded = styled.div`

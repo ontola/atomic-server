@@ -16,6 +16,8 @@ import { compiledAtomicWasm, wasmJsUrl } from './wasmUrls';
 // Track the current worker so we can terminate it on HMR reload and on
 // agent switches.
 let currentWorker: ClientDbWorker | undefined;
+// The app module can be replaced while this module and its worker survive.
+let currentStore: Store | undefined;
 // The agent subject the current worker's database belongs to. `null` means
 // no start has happened yet (undefined is a real identity: signed out).
 let currentIdentity: string | undefined | null = null;
@@ -50,6 +52,11 @@ export function initClientDb(
   // contexts is handled inside ClientDbWorker with a clear message.
   if (typeof Worker === 'undefined') return;
 
+  if (currentStore !== store) {
+    currentStore?.setClientDb(undefined);
+    currentStore = store;
+  }
+
   // Announce the attach before starting it: deriving the database name and
   // unwrapping the agent's key below takes a few hundred ms, and React renders
   // (and starts fetching) in the meantime. Fetches that would otherwise fail a
@@ -83,6 +90,7 @@ export function initClientDb(
       unsubscribeAgentListener = undefined;
       currentWorker?.destroy();
       currentWorker = undefined;
+      currentStore = undefined;
     });
   }
 }
@@ -150,10 +158,17 @@ async function startForIdentity(
   store: Store,
   agentSubject: string | undefined,
 ): Promise<void> {
-  // AgentChanged also fires for same-identity re-signins; only an actual
-  // identity change warrants tearing down the worker.
-  if (store.getAgent()?.subject !== agentSubject) return;
-  if (currentWorker && currentIdentity === agentSubject) return;
+  const isCurrent = () =>
+    currentStore === store && store.getAgent()?.subject === agentSubject;
+  if (!isCurrent()) return;
+
+  // A new Store for the same identity still needs the worker. Otherwise its
+  // reads wait out the entire attach deadline while the old Store owns it.
+  if (currentWorker && currentIdentity === agentSubject) {
+    if (store.getClientDb() !== currentWorker) store.setClientDb(currentWorker);
+
+    return;
+  }
 
   const isFirstStart = currentIdentity === null;
   currentIdentity = agentSubject;
@@ -185,7 +200,7 @@ async function startForIdentity(
 
   // Another identity may have arrived while the previous worker flushed.
   // Do not briefly attach its predecessor and release saves into the wrong DB.
-  if (store.getAgent()?.subject !== agentSubject) return;
+  if (!isCurrent()) return;
 
   let dbName = ANON_DB_NAME;
   let dbKey: Uint8Array | undefined;
@@ -207,7 +222,7 @@ async function startForIdentity(
     discardUndecryptable = !(await hasWrappedDbKey(agentSubject));
   }
 
-  if (store.getAgent()?.subject !== agentSubject) return;
+  if (!isCurrent()) return;
 
   const wasmUrl = wasmJsUrl();
 
@@ -226,9 +241,19 @@ async function startForIdentity(
     followerOnly:
       typeof window !== 'undefined' &&
       window.location.pathname === paths.launcher,
-    onLeaderTimeout: e => store.notifyErrorOnce('db-leader-timeout', e),
+    onLeaderTimeout: e => owner()?.notifyErrorOnce('db-leader-timeout', e),
   });
   currentWorker = clientDb;
+
+  // Both readiness and diagnostics can arrive after a handoff. Never reattach
+  // a retired Store, or cross the boundary to a different agent's database.
+  function owner(): Store | undefined {
+    if (
+      currentWorker === clientDb &&
+      currentStore?.getAgent()?.subject === agentSubject
+    )
+      return currentStore;
+  }
 
   const serializeResource = (subject: string): string | undefined => {
     const resource = store.resources.get(subject);
@@ -369,11 +394,8 @@ async function startForIdentity(
   let reportedInitError: Error | undefined;
 
   const reportInitError = () => {
-    if (
-      currentWorker !== clientDb ||
-      store.getAgent()?.subject !== agentSubject
-    )
-      return;
+    const active = owner();
+    if (!active) return;
 
     // Real OPFS/ghost-leader failures retain their short-deadline diagnostics;
     // merely waiting on our own worker is not an error toast.
@@ -384,7 +406,7 @@ async function startForIdentity(
       !clientDb.isOpeningInBackground
     ) {
       reportedInitError = clientDb.initError;
-      store.notifyError(clientDb.initError);
+      active.notifyError(clientDb.initError);
     }
   };
 
@@ -556,11 +578,8 @@ async function startForIdentity(
       // (leader election spans seconds) was still running. A destroyed
       // worker must not re-attach itself over its replacement or surface
       // errors the replacement already resolved.
-      if (
-        currentWorker !== clientDb ||
-        store.getAgent()?.subject !== agentSubject
-      )
-        return;
+      const active = owner();
+      if (!active) return;
 
       // Re-emit so the sync page picks up clientDbReady: true.
       // The previous "safety net" reseed at this point — every
@@ -571,20 +590,17 @@ async function startForIdentity(
       // clientDb.putResourceWithSnapshot` call that landed during the
       // init window queued automatically. The reseed was paying ~1s
       // of wasm-bindgen crossings every cold load for zero new state.
-      store.setClientDb(clientDb);
+      active.setClientDb(clientDb);
       reportInitError();
     })
     .catch(err => {
-      if (
-        currentWorker !== clientDb ||
-        store.getAgent()?.subject !== agentSubject
-      )
-        return;
+      const active = owner();
+      if (!active) return;
 
       console.warn('[ClientDb] Failed to initialize:', err);
       // Re-emit so the Sync page can show the error (clientDbError).
       // clientDb.initError was populated in the send() catch inside doInit.
-      store.setClientDb(clientDb);
-      store.notifyError(clientDb.initError ?? err);
+      active.setClientDb(clientDb);
+      active.notifyError(clientDb.initError ?? err);
     });
 }

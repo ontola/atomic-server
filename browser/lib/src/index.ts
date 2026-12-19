@@ -55,6 +55,7 @@ export * from './client.js';
 export * from './genesis.js';
 export * from './commit.js';
 export * from './error.js';
+export { RetiredReadError } from './websockets.js';
 export * from './withDeadline.js';
 export * from './pkarr.js';
 export * from './datatypes.js';
@@ -299,12 +300,25 @@ export {
   installCatalogApp,
   parseCatalogApp,
   readInstalledCatalogApps,
+  recordCatalogProvenance,
+  setCatalogProvenance,
   resolveModuleUrl,
   subresourceIntegrity,
   updateCatalogApp,
   type CatalogApp,
   type InstalledCatalogApp,
 } from './catalog-app.js';
+export {
+  catalogPackageProperties,
+  fetchCatalogPackage,
+  installCatalogPackage,
+  isViewOnlyRelease,
+  parseCatalogPackage,
+  publishCatalogPackage,
+  updateCatalogPackage,
+  type CatalogPackage,
+  type PublishedCatalogPackage,
+} from './catalog-package.js';
 export {
   parseManifest,
   validateManifest,
@@ -375,6 +389,7 @@ export {
 } from './plugin-connection.js';
 export {
   installRelease,
+  setInstallationRelease,
   updateInstallationRelease,
   publishZipRelease,
   readInstallationReview,
@@ -392,7 +407,17 @@ export {
 } from './plugin-install.js';
 export * from './integration-actions.js';
 
-export { taskSchema, isResourceDone } from './task-schema.js';
+export {
+  taskSchema,
+  isResourceDone,
+  taskWorkflowOf,
+  type TaskWorkflow,
+} from './task-schema.js';
+export {
+  isTaskActivityKey,
+  randomTaskActivityKey,
+  type TaskActivityEntry,
+} from './task-activity.js';
 export {
   workSchema,
   contactSchema,

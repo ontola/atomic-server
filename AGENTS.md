@@ -91,10 +91,13 @@ branch, `develop`.
 
 A green `develop` tip asks
 ontola/atomic-saas to deploy atomic.place (its own gate also requires saas
-`main` green), and goes to staging, then (once staging is healthy and the commit is still the tip) to
-production and the live docs, and to TestFlight and Google Play internal
-testing. Store releases (App Store, Play production) stay manual. Release tags
-are plain `vX.Y.Z` (no pre-release suffixes), never pushed without the owner's approval (`tag-release.yml` tags a merged release PR once the owner approves the `release` environment); they
+`main` green), deploys atomicdata.dev and the live docs directly
+(staging.atomicdata.dev was dropped 17 Dec 2026; `deployment.yml` health-checks
+and rolls back, and the tip is re-checked right before production), and goes to
+TestFlight and Google Play internal testing. A manual dispatch of
+`deploy_develop.yml` deploys a ref after the CI check; `deploy_production.yml`
+redeploys or rolls back any commit. Store releases (App Store, Play production) stay manual. Release tags
+are plain `vX.Y.Z` (no pre-release suffixes), never pushed without the owner's approval (`tag-release.yml` tags a merged release PR once the owner comments `/release` on it; the workflow checks the commenter's GitHub user id); they
 publish crates.io, npm, pub.dev, Docker, the GitHub release and desktop installers, and
 deploy nothing. Do not introduce a `main` branch, treat `master` as production,
 or add a job that fast-forwards `main` when a tag is pushed. Hotfixes are fixed

@@ -12,6 +12,11 @@ pub type KvPair = (Vec<u8>, Vec<u8>);
 /// Iterator over key-value pairs from a store.
 pub type KvIter = Box<dyn Iterator<Item = AtomicResult<KvPair>> + Send>;
 
+/// Short-lived point lookups. A backend may hold a table snapshot until
+/// the reader is dropped, so create fresh readers for each query.
+pub type ValueReader<'a> = Box<dyn Fn(&[u8]) -> AtomicResult<Option<Vec<u8>>> + 'a>;
+pub type KeyReader<'a> = Box<dyn Fn(&[u8]) -> AtomicResult<bool> + 'a>;
+
 /// A storage backend for the Db.
 /// All methods operate on named trees (namespaces).
 ///
@@ -29,6 +34,16 @@ pub trait KvStore: Send + Sync {
 
     /// Check if a key exists in a specific tree.
     fn contains_key(&self, tree: Tree, key: &[u8]) -> AtomicResult<bool>;
+
+    /// Repeated lookups in one tree, with the same decoding as `get`.
+    fn value_reader(&self, tree: Tree) -> ValueReader<'_> {
+        Box::new(move |key| self.get(tree, key))
+    }
+
+    /// Repeated existence checks without fetching or decoding values.
+    fn key_reader(&self, tree: Tree) -> KeyReader<'_> {
+        Box::new(move |key| self.contains_key(tree, key))
+    }
 
     /// Iterate over all entries whose key starts with `prefix`, ordered lexicographically.
     fn scan_prefix(&self, tree: Tree, prefix: &[u8]) -> KvIter;

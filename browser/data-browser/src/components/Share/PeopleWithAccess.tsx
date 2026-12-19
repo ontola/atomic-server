@@ -7,6 +7,7 @@ import { RoleSelect, roleLabel, type ShareRole } from './RoleSelect';
 import type { DirectRight } from './useShareRights';
 import type { MergedRight } from '../../routes/Share/useRights';
 import { useClassLabel } from './useClassLabel';
+import { useShareAgentName } from './useShareAgentName';
 import { AtomicLink } from '@tomic/resource-ui/components/AtomicLink';
 import { FaEnvelope, FaLink } from 'react-icons/fa6';
 import type { PendingInvite } from '../../helpers/pendingInvites';
@@ -127,8 +128,7 @@ function PersonRoleSelect({
   right: DirectRight;
   onSetRole: (agent: string, role: ShareRole | 'remove') => Promise<void>;
 }): JSX.Element {
-  const agent = useResource(right.agentSubject);
-  const [name] = useTitle(agent);
+  const name = useShareAgentName(right.agentSubject);
   const [busy, setBusy] = useState(false);
 
   const handleChange = async (role: ShareRole | 'remove') => {
@@ -167,8 +167,7 @@ function PersonRow({
   detail,
   control,
 }: PersonRowProps): JSX.Element {
-  const agent = useResource(agentSubject);
-  const [name] = useTitle(agent);
+  const name = useShareAgentName(agentSubject);
 
   return (
     <Row data-test='share-person'>
@@ -179,7 +178,7 @@ function PersonRow({
       />
       <Who>
         <Name>
-          <ProfileLink subject={agentSubject} clean>
+          <ProfileLink subject={agentSubject} clean title={agentSubject}>
             {name}
           </ProfileLink>
           {isYou && ' (you)'}

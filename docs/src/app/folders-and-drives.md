@@ -6,7 +6,7 @@ Everything you make needs a place to live, and a way to decide who can touch it.
 
 A *drive* is the top of a tree of resources, and the unit you sync and share.
 You get a home drive when you start.
-The drive switcher at the top of the sidebar lists *Private drive*, *New Drive* (for a team or project), *View all drives* and *Storage and hosting*.
+The drive switcher at the top of the sidebar lists your *Personal* drive, *New Drive* (for a team or project), *View all drives* and *Storage and hosting*.
 Drive settings let you manage who has access, and what is installed.
 
 ![The drive switcher and the sidebar tree](../assets/app/drives.png)
@@ -21,6 +21,7 @@ Drag things in the sidebar to move them, or use the move option in a resource's 
 ## Cloud Vault backup
 
 Cloud Vault backs up a drive to the cloud so you can restore it on a new device.
+The [sync and restore specification](../atomic-sync/interpretation-dependencies.md) describes which definitions the restored data needs offline.
 Your documents, tables and other resources are encrypted on your device first, so only you can read them.
 
 Files (uploads, images, attachments) are included and are encrypted on your device the same way, so only you can read them.

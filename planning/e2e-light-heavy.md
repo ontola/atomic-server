@@ -81,8 +81,8 @@ Other known drags, already documented in-tree:
   `opfs-init-perf`, `perf-budgets`, `perf-sidebar-reload`,
   `table-create-perf`) are probes. Several already `test.skip` unless an env
   var is set, but they still occupy the suite.
-- Staging deploys from `develop` only after Main is green
-  (`deploy_staging.yml`). Production follows a `v*` tag. The full suite is
+- Production deploys from `develop` only after Main is green
+  (`deploy_develop.yml`). A `v*` tag deploys nothing. The full suite is
   load-bearing for those two gates; PRs do not have to share that cost.
 
 `e2e.spec.ts` already says this out loud: *these tests are relatively slow,
@@ -124,7 +124,7 @@ does not start automatically in GitHub Actions.
 | Trigger | Main pipeline |
 |---|---|
 | PR event or feature-branch push | No automatic repository CI |
-| Push to `develop` | Full for the latest tip; a newer push cancels the previous run and only the current successful tip can deploy to staging |
+| Push to `develop` | Full for the latest tip; a newer push cancels the previous run and only the current successful tip can deploy |
 | Push of a `v*` tag | Full, gates release |
 | Manual `workflow_dispatch` on a temporary integration branch | Full |
 
@@ -134,17 +134,17 @@ selected for a batch, pushes it, and calls
 run. Record the batch SHA and run URL, check that the run's `head_sha` equals
 that SHA, and inspect every applicable job. Rebuild and rerun the batch when a
 PR head changes. Merge only the tested heads together; after merge, `develop`
-gets its own full gate before staging. The integration branch never triggers
-staging by itself. Do not treat a green run for a previous batch as evidence
+gets its own full gate before deploying. The integration branch never triggers
+a deploy by itself. Do not treat a green run for a previous batch as evidence
 for a changed batch.
 
 This intentionally means one premerge batch run and one postmerge `develop`
-run. Reusing a premerge result for staging would require proving that the
+run. Reusing a premerge result for the deploy would require proving that the
 merged tree is identical and changing the deployment gate; that is outside
 this temporary scheduling change.
 
 Develop uses latest-wins concurrency. A new push cancels the prior Main run;
-the staging workflow checks the successful run's SHA against the current
+the deploy workflow checks the successful run's SHA against the current
 develop tip before deploying. This avoids spending Mancave time on a commit
 that has already been superseded and avoids deploying a stale success.
 
@@ -312,7 +312,7 @@ Optional later, not required for the split to pay off:
 ## What not to do
 
 - Two copies of each spec in `tests/light/` and `tests/heavy/`.
-- Light-only on `develop`. Staging would then ship on a subset.
+- Light-only on `develop`. Production would then ship on a subset.
 - Deleting heavy tests whose only coverage is Playwright, "to save CI",
   before a unit/integration twin exists.
 - Treating mocked `ai.spec.ts` as a substitute for tool-unit tests, or

@@ -1,148 +1,276 @@
+import { canonicalizeScheme } from '@tomic/lib';
 import {
+  asError,
+  AtomicError,
   CollectionBuilder,
+  ErrorType,
+  NOT_AVAILABLE_LOCALLY_MESSAGE,
   perfSpan,
   StoreEvents,
   taskSchema,
-  useCurrentAgent,
   useStore,
   type Store,
 } from '@tomic/react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useSettings } from '../helpers/AppSettings';
+import { distinctDrives } from '../helpers/driveSubjects';
 import { agentSpellings, isAssignedTo } from '../helpers/tasks/myTasks';
+import { useAllDrives } from './useAllDrives';
 
-export interface MyTasksResult {
+export type TaskScope = 'drive' | 'all';
+
+export interface TaskDriveFailure {
+  drive: string;
+  error: Error;
+}
+
+interface AssignmentRead {
+  drive: string;
+  value: string;
+}
+
+interface TaskSnapshot {
   /** Rows whose assignees name the current agent, done or not. */
   subjects: string[];
+  /** Available even if loading a row itself fails. */
+  driveBySubject: ReadonlyMap<string, string>;
   loading: boolean;
-  /**
-   * `device`: every drive stored on this device was asked. `drive`: there is
-   * no local database, so only the open drive was.
-   */
-  scope: 'device' | 'drive';
+  failures: TaskDriveFailure[];
+  retry: () => void;
 }
 
-/**
- * Rows assigned to `agent`. The local database answers for every drive this
- * device stores, without a drive scope: one indexed property/value lookup per
- * spelling of the agent. Without a local database, the open drive's
- * collection answers instead.
- */
-export async function findMyTasks(
+export interface MyTasksResult extends TaskSnapshot {
+  failed: boolean;
+  catalogName: (drive: string) => string | undefined;
+}
+
+const DRIVE = 'https://atomicdata.dev/properties/drive';
+const PARALLEL_QUERIES = 4;
+
+// The sidebar and full page can ask for the same drive simultaneously, even
+// with different scopes. Share only reads in progress, never a settled result.
+const pendingReads = new WeakMap<Store, Map<string, Promise<string[]>>>();
+
+function assignedSubjects(store: Store, drive: string, value: string) {
+  let reads = pendingReads.get(store);
+
+  if (!reads) {
+    reads = new Map();
+    pendingReads.set(store, reads);
+  }
+
+  // The current and legacy agent spellings are distinct index queries.
+  const key = JSON.stringify([drive, value]);
+  const existing = reads.get(key);
+  if (existing) return existing;
+
+  const request = readAssignments(store, drive, value).finally(() =>
+    reads.delete(key),
+  );
+  reads.set(key, request);
+
+  return request;
+}
+
+/** Read the whole local index for synced drives, without a page limit.
+ * The collection can also ask the server for drives not yet synced and
+ * on desktop. Never send an unhosted drive's query to a server. */
+async function readAssignments(store: Store, drive: string, value: string) {
+  const property = taskSchema.properties.assignees;
+  const localOnly = store.isUnhostedDrive(drive);
+
+  if (localOnly || store.hasCompletedDriveSyncFor(drive)) {
+    await store.waitForClientDb();
+    const result = await store.queryLocalDb({ drive, property, value });
+    if (result) return result.subjects;
+    if (localOnly)
+      throw new AtomicError(NOT_AVAILABLE_LOCALLY_MESSAGE, ErrorType.Transport);
+  }
+
+  const subjects = await new CollectionBuilder(store)
+    .setDrive(drive)
+    .setProperty(property)
+    .setValue(value)
+    .setPageSize(100)
+    .build({ throwOnError: true })
+    .getAllMembers();
+
+  // A collection also resolves empty when its connection wait expires.
+  if (
+    !subjects.length &&
+    !store.serverConnected &&
+    !store.getClientDb() &&
+    store.isLiveSyncedDrive(drive)
+  ) {
+    throw new AtomicError('Task server unavailable', ErrorType.Transport);
+  }
+
+  return subjects;
+}
+
+/** One listener for the whole selection. In-flight queries and live changes
+ * share a map so a slow drive can't clobber another drive's results. */
+function watchTasks(
   store: Store,
-  agent: string,
-  drive: string | undefined,
-): Promise<{ subjects: string[]; scope: 'device' | 'drive' }> {
-  const done = perfSpan('myTasks.query');
-  const found = new Set<string>();
-  let local = true;
+  me: string,
+  drives: string[],
+  publish: (result: TaskSnapshot) => void,
+) {
+  const selected = new Map(
+    drives.map(drive => [canonicalizeScheme(drive), drive]),
+  );
+  const driveBySubject = new Map<string, string>();
+  // Retry only failed spellings, but show one problem per distinct drive.
+  const rejected = new Map<AssignmentRead, Error>();
+  const values = agentSpellings(me);
+  let pending = 0;
+  let cancelled = false;
 
-  for (const value of agentSpellings(agent)) {
-    const result = await store.queryLocalDb({
-      property: taskSchema.properties.assignees,
-      value,
-      // The default page is small; a person's open tasks are not.
-      limit: 1000,
+  function retry() {
+    if (cancelled || pending || !rejected.size) return;
+    run([...rejected.keys()]);
+    report();
+  }
+
+  // A single query can hydrate hundreds of rows in one turn.
+  let scheduled = false;
+
+  const report = () => {
+    if (scheduled) return;
+    scheduled = true;
+    queueMicrotask(() => {
+      scheduled = false;
+      if (cancelled) return;
+      const failures = new Map<string, TaskDriveFailure>();
+
+      for (const [{ drive }, error] of rejected) {
+        failures.set(drive, { drive, error });
+      }
+
+      publish({
+        subjects: [...driveBySubject.keys()],
+        driveBySubject: new Map(driveBySubject),
+        loading: pending > 0,
+        failures: [...failures.values()],
+        retry,
+      });
     });
+  };
 
-    if (!result) {
-      local = false;
-      break;
-    }
+  const remove = (subject: string) => {
+    if (driveBySubject.delete(canonicalizeScheme(subject))) report();
+  };
 
-    result.subjects.forEach(s => found.add(s));
-  }
-
-  if (!local && drive) {
-    const lists = await Promise.all(
-      agentSpellings(agent).map(value =>
-        new CollectionBuilder(store)
-          .setDrive(drive)
-          .setProperty(taskSchema.properties.assignees)
-          .setValue(value)
-          .setPageSize(100)
-          .build()
-          .getAllMembers(),
-      ),
+  const offUpdate = store.on(StoreEvents.ResourceUpdated, resource => {
+    if (resource.loading || resource.error || resource.new) return;
+    const subject = canonicalizeScheme(resource.subject);
+    const assigned = isAssignedTo(
+      resource.get(taskSchema.properties.assignees),
+      me,
     );
-    lists.flat().forEach(s => found.add(s));
+
+    if (!assigned && !driveBySubject.has(subject)) return;
+    const stamp = resource.get(DRIVE);
+    const drive =
+      typeof stamp === 'string' ? stamp : store.driveOfSubject(subject);
+
+    const source = selected.get(canonicalizeScheme(drive));
+
+    if (!assigned || !source) {
+      remove(subject);
+    } else if (driveBySubject.get(subject) !== source) {
+      driveBySubject.set(subject, source);
+      report();
+    }
+  });
+  const offRemove = store.on(StoreEvents.ResourceRemoved, remove);
+
+  // Limit server requests even with a long list of saved drives, and show
+  // results as they arrive instead of waiting for the slowest drive.
+  function run(queue: AssignmentRead[]) {
+    const done = perfSpan('myTasks.query');
+    pending = queue.length;
+
+    const worker = async () => {
+      while (!cancelled) {
+        const job = queue.shift();
+        if (!job) return;
+
+        try {
+          const rows = await assignedSubjects(store, job.drive, job.value);
+          if (cancelled) return;
+          rejected.delete(job);
+
+          for (const subject of rows) {
+            driveBySubject.set(canonicalizeScheme(subject), job.drive);
+          }
+        } catch (error) {
+          if (cancelled) return;
+          rejected.set(job, asError(error));
+        }
+
+        pending--;
+        report();
+        if (!pending)
+          done({ count: driveBySubject.size, failed: rejected.size > 0 });
+      }
+    };
+
+    for (let i = 0; i < PARALLEL_QUERIES; i++) void worker();
   }
 
-  done({ count: found.size, local });
+  run(drives.flatMap(drive => values.map(value => ({ drive, value }))));
 
-  return { subjects: [...found], scope: local ? 'device' : 'drive' };
+  return () => {
+    cancelled = true;
+    offUpdate();
+    offRemove();
+  };
 }
 
-/** The current agent's tasks, kept up to date as rows change. */
-export function useMyTasks(): MyTasksResult {
+/** The active drive is included even before it appears in the switcher. */
+export function useMyTasks(scope: TaskScope): MyTasksResult {
   const store = useStore();
-  const [agent] = useCurrentAgent();
-  const { drive } = useSettings();
+  const { agent, drive } = useSettings();
+  const { drives, loading, catalogName } = useAllDrives();
   const me = agent?.subject;
-  const [state, setState] = useState<MyTasksResult>({
-    subjects: [],
-    loading: true,
-    scope: 'device',
-  });
-  // What is listed, read by the listener below without a state update: the
-  // store announces updates while components render, and a setState for
-  // every one of those (even one that changes nothing) loops.
-  const listed = useRef(new Set<string>());
+  const active = drive ? [drive] : [];
+  const selected =
+    scope === 'all' ? distinctDrives([...active, ...drives]) : active;
+  const key = JSON.stringify([me, ...selected]);
+  const [state, setState] = useState<TaskSnapshot & { key: string }>();
 
   useEffect(() => {
-    listed.current = new Set(state.subjects);
-  }, [state.subjects]);
+    const [subject, ...targets]: string[] = JSON.parse(key);
+    if (!subject || !targets.length) return;
 
-  useEffect(() => {
-    if (!me) {
-      setState({ subjects: [], loading: false, scope: 'device' });
+    return watchTasks(store, subject, targets, result =>
+      setState({ key, ...result }),
+    );
+  }, [store, key]);
 
-      return;
-    }
+  // Don't paint results from a previous agent or scope while switching.
+  const discovering = scope === 'all' && loading;
 
-    let cancelled = false;
-
-    findMyTasks(store, me, drive)
-      .then(({ subjects, scope }) => {
-        if (cancelled) return;
-
-        listed.current = new Set(subjects);
-        setState({ subjects, loading: false, scope });
-      })
-      .catch(() => {
-        if (!cancelled) setState(s => ({ ...s, loading: false }));
-      });
-
-    // A row assigned or unassigned here or by someone else, after the query.
-    // Only a loaded value decides: a row that is still loading keeps its place.
-    const unsubscribe = store.on(StoreEvents.ResourceUpdated, resource => {
-      const assignees = resource.get(taskSchema.properties.assignees);
-      const subject = resource.subject;
-
-      const isListed = listed.current.has(subject);
-      const assigned = isAssignedTo(assignees, me);
-
-      if (assigned && !isListed) {
-        listed.current.add(subject);
-        setState(s =>
-          s.subjects.includes(subject)
-            ? s
-            : { ...s, subjects: [...s.subjects, subject] },
-        );
-      } else if (!assigned && isListed && Array.isArray(assignees)) {
-        listed.current.delete(subject);
-        setState(s => ({
-          ...s,
-          subjects: s.subjects.filter(x => x !== subject),
-        }));
-      }
-    });
-
-    return () => {
-      cancelled = true;
-      unsubscribe();
+  if (!me || state?.key !== key) {
+    return {
+      subjects: [],
+      driveBySubject: new Map(),
+      loading: !!me && (discovering || selected.length > 0),
+      failed: false,
+      failures: [],
+      retry: () => {},
+      catalogName,
     };
-  }, [store, me, drive]);
+  }
 
-  return state;
+  return {
+    subjects: state.subjects,
+    driveBySubject: state.driveBySubject,
+    loading: state.loading || discovering,
+    failed: state.failures.length > 0,
+    failures: state.failures,
+    retry: state.retry,
+    catalogName,
+  };
 }

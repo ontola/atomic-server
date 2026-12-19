@@ -229,6 +229,12 @@ store.onThemeChange(({ colorScheme }) => chart.setDark(colorScheme === 'dark'));
 .saved { color: var(--t-color-success); }
 ```
 
+## As a table tab
+
+A packaged plugin's view can also be a tab on a table. A View in the table's `table-views` whose `view-kind` is the subject of the plugin's Installation renders that Installation's `ui.js` in the same frame drive apps use, with the same `store` (including `store.getData()` for the table, and `store.proxy`). The module exports `view({ root, store })`. Every Installation of a Release shares that Release's `ui.js`, so installing the plugin in many drives does not copy its code into each one.
+
+Such a view writes as the Installation's own agent, within the Installation's write scope, and integration-proxy connections are delegated to that agent.
+
 ## Catalog collection views
 
 The Table page can open a catalog module as a collection view. A bundle has a

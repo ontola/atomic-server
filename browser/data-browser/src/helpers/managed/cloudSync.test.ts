@@ -2,10 +2,28 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import {
   getManagedPortalUrl,
   getAccountServiceUrl,
+  driveHasCloudEnrollment,
   enableCloudSyncForDrive,
 } from './cloudSync';
 import * as session from './session';
 import * as enrollment from './enrollment';
+import * as enrollmentApi from './enrollmentApi';
+
+it('recognizes existing hosting under either drive identifier scheme', async () => {
+  const enrollments = vi.spyOn(enrollmentApi, 'getManagedEnrollments');
+
+  try {
+    enrollments.mockResolvedValue([
+      { drive_subject: 'did:ad:team', status: 'Active', agent_subject: null },
+      { drive_subject: 'atomic:old', status: 'Disabled', agent_subject: null },
+    ]);
+    expect(await driveHasCloudEnrollment('atomic:team')).toBe(true);
+    expect(await driveHasCloudEnrollment('did:ad:old')).toBe(false);
+    expect(await driveHasCloudEnrollment('atomic:other')).toBe(false);
+  } finally {
+    enrollments.mockRestore();
+  }
+});
 
 // The configured portal is node-driven (or an explicit build-time override);
 // the account service falls back to a default that is only an offer.

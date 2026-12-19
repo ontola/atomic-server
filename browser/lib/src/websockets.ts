@@ -112,6 +112,14 @@ interface BackgroundDatabaseContext {
   stopWaiting?: () => void;
 }
 
+// A client-initiated handoff says nothing about a subject's readability.
+// Keep it distinct from a network failure or a cancelled worker operation.
+export class RetiredSocketError extends RequestCancelledError {}
+
+/** A read cancelled by a client-side socket handoff. A commit interrupted
+ * by the same handoff still needs normal delivery/error handling. */
+export class RetiredReadError extends RetiredSocketError {}
+
 /** How long a drive's sync probe waits so the screen's first reads are not
  *  queued behind the version-vector scan. */
 const SYNC_PROBE_DELAY_MS = 2000;
@@ -421,8 +429,9 @@ export class WSClient {
 
   private rejectAllPending(reason: string, cancellation = false): void {
     const err = cancellation
-      ? new RequestCancelledError(reason)
+      ? new RetiredSocketError(reason)
       : new AtomicError(reason, ErrorType.Server);
+    const readError = cancellation ? new RetiredReadError(reason) : err;
 
     // Fail any in-flight `waitForTag` calls (e.g. an AUTH_OK that
     // will never arrive because the socket died mid-handshake).
@@ -440,7 +449,7 @@ export class WSClient {
     ]) {
       for (const pending of requests.values()) {
         clearTimeout(pending.timer);
-        pending.reject(err);
+        pending.reject(requests === this.pendingCommits ? err : readError);
       }
 
       requests.clear();
@@ -490,7 +499,7 @@ export class WSClient {
     this.authPromise = Promise.resolve();
 
     const createSocket = () => {
-      this.connection.abort(new RequestCancelledError('WebSocket replaced'));
+      this.connection.abort(new RetiredSocketError('WebSocket replaced'));
       this.rejectAllPending('WebSocket replaced', true);
       this.connection = new AbortController();
       const { signal } = this.connection;
@@ -688,9 +697,7 @@ export class WSClient {
     this._closed = true;
     clearTimeout(this.envelopeDrain);
     this.discardBackground(this.backgroundContext);
-    this.connection.abort(
-      new RequestCancelledError('WebSocket closed by client'),
-    );
+    this.connection.abort(new RetiredSocketError('WebSocket closed by client'));
 
     if (this._retryTimer) {
       clearTimeout(this._retryTimer);
@@ -733,7 +740,7 @@ export class WSClient {
 
   public async authenticate(fetchAll?: boolean): Promise<void> {
     if (this._closed)
-      throw new RequestCancelledError('WebSocket closed by client');
+      throw new RetiredSocketError('WebSocket closed by client');
     const agent = this.store.getAgent();
 
     if (!agent?.subject) return;
@@ -1004,6 +1011,10 @@ export class WSClient {
   }
 
   private requireOpen(action: string): void {
+    // close() may have run between authenticate() and this continuation.
+    if (this._closed)
+      throw new RetiredSocketError('WebSocket closed by client');
+
     if (this.readyState !== WebSocket.OPEN) {
       throw new AtomicError(
         `WebSocket not open, cannot ${action}`,
@@ -1024,7 +1035,11 @@ export class WSClient {
       {},
       id => encodeGet(id, this.wireSubject(subject)),
       perfSpan('ws.GET', { subject: subject.slice(0, 200) }),
-      () => new Error(`GET "${subject}" timed out after ${REQUEST_TIMEOUT}ms.`),
+      () =>
+        new AtomicError(
+          'Timed out waiting for the resource to load.',
+          ErrorType.Transport,
+        ),
     );
   }
 
@@ -1047,7 +1062,12 @@ export class WSClient {
     if (!this.supportsGetMany) {
       return Promise.all(
         subjects.map(subject =>
-          this.fetch(subject).catch((e: unknown) => asError(e)),
+          this.fetch(subject).catch((e: unknown) => {
+            // A cancellation belongs to the whole request, just as on GET_MANY.
+            if (e instanceof RetiredSocketError) throw e;
+
+            return asError(e);
+          }),
         ),
       );
     }
@@ -1062,8 +1082,9 @@ export class WSClient {
         ),
       perfSpan('ws.GET_MANY', { count: subjects.length }),
       () =>
-        new Error(
-          `GET_MANY of ${subjects.length} subjects timed out after ${REQUEST_TIMEOUT}ms.`,
+        new AtomicError(
+          'Timed out waiting for the resources to load.',
+          ErrorType.Transport,
         ),
     );
   }
@@ -1278,6 +1299,15 @@ export class WSClient {
 
         break;
 
+      case Tag.DRIVE_SCHEMA:
+        this.store
+          .getClientDb()
+          ?.cacheDriveSchema?.(payload)
+          .catch(error =>
+            console.warn('[WS] Could not cache drive schema', error),
+          );
+        break;
+
       case Tag.KEEPALIVE:
         // The echo of our liveness probe; `handleMessage` already noted the
         // arrival, which is all a keepalive is for.
@@ -1316,6 +1346,9 @@ export class WSClient {
             );
             // Let the outbox wait out a temporary refusal.
             err.retryAfterMs = busyRetryAfterMs(msg.message, msg.code);
+            // The server answered this COMMIT with a no (see
+            // `AtomicError.refusal`); the outbox decides if it is final.
+            err.refusal = true;
             takePending(this.pendingCommits, msg.requestId)?.reject(err);
           }
         } else if (msg.code === ErrorCode.DEPRECATED_CLIENT) {
@@ -2419,6 +2452,7 @@ export class WSClient {
       });
       if (!current() || (!explicit && !this.canAutomaticallySyncDrive(drive)))
         return cancel();
+
       this.sendBinary(
         encodeSync(
           this.wireSubject(drive),

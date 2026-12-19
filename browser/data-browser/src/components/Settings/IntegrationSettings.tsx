@@ -49,7 +49,7 @@ export function IntegrationSettings() {
           Show experimental apps
         </SettingCheckbox>
         <Description>
-          These preferences are saved in your private Atomic drive. Existing
+          These preferences are saved in your personal drive. Existing
           connections remain available.
         </Description>
         {error && <ErrMessage role='alert'>{error}</ErrMessage>}

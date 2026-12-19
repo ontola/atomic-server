@@ -1,4 +1,11 @@
-import { GENESIS, commits, core, dataBrowser, server } from '@tomic/react';
+import {
+  GENESIS,
+  commits,
+  core,
+  dataBrowser,
+  server,
+  taskSchema,
+} from '@tomic/react';
 
 /**
  * Server-managed, immutable properties that must never be shown in a resource
@@ -32,6 +39,8 @@ export const SHOWN_ELSEWHERE_PROPS: readonly string[] = [
   commits.properties.lastCommit,
   dataBrowser.properties.subResources,
   dataBrowser.properties.tags,
+  // Used to group verified edits in task history.
+  taskSchema.properties.activityKey,
   // Page decorations (icon and cover banner)
   dataBrowser.properties.emoji,
   dataBrowser.properties.coverImage,

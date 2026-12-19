@@ -5,8 +5,9 @@
  * a page (`data-entry-key`), it can be edited and deleted by its author only,
  * and entries from another agent show up without a reload.
  */
-import { test, expect, type Page } from './fixtures';
+import { test, expect, type Page } from './storage-fixtures';
 import {
+  expectUnreadableDriveRefusals,
   acceptInvite,
   before,
   editableTitle,
@@ -44,6 +45,55 @@ async function newChat(page: Page, title: string) {
 
 test.describe('chat log', () => {
   test.beforeEach(before);
+
+  test('full-page chat scrolls up to the title and composer without fading the first or last message', async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await newChat(page, 'Team Chat');
+
+    for (let i = 1; i <= 8; i++) {
+      await send(page, `Team update number ${i}.`);
+    }
+
+    const rows = page.locator('main [data-entry-key]');
+    const viewport = page
+      .locator('main [data-radix-scroll-area-viewport]')
+      .filter({ has: page.locator('[data-entry-key]') });
+    const heading = page.getByRole('heading', { name: 'Team Chat' });
+
+    for (const width of [1152, 390]) {
+      await page.setViewportSize({ width, height: 600 });
+      await expect(heading).toBeVisible();
+      await expect(viewport).toHaveCSS('mask-image', /linear-gradient/);
+      await viewport.hover();
+      await page.mouse.wheel(0, -2000);
+      await expect(rows.first()).toBeInViewport({ ratio: 1 });
+
+      // Space for the fade belongs inside the scroller, not outside it.
+      const { y: top, height } = (await viewport.boundingBox())!;
+      const title = (await heading.boundingBox())!;
+      const input = (await chatInput(page).boundingBox())!;
+      expect(Math.abs(top - title.y - title.height)).toBeLessThanOrEqual(6);
+      expect(Math.abs(input.y - top - height)).toBeLessThanOrEqual(6);
+
+      // Allow one pixel of rounding when the browser clamps scrollTop.
+      const inset = await viewport.evaluate(el =>
+        Number.parseFloat(getComputedStyle(el).scrollPaddingTop),
+      );
+      expect(inset).toBeGreaterThan(0);
+      expect(
+        (await rows.first().boundingBox())!.y - top,
+      ).toBeGreaterThanOrEqual(inset - 1);
+
+      await page.mouse.wheel(0, 2000);
+      await expect(rows.last()).toBeInViewport({ ratio: 1 });
+      const last = (await rows.last().boundingBox())!;
+      expect(top + height - last.y - last.height).toBeGreaterThanOrEqual(
+        inset - 1,
+      );
+    }
+  });
 
   test('a message is an entry; its author can edit, reply to and delete it', async ({
     page,
@@ -137,8 +187,11 @@ test.describe('chat log', () => {
     page,
     browser,
     context,
+    browserDiagnostics,
   }) => {
     test.slow();
+    // The other person is invited to the chat, not to its drive (#2992).
+    expectUnreadableDriveRefusals(browserDiagnostics);
     await newChat(page, 'Shared Log');
     const hello = `Hello ${timestamp()}`;
     await send(page, hello);

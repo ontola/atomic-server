@@ -21,6 +21,9 @@ type Props = {
   tabbable?: boolean;
   /** Quiet content aligned to the right end of the row. */
   trailing?: ReactNode;
+  /** Conversations use their members' names and avatars as the row label. */
+  label?: string;
+  glyph?: ReactNode;
 };
 
 const RootDiv = styled.div<{ $clickable?: boolean }>`
@@ -38,6 +41,8 @@ function ResourceRow({
   className,
   tabbable,
   trailing,
+  label,
+  glyph,
 }: Props): JSX.Element {
   const resource = useResource(subject);
   const [title] = useTitle(resource);
@@ -77,10 +82,18 @@ function ResourceRow({
     >
       {/* One glyph per row: the custom icon or emoji, else the class icon. */}
       <IconWrapper>
-        <ResourceGlyph resource={resource} />
+        {glyph ?? <ResourceGlyph resource={resource} />}
       </IconWrapper>
       <Content>
-        {queryUrl(subject) ? (
+        {label ? (
+          clickable ? (
+            <AtomicLink subject={subject} untabbable={!tabbable}>
+              {label}
+            </AtomicLink>
+          ) : (
+            <b>{label}</b>
+          )
+        ) : queryUrl(subject) ? (
           <QueryLabel
             subject={subject}
             clickable={clickable}

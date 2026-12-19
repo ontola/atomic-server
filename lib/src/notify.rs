@@ -871,14 +871,8 @@ impl Notifier {
             return Ok(());
         };
         let actor = self.agent_id(signer);
-        let server_agent = self
-            .store
-            .get_default_agent()
-            .ok()
-            .map(|a| self.agent_id(&a.subject.to_string()));
-        if Some(&actor) == server_agent.as_ref() {
-            return Ok(());
-        }
+        // Desktop nodes adopt the signed-in person as their default agent.
+        // Their assignments still notify others. Exclude the signer below.
         let assignees = |r: &Resource| -> Vec<String> {
             subjects(r, ASSIGNEES)
                 .iter()

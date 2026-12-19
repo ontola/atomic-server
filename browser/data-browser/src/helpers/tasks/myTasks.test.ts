@@ -48,11 +48,72 @@ describe('localDateKey', () => {
 });
 
 describe('groupTasks', () => {
-  it('drops done tasks, orders the groups and sorts by due date', () => {
-    const groups = groupTasks(
+  it('moves old demos behind undated practice tasks without moving personal tasks', () => {
+    const row = (
+      subject: string,
+      createdAt: number,
+      onboardingStep?: string,
+    ) => ({
+      subject,
+      createdAt,
+      onboardingStep,
+      due: undefined,
+      status: [Todo],
+    });
+    const tasks = [
+      row('renamed', 1, 'timer'),
+      row('personal', 2),
+      row('check', 3, 'finish'),
+      row('drive', 4, 'name'),
+      row('another', 5),
+      row('make', 6, 'create'),
+    ];
+    const { open } = groupTasks(tasks, today);
+
+    expect(open[0].tasks.map(t => t.subject)).toEqual([
+      'drive',
+      'personal',
+      'make',
+      'renamed',
+      'another',
+      'check',
+    ]);
+    expect(tasks[0].subject).toBe('renamed');
+  });
+
+  it('keeps dated and completed practice tasks in their usual order', () => {
+    const dated = { due: '2026-12-10', status: [Todo] };
+    const completed = { due: undefined, status: [Done] };
+    const { open, done } = groupTasks(
+      [
+        { ...dated, subject: 'a', onboardingStep: 'timer', createdAt: 1 },
+        { ...dated, subject: 'b', onboardingStep: 'name', createdAt: 2 },
+        {
+          ...completed,
+          subject: 'c',
+          onboardingStep: 'finish',
+          completedAt: 3,
+        },
+        {
+          ...completed,
+          subject: 'd',
+          onboardingStep: 'create',
+          completedAt: 2,
+        },
+      ],
+      today,
+    );
+
+    expect(open[0].tasks.map(t => t.subject)).toEqual(['a', 'b']);
+    expect(done.map(t => t.subject)).toEqual(['c', 'd']);
+  });
+
+  it('separates done tasks, orders the groups and sorts by due date', () => {
+    const { open: groups, done } = groupTasks(
       [
         { subject: 'later', due: '2027-02-01', status: [Todo] },
         { subject: 'done', due: '2026-12-01', status: [Done] },
+        { subject: 'latest', due: undefined, status: [Done], completedAt: 4 },
         // The status decides: a stale stamp does not hide a reopened task.
         {
           subject: 'reopened',
@@ -76,6 +137,11 @@ describe('groupTasks', () => {
       today,
     );
 
+    expect(done.map(t => t.subject)).toEqual([
+      'latest',
+      'message-done',
+      'done',
+    ]);
     expect(groups.map(g => g.group)).toEqual([
       'overdue',
       'today',

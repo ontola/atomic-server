@@ -1,0 +1,72 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { embeddedNodeFetch } from './embeddedNodeFetch';
+import { serverProps } from './serverOntology';
+
+const origin = 'http://localhost:9847';
+const home = origin + '/resource?subject=atomic:home';
+const refused = new TypeError('Connection refused');
+const network = vi.fn<typeof fetch>();
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  network.mockReset().mockRejectedValue(refused);
+  vi.stubGlobal('fetch', network);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+it('shares a readiness probe across cold reads and preserves the signed requests', async () => {
+  const request = embeddedNodeFetch(origin);
+  const init = { headers: { 'x-atomic-signature': 'test' } };
+  const page = request(home, init);
+  await vi.advanceTimersByTimeAsync(80);
+  const child = request(new URL(origin + '/child'));
+  network
+    .mockResolvedValueOnce(Response.json({ [serverProps.version]: '1' }))
+    .mockResolvedValue(new Response());
+  await vi.advanceTimersByTimeAsync(200);
+  await Promise.all([page, child]);
+  expect(network.mock.calls.map(([url]) => String(url))).toEqual([
+    home,
+    origin + '/server',
+    origin + '/server',
+    home,
+    origin + '/child',
+  ]);
+  expect(network).toHaveBeenNthCalledWith(4, home, init);
+});
+
+it('does not delay a cloud drive, replay writes, or retry a cancelled read', async () => {
+  const request = embeddedNodeFetch(origin);
+  const controller = new AbortController();
+  const read = request(home, { signal: controller.signal });
+  await vi.advanceTimersByTimeAsync(10);
+  controller.abort();
+  await expect(request('https://cloud.example/drive')).rejects.toBe(refused);
+  await expect(request(home, { method: 'POST' })).rejects.toBe(refused);
+  network.mockResolvedValueOnce(Response.json({ [serverProps.version]: '1' }));
+  const aborted = expect(read).rejects.toMatchObject({ name: 'AbortError' });
+  await vi.runAllTimersAsync();
+  await aborted;
+  expect(network).toHaveBeenCalledTimes(4);
+});
+
+it('returns actual HTTP errors immediately and stops probing after a warm read', async () => {
+  const request = embeddedNodeFetch(origin);
+  network.mockResolvedValueOnce(new Response(null, { status: 401 }));
+  expect((await request(home)).status).toBe(401);
+  await expect(request(home)).rejects.toBe(refused);
+  expect(network).toHaveBeenCalledTimes(2);
+});
+
+it('surfaces the original error when the embedded server never starts', async () => {
+  const request = embeddedNodeFetch(origin);
+  const failed = expect(request(home)).rejects.toBe(refused);
+  await vi.advanceTimersByTimeAsync(6500);
+  await failed;
+  expect(network.mock.calls.length).toBeLessThan(17);
+  expect(vi.getTimerCount()).toBe(0);
+});

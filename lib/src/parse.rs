@@ -64,12 +64,13 @@ pub enum SaveOpts {
     /// Removes existing properties that are not present in the imported resource.
     /// Does not perform authorization checks.
     Save,
-    /// Add-only upsert, used for seeding built-in defaults into a store that
-    /// may already hold (possibly user-edited) copies of them.
-    /// Missing resources are added; on an existing resource only the
-    /// properties it does not have yet are added. Existing values are never
-    /// overwritten or removed, and nothing is written when there is nothing
-    /// to add.
+    /// Upsert used for seeding built-in defaults into a store that may
+    /// already hold (possibly user-edited) copies of them.
+    /// Missing resources are added; on an existing resource the properties it
+    /// does not have yet are added, and the schema-defining ones
+    /// ([`crate::populate::SCHEMA_PROPERTIES`]) are set to the imported value.
+    /// Other existing values are never overwritten, nothing is removed, and
+    /// nothing is written when nothing changes.
     /// Does not validate required properties, does not create Commits,
     /// does not perform authorization checks.
     Merge,
@@ -794,15 +795,8 @@ async fn parse_json_ad_map_to_resource(
             };
             match stored {
                 Some(mut existing) => {
-                    let mut added = false;
-                    for (prop, val) in propvals {
-                        if existing.get_propvals().contains_key(&prop) {
-                            continue;
-                        }
-                        existing.set_unsafe(prop, val)?;
-                        added = true;
-                    }
-                    if added {
+                    let changed = crate::populate::merge_default_propvals(&mut existing, propvals)?;
+                    if changed {
                         store
                             .add_resource_opts(&existing, false, true, true)
                             .await?;

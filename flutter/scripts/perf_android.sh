@@ -61,7 +61,7 @@ while [ $# -gt 0 ]; do
 done
 
 here="$(cd "$(dirname "$0")/.." && pwd)"
-PKG=${PKG:-io.ontola.atomic.dev}  # io.ontola.atomic for the Play build
+PKG=${PKG:-io.ontola.atomic.debug}  # io.ontola.atomic for the Play build
 ACT=$PKG/com.ontola.atomiccanvas_flutter.MainActivity
 ADB="${ADB:-$(command -v adb || echo "$HOME/Library/Android/sdk/platform-tools/adb")}"
 work="$(mktemp -d "${TMPDIR:-/tmp}/perf_android.XXXXXX")"

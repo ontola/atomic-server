@@ -7,7 +7,15 @@
 /** Assigns the picked agent, in place of the default. */
 export type AssignWith = (agent: string) => Promise<void>;
 
-type Listener = (subject: string, assign?: AssignWith) => void;
+export interface AssignRequest {
+  subject: string;
+  assign?: AssignWith;
+  /** My tasks transfers only the current person's assignment. */
+  replace?: string;
+  drive?: string;
+}
+
+type Listener = (request: AssignRequest) => void;
 
 const listeners = new Set<Listener>();
 
@@ -17,7 +25,15 @@ const listeners = new Set<Listener>();
  * exist yet); `subject` then only says whose drive's people to offer.
  */
 export function openAssignDialog(subject: string, assign?: AssignWith): void {
-  listeners.forEach(listener => listener(subject, assign));
+  listeners.forEach(listener => listener({ subject, assign }));
+}
+
+export function openReassignDialog(
+  subject: string,
+  me: string,
+  drive?: string,
+): void {
+  listeners.forEach(listener => listener({ subject, replace: me, drive }));
 }
 
 export function subscribeAssignDialog(listener: Listener): () => void {

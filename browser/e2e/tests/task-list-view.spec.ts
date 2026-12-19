@@ -1,0 +1,182 @@
+import { before, test, expect, type Page } from './session-fixtures';
+import {
+  browserDay,
+  createTableFromDialog,
+  openTaskInput,
+  reloadReconnected,
+  waitForSynced,
+} from './test-utils';
+
+async function addToGroup(page: Page, group: string, title: string) {
+  await page.getByTestId(`add-task-${group}`).click();
+  const input = page
+    .getByRole('dialog')
+    .getByRole('textbox', { name: 'New task' });
+  await expect(input).toBeFocused();
+  await input.fill(title);
+  await input.press('Enter');
+  await expect(input).toBeHidden();
+  await expect(page.getByTestId(`my-tasks-${group}`)).toContainText(title);
+}
+
+test.describe('Task list', () => {
+  test.beforeEach(before);
+
+  test('My tasks remembers the default across adds and reload, but section dates take precedence', async ({
+    page,
+  }) => {
+    await page.getByTestId('tasks-open-page').click();
+    const main = page.getByRole('main');
+    const field = await openTaskInput(main);
+    const preset = main.getByRole('combobox', { name: 'Default due date' });
+    await field.fill('Schedule review');
+    await preset.selectOption('tomorrow');
+    await field.press('Enter');
+    const tomorrow = await browserDay(page, 1);
+    const group = tomorrow.todayWeekday === 0 ? 'later' : 'thisWeek';
+    await expect(main.getByTestId(`my-tasks-${group}`)).toContainText(
+      'Schedule review',
+    );
+    await preset.selectOption('today');
+
+    for (const title of ['First draft', 'Send outline']) {
+      await field.fill(title);
+      await field.press('Enter');
+      await expect(main.getByTestId('my-tasks-today')).toContainText(title);
+      await expect(field).toHaveValue('');
+      await expect(preset).toHaveValue('today');
+    }
+
+    await addToGroup(page, group, 'Review draft');
+    await waitForSynced(page);
+    await reloadReconnected(page);
+    const review = main
+      .getByTestId(`my-tasks-${group}`)
+      .getByTestId('issue-row')
+      .filter({ hasText: 'Review draft' });
+    await expect(review).toHaveCount(1);
+    await expect(review).toContainText(`Due ${tomorrow.short}`);
+    await openTaskInput(main);
+    await expect(preset).toHaveValue('today');
+    await preset.selectOption('none');
+    await field.fill('Ideas');
+    await field.press('Enter');
+    await expect(main.getByTestId('my-tasks-noDate')).toContainText('Ideas');
+  });
+
+  test('a new saved list shares rows with its own board and leaves other views in place', async ({
+    page,
+  }) => {
+    await createTableFromDialog(page, {
+      template: /Project tasks/,
+      name: 'Milestones',
+    });
+    const board = page.getByTestId('kanban-board');
+    await expect(board).toBeVisible();
+    await page.getByRole('button', { name: 'Add view' }).click();
+    await page.getByTestId('menu-item-tasks').click();
+    const view = page.getByTestId('task-list-view');
+    await expect(view).toBeVisible();
+    const input = await openTaskInput(view);
+    await input.fill('Publish release');
+    await input.press('Enter');
+    await expect(view.getByTestId('my-tasks-noDate')).toContainText(
+      'Publish release',
+    );
+    await addToGroup(page, 'noDate', 'Update release notes');
+    const row = view
+      .getByTestId('issue-row')
+      .filter({ hasText: 'Publish release' });
+    await row.getByRole('link', { name: 'Publish release' }).click();
+    const discussion = page.getByRole('dialog').getByTestId('row-comments');
+    await expect(discussion).toBeVisible();
+    await expect(discussion.getByTestId('comment-assignees')).toContainText(
+      'Dev User',
+    );
+    await page.keyboard.press('Escape');
+    await row.getByRole('checkbox').check();
+    await expect(row).toBeHidden();
+    const search = page.getByRole('textbox', {
+      name: 'Find rows containing text',
+    });
+    await search.fill('Publish release');
+    await expect(row).toBeVisible();
+    await expect(view.getByTestId('issue-row')).toHaveCount(1);
+    await search.press('Escape');
+    await expect(row).toBeHidden();
+    await page.getByRole('tab', { name: 'Board' }).click();
+    await expect(board).toContainText('Update release notes');
+    await expect(
+      board.getByTestId('kanban-column').filter({ hasText: 'Done' }),
+    ).toContainText('Publish release');
+    await waitForSynced(page);
+    await reloadReconnected(page);
+
+    for (const name of [
+      'Board',
+      'Assigned to me',
+      'Schedule',
+      'All tasks',
+      'Task list',
+    ]) {
+      await expect(page.getByRole('tab', { name })).toBeVisible();
+    }
+
+    await page.getByRole('tab', { name: 'Task list' }).click();
+    await expect(view).toContainText('Update release notes');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.getByRole('tab', { name: 'Task list' })).toBeInViewport({
+      ratio: 0.95,
+    });
+    await view.getByRole('button', { name: /^Done/ }).click();
+    await expect(view).toContainText('Publish release');
+  });
+
+  test('a list stays scoped to its table, even when another table holds personal tasks', async ({
+    page,
+  }) => {
+    await page.getByTestId('tasks-open-page').click();
+    const field = await openTaskInput(page.getByRole('main'));
+    await field.fill('Personal reminder');
+    await field.press('Enter');
+    await expect(page.getByTestId('my-tasks-noDate')).toContainText(
+      'Personal reminder',
+    );
+    await createTableFromDialog(page, {
+      template: /Project tasks/,
+      name: 'Deadlines',
+    });
+    await expect(page.getByTestId('kanban-board')).toBeVisible();
+    await page.getByRole('button', { name: 'Add view' }).click();
+    await page.getByTestId('menu-item-tasks').click();
+    const list = page.getByTestId('task-list-view');
+    await expect(
+      list.getByText('No open tasks', { exact: true }),
+    ).toBeVisible();
+    const input = await openTaskInput(list);
+    const today = await browserDay(page);
+    const monday = await browserDay(page, 8 - (today.todayWeekday || 7));
+    await list
+      .getByRole('combobox', { name: 'Default due date' })
+      .selectOption('next-week');
+    await input.fill('Team deadline');
+    await input.press('Enter');
+    const deadline = list
+      .getByTestId('my-tasks-later')
+      .getByTestId('issue-row')
+      .filter({ hasText: 'Team deadline' });
+    await expect(deadline).toContainText(`Due ${monday.short}`);
+    await expect(list).not.toContainText('Personal reminder');
+    await page.getByRole('tab', { name: 'Board' }).click();
+    await expect(page.getByTestId('kanban-board')).toContainText(
+      'Team deadline',
+    );
+    await page.getByTestId('tasks-open-page').click();
+    await expect(page.getByTestId('my-tasks-later')).toContainText(
+      'Team deadline',
+    );
+    await expect(page.getByTestId('my-tasks-noDate')).toContainText(
+      'Personal reminder',
+    );
+  });
+});

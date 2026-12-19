@@ -48,42 +48,58 @@ export function useVisibleDriveChildren(
     total,
   } = useChildren(drive, { ...options, drive });
   const hidden = useHiddenDriveSubjects(drive);
+  const subjects = useVisibleChildSubjects(allSubjects, { drive, hidden });
+
+  return { subjects, allSubjects, loading, total };
+}
+
+/** Drive pointers and duplicate standard locations only apply at the root.
+ * Class-based exclusions also apply in ordinary folders. */
+export function useVisibleChildSubjects(
+  allSubjects: string[],
+  { drive, hidden }: { drive?: string; hidden?: Set<string> },
+) {
   const children = useResources(allSubjects);
   const emptyFolders = useEmptyFolders(
     drive,
-    allSubjects.filter(subject => {
-      const child = children.get(subject);
+    drive
+      ? allSubjects.filter(subject => {
+          const child = children.get(subject);
 
-      return (
-        !hidden.has(canonicalizeScheme(subject)) &&
-        !!child &&
-        isStandardNamedFolder(child)
-      );
-    }),
+          return (
+            !hidden?.has(canonicalizeScheme(subject)) &&
+            !!child &&
+            isStandardNamedFolder(child)
+          );
+        })
+      : [],
   );
-  const subjects = useMemo(
+
+  return useMemo(
     () =>
       allSubjects.filter(subject => {
-        if (hidden.has(canonicalizeScheme(subject))) return false;
+        if (hidden?.has(canonicalizeScheme(subject))) return false;
 
         const child = children.get(subject);
+        if (!child) return true;
+        const classes = child.getClasses();
 
         return !(
-          child &&
-          (isHiddenFromChildLists(
-            child.getClasses(),
+          classes.includes(notifications.classes.notification) ||
+          classes.includes(notifications.classes.inbox) ||
+          isHiddenFromChildLists(
+            classes,
             child.get(dataBrowser.properties.about) as string | undefined,
           ) ||
+          (drive &&
             isDuplicateStandardLocation(
               child,
               emptyFolders.has(subject) ? 0 : undefined,
             ))
         );
       }),
-    [allSubjects, children, hidden, emptyFolders],
+    [allSubjects, children, drive, hidden, emptyFolders],
   );
-
-  return { subjects, allSubjects, loading, total };
 }
 
 /**
@@ -139,12 +155,16 @@ export function useHiddenDriveSubjects(drive: string): Set<string> {
  * name that is not the drive's pointer), so one page-size-1 query each is
  * cheap. A folder is only in the set once its count is known to be zero.
  */
-function useEmptyFolders(drive: string, folders: string[]): Set<string> {
+function useEmptyFolders(
+  drive: string | undefined,
+  folders: string[],
+): Set<string> {
   const store = useStore();
   const [empty, setEmpty] = useState<Set<string>>(new Set());
   const key = folders.join(' ');
 
   useEffect(() => {
+    if (!drive) return;
     let cancelled = false;
 
     Promise.all(

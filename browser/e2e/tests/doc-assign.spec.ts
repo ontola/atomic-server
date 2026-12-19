@@ -11,12 +11,12 @@ import {
   acceptInvite,
   before,
   browserDay,
-  clickAccountMenuItem,
   editTitle,
   FRONTEND_URL,
   getCurrentSubject,
   newResource,
   openCurrentDrive,
+  openNotifications,
   spaUrl,
   timestamp,
   topBarShareButton,
@@ -90,7 +90,7 @@ test.describe('assign a line of a document', () => {
     await expect(item).toBeVisible();
     const dialog = page.getByRole('dialog');
     await expect(dialog.getByRole('heading', { name: 'Assign' })).toBeVisible();
-    await dialog.getByRole('button', { name: 'Search people' }).click();
+    await expect(dialog.getByPlaceholder('Search people')).toBeFocused();
     await page.keyboard.type('Mira');
     await page
       .getByTestId('searchbox-results')
@@ -129,7 +129,7 @@ test.describe('assign a line of a document', () => {
     await expect(row).toContainText(`Due ${due}`);
 
     // And the server told them, naming the document and the item.
-    await clickAccountMenuItem(guest, 'Notifications');
+    await openNotifications(guest);
     const notification = guest
       .getByRole('list', { name: 'Notifications' })
       .getByRole('button', {

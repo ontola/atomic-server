@@ -11,6 +11,8 @@ import {
   commits,
   useArray,
   ai,
+  conversations,
+  useStore,
 } from '@tomic/react';
 import AllProps from '@tomic/resource-ui/components/AllProps';
 import { AtomicLink } from '@tomic/resource-ui/components/AtomicLink';
@@ -30,8 +32,12 @@ import { AIChatContentCard } from './AIChatContentCard';
 import { DocumentV2Card } from './DocumentV2Card';
 import { FolderCard } from './FolderCard';
 import { Spinner } from '../../components/Spinner';
+import { useMemberNames } from '../Conversation/ConversationTitle';
+import { chatPreviewText } from '../../routes/Search/loadedMessageTexts';
+import { textSnippet } from '../../helpers/tasks/myTasks';
 
 interface ResourceCardProps extends CardViewPropsBase {
+  searchQuery?: string;
   /** The subject URL - the identifier of the resource. */
   subject: string;
 }
@@ -41,7 +47,7 @@ function ResourceCard(
   props: ResourceCardProps &
     JSX.IntrinsicElements['div'] & { className?: string },
 ): JSX.Element {
-  const { initialInView, className, ...rest } = props;
+  const { initialInView, className, searchQuery, ...rest } = props;
 
   const { ref, inView } = useInView({
     triggerOnce: true,
@@ -52,7 +58,7 @@ function ResourceCard(
     <Suspense>
       <Card {...rest} ref={ref} about={props.subject} className={className}>
         {initialInView || inView ? (
-          <ResourceCardInner {...props} />
+          <ResourceCardInner {...rest} searchQuery={searchQuery} />
         ) : (
           <>
             <h2>
@@ -91,6 +97,11 @@ function ResourceCardInner(props: ResourceCardProps): JSX.Element {
     );
   }
 
+  // Conversations also have the Drive class. Preview their members, keeping
+  // sealed messages and internal drive properties out of the card.
+  if (classes.includes(conversations.classes.conversation))
+    return <ConversationCard resource={resource} />;
+
   // Keep the full property list for resources with several classes.
   const klass = classes.length === 1 ? classes[0] : undefined;
 
@@ -107,6 +118,8 @@ function ResourceCardInner(props: ResourceCardProps): JSX.Element {
       return <ArticleCard resource={resource} {...props} />;
     case ai.classes.textPart:
       return <AIChatContentCard resource={resource} {...props} />;
+    case ai.classes.aiChat:
+      return <AIChatCard resource={resource} query={props.searchQuery} />;
     case dataBrowser.classes.documentV2:
       return <DocumentV2Card resource={resource} />;
     case dataBrowser.classes.meeting:
@@ -116,6 +129,28 @@ function ResourceCardInner(props: ResourceCardProps): JSX.Element {
     default:
       return <ResourceCardDefault resource={resource} {...props} />;
   }
+}
+
+function ConversationCard({ resource }: CardViewProps) {
+  const members = useMemberNames(resource);
+
+  return (
+    <ResourceCardLayout
+      resource={resource}
+      alternateTitle={members.join(', ') || 'Only you'}
+    />
+  );
+}
+
+function AIChatCard({ resource, query }: CardViewProps & { query?: string }) {
+  const store = useStore();
+  const message = chatPreviewText(store, resource.subject, query);
+
+  return (
+    <ResourceCardLayout resource={resource}>
+      {textSnippet(message, 300)}
+    </ResourceCardLayout>
+  );
 }
 
 /**

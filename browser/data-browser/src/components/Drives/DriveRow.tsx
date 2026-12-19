@@ -1,6 +1,7 @@
 import { styled } from 'styled-components';
 import { type JSX, type MouseEvent } from 'react';
 import { core, useResources, useStore } from '@tomic/react';
+import { isRunningInTauri } from '../../helpers/tauri';
 import { sameDrive } from '../../helpers/driveSubjects';
 import {
   FaCheck,
@@ -18,6 +19,7 @@ import { lazyDriveSubjects } from '../../helpers/lazyDriveSubjects';
 import { useAllDrives } from '../../hooks/useAllDrives';
 import { useDriveHostingStates } from '../../hooks/useDriveHostingStates';
 import { useStableSubjects } from '../../hooks/useStableSubjects';
+import { useSharedPartName } from '../../hooks/useSharedPartName';
 import { useDriveActivity } from './DriveLoading';
 import { HostingTag } from './HostingTag';
 import { PrivateDriveBadge } from './PrivateDriveBadge';
@@ -38,27 +40,42 @@ export function useDriveEntries(opened = true, fetchFirst = Infinity) {
     useAllDrives();
   const { syncing } = useDriveActivity();
   const hosting = useDriveHostingStates();
+  // A named catalog entry needs no speculative GET on the current node.
+  // That node may be the embedded server or another team's Cloud Server.
+  const visible = drives
+    .slice(0, fetchFirst)
+    .filter(
+      subject =>
+        !isRunningInTauri() ||
+        sameDrive(subject, drive) ||
+        !catalogName(subject) ||
+        store.resources.get(store.normalizeSubject(subject))?.isReady(),
+    );
   const fetchable = useStableSubjects(
-    lazyDriveSubjects(drives.slice(0, fetchFirst), {
+    lazyDriveSubjects(visible, {
       opened,
       isLocal: s => store.isUnhostedDrive(s),
       isLoaded: s => store.resources.has(store.normalizeSubject(s)),
     }),
   );
   const resources = useResources(fetchable);
+  const sharedPartName = useSharedPartName();
 
   const entries = drives.map(subject => {
     const resource = resources.get(subject);
-    const unavailable = !!resource?.error;
-    const name = unavailable
-      ? undefined
+    // A drive whose root is not readable, but part of which was shared with
+    // this person, goes by that shared part's name (#2992).
+    const sharedName = resource?.error ? sharedPartName(subject) : undefined;
+    const unavailable = !!resource?.error && !sharedName;
+    const name = resource?.error
+      ? sharedName
       : (resource?.get(core.properties.name) as string | undefined);
 
     return {
       subject,
       // Absent while not fetched, or when it could not be loaded: then the
       // row is muted, and still removable.
-      resource: unavailable ? undefined : resource,
+      resource: resource?.error ? undefined : resource,
       label: driveDisplayName(name || catalogName(subject), subject),
       unavailable,
       isPrivate: sameDrive(subject, privateDrive),
@@ -95,7 +112,7 @@ export function DriveGlyph({ entry }: { entry: DriveEntry }): JSX.Element {
   );
 }
 
-/** Private badge, where the drive is hosted, and a check on the current one. */
+/** Personal badge, where the drive is hosted, and a check on the current one. */
 export function DriveSuffix({ entry }: { entry: DriveEntry }): JSX.Element {
   return (
     <Suffix>

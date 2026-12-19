@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import http from 'node:http';
-import { before, newResource, openSubject, SERVER_URL } from './test-utils';
+import { before, createForm, openSubject, SERVER_URL } from './test-utils';
 
 /** Gives the open choice field exactly these options, in order. A new choice
  * question starts with none, and each input edits one option Tag's name — the
@@ -133,22 +133,7 @@ test.describe('form publish and anonymous submit', () => {
     test.slow();
 
     // --- 1. Owner: build a two-field form ---
-    await newResource('form', page);
-    await page.getByPlaceholder('New Form').fill('Feedback');
-    await page.locator('dialog[open] button:has-text("Create")').click();
-    await page.waitForURL(url => url.pathname.startsWith('/app/show'), {
-      timeout: 15000,
-    });
-    await expect(page.getByTestId('editable-title').first()).toBeVisible({
-      timeout: 15000,
-    });
-
-    const formSubject = await page.evaluate(() => {
-      const main = document.querySelector('main[about]');
-
-      return main?.getAttribute('about') ?? '';
-    });
-    expect(formSubject).toBeTruthy();
+    const formSubject = await createForm(page, 'Feedback');
 
     await page.getByTitle('Add field').click();
     await page
@@ -334,22 +319,7 @@ test.describe('form publish and anonymous submit', () => {
     test.slow();
 
     // --- 1. Owner: build and publish a minimal one-field form ---
-    await newResource('form', page);
-    await page.getByPlaceholder('New Form').fill('Embed test');
-    await page.locator('dialog[open] button:has-text("Create")').click();
-    await page.waitForURL(url => url.pathname.startsWith('/app/show'), {
-      timeout: 15000,
-    });
-    await expect(page.getByTestId('editable-title').first()).toBeVisible({
-      timeout: 15000,
-    });
-
-    const formSubject = await page.evaluate(() => {
-      const main = document.querySelector('main[about]');
-
-      return main?.getAttribute('about') ?? '';
-    });
-    expect(formSubject).toBeTruthy();
+    const formSubject = await createForm(page, 'Embed test');
 
     await page.getByTitle('Add field').click();
     await page
@@ -379,7 +349,7 @@ test.describe('form publish and anonymous submit', () => {
       { timeout: 15000 },
     );
 
-    // --- 2. Owner: open the Share popover's Embed tab and read the exact
+    // --- 2. Owner: check the shared link and read the exact
     // snippet a real user would copy-paste — this is what gets exercised
     // below, not a hand-reconstructed equivalent.
     //
@@ -395,13 +365,30 @@ test.describe('form publish and anonymous submit', () => {
     await page.getByTitle('Share form').click({ timeout: 20000 });
     const popover = page.getByRole('dialog');
     await expect(popover).toBeVisible({ timeout: 15000 });
-    await popover.getByRole('tab', { name: 'Embed' }).click();
+    const open = popover.getByRole('link', { name: 'Open', exact: true });
+    const href = await open.getAttribute('href');
+    expect(href).toMatch(new RegExp(`^${SERVER_URL}/form/[a-z0-9]+$`));
+    await expect(popover.getByText(href!, { exact: true })).toBeVisible();
+    await expect(open).toHaveAttribute('target', '_blank');
+    await page
+      .context()
+      .grantPermissions(['clipboard-read', 'clipboard-write']);
+    await popover.getByRole('button', { name: 'Copy link' }).click();
+    await expect
+      .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+      .toBe(href);
+    const qr = popover.getByRole('img', { name: 'QR code for the form link' });
+    await expect(qr).toHaveCount(0);
+    await popover.getByRole('button', { name: 'QR code' }).click();
+    await expect(qr).toBeVisible();
+    await popover.getByRole('button', { name: 'Embed' }).click();
+    await expect(qr).toHaveCount(0);
 
     const snippetLocator = popover.locator('[data-code-content]');
     await expect(snippetLocator).toBeVisible({ timeout: 15000 });
     const snippet = await snippetLocator.getAttribute('data-code-content');
     expect(snippet).toBeTruthy();
-    // The snippet embeds the minted share slug (same URL as the Link tab),
+    // The snippet embeds the minted share slug (same URL as the Open button),
     // not the raw `did:ad:` subject.
     expect(snippet).toMatch(
       new RegExp(`${SERVER_URL}/form/[a-z0-9]+\\?embed=1`),
@@ -483,22 +470,7 @@ test.describe('form publish and anonymous submit', () => {
     test.slow();
 
     // --- 1. Owner: build and publish a minimal one-field form ---
-    await newResource('form', page);
-    await page.getByPlaceholder('New Form').fill('Private form');
-    await page.locator('dialog[open] button:has-text("Create")').click();
-    await page.waitForURL(url => url.pathname.startsWith('/app/show'), {
-      timeout: 15000,
-    });
-    await expect(page.getByTestId('editable-title').first()).toBeVisible({
-      timeout: 15000,
-    });
-
-    const formSubject = await page.evaluate(() => {
-      const main = document.querySelector('main[about]');
-
-      return main?.getAttribute('about') ?? '';
-    });
-    expect(formSubject).toBeTruthy();
+    const formSubject = await createForm(page, 'Private form');
 
     await page.getByTitle('Add field').click();
     await page
@@ -618,22 +590,7 @@ test.describe('form publish and anonymous submit', () => {
 
     const FORM_CONDITIONS = 'https://atomicdata.dev/properties/form-conditions';
 
-    await newResource('form', page);
-    await page.getByPlaceholder('New Form').fill('Pet survey');
-    await page.locator('dialog[open] button:has-text("Create")').click();
-    await page.waitForURL(url => url.pathname.startsWith('/app/show'), {
-      timeout: 15000,
-    });
-    await expect(page.getByTestId('editable-title').first()).toBeVisible({
-      timeout: 15000,
-    });
-
-    const formSubject = await page.evaluate(() => {
-      const main = document.querySelector('main[about]');
-
-      return main?.getAttribute('about') ?? '';
-    });
-    expect(formSubject).toBeTruthy();
+    const formSubject = await createForm(page, 'Pet survey');
 
     await page.getByTitle('Add field').click();
     await page
@@ -810,22 +767,7 @@ test.describe('form publish and anonymous submit', () => {
   }) => {
     test.slow();
 
-    await newResource('form', page);
-    await page.getByPlaceholder('New Form').fill('Signup');
-    await page.locator('dialog[open] button:has-text("Create")').click();
-    await page.waitForURL(url => url.pathname.startsWith('/app/show'), {
-      timeout: 15000,
-    });
-    await expect(page.getByTestId('editable-title').first()).toBeVisible({
-      timeout: 15000,
-    });
-
-    const formSubject = await page.evaluate(() => {
-      const main = document.querySelector('main[about]');
-
-      return main?.getAttribute('about') ?? '';
-    });
-    expect(formSubject).toBeTruthy();
+    const formSubject = await createForm(page, 'Signup');
 
     // --- Dropdown, with its options renamed ---
     await page.getByTitle('Add field').click();
@@ -953,22 +895,7 @@ test.describe('form publish and anonymous submit', () => {
     test.slow();
 
     // --- 1. Owner: build and publish a minimal one-field form ---
-    await newResource('form', page);
-    await page.getByPlaceholder('New Form').fill('Draft form');
-    await page.locator('dialog[open] button:has-text("Create")').click();
-    await page.waitForURL(url => url.pathname.startsWith('/app/show'), {
-      timeout: 15000,
-    });
-    await expect(page.getByTestId('editable-title').first()).toBeVisible({
-      timeout: 15000,
-    });
-
-    const formSubject = await page.evaluate(() => {
-      const main = document.querySelector('main[about]');
-
-      return main?.getAttribute('about') ?? '';
-    });
-    expect(formSubject).toBeTruthy();
+    const formSubject = await createForm(page, 'Draft form');
 
     await page.getByTitle('Add field').click();
     await page
@@ -1084,18 +1011,7 @@ test.describe('form publish and anonymous submit', () => {
   }) => {
     test.slow();
 
-    await newResource('form', page);
-    await page.getByPlaceholder('New Form').fill('Scheduled form');
-    await page.locator('dialog[open] button:has-text("Create")').click();
-    await page.waitForURL(url => url.pathname.startsWith('/app/show'), {
-      timeout: 15000,
-    });
-    const formSubject = await page.evaluate(() => {
-      const main = document.querySelector('main[about]');
-
-      return main?.getAttribute('about') ?? '';
-    });
-    expect(formSubject).toBeTruthy();
+    const formSubject = await createForm(page, 'Scheduled form');
 
     await waitForOutboxDrained(page);
     await page.getByRole('button', { name: 'Publish', exact: true }).click();
@@ -1112,7 +1028,11 @@ test.describe('form publish and anonymous submit', () => {
     // The status line names the state only; *when* it closed is the input
     // sitting right beside it.
     const status = page.getByTestId('schedule-status');
-    await closeInput.fill('2020-01-01T10:00');
+    await closeInput.fill('2020-01-01');
+    await closeInput.press('Enter');
+    await expect(page.getByTestId('schedule-close-input-time')).toHaveValue(
+      '23:59',
+    );
     await expect(status).toHaveText(/Status:\s*Closed/);
     await waitForOutboxDrained(page);
     await waitForDefinitionStatus(page, formSubject, 410);
@@ -1133,7 +1053,9 @@ test.describe('form publish and anonymous submit', () => {
 
     // --- Not yet open: clear the close bound, schedule the start ahead ---
     await page.getByTitle('Clear close date').click();
-    await openInput.fill('2999-01-01T10:00');
+    await openInput.fill('2999-01-01');
+    await openInput.press('Enter');
+    await page.getByTestId('schedule-open-input-time').fill('10:00');
     await expect(status).toHaveText(/Scheduled for/);
     await waitForOutboxDrained(page);
     await waitForDefinitionStatus(page, formSubject, 410);
@@ -1185,19 +1107,7 @@ test.describe('form publish and anonymous submit', () => {
     page,
     browser,
   }) => {
-    await newResource('form', page);
-    await page.getByPlaceholder('New Form').fill('Themed form');
-    await page.locator('dialog[open] button:has-text("Create")').click();
-    await page.waitForURL(url => url.pathname.startsWith('/app/show'), {
-      timeout: 15000,
-    });
-
-    const formSubject = await page.evaluate(() => {
-      const main = document.querySelector('main[about]');
-
-      return main?.getAttribute('about') ?? '';
-    });
-    expect(formSubject).toBeTruthy();
+    const formSubject = await createForm(page, 'Themed form');
 
     await page.getByTitle('Add field').click();
     await page.getByRole('menuitem', { name: 'Email', exact: true }).click();
@@ -1291,18 +1201,7 @@ test.describe('form publish and anonymous submit', () => {
     page,
     browser,
   }) => {
-    await newResource('form', page);
-    await page.getByPlaceholder('New Form').fill('Draft form');
-    await page.locator('dialog[open] button:has-text("Create")').click();
-    await page.waitForURL(url => url.pathname.startsWith('/app/show'), {
-      timeout: 15000,
-    });
-    const formSubject = await page.evaluate(() => {
-      const main = document.querySelector('main[about]');
-
-      return main?.getAttribute('about') ?? '';
-    });
-    expect(formSubject).toBeTruthy();
+    const formSubject = await createForm(page, 'Draft form');
 
     const visitorContext = await browser.newContext();
     const visitorPage = await visitorContext.newPage();

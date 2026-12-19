@@ -1,11 +1,60 @@
+import { propertyId } from './property-identity.js';
 import { rowFromLoroSnapshot } from './test-client-db-row.js';
 import { enableLoro } from './loro-loader.js';
 import { describe, it, vi, afterEach } from 'vitest';
 import { Resource, Store, core, Core, Datatype } from './index.js';
 import { bootstrapCoreVocab } from './test-vocab.js';
 import { testStore } from './test-store.js';
+import { isTransportError } from './error.js';
 
 describe('Store', () => {
+  it('settles a background reader at its deadline without poisoning a late result', async ({
+    expect,
+  }) => {
+    const store = new Store({ serverUrl: 'https://example.com' });
+    store.setServerConnected(true);
+    const subject = 'atomic:background-read';
+    const reply = Promise.withResolvers<Resource>();
+    const fetch = vi.fn(() => reply.promise);
+    vi.spyOn(store, 'getWebSocketForSubject').mockReturnValue({
+      readyState: WebSocket.OPEN,
+      fetch,
+      subscribe: vi.fn(),
+      unsubscribeAgentProfile: vi.fn(),
+      subscribeAgentProfile: vi.fn(),
+    } as never);
+    const unsubscribe = vi.spyOn(store, 'unsubscribe');
+    vi.useFakeTimers();
+
+    try {
+      // The second caller starts its timer before the GET leaves the store.
+      const current = store.getResourceLoading(subject);
+      const waiting = store.getResource(subject);
+      const [result] = await Promise.all([
+        waiting,
+        vi.advanceTimersByTimeAsync(10_000),
+      ]);
+      expect(result.subject).toBe(subject);
+      expect(result.loading).toBe(false);
+      expect(isTransportError(result.error)).toBe(true);
+      expect(result.error?.message).not.toContain(subject);
+      expect(unsubscribe).toHaveBeenCalledWith(subject, expect.any(Function));
+      expect(current.loading).toBe(true);
+      expect(current.error).toBeUndefined();
+
+      const following = store.getResource(subject);
+      current.loading = false;
+      store.notifyResourceUpdated(current);
+      reply.resolve(current);
+      expect(await following).toBe(current);
+      expect(await store.getResource(subject)).toBe(current);
+      expect(current.isReady()).toBe(true);
+      expect(fetch).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('settles concurrent readers when a WebSocket GET fails', async ({
     expect,
   }) => {
@@ -231,6 +280,39 @@ describe('Store', () => {
     await new Promise(resolve => setTimeout(resolve, 0));
     expect(await result).toMatchObject({ datatype: Datatype.STRING });
     expect(early).toBe(0);
+  });
+
+  it('uses the synced datatype for an external Property without a network fetch', async ({
+    expect,
+  }) => {
+    const store = new Store();
+    const identity = {
+      ontology: 'https://example.com/ontology',
+      shortname: 'weight',
+      datatype: Datatype.INTEGER,
+    };
+    const subject = propertyId(
+      identity.ontology,
+      identity.shortname,
+      identity.datatype,
+    );
+    store.setClientDb({
+      cachedPropertyIdentity: async () => identity,
+    } as unknown as Parameters<Store['setClientDb']>[0]);
+    const network = vi.spyOn(store, 'getResource');
+    vi.spyOn(store, 'getLocalResource').mockRejectedValue(
+      new Error('No local resource'),
+    );
+    expect(await store.getProperty(subject)).toMatchObject({
+      shortname: 'weight',
+      datatype: Datatype.INTEGER,
+    });
+    const item = new Resource('https://example.com/item');
+    item.setStore(store);
+    await expect(item.set(subject, 'wrong datatype')).rejects.toThrow(
+      'Not a number',
+    );
+    expect(network).not.toHaveBeenCalled();
   });
 
   it('materializes a buffered property snapshot before returning its datatype', async ({
@@ -1314,6 +1396,44 @@ describe('Store', () => {
     expect(probe.get(name)).toBe('After');
     expect(probe.get(description)).toBe('the lost edit');
     expect(store.outbox.hasPending(subject)).toBe(false);
+  });
+
+  it('retries the private snapshot on its own node while the selected drive is connecting', async ({
+    expect,
+  }) => {
+    const { store, postCommitSpy } = await testStore({
+      requireOnlineWrites: true,
+    });
+    const personal = await store.privateDriveSubject();
+    const home = store.getServerUrl();
+    store.setDriveServerResolver(drive =>
+      drive === personal ? home : undefined,
+    );
+    const row = await store.newResource({
+      parent: personal,
+      propVals: { [core.properties.name]: 'Running' },
+    });
+    await row.save();
+    postCommitSpy.mockClear();
+    store.setServerUrl('https://team.example', { connect: false });
+    expect(store.canCommit).toBe(false);
+    postCommitSpy.mockRejectedValueOnce(
+      new Error(
+        "Commit's Loro update depends on ops the server does not have — the update was parked as pending.",
+      ),
+    );
+    await row.set(core.properties.name, 'Paused', false);
+    await expect(row.save()).rejects.toThrow('parked as pending');
+    await vi.waitFor(
+      () => expect(store.outbox.hasPending(row.subject)).toBe(false),
+      { timeout: 5000 },
+    );
+    expect(postCommitSpy.mock.calls.map(([, endpoint]) => endpoint)).toEqual([
+      home + '/commit',
+      home + '/commit',
+    ]);
+    expect(store.getServerUrl()).toBe('https://team.example');
+    expect(store.canCommit).toBe(false);
   });
 
   it('tracks drive transfers independently of saves and late replies', ({

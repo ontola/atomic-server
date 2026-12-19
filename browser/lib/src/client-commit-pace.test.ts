@@ -84,3 +84,47 @@ describe('Client.postCommit load signals', () => {
     expect(error.retryAfterMs).toBeUndefined();
   });
 });
+
+describe('Client.postCommit marks server refusals', () => {
+  const post = async (response: () => Response | Promise<Response>) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const client = new Client(vi.fn(response) as unknown as typeof fetch);
+
+    return client
+      .postCommit(commit, 'https://example.com/commit')
+      .catch(e => e as AtomicError);
+  };
+
+  const serverError = JSON.stringify({
+    'https://atomicdata.dev/properties/description':
+      'Import identity already exists; preview again',
+    'https://atomicdata.dev/properties/errorCode': 0,
+  });
+
+  it('marks a 500 the server wrote as a refusal (Sentry ATOMIC-SERVER-Z)', async () => {
+    const error = await post(() => new Response(serverError, { status: 500 }));
+    expect(error.refusal).toBe(true);
+    expect(error.status).toBe(500);
+    expect(error.message).toBe('Import identity already exists; preview again');
+  });
+
+  it('marks a 4xx as a refusal', async () => {
+    const error = await post(() => new Response('no', { status: 400 }));
+    expect(error.refusal).toBe(true);
+  });
+
+  it.each([
+    ['a gateway 502', () => new Response(serverError, { status: 502 })],
+    ['a 500 page a proxy wrote', () => new Response('<html>', { status: 500 })],
+    [
+      'no response',
+      () => {
+        throw new TypeError('Failed to fetch');
+      },
+    ],
+  ])('does not mark %s', async (_, response) => {
+    const error = await post(response);
+    expect(error).toBeInstanceOf(AtomicError);
+    expect(error.refusal).toBeFalsy();
+  });
+});
