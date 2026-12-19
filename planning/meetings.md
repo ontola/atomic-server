@@ -12,6 +12,33 @@
 > ending; attendance events; and choosing among several simultaneous live
 > meetings in the banner.
 
+## Listening and drafting minutes (December 2026)
+
+Web part landed first (replaces the web part of #2959). Follow-ups below.
+
+- [x] Listen is offered only in a live meeting (started, not ended); it never
+  starts the meeting. Each meeting visit asks the editor to confirm they have
+  permission to record; nothing is stored. Recording start and stop are posted
+  in the meeting chat as follow events. Ending the meeting stops the recorder.
+- [x] Microphone only for a phone on the table; on desktop browsers optionally
+  the audio of a shared tab, window or screen (video track disabled).
+- [x] Input meters per source from the same frames as speech detection.
+- [x] Each input is transcribed separately through the existing voice service
+  (hosted credits or an OpenRouter key), in short mono WAV segments, with a
+  bounded queue in memory.
+- [x] The transcript is a `MeetingTranscript` child resource of the meeting, its
+  lines entries in its own Loro document (ChatLog entry format). The meeting
+  document holds no transcript. Rights default to the meeting's. Delete
+  transcript destroys the resource with its history; notes and chat stay.
+- [x] Draft minutes from the transcript and notes on request (web only, one
+  prompt in `generateMinutes.ts`); review before appending.
+- [ ] macOS system audio (ScreenCaptureKit) as its own PR, with the gap timer
+  and binary (not JSON) audio through the Tauri channel.
+- [ ] Flutter recorder only if `getUserMedia` in the WebView is not enough; no
+  second copy of the minutes prompt or the meter thresholds.
+- [ ] A recording badge for other attendees (presence), beyond the chat line.
+- [ ] Rights on the transcript apart from the meeting (UI), for public drives.
+
 ## Agenda, notes, and minutes build plan
 
 ### Decided model
@@ -23,6 +50,7 @@ Meeting (isA: Meeting only)
 ├── meetingStartedAt      absent while preparing
 ├── meetingEndedAt        absent until ended
 ├── meetingLeader         persisted agent reference
+├── MeetingTranscript     optional child: transcript lines, deletable
 └── Message children      chat and FollowEvent trail
 ```
 

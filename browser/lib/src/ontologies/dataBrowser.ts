@@ -24,6 +24,7 @@ export const dataBrowser = {
     message: 'https://atomicdata.dev/classes/Message',
     followEvent: 'https://atomicdata.dev/classes/FollowEvent',
     meeting: 'https://atomicdata.dev/classes/Meeting',
+    meetingTranscript: 'https://atomicdata.dev/classes/MeetingTranscript',
     numberFormat: 'https://atomicdata.dev/classes/NumberFormat',
     paragraph: 'https://atomicdata.dev/classes/elements/Paragraph',
     rangeProperty: 'https://atomicdata.dev/classes/RangeProperty',
@@ -276,6 +277,7 @@ export namespace DataBrowser {
   export type Message = typeof dataBrowser.classes.message;
   export type FollowEvent = typeof dataBrowser.classes.followEvent;
   export type Meeting = typeof dataBrowser.classes.meeting;
+  export type MeetingTranscript = typeof dataBrowser.classes.meetingTranscript;
   export type NumberFormat = typeof dataBrowser.classes.numberFormat;
   export type Paragraph = typeof dataBrowser.classes.paragraph;
   export type RangeProperty = typeof dataBrowser.classes.rangeProperty;
@@ -380,6 +382,10 @@ declare module '../index.js' {
         | typeof dataBrowser.properties.meetingStartedAt
         | typeof dataBrowser.properties.meetingEndedAt
         | typeof dataBrowser.properties.meetingLeader;
+    };
+    [dataBrowser.classes.meetingTranscript]: {
+      requires: BaseProps | 'https://atomicdata.dev/properties/parent';
+      recommends: never;
     };
     [dataBrowser.classes.numberFormat]: {
       requires: BaseProps | 'https://atomicdata.dev/properties/shortname';
