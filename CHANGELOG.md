@@ -6,6 +6,7 @@ By far most changes relate to `atomic-server`, so if not specified, assume the c
 See [STATUS.md](server/STATUS.md) to learn more about which features will remain stable.
 
 ## UNRELEASED
+- Table edits no longer wait for the server. Closing a cell editor (Enter, Escape or moving to another cell) saves the edit right away instead of after the 200 ms typing pause, and new rows, pasted and cleared cells are done once they are stored on this device; the server receives them in the background, parents before children. If the server refuses one, the save status shows it. Without durable local storage the app still waits for the server. (replaces the local-first save part of #2857)
 - A hosted server no longer notifies people about tasks its own agent assigns (imports, plugins, template setup), as it already did not for its other changes. On the desktop app, where the signed-in person is the node's agent, their @mentions in comments and documents now notify the people they mention, like their assignments already did.
 - The server now refuses an edit that writes a value of the wrong type for its property (text into a number field, for example) or an option the property does not allow, with a message naming the property. Options a table or class allows on top of the property's own still work, and older data is only checked when you change it. Values synced from another server are kept as before. (#2160, replaces #2365)
 - Choosing an action in the desktop search panel that the main window cannot run on its current page now says so, instead of doing nothing.

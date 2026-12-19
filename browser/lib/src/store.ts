@@ -11,7 +11,10 @@ import {
 import { randomUUID } from './uuid.js';
 import type { ScheduledSave, ResourceSaveState } from './scheduled-save.js';
 import { ResourceReads } from './resource-reads.js';
-import { SaveStatusCoordinator } from './save-status-coordinator.js';
+import {
+  SaveStatusCoordinator,
+  type SaveSchedulerOptions,
+} from './save-status-coordinator.js';
 import { completeLocalDriveCopy } from './local-drive-copy.js';
 import {
   encodeCommit as encodePeerCommit,
@@ -6956,10 +6959,7 @@ export class Store {
   /** One owner per debounce slot. Resource identity survives genesis renaming. */
   public createSaveScheduler(
     resource: Resource,
-    options: {
-      shouldSave?: () => boolean;
-      onError?: (error: Error) => void;
-    } = {},
+    options: SaveSchedulerOptions = {},
   ): ScheduledSave {
     return this.saveStatus.createScheduler(resource, options);
   }
