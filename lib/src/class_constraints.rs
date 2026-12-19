@@ -1041,7 +1041,14 @@ pub async fn check_changed_properties(
                 }
             }
         }
-        if let Err(e) = check_value(&constraint, value) {
+        let checked = match value_to_json(value) {
+            Some(json) => check_json(
+                &constraint,
+                &match_internal_options(json, constraint.enum_values.as_deref()),
+            ),
+            None => Ok(()),
+        };
+        if let Err(e) = checked {
             let rule = match e.keyword {
                 "enum" => "allowsOnly",
                 other => other,
@@ -1050,6 +1057,52 @@ pub async fn check_changed_properties(
         }
     }
     Ok(())
+}
+
+/// An option stored as `internal:/path` is the same resource as that path on
+/// any host that serves it (a drive's ontology seeded from atomicdata.dev keeps
+/// its terms under `internal:` keys, while values name them by URL). Rewrites
+/// each string in `json` whose URL path equals such an option's path to that
+/// option, so an allowsOnly check does not refuse it for its spelling.
+fn match_internal_options(json: Json, options: Option<&[Json]>) -> Json {
+    let Some(options) = options else {
+        return json;
+    };
+    let internal: Vec<(&str, &str)> = options
+        .iter()
+        .filter_map(|o| o.as_str())
+        .filter_map(|o| Some((o, o.strip_prefix("internal:")?)))
+        .filter(|(_, path)| path.starts_with('/'))
+        .collect();
+    if internal.is_empty() {
+        return json;
+    }
+    let rewrite = |s: String| -> String {
+        let path = url::Url::parse(&s)
+            .ok()
+            .filter(|u| matches!(u.scheme(), "http" | "https"))
+            .map(|u| u.path().to_string());
+        match path {
+            Some(path) => internal
+                .iter()
+                .find(|(_, p)| *p == path)
+                .map(|(o, _)| o.to_string())
+                .unwrap_or(s),
+            None => s,
+        }
+    };
+    match json {
+        Json::String(s) => Json::String(rewrite(s)),
+        Json::Array(a) => Json::Array(
+            a.into_iter()
+                .map(|v| match v {
+                    Json::String(s) => Json::String(rewrite(s)),
+                    other => other,
+                })
+                .collect(),
+        ),
+        other => other,
+    }
 }
 
 async fn shortname_of(store: &impl Storelike, prop: &str) -> String {
@@ -1065,6 +1118,22 @@ async fn shortname_of(store: &impl Storelike, prop: &str) -> String {
 mod test {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn an_internal_option_accepts_its_path_on_any_host() {
+        let options = vec![json!("internal:/o/tag/big"), json!("internal:/o/tag/water")];
+        let c = Constraint {
+            enum_values: Some(options.clone()),
+            ..Default::default()
+        };
+        let value = json!(["https://atomicdata.dev/o/tag/water"]);
+        assert!(check_json(&c, &value).is_err());
+        let matched = match_internal_options(value, Some(&options));
+        assert!(check_json(&c, &matched).is_ok());
+        let other =
+            match_internal_options(json!(["https://atomicdata.dev/o/tag/fire"]), Some(&options));
+        assert!(check_json(&c, &other).is_err());
+    }
 
     fn to_value(j: &Json) -> Value {
         match j {
