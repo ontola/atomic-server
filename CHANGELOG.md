@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- An encrypted chat now opens for a member whose identity is written another way than when the chat was locked to them (`atomic:agent:` or `did:ad:agent:`, or a key with or without padding). Before, such a member could not read the chat.
 - An edit the server keeps refusing for a reason the app has no name for is no longer resent without end (one browser sent the same refused edit about 20 times a minute). After about 90 seconds of refusals it stops, keeps the change on this device and says it could not be synced; a new edit or a reload tries again. Edits that get no answer, because you are offline, the connection drops or the server is busy, still wait and retry as before.
 - An edit the server keeps refusing as depending on changes it does not have is no longer resent without end (one edit was resent about 250 times in two hours). After the retry with the whole edit history is refused too, the app fetches the server's copy once, keeps your unsent changes on top of it and sends them again; if it cannot tell which changes are yours (for example on a copy restored without its history), it stops and says the change could not be synced.
 - `store.findByLocalId` reads an unhosted drive from this device instead of asking the server's `/query`. On a hosted app such as app.atomic.place, which has no node behind it, opening Getting started logged "Could not parse JSON" errors, and on a node that does not host the drive the onboarding board was never found.
