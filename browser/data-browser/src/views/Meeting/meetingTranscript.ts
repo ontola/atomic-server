@@ -47,33 +47,45 @@ function createdFor(store: Store, meeting: string) {
   return subjects;
 }
 
-/** Appends one recording's lines, creating the transcript on the first line. */
+/**
+ * Appends one recording's lines. A new transcript is first saved empty, so
+ * its genesis commit, which the server keeps, holds no line.
+ */
 export class TranscriptWriter {
   private page?: Resource;
-  private isNew = false;
 
   public constructor(
     private store: Store,
     private meeting: string,
     /** The transcripts the meeting already has, oldest first. */
     private existing: () => string[],
+    /** Lets the view list a transcript this writer created. */
+    private onCreated?: () => void,
   ) {}
 
   public async append(source: MeetingSource, at: number, text: string) {
     if (!this.page) {
+      // Reuse the oldest transcript that still loads.
       for (const subject of this.existing()) {
         const page = await this.store.getResource(subject);
-        if (!page.error) this.page = page;
+
+        if (!page.error) {
+          this.page = page;
+          break;
+        }
       }
     }
 
     if (!this.page) {
-      this.page = await this.store.newResource({
+      const page = await this.store.newResource({
         parent: this.meeting,
         isA: dataBrowser.classes.meetingTranscript,
       });
-      this.isNew = true;
-      createdFor(this.store, this.meeting).add(this.page.subject);
+      await page.save();
+      createdFor(this.store, this.meeting).add(page.subject);
+      this.store.notifyResourceManuallyCreated(page);
+      this.onCreated?.();
+      this.page = page;
     }
 
     const key = this.page.addChatLogEntry({
@@ -88,11 +100,8 @@ export class TranscriptWriter {
   public async save() {
     if (!this.page) return;
     await this.page.save();
-
-    if (this.isNew) {
-      this.isNew = false;
-      this.store.notifyResourceManuallyCreated(this.page);
-    }
+    // Saving commits the entries to the Loro document; tell the view.
+    this.store.notifyResourceUpdated(this.page);
   }
 }
 
@@ -183,18 +192,15 @@ export function useTranscript(meeting: string) {
     () => (pagesKey ? pagesKey.split('\n') : []),
     [pagesKey],
   );
+  const resources = useResources(pages);
   const revision = useChatLogRevision(pages);
   const lines = useMemo(() => {
     void revision;
 
-    return pages
-      .flatMap(page => {
-        const resource = store.getResourceLoading(page);
-
-        return resource.error ? [] : readTranscript(resource);
-      })
+    return [...resources.values()]
+      .flatMap(resource => (resource.error ? [] : readTranscript(resource)))
       .sort((a, b) => a.at - b.at);
-  }, [pages, revision, store]);
+  }, [resources, revision]);
 
   return {
     pages,

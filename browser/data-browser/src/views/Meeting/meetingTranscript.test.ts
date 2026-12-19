@@ -14,11 +14,17 @@ import { minutesContent } from './minutesContent';
 vi.mock('loro-crdt', () => import('loro-crdt/nodejs'));
 
 function page(subject: string, doc = new LoroDoc()) {
+  // The entries each save sent, so a test can see what a commit held.
+  const saved: number[] = [];
+
   return {
     subject,
     doc,
+    saved,
     error: undefined,
-    save: vi.fn(async () => undefined),
+    save: vi.fn(async () => {
+      saved.push(listChatLogEntries(doc).length);
+    }),
     addChatLogEntry: (entry: NewChatLogEntry) =>
       addChatLogEntry(doc, {
         ...entry,
@@ -44,6 +50,7 @@ function fakeStore(existing: Record<string, ReturnType<typeof page>> = {}) {
       return resource;
     }),
     notifyResourceManuallyCreated: vi.fn(),
+    notifyResourceUpdated: vi.fn(),
   };
 
   return { store: store as unknown as Store, raw: store, created };
@@ -58,7 +65,8 @@ it('keeps transcript lines in their own child resource, never the meeting', asyn
   await writer.save();
 
   expect(raw.newResource).toHaveBeenCalledTimes(1);
-  expect(created[0].save).toHaveBeenCalledTimes(2);
+  // The genesis commit is kept after a destroy, so it must hold no line.
+  expect(created[0].saved).toEqual([0, 2, 2]);
   expect(raw.notifyResourceManuallyCreated).toHaveBeenCalledTimes(1);
 
   const peer = new LoroDoc();
@@ -84,22 +92,26 @@ it('keeps transcript lines in their own child resource, never the meeting', asyn
   ]);
 });
 
-it('appends to an existing transcript and skips one that was deleted', async () => {
+it('appends to the oldest existing transcript and skips one that was deleted', async () => {
   const kept = page('did:ad:kept');
+  const newer = page('did:ad:newer');
   const deleted = { ...page('did:ad:gone'), error: new Error('Not found') };
   const { store, raw } = fakeStore({
     'did:ad:kept': kept,
     'did:ad:gone': deleted as unknown as ReturnType<typeof page>,
+    'did:ad:newer': newer,
   });
   const writer = new TranscriptWriter(store, 'did:ad:meeting', () => [
-    'did:ad:kept',
     'did:ad:gone',
+    'did:ad:kept',
+    'did:ad:newer',
   ]);
   await writer.append('microphone', 1, 'hello');
   await writer.save();
   expect(raw.newResource).not.toHaveBeenCalled();
   expect(kept.listChatLogEntries()).toHaveLength(1);
   expect(kept.save).toHaveBeenCalledTimes(1);
+  expect(newer.listChatLogEntries()).toHaveLength(0);
   expect(raw.notifyResourceManuallyCreated).not.toHaveBeenCalled();
 });
 

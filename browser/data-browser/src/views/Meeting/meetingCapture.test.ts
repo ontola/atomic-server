@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { startMeetingCapture, type MeetingChunk } from './meetingCapture';
+import {
+  InputLevel,
+  speechRms,
+  startMeetingCapture,
+  type MeetingChunk,
+} from './meetingCapture';
 
 class Track extends EventTarget {
   enabled = true;
@@ -197,4 +202,25 @@ describe('meeting capture', () => {
     expect(s.mic.stop).toHaveBeenCalled();
     expect(s.video.stop).toHaveBeenCalled();
   });
+});
+
+it('keeps quiet input distinct from silence and missing frames, and clears the hint on recovery', () => {
+  const mic = new InputLevel();
+  expect(mic.read(0, 4900).stalled).toBe(false);
+  expect(mic.read(0, 5000).stalled).toBe(true);
+  mic.push(0, 5100);
+  expect(mic.read(0, 5100)).toMatchObject({
+    stalled: false,
+    silent: true,
+    level: 0,
+  });
+  mic.push(speechRms / 2, 5200);
+  expect(mic.read(0, 5200)).toMatchObject({ silent: false, low: true });
+  expect(mic.read(0, 5200).level).toBeGreaterThan(0);
+  mic.push(0.1, 5300);
+  expect(mic.read(0, 5300).low).toBe(false);
+  // A quieter frame within the same tick keeps the louder level.
+  mic.push(0.001, 5332);
+  expect(mic.read(0, 5332).level).toBeGreaterThan(70);
+  expect(mic.read(0, 10400)).toMatchObject({ stalled: true, level: 0 });
 });

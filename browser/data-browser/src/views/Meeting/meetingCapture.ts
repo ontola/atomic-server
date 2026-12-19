@@ -1,5 +1,3 @@
-import { speechRms } from './meetingLevels';
-
 export type MeetingAudioMode = 'mic' | 'shared';
 export type MeetingSource = 'microphone' | 'shared';
 
@@ -16,6 +14,47 @@ interface Options {
   onChunk: (chunk: MeetingChunk) => void;
   onLevel?: (source: MeetingSource, rms: number, at: number) => void;
   onEnded: (error?: Error) => void;
+}
+
+export const speechRms = 0.003;
+export const meterInterval = 100;
+const quietAfter = 5000;
+
+/** One input's level and health, for a meter dot. No PCM is kept. */
+export class InputLevel {
+  private level = 0;
+  private levelAt = -Infinity;
+  private lastFrame?: number;
+  private lastSignal?: number;
+  private heard = false;
+
+  push(rms: number, at: number) {
+    // Map -70…0 dBFS onto 0…100 so soft voices still show, and hold the
+    // loudest frame for one meter tick.
+    const level = Math.round(
+      Math.min(100, Math.max(0, ((20 * Math.log10(rms) + 70) / 70) * 100)),
+    );
+
+    if (level >= this.level || at - this.levelAt >= meterInterval) {
+      this.level = level;
+      this.levelAt = at;
+    }
+
+    this.lastFrame = at;
+    if (rms > speechRms) this.heard = true;
+    if (rms > 0) this.lastSignal = at;
+  }
+
+  read(since: number, now: number) {
+    const stalled = now - (this.lastFrame ?? since) >= quietAfter;
+
+    return {
+      level: stalled ? 0 : this.level,
+      stalled,
+      silent: now - (this.lastSignal ?? since) >= quietAfter,
+      low: !this.heard && now - since >= quietAfter,
+    };
+  }
 }
 
 const rate = 16000;

@@ -1,10 +1,11 @@
 import { test, expect, type Locator } from './fixtures';
-import { core, dataBrowser, CHAT_LOG_ENTRIES } from '@tomic/lib';
+import { commits, core, dataBrowser, urls, CHAT_LOG_ENTRIES } from '@tomic/lib';
 import { before, getCurrentSubject, waitForSynced } from './test-utils';
 import { enableAIForTesting, setupAIRouteMocks } from './ai-mock';
 
 const acknowledgment =
   'I understand that I’m responsible for getting permission to record and transcribe each meeting.';
+const recordingBanner = 'This meeting is being recorded and transcribed.';
 
 declare global {
   interface Window {
@@ -44,6 +45,18 @@ test('listen to both sides, review minutes, keep the transcript out of the meeti
   let transcriptionRequests = 0;
   const lastReply = Promise.withResolvers<void>();
 
+  // The commits this page sends, over the socket or over HTTP.
+  const sent: string[] = [];
+  page.on('websocket', socket =>
+    socket.on('framesent', ({ payload }) => {
+      if (typeof payload !== 'string' && payload[0] === 0x13)
+        sent.push(payload.subarray(3).toString());
+    }),
+  );
+  page.on('request', request => {
+    if (request.method() === 'POST' && request.url().endsWith('/commit'))
+      sent.push(request.postData() ?? '');
+  });
   await setupAIRouteMocks(page);
   await enableAIForTesting(page);
   await page.route(`${api}/audio/transcriptions`, async route => {
@@ -157,6 +170,16 @@ test('listen to both sides, review minutes, keep the transcript out of the meeti
   const sharedMeter = page.getByRole('meter', { name: 'Shared audio' });
   await expect(micMeter).toBeVisible();
   await expect(sharedMeter).toBeVisible();
+  await expect(page.getByText(recordingBanner)).toBeVisible();
+  // Another reader sees the banner from the follow event alone.
+  const reader = await page.context().newPage();
+  await reader.goto(page.url());
+  await expect(reader.getByText(recordingBanner)).toBeVisible({
+    timeout: 30_000,
+  });
+  await expect(
+    reader.getByRole('button', { name: 'Stop listening' }),
+  ).toHaveCount(0);
   // Change only the shared input. The levels must follow the actual PCM
   // before either continuous tone has been sent for transcription.
   await expectLouder(micMeter, sharedMeter);
@@ -180,6 +203,9 @@ test('listen to both sides, review minutes, keep the transcript out of the meeti
   await expect(page.getByText(shared)).toBeVisible();
   await expect(log.getByText(mic).locator('..')).toContainText('You');
   await expect(log.getByText(shared).locator('..')).toContainText('Others');
+  await expect(page.getByText(recordingBanner)).toHaveCount(0);
+  await expect(reader.getByText(recordingBanner)).toHaveCount(0);
+  await reader.close();
   expect(
     await page.evaluate(() =>
       window.meetingSources.flatMap(({ tracks }) =>
@@ -295,7 +321,8 @@ test('listen to both sides, review minutes, keep the transcript out of the meeti
         isA,
         propVals: { [name]: 'Sam Recorder' },
       });
-      const doc = (await store.getResource(subject)).getLoroDoc()!;
+      const resource = await store.getResource(subject);
+      const doc = resource.getLoroDoc()!;
       const remote = doc.fork();
       const c = Date.now();
       remote.getMap(entries).set(`${c.toString(16)}-abcd1234`, {
@@ -306,6 +333,8 @@ test('listen to both sides, review minutes, keep the transcript out of the meeti
         t: text,
       });
       doc.import(remote.export({ mode: 'update', from: doc.version() }));
+      // A synced commit notifies the store; this direct import does too.
+      store.notifyResourceUpdated(resource);
     },
     {
       subject: transcript!,
@@ -319,6 +348,27 @@ test('listen to both sides, review minutes, keep the transcript out of the meeti
     'Sam Recorder',
   );
   await expect(log.getByText(mic).locator('..')).toContainText('You');
+
+  // The server keeps a genesis commit after a destroy, so the transcript's
+  // must hold its class and parent, and no line.
+  const genesis = sent.flatMap(json => {
+    try {
+      const commit = JSON.parse(json);
+      const update = commit[commits.properties.loroUpdate];
+
+      return commit[commits.properties.isGenesis] && typeof update === 'string'
+        ? [Buffer.from(update, 'base64').toString('latin1')]
+        : [];
+    } catch {
+      return [];
+    }
+  });
+  const transcriptGenesis = genesis.filter(update =>
+    update.includes(dataBrowser.classes.meetingTranscript),
+  );
+  expect(transcriptGenesis).toHaveLength(1);
+  expect(transcriptGenesis[0]).not.toContain(mic);
+  expect(transcriptGenesis[0]).not.toContain(shared);
 
   // Deleting destroys the transcript resource; notes and chat stay.
   await button('Delete transcript').click();
@@ -372,8 +422,17 @@ test('record an in-person meeting on a phone without requesting screen sharing',
   await expect(
     page.getByRole('button', { name: 'End meeting', exact: true }),
   ).toBeEnabled();
+  const meeting = await getCurrentSubject(page);
   // The pinned desktop sidebar slides away when the phone layout takes over.
   await page.setViewportSize({ width: 390, height: 844 });
+  // On a phone the meeting chat that Start opened covers the page.
+  const chatInput = page.getByRole('textbox', { name: 'Chat input' });
+  await expect(chatInput).toBeVisible();
+  await page
+    .locator('[data-side-panel="right"][data-open]')
+    .locator('xpath=preceding-sibling::*[1]')
+    .click({ position: { x: 10, y: 400 } });
+  await expect(chatInput).toBeHidden();
   await page.evaluate(() => {
     window.meetingSources = [];
     Object.defineProperty(navigator, 'wakeLock', {
@@ -409,12 +468,31 @@ test('record an in-person meeting on a phone without requesting screen sharing',
   });
   const button = (name: string) =>
     page.getByRole('button', { name, exact: true });
+  // A publicly readable meeting asks once more before it listens.
+  await page.evaluate(
+    async ({ subject, read, publicAgent }) => {
+      const resource = await window.store.getResource(subject);
+      await resource.set(read, [publicAgent]);
+      await resource.save();
+    },
+    {
+      subject: meeting,
+      read: core.properties.read,
+      publicAgent: urls.instances.publicAgent,
+    },
+  );
   await button('Listen').click();
   await page.getByRole('radio', { name: 'Microphone only' }).check();
   await expect(page.getByText(/middle of the table/)).toBeVisible();
   const responsibility = page.getByRole('checkbox', { name: acknowledgment });
   await responsibility.check();
   await button('Start listening').click();
+  const publicDialog = page.getByRole('dialog');
+  await expect(publicDialog).toContainText('This meeting is public');
+  expect(await page.evaluate(() => window.meetingSources.length)).toBe(0);
+  await publicDialog
+    .getByRole('button', { name: 'Start listening', exact: true })
+    .click();
   await expect(page.locator('body')).toHaveAttribute('data-awake', 'yes');
   const micMeter = page.getByRole('meter', { name: 'Microphone' });
   await expect(micMeter).toBeVisible();

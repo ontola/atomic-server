@@ -1,12 +1,17 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
+  core,
   dataBrowser,
+  urls,
   useCanWrite,
   useCurrentAgent,
+  useResources,
   useStore,
+  useString,
   type Resource,
 } from '@tomic/react';
 import {
+  FaCircle,
   FaMicrophone,
   FaStop,
   FaAlignLeft,
@@ -29,7 +34,12 @@ import { ChatMessagesContainer } from '@components/ChatMessagesContainer';
 import { MicrophoneSelect } from '@components/AI/MicrophoneSelect';
 import { useAISettings } from '@components/AI/AISettingsContext';
 import { onManagedLogout } from '@helpers/managed/session';
-import { sendChatMessage } from '../ChatRoom/ChatRoomView';
+import {
+  useChatLogPages,
+  useChatLogRevision,
+} from '@tomic/resource-ui/hooks/useChatLog';
+import { isFollowEntry } from '@tomic/resource-ui/helpers/chatLog';
+import { DRIVE_PROP, sendChatMessage } from '../ChatRoom/ChatRoomView';
 import type { MeetingAudioMode } from './meetingCapture';
 import { MeetingListener, type ListeningStatus } from './meetingListener';
 import { useMeetingWakeLock } from './useMeetingWakeLock';
@@ -39,10 +49,14 @@ import {
   useTranscript,
   useTranscriptLabels,
 } from './meetingTranscript';
-import { MeetingMeters } from './MeetingMeters';
+import { MeetingLevels } from './MeetingLevels';
 import { MinutesDraft } from './MinutesDraft';
 
 type Panel = 'setup' | 'log' | undefined;
+
+// The follow events that mark a recording in the meeting chat.
+const STARTED = /* @wc-ignore */ 'Started recording.';
+const STOPPED = /* @wc-ignore */ 'Stopped recording.';
 
 export function MeetingAudio({
   meeting,
@@ -124,9 +138,7 @@ export function MeetingAudio({
       .then(() =>
         sendChatMessage(store, {
           parent: meeting.subject,
-          text: recording
-            ? /* @wc-ignore */ 'Started recording.'
-            : /* @wc-ignore */ 'Stopped recording.',
+          text: recording ? STARTED : STOPPED,
           extraClasses: [dataBrowser.classes.followEvent],
         }),
       )
@@ -143,6 +155,7 @@ export function MeetingAudio({
         store,
         meeting.subject,
         () => transcriptPages.current,
+        transcript.refresh,
       ),
       mode,
       onRecordingChange: logRecording,
@@ -189,6 +202,7 @@ export function MeetingAudio({
   const recording =
     status.phase === 'listening' || status.phase === 'finishing';
   const showTranscript = hasText || recording;
+  const someoneRecords = useSomeoneRecords(meeting);
 
   // Keep the text sent to the minutes model independent of who is viewing
   // it. Recording on a shared microphone does not identify individual voices.
@@ -202,6 +216,12 @@ export function MeetingAudio({
 
   return (
     <AudioSection gap='0.8rem'>
+      {live && (recording || someoneRecords) && (
+        <RecordingBanner role='status'>
+          <FaCircle aria-hidden='true' />
+          This meeting is being recorded and transcribed.
+        </RecordingBanner>
+      )}
       <MeetingActions center gap='0.5rem'>
         {!active && canListen && live && (
           <Button
@@ -245,13 +265,14 @@ export function MeetingAudio({
         <Spacer />
         {children}
       </MeetingActions>
-      {status.phase === 'listening' && <MeetingMeters status={status} />}
+      {status.phase === 'listening' && <MeetingLevels status={status} />}
       {(status.phase === 'idle' || status.phase === 'retry') &&
         status.message && (
           <SimpleErrorBlock role='alert'>{status.message}</SimpleErrorBlock>
         )}
       {panel === 'setup' && canListen && live && !active && (
         <ListeningSetup
+          meeting={meeting}
           start={start}
           close={() => setPanel(undefined)}
           acknowledged={acknowledged}
@@ -338,17 +359,81 @@ export function MeetingAudio({
           This deletes the transcript of every recording in this meeting, with
           its history. The notes and the chat stay.
         </p>
+        <p>
+          A server set to keep every change keeps that history anyway, and
+          devices that synced the transcript remove it when they next connect.
+        </p>
       </ConfirmationDialog>
     </AudioSection>
   );
 }
 
+/**
+ * Whether someone's last recording event in the meeting chat is a start.
+ * This reads the follow events every reader of the meeting can see.
+ */
+function useSomeoneRecords(meeting: Resource) {
+  const [drive] = useString(meeting, DRIVE_PROP);
+  const { pages } = useChatLogPages(
+    core.properties.parent,
+    meeting.subject,
+    drive,
+  );
+  const resources = useResources(pages);
+  const revision = useChatLogRevision(pages);
+
+  return useMemo(() => {
+    void revision;
+    const last = new Map<string, { at: number; recording: boolean }>();
+
+    for (const page of resources.values()) {
+      for (const { entry } of page.listChatLogEntries()) {
+        if (
+          !isFollowEntry(entry) ||
+          (entry.t !== STARTED && entry.t !== STOPPED)
+        )
+          continue;
+        const previous = last.get(entry.a);
+        if (previous && previous.at > entry.c) continue;
+        last.set(entry.a, { at: entry.c, recording: entry.t === STARTED });
+      }
+    }
+
+    return [...last.values()].some(({ recording }) => recording);
+  }, [resources, revision]);
+}
+
+/** Whether anyone, signed in or not, can read the meeting. */
+function usePubliclyReadable(meeting: Resource) {
+  const [publiclyReadable, setPubliclyReadable] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    meeting.getRights().then(
+      rights =>
+        !cancelled &&
+        setPubliclyReadable(
+          rights.some(right => right.for === urls.instances.publicAgent),
+        ),
+      () => undefined,
+    );
+
+    return () => {
+      cancelled = true;
+    };
+  }, [meeting]);
+
+  return publiclyReadable;
+}
+
 function ListeningSetup({
+  meeting,
   start,
   close,
   acknowledged,
   acknowledge,
 }: {
+  meeting: Resource;
   start: (mode: MeetingAudioMode) => void;
   close: () => void;
   acknowledged: boolean;
@@ -356,6 +441,8 @@ function ListeningSetup({
 }) {
   const { enableAI, openRouterApiKey, hostedAI } = useAISettings();
   const [checked, setChecked] = useState(false);
+  const [confirmPublic, setConfirmPublic] = useState(false);
+  const publiclyReadable = usePubliclyReadable(meeting);
   const needsAcknowledgment = !acknowledged;
   const supportsSharing = !!navigator.mediaDevices?.getDisplayMedia;
   const [mode, setMode] = useState<MeetingAudioMode>(
@@ -410,7 +497,7 @@ function ListeningSetup({
       <Hint>
         {openRouterApiKey
           ? 'Audio goes to OpenRouter for transcription using your key.'
-          : 'Audio goes to Whisper via OpenRouter using Atomic credits.'}{' '}
+          : 'Audio goes to OpenRouter for transcription using Atomic credits.'}{' '}
         Atomic saves only the transcript. Everyone who can read this meeting can
         see it. Leaving the page stops listening and discards pending audio.
       </Hint>
@@ -429,7 +516,8 @@ function ListeningSetup({
           disabled={(needsAcknowledgment && !checked) || outOfCredits}
           onClick={() => {
             if (needsAcknowledgment) acknowledge();
-            start(mode);
+            if (publiclyReadable) setConfirmPublic(true);
+            else start(mode);
           }}
         >
           Start listening
@@ -438,6 +526,19 @@ function ListeningSetup({
           Cancel
         </Button>
       </Row>
+      <ConfirmationDialog
+        show={confirmPublic}
+        bindShow={setConfirmPublic}
+        title='This meeting is public'
+        confirmLabel='Start listening'
+        theme={ConfirmationDialogTheme.Alert}
+        onConfirm={() => start(mode)}
+      >
+        <p>
+          Anyone with the link can read this meeting, so anyone can read its
+          transcript too.
+        </p>
+      </ConfirmationDialog>
     </PanelBody>
   );
 }
@@ -457,6 +558,21 @@ const AudioSection = styled(Column)`
   }
   @media print {
     display: none;
+  }
+`;
+
+const RecordingBanner = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.8rem;
+  border-radius: ${p => p.theme.radius};
+  background: ${p => p.theme.colors.bg1};
+  font-weight: 500;
+  > svg {
+    flex-shrink: 0;
+    width: 0.6rem;
+    color: ${p => p.theme.colors.alert};
   }
 `;
 

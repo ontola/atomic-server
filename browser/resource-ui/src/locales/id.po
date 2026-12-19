@@ -8083,7 +8083,7 @@ msgstr "Pemformatan"
 #: ../data-browser/src/components/AI/MicrophoneSelect.tsx
 #: ../data-browser/src/components/AI/SpeechSettings.tsx
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
-#: ../data-browser/src/views/Meeting/MeetingMeters.tsx
+#: ../data-browser/src/views/Meeting/MeetingLevels.tsx
 msgid "Microphone"
 msgstr "Mikrofon"
 
@@ -15696,39 +15696,36 @@ msgid "Audio goes to OpenRouter for transcription using your key."
 msgstr "Audio dikirim ke OpenRouter untuk ditranskripsikan menggunakan kunci Anda."
 
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
-msgid "Audio goes to Whisper via OpenRouter using Atomic credits."
-msgstr "Audio dikirim ke Whisper melalui OpenRouter menggunakan kredit Atomic."
-
-#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 msgid "<0/> I understand that I’m responsible for getting permission to record and transcribe each meeting."
 msgstr "<0/> Saya memahami bahwa saya bertanggung jawab untuk mendapatkan izin merekam dan mentranskripsikan setiap rapat."
 
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 msgid "Start listening"
 msgstr "Mulai mendengarkan"
 
-#. 0: openRouterApiKey ? 'Audio goes to OpenRouter for transcription using your key.' \\: 'Audio goes to Whisper via OpenRouter using Atomic credits.'; 1: ' '
+#. 0: openRouterApiKey ? 'Audio goes to OpenRouter for transcription using your key.' \\: 'Audio goes to OpenRouter for transcription using Atomic credits.'; 1: ' '
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 msgid "{0}{1} Atomic saves only the transcript. Everyone who can read this meeting can see it. Leaving the page stops listening and discards pending audio."
 msgstr "{0}{1} Atomic hanya menyimpan transkrip. Semua orang yang dapat membaca rapat ini dapat melihat transkripnya. Jika Anda meninggalkan halaman ini, perekaman akan berhenti dan audio yang belum diproses akan dibuang."
 
-#: ../data-browser/src/views/Meeting/MeetingMeters.tsx
+#: ../data-browser/src/views/Meeting/MeetingLevels.tsx
 msgid "No microphone data. Check your audio input and restart listening."
 msgstr "Tidak ada sinyal mikrofon. Periksa input audio dan mulai ulang perekaman."
 
-#: ../data-browser/src/views/Meeting/MeetingMeters.tsx
+#: ../data-browser/src/views/Meeting/MeetingLevels.tsx
 msgid "No microphone sound. Check that your microphone is on."
 msgstr "Tidak ada suara dari mikrofon. Pastikan mikrofon aktif."
 
-#: ../data-browser/src/views/Meeting/MeetingMeters.tsx
+#: ../data-browser/src/views/Meeting/MeetingLevels.tsx
 msgid "Microphone too quiet. Move closer or raise the input volume."
 msgstr "Suara mikrofon terlalu pelan. Dekati mikrofon atau naikkan volume input."
 
-#: ../data-browser/src/views/Meeting/MeetingMeters.tsx
+#: ../data-browser/src/views/Meeting/MeetingLevels.tsx
 msgid "No shared audio detected yet. Check the audio source."
 msgstr "Belum ada audio yang dibagikan terdeteksi. Periksa sumber audio."
 
-#: ../data-browser/src/views/Meeting/MeetingMeters.tsx
+#: ../data-browser/src/views/Meeting/MeetingLevels.tsx
 msgid "Shared audio"
 msgstr "Audio yang dibagikan"
 
@@ -15823,3 +15820,23 @@ msgstr "Transkripsi terhenti. Periksa koneksi dan kredit AI Anda. Mencoba lagi d
 #: ../data-browser/src/views/Meeting/meetingTranscript.ts
 msgid "Others"
 msgstr "Orang lain"
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "<0/> This meeting is being recorded and transcribed."
+msgstr "<0/> Rapat ini sedang direkam dan ditranskripsikan."
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "A server set to keep every change keeps that history anyway, and devices that synced the transcript remove it when they next connect."
+msgstr "Server yang diatur untuk menyimpan setiap perubahan tetap menyimpan riwayat itu, dan perangkat yang telah menyinkronkan transkrip akan menghapusnya saat terhubung kembali."
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Audio goes to OpenRouter for transcription using Atomic credits."
+msgstr "Audio dikirim ke OpenRouter untuk ditranskripsikan menggunakan kredit Atomic."
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Anyone with the link can read this meeting, so anyone can read its transcript too."
+msgstr "Siapa pun yang memiliki tautan dapat membaca rapat ini, jadi siapa pun juga dapat membaca transkripnya."
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "This meeting is public"
+msgstr "Rapat ini bersifat publik"

@@ -8085,7 +8085,7 @@ msgstr "Formatting"
 #: ../data-browser/src/components/AI/MicrophoneSelect.tsx
 #: ../data-browser/src/components/AI/SpeechSettings.tsx
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
-#: ../data-browser/src/views/Meeting/MeetingMeters.tsx
+#: ../data-browser/src/views/Meeting/MeetingLevels.tsx
 msgid "Microphone"
 msgstr "Microphone"
 
@@ -15707,39 +15707,36 @@ msgid "Audio goes to OpenRouter for transcription using your key."
 msgstr "Audio goes to OpenRouter for transcription using your key."
 
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
-msgid "Audio goes to Whisper via OpenRouter using Atomic credits."
-msgstr "Audio goes to Whisper via OpenRouter using Atomic credits."
-
-#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 msgid "<0/> I understand that I’m responsible for getting permission to record and transcribe each meeting."
 msgstr "<0/> I understand that I’m responsible for getting permission to record and transcribe each meeting."
 
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 msgid "Start listening"
 msgstr "Start listening"
 
-#. 0: openRouterApiKey ? 'Audio goes to OpenRouter for transcription using your key.' \\: 'Audio goes to Whisper via OpenRouter using Atomic credits.'; 1: ' '
+#. 0: openRouterApiKey ? 'Audio goes to OpenRouter for transcription using your key.' \\: 'Audio goes to OpenRouter for transcription using Atomic credits.'; 1: ' '
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 msgid "{0}{1} Atomic saves only the transcript. Everyone who can read this meeting can see it. Leaving the page stops listening and discards pending audio."
 msgstr "{0}{1} Atomic saves only the transcript. Everyone who can read this meeting can see it. Leaving the page stops listening and discards pending audio."
 
-#: ../data-browser/src/views/Meeting/MeetingMeters.tsx
+#: ../data-browser/src/views/Meeting/MeetingLevels.tsx
 msgid "No microphone data. Check your audio input and restart listening."
 msgstr "No microphone data. Check your audio input and restart listening."
 
-#: ../data-browser/src/views/Meeting/MeetingMeters.tsx
+#: ../data-browser/src/views/Meeting/MeetingLevels.tsx
 msgid "No microphone sound. Check that your microphone is on."
 msgstr "No microphone sound. Check that your microphone is on."
 
-#: ../data-browser/src/views/Meeting/MeetingMeters.tsx
+#: ../data-browser/src/views/Meeting/MeetingLevels.tsx
 msgid "Microphone too quiet. Move closer or raise the input volume."
 msgstr "Microphone too quiet. Move closer or raise the input volume."
 
-#: ../data-browser/src/views/Meeting/MeetingMeters.tsx
+#: ../data-browser/src/views/Meeting/MeetingLevels.tsx
 msgid "No shared audio detected yet. Check the audio source."
 msgstr "No shared audio detected yet. Check the audio source."
 
-#: ../data-browser/src/views/Meeting/MeetingMeters.tsx
+#: ../data-browser/src/views/Meeting/MeetingLevels.tsx
 msgid "Shared audio"
 msgstr "Shared audio"
 
@@ -15834,3 +15831,23 @@ msgstr "Transcription stopped. Check your connection and AI credits. Retrying ma
 #: ../data-browser/src/views/Meeting/meetingTranscript.ts
 msgid "Others"
 msgstr "Others"
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "<0/> This meeting is being recorded and transcribed."
+msgstr "<0/> This meeting is being recorded and transcribed."
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "A server set to keep every change keeps that history anyway, and devices that synced the transcript remove it when they next connect."
+msgstr "A server set to keep every change keeps that history anyway, and devices that synced the transcript remove it when they next connect."
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Audio goes to OpenRouter for transcription using Atomic credits."
+msgstr "Audio goes to OpenRouter for transcription using Atomic credits."
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "Anyone with the link can read this meeting, so anyone can read its transcript too."
+msgstr "Anyone with the link can read this meeting, so anyone can read its transcript too."
+
+#: ../data-browser/src/views/Meeting/MeetingAudio.tsx
+msgid "This meeting is public"
+msgstr "This meeting is public"

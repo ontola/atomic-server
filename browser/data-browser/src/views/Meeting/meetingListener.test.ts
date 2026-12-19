@@ -4,7 +4,10 @@ import { HOSTED_AI_USAGE_EVENT } from '@helpers/managed/ai';
 import { startMeetingCapture, type MeetingAudioMode } from './meetingCapture';
 import { MeetingListener, type ListeningStatus } from './meetingListener';
 
-vi.mock('./meetingCapture', () => ({ startMeetingCapture: vi.fn() }));
+vi.mock('./meetingCapture', async importOriginal => ({
+  ...(await importOriginal<typeof import('./meetingCapture')>()),
+  startMeetingCapture: vi.fn(),
+}));
 const appendTranscript =
   vi.fn<(source: string, at: number, text: string) => Promise<void>>();
 vi.mock('@chunks/AI/voiceTurn', () => ({

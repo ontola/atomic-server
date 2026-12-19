@@ -22,7 +22,8 @@ Web part landed first (replaces the web part of #2959). Follow-ups below.
   in the meeting chat as follow events. Ending the meeting stops the recorder.
 - [x] Microphone only for a phone on the table; on desktop browsers optionally
   the audio of a shared tab, window or screen (video track disabled).
-- [x] Input meters per source from the same frames as speech detection.
+- [x] A level dot per source from the same frames as speech detection, with
+  a hint when an input is silent, stalled or too quiet.
 - [x] Each input is transcribed separately through the existing voice service
   (hosted credits or an OpenRouter key), in short mono WAV segments, with a
   bounded queue in memory.
@@ -36,8 +37,16 @@ Web part landed first (replaces the web part of #2959). Follow-ups below.
   and binary (not JSON) audio through the Tauri channel.
 - [ ] Flutter recorder only if `getUserMedia` in the WebView is not enough; no
   second copy of the minutes prompt or the meter thresholds.
-- [ ] A recording badge for other attendees (presence), beyond the chat line.
+- [x] A recording banner on the meeting page for every reader, from the
+  start/stop follow events (no presence). A recorder whose tab dies without
+  logging a stop keeps the banner up until the meeting ends.
+- [ ] A recording badge on attendees (presence).
+- [x] A publicly readable meeting asks for an extra confirmation before
+  listening.
 - [ ] Rights on the transcript apart from the meeting (UI), for public drives.
+- [ ] Servers with `EnvelopeRetention::All` keep every envelope after a
+  destroy; the delete dialog says so. The transcript is saved empty first so
+  the genesis commit, which every server keeps, holds no line.
 
 ## Agenda, notes, and minutes build plan
 

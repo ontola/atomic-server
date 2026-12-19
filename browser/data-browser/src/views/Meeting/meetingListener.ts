@@ -1,11 +1,11 @@
 import { encodeRecording, voiceRequest } from '@chunks/AI/voiceTurn';
 import { HOSTED_AI_USAGE_EVENT } from '@helpers/managed/ai';
 import {
+  InputLevel,
   startMeetingCapture,
   type MeetingAudioMode,
   type MeetingChunk,
 } from './meetingCapture';
-import { InputLevels } from './meetingLevels';
 import type { TranscriptWriter } from './meetingTranscript';
 
 export type ListeningStatus =
@@ -15,8 +15,8 @@ export type ListeningStatus =
       since: number;
       transcribing: boolean;
       readLevels: (now: number) => {
-        microphone: ReturnType<InputLevels['read']>;
-        shared?: ReturnType<InputLevels['read']>;
+        microphone: ReturnType<InputLevel['read']>;
+        shared?: ReturnType<InputLevel['read']>;
       };
     }
   | { phase: 'finishing' }
@@ -56,8 +56,8 @@ export class MeetingListener {
     const { mode, microphoneId, update } = this.options;
     const { signal } = this.controller;
     const inputs = {
-      microphone: new InputLevels(),
-      shared: mode === 'mic' ? undefined : new InputLevels(),
+      microphone: new InputLevel(),
+      shared: mode === 'mic' ? undefined : new InputLevel(),
     };
     update({ phase: 'requesting' });
 
