@@ -1,3 +1,6 @@
+import { Client } from '@tomic/lib';
+import { sameDrive } from './driveSubjects';
+
 /**
  * The Drive this server serves as its front page, if the operator configured
  * one (`ATOMIC_HOME_DRIVE`).
@@ -25,4 +28,37 @@ export function getHomeDrive(): string | undefined {
   const trimmed = value.trim();
 
   return trimmed.length > 0 ? trimmed : undefined;
+}
+
+/**
+ * The drive a page load starts in, from the one `driveStorage` remembered.
+ *
+ * A stored bare origin (`https://host/`) is the pre-DID stand-in for a drive
+ * and is dropped, unless it is the server's home drive: on atomicdata.dev the
+ * home drive *is* the origin's root. Dropping that one too left every reload of
+ * a page other than `/` (say `/ontology/core`) without a drive, so the sidebar
+ * and breadcrumb were empty; only `/` adopted the home drive again. For the
+ * same reason a browser with no drive yet starts in the home drive, wherever it
+ * lands.
+ */
+export function restoredDrive(
+  stored: string | undefined,
+  homeDrive: string | undefined = getHomeDrive(),
+): string {
+  if (!stored) return homeDrive ?? '';
+
+  if (Client.isBareHttpOrigin(stored) && !isSameOrigin(stored, homeDrive)) {
+    return homeDrive ?? '';
+  }
+
+  return stored;
+}
+
+/** `https://host` and `https://host/` name the same root. */
+function isSameOrigin(bareOrigin: string, homeDrive: string | undefined) {
+  if (!homeDrive || !Client.isBareHttpOrigin(homeDrive)) {
+    return sameDrive(bareOrigin, homeDrive);
+  }
+
+  return new URL(bareOrigin).origin === new URL(homeDrive).origin;
 }

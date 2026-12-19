@@ -84,4 +84,27 @@ describe('bootstrap', () => {
     expect(publicAgent?.get(core.properties.incomplete)).toBeUndefined();
     expect(publicAgent?.loading).toBe(false);
   });
+
+  // atomicdata.dev bundles its own root Drive as just `read` + `classtype`.
+  // On atomicdata.dev itself that stub shadowed the real Drive: a reload of
+  // `/ontology/core` never fetched it, so the sidebar showed a nameless drive
+  // and the breadcrumb `/ /`.
+  it('refetches a classless entry on the server that hosts it', () => {
+    const root = (serverUrl: string) => {
+      const store = new Store({ serverUrl, connect: false });
+      bootstrap(store);
+
+      return store.resources.get(
+        store.normalizeSubject('https://atomicdata.dev'),
+      );
+    };
+
+    expect(
+      root('https://atomicdata.dev')?.get(core.properties.incomplete),
+    ).toBe(true);
+    // Elsewhere it stays usable offline, as before.
+    expect(
+      root('https://example.com')?.get(core.properties.incomplete),
+    ).toBeUndefined();
+  });
 });

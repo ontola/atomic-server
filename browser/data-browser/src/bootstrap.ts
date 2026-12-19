@@ -29,6 +29,14 @@ function isAnchorStub(resource: Resource): boolean {
   );
 }
 
+function originOf(subject: string): string | undefined {
+  try {
+    return new URL(subject).origin;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Injects base models and default store resources into the store.
  * This ensures that critical property definitions (like 'subdomain') are
@@ -43,6 +51,7 @@ function isAnchorStub(resource: Resource): boolean {
  */
 export function bootstrap(store: Store): void {
   const parser = new JSONADParser();
+  const ownOrigin = originOf(store.getServerUrl());
 
   const addBootstrapped = (json: unknown) => {
     const resources = parser.parse(json);
@@ -65,7 +74,16 @@ export function bootstrap(store: Store): void {
       // atomicdata.dev before it will enable a checkbox, so the "Public"
       // toggle on the share page stays disabled for as long as that fetch is
       // pending — forever, on a server with no route to the internet.
-      if (isAnchorStub(r)) {
+      //
+      // On the server that hosts the vocabulary (atomicdata.dev itself) a
+      // bundled entry without a class is also only a placeholder: the server
+      // holds the real one, with its name and children. Its root Drive is
+      // bundled as just `read` + `classtype`, which made a reload of
+      // `/ontology/core` show a nameless drive and an empty breadcrumb.
+      if (
+        isAnchorStub(r) ||
+        (!r.get(core.properties.isA) && originOf(r.subject) === ownOrigin)
+      ) {
         r.applyHydratedValues([[core.properties.incomplete, true]]);
       }
 
