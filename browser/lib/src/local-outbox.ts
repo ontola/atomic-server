@@ -183,7 +183,8 @@ export const BLOCK_AFTER_FAILURES = 8;
 
 /** Consecutive failed drains of one entry before it counts as persistently
  *  failing and is reported once through `onRepeatedFailure`. Earlier than
- *  `BLOCK_AFTER_FAILURES`, which only applies to errors classed as blocking. */
+ *  `BLOCK_AFTER_FAILURES`, which only applies to errors classed as blocking
+ *  (`isBlockingDrainError`: definite refusals, not failures to get an answer). */
 export const REPORT_AFTER_FAILURES = 4;
 
 /** How many subjects of one tier are drained at once when the caller
@@ -220,9 +221,11 @@ export interface OutboxDrainContext {
    *  a toast and clears related local state. */
   onTerminalDrop?: (entry: OutboxEntry, error: unknown) => void;
   /** Optional: classify a drain failure as BLOCKING — unrecoverable by retry
-   *  (e.g. `401 Unauthorized`) but the entry is kept (not dropped) so it stays
-   *  visible. A blocked entry is skipped by future drains until `markDirty`
-   *  re-arms it. Checked after `isTerminalError`. */
+   *  (e.g. `401 Unauthorized`, or any definite server refusal, see
+   *  `isBlockingDrainError`) but the entry is kept (not dropped) so it stays
+   *  visible. It parks after `BLOCK_AFTER_FAILURES` failures in a row, and is
+   *  then skipped by future drains until `markDirty` re-arms it. Checked after
+   *  `isTerminalError`. Without it, failures retry without end. */
   isBlockingError?: (entry: OutboxEntry, error: unknown) => boolean;
   /** Notification hook fired once when an entry transitions to blocked —
    *  caller typically surfaces a persistent "could not sync" message. */
@@ -391,6 +394,50 @@ export function isUnrecoverableCommitError(
     default:
       return false;
   }
+}
+
+/**
+ * Refusals that are an answer but not a final one: the server is busy, the
+ * connection was not (yet) authenticated, or the delta needs a self-contained
+ * resend (`PENDING_DEPS` has its own recover-then-park route). Retried
+ * without end, like a failure to get an answer.
+ */
+const TRANSIENT_REFUSAL_CODES: ReadonlySet<number> = new Set([
+  ErrorCode.BUSY,
+  ErrorCode.AUTH_REQUIRED,
+  ErrorCode.AUTH_FAILED,
+  ErrorCode.PENDING_DEPS,
+]);
+
+/**
+ * Whether the server definitely refused this commit (see
+ * `AtomicError.refusal`) for a reason that a resend of the same write will
+ * not change. Anything without an answer (network error, offline, timeout,
+ * dropped socket, a gateway's 5xx, a local database or Loro failure) is not.
+ */
+export function isDefiniteRefusal(error: unknown): boolean {
+  if (!(error instanceof AtomicError) || !error.refusal) return false;
+  if (error.retryAfterMs !== undefined) return false;
+
+  return !TRANSIENT_REFUSAL_CODES.has(refusalCode(error.message, error.code));
+}
+
+/**
+ * Whether a failed drain counts toward parking the entry after
+ * `BLOCK_AFTER_FAILURES` attempts. The default is to park: any definite
+ * refusal does, known or not, so a refusal this client has no name for
+ * (Sentry ATOMIC-SERVER-Z, "Import identity already exists", resent ~20 times
+ * a minute) stops after about 90 s instead of never. Only failures to get an
+ * answer and the refusals in `TRANSIENT_REFUSAL_CODES` retry without end. The
+ * codes of {@link isUnrecoverableCommitError} park also when the error lost
+ * its `refusal` mark (a message read back from the entry, another transport).
+ */
+export function isBlockingDrainError(
+  error: unknown,
+  message: string,
+  code?: number,
+): boolean {
+  return isUnrecoverableCommitError(message, code) || isDefiniteRefusal(error);
 }
 
 /** The delta depends on ops the server never got: the drain clears the save
@@ -1364,11 +1411,13 @@ export class LocalOutbox {
           });
         } else {
           // Back off and retry. This includes BLOCKING-classified errors
-          // (e.g. 401): they are usually transient ordering races (parent not
-          // yet synced), so we retry them like any failure. Only once a
-          // blocking error has survived `BLOCK_AFTER_FAILURES` backoff retries
-          // — long past any ordering race — do we park it as genuinely
-          // unauthorized ("stop + surface"); a later `markDirty` re-arms it.
+          // (e.g. 401, or any other definite server refusal): they are often
+          // transient ordering races (parent not yet synced), so we retry them
+          // like any failure. Only once a blocking error has survived
+          // `BLOCK_AFTER_FAILURES` backoff retries — long past any ordering
+          // race — do we park it ("stop + surface"); a later `markDirty`
+          // re-arms it. A non-blocking failure (no answer, busy) retries
+          // without end.
           live.failures = (live.failures ?? 0) + 1;
 
           if (live.failures === REPORT_AFTER_FAILURES) {

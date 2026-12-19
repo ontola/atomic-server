@@ -3432,11 +3432,15 @@ export class AtomicServer {
           store_dir=\${data_dir:-\$HOME/.local/share/atomic-data}/store &&
           ls -1t ~/atomic-store-2*.redb 2>/dev/null | tail -n +2 | xargs -r rm -f &&
           ls -1t ~/atomic-server-2* 2>/dev/null | tail -n +4 | xargs -r rm -f &&
+          ls -1dt ~/atomic-store-sled-* 2>/dev/null | tail -n +2 | xargs -r rm -rf &&
           if [ -f "$store_dir/atomic.redb" ]; then store_kb=$(du -k "$store_dir/atomic.redb" | cut -f1); else store_kb=$(du -sk "$store_dir" 2>/dev/null | cut -f1); fi &&
           need_kb=$(( \${store_kb:-0} + 1048576 )) &&
           free_kb=$(df -Pk ~ | awk "NR==2 {print \\$4}") &&
           if [ "$free_kb" -lt "$need_kb" ]; then
-            echo "Not enough disk for the store backup: $free_kb KB free, $need_kb KB needed. Nothing was changed." >&2; false;
+            echo "Not enough disk for the store backup: $free_kb KB free, $need_kb KB needed. Nothing was changed." >&2;
+            echo "Largest entries in $HOME:" >&2;
+            du -sh ~/* ~/.[!.]* 2>/dev/null | sort -h | tail -15 >&2;
+            false;
           fi &&
           echo "${binarySha}  $HOME/atomic-server-x86_64-unknown-linux-musl" | sha256sum -c - &&
           mv ~/atomic-server-x86_64-unknown-linux-musl ~/atomic-server &&
