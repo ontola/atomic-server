@@ -8,7 +8,9 @@ import { textFilter } from '../../helpers/textFilter';
 
 /** Unnamed resources display their identifier. Don't match "t" in "atomic:". */
 export function searchableTitle(resource?: { subject: string; title: string }) {
-  return resource?.title === resource?.subject ? undefined : resource?.title;
+  const title = resource?.title;
+
+  return title === resource?.subject ? undefined : title;
 }
 
 const BODY_MATCH = 7;
@@ -63,21 +65,31 @@ export function rankSearchHits(
   titleOf: (subject: string) => string | undefined,
   limit = Infinity,
   opens?: ReadonlyMap<string, number>,
-): string[] {
+) {
   const search = searchTerms(query);
-  if (!search.term) return subjects.slice(0, limit);
+  const matchedTitles = new Map<string, string>();
+  if (!search.term) return { listed: subjects.slice(0, limit), matchedTitles };
 
-  return subjects
+  const listed = subjects
     .map(subject => {
-      const rank = search.titleRank(titleOf(subject) ?? '');
+      const title = titleOf(subject) ?? '';
+      const rank = search.titleRank(title);
       const visits =
         rank === BODY_MATCH
           ? 0
           : (opens?.get(canonicalizeScheme(subject)) ?? 0);
 
-      return { subject, rank, visits };
+      return { subject, title, rank, visits };
     })
     .sort((a, b) => a.rank - b.rank || b.visits - a.visits)
     .slice(0, limit)
-    .map(hit => hit.subject);
+    .map(({ subject, title, rank }) => {
+      // Reuse the ranking decision in both palettes. A title hit already
+      // explains the result without reading the full document for a snippet.
+      if (rank !== BODY_MATCH) matchedTitles.set(subject, title);
+
+      return subject;
+    });
+
+  return { listed, matchedTitles };
 }

@@ -27,7 +27,7 @@
 use crate::errors::AtomicResult;
 
 use super::{
-    kv_store::{KvIter, KvPair, KvStore},
+    kv_store::{KeyReader, KvIter, KvPair, KvStore, ValueReader},
     trees::{Method, Operation, Tree},
     write_log::{logged_subject, WriteLog},
 };
@@ -430,6 +430,18 @@ impl KvStore for CompressedKv {
         self.inner.contains_key(tree, key)
     }
 
+    fn value_reader(&self, tree: Tree) -> ValueReader<'_> {
+        if is_compressed_tree(tree) {
+            Box::new(move |key| self.get(tree, key))
+        } else {
+            self.inner.value_reader(tree)
+        }
+    }
+
+    fn key_reader(&self, tree: Tree) -> KeyReader<'_> {
+        self.inner.key_reader(tree)
+    }
+
     fn scan_prefix(&self, tree: Tree, prefix: &[u8]) -> KvIter {
         self.decoded(tree, self.inner.scan_prefix(tree, prefix))
     }
@@ -554,6 +566,45 @@ impl KvStore for CompressedKv {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn redb_point_readers_reuse_their_view_and_respect_buffered_values() {
+        let inner = crate::db::redb_store::RedbStore::new_memory().unwrap();
+        let store = CompressedKv::new(Arc::new(inner));
+        let resource = b"repeated property values".repeat(100);
+        store.insert(Tree::Resources, b"r", &resource).unwrap();
+        store.insert(Tree::SearchDocs, b"d", b"before").unwrap();
+
+        let doc = store.value_reader(Tree::SearchDocs);
+        let exists = store.key_reader(Tree::Resources);
+        assert_eq!(
+            store.value_reader(Tree::Resources)(b"r").unwrap(),
+            Some(resource)
+        );
+        store.remove(Tree::Resources, b"r").unwrap();
+        store.insert(Tree::SearchDocs, b"d", b"after").unwrap();
+        // A fresh point lookup per call would see the later commit.
+        assert!(exists(b"r").unwrap());
+        assert!(!exists(b"other").unwrap());
+        assert_eq!(doc(b"d").unwrap(), Some(b"before".to_vec()));
+        assert!(!store.key_reader(Tree::Resources)(b"r").unwrap());
+        assert_eq!(
+            store.value_reader(Tree::SearchDocs)(b"d").unwrap(),
+            Some(b"after".to_vec())
+        );
+
+        store.begin_batch();
+        store.insert(Tree::Resources, b"r", b"pending").unwrap();
+        assert!(!store.key_reader(Tree::Resources)(b"r").unwrap());
+        store.insert(Tree::SearchDocs, b"d", b"pending").unwrap();
+        let buffered = store.value_reader(Tree::SearchDocs);
+        assert_eq!(buffered(b"d").unwrap(), Some(b"pending".to_vec()));
+        store.remove(Tree::SearchDocs, b"d").unwrap();
+        assert_eq!(buffered(b"d").unwrap(), None);
+        store.commit_batch().unwrap();
+        assert!(store.key_reader(Tree::Resources)(b"r").unwrap());
+        assert_eq!(store.value_reader(Tree::SearchDocs)(b"d").unwrap(), None);
+    }
 
     #[test]
     fn values_round_trip_and_old_rows_pass_through() {

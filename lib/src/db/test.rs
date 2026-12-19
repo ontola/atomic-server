@@ -852,6 +852,48 @@ fn parent_query(parent: &Subject, limit: Option<usize>, for_agent: ForAgent) -> 
     }
 }
 
+#[tokio::test]
+async fn search_hits_preserve_snapshots_and_rights_without_full_decodes() {
+    let store = Db::init_temp("search_hit_page").await.unwrap();
+    crate::test_utils::setup_test_env(&store).await.unwrap();
+    let drive = crate::test_utils::create_test_drive(&store).await.unwrap();
+    let folder = genesis_child(&store, &drive).await;
+    let mut ids = Vec::new();
+    for _ in 0..16 {
+        ids.push(genesis_child(&store, &folder).await.to_string());
+    }
+    let expected = store
+        .get_resource_extended(&ids[0].as_str().into(), true, &ForAgent::Sudo)
+        .await
+        .unwrap()
+        .to_single();
+    assert!(expected.get(urls::LORO_UPDATE).is_ok());
+    store.reset_fetch_counters();
+    let page = store
+        .resolve_search_hits(ids.clone(), ForAgent::Sudo, 15)
+        .await;
+    assert_eq!(page.len(), 15);
+    for (row, id) in page.iter().zip(&ids) {
+        assert_eq!(
+            row.get_subject().pure_id(),
+            Subject::from(id.as_str()).pure_id()
+        );
+    }
+    let json = |r: &Resource| {
+        serde_json::from_str::<serde_json::Value>(&r.to_json_ad(None).unwrap()).unwrap()
+    };
+    assert_eq!(json(&expected), json(&page[0]));
+    assert!(store
+        .resolve_search_hits(ids, ForAgent::Public, 15)
+        .await
+        .is_empty());
+    assert_eq!(
+        store.get_resource_call_count(),
+        0,
+        "search decoded a full document"
+    );
+}
+
 /// Synthetic repro from `planning/slow-collection-queries.md`: drive → folder
 /// → form → many private children, queried `parent=form` as a non-authorized
 /// agent. Pins remaining cost to *call counts* (a fresh store's snapshots are
@@ -928,8 +970,9 @@ async fn unauthorized_query_skips_denials_to_fill_the_page() {
     let drive = crate::test_utils::create_test_drive(&store).await.unwrap();
     let form = genesis_child(&store, &drive).await;
 
+    let mut ranked = Vec::new();
     for _ in 0..20 {
-        genesis_child(&store, &form).await;
+        ranked.push(genesis_child(&store, &form).await.to_string());
     }
 
     let mut public_child = Resource::new("did:ad:placeholder".into());
@@ -953,6 +996,11 @@ async fn unauthorized_query_skips_denials_to_fill_the_page() {
         .unwrap()
         .get_subject()
         .clone();
+
+    ranked.push(public_subject.to_string());
+    let visible = store.resolve_search_hits(ranked, ForAgent::Public, 1).await;
+    assert_eq!(visible.len(), 1);
+    assert_eq!(visible[0].get_subject().pure_id(), public_subject.pure_id());
 
     let res = store
         .query(&parent_query(&form, Some(1), urls::PUBLIC_AGENT.into()))

@@ -41,9 +41,11 @@ export function useServerSearch(
   const [results, setResults] = useState<string[]>([]);
   const [error, setError] = useState<Error | undefined>(undefined);
   const [loading, setLoading] = useState(false);
-  const delayed = useDebounce(query, debounce);
-  const debouncedQuery =
-    (resetOnChange && debounce === 0 ? query : delayed) ?? '';
+  const immediate = resetOnChange && debounce === 0;
+  // Keep the debounce input stable when bypassed. A zero-delay timer would
+  // otherwise render the whole palette again for a value it never reads.
+  const delayed = useDebounce(immediate ? undefined : query, debounce);
+  const debouncedQuery = (immediate ? query : delayed) ?? '';
 
   // Inline options are a new object each render. Only data affects the
   // query signature. The hook supplies its own onPartial below.
