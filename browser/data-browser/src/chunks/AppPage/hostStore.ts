@@ -1,5 +1,5 @@
-import { canViewAccess } from '@helpers/extensions/viewPolicy';
-import type { NativeAppWrite, Store } from '@tomic/react';
+import { canViewAccess, type ViewPolicy } from '@helpers/extensions/viewPolicy';
+import { server, type NativeAppWrite, type Store } from '@tomic/react';
 import { HostError, toHostErrorCode } from '@tomic/plugin';
 import type { MintedCapability, ProxyHost } from '@helpers/proxyConnections';
 import { parseViewQuery, runViewQuery } from '@helpers/extensions/viewQuery';
@@ -103,16 +103,8 @@ export async function isWithinApp(
   if (await canViewAccess(store, subject, { kind: 'app', root: app }, 'write'))
     return true;
   if (drive === undefined) return false;
-  const agent = await grantedAgent(store, drive, app);
-  if (
-    !agent ||
-    !(await canViewAccess(
-      store,
-      subject,
-      { kind: 'app', root: app, agent },
-      'write',
-    ))
-  )
+  const policy = await grantPolicy(store, drive, app);
+  if (!policy || !(await canViewAccess(store, subject, policy, 'write')))
     return false;
 
   // Outside its own subtree an app writes for the person using it, so the
@@ -128,10 +120,34 @@ export async function isWithinApp(
 }
 
 /**
+ * The policy for writes a person granted the app outside its subtree. A
+ * packaged plugin's Installation names its agent itself (`pluginAgent`), and
+ * gets the packaged-view check `legacyViewAdapter` uses; a drive app's agent
+ * comes from `/app-agent`. An unhosted drive's apps write as the person, so
+ * a grant to an app agent means nothing there.
+ */
+async function grantPolicy(
+  store: Store,
+  drive: string,
+  app: string,
+): Promise<ViewPolicy | undefined> {
+  if (!store.noServer && store.isUnhostedDrive(drive)) return undefined;
+  const pluginAgent = (await store.getResource(app)).get(
+    server.properties.pluginAgent,
+  );
+
+  if (typeof pluginAgent === 'string' && pluginAgent)
+    return { kind: 'packaged', root: app, classes: [], agent: pluginAgent };
+
+  const agent = await grantedAgent(store, drive, app);
+
+  return agent ? { kind: 'app', root: app, agent } : undefined;
+}
+
+/**
  * The app's agent, for rights a person granted it outside its subtree.
  * Looked up once per page; a failed lookup counts as no grant and is tried
- * again next time. An unhosted drive's apps write as the person, so a grant
- * to an app agent means nothing there.
+ * again next time.
  */
 const grantedAgents = new Map<string, Promise<string | undefined>>();
 
@@ -140,8 +156,6 @@ function grantedAgent(
   drive: string,
   app: string,
 ): Promise<string | undefined> {
-  if (!store.noServer && store.isUnhostedDrive(drive))
-    return Promise.resolve(undefined);
   const key = JSON.stringify([store.getServerUrl(), drive, app]);
   let found = grantedAgents.get(key);
 

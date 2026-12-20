@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { core, type Store } from '@tomic/react';
+import { core, server, type Store } from '@tomic/react';
 import { grantAppTable, revokeAppTable } from './appTableAccess';
 import { isWithinApp } from './hostStore';
 
@@ -157,5 +157,39 @@ describe('isWithinApp', () => {
       false,
     );
     expect(await isWithinApp(store, 'did:ad:row', APP)).toBe(false);
+  });
+
+  it('lets a packaged Installation write under a resource granted to its pluginAgent', async () => {
+    // A Platform in the drive root that core's Connect granted the
+    // Installation's agent, with a Principal and a Collection under it.
+    const INSTALLATION = 'did:ad:installation';
+    const PLUGIN_AGENT =
+      'did:ad:agent:DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD';
+    appAgentOf.mockRejectedValue(new Error('not asked for an Installation'));
+    const { store } = fakeStore({
+      [DRIVE]: { [core.properties.write]: [ME] },
+      [INSTALLATION]: {
+        [core.properties.parent]: DRIVE,
+        [server.properties.pluginAgent]: PLUGIN_AGENT,
+      },
+      'did:ad:platform': {
+        [core.properties.parent]: DRIVE,
+        [core.properties.write]: [PLUGIN_AGENT],
+      },
+      'did:ad:principal': { [core.properties.parent]: 'did:ad:platform' },
+      'did:ad:collection': { [core.properties.parent]: 'did:ad:principal' },
+      'did:ad:other': { [core.properties.parent]: DRIVE },
+    });
+
+    for (const subject of [
+      'did:ad:platform',
+      'did:ad:principal',
+      'did:ad:collection',
+    ])
+      expect(await isWithinApp(store, subject, INSTALLATION, DRIVE)).toBe(true);
+    expect(await isWithinApp(store, 'did:ad:other', INSTALLATION, DRIVE)).toBe(
+      false,
+    );
+    expect(appAgentOf).not.toHaveBeenCalled();
   });
 });
