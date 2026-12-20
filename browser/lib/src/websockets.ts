@@ -182,6 +182,9 @@ function getError(msg: { message: string; code: number }): AtomicError {
  *  a timestamp-only proof (a server that predates the frame never sends it). */
 const CHALLENGE_WAIT_MS = 300;
 
+/** Timed-out GETs remembered for a late answer; see `WSClient.lateGets`. */
+const MAX_LATE_GETS = 256;
+
 /** Presence updates held for a not-yet-sent subscribe; the heartbeat repeats
  *  the latest state, so a long backlog is never worth keeping. */
 const MAX_HELD_PRESENCE_UPDATES = 16;
@@ -366,6 +369,10 @@ export class WSClient {
     Pending<Commit, { commit: Commit }>
   >();
   private nextRequestId = 1;
+  /** GETs that timed out, by request id, so an answer the server still sends
+   *  afterwards is not lost: a late UPDATE lands by its subject anyway, but an
+   *  ERROR names only the id. Bounded; an id leaves when it is reused. */
+  private lateGets = new Map<number, string>();
   /** Callers of {@link fetchBlobs} waiting for a hash (hex) to arrive. A
    *  `BLOB_RESPONSE` carries no request id, so they are matched by hash. */
   private blobWaiters = new Map<string, Set<() => void>>();
@@ -385,13 +392,16 @@ export class WSClient {
     encode: (id: number) => Uint8Array,
     close: ReturnType<typeof perfSpan>,
     timeoutError: () => Error,
+    onTimeout?: (id: number) => void,
   ): Promise<T> {
     const id = this.nextRequestId++;
     if (this.nextRequestId > 0xffff) this.nextRequestId = 1;
+    this.lateGets.delete(id);
 
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         requests.delete(id);
+        onTimeout?.(id);
         close({ err: 'timeout' });
         reject(timeoutError());
       }, REQUEST_TIMEOUT);
@@ -422,6 +432,8 @@ export class WSClient {
       ? new RetiredSocketError(reason)
       : new AtomicError(reason, ErrorType.Server);
     const readError = cancellation ? new RetiredReadError(reason) : err;
+    // No answer arrives on a closed socket.
+    this.lateGets.clear();
 
     // Fail any in-flight `waitForTag` calls (e.g. an AUTH_OK that
     // will never arrive because the socket died mid-handshake).
@@ -1034,6 +1046,13 @@ export class WSClient {
           'Timed out waiting for the resource to load.',
           ErrorType.Transport,
         ),
+      id => {
+        this.lateGets.set(id, subject);
+
+        if (this.lateGets.size > MAX_LATE_GETS) {
+          this.lateGets.delete(this.lateGets.keys().next().value!);
+        }
+      },
     );
   }
 
@@ -1329,9 +1348,16 @@ export class WSClient {
             takePending(this.pendingGets, msg.requestId) ??
             takePending(this.pendingGetManys, msg.requestId);
 
+          const lateGet = this.lateGets.get(msg.requestId);
+
           if (read) {
             // Only per-entry refusals inside a GET_MANY_RESULT are retried.
             read.reject(getError(msg));
+          } else if (lateGet !== undefined) {
+            // The answer to a GET that already timed out: a refusal is the
+            // truth, the timeout's "could not reach" was not.
+            this.lateGets.delete(msg.requestId);
+            this.store.applyLateReadError(lateGet, getError(msg));
           } else {
             const err = new AtomicError(
               msg.message,

@@ -3361,6 +3361,20 @@ export class Store {
     return isTransportError(got.error) ? 'unreachable' : 'answered';
   }
 
+  /**
+   * The server's answer to a GET that already timed out. It replaces the
+   * timeout's transport error, which said the server could not be reached,
+   * and nothing else: a resource that loaded or got a newer error since
+   * keeps it.
+   */
+  public applyLateReadError(subject: string, error: Error): void {
+    const resource = this.getResolved(subject);
+    if (!resource || resource.loading || !isTransportError(resource.error))
+      return;
+
+    this.failResource(subject, error);
+  }
+
   /** Mark a resource as errored + not-loading + notify. No-op if
    *  the subject isn't in the store. */
   private failResource(subject: string, error: Error): void {
