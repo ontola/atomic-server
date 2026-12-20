@@ -654,6 +654,22 @@ async fn a_grant_does_not_reach_rights_or_parent() {
                 outsider.subject.to_string(),
             ),
         ),
+        (
+            // A `parent` in propVals overrides the one the create names, so
+            // checking only the named place would let this row land in the
+            // table with a `write` that removing the tab never takes away.
+            "create under the app, moved into the table",
+            format!(
+                r#"{{"drive":{:?},"app":{:?},"op":"create","parent":{:?},"propVals":{{{:?}:{:?},{:?}:[{:?}]}}}}"#,
+                fixture.drive,
+                app,
+                app,
+                urls::PARENT,
+                table,
+                urls::WRITE,
+                outsider.subject.to_string(),
+            ),
+        ),
     ] {
         let response = test::call_service(
             &service,
@@ -666,6 +682,53 @@ async fn a_grant_does_not_reach_rights_or_parent() {
         .await;
         assert_eq!(response.status(), 400, "{op}: {}", body_of(response));
     }
+
+    // Made under the app with rights of its own, which is allowed there, and
+    // then moved into the table: refused, the move is a rights change too.
+    let write = |payload: String| {
+        let service = &service;
+        let appstate = &fixture.appstate;
+        async move {
+            test::call_service(
+                service,
+                signed("/app-write", appstate)
+                    .method(actix_web::http::Method::POST)
+                    .insert_header(("Content-Type", "application/json"))
+                    .set_payload(payload)
+                    .to_request(),
+            )
+            .await
+        }
+    };
+    let response = write(format!(
+        r#"{{"drive":{:?},"app":{:?},"op":"create","parent":{:?},"propVals":{{{:?}:[{:?}]}}}}"#,
+        fixture.drive,
+        app,
+        app,
+        urls::WRITE,
+        outsider.subject.to_string(),
+    ))
+    .await;
+    assert_eq!(response.status(), 200, "own data may carry its own rights");
+    let own: serde_json::Value = test::read_body_json(response).await;
+    let own = own["subject"].as_str().unwrap().to_string();
+    let response = write(format!(
+        r#"{{"drive":{:?},"app":{:?},"op":"save","subject":{:?},"propVals":{{{:?}:{:?}}}}}"#,
+        fixture.drive,
+        app,
+        own,
+        urls::PARENT,
+        table,
+    ))
+    .await;
+    assert_eq!(response.status(), 400, "move: {}", body_of(response));
+    let own_now = fixture
+        .appstate
+        .store
+        .get_resource(&own.as_str().into())
+        .await
+        .unwrap();
+    assert_eq!(own_now.get(urls::PARENT).unwrap().to_string(), app);
 
     // Ordinary data on the granted table still goes through.
     let response = test::call_service(

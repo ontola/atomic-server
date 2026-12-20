@@ -16,6 +16,16 @@ export type ViewPolicy =
     }
   | { kind: 'packaged'; root: string; classes: string[]; agent?: string };
 
+/** Whether `writers` (a `write` value) names `agent`, in either spelling. */
+export function namesAgent(writers: unknown, agent: string): boolean {
+  return (
+    Array.isArray(writers) &&
+    writers.some(
+      writer => typeof writer === 'string' && sameAgentKey(writer, agent),
+    )
+  );
+}
+
 /** Shared scope decision. Actual writes retain their existing signing identity. */
 export async function canViewAccess(
   store: Pick<Store, 'getResource'>,
@@ -50,39 +60,24 @@ export async function canViewAccess(
     const resource: Resource = await store.getResource(current);
     if (resource.error) throw resource.error;
 
-    if (policy.kind === 'app' && policy.agent) {
-      const writes = resource.get(core.properties.write);
-      const agent = policy.agent;
+    // A resource whose `write` (or an ancestor's) names the agent: a grant.
+    if (
+      policy.agent &&
+      namesAgent(resource.get(core.properties.write), policy.agent)
+    )
+      return true;
+
+    if (policy.kind === 'packaged' && access === 'read') {
+      const reads = resource.get(core.properties.read);
       if (
-        Array.isArray(writes) &&
-        writes.some(
-          writer => typeof writer === 'string' && sameAgentKey(writer, agent),
+        Array.isArray(reads) &&
+        reads.some(
+          agent =>
+            agent === urls.instances.publicAgent ||
+            (policy.agent && agent === policy.agent),
         )
       )
         return true;
-    }
-
-    if (policy.kind === 'packaged') {
-      const writes = resource.get(core.properties.write);
-      if (
-        policy.agent &&
-        Array.isArray(writes) &&
-        writes.includes(policy.agent)
-      )
-        return true;
-
-      if (access === 'read') {
-        const reads = resource.get(core.properties.read);
-        if (
-          Array.isArray(reads) &&
-          reads.some(
-            agent =>
-              agent === urls.instances.publicAgent ||
-              (policy.agent && agent === policy.agent),
-          )
-        )
-          return true;
-      }
     }
 
     const parent = resource.get(core.properties.parent);

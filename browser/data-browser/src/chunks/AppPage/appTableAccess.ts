@@ -1,6 +1,6 @@
 import { core, type Store } from '@tomic/react';
 import { sameAgentKey } from '@helpers/verifyAgentSecret';
-import { canViewAccess } from '@helpers/extensions/viewPolicy';
+import { canViewAccess, namesAgent } from '@helpers/extensions/viewPolicy';
 import { appAgentOf } from './appAgent';
 
 /**
@@ -10,6 +10,11 @@ import { appAgentOf } from './appAgent';
  * the consent. Rights inherit, so the app may then write the table's rows,
  * and the ordinary rights walk (on the server, and in `isWithinApp` here)
  * decides that, not a list kept beside it.
+ *
+ * `app` may also be a packaged plugin's Installation, whose agent is made
+ * when it is activated: Connect on a service card grants it the service's
+ * resource the same way. Through such a grant the server lets the agent write
+ * data, never the resource's rights or place.
  *
  * Does nothing when the app's subtree already holds the table, or the table
  * already names the agent.
@@ -64,14 +69,4 @@ export async function revokeAppTable(
 
   await table.set(core.properties.write, kept);
   await table.save();
-}
-
-/** Whether `writers` (a `write` value) names `agent`, in either spelling. */
-export function namesAgent(writers: unknown, agent: string): boolean {
-  return (
-    Array.isArray(writers) &&
-    writers.some(
-      writer => typeof writer === 'string' && sameAgentKey(writer, agent),
-    )
-  );
 }

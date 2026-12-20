@@ -19,7 +19,7 @@
 use std::collections::HashMap;
 
 use actix_web::{web, HttpResponse};
-use atomic_lib::{hierarchy::check_write, urls, Storelike};
+use atomic_lib::{hierarchy::check_write, Storelike};
 use serde_json::Value as Json;
 
 use crate::{
@@ -93,8 +93,6 @@ pub async fn handle_app_write(
         ));
     }
 
-    refuse_rights_outside_app(store, &body).await?;
-
     let subject = match body.op.as_str() {
         "create" => {
             host.create(CreateRequest {
@@ -132,58 +130,6 @@ pub async fn handle_app_write(
     })?;
 
     Ok(HttpResponse::Ok().json(AppWriteResult { subject }))
-}
-
-/// The properties that decide who may do what, and where a resource sits.
-const RIGHTS_PROPERTIES: [&str; 3] = [urls::WRITE, urls::READ, urls::PARENT];
-
-/// Outside its own subtree an app writes only because a person granted it a
-/// table (its agent on the table's `write`). Through that grant it may change
-/// data, never the rights or the place of what it reaches: otherwise it could
-/// widen its own grant past the table, which removing the tab cannot undo.
-async fn refuse_rights_outside_app(
-    store: &atomic_lib::Db,
-    body: &AppWriteBody,
-) -> AtomicServerResult<()> {
-    let touched: Vec<&str> = match body.op.as_str() {
-        "create" | "save" => body.prop_vals.keys().map(String::as_str).collect(),
-        "remove" => body.properties.iter().map(String::as_str).collect(),
-        _ => return Ok(()),
-    };
-    let Some(property) = touched.into_iter().find(|p| RIGHTS_PROPERTIES.contains(p)) else {
-        return Ok(());
-    };
-    let target = match body.op.as_str() {
-        "create" => body.parent.as_deref().unwrap_or(&body.app),
-        _ => body.subject.as_deref().unwrap_or(&body.app),
-    };
-    if is_under(store, target, &body.app).await {
-        return Ok(());
-    }
-
-    Err(AtomicServerError::bad_request(format!(
-        "An app may not change {property} outside its own data",
-    ))
-    .with_code(atomic_lib::sync::protocol::error_code::UNAUTHORIZED_WRITE))
-}
-
-/// Whether `subject` is `ancestor` or under it. Bounded, so a cycle in a
-/// parent chain cannot hang the request.
-async fn is_under(store: &atomic_lib::Db, subject: &str, ancestor: &str) -> bool {
-    let mut current = subject.to_string();
-    for _ in 0..64 {
-        if current == ancestor {
-            return true;
-        }
-        let Ok(resource) = store.get_resource(&current.as_str().into()).await else {
-            return false;
-        };
-        match resource.get(urls::PARENT) {
-            Ok(parent) => current = parent.to_string(),
-            Err(_) => return false,
-        }
-    }
-    false
 }
 
 fn required(subject: Option<String>) -> AtomicServerResult<String> {
