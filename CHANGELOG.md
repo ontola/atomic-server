@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+## [v0.42.0] - 2026-12-20
+
 - Search finds AI chats by any saved message, not only chats opened in this session: it reads the most recent chat pages, and "Search older AI chats" reads further back. The result shows the matching message and opens the chat at it. Press ⌘F or Ctrl+F in an AI chat to step through matching messages. (replaces the rest of #2977)
 - On a server with a home drive (atomicdata.dev), opening or reloading any page other than `/`, such as `/ontology/core`, now shows that drive in the sidebar and breadcrumb. Before, the sidebar was empty and the drive had no name until you opened `/`.
 - A live meeting can transcribe a conversation from your phone’s microphone, or a call from your microphone plus the audio of a shared tab, window or screen. Recording starts and stops are posted in the meeting chat. A level dot per input shows that it works, with guidance if the microphone stays silent. Everyone who opens the meeting sees a banner while someone records, and a publicly readable meeting asks for confirmation before listening. The transcript is kept in its own resource under the meeting, not in the meeting itself, so its editors can delete it for real with Delete transcript. It shows “You” for your microphone, the recorder’s profile name for other readers and “Others” for shared audio. Each meeting asks you to confirm you have permission to record. Review draft minutes before adding them to your notes. Meeting controls now share one row. (replaces the web part of #2959)
@@ -76,6 +78,27 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - A new table row that still misses a value its class requires is no longer saved when you leave it. It stays on this device with its warning marker until you fill in the required values, then saves. Before, the server refused it and every further edit on the row showed another error. (#2994)
 - Dashes stay in place while you type a shortname in the New Class and New Property dialogs of an ontology: typing `my-class` no longer gives `myclass`. A trailing dash is dropped when you save. (#2993)
 - Apps can list the services your integration proxy offers: turn on **Show experimental apps**, and each service shows its name, description and a link to its OpenAPI document. Search matches all three.
+
+Merged pull requests:
+
+- TrekMeester batch 20 Dec a: #3069 #3073
+- TrekMeester batch 19 Dec e: #3067, #3071 #3072
+- TrekMeester batch 19 Dec c: #3063, #2897, #2896, #2976, #3064 #3066
+- Rename "private drive" to "personal drive" and drop its padlock #3062
+- Batch: #3059 (outbox parks definite refusals), #3060 (deploy keeps one sled backup) #3061
+- Batch: #3056 (faster search typing), #3057 (findByLocalId local reads) #3058
+- Batch: Joep's tasks stack #3038 to #3054, plus #3048 #3055
+- Batch: #3041 (outbox PENDING_DEPS loop), #3047 (CI workspace manifests), #3050 (findByLocalId on unhosted drives) #3049
+- Batch: tasks stack #3020 to #3037, plus #3006 #3040
+- Batch: #3034 (security dependency bumps) #3036
+- Rename deploy_staging.yml to deploy_develop.yml, drop staging from docs #3035
+- TrekMeester batch 17 Dec (i): #3014 #3026
+- TrekMeester batch 17 Dec (j): #3024, #3029 #3030
+- Deploy develop straight to atomicdata.dev, drop staging.atomicdata.dev #3024
+- TrekMeester batch 17 Dec (h): #3019, #2954, #2956 #3023
+- TrekMeester batch 17 Dec (d): #3005 #3011
+- Tag releases from a /release comment (works from the phone) #3013
+- Follow the engineering guidelines: .debug app ID, record CI and batch-review deviations #3010
 
 ## [v0.41.6] - 2026-12-17
 
