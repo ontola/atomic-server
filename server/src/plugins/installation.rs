@@ -96,28 +96,7 @@ impl Scopes {
     }
 }
 
-/// Whether `resource` is one of `roots` or below one, by its parents. No roots
-/// means no limit.
-pub async fn within(db: &Db, resource: &Resource, roots: Option<&[String]>) -> bool {
-    let Some(roots) = roots else {
-        return true;
-    };
-    let roots: Vec<String> = roots
-        .iter()
-        .map(|r| Subject::from(r.as_str()).pure_id())
-        .collect();
-    let mut current = resource.clone();
-    for _ in 0..64 {
-        if roots.contains(&current.get_subject().pure_id()) {
-            return true;
-        }
-        match current.get_parent(db).await {
-            Ok(parent) => current = parent,
-            Err(_) => return false,
-        }
-    }
-    false
-}
+pub use atomic_lib::app_rights::within;
 
 /// Whether this resource is an Installation that is not running.
 ///

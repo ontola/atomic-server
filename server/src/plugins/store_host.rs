@@ -7,8 +7,11 @@
 use std::collections::HashMap;
 
 use atomic_lib::{
-    agents::ForAgent, db::app_agent::AppAgentKey, hierarchy::check_write, urls, Db, Resource,
-    Storelike, Subject, Value,
+    agents::ForAgent,
+    app_rights::{changed_properties, moved_to, AppOwnData},
+    db::app_agent::AppAgentKey,
+    hierarchy::check_write,
+    urls, Db, Resource, Storelike, Subject, Value,
 };
 use serde_json::Value as Json;
 
@@ -17,30 +20,6 @@ use crate::plugins::{
     installation::{within, Scopes},
     plan::PlanHost,
 };
-
-/// The properties that decide who may do what, and where a resource sits.
-const RIGHTS_PROPERTIES: [&str; 3] = [urls::WRITE, urls::READ, urls::PARENT];
-
-/// The `parent` a write sets, when it differs from `current`.
-fn moved_to<'a>(prop_vals: &'a HashMap<String, Json>, current: &str) -> Option<&'a str> {
-    prop_vals
-        .get(urls::PARENT)
-        .and_then(Json::as_str)
-        .filter(|parent| *parent != current)
-}
-
-/// The properties a write changes. A `parent` equal to the current one (a
-/// view that sends every field back) is no move.
-fn changed<'a>(
-    prop_vals: &'a HashMap<String, Json>,
-    moved: Option<&str>,
-) -> impl Iterator<Item = &'a str> {
-    let moved = moved.is_some();
-    prop_vals
-        .keys()
-        .map(String::as_str)
-        .filter(move |p| moved || *p != urls::PARENT)
-}
 
 /// Compatibility accessor for callers that only need the installation signer.
 /// Ownership and lifecycle validation live in the shared installation resolver.
@@ -195,32 +174,9 @@ impl StoreApplyHost {
         self.installation_may_write(&resource).await
     }
 
-    /// Whether `subject` is this app agent's own data: under the app (or
-    /// Installation) it signs for, or for an Installation under a subtree its
-    /// `writeScope` lists. Everything is, for a host without an app agent.
-    async fn is_own_data(&self, subject: &str) -> bool {
-        let Some(key) = &self.signing_as else {
-            return true;
-        };
-        let Ok(resource) = self.store.get_resource(&subject.into()).await else {
-            return false;
-        };
-        if within(&self.store, &resource, Some(std::slice::from_ref(&key.app))).await {
-            return true;
-        }
-        match self.write_scope().await.write {
-            Some(roots) => within(&self.store, &resource, Some(&roots)).await,
-            None => false,
-        }
-    }
-
-    /// Outside its own data an app agent writes only because a person put it
-    /// on a resource's `write` (a table tab, a connected service). Through
-    /// such a grant it may change data, never the rights or the place of what
-    /// it reaches: otherwise it could widen its own grant, which taking the
-    /// agent off the `write` list again cannot undo. A move (`new_parent`)
-    /// needs write on the destination, and an app agent may only move its own
-    /// data within its own data.
+    /// The shared rule (`atomic_lib::app_rights`): through a grant outside
+    /// its own data an app agent changes data, never `write`, `read` or
+    /// `parent`. A move (`new_parent`) also needs write on the destination.
     ///
     /// Here rather than in one handler, so every path that writes as an app
     /// or Installation (`/app-write`, `apply`, triggers, schedules, sync) gets
@@ -228,25 +184,17 @@ impl StoreApplyHost {
     async fn refuse_rights_outside_own_data<'a>(
         &self,
         place: &str,
-        mut touched: impl Iterator<Item = &'a str>,
+        touched: impl Iterator<Item = &'a str> + Send,
         new_parent: Option<&str>,
     ) -> Result<(), String> {
-        if let Some(property) = touched.find(|p| RIGHTS_PROPERTIES.contains(p)) {
-            let own = self.is_own_data(place).await
-                && match new_parent {
-                    Some(parent) => self.is_own_data(parent).await,
-                    None => true,
-                };
-            if !own {
+        atomic_lib::app_rights::refuse_rights_outside_own_data(self, place, touched, new_parent)
+            .await
+            .inspect_err(|_| {
                 self.refusal_code.store(
                     atomic_lib::sync::protocol::error_code::UNAUTHORIZED_WRITE,
                     std::sync::atomic::Ordering::Relaxed,
-                );
-                return Err(format!(
-                    "An app may not change {property} outside its own data"
-                ));
-            }
-        }
+                )
+            })?;
         match new_parent {
             Some(parent) => self.may_write(parent).await,
             None => Ok(()),
@@ -261,6 +209,27 @@ impl StoreApplyHost {
             .map_err(|e| format!("{property} is not a property: {e}"))?;
 
         json_to_value(value, &full.data_type).map_err(|e| format!("{}: {e}", full.shortname))
+    }
+}
+
+impl AppOwnData for StoreApplyHost {
+    /// Under the app (or Installation) it signs for, or for an Installation
+    /// under a subtree its `writeScope` lists. Everything is, for a host
+    /// without an app agent.
+    async fn is_own_data(&self, subject: &str) -> bool {
+        let Some(key) = &self.signing_as else {
+            return true;
+        };
+        let Ok(resource) = self.store.get_resource(&subject.into()).await else {
+            return false;
+        };
+        if within(&self.store, &resource, Some(std::slice::from_ref(&key.app))).await {
+            return true;
+        }
+        match self.write_scope().await.write {
+            Some(roots) => within(&self.store, &resource, Some(&roots)).await,
+            None => false,
+        }
     }
 }
 
@@ -326,10 +295,16 @@ impl PlanHost for StoreApplyHost {
 impl ApplyHost for StoreApplyHost {
     async fn create(&mut self, request: CreateRequest) -> Result<String, String> {
         self.may_write(&request.parent).await?;
-        let moved = moved_to(&request.prop_vals, &request.parent);
+        let moved = moved_to(
+            request.prop_vals.iter().map(|(k, v)| (k.as_str(), v)),
+            &request.parent,
+        );
         self.refuse_rights_outside_own_data(
             &request.parent,
-            changed(&request.prop_vals, moved),
+            changed_properties(
+                request.prop_vals.keys().map(String::as_str),
+                moved.is_some(),
+            ),
             moved,
         )
         .await?;
@@ -404,9 +379,13 @@ impl ApplyHost for StoreApplyHost {
             .get(urls::PARENT)
             .map(|p| p.to_string())
             .unwrap_or_default();
-        let moved = moved_to(&prop_vals, &current);
-        self.refuse_rights_outside_own_data(subject, changed(&prop_vals, moved), moved)
-            .await?;
+        let moved = moved_to(prop_vals.iter().map(|(k, v)| (k.as_str(), v)), &current);
+        self.refuse_rights_outside_own_data(
+            subject,
+            changed_properties(prop_vals.keys().map(String::as_str), moved.is_some()),
+            moved,
+        )
+        .await?;
 
         for (property, value) in prop_vals {
             let value = self
