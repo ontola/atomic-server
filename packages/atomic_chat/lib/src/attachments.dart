@@ -46,6 +46,11 @@ abstract class AttachmentPicker {
 
   /// Files of any kind; empty when the person cancels.
   Future<List<PickedFile>> pickFiles();
+
+  /// Whether the host keeps [file] though the AI cannot read it (a PDF, a
+  /// drawing): it can then be attached, and the AI is told that it is there
+  /// and cannot be read. By default only images and text files are attached.
+  bool keeps(PickedFile file) => false;
 }
 
 /// The picker every chat uses unless given its own; set by the host.
@@ -60,13 +65,19 @@ const maxImageBytes = 15 * 1024 * 1024;
 const maxImageSide = 1280;
 
 /// Why [file] cannot be attached; null when it can. [images] says whether
-/// the AI looks at images.
-String? attachmentProblem(PickedFile file, {required bool images}) {
+/// the AI looks at images; [picker] may keep files that the AI cannot read.
+String? attachmentProblem(PickedFile file,
+    {required bool images, AttachmentPicker? picker}) {
   final image = file.mediaType.startsWith('image/');
   if (image) {
     if (!images) return "This AI can't see images.";
     if (file.bytes.length > maxImageBytes) return '${file.name} is too large.';
     return null;
+  }
+  if (picker != null && picker.keeps(file)) {
+    return file.bytes.length > maxImageBytes
+        ? '${file.name} is too large.'
+        : null;
   }
   if (!isTextMediaType(file.mediaType, file.name)) {
     return "Can't read ${file.name}: the AI reads text files and images.";
@@ -122,6 +133,17 @@ Future<Uint8List?> _shrink(Uint8List bytes) async {
   }
 }
 
+/// A row that the host adds to the attach sheet ([ChatScreen.attachActions]).
+/// A tap closes the sheet and runs [run].
+class AttachAction {
+  final String label;
+  final IconData icon;
+  final Future<void> Function() run;
+
+  const AttachAction(
+      {required this.label, required this.icon, required this.run});
+}
+
 /// What the attach button offers.
 enum AttachChoice { photos, camera, file, drive }
 
@@ -132,6 +154,7 @@ Future<AttachChoice?> showAttachSheet(
   BuildContext context, {
   required AttachmentPicker? picker,
   required bool images,
+  List<AttachAction> extra = const [],
 }) {
   final c = context.appColors;
   const noPicker = 'Not available in this app yet';
@@ -149,39 +172,52 @@ Future<AttachChoice?> showAttachSheet(
   return showModalBottomSheet<AttachChoice>(
     context: context,
     showDragHandle: true,
+    isScrollControlled: true,
     builder: (context) => SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          tile(
-            AttachChoice.photos,
-            Icons.photo_library_outlined,
-            'Photo library',
-            off: picker == null || !picker.canPickImages
-                ? noPicker
-                : images
-                    ? null
-                    : noImages,
-          ),
-          tile(
-            AttachChoice.camera,
-            Icons.photo_camera_outlined,
-            'Camera',
-            off: picker == null || !picker.canTakePhoto
-                ? noPicker
-                : images
-                    ? null
-                    : noImages,
-          ),
-          tile(
-            AttachChoice.file,
-            Icons.attach_file,
-            'File',
-            off: picker == null ? noPicker : null,
-          ),
-          tile(AttachChoice.drive, Icons.folder_outlined, 'From my drive'),
-          const SizedBox(height: 8),
-        ],
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            tile(
+              AttachChoice.photos,
+              Icons.photo_library_outlined,
+              'Photo library',
+              off: picker == null || !picker.canPickImages
+                  ? noPicker
+                  : images
+                      ? null
+                      : noImages,
+            ),
+            tile(
+              AttachChoice.camera,
+              Icons.photo_camera_outlined,
+              'Camera',
+              off: picker == null || !picker.canTakePhoto
+                  ? noPicker
+                  : images
+                      ? null
+                      : noImages,
+            ),
+            tile(
+              AttachChoice.file,
+              Icons.attach_file,
+              'File',
+              off: picker == null ? noPicker : null,
+            ),
+            tile(AttachChoice.drive, Icons.folder_outlined, 'From my drive'),
+            for (final a in extra)
+              ListTile(
+                key: Key('attach-extra-${a.label}'),
+                leading: Icon(a.icon, color: c.main),
+                title: Text(a.label),
+                onTap: () {
+                  Navigator.pop(context);
+                  a.run();
+                },
+              ),
+            const SizedBox(height: 8),
+          ],
+        ),
       ),
     ),
   );

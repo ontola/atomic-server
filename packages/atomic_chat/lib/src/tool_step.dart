@@ -107,6 +107,17 @@ String? _createdName(Object? input) {
   return null;
 }
 
+/// How a host shows a step of its own tools ([ChatScreen.toolLook]): what it
+/// does, in words for the state it is in (running, done or failed).
+class ToolLook {
+  final String label;
+
+  /// The tool's usual icon when null.
+  final IconData? icon;
+
+  const ToolLook(this.label, {this.icon});
+}
+
 IconData _toolIcon(String name) => switch (name) {
       'semantic_search' || 'find_schema' => Icons.search,
       'sh' => Icons.terminal,
@@ -164,7 +175,10 @@ class ToolStepRow extends StatefulWidget {
   final ToolPart part;
   final Map<String, String> titles;
 
-  const ToolStepRow(this.part, {super.key, this.titles = const {}});
+  /// The host's own words and icon for it, if any.
+  final ToolLook? look;
+
+  const ToolStepRow(this.part, {super.key, this.titles = const {}, this.look});
 
   @override
   State<ToolStepRow> createState() => _ToolStepRowState();
@@ -179,7 +193,8 @@ class _ToolStepRowState extends State<ToolStepRow> {
     final p = widget.part;
     final running = p.state.running;
     final failed = p.state == ToolState.outputError;
-    final label = toolLabel(p, titles: widget.titles);
+    final look = widget.look;
+    final label = look?.label ?? toolLabel(p, titles: widget.titles);
     final small = ChatTextStyles.of(context).status;
     final Widget status = running
         ? SizedBox(
@@ -212,7 +227,7 @@ class _ToolStepRowState extends State<ToolStepRow> {
               children: [
                 Row(
                   children: [
-                    Icon(_toolIcon(p.toolName),
+                    Icon(look?.icon ?? _toolIcon(p.toolName),
                         size: 15, color: c.textSecondary),
                     const SizedBox(width: 8),
                     Flexible(

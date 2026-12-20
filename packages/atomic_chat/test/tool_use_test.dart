@@ -111,7 +111,8 @@ void main() {
               _text('Let me look. '),
               _call(0, id: 'c1', name: 'sh', args: '{"script":'),
               _call(0,
-                  args: '"search Lisbon","description":"Searching for Lisbon"}'),
+                  args:
+                      '"search Lisbon","description":"Searching for Lisbon"}'),
             ]),
         () => Stream.fromIterable([_text('Found '), _text('it.')]),
       ]);
@@ -181,8 +182,7 @@ void main() {
       final fake = _Fake([
         for (var i = 0; i < 20; i++)
           () => Stream.fromIterable([
-                _call(0,
-                    id: 'c$i', name: 'sh', args: '{"script":"ls"}'),
+                _call(0, id: 'c$i', name: 'sh', args: '{"script":"ls"}'),
               ]),
       ]);
       final events = await fake.ai().run(
@@ -389,8 +389,7 @@ void main() {
       final gate = Completer<String>();
       final fake = _Fake([
         () => Stream.fromIterable([
-              _call(0,
-                  id: 'c1', name: 'sh', args: '{"script":"ls"}'),
+              _call(0, id: 'c1', name: 'sh', args: '{"script":"ls"}'),
             ]),
       ]);
       final api = _SlowShell(fake.ai(), gate.future);
@@ -405,6 +404,44 @@ void main() {
       expect(find.byIcon(Icons.close_rounded), findsOneWidget);
       expect(api.added.last.$2.single['errorText'], 'Stopped');
       gate.complete('');
+    });
+
+    testWidgets("a host names its own tools' steps; what is saved stays",
+        (tester) async {
+      final fake = _Fake([
+        () => Stream.fromIterable([
+              _call(0, id: 'c1', name: 'add_space', args: '{"name":"Hall"}'),
+              _call(1, id: 'c2', name: 'web_search_exa', args: '{}'),
+            ]),
+        () => Stream.fromIterable([_text('Done.')]),
+      ]);
+      final api = _Api(fake.ai());
+      await tester.pumpWidget(_app(ChatScreen(
+        api: api,
+        tools: [
+          for (final name in ['add_space', 'web_search_exa'])
+            AiTool(
+                name: name,
+                description: name,
+                parameters: const {'type': 'object'},
+                execute: (_) async => 'ok'),
+        ],
+        toolLook: (p) => p.toolName == 'add_space'
+            ? ToolLook(
+                '${p.state.running ? 'Proposing' : 'Proposed'} room: '
+                '${(p.input! as Map)['name']}',
+                icon: Icons.meeting_room_outlined)
+            : null,
+      )));
+      await tester.pumpAndSettle();
+      await _type(tester, 'Add a hall');
+      await tester.pumpAndSettle();
+
+      expect(find.text('Proposed room: Hall'), findsOneWidget);
+      expect(find.byIcon(Icons.meeting_room_outlined), findsOneWidget);
+      expect(find.text('Searched online'), findsOneWidget);
+      expect(api.added.last.$2.map((p) => p['type']),
+          ['tool-add_space', 'tool-web_search_exa', 'text']);
     });
 
     testWidgets('history shows tool steps as the web stored them',

@@ -1,4 +1,5 @@
-import 'package:atomic_sync_ui/atomic_sync_ui.dart' show ErrorText, ClickCursor, AtomicSpinner;
+import 'package:atomic_sync_ui/atomic_sync_ui.dart'
+    show ErrorText, ClickCursor, AtomicSpinner;
 import 'package:atomic_sync_ui/atomic_sync_ui.dart'
     show AppColors, AppColorsExt, Perf;
 import 'package:flutter/material.dart';
@@ -91,6 +92,16 @@ class ChatScreen extends StatefulWidget {
   /// Gets photos and files to attach; [defaultAttachmentPicker] when null.
   final AttachmentPicker? attachmentPicker;
 
+  /// Buttons of the host in the title bar, before the page's own, and rows of
+  /// the host in the attach sheet, after the usual ones.
+  final List<Widget> actions;
+  final List<AttachAction> attachActions;
+
+  /// How a step of the host's own [tools] reads in the chat; null for a step
+  /// this package names itself (see [toolLabel]). Only for show: the chat
+  /// stores, and the AI gets, the call as it was.
+  final ToolLook? Function(ToolPart step)? toolLook;
+
   /// The tools the model may call; the assistant's own ([assistantTools],
   /// the shell) when null. Only an AI that reports tool calls gets
   /// them.
@@ -134,6 +145,9 @@ class ChatScreen extends StatefulWidget {
     this.tools,
     this.toolBridge,
     this.attachmentPicker,
+    this.actions = const [],
+    this.attachActions = const [],
+    this.toolLook,
   });
 
   @override
@@ -1674,8 +1688,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   Future<void> _openShortRef(String ref) async {
     String? subject;
     try {
-      final answer =
-          await widget.api.embedCall('expandRef', jsonEncode([ref]));
+      final answer = await widget.api.embedCall('expandRef', jsonEncode([ref]));
       final found = jsonDecode(answer);
       if (found is String && found.isNotEmpty) subject = found;
     } catch (_) {}
@@ -1687,8 +1700,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   /// A tap on a link always shows something: what could not be opened.
   void _linkFailed(String url) {
     if (!mounted) return;
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        SnackBar(content: Text('Could not open $url')));
+    ScaffoldMessenger.maybeOf(context)
+        ?.showSnackBar(SnackBar(content: Text('Could not open $url')));
   }
 
   /// The chat exists now: in the shell this page is no longer the bar's
@@ -1729,6 +1742,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                         compact: true,
                         title: _headerTitle,
                         actions: [
+                          ...widget.actions,
                           if (widget.api.canOpenAiSettings)
                             IconButton(
                               key: const Key('chat-ai-button'),
@@ -1810,9 +1824,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                 padding: EdgeInsets.all(12),
                 child: Center(
                     child: SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: AtomicSpinner())),
+                        width: 16, height: 16, child: AtomicSpinner())),
               );
             }
             _keeper.built(i);
@@ -1965,8 +1977,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             onLink: _openLink,
             linkColor: mine ? ChatTextStyles.onOwn : null,
           ),
-        ToolPart() =>
-          ToolStepRow(p, key: ValueKey(p.toolCallId), titles: titles),
+        ToolPart() => ToolStepRow(p,
+            key: ValueKey(p.toolCallId),
+            titles: titles,
+            look: widget.toolLook?.call(p)),
         _ when reasoningText(p) != null => ReasoningRow(reasoningText(p)!),
         _ => null,
       };
@@ -2152,7 +2166,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     if (ai == null) return;
     final picker = widget.attachmentPicker ?? defaultAttachmentPicker;
     final choice = await showAttachSheet(context,
-        picker: picker, images: ai.acceptsImages);
+        picker: picker, images: ai.acceptsImages, extra: widget.attachActions);
     if (choice == null || !mounted) return;
     if (choice == AttachChoice.drive) {
       await _readPicker();
@@ -2184,7 +2198,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     String? problem;
     final parts = <FilePart>[];
     for (final f in files) {
-      final p = attachmentProblem(f, images: ai.acceptsImages);
+      final p = attachmentProblem(f, images: ai.acceptsImages, picker: picker);
       if (p != null) {
         problem = p;
         continue;
@@ -2222,8 +2236,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   Future<void> _openSignUp() async {
     final route = DialogRoute<void>(
       context: context,
-      builder: (_) => AiSignUpDialog(
-          send: widget.api.signUpForAi, onSent: _signUpMailed),
+      builder: (_) =>
+          AiSignUpDialog(send: widget.api.signUpForAi, onSent: _signUpMailed),
     );
     _signUpDialog = route;
     await Navigator.of(context).push(route);
@@ -2241,8 +2255,26 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     }
   }
 
-  /// Under the notice: the button that opens [AiSignUpDialog].
+  Future<void> _connectAccount() async {
+    setState(() => _error = null);
+    try {
+      await widget.api.connectAccount(context);
+      if (mounted) await _lookUpAi();
+    } catch (e) {
+      if (mounted) setState(() => _error = HostedAi.errorMessage(e));
+    }
+  }
+
+  /// Under the notice: the button that signs in, through the host's own page
+  /// or [AiSignUpDialog].
   Widget _signUpStep(AppColors c) {
+    if (widget.api.canConnectAccount) {
+      return FilledButton(
+        key: const Key('connect-account'),
+        onPressed: _connectAccount,
+        child: const Text('Sign in or create an account'),
+      );
+    }
     if (!widget.api.canSignUpForAi) return const SizedBox.shrink();
     return FilledButton(
       key: const Key('sign-up-open'),
@@ -2472,11 +2504,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                 level: _level,
                 locale: _activeLocale,
                 transcribing: _transcribing,
-                onLongPress: ai == null ||
-                        _transcribing ||
-                        !widget.api.canOpenAiSettings
-                    ? null
-                    : _openVoiceSettings,
+                onLongPress:
+                    ai == null || _transcribing || !widget.api.canOpenAiSettings
+                        ? null
+                        : _openVoiceSettings,
                 onPressed: ai == null ? null : _toggleListening,
               ),
               if (_sending)
