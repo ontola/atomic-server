@@ -379,7 +379,7 @@ export const AppAvatar = styled.div`
   background: ${p => p.theme.colors.bg2};
   font-size: 1.3rem;
 `;
-const Muted = styled.p`
+export const Muted = styled.p`
   margin: 0;
   color: ${p => p.theme.colors.textLight};
   font-size: 0.9rem;

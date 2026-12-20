@@ -1,7 +1,11 @@
 import { canViewAccess, type ViewPolicy } from '@helpers/extensions/viewPolicy';
 import { server, type NativeAppWrite, type Store } from '@tomic/react';
 import { HostError, toHostErrorCode } from '@tomic/plugin';
-import type { MintedCapability, ProxyHost } from '@helpers/proxyConnections';
+import {
+  isPlatformId,
+  type MintedCapability,
+  type ProxyHost,
+} from '@helpers/proxyConnections';
 import { parseViewQuery, runViewQuery } from '@helpers/extensions/viewQuery';
 import { noServerHost } from './noServer';
 import { appAgentOf } from './appAgent';
@@ -906,8 +910,6 @@ async function proxyFetch(
   return { status: response.status, headers: out, text };
 }
 
-const PLATFORM_ID = /^[a-z0-9-]{1,80}$/;
-
 /**
  * `GET /catalog/<platform>.yaml` from the proxy at `origin`, and the optional
  * `<platform>.selection.json` next to it. Text only: the frame parses it.
@@ -916,7 +918,7 @@ export async function proxyDocument(
   origin: string,
   platform: string,
 ): Promise<{ text: string; selection?: string }> {
-  if (!PLATFORM_ID.test(platform)) throw new Error('Invalid platform');
+  if (!isPlatformId(platform)) throw new Error('Invalid platform');
 
   const read = async (file: string) => {
     const response = await fetch(new URL(`/catalog/${file}`, origin).href, {
@@ -956,72 +958,46 @@ export interface ProxyPlatform {
 
 /**
  * The services the integration proxy offers, from its `/catalog/apps` index
- * (at most 1,000). A proxy without that index answers 404, and then its
- * `/catalog` list of ids is used, each named by its id.
+ * (at most 1,000). Entries with an invalid or repeated id are skipped.
  */
 export async function proxyPlatforms(origin: string): Promise<ProxyPlatform[]> {
-  const read = async (path: string) => {
-    const response = await fetch(new URL(path, origin).href, {
-      credentials: 'omit',
-      redirect: 'error',
-      referrerPolicy: 'no-referrer',
-      signal: AbortSignal.timeout(PROXY_TIMEOUT),
-    });
+  const response = await fetch(new URL('/catalog/apps', origin).href, {
+    credentials: 'omit',
+    redirect: 'error',
+    referrerPolicy: 'no-referrer',
+    signal: AbortSignal.timeout(PROXY_TIMEOUT),
+  });
 
-    if (response.status === 404) return undefined;
+  if (!response.ok)
+    throw new Error(`The integration catalog answered HTTP ${response.status}`);
 
-    if (!response.ok)
-      throw new Error(
-        `The integration catalog answered HTTP ${response.status}`,
-      );
+  const index = JSON.parse(await limitedText(response)) as unknown;
+  const platforms =
+    index && typeof index === 'object' && !Array.isArray(index)
+      ? (index as { platforms?: unknown }).platforms
+      : undefined;
 
-    return JSON.parse(await limitedText(response)) as unknown;
-  };
+  if (!Array.isArray(platforms))
+    throw new Error('The integration catalog index has no platforms');
 
   const text = (value: unknown, max: number) =>
     typeof value === 'string' && value.trim()
       ? value.trim().slice(0, max)
       : undefined;
   const found = new Map<string, ProxyPlatform>();
-  const index = await read('/catalog/apps');
 
-  if (index !== undefined) {
-    const platforms =
-      index && typeof index === 'object' && !Array.isArray(index)
-        ? (index as { platforms?: unknown }).platforms
-        : undefined;
+  for (const entry of platforms.slice(0, 1000)) {
+    const { id, name, description } = (entry ?? {}) as Record<string, unknown>;
 
-    if (!Array.isArray(platforms))
-      throw new Error('The integration catalog index has no platforms');
+    if (!isPlatformId(id) || found.has(id)) continue;
 
-    for (const entry of platforms.slice(0, 1000)) {
-      const { id, name, description } = (entry ?? {}) as Record<
-        string,
-        unknown
-      >;
-
-      if (typeof id !== 'string' || !PLATFORM_ID.test(id) || found.has(id))
-        continue;
-
-      const summary = text(description, 500);
-      found.set(id, {
-        id,
-        name: text(name, 200) ?? id,
-        ...(summary ? { description: summary } : {}),
-      });
-    }
-
-    return [...found.values()];
+    const summary = text(description, 500);
+    found.set(id, {
+      id,
+      name: text(name, 200) ?? id,
+      ...(summary ? { description: summary } : {}),
+    });
   }
-
-  const ids = await read('/catalog');
-
-  if (!Array.isArray(ids))
-    throw new Error('The integration catalog is not a list of services');
-
-  for (const id of ids.slice(0, 1000))
-    if (typeof id === 'string' && PLATFORM_ID.test(id))
-      found.set(id, { id, name: id });
 
   return [...found.values()];
 }

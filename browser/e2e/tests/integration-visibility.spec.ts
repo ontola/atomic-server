@@ -7,8 +7,36 @@ const ENABLED = 'https://atomicdata.dev/integrations/properties/enabled';
 const SHORTNAME = 'https://atomicdata.dev/properties/shortname';
 const PROXY = 'https://iap-fixture.example';
 
-/** Serve the mock catalog (testdata/atomic-plugins-mock) with exactly these entries enabled. */
-async function enableCatalogEntries(page: Page, shortnames: string[]) {
+/**
+ * An unlisted packaged plugin that connects integration-proxy services. The
+ * Apps page lists the proxy's services only when the catalog has one.
+ */
+const SERVICE_CONNECTOR = {
+  'https://atomicdata.dev/properties/isA': [
+    'https://atomicdata.dev/integrations/classes/PluginCatalogEntry',
+  ],
+  [SHORTNAME]: 'service-connector',
+  'https://atomicdata.dev/properties/name': 'Service connector',
+  [ENABLED]: true,
+  'https://atomicdata.dev/integrations/properties/experimental': true,
+  'https://atomicdata.dev/integrations/properties/listed': false,
+  'https://atomicdata.dev/integrations/properties/version': '0.1.0',
+  'https://atomicdata.dev/integrations/properties/plugin-package':
+    'packages/service-connector/0.1.0/service-connector.zip',
+  'https://atomicdata.dev/integrations/properties/plugin-package-integrity': `sha384-${'A'.repeat(64)}`,
+  'https://atomicdata.dev/integrations/properties/service-class':
+    'https://example.com/classes/Service',
+};
+
+/**
+ * Serve the mock catalog (testdata/atomic-plugins-mock) with exactly these
+ * entries enabled, plus `extra` entries.
+ */
+async function enableCatalogEntries(
+  page: Page,
+  shortnames: string[],
+  extra: Record<string, unknown>[] = [],
+) {
   await page.route('**/integrations/catalog.json', async route => {
     const response = await route.fetch();
     const entries = (await response.json()) as Record<string, unknown>[];
@@ -18,7 +46,7 @@ async function enableCatalogEntries(page: Page, shortnames: string[]) {
         entry[ENABLED] = shortnames.includes(entry[SHORTNAME] as string);
     }
 
-    await route.fulfill({ response, json: entries });
+    await route.fulfill({ response, json: [...entries, ...extra] });
   });
 }
 
@@ -68,7 +96,11 @@ test('experimental plugins default off, behind an unlock, and the preference sur
   page,
 }, testInfo) => {
   const catalogRequests: string[] = [];
-  await enableCatalogEntries(page, ['fixture-experimental', 'fixture-api']);
+  await enableCatalogEntries(
+    page,
+    ['fixture-experimental', 'fixture-api'],
+    [SERVICE_CONNECTOR],
+  );
   const proxyRequests = await mockProxyCatalog(page);
   await page.route('**/plugin-catalog', async route => {
     catalogRequests.push(route.request().url());
@@ -137,7 +169,7 @@ test('experimental plugins default off, behind an unlock, and the preference sur
     integrations.getByRole('heading', { name: 'Notion' }),
   ).toBeVisible();
   await expect(
-    integrations.locator(`a[href="${PROXY}/catalog/notion.yaml"]`),
+    integrations.getByRole('button', { name: 'Connect Notion' }),
   ).toBeVisible();
   await expect(
     integrations.getByRole('heading', { name: 'GitHub Issues' }),
@@ -159,7 +191,7 @@ test('experimental plugins default off, behind an unlock, and the preference sur
   await page.reload();
   await expect(page.getByTestId('sidebar')).toHaveCSS('opacity', '0');
   await integrations
-    .getByRole('link', { name: /OpenAPI document/ })
+    .getByRole('button', { name: /^Connect / })
     .first()
     .click({ trial: true });
   await expect(page.locator('#boot-splash')).toBeHidden();
@@ -239,10 +271,11 @@ test('existing connections remain visible while both discovery categories are hi
   await expect(search).toBeFocused();
 });
 
-test('IAP discovery can be enabled without eligible Drive apps', async ({
+test('visibility toggles are hidden when the catalog enables nothing behind them', async ({
   page,
 }) => {
-  // An enabled entry that needs API plugins still has nothing to run it.
+  // An enabled entry that needs API plugins still has nothing to run it, and
+  // without a plugin that connects them the proxy's services lead nowhere.
   await enableCatalogEntries(page, ['fixture-api']);
   const proxyRequests = await mockProxyCatalog(page);
   await page.goto(new URL('/app/apps', page.url()).href);
@@ -250,6 +283,20 @@ test('IAP discovery can be enabled without eligible Drive apps', async ({
   await expect(
     page.getByRole('checkbox', { name: 'Show API apps' }),
   ).toHaveCount(0);
+  await expect(
+    page.getByRole('checkbox', { name: 'Show experimental apps' }),
+  ).toHaveCount(0);
+  expect(proxyRequests).toHaveLength(0);
+});
+
+test('a service connector in the catalog offers the services without eligible Drive apps', async ({
+  page,
+}) => {
+  await enableCatalogEntries(page, ['fixture-api'], [SERVICE_CONNECTOR]);
+  const proxyRequests = await mockProxyCatalog(page);
+  await page.goto(new URL('/app/apps', page.url()).href);
+  // The connector is unlisted: no card of its own.
+  await expect(page.locator('[data-catalog-app]')).toHaveCount(0);
   const experimentalToggle = page.getByRole('checkbox', {
     name: 'Show experimental apps',
   });
@@ -259,7 +306,7 @@ test('IAP discovery can be enabled without eligible Drive apps', async ({
   await expect(
     page
       .getByRole('region', { name: 'Integration proxy apps', exact: true })
-      .getByRole('heading', { name: 'Notion' }),
+      .getByRole('button', { name: 'Connect Notion' }),
   ).toBeVisible();
 });
 
