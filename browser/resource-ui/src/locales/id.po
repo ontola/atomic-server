@@ -5929,25 +5929,17 @@ msgstr "Hubungkan Ollama lokal"
 msgid "Connection details"
 msgstr "Detail koneksi"
 
-#: ../data-browser/src/views/getting-started/WorkspaceLoading.tsx
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Your secret was accepted. Preparing this device…"
 msgstr "Kunci rahasia Anda diterima. Menyiapkan perangkat ini…"
 
-#: ../data-browser/src/views/getting-started/WorkspaceLoading.tsx
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Checking for your workspace on this device…"
 msgstr "Memeriksa ruang kerja Anda di perangkat ini…"
 
-#: ../data-browser/src/views/getting-started/WorkspaceLoading.tsx
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Checking whether your account has a backup to restore…"
 msgstr "Memeriksa apakah akun Anda memiliki cadangan yang dapat dipulihkan…"
-
-#: ../data-browser/src/views/getting-started/WorkspaceLoading.tsx
-msgid "Looking for a device that has your workspace…"
-msgstr "Mencari perangkat yang memiliki ruang kerja Anda…"
-
-#: ../data-browser/src/views/getting-started/WorkspaceLoading.tsx
-msgid "Fetching your workspace to this device…"
-msgstr "Mengambil ruang kerja Anda ke perangkat ini…"
 
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
 msgid "Could not add a passkey."
@@ -12337,7 +12329,7 @@ msgstr "Undang seseorang"
 msgid "Getting started"
 msgstr "Memulai"
 
-#: ../data-browser/src/views/getting-started/WorkspaceLoading.tsx
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Setting up your workspace on this device…"
 msgstr "Menyiapkan ruang kerja Anda di perangkat ini…"
 

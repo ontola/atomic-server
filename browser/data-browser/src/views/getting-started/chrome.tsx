@@ -16,7 +16,7 @@ import { useSettings } from '../../helpers/AppSettings';
 import { openExternal } from '../../helpers/openExternal';
 import { DESKTOP_DOWNLOAD_URL } from '../../components/Logo';
 import { HostingHint } from '../../components/HostingHint';
-import { styled, css } from 'styled-components';
+import { styled } from 'styled-components';
 import { Button } from '@tomic/ui/components/Button';
 import { Spinner } from '../../components/Spinner';
 import { holdBootSplash } from '../../helpers/bootSplash';
@@ -81,15 +81,15 @@ export function Shell({ children, onSignIn, ...props }: ShellProps) {
           data-testid='no-local-storage'
           title='This browser can’t store data on this device'
         >
-          <CardSubtitle>
+          <Subtitle>
             Drives without a server are kept in your browser, and this browser
             has no storage for them. Use another browser, such as Chrome,
             Firefox, Safari or Edge, or the desktop app.
-          </CardSubtitle>
+          </Subtitle>
           {onSignIn ? (
-            <CardSubtitle>
+            <Subtitle>
               If your drives are on a server, you can sign in here.
-            </CardSubtitle>
+            </Subtitle>
           ) : null}
           <ButtonStack>
             <PillButton onClick={() => void openExternal(DESKTOP_DOWNLOAD_URL)}>
@@ -119,11 +119,11 @@ export function Shell({ children, onSignIn, ...props }: ShellProps) {
               : 'This browser could not open local storage'
           }
         >
-          <CardSubtitle>
+          <Subtitle>
             {native
               ? 'AtomicServer stores this app’s data in its embedded node. Quit other AtomicServer processes using the same data directory or port 9883, then reopen the app.'
               : 'Open this link in a non-private browser window and allow this site to store data. If you are already in a regular window, close other tabs for this site and try again.'}
-          </CardSubtitle>
+          </Subtitle>
           <ButtonStack>
             <PillButton onClick={() => window.location.reload()}>
               Reload and try again
@@ -143,21 +143,18 @@ function StorageNotice({
 }: ComponentProps<'div'> & { title: string }) {
   return (
     <Landing {...props}>
-      <StillMark>
-        <Spinner size='5rem' />
-      </StillMark>
-      <CardTitle>{title}</CardTitle>
+      <Mark still size='5rem' />
+      <Title>{title}</Title>
       {children}
     </Landing>
   );
 }
 
 /**
- * The boot splash inside the app: the orbiting mark and one muted caption,
- * the mark at the middle of the page and the caption hanging below it, as in
- * index.html. With `holdSplash` the splash itself stays up while this is
- * mounted, so a start shows one loader; this only shows once the splash has
- * gone (a later visit, or a wait longer than the splash's limit).
+ * The boot splash inside the app: the orbiting mark at the middle of the page
+ * and one muted caption hanging below it, as in index.html. With `holdSplash`
+ * the splash itself stays up while this is mounted, so a start shows one
+ * loader.
  */
 export function MarkLoading({
   caption,
@@ -177,11 +174,19 @@ export function MarkLoading({
       // the middle of the page, where the splash drew it.
       style={isEmbedded() ? undefined : { translate: '0 2rem' }}
     >
-      <Glow>
-        <Spinner size='min(8rem, 36vw)' />
-      </Glow>
+      <Mark size='min(8rem, 36vw)' />
       <LoadingCaption>{caption}</LoadingCaption>
     </Landing>
+  );
+}
+
+/** The orbiting mark on a cyan-to-blue glow, as on the boot splash; `still`
+ * dims it and stops it: something stopped, nothing is loading. */
+export function Mark({ size, still }: { size: string; still?: boolean }) {
+  return (
+    <Glow $still={still}>
+      <Spinner size={size} />
+    </Glow>
   );
 }
 
@@ -211,17 +216,13 @@ const ShellSurface = styled.div.attrs(({ theme }) => ({
   display: flex;
   flex-direction: column;
   align-items: center;
-  /* Every onboarding step begins at the top; short forms must not float
-     halfway down the viewport. Leave room to scroll the last action above
-     the shared fixed Feedback control. */
-  & > * {
-    margin-block: 0;
-  }
   /* The Android (Tauri) webview draws edge-to-edge under the system status
      and navigation bars — 100dvh includes those strips, so centered content
      ends up half-hidden behind the nav bar (the welcome buttons were
      unreachable on a phone). The safe-area insets (needs viewport-fit=cover,
-     set in index.html) pad the content back into the visible region. */
+     set in index.html) pad the content back into the visible region. The
+     bottom leaves room to scroll the last action above the fixed Feedback
+     control. */
   padding: ${p =>
     isEmbedded()
       ? // The app's web view: the page fills the pane, no margin around it.
@@ -232,85 +233,67 @@ const ShellSurface = styled.div.attrs(({ theme }) => ({
   box-sizing: border-box;
 `;
 
-const cardSurface = css`
-  box-sizing: border-box;
-  width: 100%;
-  margin-inline: auto;
-  padding: ${p => p.theme.size(7)};
-  border-radius: ${p => p.theme.radius};
-  border: 1px solid ${p => p.theme.colors.bg2};
-  background: ${p => p.theme.colors.bg1};
-  box-shadow: ${p => p.theme.boxShadowSoft};
-  backdrop-filter: blur(10px);
-`;
-
-export const Card = styled.div`
-  ${cardSurface}
-  max-width: 26.5rem;
-`;
-
-export const CardTitle = styled.h2`
-  margin: 0 0 ${p => p.theme.size(6)} 0;
+export const Title = styled.h2`
+  margin: 0;
   font-size: 1.4rem;
   font-weight: 700;
   line-height: 1.25;
-  text-align: center;
 `;
 
-export const CardSubtitle = styled.p`
-  margin: 0 0 ${p => p.theme.size(2)} 0;
-  font-size: 0.95rem;
-  color: ${p => p.theme.colors.textLight};
-  text-align: center;
-`;
-
-export const CardError = styled.p`
-  margin: ${p => p.theme.size(4)} 0 0 0;
-  font-size: 0.9rem;
-  color: ${p => p.theme.colors.alert};
-`;
-
-/**
- * The full-screen landings (welcome, a storage problem): one centred column
- * with the mark on top, no card. Auto margins rather than centring the Shell,
- * so a phone too short for it still scrolls from the top. Doubled specificity
- * beats Shell's top-aligning margin reset for its children.
- */
-export const Landing = styled.div`
-  && {
-    margin-block: auto;
-    position: relative;
-  }
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: ${p => p.theme.size(4)};
-  width: 100%;
-  max-width: 24rem;
-  margin-inline: auto;
-  text-align: center;
-
-  & > ${CardTitle} {
-    margin: ${p => p.theme.size(4)} 0 0;
-  }
-`;
-
-/** Hangs below the mark, so the mark alone is centred, where the splash
- *  draws it. */
-const LoadingCaption = styled.p`
-  position: absolute;
-  top: calc(100% + 1.75rem);
-  inset-inline: 0;
+export const Subtitle = styled.p`
   margin: 0;
   font-size: 0.95rem;
   color: ${p => p.theme.colors.textLight};
 `;
 
-/** A soft cyan-to-blue halo behind the mark, as on the boot splash. */
-export const Glow = styled.div`
+export const ErrorText = styled.p`
+  margin: 0;
+  font-size: 0.9rem;
+  color: ${p => p.theme.colors.alert};
+`;
+
+/**
+ * Every onboarding screen is one column on the background, no card: a form
+ * starts at the top and reads from the left, a landing (`centred`: welcome, loading, a storage
+ * problem) sits in the middle of the page. Auto margins rather than centring
+ * the Shell, so a phone too short for it still scrolls from the top.
+ */
+export const Page = styled.div<{ $centred?: boolean }>`
+  margin-block: ${p => (p.$centred ? 'auto' : 'clamp(0px, 6vh, 4rem) 0')};
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: ${p => p.theme.size(4)};
+  width: 100%;
+  max-width: ${p => (p.$centred ? '24rem' : '30rem')};
+  margin-inline: auto;
+  overflow-wrap: anywhere;
+  ${p => p.$centred && 'align-items: center; text-align: center;'}
+
+  & > ${Title} {
+    margin-block: ${p => (p.$centred ? p.theme.size(4) : 0)};
+  }
+
+  & > p:empty {
+    display: none;
+  }
+`;
+
+export const Landing = styled(Page).attrs({ $centred: true })``;
+
+/** Hangs below the mark, so the mark alone is centred, where the splash
+ *  draws it. */
+const LoadingCaption = styled(Subtitle)`
+  position: absolute;
+  top: calc(100% + 1.75rem);
+  inset-inline: 0;
+`;
+
+const Glow = styled.div<{ $still?: boolean }>`
   position: relative;
   display: grid;
   place-items: center;
+  ${p => p.$still && 'opacity: 0.6; & * { animation: none !important; }'}
 
   &::before {
     content: '';
@@ -322,7 +305,7 @@ export const Glow = styled.div`
     aspect-ratio: 1;
     translate: -50% -50%;
     pointer-events: none;
-    --glow: ${p => (p.theme.darkMode ? 0.32 : 0.16)};
+    --glow: ${p => (p.$still ? 0 : p.theme.darkMode ? 0.32 : 0.16)};
     background: radial-gradient(
       closest-side,
       rgb(1 236 255 / var(--glow)),
@@ -334,30 +317,22 @@ export const Glow = styled.div`
   }
 `;
 
-/** The mark at rest and dimmed: something stopped, nothing is loading. */
-const StillMark = styled.div`
-  opacity: 0.6;
-
-  & * {
-    animation: none !important;
-  }
-`;
-
 export const ButtonStack = styled.div`
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
   width: 100%;
   max-width: 17rem;
-  margin-top: ${p => p.theme.size(5)};
+  margin-top: ${p => p.theme.size(3)};
 `;
 
-/** The landing's actions: an ink pill, or an outlined one when `subtle`. */
+/** The one action button: an ink pill, or an outlined one when `subtle`. */
 export const PillButton = styled(Button)`
   && {
     min-height: 3rem;
     border-radius: 999px;
     font-weight: 600;
+    justify-content: center;
     --button-bg-color: ${p => (p.subtle ? 'transparent' : p.theme.colors.text)};
     --button-bg-color-hover: ${p =>
       p.subtle ? p.theme.colors.bg1 : p.theme.colors.text};
@@ -370,36 +345,13 @@ export const PillButton = styled(Button)`
   }
 `;
 
-export const CtaButton = styled(Button)`
-  width: fit-content;
-  min-width: 12.5rem;
-  align-self: center;
-  justify-content: center;
-`;
-
-export const OnboardingWrap = styled.div`
-  width: 100%;
-  max-width: 40rem;
-  margin-inline: auto;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-`;
-
-export const OnboardingCard = styled.div`
-  ${cardSurface}
-  max-width: 36rem;
-`;
-
+/** Back and the step dots, under a form. */
 export const FooterBar = styled.div`
-  width: 100%;
-  max-width: 36rem;
-  margin-inline: auto;
-  margin-top: ${p => p.theme.size(5)};
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: ${p => p.theme.size(4)};
+  margin-top: ${p => p.theme.size(4)};
 `;
 
 export const BackLabel = styled.span`

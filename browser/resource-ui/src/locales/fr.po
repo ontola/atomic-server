@@ -5925,25 +5925,17 @@ msgstr "Connecter Ollama en local"
 msgid "Connection details"
 msgstr "Détails de la connexion"
 
-#: ../data-browser/src/views/getting-started/WorkspaceLoading.tsx
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Your secret was accepted. Preparing this device…"
 msgstr "Votre secret a été accepté. Préparation de cet appareil…"
 
-#: ../data-browser/src/views/getting-started/WorkspaceLoading.tsx
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Checking for your workspace on this device…"
 msgstr "Recherche de votre espace de travail sur cet appareil…"
 
-#: ../data-browser/src/views/getting-started/WorkspaceLoading.tsx
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Checking whether your account has a backup to restore…"
 msgstr "Vérification de la présence d’une sauvegarde à restaurer pour votre compte…"
-
-#: ../data-browser/src/views/getting-started/WorkspaceLoading.tsx
-msgid "Looking for a device that has your workspace…"
-msgstr "Recherche d’un appareil contenant votre espace de travail…"
-
-#: ../data-browser/src/views/getting-started/WorkspaceLoading.tsx
-msgid "Fetching your workspace to this device…"
-msgstr "Récupération de votre espace de travail sur cet appareil…"
 
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
 msgid "Could not add a passkey."
@@ -12334,7 +12326,7 @@ msgstr "Inviter quelqu’un"
 msgid "Getting started"
 msgstr "Premiers pas"
 
-#: ../data-browser/src/views/getting-started/WorkspaceLoading.tsx
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Setting up your workspace on this device…"
 msgstr "Configuration de votre espace de travail sur cet appareil…"
 

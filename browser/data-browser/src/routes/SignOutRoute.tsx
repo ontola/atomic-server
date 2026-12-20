@@ -2,9 +2,8 @@ import { createRoute, useNavigate } from '@tanstack/react-router';
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { appRoute } from './RootRoutes';
 import { pathNames, paths } from './paths';
-import { Shell } from '../views/getting-started/chrome';
+import { Page, Shell, Subtitle, Title } from '../views/getting-started/chrome';
 import { Button } from '@tomic/ui/components/Button';
-import { Column } from '@tomic/ui/components/Row';
 import { cameFromPortal, portalReturnUrl } from '../helpers/managed/signOut';
 import { useSignOut } from '../hooks/useSignOut';
 
@@ -47,16 +46,16 @@ function SignOutPage(): JSX.Element {
 
   return (
     <Shell>
-      <Column>
-        <h1>Sign out</h1>
-        <p>
+      <Page>
+        <Title as='h1'>Sign out</Title>
+        <Subtitle>
           This signs you out of your account and removes your key from this
           browser.
-        </p>
+        </Subtitle>
         <Button disabled={busy} onClick={() => void signOut()}>
           {busy ? 'Signing out…' : 'Sign out'}
         </Button>
-      </Column>
+      </Page>
     </Shell>
   );
 }

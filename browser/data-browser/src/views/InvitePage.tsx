@@ -27,9 +27,15 @@ import { constructOpenURL } from '../helpers/navigation';
 import { useSettings } from '../helpers/AppSettings';
 import { ResourcePageProps } from './ResourcePage';
 import { paths } from '../routes/paths';
-import { Column } from '@tomic/ui/components/Row';
 import { useWelcomeLayoutEffect } from '../hooks/useWelcomeLayoutEffect';
-import { Shell, Card, CardTitle, CtaButton } from './getting-started/chrome';
+import {
+  ButtonStack,
+  Landing,
+  PillButton,
+  Shell,
+  Subtitle,
+  Title,
+} from './getting-started/chrome';
 import { Logo } from '../components/Logo';
 
 import { useEffect, useEffectEvent, useRef, useState, type JSX } from 'react';
@@ -38,7 +44,6 @@ import { fetchPrivateDriveSubject } from '@helpers/privateDrive';
 import { inviteHostDrive } from '@helpers/inviteHostDrive';
 import { saveAgentToIDB } from '@helpers/agentStorage';
 import { Dialog, useDialog } from '@tomic/resource-ui/components/Dialog/index';
-import { styled } from 'styled-components';
 
 /** A View that opens an invite */
 function InvitePage({ resource }: ResourcePageProps): JSX.Element {
@@ -430,14 +435,12 @@ function InvitePage({ resource }: ResourcePageProps): JSX.Element {
   return (
     <>
       <Shell>
-        <Card>
-          <LogoWrap>
-            <Logo style={{ width: 180, maxWidth: '100%' }} />
-          </LogoWrap>
-          <CardTitle>
+        <Landing>
+          <Logo style={{ width: 180, maxWidth: '100%' }} />
+          <Title>
             You've been invited to {write ? 'edit' : 'view'}
             {resourceName ? ` "${resourceName}"` : ''}
-          </CardTitle>
+          </Title>
           {creating ? (
             <p role='status'>Creating your account…</p>
           ) : accepted ? (
@@ -452,13 +455,13 @@ function InvitePage({ resource }: ResourcePageProps): JSX.Element {
               }}
             />
           ) : usagesLeft === 0 ? (
-            <DescriptionWrap>
+            <Subtitle>
               Sorry, this invite has no usages left. Ask for a new one.
-            </DescriptionWrap>
+            </Subtitle>
           ) : (
-            <Column gap='0.75rem'>
+            <ButtonStack>
               {agentSubject ? (
-                <CtaButton
+                <PillButton
                   data-test='accept-existing'
                   disabled={!agentReady}
                   onClick={() => {
@@ -477,17 +480,17 @@ function InvitePage({ resource }: ResourcePageProps): JSX.Element {
                   }}
                 >
                   Accept as {agentTitle}
-                </CtaButton>
+                </PillButton>
               ) : (
                 <>
-                  <CtaButton
+                  <PillButton
                     data-test='accept-new'
                     disabled={signupTarget === undefined}
                     onClick={handleNew}
                   >
                     Create account and accept
-                  </CtaButton>
-                  <CtaButton
+                  </PillButton>
+                  <PillButton
                     data-test='accept-sign-in'
                     disabled={signupTarget === undefined}
                     onClick={() => {
@@ -497,12 +500,12 @@ function InvitePage({ resource }: ResourcePageProps): JSX.Element {
                     subtle
                   >
                     I already have an account
-                  </CtaButton>
+                  </PillButton>
                 </>
               )}
-            </Column>
+            </ButtonStack>
           )}
-        </Card>
+        </Landing>
       </Shell>
       <Dialog {...dialogProps} disableLightDismiss>
         <Dialog.Title>
@@ -526,14 +529,3 @@ function InvitePage({ resource }: ResourcePageProps): JSX.Element {
 }
 
 export default InvitePage;
-
-const LogoWrap = styled.div`
-  text-align: center;
-  margin-bottom: ${p => p.theme.size(4)};
-`;
-
-const DescriptionWrap = styled.div`
-  color: ${p => p.theme.colors.textLight};
-  text-align: center;
-  margin-bottom: ${p => p.theme.size(5)};
-`;

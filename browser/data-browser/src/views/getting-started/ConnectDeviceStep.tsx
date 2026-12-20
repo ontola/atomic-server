@@ -2,7 +2,6 @@ import { canonicalizeScheme, withDeadline } from '@tomic/lib';
 import { DiscoverWorkspace } from './DiscoverWorkspace';
 import React, { useCallback, useEffect, useState, type JSX } from 'react';
 import { styled } from 'styled-components';
-import { FaCloud, FaMobileScreenButton, FaLock } from 'react-icons/fa6';
 import { useStore } from '@tomic/react';
 import { useDriveVault } from '../../helpers/managed/useDriveVault';
 import {
@@ -36,11 +35,13 @@ import { fetchManagedInfo } from '../../helpers/managedServer';
 import { normalizeServerUrl, serverLabel } from '../../helpers/serverUrl';
 import { isRunningInTauri } from '../../helpers/tauri';
 import {
-  CardSubtitle,
-  CardTitle,
-  OnboardingCard,
-  OnboardingWrap,
+  ButtonStack,
+  ErrorText,
   FooterBar,
+  Page,
+  PillButton,
+  Subtitle,
+  Title,
 } from './chrome';
 
 /**
@@ -495,109 +496,95 @@ export function ConnectDeviceStep({
   );
 
   return (
-    <OnboardingWrap>
-      <RecoveryCard>
-        <Column gap='1rem'>
-          <Badge>
-            {retry && provider ? (
-              <FaCloud aria-hidden />
-            ) : primary === 'none' ? (
-              <FaMobileScreenButton aria-hidden />
-            ) : (
-              <FaLock aria-hidden />
-            )}
-          </Badge>
-          {retry ? (
-            <>
-              <CardTitle>Couldn’t open your drive</CardTitle>
-              <CardSubtitle>
-                {provider
-                  ? `Your identity is unlocked on this device. Reconnect to ${provider} without entering your secret again.`
-                  : 'Your identity is unlocked on this device. You can try again without entering your secret.'}
-              </CardSubtitle>
-              <Row justify='center'>
-                <Button type='button' onClick={() => retry()}>
-                  Try again
-                </Button>
-              </Row>
-            </>
-          ) : (
-            <>
-              <CardTitle>{title}</CardTitle>
-              <CardSubtitle>{subtitle}</CardSubtitle>
-            </>
-          )}
+    <Page>
+      {retry ? (
+        <>
+          <Title>Couldn’t open your drive</Title>
+          <Subtitle>
+            {provider
+              ? `Your identity is unlocked on this device. Reconnect to ${provider} without entering your secret again.`
+              : 'Your identity is unlocked on this device. You can try again without entering your secret.'}
+          </Subtitle>
+          <ButtonStack>
+            <PillButton type='button' onClick={() => retry()}>
+              Try again
+            </PillButton>
+          </ButtonStack>
+        </>
+      ) : (
+        <>
+          <Title>{title}</Title>
+          <Subtitle>{subtitle}</Subtitle>
+        </>
+      )}
 
-          {/* The vault's own account of why there is nothing to restore. Five
+      {/* The vault's own account of why there is nothing to restore. Five
               situations answer "no backup" — never enrolled, enrolled but
               never uploaded, … — and they want different fixes on the other
               device, so name it. */}
-          {!retry && primary === 'none' && vaultReason && (
-            <Explainer data-testid='vault-no-backup-reason'>
-              Cloud Vault had nothing for this workspace: {vaultReason}.
+      {!retry && primary === 'none' && vaultReason && (
+        <Explainer data-testid='vault-no-backup-reason'>
+          Cloud Vault had nothing for this workspace: {vaultReason}.
+        </Explainer>
+      )}
+
+      {!retry && accountOffer}
+
+      {primary === 'restore' && (
+        <VaultOffer data-testid='vault-restore-offer'>
+          {vault.error && <ErrorText role='alert'>{vault.error}</ErrorText>}
+          {vault.restoreProgress !== null && (
+            <Explainer>
+              Restoring… {Math.round(vault.restoreProgress * 100)}%
             </Explainer>
           )}
+          <Button
+            type='button'
+            data-testid='vault-restore-now'
+            onClick={restoreFromVault}
+            disabled={vault.busy}
+          >
+            {vault.busy ? 'Restoring…' : 'Restore my workspace'}
+          </Button>
+        </VaultOffer>
+      )}
 
-          {!retry && accountOffer}
-
-          {primary === 'restore' && (
-            <VaultOffer data-testid='vault-restore-offer'>
-              {vault.error && <ErrorText role='alert'>{vault.error}</ErrorText>}
-              {vault.restoreProgress !== null && (
-                <Explainer>
-                  Restoring… {Math.round(vault.restoreProgress * 100)}%
-                </Explainer>
-              )}
-              <Button
-                type='button'
-                data-testid='vault-restore-now'
-                onClick={restoreFromVault}
-                disabled={vault.busy}
-              >
-                {vault.busy ? 'Restoring…' : 'Restore my workspace'}
-              </Button>
-            </VaultOffer>
+      {isNode ? (
+        <div>
+          {retry && accountOffer && (
+            <RecoveryOption label={`Sign in to ${provider} another way`}>
+              {accountOffer}
+            </RecoveryOption>
           )}
-
-          {isNode ? (
-            <div>
-              {retry && accountOffer && (
-                <RecoveryOption label={`Sign in to ${provider} another way`}>
-                  {accountOffer}
-                </RecoveryOption>
-              )}
-              <RecoveryOption label='Use another device or server'>
-                {otherDeviceRoutes}
-              </RecoveryOption>
-              {retry && vaultReason && (
-                <RecoveryOption label='Cloud Vault details'>
-                  <Explainer data-testid='vault-no-backup-reason'>
-                    {vaultReason}
-                  </Explainer>
-                </RecoveryOption>
-              )}
-            </div>
-          ) : primary === 'none' ? (
-            otherDeviceRoutes
-          ) : (
-            /* Demoted, not removed: still the answer for a workspace that was
+          <RecoveryOption label='Use another device or server'>
+            {otherDeviceRoutes}
+          </RecoveryOption>
+          {retry && vaultReason && (
+            <RecoveryOption label='Cloud Vault details'>
+              <Explainer data-testid='vault-no-backup-reason'>
+                {vaultReason}
+              </Explainer>
+            </RecoveryOption>
+          )}
+        </div>
+      ) : primary === 'none' ? (
+        otherDeviceRoutes
+      ) : (
+        /* Demoted, not removed: still the answer for a workspace that was
                never backed up, or whose latest changes were made elsewhere. */
-            <OtherRoutes>
-              <OtherRoutesSummary>
-                …or bring it over from another device
-              </OtherRoutesSummary>
-              {otherDeviceRoutes}
-            </OtherRoutes>
-          )}
-        </Column>
-      </RecoveryCard>
-
+        <OtherRoutes>
+          <OtherRoutesSummary>
+            …or bring it over from another device
+          </OtherRoutesSummary>
+          {otherDeviceRoutes}
+        </OtherRoutes>
+      )}
       <FooterBar>
         <Button subtle type='button' onClick={onSkip}>
           Skip for now
         </Button>
       </FooterBar>
-    </OnboardingWrap>
+    </Page>
   );
 }
 
@@ -621,13 +608,6 @@ function RecoveryOption({
   );
 }
 
-const RecoveryCard = styled(OnboardingCard)`
-  overflow-wrap: anywhere;
-  @media (max-width: 32rem) {
-    padding: 1rem;
-  }
-`;
-
 const Option = styled.details`
   border-top: 1px solid ${p => p.theme.colors.bg2};
   font-size: 0.9rem;
@@ -642,19 +622,6 @@ const Option = styled.details`
   &[open] {
     padding-bottom: 1rem;
   }
-`;
-
-const Badge = styled.div`
-  align-self: center;
-  width: 3rem;
-  height: 3rem;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 1.3rem;
-  color: ${p => p.theme.colors.main};
-  background: ${p => p.theme.colors.main}1c;
 `;
 
 const Section = styled.section`
@@ -673,13 +640,10 @@ const Explainer = styled.p`
   margin: 0 0 0.6rem;
 `;
 
-/** Centred, to sit under the card's centred title rather than beside it. */
 const VaultOffer = styled.section`
   display: flex;
   flex-direction: column;
-  align-items: center;
   gap: 0.6rem;
-  text-align: center;
   padding: 0.5rem 0 0.25rem;
 `;
 
@@ -698,12 +662,6 @@ const TextButton = styled.button`
   }
 `;
 
-const ErrorText = styled.p`
-  color: ${p => p.theme.colors.alert};
-  font-size: 0.85rem;
-  margin: 0 0 0.6rem;
-`;
-
 /**
  * The second-device routes, folded away when a vault restore is on offer.
  *
@@ -720,7 +678,6 @@ const OtherRoutesSummary = styled.summary`
   cursor: pointer;
   color: ${p => p.theme.colors.textLight};
   font-size: 0.85rem;
-  text-align: center;
   padding: 0.4rem 0;
   margin-bottom: 0.4rem;
 

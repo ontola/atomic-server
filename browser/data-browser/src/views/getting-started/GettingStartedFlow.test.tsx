@@ -207,9 +207,9 @@ vi.mock('../../components/forms/InputStyles', () => ({
 }));
 vi.mock('./chrome', () => ({
   Shell: 'div',
-  CardTitle: 'h1',
-  CardSubtitle: 'p',
-  CardError: 'p',
+  Title: 'h1',
+  Subtitle: 'p',
+  ErrorText: 'p',
   PillButton: ({
     children,
     onClick,
@@ -219,12 +219,11 @@ vi.mock('./chrome', () => ({
       {children}
     </button>
   ),
-  OnboardingWrap: 'div',
-  OnboardingCard: 'div',
+  Page: 'div',
   FooterBar: 'div',
   BackLabel: 'span',
   Landing: 'div',
-  Glow: 'div',
+  Mark: () => null,
   ButtonStack: 'div',
   MarkLoading: ({ caption }: { caption: string }) => (
     <p role='status'>{caption}</p>
