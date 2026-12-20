@@ -57,6 +57,8 @@ String toolLabel(ToolPart p, {Map<String, String> titles = const {}}) {
       return running ? 'Reading a file' : 'Read a file';
     case 'web_search_exa':
       return running ? 'Searching online' : 'Searched online';
+    case 'web_fetch_exa':
+      return running ? 'Reading a web page' : 'Read a web page';
     case 'edit_atomic_resource':
     case 'edit_document_resource':
       return running ? 'Editing a resource' : 'Edited a resource';
@@ -112,7 +114,7 @@ IconData _toolIcon(String name) => switch (name) {
       'get_atomic_resource' ||
       'read_file_resource' =>
         Icons.visibility_outlined,
-      'web_search_exa' => Icons.public,
+      'web_search_exa' || 'web_fetch_exa' => Icons.public,
       'edit_atomic_resource' || 'edit_document_resource' => Icons.edit_outlined,
       'get_schema' ||
       'read_skill' ||

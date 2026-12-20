@@ -33,6 +33,7 @@ import 'tool_step.dart';
 import 'toast.dart';
 import 'native_views.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:atomic_agent_tools/web_tools.dart' show WebTools;
 import 'ai_usage.dart';
 import 'ai_sign_up_dialog.dart';
 import 'hosted_ai.dart';
@@ -282,6 +283,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   /// [ChatScreen.initialPrompt] was handed to [_send].
   bool _initialPromptSent = false;
   final Map<String, String> _attachedText = {};
+
+  /// The device's own web tools, for when the web app's are not there.
+  final _web = WebTools();
 
   /// Resources added with the attach button (not one of the pills): their
   /// chips show also on a chat that is still empty.
@@ -1479,8 +1483,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       final done = _streamDone = Completer<void>();
       var first = true;
       final tools = ai.supportsTools
-          ? (widget.tools ?? assistantTools(widget.api, drive: _drive))
+          ? (widget.tools ??
+              assistantTools(widget.api, drive: _drive, web: _web))
           : null;
+      allowLinksOf(asked, _web);
       final bridge = ai.supportsTools ? _toolBridge() : null;
       _sub = ai
           .run(asked,
