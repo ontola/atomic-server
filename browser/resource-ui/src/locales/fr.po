@@ -517,6 +517,7 @@ msgstr "Échec du réglage de l'agent :"
 msgid "Not configured"
 msgstr "Non configuré"
 
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 #: ../data-browser/src/components/AI/ProviderStatus.tsx
 #: ../data-browser/src/components/AI/ProviderStatus.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
@@ -1766,6 +1767,7 @@ msgstr "Choisir si cette ressource apparaît dans vos favoris."
 
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 #: ../data-browser/src/components/LauncherResourcePreview.tsx
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
@@ -3791,6 +3793,7 @@ msgid "Could not copy — select and copy the code manually."
 msgstr "Copie impossible — sélectionnez et copiez le code manuellement."
 
 #: ../data-browser/src/chunks/AppPage/ConnectDialog.tsx
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 #: ../data-browser/src/components/ConnectDevice.tsx
 #: ../data-browser/src/components/ConnectServerDialog.tsx
 #: ../data-browser/src/components/ConnectToDeviceForm.tsx
@@ -3874,6 +3877,7 @@ msgid "Developer"
 msgstr "Développeur"
 
 #: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 #: ../data-browser/src/components/AppSetup/AppSetupForm.tsx
 #: ../data-browser/src/components/AppSetup/AppSetupForm.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
@@ -8350,9 +8354,11 @@ msgid "Install {0}"
 msgstr "Installer {0}"
 
 #. 0: app.name
+#. 0: entry.name
 #. 0: driveName
 #. 0: driveName
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 msgid "Open {0}"
@@ -9729,7 +9735,9 @@ msgid "This backup is sealed in this browser only. {0} is not holding a copy, so
 msgstr "Cette sauvegarde est chiffrée uniquement dans ce navigateur. {0} n’en conserve pas de copie ; un nouvel appareil ne pourrait donc pas vous redonner accès."
 
 #. 0: platform
+#. 0: entry.name
 #: ../data-browser/src/chunks/AppPage/ConnectDialog.tsx
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 msgid "Connect {0}"
 msgstr "Connecter {0}"
 
@@ -14834,16 +14842,8 @@ msgid "No matching services."
 msgstr "Aucun service correspondant."
 
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
-msgid "OpenAPI document"
-msgstr "Document OpenAPI"
-
-#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 msgid "Services"
 msgstr "Services"
-
-#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
-msgid "Services the integration proxy at <0/> can connect to. Each links to the OpenAPI document that describes its API."
-msgstr "Services auxquels le proxy d'intégration sur <0/> peut se connecter. Chacun renvoie au document OpenAPI qui décrit son API."
 
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 msgid "Integration proxy apps"
@@ -15872,3 +15872,7 @@ msgstr "Rechercher dans les discussions avec l’IA plus anciennes"
 #: ../data-browser/src/helpers/searchResultHint.ts
 msgid "In chat"
 msgstr "Dans la discussion"
+
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+msgid "Services the integration proxy at <0/> can connect to. Connect one to add it to this drive, then add your accounts there."
+msgstr "Services auxquels le proxy d’intégration à <0/> peut se connecter. Connectez-en un pour l’ajouter à ce drive, puis ajoutez-y vos comptes."

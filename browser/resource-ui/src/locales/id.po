@@ -517,6 +517,7 @@ msgstr "Pengaturan agen gagal: "
 msgid "Not configured"
 msgstr "Belum dikonfigurasi"
 
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 #: ../data-browser/src/components/AI/ProviderStatus.tsx
 #: ../data-browser/src/components/AI/ProviderStatus.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
@@ -1766,6 +1767,7 @@ msgstr "Atur apakah sumber daya ini muncul di Favorit Anda."
 
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 #: ../data-browser/src/components/LauncherResourcePreview.tsx
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
@@ -3795,6 +3797,7 @@ msgid "Could not copy — select and copy the code manually."
 msgstr "Tidak dapat menyalin — pilih dan salin kode secara manual."
 
 #: ../data-browser/src/chunks/AppPage/ConnectDialog.tsx
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 #: ../data-browser/src/components/ConnectDevice.tsx
 #: ../data-browser/src/components/ConnectServerDialog.tsx
 #: ../data-browser/src/components/ConnectToDeviceForm.tsx
@@ -3878,6 +3881,7 @@ msgid "Developer"
 msgstr "Pengembang"
 
 #: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 #: ../data-browser/src/components/AppSetup/AppSetupForm.tsx
 #: ../data-browser/src/components/AppSetup/AppSetupForm.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
@@ -8354,9 +8358,11 @@ msgid "Install {0}"
 msgstr "Instal {0}"
 
 #. 0: app.name
+#. 0: entry.name
 #. 0: driveName
 #. 0: driveName
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 msgid "Open {0}"
@@ -9732,7 +9738,9 @@ msgid "This backup is sealed in this browser only. {0} is not holding a copy, so
 msgstr "Cadangan ini hanya tersegel di browser ini. {0} tidak menyimpan salinannya, sehingga perangkat baru tidak dapat membantu Anda masuk kembali."
 
 #. 0: platform
+#. 0: entry.name
 #: ../data-browser/src/chunks/AppPage/ConnectDialog.tsx
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 msgid "Connect {0}"
 msgstr "Hubungkan {0}"
 
@@ -14829,16 +14837,8 @@ msgid "No matching services."
 msgstr "Tidak ada layanan yang cocok."
 
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
-msgid "OpenAPI document"
-msgstr "Dokumen OpenAPI"
-
-#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 msgid "Services"
 msgstr "Layanan"
-
-#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
-msgid "Services the integration proxy at <0/> can connect to. Each links to the OpenAPI document that describes its API."
-msgstr "Layanan yang dapat dihubungkan oleh proxy integrasi di <0/>. Masing-masing menautkan ke dokumen OpenAPI yang menjelaskan API-nya."
 
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 msgid "Integration proxy apps"
@@ -15867,3 +15867,7 @@ msgstr "Cari obrolan AI yang lebih lama"
 #: ../data-browser/src/helpers/searchResultHint.ts
 msgid "In chat"
 msgstr "Dalam obrolan"
+
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+msgid "Services the integration proxy at <0/> can connect to. Connect one to add it to this drive, then add your accounts there."
+msgstr "Layanan yang dapat dihubungkan oleh proxy integrasi di <0/>. Hubungkan salah satunya untuk menambahkannya ke drive ini, lalu tambahkan akun Anda di sana."
