@@ -248,10 +248,10 @@ export async function handleRequest(
 
     case 'readFile': {
       const actor = store.getAgent();
-      const server = store.getServerUrl();
+      const serverUrl = store.getServerUrl();
 
       const current = () => {
-        if (store.getAgent() !== actor || store.getServerUrl() !== server)
+        if (store.getAgent() !== actor || store.getServerUrl() !== serverUrl)
           throw new Error('This view session is no longer current');
       };
 

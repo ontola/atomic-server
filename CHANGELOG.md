@@ -77,6 +77,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Dashes stay in place while you type a shortname in the New Class and New Property dialogs of an ontology: typing `my-class` no longer gives `myclass`. A trailing dash is dropped when you save. (#2993)
 - Apps can list the services your integration proxy offers: turn on **Show experimental apps**, and each service shows its name, description and a link to its OpenAPI document. Search matches all three.
 - Drive apps added as a tab on a table may write that table: adding the tab puts the app's agent on the table's write rights, and removing the table's last tab of that app takes it off again. Before, an app could only write under itself, so an app tab on someone else's table could show its rows but not change them.
+- An app or plugin Installation that a person gave `write` on a resource outside its own data (a table it is a tab on, a service Connect added) can change data there, but not its `write`, `read` or `parent`, on every path that writes as it: app views, `apply`, triggers, schedules, sync and an app's writes on a phone. A `parent` among the values of a create or save is checked too, so an app cannot move rows into or out of such a resource. A packaged plugin's page may write under a resource granted to its Installation's agent, and opens in the plugin's view right after it is installed, without a reload. (supersedes #2967's handler check)
 
 ## [v0.41.6] - 2026-12-17
 
