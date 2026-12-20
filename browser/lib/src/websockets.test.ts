@@ -428,6 +428,69 @@ describe('WSClient handshake', () => {
     client.close();
   });
 
+  it('shows a refusal that arrives after the GET timed out', async ({
+    expect,
+  }) => {
+    const { client, socket, store } = await connectedClient();
+    vi.spyOn(client, 'authenticate').mockResolvedValue(undefined);
+    vi.spyOn(store, 'getWebSocketForSubject').mockReturnValue(client);
+    vi.useFakeTimers();
+
+    // A slow request ahead of it on the server held the answer past the
+    // client's deadline (atomicdata.dev, Dec 2026: a private collection
+    // member said "Could not reach the server" for good).
+    const subject = 'https://example.com/private';
+    const failed = await (async () => {
+      const read = store.getResource(subject);
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      return read;
+    })();
+    expect(failed.error).toMatchObject({ type: ErrorType.Transport });
+
+    const [get] = framesWithTag(socket, Tag.GET);
+    socket.receive(
+      encodeError(
+        requestIdOf(get),
+        ErrorCode.UNKNOWN,
+        'Unauthorized. This resource is not publicly readable. Try signing in',
+      ),
+    );
+
+    const resource = store.getResourceLoading(subject);
+    expect(resource.loading).toBe(false);
+    expect(resource.error).toMatchObject({ type: ErrorType.Unauthorized });
+    client.close();
+  });
+
+  it('does not take a late GET refusal for a reused request id', async ({
+    expect,
+  }) => {
+    const { client, socket, store } = await connectedClient();
+    vi.spyOn(client, 'authenticate').mockResolvedValue(undefined);
+    vi.spyOn(store, 'getWebSocketForSubject').mockReturnValue(client);
+    vi.useFakeTimers();
+
+    const subject = 'https://example.com/slow';
+    const read = store.getResource(subject);
+    await vi.advanceTimersByTimeAsync(10_000);
+    await read;
+    const [get] = framesWithTag(socket, Tag.GET);
+    // The id counter wraps; a later request may carry the same id.
+    (client as unknown as { nextRequestId: number }).nextRequestId =
+      requestIdOf(get);
+    const other = store.getResource('https://example.com/other');
+    await vi.advanceTimersByTimeAsync(0);
+    socket.receive(
+      encodeError(requestIdOf(get), ErrorCode.UNKNOWN, 'Resource not found.'),
+    );
+    expect((await other).error).toMatchObject({ type: ErrorType.NotFound });
+    expect(store.getResourceLoading(subject).error).toMatchObject({
+      type: ErrorType.Transport,
+    });
+    client.close();
+  });
+
   it.each(['single', 'get-many', 'fallback'] as const)(
     'retires the %s read without a resource error when switching nodes',
     async kind => {
