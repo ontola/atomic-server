@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { FaRegComment } from 'react-icons/fa6';
 import { styled } from 'styled-components';
 import {
   dataBrowser,
@@ -13,6 +14,7 @@ import { useFollow } from '../../components/Presence/FollowContext';
 import { useRightPanel } from '../../components/RightPanel/RightPanelContext';
 import { DocumentEditor } from '../Document/DocumentEditor';
 import { MeetingAttendees } from '../../components/Presence/MeetingAttendees';
+import { MeetingAudio } from './MeetingAudio';
 import { getMeetingPhase } from './meetingLifecycle';
 
 export function MeetingPage({
@@ -47,33 +49,34 @@ export function MeetingPage({
     <DocumentEditor id='meeting-editor' resource={resource} doc={doc}>
       {(title, editor) => (
         <Page>
-          <MeetingHeader>
-            <Column gap='0.4rem'>
-              <Row gap='0.6rem' center>
-                <Phase>{phase}</Phase>
-                {phase === 'notes' && (
-                  <MeetingAttendees subject={resource.subject} />
-                )}
-              </Row>
-              {title}
-            </Column>
-            <MeetingActions gap='0.5rem' center>
-              <Button subtle onClick={() => openMeetingPanel(resource.subject)}>
-                Open chat
+          <Column gap='0.4rem'>
+            <Row gap='0.6rem' center>
+              <Phase>{phase}</Phase>
+              {phase === 'notes' && (
+                <MeetingAttendees subject={resource.subject} />
+              )}
+            </Row>
+            {title}
+          </Column>
+          <MeetingAudio
+            key={resource.subject}
+            meeting={resource.stable}
+            live={phase === 'notes'}
+          >
+            <Button subtle onClick={() => openMeetingPanel(resource.subject)}>
+              <FaRegComment /> <span>Open chat</span>
+            </Button>
+            {phase === 'agenda' && (
+              <Button onClick={handleStart} disabled={changing}>
+                Start meeting
               </Button>
-              {phase === 'agenda' && (
-                <Button onClick={handleStart} disabled={changing}>
-                  Start meeting
-                </Button>
-              )}
-              {phase === 'notes' && leading && (
-                <Button alert onClick={handleEnd} disabled={changing}>
-                  End meeting
-                </Button>
-              )}
-            </MeetingActions>
-          </MeetingHeader>
-
+            )}
+            {phase === 'notes' && leading && (
+              <Button alert onClick={handleEnd} disabled={changing}>
+                End meeting
+              </Button>
+            )}
+          </MeetingAudio>
           {editor}
         </Page>
       )}
@@ -89,31 +92,6 @@ const Page = styled(Column)`
   padding: clamp(1rem, 4vw, ${p => p.theme.size(7)});
   container-type: inline-size;
   gap: ${p => p.theme.size(4)};
-`;
-
-const MeetingHeader = styled(Row)`
-  align-items: flex-start;
-  justify-content: space-between;
-  > :first-child {
-    min-width: 0;
-  }
-  @container (max-width: 36rem) {
-    flex-direction: column;
-    align-items: stretch;
-  }
-  gap: ${p => p.theme.size(3)};
-  padding-bottom: ${p => p.theme.size(3)};
-  border-bottom: 2px solid ${p => p.theme.colors.main};
-`;
-
-const MeetingActions = styled(Row)`
-  flex-shrink: 0;
-  flex-wrap: wrap;
-  button {
-    flex-shrink: 0;
-    white-space: nowrap;
-    min-height: 2.75rem;
-  }
 `;
 
 const Phase = styled.span`

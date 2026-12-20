@@ -1389,7 +1389,7 @@ const ONLY_SEALED_MESSAGES = [
 /** Every resource is stamped with the drive it belongs to at genesis, which
  *  for a resource shared from elsewhere is the OWNER's drive, not the
  *  viewer's. See `Resource.save` in @tomic/lib. */
-const DRIVE_PROP = 'https://atomicdata.dev/properties/drive';
+export const DRIVE_PROP = 'https://atomicdata.dev/properties/drive';
 
 interface ChatTail {
   total: number;
