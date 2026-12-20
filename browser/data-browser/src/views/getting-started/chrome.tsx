@@ -18,7 +18,8 @@ import { DESKTOP_DOWNLOAD_URL } from '../../components/Logo';
 import { HostingHint } from '../../components/HostingHint';
 import { styled, css } from 'styled-components';
 import { Button } from '@tomic/ui/components/Button';
-import { Column } from '@tomic/ui/components/Row';
+import { Spinner } from '../../components/Spinner';
+import { holdBootSplash } from '../../helpers/bootSplash';
 import { isEmbedded } from '../../helpers/embedMode';
 import '@tomic/service-ui/background.css';
 
@@ -76,24 +77,26 @@ export function Shell({ children, onSignIn, ...props }: ShellProps) {
       {ready ? (
         children
       ) : mode === 'no-local-storage' ? (
-        <Card data-testid='no-local-storage'>
-          <CardTitle>This browser can’t store data on this device</CardTitle>
-          <Column gap='1rem'>
-            <CardText>
-              Drives without a server are kept in your browser, and this browser
-              has no storage for them. Use another browser, such as Chrome,
-              Firefox, Safari or Edge, or the desktop app.
-            </CardText>
-            {onSignIn ? (
-              <CardText>
-                If your drives are on a server, you can sign in here.
-              </CardText>
-            ) : null}
-            <CtaButton onClick={() => void openExternal(DESKTOP_DOWNLOAD_URL)}>
+        <StorageNotice
+          data-testid='no-local-storage'
+          title='This browser can’t store data on this device'
+        >
+          <CardSubtitle>
+            Drives without a server are kept in your browser, and this browser
+            has no storage for them. Use another browser, such as Chrome,
+            Firefox, Safari or Edge, or the desktop app.
+          </CardSubtitle>
+          {onSignIn ? (
+            <CardSubtitle>
+              If your drives are on a server, you can sign in here.
+            </CardSubtitle>
+          ) : null}
+          <ButtonStack>
+            <PillButton onClick={() => void openExternal(DESKTOP_DOWNLOAD_URL)}>
               Get the desktop app
-            </CtaButton>
+            </PillButton>
             {onSignIn ? (
-              <CtaButton
+              <PillButton
                 subtle
                 onClick={() => {
                   setSigningIn(true);
@@ -101,46 +104,84 @@ export function Shell({ children, onSignIn, ...props }: ShellProps) {
                 }}
               >
                 Sign in
-              </CtaButton>
+              </PillButton>
             ) : null}
-            <HostingHint reason='no-local-storage' />
-          </Column>
-        </Card>
+          </ButtonStack>
+          <HostingHint reason='no-local-storage' />
+        </StorageNotice>
+      ) : state === 'checking' ? (
+        <MarkLoading caption='Checking local storage…' holdSplash />
       ) : (
-        <Card>
-          {state === 'checking' ? (
-            <p role='status'>Checking local storage…</p>
-          ) : (
-            <>
-              {native ? (
-                <>
-                  <CardTitle>The local node could not start</CardTitle>
-                  <p>
-                    AtomicServer stores this app’s data in its embedded node.
-                    Quit other AtomicServer processes using the same data
-                    directory or port 9883, then reopen the app.
-                  </p>
-                </>
-              ) : (
-                <>
-                  <CardTitle>
-                    This browser could not open local storage
-                  </CardTitle>
-                  <p>
-                    Open this link in a non-private browser window and allow
-                    this site to store data. If you are already in a regular
-                    window, close other tabs for this site and try again.
-                  </p>
-                </>
-              )}
-              <Button onClick={() => window.location.reload()}>
-                Reload and try again
-              </Button>
-            </>
-          )}
-        </Card>
+        <StorageNotice
+          title={
+            native
+              ? 'The local node could not start'
+              : 'This browser could not open local storage'
+          }
+        >
+          <CardSubtitle>
+            {native
+              ? 'AtomicServer stores this app’s data in its embedded node. Quit other AtomicServer processes using the same data directory or port 9883, then reopen the app.'
+              : 'Open this link in a non-private browser window and allow this site to store data. If you are already in a regular window, close other tabs for this site and try again.'}
+          </CardSubtitle>
+          <ButtonStack>
+            <PillButton onClick={() => window.location.reload()}>
+              Reload and try again
+            </PillButton>
+          </ButtonStack>
+        </StorageNotice>
       )}
     </ShellSurface>
+  );
+}
+
+/** Why the onboarding cannot go on: the mark standing still, then the words. */
+function StorageNotice({
+  title,
+  children,
+  ...props
+}: ComponentProps<'div'> & { title: string }) {
+  return (
+    <Landing {...props}>
+      <StillMark>
+        <Spinner size='5rem' />
+      </StillMark>
+      <CardTitle>{title}</CardTitle>
+      {children}
+    </Landing>
+  );
+}
+
+/**
+ * The boot splash inside the app: the orbiting mark and one muted caption,
+ * the mark at the middle of the page and the caption hanging below it, as in
+ * index.html. With `holdSplash` the splash itself stays up while this is
+ * mounted, so a start shows one loader; this only shows once the splash has
+ * gone (a later visit, or a wait longer than the splash's limit).
+ */
+export function MarkLoading({
+  caption,
+  holdSplash = false,
+}: {
+  caption: string;
+  holdSplash?: boolean;
+}) {
+  useEffect(() => (holdSplash ? holdBootSplash() : undefined), [holdSplash]);
+
+  return (
+    <Landing
+      role='status'
+      aria-live='polite'
+      aria-busy='true'
+      // Shell pads 4rem more below than above; this puts the mark back at
+      // the middle of the page, where the splash drew it.
+      style={isEmbedded() ? undefined : { translate: '0 2rem' }}
+    >
+      <Glow>
+        <Spinner size='min(8rem, 36vw)' />
+      </Glow>
+      <LoadingCaption>{caption}</LoadingCaption>
+    </Landing>
   );
 }
 
@@ -229,9 +270,104 @@ export const CardError = styled.p`
   color: ${p => p.theme.colors.alert};
 `;
 
-/** Body text in a Column, which already spaces its children. */
-const CardText = styled.p`
+/**
+ * The full-screen landings (welcome, a storage problem): one centred column
+ * with the mark on top, no card. Auto margins rather than centring the Shell,
+ * so a phone too short for it still scrolls from the top. Doubled specificity
+ * beats Shell's top-aligning margin reset for its children.
+ */
+export const Landing = styled.div`
+  && {
+    margin-block: auto;
+    position: relative;
+  }
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: ${p => p.theme.size(4)};
+  width: 100%;
+  max-width: 24rem;
+  margin-inline: auto;
+  text-align: center;
+
+  & > ${CardTitle} {
+    margin: ${p => p.theme.size(4)} 0 0;
+  }
+`;
+
+/** Hangs below the mark, so the mark alone is centred, where the splash
+ *  draws it. */
+const LoadingCaption = styled.p`
+  position: absolute;
+  top: calc(100% + 1.75rem);
+  inset-inline: 0;
   margin: 0;
+  font-size: 0.95rem;
+  color: ${p => p.theme.colors.textLight};
+`;
+
+/** A soft cyan-to-blue halo behind the mark, as on the boot splash. */
+export const Glow = styled.div`
+  position: relative;
+  display: grid;
+  place-items: center;
+
+  &::before {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    z-index: -1;
+    width: 46rem;
+    aspect-ratio: 1;
+    translate: -50% -50%;
+    pointer-events: none;
+    --glow: ${p => (p.theme.darkMode ? 0.32 : 0.16)};
+    background: radial-gradient(
+      closest-side,
+      rgb(1 236 255 / var(--glow)),
+      rgb(34 16 255 / calc(var(--glow) * 0.55)) 45%,
+      transparent 72%
+    );
+    filter: blur(30px);
+    opacity: 0.55;
+  }
+`;
+
+/** The mark at rest and dimmed: something stopped, nothing is loading. */
+const StillMark = styled.div`
+  opacity: 0.6;
+
+  & * {
+    animation: none !important;
+  }
+`;
+
+export const ButtonStack = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  width: 100%;
+  max-width: 17rem;
+  margin-top: ${p => p.theme.size(5)};
+`;
+
+/** The landing's actions: an ink pill, or an outlined one when `subtle`. */
+export const PillButton = styled(Button)`
+  && {
+    min-height: 3rem;
+    border-radius: 999px;
+    font-weight: 600;
+    --button-bg-color: ${p => (p.subtle ? 'transparent' : p.theme.colors.text)};
+    --button-bg-color-hover: ${p =>
+      p.subtle ? p.theme.colors.bg1 : p.theme.colors.text};
+    --button-border-color: ${p =>
+      p.subtle ? p.theme.colors.bg2 : p.theme.colors.text};
+    --button-border-color-hover: ${p => p.theme.colors.textLight};
+    --button-text-color: ${p =>
+      p.subtle ? p.theme.colors.text : p.theme.colors.bg};
+    --button-text-color-hover: var(--button-text-color);
+  }
 `;
 
 export const CtaButton = styled(Button)`

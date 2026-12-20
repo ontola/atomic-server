@@ -210,7 +210,7 @@ vi.mock('./chrome', () => ({
   CardTitle: 'h1',
   CardSubtitle: 'p',
   CardError: 'p',
-  CtaButton: ({
+  PillButton: ({
     children,
     onClick,
     disabled,
@@ -223,6 +223,12 @@ vi.mock('./chrome', () => ({
   OnboardingCard: 'div',
   FooterBar: 'div',
   BackLabel: 'span',
+  Landing: 'div',
+  Glow: 'div',
+  ButtonStack: 'div',
+  MarkLoading: ({ caption }: { caption: string }) => (
+    <p role='status'>{caption}</p>
+  ),
 }));
 import { GettingStartedFlow } from './GettingStartedFlow';
 import { logoutManagedSession } from '../../helpers/managed';

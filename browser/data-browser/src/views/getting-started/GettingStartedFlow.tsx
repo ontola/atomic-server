@@ -1,5 +1,6 @@
 import { HostingHint } from '../../components/HostingHint';
 import { Spinner } from '../../components/Spinner';
+import { VisuallyHidden } from '@tomic/ui/components/VisuallyHidden';
 import { serverURLStorage } from '../../helpers/serverURLStorage';
 import { resumeInviteUrl } from '../../helpers/inviteSignup';
 import { signInAccountForRecovery } from '../../helpers/managed/agentSession';
@@ -104,11 +105,15 @@ import {
   CardTitle,
   CardSubtitle,
   CardError,
-  CtaButton,
   OnboardingWrap,
   OnboardingCard,
   FooterBar,
   BackLabel,
+  Landing,
+  Glow,
+  ButtonStack,
+  PillButton,
+  MarkLoading,
 } from './chrome';
 import { asError } from '@tomic/react';
 
@@ -1318,23 +1323,24 @@ export function GettingStartedFlow({
     // hosts still works, so the storage card offers that way in.
     <Shell onSignIn={() => void handleSignInClick()}>
       {step === 'welcome' && !createTarget ? (
-        <div role='status' aria-label='Loading account'>
-          <Spinner size='4rem' />
-        </div>
+        <MarkLoading caption='Loading your account…' holdSplash />
       ) : step === 'opening-workspace' ? (
-        <Swap key='opening-workspace'>
-          <OnboardingWrap>
-            <OnboardingCard>
-              <WorkspaceLoading stage={workspaceStage} />
-            </OnboardingCard>
-          </OnboardingWrap>
-        </Swap>
+        <WorkspaceLoading stage={workspaceStage} />
       ) : step === 'welcome' ? (
         <WelcomeSwap key='welcome'>
-          <WelcomeStack>
-            <VisuallyHiddenH1 key='heading'>{PRODUCT_NAME}</VisuallyHiddenH1>
+          <Landing>
+            <VisuallyHidden as='h1' key='heading'>
+              {PRODUCT_NAME}
+            </VisuallyHidden>
+            <Glow key='mark'>
+              <Spinner size='6.5rem' />
+            </Glow>
             {/* alt='' because the heading above already names the app. */}
             <AtomicServerLogo key='logo' alt='' />
+            <CardSubtitle key='tagline'>
+              Your documents, tables and chats. On your devices, synced when you
+              want.
+            </CardSubtitle>
             <ButtonStack key='buttons'>
               {/* A node with an owner has nowhere to put a new account, so
                   offering one would be offering a dead end. Sign in and invites
@@ -1347,16 +1353,16 @@ export function GettingStartedFlow({
                   sign in, or open a drive you were invited to.
                 </CardSubtitle>
               ) : (
-                <CtaButton
+                <PillButton
                   key='start'
                   type='button'
                   disabled={!createTarget || loading}
                   onClick={() => void handleGetStarted()}
                 >
                   Get started
-                </CtaButton>
+                </PillButton>
               )}
-              <CtaButton
+              <PillButton
                 key='signin'
                 type='button'
                 subtle
@@ -1364,7 +1370,7 @@ export function GettingStartedFlow({
                 onClick={handleSignInClick}
               >
                 {loading ? 'Waiting for your passkey…' : 'Sign in'}
-              </CtaButton>
+              </PillButton>
             </ButtonStack>
             {/* Below the buttons on purpose: what this node offers comes
                 first, and this is the consolation for someone it cannot
@@ -1380,7 +1386,7 @@ export function GettingStartedFlow({
                 {error.message}
               </CardError>
             ) : null}
-          </WelcomeStack>
+          </Landing>
         </WelcomeSwap>
       ) : step === 'signin' ? (
         <Swap key='signin'>
@@ -1833,44 +1839,12 @@ const Swap = styled.div`
   }
 `;
 
-/* The one step that is a landing, not a form: center it in the viewport.
-   Auto margins (not justify-content) so a phone too short for it still
-   scrolls from the top instead of clipping the logo. Doubled specificity to
-   beat Shell's top-aligning margin reset for its children. */
+/* The one step that is a landing, not a form: Landing centres it in the
+   viewport, so this wrapper has to take the space the margins need. */
 const WelcomeSwap = styled(Swap)`
   && {
     margin-block: auto;
   }
-`;
-
-const WelcomeStack = styled.div`
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: ${p => p.theme.size(9)};
-  width: 100%;
-  max-width: 22rem;
-  margin-inline: auto;
-  text-align: center;
-`;
-
-const ButtonStack = styled.div`
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-  width: 100%;
-`;
-
-const VisuallyHiddenH1 = styled.h1`
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border-width: 0;
 `;
 
 /**
@@ -1881,15 +1855,10 @@ const VisuallyHiddenH1 = styled.h1`
  * itself from the dark-mode setting instead.
  */
 const AtomicServerLogo = styled(Logo)`
-  width: 100%;
-  max-width: min(30rem, 92vw);
+  width: min(20rem, 78vw);
   height: auto;
   display: block;
-  margin-inline: auto;
-
-  @media (min-width: 56em) {
-    margin-inline: 0;
-  }
+  margin-top: ${p => p.theme.size(4)};
 `;
 
 /** Separates the offered passkey from the advanced agent-secret path below. */

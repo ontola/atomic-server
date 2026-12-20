@@ -5951,14 +5951,6 @@ msgstr "Looking for a device that has your workspace…"
 msgid "Fetching your workspace to this device…"
 msgstr "Fetching your workspace to this device…"
 
-#: ../data-browser/src/views/getting-started/WorkspaceLoading.tsx
-msgid "Opening your workspace"
-msgstr "Opening your workspace"
-
-#: ../data-browser/src/views/getting-started/WorkspaceLoading.tsx
-msgid "This may take a little while. Please keep this window open."
-msgstr "This may take a little while. Please keep this window open."
-
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
 msgid "Could not add a passkey."
 msgstr "Could not add a passkey."
@@ -6047,10 +6039,6 @@ msgstr "Unlock your backup, then choose your account passkey. Your existing reco
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Unlock this drive"
 msgstr "Unlock this drive"
-
-#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
-msgid "Loading account"
-msgstr "Loading account"
 
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
 msgid "Unlock with recovery code"
@@ -15878,3 +15866,11 @@ msgstr "Search older AI chats"
 #: ../data-browser/src/helpers/searchResultHint.ts
 msgid "In chat"
 msgstr "In chat"
+
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
+msgid "Loading your account…"
+msgstr "Loading your account…"
+
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
+msgid "Your documents, tables and chats. On your devices, synced when you want."
+msgstr "Your documents, tables and chats. On your devices, synced when you want."

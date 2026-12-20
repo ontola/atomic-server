@@ -5945,14 +5945,6 @@ msgstr "Buscando un dispositivo que tenga tu espacio de trabajo…"
 msgid "Fetching your workspace to this device…"
 msgstr "Descargando tu espacio de trabajo en este dispositivo…"
 
-#: ../data-browser/src/views/getting-started/WorkspaceLoading.tsx
-msgid "Opening your workspace"
-msgstr "Abriendo tu espacio de trabajo"
-
-#: ../data-browser/src/views/getting-started/WorkspaceLoading.tsx
-msgid "This may take a little while. Please keep this window open."
-msgstr "Esto puede tardar un poco. Mantén esta ventana abierta."
-
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
 msgid "Could not add a passkey."
 msgstr "No se pudo añadir una clave de acceso."
@@ -6041,10 +6033,6 @@ msgstr "Desbloquea tu copia de seguridad y, después, elige tu clave de acceso d
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Unlock this drive"
 msgstr "Desbloquear esta unidad"
-
-#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
-msgid "Loading account"
-msgstr "Cargando cuenta"
 
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
 msgid "Unlock with recovery code"
@@ -15872,3 +15860,11 @@ msgstr "Buscar en chats de IA anteriores"
 #: ../data-browser/src/helpers/searchResultHint.ts
 msgid "In chat"
 msgstr "En el chat"
+
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
+msgid "Loading your account…"
+msgstr "Cargando tu cuenta…"
+
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
+msgid "Your documents, tables and chats. On your devices, synced when you want."
+msgstr "Tus documentos, tablas y chats. En tus dispositivos, sincronizados cuando quieras."

@@ -5951,14 +5951,6 @@ msgstr "Zoeken naar een apparaat met je werkruimte…"
 msgid "Fetching your workspace to this device…"
 msgstr "Je werkruimte naar dit apparaat ophalen…"
 
-#: ../data-browser/src/views/getting-started/WorkspaceLoading.tsx
-msgid "Opening your workspace"
-msgstr "Je werkruimte openen"
-
-#: ../data-browser/src/views/getting-started/WorkspaceLoading.tsx
-msgid "This may take a little while. Please keep this window open."
-msgstr "Dit kan even duren. Houd dit venster open."
-
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
 msgid "Could not add a passkey."
 msgstr "Kan geen passkey toevoegen."
@@ -6047,10 +6039,6 @@ msgstr "Ontgrendel je back-up en kies daarna je accountpasskey. Je bestaande her
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Unlock this drive"
 msgstr "Deze schijf ontgrendelen"
-
-#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
-msgid "Loading account"
-msgstr "Account laden"
 
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
 msgid "Unlock with recovery code"
@@ -15878,3 +15866,11 @@ msgstr "Oudere AI-chats doorzoeken"
 #: ../data-browser/src/helpers/searchResultHint.ts
 msgid "In chat"
 msgstr "In chat"
+
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
+msgid "Loading your account…"
+msgstr "Je account laden…"
+
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
+msgid "Your documents, tables and chats. On your devices, synced when you want."
+msgstr "Je documenten, tabellen en chats. Op je apparaten, gesynchroniseerd wanneer jij wilt."

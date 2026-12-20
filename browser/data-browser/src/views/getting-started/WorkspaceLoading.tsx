@@ -1,6 +1,4 @@
-import { Spinner } from '../../components/Spinner';
-import { Column } from '@tomic/ui/components/Row';
-import { CardSubtitle, CardTitle } from './chrome';
+import { MarkLoading } from './chrome';
 
 export function WorkspaceLoading({
   stage,
@@ -8,13 +6,9 @@ export function WorkspaceLoading({
   stage: 'identity' | 'local' | 'backup' | 'discovery' | 'setup' | 'fetch';
 }) {
   return (
-    <Column gap='1rem' role='status' aria-live='polite' aria-busy='true'>
-      <div style={{ alignSelf: 'center' }}>
-        <Spinner size='4rem' />
-      </div>
-      <CardTitle>Opening your workspace</CardTitle>
-      <CardSubtitle>
-        {stage === 'setup'
+    <MarkLoading
+      caption={
+        stage === 'setup'
           ? 'Setting up your workspace on this device…'
           : stage === 'identity'
             ? 'Your secret was accepted. Preparing this device…'
@@ -24,11 +18,8 @@ export function WorkspaceLoading({
                 ? 'Checking whether your account has a backup to restore…'
                 : stage === 'discovery'
                   ? 'Looking for a device that has your workspace…'
-                  : 'Fetching your workspace to this device…'}
-      </CardSubtitle>
-      <CardSubtitle>
-        This may take a little while. Please keep this window open.
-      </CardSubtitle>
-    </Column>
+                  : 'Fetching your workspace to this device…'
+      }
+    />
   );
 }

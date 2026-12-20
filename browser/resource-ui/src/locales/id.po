@@ -5949,14 +5949,6 @@ msgstr "Mencari perangkat yang memiliki ruang kerja Anda…"
 msgid "Fetching your workspace to this device…"
 msgstr "Mengambil ruang kerja Anda ke perangkat ini…"
 
-#: ../data-browser/src/views/getting-started/WorkspaceLoading.tsx
-msgid "Opening your workspace"
-msgstr "Membuka ruang kerja Anda"
-
-#: ../data-browser/src/views/getting-started/WorkspaceLoading.tsx
-msgid "This may take a little while. Please keep this window open."
-msgstr "Ini mungkin memerlukan sedikit waktu. Biarkan jendela ini tetap terbuka."
-
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
 msgid "Could not add a passkey."
 msgstr "Tidak dapat menambahkan kunci sandi."
@@ -6045,10 +6037,6 @@ msgstr "Buka cadangan Anda, lalu pilih kunci sandi akun Anda. Metode pemulihan y
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Unlock this drive"
 msgstr "Buka kunci drive ini"
-
-#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
-msgid "Loading account"
-msgstr "Memuat akun"
 
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
 msgid "Unlock with recovery code"
@@ -15867,3 +15855,11 @@ msgstr "Cari obrolan AI yang lebih lama"
 #: ../data-browser/src/helpers/searchResultHint.ts
 msgid "In chat"
 msgstr "Dalam obrolan"
+
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
+msgid "Loading your account…"
+msgstr "Memuat akun Anda…"
+
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
+msgid "Your documents, tables and chats. On your devices, synced when you want."
+msgstr "Dokumen, tabel, dan obrolan Anda. Di perangkat Anda, disinkronkan kapan pun Anda mau."
