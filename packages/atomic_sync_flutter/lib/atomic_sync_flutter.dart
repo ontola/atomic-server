@@ -51,3 +51,13 @@ export 'src/bridge_store_backend.dart'
         storeExceptionFromBridge,
         valueFromBridge,
         valueToBridge;
+export 'src/vault_backup.dart'
+    show
+        VaultBackup,
+        VaultBackupException,
+        VaultBackupState,
+        VaultBackupStatus,
+        VaultBackupTiming,
+        VaultNode,
+        VaultRestorable,
+        VaultRestored;
