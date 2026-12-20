@@ -35,7 +35,7 @@ import {
 import { setAccountReturnHandler } from '../../helpers/deepLinkQueue';
 import { openExternal } from '../../helpers/openExternal';
 import { isRunningInTauri } from '../../helpers/tauri';
-import { CardError } from './chrome';
+import { ErrorText } from './chrome';
 import { asError } from '@tomic/react';
 
 const EMAIL_POLL_MS = 2000;
@@ -265,7 +265,7 @@ export function AccountSignInPanel({
         theme={theme.darkMode ? 'dark' : 'light'}
         assistedRecovery={providers.assisted_recovery}
         showInfo={!hideInfo}
-        notice={error ? <CardError role='alert'>{error}</CardError> : null}
+        notice={error ? <ErrorText role='alert'>{error}</ErrorText> : null}
       />
     </ServiceTheme>
   );
@@ -455,7 +455,7 @@ export function AccountSignInViaBrowser({
         showInfo={!hideInfo}
         notice={
           error ? (
-            <CardError role='alert'>{error}</CardError>
+            <ErrorText role='alert'>{error}</ErrorText>
           ) : request ? (
             <Sent role='status' data-testid='link-user-code'>
               Finish in your browser, then approve the code{' '}
