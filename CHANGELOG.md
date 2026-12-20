@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- A slow page of data, such as the list of every commit on atomicdata.dev, no longer holds up the other reads on the same connection. Before, opening `/collections` there showed "Could not reach the server" for most rows and an empty sidebar, because every request waited behind that list and gave up after 10 seconds.
+
 ## [v0.42.0] - 2026-12-20
 
 - Search finds AI chats by any saved message, not only chats opened in this session: it reads the most recent chat pages, and "Search older AI chats" reads further back. The result shows the matching message and opens the chat at it. Press ⌘F or Ctrl+F in an AI chat to step through matching messages. (replaces the rest of #2977)
