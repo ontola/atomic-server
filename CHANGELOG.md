@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- atomicdata.dev now also serves the Syncables core terms (Platform, Principal, Collection and the `syncable-*` metadata) from atomic-plugins `ontology/syncables/v1/core`, so the Syncables plugin can write its first account on any node.
 - The previous fix for slow reads still made every read on a connection wait for the one before it, so on atomicdata.dev `/collections` kept showing "Could not reach the server" rows and a sidebar without the drive's top-level items. Reads now run side by side; only drive syncs still take turns.
 - A resource the server refuses to show you now says so (for example "Unauthorized"), also when the refusal arrives after the app had given up waiting, instead of keeping "Could not reach the server".
 - A slow page of data, such as the list of every commit on atomicdata.dev, no longer holds up the other reads on the same connection. Before, opening `/collections` there showed "Could not reach the server" for most rows and an empty sidebar, because every request waited behind that list and gave up after 10 seconds.

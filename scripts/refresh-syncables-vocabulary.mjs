@@ -26,7 +26,14 @@ const read = async path =>
 
 const rows = [];
 const seen = new Set();
-for (const [platform, resources] of Object.entries(await read('index.json'))) {
+// The core terms (Platform, Principal, Collection, the syncable-* metadata)
+// are indexed apart, in core/index.json, because the published index.json is
+// immutable. Read them as the platform `core`.
+const platforms = [
+  ['core', await read('core/index.json')],
+  ...Object.entries(await read('index.json')),
+];
+for (const [platform, resources] of platforms) {
   match(platform, /^[a-z0-9-]+$/);
   for (const [name, entry] of Object.entries(resources)) {
     ok(entry.ontology.startsWith(base), entry.ontology);
