@@ -83,11 +83,10 @@ vi.mock('@sentry/react', () => ({
 vi.mock('./Button', () => ({ Button: 'button' }));
 vi.mock('./Row', () => ({ Column: 'div' }));
 vi.mock('../views/getting-started/chrome', () => ({
-  CardError: 'p',
-  CardSubtitle: 'p',
-  CardTitle: 'h1',
-  OnboardingCard: 'div',
-  OnboardingWrap: 'div',
+  ErrorText: 'p',
+  Subtitle: 'p',
+  Title: 'h1',
+  Page: 'div',
   Shell: 'div',
 }));
 import { IdentityReconcileGate } from './IdentityReconcileGate';

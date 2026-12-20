@@ -5931,33 +5931,17 @@ msgstr "Lokale Ollama verbinden"
 msgid "Connection details"
 msgstr "Verbindingsdetails"
 
-#: ../data-browser/src/views/getting-started/WorkspaceLoading.tsx
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Your secret was accepted. Preparing this device…"
 msgstr "Je geheime sleutel is geaccepteerd. Dit apparaat voorbereiden…"
 
-#: ../data-browser/src/views/getting-started/WorkspaceLoading.tsx
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Checking for your workspace on this device…"
 msgstr "Controleren of je werkruimte op dit apparaat staat…"
 
-#: ../data-browser/src/views/getting-started/WorkspaceLoading.tsx
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Checking whether your account has a backup to restore…"
 msgstr "Controleren of je account een herstelbare back-up heeft…"
-
-#: ../data-browser/src/views/getting-started/WorkspaceLoading.tsx
-msgid "Looking for a device that has your workspace…"
-msgstr "Zoeken naar een apparaat met je werkruimte…"
-
-#: ../data-browser/src/views/getting-started/WorkspaceLoading.tsx
-msgid "Fetching your workspace to this device…"
-msgstr "Je werkruimte naar dit apparaat ophalen…"
-
-#: ../data-browser/src/views/getting-started/WorkspaceLoading.tsx
-msgid "Opening your workspace"
-msgstr "Je werkruimte openen"
-
-#: ../data-browser/src/views/getting-started/WorkspaceLoading.tsx
-msgid "This may take a little while. Please keep this window open."
-msgstr "Dit kan even duren. Houd dit venster open."
 
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
 msgid "Could not add a passkey."
@@ -6047,10 +6031,6 @@ msgstr "Ontgrendel je back-up en kies daarna je accountpasskey. Je bestaande her
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Unlock this drive"
 msgstr "Deze schijf ontgrendelen"
-
-#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
-msgid "Loading account"
-msgstr "Account laden"
 
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
 msgid "Unlock with recovery code"
@@ -12352,7 +12332,7 @@ msgstr "Iemand uitnodigen"
 msgid "Getting started"
 msgstr "Aan de slag"
 
-#: ../data-browser/src/views/getting-started/WorkspaceLoading.tsx
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Setting up your workspace on this device…"
 msgstr "Je werkruimte instellen op dit apparaat…"
 
@@ -15878,3 +15858,11 @@ msgstr "Oudere AI-chats doorzoeken"
 #: ../data-browser/src/helpers/searchResultHint.ts
 msgid "In chat"
 msgstr "In chat"
+
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
+msgid "Loading your account…"
+msgstr "Je account laden…"
+
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
+msgid "Your documents, tables and chats. On your devices, synced when you want."
+msgstr "Je documenten, tabellen en chats. Op je apparaten, gesynchroniseerd wanneer jij wilt."

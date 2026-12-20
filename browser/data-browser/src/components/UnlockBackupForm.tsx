@@ -3,7 +3,7 @@ import { PasskeyMark } from '@tomic/service-ui';
 import { ServiceTheme } from './ServiceTheme';
 import type { UnlockMethod } from '../helpers/managed/recovery';
 import { isAgentSecret } from '../helpers/verifyAgentSecret';
-import { CardError } from '../views/getting-started/chrome';
+import { ErrorText } from '../views/getting-started/chrome';
 
 type Props = {
   methods: UnlockMethod[];
@@ -50,7 +50,7 @@ export function UnlockBackupForm({
   // field and buttons at the same height, width and corners.
   return (
     <ServiceTheme className='atomic-signin'>
-      {reason && !error ? <CardError role='alert'>{reason}</CardError> : null}
+      {reason && !error ? <ErrorText role='alert'>{reason}</ErrorText> : null}
       {methods.includes('passkey') ? (
         <button
           type='button'
@@ -117,7 +117,7 @@ export function UnlockBackupForm({
           </button>
         ) : null}
       </form>
-      {error ? <CardError role='alert'>{error}</CardError> : null}
+      {error ? <ErrorText role='alert'>{error}</ErrorText> : null}
     </ServiceTheme>
   );
 }

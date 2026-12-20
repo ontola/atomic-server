@@ -5928,33 +5928,17 @@ msgstr "Lokales Ollama verbinden"
 msgid "Connection details"
 msgstr "Verbindungsdetails"
 
-#: ../data-browser/src/views/getting-started/WorkspaceLoading.tsx
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Your secret was accepted. Preparing this device…"
 msgstr "Dein Geheimnis wurde akzeptiert. Dieses Gerät wird vorbereitet …"
 
-#: ../data-browser/src/views/getting-started/WorkspaceLoading.tsx
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Checking for your workspace on this device…"
 msgstr "Dein Arbeitsbereich wird auf diesem Gerät gesucht …"
 
-#: ../data-browser/src/views/getting-started/WorkspaceLoading.tsx
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Checking whether your account has a backup to restore…"
 msgstr "Es wird geprüft, ob für dein Konto eine Sicherung zur Wiederherstellung vorhanden ist …"
-
-#: ../data-browser/src/views/getting-started/WorkspaceLoading.tsx
-msgid "Looking for a device that has your workspace…"
-msgstr "Ein Gerät mit deinem Arbeitsbereich wird gesucht …"
-
-#: ../data-browser/src/views/getting-started/WorkspaceLoading.tsx
-msgid "Fetching your workspace to this device…"
-msgstr "Dein Arbeitsbereich wird auf dieses Gerät geladen …"
-
-#: ../data-browser/src/views/getting-started/WorkspaceLoading.tsx
-msgid "Opening your workspace"
-msgstr "Dein Arbeitsbereich wird geöffnet"
-
-#: ../data-browser/src/views/getting-started/WorkspaceLoading.tsx
-msgid "This may take a little while. Please keep this window open."
-msgstr "Das kann etwas dauern. Bitte lasse dieses Fenster geöffnet."
 
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
 msgid "Could not add a passkey."
@@ -6044,10 +6028,6 @@ msgstr "Entsperre deine Sicherung und wähle dann deinen Konto-Passkey. Deine bi
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Unlock this drive"
 msgstr "Dieses Laufwerk entsperren"
-
-#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
-msgid "Loading account"
-msgstr "Konto wird geladen"
 
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
 msgid "Unlock with recovery code"
@@ -12349,7 +12329,7 @@ msgstr "Jemanden einladen"
 msgid "Getting started"
 msgstr "Erste Schritte"
 
-#: ../data-browser/src/views/getting-started/WorkspaceLoading.tsx
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Setting up your workspace on this device…"
 msgstr "Dein Arbeitsbereich wird auf diesem Gerät eingerichtet …"
 
@@ -15875,3 +15855,11 @@ msgstr "Ältere KI-Chats durchsuchen"
 #: ../data-browser/src/helpers/searchResultHint.ts
 msgid "In chat"
 msgstr "Im Chat"
+
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
+msgid "Loading your account…"
+msgstr "Dein Konto wird geladen …"
+
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
+msgid "Your documents, tables and chats. On your devices, synced when you want."
+msgstr "Deine Dokumente, Tabellen und Chats. Auf deinen Geräten, synchronisiert, wann du willst."

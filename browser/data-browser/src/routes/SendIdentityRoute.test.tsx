@@ -61,16 +61,16 @@ vi.mock('../views/getting-started/AccountSignInPanel', () => ({
   AccountSignInViaBrowser: () => null,
 }));
 vi.mock('../views/getting-started/chrome', () => ({
-  CardError: ({ children }: PropsWithChildren) => (
+  ErrorText: ({ children }: PropsWithChildren) => (
     <p role='alert'>{children}</p>
   ),
-  CardSubtitle: ({ children }: PropsWithChildren) => <p>{children}</p>,
-  CardTitle: ({ children }: PropsWithChildren) => <h2>{children}</h2>,
-  CtaButton: (props: PropsWithChildren<{ onClick?: () => void }>) => (
+  Subtitle: ({ children }: PropsWithChildren) => <p>{children}</p>,
+  Title: ({ children }: PropsWithChildren) => <h2>{children}</h2>,
+  PillButton: (props: PropsWithChildren<{ onClick?: () => void }>) => (
     <button onClick={props.onClick}>{props.children}</button>
   ),
-  OnboardingCard: 'div',
-  OnboardingWrap: ({ children }: PropsWithChildren) => <div>{children}</div>,
+  ButtonStack: 'div',
+  Page: 'div',
   Shell: ({ children }: PropsWithChildren) => <main>{children}</main>,
 }));
 vi.mock('../components/UnlockBackupForm', () => ({
