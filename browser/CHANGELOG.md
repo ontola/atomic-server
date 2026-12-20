@@ -4,6 +4,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- `@tomic/lib`: a refusal (`Unauthorized`, `Not found`) that answers a GET after its 10 s timeout replaces the timeout's transport error on the resource instead of being dropped (`Store.applyLateReadError`).
 - Starting the app shows one loader: the orbiting mark with one line under it, on the onboarding's background, in light or dark as your system or the app's setting says. Checking local storage and loading your account no longer show their own cards or spinners. The welcome screen is the mark, the wordmark, a one-line tagline and two buttons, and a storage problem shows the same layout without a card.
 
 ## [v0.42.0] - 2026-12-20
