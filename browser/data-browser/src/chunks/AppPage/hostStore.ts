@@ -4,6 +4,7 @@ import { HostError, toHostErrorCode } from '@tomic/plugin';
 import type { MintedCapability, ProxyHost } from '@helpers/proxyConnections';
 import { parseViewQuery, runViewQuery } from '@helpers/extensions/viewQuery';
 import { noServerHost } from './noServer';
+import { appAgentOf } from './appAgent';
 import { appUploadFile, readViewFile } from './viewFiles';
 import { ViewChanges } from '@helpers/extensions/viewApply';
 import { parseViewSearch, runViewSearch } from '@helpers/extensions/viewSearch';
@@ -84,7 +85,10 @@ export function isHostRequest(data: unknown): data is HostRequest {
 }
 
 /**
- * Whether `subject` is the app or something under it.
+ * Whether the app may write `subject`: it is the app or something under it,
+ * or (given the app's `drive`) a resource whose rights, or an ancestor's,
+ * name the app's own agent. The second is how a person lets an app write a
+ * table outside its subtree: adding the app as a tab there grants it.
  *
  * Bounded rather than exhaustive: a cycle in a parent chain would otherwise
  * hang the frame's request, and twelve levels is far deeper than any app's own
@@ -94,8 +98,47 @@ export async function isWithinApp(
   store: Store,
   subject: string,
   app: string,
+  drive?: string,
 ): Promise<boolean> {
-  return canViewAccess(store, subject, { kind: 'app', root: app }, 'write');
+  if (await canViewAccess(store, subject, { kind: 'app', root: app }, 'write'))
+    return true;
+  if (drive === undefined) return false;
+  const agent = await grantedAgent(store, drive, app);
+
+  return (
+    !!agent &&
+    canViewAccess(store, subject, { kind: 'app', root: app, agent }, 'write')
+  );
+}
+
+/**
+ * The app's agent, for rights a person granted it outside its subtree.
+ * Looked up once per page; a failed lookup counts as no grant and is tried
+ * again next time. An unhosted drive's apps write as the person, so a grant
+ * to an app agent means nothing there.
+ */
+const grantedAgents = new Map<string, Promise<string | undefined>>();
+
+function grantedAgent(
+  store: Store,
+  drive: string,
+  app: string,
+): Promise<string | undefined> {
+  if (!store.noServer && store.isUnhostedDrive(drive))
+    return Promise.resolve(undefined);
+  const key = JSON.stringify([store.getServerUrl(), drive, app]);
+  let found = grantedAgents.get(key);
+
+  if (!found) {
+    found = appAgentOf(store, { drive, app }).catch(() => {
+      grantedAgents.delete(key);
+
+      return undefined;
+    });
+    grantedAgents.set(key, found);
+  }
+
+  return found;
 }
 
 export async function handleRequest(
@@ -252,7 +295,7 @@ export async function handleRequest(
       // place a view may always write, so it is the only sensible default.
       const parent = request.parent ?? app;
 
-      await refuseOutsideApp(store, parent, app);
+      await refuseOutsideApp(store, parent, app, drive);
 
       const { subject } = await writeAsApp(store, drive, app, {
         op: 'create',
@@ -269,7 +312,7 @@ export async function handleRequest(
     case 'save': {
       const subject = required(request.subject, 'subject');
 
-      await refuseOutsideApp(store, subject, app);
+      await refuseOutsideApp(store, subject, app, drive);
 
       // `save` on the server only sets, so a property the view removed goes
       // as its own write. Without this, `resource.remove(p).save()` left `p`
@@ -301,7 +344,7 @@ export async function handleRequest(
     case 'destroy': {
       const subject = required(request.subject, 'subject');
 
-      await refuseOutsideApp(store, subject, app);
+      await refuseOutsideApp(store, subject, app, drive);
       await destroyAsApp(store, drive, app, subject);
 
       return { subject };
@@ -419,7 +462,7 @@ export function appChanges(
   app: string,
 ): ViewChanges {
   return new ViewChanges(store, {
-    authorize: subject => refuseOutsideApp(store, subject, app),
+    authorize: subject => refuseOutsideApp(store, subject, app, drive),
     writes: {
       create: async ({ parent, isA, propVals }) => {
         const { subject } = await writeAsApp(store, drive, app, {
@@ -606,8 +649,9 @@ async function refuseOutsideApp(
   store: Store,
   subject: string,
   app: string,
+  drive: string,
 ): Promise<void> {
-  if (await isWithinApp(store, subject, app)) return;
+  if (await isWithinApp(store, subject, app, drive)) return;
 
   throw new Error(
     'This app may only write its own data. Writing here needs rights its key does not have.',

@@ -1,9 +1,19 @@
 // @wc-ignore-file
 import { core, urls, type Resource, type Store } from '@tomic/react';
+import { sameAgentKey } from '../verifyAgentSecret';
 
 /** Host-selected profiles, never accepted from iframe request arguments. */
 export type ViewPolicy =
-  | { kind: 'app'; root: string }
+  | {
+      kind: 'app';
+      root: string;
+      /**
+       * The app's own agent. A resource whose `write` (or an ancestor's)
+       * names it is writable too: that is how a person grants an app a table
+       * outside its subtree, by adding it as a tab there.
+       */
+      agent?: string;
+    }
   | { kind: 'packaged'; root: string; classes: string[]; agent?: string };
 
 /** Shared scope decision. Actual writes retain their existing signing identity. */
@@ -39,6 +49,18 @@ export async function canViewAccess(
     if (roots.includes(current)) return true;
     const resource: Resource = await store.getResource(current);
     if (resource.error) throw resource.error;
+
+    if (policy.kind === 'app' && policy.agent) {
+      const writes = resource.get(core.properties.write);
+      const agent = policy.agent;
+      if (
+        Array.isArray(writes) &&
+        writes.some(
+          writer => typeof writer === 'string' && sameAgentKey(writer, agent),
+        )
+      )
+        return true;
+    }
 
     if (policy.kind === 'packaged') {
       const writes = resource.get(core.properties.write);

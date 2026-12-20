@@ -484,6 +484,59 @@ async fn an_app_cannot_write_outside_itself() {
 }
 
 #[actix_rt::test]
+async fn an_app_writes_a_table_whose_rights_name_it() {
+    let (fixture, app) = app_fixture("app_write_granted_table").await;
+    let store = &fixture.appstate.store;
+    let table = genesis(
+        store,
+        vec![
+            (
+                urls::PARENT,
+                Value::AtomicUrl(fixture.drive.as_str().into()),
+            ),
+            (urls::NAME, Value::String("Someone's table".into())),
+        ],
+    )
+    .await;
+
+    // What adding the app as a tab on the table does in the browser: the
+    // app's agent goes on the table's write list. The ordinary rights walk
+    // then lets the app write the table's rows, and nothing else changes.
+    let agent = store
+        .with_app_agent(&AppAgentKey::new(&fixture.drive, &app), |agent| {
+            agent.subject.to_string()
+        })
+        .unwrap()
+        .expect("the fixture gave the app a key");
+    let mut table_resource = store.get_resource(&table.as_str().into()).await.unwrap();
+    table_resource
+        .push(urls::WRITE, agent.into(), true)
+        .unwrap();
+    table_resource.save(store).await.unwrap();
+
+    let service = test::init_service(
+        App::new()
+            .app_data(Data::new(fixture.appstate.clone()))
+            .configure(crate::routes::config_routes),
+    )
+    .await;
+    let response = test::call_service(
+        &service,
+        signed("/app-write", &fixture.appstate)
+            .method(actix_web::http::Method::POST)
+            .insert_header(("Content-Type", "application/json"))
+            .set_payload(format!(
+                r#"{{"drive":{:?},"app":{:?},"op":"create","parent":{:?},"propVals":{{}}}}"#,
+                fixture.drive, app, table,
+            ))
+            .to_request(),
+    )
+    .await;
+
+    assert_eq!(response.status(), 200, "{}", body_of(response));
+}
+
+#[actix_rt::test]
 async fn an_app_with_no_key_is_told_so() {
     let fixture = fixture("app_write_keyless").await;
     let service = test::init_service(

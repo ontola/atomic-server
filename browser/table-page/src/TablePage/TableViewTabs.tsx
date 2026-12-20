@@ -73,6 +73,7 @@ import { derivedFilterKey, filterKey } from './tableFiltering.js';
 import { usePropertyTitles } from './helpers/usePropertyTitles.js';
 import { ColumnFilterDropdown } from './ColumnFilterDropdown.js';
 import {
+  appViewOf,
   normalizeViewKind,
   VIEW_KIND_LABELS,
   VIEW_KIND_ICONS,
@@ -82,6 +83,7 @@ import {
   canChangeViewType,
   canDeleteView,
   viewTypeKey,
+  appLosingLastTab,
 } from './viewTypeChoice.js';
 import { QuickAddDialog } from './QuickAddDialog.js';
 import type { QuickAddSpec } from './quickAdd.js';
@@ -182,10 +184,10 @@ function TableViewTabsContent({
   views,
   activeView,
   setActiveView,
-  createView,
-  setViewKind,
+  createView: createViewAsIs,
+  setViewKind: setViewKindAsIs,
   duplicateView,
-  deleteView,
+  deleteView: deleteViewAsIs,
   reorderViews,
   viewName,
   renameView,
@@ -236,6 +238,47 @@ function TableViewTabsContent({
   const store = useStore();
   const { tableSubject } = useContext(TablePageContext);
   const tableResource = useResource(tableSubject);
+  const { grantTable, revokeTable } = driveApps;
+  // Adding an app as a tab lets it write this table; removing its last tab
+  // takes that back. Errors are reported, the tab change still happens.
+  const grant = useCallback(
+    (kind: string) => {
+      const app = appViewOf(kind);
+      if (app && tableSubject && grantTable)
+        grantTable(app, tableSubject).catch(reportError);
+    },
+    [grantTable, tableSubject, reportError],
+  );
+  const revoke = useCallback(
+    (subject: string, newKind?: string) => {
+      const app = appLosingLastTab(subject, typesBySubject, newKind);
+      if (app && tableSubject && revokeTable)
+        revokeTable(app, tableSubject).catch(reportError);
+    },
+    [revokeTable, tableSubject, typesBySubject, reportError],
+  );
+  const createView = useCallback<TableViewTabsProps['createView']>(
+    (kind, ...rest) => {
+      if (kind) grant(kind);
+      createViewAsIs(kind, ...rest);
+    },
+    [createViewAsIs, grant],
+  );
+  const setViewKind = useCallback<TableViewTabsProps['setViewKind']>(
+    (subject, kind, ...rest) => {
+      grant(kind);
+      revoke(subject, kind);
+      setViewKindAsIs(subject, kind, ...rest);
+    },
+    [setViewKindAsIs, grant, revoke],
+  );
+  const deleteView = useCallback(
+    (subject: string) => {
+      revoke(subject);
+      deleteViewAsIs(subject);
+    },
+    [deleteViewAsIs, revoke],
+  );
   const rowClassResource = useResource(rowClass);
   const canWriteSchema = useCanWrite(rowClassResource);
   const [catalogState, setCatalogState] = useState<{

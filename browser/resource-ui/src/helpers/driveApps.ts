@@ -12,6 +12,14 @@ export interface DriveApps {
    * always reflects what the drive holds now.
    */
   refresh: () => void;
+  /**
+   * Let `app` write `table` (and its rows), which is outside the app's own
+   * subtree. Called when a person adds the app as a tab on the table.
+   * Absent where the host cannot grant an app rights.
+   */
+  grantTable?: (app: string, table: string) => Promise<void>;
+  /** Take that back, when the table's last tab of `app` is removed. */
+  revokeTable?: (app: string, table: string) => Promise<void>;
 }
 
 /**
