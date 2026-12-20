@@ -522,7 +522,7 @@ impl WebSocketConnection {
                 // gets `did:ad:` back, not a scheme it cannot parse.
                 let wire =
                     atomic_lib::sync::engine::WireScheme::from_caps(&self.client_capabilities);
-                let off_worker = runs_off_worker(bin[0]);
+                let tag = bin[0];
                 let caps = self.client_capabilities.clone();
                 let sync_frames = self.sync_frames.clone();
                 let work = move |mut sent: Option<
@@ -549,16 +549,8 @@ impl WebSocketConnection {
                     }
                     out
                 };
-                ctx.spawn(
-                    async move {
-                        if off_worker {
-                            run_off_worker(work(Some(sync_frames.lock_owned().await))).await
-                        } else {
-                            work(None).await
-                        }
-                    }
-                    .into_actor(self)
-                    .map(|out, actor, ctx| {
+                ctx.spawn(run_frame(tag, sync_frames, work).into_actor(self).map(
+                    |out, actor, ctx| {
                         for response in out.frames {
                             ctx.binary(response);
                         }
@@ -583,8 +575,8 @@ impl WebSocketConnection {
                                     subject,
                                 });
                         }
-                    }),
-                );
+                    },
+                ));
             }
 
             ws_v2::tag::COMMIT => {
@@ -931,6 +923,35 @@ fn runs_off_worker(tag: u8) -> bool {
     )
 }
 
+/// Only a drive reconcile takes the connection's turn: its frames must run
+/// one at a time, in order, and the schema it sends is tracked per connection.
+/// A read never needs it, and must not wait behind another one.
+fn takes_sync_turn(tag: u8) -> bool {
+    matches!(tag, ws_v2::tag::SYNC | ws_v2::tag::SYNC_PUSH)
+}
+
+/// Runs one engine-delegated frame: off the worker when [`runs_off_worker`],
+/// holding the connection's sync turn only when [`takes_sync_turn`].
+async fn run_frame<W, F>(
+    tag: u8,
+    sync_frames: Arc<tokio::sync::Mutex<atomic_lib::sync::schema::SchemaSent>>,
+    work: W,
+) -> atomic_lib::sync::engine::HandleOutput
+where
+    W: FnOnce(Option<tokio::sync::OwnedMutexGuard<atomic_lib::sync::schema::SchemaSent>>) -> F,
+    F: std::future::Future<Output = atomic_lib::sync::engine::HandleOutput> + Send + 'static,
+{
+    if !runs_off_worker(tag) {
+        return work(None).await;
+    }
+    let turn = if takes_sync_turn(tag) {
+        Some(sync_frames.lock_owned().await)
+    } else {
+        None
+    };
+    run_off_worker(work(turn)).await
+}
+
 async fn run_off_worker<F>(fut: F) -> atomic_lib::sync::engine::HandleOutput
 where
     F: std::future::Future<Output = atomic_lib::sync::engine::HandleOutput> + Send + 'static,
@@ -965,6 +986,39 @@ mod tests {
         assert!(runs_off_worker(ws_v2::tag::SYNC));
         assert!(runs_off_worker(ws_v2::tag::SYNC_PUSH));
         assert!(!runs_off_worker(ws_v2::tag::SUB));
+    }
+
+    /// atomicdata.dev, 20 Dec 2026: every GET took the connection's sync turn
+    /// once GETs ran off the worker, so a GET of `/commits` (13 s) held up
+    /// every later GET and query on that socket; they answered at 23 s, after
+    /// the client had given up on them at 10 s.
+    #[actix_rt::test]
+    async fn a_read_does_not_wait_for_the_sync_turn() {
+        let sync_frames: Arc<tokio::sync::Mutex<atomic_lib::sync::schema::SchemaSent>> =
+            Arc::default();
+        let held = sync_frames.clone().lock_owned().await;
+        let done = |_turn| async { atomic_lib::sync::engine::HandleOutput::default() };
+
+        for tag in [ws_v2::tag::GET, ws_v2::tag::GET_MANY, ws_v2::tag::SUB] {
+            let read = run_frame(tag, sync_frames.clone(), done);
+            assert!(
+                tokio::time::timeout(std::time::Duration::from_secs(5), read)
+                    .await
+                    .is_ok(),
+                "frame 0x{tag:02x} waited for the sync turn"
+            );
+        }
+
+        // A reconcile frame still waits for the one before it.
+        let sync = run_frame(ws_v2::tag::SYNC, sync_frames.clone(), done);
+        tokio::pin!(sync);
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_millis(100), &mut sync)
+                .await
+                .is_err()
+        );
+        drop(held);
+        sync.await;
     }
 
     #[test]
