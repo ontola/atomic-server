@@ -6,6 +6,7 @@ import {
   hasExperimentalEntries,
   mergeCatalogs,
   parseCatalogEntries,
+  serviceConnector,
   useIntegrationCatalog,
   type CatalogEntry,
 } from './pluginCatalog';
@@ -264,5 +265,41 @@ describe('useIntegrationCatalog with several marketplaces', () => {
     expect(
       await screen.findByText(/extra-app\|down\.test: Error: offline$/),
     ).toBeTruthy();
+  });
+});
+
+describe('serviceConnector', () => {
+  const CATALOG = 'https://catalog.example/integrations/catalog.json';
+  const SERVICE = 'https://example.com/classes/Service';
+  const pkg = (extra: Record<string, unknown> = {}) =>
+    row({
+      [SHORTNAME]: 'connector',
+      'https://atomicdata.dev/properties/name': 'Connector',
+      [`${P}enabled`]: true,
+      [`${P}listed`]: false,
+      [`${P}version`]: '0.1.0',
+      [`${P}plugin-package`]: 'packages/connector/0.1.0/connector.zip',
+      [`${P}plugin-package-integrity`]: `sha384-${'a'.repeat(64)}`,
+      [`${P}service-class`]: SERVICE,
+      ...extra,
+    });
+
+  it('finds the enabled packaged plugin that names a service class', () => {
+    const found = serviceConnector(parseCatalogEntries([pkg()], CATALOG));
+    expect(found?.serviceClass).toBe(SERVICE);
+    expect(found?.plugin.id).toBe('connector');
+    // Unlisted: installed by Connect, never offered as a card.
+    expect(found?.listed).toBe(false);
+  });
+
+  it.each([
+    ['disabled', { [`${P}enabled`]: false }],
+    ['no class', { [`${P}service-class`]: undefined }],
+    ['a class that is not an https URL', { [`${P}service-class`]: 'Service' }],
+    ['no package', { [`${P}plugin-package`]: undefined }],
+  ])('has none for an entry that is %s', (_, extra) => {
+    expect(
+      serviceConnector(parseCatalogEntries([pkg(extra)], CATALOG)),
+    ).toBeUndefined();
   });
 });

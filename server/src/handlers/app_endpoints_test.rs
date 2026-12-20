@@ -484,6 +484,314 @@ async fn an_app_cannot_write_outside_itself() {
 }
 
 #[actix_rt::test]
+async fn an_app_writes_a_table_whose_rights_name_it() {
+    let (fixture, app) = app_fixture("app_write_granted_table").await;
+    let store = &fixture.appstate.store;
+    let table = genesis(
+        store,
+        vec![
+            (
+                urls::PARENT,
+                Value::AtomicUrl(fixture.drive.as_str().into()),
+            ),
+            (urls::NAME, Value::String("Someone's table".into())),
+        ],
+    )
+    .await;
+
+    // What adding the app as a tab on the table does in the browser: the
+    // app's agent goes on the table's write list. The ordinary rights walk
+    // then lets the app write the table's rows, and nothing else changes.
+    let agent = store
+        .with_app_agent(&AppAgentKey::new(&fixture.drive, &app), |agent| {
+            agent.subject.to_string()
+        })
+        .unwrap()
+        .expect("the fixture gave the app a key");
+    let mut table_resource = store.get_resource(&table.as_str().into()).await.unwrap();
+    table_resource
+        .push(urls::WRITE, agent.into(), true)
+        .unwrap();
+    table_resource.save(store).await.unwrap();
+
+    let service = test::init_service(
+        App::new()
+            .app_data(Data::new(fixture.appstate.clone()))
+            .configure(crate::routes::config_routes),
+    )
+    .await;
+    let response = test::call_service(
+        &service,
+        signed("/app-write", &fixture.appstate)
+            .method(actix_web::http::Method::POST)
+            .insert_header(("Content-Type", "application/json"))
+            .set_payload(format!(
+                r#"{{"drive":{:?},"app":{:?},"op":"create","parent":{:?},"propVals":{{}}}}"#,
+                fixture.drive, app, table,
+            ))
+            .to_request(),
+    )
+    .await;
+
+    assert_eq!(response.status(), 200, "{}", body_of(response));
+}
+
+/// A table outside the app, with the app's agent on its `write`: what adding
+/// the app as a tab on it does.
+async fn granted_table(fixture: &Fixture, app: &str) -> String {
+    let store = &fixture.appstate.store;
+    let table = genesis(
+        store,
+        vec![
+            (
+                urls::PARENT,
+                Value::AtomicUrl(fixture.drive.as_str().into()),
+            ),
+            (urls::NAME, Value::String("Someone's table".into())),
+        ],
+    )
+    .await;
+    let agent = store
+        .with_app_agent(&AppAgentKey::new(&fixture.drive, app), |agent| {
+            agent.subject.to_string()
+        })
+        .unwrap()
+        .expect("the fixture gave the app a key");
+    let mut table_resource = store.get_resource(&table.as_str().into()).await.unwrap();
+    table_resource
+        .push(urls::WRITE, agent.into(), true)
+        .unwrap();
+    table_resource.save(store).await.unwrap();
+    table
+}
+
+#[actix_rt::test]
+async fn a_granted_table_still_needs_the_persons_own_write() {
+    let (fixture, app) = app_fixture("app_write_granted_read_only").await;
+    let table = granted_table(&fixture, &app).await;
+    let service = test::init_service(
+        App::new()
+            .app_data(Data::new(fixture.appstate.clone()))
+            .configure(crate::routes::config_routes),
+    )
+    .await;
+
+    // May use the app, may only read the table. The app's grant on the table
+    // must not lend this person rights they do not have.
+    let reader = Agent::new(Some("reader")).unwrap();
+    share(&fixture, &app, &reader, urls::WRITE).await;
+    share(&fixture, &table, &reader, urls::READ).await;
+
+    let response = test::call_service(
+        &service,
+        signed_as("/app-write", &fixture.appstate, &reader)
+            .method(actix_web::http::Method::POST)
+            .insert_header(("Content-Type", "application/json"))
+            .set_payload(format!(
+                r#"{{"drive":{:?},"app":{:?},"op":"create","parent":{:?},"propVals":{{}}}}"#,
+                fixture.drive, app, table,
+            ))
+            .to_request(),
+    )
+    .await;
+
+    assert_ne!(response.status(), 200, "{}", body_of(response));
+}
+
+#[actix_rt::test]
+async fn a_grant_does_not_reach_rights_or_parent() {
+    let (fixture, app) = app_fixture("app_write_granted_rights").await;
+    let table = granted_table(&fixture, &app).await;
+    let service = test::init_service(
+        App::new()
+            .app_data(Data::new(fixture.appstate.clone()))
+            .configure(crate::routes::config_routes),
+    )
+    .await;
+    let outsider = Agent::new(Some("outsider")).unwrap();
+
+    for (op, payload) in [
+        (
+            "save write",
+            format!(
+                r#"{{"drive":{:?},"app":{:?},"op":"save","subject":{:?},"propVals":{{{:?}:[{:?}]}}}}"#,
+                fixture.drive,
+                app,
+                table,
+                urls::WRITE,
+                outsider.subject.to_string(),
+            ),
+        ),
+        (
+            "save parent",
+            format!(
+                r#"{{"drive":{:?},"app":{:?},"op":"save","subject":{:?},"propVals":{{{:?}:{:?}}}}}"#,
+                fixture.drive,
+                app,
+                table,
+                urls::PARENT,
+                app,
+            ),
+        ),
+        (
+            "remove read",
+            format!(
+                r#"{{"drive":{:?},"app":{:?},"op":"remove","subject":{:?},"properties":[{:?}]}}"#,
+                fixture.drive,
+                app,
+                table,
+                urls::READ,
+            ),
+        ),
+        (
+            "create with read",
+            format!(
+                r#"{{"drive":{:?},"app":{:?},"op":"create","parent":{:?},"propVals":{{{:?}:[{:?}]}}}}"#,
+                fixture.drive,
+                app,
+                table,
+                urls::READ,
+                outsider.subject.to_string(),
+            ),
+        ),
+        (
+            // A `parent` in propVals overrides the one the create names, so
+            // checking only the named place would let this row land in the
+            // table with a `write` that removing the tab never takes away.
+            "create under the app, moved into the table",
+            format!(
+                r#"{{"drive":{:?},"app":{:?},"op":"create","parent":{:?},"propVals":{{{:?}:{:?},{:?}:[{:?}]}}}}"#,
+                fixture.drive,
+                app,
+                app,
+                urls::PARENT,
+                table,
+                urls::WRITE,
+                outsider.subject.to_string(),
+            ),
+        ),
+    ] {
+        let response = test::call_service(
+            &service,
+            signed("/app-write", &fixture.appstate)
+                .method(actix_web::http::Method::POST)
+                .insert_header(("Content-Type", "application/json"))
+                .set_payload(payload)
+                .to_request(),
+        )
+        .await;
+        assert_eq!(response.status(), 400, "{op}: {}", body_of(response));
+    }
+
+    // Made under the app with rights of its own, which is allowed there, and
+    // then moved into the table: refused, the move is a rights change too.
+    let write = |payload: String| {
+        let service = &service;
+        let appstate = &fixture.appstate;
+        async move {
+            test::call_service(
+                service,
+                signed("/app-write", appstate)
+                    .method(actix_web::http::Method::POST)
+                    .insert_header(("Content-Type", "application/json"))
+                    .set_payload(payload)
+                    .to_request(),
+            )
+            .await
+        }
+    };
+    let response = write(format!(
+        r#"{{"drive":{:?},"app":{:?},"op":"create","parent":{:?},"propVals":{{{:?}:[{:?}]}}}}"#,
+        fixture.drive,
+        app,
+        app,
+        urls::WRITE,
+        outsider.subject.to_string(),
+    ))
+    .await;
+    assert_eq!(response.status(), 200, "own data may carry its own rights");
+    let own: serde_json::Value = test::read_body_json(response).await;
+    let own = own["subject"].as_str().unwrap().to_string();
+    let response = write(format!(
+        r#"{{"drive":{:?},"app":{:?},"op":"save","subject":{:?},"propVals":{{{:?}:{:?}}}}}"#,
+        fixture.drive,
+        app,
+        own,
+        urls::PARENT,
+        table,
+    ))
+    .await;
+    assert_eq!(response.status(), 400, "move: {}", body_of(response));
+    let own_now = fixture
+        .appstate
+        .store
+        .get_resource(&own.as_str().into())
+        .await
+        .unwrap();
+    assert_eq!(own_now.get(urls::PARENT).unwrap().to_string(), app);
+
+    // Ordinary data on the granted table still goes through.
+    let response = test::call_service(
+        &service,
+        signed("/app-write", &fixture.appstate)
+            .method(actix_web::http::Method::POST)
+            .insert_header(("Content-Type", "application/json"))
+            .set_payload(format!(
+                r#"{{"drive":{:?},"app":{:?},"op":"save","subject":{:?},"propVals":{{{:?}:"Renamed"}}}}"#,
+                fixture.drive, app, table, urls::NAME,
+            ))
+            .to_request(),
+    )
+    .await;
+    assert_eq!(response.status(), 200, "{}", body_of(response));
+    let table_now = fixture
+        .appstate
+        .store
+        .get_resource(&table.as_str().into())
+        .await
+        .unwrap();
+    assert!(table_now.get(urls::READ).is_err(), "rights unchanged");
+}
+
+#[actix_rt::test]
+async fn a_deleted_app_cannot_use_its_grant() {
+    let (fixture, app) = app_fixture("app_write_granted_deleted").await;
+    let table = granted_table(&fixture, &app).await;
+    let service = test::init_service(
+        App::new()
+            .app_data(Data::new(fixture.appstate.clone()))
+            .configure(crate::routes::config_routes),
+    )
+    .await;
+
+    // Uninstalling deletes the app. Its agent may still be named on the
+    // table's `write`, but nothing can write as it any more.
+    fixture
+        .appstate
+        .store
+        .get_resource(&app.as_str().into())
+        .await
+        .unwrap()
+        .destroy(&fixture.appstate.store)
+        .await
+        .unwrap();
+
+    let response = test::call_service(
+        &service,
+        signed("/app-write", &fixture.appstate)
+            .method(actix_web::http::Method::POST)
+            .insert_header(("Content-Type", "application/json"))
+            .set_payload(format!(
+                r#"{{"drive":{:?},"app":{:?},"op":"create","parent":{:?},"propVals":{{}}}}"#,
+                fixture.drive, app, table,
+            ))
+            .to_request(),
+    )
+    .await;
+    assert_ne!(response.status(), 200, "{}", body_of(response));
+}
+
+#[actix_rt::test]
 async fn an_app_with_no_key_is_told_so() {
     let fixture = fixture("app_write_keyless").await;
     let service = test::init_service(

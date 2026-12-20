@@ -9,6 +9,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 - A slow page of data, such as the list of every commit on atomicdata.dev, no longer holds up the other reads on the same connection. Before, opening `/collections` there showed "Could not reach the server" for most rows and an empty sidebar, because every request waited behind that list and gave up after 10 seconds.
 - Starting the app shows one loader: the orbiting mark with one line under it, on the onboarding's background, in light or dark as your system or the app's setting says. Checking local storage and loading your account no longer show their own cards or spinners. The welcome screen is the mark, the wordmark, a one-line tagline and two buttons, and a storage problem shows the same layout without a card.
+- Apps: each integration-proxy service card has a **Connect** button. It installs the catalog plugin that connects services (or reuses the drive's Installation) and adds a resource for the service to the drive root, which the plugin's view takes over. Services are listed only when the catalog has such a plugin (an entry with `service-class`), and the cards no longer link to the OpenAPI document.
 
 ## [v0.42.0] - 2026-12-20
 
@@ -81,6 +82,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - A new table row that still misses a value its class requires is no longer saved when you leave it. It stays on this device with its warning marker until you fill in the required values, then saves. Before, the server refused it and every further edit on the row showed another error. (#2994)
 - Dashes stay in place while you type a shortname in the New Class and New Property dialogs of an ontology: typing `my-class` no longer gives `myclass`. A trailing dash is dropped when you save. (#2993)
 - Apps can list the services your integration proxy offers: turn on **Show experimental apps**, and each service shows its name, description and a link to its OpenAPI document. Search matches all three.
+- Drive apps added as a tab on a table may write that table: adding the tab puts the app's agent on the table's write rights, and removing the table's last tab of that app takes it off again. Before, an app could only write under itself, so an app tab on someone else's table could show its rows but not change them.
+- An app or plugin Installation that a person gave `write` on a resource outside its own data (a table it is a tab on, a service Connect added) can change data there, but not its `write`, `read` or `parent`, on every path that writes as it: app views, `apply`, triggers, schedules, sync and an app's writes on a phone. A `parent` among the values of a create or save is checked too, so an app cannot move rows into or out of such a resource. A packaged plugin's page may write under a resource granted to its Installation's agent, and opens in the plugin's view right after it is installed, without a reload. (supersedes #2967's handler check)
 
 Merged pull requests:
 
