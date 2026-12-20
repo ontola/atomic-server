@@ -522,12 +522,7 @@ impl WebSocketConnection {
                 // gets `did:ad:` back, not a scheme it cannot parse.
                 let wire =
                     atomic_lib::sync::engine::WireScheme::from_caps(&self.client_capabilities);
-                // A drive reconcile walks every resource in the drive, without
-                // yielding, and so held this worker thread for seconds: every
-                // GET and query on this socket (and on the other connections
-                // this worker serves) waited behind it, so a device opening a
-                // large drive saw nothing until its sync had been computed.
-                let off_worker = matches!(bin[0], ws_v2::tag::SYNC | ws_v2::tag::SYNC_PUSH);
+                let off_worker = runs_off_worker(bin[0]);
                 let caps = self.client_capabilities.clone();
                 let sync_frames = self.sync_frames.clone();
                 let work = move |mut sent: Option<
@@ -919,6 +914,23 @@ impl Handler<IndexStatusPush> for WebSocketConnection {
 /// Run `fut` on the blocking pool, so the worker thread that owns this
 /// connection keeps answering its other frames meanwhile. Tasks it spawns and
 /// timers it sets still belong to the worker's runtime.
+/// Frames whose work may hold a thread for seconds without yielding, and so
+/// run on the blocking pool instead of on the actix worker.
+///
+/// A drive reconcile walks every resource in the drive, and a GET of a
+/// collection (`/commits` sorts every commit on the server, 13 s on
+/// atomicdata.dev) or a query materializes its whole member list. Run on the
+/// worker, every other GET and query on this socket, and on the other
+/// connections this worker serves, waited behind it. The client gives up on a
+/// request after 10 s, so one page with `/commits` in it showed "Could not
+/// reach the server" for every row and an empty sidebar.
+fn runs_off_worker(tag: u8) -> bool {
+    matches!(
+        tag,
+        ws_v2::tag::SYNC | ws_v2::tag::SYNC_PUSH | ws_v2::tag::GET | ws_v2::tag::GET_MANY
+    )
+}
+
 async fn run_off_worker<F>(fut: F) -> atomic_lib::sync::engine::HandleOutput
 where
     F: std::future::Future<Output = atomic_lib::sync::engine::HandleOutput> + Send + 'static,
@@ -927,12 +939,12 @@ where
     match actix_web::rt::task::spawn_blocking(move || handle.block_on(fut)).await {
         Ok(out) => out,
         Err(e) => {
-            tracing::error!("Sync frame task failed: {e}");
+            tracing::error!("Off-worker frame task failed: {e}");
             atomic_lib::sync::engine::HandleOutput {
                 frames: vec![ws_v2::encode_error(
                     0,
                     ws_v2::error_code::UNKNOWN,
-                    "Sync failed on the server",
+                    "Request failed on the server",
                 )],
                 ..Default::default()
             }
@@ -943,6 +955,17 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_do_not_hold_the_worker() {
+        // A slow GET (a large collection) must not stall the other GETs on
+        // the socket: those time out in the client after 10 s.
+        assert!(runs_off_worker(ws_v2::tag::GET));
+        assert!(runs_off_worker(ws_v2::tag::GET_MANY));
+        assert!(runs_off_worker(ws_v2::tag::SYNC));
+        assert!(runs_off_worker(ws_v2::tag::SYNC_PUSH));
+        assert!(!runs_off_worker(ws_v2::tag::SUB));
+    }
 
     #[test]
     fn index_status_subscribe_is_idempotent_per_drive() {
