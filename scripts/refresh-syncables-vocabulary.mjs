@@ -7,7 +7,7 @@
 //   node scripts/refresh-syncables-vocabulary.mjs /path/to/atomic-plugins
 //
 // The output is one JSON-AD array: every Ontology document listed in
-// core/index.json and index.json, in index order (each holds its Ontology, Class and Properties).
+// index.json, in index order (each holds its Ontology, Class and Properties).
 // The separate `classes/<resource>` files must equal the Class in that array,
 // so they are checked, not copied. The checkout's commit is written to
 // syncables-v1.pin next to it.
@@ -26,14 +26,7 @@ const read = async path =>
 
 const rows = [];
 const seen = new Set();
-// The core terms (Platform, Principal, Collection, platform-id, the
-// syncable-* metadata) are indexed apart, in core/index.json, because the
-// published index.json is immutable. Read them as the platform `core`.
-const platforms = [
-  ['core', await read('core/index.json')],
-  ...Object.entries(await read('index.json')),
-];
-for (const [platform, resources] of platforms) {
+for (const [platform, resources] of Object.entries(await read('index.json'))) {
   match(platform, /^[a-z0-9-]+$/);
   for (const [name, entry] of Object.entries(resources)) {
     ok(entry.ontology.startsWith(base), entry.ontology);
