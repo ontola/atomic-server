@@ -442,6 +442,8 @@ pub struct Db {
     /// Which subjects `kv` wrote, in order; see [`write_log`].
     write_log: Arc<write_log::WriteLog>,
     probe_cache: Arc<write_log::ProbeCache>,
+    /// Read verdicts kept between queries until a resource row is written.
+    shared_rights: Arc<crate::hierarchy::SharedRightsCaches>,
     /// Optional remote file storage. Configure before sharing this Db.
     pub blob_backend: Option<Arc<dyn blob_backend::BlobBackend>>,
     default_agent: Arc<Mutex<Option<crate::agents::Agent>>>,
@@ -640,6 +642,17 @@ impl Db {
         &self.probe_cache
     }
 
+    /// The rights memo a query for `agent` checks its members with: kept
+    /// between queries while no resource row was written since (see
+    /// [`crate::hierarchy::SharedRightsCaches`]).
+    pub(crate) fn query_rights_cache(
+        &self,
+        agent: &ForAgent,
+    ) -> Arc<std::sync::Mutex<RightsCache>> {
+        self.shared_rights
+            .for_agent(agent, self.write_log.generation())
+    }
+
     /// A `Db` over `kv` with every other field at its default. Not usable
     /// until [`Db::open`] has run.
     fn from_kv(path: std::path::PathBuf, kv: Arc<dyn KvStore>, base_domain: Option<String>) -> Db {
@@ -650,6 +663,7 @@ impl Db {
             kv: Arc::new(compressed_kv::CompressedKv::with_log(kv, write_log.clone())),
             write_log,
             probe_cache: Default::default(),
+            shared_rights: Default::default(),
             default_agent: Arc::new(Mutex::new(None)),
             local_signer: None,
             node_key: Arc::new(std::sync::OnceLock::new()),
@@ -4607,6 +4621,17 @@ impl Db {
         if q.for_agent == ForAgent::Sudo {
             return true;
         }
+        // A verdict already known skips loading the row (for a Commit, also
+        // the decompress and decode of its whole payload).
+        let known = rights_cache.lock().ok().and_then(|cache| {
+            cache.verdict(
+                crate::hierarchy::Right::Read,
+                &self.normalize_subject(subject),
+            )
+        });
+        if let Some(allowed) = known {
+            return allowed;
+        }
         let Ok(resource) = self.get_resource_shallow(subject) else {
             return false;
         };
@@ -4672,7 +4697,7 @@ impl Db {
         let mut resources: Vec<Resource> = vec![];
         let mut total_count = 0;
         let mut seen = HashSet::new();
-        let rights_cache = std::sync::Mutex::new(RightsCache::default());
+        let rights_cache = self.query_rights_cache(&q.for_agent);
         let trash = crate::trash::filter_for_query(self, q).map(std::sync::Mutex::new);
         let base_domain = self.get_base_domain();
         let drive_root = self.basic_query_drive_root(q);
@@ -6656,6 +6681,8 @@ impl Storelike for Db {
 
     fn set_default_agent(&self, agent: crate::agents::Agent) {
         self.default_agent.lock().unwrap().replace(agent);
+        // The server agent may read everything; kept verdicts predate it.
+        self.shared_rights.clear();
     }
 
     fn begin_batch(&self) {

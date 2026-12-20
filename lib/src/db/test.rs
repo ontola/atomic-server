@@ -7185,6 +7185,98 @@ async fn query_total_counts_only_readable_members() {
     }
 }
 
+/// A listing of Commits counts only those whose target the agent may read,
+/// and keeps those verdicts between requests until a resource is written: a
+/// repeat of the query loads no out-of-page row, and a grant shows up in the
+/// next total (atomicdata.dev's `/commits` took 13 s per request).
+#[tokio::test]
+#[timeout(30000)]
+async fn commit_totals_count_readable_targets_and_reuse_verdicts() {
+    let store = Db::init_temp("commit_totals_shared_rights").await.unwrap();
+    let public = "https://localhost/count-public";
+    let private = "https://localhost/count-private";
+    for (subject, readable) in [(public, true), (private, false)] {
+        let mut target = Resource::new(subject.into());
+        if readable {
+            target
+                .set_unsafe(
+                    urls::READ.into(),
+                    Value::ResourceArray(vec![urls::PUBLIC_AGENT.into()]),
+                )
+                .unwrap();
+        }
+        store
+            .add_resource_opts(&target, false, true, true)
+            .await
+            .unwrap();
+    }
+    // Six commits on each target, as stored legacy commit rows.
+    for i in 0..12 {
+        let mut commit = Resource::new(format!("https://localhost/commits/count-{i}"));
+        let target = if i % 2 == 0 { public } else { private };
+        for (prop, value) in [
+            (urls::IS_A, Value::ResourceArray(vec![urls::COMMIT.into()])),
+            (urls::SUBJECT, Value::AtomicUrl(target.into())),
+            (urls::CREATED_AT, Value::Timestamp(i)),
+            (urls::LORO_UPDATE, Value::String("x".repeat(300))),
+        ] {
+            commit.set_unsafe(prop.into(), value).unwrap();
+        }
+        store
+            .add_resource_opts(&commit, false, true, true)
+            .await
+            .unwrap();
+    }
+
+    let query = |for_agent: ForAgent| Query {
+        property: Some(urls::IS_A.into()),
+        value: Some(Value::AtomicUrl(urls::COMMIT.into())),
+        include_external: true,
+        limit: Some(1),
+        for_agent,
+        ..Query::default()
+    };
+
+    store.reset_fetch_counters();
+    assert_eq!(
+        store.query(&query(ForAgent::Public)).await.unwrap().count,
+        6,
+        "commits on the private target are not counted"
+    );
+    // Each commit row once, each target once.
+    let cold = store.get_resource_shallow_call_count();
+    assert!(
+        cold <= 12 + 2,
+        "{cold} loads: a shared target is loaded once"
+    );
+
+    store.reset_fetch_counters();
+    assert_eq!(
+        store.query(&query(ForAgent::Public)).await.unwrap().count,
+        6
+    );
+    let warm = store.get_resource_shallow_call_count();
+    assert!(warm <= 2, "{warm} loads: a repeat reuses the kept verdicts");
+    assert_eq!(store.query(&query(ForAgent::Sudo)).await.unwrap().count, 12);
+
+    // Making the private target public is a write: the next total sees it.
+    let mut opened = store.get_resource(&private.into()).await.unwrap();
+    opened
+        .set_unsafe(
+            urls::READ.into(),
+            Value::ResourceArray(vec![urls::PUBLIC_AGENT.into()]),
+        )
+        .unwrap();
+    store
+        .add_resource_opts(&opened, false, true, true)
+        .await
+        .unwrap();
+    assert_eq!(
+        store.query(&query(ForAgent::Public)).await.unwrap().count,
+        12
+    );
+}
+
 /// A cascade delete removes each resource once, so it ends even when parent
 /// links form a loop.
 #[tokio::test]

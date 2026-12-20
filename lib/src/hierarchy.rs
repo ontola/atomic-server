@@ -119,15 +119,17 @@ pub fn check_read<'a>(
     Box::pin(check_rights(store, resource, for_agent, Right::Read))
 }
 
-/// Memo of rights outcomes for one agent, scoped to a single request/query.
+/// Memo of rights outcomes for one agent, scoped to a request/query or to an
+/// unchanged store.
 ///
 /// A collection query permission-checks every member, and every one of those
 /// checks ascends the same parent/drive chain. The memo caches the outcome
 /// per `(right, subject)` at every recursion boundary of [`check_rights`], so
 /// the ancestry is resolved once per query instead of once per member.
 ///
-/// Must not outlive a request (rights can change between requests) and must
-/// not be shared across agents — it does not key on the agent.
+/// Must not be shared across agents — it does not key on the agent — and must
+/// not outlive the state it was computed from: either one request, or (see
+/// [`SharedRightsCaches`]) as long as no resource row is written.
 ///
 /// Lookups are by subject (not `&Resource`) so a cached verdict can skip
 /// fetching the ancestor entirely — see [`cached_outcome`].
@@ -138,9 +140,108 @@ pub struct RightsCache {
 
 impl RightsCache {
     fn get(&self, right: Right, subject: &crate::Subject) -> Option<bool> {
+        let key = subject.pure_id();
+        if !cacheable(right, &key) {
+            return None;
+        }
         self.outcomes
-            .get(&(right_discriminant(right), subject.pure_id()))
+            .get(&(right_discriminant(right), key))
             .copied()
+    }
+
+    fn insert(&mut self, right: Right, key: String, allowed: bool) {
+        if cacheable(right, &key) {
+            self.outcomes
+                .insert((right_discriminant(right), key), allowed);
+        }
+    }
+
+    /// The cached verdict for `subject`, if any: what [`check_rights_cached`]
+    /// would answer from this cache without loading the resource.
+    pub(crate) fn verdict(&self, right: Right, subject: &crate::Subject) -> Option<bool> {
+        self.get(right, subject)
+    }
+
+    pub fn len(&self) -> usize {
+        self.outcomes.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.outcomes.is_empty()
+    }
+}
+
+/// Whether a verdict for `key` may be memoized. A hashed Property is readable
+/// as itself (depth 0) but grants nothing to what ascends to it, so its Read
+/// verdict depends on how it was reached and is never cached.
+fn cacheable(right: Right, key: &str) -> bool {
+    !(matches!(right, Right::Read) && crate::property_identity::is_property_id(key))
+}
+
+/// Per-agent [`RightsCache`]s kept between requests while the store does not
+/// change. Every verdict is a function of stored resource rows (grants,
+/// parents, drive stamps, commit targets), so a cache stays valid until the
+/// [`crate::db::write_log::WriteLog`] generation moves. A collection of every
+/// Commit then pays its per-member rights checks once, not on every request
+/// (atomicdata.dev's `/commits` took 13 s per request for its total).
+///
+/// Bounded: at most [`SHARED_RIGHTS_AGENTS`] agents, and a cache that grew
+/// past [`SHARED_RIGHTS_ENTRIES`] is dropped when the next request asks for it.
+#[derive(Default)]
+pub struct SharedRightsCaches {
+    caches: std::sync::Mutex<SharedRightsState>,
+}
+
+#[derive(Default)]
+struct SharedRightsState {
+    /// Agent → (generation the cache was started at, cache), oldest first.
+    entries: Vec<(String, u64, std::sync::Arc<std::sync::Mutex<RightsCache>>)>,
+}
+
+/// Most agents with a shared [`RightsCache`] at once.
+pub const SHARED_RIGHTS_AGENTS: usize = 4;
+/// Size at which a shared [`RightsCache`] is started over.
+pub const SHARED_RIGHTS_ENTRIES: usize = 200_000;
+
+impl SharedRightsCaches {
+    /// The cache for `agent` at write generation `generation`: the kept one
+    /// while nothing was written since it was started, otherwise a new one.
+    /// Read the generation *before* the query reads any row, so verdicts
+    /// computed from rows older than a write are never served after it.
+    pub fn for_agent(
+        &self,
+        agent: &ForAgent,
+        generation: u64,
+    ) -> std::sync::Arc<std::sync::Mutex<RightsCache>> {
+        let key = agent.to_string();
+        let mut state = self.caches.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(at) = state.entries.iter().position(|(a, _, _)| a == &key) {
+            let (_, started, cache) = &state.entries[at];
+            let full = cache
+                .lock()
+                .map(|c| c.len() > SHARED_RIGHTS_ENTRIES)
+                .unwrap_or(true);
+            if *started == generation && !full {
+                return cache.clone();
+            }
+            state.entries.remove(at);
+        }
+        if state.entries.len() >= SHARED_RIGHTS_AGENTS {
+            state.entries.remove(0);
+        }
+        let cache = std::sync::Arc::new(std::sync::Mutex::new(RightsCache::default()));
+        state.entries.push((key, generation, cache.clone()));
+        cache
+    }
+
+    /// Forget every cache, for a change the write log does not see (the
+    /// server agent, which may read everything).
+    pub fn clear(&self) {
+        self.caches
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .entries
+            .clear();
     }
 }
 
@@ -322,10 +423,7 @@ fn check_rights_step<'a, S: Storelike>(
 
         if let Some(cache) = cache {
             if let Ok(mut guard) = cache.lock() {
-                guard.outcomes.insert(
-                    (right_discriminant(right), resource.get_subject().pure_id()),
-                    result.is_ok(),
-                );
+                guard.insert(right, resource.get_subject().pure_id(), result.is_ok());
             }
         }
         result
@@ -749,10 +847,29 @@ fn check_rights_impl<'a, S: Storelike>(
             return match right {
                 Right::Read => {
                     // Commits can be read when their subject / target is readable.
-                    let commit_subject = resource.get(urls::SUBJECT)?;
-                    let target =
-                        fetch_for_rights(store, &commit_subject.to_string().as_str().into())
-                            .await?;
+                    // Many commits share a target, and a listing of commits
+                    // checks every one of them: consult the memo by the target's
+                    // subject before fetching it, and remember a target that
+                    // cannot be fetched, so each target is loaded once per request.
+                    // Normalized, so the key matches the one the target's own
+                    // check stores (a stored target's subject is normalized).
+                    let target_subject = store.normalize_subject(&crate::Subject::from(
+                        resource.get(urls::SUBJECT)?.to_string(),
+                    ));
+                    match cached_outcome(cache, right, &target_subject) {
+                        Some(true) => return Ok(cached_allow_msg()),
+                        Some(false) => return Err(cached_deny_err(right, for_agent_enum)),
+                        None => {}
+                    }
+                    let target = match fetch_for_rights(store, &target_subject).await {
+                        Ok(target) => target,
+                        Err(e) => {
+                            if let Some(Ok(mut guard)) = cache.map(|c| c.lock()) {
+                                guard.insert(right, target_subject.pure_id(), false);
+                            }
+                            return Err(e);
+                        }
+                    };
                     check_rights_step(
                         store,
                         &target,

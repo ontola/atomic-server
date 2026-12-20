@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Lists with many items, such as every commit on atomicdata.dev (`/commits`), load faster: the server checks who may read each commit once per resource it changes instead of once per commit, and keeps those answers until something on the server is written. Before, every visit of that list took about 13 seconds to count what the visitor may see.
 - A slow page of data, such as the list of every commit on atomicdata.dev, no longer holds up the other reads on the same connection. Before, opening `/collections` there showed "Could not reach the server" for most rows and an empty sidebar, because every request waited behind that list and gave up after 10 seconds.
 - Starting the app shows one loader: the orbiting mark with one line under it, on the onboarding's background, in light or dark as your system or the app's setting says. Checking local storage and loading your account no longer show their own cards or spinners. The welcome screen is the mark, the wordmark, a one-line tagline and two buttons, and a storage problem shows the same layout without a card.
 - Apps: each integration-proxy service card has a **Connect** button. It installs the catalog plugin that connects services (or reuses the drive's Installation) and adds a resource for the service to the drive root, which the plugin's view takes over. Services are listed only when the catalog has such a plugin (an entry with `service-class`), and the cards no longer link to the OpenAPI document.

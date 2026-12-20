@@ -331,7 +331,7 @@ async fn query_sorted_indexed_inner(
     let mut seen = std::collections::HashSet::new();
 
     let base_domain = store.get_base_domain();
-    let rights_cache = std::sync::Mutex::new(crate::hierarchy::RightsCache::default());
+    let rights_cache = store.query_rights_cache(&q.for_agent);
     let trash = crate::trash::filter_for_query(store, q).map(std::sync::Mutex::new);
 
     let limit = q.limit.unwrap_or(usize::MAX);
