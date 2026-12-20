@@ -104,11 +104,27 @@ export async function isWithinApp(
     return true;
   if (drive === undefined) return false;
   const agent = await grantedAgent(store, drive, app);
+  if (
+    !agent ||
+    !(await canViewAccess(
+      store,
+      subject,
+      { kind: 'app', root: app, agent },
+      'write',
+    ))
+  )
+    return false;
 
-  return (
-    !!agent &&
-    canViewAccess(store, subject, { kind: 'app', root: app, agent }, 'write')
-  );
+  // Outside its own subtree an app writes for the person using it, so the
+  // person must be allowed to write there too: being able to use the app
+  // does not stretch someone's own rights onto a table they can only read.
+  const person = store.getAgent()?.subject;
+  if (!person) return false;
+  const [personMayWrite] = await (
+    await store.getResource(subject)
+  ).canWrite(person);
+
+  return personMayWrite;
 }
 
 /**

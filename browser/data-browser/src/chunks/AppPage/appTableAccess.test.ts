@@ -14,10 +14,24 @@ const ME = 'did:ad:agent:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB';
 type Records = Record<string, Record<string, unknown>>;
 
 /** A store over plain records: `push`, `set` and `save` edit them in place. */
-function fakeStore(records: Records) {
+function fakeStore(records: Records, person: string | undefined = ME) {
   const saved: string[] = [];
+
+  // Write rights by the parent walk, as `Resource.canWrite` does.
+  const canWrite = (subject: string, agent: string): boolean => {
+    for (let at: string | undefined = subject; at; ) {
+      const props: Record<string, unknown> = records[at] ?? {};
+      const writers = props[core.properties.write];
+      if (Array.isArray(writers) && writers.includes(agent)) return true;
+      at = props[core.properties.parent] as string | undefined;
+    }
+
+    return false;
+  };
+
   const store = {
     noServer: false,
+    getAgent: () => (person ? { subject: person } : undefined),
     getServerUrl: () => 'https://node.test',
     isUnhostedDrive: () => false,
     getResource: async (subject: string) => {
@@ -27,6 +41,10 @@ function fakeStore(records: Records) {
         subject,
         error: undefined,
         get: (property: string) => props[property],
+        canWrite: async (agent: string) => [
+          canWrite(subject, agent),
+          undefined,
+        ],
         push: (property: string, values: unknown[]) => {
           props[property] = [
             ...((props[property] as unknown[] | undefined) ?? []),
@@ -108,6 +126,7 @@ describe('revokeAppTable', () => {
 
 describe('isWithinApp', () => {
   const records = (): Records => ({
+    [DRIVE]: { [core.properties.write]: [ME] },
     'did:ad:table': {
       [core.properties.parent]: DRIVE,
       [core.properties.write]: [AGENT],
@@ -121,6 +140,13 @@ describe('isWithinApp', () => {
 
     expect(await isWithinApp(store, 'did:ad:row', APP, DRIVE)).toBe(true);
     expect(await isWithinApp(store, 'did:ad:other', APP, DRIVE)).toBe(false);
+  });
+
+  it('needs the person to be allowed to write the granted table too', async () => {
+    const readOnly = 'did:ad:agent:CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC';
+    const { store } = fakeStore(records(), readOnly);
+
+    expect(await isWithinApp(store, 'did:ad:row', APP, DRIVE)).toBe(false);
   });
 
   it('keeps an app without a known agent in its own subtree', async () => {
