@@ -818,14 +818,17 @@ has no trash test), and concurrent first-use creating two Trash folders.
 
 `lib/src/db/collection_perf_test.rs` (`cargo test -p atomic_lib --features
 db-redb --lib -- collection_perf_test`) pins what a page of a large collection
-reads, by `get_resource_shallow` counts rather than wall clock: a cold first
-page of 2000 commits reads each commit's target once, not once per commit; a
-repeated page (no write in between) reads only the page, on the unsorted and
-the sorted (`createdAt` desc) path; and moving a commit target out of a public
-folder changes the next count at once. `bench_commits_collection` (ignored,
-`COMMITS=200000 ... --release -- --ignored --nocapture`) prints timings. Not
-covered: the first page after a write is still O(members) (see
-`planning/slow-collection-queries.md`), and no HTTP-level test.
+reads, by `get_resource_shallow` counts rather than wall clock: a first page
+of 2000 commits (anonymous agent) counts up to `COLLECTION_COUNT_LIMIT` (1000)
+and stops, on the unsorted and the sorted (`createdAt` desc) path, reporting
+`totalMembersIsLowerBound`; a page past the limit (page 40 of 30) still lists
+its members; a collection of 300 or of exactly 1000 stays exact without the
+flag; commits about a resource moved out of a public folder never count.
+`bench_commits_collection` (ignored, `COMMITS=200000 ... --release --
+--ignored --nocapture`) prints timings. `browser/lib/src/collection-lower-bound.test.ts`
+covers the client: the flag, "1000+", and a list that grows past the count
+page by page and ends at the last member. Not covered: no HTTP-level test, no
+e2e of the "1000+" display.
 
 ## Pre-commit lint gate
 

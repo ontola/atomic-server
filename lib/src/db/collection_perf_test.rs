@@ -3,11 +3,16 @@
 //! The `commits` collection on a long-running server (atomicdata.dev) has
 //! hundreds of thousands of rows, and its first page took about 20 s: every
 //! row outside the page was still loaded and rights-checked to produce
-//! `totalMembers`. These tests pin the work a page does to the page, not to
-//! the collection.
+//! `totalMembers`. A collection now stops counting at
+//! [`COLLECTION_COUNT_LIMIT`] once its page is full. These tests pin the work
+//! a page does to the page plus that limit, not to the collection.
 
 use super::*;
-use crate::{agents::ForAgent, urls, Value};
+use crate::{
+    agents::ForAgent,
+    collections::{Collection, CollectionBuilder, COLLECTION_COUNT_LIMIT},
+    urls, Value,
+};
 
 /// A public parent, `targets` resources under it and `commits` legacy commit
 /// rows about them, the shape of atomicdata.dev's `/commits`. Written in one
@@ -91,14 +96,8 @@ async fn commits_fixture(id: &str, targets: usize, commits: usize) -> Db {
     store
 }
 
-fn commits_page(
-    store: &Db,
-    page_size: usize,
-    current_page: usize,
-) -> crate::collections::CollectionBuilder {
-    let mut builder =
-        crate::collections::CollectionBuilder::class_collection(urls::COMMIT, "commits", store)
-            .unwrap();
+fn commits_page(store: &Db, page_size: usize, current_page: usize) -> CollectionBuilder {
+    let mut builder = CollectionBuilder::class_collection(urls::COMMIT, "commits", store).unwrap();
     builder.page_size = page_size;
     builder.current_page = current_page;
     builder
@@ -119,109 +118,169 @@ async fn bench_commits_collection() {
     println!("fixture: {commits} commits in {:?}", started.elapsed());
 
     for (label, agent) in [("public", ForAgent::Public), ("sudo", ForAgent::Sudo)] {
-        // Page 0 twice: the second one is served with the count already known.
-        for current_page in [0, 0, 1] {
+        for current_page in [0, 0, 1, 40] {
             store.reset_fetch_counters();
             let started = std::time::Instant::now();
-            let collection = crate::collections::Collection::collect_members(
-                &store,
-                commits_page(&store, 30, current_page),
-                &agent,
-            )
-            .await
-            .unwrap();
+            let collection =
+                Collection::collect_members(&store, commits_page(&store, 30, current_page), &agent)
+                    .await
+                    .unwrap();
             println!(
-                "{label} page {current_page}: {:?}, {} members, total {}, {} shallow loads",
+                "{label} page {current_page}: {:?}, {} members, total {}{}, {} shallow loads",
                 started.elapsed(),
                 collection.members.len(),
                 collection.total_items,
+                if collection.total_items_is_lower_bound {
+                    "+"
+                } else {
+                    ""
+                },
                 store.get_resource_shallow_call_count(),
             );
         }
     }
 }
 
-async fn first_page(store: &Db, agent: &ForAgent) -> (crate::collections::Collection, usize) {
+async fn page(store: &Db, builder: CollectionBuilder, agent: &ForAgent) -> (Collection, usize) {
     store.reset_fetch_counters();
-    let collection =
-        crate::collections::Collection::collect_members(store, commits_page(store, 30, 0), agent)
-            .await
-            .unwrap();
+    let collection = Collection::collect_members(store, builder, agent)
+        .await
+        .unwrap();
     (collection, store.get_resource_shallow_call_count())
 }
 
-/// A repeated first page costs the page, not the collection, until a write.
+async fn first_page(store: &Db, agent: &ForAgent) -> (Collection, usize) {
+    page(store, commits_page(store, 30, 0), agent).await
+}
+
+/// The newest commits first, the way the server scopes `/commits`
+/// (`drive_prefix_from_subject`): the sorted index path.
+fn newest_commits(store: &Db, current_page: usize) -> CollectionBuilder {
+    let mut builder = commits_page(store, 30, current_page);
+    builder.sort_by = Some(urls::CREATED_AT.into());
+    builder.sort_desc = true;
+    builder.drive = Some("https://localhost".into());
+    builder
+}
+
+/// What the resource a client receives says about the count.
+async fn lower_bound_flag(store: &Db, collection: &Collection) -> Option<bool> {
+    let response = collection.to_resource(store).await.unwrap();
+    match response
+        .to_single()
+        .get(urls::COLLECTION_TOTAL_MEMBERS_IS_LOWER_BOUND)
+    {
+        Ok(Value::Boolean(flag)) => Some(*flag),
+        Ok(other) => panic!("expected a boolean, got {other:?}"),
+        Err(_) => None,
+    }
+}
+
+/// A first page of a large collection counts up to the limit, not every
+/// member, and says the count is a lower bound.
 #[tokio::test]
-async fn first_page_of_a_large_collection_loads_only_the_page() {
+async fn first_page_of_a_large_collection_counts_up_to_the_limit() {
     let commits = 2_000;
     let targets = 50;
     let store = commits_fixture("commits_page_loads", targets, commits).await;
+    // A commit row, plus its target once (the rights memo), plus the page.
+    let bound = COLLECTION_COUNT_LIMIT + 2 * targets + 3 * 30;
+    // The first sorted query builds its index, a full pass once per filter
+    // (not per page): build it before measuring.
+    page(&store, newest_commits(&store, 1), &ForAgent::Sudo).await;
 
-    // Cold: every commit is still checked, so the total stays exact, but a
-    // commit target is read once, not once per commit about it.
-    let (cold, loads) = first_page(&store, &ForAgent::Public).await;
-    assert_eq!(cold.members.len(), 30);
-    assert_eq!(cold.total_items, commits, "every commit is public");
-    assert!(
-        loads <= commits + 2 * targets + 30,
-        "cold page loaded {loads} resources for {commits} commits about {targets} resources"
-    );
+    for (label, builder) in [
+        ("unsorted", commits_page(&store, 30, 0)),
+        ("sorted", newest_commits(&store, 0)),
+    ] {
+        let (first, loads) = page(&store, builder, &ForAgent::Public).await;
+        assert_eq!(first.members.len(), 30, "{label}");
+        assert_eq!(first.total_items, COLLECTION_COUNT_LIMIT, "{label}");
+        assert!(first.total_items_is_lower_bound, "{label}");
+        assert_eq!(first.total_pages, COLLECTION_COUNT_LIMIT.div_ceil(30));
+        assert!(
+            loads <= bound,
+            "{label}: a first page loaded {loads} resources for {commits} commits; \
+             it must stop counting at {COLLECTION_COUNT_LIMIT}"
+        );
+        assert_eq!(
+            lower_bound_flag(&store, &first).await,
+            Some(true),
+            "{label}"
+        );
+    }
 
-    // Warm: nothing was written, so the count stands and only the page is read.
-    let (warm, loads) = first_page(&store, &ForAgent::Public).await;
-    assert_eq!(warm.members, cold.members);
-    assert_eq!(warm.total_items, commits);
-    assert!(
-        loads <= 3 * 30,
-        "a repeated page of 30 out of {commits} loaded {loads} resources: the page's cost must not grow with the collection"
-    );
-
-    // Other pages and agents have their own count.
-    let (sudo, _) = first_page(&store, &ForAgent::Sudo).await;
-    assert_eq!(sudo.total_items, commits);
-
-    // The sorted index path, newest first, the same way.
-    let newest = || {
-        let mut builder = commits_page(&store, 30, 0);
-        builder.sort_by = Some(urls::CREATED_AT.into());
-        builder.sort_desc = true;
-        // What the server scopes `/commits` to (`drive_prefix_from_subject`).
-        builder.drive = Some("https://localhost".into());
-        builder
-    };
-    let cold = crate::collections::Collection::collect_members(&store, newest(), &ForAgent::Public)
-        .await
-        .unwrap();
-    assert_eq!(cold.total_items, commits);
+    let (newest, _) = page(&store, newest_commits(&store, 0), &ForAgent::Public).await;
     assert_eq!(
-        cold.members.first().map(String::as_str),
+        newest.members.first().map(String::as_str),
         Some(format!("internal:/commits/sig{:08}", commits - 1).as_str())
     );
-    store.reset_fetch_counters();
-    let warm = crate::collections::Collection::collect_members(&store, newest(), &ForAgent::Public)
-        .await
-        .unwrap();
-    let loads = store.get_resource_shallow_call_count();
-    assert_eq!(warm.members, cold.members);
-    assert_eq!(warm.total_items, commits);
-    assert!(
-        loads <= 3 * 30,
-        "a repeated sorted page loaded {loads} resources"
-    );
+
+    // Sudo reads no rows to count, but stops at the limit just the same.
+    let (sudo, _) = first_page(&store, &ForAgent::Sudo).await;
+    assert_eq!(sudo.total_items, COLLECTION_COUNT_LIMIT);
+    assert!(sudo.total_items_is_lower_bound);
 }
 
-/// A write that changes who may read members changes the count right away.
+/// A page past the limit still has its members, and is no error.
 #[tokio::test]
-async fn a_rights_change_recounts() {
-    let commits = 300;
+async fn a_page_past_the_limit_still_lists_its_members() {
+    let commits = 2_000;
+    let store = commits_fixture("commits_deep_page", 50, commits).await;
+
+    for (label, builder) in [
+        ("unsorted", commits_page(&store, 30, 40)),
+        ("sorted", newest_commits(&store, 40)),
+    ] {
+        let (deep, _) = page(&store, builder, &ForAgent::Public).await;
+        assert_eq!(deep.members.len(), 30, "{label}: page 40 has members");
+        assert_eq!(deep.total_items, COLLECTION_COUNT_LIMIT, "{label}");
+        assert!(deep.total_items_is_lower_bound, "{label}");
+        assert_eq!(
+            deep.total_pages, 42,
+            "{label}: the page itself, and a next one since it is full"
+        );
+    }
+    // The unsorted path pages in index order, here the commits' order.
+    let (deep, _) = page(&store, commits_page(&store, 30, 40), &ForAgent::Public).await;
+    assert_eq!(deep.members[0], "internal:/commits/sig00001200");
+
+    // Past the last member: an empty page, not "Page number out of bounds".
+    let (past, _) = page(&store, commits_page(&store, 30, 70), &ForAgent::Public).await;
+    assert!(past.members.is_empty());
+    assert_eq!(past.total_items, COLLECTION_COUNT_LIMIT);
+}
+
+/// Below the limit the count stays exact, and the flag stays off the
+/// resource, so clients that don't know it read what they always did.
+#[tokio::test]
+async fn a_collection_below_the_limit_counts_exactly() {
+    let store = commits_fixture("commits_page_exact", 3, 300).await;
+    let (small, _) = first_page(&store, &ForAgent::Public).await;
+    assert_eq!(small.total_items, 300);
+    assert!(!small.total_items_is_lower_bound);
+    assert_eq!(small.total_pages, 10);
+    assert_eq!(lower_bound_flag(&store, &small).await, None);
+
+    // Exactly the limit is still exact: nothing was left uncounted.
+    let store = commits_fixture("commits_page_at_limit", 3, COLLECTION_COUNT_LIMIT).await;
+    for builder in [commits_page(&store, 30, 0), newest_commits(&store, 0)] {
+        let (at_limit, _) = page(&store, builder, &ForAgent::Public).await;
+        assert_eq!(at_limit.total_items, COLLECTION_COUNT_LIMIT);
+        assert!(!at_limit.total_items_is_lower_bound);
+    }
+}
+
+/// Members the agent may not read never count, also on the way to the
+/// limit, and a rights change shows in the next count.
+#[tokio::test]
+async fn private_members_never_count() {
+    let commits = 1_200;
     let targets = 3;
-    let store = commits_fixture("commits_page_recount", targets, commits).await;
+    let store = commits_fixture("commits_page_private", targets, commits).await;
     let (before, _) = first_page(&store, &ForAgent::Public).await;
-    assert_eq!(before.total_items, commits);
-    // Cached now.
-    let (cached, loads) = first_page(&store, &ForAgent::Public).await;
-    assert_eq!(cached.total_items, commits);
-    assert!(loads <= 3 * 30, "warm page loaded {loads}");
+    assert_eq!(before.total_items, COLLECTION_COUNT_LIMIT);
+    assert!(before.total_items_is_lower_bound);
 
     // Move one target out of the public folder: its commits become private.
     let private_parent = Resource::new("https://localhost/private-things".to_string());
@@ -243,14 +302,22 @@ async fn a_rights_change_recounts() {
         .await
         .unwrap();
 
-    let (after, _) = first_page(&store, &ForAgent::Public).await;
-    assert_eq!(
-        after.total_items,
-        commits - commits / targets,
-        "commits about the now-private resource no longer count"
-    );
-    assert!(after.members.iter().all(|m| {
-        let row = store.get_resource_shallow(&m.as_str().into()).unwrap();
-        row.get(urls::SUBJECT).unwrap().to_string() != "https://localhost/things/0"
-    }));
+    for builder in [commits_page(&store, 30, 0), newest_commits(&store, 0)] {
+        let (after, _) = page(&store, builder, &ForAgent::Public).await;
+        assert_eq!(
+            after.total_items,
+            commits - commits / targets,
+            "commits about the now-private resource no longer count"
+        );
+        assert!(!after.total_items_is_lower_bound);
+        assert!(after.members.iter().all(|m| {
+            let row = store.get_resource_shallow(&m.as_str().into()).unwrap();
+            row.get(urls::SUBJECT).unwrap().to_string() != "https://localhost/things/0"
+        }));
+    }
+
+    // Sudo may read them all: capped again.
+    let (sudo, _) = first_page(&store, &ForAgent::Sudo).await;
+    assert_eq!(sudo.total_items, COLLECTION_COUNT_LIMIT);
+    assert!(sudo.total_items_is_lower_bound);
 }

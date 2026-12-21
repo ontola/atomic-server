@@ -29,7 +29,7 @@ use crate::errors::AtomicResult;
 use super::{
     kv_store::{KeyReader, KvIter, KvPair, KvStore, ValueReader},
     trees::{Method, Operation, Tree},
-    write_log::{changes_queries, logged_subject, WriteLog},
+    write_log::{logged_subject, WriteLog},
 };
 use std::sync::{Arc, Mutex};
 
@@ -215,22 +215,6 @@ fn decode_value(
     }
 }
 
-fn touches_queries(operations: &[Operation]) -> bool {
-    operations.iter().any(|op| changes_queries(op.tree))
-}
-
-/// Bumps [`WriteLog::bump_query_generation`] when dropped, so the bump comes
-/// after the write landed, also when it returned early with an error.
-struct QueryWrite<'a>(Option<&'a WriteLog>);
-
-impl Drop for QueryWrite<'_> {
-    fn drop(&mut self) {
-        if let Some(log) = self.0 {
-            log.bump_query_generation();
-        }
-    }
-}
-
 fn logged_ops(operations: &[Operation]) -> Vec<String> {
     operations
         .iter()
@@ -300,10 +284,6 @@ impl CompressedKv {
             }
         }
         std::borrow::Cow::Owned(encoded)
-    }
-
-    fn query_write(&self, changes_queries: bool) -> QueryWrite<'_> {
-        QueryWrite(changes_queries.then_some(self.log.as_ref()))
     }
 
     /// Log a finished write (or buffer it while batching).
@@ -407,7 +387,6 @@ impl KvStore for CompressedKv {
     }
 
     fn insert(&self, tree: Tree, key: &[u8], val: &[u8]) -> AtomicResult<()> {
-        let _bump = self.query_write(changes_queries(tree));
         if tree == Tree::LoroSnapshots {
             // The snapshot and its version vector row land together.
             self.inner.apply_batch(&[
@@ -430,7 +409,6 @@ impl KvStore for CompressedKv {
     }
 
     fn remove(&self, tree: Tree, key: &[u8]) -> AtomicResult<()> {
-        let _bump = self.query_write(changes_queries(tree));
         if tree == Tree::LoroSnapshots {
             self.inner.apply_batch(&[
                 Operation {
@@ -533,7 +511,6 @@ impl KvStore for CompressedKv {
     }
 
     fn clear_tree(&self, tree: Tree) -> AtomicResult<()> {
-        let _bump = self.query_write(changes_queries(tree));
         self.inner.clear_tree(tree)?;
         if tree == Tree::LoroSnapshots {
             self.inner.clear_tree(Tree::VersionVectors)?;
@@ -545,14 +522,12 @@ impl KvStore for CompressedKv {
     }
 
     fn apply_batch(&self, operations: &[Operation]) -> AtomicResult<()> {
-        let _bump = self.query_write(touches_queries(operations));
         self.inner.apply_batch(&self.encode_batch(operations))?;
         self.wrote(logged_ops(operations));
         Ok(())
     }
 
     fn apply_durable_batch(&self, operations: &[Operation]) -> AtomicResult<()> {
-        let _bump = self.query_write(touches_queries(operations));
         // Keep begin_batch from putting a local save in a bulk writer's
         // buffer between this check and the durable commit.
         let batch = self
@@ -580,9 +555,6 @@ impl KvStore for CompressedKv {
     }
 
     fn commit_batch(&self) -> AtomicResult<()> {
-        // What the batch held is not tracked by tree; a bulk write is rare
-        // enough to just count it.
-        let _bump = self.query_write(true);
         let committed = self.inner.commit_batch();
         let buffered = self.batched.lock().ok().and_then(|mut b| b.take());
         if let Err(e) = committed {

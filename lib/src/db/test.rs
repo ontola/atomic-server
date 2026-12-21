@@ -708,6 +708,7 @@ async fn destroy_clears_parent_index_count() {
         drive: None,
         aggregation: None,
         expression_filters: Vec::new(),
+        count_limit: None,
     };
 
     let before = store.query(&q).await.unwrap();
@@ -796,6 +797,7 @@ async fn unauthorized_query_count_matches_subjects() {
         drive: None,
         aggregation: None,
         expression_filters: Vec::new(),
+        count_limit: None,
     };
 
     let res = store.query(&q).await.unwrap();
@@ -849,6 +851,7 @@ fn parent_query(parent: &Subject, limit: Option<usize>, for_agent: ForAgent) -> 
         drive: None,
         aggregation: None,
         expression_filters: Vec::new(),
+        count_limit: None,
     }
 }
 
@@ -1131,6 +1134,7 @@ async fn queries() {
         drive: None,
         aggregation: None,
         expression_filters: Vec::new(),
+        count_limit: None,
     };
     let res = store.query(&q).await.unwrap();
     assert_eq!(
@@ -1277,6 +1281,7 @@ async fn query_include_external() {
         drive: None,
         aggregation: None,
         expression_filters: Vec::new(),
+        count_limit: None,
     };
     let res_include = store.query(&q).await.unwrap();
     q.include_external = false;
@@ -1429,6 +1434,7 @@ async fn test_collection_update_value(
         drive: Some(Subject::from("internal:/")),
         aggregation: None,
         expression_filters: Vec::new(),
+        count_limit: None,
     };
     let mut res = store.query(&q).await.unwrap();
     assert_eq!(

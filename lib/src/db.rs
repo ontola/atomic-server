@@ -444,8 +444,6 @@ pub struct Db {
     /// Which subjects `kv` wrote, in order; see [`write_log`].
     write_log: Arc<write_log::WriteLog>,
     probe_cache: Arc<write_log::ProbeCache>,
-    /// Member counts of recent queries; see [`query_index::CountCache`].
-    query_counts: Arc<query_index::CountCache>,
     /// Optional remote file storage. Configure before sharing this Db.
     pub blob_backend: Option<Arc<dyn blob_backend::BlobBackend>>,
     default_agent: Arc<Mutex<Option<crate::agents::Agent>>>,
@@ -654,7 +652,6 @@ impl Db {
             kv: Arc::new(compressed_kv::CompressedKv::with_log(kv, write_log.clone())),
             write_log,
             probe_cache: Default::default(),
-            query_counts: Default::default(),
             default_agent: Arc::new(Mutex::new(None)),
             local_signer: None,
             node_key: Arc::new(std::sync::OnceLock::new()),
@@ -4684,20 +4681,20 @@ impl Db {
         // Position among the rows that passed the drive scope, for paging.
         let mut matched = 0;
 
-        // With the count already known for this store state, rows outside
-        // the page need no rights check, and none after it need reading.
-        let generation = self.write_log.query_generation();
-        let count_key = query_index::CountCache::key(self, q);
-        let known_count = self.query_counts.get(&count_key, generation);
-        let page_full =
-            |subjects: &Vec<Subject>| q.limit.is_some_and(|limit| subjects.len() >= limit);
+        // Counting stops at `count_limit` once the page is full; see
+        // `Query::count_limit`.
+        let mut count = query_index::CountLimit::new(q);
 
-        let atoms = self.get_index_iterator_for_query(q);
+        let mut atoms = self.get_index_iterator_for_query(q).peekable();
 
-        for atom_res in atoms {
-            if known_count.is_some() && page_full(&subjects) {
+        loop {
+            if count.done(total_count, subjects.len()) {
+                count.stop_before(atoms.peek().is_some());
                 break;
             }
+            let Some(atom_res) = atoms.next() else {
+                break;
+            };
             let atom = atom_res?;
             if !q.include_external && !self.hosts_subject(&atom.subject) {
                 continue;
@@ -4721,9 +4718,11 @@ impl Db {
             let in_page =
                 q.offset <= index && (q.limit.is_none() || subjects.len() < q.limit.unwrap());
             if !in_page {
-                if known_count.is_none()
-                    && self.query_member_counts(&subject, q, &rights_cache).await
-                {
+                if count.reached(total_count) {
+                    // Before a deep page, with the limit already counted: this
+                    // row needs no rights check, but now the count is short.
+                    count.skip();
+                } else if self.query_member_counts(&subject, q, &rights_cache).await {
                     total_count += 1;
                 }
                 continue;
@@ -4757,16 +4756,14 @@ impl Db {
             }
         }
 
-        match known_count {
-            Some(known) => total_count = known,
-            None => self.query_counts.put(count_key, generation, total_count),
-        }
+        let (total_count, count_is_lower_bound) = count.result(total_count);
 
         Ok(QueryResult {
             subjects,
             resources,
             aggregates: Vec::new(),
             count: total_count,
+            count_is_lower_bound,
         })
     }
 
@@ -4811,6 +4808,7 @@ impl Db {
             aggregation: None,
             expression_filters: Vec::new(),
             exclude_trashed: q.exclude_trashed,
+            count_limit: None,
         };
 
         let subjects = if requires_query_index(&scan) {
@@ -4933,6 +4931,7 @@ impl Db {
             resources,
             aggregates: Vec::new(),
             count,
+            count_is_lower_bound: false,
         })
     }
 
@@ -5103,7 +5102,9 @@ impl Db {
         if q.expression_filters.is_empty() && requires_query_index(q) {
             let q_filter = QueryFilter::try_from_query(q)?;
             if q_filter.is_watched(self) {
-                return Ok(query_sorted_indexed_page(self, q, &q_filter).await?.0);
+                return Ok(query_sorted_indexed_page(self, q, &q_filter)
+                    .await?
+                    .subjects);
             }
         }
         Ok(self.query(q).await?.subjects)
@@ -5111,8 +5112,7 @@ impl Db {
 
     async fn query_complex(&self, q: &Query) -> AtomicResult<QueryResult> {
         let q_filter = QueryFilter::try_from_query(q)?;
-        let (mut subjects, mut resources, mut total_count) =
-            query_sorted_indexed(self, q, &q_filter).await?;
+        let mut result = query_sorted_indexed(self, q, &q_filter).await?;
 
         // Rebuild whenever the filter is not watched, whatever the index
         // currently holds.
@@ -5207,15 +5207,10 @@ impl Db {
             self.apply_transaction(&mut transaction)?;
 
             // Query through the new indexes.
-            (subjects, resources, total_count) = query_sorted_indexed(self, q, &q_filter).await?;
+            result = query_sorted_indexed(self, q, &q_filter).await?;
         }
 
-        Ok(QueryResult {
-            subjects,
-            resources,
-            aggregates: Vec::new(),
-            count: total_count,
-        })
+        Ok(result)
     }
 
     #[instrument(skip_all)]

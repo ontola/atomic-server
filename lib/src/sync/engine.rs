@@ -1220,6 +1220,7 @@ pub async fn collect_drive_subjects(
                 aggregation: None,
                 expression_filters: Vec::new(),
                 drive: None,
+                count_limit: None,
             };
 
             if let Ok(qr) = store.query(&q).await {

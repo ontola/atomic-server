@@ -1,6 +1,7 @@
 # Slow collection queries (`/query`)
 
-**Status:** ancestor-fetch memo landed 2026-08-14. A consecutive-denial
+**Status:** `/commits` count limit landed 2026-12-21 (see below).
+Ancestor-fetch memo landed 2026-08-14. A consecutive-denial
 cap was tried and **reverted**: each member can carry its own grant, so a
 private streak must not stop the scan. Original diagnosis 2026-07-16;
 last re-measure of the production store 2026-08-10.
@@ -64,7 +65,7 @@ ancestor-fetch memo (cause 1) is the speedup that stays correct: each
 member is still a cheap shallow row read + a cache hit on the parent,
 not a Loro decode of the form.
 
-## 2026-12-21: `/commits` on atomicdata.dev (~20 s for page 0)
+## 2026-12-21: `/commits` on atomicdata.dev (~20 s for page 0) → **fixed**
 
 Cause: `totalMembers` is the number of members *this agent may read*, so
 `query_basic` / `query_sorted_indexed_inner` ran `query_member_counts`
@@ -72,29 +73,32 @@ Cause: `totalMembers` is the number of members *this agent may read*, so
 commit row the rights walk loads the commit's target too, so 2 loads per
 commit. Bench (`db::collection_perf_test::bench_commits_collection`,
 release, 200k legacy commits about 2k public resources, anonymous agent):
-page 0 took 3.9 s with 402k shallow loads; Sudo 0.28 s (index scan only,
-redb's `scan_prefix` copies the whole prefix first).
+page 0 took 3.9 s with 402k shallow loads.
 
 Landed:
 
 - Commit rows consult the per-query rights memo for their target before
-  loading it: 204k loads, 2.8–3.7 s cold.
-- `CountCache` (`db/query_index.rs`): the count per (query incl. paging,
-  agent), valid while `WriteLog::query_generation` is unchanged (bumped
-  after every write to rows, indexes or mappings, commit rows included). A
-  warm page stops reading the index once it is full: 1.5 ms, 90 loads.
+  loading it (one load per target, not per commit).
+- **Count limit** (owner's decision, instead of a count cache between
+  requests, which was tried and removed): `Query::count_limit`, set by
+  collections to `COLLECTION_COUNT_LIMIT` (1000, `lib/src/collections.rs`).
+  Both query paths stop once that many readable members are counted *and*
+  the page is full (`query_index::CountLimit`), and report the limit with
+  `QueryResult::count_is_lower_bound`. The collection then carries
+  `totalMembersIsLowerBound: true`; below the limit the count is exact and
+  the property absent. Page members are still checked, so nothing unreadable
+  is listed or counted. A page past the limit still returns its members
+  (rows before it are read but not rights-checked); `totalPages` then
+  reaches one past a full page so clients can page on. Other `Query` users
+  (`count_limit: None`, the WASM local database) count everything as before.
 - `KvStore::scan_prefix_lazy` / `range_lazy` (redb reads as consumed), used
   by the prop/val index and `QueryMembers` scans, so stopping early pays off.
+- Client: `Collection.totalMembersIsLowerBound`, `formatMemberCount` ("1000+")
+  in the usage cards and the collection page's page count; `lowerBoundTotal`
+  lets a list grow past the count as it loads pages.
 
-Still open (needs a product decision): the first page after *any* write
-still counts every member, O(n) loads + rights walks. Options: (a) count up
-to a cap and report "1000+" (API: `totalMembers` becomes a lower bound plus
-a flag); (b) count raw index hits again (cheap, but reveals how many
-private members exist, which #286's follow-up ruled out); (c) maintain a
-public-readable count per class/filter incrementally (invalidated by any
-rights or parent change above a member: hard); (d) stop offering `/commits`
-as a collection (commits are no longer a queryable class); (e) answer the
-page first and the count in a second, cancellable request.
+Not done: a deep page still costs O(offset) index reads; the first sorted
+query for a filter still builds its index with a full pass.
 
 ## Open items
 

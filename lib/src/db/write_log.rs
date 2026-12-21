@@ -31,26 +31,6 @@ struct LogState {
 #[derive(Default)]
 pub struct WriteLog {
     state: Mutex<LogState>,
-    /// Bumped after every write that can change what a query returns or who
-    /// may read it ([`changes_queries`]), commit rows included. The `generation`
-    /// above skips commit rows and index trees, so it can't serve as this.
-    query_generation: AtomicU64,
-}
-
-/// Whether a write to `tree` can change a query's members or a member's read
-/// rights: the rows themselves, the indexes queries scan, and the mappings
-/// subjects resolve through.
-pub(super) fn changes_queries(tree: Tree) -> bool {
-    matches!(
-        tree,
-        Tree::Resources
-            | Tree::PropValSub
-            | Tree::ValPropSub
-            | Tree::QueryMembers
-            | Tree::WatchedQueries
-            | Tree::DidMapping
-            | Tree::DriveMapping
-    )
 }
 
 /// The subject a `Tree::Resources` / `Tree::LoroSnapshots` key names, if a
@@ -69,19 +49,6 @@ pub(super) fn logged_subject(tree: Tree, key: &[u8]) -> Option<String> {
 }
 
 impl WriteLog {
-    /// See [`WriteLog::bump_query_generation`]. Read it *before* computing
-    /// something from the store, so a write that lands meanwhile makes the
-    /// result stale rather than current.
-    pub fn query_generation(&self) -> u64 {
-        self.query_generation.load(Ordering::Acquire)
-    }
-
-    /// Called after (not before) a write that [`changes_queries`] landed, or
-    /// failed halfway.
-    pub fn bump_query_generation(&self) {
-        self.query_generation.fetch_add(1, Ordering::AcqRel);
-    }
-
     pub fn generation(&self) -> u64 {
         self.state.lock().map(|s| s.generation).unwrap_or(0)
     }
