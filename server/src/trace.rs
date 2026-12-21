@@ -20,6 +20,25 @@ fn is_upstream_unreachable(event: &sentry::protocol::Event<'_>) -> bool {
             .any(|e| e.value.as_deref().is_some_and(|v| v.contains(marker)))
 }
 
+/// The `service.name` to set ourselves: `atomic-server`, unless the standard
+/// OpenTelemetry variables already name the service. A blank value counts as
+/// unset, as in the SDK.
+#[cfg_attr(not(feature = "telemetry"), allow(dead_code))]
+fn default_service_name(
+    otel_service_name: Option<&str>,
+    otel_resource_attributes: Option<&str>,
+) -> Option<&'static str> {
+    let named = otel_service_name.is_some_and(|n| !n.trim().is_empty())
+        || otel_resource_attributes.is_some_and(|attrs| {
+            attrs.split(',').any(|pair| {
+                pair.split_once('=').is_some_and(|(key, value)| {
+                    key.trim() == "service.name" && !value.trim().is_empty()
+                })
+            })
+        });
+    (!named).then_some("atomic-server")
+}
+
 /// Start logging / tracing. Creates a subscribers that logs to stdout.
 /// Also optionally creates a Chrome trace file. Starts OpenTelemetry if configured.
 /// Returns a [tracing_chrome::FlushGuard] that should be dropped when the server is no longer needed.
@@ -108,12 +127,23 @@ pub fn init_tracing(config: &crate::config::Config) -> Option<tracing_chrome::Fl
 
                 let tls = tonic::transport::ClientTlsConfig::new().with_native_roots();
 
-                let resource = Resource::builder()
-                    .with_attributes(vec![
-                        KeyValue::new("service.name", "atomic-server"),
-                        KeyValue::new("service.version", env!("CARGO_PKG_VERSION")),
-                    ])
-                    .build();
+                // `Resource::builder()` reads `OTEL_SERVICE_NAME` and
+                // `OTEL_RESOURCE_ATTRIBUTES` (e.g. `deployment.environment=
+                // production`). Our default name only fills in when neither
+                // names the service, so one collector can tell deployments
+                // apart. Sampling follows `OTEL_TRACES_SAMPLER` /
+                // `OTEL_TRACES_SAMPLER_ARG`, which the SDK reads itself.
+                let mut resource = Resource::builder().with_attributes(vec![KeyValue::new(
+                    "service.version",
+                    env!("CARGO_PKG_VERSION"),
+                )]);
+                if let Some(name) = default_service_name(
+                    std::env::var("OTEL_SERVICE_NAME").ok().as_deref(),
+                    std::env::var("OTEL_RESOURCE_ATTRIBUTES").ok().as_deref(),
+                ) {
+                    resource = resource.with_service_name(name);
+                }
+                let resource = resource.build();
 
                 // Traces
                 let span_exporter = opentelemetry_otlp::SpanExporter::builder()
@@ -165,6 +195,9 @@ pub fn init_tracing(config: &crate::config::Config) -> Option<tracing_chrome::Fl
 
                 opentelemetry::global::set_tracer_provider(tracer_provider);
                 opentelemetry::global::set_meter_provider(meter_provider);
+                // Per-frame spans, the latency histograms and the browser's
+                // `/telemetry/client` reports only run from here on.
+                crate::telemetry::set_export_enabled(true);
             }
             #[cfg(not(feature = "telemetry"))]
             {
@@ -212,7 +245,32 @@ pub fn init_sentry(config: &crate::config::Config) -> Option<sentry::ClientInitG
 
 #[cfg(test)]
 mod tests {
-    use super::{is_upstream_unreachable, reported_by_sentry_actix};
+    use super::{default_service_name, is_upstream_unreachable, reported_by_sentry_actix};
+
+    #[test]
+    fn the_service_name_follows_the_standard_variables() {
+        assert_eq!(default_service_name(None, None), Some("atomic-server"));
+        assert_eq!(
+            default_service_name(Some("  "), None),
+            Some("atomic-server")
+        );
+        assert_eq!(
+            default_service_name(Some("atomic-server-atomicdata-dev"), None),
+            None
+        );
+        assert_eq!(
+            default_service_name(
+                None,
+                Some("deployment.environment=production, service.name=atomic-node")
+            ),
+            None
+        );
+        // An environment alone still needs our name.
+        assert_eq!(
+            default_service_name(None, Some("deployment.environment=production")),
+            Some("atomic-server")
+        );
+    }
 
     #[test]
     fn an_unreachable_upstream_is_not_reported() {

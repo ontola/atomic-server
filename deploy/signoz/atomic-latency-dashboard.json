@@ -1,0 +1,1583 @@
+{
+  "title": "Atomic: slow responses and slow lists",
+  "description": "When AtomicServer and the Atomic web app are slow: WebSocket frames (queue vs work), HTTP routes, browser-side operations and the slowest traces. Source: atomic-server deploy/signoz/.",
+  "tags": [
+    "atomic",
+    "atomic-server",
+    "latency"
+  ],
+  "version": "v4",
+  "uploadedGrafana": false,
+  "variables": {
+    "6b63efdb-7bb5-5127-81e1-8ea534bac8c4": {
+      "id": "6b63efdb-7bb5-5127-81e1-8ea534bac8c4",
+      "name": "service",
+      "description": "service.name of the Atomic deployment",
+      "type": "CUSTOM",
+      "customValue": "atomic-server-atomicdata-dev,atomic-server-atomic-place,atomic-server",
+      "multiSelect": false,
+      "showALLOption": false,
+      "selectedValue": "atomic-server-atomicdata-dev",
+      "sort": "DISABLED",
+      "order": 0,
+      "queryValue": "",
+      "textboxValue": ""
+    }
+  },
+  "layout": [
+    {
+      "i": "2507e982-e89f-58fd-b313-2e8cdb4a564c",
+      "x": 0,
+      "y": 0,
+      "w": 6,
+      "h": 6,
+      "moved": false,
+      "static": false
+    },
+    {
+      "i": "9811f0e8-445f-5104-8743-ae519155f79f",
+      "x": 6,
+      "y": 0,
+      "w": 6,
+      "h": 6,
+      "moved": false,
+      "static": false
+    },
+    {
+      "i": "e59b41dc-06af-528a-a48f-f1860383cd1c",
+      "x": 0,
+      "y": 6,
+      "w": 6,
+      "h": 6,
+      "moved": false,
+      "static": false
+    },
+    {
+      "i": "14161f07-357f-52f1-93fc-8be571fdf708",
+      "x": 6,
+      "y": 6,
+      "w": 6,
+      "h": 6,
+      "moved": false,
+      "static": false
+    },
+    {
+      "i": "518b7838-9ff1-56f2-9d67-9830d37e440c",
+      "x": 0,
+      "y": 12,
+      "w": 12,
+      "h": 6,
+      "moved": false,
+      "static": false
+    },
+    {
+      "i": "1701f067-80ce-56b2-a935-1f210db06075",
+      "x": 0,
+      "y": 18,
+      "w": 6,
+      "h": 6,
+      "moved": false,
+      "static": false
+    },
+    {
+      "i": "f9b7befd-815a-5daa-b081-db74acdb06e4",
+      "x": 6,
+      "y": 18,
+      "w": 6,
+      "h": 6,
+      "moved": false,
+      "static": false
+    },
+    {
+      "i": "4344bf78-dffc-56f2-8aa1-40be5c2ac86b",
+      "x": 0,
+      "y": 24,
+      "w": 6,
+      "h": 6,
+      "moved": false,
+      "static": false
+    },
+    {
+      "i": "d90118da-7ce2-571f-b738-80ab38dc7d35",
+      "x": 6,
+      "y": 24,
+      "w": 6,
+      "h": 6,
+      "moved": false,
+      "static": false
+    },
+    {
+      "i": "2dc6a33f-e6f1-52cd-8433-acc8eedd603d",
+      "x": 0,
+      "y": 30,
+      "w": 12,
+      "h": 8,
+      "moved": false,
+      "static": false
+    },
+    {
+      "i": "22b2a01c-1f7c-53b0-8f0f-fc3bca3cfbbd",
+      "x": 0,
+      "y": 38,
+      "w": 12,
+      "h": 8,
+      "moved": false,
+      "static": false
+    }
+  ],
+  "widgets": [
+    {
+      "id": "2507e982-e89f-58fd-b313-2e8cdb4a564c",
+      "title": "WebSocket frame p99 by kind",
+      "description": "Receipt to answer, per frame kind (`query` is a list: /query, /search, a collection).",
+      "panelTypes": "graph",
+      "query": {
+        "queryType": "builder",
+        "id": "4e237c96-34e8-5695-9f21-932eed109c65",
+        "builder": {
+          "queryData": [
+            {
+              "dataSource": "metrics",
+              "queryName": "A",
+              "expression": "A",
+              "disabled": false,
+              "aggregateOperator": "p99",
+              "timeAggregation": "",
+              "spaceAggregation": "p99",
+              "aggregateAttribute": {
+                "key": "atomic.ws.frame.duration",
+                "dataType": "float64",
+                "type": "Histogram",
+                "isColumn": true,
+                "isJSON": false
+              },
+              "filters": {
+                "op": "AND",
+                "items": [
+                  {
+                    "key": {
+                      "key": "service.name",
+                      "dataType": "string",
+                      "type": "resource",
+                      "isColumn": false,
+                      "isJSON": false
+                    },
+                    "op": "=",
+                    "value": "$service"
+                  }
+                ]
+              },
+              "groupBy": [
+                {
+                  "key": "ws.kind",
+                  "dataType": "string",
+                  "type": "tag",
+                  "isColumn": false,
+                  "isJSON": false
+                }
+              ],
+              "legend": "{{ws.kind}} p99",
+              "having": [],
+              "limit": null,
+              "orderBy": [],
+              "reduceTo": "avg",
+              "stepInterval": 60
+            }
+          ],
+          "queryFormulas": []
+        },
+        "clickhouse_sql": [
+          {
+            "name": "A",
+            "query": "",
+            "legend": "",
+            "disabled": false
+          }
+        ],
+        "promql": [
+          {
+            "name": "A",
+            "query": "",
+            "legend": "",
+            "disabled": false
+          }
+        ]
+      },
+      "timePreferance": "GLOBAL_TIME",
+      "nullZeroValues": "zero",
+      "opacity": "1",
+      "yAxisUnit": "ms",
+      "isStacked": false,
+      "fillSpans": false,
+      "softMin": null,
+      "softMax": null,
+      "thresholds": [],
+      "selectedLogFields": [],
+      "selectedTracesFields": []
+    },
+    {
+      "id": "9811f0e8-445f-5104-8743-ae519155f79f",
+      "title": "WebSocket frame p95 and p50 by kind",
+      "description": "",
+      "panelTypes": "graph",
+      "query": {
+        "queryType": "builder",
+        "id": "be742625-a05d-5ad6-9a8b-ff98182e0788",
+        "builder": {
+          "queryData": [
+            {
+              "dataSource": "metrics",
+              "queryName": "A",
+              "expression": "A",
+              "disabled": false,
+              "aggregateOperator": "p95",
+              "timeAggregation": "",
+              "spaceAggregation": "p95",
+              "aggregateAttribute": {
+                "key": "atomic.ws.frame.duration",
+                "dataType": "float64",
+                "type": "Histogram",
+                "isColumn": true,
+                "isJSON": false
+              },
+              "filters": {
+                "op": "AND",
+                "items": [
+                  {
+                    "key": {
+                      "key": "service.name",
+                      "dataType": "string",
+                      "type": "resource",
+                      "isColumn": false,
+                      "isJSON": false
+                    },
+                    "op": "=",
+                    "value": "$service"
+                  }
+                ]
+              },
+              "groupBy": [
+                {
+                  "key": "ws.kind",
+                  "dataType": "string",
+                  "type": "tag",
+                  "isColumn": false,
+                  "isJSON": false
+                }
+              ],
+              "legend": "{{ws.kind}} p95",
+              "having": [],
+              "limit": null,
+              "orderBy": [],
+              "reduceTo": "avg",
+              "stepInterval": 60
+            },
+            {
+              "dataSource": "metrics",
+              "queryName": "B",
+              "expression": "B",
+              "disabled": false,
+              "aggregateOperator": "p50",
+              "timeAggregation": "",
+              "spaceAggregation": "p50",
+              "aggregateAttribute": {
+                "key": "atomic.ws.frame.duration",
+                "dataType": "float64",
+                "type": "Histogram",
+                "isColumn": true,
+                "isJSON": false
+              },
+              "filters": {
+                "op": "AND",
+                "items": [
+                  {
+                    "key": {
+                      "key": "service.name",
+                      "dataType": "string",
+                      "type": "resource",
+                      "isColumn": false,
+                      "isJSON": false
+                    },
+                    "op": "=",
+                    "value": "$service"
+                  }
+                ]
+              },
+              "groupBy": [
+                {
+                  "key": "ws.kind",
+                  "dataType": "string",
+                  "type": "tag",
+                  "isColumn": false,
+                  "isJSON": false
+                }
+              ],
+              "legend": "{{ws.kind}} p50",
+              "having": [],
+              "limit": null,
+              "orderBy": [],
+              "reduceTo": "avg",
+              "stepInterval": 60
+            }
+          ],
+          "queryFormulas": []
+        },
+        "clickhouse_sql": [
+          {
+            "name": "A",
+            "query": "",
+            "legend": "",
+            "disabled": false
+          }
+        ],
+        "promql": [
+          {
+            "name": "A",
+            "query": "",
+            "legend": "",
+            "disabled": false
+          }
+        ]
+      },
+      "timePreferance": "GLOBAL_TIME",
+      "nullZeroValues": "zero",
+      "opacity": "1",
+      "yAxisUnit": "ms",
+      "isStacked": false,
+      "fillSpans": false,
+      "softMin": null,
+      "softMax": null,
+      "thresholds": [],
+      "selectedLogFields": [],
+      "selectedTracesFields": []
+    },
+    {
+      "id": "e59b41dc-06af-528a-a48f-f1860383cd1c",
+      "title": "WebSocket queue wait p95 vs total p95",
+      "description": "`atomic.ws.frame.queue`: time a frame waited (blocking pool, the connection's sync turn) before its work started. Close to the total means the frame was stuck behind others, not slow itself.",
+      "panelTypes": "graph",
+      "query": {
+        "queryType": "builder",
+        "id": "eeb832c4-9ebb-5312-a9fd-9652d8a89868",
+        "builder": {
+          "queryData": [
+            {
+              "dataSource": "metrics",
+              "queryName": "A",
+              "expression": "A",
+              "disabled": false,
+              "aggregateOperator": "p95",
+              "timeAggregation": "",
+              "spaceAggregation": "p95",
+              "aggregateAttribute": {
+                "key": "atomic.ws.frame.queue",
+                "dataType": "float64",
+                "type": "Histogram",
+                "isColumn": true,
+                "isJSON": false
+              },
+              "filters": {
+                "op": "AND",
+                "items": [
+                  {
+                    "key": {
+                      "key": "service.name",
+                      "dataType": "string",
+                      "type": "resource",
+                      "isColumn": false,
+                      "isJSON": false
+                    },
+                    "op": "=",
+                    "value": "$service"
+                  }
+                ]
+              },
+              "groupBy": [
+                {
+                  "key": "ws.kind",
+                  "dataType": "string",
+                  "type": "tag",
+                  "isColumn": false,
+                  "isJSON": false
+                }
+              ],
+              "legend": "{{ws.kind}} queue p95",
+              "having": [],
+              "limit": null,
+              "orderBy": [],
+              "reduceTo": "avg",
+              "stepInterval": 60
+            },
+            {
+              "dataSource": "metrics",
+              "queryName": "B",
+              "expression": "B",
+              "disabled": false,
+              "aggregateOperator": "p95",
+              "timeAggregation": "",
+              "spaceAggregation": "p95",
+              "aggregateAttribute": {
+                "key": "atomic.ws.frame.duration",
+                "dataType": "float64",
+                "type": "Histogram",
+                "isColumn": true,
+                "isJSON": false
+              },
+              "filters": {
+                "op": "AND",
+                "items": [
+                  {
+                    "key": {
+                      "key": "service.name",
+                      "dataType": "string",
+                      "type": "resource",
+                      "isColumn": false,
+                      "isJSON": false
+                    },
+                    "op": "=",
+                    "value": "$service"
+                  }
+                ]
+              },
+              "groupBy": [
+                {
+                  "key": "ws.kind",
+                  "dataType": "string",
+                  "type": "tag",
+                  "isColumn": false,
+                  "isJSON": false
+                }
+              ],
+              "legend": "{{ws.kind}} total p95",
+              "having": [],
+              "limit": null,
+              "orderBy": [],
+              "reduceTo": "avg",
+              "stepInterval": 60
+            }
+          ],
+          "queryFormulas": []
+        },
+        "clickhouse_sql": [
+          {
+            "name": "A",
+            "query": "",
+            "legend": "",
+            "disabled": false
+          }
+        ],
+        "promql": [
+          {
+            "name": "A",
+            "query": "",
+            "legend": "",
+            "disabled": false
+          }
+        ]
+      },
+      "timePreferance": "GLOBAL_TIME",
+      "nullZeroValues": "zero",
+      "opacity": "1",
+      "yAxisUnit": "ms",
+      "isStacked": false,
+      "fillSpans": false,
+      "softMin": null,
+      "softMax": null,
+      "thresholds": [],
+      "selectedLogFields": [],
+      "selectedTracesFields": []
+    },
+    {
+      "id": "14161f07-357f-52f1-93fc-8be571fdf708",
+      "title": "WebSocket frames by outcome",
+      "description": "Frames per interval by outcome (ok, error, busy). Busy is a refused write under load.",
+      "panelTypes": "bar",
+      "query": {
+        "queryType": "builder",
+        "id": "dbae4948-05e0-52f1-b417-408c880c59bf",
+        "builder": {
+          "queryData": [
+            {
+              "dataSource": "metrics",
+              "queryName": "A",
+              "expression": "A",
+              "disabled": false,
+              "aggregateOperator": "sum",
+              "timeAggregation": "increase",
+              "spaceAggregation": "sum",
+              "aggregateAttribute": {
+                "key": "atomic.ws.frame.duration.count",
+                "dataType": "float64",
+                "type": "Sum",
+                "isColumn": true,
+                "isJSON": false
+              },
+              "filters": {
+                "op": "AND",
+                "items": [
+                  {
+                    "key": {
+                      "key": "service.name",
+                      "dataType": "string",
+                      "type": "resource",
+                      "isColumn": false,
+                      "isJSON": false
+                    },
+                    "op": "=",
+                    "value": "$service"
+                  }
+                ]
+              },
+              "groupBy": [
+                {
+                  "key": "ws.outcome",
+                  "dataType": "string",
+                  "type": "tag",
+                  "isColumn": false,
+                  "isJSON": false
+                }
+              ],
+              "legend": "{{ws.outcome}}",
+              "having": [],
+              "limit": null,
+              "orderBy": [],
+              "reduceTo": "avg",
+              "stepInterval": 60
+            }
+          ],
+          "queryFormulas": []
+        },
+        "clickhouse_sql": [
+          {
+            "name": "A",
+            "query": "",
+            "legend": "",
+            "disabled": false
+          }
+        ],
+        "promql": [
+          {
+            "name": "A",
+            "query": "",
+            "legend": "",
+            "disabled": false
+          }
+        ]
+      },
+      "timePreferance": "GLOBAL_TIME",
+      "nullZeroValues": "zero",
+      "opacity": "1",
+      "yAxisUnit": "none",
+      "isStacked": false,
+      "fillSpans": false,
+      "softMin": null,
+      "softMax": null,
+      "thresholds": [],
+      "selectedLogFields": [],
+      "selectedTracesFields": []
+    },
+    {
+      "id": "518b7838-9ff1-56f2-9d67-9830d37e440c",
+      "title": "Slowest HTTP routes (p99)",
+      "description": "`atomic.http.request.duration` by route pattern, method and status class.",
+      "panelTypes": "table",
+      "query": {
+        "queryType": "builder",
+        "id": "4ae81681-8abc-5fe1-a767-35fafe0213d9",
+        "builder": {
+          "queryData": [
+            {
+              "dataSource": "metrics",
+              "queryName": "A",
+              "expression": "A",
+              "disabled": false,
+              "aggregateOperator": "p99",
+              "timeAggregation": "",
+              "spaceAggregation": "p99",
+              "aggregateAttribute": {
+                "key": "atomic.http.request.duration",
+                "dataType": "float64",
+                "type": "Histogram",
+                "isColumn": true,
+                "isJSON": false
+              },
+              "filters": {
+                "op": "AND",
+                "items": [
+                  {
+                    "key": {
+                      "key": "service.name",
+                      "dataType": "string",
+                      "type": "resource",
+                      "isColumn": false,
+                      "isJSON": false
+                    },
+                    "op": "=",
+                    "value": "$service"
+                  }
+                ]
+              },
+              "groupBy": [
+                {
+                  "key": "http.route",
+                  "dataType": "string",
+                  "type": "tag",
+                  "isColumn": false,
+                  "isJSON": false
+                },
+                {
+                  "key": "http.request.method",
+                  "dataType": "string",
+                  "type": "tag",
+                  "isColumn": false,
+                  "isJSON": false
+                },
+                {
+                  "key": "http.response.status_class",
+                  "dataType": "string",
+                  "type": "tag",
+                  "isColumn": false,
+                  "isJSON": false
+                }
+              ],
+              "legend": "",
+              "having": [],
+              "limit": 20,
+              "orderBy": [
+                {
+                  "columnName": "#SIGNOZ_VALUE",
+                  "order": "desc"
+                }
+              ],
+              "reduceTo": "max",
+              "stepInterval": 60
+            }
+          ],
+          "queryFormulas": []
+        },
+        "clickhouse_sql": [
+          {
+            "name": "A",
+            "query": "",
+            "legend": "",
+            "disabled": false
+          }
+        ],
+        "promql": [
+          {
+            "name": "A",
+            "query": "",
+            "legend": "",
+            "disabled": false
+          }
+        ]
+      },
+      "timePreferance": "GLOBAL_TIME",
+      "nullZeroValues": "zero",
+      "opacity": "1",
+      "yAxisUnit": "ms",
+      "isStacked": false,
+      "fillSpans": false,
+      "softMin": null,
+      "softMax": null,
+      "thresholds": [],
+      "selectedLogFields": [],
+      "selectedTracesFields": []
+    },
+    {
+      "id": "1701f067-80ce-56b2-a935-1f210db06075",
+      "title": "Browser operations p95 by kind",
+      "description": "Reported by the app (`POST /telemetry/client`): resource.fetch, query.fetch, collection.load (and its .server / .local parts), commit.ack, clientdb.queue, clientdb.call, ws.auth, longtask.",
+      "panelTypes": "graph",
+      "query": {
+        "queryType": "builder",
+        "id": "048de140-3978-5f99-ac9f-091749d9df50",
+        "builder": {
+          "queryData": [
+            {
+              "dataSource": "metrics",
+              "queryName": "A",
+              "expression": "A",
+              "disabled": false,
+              "aggregateOperator": "p95",
+              "timeAggregation": "",
+              "spaceAggregation": "p95",
+              "aggregateAttribute": {
+                "key": "atomic.client.op.duration",
+                "dataType": "float64",
+                "type": "Histogram",
+                "isColumn": true,
+                "isJSON": false
+              },
+              "filters": {
+                "op": "AND",
+                "items": [
+                  {
+                    "key": {
+                      "key": "service.name",
+                      "dataType": "string",
+                      "type": "resource",
+                      "isColumn": false,
+                      "isJSON": false
+                    },
+                    "op": "=",
+                    "value": "$service"
+                  }
+                ]
+              },
+              "groupBy": [
+                {
+                  "key": "client.op",
+                  "dataType": "string",
+                  "type": "tag",
+                  "isColumn": false,
+                  "isJSON": false
+                }
+              ],
+              "legend": "{{client.op}} p95",
+              "having": [],
+              "limit": null,
+              "orderBy": [],
+              "reduceTo": "avg",
+              "stepInterval": 60
+            }
+          ],
+          "queryFormulas": []
+        },
+        "clickhouse_sql": [
+          {
+            "name": "A",
+            "query": "",
+            "legend": "",
+            "disabled": false
+          }
+        ],
+        "promql": [
+          {
+            "name": "A",
+            "query": "",
+            "legend": "",
+            "disabled": false
+          }
+        ]
+      },
+      "timePreferance": "GLOBAL_TIME",
+      "nullZeroValues": "zero",
+      "opacity": "1",
+      "yAxisUnit": "ms",
+      "isStacked": false,
+      "fillSpans": false,
+      "softMin": null,
+      "softMax": null,
+      "thresholds": [],
+      "selectedLogFields": [],
+      "selectedTracesFields": []
+    },
+    {
+      "id": "f9b7befd-815a-5daa-b081-db74acdb06e4",
+      "title": "Browser operations p99 by kind",
+      "description": "",
+      "panelTypes": "graph",
+      "query": {
+        "queryType": "builder",
+        "id": "76f2bbbb-1982-5ab8-841c-892135e172b9",
+        "builder": {
+          "queryData": [
+            {
+              "dataSource": "metrics",
+              "queryName": "A",
+              "expression": "A",
+              "disabled": false,
+              "aggregateOperator": "p99",
+              "timeAggregation": "",
+              "spaceAggregation": "p99",
+              "aggregateAttribute": {
+                "key": "atomic.client.op.duration",
+                "dataType": "float64",
+                "type": "Histogram",
+                "isColumn": true,
+                "isJSON": false
+              },
+              "filters": {
+                "op": "AND",
+                "items": [
+                  {
+                    "key": {
+                      "key": "service.name",
+                      "dataType": "string",
+                      "type": "resource",
+                      "isColumn": false,
+                      "isJSON": false
+                    },
+                    "op": "=",
+                    "value": "$service"
+                  }
+                ]
+              },
+              "groupBy": [
+                {
+                  "key": "client.op",
+                  "dataType": "string",
+                  "type": "tag",
+                  "isColumn": false,
+                  "isJSON": false
+                }
+              ],
+              "legend": "{{client.op}} p99",
+              "having": [],
+              "limit": null,
+              "orderBy": [],
+              "reduceTo": "avg",
+              "stepInterval": 60
+            }
+          ],
+          "queryFormulas": []
+        },
+        "clickhouse_sql": [
+          {
+            "name": "A",
+            "query": "",
+            "legend": "",
+            "disabled": false
+          }
+        ],
+        "promql": [
+          {
+            "name": "A",
+            "query": "",
+            "legend": "",
+            "disabled": false
+          }
+        ]
+      },
+      "timePreferance": "GLOBAL_TIME",
+      "nullZeroValues": "zero",
+      "opacity": "1",
+      "yAxisUnit": "ms",
+      "isStacked": false,
+      "fillSpans": false,
+      "softMin": null,
+      "softMax": null,
+      "thresholds": [],
+      "selectedLogFields": [],
+      "selectedTracesFields": []
+    },
+    {
+      "id": "4344bf78-dffc-56f2-8aa1-40be5c2ac86b",
+      "title": "List loads: where the time goes (p95)",
+      "description": "collection.load against its server and local-database parts, and the local database queue.",
+      "panelTypes": "graph",
+      "query": {
+        "queryType": "builder",
+        "id": "a326835a-d291-5181-9893-9796ca8e1c2c",
+        "builder": {
+          "queryData": [
+            {
+              "dataSource": "metrics",
+              "queryName": "A",
+              "expression": "A",
+              "disabled": false,
+              "aggregateOperator": "p95",
+              "timeAggregation": "",
+              "spaceAggregation": "p95",
+              "aggregateAttribute": {
+                "key": "atomic.client.op.duration",
+                "dataType": "float64",
+                "type": "Histogram",
+                "isColumn": true,
+                "isJSON": false
+              },
+              "filters": {
+                "op": "AND",
+                "items": [
+                  {
+                    "key": {
+                      "key": "service.name",
+                      "dataType": "string",
+                      "type": "resource",
+                      "isColumn": false,
+                      "isJSON": false
+                    },
+                    "op": "=",
+                    "value": "$service"
+                  },
+                  {
+                    "key": {
+                      "key": "client.op",
+                      "dataType": "string",
+                      "type": "tag",
+                      "isColumn": false,
+                      "isJSON": false
+                    },
+                    "op": "=",
+                    "value": "collection.load"
+                  }
+                ]
+              },
+              "groupBy": [],
+              "legend": "collection.load",
+              "having": [],
+              "limit": null,
+              "orderBy": [],
+              "reduceTo": "avg",
+              "stepInterval": 60
+            },
+            {
+              "dataSource": "metrics",
+              "queryName": "B",
+              "expression": "B",
+              "disabled": false,
+              "aggregateOperator": "p95",
+              "timeAggregation": "",
+              "spaceAggregation": "p95",
+              "aggregateAttribute": {
+                "key": "atomic.client.op.duration",
+                "dataType": "float64",
+                "type": "Histogram",
+                "isColumn": true,
+                "isJSON": false
+              },
+              "filters": {
+                "op": "AND",
+                "items": [
+                  {
+                    "key": {
+                      "key": "service.name",
+                      "dataType": "string",
+                      "type": "resource",
+                      "isColumn": false,
+                      "isJSON": false
+                    },
+                    "op": "=",
+                    "value": "$service"
+                  },
+                  {
+                    "key": {
+                      "key": "client.op",
+                      "dataType": "string",
+                      "type": "tag",
+                      "isColumn": false,
+                      "isJSON": false
+                    },
+                    "op": "=",
+                    "value": "collection.server"
+                  }
+                ]
+              },
+              "groupBy": [],
+              "legend": "collection.server",
+              "having": [],
+              "limit": null,
+              "orderBy": [],
+              "reduceTo": "avg",
+              "stepInterval": 60
+            },
+            {
+              "dataSource": "metrics",
+              "queryName": "C",
+              "expression": "C",
+              "disabled": false,
+              "aggregateOperator": "p95",
+              "timeAggregation": "",
+              "spaceAggregation": "p95",
+              "aggregateAttribute": {
+                "key": "atomic.client.op.duration",
+                "dataType": "float64",
+                "type": "Histogram",
+                "isColumn": true,
+                "isJSON": false
+              },
+              "filters": {
+                "op": "AND",
+                "items": [
+                  {
+                    "key": {
+                      "key": "service.name",
+                      "dataType": "string",
+                      "type": "resource",
+                      "isColumn": false,
+                      "isJSON": false
+                    },
+                    "op": "=",
+                    "value": "$service"
+                  },
+                  {
+                    "key": {
+                      "key": "client.op",
+                      "dataType": "string",
+                      "type": "tag",
+                      "isColumn": false,
+                      "isJSON": false
+                    },
+                    "op": "=",
+                    "value": "collection.local"
+                  }
+                ]
+              },
+              "groupBy": [],
+              "legend": "collection.local",
+              "having": [],
+              "limit": null,
+              "orderBy": [],
+              "reduceTo": "avg",
+              "stepInterval": 60
+            },
+            {
+              "dataSource": "metrics",
+              "queryName": "D",
+              "expression": "D",
+              "disabled": false,
+              "aggregateOperator": "p95",
+              "timeAggregation": "",
+              "spaceAggregation": "p95",
+              "aggregateAttribute": {
+                "key": "atomic.client.op.duration",
+                "dataType": "float64",
+                "type": "Histogram",
+                "isColumn": true,
+                "isJSON": false
+              },
+              "filters": {
+                "op": "AND",
+                "items": [
+                  {
+                    "key": {
+                      "key": "service.name",
+                      "dataType": "string",
+                      "type": "resource",
+                      "isColumn": false,
+                      "isJSON": false
+                    },
+                    "op": "=",
+                    "value": "$service"
+                  },
+                  {
+                    "key": {
+                      "key": "client.op",
+                      "dataType": "string",
+                      "type": "tag",
+                      "isColumn": false,
+                      "isJSON": false
+                    },
+                    "op": "=",
+                    "value": "clientdb.queue"
+                  }
+                ]
+              },
+              "groupBy": [],
+              "legend": "clientdb.queue",
+              "having": [],
+              "limit": null,
+              "orderBy": [],
+              "reduceTo": "avg",
+              "stepInterval": 60
+            }
+          ],
+          "queryFormulas": []
+        },
+        "clickhouse_sql": [
+          {
+            "name": "A",
+            "query": "",
+            "legend": "",
+            "disabled": false
+          }
+        ],
+        "promql": [
+          {
+            "name": "A",
+            "query": "",
+            "legend": "",
+            "disabled": false
+          }
+        ]
+      },
+      "timePreferance": "GLOBAL_TIME",
+      "nullZeroValues": "zero",
+      "opacity": "1",
+      "yAxisUnit": "ms",
+      "isStacked": false,
+      "fillSpans": false,
+      "softMin": null,
+      "softMax": null,
+      "thresholds": [],
+      "selectedLogFields": [],
+      "selectedTracesFields": []
+    },
+    {
+      "id": "d90118da-7ce2-571f-b738-80ab38dc7d35",
+      "title": "Long tasks (main thread over 50 ms)",
+      "description": "p95 and count of `longtask` by browser family.",
+      "panelTypes": "graph",
+      "query": {
+        "queryType": "builder",
+        "id": "ecc04aee-cd47-5ef0-bf8b-ebd3524b3591",
+        "builder": {
+          "queryData": [
+            {
+              "dataSource": "metrics",
+              "queryName": "A",
+              "expression": "A",
+              "disabled": false,
+              "aggregateOperator": "p95",
+              "timeAggregation": "",
+              "spaceAggregation": "p95",
+              "aggregateAttribute": {
+                "key": "atomic.client.op.duration",
+                "dataType": "float64",
+                "type": "Histogram",
+                "isColumn": true,
+                "isJSON": false
+              },
+              "filters": {
+                "op": "AND",
+                "items": [
+                  {
+                    "key": {
+                      "key": "service.name",
+                      "dataType": "string",
+                      "type": "resource",
+                      "isColumn": false,
+                      "isJSON": false
+                    },
+                    "op": "=",
+                    "value": "$service"
+                  },
+                  {
+                    "key": {
+                      "key": "client.op",
+                      "dataType": "string",
+                      "type": "tag",
+                      "isColumn": false,
+                      "isJSON": false
+                    },
+                    "op": "=",
+                    "value": "longtask"
+                  }
+                ]
+              },
+              "groupBy": [
+                {
+                  "key": "client.browser",
+                  "dataType": "string",
+                  "type": "tag",
+                  "isColumn": false,
+                  "isJSON": false
+                }
+              ],
+              "legend": "{{client.browser}} p95",
+              "having": [],
+              "limit": null,
+              "orderBy": [],
+              "reduceTo": "avg",
+              "stepInterval": 60
+            },
+            {
+              "dataSource": "metrics",
+              "queryName": "B",
+              "expression": "B",
+              "disabled": false,
+              "aggregateOperator": "sum",
+              "timeAggregation": "increase",
+              "spaceAggregation": "sum",
+              "aggregateAttribute": {
+                "key": "atomic.client.op.duration.count",
+                "dataType": "float64",
+                "type": "Sum",
+                "isColumn": true,
+                "isJSON": false
+              },
+              "filters": {
+                "op": "AND",
+                "items": [
+                  {
+                    "key": {
+                      "key": "service.name",
+                      "dataType": "string",
+                      "type": "resource",
+                      "isColumn": false,
+                      "isJSON": false
+                    },
+                    "op": "=",
+                    "value": "$service"
+                  },
+                  {
+                    "key": {
+                      "key": "client.op",
+                      "dataType": "string",
+                      "type": "tag",
+                      "isColumn": false,
+                      "isJSON": false
+                    },
+                    "op": "=",
+                    "value": "longtask"
+                  }
+                ]
+              },
+              "groupBy": [
+                {
+                  "key": "client.browser",
+                  "dataType": "string",
+                  "type": "tag",
+                  "isColumn": false,
+                  "isJSON": false
+                }
+              ],
+              "legend": "{{client.browser}} count",
+              "having": [],
+              "limit": null,
+              "orderBy": [],
+              "reduceTo": "avg",
+              "stepInterval": 60
+            }
+          ],
+          "queryFormulas": []
+        },
+        "clickhouse_sql": [
+          {
+            "name": "A",
+            "query": "",
+            "legend": "",
+            "disabled": false
+          }
+        ],
+        "promql": [
+          {
+            "name": "A",
+            "query": "",
+            "legend": "",
+            "disabled": false
+          }
+        ]
+      },
+      "timePreferance": "GLOBAL_TIME",
+      "nullZeroValues": "zero",
+      "opacity": "1",
+      "yAxisUnit": "ms",
+      "isStacked": false,
+      "fillSpans": false,
+      "softMin": null,
+      "softMax": null,
+      "thresholds": [],
+      "selectedLogFields": [],
+      "selectedTracesFields": []
+    },
+    {
+      "id": "2dc6a33f-e6f1-52cd-8433-acc8eedd603d",
+      "title": "Slowest WebSocket frames",
+      "description": "Root spans `ws <kind>`, slowest first. Compare ws.queue_ms with ws.work_ms.",
+      "panelTypes": "list",
+      "query": {
+        "queryType": "builder",
+        "id": "34dfc6d4-49d1-5828-b813-326631c2c51d",
+        "builder": {
+          "queryData": [
+            {
+              "dataSource": "traces",
+              "queryName": "A",
+              "expression": "A",
+              "disabled": false,
+              "aggregateOperator": "noop",
+              "timeAggregation": "rate",
+              "spaceAggregation": "sum",
+              "aggregateAttribute": {
+                "key": "",
+                "dataType": "",
+                "type": "",
+                "isColumn": false,
+                "isJSON": false
+              },
+              "filters": {
+                "op": "AND",
+                "items": [
+                  {
+                    "key": {
+                      "key": "service.name",
+                      "dataType": "string",
+                      "type": "resource",
+                      "isColumn": false,
+                      "isJSON": false
+                    },
+                    "op": "=",
+                    "value": "$service"
+                  },
+                  {
+                    "key": {
+                      "key": "ws.kind",
+                      "dataType": "string",
+                      "type": "tag",
+                      "isColumn": false,
+                      "isJSON": false
+                    },
+                    "op": "exists",
+                    "value": ""
+                  }
+                ]
+              },
+              "groupBy": [],
+              "legend": "",
+              "having": [],
+              "limit": null,
+              "pageSize": 50,
+              "orderBy": [
+                {
+                  "columnName": "durationNano",
+                  "order": "desc"
+                }
+              ],
+              "reduceTo": "avg",
+              "stepInterval": 60
+            }
+          ],
+          "queryFormulas": []
+        },
+        "clickhouse_sql": [
+          {
+            "name": "A",
+            "query": "",
+            "legend": "",
+            "disabled": false
+          }
+        ],
+        "promql": [
+          {
+            "name": "A",
+            "query": "",
+            "legend": "",
+            "disabled": false
+          }
+        ]
+      },
+      "timePreferance": "GLOBAL_TIME",
+      "nullZeroValues": "zero",
+      "opacity": "1",
+      "yAxisUnit": "none",
+      "isStacked": false,
+      "fillSpans": false,
+      "softMin": null,
+      "softMax": null,
+      "thresholds": [],
+      "selectedLogFields": [],
+      "selectedTracesFields": [
+        {
+          "key": "timestamp",
+          "dataType": "string",
+          "type": "",
+          "isColumn": true,
+          "isJSON": false
+        },
+        {
+          "key": "name",
+          "dataType": "string",
+          "type": "",
+          "isColumn": true,
+          "isJSON": false
+        },
+        {
+          "key": "durationNano",
+          "dataType": "float64",
+          "type": "",
+          "isColumn": true,
+          "isJSON": false
+        },
+        {
+          "key": "ws.kind",
+          "dataType": "string",
+          "type": "tag",
+          "isColumn": false,
+          "isJSON": false
+        },
+        {
+          "key": "ws.outcome",
+          "dataType": "string",
+          "type": "tag",
+          "isColumn": false,
+          "isJSON": false
+        },
+        {
+          "key": "ws.queue_ms",
+          "dataType": "string",
+          "type": "tag",
+          "isColumn": false,
+          "isJSON": false
+        },
+        {
+          "key": "ws.work_ms",
+          "dataType": "string",
+          "type": "tag",
+          "isColumn": false,
+          "isJSON": false
+        },
+        {
+          "key": "ws.response_bytes",
+          "dataType": "string",
+          "type": "tag",
+          "isColumn": false,
+          "isJSON": false
+        },
+        {
+          "key": "ws.drive",
+          "dataType": "string",
+          "type": "tag",
+          "isColumn": false,
+          "isJSON": false
+        }
+      ]
+    },
+    {
+      "id": "22b2a01c-1f7c-53b0-8f0f-fc3bca3cfbbd",
+      "title": "Slow browser operations (over 1 s)",
+      "description": "`client.slow_op` spans, one per reported operation over a second, with its breakdown.",
+      "panelTypes": "list",
+      "query": {
+        "queryType": "builder",
+        "id": "554216f4-e98e-5c2a-95b9-bfb0e1dc237f",
+        "builder": {
+          "queryData": [
+            {
+              "dataSource": "traces",
+              "queryName": "A",
+              "expression": "A",
+              "disabled": false,
+              "aggregateOperator": "noop",
+              "timeAggregation": "rate",
+              "spaceAggregation": "sum",
+              "aggregateAttribute": {
+                "key": "",
+                "dataType": "",
+                "type": "",
+                "isColumn": false,
+                "isJSON": false
+              },
+              "filters": {
+                "op": "AND",
+                "items": [
+                  {
+                    "key": {
+                      "key": "service.name",
+                      "dataType": "string",
+                      "type": "resource",
+                      "isColumn": false,
+                      "isJSON": false
+                    },
+                    "op": "=",
+                    "value": "$service"
+                  },
+                  {
+                    "key": {
+                      "key": "name",
+                      "dataType": "string",
+                      "type": "tag",
+                      "isColumn": true,
+                      "isJSON": false
+                    },
+                    "op": "=",
+                    "value": "client slow_op"
+                  }
+                ]
+              },
+              "groupBy": [],
+              "legend": "",
+              "having": [],
+              "limit": null,
+              "pageSize": 50,
+              "orderBy": [
+                {
+                  "columnName": "durationNano",
+                  "order": "desc"
+                }
+              ],
+              "reduceTo": "avg",
+              "stepInterval": 60
+            }
+          ],
+          "queryFormulas": []
+        },
+        "clickhouse_sql": [
+          {
+            "name": "A",
+            "query": "",
+            "legend": "",
+            "disabled": false
+          }
+        ],
+        "promql": [
+          {
+            "name": "A",
+            "query": "",
+            "legend": "",
+            "disabled": false
+          }
+        ]
+      },
+      "timePreferance": "GLOBAL_TIME",
+      "nullZeroValues": "zero",
+      "opacity": "1",
+      "yAxisUnit": "none",
+      "isStacked": false,
+      "fillSpans": false,
+      "softMin": null,
+      "softMax": null,
+      "thresholds": [],
+      "selectedLogFields": [],
+      "selectedTracesFields": [
+        {
+          "key": "timestamp",
+          "dataType": "string",
+          "type": "",
+          "isColumn": true,
+          "isJSON": false
+        },
+        {
+          "key": "client.op",
+          "dataType": "string",
+          "type": "tag",
+          "isColumn": false,
+          "isJSON": false
+        },
+        {
+          "key": "client.duration_ms",
+          "dataType": "string",
+          "type": "tag",
+          "isColumn": false,
+          "isJSON": false
+        },
+        {
+          "key": "client.server_ms",
+          "dataType": "string",
+          "type": "tag",
+          "isColumn": false,
+          "isJSON": false
+        },
+        {
+          "key": "client.local_ms",
+          "dataType": "string",
+          "type": "tag",
+          "isColumn": false,
+          "isJSON": false
+        },
+        {
+          "key": "client.queue_ms",
+          "dataType": "string",
+          "type": "tag",
+          "isColumn": false,
+          "isJSON": false
+        },
+        {
+          "key": "client.browser",
+          "dataType": "string",
+          "type": "tag",
+          "isColumn": false,
+          "isJSON": false
+        },
+        {
+          "key": "client.app_version",
+          "dataType": "string",
+          "type": "tag",
+          "isColumn": false,
+          "isJSON": false
+        }
+      ]
+    }
+  ]
+}

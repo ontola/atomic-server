@@ -552,6 +552,8 @@ where
             // errors. No-op without a bound Sentry client.
             .wrap(sentry_actix::Sentry::new())
             .wrap(middleware::DefaultHeaders::new().add((SERVER_VERSION_HEADER, SERVER_VERSION)))
+            // Request duration by route pattern; a no-op unless OTel export is on.
+            .wrap(middleware::from_fn(crate::telemetry::http_metrics))
             .wrap(tracing_actix_web::TracingLogger::<AtomicRootSpanBuilder>::new())
             .wrap(middleware::Compress::default())
             // Outermost: a path with dot segments is refused before any

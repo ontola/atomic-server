@@ -40,3 +40,89 @@ counter!(
     "Full-text search queries performed"
 );
 counter!(drive_created, "drives.created", "Drive resources created");
+
+/// A millisecond duration histogram with [`crate::telemetry::DURATION_BOUNDARIES_MS`]
+/// as its buckets, created once and reused. Expands to nothing without the
+/// `telemetry` feature.
+#[cfg(feature = "telemetry")]
+macro_rules! histogram {
+    ($metric:literal, $desc:literal) => {{
+        use opentelemetry::metrics::Histogram;
+        use std::sync::OnceLock;
+        static H: OnceLock<Histogram<f64>> = OnceLock::new();
+        H.get_or_init(|| {
+            opentelemetry::global::meter("atomic-server")
+                .f64_histogram($metric)
+                .with_description($desc)
+                .with_unit("ms")
+                .with_boundaries(crate::telemetry::DURATION_BOUNDARIES_MS.to_vec())
+                .build()
+        })
+    }};
+}
+
+/// One WebSocket frame answered: its total time and the part of it spent
+/// waiting before the work started.
+#[cfg_attr(not(feature = "telemetry"), allow(unused_variables))]
+pub fn ws_frame(kind: &'static str, outcome: &'static str, total_ms: f64, queue_ms: f64) {
+    #[cfg(feature = "telemetry")]
+    {
+        use opentelemetry::KeyValue;
+        let attrs = [
+            KeyValue::new("ws.kind", kind),
+            KeyValue::new("ws.outcome", outcome),
+        ];
+        histogram!(
+            "atomic.ws.frame.duration",
+            "WebSocket frame, from receipt to answer"
+        )
+        .record(total_ms, &attrs);
+        histogram!(
+            "atomic.ws.frame.queue",
+            "WebSocket frame, time waited before its work started"
+        )
+        .record(queue_ms, &attrs);
+    }
+}
+
+/// One HTTP request answered. `route` is a pattern, never a raw path.
+#[cfg_attr(not(feature = "telemetry"), allow(unused_variables))]
+pub fn http_request(route: String, method: &str, status_class: &'static str, ms: f64) {
+    #[cfg(feature = "telemetry")]
+    {
+        use opentelemetry::KeyValue;
+        histogram!(
+            "atomic.http.request.duration",
+            "HTTP request, until the response head"
+        )
+        .record(
+            ms,
+            &[
+                KeyValue::new("http.route", route),
+                KeyValue::new("http.request.method", method.to_string()),
+                KeyValue::new("http.response.status_class", status_class),
+            ],
+        );
+    }
+}
+
+/// `count` browser-side operations of `kind` that took about `ms` each (the
+/// browser reports bucket counts; see `handlers::client_telemetry`).
+#[cfg_attr(not(feature = "telemetry"), allow(unused_variables))]
+pub fn client_op(kind: &'static str, browser: &'static str, ms: f64, count: u64) {
+    #[cfg(feature = "telemetry")]
+    {
+        use opentelemetry::KeyValue;
+        let h = histogram!(
+            "atomic.client.op.duration",
+            "Browser operation (fetch, list load, commit ack, local database, long task)"
+        );
+        let attrs = [
+            KeyValue::new("client.op", kind),
+            KeyValue::new("client.browser", browser),
+        ];
+        for _ in 0..count {
+            h.record(ms, &attrs);
+        }
+    }
+}

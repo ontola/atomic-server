@@ -827,6 +827,20 @@ installed metadata and a dependency sentinel remain untouched. Corepack must
 have this pnpm version cached or be able to download it. A stub Cargo command
 verifies Clippy dispatch, staged input, and failure propagation; this fixture does not compile the Rust workspace.
 
+## Performance telemetry
+
+Unit tests only. `server/src/telemetry.rs` covers frame classification (a
+`GET` of `/query`, `/search` or a collection is `query`; `KEEPALIVE`,
+`EPHEMERAL` and `HELLO` get no span), outcomes, the queue/work split, the
+inert timer while export is off, route labels and the `client-telemetry`
+capability on `AUTH_OK`. `server/src/handlers/client_telemetry.rs` covers
+report validation, clamping, the 404 without export, 400 and 413, and that its
+kinds and buckets match `browser/lib/src/client-telemetry.ts`, whose aggregator
+and reporter `client-telemetry.test.ts` covers. **Gap:** nothing checks the
+spans and metrics that reach a collector, and no e2e checks that the app
+reports after `AUTH_OK`. Both were checked by hand on 21 Dec 2026 against a
+local `otelcol` with the debug exporter.
+
 ## Browser WebRTC transport (issue #1396)
 
 `browser/lib/src/webrtc-transport.test.ts` covers frame fragmentation/order,

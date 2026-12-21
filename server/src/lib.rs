@@ -44,6 +44,7 @@ pub mod write_load;
 // #[cfg(feature = "search")]
 #[cfg(test)]
 mod route_matrix_tests;
+mod telemetry;
 #[cfg(test)]
 mod tests;
 mod trace;

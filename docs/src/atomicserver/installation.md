@@ -26,8 +26,9 @@ that code compiled into a code path that runs by default — it installs an open
 sync policy (every drive allowed, no quotas) and passes a no-op readiness hook.
 So running your own node keeps your data, and your traffic, entirely yours.
 
-The only exception is [error reporting](#error-reporting-opt-in), which is off
-unless you configure it yourself.
+The only exceptions are [error reporting](#error-reporting-opt-in) and
+[performance telemetry](#performance-telemetry-opt-in), which are off unless
+you configure them yourself, and then go only where you point them.
 
 ## Error reporting (opt-in)
 
@@ -51,6 +52,48 @@ for that), no personal data is attached, and the served front-end bundle is
 identical whether or not a DSN is set: it only contacts Sentry when the server
 injects one. Browser errors carry a few tags about the setup (app version,
 server host and port, connection and sync state), never workspace content.
+
+## Performance telemetry (opt-in)
+
+To find out when and where your server is slow, it can export traces, logs and
+metrics over OTLP (gRPC) to an OpenTelemetry collector, such as
+[SigNoz](https://signoz.io), Jaeger or Grafana. Off by default. Turn it on with:
+
+```sh
+ATOMIC_TRACING=opentelemetry
+OTEL_EXPORTER_OTLP_ENDPOINT=https://ingest.eu2.signoz.cloud:443   # default http://localhost:4317
+OTEL_EXPORTER_OTLP_HEADERS=signoz-ingestion-key=<key>             # if your collector needs one
+OTEL_SERVICE_NAME=atomic-server-myhost                            # default atomic-server
+OTEL_RESOURCE_ATTRIBUTES=deployment.environment=production
+# Optional sampling of root spans (default: keep all)
+OTEL_TRACES_SAMPLER=parentbased_traceidratio
+OTEL_TRACES_SAMPLER_ARG=0.25
+```
+
+What it records:
+
+- A span per HTTP request, and a root span per WebSocket frame that does work
+  (`ws get`, `ws query` for a list, `ws commit`, `ws sync`, …), with
+  `ws.queue_ms` (time waited before the work started) apart from
+  `ws.work_ms`, the outcome and the response size. Keepalives and cursor
+  updates are not traced.
+- Histograms in milliseconds: `atomic.ws.frame.duration` and
+  `atomic.ws.frame.queue` (by `ws.kind`, `ws.outcome`) and
+  `atomic.http.request.duration` (by route pattern, method and status class).
+- The browser's own timings, only while export is on. The server then lists
+  `client-telemetry` in its WebSocket `AUTH_OK`, and the bundled app sends,
+  about once a minute, per operation (resource fetch, list load split into
+  server, local database and queue time, commit acknowledgement, local
+  database queue, long tasks) a histogram and its slowest few to
+  `POST /telemetry/client`. They become `atomic.client.op.duration` and a
+  `client.slow_op` span for each operation over a second. A report holds
+  operation names, durations, the app version and a browser family; never
+  resource URLs, content or agents. Without export the endpoint answers 404
+  and the app sends nothing.
+
+Everything goes to the collector you configure, and nowhere else. A SigNoz
+dashboard for these is in
+[`deploy/signoz/`](https://github.com/ontola/atomic-server/tree/develop/deploy/signoz).
 
 ## 1. Run using docker
 
