@@ -250,7 +250,7 @@ class FakeVault implements AtomicVault {
   }) async {
     final objects = [
       for (final key in keys)
-        if (!node.imported.contains(key)) key,
+        if (node.stuck || !node.imported.contains(key)) key,
     ];
     return VaultPullPlan(
       behind: node.behind,
@@ -273,7 +273,9 @@ class FakeVault implements AtomicVault {
   Future<VaultImported> importDownloaded() async {
     if (node.importError != null) throw node.importError!;
     node.imported.addAll(_down.keys);
-    node.behind = false;
+    node.behind = node.stuck;
+    node.imports.add([..._down.keys]);
+    node.onImport?.call();
     node.hasDrive = true;
     return VaultImported(
       resources: _down.length,
@@ -344,6 +346,12 @@ class FakeVaultNode implements VaultNode {
   var seals = 0, commits = 0, opens = 0;
   var tooLarge = false, behind = false, hasDrive = true;
   var unreadable = 0;
+
+  /// Another device's lane that cannot be followed: its objects are asked for
+  /// again however often they were imported.
+  var stuck = false;
+  void Function()? onImport;
+  final imports = <List<String>>[];
   Object? importError;
   final imported = <String>{};
   final files = <String, List<String>>{};
@@ -498,6 +506,32 @@ void main() {
       expect(node.edits, isEmpty);
     });
   }
+
+  test('another device that keeps writing does not hold up our own backup',
+      () async {
+    var n = 1;
+    void grow() => portal.stored['vault/$pseudonym/seg/other-${n++}'] =
+        Uint8List.fromList([n]);
+    portal.envelope = 'wrapped-here';
+    grow();
+    node
+      ..behind = true
+      ..stuck = true
+      ..unreadable = 1
+      ..onImport = () {
+        if (n < 4) grow();
+      };
+    final backup = service();
+    final status = await backup.backUpNow();
+    expect(status.state, VaultBackupState.backedUp);
+    expect(status.message, contains('another device'));
+    expect(node.commits, 1);
+    // Each object once, also the next time.
+    await backup.backUpNow();
+    expect(node.imports.map((i) => i.length), everyElement(1));
+    expect(
+        node.imports.expand((i) => i).toSet(), hasLength(node.imports.length));
+  });
 
   test('losing the race for a checkpoint is no backup yet', () async {
     portal.checkpointRaces = 1;

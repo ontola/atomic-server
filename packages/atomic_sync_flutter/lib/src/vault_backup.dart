@@ -938,7 +938,6 @@ class VaultBackup with WidgetsBindingObserver {
   }) async {
     final vault = open.vault;
     var resources = 0, deletions = 0, unreadable = 0;
-    List<String>? tried;
     // Another device can write while this one downloads.
     for (var round = 0; round < 8; round++) {
       final state = await run.client.state(open.pseudonym);
@@ -955,19 +954,21 @@ class VaultBackup with WidgetsBindingObserver {
       final plan = await _native(
         () => vault.planPull(heads: heads, keys: listed.keys.toList()),
       );
-      // Asking for the same objects again means they do not get us further.
-      if (plan.objects.isEmpty ||
-          tried != null &&
-              tried.length == plan.objects.length &&
-              tried.toSet().containsAll(plan.objects)) {
+      // An object asked for again after it was imported builds on work that is
+      // not in the vault, and so is every later one of its lane. Getting them
+      // again does not help: a lane that grows would keep us here for good.
+      final wanted = [
+        for (final key in plan.objects)
+          if (!open.imported.contains(key)) key,
+      ];
+      if (wanted.isEmpty) {
         if (plan.behind && unreadable == 0) unreadable = 1;
         break;
       }
-      tried = plan.objects;
       try {
         await run.client.download(
           open.pseudonym,
-          [for (final key in plan.objects) listed[key]!],
+          [for (final key in wanted) listed[key]!],
           (object, sealed) async {
             await _check(run);
             await _native(
@@ -981,6 +982,7 @@ class VaultBackup with WidgetsBindingObserver {
         resources += done.resources;
         deletions += done.deletions;
         unreadable += done.unreadable;
+        open.imported.addAll(wanted);
       } finally {
         await vault.discardDownloaded();
       }
@@ -1196,6 +1198,10 @@ class _Open {
 
   /// When the portal got its last backup of this drive.
   DateTime? storedAt;
+
+  /// The objects imported since the app started, by key. The store keeps what
+  /// it really covers, so the next start tries the others once more.
+  final imported = <String>{};
   DateTime pullAfter = DateTime.fromMillisecondsSinceEpoch(0);
   int pullFailures = 0;
   String? pullProblem;
