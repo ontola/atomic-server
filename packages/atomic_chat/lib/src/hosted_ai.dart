@@ -154,6 +154,12 @@ class AiToolFinished extends AiEvent {
   const AiToolFinished(this.part);
 }
 
+/// All tool calls of one round ended; the model is asked again after this. The
+/// answer can be left off here with nothing half done.
+class AiStepFinished extends AiEvent {
+  const AiStepFinished();
+}
+
 /// The included AI of a linked account: chat completions through the account
 /// provider, paid from the account's credits.
 class HostedAi {
@@ -626,6 +632,7 @@ class HostedAi {
             'content': result,
           });
         }
+        yield const AiStepFinished();
       }
     } finally {
       debugPrint('[ai-perf] done +${clock.elapsedMilliseconds}ms '

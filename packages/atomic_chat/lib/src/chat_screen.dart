@@ -1016,6 +1016,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           _answerId = all.last.id;
         }
       });
+      unawaited(_sendQueued());
     });
   }
 
@@ -1442,10 +1443,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   Future<void> _send() async {
     final text = _input.text.trim();
     final ai = _ai;
-    if ((text.isEmpty && _files.isEmpty) ||
-        ai == null ||
-        _sending ||
-        _transcribing) {
+    if ((text.isEmpty && _files.isEmpty) || ai == null || _transcribing) {
       return;
     }
     // A recording for the account is dropped, not sent along.
@@ -1461,6 +1459,51 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     ];
     if (text.isNotEmpty) widget.pointer?.value = null;
     _files.clear();
+    if (_sending) {
+      setState(() => _queued.addAll(userParts));
+      return;
+    }
+    await _ask(userParts);
+  }
+
+  /// Written while an answer was on its way. The AI gets it after the round of
+  /// tool calls it is in, or else after its answer.
+  final _queued = <ChatPart>[];
+
+  /// Told to the AI with a message that came in the middle of its work.
+  static const _steered = 'The last message of the person came while you were '
+      'still working on the one before it. Take it into account, and then '
+      'finish what you were doing, unless it says otherwise.';
+
+  /// Sends what is [_queued]. [steered]: the AI was not done yet.
+  Future<void> _sendQueued({bool steered = false}) async {
+    // Another answer began meanwhile: it goes after that one.
+    if (_queued.isEmpty || (mounted && _sending)) return;
+    final parts = List.of(_queued);
+    _queued.clear();
+    if (mounted) return _ask(parts, steered: steered);
+    // The person left: kept in the chat, without an answer.
+    _persist('user message', () async {
+      final chat = _chat;
+      if (chat != null) await widget.api.addEntry(chat, 'user', parts);
+    });
+  }
+
+  /// Puts what is [_queued] back in the field.
+  void _unqueue() {
+    if (_queued.isEmpty) return;
+    final text = [ChatEntry.textOf(_queued), _input.text.trim()]
+        .where((t) => t.isNotEmpty)
+        .join('\n\n');
+    setState(() {
+      _files.insertAll(0, _queued.whereType<FilePart>());
+      _queued.clear();
+      _input.value = TextEditingValue(
+          text: text, selection: TextSelection.collapsed(offset: text.length));
+    });
+  }
+
+  Future<void> _ask(List<ChatPart> userParts, {bool steered = false}) async {
     final userMessage = ChatEntry(
       id: 'local-${_localId++}',
       role: 'user',
@@ -1471,14 +1514,14 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _window.add(userMessage);
     // What the model reads: the window (the newest messages at least); the
     // AI cuts a long one to its latest part.
-    await _answer(userMessage, _messages, saveQuestion: true);
+    await _answer(userMessage, _messages, saveQuestion: true, steered: steered);
   }
 
   /// Writes the answer to [asked] (the chat up to [userMessage], or further
   /// when carrying on from a half answer). A new question is saved with
   /// [saveQuestion]; Regenerate and Try again ask the one already there.
   Future<void> _answer(ChatEntry userMessage, List<ChatEntry> asked,
-      {required bool saveQuestion}) async {
+      {required bool saveQuestion, bool steered = false}) async {
     final ai = _ai;
     if (ai == null) return;
     final userParts = userMessage.parts;
@@ -1528,8 +1571,15 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     final parts = <ChatPart>[];
     var stopped = false;
     var failed = false;
+    // Left off after a round of tool calls, for a message that was waiting.
+    var leftOff = false;
+    Future<void>? ended;
     try {
-      final context = await _contextText();
+      final attached = await _contextText();
+      final context = [
+        if (attached != null) attached,
+        if (steered) _steered,
+      ].join('\n\n');
       lap('context ready');
       final done = _streamDone = Completer<void>();
       var first = true;
@@ -1541,7 +1591,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       final bridge = ai.supportsTools ? _toolBridge() : null;
       _sub = ai
           .run(asked,
-              context: context,
+              context: context.isEmpty ? null : context,
               tools: tools ?? const [],
               bridge: bridge,
               chat: () => _chat)
@@ -1573,6 +1623,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
               at < 0 ? parts.add(part) : parts[at] = part;
               _showNow(parts);
               unawaited(_refreshPending());
+            case AiStepFinished():
+              if (_queued.isEmpty || done.isCompleted) break;
+              leftOff = true;
+              ended = _sub?.cancel();
+              done.complete();
           }
         },
         onError: (Object e, StackTrace st) {
@@ -1652,6 +1707,16 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         _autoTitle != null &&
         _messages.length <= 2) {
       unawaited(_nameChat(ai, text.isEmpty ? name : text, answer));
+    }
+    if (_queued.isNotEmpty) {
+      // Not sent after an error or Stop: back in the field, to send again.
+      if ((failed || stopped) && mounted) {
+        _unqueue();
+      } else {
+        // The host finishes the answer it was at first.
+        await ended?.timeout(const Duration(seconds: 5), onTimeout: () {});
+        return _sendQueued(steered: leftOff);
+      }
     }
     if (stopped || answer.isEmpty) return;
     if (_voiceLoop) {
@@ -2133,6 +2198,34 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     );
   }
 
+  /// What is [_queued], and a way to take it back.
+  Widget _queuedRow(AppColors c) {
+    final text = ChatEntry.textOf(_queued).trim();
+    return Padding(
+      key: const Key('chat-queued'),
+      padding: const EdgeInsets.only(left: 12, bottom: 6),
+      child: Row(children: [
+        Icon(Icons.schedule, size: 16, color: c.textSecondary),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            'Next: ${text.isEmpty ? 'your attachment' : text}',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+                color: c.textSecondary, fontSize: ChatTextStyles.statusSize),
+          ),
+        ),
+        IconButton(
+          tooltip: 'Edit before it is sent',
+          visualDensity: VisualDensity.compact,
+          icon: const Icon(Icons.edit_outlined, size: 16),
+          onPressed: _unqueue,
+        ),
+      ]),
+    );
+  }
+
   /// What goes with the next message: photos and files, and the attached
   /// resources; each removable.
   Widget _chips(AppColors c) => Align(
@@ -2516,6 +2609,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                   (_messages.isNotEmpty ||
                       _attached.any((a) => _fromDrive.contains(a.subject)))))
             _chips(c),
+          if (_queued.isNotEmpty) _queuedRow(c),
           if (widget.voiceMode) _voiceBar(c),
           if (_listening) _Waveform(levels: _levels),
           Row(
@@ -2562,8 +2656,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                   tooltip: 'Stop',
                   onPressed: _stopAnswer,
                   icon: Icons.stop,
-                )
-              else
+                ),
+              if (!_sending ||
+                  (_hadText || _files.isNotEmpty) &&
+                      !_listening &&
+                      !_transcribing)
                 ChatSendButton(
                   key: _listening ? const Key('chat-stop-and-send') : null,
                   // While dictating, this is stop and send in one tap.
