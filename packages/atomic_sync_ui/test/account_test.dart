@@ -125,8 +125,8 @@ void main() {
       ..restoreSession('{"origin":"https://provider.example","token":"old"}');
     await expectLater(
         client.account(),
-        throwsA(isA<StateError>().having(
-            (e) => e.message, 'message', 'Sign in again to continue')));
+        throwsA(isA<StateError>()
+            .having((e) => e.message, 'message', 'Sign in again to continue')));
     client.close();
   });
   test('expired links and malformed replies never produce a linked session',
@@ -181,6 +181,20 @@ void main() {
               return http.Response(jsonEncode({'enabled': true}), 200);
           }
         });
+
+    test('an agent spelled as a page of a server is the same agent', () async {
+      final asked = <String>[];
+      final client = AtomicAccountClient('https://provider.example',
+          client: MockClient((request) async {
+        asked.add((jsonDecode(request.body) as Map)['agent_subject'] as String);
+        return http.Response('', 404);
+      }));
+      final key = '${'a' * 41}+/';
+      await client.signInWithAgent(
+          'https://atomicdata.dev/agents/$key=', (_) async => '');
+      await client.signInWithAgent('atomic:agent:x', (_) async => '');
+      expect(asked, ['atomic:agent:${'a' * 41}-_=', 'atomic:agent:x']);
+    });
 
     test('204 makes a cookie session that is sent on later requests', () async {
       final seen = <http.Request>[];
@@ -241,8 +255,8 @@ void main() {
     test('a 401 says the link is spent and leaves the client signed out',
         () async {
       final client = AtomicAccountClient('https://provider.example',
-          client: MockClient((_) async =>
-              http.Response(jsonEncode({'error': 'Invalid or expired token'}), 401)));
+          client: MockClient((_) async => http.Response(
+              jsonEncode({'error': 'Invalid or expired token'}), 401)));
       await expectLater(
           client.loginWithLinkToken('old'),
           throwsA(isA<StateError>().having((e) => e.message, 'message',
