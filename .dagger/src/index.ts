@@ -1259,6 +1259,11 @@ export class AtomicServer {
           '/code/browser/data-browser/src/chunks/AppPage/appFrameDocument.ts',
           this.source.file('browser/data-browser/src/chunks/AppPage/appFrameDocument.ts'),
         )
+        // client_telemetry.rs's tests check the op kinds and buckets against the browser's.
+        .withFile(
+          '/code/browser/lib/src/client-telemetry.ts',
+          this.source.file('browser/lib/src/client-telemetry.ts'),
+        )
         .withMountedCache('/code/target', this.targetCache('rust-slim-target-v3'))
         .with(touchWorkspaceSources)
         .withWorkdir('/code')
@@ -1814,6 +1819,11 @@ export class AtomicServer {
         '/code/browser/data-browser/src/chunks/AppPage/appFrameDocument.ts',
         source.file('browser/data-browser/src/chunks/AppPage/appFrameDocument.ts'),
       )
+      // client_telemetry.rs's tests check the op kinds and buckets against the browser's.
+      .withFile(
+        '/code/browser/lib/src/client-telemetry.ts',
+        source.file('browser/lib/src/client-telemetry.ts'),
+      )
       .withMountedCache('/code/target', this.targetCache('rust-target-v3'))
       .with(touchWorkspaceSources)
       .withWorkdir('/code')
@@ -2086,6 +2096,11 @@ export class AtomicServer {
         .withFile(
           '/code/browser/data-browser/src/chunks/AppPage/appFrameDocument.ts',
           source.file('browser/data-browser/src/chunks/AppPage/appFrameDocument.ts'),
+        )
+        // client_telemetry.rs's tests check the op kinds and buckets against the browser's.
+        .withFile(
+          '/code/browser/lib/src/client-telemetry.ts',
+          source.file('browser/lib/src/client-telemetry.ts'),
         )
         .withDirectory('/code/server', source.directory('server'))
         .withDirectory('/code/testdata', source.directory('testdata'))
