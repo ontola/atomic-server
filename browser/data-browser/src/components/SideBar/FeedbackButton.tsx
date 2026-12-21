@@ -7,7 +7,6 @@ import {
   type RefObject,
 } from 'react';
 import { FaComment } from 'react-icons/fa6';
-import * as Sentry from '@sentry/react';
 import {
   Dialog,
   DialogTitle,
@@ -22,7 +21,12 @@ import {
 } from '@tomic/ui/components/forms/InputStyles';
 import { Button } from '@tomic/ui/components/Button';
 import { Column } from '@tomic/ui/components/Row';
-import { errorFeedbackMessage, submitFeedback } from '../../helpers/feedback';
+import {
+  errorFeedbackMessage,
+  feedbackMailto,
+  submitFeedback,
+} from '../../helpers/feedback';
+import { isErrorReportingEnabled } from '../../helpers/sentry';
 import {
   accountAddress,
   getManagedAccountOrNull,
@@ -41,7 +45,7 @@ interface UseFeedbackDialogOptions {
 /**
  * The "Send feedback" dialog. Returns a function that opens it and the dialog
  * element, which the caller renders. Used by {@link FeedbackButton} and by the
- * sidebar account menu.
+ * sidebar account menu. Offer it only when {@link isErrorReportingEnabled}.
  */
 export function useFeedbackDialog({
   reportError,
@@ -62,8 +66,7 @@ export function useFeedbackDialog({
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const [sent, setSent] = useState(false);
-  const enabled = Sentry.isEnabled();
-  const canSend = enabled && !!message.trim() && !busy;
+  const canSend = !!message.trim() && !busy;
 
   // A form, so Enter in the email field and Cmd/Ctrl+Enter in the message
   // send it, and the browser checks the email address first.
@@ -152,23 +155,14 @@ export function useFeedbackDialog({
                 />
               </InputWrapper>
             </label>
-            {!enabled && (
-              <p role='status'>
-                Feedback reporting is unavailable on this installation. Email{' '}
-                <a href='mailto:info@ontola.io'>
-                  {/* @wc-ignore */ 'info@ontola.io'}
-                </a>
-                .
-              </p>
-            )}
             {failed && (
               <p role='alert'>
-                Feedback could not be sent. Your text is still here. Try again
-                or email{' '}
-                <a href='mailto:info@ontola.io'>
-                  {/* @wc-ignore */ 'info@ontola.io'}
-                </a>
-                .
+                Feedback could not be sent from here (an ad blocker can cause
+                this). Your text is still here.{' '}
+                <a href={feedbackMailto(feedbackTitle, message)}>
+                  Email it to {/* @wc-ignore */ 'info@ontola.io'}
+                </a>{' '}
+                instead.
               </p>
             )}
           </Column>
@@ -218,10 +212,15 @@ export function ErrorReportDialog({
   return dialog;
 }
 
-/** A floating "Feedback" button that opens the feedback dialog. */
+/**
+ * A floating "Feedback" button that opens the feedback dialog. Renders nothing
+ * on an install that cannot send feedback.
+ */
 export function FeedbackButton({ reportError }: { reportError?: Error }) {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const { open, dialog } = useFeedbackDialog({ reportError, triggerRef });
+
+  if (!isErrorReportingEnabled()) return null;
 
   return (
     <>
