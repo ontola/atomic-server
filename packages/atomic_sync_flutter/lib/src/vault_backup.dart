@@ -45,13 +45,15 @@ enum VaultBackupState {
 
 /// What to tell the person about the backup.
 class VaultBackupStatus {
-  const VaultBackupStatus(this.state,
-      {this.at,
-      this.message,
-      this.pending = false,
-      this.filesNotHere = 0,
-      this.filesTooLarge = 0,
-      this.drives = const {}});
+  const VaultBackupStatus(
+    this.state, {
+    this.at,
+    this.message,
+    this.pending = false,
+    this.filesNotHere = 0,
+    this.filesTooLarge = 0,
+    this.drives = const {},
+  });
 
   final VaultBackupState state;
 
@@ -78,14 +80,18 @@ class VaultBackupStatus {
   final Map<String, VaultBackupStatus> drives;
 
   @override
-  String toString() => 'VaultBackupStatus(${state.name}'
+  String toString() =>
+      'VaultBackupStatus(${state.name}'
       '${at == null ? '' : ' at $at'}${message == null ? '' : ': $message'})';
 }
 
 /// A backup the account holds.
 class VaultRestorable {
-  const VaultRestorable(
-      {required this.drive, required this.onDevice, this.lastBackupAt});
+  const VaultRestorable({
+    required this.drive,
+    required this.onDevice,
+    this.lastBackupAt,
+  });
   final String drive;
 
   /// The drive itself is here already; restoring merges the backup into it.
@@ -95,11 +101,12 @@ class VaultRestorable {
 
 /// What a restore brought back.
 class VaultRestored {
-  const VaultRestored(
-      {required this.resources,
-      required this.files,
-      required this.filesMissing,
-      required this.unreadable});
+  const VaultRestored({
+    required this.resources,
+    required this.files,
+    required this.filesMissing,
+    required this.unreadable,
+  });
   final int resources, files;
 
   /// Files the drive names that are in no backup and not on this device.
@@ -126,7 +133,11 @@ abstract interface class VaultNode {
   /// A new drive key, wrapped for the agent.
   Future<String> newKey();
   Future<AtomicVault> open(
-      String drive, String pseudonym, String envelope, int keyEpoch);
+    String drive,
+    String pseudonym,
+    String envelope,
+    int keyEpoch,
+  );
 
   /// True when something changed in the store, false after [timeout].
   Future<bool> nextChange(Duration timeout);
@@ -152,12 +163,16 @@ class _BridgeVaultNode implements VaultNode {
   Future<String> newKey() => _node.handle.newVaultKey();
   @override
   Future<AtomicVault> open(
-          String drive, String pseudonym, String envelope, int keyEpoch) =>
-      _node.handle.openVault(
-          drive: drive,
-          pseudonym: pseudonym,
-          envelope: envelope,
-          keyEpoch: keyEpoch);
+    String drive,
+    String pseudonym,
+    String envelope,
+    int keyEpoch,
+  ) => _node.handle.openVault(
+    drive: drive,
+    pseudonym: pseudonym,
+    envelope: envelope,
+    keyEpoch: keyEpoch,
+  );
   @override
   Future<bool> nextChange(Duration timeout) async =>
       (await _node.store.backend.waitForStoreEvent(timeout)).kind !=
@@ -166,12 +181,13 @@ class _BridgeVaultNode implements VaultNode {
 
 /// When [VaultBackup] does its work.
 class VaultBackupTiming {
-  const VaultBackupTiming(
-      {this.idle = const Duration(seconds: 5),
-      this.maxWait = const Duration(seconds: 30),
-      this.interval = const Duration(minutes: 1),
-      this.maxRetry = const Duration(minutes: 15),
-      this.exit = const Duration(seconds: 8)});
+  const VaultBackupTiming({
+    this.idle = const Duration(seconds: 5),
+    this.maxWait = const Duration(seconds: 30),
+    this.interval = const Duration(minutes: 1),
+    this.maxRetry = const Duration(minutes: 15),
+    this.exit = const Duration(seconds: 8),
+  });
 
   /// How long nothing may change before a backup starts.
   final Duration idle;
@@ -214,23 +230,25 @@ class _Stopped implements Exception {
 /// of it; after anything less the next pass sends the same changes again, also
 /// after a restart. Run one service per node.
 class VaultBackup with WidgetsBindingObserver {
-  VaultBackup(
-      {required VaultNode node,
-      required AtomicAccountSessionStore session,
-      AtomicVaultClient Function(String session)? client,
-      this.timing = const VaultBackupTiming()})
-      : _node = node,
-        _sessions = session,
-        _client = client ?? _clientFor;
+  VaultBackup({
+    required VaultNode node,
+    required AtomicAccountSessionStore session,
+    AtomicVaultClient Function(String session)? client,
+    this.timing = const VaultBackupTiming(),
+  }) : _node = node,
+       _sessions = session,
+       _client = client ?? _clientFor;
 
-  VaultBackup.forNode(AtomicNode node,
-      {required AtomicAccountSessionStore session,
-      VaultBackupTiming timing = const VaultBackupTiming()})
-      : this(node: _BridgeVaultNode(node), session: session, timing: timing);
+  VaultBackup.forNode(
+    AtomicNode node, {
+    required AtomicAccountSessionStore session,
+    VaultBackupTiming timing = const VaultBackupTiming(),
+  }) : this(node: _BridgeVaultNode(node), session: session, timing: timing);
 
   static AtomicVaultClient _clientFor(String session) => AtomicVaultClient(
-      AtomicAccountClient(AtomicAccountClient.sessionOrigin(session).toString())
-        ..restoreSession(session));
+    AtomicAccountClient(AtomicAccountClient.sessionOrigin(session).toString())
+      ..restoreSession(session),
+  );
 
   final VaultNode _node;
   final AtomicAccountSessionStore _sessions;
@@ -239,8 +257,10 @@ class VaultBackup with WidgetsBindingObserver {
 
   final _changes = StreamController<VaultBackupStatus>.broadcast();
   final Map<String, VaultBackupStatus> _drives = {};
-  VaultBackupStatus _status =
-      const VaultBackupStatus(VaultBackupState.waiting, pending: true);
+  VaultBackupStatus _status = const VaultBackupStatus(
+    VaultBackupState.waiting,
+    pending: true,
+  );
   bool _pending = true, _started = false, _closed = false, _asleep = false;
 
   /// One thing at a time: passes and restores wait for each other.
@@ -253,6 +273,10 @@ class VaultBackup with WidgetsBindingObserver {
 
   /// A session the portal refused, and one whose identity was checked.
   String? _refusedSession, _checkedFor;
+
+  /// Until when a vault stands in for a check the portal did not answer.
+  DateTime _checkAgain = DateTime(0);
+  String? _assumedFor;
   final Map<String, _Open> _open = {};
 
   /// What is known now.
@@ -260,10 +284,10 @@ class VaultBackup with WidgetsBindingObserver {
 
   /// [status] now and after every change of it.
   Stream<VaultBackupStatus> get watch => Stream.multi((events) {
-        events.add(_status);
-        final sub = _changes.stream.listen(events.add, onDone: events.close);
-        events.onCancel = sub.cancel;
-      });
+    events.add(_status);
+    final sub = _changes.stream.listen(events.add, onDone: events.close);
+    events.onCancel = sub.cancel;
+  });
 
   /// Begin: back up now, and from here on by itself.
   void start() {
@@ -298,8 +322,12 @@ class VaultBackup with WidgetsBindingObserver {
   /// in the vault alone; on also turns it on again at the account when it was
   /// switched off there.
   Future<void> setEnabled(String drive, bool enabled) async {
-    await _native(() => _node.setChoice(
-        drive, enabled ? VaultChoice.undecided : VaultChoice.disabled));
+    await _native(
+      () => _node.setChoice(
+        drive,
+        enabled ? VaultChoice.undecided : VaultChoice.disabled,
+      ),
+    );
     await backUpNow();
   }
 
@@ -331,10 +359,11 @@ class VaultBackup with WidgetsBindingObserver {
       final left = timing.maxWait - now.difference(_changedAt ??= now);
       _soon?.cancel();
       _soon = Timer(
-          left < timing.idle
-              ? (left.isNegative ? Duration.zero : left)
-              : timing.idle,
-          () => _automatic(pull: false));
+        left < timing.idle
+            ? (left.isNegative ? Duration.zero : left)
+            : timing.idle,
+        () => _automatic(pull: false),
+      );
     }
   }
 
@@ -346,7 +375,8 @@ class VaultBackup with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    final asleep = state == AppLifecycleState.paused ||
+    final asleep =
+        state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden ||
         state == AppLifecycleState.detached;
     if (asleep == _asleep) return;
@@ -393,8 +423,10 @@ class VaultBackup with WidgetsBindingObserver {
       run = await _begin();
       if (run == null) return _stand(VaultBackupState.signedOut);
       if (!await _identityFits(run)) {
-        return _stand(VaultBackupState.otherIdentity,
-            message: 'This account belongs to another identity');
+        return _stand(
+          VaultBackupState.otherIdentity,
+          message: 'This account belongs to another identity',
+        );
       }
       await _backUpAll(run, pull);
     } on _Stopped {
@@ -430,8 +462,7 @@ class VaultBackup with WidgetsBindingObserver {
       VaultBackupState.failed ||
       VaultBackupState.full ||
       VaultBackupState.tooLarge ||
-      VaultBackupState.otherIdentity =>
-        false,
+      VaultBackupState.otherIdentity => false,
       _ => true,
     };
     if (ok) {
@@ -471,11 +502,26 @@ class VaultBackup with WidgetsBindingObserver {
   Future<bool> _identityFits(_Run run) async {
     final key = '${run.agent}\n${run.session}';
     if (_checkedFor == key) return true;
-    var agents = await run.client.accountAgents();
-    if (agents.isEmpty) {
-      agents = [for (final v in await run.client.vaults()) v.agent ?? ''];
+    if (_assumedFor == key && DateTime.now().isBefore(_checkAgain)) return true;
+    Future<bool> keepsOurs() async => (await run.client.vaults()).any(
+      (v) => _node.isSignedInAs(v.agent ?? ''),
+    );
+    final List<String> agents;
+    try {
+      agents = await run.client.accountAgents();
+    } on AtomicVaultException catch (e) {
+      // The portal limits how often it is asked this, for all of the person's
+      // apps together. A vault of this identity in the account will do for now.
+      if (e.failure != AtomicVaultFailure.unreachable || !await keepsOurs()) {
+        rethrow;
+      }
+      _assumedFor = key;
+      _checkAgain = DateTime.now().add(const Duration(hours: 1));
+      return true;
     }
-    final fits = agents.any(_node.isSignedInAs);
+    final fits = agents.isEmpty
+        ? await keepsOurs()
+        : agents.any(_node.isSignedInAs);
     if (fits) _checkedFor = key;
     return fits;
   }
@@ -489,8 +535,9 @@ class VaultBackup with WidgetsBindingObserver {
 
     for (final (i, drive) in own.indexed) {
       final subject = drive.subject;
-      final vault =
-          vaults.where((v) => _sameDrive(v.drive, subject)).firstOrNull;
+      final vault = vaults
+          .where((v) => _sameDrive(v.drive, subject))
+          .firstOrNull;
       final before = _drives[subject];
       VaultBackupStatus stays(VaultBackupState state, [String? message]) =>
           VaultBackupStatus(state, at: before?.at, message: message);
@@ -509,8 +556,10 @@ class VaultBackup with WidgetsBindingObserver {
       }
       if (vault == null && drive.choice == VaultChoice.enabled) {
         // It was on. Enrolling again would undo someone's choice.
-        _drives[subject] = stays(VaultBackupState.off,
-            'The backup of this drive was switched off elsewhere');
+        _drives[subject] = stays(
+          VaultBackupState.off,
+          'The backup of this drive was switched off elsewhere',
+        );
         continue;
       }
       _drives[subject] = stays(VaultBackupState.busy);
@@ -535,11 +584,13 @@ class VaultBackup with WidgetsBindingObserver {
   VaultBackupStatus _together() {
     final on = [
       for (final s in _drives.values)
-        if (s.state != VaultBackupState.off) s
+        if (s.state != VaultBackupState.off) s,
     ];
     if (on.isEmpty) {
-      return VaultBackupStatus(VaultBackupState.off,
-          message: _drives.values.firstOrNull?.message);
+      return VaultBackupStatus(
+        VaultBackupState.off,
+        message: _drives.values.firstOrNull?.message,
+      );
     }
     const order = [
       VaultBackupState.busy,
@@ -548,7 +599,8 @@ class VaultBackup with WidgetsBindingObserver {
       VaultBackupState.tooLarge,
       VaultBackupState.waiting,
     ];
-    final worst = order
+    final worst =
+        order
             .map((state) => on.where((s) => s.state == state).firstOrNull)
             .nonNulls
             .firstOrNull ??
@@ -559,47 +611,66 @@ class VaultBackup with WidgetsBindingObserver {
           ? null
           : (s.at!.isBefore(oldest) ? s.at : oldest);
     }
-    return VaultBackupStatus(worst.state,
-        at: oldest,
-        message: worst.message,
-        filesNotHere: on.fold(0, (n, s) => n + s.filesNotHere),
-        filesTooLarge: on.fold(0, (n, s) => n + s.filesTooLarge));
+    return VaultBackupStatus(
+      worst.state,
+      at: oldest,
+      message: worst.message,
+      filesNotHere: on.fold(0, (n, s) => n + s.filesNotHere),
+      filesTooLarge: on.fold(0, (n, s) => n + s.filesTooLarge),
+    );
   }
 
   void _emit() {
     if (_closed) return;
     if (_drives.isNotEmpty) _status = _together();
-    _status = VaultBackupStatus(_status.state,
-        at: _status.at,
-        message: _status.message,
-        pending: _pending,
-        filesNotHere: _status.filesNotHere,
-        filesTooLarge: _status.filesTooLarge,
-        drives: Map.unmodifiable(_drives));
+    _status = VaultBackupStatus(
+      _status.state,
+      at: _status.at,
+      message: _status.message,
+      pending: _pending,
+      filesNotHere: _status.filesNotHere,
+      filesTooLarge: _status.filesTooLarge,
+      drives: Map.unmodifiable(_drives),
+    );
     _changes.add(_status);
   }
 
   // ── One drive ──
 
-  Future<VaultBackupStatus> _backUp(_Run run, OwnVaultDrive drive,
-      AtomicVaultEnrollment? known, bool pull, DateTime? last) async {
+  Future<VaultBackupStatus> _backUp(
+    _Run run,
+    OwnVaultDrive drive,
+    AtomicVaultEnrollment? known,
+    bool pull,
+    DateTime? last,
+  ) async {
     final client = run.client;
     if (known == null) {
       if (!await client.canEnroll(drive.subject)) {
-        throw const AtomicVaultException(AtomicVaultFailure.refused,
-            'This account cannot back this drive up');
+        throw const AtomicVaultException(
+          AtomicVaultFailure.refused,
+          'This account cannot back this drive up',
+        );
       }
       await _check(run);
-      known = await client.enroll(drive.subject, run.agent,
-          name: drive.name, emoji: drive.emoji);
+      known = await client.enroll(
+        drive.subject,
+        run.agent,
+        name: drive.name,
+        emoji: drive.emoji,
+      );
     }
     if (known.agent != null && !_node.isSignedInAs(known.agent!)) {
-      throw const AtomicVaultException(AtomicVaultFailure.refused,
-          'The backup of this drive belongs to another identity');
+      throw const AtomicVaultException(
+        AtomicVaultFailure.refused,
+        'The backup of this drive belongs to another identity',
+      );
     }
     if (!known.writable) {
       throw const AtomicVaultException(
-          AtomicVaultFailure.refused, 'Cloud Vault is paused for this account');
+        AtomicVaultFailure.refused,
+        'Cloud Vault is paused for this account',
+      );
     }
     final pseudonym = known.pseudonym;
     final open = await _openVault(run, drive.subject, pseudonym, create: true);
@@ -633,23 +704,31 @@ class VaultBackup with WidgetsBindingObserver {
 
     final sent = await _send(run, open);
     final files = await _sendFiles(run, open);
-    return VaultBackupStatus(VaultBackupState.backedUp,
-        at: sent ?? (files.sent ? DateTime.now() : open.storedAt ?? last),
-        message: open.pullProblem,
-        filesNotHere: files.notHere,
-        filesTooLarge: files.tooLarge);
+    return VaultBackupStatus(
+      VaultBackupState.backedUp,
+      at: sent ?? (files.sent ? DateTime.now() : open.storedAt ?? last),
+      message: open.pullProblem,
+      filesNotHere: files.notHere,
+      filesTooLarge: files.tooLarge,
+    );
   }
 
   /// The vault, opened natively with the key the portal keeps. Asked for every
   /// time: a vault that was emptied and switched on again has another key.
-  Future<_Open> _openVault(_Run run, String drive, String pseudonym,
-      {required bool create}) async {
+  Future<_Open> _openVault(
+    _Run run,
+    String drive,
+    String pseudonym, {
+    required bool create,
+  }) async {
     var key = await run.client.key(pseudonym);
     if (key == null) {
       if (!create || (await run.client.state(pseudonym)).confirmedObjects > 0) {
         // Never a second key over objects sealed with the first.
-        throw const AtomicVaultException(AtomicVaultFailure.refused,
-            'The key of this backup is missing from the account');
+        throw const AtomicVaultException(
+          AtomicVaultFailure.refused,
+          'The key of this backup is missing from the account',
+        );
       }
       final made = await _native(_node.newKey);
       await _check(run);
@@ -663,15 +742,20 @@ class VaultBackup with WidgetsBindingObserver {
       return opened;
     }
     final (:envelope, :epoch) = key;
-    return _open[drive] = _Open(pseudonym, envelope, epoch,
-        await _native(() => _node.open(drive, pseudonym, envelope, epoch)));
+    return _open[drive] = _Open(
+      pseudonym,
+      envelope,
+      epoch,
+      await _native(() => _node.open(drive, pseudonym, envelope, epoch)),
+    );
   }
 
   static VaultHeads _heads(AtomicVaultState state) => VaultHeads(
-      lanes: state.lanes,
-      newestCheckpoint: state.newestCheckpoint,
-      unsuperseded: Uint32List.fromList(state.unsuperseded),
-      maxParts: state.maxObjectParts);
+    lanes: state.lanes,
+    newestCheckpoint: state.newestCheckpoint,
+    unsuperseded: Uint32List.fromList(state.unsuperseded),
+    maxParts: state.maxObjectParts,
+  );
 
   /// Seal, store, confirm, and only then record. Returns when that was, or
   /// null when the vault had everything.
@@ -682,40 +766,54 @@ class VaultBackup with WidgetsBindingObserver {
     for (var attempt = 0; attempt < 8; attempt++) {
       final state = await client.state(open.pseudonym);
       if (!state.enrollment.writable) {
-        throw const AtomicVaultException(AtomicVaultFailure.refused,
-            'Cloud Vault is paused for this account');
+        throw const AtomicVaultException(
+          AtomicVaultFailure.refused,
+          'Cloud Vault is paused for this account',
+        );
       }
       if (state.enrollment.keyEpoch != open.epoch) {
-        throw const AtomicVaultException(AtomicVaultFailure.unreachable,
-            'The key of this backup was just replaced');
+        throw const AtomicVaultException(
+          AtomicVaultFailure.unreachable,
+          'The key of this backup was just replaced',
+        );
       }
       open.storedAt = state.enrollment.lastBackupAt;
       next = math.max(next, state.newestCheckpoint + 1);
       await _check(run);
       final pass = await _native(
-          () => vault.seal(heads: _heads(state), checkpointN: next));
+        () => vault.seal(heads: _heads(state), checkpointN: next),
+      );
       if (pass == null) {
         if (state.confirmedObjects == 0) {
-          throw const AtomicVaultException(AtomicVaultFailure.refused,
-              'There is nothing in this backup yet');
+          throw const AtomicVaultException(
+            AtomicVaultFailure.refused,
+            'There is nothing in this backup yet',
+          );
         }
         return null;
       }
       if (pass.tooLarge) {
-        throw const AtomicVaultException(AtomicVaultFailure.tooLarge,
-            'This drive is larger than Cloud Vault takes');
+        throw const AtomicVaultException(
+          AtomicVaultFailure.tooLarge,
+          'This drive is larger than Cloud Vault takes',
+        );
       }
 
       final parts = pass.objects.length - 1;
       final slots = <AtomicVaultSlot>[];
-      for (var i = 0;
-          i < pass.objects.length;
-          i += AtomicVaultClient.maxBatch) {
+      for (
+        var i = 0;
+        i < pass.objects.length;
+        i += AtomicVaultClient.maxBatch
+      ) {
         await _check(run);
-        slots.addAll(await client.reserve(open.pseudonym, [
-          for (final (n, object)
-              in pass.objects.indexed.skip(i).take(AtomicVaultClient.maxBatch))
-            AtomicVaultUpload.pass(
+        slots.addAll(
+          await client.reserve(open.pseudonym, [
+            for (final (n, object)
+                in pass.objects.indexed
+                    .skip(i)
+                    .take(AtomicVaultClient.maxBatch))
+              AtomicVaultUpload.pass(
                 key: object.key,
                 size: object.size,
                 keyEpoch: open.epoch,
@@ -723,8 +821,10 @@ class VaultBackup with WidgetsBindingObserver {
                 segment: pass.segment,
                 checkpoint: pass.checkpoint ? pass.checkpointN : null,
                 chunk: n < parts ? n : null,
-                parts: n == parts && parts > 0 ? parts : null),
-        ]));
+                parts: n == parts && parts > 0 ? parts : null,
+              ),
+          ]),
+        );
       }
       if (slots.any((s) => s.alreadyStored)) {
         // Somebody has that number. Another checkpoint number, or (the native
@@ -733,23 +833,29 @@ class VaultBackup with WidgetsBindingObserver {
         continue;
       }
       for (final slot in slots) {
-        final bytes =
-            await _native(() => vault.takeSealed(key: slot.upload.key));
+        final bytes = await _native(
+          () => vault.takeSealed(key: slot.upload.key),
+        );
         await _check(run);
         await client.put(slot, bytes);
       }
       for (var i = 0; i < slots.length; i += AtomicVaultClient.maxBatch) {
         await _check(run);
-        await client.confirm(open.pseudonym,
-            slots.skip(i).take(AtomicVaultClient.maxBatch).toList());
+        await client.confirm(
+          open.pseudonym,
+          slots.skip(i).take(AtomicVaultClient.maxBatch).toList(),
+        );
       }
       if (pass.checkpoint) {
         await _check(run);
         try {
-          await client.publishCheckpoint(open.pseudonym, slots.last,
-              number: pass.checkpointN,
-              coverage: pass.coverage,
-              contains: pass.contains);
+          await client.publishCheckpoint(
+            open.pseudonym,
+            slots.last,
+            number: pass.checkpointN,
+            coverage: pass.coverage,
+            contains: pass.contains,
+          );
         } on AtomicVaultException catch (e) {
           if (e.failure != AtomicVaultFailure.taken) rethrow;
           next++;
@@ -760,12 +866,16 @@ class VaultBackup with WidgetsBindingObserver {
       await _native(vault.commit);
       return DateTime.now();
     }
-    throw const AtomicVaultException(AtomicVaultFailure.unreachable,
-        'Another device is backing up at the same time');
+    throw const AtomicVaultException(
+      AtomicVaultFailure.unreachable,
+      'Another device is backing up at the same time',
+    );
   }
 
   Future<({bool sent, int notHere, int tooLarge})> _sendFiles(
-      _Run run, _Open open) async {
+    _Run run,
+    _Open open,
+  ) async {
     final vault = open.vault;
     final hashes = await _native(vault.fileHashes);
     open.files.retainAll(hashes);
@@ -783,32 +893,35 @@ class VaultBackup with WidgetsBindingObserver {
         }
         stored ??= {
           for (final o in await run.client.objects(open.pseudonym))
-            if (o.isFile) o.key
+            if (o.isFile) o.key,
         };
         final uploads = [
           for (final (chunk, size) in file.chunks.indexed)
             AtomicVaultUpload.file(
-                pseudonym: open.pseudonym,
-                blobId: id,
-                chunk: chunk,
-                size: size,
-                keyEpoch: open.epoch)
+              pseudonym: open.pseudonym,
+              blobId: id,
+              chunk: chunk,
+              size: size,
+              keyEpoch: open.epoch,
+            ),
         ];
         // A few chunks at a time, so a signed address is used while it is
         // fresh. Interrupted, the next pass continues with the rest.
         final todo = [
           for (final (n, upload) in uploads.indexed)
-            if (!stored.contains(upload.key)) (n, upload)
+            if (!stored.contains(upload.key)) (n, upload),
         ];
         for (var i = 0; i < todo.length; i += 8) {
           final batch = todo.skip(i).take(8).toList();
           await _check(run);
-          final slots = await run.client
-              .reserve(open.pseudonym, [for (final (_, u) in batch) u]);
+          final slots = await run.client.reserve(open.pseudonym, [
+            for (final (_, u) in batch) u,
+          ]);
           for (final (j, slot) in slots.indexed) {
             if (slot.alreadyStored) continue;
             final bytes = await _native(
-                () => vault.sealFileChunk(hash: hash, index: batch[j].$1));
+              () => vault.sealFileChunk(hash: hash, index: batch[j].$1),
+            );
             await _check(run);
             await run.client.put(slot, bytes);
             await run.client.confirm(open.pseudonym, [slot]);
@@ -823,8 +936,11 @@ class VaultBackup with WidgetsBindingObserver {
     return (sent: sent, notHere: notHere, tooLarge: tooLarge);
   }
 
-  Future<VaultImported> _pull(_Run run, _Open open,
-      {void Function(int done, int total)? onProgress}) async {
+  Future<VaultImported> _pull(
+    _Run run,
+    _Open open, {
+    void Function(int done, int total)? onProgress,
+  }) async {
     final vault = open.vault;
     var resources = 0, deletions = 0, unreadable = 0;
     List<String>? tried;
@@ -839,10 +955,11 @@ class VaultBackup with WidgetsBindingObserver {
       }
       final listed = {
         for (final o in await run.client.objects(open.pseudonym))
-          if (!o.isFile) o.key: o
+          if (!o.isFile) o.key: o,
       };
       final plan = await _native(
-          () => vault.planPull(heads: heads, keys: listed.keys.toList()));
+        () => vault.planPull(heads: heads, keys: listed.keys.toList()),
+      );
       // Asking for the same objects again means they do not get us further.
       if (plan.objects.isEmpty ||
           tried != null &&
@@ -854,12 +971,16 @@ class VaultBackup with WidgetsBindingObserver {
       tried = plan.objects;
       try {
         await run.client.download(
-            open.pseudonym, [for (final key in plan.objects) listed[key]!],
-            (object, sealed) async {
-          await _check(run);
-          await _native(
-              () => vault.addDownloaded(key: object.key, sealed: sealed));
-        }, onProgress: onProgress);
+          open.pseudonym,
+          [for (final key in plan.objects) listed[key]!],
+          (object, sealed) async {
+            await _check(run);
+            await _native(
+              () => vault.addDownloaded(key: object.key, sealed: sealed),
+            );
+          },
+          onProgress: onProgress,
+        );
         await _check(run);
         final done = await _native(vault.importDownloaded);
         resources += done.resources;
@@ -870,7 +991,10 @@ class VaultBackup with WidgetsBindingObserver {
       }
     }
     return VaultImported(
-        resources: resources, deletions: deletions, unreadable: unreadable);
+      resources: resources,
+      deletions: deletions,
+      unreadable: unreadable,
+    );
   }
 
   // ── Restore ──
@@ -888,9 +1012,10 @@ class VaultBackup with WidgetsBindingObserver {
             v.lastBackupAt != null &&
             (v.agent == null || _node.isSignedInAs(v.agent!)))
           VaultRestorable(
-              drive: v.drive,
-              onDevice: here.any((d) => _sameDrive(d.subject, v.drive)),
-              lastBackupAt: v.lastBackupAt)
+            drive: v.drive,
+            onDevice: here.any((d) => _sameDrive(d.subject, v.drive)),
+            lastBackupAt: v.lastBackupAt,
+          ),
     ];
   }
 
@@ -898,69 +1023,76 @@ class VaultBackup with WidgetsBindingObserver {
   /// on this device, and replaces nothing. Throws a [VaultBackupException]
   /// when nothing could be restored; a result that is not
   /// [VaultRestored.complete] says what is missing.
-  Future<VaultRestored> restore(String drive,
-          {void Function(int done, int total)? onProgress}) =>
-      _asked((run) async {
-        final found = (await run.client.vaults())
-            .where((v) => v.readable && _sameDrive(v.drive, drive))
-            .firstOrNull;
-        if (found == null) {
-          throw const AtomicVaultException(AtomicVaultFailure.refused,
-              'This account has no backup of this drive');
-        }
-        final open =
-            await _openVault(run, drive, found.pseudonym, create: false);
-        final got = await _pull(run, open, onProgress: onProgress);
-        if (!await open.vault.hasDrive()) {
-          throw const AtomicVaultException(AtomicVaultFailure.refused,
-              'The backup of this drive could not be read');
-        }
+  Future<VaultRestored> restore(
+    String drive, {
+    void Function(int done, int total)? onProgress,
+  }) => _asked((run) async {
+    final found = (await run.client.vaults())
+        .where((v) => v.readable && _sameDrive(v.drive, drive))
+        .firstOrNull;
+    if (found == null) {
+      throw const AtomicVaultException(
+        AtomicVaultFailure.refused,
+        'This account has no backup of this drive',
+      );
+    }
+    final open = await _openVault(run, drive, found.pseudonym, create: false);
+    final got = await _pull(run, open, onProgress: onProgress);
+    if (!await open.vault.hasDrive()) {
+      throw const AtomicVaultException(
+        AtomicVaultFailure.refused,
+        'The backup of this drive could not be read',
+      );
+    }
 
-        var unreadable = got.unreadable, files = 0;
-        var wanted = await _native(open.vault.missingFiles);
-        if (wanted.isNotEmpty) {
-          // What a file is, is only known after opening it.
-          final stored = <String, List<AtomicVaultObject>>{};
-          for (final o in await run.client.objects(open.pseudonym)) {
-            if (o.isFile) {
-              (stored[o.key.substring(0, o.key.lastIndexOf('/'))] ??= [])
-                  .add(o);
-            }
-          }
-          for (final chunks in stored.values) {
-            if (wanted.isEmpty) break;
-            chunks.sort((a, b) => a.key.compareTo(b.key));
-            try {
-              await run.client.download(open.pseudonym, chunks,
-                  (object, sealed) async {
-                await _check(run);
-                await _native(() =>
-                    open.vault.addDownloaded(key: object.key, sealed: sealed));
-              });
-              await _check(run);
-              final hash = await open.vault.importFile(wanted: wanted);
-              if (hash != null) {
-                files++;
-                wanted = [
-                  for (final w in wanted)
-                    if (w.toLowerCase() != hash) w
-                ];
-              }
-            } on bridge.AtomicError {
-              // This one cannot be opened; the others may.
-              await _check(run);
-              unreadable++;
-            } finally {
-              await open.vault.discardDownloaded();
-            }
-          }
+    var unreadable = got.unreadable, files = 0;
+    var wanted = await _native(open.vault.missingFiles);
+    if (wanted.isNotEmpty) {
+      // What a file is, is only known after opening it.
+      final stored = <String, List<AtomicVaultObject>>{};
+      for (final o in await run.client.objects(open.pseudonym)) {
+        if (o.isFile) {
+          (stored[o.key.substring(0, o.key.lastIndexOf('/'))] ??= []).add(o);
         }
-        return VaultRestored(
-            resources: got.resources,
-            files: files,
-            filesMissing: wanted.length,
-            unreadable: unreadable);
-      });
+      }
+      for (final chunks in stored.values) {
+        if (wanted.isEmpty) break;
+        chunks.sort((a, b) => a.key.compareTo(b.key));
+        try {
+          await run.client.download(open.pseudonym, chunks, (
+            object,
+            sealed,
+          ) async {
+            await _check(run);
+            await _native(
+              () => open.vault.addDownloaded(key: object.key, sealed: sealed),
+            );
+          });
+          await _check(run);
+          final hash = await open.vault.importFile(wanted: wanted);
+          if (hash != null) {
+            files++;
+            wanted = [
+              for (final w in wanted)
+                if (w.toLowerCase() != hash) w,
+            ];
+          }
+        } on bridge.AtomicError {
+          // This one cannot be opened; the others may.
+          await _check(run);
+          unreadable++;
+        } finally {
+          await open.vault.discardDownloaded();
+        }
+      }
+    }
+    return VaultRestored(
+      resources: got.resources,
+      files: files,
+      filesMissing: wanted.length,
+      unreadable: unreadable,
+    );
+  });
 
   /// Something the person asked for: waits its turn, and says what went wrong.
   Future<T> _asked<T>(Future<T> Function(_Run run) work) =>
@@ -969,20 +1101,26 @@ class VaultBackup with WidgetsBindingObserver {
         try {
           run = await _begin();
           if (run == null) {
-            throw const AtomicVaultException(AtomicVaultFailure.signedOut,
-                AtomicAccountClient.sessionExpired);
+            throw const AtomicVaultException(
+              AtomicVaultFailure.signedOut,
+              AtomicAccountClient.sessionExpired,
+            );
           }
           if (!await _identityFits(run)) {
-            throw const VaultBackupException(VaultBackupState.otherIdentity,
-                'This account belongs to another identity');
+            throw const VaultBackupException(
+              VaultBackupState.otherIdentity,
+              'This account belongs to another identity',
+            );
           }
           await _check(run);
           return await work(run);
         } on VaultBackupException {
           rethrow;
         } on _Stopped {
-          throw const VaultBackupException(VaultBackupState.signedOut,
-              'Someone else signed in in the meantime');
+          throw const VaultBackupException(
+            VaultBackupState.signedOut,
+            'Someone else signed in in the meantime',
+          );
         } catch (e) {
           final why = _explain(e);
           if (why.state == VaultBackupState.signedOut) {
@@ -1007,22 +1145,22 @@ class VaultBackup with WidgetsBindingObserver {
   static ({VaultBackupState state, String message}) _explain(Object error) =>
       switch (error) {
         AtomicVaultException(:final failure, :final message) => (
-            state: switch (failure) {
-              AtomicVaultFailure.signedOut => VaultBackupState.signedOut,
-              AtomicVaultFailure.full => VaultBackupState.full,
-              AtomicVaultFailure.tooLarge => VaultBackupState.tooLarge,
-              _ => VaultBackupState.failed,
-            },
-            message: message
-          ),
+          state: switch (failure) {
+            AtomicVaultFailure.signedOut => VaultBackupState.signedOut,
+            AtomicVaultFailure.full => VaultBackupState.full,
+            AtomicVaultFailure.tooLarge => VaultBackupState.tooLarge,
+            _ => VaultBackupState.failed,
+          },
+          message: message,
+        ),
         StoreException(:final message) => (
-            state: VaultBackupState.failed,
-            message: message
-          ),
+          state: VaultBackupState.failed,
+          message: message,
+        ),
         _ => (
-            state: VaultBackupState.failed,
-            message: 'The backup failed (${error.runtimeType})'
-          ),
+          state: VaultBackupState.failed,
+          message: 'The backup failed (${error.runtimeType})',
+        ),
       };
 
   /// `did:ad:` and `atomic:` are one scheme, and a hint is not the name.

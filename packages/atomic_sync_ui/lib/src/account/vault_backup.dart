@@ -102,7 +102,8 @@ class AtomicVaultState {
     }
     return AtomicVaultState(
       enrollment: AtomicVaultEnrollment.fromJson(
-          Map<String, dynamic>.from(json['enrollment'] as Map)),
+        Map<String, dynamic>.from(json['enrollment'] as Map),
+      ),
       lanes: {
         for (final e in (json['lanes'] as Map? ?? const {}).entries)
           e.key as String: (e.value as num).toInt(),
@@ -133,14 +134,18 @@ class AtomicVaultState {
 
 /// One stored object, sealed.
 class AtomicVaultObject {
-  const AtomicVaultObject(
-      {required this.id, required this.key, required this.kind});
+  const AtomicVaultObject({
+    required this.id,
+    required this.key,
+    required this.kind,
+  });
 
   factory AtomicVaultObject.fromJson(Map<String, dynamic> json) =>
       AtomicVaultObject(
-          id: json['object_id'] as String,
-          key: json['object_key'] as String,
-          kind: json['kind'] as String);
+        id: json['object_id'] as String,
+        key: json['object_key'] as String,
+        kind: json['kind'] as String,
+      );
 
   final String id, key, kind;
 
@@ -163,27 +168,22 @@ class AtomicVaultUpload {
     int? checkpoint,
     int? chunk,
     int? parts,
-  }) =>
-      AtomicVaultUpload._(
-          key,
-          size,
-          {
-            'kind': checkpoint == null
-                ? 'pack'
-                : chunk == null
-                    ? 'checkpoint'
-                    : 'checkpoint_image',
-            'size_bytes': size,
-            'key_epoch': keyEpoch,
-            if (checkpoint == null) ...{
-              'lane_device_pubkey': lane,
-              'segment': segment,
-            } else
-              'checkpoint_n': checkpoint,
-            if (chunk != null) 'chunk_index': chunk,
-            if (parts != null) 'part_count': parts,
-          },
-          null);
+  }) => AtomicVaultUpload._(key, size, {
+    'kind': checkpoint == null
+        ? 'pack'
+        : chunk == null
+        ? 'checkpoint'
+        : 'checkpoint_image',
+    'size_bytes': size,
+    'key_epoch': keyEpoch,
+    if (checkpoint == null) ...{
+      'lane_device_pubkey': lane,
+      'segment': segment,
+    } else
+      'checkpoint_n': checkpoint,
+    if (chunk != null) 'chunk_index': chunk,
+    if (parts != null) 'part_count': parts,
+  }, null);
 
   /// Chunk [chunk] of the file the vault calls [blobId].
   factory AtomicVaultUpload.file({
@@ -192,18 +192,18 @@ class AtomicVaultUpload {
     required int chunk,
     required int size,
     required int keyEpoch,
-  }) =>
-      AtomicVaultUpload._(
-          'vault/$pseudonym/blobs/$blobId/${'$chunk'.padLeft(6, '0')}',
-          size,
-          {
-            'kind': 'blob',
-            'size_bytes': size,
-            'key_epoch': keyEpoch,
-            'content_hash': blobId,
-            'chunk_index': chunk,
-          },
-          blobId);
+  }) => AtomicVaultUpload._(
+    'vault/$pseudonym/blobs/$blobId/${'$chunk'.padLeft(6, '0')}',
+    size,
+    {
+      'kind': 'blob',
+      'size_bytes': size,
+      'key_epoch': keyEpoch,
+      'content_hash': blobId,
+      'chunk_index': chunk,
+    },
+    blobId,
+  );
 
   final String key;
   final int size;
@@ -213,8 +213,13 @@ class AtomicVaultUpload {
 
 /// Where the portal says an [AtomicVaultUpload] goes.
 class AtomicVaultSlot {
-  AtomicVaultSlot._(this.upload, this._id, this._url, this._headers,
-      {required this.alreadyStored});
+  AtomicVaultSlot._(
+    this.upload,
+    this._id,
+    this._url,
+    this._headers, {
+    required this.alreadyStored,
+  });
   final AtomicVaultUpload upload;
   final String _id;
   final Uri? _url;
@@ -250,23 +255,34 @@ class AtomicVaultClient {
   static Duration transferTimeout(int bytes) =>
       Duration(milliseconds: 60000 + bytes ~/ 64);
 
-  Future<http.Response> _send(String method, String path,
-      [Map<String, dynamic>? body]) async {
+  Future<http.Response> _send(
+    String method,
+    String path, [
+    Map<String, dynamic>? body,
+  ]) async {
     if (!account.linked) {
       throw const AtomicVaultException(
-          AtomicVaultFailure.signedOut, AtomicAccountClient.sessionExpired);
+        AtomicVaultFailure.signedOut,
+        AtomicAccountClient.sessionExpired,
+      );
     }
     final http.Response response;
     try {
-      response = await account._request(method, 'cloud-vault/$path',
-          body: body, timeout: _timeout);
+      response = await account._request(
+        method,
+        'cloud-vault/$path',
+        body: body,
+        timeout: _timeout,
+      );
     } on StateError catch (e) {
       throw AtomicVaultException(AtomicVaultFailure.unreachable, e.message);
     }
     final status = response.statusCode;
     if (status == 401) {
       throw const AtomicVaultException(
-          AtomicVaultFailure.signedOut, AtomicAccountClient.sessionExpired);
+        AtomicVaultFailure.signedOut,
+        AtomicAccountClient.sessionExpired,
+      );
     }
     if (status >= 200 && status < 300) return response;
     String? said;
@@ -278,57 +294,77 @@ class AtomicVaultClient {
     final failure = status == 409
         ? AtomicVaultFailure.taken
         : RegExp('quota exceeded', caseSensitive: false).hasMatch(said ?? '')
-            ? AtomicVaultFailure.full
-            : (said ?? '').contains('per-object limit of')
-                ? AtomicVaultFailure.tooLarge
-                : status == 429 || status >= 500 && said == null
-                    ? AtomicVaultFailure.unreachable
-                    : AtomicVaultFailure.refused;
+        ? AtomicVaultFailure.full
+        : (said ?? '').contains('per-object limit of')
+        ? AtomicVaultFailure.tooLarge
+        : status == 429 || status >= 500 && said == null
+        ? AtomicVaultFailure.unreachable
+        : AtomicVaultFailure.refused;
     throw AtomicVaultException(
-        failure, said ?? 'Cloud Vault request failed ($status)');
+      failure,
+      said ?? 'Cloud Vault request failed ($status)',
+    );
   }
 
-  Future<T> _read<T>(String method, String path, T Function(dynamic json) read,
-      [Map<String, dynamic>? body]) async {
+  Future<T> _read<T>(
+    String method,
+    String path,
+    T Function(dynamic json) read, [
+    Map<String, dynamic>? body,
+  ]) async {
     final response = await _send(method, path, body);
     try {
       return read(jsonDecode(response.body));
     } catch (_) {
       // A portal without Cloud Vault answers with its web page, and a 200.
-      throw const AtomicVaultException(AtomicVaultFailure.refused,
-          'Cloud Vault is not available on this account');
+      throw const AtomicVaultException(
+        AtomicVaultFailure.refused,
+        'Cloud Vault is not available on this account',
+      );
     }
   }
 
   static List<Map<String, dynamic>> _maps(dynamic list) => [
-        for (final m in list as List) Map<String, dynamic>.from(m as Map),
-      ];
+    for (final m in list as List) Map<String, dynamic>.from(m as Map),
+  ];
 
   /// The account's vaults. One that was switched off is not among them.
-  Future<List<AtomicVaultEnrollment>> vaults() => _read('GET', 'drives',
-      (json) => _maps(json).map(AtomicVaultEnrollment.fromJson).toList());
+  Future<List<AtomicVaultEnrollment>> vaults() => _read(
+    'GET',
+    'drives',
+    (json) => _maps(json).map(AtomicVaultEnrollment.fromJson).toList(),
+  );
 
   /// Whether this account may back [drive] up.
-  Future<bool> canEnroll(String drive) => _read('POST', 'eligibility',
-      (json) => (json as Map)['can_enroll'] as bool, {'drive_subject': drive});
+  Future<bool> canEnroll(String drive) => _read(
+    'POST',
+    'eligibility',
+    (json) => (json as Map)['can_enroll'] as bool,
+    {'drive_subject': drive},
+  );
 
   /// Turn the backup of [drive] on, or get the vault it has. Also switches one
   /// on again that was switched off, so ask the person first in that case.
   /// [name] and [emoji] are shown on the account's pages, unencrypted.
-  Future<AtomicVaultEnrollment> enroll(String drive, String agent,
-          {String? name, String? emoji}) =>
-      _read(
-          'POST',
-          'enroll',
-          (json) => AtomicVaultEnrollment.fromJson(
-              Map<String, dynamic>.from((json as Map)['enrollment'] as Map)),
-          {
-            'drive_subject': drive,
-            'agent_subject': agent,
-            if (name != null && name.isNotEmpty)
-              'drive_name': String.fromCharCodes(name.runes.take(256)),
-            if (emoji != null && emoji.runes.length <= 32) 'drive_emoji': emoji,
-          });
+  Future<AtomicVaultEnrollment> enroll(
+    String drive,
+    String agent, {
+    String? name,
+    String? emoji,
+  }) => _read(
+    'POST',
+    'enroll',
+    (json) => AtomicVaultEnrollment.fromJson(
+      Map<String, dynamic>.from((json as Map)['enrollment'] as Map),
+    ),
+    {
+      'drive_subject': drive,
+      'agent_subject': agent,
+      if (name != null && name.isNotEmpty)
+        'drive_name': String.fromCharCodes(name.runes.take(256)),
+      if (emoji != null && emoji.runes.length <= 32) 'drive_emoji': emoji,
+    },
+  );
 
   /// The wrapped drive key, or null when none was stored yet. A stored key
   /// that cannot be read is an error, never "none": a second key would make
@@ -342,24 +378,30 @@ class AtomicVaultClient {
       if (envelope.isNotEmpty) {
         return (
           envelope: envelope,
-          epoch: (json['key_epoch'] as num?)?.toInt() ?? 1
+          epoch: (json['key_epoch'] as num?)?.toInt() ?? 1,
         );
       }
     } catch (_) {
       // Reported below.
     }
     throw const AtomicVaultException(
-        AtomicVaultFailure.refused, 'The stored vault key is malformed');
+      AtomicVaultFailure.refused,
+      'The stored vault key is malformed',
+    );
   }
 
   /// Store the first wrapped key of a vault, and return the one it holds
   /// after that: another device may have been first, and then its key counts.
   Future<({String envelope, int epoch})> putFirstKey(
-      String pseudonym, String envelope) async {
+    String pseudonym,
+    String envelope,
+  ) async {
     AtomicVaultException? refused;
     try {
-      await _send('PUT', '${_vaultPseudonym(pseudonym)}/key',
-          {'envelope': envelope, 'replace': false});
+      await _send('PUT', '${_vaultPseudonym(pseudonym)}/key', {
+        'envelope': envelope,
+        'replace': false,
+      });
     } on AtomicVaultException catch (e) {
       if (e.failure == AtomicVaultFailure.signedOut) rethrow;
       refused = e;
@@ -368,32 +410,40 @@ class AtomicVaultClient {
     if (stored != null) return stored;
     throw refused ??
         const AtomicVaultException(
-            AtomicVaultFailure.refused, 'The vault key was not stored');
+          AtomicVaultFailure.refused,
+          'The vault key was not stored',
+        );
   }
 
   Future<AtomicVaultState> state(String pseudonym) => _read(
-      'GET',
-      '${_vaultPseudonym(pseudonym)}/state',
-      (json) =>
-          AtomicVaultState.fromJson(Map<String, dynamic>.from(json as Map)));
+    'GET',
+    '${_vaultPseudonym(pseudonym)}/state',
+    (json) => AtomicVaultState.fromJson(Map<String, dynamic>.from(json as Map)),
+  );
 
   Future<List<AtomicVaultObject>> objects(String pseudonym) => _read(
-      'GET',
-      '${_vaultPseudonym(pseudonym)}/objects',
-      (json) => _maps(json is Map ? json['objects'] : json)
-          .map(AtomicVaultObject.fromJson)
-          .toList());
+    'GET',
+    '${_vaultPseudonym(pseudonym)}/objects',
+    (json) =>
+        _maps(json is Map ? json['objects'] : json)
+            .map(AtomicVaultObject.fromJson)
+            .toList(),
+  );
 
   /// Ask where [uploads] (at most [maxBatch]) go. The portal decides; an
   /// answer that differs from the key the object was sealed for is refused.
   Future<List<AtomicVaultSlot>> reserve(
-      String pseudonym, List<AtomicVaultUpload> uploads) async {
+    String pseudonym,
+    List<AtomicVaultUpload> uploads,
+  ) async {
     final slots = await _read(
-        'POST',
-        '${_vaultPseudonym(pseudonym)}/upload-urls',
-        (json) => _maps((json as Map)['uploads']), {
-      'objects': [for (final u in uploads) u._request]
-    });
+      'POST',
+      '${_vaultPseudonym(pseudonym)}/upload-urls',
+      (json) => _maps((json as Map)['uploads']),
+      {
+        'objects': [for (final u in uploads) u._request],
+      },
+    );
     final byKey = {for (final s in slots) s['object_key']: s};
     return [
       for (final u in uploads)
@@ -402,21 +452,18 @@ class AtomicVaultClient {
           final stored = slot?['already_stored'] == true;
           final url = stored ? null : _storageUrl(slot?['url']);
           if (slot == null || slot['object_id'] is! String) {
-            throw const AtomicVaultException(AtomicVaultFailure.refused,
-                'Cloud Vault gave no place for a part of this backup');
+            throw const AtomicVaultException(
+              AtomicVaultFailure.refused,
+              'Cloud Vault gave no place for a part of this backup',
+            );
           }
-          return AtomicVaultSlot._(
-              u,
-              slot['object_id'] as String,
-              url,
-              {
-                for (final h in slot['headers'] as List? ?? const [])
-                  // The client sets the length itself.
-                  if ('${(h as List)[0]}'.toLowerCase() != 'content-length')
-                    '${h[0]}': '${h[1]}',
-              },
-              alreadyStored: stored);
-        }()
+          return AtomicVaultSlot._(u, slot['object_id'] as String, url, {
+            for (final h in slot['headers'] as List? ?? const [])
+              // The client sets the length itself.
+              if ('${(h as List)[0]}'.toLowerCase() != 'content-length')
+                '${h[0]}': '${h[1]}',
+          }, alreadyStored: stored);
+        }(),
     ];
   }
 
@@ -425,36 +472,46 @@ class AtomicVaultClient {
   static Uri _storageUrl(Object? value) {
     final url = value is String ? Uri.tryParse(value) : null;
     if (url == null || !url.isScheme('https') || url.host.isEmpty) {
-      throw const AtomicVaultException(AtomicVaultFailure.refused,
-          'Cloud Vault answered with an invalid address');
+      throw const AtomicVaultException(
+        AtomicVaultFailure.refused,
+        'Cloud Vault answered with an invalid address',
+      );
     }
     return url;
   }
 
   /// Storage requests carry no portal credentials and follow no redirect.
   Future<http.Response> _storage(
-      String method, Uri url, Duration timeout, String what,
-      {Map<String, String> headers = const {}, Uint8List? bytes}) async {
+    String method,
+    Uri url,
+    Duration timeout,
+    String what, {
+    Map<String, String> headers = const {},
+    Uint8List? bytes,
+  }) async {
     final request = http.Request(method, url)
       ..followRedirects = false
       ..headers.addAll(headers);
     if (bytes != null) request.bodyBytes = bytes;
     final http.Response response;
     try {
-      response = await (() async =>
-              http.Response.fromStream(await account._http.send(request)))()
-          .timeout(timeout);
+      response = await (() async => http.Response.fromStream(
+        await account._http.send(request),
+      ))().timeout(timeout);
     } catch (e) {
       // The exception's text can carry the signed URL.
       throw AtomicVaultException(
-          AtomicVaultFailure.unreachable,
-          e is TimeoutException
-              ? '$what took too long'
-              : '$what failed (${e.runtimeType})');
+        AtomicVaultFailure.unreachable,
+        e is TimeoutException
+            ? '$what took too long'
+            : '$what failed (${e.runtimeType})',
+      );
     }
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw AtomicVaultException(AtomicVaultFailure.unreachable,
-          '$what failed (${response.statusCode})');
+      throw AtomicVaultException(
+        AtomicVaultFailure.unreachable,
+        '$what failed (${response.statusCode})',
+      );
     }
     return response;
   }
@@ -463,12 +520,19 @@ class AtomicVaultClient {
   Future<void> put(AtomicVaultSlot slot, Uint8List bytes) async {
     final url = slot._url;
     if (url == null || bytes.length != slot.upload.size) {
-      throw const AtomicVaultException(AtomicVaultFailure.refused,
-          'This part of the backup does not fit its place');
+      throw const AtomicVaultException(
+        AtomicVaultFailure.refused,
+        'This part of the backup does not fit its place',
+      );
     }
     await _storage(
-        'PUT', url, transferTimeout(bytes.length), 'Uploading the backup',
-        headers: slot._headers, bytes: bytes);
+      'PUT',
+      url,
+      transferTimeout(bytes.length),
+      'Uploading the backup',
+      headers: slot._headers,
+      bytes: bytes,
+    );
   }
 
   /// Tell the portal the objects are there, in the order given. It checks.
@@ -480,39 +544,50 @@ class AtomicVaultClient {
               'object_id': s._id,
               'size_bytes': s.upload.size,
               if (s.upload._hash != null) 'content_hash': s.upload._hash,
-            }
-        ]
+            },
+        ],
       });
 
   /// Make a confirmed checkpoint the one restores start from.
   /// [AtomicVaultFailure.taken] when another device has that number.
-  Future<void> publishCheckpoint(String pseudonym, AtomicVaultSlot slot,
-          {required int number,
-          required Map<String, int> coverage,
-          required List<int> contains}) =>
-      _send('POST', '${_vaultPseudonym(pseudonym)}/checkpoint', {
-        'checkpoint_n': number,
-        'coverage': coverage,
-        'contains': contains,
-        'checkpoint_object_id': slot._id,
-      });
+  Future<void> publishCheckpoint(
+    String pseudonym,
+    AtomicVaultSlot slot, {
+    required int number,
+    required Map<String, int> coverage,
+    required List<int> contains,
+  }) => _send('POST', '${_vaultPseudonym(pseudonym)}/checkpoint', {
+    'checkpoint_n': number,
+    'coverage': coverage,
+    'contains': contains,
+    'checkpoint_object_id': slot._id,
+  });
 
   /// Download [objects] one after the other and hand each to [receive].
-  Future<void> download(String pseudonym, List<AtomicVaultObject> objects,
-      Future<void> Function(AtomicVaultObject object, Uint8List sealed) receive,
-      {void Function(int done, int total)? onProgress}) async {
+  Future<void> download(
+    String pseudonym,
+    List<AtomicVaultObject> objects,
+    Future<void> Function(AtomicVaultObject object, Uint8List sealed) receive, {
+    void Function(int done, int total)? onProgress,
+  }) async {
     for (var i = 0; i < objects.length; i += maxBatch) {
       final batch = objects.skip(i).take(maxBatch).toList();
       final answer = await _read(
-          'POST',
-          '${_vaultPseudonym(pseudonym)}/download-urls',
-          (json) => _maps((json as Map)['downloads']), {
-        'object_ids': [for (final o in batch) o.id]
-      });
+        'POST',
+        '${_vaultPseudonym(pseudonym)}/download-urls',
+        (json) => _maps((json as Map)['downloads']),
+        {
+          'object_ids': [for (final o in batch) o.id],
+        },
+      );
       final urls = {for (final d in answer) d['object_key']: d['url']};
       for (final (n, object) in batch.indexed) {
-        final response = await _storage('GET', _storageUrl(urls[object.key]),
-            const Duration(minutes: 20), 'Downloading the backup');
+        final response = await _storage(
+          'GET',
+          _storageUrl(urls[object.key]),
+          const Duration(minutes: 20),
+          'Downloading the backup',
+        );
         await receive(object, response.bodyBytes);
         onProgress?.call(i + n + 1, objects.length);
       }
@@ -528,31 +603,41 @@ class AtomicVaultClient {
       final recovery = await account._request('GET', 'recovery-secret');
       if (recovery.statusCode == 401) {
         throw const AtomicVaultException(
-            AtomicVaultFailure.signedOut, AtomicAccountClient.sessionExpired);
+          AtomicVaultFailure.signedOut,
+          AtomicAccountClient.sessionExpired,
+        );
       }
       if (recovery.statusCode == 200) {
         final agent = account._object(recovery)['agent_subject'];
         if (agent is String && agent.isNotEmpty) return [agent];
       } else if (recovery.statusCode != 204 && recovery.statusCode != 404) {
-        throw const AtomicVaultException(
-            AtomicVaultFailure.unreachable, 'The account could not be checked');
+        throw AtomicVaultException(
+          AtomicVaultFailure.unreachable,
+          recovery.statusCode == 429
+              ? 'The account was checked too often. It can be again within '
+                    'an hour'
+              : 'The account could not be checked',
+        );
       }
       return [
         for (final e in await account.enrollments())
           if (e['status'] != 'Disabled' && e['agent_subject'] is String)
-            e['agent_subject'] as String
+            e['agent_subject'] as String,
       ];
     } on AtomicVaultException {
       rethrow;
     } on StateError catch (e) {
       throw AtomicVaultException(
-          e.message == AtomicAccountClient.sessionExpired
-              ? AtomicVaultFailure.signedOut
-              : AtomicVaultFailure.unreachable,
-          e.message);
+        e.message == AtomicAccountClient.sessionExpired
+            ? AtomicVaultFailure.signedOut
+            : AtomicVaultFailure.unreachable,
+        e.message,
+      );
     } on FormatException {
       throw const AtomicVaultException(
-          AtomicVaultFailure.unreachable, 'The account could not be checked');
+        AtomicVaultFailure.unreachable,
+        'The account could not be checked',
+      );
     }
   }
 
@@ -565,17 +650,20 @@ class AtomicVaultClient {
               e['resource_count'] != 0 &&
               e['http_origin'] is String &&
               e['drive_subject'] is String)
-            e['drive_subject'] as String
+            e['drive_subject'] as String,
       ];
     } on StateError catch (e) {
       throw AtomicVaultException(
-          e.message == AtomicAccountClient.sessionExpired
-              ? AtomicVaultFailure.signedOut
-              : AtomicVaultFailure.unreachable,
-          e.message);
+        e.message == AtomicAccountClient.sessionExpired
+            ? AtomicVaultFailure.signedOut
+            : AtomicVaultFailure.unreachable,
+        e.message,
+      );
     } on FormatException {
       throw const AtomicVaultException(
-          AtomicVaultFailure.unreachable, 'The account could not be checked');
+        AtomicVaultFailure.unreachable,
+        'The account could not be checked',
+      );
     }
   }
 }

@@ -66,15 +66,19 @@ class FakePortal {
       if (call.contains(key)) return value();
     }
     if (request.url.host == 'storage.example') {
-      expect(request.headers.keys.map((k) => k.toLowerCase()),
-          isNot(anyOf(contains('cookie'), contains('authorization'))));
+      expect(
+        request.headers.keys.map((k) => k.toLowerCase()),
+        isNot(anyOf(contains('cookie'), contains('authorization'))),
+      );
       final id = request.url.pathSegments.last;
       if (request.method == 'PUT') {
         _bucket[id] = request.bodyBytes;
         return http.Response('', 200);
       }
       return http.Response.bytes(
-          stored[utf8.decode(base64Url.decode(id))]!, 200);
+        stored[utf8.decode(base64Url.decode(id))]!,
+        200,
+      );
     }
     expect(request.headers['authorization'], 'Bearer session');
     final body = request.body.isEmpty ? null : jsonDecode(request.body) as Map;
@@ -90,7 +94,7 @@ class FakePortal {
       case 'cloud-vault/drives':
         return _json([
           for (final e in enrollments.values)
-            {...e, 'last_backup_at': stored.isEmpty ? null : 1700000000}
+            {...e, 'last_backup_at': stored.isEmpty ? null : 1700000000},
         ]);
       case 'cloud-vault/eligibility':
         return _json({'can_enroll': true});
@@ -108,11 +112,11 @@ class FakePortal {
         return _json({
           'enrollment': {
             ...drive!,
-            'last_backup_at': stored.isEmpty ? null : 1700000000
+            'last_backup_at': stored.isEmpty ? null : 1700000000,
           },
           'lanes': {lane: stored.keys.where((k) => k.contains('/seg/')).length},
           'checkpoints': [
-            for (final n in checkpoints) {'checkpoint_n': n}
+            for (final n in checkpoints) {'checkpoint_n': n},
           ],
           'confirmed_objects': stored.length,
           'max_object_parts': 32,
@@ -124,7 +128,7 @@ class FakePortal {
               'object_id': key,
               'object_key': key,
               'kind': key.contains('/blobs/') ? 'blob' : 'pack',
-            }
+            },
         ]);
       case 'p/upload-urls':
         return _json({
@@ -132,8 +136,9 @@ class FakePortal {
             for (final o in (body!['objects'] as List).cast<Map>())
               () {
                 final key = switch (o['kind']) {
-                  'blob' => 'vault/$pseudonym/blobs/${o['content_hash']}/'
-                      '${'${o['chunk_index']}'.padLeft(6, '0')}',
+                  'blob' =>
+                    'vault/$pseudonym/blobs/${o['content_hash']}/'
+                        '${'${o['chunk_index']}'.padLeft(6, '0')}',
                   'pack' => 'vault/$pseudonym/seg/${o['segment']}',
                   _ => 'vault/$pseudonym/check/${o['checkpoint_n']}',
                 };
@@ -147,13 +152,13 @@ class FakePortal {
                   'method': 'PUT',
                   'headers': [
                     ['content-length', '1'],
-                    ['x-amz-checksum', 'c']
+                    ['x-amz-checksum', 'c'],
                   ],
                   'size_bytes': o['size_bytes'],
                   'already_stored': there,
                 };
-              }()
-          ]
+              }(),
+          ],
         });
       case 'p/confirm-upload':
         for (final c in (body!['confirmations'] as List).cast<Map>()) {
@@ -179,10 +184,11 @@ class FakePortal {
               {
                 'object_id': id,
                 'object_key': id,
-                'url': 'https://storage.example/'
+                'url':
+                    'https://storage.example/'
                     '${base64Url.encode(utf8.encode(id))}?signature=s',
-              }
-          ]
+              },
+          ],
         });
     }
     return _json({'error': 'No route $call'}, 404);
@@ -199,8 +205,10 @@ class FakeVault implements AtomicVault {
   final _down = <String, List<int>>{};
 
   @override
-  Future<SealedBackup?> seal(
-      {required VaultHeads heads, required int checkpointN}) async {
+  Future<SealedBackup?> seal({
+    required VaultHeads heads,
+    required int checkpointN,
+  }) async {
     node.seals++;
     if (node.edits.isEmpty) return null;
     final bytes = utf8.encode(node.edits.join(','));
@@ -212,16 +220,17 @@ class FakeVault implements AtomicVault {
     _bytes[key] = bytes;
     node.sealed = [...node.edits];
     return _pass = SealedBackup(
-        checkpoint: checkpoint,
-        lane: lane,
-        segment: segment,
-        checkpointN: checkpointN,
-        objects: node.tooLarge
-            ? const []
-            : [SealedObject(key: key, size: bytes.length)],
-        coverage: const {},
-        contains: Uint32List(0),
-        tooLarge: node.tooLarge);
+      checkpoint: checkpoint,
+      lane: lane,
+      segment: segment,
+      checkpointN: checkpointN,
+      objects: node.tooLarge
+          ? const []
+          : [SealedObject(key: key, size: bytes.length)],
+      coverage: const {},
+      contains: Uint32List(0),
+      tooLarge: node.tooLarge,
+    );
   }
 
   @override
@@ -237,20 +246,26 @@ class FakeVault implements AtomicVault {
   }
 
   @override
-  Future<VaultPullPlan> planPull(
-      {required VaultHeads heads, required List<String> keys}) async {
+  Future<VaultPullPlan> planPull({
+    required VaultHeads heads,
+    required List<String> keys,
+  }) async {
     final objects = [
       for (final key in keys)
-        if (!node.imported.contains(key)) key
+        if (!node.imported.contains(key)) key,
     ];
     return VaultPullPlan(
-        behind: node.behind, objects: objects, together: false);
+      behind: node.behind,
+      objects: objects,
+      together: false,
+    );
   }
 
   @override
-  Future<void> addDownloaded(
-          {required String key, required List<int> sealed}) async =>
-      _down[key] = sealed;
+  Future<void> addDownloaded({
+    required String key,
+    required List<int> sealed,
+  }) async => _down[key] = sealed;
 
   @override
   Future<void> discardDownloaded() async => _down.clear();
@@ -262,30 +277,38 @@ class FakeVault implements AtomicVault {
     node.behind = false;
     node.hasDrive = true;
     return VaultImported(
-        resources: _down.length, deletions: 0, unreadable: node.unreadable);
+      resources: _down.length,
+      deletions: 0,
+      unreadable: node.unreadable,
+    );
   }
 
   @override
   Future<bool> hasDrive() async => node.hasDrive;
   @override
-  Future<List<String>> fileHashes() async =>
-      [...node.files.keys, ...node.filesElsewhere];
+  Future<List<String>> fileHashes() async => [
+    ...node.files.keys,
+    ...node.filesElsewhere,
+  ];
   @override
   Future<List<String>> missingFiles() async => node.filesElsewhere;
   @override
   Future<VaultFile> planFile({required String hash}) async {
     final bytes = node.files[hash];
     return VaultFile(
-        blobId: bytes == null ? null : 'blob-$hash',
-        chunks: Uint32List.fromList(
-            bytes == null ? const [] : [for (final c in bytes) c.length]),
-        tooLarge: false);
+      blobId: bytes == null ? null : 'blob-$hash',
+      chunks: Uint32List.fromList(
+        bytes == null ? const [] : [for (final c in bytes) c.length],
+      ),
+      tooLarge: false,
+    );
   }
 
   @override
-  Future<Uint8List> sealFileChunk(
-          {required String hash, required int index}) async =>
-      utf8.encode(node.files[hash]![index]);
+  Future<Uint8List> sealFileChunk({
+    required String hash,
+    required int index,
+  }) async => utf8.encode(node.files[hash]![index]);
   @override
   Future<void> closeFile() async {}
   @override
@@ -310,7 +333,10 @@ class FakeVaultNode implements VaultNode {
   String? agent = me;
   List<OwnVaultDrive> drives = [
     const OwnVaultDrive(
-        subject: home, name: 'Home', choice: VaultChoice.undecided)
+      subject: home,
+      name: 'Home',
+      choice: VaultChoice.undecided,
+    ),
   ];
   final choices = <String, VaultChoice>{};
   final edits = <String>['first'];
@@ -340,12 +366,13 @@ class FakeVaultNode implements VaultNode {
   bool isOnServer(String drive) => onServer.contains(drive);
   @override
   Future<List<OwnVaultDrive>> ownDrives() async => [
-        for (final d in drives)
-          OwnVaultDrive(
-              subject: d.subject,
-              name: d.name,
-              choice: choices[d.subject] ?? d.choice)
-      ];
+    for (final d in drives)
+      OwnVaultDrive(
+        subject: d.subject,
+        name: d.name,
+        choice: choices[d.subject] ?? d.choice,
+      ),
+  ];
   @override
   Future<void> setChoice(String drive, VaultChoice choice) async =>
       choices[drive] = choice;
@@ -353,12 +380,17 @@ class FakeVaultNode implements VaultNode {
   Future<String> newKey() async => 'wrapped-here';
   @override
   Future<AtomicVault> open(
-      String drive, String pseudonym, String envelope, int keyEpoch) async {
+    String drive,
+    String pseudonym,
+    String envelope,
+    int keyEpoch,
+  ) async {
     opens++;
     if (envelope == 'not mine') {
       throw const AtomicError(
-          kind: ErrorKind.other,
-          message: 'This identity cannot open the Cloud Vault of this drive.');
+        kind: ErrorKind.other,
+        message: 'This identity cannot open the Cloud Vault of this drive.',
+      );
     }
     return FakeVault(this, envelope);
   }
@@ -374,25 +406,29 @@ void main() {
   late MemoryAccountSessionStore session;
 
   const timing = VaultBackupTiming(
-      idle: Duration(milliseconds: 40),
-      maxWait: Duration(milliseconds: 150),
-      interval: Duration(milliseconds: 400),
-      exit: Duration(milliseconds: 100));
+    idle: Duration(milliseconds: 40),
+    maxWait: Duration(milliseconds: 150),
+    interval: Duration(milliseconds: 400),
+    exit: Duration(milliseconds: 100),
+  );
 
   VaultBackup service([VaultBackupTiming timing = timing]) {
     final backup = VaultBackup(
-        node: node,
-        session: session,
-        timing: timing,
-        client: (saved) => AtomicVaultClient(
-            AtomicAccountClient('https://portal.example', client: portal.client)
-              ..restoreSession(saved)));
+      node: node,
+      session: session,
+      timing: timing,
+      client: (saved) => AtomicVaultClient(
+        AtomicAccountClient('https://portal.example', client: portal.client)
+          ..restoreSession(saved),
+      ),
+    );
     addTearDown(backup.dispose);
     return backup;
   }
 
-  Future<void> signIn([String token = 'session']) => session
-      .save(jsonEncode({'origin': 'https://portal.example', 'token': token}));
+  Future<void> signIn([String token = 'session']) => session.save(
+    jsonEncode({'origin': 'https://portal.example', 'token': token}),
+  );
 
   setUp(() async {
     portal = FakePortal();
@@ -401,41 +437,46 @@ void main() {
     await signIn();
   });
 
-  test('a new drive is enrolled, sealed, stored, and only then recorded',
-      () async {
-    portal.before = (call) async {
-      if (call.contains('confirm') || call.contains('checkpoint')) {
-        expect(node.commits, 0);
-      }
-    };
-    final backup = service();
-    final seen = <VaultBackupState>[];
-    backup.watch.listen((s) => seen.add(s.state));
-    final status = await backup.backUpNow();
-    expect(status.state, VaultBackupState.backedUp, reason: '$status');
-    expect(status.at, isNotNull);
-    expect(status.pending, isFalse);
-    expect(portal.envelope, 'wrapped-here');
-    expect(portal.stored.values.map(utf8.decode), ['first']);
-    expect(portal.checkpoints, [1]);
-    expect(node.commits, 1);
-    expect(node.choices[home], VaultChoice.enabled);
-    await Future<void>.delayed(Duration.zero);
-    expect(
+  test(
+    'a new drive is enrolled, sealed, stored, and only then recorded',
+    () async {
+      portal.before = (call) async {
+        if (call.contains('confirm') || call.contains('checkpoint')) {
+          expect(node.commits, 0);
+        }
+      };
+      final backup = service();
+      final seen = <VaultBackupState>[];
+      backup.watch.listen((s) => seen.add(s.state));
+      final status = await backup.backUpNow();
+      expect(status.state, VaultBackupState.backedUp, reason: '$status');
+      expect(status.at, isNotNull);
+      expect(status.pending, isFalse);
+      expect(portal.envelope, 'wrapped-here');
+      expect(portal.stored.values.map(utf8.decode), ['first']);
+      expect(portal.checkpoints, [1]);
+      expect(node.commits, 1);
+      expect(node.choices[home], VaultChoice.enabled);
+      await Future<void>.delayed(Duration.zero);
+      expect(
         seen,
         containsAllInOrder([
           VaultBackupState.waiting,
           VaultBackupState.busy,
-          VaultBackupState.backedUp
-        ]));
+          VaultBackupState.backedUp,
+        ]),
+      );
 
-    // Nothing new: nothing is sent, and it says when the last one was.
-    final again = await backup.backUpNow();
-    expect(again.state, VaultBackupState.backedUp);
-    expect(again.at,
-        DateTime.fromMillisecondsSinceEpoch(1700000000000, isUtc: true));
-    expect(node.commits, 1);
-  });
+      // Nothing new: nothing is sent, and it says when the last one was.
+      final again = await backup.backUpNow();
+      expect(again.state, VaultBackupState.backedUp);
+      expect(
+        again.at,
+        DateTime.fromMillisecondsSinceEpoch(1700000000000, isUtc: true),
+      );
+      expect(node.commits, 1);
+    },
+  );
 
   for (final (name, path) in [
     ('the upload', 'PUT /id'),
@@ -468,18 +509,20 @@ void main() {
     expect(portal.stored.keys.last, contains('/seg/'));
   });
 
-  test('a full vault is a state, and keeps the time of the last backup',
-      () async {
-    final backup = service();
-    final at = (await backup.backUpNow()).at;
-    node.edits.add('second');
-    portal.broken['upload-urls'] =
-        () => http.Response('{"error":"Cloud Vault quota exceeded"}', 400);
-    final full = await backup.backUpNow();
-    expect(full.state, VaultBackupState.full);
-    expect(full.at, at);
-    expect(node.edits, ['second']);
-  });
+  test(
+    'a full vault is a state, and keeps the time of the last backup',
+    () async {
+      final backup = service();
+      final at = (await backup.backUpNow()).at;
+      node.edits.add('second');
+      portal.broken['upload-urls'] = () =>
+          http.Response('{"error":"Cloud Vault quota exceeded"}', 400);
+      final full = await backup.backUpNow();
+      expect(full.state, VaultBackupState.full);
+      expect(full.at, at);
+      expect(node.edits, ['second']);
+    },
+  );
 
   test('a drive that is too large says so', () async {
     node.tooLarge = true;
@@ -517,6 +560,26 @@ void main() {
     portal.enroll(home);
     expect((await service().backUpNow()).state, VaultBackupState.backedUp);
   });
+
+  test(
+    'a vault stands in when the account may not be checked again yet',
+    () async {
+      portal.broken['recovery-secret'] = () => http.Response('{}', 429);
+      final refused = await service().backUpNow();
+      expect(refused.state, VaultBackupState.failed);
+      expect(refused.message, contains('too often'));
+      expect(portal.calls.where((c) => !c.startsWith('GET')), isEmpty);
+
+      portal.enroll(home);
+      final backup = service();
+      expect((await backup.backUpNow()).state, VaultBackupState.backedUp);
+      int checks() =>
+          portal.calls.where((c) => c.contains('recovery-secret')).length;
+      final before = checks();
+      await backup.backUpNow();
+      expect(checks(), before, reason: 'asking again would use the limit up');
+    },
+  );
 
   test('signing out halfway stops it before anything more is sent', () async {
     portal.before = (call) async {
@@ -557,9 +620,10 @@ void main() {
 
   test('drives on a server and drives switched off are left alone', () async {
     OwnVaultDrive drive(String id, [VaultChoice? choice]) => OwnVaultDrive(
-        subject: 'did:ad:$id',
-        name: id,
-        choice: choice ?? VaultChoice.undecided);
+      subject: 'did:ad:$id',
+      name: id,
+      choice: choice ?? VaultChoice.undecided,
+    );
     node.drives = [
       drive('home', VaultChoice.disabled),
       drive('hosted'),
@@ -582,7 +646,7 @@ void main() {
 
   test('a drive switched off elsewhere comes back only when asked', () async {
     node.drives = [
-      const OwnVaultDrive(subject: home, name: '', choice: VaultChoice.enabled)
+      const OwnVaultDrive(subject: home, name: '', choice: VaultChoice.enabled),
     ];
     final backup = service();
     await backup.backUpNow();
@@ -623,27 +687,31 @@ void main() {
     expect(puts, 4);
   });
 
-  test('changes are sent by themselves, together, one pass at a time',
-      () async {
-    final backup = service()..start();
-    await backup.watch.firstWhere((s) => s.state == VaultBackupState.backedUp);
-    final seals = node.seals;
-    node.edit('two');
-    await Future<void>.delayed(const Duration(milliseconds: 10));
-    node.edit('three');
-    await Future<void>.delayed(Duration.zero);
-    expect(backup.status.pending, isTrue);
-    await Future<void>.delayed(const Duration(milliseconds: 120));
-    expect(node.seals, seals + 1);
-    expect(utf8.decode(portal.stored.values.last), 'two,three');
-    expect(backup.status.pending, isFalse);
-  });
+  test(
+    'changes are sent by themselves, together, one pass at a time',
+    () async {
+      final backup = service()..start();
+      await backup.watch.firstWhere(
+        (s) => s.state == VaultBackupState.backedUp,
+      );
+      final seals = node.seals;
+      node.edit('two');
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      node.edit('three');
+      await Future<void>.delayed(Duration.zero);
+      expect(backup.status.pending, isTrue);
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      expect(node.seals, seals + 1);
+      expect(utf8.decode(portal.stored.values.last), 'two,three');
+      expect(backup.status.pending, isFalse);
+    },
+  );
 
   test('a failure is tried again by itself', () async {
     portal.broken['drives'] = () => http.Response('', 502);
-    final backup =
-        service(const VaultBackupTiming(interval: Duration(milliseconds: 60)))
-          ..start();
+    final backup = service(
+      const VaultBackupTiming(interval: Duration(milliseconds: 60)),
+    )..start();
     await backup.watch.firstWhere((s) => s.state == VaultBackupState.failed);
     portal.broken.clear();
     await backup.watch
@@ -652,9 +720,12 @@ void main() {
   });
 
   test('putting the app away and quitting send what is left', () async {
-    final backup = service(const VaultBackupTiming(
-        idle: Duration(hours: 1), maxWait: Duration(hours: 1)))
-      ..start();
+    final backup = service(
+      const VaultBackupTiming(
+        idle: Duration(hours: 1),
+        maxWait: Duration(hours: 1),
+      ),
+    )..start();
     await backup.watch.firstWhere((s) => s.state == VaultBackupState.backedUp);
     node.edit('away');
     await Future<void>.delayed(Duration.zero);
@@ -670,31 +741,37 @@ void main() {
   test('quitting does not wait for a portal that hangs', () async {
     portal.before = (_) => Completer<void>().future;
     final backup = service();
-    expect(await backup.didRequestAppExit().timeout(const Duration(seconds: 2)),
-        AppExitResponse.exit);
+    expect(
+      await backup.didRequestAppExit().timeout(const Duration(seconds: 2)),
+      AppExitResponse.exit,
+    );
   });
 
-  test('work of other devices is fetched first; failing that, it still saves',
-      () async {
-    portal
-      ..enroll(home)
-      ..envelope = 'shared'
-      ..checkpoints.add(1)
-      ..stored['vault/$pseudonym/check/1'] = utf8.encode('theirs');
-    node
-      ..behind = true
-      ..importError =
-          const AtomicError(kind: ErrorKind.storage, message: 'disk full');
-    final backup = service();
-    var status = await backup.backUpNow();
-    expect(status.state, VaultBackupState.backedUp);
-    expect(status.message, 'disk full');
-    expect(node.commits, 1);
-    node.importError = null;
-    status = await service().backUpNow();
-    expect(status.message, isNull);
-    expect(node.imported, contains('vault/$pseudonym/check/1'));
-  });
+  test(
+    'work of other devices is fetched first; failing that, it still saves',
+    () async {
+      portal
+        ..enroll(home)
+        ..envelope = 'shared'
+        ..checkpoints.add(1)
+        ..stored['vault/$pseudonym/check/1'] = utf8.encode('theirs');
+      node
+        ..behind = true
+        ..importError = const AtomicError(
+          kind: ErrorKind.storage,
+          message: 'disk full',
+        );
+      final backup = service();
+      var status = await backup.backUpNow();
+      expect(status.state, VaultBackupState.backedUp);
+      expect(status.message, 'disk full');
+      expect(node.commits, 1);
+      node.importError = null;
+      status = await service().backUpNow();
+      expect(status.message, isNull);
+      expect(node.imported, contains('vault/$pseudonym/check/1'));
+    },
+  );
 
   group('restore', () {
     setUp(() {
@@ -704,8 +781,9 @@ void main() {
         ..checkpoints.add(1)
         ..stored['vault/$pseudonym/check/1'] = utf8.encode('history');
       for (final file in ['x', 'damaged', 'other']) {
-        portal.stored['vault/$pseudonym/blobs/blob-$file/000000'] =
-            utf8.encode(file);
+        portal.stored['vault/$pseudonym/blobs/blob-$file/000000'] = utf8.encode(
+          file,
+        );
       }
       node
         ..drives = []
@@ -715,31 +793,49 @@ void main() {
         ..filesElsewhere = ['x', 'nowhere'];
     });
 
-    test('brings the history and the files back, and says what is missing',
-        () async {
-      final backup = service();
-      final found = (await backup.restorable()).single;
-      expect((found.drive, found.onDevice), (home, false));
-      final got = await backup.restore('atomic:home');
-      expect((got.resources, got.files), (1, 1));
-      expect((got.filesMissing, got.unreadable), (1, 1));
-      expect(got.complete, isFalse);
-    });
+    test(
+      'brings the history and the files back, and says what is missing',
+      () async {
+        final backup = service();
+        final found = (await backup.restorable()).single;
+        expect((found.drive, found.onDevice), (home, false));
+        final got = await backup.restore('atomic:home');
+        expect((got.resources, got.files), (1, 1));
+        expect((got.filesMissing, got.unreadable), (1, 1));
+        expect(got.complete, isFalse);
+      },
+    );
 
     test('fails when the drive could not be read, or there is none', () async {
-      node.importError =
-          const AtomicError(kind: ErrorKind.other, message: 'wrong key');
+      node.importError = const AtomicError(
+        kind: ErrorKind.other,
+        message: 'wrong key',
+      );
       await expectLater(
-          service().restore(home),
-          throwsA(isA<VaultBackupException>()
-              .having((e) => e.message, 'message', 'wrong key')));
-      await expectLater(service().restore('did:ad:unknown'),
-          throwsA(isA<VaultBackupException>()));
+        service().restore(home),
+        throwsA(
+          isA<VaultBackupException>().having(
+            (e) => e.message,
+            'message',
+            'wrong key',
+          ),
+        ),
+      );
+      await expectLater(
+        service().restore('did:ad:unknown'),
+        throwsA(isA<VaultBackupException>()),
+      );
       await session.clear();
       await expectLater(
-          service().restore(home),
-          throwsA(isA<VaultBackupException>()
-              .having((e) => e.state, 'state', VaultBackupState.signedOut)));
+        service().restore(home),
+        throwsA(
+          isA<VaultBackupException>().having(
+            (e) => e.state,
+            'state',
+            VaultBackupState.signedOut,
+          ),
+        ),
+      );
     });
   });
 }
