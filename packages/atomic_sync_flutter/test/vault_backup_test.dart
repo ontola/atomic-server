@@ -136,9 +136,8 @@ class FakePortal {
             for (final o in (body!['objects'] as List).cast<Map>())
               () {
                 final key = switch (o['kind']) {
-                  'blob' =>
-                    'vault/$pseudonym/blobs/${o['content_hash']}/'
-                        '${'${o['chunk_index']}'.padLeft(6, '0')}',
+                  'blob' => 'vault/$pseudonym/blobs/${o['content_hash']}/'
+                      '${'${o['chunk_index']}'.padLeft(6, '0')}',
                   'pack' => 'vault/$pseudonym/seg/${o['segment']}',
                   _ => 'vault/$pseudonym/check/${o['checkpoint_n']}',
                 };
@@ -184,8 +183,7 @@ class FakePortal {
               {
                 'object_id': id,
                 'object_key': id,
-                'url':
-                    'https://storage.example/'
+                'url': 'https://storage.example/'
                     '${base64Url.encode(utf8.encode(id))}?signature=s',
               },
           ],
@@ -265,7 +263,8 @@ class FakeVault implements AtomicVault {
   Future<void> addDownloaded({
     required String key,
     required List<int> sealed,
-  }) async => _down[key] = sealed;
+  }) async =>
+      _down[key] = sealed;
 
   @override
   Future<void> discardDownloaded() async => _down.clear();
@@ -287,9 +286,9 @@ class FakeVault implements AtomicVault {
   Future<bool> hasDrive() async => node.hasDrive;
   @override
   Future<List<String>> fileHashes() async => [
-    ...node.files.keys,
-    ...node.filesElsewhere,
-  ];
+        ...node.files.keys,
+        ...node.filesElsewhere,
+      ];
   @override
   Future<List<String>> missingFiles() async => node.filesElsewhere;
   @override
@@ -308,7 +307,8 @@ class FakeVault implements AtomicVault {
   Future<Uint8List> sealFileChunk({
     required String hash,
     required int index,
-  }) async => utf8.encode(node.files[hash]![index]);
+  }) async =>
+      utf8.encode(node.files[hash]![index]);
   @override
   Future<void> closeFile() async {}
   @override
@@ -366,13 +366,13 @@ class FakeVaultNode implements VaultNode {
   bool isOnServer(String drive) => onServer.contains(drive);
   @override
   Future<List<OwnVaultDrive>> ownDrives() async => [
-    for (final d in drives)
-      OwnVaultDrive(
-        subject: d.subject,
-        name: d.name,
-        choice: choices[d.subject] ?? d.choice,
-      ),
-  ];
+        for (final d in drives)
+          OwnVaultDrive(
+            subject: d.subject,
+            name: d.name,
+            choice: choices[d.subject] ?? d.choice,
+          ),
+      ];
   @override
   Future<void> setChoice(String drive, VaultChoice choice) async =>
       choices[drive] = choice;
@@ -427,8 +427,8 @@ void main() {
   }
 
   Future<void> signIn([String token = 'session']) => session.save(
-    jsonEncode({'origin': 'https://portal.example', 'token': token}),
-  );
+        jsonEncode({'origin': 'https://portal.example', 'token': token}),
+      );
 
   setUp(() async {
     portal = FakePortal();
@@ -515,8 +515,8 @@ void main() {
       final backup = service();
       final at = (await backup.backUpNow()).at;
       node.edits.add('second');
-      portal.broken['upload-urls'] = () =>
-          http.Response('{"error":"Cloud Vault quota exceeded"}', 400);
+      portal.broken['upload-urls'] =
+          () => http.Response('{"error":"Cloud Vault quota exceeded"}', 400);
       final full = await backup.backUpNow();
       expect(full.state, VaultBackupState.full);
       expect(full.at, at);
@@ -620,10 +620,10 @@ void main() {
 
   test('drives on a server and drives switched off are left alone', () async {
     OwnVaultDrive drive(String id, [VaultChoice? choice]) => OwnVaultDrive(
-      subject: 'did:ad:$id',
-      name: id,
-      choice: choice ?? VaultChoice.undecided,
-    );
+          subject: 'did:ad:$id',
+          name: id,
+          choice: choice ?? VaultChoice.undecided,
+        );
     node.drives = [
       drive('home', VaultChoice.disabled),
       drive('hosted'),
