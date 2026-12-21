@@ -18,6 +18,7 @@ import {
   isDuplicateStandardLocation,
   isHiddenFromChildLists,
   isStandardNamedFolder,
+  releasePackageFiles,
 } from '../helpers/hiddenFromChildLists';
 
 /**
@@ -34,6 +35,9 @@ import {
  * class, and agent notes (a PlainText `about` an agent) are hidden too,
  * wherever they sit (the AI sidebar and the agent's page reach them), which
  * also covers legacy drives whose chats sit in a folder. Meetings show.
+ * Installed plugins are plumbing too: their Installation, the Release it runs
+ * and that Release's package zip are hidden (the Apps panel reaches them),
+ * while what a plugin creates for the user, such as a connected service, shows.
  *
  * `subjects` is the filtered list; `allSubjects` is what `useChildren`
  * returned, so callers can tell "nothing" from "only hidden resources".
@@ -75,31 +79,32 @@ export function useVisibleChildSubjects(
       : [],
   );
 
-  return useMemo(
-    () =>
-      allSubjects.filter(subject => {
-        if (hidden?.has(canonicalizeScheme(subject))) return false;
+  return useMemo(() => {
+    const packages = releasePackageFiles(children.values());
 
-        const child = children.get(subject);
-        if (!child) return true;
-        const classes = child.getClasses();
+    return allSubjects.filter(subject => {
+      if (hidden?.has(canonicalizeScheme(subject))) return false;
+      if (packages.has(canonicalizeScheme(subject))) return false;
 
-        return !(
-          classes.includes(notifications.classes.notification) ||
-          classes.includes(notifications.classes.inbox) ||
-          isHiddenFromChildLists(
-            classes,
-            child.get(dataBrowser.properties.about) as string | undefined,
-          ) ||
-          (drive &&
-            isDuplicateStandardLocation(
-              child,
-              emptyFolders.has(subject) ? 0 : undefined,
-            ))
-        );
-      }),
-    [allSubjects, children, drive, hidden, emptyFolders],
-  );
+      const child = children.get(subject);
+      if (!child) return true;
+      const classes = child.getClasses();
+
+      return !(
+        classes.includes(notifications.classes.notification) ||
+        classes.includes(notifications.classes.inbox) ||
+        isHiddenFromChildLists(
+          classes,
+          child.get(dataBrowser.properties.about) as string | undefined,
+        ) ||
+        (drive &&
+          isDuplicateStandardLocation(
+            child,
+            emptyFolders.has(subject) ? 0 : undefined,
+          ))
+      );
+    });
+  }, [allSubjects, children, drive, hidden, emptyFolders]);
 }
 
 /**

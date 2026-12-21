@@ -100,7 +100,7 @@ jobs:
     concurrency:
       group: publish-develop-image
       cancel-in-progress: false
-    runs-on: ${{ fromJSON(vars.CI_RUNNER_OVERRIDE || '["self-hosted", "Linux", "X64"]') }}
+    runs-on: ${{ fromJSON(vars.CI_RUNNER_OVERRIDE || '{"group":"mac-linux","labels":["self-hosted","Linux","X64"]}') }}
     timeout-minutes: 120
     permissions:
       contents: read
