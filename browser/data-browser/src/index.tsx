@@ -12,6 +12,7 @@ import './helpers/mountWindowControls';
 import App from './App';
 import { captureSecretFragment } from './helpers/secretFragment';
 import { initSentry } from './helpers/sentry';
+import { setClientTelemetryAppVersion } from '@tomic/react';
 import { reloadOnStaleChunk } from './helpers/staleChunkReload';
 import {
   afterNextPaint,
@@ -81,6 +82,8 @@ if (
 captureSecretFragment();
 // Before the first render, so errors thrown while mounting are reported too.
 initSentry();
+// Sent with the browser's timings, to a server that asks for them.
+setClientTelemetryAppVersion(__APP_VERSION__);
 reloadOnStaleChunk();
 
 const root = createRoot(document.getElementById('root')!, {
