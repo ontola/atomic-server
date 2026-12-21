@@ -28,19 +28,31 @@ type ShellProps = ComponentProps<'div'> & {
    * drives that a server hosts still works there. Opens the content anyway.
    */
   onSignIn?: () => void;
+  /**
+   * For a screen that keeps nothing in the local database: it opens without
+   * checking that database, which another tab of this site may be holding.
+   */
+  skipStorageCheck?: boolean;
 };
 
-export function Shell({ children, onSignIn, ...props }: ShellProps) {
+export function Shell({
+  children,
+  onSignIn,
+  skipStorageCheck = false,
+  ...props
+}: ShellProps) {
   const store = useStore();
   const { agent } = useSettings();
   const native = isRunningInTauri();
   const [signingIn, setSigningIn] = useState(false);
-  const mode = onboardingStorageMode({
-    native,
-    opfs: hasOpfs(),
-    unhosted: newIdentityIsUnhosted(store),
-    signedIn: !!agent || signingIn,
-  });
+  const mode = skipStorageCheck
+    ? 'server-only'
+    : onboardingStorageMode({
+        native,
+        opfs: hasOpfs(),
+        unhosted: newIdentityIsUnhosted(store),
+        signedIn: !!agent || signingIn,
+      });
   const [state, setState] = useState<'checking' | 'ready' | 'failed'>(
     'checking',
   );

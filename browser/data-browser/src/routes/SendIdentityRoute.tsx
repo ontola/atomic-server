@@ -316,7 +316,7 @@ function SendIdentityPage() {
   };
 
   return (
-    <Shell>
+    <Shell skipStorageCheck>
       <OnboardingWrap>
         <LeftAlignedCard>
           <Column gap='1rem'>
