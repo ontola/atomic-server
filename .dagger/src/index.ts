@@ -1912,6 +1912,12 @@ export class AtomicServer {
     // All server builds include `wasm-plugins`: plugin handlers are compiled
     // unconditionally, and the E2E suite also executes server-side plugins.
     // `vector-search` remains excluded because of the ort/musl gap above.
+    //
+    // Release builds (deploys, release assets, Docker images) include
+    // `telemetry`, so OpenTelemetry export can be switched on at runtime with
+    // `ATOMIC_TRACING=opentelemetry`; it stays off unless set. Without it the
+    // deployed binary ignored that setting with a warning. Pure Rust (tonic,
+    // rustls), so musl is fine.
     let wasmPluginsEnabled = false;
     if (target.includes('musl')) {
       if (e2e) {
@@ -1925,7 +1931,7 @@ export class AtomicServer {
         buildArgs.push(
           '--no-default-features',
           '--features',
-          'light,wasm-plugins',
+          'light,wasm-plugins,telemetry',
         );
         wasmPluginsEnabled = true;
       }
@@ -3374,6 +3380,23 @@ export class AtomicServer {
     @argument() remoteHost: string,
     @argument() remoteUser: Secret,
     @argument() sshPrivateKey: Secret,
+    /**
+     * SigNoz ingestion key. When given and non-empty, the deploy writes an
+     * OpenTelemetry block into the host's `~/.env` (between `# BEGIN/END
+     * atomic-deploy telemetry` markers, replaced on every such deploy), so the
+     * server exports traces, logs and metrics to SigNoz. When absent or empty,
+     * `~/.env` is not touched.
+     */
+    @argument() signozIngestionKey?: Secret,
+    /** OTLP gRPC endpoint of the SigNoz tenant. */
+    @argument()
+    otelEndpoint: string = 'https://ingest.eu2.signoz.cloud:443',
+    /** `service.name` this host reports as; must be clearly Atomic. */
+    @argument()
+    otelServiceName: string = 'atomic-server-atomicdata-dev',
+    /** `deployment.environment` resource attribute. */
+    @argument()
+    otelEnvironment: string = 'production',
   ): Promise<string> {
     // Build the cross-compiled binary for x86_64-unknown-linux-musl
     const binaryFile = this.rustBuildRelease('x86_64-unknown-linux-musl');
@@ -3421,6 +3444,54 @@ export class AtomicServer {
       ])
       .stdout();
 
+    // Opt-in telemetry: hand the host its OpenTelemetry settings, through
+    // ssh's stdin into a 0600 file (never on a command line), for the script
+    // below to put into `~/.env` before the restart. Nothing is sent, and
+    // `~/.env` stays as it is, without a key.
+    if (signozIngestionKey) {
+      for (const [name, value] of [
+        ['otelEndpoint', otelEndpoint],
+        ['otelServiceName', otelServiceName],
+        ['otelEnvironment', otelEnvironment],
+      ]) {
+        if (!/^[A-Za-z0-9:/._-]+$/.test(value)) {
+          throw new Error(`${name} has characters an env file cannot hold`);
+        }
+      }
+
+      await sshContainer
+        .withSecretVariable('REMOTE_USER', remoteUser)
+        .withSecretVariable('SIGNOZ_INGESTION_KEY', signozIngestionKey)
+        .withEnvVariable('OTEL_ENDPOINT', otelEndpoint)
+        .withEnvVariable('OTEL_SERVICE', otelServiceName)
+        .withEnvVariable('OTEL_ENVIRONMENT', otelEnvironment)
+        // Runs again for every new binary, like the deploy step below.
+        .withEnvVariable('DEPLOY_BINARY_SHA', binarySha)
+        .withExec([
+          'sh',
+          '-c',
+          `set -eu
+          if [ -z "$SIGNOZ_INGESTION_KEY" ]; then
+            echo "No SigNoz ingestion key: telemetry settings left as they are."
+            exit 0
+          fi
+          case "$SIGNOZ_INGESTION_KEY" in
+            *[!A-Za-z0-9._-]*) echo "SIGNOZ_INGESTION_KEY has unexpected characters" >&2; exit 1 ;;
+          esac
+          {
+            echo "# BEGIN atomic-deploy telemetry (written by deployServer; replaced on every deploy with a key)"
+            echo "ATOMIC_TRACING=opentelemetry"
+            echo "OTEL_EXPORTER_OTLP_ENDPOINT=$OTEL_ENDPOINT"
+            echo "OTEL_EXPORTER_OTLP_HEADERS=signoz-ingestion-key=$SIGNOZ_INGESTION_KEY"
+            echo "OTEL_SERVICE_NAME=$OTEL_SERVICE"
+            echo "OTEL_RESOURCE_ATTRIBUTES=deployment.environment=$OTEL_ENVIRONMENT"
+            echo "# END atomic-deploy telemetry"
+          } | ssh -i /root/.ssh/id_rsa "$REMOTE_USER@${remoteHost}" 'umask 077; cat > ~/.env.telemetry-new'
+          echo "Telemetry settings sent; applied at restart."`,
+        ])
+        .sync();
+    }
+
     // Execute deployment commands on remote server
     const deployResult = await sshContainer
       .withSecretVariable('REMOTE_USER', remoteUser)
@@ -3453,6 +3524,16 @@ export class AtomicServer {
             cp -a "$store_dir" ~/atomic-store-sled-$(date +"%Y-%m-%dT%H:%M:%S");
           else
             echo "No store found in $store_dir" >&2; false;
+          fi &&
+          if [ -f ~/.env.telemetry-new ]; then
+            { touch ~/.env &&
+              sed "/^# BEGIN atomic-deploy telemetry/,/^# END atomic-deploy telemetry/d" ~/.env > ~/.env.telemetry-tmp &&
+              cat ~/.env.telemetry-new >> ~/.env.telemetry-tmp &&
+              chmod --reference="$HOME/.env" ~/.env.telemetry-tmp &&
+              mv ~/.env.telemetry-tmp ~/.env &&
+              echo "OpenTelemetry export configured in ~/.env"; } ||
+              echo "Could not write the telemetry settings; ~/.env is unchanged." >&2;
+            rm -f ~/.env.telemetry-new ~/.env.telemetry-tmp;
           fi &&
           systemctl start atomic &&
           systemctl status atomic

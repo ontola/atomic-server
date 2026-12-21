@@ -22,6 +22,12 @@ on:
         required: true
       SSH_PRIVATE_KEY:
         required: true
+      # Optional. When set, the host exports traces, logs and metrics to
+      # SigNoz (deployServer in .dagger/src/index.ts; "Performance telemetry"
+      # in docs/src/atomicserver/installation.md). When absent, the deploy
+      # does not touch the host's telemetry settings.
+      SIGNOZ_INGESTION_KEY:
+        required: false
 
 jobs:
   deploy:
@@ -36,6 +42,7 @@ jobs:
     env:
       REMOTE_USER: ${{ secrets.REMOTE_USER }}
       SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+      SIGNOZ_INGESTION_KEY: ${{ secrets.SIGNOZ_INGESTION_KEY }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -50,7 +57,9 @@ jobs:
           # default stop would kill the engine under a job still using it.
           engine-stop: "false"
           verb: call
-          args: --cache-namespace ${{ runner.environment == 'self-hosted' && runner.name || 'hosted' }} deploy-server --remote-host ${{ inputs.remote_host }} --remote-user env://REMOTE_USER --ssh-private-key env://SSH_PRIVATE_KEY
+          # The key is passed only when the secret exists, so a deploy without
+          # it runs exactly as before.
+          args: --cache-namespace ${{ runner.environment == 'self-hosted' && runner.name || 'hosted' }} deploy-server --remote-host ${{ inputs.remote_host }} --remote-user env://REMOTE_USER --ssh-private-key env://SSH_PRIVATE_KEY ${{ secrets.SIGNOZ_INGESTION_KEY != '' && '--signoz-ingestion-key env://SIGNOZ_INGESTION_KEY' || '' }}
           cloud-token: ${{ secrets.DAGGER_CLOUD_TOKEN }}
 
       # A deploy that copies a binary and restarts a unit reports success as
