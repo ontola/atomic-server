@@ -1546,7 +1546,9 @@ async fn drive_items_walk(
     let origin = store.get_base_domain();
     for row in &mut walked {
         let subject = crate::Subject::from_raw(&row.subject, origin.as_deref());
-        if let Ok(r) = store.get_resource(&subject).await {
+        // The stored row answers all three; opening the snapshot of every
+        // subject made a cold walk cost a full decode per resource.
+        if let Ok(r) = store.get_resource_shallow(&subject) {
             if let Ok(stamp) = r.get(crate::urls::DRIVE_PROP) {
                 externals.insert(crate::Subject::from(stamp.to_string()).pure_id());
             }
@@ -1916,15 +1918,14 @@ pub async fn handle_sync_vv_reconcile(
         // Consume even unreadable matches. Otherwise a private row could be
         // mistaken for a new subject that only the client holds.
         let client_vv = client_vvs.remove(subject);
-        let (blob, resource) = if from_cache {
+        let blob = if from_cache {
             if !row.readable {
                 continue;
             }
-            (row.blob, None)
+            row.blob
         } else {
-            let Ok(r) = store
-                .get_resource(&crate::Subject::from_raw(subject, origin.as_deref()))
-                .await
+            let Ok(r) =
+                store.get_resource_shallow(&crate::Subject::from_raw(subject, origin.as_deref()))
             else {
                 continue;
             };
@@ -1934,7 +1935,7 @@ pub async fn handle_sync_vv_reconcile(
             {
                 continue;
             }
-            (r.blob_hash(), Some(r))
+            r.blob_hash()
         };
 
         let Some(client_vv) = client_vv else {
@@ -1945,17 +1946,12 @@ pub async fn handle_sync_vv_reconcile(
         };
 
         if ahead(&row.vv, &client_vv) {
-            // The read check already opened the stored doc on a cold walk.
-            // A cached walk keeps no documents, so open one only for a delta.
+            // The walk keeps no documents: open one only for a delta.
             let base = AtomicLoroDoc::vv_from_map(&client_vv);
-            let delta = resource
-                .as_ref()
-                .and_then(|r| r.export_updates_since(&base))
-                .or_else(|| {
-                    let snapshot = store.get_loro_snapshot_bytes(subject)?;
-                    let doc = AtomicLoroDoc::from_snapshot(&snapshot).ok()?;
-                    Some(doc.export_updates_since(&base))
-                });
+            let delta = store
+                .get_loro_snapshot_bytes(subject)
+                .and_then(|snapshot| AtomicLoroDoc::from_snapshot(&snapshot).ok())
+                .map(|doc| doc.export_updates_since(&base));
             if let Some(delta) = delta.filter(|d| !d.is_empty()) {
                 push_entries.push((subject.clone(), delta));
             }
@@ -2495,7 +2491,13 @@ pub async fn import_sync_push(
                     Entry::Vacant(slot) => {
                         let subject =
                             crate::Subject::from_raw(snapshot_key, base_domain.as_deref());
-                        slot.insert(store.get_resource(&subject).await.ok())
+                        // The scope checks read properties only. Without a
+                        // stored row the full read still answers, as it does
+                        // for an agent this node has not stored.
+                        slot.insert(match store.get_resource_shallow(&subject) {
+                            Ok(existing) => Some(existing),
+                            Err(_) => store.get_resource(&subject).await.ok(),
+                        })
                     }
                 };
                 cached.as_ref()
@@ -2733,7 +2735,7 @@ pub async fn collect_readable_snapshots(
         .map(|a| a.subject.to_string());
     for subject in subjects {
         let subj = crate::Subject::from_raw(subject, store.get_base_domain().as_deref());
-        match store.get_resource(&subj).await {
+        match store.get_resource_shallow(&subj) {
             Ok(resource) => {
                 let readable = own_agent.as_deref() == Some(subj.pure_id().as_str())
                     || crate::hierarchy::check_read(store, &resource, agent)

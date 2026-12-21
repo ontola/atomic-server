@@ -29,6 +29,10 @@ carry the same resources, snapshots and envelopes but need not have identical
 frame ordering. This synthetic workload does not reproduce the 10k issue and
 embedded-comment fixture in PR #2405.
 
+With `BENCH_PREPARE=1` the executable also prints how long the fixture's
+commits took (`commitSeconds`): one genesis commit per resource plus a second
+commit for each resource with a body, applied through the local save path.
+
 ## Comparison method
 
 Build the benchmark with the original `body_text` implementation and with the
@@ -81,3 +85,29 @@ summary arithmetic, binary and fixture-manifest hashes, harness hash, build
 profile, base revision and host load observations. Fixture databases contain
 signing credentials and are intentionally not checked in; only invented data
 and aggregate measurements are published.
+
+## Measurements: 2026-12-21, fewer document copies
+
+Base revision `09a7381` against the change that removes whole-document copies
+from the commit path (`Commit::apply_changes`), reads stored rows instead of
+snapshots in the drive walks, compares version vectors from headers in
+`build_projection_tx` and moves resources instead of cloning them in the
+replicated batch. Same harness, `e2e` profile, Rust 1.98.1, a four-core cloud
+container, nothing else running. `BENCH_N=2000` (2,001 resources, 9,769,492
+wire bytes in both builds, all validation passed). Runs alternate
+baseline/changed.
+
+| Measure | Samples per build | Baseline median (range) | Changed median (range) | Change |
+| --- | ---: | ---: | ---: | ---: |
+| Cold reconcile on the sender (`reconcileSeconds`) | 5 | 0.415 s (0.412–0.434) | 0.240 s (0.237–0.251) | -42% |
+| Import into a fresh receiver (`receiverSeconds`) | 5 | 2.014 s (1.889–2.338) | 1.916 s (1.801–1.994) | -5%, ranges overlap |
+| 3,000 local commits (`commitSeconds`) | 3 | 9.209 s (9.137–9.752) | 8.664 s (8.560–8.783) | -6% |
+
+The reconcile gain is the drive walk no longer decoding each snapshot. The
+receiver here is empty, so the paths that changed for subjects it already
+holds (the scope check's read, the version comparison) are not exercised;
+its difference is within the run-to-run spread. The fixture's resources are
+small (half have a 1 KiB body): a copy of the document is a small part of a
+commit there, and the saving grows with document size, which this fixture
+does not measure. The server's own copies (the commit hook and the commit
+monitor) are outside this harness.

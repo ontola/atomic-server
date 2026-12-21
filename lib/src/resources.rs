@@ -84,6 +84,19 @@ impl Clone for Resource {
 pub type TagResolver<'a> = dyn Fn(&str) -> Option<&'static str> + 'a;
 
 impl Resource {
+    /// A copy for readers: the property values (and the snapshot bytes they
+    /// carry, which [`Self::materialized_state`] serves) without the open
+    /// Loro document. [`Clone`] copies that document by exporting and
+    /// importing it whole. Do not edit the copy.
+    pub fn clone_shallow(&self) -> Self {
+        Resource {
+            propvals: self.propvals.clone(),
+            subject: self.subject.clone(),
+            commit: self.commit.clone(),
+            loro: None,
+        }
+    }
+
     fn clone_loro_state(doc: &crate::loro::AtomicLoroDoc) -> crate::loro::AtomicLoroDoc {
         let snapshot = doc.export_snapshot();
         crate::loro::AtomicLoroDoc::from_snapshot(&snapshot).expect("Failed to clone Loro doc")

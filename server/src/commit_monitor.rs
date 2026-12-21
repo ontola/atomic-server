@@ -161,58 +161,13 @@ impl Actor for CommitMonitor {
             // in `appstate.rs`); what this listener carries is the
             // commit-less change (a peer sync writing straight into the
             // store) that would otherwise never reach a subscriber.
-            let mut events_rx = self.store.subscribe_events();
+            let events_rx = self.store.subscribe_events();
             let addr = ctx.address();
-            let store_for_listener = self.store.clone();
-            tokio::spawn(async move {
-                while let Ok(event) = events_rx.recv().await {
-                    // Changes that no commit produced. `handle_commit` — the
-                    // usual route from "the store moved" to "tell the clients"
-                    // — never runs for these, so without this arm a device that
-                    // receives a peer's data holds it on disk and keeps
-                    // rendering what it had before.
-                    match &event {
-                        DbEvent::Changed {
-                            subject,
-                            source_id,
-                            from_commit: false,
-                            ..
-                        } => {
-                            if let Some(msg) =
-                                external_change(&store_for_listener, subject, source_id.clone())
-                                    .await
-                            {
-                                addr.do_send(msg);
-                            }
-                            continue;
-                        }
-                        DbEvent::Destroyed {
-                            subject,
-                            drive,
-                            source_id,
-                            from_commit: false,
-                            ..
-                        } => {
-                            addr.do_send(ExternalChange {
-                                subject: subject.to_string(),
-                                // Without this the removal reaches only
-                                // subscribers of the subject itself, and the
-                                // client subscribes per drive — so a
-                                // cascade-deleted child was announced to
-                                // nobody and stayed in every open tab, and in
-                                // the local database across a reload.
-                                drive: drive.clone(),
-                                loro_snapshot: None,
-                                commit_id: None,
-                                destroyed: true,
-                                source_id: source_id.clone(),
-                            });
-                            continue;
-                        }
-                        _ => {}
-                    }
-                }
-            });
+            tokio::spawn(forward_external_changes(
+                self.store.clone(),
+                events_rx,
+                move |msg| addr.do_send(msg),
+            ));
         } else {
             tracing::warn!("No Tokio runtime available; skipping CommitMonitor interval");
         }
@@ -411,9 +366,12 @@ async fn external_change(
         .flatten()
         .filter(|bytes| !bytes.is_empty())?;
 
-    // Present locally by construction — this event fired because it was just
-    // written — so this reads the store rather than reaching for the network.
-    let resource = store.get_resource(subject).await.ok();
+    // The stored row holds what is read here; opening the snapshot as well
+    // cost a full decode per imported resource.
+    let resource = store.get_resource_shallow(subject).ok().map(|mut r| {
+        store.serve_derived_last_commit(&mut r, &subject.pure_id(), None);
+        r
+    });
     let commit_id = resource
         .as_ref()
         .and_then(|r| r.get(atomic_lib::urls::LAST_COMMIT).ok())
@@ -428,6 +386,85 @@ async fn external_change(
         destroyed: false,
         source_id,
     })
+}
+
+/// Hand every commit-less change of `store` to `send`, until the store is gone.
+///
+/// Changes that no commit produced. `handle_commit` (the usual route from
+/// "the store moved" to "tell the clients") never runs for these, so without
+/// this a device that receives a peer's data holds it on disk and keeps
+/// rendering what it had before.
+///
+/// The channel holds 64 events and one `SYNC_PUSH` chunk sends 100. When it
+/// drops some, the write log says which subjects were written meanwhile and
+/// each is sent as its current state. A removal dropped that way is not
+/// announced: its drive is no longer known. Clients learn of it at their next
+/// reconcile.
+fn forward_external_changes(
+    store: Db,
+    mut events: tokio::sync::broadcast::Receiver<DbEvent>,
+    send: impl Fn(ExternalChange),
+) -> impl std::future::Future<Output = ()> {
+    use tokio::sync::broadcast::error::RecvError;
+
+    // Read now, with the subscription, not when the task first runs.
+    let mut cursor = store.write_log().generation();
+    async move {
+        loop {
+            match events.recv().await {
+                Ok(DbEvent::Changed {
+                    subject,
+                    source_id,
+                    from_commit: false,
+                    ..
+                }) => {
+                    if let Some(msg) = external_change(&store, &subject, source_id).await {
+                        send(msg);
+                    }
+                }
+                Ok(DbEvent::Destroyed {
+                    subject,
+                    drive,
+                    source_id,
+                    from_commit: false,
+                    ..
+                }) => send(ExternalChange {
+                    subject: subject.to_string(),
+                    // Without this the removal reaches only subscribers of the
+                    // subject itself, and the client subscribes per drive: a
+                    // cascade-deleted child was announced to nobody and stayed in
+                    // every open tab, and in the local database across a reload.
+                    drive,
+                    loro_snapshot: None,
+                    commit_id: None,
+                    destroyed: true,
+                    source_id,
+                }),
+                Ok(_) => {}
+                Err(RecvError::Lagged(skipped)) => {
+                    let (now, written, complete) = store.write_log().written_since(cursor);
+                    cursor = now;
+                    tracing::warn!(
+                        skipped,
+                        resending = written.len(),
+                        complete,
+                        "Commit monitor fell behind the store's events; resending what was written"
+                    );
+                    let base_domain = store.get_base_domain();
+                    for subject in written {
+                        let subject =
+                            atomic_lib::Subject::from_raw(&subject, base_domain.as_deref());
+                        if let Some(msg) = external_change(&store, &subject, None).await {
+                            send(msg);
+                        }
+                        // Let the monitor send each before the next is read.
+                        tokio::task::yield_now().await;
+                    }
+                }
+                Err(RecvError::Closed) => return,
+            }
+        }
+    }
 }
 
 impl Handler<ExternalChange> for CommitMonitor {
@@ -1098,8 +1135,8 @@ impl Handler<CommitMessage> for CommitMonitor {
 
         let store = self.store.clone();
         let vector_search_state = self.vector_search_state.clone();
-        let resource_old = msg.commit_response.resource_old.clone();
-        let resource_new = msg.commit_response.resource_new.clone();
+        let resource_old = msg.commit_response.resource_old;
+        let resource_new = msg.commit_response.resource_new;
         let target_str = target_subject.to_string();
 
         Box::pin(
@@ -1108,13 +1145,15 @@ impl Handler<CommitMessage> for CommitMonitor {
                 // a child to its subResources array). If the indexable text content is identical,
                 // neither a remove nor an add is needed — the existing vector entry is still correct.
                 // This is important for performance!
-                let vector_text_unchanged = resource_old
-                    .as_ref()
-                    .zip(resource_new.as_ref())
-                    .is_some_and(|(old, new)| {
-                        crate::vector_search::get_resource_text_parts(old)
-                            == crate::vector_search::get_resource_text_parts(new)
-                    });
+                // Reading the text decodes both documents: only with an index.
+                let vector_text_unchanged = vector_search_state.is_enabled()
+                    && resource_old
+                        .as_ref()
+                        .zip(resource_new.as_ref())
+                        .is_some_and(|(old, new)| {
+                            crate::vector_search::get_resource_text_parts(old)
+                                == crate::vector_search::get_resource_text_parts(new)
+                        });
 
                 if let Some(resource) = resource_new.as_ref() {
                     if let Ok(classes) = resource.get(atomic_lib::urls::IS_A) {
@@ -1675,6 +1714,81 @@ mod tests {
         // The changed resource and the drive itself always.
         assert!(scope.may_reach(&subject("did:ad:folder"), Some(&elsewhere)));
         assert!(scope.may_reach(&subject("did:ad:drive"), Some(&elsewhere)));
+    }
+
+    /// A change a peer made to `subject`, written without a commit.
+    async fn peer_renames(store: &Db, subject: &str, name: &str) {
+        let key = atomic_lib::Subject::from_raw(subject, store.get_base_domain().as_deref());
+        let stored = store
+            .kv
+            .get(
+                atomic_lib::db::trees::Tree::LoroSnapshots,
+                key.pure_id().as_bytes(),
+            )
+            .unwrap()
+            .unwrap();
+        let doc = atomic_lib::loro::AtomicLoroDoc::from_snapshot(&stored).unwrap();
+        doc.use_fresh_peer().unwrap();
+        doc.set_property(
+            atomic_lib::urls::NAME,
+            &atomic_lib::Value::String(name.into()),
+        )
+        .unwrap();
+        atomic_lib::sync::ws_apply::apply_state_update(store, subject, &doc.export_snapshot())
+            .await
+            .unwrap();
+    }
+
+    /// The store's event channel holds 64 events and drops the oldest for a
+    /// listener that is behind. The listener used to end at the first drop,
+    /// so nothing a peer sync wrote reached a subscriber until a restart.
+    #[tokio::test]
+    async fn a_listener_that_fell_behind_forwards_what_it_missed_and_what_follows() {
+        let store = Db::init_temp("monitor_listener_fell_behind").await.unwrap();
+        let (_agent, drive) = store.setup("Alice").await.unwrap();
+        let mut subjects = Vec::new();
+        for i in 0..101 {
+            let subject = store
+                .create_resource(
+                    atomic_lib::urls::FOLDER,
+                    &drive,
+                    &format!("Folder {i}"),
+                    None,
+                )
+                .await
+                .unwrap();
+            subjects.push(subject);
+        }
+        let later = subjects.pop().unwrap();
+
+        let (tx, mut forwarded) = tokio::sync::mpsc::unbounded_channel();
+        let listener =
+            forward_external_changes(store.clone(), store.subscribe_events(), move |msg| {
+                let _ = tx.send(msg.subject);
+            });
+        // One chunk of a peer's push: 100 changes before the listener runs.
+        for subject in &subjects {
+            peer_renames(&store, subject, "Renamed by a peer").await;
+        }
+        tokio::spawn(listener);
+
+        let pure = |s: &str| atomic_lib::Subject::from_raw(s, None).pure_id();
+        let mut waiting: HashSet<String> = subjects.iter().map(|s| pure(s)).collect();
+        let mut receive = async |waiting: &mut HashSet<String>| {
+            while !waiting.is_empty() {
+                let subject =
+                    tokio::time::timeout(std::time::Duration::from_secs(10), forwarded.recv())
+                        .await
+                        .expect("the listener stopped forwarding")
+                        .expect("the listener ended");
+                waiting.remove(&pure(&subject));
+            }
+        };
+        receive(&mut waiting).await;
+
+        peer_renames(&store, &later, "Renamed later").await;
+        waiting.insert(pure(&later));
+        receive(&mut waiting).await;
     }
 
     #[test]

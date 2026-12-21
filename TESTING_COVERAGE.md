@@ -1943,6 +1943,25 @@ whose schema is unavailable.
 - `client-db.worker.test.ts` requires vault cursor commits to flush before the
   worker acknowledges backup completion, and propagates flush failures. The
   SaaS `vault-refresh.spec.ts` checks stored objects and bytes across reloads.
+- The same file requires a read and a save that arrive during a drive pull to
+  be answered after the write in flight (200 pulled states at most), not
+  after the whole pull, while a removal keeps its place behind the pull work
+  that arrived before it. `websockets.test.ts` ("WSClient during a drive
+  pull") requires a commit to go over HTTP while `receivingPull` is true, and
+  a resource opened while its pulled state was still queued in the worker to
+  be merged from the database when the pull ends.
+  `tests/get-during-pull.integration.test.ts` saves against a real server
+  behind a 1 MB/s link while a 10 MB pull streams and requires the
+  acknowledgement within 3 s. Not covered: the ordering rule for each worker
+  request type against real WASM (the unit test mocks the database), and
+  how long one write of 200 states takes on a phone.
+- `commit_monitor::tests::a_listener_that_fell_behind_forwards_what_it_missed_and_what_follows`
+  (`cargo test -p atomic-server --lib`) writes 100 commit-less changes before
+  the server's event listener runs (the channel holds 64) and requires every
+  one, and a change made afterwards, to be handed to the fan-out. Not
+  covered: the same recovery in the Iroh live push loop
+  (`sync/peer.rs` `start_live_sync`), and a removal whose event was dropped,
+  which is not re-announced.
 - `db::compaction::tests::startup_compaction_shrinks_a_bloated_store_and_keeps_every_resource`
   (`cargo test -p atomic_lib --features db-redb --lib`) churns a real redb
   file through `Db::init_redb_file_with_policy` — overwrites that double in

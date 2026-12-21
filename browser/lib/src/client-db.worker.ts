@@ -866,15 +866,52 @@ setInterval(() => {
 }, FLUSH_INTERVAL_MS);
 
 type ApplyStatesRequest = Extract<WorkerRequest, { type: 'applyStateUpdates' }>;
+type BackgroundRequest = Extract<
+  WorkerRequest,
+  { type: 'applyStateUpdates' | 'importEnvelopes' | 'indexPendingSearch' }
+>;
 
-/** The most resources one coalesced write carries. */
-const MAX_COALESCED_STATES = 2000;
+/** The most pulled resources one write carries. A read or a save that arrives
+ *  meanwhile waits for at most one such write. */
+const MAX_COALESCED_STATES = 200;
 
-/** Pulled states that arrived while the worker was busy, with no other message
- *  between them. They are applied as one transaction, so a page that several
- *  of them touch (a parent's member list, the search index) is written once.
- *  A first pull queues dozens of batches of 100 faster than they are stored. */
-let statesBuffer: { msgs: ApplyStatesRequest[]; count: number } | null = null;
+/** Work of a drive pull (pulled states, their envelopes, search indexing),
+ *  waiting for the worker to have nothing else to do. A first pull queues
+ *  dozens of batches of 100 faster than they are stored; kept in `workQueue`
+ *  they held back every read and every save checkpoint until the last one. */
+const background: BackgroundRequest[] = [];
+/** Messages in `workQueue` that have not finished. */
+let foreground = 0;
+let backgroundScheduled = false;
+
+/** Requests that may run before queued pull work. A read that overtakes a
+ *  pulled state returns what it would have returned a moment earlier, and
+ *  these writes merge with the stored document, as a pulled state does, so
+ *  either order gives the same result. Everything else (a removal, a
+ *  replacing write, a flush) keeps its place behind the pull work that
+ *  arrived before it. */
+const OVERTAKES_PULL = new Set<RpcType>([
+  'getResource',
+  'getResourceWithSnapshot',
+  'getResourcesWithSnapshots',
+  'getLoroSnapshot',
+  'query',
+  'search',
+  'getBlob',
+  'outboxEntries',
+  'outboxWrite',
+  'putLoroSnapshot',
+  'putLoroSnapshots',
+  'putResourceWithSnapshot',
+  'putResourcesWithSnapshots',
+]);
+
+function overtakesPull(msg: WorkerRequest): boolean {
+  if (msg.type === 'putLoroSnapshot') return !msg.replace;
+  if (msg.type === 'putLoroSnapshots') return !msg.items.some(i => i.replace);
+
+  return OVERTAKES_PULL.has(msg.type);
+}
 
 /**
  * A WASM trap (a Rust panic or abort) poisons the instance: lock and borrow
@@ -908,67 +945,104 @@ function respond(
   self.postMessage(response);
 }
 
-function queueApplyStates(msg: ApplyStatesRequest): void {
-  if (statesBuffer && statesBuffer.count < MAX_COALESCED_STATES) {
-    statesBuffer.msgs.push(msg);
-    statesBuffer.count += msg.subjects.length;
+async function run(msg: WorkerRequest, receivedAt: number): Promise<void> {
+  const startedAt = performance.now();
+  const timing = (): WorkerTiming => ({
+    q: startedAt - receivedAt,
+    w: performance.now() - startedAt,
+  });
 
-    return;
+  try {
+    const data = await handleMessage(msg);
+    respond(msg.id, { data }, timing());
+  } catch (error) {
+    respond(msg.id, { error }, timing());
+    reportTrap(error);
+  }
+}
+
+/** Run the oldest background request. Pulled states that follow each other
+ *  are applied as one transaction, so a page that several of them touch (a
+ *  parent's member list) is written once. Returns how many requests it took. */
+async function runBackground(): Promise<number> {
+  const first = background.shift();
+
+  if (!first) return 0;
+
+  if (first.type !== 'applyStateUpdates') {
+    await run(first, performance.now());
+
+    return 1;
   }
 
-  const buffer = { msgs: [msg], count: msg.subjects.length };
+  const msgs: ApplyStatesRequest[] = [first];
+  let count = first.subjects.length;
 
-  statesBuffer = buffer;
-  workQueue = workQueue.then(async () => {
-    // Messages that piled up while the worker was busy are dispatched before
-    // this timer fires, so they join the buffer instead of queueing behind it.
-    await new Promise(resolve => setTimeout(resolve, 30));
+  while (
+    background[0]?.type === 'applyStateUpdates' &&
+    count < MAX_COALESCED_STATES
+  ) {
+    const next = background.shift() as ApplyStatesRequest;
 
-    if (statesBuffer === buffer) statesBuffer = null;
+    msgs.push(next);
+    count += next.subjects.length;
+  }
 
-    try {
-      await handleMessage({
-        id: msg.id,
-        type: 'applyStateUpdates',
-        subjects: buffer.msgs.flatMap(m => m.subjects),
-        states: buffer.msgs.flatMap(m => m.states),
-      });
-      dirty = true;
-      buffer.msgs.forEach(m => respond(m.id, { data: m.subjects.length }));
-    } catch (error) {
-      buffer.msgs.forEach(m => respond(m.id, { error }));
-      reportTrap(error);
-    }
-  });
+  try {
+    await handleMessage({
+      id: first.id,
+      type: 'applyStateUpdates',
+      subjects: msgs.flatMap(m => m.subjects),
+      states: msgs.flatMap(m => m.states),
+    });
+    msgs.forEach(m => respond(m.id, { data: m.subjects.length }));
+  } catch (error) {
+    msgs.forEach(m => respond(m.id, { error }));
+    reportTrap(error);
+  }
+
+  return msgs.length;
+}
+
+/** Take one background step when nothing else is queued. The timer lets
+ *  messages that arrived during the previous step be dispatched first. */
+function scheduleBackground(): void {
+  if (backgroundScheduled || background.length === 0) return;
+
+  backgroundScheduled = true;
+  setTimeout(() => {
+    backgroundScheduled = false;
+    // The last foreground message to finish schedules again.
+    if (foreground > 0) return;
+
+    workQueue = workQueue.then(runBackground).then(scheduleBackground);
+  }, 0);
 }
 
 self.onmessage = (event: MessageEvent<WorkerRequest>) => {
   const msg = event.data;
 
-  if (msg.type === 'applyStateUpdates') {
-    queueApplyStates(msg);
+  if (
+    msg.type === 'applyStateUpdates' ||
+    msg.type === 'importEnvelopes' ||
+    msg.type === 'indexPendingSearch'
+  ) {
+    background.push(msg);
+    scheduleBackground();
 
     return;
   }
 
-  // Anything else closes the buffer, so a later message cannot overtake it.
-  // Envelopes ride along with every chunk of a pull and depend on nothing
-  // in it, so they do not.
-  if (msg.type !== 'importEnvelopes') statesBuffer = null;
+  // A request that may not overtake pull work runs after what is queued now.
+  let ahead = overtakesPull(msg) ? 0 : background.length;
   const receivedAt = performance.now();
-  workQueue = workQueue.then(async () => {
-    const startedAt = performance.now();
-    const timing = (): WorkerTiming => ({
-      q: startedAt - receivedAt,
-      w: performance.now() - startedAt,
-    });
 
-    try {
-      const data = await handleMessage(msg);
-      respond(msg.id, { data }, timing());
-    } catch (error) {
-      respond(msg.id, { error }, timing());
-      reportTrap(error);
-    }
+  foreground++;
+  workQueue = workQueue.then(async () => {
+    while (ahead > 0) ahead -= (await runBackground()) || ahead;
+
+    await run(msg, receivedAt);
+
+    if (--foreground === 0) scheduleBackground();
   });
 };

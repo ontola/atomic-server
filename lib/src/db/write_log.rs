@@ -76,6 +76,26 @@ impl WriteLog {
         s.ring.clear();
     }
 
+    /// What an event listener that fell behind missed: the subjects written
+    /// after `cursor` (each once, as `pure_id`s), and the generation to pass
+    /// next time. A [`crate::DbEvent`] is sent after its write, so every
+    /// dropped event names a subject written after the cursor of the previous
+    /// call, or one that call already returned. `false` when the ring no
+    /// longer reaches back to `cursor`: the list is then what it still holds.
+    pub fn written_since(&self, cursor: u64) -> (u64, Vec<String>, bool) {
+        let Ok(s) = self.state.lock() else {
+            return (cursor, Vec::new(), false);
+        };
+        let mut seen = HashSet::new();
+        let written = s
+            .ring
+            .iter()
+            .filter(|(g, subject)| *g > cursor && seen.insert(subject.as_str()))
+            .map(|(_, subject)| subject.clone())
+            .collect();
+        (s.generation, written, cursor >= s.floor)
+    }
+
     /// Subjects written after `generation`, or `None` if the ring no longer
     /// reaches back that far.
     fn since(&self, generation: u64) -> Option<(u64, Vec<String>)> {

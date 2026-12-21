@@ -164,3 +164,81 @@ it('answers a request whose WASM trapped, and reports the trap', async () => {
   // The page replaces a worker that reports a trap.
   expect(reportError).toHaveBeenCalledWith(trap);
 });
+
+/** A worker with `db` mocked, and `send` returning each request's answer. */
+async function startWorker() {
+  const worker = {
+    onmessage: null as unknown as (event: unknown) => void,
+    postMessage: vi.fn(),
+  };
+  vi.stubGlobal('self', worker);
+  await import('./client-db.worker.js');
+  let id = 0;
+  const waiting = new Map<number, (value: Record<string, unknown>) => void>();
+  worker.postMessage.mockImplementation(value =>
+    waiting.get(value.id)?.(value),
+  );
+
+  function send(message: object) {
+    const requestId = ++id;
+    const response = new Promise<Record<string, unknown>>(resolve =>
+      waiting.set(requestId, resolve),
+    );
+    worker.onmessage({ data: { ...message, id: requestId } });
+
+    return response;
+  }
+
+  await send({
+    type: 'init',
+    wasmUrl: 'data:text/javascript,export default async function() {}',
+  });
+
+  return send;
+}
+
+const pulledChunk = (n: number) => ({
+  type: 'applyStateUpdates',
+  subjects: Array.from({ length: 100 }, (_, i) => `atomic:${n}-${i}`),
+  states: Array.from({ length: 100 }, () => new Uint8Array([1])),
+});
+
+it('answers a read and a save between the writes of a pull, not after them', async () => {
+  const send = await startWorker();
+  const order: string[] = [];
+  const pull = db as unknown as Record<string, ReturnType<typeof vi.fn>>;
+  const firstWrite = Promise.withResolvers<void>();
+  pull.applyStateUpdates = vi.fn(async (subjects: string[]) => {
+    await firstWrite.promise;
+    order.push(`states:${subjects.length}`);
+
+    return subjects.length;
+  });
+  pull.getResource = vi.fn(() => order.push('read') && null);
+  pull.putLoroSnapshot = vi.fn(() => order.push('save'));
+  pull.removeResource = vi.fn(() => order.push('remove'));
+
+  // A pull of 1000 resources arrives faster than it is stored.
+  const chunks = Array.from({ length: 10 }, (_, n) => send(pulledChunk(n)));
+  // The first write is running when the screen reads and the person saves.
+  await vi.waitFor(() => expect(pull.applyStateUpdates).toHaveBeenCalled());
+  const read = send({ type: 'getResource', subject: 'atomic:open' });
+  const save = send({
+    type: 'putLoroSnapshot',
+    subject: 'atomic:edited',
+    snapshot: new Uint8Array([1]),
+  });
+  // A removal is not a merge: it keeps its place behind the pull.
+  const remove = send({ type: 'removeResource', subject: 'atomic:gone' });
+  firstWrite.resolve();
+
+  await Promise.all([read, save, remove, ...chunks]);
+
+  expect(order.slice(0, 3)).toEqual(['states:200', 'read', 'save']);
+  expect(order.at(-1)).toBe('remove');
+  expect(order.filter(o => o.startsWith('states'))).toHaveLength(5);
+
+  for (const chunk of chunks) {
+    expect(await chunk).toMatchObject({ type: 'ok', data: 100 });
+  }
+});

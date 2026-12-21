@@ -2515,3 +2515,71 @@ describe('WSClient.fetchBlobs', () => {
     expect(framesWithTag(socket, Tag.BLOB_REQUEST)).toHaveLength(1);
   });
 });
+
+describe('WSClient during a drive pull', () => {
+  const original = globalThis.WebSocket;
+
+  afterEach(() => {
+    globalThis.WebSocket = original;
+    vi.restoreAllMocks();
+  });
+
+  it('posts a commit over HTTP, where the answer does not wait for the pull', async () => {
+    const { client, socket, store } = await connectedClient();
+    const internals = store as unknown as {
+      webSockets: Map<string, WSClient>;
+      client: { postCommit: (c: Commit, endpoint: string) => Promise<Commit> };
+      sendCommit: (c: Commit, endpoint: string) => Promise<Commit>;
+    };
+    internals.webSockets.set('https://example.com', client);
+    const commit = signedCommit();
+    const http = vi
+      .spyOn(internals.client, 'postCommit')
+      .mockResolvedValue(commit);
+    vi.spyOn(client, 'receivingPull', 'get').mockReturnValue(true);
+
+    await internals.sendCommit(commit, 'https://example.com/commit');
+
+    assert(http).toHaveBeenCalledOnce();
+    assert(framesWithTag(socket, Tag.COMMIT)).toHaveLength(0);
+    client.close();
+  });
+
+  it('refreshes a resource that was opened before the worker stored its pulled state', async () => {
+    const { client, socket, store } = await connectedClient();
+    const drive = 'atomic:workspace';
+    const stored = Promise.withResolvers<number>();
+    store.setClientDb({
+      isReady: true,
+      waitForReady: async () => true,
+      flush: async () => undefined,
+      applyStateUpdates: vi.fn(() => stored.promise),
+    } as unknown as ClientDbWorker);
+    const merge = vi
+      .spyOn(store, 'mergeFromLocalDatabase')
+      .mockResolvedValue(undefined);
+    const entries = Array.from({ length: 60 }, (_, i) => ({
+      subject: `atomic:item-${i}`,
+      loroBytes: new Uint8Array([1]),
+    }));
+
+    try {
+      store.startDriveSync(drive).uploads = 0;
+      socket.receive(encodeSyncPush(drive, entries, true));
+      // A screen opens one of them from the database, which still holds the
+      // state from before the pull.
+      const opened = new Resource('atomic:item-7');
+      (
+        store as unknown as { _resources: Map<string, Resource> }
+      )._resources.set(opened.subject, opened);
+      stored.resolve(entries.length);
+
+      await vi.waitFor(() =>
+        assert(store.hasCompletedDriveSyncFor(drive)).toBe(true),
+      );
+      assert(merge).toHaveBeenCalledWith(['atomic:item-7']);
+    } finally {
+      client.close();
+    }
+  });
+});

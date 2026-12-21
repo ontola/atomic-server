@@ -266,7 +266,9 @@ impl AppState {
         // This closure is called every time a Commit is created
         let send_commit = move |commit_response: &CommitResponse| {
             commit_monitor_clone.do_send(crate::actor_messages::CommitMessage {
-                commit_response: commit_response.clone(),
+                // The monitor reads properties and snapshot bytes. A full
+                // clone exported and imported both Loro documents per commit.
+                commit_response: commit_response.clone_shallow(),
             });
         };
         store.set_handle_commit(Box::new(send_commit));

@@ -858,7 +858,7 @@ async fn readable_live_peers(
         return allowed;
     }
     let subj = crate::Subject::from_raw(subject, store.get_base_domain().as_deref());
-    let Ok(resource) = store.get_resource(&subj).await else {
+    let Ok(resource) = store.get_resource_shallow(&subj) else {
         return allowed;
     };
     for (id, generation, agent) in candidates {
@@ -1027,15 +1027,43 @@ pub(crate) fn start_live_sync(store: Db) {
     tokio::spawn(async move {
         let mut rx = store.subscribe_events();
         tracing::info!("[live_sync] push loop started");
+        // Changes whose events the channel dropped, and where the write log
+        // was read last (`WriteLog::written_since`).
+        let mut missed: Vec<String> = Vec::new();
+        let mut cursor = store.write_log().generation();
 
         loop {
-            let event = match rx.recv().await {
-                Ok(e) => e,
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
-                Err(_) => {
-                    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-                    rx = store.subscribe_events();
-                    continue;
+            let event = if let Some(subject) = missed.pop() {
+                // Sent as the current state, like any change without a delta.
+                crate::DbEvent::Changed {
+                    subject: crate::Subject::from_raw(&subject, store.get_base_domain().as_deref()),
+                    delta: None,
+                    source_id: None,
+                    is_new: false,
+                    from_commit: false,
+                }
+            } else {
+                match rx.recv().await {
+                    Ok(e) => e,
+                    // The channel holds 64 events and a bulk import sends
+                    // hundreds. The dropped ones used to be lost to every
+                    // live peer until its next full sync.
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
+                        let complete;
+                        (cursor, missed, complete) = store.write_log().written_since(cursor);
+                        tracing::warn!(
+                            skipped,
+                            resending = missed.len(),
+                            complete,
+                            "[live_sync] fell behind the store's events; resending what was written"
+                        );
+                        continue;
+                    }
+                    Err(_) => {
+                        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                        rx = store.subscribe_events();
+                        continue;
+                    }
                 }
             };
 

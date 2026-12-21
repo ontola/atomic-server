@@ -188,11 +188,11 @@ function rememberDriveSize(drive: string, size: number): void {
 // 5s is too tight for a shared atomic-server under suite-wide e2e load
 // (auth race + drive sub + several parallel GETs queue up). Above ~10s, the
 // failure mode is a real server hang or stuck WS, not transient slowness.
-/** Envelopes verified per database call, and the pause between calls. */
+/** Envelopes verified per database call. The worker runs these calls only
+ *  when it has nothing else to do, so there is no pause between them. */
 const ENVELOPE_SLICE = 50;
 /** Entries in one SYNC_PUSH chunk from which it counts as a bulk pull. */
 const BULK_PULL_MIN_ENTRIES = 50;
-const ENVELOPE_SLICE_GAP_MS = 150;
 /** Resources indexed for search per database call. */
 const SEARCH_INDEX_SLICE = 100;
 
@@ -1804,6 +1804,7 @@ export class WSClient {
               );
               this.scheduleBackgroundImport();
               sync.bulk = true;
+              (sync.direct ??= []).push(...direct.map(e => e.subject));
               sync.writes.push(
                 workerDb
                   .applyStateUpdates(
@@ -2339,6 +2340,14 @@ export class WSClient {
       await db?.flush?.();
       if (this.activeSync(sync.drive) !== sync) return;
       sync.pulling = false;
+
+      // A screen may have opened one of these after its chunk went to the
+      // worker and before the worker stored it: that copy is the older state,
+      // and the worker announces nothing. Collections are told below.
+      const opened = sync.direct?.filter(s => this.store.resources.has(s));
+
+      if (opened?.length) await this.store.mergeFromLocalDatabase(opened);
+      if (this.activeSync(sync.drive) !== sync) return;
       if (sync.bulk) this.store.notifyBulkApplied();
       this.finishIfReady(sync);
     } catch (e) {
@@ -2555,7 +2564,6 @@ export class WSClient {
       }
 
       if (done === 0) return;
-      await new Promise(resolve => setTimeout(resolve, ENVELOPE_SLICE_GAP_MS));
     }
   }
 
@@ -2590,7 +2598,6 @@ export class WSClient {
 
       if (!this.backgroundIsCurrent(context)) return false;
       this.pendingEnvelopes.splice(0, slice.length);
-      await new Promise(resolve => setTimeout(resolve, ENVELOPE_SLICE_GAP_MS));
     }
 
     return this.backgroundIsCurrent(context);
