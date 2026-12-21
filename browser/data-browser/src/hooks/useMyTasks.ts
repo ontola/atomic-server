@@ -11,7 +11,7 @@ import {
   useStore,
   type Store,
 } from '@tomic/react';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useSettings } from '../helpers/AppSettings';
 import { distinctDrives } from '../helpers/driveSubjects';
 import { agentSpellings, isAssignedTo } from '../helpers/tasks/myTasks';
@@ -48,7 +48,8 @@ const DRIVE = 'https://atomicdata.dev/properties/drive';
 const PARALLEL_QUERIES = 4;
 
 // The sidebar and full page can ask for the same drive simultaneously, even
-// with different scopes. Share only reads in progress, never a settled result.
+// with different scopes. Share reads in progress; settled results live in
+// `lastSettled` and are only shown until a fresh read replaces them.
 const pendingReads = new WeakMap<Store, Map<string, Promise<string[]>>>();
 
 function assignedSubjects(store: Store, drive: string, value: string) {
@@ -70,6 +71,22 @@ function assignedSubjects(store: Store, drive: string, value: string) {
   reads.set(key, request);
 
   return request;
+}
+
+/** The last complete answer per agent, scope and open drive. Opening My
+ * tasks again shows it at once while the queries run again, instead of
+ * skeletons until the slowest drive answers. */
+const lastSettled = new WeakMap<Store, Map<string, Map<string, string>>>();
+
+function settledFor(store: Store) {
+  let cache = lastSettled.get(store);
+
+  if (!cache) {
+    cache = new Map();
+    lastSettled.set(store, cache);
+  }
+
+  return cache;
 }
 
 /** Read the whole local index for synced drives, without a page limit.
@@ -238,6 +255,8 @@ export function useMyTasks(scope: TaskScope): MyTasksResult {
   const selected =
     scope === 'all' ? distinctDrives([...active, ...drives]) : active;
   const key = JSON.stringify([me, ...selected]);
+  // Not the drive list: it grows while 'all' discovers drives.
+  const cacheKey = JSON.stringify([me, scope, drive]);
   const [state, setState] = useState<TaskSnapshot & { key: string }>();
 
   useEffect(() => {
@@ -251,26 +270,51 @@ export function useMyTasks(scope: TaskScope): MyTasksResult {
 
   // Don't paint results from a previous agent or scope while switching.
   const discovering = scope === 'all' && loading;
+  const fresh = me && state?.key === key ? state : undefined;
+  const settled =
+    !!fresh && !fresh.loading && !discovering && !fresh.failures.length;
 
-  if (!me || state?.key !== key) {
-    return {
-      subjects: [],
-      driveBySubject: new Map(),
-      loading: !!me && (discovering || selected.length > 0),
-      failed: false,
-      failures: [],
-      retry: () => {},
-      catalogName,
-    };
-  }
+  useEffect(() => {
+    if (settled && fresh)
+      settledFor(store).set(cacheKey, new Map(fresh.driveBySubject));
+  }, [store, cacheKey, settled, fresh]);
+
+  // Until the new reads settle, keep showing what the last ones found, minus
+  // rows the store dropped or can't read. The caller re-checks the assignees
+  // of each loaded row, and the fresh result replaces this once it settles.
+  const cached = settled ? undefined : settledFor(store).get(cacheKey);
+  const remembered = useMemo(() => {
+    if (!cached) return undefined;
+    const driveBySubject = new Map<string, string>();
+
+    for (const [subject, source] of cached) {
+      const known = store.resources.get(store.normalizeSubject(subject));
+      if (known && !known.error) driveBySubject.set(subject, source);
+    }
+
+    // Nothing left to show: wait for the reads rather than claim no tasks.
+    if (cached.size && !driveBySubject.size) return undefined;
+
+    for (const [subject, source] of fresh?.driveBySubject ?? []) {
+      driveBySubject.set(subject, source);
+    }
+
+    return { subjects: [...driveBySubject.keys()], driveBySubject };
+  }, [store, cached, fresh]);
+  const shown = remembered ?? fresh;
 
   return {
-    subjects: state.subjects,
-    driveBySubject: state.driveBySubject,
-    loading: state.loading || discovering,
-    failed: state.failures.length > 0,
-    failures: state.failures,
-    retry: state.retry,
+    subjects: shown?.subjects ?? [],
+    driveBySubject: shown?.driveBySubject ?? new Map(),
+    // A remembered answer is shown as one: no skeleton, real counts.
+    loading:
+      !remembered &&
+      (fresh
+        ? fresh.loading || discovering
+        : !!me && (discovering || selected.length > 0)),
+    failed: !!fresh?.failures.length,
+    failures: fresh?.failures ?? [],
+    retry: fresh?.retry ?? (() => {}),
     catalogName,
   };
 }
