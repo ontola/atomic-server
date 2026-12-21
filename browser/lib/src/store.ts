@@ -5727,11 +5727,14 @@ export class Store {
         ? this.getWebSocketForSubject(fetchSubject)
         : undefined;
 
+    // While the server streams a drive pull to the socket, an answer there
+    // waits behind the whole pull; HTTP answers beside it.
     if (
       !opts.fromProxy &&
       !opts.noWebSocket &&
       supportsWebSockets() &&
-      ws?.readyState === WebSocket.OPEN
+      ws?.readyState === WebSocket.OPEN &&
+      !ws.receivingPull
     ) {
       try {
         await ws.fetch(fetchSubject);
@@ -6258,7 +6261,7 @@ export class Store {
           ? this.getWebSocketForSubject(resolved)
           : undefined;
 
-      return ws && ws.readyState === WebSocket.OPEN
+      return ws && ws.readyState === WebSocket.OPEN && !ws.receivingPull
         ? batch.fetch(ws, subject)
         : this.getResource(subject);
     };
@@ -7171,6 +7174,18 @@ export class Store {
   public onceDriveSynced(drive: string, callback: () => void): () => void {
     const off = this.on(StoreEvents.SyncStatusChanged, () => {
       if (!this.hasCompletedDriveSyncFor(drive)) return;
+
+      off();
+      callback();
+    });
+
+    return off;
+  }
+
+  /** Calls `callback` once the server is connected. Returns the cancel. */
+  public onceServerConnected(callback: () => void): () => void {
+    const off = this.on(StoreEvents.ConnectionChanged, connected => {
+      if (!connected) return;
 
       off();
       callback();

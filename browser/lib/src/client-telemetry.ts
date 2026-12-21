@@ -50,6 +50,9 @@ export type ClientOpKind =
   | 'clientdb.queue'
   /** A local database call, from posting to its answer. */
   | 'clientdb.call'
+  /** Opening the local database (its worker's `init`), counted apart from
+   *  `clientdb.call` because it is a different thing to make faster. */
+  | 'clientdb.open'
   /** The WebSocket `AUTH` handshake. */
   | 'ws.auth'
   /** A main-thread task over 50 ms (`PerformanceObserver` `longtask`). */
@@ -65,16 +68,45 @@ const KINDS: readonly ClientOpKind[] = [
   'commit.ack',
   'clientdb.queue',
   'clientdb.call',
+  'clientdb.open',
   'ws.auth',
   'longtask',
 ];
 
-/** Where a slow operation's time went, in milliseconds. */
+/** Where a slow operation's time went, in milliseconds unless said
+ *  otherwise. Each part is optional; the parts can overlap (`stall` and
+ *  `hidden` happen during the others). */
 export interface ClientOpBreakdown {
+  /** Waiting on the server: from the request going out to its answer
+   *  arriving on this page. Includes the network and anything ahead of the
+   *  answer on the same socket (see `behind`). */
   server?: number;
+  /** Work on this page or in its local database. */
   local?: number;
+  /** Waiting in the local database worker's queue. */
   queue?: number;
+  /** Before the request could go out: the socket connecting, `AUTH`. */
+  wait?: number;
+  /** The page was hidden. A background tab's timers are throttled, so
+   *  timeouts and deadlines run late. */
+  hidden?: number;
+  /** The page's main thread was busy with something else (long tasks, or
+   *  timer lag where the browser reports no long tasks, as Firefox). */
+  stall?: number;
+  /** Kilobytes that arrived on the same socket while this answer was
+   *  awaited: what it queued behind, a drive pull for instance. */
+  behind?: number;
 }
+
+const PARTS = [
+  'server',
+  'local',
+  'queue',
+  'wait',
+  'hidden',
+  'stall',
+  'behind',
+] as const satisfies ReadonlyArray<keyof ClientOpBreakdown>;
 
 export interface SlowClientOp extends ClientOpBreakdown {
   k: ClientOpKind;
@@ -185,7 +217,7 @@ export class ClientTelemetryAggregator {
 
     const slow: SlowClientOp = { k: kind, ms: round(ms) };
 
-    for (const part of ['server', 'local', 'queue'] as const) {
+    for (const part of PARTS) {
       const value = breakdown?.[part];
 
       if (value !== undefined && Number.isFinite(value) && value >= 0) {
@@ -235,7 +267,19 @@ interface TelemetryState {
   appVersion: string;
   timer: ReturnType<typeof setInterval> | undefined;
   longTasks: PerformanceObserver | undefined;
+  /** Timer-lag sampler, where the browser reports no long tasks. */
+  lagTimer?: ReturnType<typeof setInterval>;
   onHidden: (() => void) | undefined;
+  /** {@link pageClock}'s running totals. */
+  page?: PageTotals;
+}
+
+/** How long the page was hidden, and its main thread blocked, so far. */
+interface PageTotals {
+  hiddenMs: number;
+  hiddenSince: number | undefined;
+  stallMs: number;
+  listening: boolean;
 }
 
 /** On `globalThis`, so that every bundled copy of this module (the app, a
@@ -265,13 +309,94 @@ export function recordClientOp(
   state.aggregator.record(kind, ms, breakdown);
 }
 
-/** Starts timing an operation; call the result when it ends. */
+function pageTotals(): PageTotals {
+  const page = (state.page ??= {
+    hiddenMs: 0,
+    hiddenSince: undefined,
+    stallMs: 0,
+    listening: false,
+  });
+
+  if (!page.listening && typeof document !== 'undefined') {
+    page.listening = true;
+
+    const update = () => {
+      const now = nowMs();
+
+      if (document.visibilityState === 'hidden') {
+        page.hiddenSince ??= now;
+      } else if (page.hiddenSince !== undefined) {
+        page.hiddenMs += now - page.hiddenSince;
+        page.hiddenSince = undefined;
+      }
+    };
+
+    update();
+    document.addEventListener('visibilitychange', update);
+  }
+
+  return page;
+}
+
+/** A point in the page's life to measure an operation from. */
+export interface PageClock {
+  at: number;
+  hidden: number;
+  stall: number;
+}
+
+function hiddenSoFar(page: PageTotals, now: number): number {
+  return (
+    page.hiddenMs +
+    (page.hiddenSince === undefined ? 0 : now - page.hiddenSince)
+  );
+}
+
+/** Now, with how long the page has been hidden and blocked so far. */
+export function pageClock(): PageClock {
+  const page = pageTotals();
+  const at = nowMs();
+
+  return { at, hidden: hiddenSoFar(page, at), stall: page.stallMs };
+}
+
+/** How long since `clock`, and how much of it the page was hidden or its
+ *  main thread blocked. Those two are left out when zero. */
+export function sincePageClock(clock: PageClock): {
+  ms: number;
+  hidden?: number;
+  stall?: number;
+} {
+  const page = pageTotals();
+  const now = nowMs();
+  const hidden = hiddenSoFar(page, now) - clock.hidden;
+  const stall = page.stallMs - clock.stall;
+
+  return {
+    ms: now - clock.at,
+    ...(hidden > 0 ? { hidden } : {}),
+    ...(stall > 0 ? { stall } : {}),
+  };
+}
+
+/** Counts a blocked main thread: a long task, or timer lag. */
+function recordStall(ms: number): void {
+  pageTotals().stallMs += ms;
+  recordClientOp('longtask', ms);
+}
+
+/** Starts timing an operation; call the result when it ends. The page's
+ *  hidden and blocked time during it are added to its breakdown. */
 export function startClientOp(
   kind: ClientOpKind,
 ): (breakdown?: ClientOpBreakdown) => void {
-  const start = nowMs();
+  const clock = pageClock();
 
-  return breakdown => recordClientOp(kind, nowMs() - start, breakdown);
+  return breakdown => {
+    const { ms, ...page } = sincePageClock(clock);
+
+    recordClientOp(kind, ms, { ...page, ...breakdown });
+  };
 }
 
 /** Wraps a `perfSpan` closer so the same end also counts as `kind`, once
@@ -344,7 +469,7 @@ export function enableClientTelemetry(serverUrl: string): void {
     try {
       state.longTasks = new PerformanceObserver(list => {
         for (const entry of list.getEntries()) {
-          recordClientOp('longtask', entry.duration);
+          recordStall(entry.duration);
         }
       });
       // `buffered`: the long tasks of the page load, before the socket was up.
@@ -353,6 +478,39 @@ export function enableClientTelemetry(serverUrl: string): void {
       state.longTasks = undefined;
     }
   }
+
+  if (!state.longTasks && state.lagTimer === undefined) {
+    state.lagTimer = startLagSampler();
+  }
+}
+
+/** How often the lag sampler expects to run. */
+export const LAG_TICK_MS = 250;
+/** Lag below this is ordinary timer jitter. */
+const LAG_MIN_MS = 50;
+
+/**
+ * Firefox and Safari report no `longtask` entries, so a page blocked for
+ * seconds there looked idle. A timer that should run every
+ * {@link LAG_TICK_MS} and runs late was blocked by whatever ran meanwhile:
+ * count the lateness as a long task. Not while the page is hidden, where the
+ * browser itself delays timers.
+ */
+function startLagSampler(): ReturnType<typeof setInterval> {
+  let last = nowMs();
+
+  const timer = setInterval(() => {
+    const now = nowMs();
+    const lag = now - last - LAG_TICK_MS;
+    last = now;
+    const hidden =
+      typeof document !== 'undefined' && document.visibilityState === 'hidden';
+
+    if (!hidden && lag >= LAG_MIN_MS) recordStall(lag);
+  }, LAG_TICK_MS);
+  (timer as { unref?: () => void }).unref?.();
+
+  return timer;
 }
 
 /** Stop reporting (the server stopped asking, or a test is done). What was
@@ -364,6 +522,8 @@ export function disableClientTelemetry(): void {
   state.timer = undefined;
   state.longTasks?.disconnect();
   state.longTasks = undefined;
+  if (state.lagTimer !== undefined) clearInterval(state.lagTimer);
+  state.lagTimer = undefined;
 
   if (state.onHidden && typeof document !== 'undefined') {
     document.removeEventListener('visibilitychange', state.onHidden);

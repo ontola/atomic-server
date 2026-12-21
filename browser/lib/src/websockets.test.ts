@@ -24,6 +24,7 @@ import {
   encodeCommitOk,
   encodeError,
   encodeAuthOk,
+  encodeSyncDiff,
 } from './test-ws-v2-server.js';
 import { LoroLoader } from './loro-loader.js';
 import type { Commit } from './commit.js';
@@ -385,6 +386,108 @@ describe('WSClient handshake', () => {
     await expect(requests[0]).rejects.toBeInstanceOf(RetiredReadError);
     await expect(requests[1]).rejects.toBeInstanceOf(RetiredReadError);
     await expect(requests[2]).rejects.not.toBeInstanceOf(RetiredReadError);
+  });
+
+  it('tells the wait for AUTH, the wait for the answer and what came ahead of it apart', async ({
+    expect,
+  }) => {
+    // Production, 21 Dec 2026: GETs took 6 s (up to 38 s) in the browser
+    // while the server answered them in 16 ms. Whether that was the socket's
+    // handshake, other frames ahead of the answer or this page being busy
+    // could not be told from one number.
+    const { client, socket, store } = await connectedClient();
+    let now = 1000;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    let authed!: () => void;
+    vi.spyOn(client, 'authenticate').mockImplementation(
+      () => new Promise<void>(resolve => (authed = resolve)),
+    );
+    const telemetry = (
+      globalThis as unknown as {
+        __atomicClientTelemetry: {
+          aggregator: { drain(m: object): { slow: object[] } | undefined };
+        };
+      }
+    ).__atomicClientTelemetry.aggregator;
+    telemetry.drain({});
+
+    const subject = 'did:ad:slow';
+    const read = client.fetch(subject);
+    now += 400;
+    authed();
+    await vi.waitFor(() =>
+      expect(framesWithTag(socket, Tag.GET)).toHaveLength(1),
+    );
+    const [get] = framesWithTag(socket, Tag.GET);
+
+    // A drive pull's chunks arrive first.
+    now += 2000;
+    socket.receive(new Uint8Array(200 * 1024).fill(0xff));
+    now += 3000;
+    const doc = new LoroLoader.Loro.LoroDoc();
+    doc.getMap('properties').set('https://atomicdata.dev/properties/name', 'x');
+    doc.commit();
+    socket.receive(
+      updateFrame(requestIdOf(get), subject, doc.export({ mode: 'snapshot' })),
+    );
+    await read;
+
+    const slow = telemetry.drain({})!.slow;
+    expect(slow).toContainEqual({
+      k: 'resource.fetch',
+      ms: 5400,
+      wait: 400,
+      server: 5000,
+      local: 0,
+      behind: 200,
+    });
+    void store;
+    client.close();
+  });
+
+  it('reads over HTTP while the server streams a drive pull to the socket', async ({
+    expect,
+  }) => {
+    // The server writes a whole pull at once and the socket delivers in
+    // order: a GET sent meanwhile is answered after the last chunk. Against
+    // a real server behind a 1 MB/s link that GET timed out after 10 s.
+    const { client, socket, store } = await connectedClient();
+    vi.spyOn(client, 'authenticate').mockResolvedValue(undefined);
+    vi.spyOn(store, 'getWebSocketForSubject').mockReturnValue(client);
+    const name = 'https://atomicdata.dev/properties/name';
+    const http = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({ '@id': 'did:ad:beside', [name]: 'Via HTTP' }),
+          { status: 200, headers: { 'Content-Type': 'application/ad+json' } },
+        ),
+    );
+    store.injectFetch(http as unknown as typeof fetch);
+    const drive = 'atomic:workspace';
+
+    socket.receive(encodeSyncDiff(drive, { push: ['atomic:a', 'atomic:b'] }));
+    expect(client.receivingPull).toBe(true);
+
+    const beside = await store.fetchResourceFromServer('did:ad:beside');
+    expect(framesWithTag(socket, Tag.GET)).toHaveLength(0);
+    expect(http).toHaveBeenCalled();
+    expect(beside.get(name)).toBe('Via HTTP');
+
+    // The last chunk ends the pull: reads use the socket again.
+    socket.receive(encodeSyncPush(drive, [], true));
+    expect(client.receivingPull).toBe(false);
+    void store.fetchResourceFromServer('did:ad:after').catch(() => undefined);
+    await vi.waitFor(() =>
+      expect(framesWithTag(socket, Tag.GET)).toHaveLength(1),
+    );
+    client.close();
+  });
+
+  it('does not hold reads back for a pull of nothing', async ({ expect }) => {
+    const { client, socket } = await connectedClient();
+    socket.receive(encodeSyncDiff('atomic:workspace', { pull: ['atomic:a'] }));
+    expect(client.receivingPull).toBe(false);
+    client.close();
   });
 
   it('refetches an unanswered GET on reconnect without exposing the subject in the error', async ({
