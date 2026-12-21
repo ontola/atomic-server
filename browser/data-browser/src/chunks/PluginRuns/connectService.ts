@@ -3,6 +3,7 @@ import {
   core,
   readConnectionSubjects,
   readInstalledCatalogApps,
+  server,
   type Store,
 } from '@tomic/react';
 import { appAgentOf } from '@chunks/AppPage/appAgent';
@@ -50,18 +51,36 @@ export async function readConnectedServices(
   return found;
 }
 
-/** The drive's Installation of the catalog entry `catalogId`, if any. */
+/**
+ * The drive's Installation of the catalog entry `catalogId` that Connect can
+ * use: an active one. A revoked or draft Installation doesn't count, so
+ * Connect installs the plugin again. A paused one is returned as `paused`:
+ * a service connected to it would do nothing until it is resumed.
+ */
 export async function findInstallation(
   store: Store,
   drive: string,
   catalogId: string,
-): Promise<string | undefined> {
+): Promise<{ active: string } | { paused: string } | undefined> {
   const installed = await readInstalledCatalogApps(store, drive, property =>
     readConnectionSubjects(store, drive, property),
   );
+  let paused: string | undefined;
 
-  return installed.find(i => i.kind === 'plugin' && i.id === catalogId)
-    ?.subject;
+  for (const { subject, kind, id } of installed) {
+    if (kind !== 'plugin' || id !== catalogId) continue;
+
+    // From the server: a local copy can lag behind a pause or revoke.
+    const resource = await store.fetchResourceFromServer(subject, {
+      noWebSocket: true,
+    });
+    const status = resource.get(server.properties.installationStatus);
+
+    if (status === 'active') return { active: subject };
+    if (status === 'paused') paused = subject;
+  }
+
+  return paused ? { paused } : undefined;
 }
 
 /**

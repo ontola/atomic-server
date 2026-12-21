@@ -15867,3 +15867,8 @@ msgstr "Dein Konto wird geladen …"
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Your documents, tables and chats. On your devices, synced when you want."
 msgstr "Deine Dokumente, Tabellen und Chats. Auf deinen Geräten, synchronisiert, wann du willst."
+
+#. 0: plugin.name
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+msgid "{0} is paused in this drive. Resume it, then connect again."
+msgstr "{0} ist in diesem Drive pausiert. Setze es fort und verbinde dann erneut."

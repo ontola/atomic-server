@@ -4,6 +4,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Apps: a service's Connect button no longer reuses a revoked Installation of the plugin that connects services; it installs the plugin again, through the review. When that Installation is paused, Connect says so and opens it to resume.
 - `@tomic/lib`: client timing telemetry (`client-telemetry.ts`). The library counts how long resource fetches, list loads (with their server, local database and queue parts), commit acknowledgements, local database calls and long tasks take, and sends a histogram and the slowest few to `POST /telemetry/client` about once a minute, only to a server whose `AUTH_OK` lists `client-telemetry`. A local database query result carries `timing` (`queueMs`, `workMs`). New exports: `recordClientOp`, `startClientOp`, `setClientTelemetryAppVersion`, `flushClientTelemetry`, `clientTelemetryEndpoint`.
 - `@tomic/lib`: a refusal (`Unauthorized`, `Not found`) that answers a GET after its 10 s timeout replaces the timeout's transport error on the resource instead of being dropped (`Store.applyLateReadError`).
 - Starting the app shows one loader: the orbiting mark with one line under it, on the onboarding's background, in light or dark as your system or the app's setting says. Checking local storage and loading your account no longer show their own cards or spinners. The welcome screen is the mark, the wordmark, a one-line tagline and two buttons, and a storage problem shows the same layout without a card.
