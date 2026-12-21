@@ -1762,7 +1762,7 @@ routing that a second node would require does not exist yet.
 
 - `browser/data-browser/src/helpers/feedback.test.ts`: unavailable reporting, failed delivery, blank input and successful submission.
 - `browser/data-browser/src/helpers/sentry.test.ts`: runtime disable override, environment and build attribution.
-- `browser/e2e/tests/feedback.spec.ts`: sidebar form, unavailable-reporting guidance, failed Sentry transport, retained input and successful retry; uses a fake Sentry project with intercepted transport.
+- `browser/e2e/tests/feedback.spec.ts`: sidebar form, failed Sentry transport with the mailto fallback link, retained input and successful retry, and no Feedback menu item when reporting is off; uses a fake Sentry project with intercepted transport (`enableFakeSentry` in `test-utils.ts`). E2E runs without Sentry, so every other spec sees feedback hidden; specs that exercise Feedback, Report this error or Report AI chat turn the fake project on.
 - `browser/data-browser/src/chunks/AI/formatAIChatReport.test.ts`: reviewable AI chat text, error inclusion, attachment-data exclusion, and long-chat truncation. `ai-sidebar-navigation.spec.ts` checks the menu, preview, and explicit send through a fake Sentry feedback transport; a real Sentry receipt still needs production verification.
 - Real Sentry evidence and remaining production gates: `planning/sentry-feedback-readiness.md`.
 
@@ -2638,9 +2638,9 @@ the existing identity in a second browser before accepting the invitation again.
 The test injects the standalone node's managed/portal metadata and declines
 automatic workspace-vault enrollment (no S3 service). Invitation, email login,
 encrypted identity recovery, and workspace operations use real local services.
-The invite journey also rejects transient duplicate acceptance buttons, opens the
-avatar file picker from the person button, and checks Feedback in the secret
-backup dialog. `onboarding-storage.spec.ts` injects a failed ClientDb initialization
+The invite journey also rejects transient duplicate acceptance buttons and opens the
+avatar file picker from the person button (it no longer checks Feedback in the
+secret backup dialog: e2e has no Sentry, so feedback is hidden there). `onboarding-storage.spec.ts` injects a failed ClientDb initialization
 and verifies that signup controls stay hidden while recovery advice and Feedback
 remain available. `onboardingStorage.test.ts` covers initialization readiness,
 failure, missing attachment, and timeout. Actual private-window storage policies

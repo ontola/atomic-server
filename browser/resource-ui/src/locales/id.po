@@ -7969,6 +7969,7 @@ msgid "Report this error"
 msgstr "Laporkan kesalahan ini"
 
 #: ../data-browser/src/chunks/AI/ReportAIChatDialog.tsx
+#: ../data-browser/src/chunks/AI/ReportAIChatDialog.tsx
 #: ../data-browser/src/components/ResourceContextMenu/index.tsx
 msgid "Report AI chat"
 msgstr "Laporkan obrolan AI"
@@ -7998,20 +7999,12 @@ msgid "The chat could not be loaded. Try again."
 msgstr "Obrolan tidak dapat dimuat. Coba lagi."
 
 #: ../data-browser/src/chunks/AI/ReportAIChatDialog.tsx
-msgid "Feedback reporting is unavailable on this installation. You can copy the report instead."
-msgstr "Pelaporan masukan tidak tersedia pada instalasi ini. Anda dapat menyalin laporan sebagai gantinya."
-
-#: ../data-browser/src/chunks/AI/ReportAIChatDialog.tsx
 msgid "Report copied to clipboard."
 msgstr "Laporan disalin ke papan klip."
 
 #: ../data-browser/src/chunks/AI/ReportAIChatDialog.tsx
 msgid "Could not copy. Select the text above to copy it manually."
 msgstr "Tidak dapat menyalin. Pilih teks di atas untuk menyalinnya secara manual."
-
-#: ../data-browser/src/chunks/AI/ReportAIChatDialog.tsx
-msgid "The report could not be sent. Your text is still here; try again."
-msgstr "Laporan tidak dapat dikirim. Teks Anda masih di sini; coba lagi."
 
 #: ../data-browser/src/chunks/AI/ReportAIChatDialog.tsx
 msgid "What went wrong? <0/>"
@@ -10853,16 +10846,6 @@ msgstr "<0/> kelas mewajibkan properti ini"
 #: src/components/ResourceUsage/PropertyUsage.tsx
 msgid "<0/> classes recommend this property"
 msgstr "<0/> kelas menyarankan properti ini"
-
-#. 0: ' '
-#: ../data-browser/src/components/SideBar/FeedbackButton.tsx
-msgid "Feedback reporting is unavailable on this installation. Email{0} <0/> ."
-msgstr "Pelaporan masukan tidak tersedia pada instalasi ini. Kirim email ke{0} <0/> ."
-
-#. 0: ' '
-#: ../data-browser/src/components/SideBar/FeedbackButton.tsx
-msgid "Feedback could not be sent. Your text is still here. Try again or email{0} <0/> ."
-msgstr "Masukan tidak dapat dikirim. Teks Anda masih di sini. Coba lagi atau kirim email ke{0} <0/> ."
 
 #: ../data-browser/src/components/Template/ApplyTemplateDialog.tsx
 msgid "This template has already been applied here"
@@ -15859,3 +15842,13 @@ msgstr "Memuat akun Anda…"
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Your documents, tables and chats. On your devices, synced when you want."
 msgstr "Dokumen, tabel, dan obrolan Anda. Di perangkat Anda, disinkronkan kapan pun Anda mau."
+
+#. 0: ' '; 0.0: /* @wc-ignore */ 'info@ontola.io'; 1: ' '
+#: ../data-browser/src/chunks/AI/ReportAIChatDialog.tsx
+msgid "The report could not be sent from here (an ad blocker can cause this). Your text is still here.{0} <0>Email it to {0}</0>{1} instead, or use Copy report for the full text."
+msgstr "Laporan tidak dapat dikirim dari sini (pemblokir iklan bisa menjadi penyebabnya). Teks Anda masih ada.{0} <0>Kirimkan lewat email ke {0}</0>{1} sebagai gantinya, atau gunakan Salin laporan untuk teks lengkap."
+
+#. 0: ' '; 0.0: /* @wc-ignore */ 'info@ontola.io'; 1: ' '
+#: ../data-browser/src/components/SideBar/FeedbackButton.tsx
+msgid "Feedback could not be sent from here (an ad blocker can cause this). Your text is still here.{0} <0>Email it to {0}</0>{1} instead."
+msgstr "Masukan tidak dapat dikirim dari sini (pemblokir iklan bisa menjadi penyebabnya). Teks Anda masih ada.{0} <0>Kirimkan lewat email ke {0}</0>{1} sebagai gantinya."

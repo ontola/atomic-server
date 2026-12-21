@@ -1,6 +1,8 @@
 import { test, expect } from './fixtures';
-import { before, FRONTEND_URL } from './test-utils';
+import { before, enableFakeSentry, FRONTEND_URL } from './test-utils';
 
+// Feedback is offered only where it can be sent: a fake Sentry project.
+test.beforeEach(async ({ page }) => enableFakeSentry(page));
 test.beforeEach(before);
 
 test('onboarding checks storage before showing account controls and keeps feedback available', async ({
