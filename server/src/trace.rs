@@ -63,6 +63,24 @@ fn otel_exports_span(metadata: &tracing::Metadata<'_>) -> bool {
     ours && metadata.fields().is_empty()
 }
 
+/// [`otel_exports_span`], plus: a field-free span is only exported inside an
+/// exported span. Without that, store internals that run outside any request
+/// (or on a blocking thread that lost the request's context) each became a
+/// trace of their own: 130k `decode_propvals` roots in an hour on
+/// atomicdata.dev, 21 Dec 2026.
+#[cfg_attr(not(feature = "telemetry"), allow(dead_code))]
+fn otel_span_filter<S>() -> tracing_subscriber::filter::DynFilterFn<S>
+where
+    S: tracing::Subscriber + for<'a> tracing_subscriber::registry::LookupSpan<'a>,
+{
+    tracing_subscriber::filter::dynamic_filter_fn(|metadata, cx| {
+        if !otel_exports_span(metadata) {
+            return false;
+        }
+        OTEL_ROOT_SPANS.contains(&metadata.name()) || cx.lookup_current().is_some()
+    })
+}
+
 /// Overrides the level of the logs exported over OTLP (default `warn`). Takes
 /// an `EnvFilter` directive, so `off` exports none and `error` fewer.
 #[cfg_attr(not(feature = "telemetry"), allow(dead_code))]
@@ -225,7 +243,7 @@ pub fn init_tracing(config: &crate::config::Config) -> Option<tracing_chrome::Fl
                 // their fields.
                 let otel_trace_layer = tracing_opentelemetry::layer()
                     .with_tracer(tracer)
-                    .with_filter(tracing_subscriber::filter::filter_fn(otel_exports_span));
+                    .with_filter(otel_span_filter());
                 // Logs: `warn` and up by default. `info!` lines name subjects
                 // and agents; stdout still gets them.
                 let otel_log_layer =
@@ -297,7 +315,7 @@ pub fn init_sentry(config: &crate::config::Config) -> Option<sentry::ClientInitG
 #[cfg(test)]
 mod tests {
     use super::{
-        default_service_name, is_upstream_unreachable, otel_exports_span, otel_log_filter,
+        default_service_name, is_upstream_unreachable, otel_log_filter, otel_span_filter,
         reported_by_sentry_actix,
     };
 
@@ -332,11 +350,11 @@ mod tests {
         use tracing_subscriber::layer::SubscriberExt;
         use tracing_subscriber::Layer;
         let seen = Seen::default();
-        let subscriber = tracing_subscriber::registry().with(
-            seen.clone()
-                .with_filter(tracing_subscriber::filter::filter_fn(otel_exports_span)),
-        );
+        let subscriber =
+            tracing_subscriber::registry().with(seen.clone().with_filter(otel_span_filter()));
         tracing::subscriber::with_default(subscriber, || {
+            // A field-free span outside any exported span stays out.
+            drop(tracing::info_span!("decode_propvals").entered());
             let subject = "https://example.com/secret";
             let _http = tracing::info_span!("HTTP request", http.route = "/{resource}").entered();
             let _frame = tracing::info_span!("ws.frame", ws.kind = "get").entered();
