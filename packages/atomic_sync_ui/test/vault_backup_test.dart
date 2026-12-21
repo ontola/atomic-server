@@ -103,6 +103,60 @@ void main() {
         client.put(slot, Uint8List(4)), fails(AtomicVaultFailure.refused));
   });
 
+  test('small pieces come eight at a time, and are handed over in order',
+      () async {
+    final now = <int>[];
+    var most = 0, asked = 0;
+    AtomicVaultClient client({int? broken}) => vault((request) async {
+          if (request.method == 'POST') {
+            final ids = (jsonDecode(request.body) as Map)['object_ids'] as List;
+            return http.Response(
+                jsonEncode({
+                  'downloads': [
+                    for (final id in ids)
+                      {'object_key': 'k$id', 'url': 'https://store.example/$id'}
+                  ],
+                }),
+                200);
+          }
+          final n = int.parse(request.url.pathSegments.single);
+          asked++;
+          now.add(n);
+          if (now.length > most) most = now.length;
+          // The first ones are the slowest.
+          await Future<void>.delayed(
+              Duration(milliseconds: n % 8 == 0 ? 9 : 2));
+          now.remove(n);
+          return http.Response('$n', n == broken ? 500 : 200);
+        });
+    List<AtomicVaultObject> objects(String kind) => [
+          for (var i = 0; i < 100; i++)
+            AtomicVaultObject(id: '$i', key: 'k$i', kind: kind),
+        ];
+    final got = <int>[];
+    Future<void> keep(AtomicVaultObject o, Uint8List bytes) async {
+      expect(o.id, utf8.decode(bytes));
+      got.add(int.parse(o.id));
+    }
+
+    await client().download(pseudonym, objects('segment'), keep);
+    expect(got, [for (var i = 0; i < 100; i++) i]);
+    expect(most, 8);
+
+    // Chunks of files are large.
+    most = 0;
+    await client().download(pseudonym, objects('blob'), keep);
+    expect(most, 1);
+
+    got.clear();
+    asked = 0;
+    await expectLater(
+        client(broken: 20).download(pseudonym, objects('segment'), keep),
+        fails(AtomicVaultFailure.unreachable));
+    expect(got, [for (var i = 0; i < 20; i++) i]);
+    expect(asked, lessThanOrEqualTo(28));
+  });
+
   test('another place, an insecure one or a redirect is refused', () async {
     AtomicVaultClient answering(String key, String url) =>
         vault((request) async => request.method == 'PUT'

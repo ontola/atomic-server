@@ -577,7 +577,12 @@ class AtomicVaultClient {
         'checkpoint_object_id': slot._id,
       });
 
-  /// Download [objects] one after the other and hand each to [receive].
+  /// How many pieces of a drive's history are on their way at once. They are
+  /// mostly small, so that the time goes to waiting for each answer.
+  static const _atOnce = 8;
+
+  /// Download [objects] and hand them to [receive], one after the other and in
+  /// this order.
   Future<void> download(
     String pseudonym,
     List<AtomicVaultObject> objects,
@@ -595,15 +600,26 @@ class AtomicVaultClient {
         },
       );
       final urls = {for (final d in answer) d['object_key']: d['url']};
+      final coming = <Future<http.Response>>[];
       for (final (n, object) in batch.indexed) {
-        final response = await _storage(
-          'GET',
-          _storageUrl(urls[object.key]),
-          const Duration(minutes: 20),
-          'Downloading the backup',
-        );
+        // Chunks of files are large: one at a time.
+        final until = object.isFile ? n + 1 : n + _atOnce;
+        while (coming.length < batch.length && coming.length < until) {
+          coming.add(
+            _storage(
+              'GET',
+              _storageUrl(urls[batch[coming.length].key]),
+              const Duration(minutes: 20),
+              'Downloading the backup',
+              // Told when it is its turn.
+            )..ignore(),
+          );
+        }
+        final response = await coming[n];
         await receive(object, response.bodyBytes);
         onProgress?.call(i + n + 1, objects.length);
+        // Not kept until the end of the batch.
+        coming[n] = Future.value(http.Response('', 200));
       }
     }
   }
