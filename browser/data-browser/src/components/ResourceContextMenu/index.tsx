@@ -49,6 +49,7 @@ import { getDeleteDialog } from '@tomic/resource-ui/components/ResourceContextMe
 import { useAfterResourceDelete } from '../../hooks/useAfterResourceDelete';
 import { useExternalApps } from '../../hooks/useExternalApps';
 import { appsForResource } from '../../helpers/driveApps';
+import { isErrorReportingEnabled } from '../../helpers/sentry';
 
 const CreateTableFormDialog = lazy(() =>
   import('@tomic/table-page/TablePage/CreateTableFormDialog').then(module => ({
@@ -372,13 +373,18 @@ export function ResourceContextMenu({
     });
   }
 
+  // Only offered where the report can be sent.
+  const reportableChat =
+    ctx.resource.getClasses().includes(ai.classes.aiChat) &&
+    isErrorReportingEnabled();
+
   // Add custom items from context (if any) before filtering
   const allItems = [
     ...pageItems,
     ...addIf(pageItems.length > 0 && items.length > 0, DIVIDER),
     ...items,
-    ...addIf(ctx.resource.getClasses().includes(ai.classes.aiChat), DIVIDER),
-    ...addIf(ctx.resource.getClasses().includes(ai.classes.aiChat), {
+    ...addIf(reportableChat, DIVIDER),
+    ...addIf(reportableChat, {
       id: ContextMenuOptions.ReportAIChat,
       label: 'Report AI chat',
       helper:

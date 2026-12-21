@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Feedback, "Report this error" and "Report AI chat" are hidden when this install cannot send reports, instead of opening a form that says it cannot send. When sending fails (an ad blocker that blocks Sentry, for instance), the form offers a link that opens an email to info@ontola.io with your text filled in.
 - atomicdata.dev now also serves the Syncables core terms (Platform, Principal, Collection and the `syncable-*` metadata) from atomic-plugins `ontology/syncables/v1/core`, so the Syncables plugin can write its first account on any node.
 - The previous fix for slow reads still made every read on a connection wait for the one before it, so on atomicdata.dev `/collections` kept showing "Could not reach the server" rows and a sidebar without the drive's top-level items. Reads now run side by side; only drive syncs still take turns.
 - A resource the server refuses to show you now says so (for example "Unauthorized"), also when the refusal arrives after the app had given up waiting, instead of keeping "Could not reach the server".

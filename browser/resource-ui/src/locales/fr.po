@@ -7965,6 +7965,7 @@ msgid "Report this error"
 msgstr "Signaler cette erreur"
 
 #: ../data-browser/src/chunks/AI/ReportAIChatDialog.tsx
+#: ../data-browser/src/chunks/AI/ReportAIChatDialog.tsx
 #: ../data-browser/src/components/ResourceContextMenu/index.tsx
 msgid "Report AI chat"
 msgstr "Signaler une discussion avec l’IA"
@@ -7994,20 +7995,12 @@ msgid "The chat could not be loaded. Try again."
 msgstr "Impossible de charger la discussion. Réessayez."
 
 #: ../data-browser/src/chunks/AI/ReportAIChatDialog.tsx
-msgid "Feedback reporting is unavailable on this installation. You can copy the report instead."
-msgstr "L’envoi de commentaires est indisponible sur cette installation. Vous pouvez copier le rapport à la place."
-
-#: ../data-browser/src/chunks/AI/ReportAIChatDialog.tsx
 msgid "Report copied to clipboard."
 msgstr "Rapport copié dans le presse-papiers."
 
 #: ../data-browser/src/chunks/AI/ReportAIChatDialog.tsx
 msgid "Could not copy. Select the text above to copy it manually."
 msgstr "Copie impossible. Sélectionnez le texte ci-dessus pour le copier manuellement."
-
-#: ../data-browser/src/chunks/AI/ReportAIChatDialog.tsx
-msgid "The report could not be sent. Your text is still here; try again."
-msgstr "Impossible d’envoyer le rapport. Votre texte est toujours ici ; réessayez."
 
 #: ../data-browser/src/chunks/AI/ReportAIChatDialog.tsx
 msgid "What went wrong? <0/>"
@@ -10850,16 +10843,6 @@ msgstr "<0/> classes nécessitent cette propriété"
 #: src/components/ResourceUsage/PropertyUsage.tsx
 msgid "<0/> classes recommend this property"
 msgstr "<0/> classes recommandent cette propriété"
-
-#. 0: ' '
-#: ../data-browser/src/components/SideBar/FeedbackButton.tsx
-msgid "Feedback reporting is unavailable on this installation. Email{0} <0/> ."
-msgstr "L’envoi de commentaires est indisponible sur cette installation. Écrivez à{0} <0/> ."
-
-#. 0: ' '
-#: ../data-browser/src/components/SideBar/FeedbackButton.tsx
-msgid "Feedback could not be sent. Your text is still here. Try again or email{0} <0/> ."
-msgstr "Impossible d’envoyer le commentaire. Votre texte est toujours ici. Réessayez ou écrivez à{0} <0/> ."
 
 #: ../data-browser/src/components/Template/ApplyTemplateDialog.tsx
 msgid "This template has already been applied here"
@@ -15864,3 +15847,13 @@ msgstr "Chargement de votre compte…"
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Your documents, tables and chats. On your devices, synced when you want."
 msgstr "Vos documents, tableaux et discussions. Sur vos appareils, synchronisés quand vous le souhaitez."
+
+#. 0: ' '; 0.0: /* @wc-ignore */ 'info@ontola.io'; 1: ' '
+#: ../data-browser/src/chunks/AI/ReportAIChatDialog.tsx
+msgid "The report could not be sent from here (an ad blocker can cause this). Your text is still here.{0} <0>Email it to {0}</0>{1} instead, or use Copy report for the full text."
+msgstr "Le rapport n’a pas pu être envoyé d’ici (un bloqueur de publicités peut en être la cause). Votre texte est toujours là.{0} <0>Envoyez-le par e-mail à {0}</0>{1} ou utilisez Copier le rapport pour le texte complet."
+
+#. 0: ' '; 0.0: /* @wc-ignore */ 'info@ontola.io'; 1: ' '
+#: ../data-browser/src/components/SideBar/FeedbackButton.tsx
+msgid "Feedback could not be sent from here (an ad blocker can cause this). Your text is still here.{0} <0>Email it to {0}</0>{1} instead."
+msgstr "Les commentaires n’ont pas pu être envoyés d’ici (un bloqueur de publicités peut en être la cause). Votre texte est toujours là.{0} <0>Envoyez-le plutôt par e-mail à {0}</0>{1}."

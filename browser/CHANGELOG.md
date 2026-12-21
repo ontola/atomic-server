@@ -4,6 +4,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Feedback, "Report this error" and "Report AI chat" are hidden when this install cannot send reports, instead of opening a form that says it cannot send. When sending fails (an ad blocker that blocks Sentry, for instance), the form offers a link that opens an email to info@ontola.io with your text filled in.
 - `@tomic/lib`: a refusal (`Unauthorized`, `Not found`) that answers a GET after its 10 s timeout replaces the timeout's transport error on the resource instead of being dropped (`Store.applyLateReadError`).
 - Starting the app shows one loader: the orbiting mark with one line under it, on the onboarding's background, in light or dark as your system or the app's setting says. Checking local storage and loading your account no longer show their own cards or spinners. The welcome screen is the mark, the wordmark, a one-line tagline and two buttons, and a storage problem shows the same layout without a card.
 - Apps: each integration-proxy service card has a **Connect** button. It installs the catalog plugin that connects services (or reuses the drive's Installation) and adds a resource for the service to the drive root, which the plugin's view takes over. Services are listed only when the catalog has such a plugin (an entry with `service-class`), and the cards no longer link to the OpenAPI document.
