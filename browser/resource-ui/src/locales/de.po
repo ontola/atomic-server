@@ -15860,3 +15860,8 @@ msgstr "Der Bericht konnte von hier aus nicht gesendet werden (ein Werbeblocker 
 #: ../data-browser/src/components/SideBar/FeedbackButton.tsx
 msgid "Feedback could not be sent from here (an ad blocker can cause this). Your text is still here.{0} <0>Email it to {0}</0>{1} instead."
 msgstr "Feedback konnte von hier aus nicht gesendet werden (ein Werbeblocker kann das verursachen). Dein Text ist noch da.{0} <0>Schicke ihn stattdessen per E-Mail an {0}</0>{1}."
+
+#. 0: plugin.name
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+msgid "{0} is paused in this drive. Resume it, then connect again."
+msgstr "{0} ist in diesem Drive pausiert. Setze es fort und verbinde dann erneut."

@@ -15863,3 +15863,8 @@ msgstr "De melding kon niet vanaf hier worden verzonden (een adblocker kan dat v
 #: ../data-browser/src/components/SideBar/FeedbackButton.tsx
 msgid "Feedback could not be sent from here (an ad blocker can cause this). Your text is still here.{0} <0>Email it to {0}</0>{1} instead."
 msgstr "Feedback kon niet vanaf hier worden verzonden (een adblocker kan dat veroorzaken). Je tekst staat er nog.{0} <0>Mail hem naar {0}</0>{1} in plaats daarvan."
+
+#. 0: plugin.name
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+msgid "{0} is paused in this drive. Resume it, then connect again."
+msgstr "{0} is gepauzeerd in deze drive. Hervat het en verbind dan opnieuw."

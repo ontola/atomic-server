@@ -15852,3 +15852,8 @@ msgstr "Laporan tidak dapat dikirim dari sini (pemblokir iklan bisa menjadi peny
 #: ../data-browser/src/components/SideBar/FeedbackButton.tsx
 msgid "Feedback could not be sent from here (an ad blocker can cause this). Your text is still here.{0} <0>Email it to {0}</0>{1} instead."
 msgstr "Masukan tidak dapat dikirim dari sini (pemblokir iklan bisa menjadi penyebabnya). Teks Anda masih ada.{0} <0>Kirimkan lewat email ke {0}</0>{1} sebagai gantinya."
+
+#. 0: plugin.name
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+msgid "{0} is paused in this drive. Resume it, then connect again."
+msgstr "{0} dijeda di drive ini. Lanjutkan, lalu hubungkan lagi."

@@ -328,3 +328,85 @@ it('ignores a late response after switching to this drive', async () => {
   await act(async () => release());
   expect(result.current.subjects).toEqual(['atomic:home-task']);
 });
+
+function stored(subject: string, drive: string, assignees = [me]) {
+  const resource = new Resource(subject);
+  resource.applyHydratedValues([
+    ['https://atomicdata.dev/properties/drive', drive],
+    [taskSchema.properties.assignees, assignees],
+  ]);
+  resource.loading = false;
+  store.resources.set(store.normalizeSubject(subject), resource);
+}
+
+it('reopens with the tasks it already found while it asks again', async () => {
+  store.registerUnhostedDrive(home);
+  stored('atomic:kept', home);
+  stored('atomic:unassigned', home);
+  let answer = ['atomic:kept', 'atomic:unassigned'];
+  const local = vi
+    .spyOn(store, 'queryLocalDb')
+    .mockImplementation(async () => ({
+      subjects: answer,
+      count: answer.length,
+      resources: [],
+    }));
+  const first = renderHook(() => useMyTasks('drive'));
+  await waitFor(() => expect(first.result.current.loading).toBe(false));
+  first.unmount();
+
+  const gate = Promise.withResolvers<void>();
+  answer = ['atomic:kept', 'atomic:new'];
+  local.mockClear().mockImplementation(async () => {
+    await gate.promise;
+
+    return { subjects: answer, count: answer.length, resources: [] };
+  });
+  const again = renderHook(() => useMyTasks('drive'));
+
+  // The first render already has them: no skeleton, real counts.
+  expect(again.result.current).toMatchObject({
+    loading: false,
+    subjects: ['atomic:kept', 'atomic:unassigned'],
+  });
+  expect(again.result.current.driveBySubject.get('atomic:kept')).toBe(home);
+  await waitFor(() => expect(local).toHaveBeenCalledTimes(2));
+
+  await act(async () => gate.resolve());
+  await waitFor(() =>
+    expect(again.result.current.subjects).toEqual([
+      'atomic:kept',
+      'atomic:new',
+    ]),
+  );
+  expect(again.result.current.loading).toBe(false);
+});
+
+it('does not reuse tasks across scopes, or tasks the store no longer holds', async () => {
+  store.registerUnhostedDrive(home);
+  store.registerUnhostedDrive(work);
+  const gate = Promise.withResolvers<void>();
+  const local = vi
+    .spyOn(store, 'queryLocalDb')
+    .mockImplementation(async ({ drive }) => ({
+      subjects: [drive + '-task'],
+      count: 1,
+      resources: [],
+    }));
+  const first = renderHook(() => useMyTasks('drive'));
+  await waitFor(() => expect(first.result.current.loading).toBe(false));
+  expect(first.result.current.subjects).toEqual(['atomic:home-task']);
+  first.unmount();
+
+  local.mockImplementation(async () => {
+    await gate.promise;
+
+    return { subjects: [], count: 0, resources: [] };
+  });
+  // Never loaded into the store, so there is nothing to show yet.
+  const again = renderHook(() => useMyTasks('drive'));
+  expect(again.result.current).toMatchObject({ loading: true, subjects: [] });
+  const all = renderHook(() => useMyTasks('all'));
+  expect(all.result.current).toMatchObject({ loading: true, subjects: [] });
+  await act(async () => gate.resolve());
+});

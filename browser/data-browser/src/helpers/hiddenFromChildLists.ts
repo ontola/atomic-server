@@ -1,5 +1,6 @@
 import {
   ai,
+  canonicalizeScheme,
   core,
   dataBrowser,
   DEFAULT_ONTOLOGY_DESCRIPTION,
@@ -20,7 +21,30 @@ export const HIDDEN_CLASS_LABELS: Record<string, string> = {
   [server.classes.externalApp]: 'App records',
   // Installed apps are listed in the Apps panel and on the Apps page.
   [server.classes.installation]: 'Installed apps',
+  // The published code an Installation runs (shared by every Installation of
+  // that version); its Installation page shows it.
+  [server.classes.release]: 'App releases',
 };
+
+/**
+ * The package Files (`package`, the plugin zip) of the Releases among these
+ * resources. Publishing a plugin stores its zip as a File next to the Release,
+ * so it is as much plumbing as the Release itself; a list that hides Releases
+ * hides these too. Subjects are canonical (`canonicalizeScheme`).
+ */
+export function releasePackageFiles(
+  resources: Iterable<Resource>,
+): Set<string> {
+  const files = new Set<string>();
+
+  for (const resource of resources) {
+    if (!resource.getClasses().includes(server.classes.release)) continue;
+    const file = resource.get(server.properties.package);
+    if (typeof file === 'string') files.add(canonicalizeScheme(file));
+  }
+
+  return files;
+}
 
 /**
  * Is a resource hidden from child lists? True for the classes above and for a
