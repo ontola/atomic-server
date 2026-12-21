@@ -3241,6 +3241,28 @@ mod peer_sync_tests {
         // Each value once in the Loro bytes, not once in the ops and again in
         // the state.
         assert!(loro < text_bytes * 11 / 10, "{loro} B for {text_bytes} B");
+
+        // A 64-bit peer that listed the envelope reference capabilities does
+        // not get the value a third time, base64 in the envelope that signed
+        // it. (A browser still does: these commits signed snapshots.)
+        let frames = crate::sync::engine::handle_sync_vv_filtered(
+            &drive,
+            "",
+            &[],
+            &std::collections::HashMap::new(),
+            None,
+            &db,
+            &ForAgent::from(&agent),
+            crate::sync::engine::WireScheme::from_caps(crate::sync::protocol::CLIENT_CAPABILITIES),
+            false,
+        )
+        .await;
+        let with_refs: usize = frames.iter().map(Vec::len).sum();
+        println!(
+            "with envelope-refs: {with_refs} B in {} frames",
+            frames.len()
+        );
+        assert!(with_refs < text_bytes * 11 / 10, "{with_refs} B");
     }
 
     /// A document typed one key at a time is pushed as its snapshot: replaying

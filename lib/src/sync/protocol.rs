@@ -103,6 +103,7 @@ pub mod tag {
 /// - `commit-pace`: appends a write-load hint to the slim `COMMIT_OK` of a
 ///   client whose `HELLO` lists `commit-pace` (see [`encode_commit_ok_paced`])
 ///   and may refuse commits with `error_code::BUSY` when overloaded.
+/// - `envelope-refs`, `envelope-refs-snapshot64`: see [`CAP_ENVELOPE_REFS`].
 pub const CAPABILITIES: &[&str] = &[
     "keepalive",
     "commit-ok-slim",
@@ -112,6 +113,9 @@ pub const CAPABILITIES: &[&str] = &[
     "sparse-sync",
     "commit-pace",
     CAP_DRIVE_SCHEMA,
+    CAP_ENVELOPE_REFS,
+    #[cfg(target_pointer_width = "64")]
+    CAP_ENVELOPE_SNAPSHOT_REFS,
 ];
 
 /// Server capability: answers a hash-first `SYNC` probe (`probe: true`) with
@@ -134,12 +138,33 @@ pub const CAP_SPARSE_SYNC: &str = "sparse-sync";
 /// - `commit-pace`: the client decodes the `pace_ms` suffix of a slim
 ///   `COMMIT_OK` (needs `commit-ok-slim` too) and understands
 ///   `error_code::BUSY`.
+/// - `envelope-refs`, `envelope-refs-snapshot64`: see [`CAP_ENVELOPE_REFS`].
 pub const CLIENT_CAPABILITIES: &[&str] = &[
     "commit-ok-slim",
     "canonical-scheme",
     "commit-pace",
     CAP_DRIVE_SCHEMA,
+    CAP_ENVELOPE_REFS,
+    #[cfg(target_pointer_width = "64")]
+    CAP_ENVELOPE_SNAPSHOT_REFS,
 ];
+
+/// Capability of whoever receives a `SYNC_PUSH`: an envelope in its
+/// [`sync_push_flags::ENVELOPES`] section may be a reference, the commit
+/// JSON-AD with `loroUpdateSpan` (`{"snapshot": bool, "peers": [[peer,
+/// start, end], ...]}`) in place of `loroUpdate`. The receiver exports that
+/// span from the Loro history the same push carries and verifies the result
+/// (`crate::envelopes::import_envelope`). A sender uses a reference only
+/// where its own export gives back the signed bytes.
+pub const CAP_ENVELOPE_REFS: &str = "envelope-refs";
+
+/// With [`CAP_ENVELOPE_REFS`]: also a commit that signed a Loro *snapshot*
+/// may arrive as a reference. Listed by 64-bit builds only, and only a
+/// 64-bit sender acts on it: a snapshot's blocks are LZ4, and `lz4_flex`
+/// compresses to different bytes on a 32-bit target (the browser's WASM), so
+/// neither side can rebuild what the other width signed. Updates are not
+/// compressed and rebuild the same everywhere.
+pub const CAP_ENVELOPE_SNAPSHOT_REFS: &str = "envelope-refs-snapshot64";
 
 /// The client capability a responder consults before appending `pace_ms` to a
 /// slim `COMMIT_OK`.

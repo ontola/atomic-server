@@ -174,19 +174,34 @@ pub async fn handle_auth_frame(
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct WireScheme {
     canonical: bool,
+    /// The peer listed [`protocol::CAP_ENVELOPE_REFS`].
+    envelope_refs: bool,
+    /// And [`protocol::CAP_ENVELOPE_SNAPSHOT_REFS`], which this build can
+    /// act on.
+    snapshot_refs: bool,
 }
 
 impl WireScheme {
     /// The peer listed [`crate::identifiers::CAP_CANONICAL_SCHEME`].
-    pub const CANONICAL: Self = Self { canonical: true };
+    pub const CANONICAL: Self = Self {
+        canonical: true,
+        envelope_refs: false,
+        snapshot_refs: false,
+    };
     /// The peer predates the rename.
-    pub const LEGACY: Self = Self { canonical: false };
+    pub const LEGACY: Self = Self {
+        canonical: false,
+        envelope_refs: false,
+        snapshot_refs: false,
+    };
 
     pub fn from_caps(caps: &[impl AsRef<str>]) -> Self {
+        let lists = |name: &str| caps.iter().any(|c| c.as_ref() == name);
         Self {
-            canonical: caps
-                .iter()
-                .any(|c| c.as_ref() == crate::identifiers::CAP_CANONICAL_SCHEME),
+            canonical: lists(crate::identifiers::CAP_CANONICAL_SCHEME),
+            envelope_refs: lists(protocol::CAP_ENVELOPE_REFS),
+            snapshot_refs: cfg!(target_pointer_width = "64")
+                && lists(protocol::CAP_ENVELOPE_SNAPSHOT_REFS),
         }
     }
 
@@ -2097,14 +2112,20 @@ const HISTORY_BYTES_PER_OP: usize = 64;
 /// loops reading SYNC_PUSH until it sees LAST. Each subject's retained
 /// envelopes ride in its chunk so the receiver can attribute what it imports
 /// (`envelopes::import_envelope`); the envelope JSON is signed and travels
-/// as stored, only the key it is filed under follows the scheme.
+/// as stored, only the key it is filed under follows the scheme. A peer that
+/// listed [`protocol::CAP_ENVELOPE_REFS`] gets a reference in place of each
+/// envelope its Loro history rebuilds (`envelopes::to_references`).
 pub fn sync_push_chunks_for_wire(
     store: &Db,
     drive: &str,
     entries: &[(String, Vec<u8>)],
     wire: WireScheme,
 ) -> Vec<Vec<u8>> {
-    let envelopes = crate::envelopes::for_subjects(store, entries.iter().map(|(s, _)| s.as_str()));
+    let mut envelopes =
+        crate::envelopes::for_subjects(store, entries.iter().map(|(s, _)| s.as_str()));
+    if wire.envelope_refs {
+        crate::envelopes::to_references(store, &mut envelopes, wire.snapshot_refs);
+    }
     let envelopes_wire: std::collections::HashMap<String, Vec<String>> = envelopes
         .into_iter()
         .map(|(subject, list)| (wire.subject(&subject), list))
@@ -2696,12 +2717,18 @@ pub async fn import_sync_push(
     // Envelopes ride with the entries they sign. Only a subject imported
     // above may receive one (same admission as its entry), and each is
     // verified before it is kept; a bad one is dropped, never the push.
+    let mut reference_doc = crate::envelopes::ReferenceDoc::default();
     for envelope in &push.envelopes {
         if !staged_by_subject.contains_key(normalize(&envelope.subject).as_str()) {
             continue;
         }
-        if let Err(e) =
-            crate::envelopes::import_envelope(store, &envelope.subject, &envelope.json).await
+        if let Err(e) = crate::envelopes::import_envelope_with(
+            store,
+            &envelope.subject,
+            &envelope.json,
+            &mut reference_doc,
+        )
+        .await
         {
             tracing::warn!(
                 "import_sync_push: envelope for {} rejected: {e}",
@@ -2931,6 +2958,269 @@ mod bootstrap_and_sub_tests {
     fn empty_push(drive: &str) -> protocol::DecodedSyncPush {
         let frame = protocol::encode_sync_push(drive, &[], true);
         protocol::decode_sync_push(&frame[1..]).unwrap()
+    }
+
+    /// A drive with a large folder (one signed snapshot), and a second folder
+    /// that was renamed twice, every envelope kept.
+    async fn drive_with_history(name: &str) -> (Db, crate::agents::Agent, String, Vec<String>) {
+        use base64::Engine;
+        use rand::RngCore;
+        let db = Db::init_temp(name).await.unwrap();
+        db.set_envelope_retention(crate::envelopes::EnvelopeRetention::All);
+        let (alice, drive) = db.setup("Alice").await.unwrap();
+        let mut raw = vec![0u8; 30_000];
+        rand::thread_rng().fill_bytes(&mut raw);
+        let text = base64::engine::general_purpose::STANDARD.encode(raw);
+        let large = db
+            .create_resource(
+                crate::urls::FOLDER,
+                &drive,
+                "large",
+                Some(vec![(
+                    crate::urls::DESCRIPTION,
+                    crate::Value::Markdown(text),
+                )]),
+            )
+            .await
+            .unwrap();
+        let edited = db
+            .create_resource(crate::urls::FOLDER, &drive, "edited", None)
+            .await
+            .unwrap();
+        for name in ["second", "third"] {
+            let mut resource = db.get_resource(&edited.as_str().into()).await.unwrap();
+            resource
+                .set(
+                    crate::urls::NAME.into(),
+                    crate::Value::String(name.into()),
+                    &db,
+                )
+                .await
+                .unwrap();
+            resource.save_locally(&db).await.unwrap();
+        }
+        assert_eq!(crate::envelopes::envelopes(&db, &edited).len(), 3);
+        (db, alice, drive.clone(), vec![drive, large, edited])
+    }
+
+    /// A cold pull of `drive` as a peer that listed `caps` gets it.
+    async fn cold_pull(
+        db: &Db,
+        alice: &crate::agents::Agent,
+        drive: &str,
+        caps: &[&str],
+    ) -> Vec<protocol::DecodedSyncPush> {
+        handle_sync_vv_filtered(
+            drive,
+            "",
+            &[],
+            &Default::default(),
+            None,
+            db,
+            &ForAgent::from(alice),
+            WireScheme::from_caps(caps),
+            false,
+        )
+        .await
+        .iter()
+        .filter(|frame| frame[0] == tag::SYNC_PUSH)
+        .map(|frame| protocol::decode_sync_push(&frame[1..]).unwrap())
+        .collect()
+    }
+
+    fn envelope_bytes(pushes: &[protocol::DecodedSyncPush]) -> usize {
+        pushes
+            .iter()
+            .flat_map(|push| &push.envelopes)
+            .map(|envelope| envelope.json.len())
+            .sum()
+    }
+
+    async fn sink_of(
+        name: &str,
+        pushes: &[protocol::DecodedSyncPush],
+        alice: &crate::agents::Agent,
+    ) -> Db {
+        let sink = Db::init_temp(name).await.unwrap();
+        sink.set_envelope_retention(crate::envelopes::EnvelopeRetention::All);
+        for push in pushes {
+            import_sync_push(push, &sink, &ForAgent::from(alice), false)
+                .await
+                .unwrap();
+        }
+        sink
+    }
+
+    fn kept(db: &Db, subject: &str) -> Vec<String> {
+        crate::envelopes::envelopes(db, subject)
+            .into_iter()
+            .map(|envelope| envelope.json)
+            .collect()
+    }
+
+    const REFS: &[&str] = &[
+        "canonical-scheme",
+        protocol::CAP_ENVELOPE_REFS,
+        protocol::CAP_ENVELOPE_SNAPSHOT_REFS,
+    ];
+
+    /// A browser lists `envelope-refs` alone: its 32-bit build cannot rebuild
+    /// a snapshot this one signed, so those commits travel whole and only
+    /// the signed updates become references.
+    #[tokio::test]
+    async fn a_signed_snapshot_is_a_reference_only_for_a_64_bit_peer() {
+        let (source, alice, drive, subjects) = drive_with_history("envelope_refs_updates").await;
+        let caps = &["canonical-scheme", protocol::CAP_ENVELOPE_REFS];
+        let pushes = cold_pull(&source, &alice, &drive, caps).await;
+        let (mut whole, mut references) = (0, 0);
+        for envelope in pushes.iter().flat_map(|push| &push.envelopes) {
+            let value: serde_json::Value = serde_json::from_str(&envelope.json).unwrap();
+            match value.get("loroUpdateSpan") {
+                Some(span) => {
+                    assert_eq!(span["snapshot"], false, "{span}");
+                    references += 1;
+                }
+                None => {
+                    let update = value[crate::urls::LORO_UPDATE].as_str().unwrap();
+                    let update =
+                        base64::Engine::decode(&base64::engine::general_purpose::STANDARD, update)
+                            .unwrap();
+                    assert!(AtomicLoroDoc::update_span(&update).unwrap().snapshot);
+                    whole += 1;
+                }
+            }
+        }
+        assert!(
+            whole > 0 && references > 0,
+            "{whole} whole, {references} references"
+        );
+        let sink = sink_of("envelope_refs_updates_sink", &pushes, &alice).await;
+        for subject in &subjects {
+            assert_eq!(kept(&sink, subject), kept(&source, subject), "{subject}");
+        }
+    }
+
+    /// A peer that listed `envelope-refs` gets each envelope without its
+    /// `loroUpdate`, and ends up with the same signed envelopes.
+    #[tokio::test]
+    async fn a_cold_pull_with_envelope_refs_rebuilds_and_verifies_every_envelope() {
+        let (source, alice, drive, subjects) = drive_with_history("envelope_refs_source").await;
+        let whole = cold_pull(&source, &alice, &drive, &["canonical-scheme"]).await;
+        let refs = cold_pull(&source, &alice, &drive, REFS).await;
+        for envelope in refs.iter().flat_map(|push| &push.envelopes) {
+            assert!(
+                envelope.json.contains("loroUpdateSpan")
+                    && !envelope.json.contains(crate::urls::LORO_UPDATE),
+                "sent whole: {:.300}",
+                envelope.json
+            );
+        }
+        assert!(
+            envelope_bytes(&refs) * 10 < envelope_bytes(&whole),
+            "{} B of references for {} B of envelopes",
+            envelope_bytes(&refs),
+            envelope_bytes(&whole)
+        );
+
+        let sink = sink_of("envelope_refs_sink", &refs, &alice).await;
+        for subject in &subjects {
+            let sent = kept(&source, subject);
+            assert!(!sent.is_empty());
+            assert_eq!(kept(&sink, subject), sent, "{subject}");
+            let report = crate::envelopes::attribute_history(&sink, subject)
+                .await
+                .unwrap();
+            assert!(report.attributions.iter().all(|a| a.verified), "{report:?}");
+        }
+    }
+
+    /// A peer that did not list the capability gets the frames it always got.
+    #[tokio::test]
+    async fn without_envelope_refs_the_push_is_unchanged() {
+        let (source, alice, drive, _) = drive_with_history("envelope_refs_off").await;
+        let entries: Vec<(String, Vec<u8>)> = cold_pull(&source, &alice, &drive, REFS)
+            .await
+            .into_iter()
+            .flat_map(|push| push.entries)
+            .map(|entry| (entry.subject, entry.loro_bytes))
+            .collect();
+        let borrowed: Vec<(&str, &[u8])> =
+            entries.iter().map(|(s, b)| (s.as_str(), &b[..])).collect();
+        let before = protocol::encode_sync_push_chunks_with_envelopes(
+            &drive,
+            &borrowed,
+            &crate::envelopes::for_subjects(&source, entries.iter().map(|(s, _)| s.as_str())),
+        );
+        for caps in [&["canonical-scheme"][..], protocol::CLIENT_CAPABILITIES] {
+            let wire = WireScheme::from_caps(caps);
+            let frames = sync_push_chunks_for_wire(&source, &drive, &entries, wire);
+            let unchanged = frames == before;
+            assert_eq!(unchanged, !caps.contains(&protocol::CAP_ENVELOPE_REFS));
+        }
+    }
+
+    /// A reference is verified after it is expanded: one that names another
+    /// span, or whose signed fields were changed, is dropped like any
+    /// envelope with a bad signature.
+    #[tokio::test]
+    async fn a_tampered_envelope_reference_is_rejected() {
+        let (source, alice, drive, subjects) = drive_with_history("envelope_refs_tamper").await;
+        let tamper: [fn(&mut serde_json::Value); 3] = [
+            |v| {
+                let end = &mut v["loroUpdateSpan"]["peers"][0][2];
+                *end = (end.as_i64().unwrap() - 1).into();
+            },
+            |v| {
+                let end = &mut v["loroUpdateSpan"]["peers"][0][2];
+                *end = (end.as_i64().unwrap() + 1_000).into();
+            },
+            |v| {
+                let at = &mut v[crate::urls::CREATED_AT];
+                *at = (at.as_i64().unwrap() + 1).into();
+            },
+        ];
+        for (i, tamper) in tamper.into_iter().enumerate() {
+            let mut pushes = cold_pull(&source, &alice, &drive, REFS).await;
+            for envelope in pushes.iter_mut().flat_map(|push| &mut push.envelopes) {
+                let mut value = serde_json::from_str(&envelope.json).unwrap();
+                tamper(&mut value);
+                envelope.json = value.to_string();
+            }
+            let sink = sink_of(&format!("envelope_refs_tamper_sink_{i}"), &pushes, &alice).await;
+            for subject in &subjects {
+                assert!(sink.get_resource(&subject.as_str().into()).await.is_ok());
+                assert_eq!(kept(&sink, subject), Vec::<String>::new(), "{i} {subject}");
+            }
+        }
+    }
+
+    /// Where the sender's own history does not give back the signed bytes
+    /// (here it was cut to a shallow snapshot), that envelope travels whole,
+    /// beside references for the others.
+    #[tokio::test]
+    async fn an_envelope_the_sender_cannot_rebuild_travels_whole() {
+        let (source, alice, drive, subjects) = drive_with_history("envelope_refs_fallback").await;
+        let large = &subjects[1];
+        let stored = source.get_loro_snapshot_bytes(large).unwrap();
+        let shallow = AtomicLoroDoc::from_snapshot(&stored)
+            .unwrap()
+            .export_shallow_snapshot();
+        source
+            .kv
+            .insert(Tree::LoroSnapshots, large.as_bytes(), &shallow)
+            .unwrap();
+
+        let pushes = cold_pull(&source, &alice, &drive, REFS).await;
+        let sent: Vec<_> = pushes.iter().flat_map(|push| &push.envelopes).collect();
+        for envelope in &sent {
+            let whole = kept(&source, &envelope.subject).contains(&envelope.json);
+            assert_eq!(whole, envelope.subject == *large, "{}", envelope.subject);
+        }
+        assert!(sent.iter().any(|envelope| envelope.subject == *large));
+        let sink = sink_of("envelope_refs_fallback_sink", &pushes, &alice).await;
+        for subject in &subjects {
+            assert_eq!(kept(&sink, subject), kept(&source, subject), "{subject}");
+        }
     }
 
     /// A pushed envelope is kept only when it is verified and names a subject
