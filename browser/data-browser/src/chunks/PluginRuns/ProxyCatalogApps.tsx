@@ -3,21 +3,15 @@ import toast from 'react-hot-toast';
 import { FaPlug } from 'react-icons/fa6';
 import {
   installCatalogPackage,
-  publishCatalogPackage,
   useStore,
   type CatalogPackage,
-  type JSONValue,
-  type PublishedCatalogPackage,
 } from '@tomic/react';
 import { Button } from '@tomic/ui/components/Button';
 import { Card } from '@tomic/ui/components/Card';
 import { Column, Row } from '@tomic/ui/components/Row';
 import { useNavigateWithTransition } from '@hooks/useNavigateWithTransition';
 import { constructOpenURL } from '../../helpers/navigation';
-import {
-  InstallationReviewDialog,
-  type PendingInstallation,
-} from '../Plugins/InstallationReviewDialog';
+import { usePackageReview } from './usePackageReview';
 import { AppAvatar, AppGrid, Muted } from './CatalogApps';
 import {
   createServiceResource,
@@ -56,14 +50,6 @@ export function ProxyCatalogApps({
   const { plugin, serviceClass } = connector;
   const [connected, setConnected] = useState<Map<string, string>>(new Map());
   const [busy, setBusy] = useState<string>();
-  // The connecting plugin, published to this node and waiting for review,
-  // and the service that asked for it.
-  const [reviewing, setReviewing] = useState<{
-    published: PublishedCatalogPackage;
-    pending: PendingInstallation;
-    service: ProxyPlatform;
-  }>();
-
   const refresh = useCallback(
     () => readConnectedServices(store, drive, serviceClass).then(setConnected),
     [store, drive, serviceClass],
@@ -84,54 +70,47 @@ export function ProxyCatalogApps({
     navigate(constructOpenURL(subject));
   };
 
+  // The first Connect installs the connecting plugin, through the review.
+  const { review, dialog } = usePackageReview<ProxyPlatform>({
+    drive,
+    onApprove: async ({ published, context: service, config, grants }) => {
+      const installation = await installCatalogPackage(store, {
+        drive,
+        published,
+        grants,
+        config,
+      });
+      await finish(service, installation);
+    },
+  });
+
   const connect = async (service: ProxyPlatform) => {
     setBusy(service.id);
 
     try {
       const installation = await findInstallation(store, drive, plugin.id);
 
-      if (installation) {
-        await finish(service, installation);
+      if (installation && 'paused' in installation) {
+        toast.error(
+          `${plugin.name} is paused in this drive. Resume it, then connect again.`,
+        );
+        navigate(constructOpenURL(installation.paused));
 
         return;
       }
 
-      const published = await publishCatalogPackage(store, {
-        drive,
-        pkg: plugin,
-      });
-      setReviewing({
-        published,
-        service,
-        pending: {
-          review: published.review,
-          release: published.release,
-          title: plugin.name,
-          description: plugin.description,
-          emoji: plugin.emoji,
-        },
-      });
+      if (installation) {
+        await finish(service, installation.active);
+
+        return;
+      }
+
+      await review(plugin, service);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error));
     } finally {
       setBusy(undefined);
     }
-  };
-
-  const confirmInstall = async (
-    _pending: PendingInstallation,
-    config: JSONValue | undefined,
-    grants: string[],
-  ) => {
-    if (!reviewing) return;
-
-    const installation = await installCatalogPackage(store, {
-      drive,
-      published: reviewing.published,
-      grants,
-      config,
-    });
-    await finish(reviewing.service, installation);
   };
 
   if (catalog.status === 'loading') {
@@ -200,11 +179,7 @@ export function ProxyCatalogApps({
           })}
         </AppGrid>
       </Column>
-      <InstallationReviewDialog
-        pending={reviewing?.pending}
-        onClose={() => setReviewing(undefined)}
-        onInstall={confirmInstall}
-      />
+      {dialog}
     </section>
   );
 }

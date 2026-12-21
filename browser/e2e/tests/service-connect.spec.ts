@@ -132,3 +132,76 @@ test('Connect adds a service to the drive, installing its plugin once', async ({
   expect(second.shortname).toBe('notion');
   expect(second.write).toContain(pluginAgents[0]);
 });
+
+/**
+ * Connect only reuses an active Installation of the connecting plugin. A
+ * paused one is opened so the person can resume it; a revoked one is
+ * replaced by a fresh install, through the review again.
+ */
+test('Connect does not reuse a paused or revoked Installation', async ({
+  page,
+}) => {
+  await mockCatalogs(page);
+  await page.goto(new URL('/app/apps', page.url()).href);
+  await page.getByRole('checkbox', { name: 'Show experimental apps' }).check();
+
+  const services = page.getByRole('region', {
+    name: 'Integration proxy apps',
+    exact: true,
+  });
+  const dialog = page.locator('dialog[open]');
+  // In-app navigation: a full reload right after a status change can lose
+  // it (see the PR), which is not what this test is about.
+  const openApps = () =>
+    page
+      .getByTestId('sidebar')
+      .getByRole('group', { name: 'Apps', exact: true })
+      .getByRole('button', { name: 'Apps', exact: true })
+      .click();
+  await services.getByRole('button', { name: 'Connect GitHub Issues' }).click();
+  await dialog.getByRole('button', { name: 'Install' }).click();
+  await expect(page.locator('h1', { hasText: 'GitHub Issues' })).toBeVisible();
+
+  // Pause it on its Installation page.
+  await page.goto(new URL('/app/apps', page.url()).href);
+  await page
+    .getByRole('region', { name: 'Your integrations' })
+    .getByRole('link', { name: 'view-plugin', exact: true })
+    .click();
+  await page.getByRole('button', { name: 'Pause' }).click();
+  await expect(page.getByRole('button', { name: 'Resume' })).toBeVisible();
+  const installation = page.url();
+  // Wait until the server has the new status, so a reload can't lose it.
+  const serverStatus = () =>
+    page.evaluate(async url => {
+      const subject = new URL(url).searchParams.get('subject') ?? url;
+      const resource = await window.store.fetchResourceFromServer(subject, {
+        noWebSocket: true,
+      });
+
+      return resource.get(
+        'https://atomicdata.dev/properties/installationStatus',
+      );
+    }, installation);
+  await expect.poll(serverStatus).toBe('paused');
+
+  await openApps();
+  await services.getByRole('button', { name: 'Connect Notion' }).click();
+  await expect(page.getByText(/is paused in this drive/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Resume' })).toBeVisible();
+  expect(page.url()).toBe(installation);
+
+  // Revoke it: Connect installs the plugin again, through the review.
+  await page.getByRole('button', { name: 'Revoke' }).click();
+  await dialog.getByRole('button', { name: 'Revoke' }).click();
+  await expect(page.getByRole('button', { name: 'Revoke' })).toHaveCount(0);
+  await expect.poll(serverStatus).toBe('revoked');
+
+  await openApps();
+  await services.getByRole('button', { name: 'Connect Notion' }).click();
+  await expect(
+    dialog.getByRole('heading', { name: 'Install app' }),
+  ).toBeVisible();
+  await dialog.getByRole('button', { name: 'Install' }).click();
+  await expect(page.locator('h1', { hasText: 'Notion' })).toBeVisible();
+});
