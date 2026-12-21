@@ -193,6 +193,9 @@ export {
 export {
   recordClientOp,
   startClientOp,
+  pageClock,
+  sincePageClock,
+  type PageClock,
   setClientTelemetryAppVersion,
   flushClientTelemetry,
   clientTelemetryEndpoint,
