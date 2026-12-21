@@ -7,7 +7,7 @@ on:
   workflow_call:
     inputs:
       runner:
-        description: JSON runs-on value: a label array or a {group, labels} object
+        description: 'JSON runs-on value, a label array or a {group, labels} object'
         type: string
         required: true
       host-profile:
