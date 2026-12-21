@@ -69,11 +69,13 @@ fn otel_exports_span(metadata: &tracing::Metadata<'_>) -> bool {
 const OTEL_LOG_LEVEL_VAR: &str = "ATOMIC_OTEL_LOG_LEVEL";
 
 #[cfg_attr(not(feature = "telemetry"), allow(dead_code))]
+/// `tracing_actix_web` is off by default: its 4xx/5xx event prints the
+/// error (often naming a resource), and `sentry_actix` reports 5xx anyway.
 fn otel_log_filter(directive: Option<&str>) -> tracing_subscriber::EnvFilter {
     directive
         .filter(|d| !d.trim().is_empty())
         .and_then(|d| tracing_subscriber::EnvFilter::try_new(d).ok())
-        .unwrap_or_else(|| tracing_subscriber::EnvFilter::new("warn"))
+        .unwrap_or_else(|| tracing_subscriber::EnvFilter::new("warn,tracing_actix_web=off"))
 }
 
 /// Start logging / tracing. Creates a subscribers that logs to stdout.

@@ -101,7 +101,7 @@ What it exports:
   `client.server_ms`, `client.local_ms`, `client.queue_ms`, `client.browser`
   and `client.app_version`. Without export the endpoint answers 404 and the
   app sends nothing.
-- Logs at `warn` and above. Set `ATOMIC_OTEL_LOG_LEVEL` to change that (an
+- Logs at `warn` and above, except the per-request error events of `tracing_actix_web`. Set `ATOMIC_OTEL_LOG_LEVEL` to change that (an
   `EnvFilter` directive: `error`, `off`, `info,atomic_lib=warn`); stdout keeps
   its own level.
 
