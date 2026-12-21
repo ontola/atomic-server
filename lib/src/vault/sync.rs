@@ -1487,19 +1487,25 @@ async fn apply_entry(store: &Db, entry: &PackEntry, fresh: bool) -> AtomicResult
     // Merge into whatever is already here rather than replacing it.
     // An existing resource contributes its history; a missing one
     // starts from an empty doc.
-    let mut resource = match store.get_resource(&subject).await {
-        Ok(existing) if !fresh => existing,
-        _ => Resource::new(entry.subject.clone()),
+    let (mut resource, stored) = match store.get_resource(&subject).await {
+        Ok(existing) if !fresh => (existing, true),
+        _ => (Resource::new(entry.subject.clone()), false),
     };
     let doc = resource.build_state_doc()?;
+    let before = doc.oplog_vv();
     let pending = doc.import_update_status(&entry.update)?;
+    // An object read again brings nothing new. Writing it anyway would announce
+    // a change, and every connected device would be sent the whole document.
+    let changed = !stored || doc.oplog_vv() != before;
     resource.apply_state_doc(doc)?;
 
     // Replay already admitted history under the same rules as live sync.
     // Two devices may have imported the same localId independently. Keep
     // both subjects available for review, even if today's authoring rules
     // would reject a new copy or require additional properties.
-    store.persist_replicated_resource(&resource).await?;
+    if changed {
+        store.persist_replicated_resource(&resource).await?;
+    }
 
     // The envelopes that signed this history, verified before they
     // are kept, so the restored device attributes its own past.
@@ -4915,6 +4921,38 @@ mod tests {
             after, before,
             "a restore must bring back every version, not just the latest state"
         );
+    }
+
+    /// Reading the same objects twice announces nothing the second time:
+    /// connected devices are sent a whole document for every change.
+    #[tokio::test]
+    async fn an_object_read_again_changes_nothing() {
+        let source = Db::init_temp("vault_read_again").await.unwrap();
+        let (_agent, drive) = source.setup("alice").await.unwrap();
+        source
+            .create_resource(FOLDER, &drive, "note", None)
+            .await
+            .unwrap();
+        let drive_subject = Subject::from_raw(&drive, source.get_base_domain().as_deref());
+        let key = key();
+        let vault = MemoryVaultStore::new();
+        backup(&source, &drive_subject, &key, &vault, DEVICE)
+            .await
+            .unwrap();
+
+        let target = Db::init_temp("vault_read_again_target").await.unwrap();
+        let mut events = target.subscribe_events();
+        let mut changes = move || {
+            let mut n = 0;
+            while let Ok(event) = events.try_recv() {
+                n += usize::from(matches!(event, crate::DbEvent::Changed { .. }));
+            }
+            n
+        };
+        restore(&target, &key, &vault).await;
+        assert!(changes() > 0);
+        restore(&target, &key, &vault).await;
+        assert_eq!(changes(), 0);
     }
 
     /// The newest **checkpoint** alone restores the drive, with its history.
