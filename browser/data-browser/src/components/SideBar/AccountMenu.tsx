@@ -52,6 +52,7 @@ import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
 import { ResourceGlyph } from '../ResourceGlyph';
 import { useCombineRefs } from '@tomic/ui/hooks/useCombineRefs';
 import { useFeedbackDialog } from './FeedbackButton';
+import { isErrorReportingEnabled } from '../../helpers/sentry';
 import { OPEN_FEEDBACK_EVENT } from '../../actions/appMenuItems';
 import {
   getSyncIcon,
@@ -167,13 +168,17 @@ export function AccountMenu({
           },
         ]
       : []),
-    {
-      id: 'feedback',
-      label: 'Feedback',
-      icon: <LuMessageSquare />,
-      helper: 'Report a bug or suggest an improvement',
-      onClick: feedback.open,
-    },
+    ...(isErrorReportingEnabled()
+      ? [
+          {
+            id: 'feedback',
+            label: 'Feedback',
+            icon: <LuMessageSquare />,
+            helper: 'Report a bug or suggest an improvement',
+            onClick: feedback.open,
+          },
+        ]
+      : []),
     {
       id: 'about',
       label: 'About',
