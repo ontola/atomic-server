@@ -101,6 +101,36 @@ describe('a collection query and a local database that is not ready yet', () => 
     }
   });
 
+  it('asks the server once it connects, even if it was offline when the grace ran out', async () => {
+    // Production, 21 Dec 2026: a collection load that spent 52.6 s "local"
+    // and 91 ms on the server. The socket was still connecting when the
+    // grace ran out, so the query waited for a slow database open, long
+    // after the server could have answered.
+    const query = vi.fn(async () => ({ subjects: [], count: 0 }));
+    const { store, requests } = setup({
+      isReady: false,
+      waitForReady: () => new Promise<boolean>(() => undefined),
+      query,
+    });
+    store.setServerConnected(false);
+    vi.useFakeTimers();
+
+    try {
+      const pending = membersOf(store);
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(requests).toEqual([]);
+
+      store.setServerConnected(true);
+      await vi.advanceTimersByTimeAsync(100);
+      await pending;
+
+      expect(query).not.toHaveBeenCalled();
+      expect(requests.length).toBeGreaterThan(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('still uses the local database when it becomes ready inside the grace', async () => {
     const clientDb: Partial<ClientDbWorker> = {
       isReady: false,

@@ -9,9 +9,19 @@ import {
   enableClientTelemetry,
   flushClientTelemetry,
   isListSubject,
+  LAG_TICK_MS,
   recordClientOp,
+  startClientOp,
   withClientOp,
 } from './client-telemetry.js';
+
+/** Empties the page's shared aggregator, so a test sees only its own ops. */
+const drainGlobal = () =>
+  (
+    globalThis as unknown as {
+      __atomicClientTelemetry: { aggregator: ClientTelemetryAggregator };
+    }
+  ).__atomicClientTelemetry.aggregator.drain(meta);
 
 const meta = { app: '0.42.0', browser: 'chrome' as const };
 
@@ -72,6 +82,42 @@ describe('client telemetry', () => {
 
     // Drained: the next report starts empty.
     expect(aggregator.drain(meta)).toBeUndefined();
+  });
+
+  it('counts timer lag as a blocked main thread where no long tasks are reported', () => {
+    // Firefox reports no `longtask` entries: a page blocked for seconds
+    // there sent no long task at all (21 Dec 2026, every slow op was
+    // Firefox and none said why).
+    let now = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    vi.stubGlobal('PerformanceObserver', undefined);
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+
+    try {
+      drainGlobal();
+      const end = startClientOp('resource.fetch');
+      enableClientTelemetry('https://atomic.example');
+
+      now += LAG_TICK_MS;
+      vi.advanceTimersByTime(LAG_TICK_MS);
+      // The thread was busy for three seconds: the next tick runs late.
+      now += LAG_TICK_MS + 3000;
+      vi.advanceTimersByTime(LAG_TICK_MS);
+      end({ server: 10 });
+
+      const report = drainGlobal()!;
+      const longTasks = report.ops.find(op => op.k === 'longtask')!;
+      expect(longTasks.b[bucketIndex(3000)]).toBe(1);
+      expect(longTasks.b.reduce((a, b) => a + b)).toBe(1);
+      expect(report.slow.find(op => op.k === 'resource.fetch')).toEqual({
+        k: 'resource.fetch',
+        ms: 3000 + 2 * LAG_TICK_MS,
+        server: 10,
+        stall: 3000,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('reports only kinds, numbers, a version and a browser family', () => {

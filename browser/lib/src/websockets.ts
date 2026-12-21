@@ -89,7 +89,12 @@ import {
   disableClientTelemetry,
   enableClientTelemetry,
   isListSubject,
+  pageClock,
+  recordClientOp,
   withClientOp,
+  sincePageClock,
+  type ClientOpKind,
+  type PageClock,
 } from './client-telemetry.js';
 import { asError } from './error.js';
 import { LoroLoader } from './loro-loader.js';
@@ -99,6 +104,32 @@ type Pending<T, Context = unknown> = Context & {
   reject: (error: Error) => void;
   timer: ReturnType<typeof setTimeout>;
 };
+
+/** A request's timing: its span, the kind it counts as, and when the caller
+ *  asked (before any wait for the socket or `AUTH`). */
+interface RequestOp {
+  close: ReturnType<typeof perfSpan>;
+  kind: ClientOpKind;
+  clock: PageClock;
+}
+
+function requestOp(
+  close: ReturnType<typeof perfSpan>,
+  kind: ClientOpKind,
+): RequestOp {
+  return { close, kind, clock: pageClock() };
+}
+
+function nowMs(): number {
+  return typeof performance !== 'undefined' ? performance.now() : Date.now();
+}
+
+function frameBytes(data: unknown): number {
+  if (data instanceof ArrayBuffer) return data.byteLength;
+  if (typeof data === 'string') return data.length;
+
+  return 0;
+}
 
 function takePending<T, Context>(
   requests: Map<number, Pending<T, Context>>,
@@ -166,6 +197,9 @@ const ENVELOPE_SLICE_GAP_MS = 150;
 const SEARCH_INDEX_SLICE = 100;
 
 const REQUEST_TIMEOUT = 10000;
+/** A pull that has not ended after this long is not holding reads back:
+ *  its last chunk was lost, or will never come. */
+const INCOMING_PULL_MAX_MS = 120_000;
 /** How long {@link WSClient.fetchBlobs} waits for one attachment. */
 const BLOB_FETCH_TIMEOUT = 15_000;
 /** Attachments {@link WSClient.fetchBlobs} asks for at once. */
@@ -392,18 +426,78 @@ export class WSClient {
    *  subscriptions with the connection). */
   private _subscribedDrive: string | undefined;
 
+  /** Drives whose pull the server is streaming to this socket: from a
+   *  `SYNC_DIFF` that announces pushes to its last `SYNC_PUSH`, with when it
+   *  started and on which connection. */
+  private _incomingPulls = new Map<
+    string,
+    { since: number; signal: AbortSignal }
+  >();
+
+  /**
+   * Whether the server is streaming a drive pull to this socket now. The
+   * server writes a whole pull at once, and the socket delivers in order, so
+   * the answer to a GET sent meanwhile arrives after the last chunk: 11 MB at
+   * 1 MB/s timed a GET out that the server had answered in milliseconds. A
+   * read that should not wait for that asks over HTTP instead.
+   */
+  public get receivingPull(): boolean {
+    const now = nowMs();
+
+    for (const [drive, pull] of this._incomingPulls) {
+      if (
+        pull.signal !== this.connection.signal ||
+        pull.signal.aborted ||
+        now - pull.since > INCOMING_PULL_MAX_MS
+      ) {
+        this._incomingPulls.delete(drive);
+      } else {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  /** Bytes received on this socket so far, and when the frame being handled
+   *  now arrived with how many bytes came before it. A request's answer is
+   *  resolved while its frame is handled, so its timing can tell the wait for
+   *  the answer from the work on it, and what arrived ahead of it. */
+  private _bytesIn = 0;
+  private _arrival: { at: number; bytesBefore: number } | undefined;
+
   /** Register before sending so even an immediate reply finds its request. */
   private request<T, Context>(
     requests: Map<number, Pending<T, Context>>,
     context: Context,
     encode: (id: number) => Uint8Array,
-    close: ReturnType<typeof perfSpan>,
+    op: RequestOp,
     timeoutError: () => Error,
     onTimeout?: (id: number) => void,
   ): Promise<T> {
     const id = this.nextRequestId++;
     if (this.nextRequestId > 0xffff) this.nextRequestId = 1;
     this.lateGets.delete(id);
+    const sentAt = nowMs();
+    const sentBytes = this._bytesIn;
+    let counted = false;
+
+    const close = (payload?: Parameters<RequestOp['close']>[0]) => {
+      op.close(payload);
+      if (counted) return;
+      counted = true;
+      const { ms, ...page } = sincePageClock(op.clock);
+      const arrival = this._arrival;
+      const now = nowMs();
+      const arrivedAt = arrival?.at ?? now;
+      recordClientOp(op.kind, ms, {
+        ...page,
+        wait: sentAt - op.clock.at,
+        server: arrivedAt - sentAt,
+        local: arrival ? now - arrival.at : undefined,
+        behind: ((arrival?.bytesBefore ?? this._bytesIn) - sentBytes) / 1024,
+      });
+    };
 
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -1038,6 +1132,10 @@ export class WSClient {
 
   /** Sends a GET message for some resource over websockets. */
   public async fetch(subject: string): Promise<Resource> {
+    const op = requestOp(
+      perfSpan('ws.GET', { subject: subject.slice(0, 200) }),
+      isListSubject(subject) ? 'query.fetch' : 'resource.fetch',
+    );
     // Kick off authentication even if handleOpen hasn't yet. Just awaiting
     // authPromise can race setAgent and cache a public, filtered response.
     await this.authenticate();
@@ -1047,10 +1145,7 @@ export class WSClient {
       this.pendingGets,
       {},
       id => encodeGet(id, this.wireSubject(subject)),
-      withClientOp(
-        perfSpan('ws.GET', { subject: subject.slice(0, 200) }),
-        isListSubject(subject) ? 'query.fetch' : 'resource.fetch',
-      ),
+      op,
       () =>
         new AtomicError(
           'Timed out waiting for the resource to load.',
@@ -1079,6 +1174,7 @@ export class WSClient {
    */
   public async fetchMany(subjects: string[]): Promise<Array<Resource | Error>> {
     if (subjects.length === 0) return [];
+    const clock = pageClock();
     await this.authenticate();
     this.requireOpen(`fetch ${subjects.length} subjects`);
 
@@ -1103,10 +1199,11 @@ export class WSClient {
           id,
           subjects.map(s => this.wireSubject(s)),
         ),
-      withClientOp(
-        perfSpan('ws.GET_MANY', { count: subjects.length }),
-        'resource.fetch_many',
-      ),
+      {
+        close: perfSpan('ws.GET_MANY', { count: subjects.length }),
+        kind: 'resource.fetch_many',
+        clock,
+      },
       () =>
         new AtomicError(
           'Timed out waiting for the resources to load.',
@@ -1171,6 +1268,7 @@ export class WSClient {
    * HTTP `/commit` remains the fallback when the WS isn't usable.
    */
   public async postCommit(commit: Commit): Promise<Commit> {
+    const op = requestOp(perfSpan('ws.COMMIT'), 'commit.ack');
     await this.authenticate();
     this.requireOpen('post commit');
 
@@ -1182,7 +1280,7 @@ export class WSClient {
       this.pendingCommits,
       { commit },
       id => encodeCommit(id, serialized),
-      withClientOp(perfSpan('ws.COMMIT'), 'commit.ack'),
+      op,
       () =>
         new AtomicError(
           `COMMIT timed out after ${REQUEST_TIMEOUT}ms.`,
@@ -1303,12 +1401,18 @@ export class WSClient {
     // Any inbound frame proves the socket is alive.
     this._lastFrameAt = Date.now();
     this._probeSentAt = undefined;
+    this._arrival = { at: nowMs(), bytesBefore: this._bytesIn };
+    this._bytesIn += frameBytes(ev.data);
 
-    if (ev.data instanceof ArrayBuffer) {
-      this.handleBinary(new Uint8Array(ev.data));
-    } else if (typeof ev.data === 'string') {
-      // Legacy text messages (Loro sync, query updates) — handle minimally
-      this.handleText(ev.data);
+    try {
+      if (ev.data instanceof ArrayBuffer) {
+        this.handleBinary(new Uint8Array(ev.data));
+      } else if (typeof ev.data === 'string') {
+        // Legacy text messages (Loro sync, query updates) — handle minimally
+        this.handleText(ev.data);
+      }
+    } finally {
+      this._arrival = undefined;
     }
   }
 
@@ -1640,6 +1744,13 @@ export class WSClient {
       case Tag.SYNC_DIFF: {
         const msg = decodeSyncDiff(payload);
 
+        if (msg && msg.push.length > 0) {
+          this._incomingPulls.set(msg.drive, {
+            since: nowMs(),
+            signal: this.connection.signal,
+          });
+        }
+
         if (msg) {
           const sync = this.syncReply(msg.drive);
           if (sync)
@@ -1651,6 +1762,8 @@ export class WSClient {
 
       case Tag.SYNC_PUSH: {
         const msg = decodeSyncPush(payload);
+
+        if (msg?.last) this._incomingPulls.delete(msg.drive);
 
         if (msg) {
           // The server pushes only after this round's SYNC_DIFF. Chunks
