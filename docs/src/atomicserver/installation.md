@@ -70,30 +70,50 @@ OTEL_TRACES_SAMPLER=parentbased_traceidratio
 OTEL_TRACES_SAMPLER_ARG=0.25
 ```
 
-What it records:
+What it exports:
 
-- A span per HTTP request, and a root span per WebSocket frame that does work
-  (`ws get`, `ws query` for a list, `ws commit`, `ws sync`, …), with
-  `ws.queue_ms` (time waited before the work started) apart from
-  `ws.work_ms`, the outcome and the response size. Keepalives and cursor
-  updates are not traced.
+- A span per HTTP request, `<METHOD> <route>`, with `http.method` (a standard
+  method, else `other`), `http.route` and `http.target` (both the route label:
+  a pattern such as `/blob/{hash}`, `/query` or `/{resource}`, never the path
+  or its query), `http.status_code`, `otel.status_code` and a random
+  `request_id`.
+- A root span per WebSocket frame that does work (`ws get`, `ws query` for a
+  list, `ws commit`, `ws sync`, …) with `ws.kind`, `ws.outcome` (`ok`,
+  `error`, `busy`), `ws.queue_ms` (time waited before the work started),
+  `ws.work_ms`, `ws.response_frames` and `ws.response_bytes`. Keepalives and
+  cursor updates are not traced.
+- Below those, only spans of the server that declare no fields (their name and
+  timing). Spans that record arguments, and log events inside spans, are not
+  exported.
 - Histograms in milliseconds: `atomic.ws.frame.duration` and
   `atomic.ws.frame.queue` (by `ws.kind`, `ws.outcome`) and
-  `atomic.http.request.duration` (by route pattern, method and status class).
+  `atomic.http.request.duration` (by `http.route`, `http.request.method` and
+  `http.response.status_class`), plus a few counters (`commits.applied`,
+  `resources.fetched.http`, `search.queries`, `drives.created`).
 - The browser's own timings, only while export is on. The server then lists
   `client-telemetry` in its WebSocket `AUTH_OK`, and the bundled app sends,
   about once a minute, per operation (resource fetch, list load split into
   server, local database and queue time, commit acknowledgement, local
   database queue, long tasks) a histogram and its slowest few to
-  `POST /telemetry/client`. They become `atomic.client.op.duration` and a
-  `client.slow_op` span for each operation over a second. A report holds
-  operation names, durations, the app version and a browser family; never
-  resource URLs, content or agents. Without export the endpoint answers 404
-  and the app sends nothing.
+  `POST /telemetry/client`. They become `atomic.client.op.duration` (by
+  `client.op`, `client.browser`) and a `client.slow_op` span for each
+  operation over a second, with `client.op`, `client.duration_ms`,
+  `client.server_ms`, `client.local_ms`, `client.queue_ms`, `client.browser`
+  and `client.app_version`. Without export the endpoint answers 404 and the
+  app sends nothing.
+- Logs at `warn` and above. Set `ATOMIC_OTEL_LOG_LEVEL` to change that (an
+  `EnvFilter` directive: `error`, `off`, `info,atomic_lib=warn`); stdout keeps
+  its own level.
 
-Everything goes to the collector you configure, and nowhere else. A SigNoz
-dashboard for these is in
-[`deploy/signoz/`](https://github.com/ontola/atomic-server/tree/develop/deploy/signoz).
+No span or metric carries a subject, a drive, a URL or path, an agent, a client
+IP or a user agent. Every resource sets `service.name`, `service.version` and
+whatever `OTEL_RESOURCE_ATTRIBUTES` adds. Log lines are free text: a warning
+can name the resource it is about. Set `ATOMIC_OTEL_LOG_LEVEL=off` to export no
+logs at all.
+
+Everything goes to the collector you configure, and nowhere else. Queries and
+an alert for SigNoz are in
+[`deploy/signoz/README.md`](https://github.com/ontola/atomic-server/tree/develop/deploy/signoz).
 
 ## 1. Run using docker
 

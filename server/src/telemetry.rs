@@ -218,8 +218,13 @@ struct FrameTimerInner {
 pub struct FrameTimer(Option<Arc<FrameTimerInner>>);
 
 impl FrameTimer {
-    pub fn new(kind: Option<FrameKind>) -> Self {
-        let Some(kind) = kind.filter(|_| export_enabled()) else {
+    /// `classify` is only called while export is on, so a stock server pays
+    /// one atomic load per frame and never looks inside it.
+    pub fn new(classify: impl FnOnce() -> Option<FrameKind>) -> Self {
+        if !export_enabled() {
+            return FrameTimer(None);
+        }
+        let Some(kind) = classify() else {
             return FrameTimer(None);
         };
         // A root span: the connection's span lives as long as the socket and
@@ -236,7 +241,6 @@ impl FrameTimer {
             ws.work_ms = tracing::field::Empty,
             ws.response_frames = tracing::field::Empty,
             ws.response_bytes = tracing::field::Empty,
-            ws.drive = tracing::field::Empty,
             otel.status_code = tracing::field::Empty,
         );
         FrameTimer(Some(Arc::new(FrameTimerInner {
@@ -269,13 +273,6 @@ impl FrameTimer {
                 Ordering::Relaxed,
                 Ordering::Relaxed,
             );
-        }
-    }
-
-    /// A drive the frame names, when it was already parsed for other reasons.
-    pub fn record_drive(&self, drive: &str) {
-        if let Some(inner) = &self.0 {
-            inner.span.record("ws.drive", drive);
         }
     }
 
@@ -488,7 +485,7 @@ mod tests {
     #[test]
     fn a_timer_is_inert_while_export_is_off() {
         // Export is never switched on in unit tests.
-        let timer = FrameTimer::new(Some(FrameKind::Get));
+        let timer = FrameTimer::new(|| panic!("never classified while export is off"));
         assert!(timer.0.is_none());
         assert!(timer.span().is_none());
         timer.mark_started();

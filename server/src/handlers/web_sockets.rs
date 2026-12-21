@@ -422,7 +422,7 @@ impl WebSocketConnection {
             return;
         }
         // One root span per frame worth timing; inert unless export is on.
-        let timer = FrameTimer::new(crate::telemetry::classify_binary(bin));
+        let timer = FrameTimer::new(|| crate::telemetry::classify_binary(bin));
 
         // Writes need an identity. The engine would refuse them for `Public`
         // anyway (no write right, no admission) — but "refuse" used to mean
@@ -542,15 +542,6 @@ impl WebSocketConnection {
                 let wire =
                     atomic_lib::sync::engine::WireScheme::from_caps(&self.client_capabilities);
                 let tag = bin[0];
-                if tag == ws_v2::tag::SYNC {
-                    if let Some(drive) = ws_v2::sync_drive(&bin[1..]) {
-                        timer.record_drive(drive);
-                    }
-                } else if tag == ws_v2::tag::SUB {
-                    if let Ok(drive) = std::str::from_utf8(&bin[1..]) {
-                        timer.record_drive(drive);
-                    }
-                }
                 let caps = self.client_capabilities.clone();
                 let sync_frames = self.sync_frames.clone();
                 let started = timer.clone();
@@ -760,7 +751,7 @@ impl WebSocketConnection {
     /// Handle the remaining text messages (Loro and presence subscriptions,
     /// the drive inventory, index status).
     fn handle_text(&mut self, text: &str, ctx: &mut ws::WebsocketContext<Self>) {
-        let timer = FrameTimer::new(crate::telemetry::classify_text(text));
+        let timer = FrameTimer::new(|| crate::telemetry::classify_text(text));
         if let Some(json) = text.strip_prefix("SUBSCRIBE_INDEX_STATUS ") {
             if let Ok(v) = serde_json::from_str::<serde_json::Value>(json) {
                 if let Some(drive) = v.get("drive").and_then(|d| d.as_str()) {
@@ -891,7 +882,6 @@ impl WebSocketConnection {
                 let agent = self.agent.clone();
                 let wire =
                     atomic_lib::sync::engine::WireScheme::from_caps(&self.client_capabilities);
-                timer.record_drive(&req.drive);
                 let started = timer.clone();
                 let span = timer.span();
                 ctx.spawn(

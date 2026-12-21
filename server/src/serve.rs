@@ -4,7 +4,7 @@ use actix_web::{
     middleware, web, Error, HttpServer,
 };
 use atomic_lib::Storelike;
-use tracing_actix_web::{DefaultRootSpanBuilder, RootSpanBuilder};
+use tracing_actix_web::RootSpanBuilder;
 
 /// An explicit width bypasses the default eight-thread cap, but every worker
 /// still needs descriptors for its runtime before accepting client sockets.
@@ -106,24 +106,55 @@ fn raise_fd_soft_limit() {
 #[cfg(not(unix))]
 fn raise_fd_soft_limit() {}
 
-/// Custom span builder: uses "{method} {path}" when no route pattern is matched
-/// (e.g. static files), so spans are legible in SigNoz instead of just "GET".
+/// The root span of every HTTP request. Built here rather than by
+/// `DefaultRootSpanBuilder`, which records the client IP, the user agent, the
+/// host and the raw path with its query (`http.target`), and on failure the
+/// error text, which often names a resource. All of those can reach an
+/// OpenTelemetry collector. This span carries only bounded values: the method,
+/// the route label from [`crate::telemetry::http_route_label`] (a pattern,
+/// never a path), the status code and a random request id.
 struct AtomicRootSpanBuilder;
 
 impl RootSpanBuilder for AtomicRootSpanBuilder {
     fn on_request_start(request: &ServiceRequest) -> tracing::Span {
-        if request.match_pattern().is_none() {
-            let name = format!("{} {}", request.method(), request.path());
-            return tracing::info_span!("HTTP request", "otel.name" = name, "http.method" = %request.method(), "http.target" = %request.path());
-        }
-        DefaultRootSpanBuilder::on_request_start(request)
+        let method = crate::metrics::http_method_label(request.method().as_str());
+        let route =
+            crate::telemetry::http_route_label(request.match_pattern().as_deref(), request.path());
+        let request_id = actix_web::HttpMessage::extensions(request)
+            .get::<tracing_actix_web::RequestId>()
+            .map(|id| id.to_string())
+            .unwrap_or_default();
+        tracing::info_span!(
+            "HTTP request",
+            otel.name = %format!("{method} {route}"),
+            otel.kind = "server",
+            http.method = %method,
+            http.route = %route,
+            http.target = %route,
+            http.status_code = tracing::field::Empty,
+            otel.status_code = tracing::field::Empty,
+            request_id = %request_id,
+        )
     }
 
     fn on_request_end<B: MessageBody>(
         span: tracing::Span,
         outcome: &Result<ServiceResponse<B>, Error>,
     ) {
-        DefaultRootSpanBuilder::on_request_end(span, outcome);
+        let status = match outcome {
+            Ok(response) => response.status(),
+            Err(error) => error.as_response_error().status_code(),
+        };
+        span.record("http.status_code", i64::from(status.as_u16()));
+        // As `DefaultRootSpanBuilder`: a client error is not the server's.
+        span.record(
+            "otel.status_code",
+            if status.is_server_error() {
+                "ERROR"
+            } else {
+                "OK"
+            },
+        );
     }
 }
 

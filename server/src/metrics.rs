@@ -85,6 +85,23 @@ pub fn ws_frame(kind: &'static str, outcome: &'static str, total_ms: f64, queue_
     }
 }
 
+/// The request method as a bounded label: one of the standard methods, else
+/// `other`, so a client cannot mint a label per request.
+pub fn http_method_label(method: &str) -> &'static str {
+    match method {
+        "GET" => "GET",
+        "HEAD" => "HEAD",
+        "POST" => "POST",
+        "PUT" => "PUT",
+        "DELETE" => "DELETE",
+        "CONNECT" => "CONNECT",
+        "OPTIONS" => "OPTIONS",
+        "TRACE" => "TRACE",
+        "PATCH" => "PATCH",
+        _ => "other",
+    }
+}
+
 /// One HTTP request answered. `route` is a pattern, never a raw path.
 #[cfg_attr(not(feature = "telemetry"), allow(unused_variables))]
 pub fn http_request(route: String, method: &str, status_class: &'static str, ms: f64) {
@@ -99,7 +116,7 @@ pub fn http_request(route: String, method: &str, status_class: &'static str, ms:
             ms,
             &[
                 KeyValue::new("http.route", route),
-                KeyValue::new("http.request.method", method.to_string()),
+                KeyValue::new("http.request.method", http_method_label(method)),
                 KeyValue::new("http.response.status_class", status_class),
             ],
         );
@@ -124,5 +141,18 @@ pub fn client_op(kind: &'static str, browser: &'static str, ms: f64, count: u64)
         for _ in 0..count {
             h.record(ms, &attrs);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::http_method_label;
+
+    #[test]
+    fn methods_are_a_fixed_set() {
+        assert_eq!(http_method_label("GET"), "GET");
+        assert_eq!(http_method_label("PATCH"), "PATCH");
+        assert_eq!(http_method_label("PROPFIND"), "other");
+        assert_eq!(http_method_label("get"), "other");
     }
 }

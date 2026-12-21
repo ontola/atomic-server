@@ -32,9 +32,11 @@ pub const MAX_BODY_BYTES: usize = 16 * 1024;
 const REPORTS_PER_MINUTE: u32 = 240;
 const MAX_OPS: usize = 32;
 const MAX_SLOW: usize = 10;
-const MAX_BUCKET_COUNT: u64 = 10_000;
-/// Histogram recordings one report may cause, all buckets together.
-const MAX_RECORDS: u64 = 50_000;
+const MAX_BUCKET_COUNT: u64 = 1_000;
+/// Histogram recordings one report may cause, all buckets together. A
+/// browser reports about once a minute, so this is far above a real tab's
+/// count and keeps one request's work small.
+const MAX_RECORDS: u64 = 2_000;
 /// Ten minutes: anything longer is a suspended tab, not a slow operation.
 const MAX_MS: f64 = 600_000.0;
 /// A reported operation at least this slow becomes a span of its own.

@@ -39,6 +39,43 @@ fn default_service_name(
     (!named).then_some("atomic-server")
 }
 
+/// The spans the OpenTelemetry layer exports: the request and frame roots
+/// this server builds itself, whose fields are all bounded labels and
+/// numbers.
+const OTEL_ROOT_SPANS: &[&str] = &["HTTP request", "ws.frame", "client.slow_op"];
+
+/// Whether the OpenTelemetry trace layer exports a span. Our root spans
+/// (see [`OTEL_ROOT_SPANS`]), and spans of this codebase that declare no
+/// fields at all, so they show where a frame's time went without being able
+/// to name anything. Everything else is dropped from the export, notably
+/// `#[tracing::instrument]` spans that record their arguments (a subject, a
+/// path) and every event. Stdout logging and Sentry see all of it as before.
+#[cfg_attr(not(feature = "telemetry"), allow(dead_code))]
+fn otel_exports_span(metadata: &tracing::Metadata<'_>) -> bool {
+    if !metadata.is_span() {
+        return false;
+    }
+    if OTEL_ROOT_SPANS.contains(&metadata.name()) {
+        return true;
+    }
+    let ours = metadata.target().starts_with("atomic_server")
+        || metadata.target().starts_with("atomic_lib");
+    ours && metadata.fields().is_empty()
+}
+
+/// Overrides the level of the logs exported over OTLP (default `warn`). Takes
+/// an `EnvFilter` directive, so `off` exports none and `error` fewer.
+#[cfg_attr(not(feature = "telemetry"), allow(dead_code))]
+const OTEL_LOG_LEVEL_VAR: &str = "ATOMIC_OTEL_LOG_LEVEL";
+
+#[cfg_attr(not(feature = "telemetry"), allow(dead_code))]
+fn otel_log_filter(directive: Option<&str>) -> tracing_subscriber::EnvFilter {
+    directive
+        .filter(|d| !d.trim().is_empty())
+        .and_then(|d| tracing_subscriber::EnvFilter::try_new(d).ok())
+        .unwrap_or_else(|| tracing_subscriber::EnvFilter::new("warn"))
+}
+
 /// Start logging / tracing. Creates a subscribers that logs to stdout.
 /// Also optionally creates a Chrome trace file. Starts OpenTelemetry if configured.
 /// Returns a [tracing_chrome::FlushGuard] that should be dropped when the server is no longer needed.
@@ -114,6 +151,7 @@ pub fn init_tracing(config: &crate::config::Config) -> Option<tracing_chrome::Fl
                     logs::SdkLoggerProvider, metrics::SdkMeterProvider, trace::SdkTracerProvider,
                     Resource,
                 };
+                use tracing_subscriber::Layer;
 
                 // The rustls provider tonic's TLS needs is installed at the top of
                 // `serve_with_hook`, before this runs. It used to be installed here,
@@ -179,11 +217,22 @@ pub fn init_tracing(config: &crate::config::Config) -> Option<tracing_chrome::Fl
                     .build();
 
                 let tracer = tracer_provider.tracer("atomic-server");
-                let otel_trace_layer = tracing_opentelemetry::layer().with_tracer(tracer);
+                // Only spans that cannot carry a subject, URL, agent or IP
+                // reach the collector, see `otel_exports_span`. Events inside
+                // spans are dropped too: they would become span events with
+                // their fields.
+                let otel_trace_layer = tracing_opentelemetry::layer()
+                    .with_tracer(tracer)
+                    .with_filter(tracing_subscriber::filter::filter_fn(otel_exports_span));
+                // Logs: `warn` and up by default. `info!` lines name subjects
+                // and agents; stdout still gets them.
                 let otel_log_layer =
                     opentelemetry_appender_tracing::layer::OpenTelemetryTracingBridge::new(
                         &logger_provider,
-                    );
+                    )
+                    .with_filter(otel_log_filter(
+                        std::env::var(OTEL_LOG_LEVEL_VAR).ok().as_deref(),
+                    ));
                 let terminal_layer = tracing_subscriber::fmt::Layer::default();
                 // try_init: see Chrome branch — keeps parallel server tests
                 // from panicking after the first one wins the global slot.
@@ -245,7 +294,85 @@ pub fn init_sentry(config: &crate::config::Config) -> Option<sentry::ClientInitG
 
 #[cfg(test)]
 mod tests {
-    use super::{default_service_name, is_upstream_unreachable, reported_by_sentry_actix};
+    use super::{
+        default_service_name, is_upstream_unreachable, otel_exports_span, otel_log_filter,
+        reported_by_sentry_actix,
+    };
+
+    /// Collects the names of the spans and events a layer is shown.
+    #[derive(Clone, Default)]
+    struct Seen(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
+
+    impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Seen {
+        fn on_new_span(
+            &self,
+            attrs: &tracing::span::Attributes<'_>,
+            _id: &tracing::span::Id,
+            _ctx: tracing_subscriber::layer::Context<'_, S>,
+        ) {
+            self.0
+                .lock()
+                .unwrap()
+                .push(attrs.metadata().name().to_string());
+        }
+
+        fn on_event(
+            &self,
+            _event: &tracing::Event<'_>,
+            _ctx: tracing_subscriber::layer::Context<'_, S>,
+        ) {
+            self.0.lock().unwrap().push("event".to_string());
+        }
+    }
+
+    #[test]
+    fn only_spans_without_free_text_are_exported() {
+        use tracing_subscriber::layer::SubscriberExt;
+        use tracing_subscriber::Layer;
+        let seen = Seen::default();
+        let subscriber = tracing_subscriber::registry().with(
+            seen.clone()
+                .with_filter(tracing_subscriber::filter::filter_fn(otel_exports_span)),
+        );
+        tracing::subscriber::with_default(subscriber, || {
+            let subject = "https://example.com/secret";
+            let _http = tracing::info_span!("HTTP request", http.route = "/{resource}").entered();
+            let _frame = tracing::info_span!("ws.frame", ws.kind = "get").entered();
+            let _slow = tracing::info_span!("client.slow_op", client.op = "longtask").entered();
+            // An `#[instrument]` handler recording its argument.
+            let _handler = tracing::info_span!("get_resource", subject = subject).entered();
+            // A field-free span of ours shows where time went.
+            let _step = tracing::info_span!("apply_commit").entered();
+            // Not ours, even without fields.
+            let _h2 = tracing::info_span!(target: "h2", "poll").entered();
+            tracing::warn!(subject, "an event never becomes a span event");
+        });
+        assert_eq!(
+            *seen.0.lock().unwrap(),
+            ["HTTP request", "ws.frame", "client.slow_op", "apply_commit"]
+        );
+    }
+
+    #[test]
+    fn exported_logs_start_at_warn() {
+        use tracing::level_filters::LevelFilter;
+        assert_eq!(
+            otel_log_filter(None).max_level_hint(),
+            Some(LevelFilter::WARN)
+        );
+        assert_eq!(
+            otel_log_filter(Some(" ")).max_level_hint(),
+            Some(LevelFilter::WARN)
+        );
+        assert_eq!(
+            otel_log_filter(Some("off")).max_level_hint(),
+            Some(LevelFilter::OFF)
+        );
+        assert_eq!(
+            otel_log_filter(Some("error")).max_level_hint(),
+            Some(LevelFilter::ERROR)
+        );
+    }
 
     #[test]
     fn the_service_name_follows_the_standard_variables() {
