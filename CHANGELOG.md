@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- `atomic_chat`: what the person points at in the app around the chat (`ChatScreen.pointer`) shows over the message field and goes with the next message. The app can open links of messages itself (`onLink`).
 - Flutter apps download the pieces of a Cloud Vault backup eight at a time, so that a drive with many small changes is read much sooner.
 - Restoring or catching up from Cloud Vault no longer sends connected devices the same document again for every piece that is read. A document that changes many times in a row is sent at the first change and after the last, and reading a piece again that brings nothing new sends nothing.
 - The assistant in the mobile app can still search the web and read web pages when the web app's tools do not load. It only opens addresses you wrote or that it found in a search or on a page it read. New Dart package `atomic_agent_tools` has these tools for other Flutter apps, and read-only access to folders you link on a computer.

@@ -47,6 +47,22 @@ import 'report_chat_dialog.dart';
 /// A resource the person attached to a new chat as context.
 typedef _Attached = ContextResource;
 
+/// What the person points at in the host, such as a wall in a 3D view. It goes
+/// with the next message: see [ChatScreen.pointer].
+class ChatPointer {
+  const ChatPointer(this.label, this.text, {this.focus = false});
+
+  /// Short, for the chip over the message field.
+  final String label;
+
+  /// Markdown added under what the person writes, for the person and the AI to
+  /// read. A resource is best a link, `[name](subject)`.
+  final String text;
+
+  /// The message field gets the cursor.
+  final bool focus;
+}
+
 /// Most characters of one attached resource, and of all of them, sent to the AI.
 const _maxItemChars = 4000;
 const _maxContextChars = 12000;
@@ -102,6 +118,14 @@ class ChatScreen extends StatefulWidget {
   /// stores, and the AI gets, the call as it was.
   final ToolLook? Function(ToolPart step)? toolLook;
 
+  /// What the person points at now, null for nothing. Shown over the field,
+  /// where it can be removed, and part of the next message that has a text.
+  /// Both make it null.
+  final ValueNotifier<ChatPointer?>? pointer;
+
+  /// Opens a link of a message in the host. False leaves it to the chat.
+  final bool Function(String url)? onLink;
+
   /// The tools the model may call; the assistant's own ([assistantTools],
   /// the shell) when null. Only an AI that reports tool calls gets
   /// them.
@@ -148,6 +172,8 @@ class ChatScreen extends StatefulWidget {
     this.actions = const [],
     this.attachActions = const [],
     this.toolLook,
+    this.pointer,
+    this.onLink,
   });
 
   @override
@@ -386,6 +412,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _input.addListener(_inputChanged);
     _outputInst = widget.speechOutput;
     _chat = widget.subject;
+    widget.pointer?.addListener(_pointed);
     _readMessages();
     final prompt = widget.initialPrompt?.trim() ?? '';
     final attached = widget.initialContext;
@@ -450,6 +477,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    widget.pointer?.removeListener(_pointed);
     // An answer on its way is NOT cancelled by leaving the screen: it runs to
     // its end, is saved, and a screen opened meanwhile shows it live (see
     // [_LiveRun]). Cancelling here lost the whole answer.
@@ -1081,6 +1109,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   }
 
   /// A new chat is for writing: the field gets the cursor as soon as it can.
+  void _pointed() {
+    if (!mounted) return;
+    setState(() {});
+    if (widget.pointer?.value?.focus == true) _focus.requestFocus();
+  }
+
   void _focusInput() {
     if (widget.subject != null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1421,8 +1455,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _input.clear();
     final userParts = <ChatPart>[
       if (text.isNotEmpty) TextPart(text),
+      if (widget.pointer?.value case final at? when text.isNotEmpty)
+        TextPart(at.text),
       ..._files,
     ];
+    if (text.isNotEmpty) widget.pointer?.value = null;
     _files.clear();
     final userMessage = ChatEntry(
       id: 'local-${_localId++}',
@@ -1663,6 +1700,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   /// Opens a link of a message: a resource in the app, anything else
   /// outside it.
   void _openLink(String url) {
+    if (widget.onLink?.call(url) ?? false) return;
     final subject = linkSubject(url);
     if (subject != null) {
       openFromList<void>(
@@ -2128,6 +2166,13 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                     label: f.filename ?? 'File',
                     onRemove: () => _removeFile(f),
                   ),
+              if (widget.pointer?.value case final at?)
+                AttachmentChip(
+                  key: const Key('chat-pointer'),
+                  icon: Icons.place_outlined,
+                  label: at.label,
+                  onRemove: () => widget.pointer?.value = null,
+                ),
               for (final a in _attached)
                 Chip(
                   avatar: a.emoji == null
@@ -2466,6 +2511,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           if (_runError == null && ai != null && ai.remaining == 0)
             _creditsBar(c, ai),
           if (_files.isNotEmpty ||
+              widget.pointer?.value != null ||
               (_attached.isNotEmpty &&
                   (_messages.isNotEmpty ||
                       _attached.any((a) => _fromDrive.contains(a.subject)))))

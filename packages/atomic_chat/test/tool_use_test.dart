@@ -444,6 +444,57 @@ void main() {
           ['tool-add_space', 'tool-web_search_exa', 'text']);
     });
 
+    testWidgets('what the person points at goes with the next message',
+        (tester) async {
+      final fake = _Fake([
+        () => Stream.fromIterable([_text('Done.')]),
+        () => Stream.fromIterable([_text('Yes.')]),
+      ]);
+      final api = _Api(fake.ai());
+      final pointer = ValueNotifier<ChatPointer?>(null);
+      addTearDown(pointer.dispose);
+      final opened = <String>[];
+      await tester.pumpWidget(_app(ChatScreen(
+        api: api,
+        tools: const [],
+        pointer: pointer,
+        onLink: (url) {
+          opened.add(url);
+          return true;
+        },
+      )));
+      await tester.pumpAndSettle();
+      final chip = find.byKey(const Key('chat-pointer'));
+      expect(chip, findsNothing);
+      const hall =
+          ChatPointer('Hall', 'At [the hall](atomic:hall)', focus: true);
+      pointer.value = hall;
+      await tester.pumpAndSettle();
+      expect(find.descendant(of: chip, matching: find.text('Hall')),
+          findsOneWidget);
+      expect(
+          tester.widget<TextField>(find.byType(TextField)).focusNode!.hasFocus,
+          true);
+      await tester
+          .tap(find.descendant(of: chip, matching: find.byIcon(Icons.close)));
+      await tester.pumpAndSettle();
+      expect((pointer.value, chip.evaluate().length), (null, 0));
+
+      pointer.value = hall;
+      await _type(tester, 'Make this wider');
+      await tester.pumpAndSettle();
+      expect((pointer.value, chip.evaluate().length), (null, 0));
+      List<Object?> texts(int i) =>
+          [for (final p in api.added[i].$2) p['text']];
+      expect(texts(0), ['Make this wider', 'At [the hall](atomic:hall)']);
+      await tester.tapOnText(find.textRange.ofSubstring('the hall'));
+      expect(opened, ['atomic:hall']);
+
+      await _type(tester, 'Thanks');
+      await tester.pumpAndSettle();
+      expect(texts(2), ['Thanks']);
+    });
+
     testWidgets('history shows tool steps as the web stored them',
         (tester) async {
       final api = _Api(
