@@ -1939,7 +1939,7 @@ pub async fn handle_sync_vv_reconcile(
 
         let Some(client_vv) = client_vv else {
             if let Some(snapshot) = store.get_loro_snapshot_bytes(subject) {
-                push_entries.push((subject.clone(), snapshot));
+                push_entries.push((subject.clone(), full_history(snapshot)));
             }
             continue;
         };
@@ -2059,6 +2059,36 @@ pub async fn handle_sync_vv_reconcile(
 
     frames
 }
+
+/// What to push for a subject the peer does not hold: its whole history as
+/// Loro updates rather than the stored snapshot, when that is much smaller.
+///
+/// A snapshot is the oplog *and* the state it produces, so a large value is on
+/// the wire twice; the receiver can rebuild the state from the ops (every
+/// receiver imports with `LoroDoc::import`, which takes either form, and the
+/// delta pushes have always been updates). Rebuilding replays every op,
+/// though, which a snapshot skips: a document typed one key at a time
+/// (20 000 ops) imports in about 1 ms from its snapshot and 17 ms from its
+/// updates, which were 40% smaller. So the updates go only where they save at
+/// least [`HISTORY_BYTES_PER_OP`] bytes per op: large values set in few ops.
+/// A shallow doc exports its shallow snapshot here (`export_updates_since`),
+/// as it does for a delta.
+pub(crate) fn full_history(snapshot: Vec<u8>) -> Vec<u8> {
+    let Ok(doc) = AtomicLoroDoc::from_snapshot(&snapshot) else {
+        return snapshot;
+    };
+    let updates = doc.export_updates_since(&Default::default());
+    let saved = snapshot.len().saturating_sub(updates.len());
+    if !updates.is_empty() && saved > 0 && saved >= doc.doc().len_ops() * HISTORY_BYTES_PER_OP {
+        updates
+    } else {
+        snapshot
+    }
+}
+
+/// See [`full_history`]: about the bytes a 1 MB/s link carries in the time a
+/// browser replays one op.
+const HISTORY_BYTES_PER_OP: usize = 64;
 
 /// `SYNC_PUSH` frames for `entries`, subjects spelled for `wire`.
 ///

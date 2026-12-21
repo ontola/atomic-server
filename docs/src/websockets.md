@@ -279,7 +279,14 @@ on a `latest` node, every one on `all`), so the receiver can attribute the
 history it imports. The receiver verifies each envelope's signature and that
 it names a subject imported from the same frame before keeping it; a bad
 envelope is dropped, never the push. A decoder that predates the flag stops
-after `count` entries and does not see the section. Each frame contains at most 100 resource entries. Receivers reject incomplete entries and incomplete flagged trailers before importing the frame.
+after `count` entries and does not see the section.
+
+`loro_bytes` is whatever Loro import takes: a delta since the receiver's version
+vector for a subject it holds, and for one it does not, either the stored
+snapshot or the subject's whole history as updates. The server sends the
+updates when they save at least 64 bytes per op, because a snapshot carries
+every value twice (in the ops and in the state); a long typing history stays a
+snapshot, which imports without replaying its ops. Each frame contains at most 100 resource entries. Receivers reject incomplete entries and incomplete flagged trailers before importing the frame.
 
 ### DRIVE_SCHEMA (0x39)
 
@@ -909,6 +916,12 @@ rule: both senders close a chunk at 100 entries, the Rust sender also at
 1 MiB and the browser at 48 KiB so a slow uplink shows progress per chunk. A
 single entry larger than the byte budget is still sent alone, and receivers
 accept either.
+
+The server writes the frames of an answer to `SYNC` (its `SYNC_DIFF` and
+`SYNC_PUSH` run) and of an answer to `SYNC_PUSH` in order, but a writer turn at
+a time, so an answer to another frame on the same socket (`GET`, a query) can
+arrive between two chunks of a pull. A `KEEPALIVE` echo still comes after every
+reconcile answer queued before it.
 
 An admitted chunk is answered with `SYNC_OK (0x31)` for the drive, followed
 by any `BLOB_REQUEST` frames the chunk gave rise to. `SYNC_OK` acknowledges

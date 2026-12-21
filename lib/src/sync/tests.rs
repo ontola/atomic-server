@@ -3122,4 +3122,148 @@ mod peer_sync_tests {
             diff.pull
         );
     }
+
+    /// What a cold pull of a drive puts on the wire, per part. The fixture of
+    /// `browser/lib/tests/get-during-pull.integration.test.ts`: 16 folders,
+    /// each one signed commit with 160 KB of text that does not compress.
+    /// Sending the stored snapshots, the Loro bytes were twice the text.
+    #[tokio::test]
+    async fn a_cold_pull_sends_each_value_once() {
+        use base64::Engine;
+        use rand::RngCore;
+        let db = Db::init_temp("cold_pull_bytes").await.unwrap();
+        let agent = crate::agents::Agent::new(Some("Alice")).unwrap();
+        db.set_default_agent(agent.clone());
+        let opts = crate::commit::CommitOpts {
+            validate_signature: true,
+            validate_timestamp: false,
+            validate_rights: false,
+            update_index: true,
+            ..crate::commit::CommitOpts::no_validations_no_index()
+        };
+        let mut builder = crate::commit::CommitBuilder::new("placeholder".into());
+        builder.set(
+            crate::urls::IS_A.into(),
+            crate::Value::ResourceArray(vec![crate::urls::DRIVE.into()]),
+        );
+        builder.set(
+            crate::urls::NAME.into(),
+            crate::Value::String("Large drive".into()),
+        );
+        for p in [crate::urls::WRITE, crate::urls::READ] {
+            builder.set(
+                p.into(),
+                crate::Value::ResourceArray(vec![agent.subject.to_string().into()]),
+            );
+        }
+        let commit = crate::commit::Commit::create_did(builder, &agent, &db)
+            .await
+            .unwrap();
+        let drive = commit.subject.to_string();
+        db.apply_commit(commit, &opts).await.unwrap();
+
+        let mut text_bytes = 0;
+        for i in 0..16 {
+            let mut raw = vec![0u8; 120_000];
+            rand::thread_rng().fill_bytes(&mut raw);
+            let text = base64::engine::general_purpose::STANDARD.encode(raw);
+            text_bytes += text.len();
+            let mut builder = crate::commit::CommitBuilder::new("placeholder".into());
+            builder.set(
+                crate::urls::IS_A.into(),
+                crate::Value::ResourceArray(vec![crate::urls::FOLDER.into()]),
+            );
+            builder.set(
+                crate::urls::PARENT.into(),
+                crate::Value::AtomicUrl(drive.clone().into()),
+            );
+            builder.set(
+                crate::urls::NAME.into(),
+                crate::Value::String(format!("Folder {i}")),
+            );
+            builder.set(
+                crate::urls::DESCRIPTION.into(),
+                crate::Value::Markdown(text),
+            );
+            let commit = crate::commit::Commit::create_did(builder, &agent, &db)
+                .await
+                .unwrap();
+            db.apply_commit(commit, &opts).await.unwrap();
+        }
+
+        let frames = crate::sync::engine::handle_sync_vv(
+            &drive,
+            "",
+            &[],
+            &std::collections::HashMap::new(),
+            &db,
+            &ForAgent::from(&agent),
+        )
+        .await;
+        let (mut total, mut diff, mut push_frames, mut loro, mut snapshots) = (0, 0, 0, 0, 0);
+        let (mut envelopes, mut envelope_updates) = (0, 0);
+        for frame in &frames {
+            total += frame.len();
+            match frame[0] {
+                crate::sync::protocol::tag::SYNC_DIFF => diff += frame.len(),
+                crate::sync::protocol::tag::SYNC_PUSH => {
+                    push_frames += 1;
+                    let push = crate::sync::protocol::decode_sync_push(&frame[1..]).unwrap();
+                    for e in &push.entries {
+                        loro += e.loro_bytes.len();
+                        let pure = crate::Subject::from_raw(&e.subject, None).pure_id();
+                        let stored = db.get_loro_snapshot_bytes(&pure).unwrap();
+                        snapshots += stored.len();
+                        // The receiver ends up with the same document.
+                        let pushed =
+                            crate::loro::AtomicLoroDoc::from_snapshot(&e.loro_bytes).unwrap();
+                        let held = crate::loro::AtomicLoroDoc::from_snapshot(&stored).unwrap();
+                        assert_eq!(pushed.doc().get_deep_value(), held.doc().get_deep_value());
+                        assert_eq!(pushed.oplog_vv_map(), held.oplog_vv_map());
+                    }
+                    for e in &push.envelopes {
+                        envelopes += e.json.len();
+                        let v: serde_json::Value = serde_json::from_str(&e.json).unwrap();
+                        envelope_updates +=
+                            v[crate::urls::LORO_UPDATE].as_str().map_or(0, str::len);
+                    }
+                }
+                _ => {}
+            }
+        }
+        println!(
+            "cold pull of {text_bytes} B of text: {total} B in {} frames. SYNC_DIFF {diff}; \
+             {push_frames} SYNC_PUSH: Loro {loro} (stored snapshots {snapshots}), envelopes \
+             {envelopes} (base64 loroUpdate {envelope_updates}), framing and subjects {}",
+            frames.len(),
+            total - diff - loro - envelopes
+        );
+        // Each value once in the Loro bytes, not once in the ops and again in
+        // the state.
+        assert!(loro < text_bytes * 11 / 10, "{loro} B for {text_bytes} B");
+    }
+
+    /// A document typed one key at a time is pushed as its snapshot: replaying
+    /// 20 000 ops costs the receiver more than the bytes it would save.
+    #[test]
+    fn a_long_edit_history_is_pushed_as_its_snapshot() {
+        use rand::Rng;
+        let typed = crate::loro::AtomicLoroDoc::new();
+        let text = typed.doc().get_text("doc");
+        let mut rng = rand::thread_rng();
+        for i in 0..20_000 {
+            let at = rng.gen_range(0..=i);
+            let c = char::from(rng.gen_range(b'a'..=b'z'));
+            text.insert(at, &c.to_string()).unwrap();
+            if i % 50 == 0 {
+                typed.doc().commit();
+            }
+        }
+        typed.doc().commit();
+        let snapshot = typed.export_snapshot();
+        assert_eq!(
+            crate::sync::engine::full_history(snapshot.clone()),
+            snapshot
+        );
+    }
 }
