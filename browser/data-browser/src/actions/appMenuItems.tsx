@@ -12,6 +12,7 @@ import { useNewTask } from '../hooks/useNewTask';
 import { useSettings } from '../helpers/AppSettings';
 import { useNavigateWithTransition } from '../hooks/useNavigateWithTransition';
 import { paths } from '../routes/paths';
+import { isErrorReportingEnabled } from '../helpers/sentry';
 import { useAISidebar } from '../components/AI/AISidebarContext';
 import { useAISettings } from '../components/AI/AISettingsContext';
 import { AIIcon } from '@tomic/resource-ui/components/AI/AIIcon';
@@ -130,14 +131,18 @@ export function useAppMenuItems(): {
       searchOnly: true,
       onClick: () => navigate(paths.sync),
     },
-    {
-      id: 'app-feedback',
-      label: 'Give feedback',
-      icon: <FaCommentDots />,
-      keywords: ['bug', 'report', 'feedback'],
-      searchOnly: true,
-      onClick: () => window.dispatchEvent(new Event(OPEN_FEEDBACK_EVENT)),
-    },
+    ...(isErrorReportingEnabled()
+      ? [
+          {
+            id: 'app-feedback',
+            label: 'Give feedback',
+            icon: <FaCommentDots />,
+            keywords: ['bug', 'report', 'feedback'],
+            searchOnly: true,
+            onClick: () => window.dispatchEvent(new Event(OPEN_FEEDBACK_EVENT)),
+          },
+        ]
+      : []),
     {
       id: 'app-my-tasks',
       label: 'My tasks',
