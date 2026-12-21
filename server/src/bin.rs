@@ -34,6 +34,7 @@ pub mod serve;
 pub mod vector_search;
 mod write_load;
 // #[cfg(feature = "search")]
+mod telemetry;
 #[cfg(test)]
 mod tests;
 mod trace;

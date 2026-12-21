@@ -346,6 +346,14 @@ pub fn config_routes(app: &mut actix_web::web::ServiceConfig) {
             .to(handlers::client_reports::relay),
     )
     .service(
+        web::resource(handlers::client_telemetry::PATH)
+            .app_data(web::PayloadConfig::new(
+                handlers::client_telemetry::MAX_BODY_BYTES,
+            ))
+            .guard(guard::Method(Method::POST))
+            .to(handlers::client_telemetry::handle),
+    )
+    .service(
         web::resource("/push/fcm/{token}")
             .guard(guard::Method(Method::POST))
             .to(crate::push_gateway::handle),

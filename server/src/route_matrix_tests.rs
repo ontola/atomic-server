@@ -49,6 +49,7 @@ const FIXED_PATHS: &[&str] = &[
     "/export",
     "/app-agent",
     "/plugin-secret",
+    "/telemetry/client",
     "/search",
     "/",
     "/x",

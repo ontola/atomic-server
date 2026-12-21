@@ -89,6 +89,11 @@ The current list (`protocol::CAPABILITIES`):
 | `commit-pace` | Appends the node's write-load hint (`pace_ms`) to the slim `COMMIT_OK` of a client whose `HELLO` lists `commit-pace`, and may refuse a `COMMIT` with `BUSY (12)` when overloaded. See [Write load and pacing](#write-load-and-pacing). |
 | `get-many` | Answers `GET_MANY (0x15)`, a list of subjects, with one `GET_MANY_RESULT (0x16)` holding an `UPDATE` or `ERROR` entry per subject, so a client fetches a whole list in one round trip. |
 
+An AtomicServer that exports OpenTelemetry also lists `client-telemetry` on a
+WebSocket `AUTH_OK` (not on Iroh streams): it takes the browser's timings at
+`POST /telemetry/client`. See "Performance telemetry" in the installation
+guide.
+
 The list is **additive only**: a name is never renamed or reused once
 shipped. Treat an absent name as "not supported" and fall back, never as an
 error. The browser stores the list per origin; the Rust client exposes it as

@@ -57,6 +57,7 @@ import type {
   WorkerResponse,
 } from './client-db.worker.js';
 import { perfMark, perfSpan } from './perf-trace.js';
+import { recordClientOp } from './client-telemetry.js';
 
 /**
  * Duplicated from `client-db-open.ts` on purpose — do NOT import it here.
@@ -140,6 +141,9 @@ export interface ClientDbQueryResult {
   count: number;
   /** Statistics over every matching resource, when the query asked for them. */
   aggregates?: AggregateOutcome[];
+  /** How long the worker held the query: waiting behind earlier messages
+   *  (`queueMs`) and running it (`workMs`). Set by this tab's own worker. */
+  timing?: { queueMs: number; workMs: number };
 }
 
 export interface ClientDbQueryOpts {
@@ -240,12 +244,47 @@ export interface ClientDbOptions {
 
 type Vectors = Record<string, Record<string, number>>;
 
+/**
+ * Counts a worker call for the client's timing telemetry: its round trip
+ * (`clientdb.call`) and its wait in the worker's queue (`clientdb.queue`),
+ * which the worker measures itself (`t` on its answer). A query's answer also
+ * carries the split, so a slow list can say where its time went.
+ */
+function recordWorkerTiming(
+  pending: PendingRequest,
+  response: WorkerResponse,
+): void {
+  if (pending.sentAt !== undefined) {
+    recordClientOp('clientdb.call', performance.now() - pending.sentAt);
+  }
+
+  const timing = response.t;
+
+  if (!timing) return;
+  recordClientOp('clientdb.queue', timing.q);
+
+  if (
+    pending.type === 'query' &&
+    response.type === 'ok' &&
+    response.data &&
+    typeof response.data === 'object'
+  ) {
+    (response.data as ClientDbQueryResult).timing = {
+      queueMs: timing.q,
+      workMs: timing.w,
+    };
+  }
+}
+
 type PendingRequest = {
   resolve: (value: unknown) => void;
   reject: (reason: Error) => void;
   onLeaderChanged?: () => void;
   /** The worker is restarting or the queue ahead of this read advanced. */
   onQueueProgress?: (restarting?: boolean) => void;
+  /** Set for calls to this tab's own worker, for timing telemetry. */
+  type?: string;
+  sentAt?: number;
 };
 
 /** Legacy shared database file name, used when no `dbName` is given. */
@@ -945,6 +984,7 @@ export class ClientDbWorker {
       const pending = this.pending.get(String(id));
       if (!pending) return;
       this.pending.delete(String(id));
+      recordWorkerTiming(pending, event.data);
 
       // The worker is FIFO. A completed earlier request proves that a read
       // waiting behind it is advancing, even if the whole queue takes more
@@ -1935,6 +1975,8 @@ export class ClientDbWorker {
       watch();
 
       this.pending.set(id, {
+        type: typeof msg.type === 'string' ? msg.type : undefined,
+        sentAt: performance.now(),
         onQueueProgress:
           limit === undefined
             ? undefined

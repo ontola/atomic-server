@@ -311,8 +311,16 @@ function writeOutbox(write: ClientDbOutboxWrite): void {
 
 /** Message types sent from worker back to main thread */
 export type WorkerResponse =
-  | { id: number; type: 'ok'; data?: unknown }
-  | { id: number; type: 'error'; message: string };
+  | { id: number; type: 'ok'; data?: unknown; t?: WorkerTiming }
+  | { id: number; type: 'error'; message: string; t?: WorkerTiming };
+
+/** How long a message waited in {@link workQueue} before its handler ran
+ *  (`q`) and how long the handler took (`w`), in milliseconds. Measured here
+ *  because the worker's clock is not the page's. */
+export interface WorkerTiming {
+  q: number;
+  w: number;
+}
 
 /** Persist what was written, now. Per-write redb commits use
  *  `Durability::None`; see the periodic tick below. */
@@ -879,7 +887,11 @@ function reportTrap(error: unknown): void {
     globalThis.reportError?.(error);
 }
 
-function respond(id: number, outcome: { data: unknown } | { error: unknown }) {
+function respond(
+  id: number,
+  outcome: { data: unknown } | { error: unknown },
+  t?: WorkerTiming,
+) {
   const response: WorkerResponse =
     'error' in outcome
       ? {
@@ -889,8 +901,9 @@ function respond(id: number, outcome: { data: unknown } | { error: unknown }) {
             outcome.error instanceof Error
               ? outcome.error.message
               : String(outcome.error),
+          t,
         }
-      : { id, type: 'ok', data: outcome.data };
+      : { id, type: 'ok', data: outcome.data, t };
 
   self.postMessage(response);
 }
@@ -942,11 +955,19 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
   // Envelopes ride along with every chunk of a pull and depend on nothing
   // in it, so they do not.
   if (msg.type !== 'importEnvelopes') statesBuffer = null;
+  const receivedAt = performance.now();
   workQueue = workQueue.then(async () => {
+    const startedAt = performance.now();
+    const timing = (): WorkerTiming => ({
+      q: startedAt - receivedAt,
+      w: performance.now() - startedAt,
+    });
+
     try {
-      respond(msg.id, { data: await handleMessage(msg) });
+      const data = await handleMessage(msg);
+      respond(msg.id, { data }, timing());
     } catch (error) {
-      respond(msg.id, { error });
+      respond(msg.id, { error }, timing());
       reportTrap(error);
     }
   });

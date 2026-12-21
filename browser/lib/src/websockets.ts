@@ -84,6 +84,13 @@ import {
   LIVENESS_PROBE_TIMEOUT_MS,
 } from './liveness.js';
 import { perfMark, perfSpan } from './perf-trace.js';
+import {
+  CAP_CLIENT_TELEMETRY,
+  disableClientTelemetry,
+  enableClientTelemetry,
+  isListSubject,
+  withClientOp,
+} from './client-telemetry.js';
 import { asError } from './error.js';
 import { LoroLoader } from './loro-loader.js';
 
@@ -1040,7 +1047,10 @@ export class WSClient {
       this.pendingGets,
       {},
       id => encodeGet(id, this.wireSubject(subject)),
-      perfSpan('ws.GET', { subject: subject.slice(0, 200) }),
+      withClientOp(
+        perfSpan('ws.GET', { subject: subject.slice(0, 200) }),
+        isListSubject(subject) ? 'query.fetch' : 'resource.fetch',
+      ),
       () =>
         new AtomicError(
           'Timed out waiting for the resource to load.',
@@ -1093,7 +1103,10 @@ export class WSClient {
           id,
           subjects.map(s => this.wireSubject(s)),
         ),
-      perfSpan('ws.GET_MANY', { count: subjects.length }),
+      withClientOp(
+        perfSpan('ws.GET_MANY', { count: subjects.length }),
+        'resource.fetch_many',
+      ),
       () =>
         new AtomicError(
           'Timed out waiting for the resources to load.',
@@ -1169,7 +1182,7 @@ export class WSClient {
       this.pendingCommits,
       { commit },
       id => encodeCommit(id, serialized),
-      perfSpan('ws.COMMIT'),
+      withClientOp(perfSpan('ws.COMMIT'), 'commit.ack'),
       () =>
         new AtomicError(
           `COMMIT timed out after ${REQUEST_TIMEOUT}ms.`,
@@ -1226,6 +1239,30 @@ export class WSClient {
   }
 
   // ---- Private: message handling ----
+
+  /**
+   * The app's own server asks for browser timings by listing
+   * `client-telemetry` on `AUTH_OK`, and only while it exports telemetry
+   * itself. Any other server's socket (a foreign drive's) changes nothing.
+   */
+  private applyClientTelemetryCap(): void {
+    let isAppServer = false;
+
+    try {
+      isAppServer =
+        new URL(this.store.getServerUrl()).origin === this.serverOrigin;
+    } catch {
+      return;
+    }
+
+    if (!isAppServer) return;
+
+    if (this._serverCaps.includes(CAP_CLIENT_TELEMETRY)) {
+      enableClientTelemetry(this.serverOrigin);
+    } else {
+      disableClientTelemetry();
+    }
+  }
 
   private get serverOrigin(): string {
     const url = new URL(this.ws.url);
@@ -1309,6 +1346,7 @@ export class WSClient {
         // Resolved by waitForTag. The payload is the server's capability
         // list; remember it so features negotiate instead of guessing.
         this._serverCaps = decodeAuthOk(payload);
+        this.applyClientTelemetryCap();
 
         break;
 
@@ -2051,7 +2089,7 @@ export class WSClient {
     };
 
     if (this.store.getAgent()?.subject) {
-      const authClose = perfSpan('ws.authenticate');
+      const authClose = withClientOp(perfSpan('ws.authenticate'), 'ws.auth');
       // A refusal for a clock that runs ahead or behind has already taught
       // `getTimestampNow` this server's time (see the ERROR frame handler),
       // so one more attempt signs a timestamp the server accepts. Only one:

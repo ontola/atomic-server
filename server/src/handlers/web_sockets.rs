@@ -24,6 +24,7 @@ use atomic_lib::{
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use tracing::Instrument;
 
 use crate::{
     actor_messages::{EphemeralSource, EphemeralUpdate, SendFrame},
@@ -32,6 +33,7 @@ use crate::{
     errors::{AtomicServerError, AtomicServerResult},
     handlers::ws_v2,
     helpers::get_auth_headers,
+    telemetry::{FrameTimer, Outcome},
     vector_search::VectorSearchState,
 };
 
@@ -419,6 +421,8 @@ impl WebSocketConnection {
         if bin.is_empty() {
             return;
         }
+        // One root span per frame worth timing; inert unless export is on.
+        let timer = FrameTimer::new(|| crate::telemetry::classify_binary(bin));
 
         // Writes need an identity. The engine would refuse them for `Public`
         // anyway (no write right, no admission) — but "refuse" used to mean
@@ -427,6 +431,7 @@ impl WebSocketConnection {
         if matches!(bin[0], ws_v2::tag::SYNC_PUSH | ws_v2::tag::BLOB_RESPONSE)
             && !self.require_auth(&format!("frame 0x{:02x}", bin[0]), ctx)
         {
+            timer.finish::<Vec<u8>>(Outcome::Error, &[]);
             return;
         }
 
@@ -443,8 +448,11 @@ impl WebSocketConnection {
                 let bin_vec = bin.to_vec();
                 let request_origin = self.request_origin.clone();
                 let nonce = self.auth_nonce.clone();
+                let started = timer.clone();
+                let span = timer.span();
                 ctx.spawn(
                     async move {
+                        started.mark_started();
                         // The browser signs the server origin as
                         // `requestedSubject`; hold it to that, so a proof
                         // signed for another server (or an HTTP auth header
@@ -473,8 +481,9 @@ impl WebSocketConnection {
                         .await;
                         (responses, agent)
                     }
+                    .instrument(span)
                     .into_actor(self)
-                    .map(|(responses, agent), actor, ctx| {
+                    .map(move |(responses, agent), actor, ctx| {
                         // Subscriptions were admitted under the previous
                         // identity; have the monitor re-check them against
                         // this one (see `Handler<RebindAgent>`).
@@ -487,6 +496,16 @@ impl WebSocketConnection {
                                 });
                         }
                         actor.agent = agent;
+                        let responses: Vec<Vec<u8>> = responses
+                            .into_iter()
+                            .map(|frame| {
+                                crate::telemetry::advertise_client_telemetry(
+                                    frame,
+                                    crate::telemetry::export_enabled(),
+                                )
+                            })
+                            .collect();
+                        timer.finish(Outcome::of_frames(&responses), &responses);
                         for response in responses {
                             ctx.binary(response);
                         }
@@ -525,32 +544,44 @@ impl WebSocketConnection {
                 let tag = bin[0];
                 let caps = self.client_capabilities.clone();
                 let sync_frames = self.sync_frames.clone();
+                let started = timer.clone();
+                let span = timer.span();
+                // Instrumented inside, not around `run_frame`: off the worker
+                // this future is polled on a blocking-pool thread, and the
+                // engine's own spans should nest under the frame's.
                 let work = move |mut sent: Option<
                     tokio::sync::OwnedMutexGuard<atomic_lib::sync::schema::SchemaSent>,
-                >| async move {
-                    let mut out = atomic_lib::sync::engine::handle_frame_full_for_caps(
-                        &bin_vec, &store, &mut agent, wire,
-                    )
-                    .await;
-                    // The drive's schema goes ahead of the first answer to a
-                    // SYNC on this connection, also when the hashes match.
-                    if bin_vec[0] == ws_v2::tag::SYNC
-                        && out
-                            .frames
-                            .first()
-                            .is_some_and(|frame| frame.first() != Some(&ws_v2::tag::ERROR))
-                    {
-                        if let (Some(sent), Some(drive)) =
-                            (sent.as_mut(), ws_v2::sync_drive(&bin_vec[1..]))
+                >| {
+                    async move {
+                        // Everything before this (the blocking pool, the sync
+                        // turn) was waiting.
+                        started.mark_started();
+                        let mut out = atomic_lib::sync::engine::handle_frame_full_for_caps(
+                            &bin_vec, &store, &mut agent, wire,
+                        )
+                        .await;
+                        // The drive's schema goes ahead of the first answer to a
+                        // SYNC on this connection, also when the hashes match.
+                        if bin_vec[0] == ws_v2::tag::SYNC
+                            && out
+                                .frames
+                                .first()
+                                .is_some_and(|frame| frame.first() != Some(&ws_v2::tag::ERROR))
                         {
-                            let schema = sent.offer(&store, drive, &caps).await;
-                            out.frames.splice(0..0, schema);
+                            if let (Some(sent), Some(drive)) =
+                                (sent.as_mut(), ws_v2::sync_drive(&bin_vec[1..]))
+                            {
+                                let schema = sent.offer(&store, drive, &caps).await;
+                                out.frames.splice(0..0, schema);
+                            }
                         }
+                        out
                     }
-                    out
+                    .instrument(span)
                 };
                 ctx.spawn(run_frame(tag, sync_frames, work).into_actor(self).map(
-                    |out, actor, ctx| {
+                    move |out, actor, ctx| {
+                        timer.finish(Outcome::of_frames(&out.frames), &out.frames);
                         for response in out.frames {
                             ctx.binary(response);
                         }
@@ -581,6 +612,7 @@ impl WebSocketConnection {
 
             ws_v2::tag::COMMIT => {
                 let Some(decoded) = ws_v2::decode_commit(&bin[1..]) else {
+                    timer.finish::<Vec<u8>>(Outcome::Error, &[]);
                     return;
                 };
                 let request_id = decoded.request_id;
@@ -592,22 +624,26 @@ impl WebSocketConnection {
                     ForAgent::Public => self.write_rate_limiter.check(&self.peer_ip, true),
                 };
                 if let Err(limited) = limited {
-                    ctx.binary(ws_v2::encode_error(
+                    let refusal = ws_v2::encode_error(
                         request_id,
                         ws_v2::error_code::BUSY,
                         &limited.to_string(),
-                    ));
+                    );
+                    timer.finish(Outcome::Busy, std::slice::from_ref(&refusal));
+                    ctx.binary(refusal);
                     return;
                 }
                 // Overloaded: refuse before any work, with a jittered delay.
                 let guard = match self.write_load.try_begin() {
                     Ok(guard) => guard,
                     Err(busy) => {
-                        ctx.binary(ws_v2::encode_error(
+                        let refusal = ws_v2::encode_error(
                             request_id,
                             ws_v2::error_code::BUSY,
                             &busy.message(),
-                        ));
+                        );
+                        timer.finish(Outcome::Busy, std::slice::from_ref(&refusal));
+                        ctx.binary(refusal);
                         return;
                     }
                 };
@@ -620,8 +656,11 @@ impl WebSocketConnection {
                     .unwrap_or_else(|| "http://localhost".to_string());
                 let ack =
                     atomic_lib::sync::engine::CommitAck::negotiated(&self.client_capabilities);
+                let started = timer.clone();
+                let span = timer.span();
                 ctx.spawn(
                     async move {
+                        started.mark_started();
                         let result = crate::handlers::commit::apply_commit_json(
                             &store,
                             &origin,
@@ -635,9 +674,13 @@ impl WebSocketConnection {
                         drop(guard);
                         (request_id, result, pace_ms)
                     }
+                    .instrument(span)
                     .into_actor(self)
                     .map(move |(rid, res, pace_ms), _actor, ctx| {
-                        ctx.binary(ack.frame(rid, &res, pace_ms));
+                        let frame = ack.frame(rid, &res, pace_ms);
+                        let answer = std::slice::from_ref(&frame);
+                        timer.finish(Outcome::of_frames(answer), answer);
+                        ctx.binary(frame);
                     }),
                 );
             }
@@ -708,6 +751,7 @@ impl WebSocketConnection {
     /// Handle the remaining text messages (Loro and presence subscriptions,
     /// the drive inventory, index status).
     fn handle_text(&mut self, text: &str, ctx: &mut ws::WebsocketContext<Self>) {
+        let timer = FrameTimer::new(|| crate::telemetry::classify_text(text));
         if let Some(json) = text.strip_prefix("SUBSCRIBE_INDEX_STATUS ") {
             if let Ok(v) = serde_json::from_str::<serde_json::Value>(json) {
                 if let Some(drive) = v.get("drive").and_then(|d| d.as_str()) {
@@ -721,12 +765,16 @@ impl WebSocketConnection {
                     let checked = drive.clone();
                     let store = self.store.clone();
                     let agent = self.agent.clone();
+                    let started = timer.clone();
+                    let span = timer.span();
                     ctx.spawn(
                         async move {
+                            started.mark_started();
                             atomic_lib::sync::engine::readable_subject(&store, &checked, &agent)
                                 .await
                                 .map(|_| ())
                         }
+                        .instrument(span)
                         .into_actor(self)
                         .map(move |res, actor, ctx| {
                             let readable = res.is_ok();
@@ -741,7 +789,9 @@ impl WebSocketConnection {
                             let payload =
                                 serde_json::json!({ "drive": drive, "indexing": indexing });
                             if let Ok(s) = serde_json::to_string(&payload) {
-                                ctx.text(format!("INDEX_STATUS {s}"));
+                                let answer = format!("INDEX_STATUS {s}");
+                                timer.finish(Outcome::Ok, &[answer.as_bytes()]);
+                                ctx.text(answer);
                             }
                         }),
                     );
@@ -832,8 +882,11 @@ impl WebSocketConnection {
                 let agent = self.agent.clone();
                 let wire =
                     atomic_lib::sync::engine::WireScheme::from_caps(&self.client_capabilities);
+                let started = timer.clone();
+                let span = timer.span();
                 ctx.spawn(
                     async move {
+                        started.mark_started();
                         let items = atomic_lib::sync::engine::drive_items_for_wire(
                             &store, &req.drive, &agent, wire,
                         )
@@ -853,14 +906,23 @@ impl WebSocketConnection {
                             })
                             .map_err(|reason| (req.drive.clone(), reason))
                     }
+                    .instrument(span)
                     .into_actor(self)
-                    .map(|resp, _actor, ctx| match resp {
-                        Ok(resp) => ctx.text(format!("RBSR_ITEMS {resp}")),
-                        Err((drive, reason)) => ctx.binary(ws_v2::encode_error(
-                            0,
-                            ws_v2::error_code::UNAUTHORIZED_READ,
-                            &format!("RBSR_ITEMS refused for {drive}: {reason}"),
-                        )),
+                    .map(move |resp, _actor, ctx| match resp {
+                        Ok(resp) => {
+                            let answer = format!("RBSR_ITEMS {resp}");
+                            timer.finish(Outcome::Ok, &[answer.as_bytes()]);
+                            ctx.text(answer);
+                        }
+                        Err((drive, reason)) => {
+                            let refusal = ws_v2::encode_error(
+                                0,
+                                ws_v2::error_code::UNAUTHORIZED_READ,
+                                &format!("RBSR_ITEMS refused for {drive}: {reason}"),
+                            );
+                            timer.finish(Outcome::Error, std::slice::from_ref(&refusal));
+                            ctx.binary(refusal);
+                        }
                     }),
                 );
             }
