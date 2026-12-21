@@ -7,7 +7,7 @@ on:
   workflow_call:
     inputs:
       runner:
-        description: JSON array of runs-on labels, e.g. '["self-hosted","Linux","X64"]'
+        description: JSON runs-on value: a label array or a {group, labels} object
         type: string
         required: true
       host-profile:
