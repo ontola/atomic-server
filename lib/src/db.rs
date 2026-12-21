@@ -48,6 +48,8 @@ pub fn chat_migration_drive_set(drives: Vec<String>) -> std::collections::HashSe
 // `PropVal` is half of `QueryFilter`'s public surface: without it a caller
 // outside this crate can read `filters` but cannot build one.
 pub use query_index::{drive_prefix_from_subject, query_id, PropVal, QueryFilter};
+#[cfg(test)]
+mod collection_perf_test;
 #[cfg(feature = "db-sled")]
 pub mod sled_store;
 #[cfg(test)]
@@ -442,6 +444,8 @@ pub struct Db {
     /// Which subjects `kv` wrote, in order; see [`write_log`].
     write_log: Arc<write_log::WriteLog>,
     probe_cache: Arc<write_log::ProbeCache>,
+    /// Member counts of recent queries; see [`query_index::CountCache`].
+    query_counts: Arc<query_index::CountCache>,
     /// Optional remote file storage. Configure before sharing this Db.
     pub blob_backend: Option<Arc<dyn blob_backend::BlobBackend>>,
     default_agent: Arc<Mutex<Option<crate::agents::Agent>>>,
@@ -650,6 +654,7 @@ impl Db {
             kv: Arc::new(compressed_kv::CompressedKv::with_log(kv, write_log.clone())),
             write_log,
             probe_cache: Default::default(),
+            query_counts: Default::default(),
             default_agent: Arc::new(Mutex::new(None)),
             local_signer: None,
             node_key: Arc::new(std::sync::OnceLock::new()),
@@ -4679,9 +4684,20 @@ impl Db {
         // Position among the rows that passed the drive scope, for paging.
         let mut matched = 0;
 
+        // With the count already known for this store state, rows outside
+        // the page need no rights check, and none after it need reading.
+        let generation = self.write_log.query_generation();
+        let count_key = query_index::CountCache::key(self, q);
+        let known_count = self.query_counts.get(&count_key, generation);
+        let page_full =
+            |subjects: &Vec<Subject>| q.limit.is_some_and(|limit| subjects.len() >= limit);
+
         let atoms = self.get_index_iterator_for_query(q);
 
         for atom_res in atoms {
+            if known_count.is_some() && page_full(&subjects) {
+                break;
+            }
             let atom = atom_res?;
             if !q.include_external && !self.hosts_subject(&atom.subject) {
                 continue;
@@ -4705,7 +4721,9 @@ impl Db {
             let in_page =
                 q.offset <= index && (q.limit.is_none() || subjects.len() < q.limit.unwrap());
             if !in_page {
-                if self.query_member_counts(&subject, q, &rights_cache).await {
+                if known_count.is_none()
+                    && self.query_member_counts(&subject, q, &rights_cache).await
+                {
                     total_count += 1;
                 }
                 continue;
@@ -4737,6 +4755,11 @@ impl Db {
                     }
                 }
             }
+        }
+
+        match known_count {
+            Some(known) => total_count = known,
+            None => self.query_counts.put(count_key, generation, total_count),
         }
 
         Ok(QueryResult {

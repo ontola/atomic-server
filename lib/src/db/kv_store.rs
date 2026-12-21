@@ -52,6 +52,19 @@ pub trait KvStore: Send + Sync {
     /// If `reverse` is true, iterate in reverse lexicographic order.
     fn range(&self, tree: Tree, start: Vec<u8>, end: Vec<u8>, reverse: bool) -> KvIter;
 
+    /// [`KvStore::scan_prefix`] that reads entries as they are consumed, so a
+    /// caller that stops early pays for what it read, not for the prefix.
+    /// Queries use it to stop at a full page. Defaults to `scan_prefix`.
+    fn scan_prefix_lazy(&self, tree: Tree, prefix: &[u8]) -> KvIter {
+        self.scan_prefix(tree, prefix)
+    }
+
+    /// [`KvStore::range`] that reads entries as they are consumed; see
+    /// [`KvStore::scan_prefix_lazy`]. Defaults to `range`.
+    fn range_lazy(&self, tree: Tree, start: Vec<u8>, end: Vec<u8>, reverse: bool) -> KvIter {
+        self.range(tree, start, end, reverse)
+    }
+
     /// Bounded range read. Backends with eager iterators should override this so
     /// the limit is applied before copying values into memory.
     fn range_page(

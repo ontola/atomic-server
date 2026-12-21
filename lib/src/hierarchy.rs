@@ -750,9 +750,20 @@ fn check_rights_impl<'a, S: Storelike>(
                 Right::Read => {
                     // Commits can be read when their subject / target is readable.
                     let commit_subject = resource.get(urls::SUBJECT)?;
-                    let target =
-                        fetch_for_rights(store, &commit_subject.to_string().as_str().into())
-                            .await?;
+                    // Many commits are about one resource. Its verdict is
+                    // memoized after the first, so don't load it again: a
+                    // commits collection would otherwise read every target
+                    // once per commit.
+                    // Normalized like the loaded row's subject, which is
+                    // what the memo is keyed by.
+                    let target_subject =
+                        store.normalize_subject(&commit_subject.to_string().as_str().into());
+                    match cached_outcome(cache, right, &target_subject) {
+                        Some(true) => return Ok(cached_allow_msg()),
+                        Some(false) => return Err(cached_deny_err(right, for_agent_enum)),
+                        None => {}
+                    }
+                    let target = fetch_for_rights(store, &target_subject).await?;
                     check_rights_step(
                         store,
                         &target,

@@ -428,6 +428,56 @@ impl RedbStore {
     }
 }
 
+impl RedbStore {
+    /// Rows in `bounds`, read from one read transaction as the iterator is
+    /// consumed. Like the eager readers, this sees committed data only (not a
+    /// pending batch) and skips entries redb fails to read.
+    fn lazy_rows(
+        &self,
+        tree: Tree,
+        bounds: impl std::ops::RangeBounds<Vec<u8>>,
+        reverse: bool,
+    ) -> KvIter {
+        let tx = match self.db.begin_read() {
+            Ok(tx) => tx,
+            Err(e) => return Box::new(std::iter::once(Err(format!("redb read tx: {e}").into()))),
+        };
+        let table = match tx.open_table(table_def(tree)) {
+            Ok(t) => t,
+            Err(e) => {
+                return Box::new(std::iter::once(Err(format!("redb open table: {e}").into())))
+            }
+        };
+        let start = match bounds.start_bound() {
+            std::ops::Bound::Included(s) => std::ops::Bound::Included(s.as_slice()),
+            std::ops::Bound::Excluded(s) => std::ops::Bound::Excluded(s.as_slice()),
+            std::ops::Bound::Unbounded => std::ops::Bound::Unbounded,
+        };
+        let end = match bounds.end_bound() {
+            std::ops::Bound::Included(s) => std::ops::Bound::Included(s.as_slice()),
+            std::ops::Bound::Excluded(s) => std::ops::Bound::Excluded(s.as_slice()),
+            std::ops::Bound::Unbounded => std::ops::Bound::Unbounded,
+        };
+        // The range owns its transaction, so it outlives `tx` and `table`.
+        let rows = match table.range::<&[u8]>((start, end)) {
+            Ok(rows) => rows,
+            Err(e) => return Box::new(std::iter::once(Err(format!("redb range: {e}").into()))),
+        };
+        let pair = |row: Result<_, redb::StorageError>| {
+            row.ok().map(
+                |(k, v): (redb::AccessGuard<&[u8]>, redb::AccessGuard<&[u8]>)| {
+                    Ok((k.value().to_vec(), v.value().to_vec()))
+                },
+            )
+        };
+        if reverse {
+            Box::new(rows.rev().filter_map(pair))
+        } else {
+            Box::new(rows.filter_map(pair))
+        }
+    }
+}
+
 /// Compute the exclusive upper bound for a prefix scan.
 fn prefix_upper_bound(prefix: &[u8]) -> Option<Vec<u8>> {
     let mut end = prefix.to_vec();
@@ -595,6 +645,17 @@ impl KvStore for RedbStore {
         } else {
             Box::new(results.into_iter().map(Ok))
         }
+    }
+
+    fn scan_prefix_lazy(&self, tree: Tree, prefix: &[u8]) -> KvIter {
+        match prefix_upper_bound(prefix) {
+            Some(end) => self.range_lazy(tree, prefix.to_vec(), end, false),
+            None => self.lazy_rows(tree, prefix.to_vec().., false),
+        }
+    }
+
+    fn range_lazy(&self, tree: Tree, start: Vec<u8>, end: Vec<u8>, reverse: bool) -> KvIter {
+        self.lazy_rows(tree, start..end, reverse)
     }
 
     fn range_page(

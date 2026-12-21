@@ -18,6 +18,83 @@ pub type IndexIterator = Box<dyn Iterator<Item = AtomicResult<IndexAtom>> + Send
 // and existing `query_index::PropVal` consumers.
 pub use crate::storelike::{FilterOperator, PropVal};
 
+/// The `count` of recent queries, per agent, with the
+/// [`super::write_log::WriteLog::query_generation`] it was counted at.
+///
+/// A query's `count` is the number of members the agent may read, so it
+/// needs a rights check per member: on the `commits` collection of a
+/// long-running server that was every one of several hundred thousand rows,
+/// for each first page (about 20 s on atomicdata.dev). Nothing that count
+/// depends on changes without a write the generation sees (rows, indexes,
+/// rights, which all live in rows), so a count taken at the current
+/// generation is exactly what counting again would give, and the query can
+/// stop reading the index once its page is full. The one input outside the
+/// store is a rights walk that has to fetch a parent from another server: a
+/// fetch that fails denies the row until the next write recounts it.
+///
+/// Keyed by the whole query, paging included: rows on the returned page
+/// count only when they also pass the trash filter, so the count can differ
+/// per page. A miss costs what a query always cost.
+#[derive(Default)]
+pub struct CountCache {
+    entries: std::sync::Mutex<std::collections::HashMap<String, (u64, usize)>>,
+}
+
+/// Enough for every collection a client lists at once, for a few agents.
+const COUNT_CACHE_CAP: usize = 512;
+
+impl CountCache {
+    /// The key for a query: everything that decides its count, including
+    /// the store's own agent (it may read everything, and `Db` handles with
+    /// another one share this cache). Aggregates and expression filters take
+    /// other paths and never reach this cache.
+    pub fn key(store: &Db, q: &Query) -> String {
+        let node_agent = store.get_default_agent().ok().map(|agent| agent.subject);
+        format!(
+            "{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{}|{}|{}|{}|{:?}|{:?}|{}|{:?}|{:?}",
+            q.property,
+            q.value,
+            q.filters,
+            q.start_val,
+            q.end_val,
+            q.sort_by,
+            q.sort_desc,
+            q.include_external,
+            q.include_nested,
+            q.exclude_trashed,
+            q.for_agent,
+            q.drive.as_ref().map(|d| d.as_str()),
+            q.offset,
+            q.limit,
+            node_agent,
+        )
+    }
+
+    /// The count stored for `key`, if it was taken at `generation`.
+    pub fn get(&self, key: &str, generation: u64) -> Option<usize> {
+        let entries = self.entries.lock().ok()?;
+        match entries.get(key) {
+            Some((at, count)) if *at == generation => Some(*count),
+            _ => None,
+        }
+    }
+
+    /// Store a count taken from a store at `generation` (read before counting).
+    pub fn put(&self, key: String, generation: u64, count: usize) {
+        let Ok(mut entries) = self.entries.lock() else {
+            return;
+        };
+        if entries.len() >= COUNT_CACHE_CAP && !entries.contains_key(&key) {
+            // Stale entries first; if all are current, start over.
+            entries.retain(|_, (at, _)| *at == generation);
+            if entries.len() >= COUNT_CACHE_CAP {
+                entries.clear();
+            }
+        }
+        entries.insert(key, (generation, count));
+    }
+}
+
 /// A subset of a full [Query].
 /// Represents a sorted filter on the Store.
 /// A Value in the `watched_collections`.
@@ -321,7 +398,7 @@ async fn query_sorted_indexed_inner(
 
     let iter = store
         .kv
-        .range(Tree::QueryMembers, start_key, end_key, q.sort_desc);
+        .range_lazy(Tree::QueryMembers, start_key, end_key, q.sort_desc);
 
     let mut subjects: Vec<Subject> = vec![];
     let mut resources: Vec<Resource> = vec![];
@@ -336,8 +413,16 @@ async fn query_sorted_indexed_inner(
 
     let limit = q.limit.unwrap_or(usize::MAX);
 
+    // With the count already known for this store state, rows past the page
+    // need no rights check, and none after it need reading at all.
+    let generation = store.write_log.query_generation();
+    let count_key = (!stop_when_full).then(|| CountCache::key(store, q));
+    let known_count = count_key
+        .as_ref()
+        .and_then(|key| store.query_counts.get(key, generation));
+
     for kv in iter {
-        if stop_when_full && subjects.len() >= limit {
+        if (stop_when_full || known_count.is_some()) && subjects.len() >= limit {
             break;
         }
         let kv = kv?;
@@ -390,6 +475,8 @@ async fn query_sorted_indexed_inner(
             } else {
                 subjects.push(subject);
             }
+        } else if known_count.is_some() {
+            // Before the page; the count is known.
         } else if !store.query_member_counts(&subject, q, &rights_cache).await {
             // Outside the page, but only members the agent may read count.
             should_count = false;
@@ -402,6 +489,12 @@ async fn query_sorted_indexed_inner(
             count += 1;
         }
         // https://github.com/atomicdata-dev/atomic-server/issues/290
+    }
+
+    if let Some(known) = known_count {
+        count = known;
+    } else if let Some(key) = count_key {
+        store.query_counts.put(key, generation, count);
     }
 
     Ok((subjects, resources, count))

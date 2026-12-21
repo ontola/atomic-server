@@ -814,6 +814,19 @@ the `include_trashed` HTTP query param on `/search` and collections (no server
 integration test), the Flutter `delete_canvas` move-to-trash (the bridge crate
 has no trash test), and concurrent first-use creating two Trash folders.
 
+## Collection page cost
+
+`lib/src/db/collection_perf_test.rs` (`cargo test -p atomic_lib --features
+db-redb --lib -- collection_perf_test`) pins what a page of a large collection
+reads, by `get_resource_shallow` counts rather than wall clock: a cold first
+page of 2000 commits reads each commit's target once, not once per commit; a
+repeated page (no write in between) reads only the page, on the unsorted and
+the sorted (`createdAt` desc) path; and moving a commit target out of a public
+folder changes the next count at once. `bench_commits_collection` (ignored,
+`COMMITS=200000 ... --release -- --ignored --nocapture`) prints timings. Not
+covered: the first page after a write is still O(members) (see
+`planning/slow-collection-queries.md`), and no HTTP-level test.
+
 ## Pre-commit lint gate
 
 `node --test scripts/pre-commit.test.mjs` exercises real Git commits with Oxlint

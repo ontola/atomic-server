@@ -64,6 +64,38 @@ ancestor-fetch memo (cause 1) is the speedup that stays correct: each
 member is still a cheap shallow row read + a cache hit on the parent,
 not a Loro decode of the form.
 
+## 2026-12-21: `/commits` on atomicdata.dev (~20 s for page 0)
+
+Cause: `totalMembers` is the number of members *this agent may read*, so
+`query_basic` / `query_sorted_indexed_inner` ran `query_member_counts`
+(shallow load + rights walk) for **every** row outside the page. For a
+commit row the rights walk loads the commit's target too, so 2 loads per
+commit. Bench (`db::collection_perf_test::bench_commits_collection`,
+release, 200k legacy commits about 2k public resources, anonymous agent):
+page 0 took 3.9 s with 402k shallow loads; Sudo 0.28 s (index scan only,
+redb's `scan_prefix` copies the whole prefix first).
+
+Landed:
+
+- Commit rows consult the per-query rights memo for their target before
+  loading it: 204k loads, 2.8–3.7 s cold.
+- `CountCache` (`db/query_index.rs`): the count per (query incl. paging,
+  agent), valid while `WriteLog::query_generation` is unchanged (bumped
+  after every write to rows, indexes or mappings, commit rows included). A
+  warm page stops reading the index once it is full: 1.5 ms, 90 loads.
+- `KvStore::scan_prefix_lazy` / `range_lazy` (redb reads as consumed), used
+  by the prop/val index and `QueryMembers` scans, so stopping early pays off.
+
+Still open (needs a product decision): the first page after *any* write
+still counts every member, O(n) loads + rights walks. Options: (a) count up
+to a cap and report "1000+" (API: `totalMembers` becomes a lower bound plus
+a flag); (b) count raw index hits again (cheap, but reveals how many
+private members exist, which #286's follow-up ruled out); (c) maintain a
+public-readable count per class/filter incrementally (invalidated by any
+rights or parent change above a member: hard); (d) stop offering `/commits`
+as a collection (commits are no longer a queryable class); (e) answer the
+page first and the count in a second, cancellable request.
+
 ## Open items
 
 - [x] **Memoize the parent *fetch*, not just the verdict.**
