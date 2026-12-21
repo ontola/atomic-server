@@ -1,18 +1,13 @@
 import { test, expect } from './fixtures';
-import { before, clickAccountMenuItem } from './test-utils';
+import {
+  before,
+  clickAccountMenuItem,
+  enableFakeSentry,
+  openAccountMenu,
+} from './test-utils';
 
 // The SDK uses a fake project and intercepted transport: no real reports in CI.
-test.beforeEach(async ({ page }) => {
-  await page.route('https://example.com/api/123/envelope/**', route =>
-    route.fulfill({ status: 200, body: '{}', contentType: 'application/json' }),
-  );
-  await page.addInitScript(() => {
-    (window as unknown as { __ATOMIC_SENTRY__: unknown }).__ATOMIC_SENTRY__ = {
-      dsn: 'https://public@example.com/123',
-      environment: 'test',
-    };
-  });
-});
+test.beforeEach(async ({ page }) => enableFakeSentry(page));
 test.beforeEach(before);
 
 test('sidebar feedback retains a failed report and retries successfully', async ({
@@ -51,7 +46,14 @@ test('sidebar feedback retains a failed report and retries successfully', async 
   await expect(send).toBeDisabled();
   await message.fill('A synthetic feedback test');
   await send.click();
-  await expect(dialog.getByRole('alert')).toContainText('could not be sent');
+  const alert = dialog.getByRole('alert');
+  await expect(alert).toContainText('could not be sent');
+  await expect(
+    alert.getByRole('link', { name: 'Email it to info@ontola.io' }),
+  ).toHaveAttribute(
+    'href',
+    /^mailto:info@ontola\.io\?subject=Send%20feedback&body=A%20synthetic%20feedback%20test/,
+  );
   await expect(message).toHaveValue('A synthetic feedback test');
   status = 200;
   await send.click();
@@ -62,7 +64,7 @@ test('sidebar feedback retains a failed report and retries successfully', async 
   await expect(dialog).not.toBeVisible();
 });
 
-test('disabled feedback explains availability without claiming a failed send', async ({
+test('feedback is not offered when this install cannot send it', async ({
   page,
 }) => {
   await page.addInitScript(() => {
@@ -71,17 +73,10 @@ test('disabled feedback explains availability without claiming a failed send', a
     };
   });
   await page.reload();
-  await clickAccountMenuItem(page, 'Feedback');
-  const dialog = page.getByRole('dialog');
-  await expect(dialog).toContainText('Feedback reporting is unavailable');
-  await expect(dialog).not.toContainText('could not be sent');
-  await expect(
-    dialog.getByRole('link', { name: 'info@ontola.io' }),
-  ).toHaveAttribute('href', 'mailto:info@ontola.io');
-  await dialog
-    .getByRole('textbox', { name: 'Feedback', exact: true })
-    .fill('A local suggestion');
-  await expect(
-    dialog.getByRole('button', { name: 'Send feedback', exact: true }),
-  ).toBeDisabled();
+  const menu = await openAccountMenu(page);
+  // The menu is open and populated, so a missing item is not a slow render.
+  await expect(menu.getByRole('menuitem', { name: /^About\b/ })).toBeVisible();
+  await expect(menu.getByRole('menuitem', { name: /^Feedback\b/ })).toHaveCount(
+    0,
+  );
 });
