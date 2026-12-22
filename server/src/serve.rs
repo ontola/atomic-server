@@ -720,7 +720,7 @@ where
 
 /// Unsent bytes a connection's kernel send buffer may hold before the socket
 /// stops taking writes.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(target_os = "linux")]
 const NOTSENT_LOWAT: libc::c_int = 128 * 1024;
 
 /// Keep what a connection has not sent yet in the server rather than in the
@@ -731,7 +731,7 @@ const NOTSENT_LOWAT: libc::c_int = 128 * 1024;
 /// limited, so throughput stays the same. Plain TCP only; the built-in HTTPS
 /// listener keeps the kernel's default.
 fn limit_unsent_bytes(connection: &dyn std::any::Any, _: &mut actix_web::dev::Extensions) {
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[cfg(target_os = "linux")]
     if let Some(stream) = connection.downcast_ref::<actix_web::rt::net::TcpStream>() {
         use std::os::fd::AsRawFd;
         // SAFETY: a valid socket descriptor and a pointer to a c_int that
@@ -752,7 +752,7 @@ fn limit_unsent_bytes(connection: &dyn std::any::Any, _: &mut actix_web::dev::Ex
             );
         }
     }
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    #[cfg(not(target_os = "linux"))]
     let _ = connection;
 }
 

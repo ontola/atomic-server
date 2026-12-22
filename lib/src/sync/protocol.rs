@@ -156,7 +156,11 @@ pub const CLIENT_CAPABILITIES: &[&str] = &[
 /// span from the Loro history the same push carries and verifies the result
 /// (`crate::envelopes::import_envelope`). A sender uses a reference only
 /// where its own export gives back the signed bytes.
-pub const CAP_ENVELOPE_REFS: &str = "envelope-refs";
+///
+/// The name carries Loro's minor version: another Loro may encode a span to
+/// other bytes, and the receiver would drop that envelope. Change the suffix
+/// with the `loro` dependency (lib/Cargo.toml, browser/lib/package.json).
+pub const CAP_ENVELOPE_REFS: &str = "envelope-refs/loro-1.18";
 
 /// With [`CAP_ENVELOPE_REFS`]: also a commit that signed a Loro *snapshot*
 /// may arrive as a reference. Listed by 64-bit builds only, and only a
@@ -166,7 +170,7 @@ pub const CAP_ENVELOPE_REFS: &str = "envelope-refs";
 /// compressed and rebuild the same everywhere, which is why a creation now
 /// signs one (`AtomicLoroDoc::export_all_updates`); this capability is for
 /// the creations signed before that.
-pub const CAP_ENVELOPE_SNAPSHOT_REFS: &str = "envelope-refs-snapshot64";
+pub const CAP_ENVELOPE_SNAPSHOT_REFS: &str = "envelope-refs-snapshot64/loro-1.18";
 
 /// The client capability a responder consults before appending `pace_ms` to a
 /// slim `COMMIT_OK`.
@@ -1764,6 +1768,21 @@ pub fn decode_sync_push(mut data: &[u8]) -> Option<DecodedSyncPush> {
 
 #[cfg(test)]
 mod tests {
+    /// The envelope-reference capabilities name the Loro minor version this
+    /// crate builds with; bumping `loro` must bump them.
+    #[test]
+    fn envelope_ref_capabilities_name_the_loro_minor() {
+        let manifest = include_str!("../../Cargo.toml");
+        let minor = manifest
+            .lines()
+            .find_map(|l| l.trim().strip_prefix("loro = \"~"))
+            .and_then(|v| v.rsplit_once('.').map(|(minor, _)| minor.to_string()))
+            .expect("loro dependency in lib/Cargo.toml");
+        let suffix = format!("/loro-{minor}");
+        assert!(CAP_ENVELOPE_REFS.ends_with(&suffix), "{CAP_ENVELOPE_REFS} vs {suffix}");
+        assert!(CAP_ENVELOPE_SNAPSHOT_REFS.ends_with(&suffix));
+    }
+
     use super::*;
 
     #[test]
