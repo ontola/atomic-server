@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- New forms no longer show the identifier the app made or fields the server calculates, and a resource made from a link with `parentSubject` (a new chat room in the Flutter app) lands in that drive instead of outside it.
 - Flutter app: the home's sidebar has the same panels as the web app. Shared with me, Ontologies (off until you turn it on under Home sections) and Apps are new, and My tasks, Messages and Favorites stay visible when they are empty. My tasks has the task timer: the task you are timing is pinned on top with its running clock, every task has a play and pause button, and the clock stays in the heading when the panel is folded. The full pages of My tasks, Shared with me, Ontologies and Apps are the same as on desktop.
 - Flutter app: a new account gets the practice tasks in its Welcome drive, as in the web app. The app checks off a task when you did what it asks.
 - Flutter app: a document opened on a page that was not loaded ahead no longer shows up empty.

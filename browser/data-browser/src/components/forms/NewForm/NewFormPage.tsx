@@ -18,7 +18,11 @@ export const NewFormFullPage = ({
   classSubject,
 }: NewFormProps): JSX.Element => {
   const klass = useResource(classSubject);
-  const { parent, newSubject: subject } = useSearch({ strict: false });
+  const {
+    parent,
+    parentSubject,
+    newSubject: subject,
+  } = useSearch({ strict: false });
 
   const navigate = NewRoute.useNavigate();
 
@@ -35,7 +39,7 @@ export const NewFormFullPage = ({
       klass,
       setSubject,
       initialSubject: subject,
-      parent,
+      parent: parent ?? parentSubject,
     });
 
   if (!initialized) return <>Initializing Resource</>;

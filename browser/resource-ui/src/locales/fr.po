@@ -2544,10 +2544,6 @@ msgid "Will be uploaded when resource is saved"
 msgstr "Sera téléversé lorsque la ressource sera enregistrée"
 
 #: src/components/forms/NewForm/SubjectField.tsx
-msgid "The identifier of the resource. DID subjects are determined by the genesis commit signature."
-msgstr "L'identifiant de la ressource. Les sujets DID sont déterminés par la signature de validation de la genèse."
-
-#: src/components/forms/NewForm/SubjectField.tsx
 msgid "URL of the new resource..."
 msgstr "URL de la nouvelle ressource..."
 

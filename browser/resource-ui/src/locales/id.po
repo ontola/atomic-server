@@ -2543,10 +2543,6 @@ msgid "Will be uploaded when resource is saved"
 msgstr "Akan diunggah saat sumber daya disimpan"
 
 #: src/components/forms/NewForm/SubjectField.tsx
-msgid "The identifier of the resource. DID subjects are determined by the genesis commit signature."
-msgstr "Pengenal sumber daya. Subjek DID ditentukan oleh tanda tangan commit genesis."
-
-#: src/components/forms/NewForm/SubjectField.tsx
 msgid "URL of the new resource..."
 msgstr "URL sumber daya baru..."
 
