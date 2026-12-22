@@ -136,32 +136,12 @@ static AUTO_CONNECT: LazyLock<tokio::sync::watch::Sender<bool>> =
 /// Pause proactive dials only. Incoming connections, explicit sync and
 /// established streams must still work while the app is in the background.
 pub fn set_auto_connect_enabled(enabled: bool) {
-    AUTO_CONNECT.send_replace(enabled);
-}
-
-async fn wait_for_auto_connect(enabled: &mut tokio::sync::watch::Receiver<bool>) {
-    // The static sender outlives the task.
-    let _ = enabled.wait_for(|active| *active).await;
-}
-
-#[cfg(test)]
-#[tokio::test]
-async fn auto_connect_respects_background_start_and_resume() {
-    let (tx, _) = tokio::sync::watch::channel(true);
-    tx.send_replace(false);
-    let mut rx = tx.subscribe();
-    for _ in 0..2 {
-        let wait = wait_for_auto_connect(&mut rx);
-        tokio::pin!(wait);
-        tokio::select! {
-            biased;
-            _ = &mut wait => panic!("dialled in background"),
-            _ = tokio::task::yield_now() => {}
-        }
-        tx.send_replace(true);
-        wait.await;
-        tx.send_replace(false);
-    }
+    // Duplicate lifecycle notifications must not bypass the retry delay.
+    AUTO_CONNECT.send_if_modified(|active| {
+        let changed = *active != enabled;
+        *active = enabled;
+        changed
+    });
 }
 
 /// Start the Iroh peer node. Returns the NodeID and a Router that must be kept alive.
@@ -170,14 +150,30 @@ async fn auto_connect_respects_background_start_and_resume() {
 /// Waits for the relay connection to be established before returning,
 /// so that other peers can discover and connect to us immediately.
 pub async fn start(store: Db) -> anyhow::Result<(NodeId, Router)> {
-    crate::client::install_default_crypto_provider();
-    let secret_key = load_or_create_secret_key(&store);
+    start_with_builder(store, Endpoint::builder()).await
+}
+
+/// A phone has long idle periods. Keep QUIC available for app streams,
+/// but avoid redundant pings between Atomic's 10 s live frames.
+pub async fn start_mobile(store: Db) -> anyhow::Result<(NodeId, Router)> {
+    start_with_builder(store, mobile_builder()).await
+}
+
+pub(super) fn mobile_builder() -> iroh::endpoint::Builder {
     // Iroh 0.35 defaults to one ping per second. Stay below half
     // Quinn's 30 s idle timeout, leaving room for a lost ping.
     let mut transport = iroh::endpoint::TransportConfig::default();
     transport.keep_alive_interval(Some(std::time::Duration::from_secs(12)));
-    let endpoint: Endpoint = Endpoint::builder()
-        .transport_config(transport)
+    Endpoint::builder().transport_config(transport)
+}
+
+async fn start_with_builder(
+    store: Db,
+    builder: iroh::endpoint::Builder,
+) -> anyhow::Result<(NodeId, Router)> {
+    crate::client::install_default_crypto_provider();
+    let secret_key = load_or_create_secret_key(&store);
+    let endpoint: Endpoint = builder
         .secret_key(secret_key)
         // n0 discovery (relay + pkarr) reaches devices across networks, but two
         // devices on the same Wi-Fi should not have to round-trip through a
@@ -242,18 +238,23 @@ pub async fn start(store: Db) -> anyhow::Result<(NodeId, Router)> {
         tokio::time::sleep(std::time::Duration::from_secs(1)).await;
 
         let mut enabled = AUTO_CONNECT.subscribe();
-        loop {
-            wait_for_auto_connect(&mut enabled).await;
-            let drive = match auto_store.get_active_drive() {
-                Some(d) => d,
-                None => {
-                    tokio::time::sleep(std::time::Duration::from_secs(10)).await;
-                    continue;
+        let mut delay = 0;
+        'round: loop {
+            if delay > 0 {
+                tokio::select! {
+                    _ = enabled.changed() => {}
+                    _ = tokio::time::sleep(std::time::Duration::from_secs(delay)) => {}
                 }
+            }
+            if enabled.wait_for(|active| *active).await.is_err() {
+                return;
+            }
+            delay = 10;
+            let Some(drive) = auto_store.get_active_drive() else {
+                continue;
             };
             let peers = get_known_peers(&auto_store);
             if peers.is_empty() {
-                tokio::time::sleep(std::time::Duration::from_secs(10)).await;
                 continue;
             }
 
@@ -275,22 +276,25 @@ pub async fn start(store: Db) -> anyhow::Result<(NodeId, Router)> {
                     if live_peer_ids().contains(&peer_key) {
                         continue;
                     }
-                    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+                    tokio::select! {
+                        _ = enabled.changed() => {
+                            delay = 0;
+                            continue 'round;
+                        }
+                        _ = tokio::time::sleep(std::time::Duration::from_secs(3)) => {}
+                    }
                     if live_peer_ids().contains(&peer_key) {
                         continue;
                     }
                 }
 
-                // The app may have gone away during the previous dial
-                // or while waiting for the other side to dial first.
-                if !*enabled.borrow() {
-                    break;
+                // Never dial a stale snapshot after a pause/resume during
+                // the previous connection attempt. Re-read drive and peers.
+                if enabled.has_changed().unwrap_or(true) {
+                    delay = 0;
+                    continue 'round;
                 }
                 all_connected = false;
-                tracing::info!(
-                    "[auto_connect] connecting to {}",
-                    &peer.node_id[..peer.node_id.len().min(12)]
-                );
                 match sync_drive_with_peer_if_needed(&peer.node_id, &drive, &auto_store).await {
                     Ok(count) => {
                         tracing::info!(
@@ -303,12 +307,7 @@ pub async fn start(store: Db) -> anyhow::Result<(NodeId, Router)> {
                 }
             }
 
-            // Wake on a lifecycle change even during the longer idle wait.
-            let delay = if all_connected { 30 } else { 5 };
-            tokio::select! {
-                _ = enabled.changed() => {}
-                _ = tokio::time::sleep(std::time::Duration::from_secs(delay)) => {}
-            }
+            delay = if all_connected { 30 } else { 5 };
         }
     });
 
@@ -1923,21 +1922,8 @@ pub async fn sync_drive_with_peer_using_outcome(
         remove_live_peer_any_quiet(&remote_key);
     }
 
-    let my_node_id = endpoint.node_id();
-    let my_relay = endpoint.home_relay();
-    tracing::info!(
-        "[sync] my NodeID: {}, relay: {:?}, connecting to: {}, drive: {}",
-        &my_node_id.to_string()[..16],
-        my_relay.get(),
-        &node_id.to_string()[..node_id.to_string().len().min(16)],
-        &drive[..drive.len().min(20)],
-    );
-
     const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
     let remote_short = &node_id.to_string()[..node_id.to_string().len().min(16)];
-    // Prefer a stored relay/address hint over a bare node id, so a re-dial does
-    // not hinge on a pkarr lookup that fails behind restrictive NAT.
-    let dial = dial_target(store, node_id);
     // A peer that just failed to answer is not dialled again by automatic
     // callers until its backoff passes, and never twice at once.
     use super::dial_gate::{Skip, DIAL_GATE};
@@ -1961,6 +1947,19 @@ pub async fn sync_drive_with_peer_using_outcome(
             );
         }
     };
+    let my_node_id = endpoint.node_id();
+    let my_relay = endpoint.home_relay();
+    tracing::info!(
+        "[sync] my NodeID: {}, relay: {:?}, connecting to: {}, drive: {}",
+        &my_node_id.to_string()[..16],
+        my_relay.get(),
+        &node_id.to_string()[..node_id.to_string().len().min(16)],
+        &drive[..drive.len().min(20)],
+    );
+
+    // Prefer a stored relay/address hint over a bare node id, so a re-dial does
+    // not hinge on a pkarr lookup that fails behind restrictive NAT.
+    let dial = dial_target(store, node_id);
     let connected =
         tokio::time::timeout(CONNECT_TIMEOUT, endpoint.connect(dial, ATOMIC_ALPN)).await;
     drop(attempt);

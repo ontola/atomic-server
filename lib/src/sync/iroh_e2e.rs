@@ -250,9 +250,10 @@ async fn e2e_an_idle_link_survives_on_keepalives() {
     sync_b_from_a(&pair).await;
     wait_for_live_peers(1, std::time::Duration::from_secs(3)).await;
 
-    // Quiet for longer than a keepalive interval — but inside the liveness
-    // timeout, so only the keepalives are holding it open.
-    tokio::time::sleep(crate::sync::protocol::KEEPALIVE_INTERVAL * 2).await;
+    // Exceed the silence deadline. A forced bulk sync here would mask
+    // a dead stream by reconnecting to fetch the edit.
+    tokio::time::sleep(crate::sync::protocol::LIVENESS_TIMEOUT + std::time::Duration::from_secs(1))
+        .await;
 
     assert!(
         crate::sync::peer::live_peer_count() >= 1,
@@ -276,7 +277,15 @@ async fn e2e_an_idle_link_survives_on_keepalives() {
         .await
         .unwrap();
 
-    sync_b_from_a(&pair).await;
+    assert!(
+        wait_until(std::time::Duration::from_secs(5), || async {
+            pair.db_b
+                .get_resource_shallow(&canvas.as_str().into())
+                .is_ok()
+        })
+        .await,
+        "edit did not arrive on the idle link"
+    );
     assert_eq!(stroke_count(&pair.db_b, &canvas).await, 1);
 }
 
@@ -1620,4 +1629,77 @@ async fn app_stream_refuses_an_agent_without_read_rights_and_unknown_channels() 
     .expect_err("an unknown channel is refused");
     assert!(err.to_string().contains("Nobody listens"), "{err}");
     app_stream::unlisten("test/private");
+}
+
+/// Repeatable transport comparison. Count both directions at only one end.
+/// This excludes IP headers, path discovery, relay overhead and app traffic.
+#[tokio::test]
+#[ignore = "one minute of real time; run with --ignored --nocapture"]
+async fn measure_idle_quic() {
+    use super::{peer::mobile_builder, protocol};
+    use iroh::{Endpoint, RelayMode};
+    use std::time::Duration;
+
+    async fn endpoint(mobile: bool) -> Endpoint {
+        let builder = if mobile {
+            mobile_builder()
+        } else {
+            Endpoint::builder()
+        };
+        builder
+            .relay_mode(RelayMode::Disabled)
+            .alpns(vec![b"sample".to_vec()])
+            .bind()
+            .await
+            .unwrap()
+    }
+
+    async fn sample(left: bool, right: bool) -> (u64, u64) {
+        let a = endpoint(left).await;
+        let b = endpoint(right).await;
+        let addr =
+            iroh::NodeAddr::new(b.node_id()).with_direct_addresses([std::net::SocketAddr::from((
+                [127, 0, 0, 1],
+                b.bound_sockets().0.port(),
+            ))]);
+        let (client, server) = tokio::join!(a.connect(addr, b"sample"), async {
+            b.accept().await.unwrap().await.unwrap()
+        });
+        let client = client.unwrap();
+        let (mut tx, mut rx) = client.open_bi().await.unwrap();
+        let frame = protocol::encode_keepalive_wire_msg();
+        let mut buf = vec![0; frame.len()];
+        tx.write_all(&frame).await.unwrap();
+        let (mut other_tx, mut other_rx) = server.accept_bi().await.unwrap();
+        other_rx.read_exact(&mut buf).await.unwrap();
+        other_tx.write_all(&frame).await.unwrap();
+        rx.read_exact(&mut buf).await.unwrap();
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        let before = client.stats();
+        for _ in 0..6 {
+            tokio::time::sleep(protocol::KEEPALIVE_INTERVAL).await;
+            tx.write_all(&frame).await.unwrap();
+            other_tx.write_all(&frame).await.unwrap();
+            rx.read_exact(&mut buf).await.unwrap();
+            other_rx.read_exact(&mut buf).await.unwrap();
+        }
+        let after = client.stats();
+        (
+            after.udp_tx.bytes + after.udp_rx.bytes - before.udp_tx.bytes - before.udp_rx.bytes,
+            after.udp_tx.datagrams + after.udp_rx.datagrams
+                - before.udp_tx.datagrams
+                - before.udp_rx.datagrams,
+        )
+    }
+    let (baseline, mixed, mobile) = tokio::time::timeout(Duration::from_secs(90), async {
+        tokio::join!(
+            sample(false, false),
+            sample(true, false),
+            sample(true, true)
+        )
+    })
+    .await
+    .unwrap();
+    println!("(bytes, datagrams) baseline={baseline:?} mixed={mixed:?} mobile={mobile:?}");
+    assert!(mobile.0 < baseline.0 && mobile.1 < baseline.1);
 }
