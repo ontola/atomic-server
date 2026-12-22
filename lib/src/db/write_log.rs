@@ -10,9 +10,12 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use web_time::Instant;
 
 use super::trees::Tree;
 use crate::sync::engine::WalkedSubject;
+use crate::{Storelike, Subject};
 
 const RING_CAP: usize = 4096;
 const CACHE_CAP: usize = 128;
@@ -76,6 +79,23 @@ impl WriteLog {
         s.ring.clear();
     }
 
+    /// The subjects written after `cursor` (each once, as `pure_id`s) and the
+    /// current generation. `false` when the ring no longer reaches back to
+    /// `cursor`: the list is then what it still holds.
+    fn written_since(&self, cursor: u64) -> (u64, Vec<String>, bool) {
+        let Ok(s) = self.state.lock() else {
+            return (cursor, Vec::new(), false);
+        };
+        let mut seen = HashSet::new();
+        let written = s
+            .ring
+            .iter()
+            .filter(|(g, subject)| *g > cursor && seen.insert(subject.as_str()))
+            .map(|(_, subject)| subject.clone())
+            .collect();
+        (s.generation, written, cursor >= s.floor)
+    }
+
     /// Subjects written after `generation`, or `None` if the ring no longer
     /// reaches back that far.
     fn since(&self, generation: u64) -> Option<(u64, Vec<String>)> {
@@ -90,6 +110,71 @@ impl WriteLog {
             .map(|(_, subject)| subject.clone())
             .collect();
         Some((s.generation, written))
+    }
+}
+
+/// How long a generation read at an empty channel is held back before
+/// [`LagCursor`] trusts it. A write is logged before its event is sent, and a
+/// batch sends its events one by one after one write, so an empty channel does
+/// not mean that every logged write has been announced.
+const LAG_SETTLE: Duration = Duration::from_secs(5);
+
+/// What a [`crate::DbEvent`] listener has heard of, as a position in the
+/// [`WriteLog`]. The event channel drops the oldest events of a listener that
+/// is behind (`Lagged`); the log then says which subjects to announce as
+/// their current state.
+pub struct LagCursor {
+    /// Every write up to here was announced and heard, or returned by
+    /// [`Self::missed`].
+    cursor: u64,
+    /// The generation at an earlier empty channel, and when that was. Becomes
+    /// `cursor` at the first empty channel after [`LAG_SETTLE`].
+    settling: (u64, Instant),
+}
+
+impl LagCursor {
+    /// Make it together with the subscription, not when the listener first runs.
+    pub fn new(store: &super::Db) -> Self {
+        let cursor = store.write_log().generation();
+        Self {
+            cursor,
+            settling: (cursor, Instant::now()),
+        }
+    }
+
+    /// Call when the listener has handled every event in its channel. Without
+    /// it the first lag resends everything written since the subscription.
+    pub fn caught_up(&mut self, store: &super::Db) {
+        self.caught_up_at(store.write_log(), Instant::now());
+    }
+
+    fn caught_up_at(&mut self, log: &WriteLog, now: Instant) {
+        let (generation, at) = self.settling;
+        if now.duration_since(at) < LAG_SETTLE {
+            return;
+        }
+        self.cursor = generation;
+        self.settling = (log.generation(), now);
+    }
+
+    /// Call on `Lagged(skipped)`: the subjects whose events may have been
+    /// dropped. Subjects that were announced after all can be among them. A
+    /// removal is not recognizable as one: the subject no longer has state.
+    pub fn missed(&mut self, store: &super::Db, skipped: u64, listener: &str) -> Vec<Subject> {
+        let (now, written, complete) = store.write_log().written_since(self.cursor);
+        self.cursor = now;
+        self.settling = (now, Instant::now());
+        tracing::warn!(
+            skipped,
+            resending = written.len(),
+            complete,
+            "{listener} fell behind the store's events; resending what was written"
+        );
+        let origin = store.get_base_domain();
+        written
+            .iter()
+            .map(|subject| Subject::from_raw(subject, origin.as_deref()))
+            .collect()
     }
 }
 
@@ -242,6 +327,39 @@ mod tests {
     use crate::db::trees::{Method, Operation, Tree};
     use crate::sync::engine::{drive_sync_hash_for_wire_version, WireScheme};
     use crate::{agents::ForAgent, urls, Db, Storelike, Value};
+
+    /// A listener that keeps up moves its cursor along, but not past a write
+    /// whose event may still be on its way.
+    #[tokio::test]
+    async fn a_listener_that_keeps_up_does_not_resend_old_writes() {
+        use super::{LagCursor, LAG_SETTLE};
+        let db = Db::init_temp("lag_cursor").await.unwrap();
+        let log = db.write_log();
+        let write = |id: &str| log.record([format!("atomic:{id}")]);
+        let missed = |lag: &mut LagCursor| -> Vec<String> {
+            lag.missed(&db, 1, "test")
+                .iter()
+                .map(|s| s.pure_id())
+                .collect()
+        };
+        let start = web_time::Instant::now();
+        let mut lag = LagCursor::new(&db);
+
+        write("old");
+        lag.caught_up_at(log, start + LAG_SETTLE * 2);
+        // Logged, its event not sent yet, while the channel is empty.
+        write("unannounced");
+        lag.caught_up_at(log, start + LAG_SETTLE * 2);
+        lag.caught_up_at(log, start + LAG_SETTLE * 3);
+        write("new");
+        lag.caught_up_at(log, start + LAG_SETTLE * 3);
+
+        assert_eq!(missed(&mut lag), ["atomic:unannounced", "atomic:new"]);
+        assert!(
+            missed(&mut lag).is_empty(),
+            "each lag starts where the last ended"
+        );
+    }
 
     async fn probe(db: &Db, drive: &str, agent: &ForAgent) -> Result<String, String> {
         drive_sync_hash_for_wire_version(db, drive, agent, WireScheme::CANONICAL, 2).await

@@ -418,6 +418,10 @@ export interface DriveSyncSession {
   skip: number;
   started?: Promise<void>;
   bulk?: boolean;
+  /** Subjects a bulk pull sent to the database worker because nothing held
+   *  them in memory at that moment. Which of them were opened since is only
+   *  known at the end of the pull, so all are kept. */
+  direct?: Set<string>;
   probe?: DriveSyncState;
   /** The connection the round belongs to. */
   signal?: AbortSignal;
@@ -9068,7 +9072,10 @@ export class Store {
 
     const ws = this.getWebSocketForEndpoint(endpoint);
 
-    if (ws && ws.readyState === WebSocket.OPEN) {
+    // While a drive pull streams to this socket, its COMMIT_OK would arrive
+    // behind the last chunk: the request timed out after 10 s and the commit
+    // was posted a second time over HTTP. Post it over HTTP at once instead.
+    if (ws && ws.readyState === WebSocket.OPEN && !ws.receivingPull) {
       try {
         return await ws.postCommit(commit);
       } catch (e) {

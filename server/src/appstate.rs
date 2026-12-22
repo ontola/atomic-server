@@ -265,9 +265,7 @@ impl AppState {
 
         // This closure is called every time a Commit is created
         let send_commit = move |commit_response: &CommitResponse| {
-            commit_monitor_clone.do_send(crate::actor_messages::CommitMessage {
-                commit_response: commit_response.clone(),
-            });
+            commit_monitor_clone.do_send(crate::commit_monitor::commit_message(commit_response));
         };
         store.set_handle_commit(Box::new(send_commit));
 

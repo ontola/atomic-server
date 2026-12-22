@@ -171,4 +171,35 @@ describe('a GET while the drive pulls', () => {
     expect(pulled).toBeGreaterThan(5 * LINK_BYTES_PER_SECOND);
     expect(ms).toBeLessThan(3000);
   }, 120_000);
+
+  // Over the socket the COMMIT_OK arrived behind the pull: the save waited
+  // out the 10 s timeout and the commit was then posted a second time.
+  it('acknowledges a save beside the pull, not after it', async () => {
+    const editor = new Store({
+      serverUrl: `http://localhost:${proxy.port}`,
+      agent: await Agent.fromSecret(secret),
+    });
+    stores.push(editor);
+
+    for (let i = 0; i < 100 && !editor.getSyncStatus().serverConnected; i++)
+      await delay(100);
+
+    const ws = editor.getDefaultWebSocket()!;
+    await ws.resyncDrive(drive);
+
+    for (let i = 0; i < 250 && !ws.receivingPull; i++) await delay(20);
+
+    expect(ws.receivingPull, 'the server is streaming the pull').toBe(true);
+    const folder = await editor.newResource({
+      isA: dataBrowser.classes.folder,
+      parent: drive,
+      propVals: { [core.properties.name]: 'Made during the pull' },
+    });
+    const start = performance.now();
+    await folder.save();
+    const ms = performance.now() - start;
+
+    expect(ws.receivingPull, 'the pull is still streaming').toBe(true);
+    expect(ms).toBeLessThan(3000);
+  }, 120_000);
 });

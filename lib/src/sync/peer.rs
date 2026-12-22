@@ -1027,15 +1027,38 @@ pub(crate) fn start_live_sync(store: Db) {
     tokio::spawn(async move {
         let mut rx = store.subscribe_events();
         tracing::info!("[live_sync] push loop started");
+        // Changes whose events the channel dropped.
+        let mut missed: Vec<crate::Subject> = Vec::new();
+        let mut lag = crate::db::write_log::LagCursor::new(&store);
 
         loop {
-            let event = match rx.recv().await {
-                Ok(e) => e,
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
-                Err(_) => {
-                    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-                    rx = store.subscribe_events();
-                    continue;
+            let event = if let Some(subject) = missed.pop() {
+                // Sent as the current state, like any change without a delta.
+                crate::DbEvent::Changed {
+                    subject,
+                    delta: None,
+                    source_id: None,
+                    is_new: false,
+                    from_commit: false,
+                }
+            } else {
+                if rx.is_empty() {
+                    lag.caught_up(&store);
+                }
+                match rx.recv().await {
+                    Ok(e) => e,
+                    // The channel holds 64 events and a bulk import sends
+                    // hundreds. The dropped ones used to be lost to every
+                    // live peer until its next full sync.
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
+                        missed = lag.missed(&store, skipped, "The live peer push");
+                        continue;
+                    }
+                    Err(_) => {
+                        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                        rx = store.subscribe_events();
+                        continue;
+                    }
                 }
             };
 
