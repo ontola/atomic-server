@@ -80,7 +80,10 @@ What it exports:
 - A root span per WebSocket frame that does work (`ws get`, `ws query` for a
   list, `ws commit`, `ws sync`, …) with `ws.kind`, `ws.outcome` (`ok`,
   `error`, `busy`), `ws.queue_ms` (time waited before the work started),
-  `ws.work_ms`, `ws.response_frames` and `ws.response_bytes`. Keepalives and
+  `ws.work_ms`, `ws.response_frames` and `ws.response_bytes`. A `ws sync`
+  answer is written a little at a time, so other answers go out in between;
+  its `ws.sent_ms` is when its last frame was handed to the socket, counted
+  from receipt. Keepalives and
   cursor updates are not traced.
 - Below those, only spans of the server that declare no fields (their name and
   timing). Spans that record arguments, and log events inside spans, are not

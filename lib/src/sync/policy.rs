@@ -79,6 +79,10 @@ pub trait SyncPolicy: Send + Sync {
     /// where a drive is genuinely new — the bootstrap paths — and never as a
     /// substitute for `admit_decision` on an existing one.
     ///
+    /// Callers with a store ask [`crate::Storelike::may_enroll_drive`] instead:
+    /// this method alone does not know the members of a
+    /// [`member_drive`](Self::member_drive).
+    ///
     /// Deliberately has no default: "may a stranger create a workspace here"
     /// has no answer that is safe to inherit by omission.
     fn may_enroll_drive(&self, drive_subject: &str, agent: &crate::agents::ForAgent) -> bool;

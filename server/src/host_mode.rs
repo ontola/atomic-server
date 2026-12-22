@@ -464,6 +464,8 @@ pub fn exposure_warning(reachability: Reachability) -> String {
 /// is already what an ungated node wants, and leaving it untouched is what makes
 /// this change a no-op for every existing deployment.
 pub async fn install_policy(store: &atomic_lib::Db, host_mode: &HostModeConfig) {
+    use atomic_lib::Storelike;
+
     let Some(owner_agent) = host_mode.owner_agent.as_deref() else {
         return;
     };
@@ -475,14 +477,29 @@ pub async fn install_policy(store: &atomic_lib::Db, host_mode: &HostModeConfig) 
     let mut policy = atomic_lib::sync::policy::OwnerPolicy::new(owner_agent);
     if let Some(member_drive) = &host_mode.member_drive {
         tracing::info!("Members named in the rights of {member_drive} may create Drives here too.");
+        if store
+            .get_resource(&member_drive.as_str().into())
+            .await
+            .is_err()
+        {
+            tracing::warn!(
+                "ATOMIC_MEMBER_DRIVE {member_drive} is not on this server, so it has no members \
+                 yet. Check the address, or sync that Drive to this server."
+            );
+        }
         policy = policy.with_member_drive(member_drive);
     }
     let existing = store.drive_subjects().await;
 
     tracing::info!(
-        "Host mode: owner ({}). Hosting {} existing Drive(s); new Drives here are gated.",
+        "Host mode: owner ({}). Hosting {} existing Drive(s); new Drives here are {}.",
         owner_agent,
-        existing.len()
+        existing.len(),
+        if host_mode.member_drive.is_some() {
+            "for the owner and members"
+        } else {
+            "the owner's alone"
+        }
     );
 
     policy.enroll_existing(existing);

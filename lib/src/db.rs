@@ -1327,7 +1327,7 @@ impl Db {
         let crate::agents::ForAgent::AgentSubject(agent) = agent else {
             return false;
         };
-        let agent = crate::identifiers::canonicalize_scheme(agent.as_str());
+        let agent = crate::hierarchy::normalize_agent(self, agent.as_str());
         let Ok((_, propvals)) = self.get_propvals_canonical(drive_subject) else {
             return false;
         };
@@ -1335,7 +1335,7 @@ impl Db {
             .iter()
             .filter_map(|right| propvals.get(*right)?.to_subjects(None).ok())
             .flatten()
-            .any(|named| crate::identifiers::canonicalize_scheme(&named) == agent)
+            .any(|named| crate::hierarchy::normalize_agent(self, &named) == agent)
     }
 
     /// Record that the server asked a peer for `hash` while importing a

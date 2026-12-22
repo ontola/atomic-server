@@ -606,7 +606,8 @@ where
             )
     })
     .workers(workers)
-    .max_connections(max_connections);
+    .max_connections(max_connections)
+    .on_connect(limit_unsent_bytes);
 
     let protocol = if config.opts.https { "https" } else { "http" };
     let port = if config.opts.https {
@@ -719,6 +720,44 @@ where
 
     tracing::info!("Server stopped");
     Ok(())
+}
+
+/// Unsent bytes a connection's kernel send buffer may hold before the socket
+/// stops taking writes.
+#[cfg(target_os = "linux")]
+const NOTSENT_LOWAT: libc::c_int = 128 * 1024;
+
+/// Keep what a connection has not sent yet in the server rather than in the
+/// kernel (`TCP_NOTSENT_LOWAT`). On a fast path the kernel grows a socket's
+/// send buffer to megabytes, and everything written after that waits behind
+/// it: a WebSocket that paces a drive pull (`PacedFrames`) can only put a
+/// `GET` answer ahead of what is still in the server. Bytes in flight are not
+/// limited, so throughput stays the same. Plain TCP only; the built-in HTTPS
+/// listener keeps the kernel's default.
+fn limit_unsent_bytes(connection: &dyn std::any::Any, _: &mut actix_web::dev::Extensions) {
+    #[cfg(target_os = "linux")]
+    if let Some(stream) = connection.downcast_ref::<actix_web::rt::net::TcpStream>() {
+        use std::os::fd::AsRawFd;
+        // SAFETY: a valid socket descriptor and a pointer to a c_int that
+        // outlives the call, with its size.
+        let result = unsafe {
+            libc::setsockopt(
+                stream.as_raw_fd(),
+                libc::IPPROTO_TCP,
+                libc::TCP_NOTSENT_LOWAT,
+                (&NOTSENT_LOWAT as *const libc::c_int).cast(),
+                std::mem::size_of::<libc::c_int>() as libc::socklen_t,
+            )
+        };
+        if result != 0 {
+            tracing::debug!(
+                "TCP_NOTSENT_LOWAT not set: {}",
+                std::io::Error::last_os_error()
+            );
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = connection;
 }
 
 /// Amount of seconds before server shuts down connections after SIGTERM signal
