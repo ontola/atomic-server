@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+## [v0.42.1] - 2026-12-22
+
 - Installations: Pause, Resume and Install show "Saving…" until the server has confirmed the change, and the status badge keeps the old status until then. The new status used to show at once, so a reload in the second before the server had it showed the old status again for several seconds (the change was not lost: it is sent after the reload).
 - `@tomic/lib`: while `WSClient.receivingPull` is true, `Store` posts commits over HTTP instead of the socket, where `COMMIT_OK` arrived behind the pull, timed out after 10 s and the commit was posted again. The database worker no longer runs pulled states, envelope imports and search indexing in its one queue: they run 200 states at a time when no other request is waiting (and one step about every 250 ms when requests keep coming), so reads and `putLoroSnapshot` / `putResourceWithSnapshot` writes (the save checkpoint) are answered between them. Other requests keep their place: after the pull work that arrived before them, before what arrives later. The 150 ms pauses between envelope and search-index slices are gone. After a bulk pull, resources that were opened while their state was still queued are merged from the local database (`Store.mergeFromLocalDatabase`).
 - Lenses cannot derive rights or hierarchy properties (`read`, `write`, `append`, `parent`, `retention`, `drive`, `isA`, `subject`, `publicKey`): `lensId` and `ensureLens` throw for them, and the store does not apply such a lens. New export: `NOT_DERIVABLE`. A local database that holds such a lens, or that removed a lens, checks its stored rows once, in small steps between requests.
