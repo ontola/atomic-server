@@ -5,7 +5,6 @@ import {
   catalogAppState,
   installCatalogApp,
   installCatalogPackage,
-  publishCatalogPackage,
   readConnectionSubjects,
   readInstalledCatalogApps,
   updateCatalogApp,
@@ -13,8 +12,6 @@ import {
   useStore,
   type CatalogApp,
   type CatalogPackage,
-  type JSONValue,
-  type PublishedCatalogPackage,
   type InstalledCatalogApp,
 } from '@tomic/react';
 import { Card } from '@tomic/ui/components/Card';
@@ -34,11 +31,7 @@ import { constructOpenURL } from '../../helpers/navigation';
 import { useNavigateWithTransition } from '@hooks/useNavigateWithTransition';
 import { handOverAppKey } from '@chunks/AppPage/appAgent';
 import type { CatalogEntry } from './pluginCatalog';
-import {
-  InstallationReviewDialog,
-  UPDATE_VERB,
-  type PendingInstallation,
-} from '../Plugins/InstallationReviewDialog';
+import { usePackageReview } from './usePackageReview';
 
 /** What a card shows: a drive app or a packaged plugin, read the same way. */
 export function offeredItem(entry: CatalogEntry): CatalogApp | CatalogPackage {
@@ -121,14 +114,6 @@ export function CatalogApps({
   const [sharing, setSharing] = useState<CatalogEntry>();
   const [shareDialogProps, showShare, , shareOpen] = useDialog();
   const highlighted = useRef<HTMLDivElement>(null);
-  // A packaged plugin published to this node, waiting for the person to
-  // review what it asks for. `subject` is set when it updates an install.
-  const [reviewing, setReviewing] = useState<{
-    published: PublishedCatalogPackage;
-    pending: PendingInstallation;
-    subject?: string;
-  }>();
-
   const refresh = useCallback(
     () =>
       readInstalledCatalogApps(store, drive, property =>
@@ -146,6 +131,34 @@ export function CatalogApps({
   useEffect(() => {
     if (found) highlighted.current?.scrollIntoView?.({ block: 'center' });
   }, [found]);
+
+  // Packaged plugins go through the Installation review. The context is the
+  // Installation an update moves, or undefined for a new install.
+  const { review, dialog } = usePackageReview<string | undefined>({
+    drive,
+    isUpdate: subject => subject !== undefined,
+    onApprove: async ({ published, context: subject, config, grants }) => {
+      if (subject) {
+        await updateCatalogPackage(store, {
+          drive,
+          subject,
+          published,
+          grants,
+        });
+        await refresh();
+
+        return;
+      }
+
+      const created = await installCatalogPackage(store, {
+        drive,
+        published,
+        grants,
+        config,
+      });
+      navigate(constructOpenURL(created));
+    },
+  });
 
   if (apps.length === 0) return null;
 
@@ -175,56 +188,16 @@ export function CatalogApps({
     }
   };
 
-  /**
-   * Downloads and verifies a packaged plugin, publishes it to this node as a
-   * Release (shared by every Installation of that version), and opens the
-   * review. Nothing is installed until the person confirms there.
-   */
   const reviewPackage = async (pkg: CatalogPackage, subject?: string) => {
     setBusy(pkg.id);
 
     try {
-      const published = await publishCatalogPackage(store, { drive, pkg });
-      setReviewing({
-        published,
-        subject,
-        pending: {
-          review: published.review,
-          release: published.release,
-          title: pkg.name,
-          description: pkg.description,
-          emoji: pkg.emoji,
-        },
-      });
+      await review(pkg, subject);
     } catch (error) {
       toast.error(String(error instanceof Error ? error.message : error));
     } finally {
       setBusy(undefined);
     }
-  };
-
-  const confirmPackage = async (
-    _pending: PendingInstallation,
-    config: JSONValue | undefined,
-    grants: string[],
-  ) => {
-    if (!reviewing) return;
-    const { published, subject } = reviewing;
-
-    if (subject) {
-      await updateCatalogPackage(store, { drive, subject, published, grants });
-      await refresh();
-
-      return;
-    }
-
-    const created = await installCatalogPackage(store, {
-      drive,
-      published,
-      grants,
-      config,
-    });
-    navigate(constructOpenURL(created));
   };
 
   const update = async (app: CatalogApp, subject: string) => {
@@ -354,12 +327,7 @@ export function CatalogApps({
           </>
         )}
       </Dialog>
-      <InstallationReviewDialog
-        pending={reviewing?.pending}
-        onClose={() => setReviewing(undefined)}
-        onInstall={confirmPackage}
-        verb={reviewing?.subject ? UPDATE_VERB : undefined}
-      />
+      {dialog}
     </section>
   );
 }
@@ -379,7 +347,7 @@ export const AppAvatar = styled.div`
   background: ${p => p.theme.colors.bg2};
   font-size: 1.3rem;
 `;
-const Muted = styled.p`
+export const Muted = styled.p`
   margin: 0;
   color: ${p => p.theme.colors.textLight};
   font-size: 0.9rem;

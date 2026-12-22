@@ -89,12 +89,11 @@ jobs:
           if-no-files-found: error
       - name: Restore the stored Distribution certificate
         if: env.HAS_APP_STORE_CONNECT_KEY == 'true'
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/ios-signing-state
           # Reused so CI does not create and revoke a certificate every run (each
-          # revoke emails the account owner). A new key is saved per run, so a
-          # replaced certificate is kept; the key is encrypted with the API key.
+          # revoke emails the account owner). The key is encrypted with the API key.
           key: ios-signing-${{ github.run_id }}
           restore-keys: ios-signing-
       - name: Prepare Apple signing
@@ -121,6 +120,15 @@ jobs:
           security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
           mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
           cp "$RUNNER_TEMP/ios-signing"/*.mobileprovision ~/Library/MobileDevice/Provisioning\ Profiles/
+      # Saved right after prepare, also when a later step fails: actions/cache
+      # only saves on a passing job, and a certificate whose key is lost blocks
+      # every later run (Apple allows only a few Distribution certificates).
+      - name: Save the Distribution certificate
+        if: always() && env.HAS_APP_STORE_CONNECT_KEY == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/ios-signing-state
+          key: ios-signing-${{ github.run_id }}
       - name: Build signed IPA
         if: steps.signing.outcome == 'success'
         working-directory: flutter

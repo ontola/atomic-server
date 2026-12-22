@@ -418,6 +418,10 @@ export interface DriveSyncSession {
   skip: number;
   started?: Promise<void>;
   bulk?: boolean;
+  /** Subjects a bulk pull sent to the database worker because nothing held
+   *  them in memory at that moment. Which of them were opened since is only
+   *  known at the end of the pull, so all are kept. */
+  direct?: Set<string>;
   probe?: DriveSyncState;
   /** The connection the round belongs to. */
   signal?: AbortSignal;
@@ -3361,6 +3365,20 @@ export class Store {
     return isTransportError(got.error) ? 'unreachable' : 'answered';
   }
 
+  /**
+   * The server's answer to a GET that already timed out. It replaces the
+   * timeout's transport error, which said the server could not be reached,
+   * and nothing else: a resource that loaded or got a newer error since
+   * keeps it.
+   */
+  public applyLateReadError(subject: string, error: Error): void {
+    const resource = this.getResolved(subject);
+    if (!resource || resource.loading || !isTransportError(resource.error))
+      return;
+
+    this.failResource(subject, error);
+  }
+
   /** Mark a resource as errored + not-loading + notify. No-op if
    *  the subject isn't in the store. */
   private failResource(subject: string, error: Error): void {
@@ -5713,11 +5731,14 @@ export class Store {
         ? this.getWebSocketForSubject(fetchSubject)
         : undefined;
 
+    // While the server streams a drive pull to the socket, an answer there
+    // waits behind the whole pull; HTTP answers beside it.
     if (
       !opts.fromProxy &&
       !opts.noWebSocket &&
       supportsWebSockets() &&
-      ws?.readyState === WebSocket.OPEN
+      ws?.readyState === WebSocket.OPEN &&
+      !ws.receivingPull
     ) {
       try {
         await ws.fetch(fetchSubject);
@@ -6244,7 +6265,7 @@ export class Store {
           ? this.getWebSocketForSubject(resolved)
           : undefined;
 
-      return ws && ws.readyState === WebSocket.OPEN
+      return ws && ws.readyState === WebSocket.OPEN && !ws.receivingPull
         ? batch.fetch(ws, subject)
         : this.getResource(subject);
     };
@@ -7157,6 +7178,18 @@ export class Store {
   public onceDriveSynced(drive: string, callback: () => void): () => void {
     const off = this.on(StoreEvents.SyncStatusChanged, () => {
       if (!this.hasCompletedDriveSyncFor(drive)) return;
+
+      off();
+      callback();
+    });
+
+    return off;
+  }
+
+  /** Calls `callback` once the server is connected. Returns the cancel. */
+  public onceServerConnected(callback: () => void): () => void {
+    const off = this.on(StoreEvents.ConnectionChanged, connected => {
+      if (!connected) return;
 
       off();
       callback();
@@ -9039,7 +9072,10 @@ export class Store {
 
     const ws = this.getWebSocketForEndpoint(endpoint);
 
-    if (ws && ws.readyState === WebSocket.OPEN) {
+    // While a drive pull streams to this socket, its COMMIT_OK would arrive
+    // behind the last chunk: the request timed out after 10 s and the commit
+    // was posted a second time over HTTP. Post it over HTTP at once instead.
+    if (ws && ws.readyState === WebSocket.OPEN && !ws.receivingPull) {
       try {
         return await ws.postCommit(commit);
       } catch (e) {

@@ -10,6 +10,7 @@ import {
 } from '../chunks/PluginRuns/CatalogApps';
 import {
   hasExperimentalEntries,
+  serviceConnector,
   useIntegrationCatalog,
 } from '../chunks/PluginRuns/pluginCatalog';
 import { AddMarketplaceDialog } from '../chunks/PluginRuns/AddMarketplaceDialog';
@@ -314,8 +315,7 @@ function IntegrationStore(): React.JSX.Element {
   };
 
   // Only offer the toggle when something is behind it: a checkbox that
-  // reveals nothing reads as broken. With a drive open, the integration
-  // proxy's services are.
+  // reveals nothing reads as broken.
   const hasExperimentalPlugins = hasExperimentalEntries(catalogEntries);
   const visible = search.filter(
     showExperimentalPlugins ? (listings ?? []) : [],
@@ -342,9 +342,11 @@ function IntegrationStore(): React.JSX.Element {
   const workflows = useFilteredResources(search, automations);
   const noResults =
     !connections.length && !releases.length && !workflows.length;
-  // The integration proxy's services are experimental, and listed for any
-  // drive once the toggle is on, so the toggle is offered on every drive.
-  const showServices = showExperimentalPlugins && !!drive;
+  // The integration proxy's services are experimental. They are listed only
+  // when the catalog has a plugin that connects them: without it a card
+  // would lead nowhere.
+  const connector = drive ? serviceConnector(catalogEntries) : undefined;
+  const showServices = showExperimentalPlugins && !!connector;
   const nothingToDiscover =
     catalogReady &&
     (!showExperimentalPlugins || listings || catalogError) &&
@@ -391,7 +393,7 @@ function IntegrationStore(): React.JSX.Element {
             {showExperimentalPlugins && !listings && !catalogError && (
               <p>Loading integrations…</p>
             )}
-            {(hasExperimentalPlugins || drive) && (
+            {(hasExperimentalPlugins || connector) && (
               <CheckboxLabel>
                 <Checkbox
                   checked={showExperimentalPlugins}
@@ -405,9 +407,13 @@ function IntegrationStore(): React.JSX.Element {
             {nothingToDiscover && (
               <PanelEmpty search={search} title='No apps to show here.' />
             )}
-            {showServices && (
+            {showServices && drive && connector && (
               <Suspense fallback={null}>
-                <ProxyCatalogApps query={search.term} />
+                <ProxyCatalogApps
+                  query={search.term}
+                  drive={drive}
+                  connector={connector}
+                />
               </Suspense>
             )}
             {drive && (

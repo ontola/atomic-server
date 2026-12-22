@@ -129,6 +129,22 @@ def reusable_certificate():
     return key, data
 
 
+def explain_certificate_limit() -> None:
+    """Lists the Distribution certificates, so whoever fixes the 409 knows which one to revoke."""
+    try:
+        certificates = call("GET", "/certificates?filter[certificateType]=DISTRIBUTION")["data"]
+    except SystemExit:
+        return
+    print("No stored key for a usable certificate, and Apple refused a new one. "
+          "Revoke the certificate CI made (its key is lost) at "
+          "https://developer.apple.com/account/resources/certificates/list; "
+          "the next run creates and stores a new one. Distribution certificates:", file=sys.stderr)
+    for certificate in certificates:
+        attributes = certificate["attributes"]
+        print(f"  {certificate['id']}  {attributes.get('name')}  "
+              f"expires {attributes.get('expirationDate')}", file=sys.stderr)
+
+
 def prepare(out: Path) -> None:
     out.mkdir(parents=True, exist_ok=True)
     bundle = bundle_id()
@@ -139,9 +155,13 @@ def prepare(out: Path) -> None:
         csr = (x509.CertificateSigningRequestBuilder()
                .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Atomic Place CI")]))
                .sign(key, hashes.SHA256()))
-        created = call("POST", "/certificates", {"data": {"type": "certificates", "attributes": {
-            "certificateType": "DISTRIBUTION",
-            "csrContent": csr.public_bytes(serialization.Encoding.PEM).decode()}}})["data"]
+        try:
+            created = call("POST", "/certificates", {"data": {"type": "certificates", "attributes": {
+                "certificateType": "DISTRIBUTION",
+                "csrContent": csr.public_bytes(serialization.Encoding.PEM).decode()}}})["data"]
+        except SystemExit:
+            explain_certificate_limit()
+            raise
         save_state(key, created["id"])
         print(f"Created Distribution certificate {created['id']}")
     else:

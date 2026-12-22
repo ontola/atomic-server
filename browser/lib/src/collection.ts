@@ -12,6 +12,21 @@ import { isCommitSubject } from './commit.js';
 import { canonicalizeScheme } from './subject.js';
 import { core } from './ontologies/core.js';
 import { withDeadline } from './withDeadline.js';
+import {
+  pageClock,
+  recordClientOp,
+  sincePageClock,
+  type ClientOpBreakdown,
+} from './client-telemetry.js';
+
+/** Where a page load's time went: the parts {@link Collection} measures. */
+type LoadParts = Required<
+  Pick<ClientOpBreakdown, 'server' | 'local' | 'queue'>
+>;
+
+function nowMs(): number {
+  return typeof performance !== 'undefined' ? performance.now() : Date.now();
+}
 
 /**
  * Strips `did:ad:commit:` subjects from a member list. Commit resources don't
@@ -295,6 +310,9 @@ export class Collection {
   public readonly __internalObject = this;
   private store: Store;
   private pages = new Map<number, Resource<Collections.Collection>>();
+  /** Where the time of each page load in flight went, for the client's
+   *  timing telemetry (`collection.load` and its parts). */
+  private loadTimings = new Map<number, LoadParts>();
   /**
    * subject → page index. Lets `applyResourceChange` answer "is this
    * subject already a member" in O(1) instead of scanning every loaded
@@ -984,7 +1002,41 @@ export class Collection {
     return url.toString();
   }
 
+  /**
+   * {@link fetchPageUntimed}, timed: the whole load counts as
+   * `collection.load`, with how much of it went to the server, the local
+   * database and its worker's queue.
+   */
   private async fetchPage(page: number): Promise<void> {
+    if (!this.params.property || !this.params.value) {
+      return this.fetchPageUntimed(page);
+    }
+
+    const clock = pageClock();
+    const parts = { server: 0, local: 0, queue: 0 };
+    // A second load of the same page while one runs keeps its own tally.
+    const outer = this.loadTimings.get(page);
+    this.loadTimings.set(page, parts);
+
+    try {
+      await this.fetchPageUntimed(page);
+    } finally {
+      if (outer) this.loadTimings.set(page, outer);
+      else if (this.loadTimings.get(page) === parts)
+        this.loadTimings.delete(page);
+      const { ms, ...onPage } = sincePageClock(clock);
+      recordClientOp('collection.load', ms, { ...parts, ...onPage });
+    }
+  }
+
+  /** Adds `ms` of `part` to the tally of the page load in flight. */
+  private addLoadTime(page: number, part: keyof LoadParts, ms: number): void {
+    const parts = this.loadTimings.get(page);
+
+    if (parts) parts[part] += ms;
+  }
+
+  private async fetchPageUntimed(page: number): Promise<void> {
     // No-op when there's nothing to filter by. Without this, callers who
     // pass an undefined `value` (e.g. `useChildren(undefined)` for tables
     // and chatrooms that render children in their own UI) would fall
@@ -1254,6 +1306,39 @@ export class Collection {
    * delivered everything the server has.
    */
   private async fetchPageFromLocalDb(page: number): Promise<'ok' | 'no-db'> {
+    const start = nowMs();
+
+    try {
+      return await this.fetchPageFromLocalDbUntimed(page);
+    } finally {
+      const ms = nowMs() - start;
+      this.addLoadTime(page, 'local', ms);
+      recordClientOp('collection.local', ms);
+    }
+  }
+
+  /** Until the local database is ready or the server connected, whichever
+   *  comes first. */
+  private async untilReadyOrConnected(clientDb: {
+    waitForReady(): Promise<boolean>;
+  }): Promise<void> {
+    let off: (() => void) | undefined;
+
+    try {
+      await Promise.race([
+        clientDb.waitForReady(),
+        new Promise<void>(resolve => {
+          off = this.store.onceServerConnected(resolve);
+        }),
+      ]);
+    } finally {
+      off?.();
+    }
+  }
+
+  private async fetchPageFromLocalDbUntimed(
+    page: number,
+  ): Promise<'ok' | 'no-db'> {
     // Both property and value are required for a meaningful local query.
     if (!this.params.property || !this.params.value) {
       return 'no-db';
@@ -1283,8 +1368,12 @@ export class Collection {
       // instead. With no server to ask, this database is the only source this
       // query has, so it is worth every second it takes — an offline page that
       // asked nobody would render as if the drive were empty.
+      // Waiting for the database ends when the server connects, though: a
+      // socket still connecting when the grace ran out kept a list waiting
+      // 52 s for a slow database open while the server would have answered in
+      // 91 ms (production, 21 Dec 2026).
       if (!clientDb.isReady && !this.store.serverConnected) {
-        await clientDb.waitForReady();
+        await this.untilReadyOrConnected(clientDb);
       }
     }
 
@@ -1371,6 +1460,9 @@ export class Collection {
       )
         ? await withDeadline(query, this.store.localReadDeadlineMs(), null)
         : await query;
+
+    // The worker says how long the query waited behind other work.
+    if (result?.timing) this.addLoadTime(page, 'queue', result.timing.queueMs);
 
     // Worker returned no result (query error / DB not available). Don't
     // overwrite the page — `fetchPage` races us against `/query`, and a
@@ -1733,6 +1825,21 @@ export class Collection {
     page: number,
     options?: { noWebSocket: boolean },
   ): Promise<void> {
+    const start = nowMs();
+
+    try {
+      return await this.fetchPageFromServerUntimed(page, options);
+    } finally {
+      const ms = nowMs() - start;
+      this.addLoadTime(page, 'server', ms);
+      recordClientOp('collection.server', ms);
+    }
+  }
+
+  private async fetchPageFromServerUntimed(
+    page: number,
+    options?: { noWebSocket: boolean },
+  ): Promise<void> {
     if (
       this.legacyQuery ||
       (/^https?:\/\//.test(this.params.drive ?? '') &&
@@ -1765,7 +1872,7 @@ export class Collection {
         servers.add(this.server);
         Collection.legacyQueryServers.set(this.store, servers);
 
-        return this.fetchPageFromServer(page);
+        return this.fetchPageFromServerUntimed(page);
       }
 
       if (this.throwOnError) throw resource.error;

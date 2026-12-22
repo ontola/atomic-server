@@ -40,7 +40,10 @@ import {
   toRelativeDateTime,
   toShortRelativeTime,
 } from '@tomic/resource-ui/helpers/dates/relativeDate';
-import { isHiddenFromChildLists } from '@helpers/hiddenFromChildLists';
+import {
+  isHiddenFromChildLists,
+  releasePackageFiles,
+} from '@helpers/hiddenFromChildLists';
 import { useHiddenDriveSubjects } from '@hooks/useVisibleDriveChildren';
 import { useRecentComments } from '@hooks/useRecentComments';
 import { lastEditedAt } from './lastEditedAt';
@@ -305,6 +308,7 @@ export function ActivityFeed({
   const resources = useResources(candidates, { allowIncomplete: true });
   const items = useMemo(() => {
     const edits: { subject: string; at?: number }[] = [];
+    const packages = releasePackageFiles(resources.values());
 
     for (const [subject, resource] of resources) {
       // Only the drive's own children and recents that sit inside it. Recents
@@ -314,8 +318,9 @@ export function ActivityFeed({
         continue;
       }
 
-      // AI chats and agent notes are reached elsewhere.
+      // AI chats, agent notes and installed plugins are reached elsewhere.
       if (
+        packages.has(canonicalizeScheme(subject)) ||
         isHiddenFromChildLists(
           resource.getClasses(),
           resource.get(dataBrowser.properties.about) as string | undefined,

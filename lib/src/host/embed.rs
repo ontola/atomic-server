@@ -1488,6 +1488,83 @@ mod tests {
             .is_empty());
     }
 
+    /// The same rule as the server's `StoreApplyHost`: a table outside the
+    /// app that a person granted the app's agent takes the app's data, never
+    /// changes to its `write`, `read` or `parent`, and no rows moved into it.
+    #[tokio::test]
+    async fn an_app_granted_a_table_writes_data_there_but_not_its_rights() {
+        let d = Device::new().await;
+        let h = host(&d);
+        let app = new_app(&d, true).await;
+        give_key(&h, &d, &app).await;
+        let table = d
+            .store
+            .create_resource(urls::FOLDER, &d.drive, "A table", None)
+            .await
+            .unwrap();
+        crate::invite_token::grant_rights(&app.agent.subject.to_string(), &table, true, &d.store)
+            .await
+            .unwrap();
+        let outsider = Agent::new(None).unwrap().subject.to_string();
+        let write = |request: Json| app_write_call(&h, &d.drive, &app.subject, request);
+        let subject = |answer: String| {
+            serde_json::from_str::<Json>(&answer).unwrap()["subject"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
+
+        // Data goes through the grant, and a parent sent back unchanged is no move.
+        write(json!({ "op": "save", "subject": table, "propVals": { urls::NAME: "Renamed" } }))
+            .await
+            .unwrap();
+        let row = subject(
+            write(json!({
+                "op": "create",
+                "parent": table,
+                "isA": [urls::FOLDER],
+                "propVals": { urls::NAME: "Row", urls::PARENT: table },
+            }))
+            .await
+            .unwrap(),
+        );
+        // The app's own data stays its own to move and share.
+        let own = subject(write(create_request(&app.subject, "Own")).await.unwrap());
+        write(json!({ "op": "save", "subject": own, "propVals": { urls::READ: [outsider] } }))
+            .await
+            .unwrap();
+
+        for refused in [
+            write(
+                json!({ "op": "save", "subject": table, "propVals": { urls::WRITE: [outsider] } }),
+            )
+            .await,
+            write(json!({ "op": "remove", "subject": table, "properties": [urls::READ] })).await,
+            write(json!({
+                "op": "create",
+                "parent": table,
+                "propVals": { urls::READ: [outsider] },
+            }))
+            .await,
+            // Out of the table into the app, and from the app into the table.
+            write(
+                json!({ "op": "save", "subject": row, "propVals": { urls::PARENT: app.subject } }),
+            )
+            .await,
+            write(json!({ "op": "save", "subject": own, "propVals": { urls::PARENT: table } }))
+                .await,
+        ] {
+            let err = refused.unwrap_err();
+            assert!(err.contains("outside its own data"), "{err}");
+        }
+        let now = d.store.get_resource(&table.as_str().into()).await.unwrap();
+        assert!(!now
+            .get(urls::WRITE)
+            .map(|w| w.to_string())
+            .unwrap_or_default()
+            .contains(&outsider));
+    }
+
     #[tokio::test]
     async fn an_app_write_without_a_key_on_this_device_is_an_error() {
         let d = Device::new().await;

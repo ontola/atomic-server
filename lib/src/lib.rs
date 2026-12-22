@@ -6,6 +6,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub mod agents;
 /// **Internal:** aggregation helpers; outside the application API contract.
 pub mod aggregate;
+pub mod app_rights;
 pub mod atoms;
 pub mod authentication;
 /// **Internal:** chat log models; outside the application API contract.

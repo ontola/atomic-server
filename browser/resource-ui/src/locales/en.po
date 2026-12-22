@@ -517,6 +517,7 @@ msgstr "Agent setting failed: "
 msgid "Not configured"
 msgstr "Not configured"
 
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 #: ../data-browser/src/components/AI/ProviderStatus.tsx
 #: ../data-browser/src/components/AI/ProviderStatus.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
@@ -1103,6 +1104,7 @@ msgstr "Save failed: {0}"
 #: ../data-browser/src/components/ProfileForm.tsx
 #: ../data-browser/src/routes/DataRoute.tsx
 #: ../data-browser/src/views/Canvas/CanvasPage.tsx
+#: ../data-browser/src/views/Installation/StatusButton.tsx
 msgid "Saving…"
 msgstr "Saving…"
 
@@ -1766,6 +1768,7 @@ msgstr "Toggle whether this resource appears in your Favorites."
 
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 #: ../data-browser/src/components/LauncherResourcePreview.tsx
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
@@ -2766,7 +2769,7 @@ msgid "Enter valid JSON..."
 msgstr "Enter valid JSON..."
 
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
-#: ../data-browser/src/views/Installation/InstallationPage.tsx
+#: ../data-browser/src/views/Installation/StatusButton.tsx
 msgid "Install"
 msgstr "Install"
 
@@ -3797,6 +3800,7 @@ msgid "Could not copy — select and copy the code manually."
 msgstr "Could not copy — select and copy the code manually."
 
 #: ../data-browser/src/chunks/AppPage/ConnectDialog.tsx
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 #: ../data-browser/src/components/ConnectDevice.tsx
 #: ../data-browser/src/components/ConnectServerDialog.tsx
 #: ../data-browser/src/components/ConnectToDeviceForm.tsx
@@ -3880,6 +3884,7 @@ msgid "Developer"
 msgstr "Developer"
 
 #: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 #: ../data-browser/src/components/AppSetup/AppSetupForm.tsx
 #: ../data-browser/src/components/AppSetup/AppSetupForm.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
@@ -5931,33 +5936,17 @@ msgstr "Connect local Ollama"
 msgid "Connection details"
 msgstr "Connection details"
 
-#: ../data-browser/src/views/getting-started/WorkspaceLoading.tsx
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Your secret was accepted. Preparing this device…"
 msgstr "Your secret was accepted. Preparing this device…"
 
-#: ../data-browser/src/views/getting-started/WorkspaceLoading.tsx
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Checking for your workspace on this device…"
 msgstr "Checking for your workspace on this device…"
 
-#: ../data-browser/src/views/getting-started/WorkspaceLoading.tsx
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Checking whether your account has a backup to restore…"
 msgstr "Checking whether your account has a backup to restore…"
-
-#: ../data-browser/src/views/getting-started/WorkspaceLoading.tsx
-msgid "Looking for a device that has your workspace…"
-msgstr "Looking for a device that has your workspace…"
-
-#: ../data-browser/src/views/getting-started/WorkspaceLoading.tsx
-msgid "Fetching your workspace to this device…"
-msgstr "Fetching your workspace to this device…"
-
-#: ../data-browser/src/views/getting-started/WorkspaceLoading.tsx
-msgid "Opening your workspace"
-msgstr "Opening your workspace"
-
-#: ../data-browser/src/views/getting-started/WorkspaceLoading.tsx
-msgid "This may take a little while. Please keep this window open."
-msgstr "This may take a little while. Please keep this window open."
 
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
 msgid "Could not add a passkey."
@@ -6047,10 +6036,6 @@ msgstr "Unlock your backup, then choose your account passkey. Your existing reco
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Unlock this drive"
 msgstr "Unlock this drive"
-
-#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
-msgid "Loading account"
-msgstr "Loading account"
 
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
 msgid "Unlock with recovery code"
@@ -7591,16 +7576,16 @@ msgstr "No matches. Try another search."
 msgid "What the assistant can build"
 msgstr "What the assistant can build"
 
-#. 0: currentStatus
+#. 0: shownStatus
 #: ../data-browser/src/views/Installation/InstallationPage.tsx
 msgid "Status: {0}"
 msgstr "Status: {0}"
 
-#: ../data-browser/src/views/Installation/InstallationPage.tsx
+#: ../data-browser/src/views/Installation/StatusButton.tsx
 msgid "Pause"
 msgstr "Pause"
 
-#: ../data-browser/src/views/Installation/InstallationPage.tsx
+#: ../data-browser/src/views/Installation/StatusButton.tsx
 msgid "Resume"
 msgstr "Resume"
 
@@ -7987,6 +7972,7 @@ msgid "Report this error"
 msgstr "Report this error"
 
 #: ../data-browser/src/chunks/AI/ReportAIChatDialog.tsx
+#: ../data-browser/src/chunks/AI/ReportAIChatDialog.tsx
 #: ../data-browser/src/components/ResourceContextMenu/index.tsx
 msgid "Report AI chat"
 msgstr "Report AI chat"
@@ -8016,20 +8002,12 @@ msgid "The chat could not be loaded. Try again."
 msgstr "The chat could not be loaded. Try again."
 
 #: ../data-browser/src/chunks/AI/ReportAIChatDialog.tsx
-msgid "Feedback reporting is unavailable on this installation. You can copy the report instead."
-msgstr "Feedback reporting is unavailable on this installation. You can copy the report instead."
-
-#: ../data-browser/src/chunks/AI/ReportAIChatDialog.tsx
 msgid "Report copied to clipboard."
 msgstr "Report copied to clipboard."
 
 #: ../data-browser/src/chunks/AI/ReportAIChatDialog.tsx
 msgid "Could not copy. Select the text above to copy it manually."
 msgstr "Could not copy. Select the text above to copy it manually."
-
-#: ../data-browser/src/chunks/AI/ReportAIChatDialog.tsx
-msgid "The report could not be sent. Your text is still here; try again."
-msgstr "The report could not be sent. Your text is still here; try again."
 
 #: ../data-browser/src/chunks/AI/ReportAIChatDialog.tsx
 msgid "What went wrong? <0/>"
@@ -8356,9 +8334,11 @@ msgid "Install {0}"
 msgstr "Install {0}"
 
 #. 0: app.name
+#. 0: entry.name
 #. 0: driveName
 #. 0: driveName
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 msgid "Open {0}"
@@ -9735,7 +9715,9 @@ msgid "This backup is sealed in this browser only. {0} is not holding a copy, so
 msgstr "This backup is sealed in this browser only. {0} is not holding a copy, so a new device could not get you back in."
 
 #. 0: platform
+#. 0: entry.name
 #: ../data-browser/src/chunks/AppPage/ConnectDialog.tsx
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 msgid "Connect {0}"
 msgstr "Connect {0}"
 
@@ -10868,16 +10850,6 @@ msgstr "<0/> classes require this property"
 #: src/components/ResourceUsage/PropertyUsage.tsx
 msgid "<0/> classes recommend this property"
 msgstr "<0/> classes recommend this property"
-
-#. 0: ' '
-#: ../data-browser/src/components/SideBar/FeedbackButton.tsx
-msgid "Feedback reporting is unavailable on this installation. Email{0} <0/> ."
-msgstr "Feedback reporting is unavailable on this installation. Email{0} <0/> ."
-
-#. 0: ' '
-#: ../data-browser/src/components/SideBar/FeedbackButton.tsx
-msgid "Feedback could not be sent. Your text is still here. Try again or email{0} <0/> ."
-msgstr "Feedback could not be sent. Your text is still here. Try again or email{0} <0/> ."
 
 #: ../data-browser/src/components/Template/ApplyTemplateDialog.tsx
 msgid "This template has already been applied here"
@@ -12352,7 +12324,7 @@ msgstr "Invite someone"
 msgid "Getting started"
 msgstr "Getting started"
 
-#: ../data-browser/src/views/getting-started/WorkspaceLoading.tsx
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Setting up your workspace on this device…"
 msgstr "Setting up your workspace on this device…"
 
@@ -14840,16 +14812,8 @@ msgid "No matching services."
 msgstr "No matching services."
 
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
-msgid "OpenAPI document"
-msgstr "OpenAPI document"
-
-#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 msgid "Services"
 msgstr "Services"
-
-#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
-msgid "Services the integration proxy at <0/> can connect to. Each links to the OpenAPI document that describes its API."
-msgstr "Services the integration proxy at <0/> can connect to. Each links to the OpenAPI document that describes its API."
 
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 msgid "Integration proxy apps"
@@ -15878,3 +15842,30 @@ msgstr "Search older AI chats"
 #: ../data-browser/src/helpers/searchResultHint.ts
 msgid "In chat"
 msgstr "In chat"
+
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+msgid "Services the integration proxy at <0/> can connect to. Connect one to add it to this drive, then add your accounts there."
+msgstr "Services the integration proxy at <0/> can connect to. Connect one to add it to this drive, then add your accounts there."
+
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
+msgid "Loading your account…"
+msgstr "Loading your account…"
+
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
+msgid "Your documents, tables and chats. On your devices, synced when you want."
+msgstr "Your documents, tables and chats. On your devices, synced when you want."
+
+#. 0: ' '; 0.0: /* @wc-ignore */ 'info@ontola.io'; 1: ' '
+#: ../data-browser/src/chunks/AI/ReportAIChatDialog.tsx
+msgid "The report could not be sent from here (an ad blocker can cause this). Your text is still here.{0} <0>Email it to {0}</0>{1} instead, or use Copy report for the full text."
+msgstr "The report could not be sent from here (an ad blocker can cause this). Your text is still here.{0} <0>Email it to {0}</0>{1} instead, or use Copy report for the full text."
+
+#. 0: ' '; 0.0: /* @wc-ignore */ 'info@ontola.io'; 1: ' '
+#: ../data-browser/src/components/SideBar/FeedbackButton.tsx
+msgid "Feedback could not be sent from here (an ad blocker can cause this). Your text is still here.{0} <0>Email it to {0}</0>{1} instead."
+msgstr "Feedback could not be sent from here (an ad blocker can cause this). Your text is still here.{0} <0>Email it to {0}</0>{1} instead."
+
+#. 0: plugin.name
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+msgid "{0} is paused in this drive. Resume it, then connect again."
+msgstr "{0} is paused in this drive. Resume it, then connect again."

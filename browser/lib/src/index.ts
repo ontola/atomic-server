@@ -190,6 +190,19 @@ export {
   type PerfEvent,
   type PerfSnapshot,
 } from './perf-trace.js';
+export {
+  recordClientOp,
+  startClientOp,
+  pageClock,
+  sincePageClock,
+  type PageClock,
+  setClientTelemetryAppVersion,
+  flushClientTelemetry,
+  clientTelemetryEndpoint,
+  type ClientOpKind,
+  type ClientOpBreakdown,
+  type ClientTelemetryReport,
+} from './client-telemetry.js';
 export * from './child-order.js';
 
 export { WebRtcPeer } from './webrtc-peer.js';

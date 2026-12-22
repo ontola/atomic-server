@@ -87,7 +87,14 @@ The current list (`protocol::CAPABILITIES`):
 | `sync-probe` | Reads the `probe` and `subjects` keys of a `SYNC (0x30)` JSON tail and answers a stale probe with `SYNC_RESEND (0x38)`. |
 | `drive-schema` | Receives the schema block (`DRIVE_SCHEMA`) of each drive once per connection. |
 | `commit-pace` | Appends the node's write-load hint (`pace_ms`) to the slim `COMMIT_OK` of a client whose `HELLO` lists `commit-pace`, and may refuse a `COMMIT` with `BUSY (12)` when overloaded. See [Write load and pacing](#write-load-and-pacing). |
+| `envelope-refs/loro-1.18` | Reads an [envelope reference](#envelope-references) in the `ENVELOPES` section of a `SYNC_PUSH`, for a commit that signed a Loro update: every edit, and every creation since creations sign an update. Listed by whoever receives the push: a client in its `HELLO`, an Iroh peer in its `HELLO` or `AUTH_OK`. |
+| `envelope-refs-snapshot64/loro-1.18` | With `envelope-refs/loro-1.18`: also reads a reference for an older commit that signed a Loro snapshot. Listed by 64-bit builds only (not by the browser). |
 | `get-many` | Answers `GET_MANY (0x15)`, a list of subjects, with one `GET_MANY_RESULT (0x16)` holding an `UPDATE` or `ERROR` entry per subject, so a client fetches a whole list in one round trip. |
+
+An AtomicServer that exports OpenTelemetry also lists `client-telemetry` on a
+WebSocket `AUTH_OK` (not on Iroh streams): it takes the browser's timings at
+`POST /telemetry/client`. See "Performance telemetry" in the installation
+guide.
 
 The list is **additive only**: a name is never renamed or reused once
 shipped. Treat an absent name as "not supported" and fall back, never as an
@@ -99,7 +106,7 @@ too: the browser and `WsClient` send a `HELLO` on open, listing what they
 speak (`protocol::CLIENT_CAPABILITIES`, `CLIENT_CAPABILITIES` in `ws-v2.ts`).
 The server answers nothing (its own list rides on `AUTH_OK`); the list steers
 what that connection is sent from then on. The capabilities a responder acts on
-include `commit-ok-slim`, `commit-pace` and `drive-schema`. A server that predates client `HELLO`s drops the
+include `commit-ok-slim`, `commit-pace`, `drive-schema` and `envelope-refs/loro-1.18`. A server that predates client `HELLO`s drops the
 frame unread, and the client gets the pre-2026-09 behaviour.
 
 
@@ -274,7 +281,77 @@ on a `latest` node, every one on `all`), so the receiver can attribute the
 history it imports. The receiver verifies each envelope's signature and that
 it names a subject imported from the same frame before keeping it; a bad
 envelope is dropped, never the push. A decoder that predates the flag stops
-after `count` entries and does not see the section. Each frame contains at most 100 resource entries. Receivers reject incomplete entries and incomplete flagged trailers before importing the frame.
+after `count` entries and does not see the section.
+
+`loro_bytes` is whatever Loro import takes: a delta since the receiver's version
+vector for a subject it holds, and for one it does not, either the stored
+snapshot or the subject's whole history as updates. The server sends the
+updates when they save at least 64 bytes per op, because a snapshot carries
+every value twice (in the ops and in the state); a long typing history stays a
+snapshot, which imports without replaying its ops. Each frame contains at most 100 resource entries. Receivers reject incomplete entries and incomplete flagged trailers before importing the frame.
+
+#### Envelope references
+
+The capability names carry the Loro minor version (`/loro-1.18`), because a
+reference only rebuilds where both sides encode a change to the same bytes.
+When the Loro dependency moves to another minor version, the names change with
+it, and peers on different versions send whole envelopes to each other.
+
+An envelope repeats, as base64 in its `loroUpdate`, changes that the entry's
+`loro_bytes` already carry. For a peer that listed `envelope-refs/loro-1.18` the sender
+may replace an envelope by a reference: the same commit JSON-AD (keys sorted,
+no whitespace) without `loroUpdate` and with one extra key that is not part of
+the commit:
+
+```
+"loroUpdateSpan": { "snapshot": false, "peers": [["<peer id>", start, end], ...] }
+```
+
+`peers` lists, per Loro peer in ascending order, the `[start, end)` op
+counters the signed update covers (the peer id is a decimal string).
+`snapshot` says the commit signed a snapshot rather than an update.
+
+The receiver expands a reference after importing the frame's entries, from the
+resource's Loro document:
+
+1. Export the listed spans as updates (`ExportMode::updates_in_range`).
+2. For `snapshot: true`, import those updates into an empty document and
+   export its snapshot.
+3. Put the standard base64 of the result back as `loroUpdate`, drop
+   `loroUpdateSpan`, and serialise with sorted keys and no whitespace.
+
+The result is then verified and kept like an envelope that travelled whole: a
+reference whose spans the document does not hold, or whose expansion does not
+verify against the commit's signature, is dropped.
+
+A sender uses a reference only where expanding it from its own stored document
+gives back the stored envelope byte for byte. Any other envelope travels whole
+in the same section (a resource cut to a shallow snapshot, an update a
+different Loro version encoded differently), so one frame may mix both forms.
+A peer that did not list the capability gets every envelope whole.
+
+**Updates and snapshots.** A Loro update is a list of change blocks and
+exports to the same bytes on every platform. Every commit signs one, the
+commit that creates a resource included (see
+[Commits](commits/concepts.md#loro-crdt-updates)), so every peer can rebuild
+it and it travels as a reference to everyone who listed `envelope-refs/loro-1.18`, the
+browser too.
+
+Commits that created a resource before December 2026 signed a Loro snapshot
+instead, and those stay as they were signed. A snapshot compresses its blocks
+with LZ4, and the compressor (`lz4_flex`) gives other bytes on a 32-bit target
+than on a 64-bit one. The browser runs Loro as 32-bit WASM, so a server cannot
+rebuild a snapshot a browser signed, and a browser cannot rebuild one a server
+signed. A `snapshot: true` reference is therefore sent only by a 64-bit build
+to a peer that listed `envelope-refs-snapshot64/loro-1.18`, and still only where the
+sender's own rebuild matches. In practice, for these older commits: between
+servers and native apps, a creation either of them signed travels as a
+reference; one signed in a browser travels whole to everyone; and a browser
+gets every old creation whole.
+
+Today the references are sent by the server to its WebSocket clients and
+between Iroh peers in both directions; a browser pushing to a server, WebRTC
+links and the Cloud Vault send whole envelopes.
 
 ### DRIVE_SCHEMA (0x39)
 
@@ -904,6 +981,12 @@ rule: both senders close a chunk at 100 entries, the Rust sender also at
 1 MiB and the browser at 48 KiB so a slow uplink shows progress per chunk. A
 single entry larger than the byte budget is still sent alone, and receivers
 accept either.
+
+The server writes the frames of an answer to `SYNC` (its `SYNC_DIFF` and
+`SYNC_PUSH` run) and of an answer to `SYNC_PUSH` in order, but a writer turn at
+a time, so an answer to another frame on the same socket (`GET`, a query) can
+arrive between two chunks of a pull. A `KEEPALIVE` echo still comes after every
+reconcile answer queued before it.
 
 An admitted chunk is answered with `SYNC_OK (0x31)` for the drive, followed
 by any `BLOB_REQUEST` frames the chunk gave rise to. `SYNC_OK` acknowledges

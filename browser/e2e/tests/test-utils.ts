@@ -2270,6 +2270,29 @@ export async function openAccountMenu(page: Page): Promise<Locator> {
   return menu;
 }
 
+/**
+ * Turn on error reporting with a fake Sentry project and answer its transport,
+ * so Feedback, "Report this error" and "Report AI chat" are offered (they are
+ * hidden when reporting is off, as it is in e2e). Nothing reaches Sentry. Call
+ * it before the page loads the app, or reload afterwards.
+ */
+export async function enableFakeSentry(page: Page): Promise<void> {
+  await page.route('https://example.com/api/123/envelope/**', route =>
+    route.fulfill({
+      status: 200,
+      body: '{}',
+      contentType: 'application/json',
+      headers: { 'access-control-allow-origin': '*' },
+    }),
+  );
+  await page.addInitScript(() => {
+    (window as unknown as { __ATOMIC_SENTRY__: unknown }).__ATOMIC_SENTRY__ = {
+      dsn: 'https://public@example.com/123',
+      environment: 'test',
+    };
+  });
+}
+
 /** Pick an item from the sidebar’s More menu. */
 export async function clickAccountMenuItem(page: Page, name: string) {
   const menu = await openAccountMenu(page);
@@ -2634,16 +2657,6 @@ export async function acceptInvite(
         dialog.getByRole('heading', { name: 'This is your account' }),
       ).toBeVisible();
       await expect(dialog.getByLabel('Agent Name')).toHaveCount(0);
-      await dialog
-        .getByRole('button', { name: 'Feedback', exact: true })
-        .click();
-      await expect(
-        page.getByRole('heading', { name: 'Send feedback' }),
-      ).toBeVisible();
-      await page.getByRole('button', { name: 'Close', exact: true }).click();
-      await expect(
-        dialog.getByRole('heading', { name: 'This is your account' }),
-      ).toBeVisible();
       await expect(page.locator('html')).not.toHaveAttribute(
         'data-duplicate-invite-acceptance',
         'true',

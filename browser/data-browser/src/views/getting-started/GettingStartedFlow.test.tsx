@@ -207,10 +207,10 @@ vi.mock('../../components/forms/InputStyles', () => ({
 }));
 vi.mock('./chrome', () => ({
   Shell: 'div',
-  CardTitle: 'h1',
-  CardSubtitle: 'p',
-  CardError: 'p',
-  CtaButton: ({
+  Title: 'h1',
+  Subtitle: 'p',
+  ErrorText: 'p',
+  PillButton: ({
     children,
     onClick,
     disabled,
@@ -219,10 +219,15 @@ vi.mock('./chrome', () => ({
       {children}
     </button>
   ),
-  OnboardingWrap: 'div',
-  OnboardingCard: 'div',
+  Page: 'div',
   FooterBar: 'div',
   BackLabel: 'span',
+  Landing: 'div',
+  Mark: () => null,
+  ButtonStack: 'div',
+  MarkLoading: ({ caption }: { caption: string }) => (
+    <p role='status'>{caption}</p>
+  ),
 }));
 import { GettingStartedFlow } from './GettingStartedFlow';
 import { logoutManagedSession } from '../../helpers/managed';

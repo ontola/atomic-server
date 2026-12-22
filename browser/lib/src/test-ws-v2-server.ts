@@ -122,3 +122,22 @@ export function decodeHelloCaps(data: Uint8Array): string[] {
     return [];
   }
 }
+
+/** SYNC_DIFF: `[0x32] [u16 drive_len] [drive_utf8] [json]`, the server
+ *  announcing what it will push (`push`) and wants (`pull`). */
+export function encodeSyncDiff(
+  drive: string,
+  diff: { pull?: string[]; push?: string[] },
+): Uint8Array {
+  const name = encoder.encode(drive);
+  const json = encoder.encode(
+    JSON.stringify({ pull: diff.pull ?? [], push: diff.push ?? [] }),
+  );
+  const buf = new Uint8Array(3 + name.length + json.length);
+  buf[0] = Tag.SYNC_DIFF;
+  new DataView(buf.buffer).setUint16(1, name.length);
+  buf.set(name, 3);
+  buf.set(json, 3 + name.length);
+
+  return buf;
+}

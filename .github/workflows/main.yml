@@ -25,6 +25,9 @@ concurrency:
   cancel-in-progress: ${{ github.ref_type == 'branch' }}
 
 # Main prefers Mancave (self-hosted) so Dagger cache volumes stay warm.
+# Self-hosted jobs run in the "mac-linux" runner group (the Hetzner CI
+# machines), not on any self-hosted Linux runner: the Mancave's Linux runners
+# also serve other projects and time out under that load.
 # Heavy CI runs on GitHub-hosted only when explicitly selected, never as a
 # retry after a red test suite.
 #
@@ -170,7 +173,7 @@ jobs:
       contents: read
       packages: write
     with:
-      runner: ${{ vars.CI_RUNNER_OVERRIDE || '["self-hosted", "Linux", "X64"]' }}
+      runner: ${{ vars.CI_RUNNER_OVERRIDE || '{"group":"mac-linux","labels":["self-hosted","Linux","X64"]}' }}
       host-profile: mancave
       e2e-mode: ${{ needs.pick.outputs.e2e_mode }}
     secrets:
@@ -207,7 +210,7 @@ jobs:
       needs.pick.outputs.saas_relevant == 'true' &&
       github.event_name != 'pull_request' &&
       github.event_name != 'pull_request_target'
-    runs-on: ${{ fromJSON(vars.CI_RUNNER_OVERRIDE || '["self-hosted", "Linux", "X64"]') }}
+    runs-on: ${{ fromJSON(vars.CI_RUNNER_OVERRIDE || '{"group":"mac-linux","labels":["self-hosted","Linux","X64"]}') }}
     timeout-minutes: 30
     permissions:
       contents: read

@@ -1,10 +1,9 @@
 import { HostingHint } from '../../components/HostingHint';
-import { Spinner } from '../../components/Spinner';
+import { VisuallyHidden } from '@tomic/ui/components/VisuallyHidden';
 import { serverURLStorage } from '../../helpers/serverURLStorage';
 import { resumeInviteUrl } from '../../helpers/inviteSignup';
 import { signInAccountForRecovery } from '../../helpers/managed/agentSession';
 import { endAccountSession } from '../../helpers/managed/signOut';
-import { WorkspaceLoading } from './WorkspaceLoading';
 import { PRODUCT_NAME } from '../../helpers/managed';
 import toast from 'react-hot-toast';
 import React, { useEffect, useRef, useState } from 'react';
@@ -101,14 +100,17 @@ import { canHoldProviderCookie } from '../../helpers/managed/deviceLink';
 import { takeSecretFragment } from '../../helpers/secretFragment';
 import {
   Shell,
-  CardTitle,
-  CardSubtitle,
-  CardError,
-  CtaButton,
-  OnboardingWrap,
-  OnboardingCard,
+  Title,
+  Subtitle,
+  ErrorText,
+  Page,
   FooterBar,
   BackLabel,
+  Landing,
+  Mark,
+  ButtonStack,
+  PillButton,
+  MarkLoading,
 } from './chrome';
 import { asError } from '@tomic/react';
 
@@ -629,9 +631,7 @@ export function GettingStartedFlow({
 
   function accountSignIn() {
     if (restore.phase === 'ready' && assistedUnlock === 'trying') {
-      return (
-        <CardSubtitle key='account'>Unlocking {restore.email}…</CardSubtitle>
-      );
+      return <Subtitle key='account'>Unlocking {restore.email}…</Subtitle>;
     }
 
     if (!accountOffered || !knownPortalUrl) return null;
@@ -648,9 +648,9 @@ export function GettingStartedFlow({
     return (
       <Column key='account' gap='0.75rem'>
         {assistedUnlock === 'needs-sign-in' ? (
-          <CardSubtitle>
+          <Subtitle>
             Sign in again to open your account on this device.
-          </CardSubtitle>
+          </Subtitle>
         ) : null}
         {/* The same options either way; an app that cannot hold the
             account cookie finishes each one in the system browser. */}
@@ -1335,23 +1335,32 @@ export function GettingStartedFlow({
     // hosts still works, so the storage card offers that way in.
     <Shell onSignIn={() => void handleSignInClick()}>
       {step === 'welcome' && !createTarget ? (
-        <div role='status' aria-label='Loading account'>
-          <Spinner size='4rem' />
-        </div>
+        <MarkLoading caption='Loading your account…' holdSplash />
       ) : step === 'opening-workspace' ? (
-        <Swap key='opening-workspace'>
-          <OnboardingWrap>
-            <OnboardingCard>
-              <WorkspaceLoading stage={workspaceStage} />
-            </OnboardingCard>
-          </OnboardingWrap>
-        </Swap>
+        <MarkLoading
+          caption={
+            workspaceStage === 'setup'
+              ? 'Setting up your workspace on this device…'
+              : workspaceStage === 'identity'
+                ? 'Your secret was accepted. Preparing this device…'
+                : workspaceStage === 'local'
+                  ? 'Checking for your workspace on this device…'
+                  : 'Checking whether your account has a backup to restore…'
+          }
+        />
       ) : step === 'welcome' ? (
-        <WelcomeSwap key='welcome'>
-          <WelcomeStack>
-            <VisuallyHiddenH1 key='heading'>{PRODUCT_NAME}</VisuallyHiddenH1>
+        <Swap key='welcome'>
+          <Landing>
+            <VisuallyHidden as='h1' key='heading'>
+              {PRODUCT_NAME}
+            </VisuallyHidden>
+            <Mark key='mark' size='6.5rem' />
             {/* alt='' because the heading above already names the app. */}
             <AtomicServerLogo key='logo' alt='' />
+            <Subtitle key='tagline'>
+              Your documents, tables and chats. On your devices, synced when you
+              want.
+            </Subtitle>
             <ButtonStack key='buttons'>
               {/* A node with an owner has nowhere to put a new account, so
                   offering one would be offering a dead end. Sign in and invites
@@ -1359,21 +1368,21 @@ export function GettingStartedFlow({
                   Guarded rather than always-rendered: on every other node this
                   subtree must not exist at all. */}
               {createTarget?.kind === 'unavailable' ? (
-                <CardSubtitle key='owned'>
+                <Subtitle key='owned'>
                   This server is run by one person for their own data. You can
                   sign in, or open a drive you were invited to.
-                </CardSubtitle>
+                </Subtitle>
               ) : (
-                <CtaButton
+                <PillButton
                   key='start'
                   type='button'
                   disabled={!createTarget || loading}
                   onClick={() => void handleGetStarted()}
                 >
                   Get started
-                </CtaButton>
+                </PillButton>
               )}
-              <CtaButton
+              <PillButton
                 key='signin'
                 type='button'
                 subtle
@@ -1381,7 +1390,7 @@ export function GettingStartedFlow({
                 onClick={handleSignInClick}
               >
                 {loading ? 'Waiting for your passkey…' : 'Sign in'}
-              </CtaButton>
+              </PillButton>
             </ButtonStack>
             {/* Below the buttons on purpose: what this node offers comes
                 first, and this is the consolation for someone it cannot
@@ -1393,189 +1402,178 @@ export function GettingStartedFlow({
               </OwnedElsewhere>
             ) : null}
             {error ? (
-              <CardError key='error' role='alert'>
+              <ErrorText key='error' role='alert'>
                 {error.message}
-              </CardError>
+              </ErrorText>
             ) : null}
-          </WelcomeStack>
-        </WelcomeSwap>
+          </Landing>
+        </Swap>
       ) : step === 'signin' ? (
         <Swap key='signin'>
-          <OnboardingWrap>
-            <OnboardingCard key='card'>
-              <Column gap='1rem'>
-                {identityElsewhere ? (
-                  <ElsewhereTitle key='title'>
-                    Continue where you started
-                  </ElsewhereTitle>
-                ) : (
-                  <CardTitle key='title'>
-                    {nextDrive ? 'Unlock this drive' : 'Sign in'}
-                  </CardTitle>
-                )}
-                {identityElsewhere ? (
-                  // One instruction, not a paragraph: nearly everyone here
-                  // never saw a secret, so the way forward is the device that
-                  // holds the identity. The secret field stays one click away.
-                  <ElsewhereText key='elsewhere'>
-                    {restore.email} has no identity on this device. Open Atomic
-                    on the device where you created the account.
-                  </ElsewhereText>
-                ) : null}
-                <CardSubtitle key='subtitle'>
-                  {identityElsewhere ? null : nextDrive &&
-                    !restoreUnlock.hasPasskey ? (
-                    <>
-                      Enter your agent secret to unlock this drive on this
-                      device.
-                    </>
-                  ) : accountOffered ? null : unlockOptions ? (
-                    'Use your passkey, recovery code or secret.'
-                  ) : (
-                    'Paste your secret.'
-                  )}
-                </CardSubtitle>
+          <Page>
+            {identityElsewhere ? (
+              <Title key='title'>Continue where you started</Title>
+            ) : (
+              <Title key='title'>
+                {nextDrive ? 'Unlock this drive' : 'Sign in'}
+              </Title>
+            )}
+            {identityElsewhere ? (
+              // One instruction, not a paragraph: nearly everyone here
+              // never saw a secret, so the way forward is the device that
+              // holds the identity. The secret field stays one click away.
+              <Subtitle key='elsewhere'>
+                {restore.email} has no identity on this device. Open Atomic on
+                the device where you created the account.
+              </Subtitle>
+            ) : null}
+            <Subtitle key='subtitle'>
+              {identityElsewhere ? null : nextDrive &&
+                !restoreUnlock.hasPasskey ? (
+                <>
+                  Enter your agent secret to unlock this drive on this device.
+                </>
+              ) : accountOffered ? null : unlockOptions ? (
+                'Use your passkey, recovery code or secret.'
+              ) : (
+                'Paste your secret.'
+              )}
+            </Subtitle>
 
-                {accountSignIn()}
+            {accountSignIn()}
 
-                {/* Several accounts on this machine: ask which, rather than
+            {/* Several accounts on this machine: ask which, rather than
                     guessing and raising a prompt for the wrong one. */}
-                {knownAccounts.length > 1 ? (
-                  <Column key='accounts' gap='0.75rem'>
-                    <CardSubtitle>Continue as</CardSubtitle>
-                    {knownAccounts.map(account => {
-                      const address =
-                        account.owner_address ?? account.owner_email;
-                      // The same address twice is two identities of one
-                      // account, from before the newer backup replaced the
-                      // older. Say which is which, and let the stale one go.
-                      const repeated =
-                        knownAccounts.filter(
-                          other =>
-                            (other.owner_address ?? other.owner_email) ===
-                            address,
-                        ).length > 1;
+            {knownAccounts.length > 1 ? (
+              <Column key='accounts' gap='0.75rem'>
+                <Subtitle>Continue as</Subtitle>
+                {knownAccounts.map(account => {
+                  const address = account.owner_address ?? account.owner_email;
+                  // The same address twice is two identities of one
+                  // account, from before the newer backup replaced the
+                  // older. Say which is which, and let the stale one go.
+                  const repeated =
+                    knownAccounts.filter(
+                      other =>
+                        (other.owner_address ?? other.owner_email) === address,
+                    ).length > 1;
 
-                      return (
-                        <AccountChoice key={account.agent_subject}>
-                          <Button
-                            type='button'
-                            subtle
-                            disabled={loading}
-                            onClick={() => unlockWithPasskey(account)}
-                            data-test='account-choice'
-                          >
-                            <AccountLabel>
-                              {address}
-                              {repeated && (
-                                <AccountDetail>
-                                  {`Saved ${new Date(account.updated_at || account.created_at).toLocaleDateString()}, identity …${account.agent_subject.slice(-6)}`}
-                                </AccountDetail>
-                              )}
-                            </AccountLabel>
-                          </Button>
-                          <IconButton
-                            title={`Forget ${address} on this device`}
-                            disabled={loading}
-                            onClick={() => {
-                              forgetCachedRecoverySecret(account.agent_subject);
-                              setKnownAccounts(readUnlockableCachedBackups());
-                            }}
-                          >
-                            <FaXmark />
-                          </IconButton>
-                        </AccountChoice>
-                      );
-                    })}
-                    <OtherWaysLabel>or sign in another way</OtherWaysLabel>
-                  </Column>
-                ) : null}
+                  return (
+                    <AccountChoice key={account.agent_subject}>
+                      <Button
+                        type='button'
+                        subtle
+                        disabled={loading}
+                        onClick={() => unlockWithPasskey(account)}
+                        data-test='account-choice'
+                      >
+                        <AccountLabel>
+                          {address}
+                          {repeated && (
+                            <AccountDetail>
+                              {`Saved ${new Date(account.updated_at || account.created_at).toLocaleDateString()}, identity …${account.agent_subject.slice(-6)}`}
+                            </AccountDetail>
+                          )}
+                        </AccountLabel>
+                      </Button>
+                      <IconButton
+                        title={`Forget ${address} on this device`}
+                        disabled={loading}
+                        onClick={() => {
+                          forgetCachedRecoverySecret(account.agent_subject);
+                          setKnownAccounts(readUnlockableCachedBackups());
+                        }}
+                      >
+                        <FaXmark />
+                      </IconButton>
+                    </AccountChoice>
+                  );
+                })}
+                <OtherWaysLabel>or sign in another way</OtherWaysLabel>
+              </Column>
+            ) : null}
 
-                {restore.phase === 'no-backup' && inviteToken ? (
-                  // The portal sends an invitee here whenever it cannot rule
-                  // out an earlier identity. With nothing to restore, the
-                  // invitation still wants an account to land in.
-                  <Column key='no-backup-invite' gap='0.75rem'>
-                    <p key='copy'>
-                      {`There is nothing to restore for ${restore.email} yet. Create your account to accept the invitation.`}
-                    </p>
-                    <Button
-                      key='create-invited'
-                      type='button'
-                      onClick={() => {
-                        const url = new URL(window.location.href);
-                        url.searchParams.set('from_portal', 'true');
-                        url.searchParams.set('email', restore.email);
-                        // A reload, because the managed create flow is read
-                        // from the URL on mount.
-                        window.location.assign(url.toString());
-                      }}
-                    >
-                      Create account and accept
-                    </Button>
-                  </Column>
-                ) : null}
+            {restore.phase === 'no-backup' && inviteToken ? (
+              // The portal sends an invitee here whenever it cannot rule
+              // out an earlier identity. With nothing to restore, the
+              // invitation still wants an account to land in.
+              <Column key='no-backup-invite' gap='0.75rem'>
+                <p key='copy'>
+                  {`There is nothing to restore for ${restore.email} yet. Create your account to accept the invitation.`}
+                </p>
+                <Button
+                  key='create-invited'
+                  type='button'
+                  onClick={() => {
+                    const url = new URL(window.location.href);
+                    url.searchParams.set('from_portal', 'true');
+                    url.searchParams.set('email', restore.email);
+                    // A reload, because the managed create flow is read
+                    // from the URL on mount.
+                    window.location.assign(url.toString());
+                  }}
+                >
+                  Create account and accept
+                </Button>
+              </Column>
+            ) : null}
 
-                {/* The same passkey button and code-or-secret field as the
+            {/* The same passkey button and code-or-secret field as the
                     send-identity page. Without a backup this device can open,
                     it is just the field, for the agent secret. */}
-                {/* Two headed sections, the account and this device's own
+            {/* Two headed sections, the account and this device's own
                     ways in, rather than a chain of "or"s. */}
-                {accountOffered ? (
-                  <AccountHeading key='or-secret'>
-                    {unlockOptions ? (
-                      <>Passkey, recovery code or secret</>
-                    ) : (
-                      <>Your secret</>
-                    )}
-                  </AccountHeading>
-                ) : null}
-                {identityElsewhere ? (
-                  <Details key='unlock' title='I have my secret' noIndent>
-                    {unlockForm}
-                  </Details>
+            {accountOffered ? (
+              <AccountHeading key='or-secret'>
+                {unlockOptions ? (
+                  <>Passkey, recovery code or secret</>
                 ) : (
-                  unlockForm
+                  <>Your secret</>
                 )}
-                {restoreUnlock.hasPasskey && !restoreUnlock.hasCode ? (
-                  <PasskeyOnlyHint key='passkey-only' />
-                ) : null}
-                {nextDrive && !returnToPortal ? (
-                  // The sign-in guard (ErrorPage → here with `next`) can't
-                  // tell a returning user on a new device from a total
-                  // stranger who's never had an account — both hit an
-                  // unauthorized private resource the same way. Without
-                  // this, a stranger has no visible path forward besides
-                  // "Back" (not obvious it leads to account creation).
-                  <Button
-                    key='create'
-                    type='button'
-                    subtle
-                    disabled={
-                      !createTarget || createTarget.kind === 'unavailable'
+              </AccountHeading>
+            ) : null}
+            {identityElsewhere ? (
+              <Details key='unlock' title='I have my secret' noIndent>
+                {unlockForm}
+              </Details>
+            ) : (
+              unlockForm
+            )}
+            {restoreUnlock.hasPasskey && !restoreUnlock.hasCode ? (
+              <PasskeyOnlyHint key='passkey-only' />
+            ) : null}
+            {nextDrive && !returnToPortal ? (
+              // The sign-in guard (ErrorPage → here with `next`) can't
+              // tell a returning user on a new device from a total
+              // stranger who's never had an account — both hit an
+              // unauthorized private resource the same way. Without
+              // this, a stranger has no visible path forward besides
+              // "Back" (not obvious it leads to account creation).
+              <Button
+                key='create'
+                type='button'
+                subtle
+                disabled={!createTarget || createTarget.kind === 'unavailable'}
+                onClick={() => {
+                  if (!createTarget || createTarget.kind === 'unavailable')
+                    return;
+                  setError(undefined);
+
+                  if (createTarget.kind === 'portal') {
+                    const url = safePortalUrl(createTarget.url);
+
+                    if (url) {
+                      if (isRunningInTauri()) void openExternal(url);
+                      else window.location.assign(url);
                     }
-                    onClick={() => {
-                      if (!createTarget || createTarget.kind === 'unavailable')
-                        return;
-                      setError(undefined);
-
-                      if (createTarget.kind === 'portal') {
-                        const url = safePortalUrl(createTarget.url);
-
-                        if (url) {
-                          if (isRunningInTauri()) void openExternal(url);
-                          else window.location.assign(url);
-                        }
-                      } else {
-                        setStep('create');
-                      }
-                    }}
-                  >
-                    Create account
-                  </Button>
-                ) : null}
-              </Column>
-            </OnboardingCard>
+                  } else {
+                    setStep('create');
+                  }
+                }}
+              >
+                Create account
+              </Button>
+            ) : null}
             <FooterBar key='footer'>
               <Button
                 key='back'
@@ -1600,7 +1598,7 @@ export function GettingStartedFlow({
               </Button>
               <StepDotsSlot key='dots' ref={stepDotsSlotRef} />
             </FooterBar>
-          </OnboardingWrap>
+          </Page>
         </Swap>
       ) : step === 'connect-device' ? (
         <Swap key='connect-device'>
@@ -1629,185 +1627,166 @@ export function GettingStartedFlow({
         </Swap>
       ) : step === 'secret-conflict' && secretConflict ? (
         <Swap key='secret-conflict'>
-          <OnboardingWrap>
-            <OnboardingCard key='card'>
-              <Column gap='1rem'>
-                <CardTitle key='title'>
-                  This secret is for a different account
-                </CardTitle>
-                <p key='copy'>
-                  You&apos;re signed in as {secretConflict.email}, but the
-                  secret you entered opens another agent. Using it signs you out
-                  of {secretConflict.email} on {PRODUCT_NAME}.
-                </p>
-                <AgentList key='agents'>
-                  <dt>{secretConflict.email}</dt>
-                  <dd>{shortDid(secretConflict.accountAgent)}</dd>
-                  <dt>This secret</dt>
-                  <dd>{shortDid(secretConflict.secretAgent)}</dd>
-                </AgentList>
-                <Button
-                  key='keep'
-                  type='button'
-                  disabled={loading}
-                  data-test='secret-conflict-keep'
-                  onClick={() => {
-                    if (secretConflict.portalHandoff) {
-                      continueWithHeldAgent();
+          <Page>
+            <Title key='title'>This secret is for a different account</Title>
+            {/* prettier-ignore */}
+            <p key='copy'>
+              You&apos;re signed in as {secretConflict.email}, but the secret
+              you entered opens another agent. Using it signs you out
+              of {secretConflict.email} on {PRODUCT_NAME}.
+            </p>
+            <AgentList key='agents'>
+              <dt>{secretConflict.email}</dt>
+              <dd>{shortDid(secretConflict.accountAgent)}</dd>
+              <dt>This secret</dt>
+              <dd>{shortDid(secretConflict.secretAgent)}</dd>
+            </AgentList>
+            <Button
+              key='keep'
+              type='button'
+              disabled={loading}
+              data-test='secret-conflict-keep'
+              onClick={() => {
+                if (secretConflict.portalHandoff) {
+                  continueWithHeldAgent();
 
-                      return;
-                    }
+                  return;
+                }
 
-                    setSecretConflict(null);
-                    setStep('signin');
-                  }}
-                >
-                  {`Stay signed in as ${secretConflict.email}`}
-                </Button>
-                <Button
-                  key='replace'
-                  type='button'
-                  subtle
-                  disabled={loading}
-                  data-test='secret-conflict-replace'
-                  onClick={() => {
-                    if (secretConflict.portalHandoff) {
-                      // The portal's identity, made as before: this one is
-                      // kept on the device (see NewIdentitySection).
-                      setSecretConflict(null);
-                      setStep('create');
+                setSecretConflict(null);
+                setStep('signin');
+              }}
+            >
+              {`Stay signed in as ${secretConflict.email}`}
+            </Button>
+            <Button
+              key='replace'
+              type='button'
+              subtle
+              disabled={loading}
+              data-test='secret-conflict-replace'
+              onClick={() => {
+                if (secretConflict.portalHandoff) {
+                  // The portal's identity, made as before: this one is
+                  // kept on the device (see NewIdentitySection).
+                  setSecretConflict(null);
+                  setStep('create');
 
-                      return;
-                    }
+                  return;
+                }
 
-                    void handleSignInWithSecret(
-                      secretConflict.secret,
-                      secretConflict,
-                    );
-                  }}
-                >
-                  Use this secret and sign out
-                </Button>
-              </Column>
-            </OnboardingCard>
-          </OnboardingWrap>
+                void handleSignInWithSecret(
+                  secretConflict.secret,
+                  secretConflict,
+                );
+              }}
+            >
+              Use this secret and sign out
+            </Button>
+          </Page>
         </Swap>
       ) : step === 'bring-along' && bringPrompt ? (
         <Swap key='bring-along'>
-          <OnboardingWrap>
-            <OnboardingCard key='card' data-testid='bring-along'>
-              <Column gap='1rem'>
-                <CardTitle key='title'>
-                  Add your work from this browser to your account?
-                </CardTitle>
-                <p key='copy'>
-                  Your account gets access to it. Nothing is copied or deleted.
-                </p>
-                {bringPrompt.drives.length > 0 && (
-                  <Column key='drives' gap='0.5rem'>
-                    {bringPrompt.drives.map(drive => (
-                      <ResourceRow key={drive} subject={drive} />
-                    ))}
-                  </Column>
-                )}
-                <Button
-                  key='bring'
-                  type='button'
-                  data-testid='bring-along-yes'
-                  onClick={() => bringPrompt.answer(true)}
-                >
-                  Add to my account
-                </Button>
-                <Button
-                  key='leave'
-                  type='button'
-                  subtle
-                  data-testid='bring-along-no'
-                  onClick={() => bringPrompt.answer(false)}
-                >
-                  Don&apos;t add, keep it in this browser only
-                </Button>
+          <Page data-testid='bring-along'>
+            <Title key='title'>
+              Add your work from this browser to your account?
+            </Title>
+            <p key='copy'>
+              Your account gets access to it. Nothing is copied or deleted.
+            </p>
+            {bringPrompt.drives.length > 0 && (
+              <Column key='drives' gap='0.5rem'>
+                {bringPrompt.drives.map(drive => (
+                  <ResourceRow key={drive} subject={drive} />
+                ))}
               </Column>
-            </OnboardingCard>
-          </OnboardingWrap>
+            )}
+            <Button
+              key='bring'
+              type='button'
+              data-testid='bring-along-yes'
+              onClick={() => bringPrompt.answer(true)}
+            >
+              Add to my account
+            </Button>
+            <Button
+              key='leave'
+              type='button'
+              subtle
+              data-testid='bring-along-no'
+              onClick={() => bringPrompt.answer(false)}
+            >
+              Don&apos;t add, keep it in this browser only
+            </Button>
+          </Page>
         </Swap>
       ) : step === 'restore-upgraded' ? (
         <Swap key='restore-upgraded'>
-          <OnboardingWrap>
-            <OnboardingCard key='card'>
-              <Column gap='1rem'>
-                <CardTitle key='title'>Save your new recovery code</CardTitle>
-                <p key='copy'>
-                  We&apos;ve replaced your old recovery password with a stronger
-                  generated code. Keep it somewhere safe — you&apos;ll need it,
-                  plus your email, to get back in. We can&apos;t show it again,
-                  but you can generate a new one from Settings any time.
-                </p>
-                <CodeBlock
-                  key='code'
-                  className='recovery-code-block'
-                  wordWrap
-                  content={upgradedCode ?? ''}
-                  onCopy={() => setUpgradedCodeSaved(true)}
-                />
-                {upgradedCodeSaved ? (
-                  <Button
-                    key='continue'
-                    type='button'
-                    onClick={() => {
-                      if (secretAfterUpgrade) {
-                        void handleSignInWithSecret(secretAfterUpgrade);
-                      }
-                    }}
-                  >
-                    Yes, I&apos;ve stored it safely
-                  </Button>
-                ) : (
-                  <Button key='disabled' disabled>
-                    Copy the code to continue
-                  </Button>
-                )}
-              </Column>
-            </OnboardingCard>
+          <Page>
+            <Title key='title'>Save your new recovery code</Title>
+            <p key='copy'>
+              We&apos;ve replaced your old recovery password with a stronger
+              generated code. Keep it somewhere safe — you&apos;ll need it, plus
+              your email, to get back in. We can&apos;t show it again, but you
+              can generate a new one from Settings any time.
+            </p>
+            <CodeBlock
+              key='code'
+              className='recovery-code-block'
+              wordWrap
+              content={upgradedCode ?? ''}
+              onCopy={() => setUpgradedCodeSaved(true)}
+            />
+            {upgradedCodeSaved ? (
+              <Button
+                key='continue'
+                type='button'
+                onClick={() => {
+                  if (secretAfterUpgrade) {
+                    void handleSignInWithSecret(secretAfterUpgrade);
+                  }
+                }}
+              >
+                Yes, I&apos;ve stored it safely
+              </Button>
+            ) : (
+              <Button key='disabled' disabled>
+                Copy the code to continue
+              </Button>
+            )}
             <FooterBar key='footer'>
               <StepDotsSlot key='dots' ref={stepDotsSlotRef} />
             </FooterBar>
-          </OnboardingWrap>
+          </Page>
         </Swap>
       ) : (
         <Swap key='create'>
-          <OnboardingWrap>
-            <OnboardingCard key='card'>
-              <Column gap='1.5rem'>
-                {fromManaged && !managedReady ? (
-                  <p>Setting up your account…</p>
-                ) : (
-                  <NewIdentitySection
-                    autoStart
-                    navigateToDrive={!inviteToken}
-                    // Already saved and confirmed on the portal.
-                    verifySecret={!presetKeys}
-                    presetKeys={presetKeys}
-                    stepIndicatorPortal={stepDotsSlotRef.current}
-                    defaultProfileName={managedUsername}
-                    offerRecoveryBackup={fromManaged}
-                    onBackupWithPasskey={
-                      fromManaged ? backupWithPasskey : undefined
-                    }
-                    onBackupWithCode={fromManaged ? backupWithCode : undefined}
-                    onBackupWithAccount={
-                      fromManaged ? backupWithAccount : undefined
-                    }
-                    onAfterCreate={
-                      fromManaged ? enableEncryptedBackup : undefined
-                    }
-                    onDone={() => {
-                      if (inviteToken) navigate(resumeInviteUrl(inviteToken));
-                    }}
-                  />
-                )}
-              </Column>
-            </OnboardingCard>
+          <Page>
+            {fromManaged && !managedReady ? (
+              <p>Setting up your account…</p>
+            ) : (
+              <NewIdentitySection
+                autoStart
+                navigateToDrive={!inviteToken}
+                // Already saved and confirmed on the portal.
+                verifySecret={!presetKeys}
+                presetKeys={presetKeys}
+                stepIndicatorPortal={stepDotsSlotRef.current}
+                defaultProfileName={managedUsername}
+                offerRecoveryBackup={fromManaged}
+                onBackupWithPasskey={
+                  fromManaged ? backupWithPasskey : undefined
+                }
+                onBackupWithCode={fromManaged ? backupWithCode : undefined}
+                onBackupWithAccount={
+                  fromManaged ? backupWithAccount : undefined
+                }
+                onAfterCreate={fromManaged ? enableEncryptedBackup : undefined}
+                onDone={() => {
+                  if (inviteToken) navigate(resumeInviteUrl(inviteToken));
+                }}
+              />
+            )}
             <FooterBar key='footer'>
               <Button
                 key='back'
@@ -1830,14 +1809,18 @@ export function GettingStartedFlow({
               </Button>
               <StepDotsSlot key='dots' ref={stepDotsSlotRef} />
             </FooterBar>
-          </OnboardingWrap>
+          </Page>
         </Swap>
       )}
     </Shell>
   );
 }
 
+/** Grows to the page's height, so a landing in it can sit in the middle. */
 const Swap = styled.div`
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
   width: 100%;
   animation: ${swapIn} 220ms ease-out;
 
@@ -1850,46 +1833,6 @@ const Swap = styled.div`
   }
 `;
 
-/* The one step that is a landing, not a form: center it in the viewport.
-   Auto margins (not justify-content) so a phone too short for it still
-   scrolls from the top instead of clipping the logo. Doubled specificity to
-   beat Shell's top-aligning margin reset for its children. */
-const WelcomeSwap = styled(Swap)`
-  && {
-    margin-block: auto;
-  }
-`;
-
-const WelcomeStack = styled.div`
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: ${p => p.theme.size(9)};
-  width: 100%;
-  max-width: 22rem;
-  margin-inline: auto;
-  text-align: center;
-`;
-
-const ButtonStack = styled.div`
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-  width: 100%;
-`;
-
-const VisuallyHiddenH1 = styled.h1`
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border-width: 0;
-`;
-
 /**
  * The inline lockup, not an `<img>` of /logo.svg: that file carries an 8px
  * white keyline for placement on photos, which a dark-mode
@@ -1898,25 +1841,10 @@ const VisuallyHiddenH1 = styled.h1`
  * itself from the dark-mode setting instead.
  */
 const AtomicServerLogo = styled(Logo)`
-  width: 100%;
-  max-width: min(30rem, 92vw);
+  width: min(20rem, 78vw);
   height: auto;
   display: block;
-  margin-inline: auto;
-
-  @media (min-width: 56em) {
-    margin-inline: 0;
-  }
-`;
-
-/** Separates the offered passkey from the advanced agent-secret path below. */
-const ElsewhereTitle = styled(CardTitle)`
-  text-align: left;
-`;
-
-const ElsewhereText = styled.p`
-  margin: 0;
-  color: ${p => p.theme.colors.textLight};
+  margin-top: ${p => p.theme.size(4)};
 `;
 
 const OwnedElsewhere = styled.p`

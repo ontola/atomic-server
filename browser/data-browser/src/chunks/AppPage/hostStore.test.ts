@@ -850,22 +850,12 @@ describe('proxyPlatforms', () => {
     );
   });
 
-  it('falls back to the list of ids on a proxy without an index', async () => {
+  it('reports a proxy without an app index', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn(async (url: string) =>
-        url.endsWith('/catalog/apps')
-          ? new Response('', { status: 404 })
-          : Response.json(['pets', 'Bad id', 'github']),
-      ),
+      vi.fn(async () => new Response('', { status: 404 })),
     );
-
-    await expect(call()).resolves.toMatchObject({
-      platforms: [
-        { id: 'pets', name: 'pets' },
-        { id: 'github', name: 'github' },
-      ],
-    });
+    await expect(call()).rejects.toThrow('HTTP 404');
   });
 
   it('reports a failing catalog', async () => {

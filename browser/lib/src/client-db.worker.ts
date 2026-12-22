@@ -311,8 +311,16 @@ function writeOutbox(write: ClientDbOutboxWrite): void {
 
 /** Message types sent from worker back to main thread */
 export type WorkerResponse =
-  | { id: number; type: 'ok'; data?: unknown }
-  | { id: number; type: 'error'; message: string };
+  | { id: number; type: 'ok'; data?: unknown; t?: WorkerTiming }
+  | { id: number; type: 'error'; message: string; t?: WorkerTiming };
+
+/** How long a message waited in {@link workQueue} before its handler ran
+ *  (`q`) and how long the handler took (`w`), in milliseconds. Measured here
+ *  because the worker's clock is not the page's. */
+export interface WorkerTiming {
+  q: number;
+  w: number;
+}
 
 /** Persist what was written, now. Per-write redb commits use
  *  `Durability::None`; see the periodic tick below. */
@@ -715,6 +723,7 @@ async function doInit(
   db = opened.db;
   await migrateIndexKeys(db);
   await migrateMessages(db, unhostedDrives ?? []);
+  scheduleRowRightsRefresh(db);
   const t3 = performance.now();
 
   return {
@@ -807,6 +816,48 @@ async function runChatMigration(
   }
 }
 
+/** Rows compared per slice: small enough that a request waits a few tens of
+ *  milliseconds for one at most. */
+const ROW_RIGHTS_SLICE = 25;
+const ROW_RIGHTS_PAUSE_MS = 50;
+
+/**
+ * Brings stored rows whose rights properties differ from their document back in
+ * line (`lib/src/db/row_rights.rs`): this store decides from them what a WebRTC
+ * peer may read. Most databases have nothing to do. Not part of `init`: every
+ * slice goes through `workQueue`, between the other requests, and the next open
+ * carries on where this one stopped.
+ */
+function scheduleRowRightsRefresh(opened: WasmModule): void {
+  const failed = (e: unknown) => {
+    console.error('[ClientDb] checking stored rows failed:', e);
+    reportTrap(e);
+  };
+
+  const next = () => {
+    workQueue = workQueue.then(async () => {
+      if (db !== opened) return;
+
+      try {
+        const step = JSON.parse(
+          await opened.refreshRowRightsStep(ROW_RIGHTS_SLICE),
+        );
+        dirty = true;
+
+        if (!step.finished) setTimeout(next, ROW_RIGHTS_PAUSE_MS);
+      } catch (e) {
+        failed(e);
+      }
+    });
+  };
+
+  try {
+    if (opened.rowRightsRefreshPending?.()) setTimeout(next, 0);
+  } catch (e) {
+    failed(e);
+  }
+}
+
 async function ensureInit(): Promise<void> {
   if (initPromise) {
     await initPromise;
@@ -858,15 +909,65 @@ setInterval(() => {
 }, FLUSH_INTERVAL_MS);
 
 type ApplyStatesRequest = Extract<WorkerRequest, { type: 'applyStateUpdates' }>;
+type BackgroundRequest = Extract<
+  WorkerRequest,
+  { type: 'applyStateUpdates' | 'importEnvelopes' | 'indexPendingSearch' }
+>;
 
-/** The most resources one coalesced write carries. */
-const MAX_COALESCED_STATES = 2000;
+/** The most pulled resources one write carries. A read or a save that arrives
+ *  meanwhile waits for at most one such write. */
+const MAX_COALESCED_STATES = 200;
 
-/** Pulled states that arrived while the worker was busy, with no other message
- *  between them. They are applied as one transaction, so a page that several
- *  of them touch (a parent's member list, the search index) is written once.
- *  A first pull queues dozens of batches of 100 faster than they are stored. */
-let statesBuffer: { msgs: ApplyStatesRequest[]; count: number } | null = null;
+/** Work of a drive pull (pulled states, their envelopes, search indexing),
+ *  waiting for the worker to have nothing else to do. A first pull queues
+ *  dozens of batches of 100 faster than they are stored; kept in `workQueue`
+ *  they held back every read and every save checkpoint until the last one. */
+const background: {
+  msg: BackgroundRequest;
+  seq: number;
+  receivedAt: number;
+}[] = [];
+/** The `seq` of the newest background request that arrived. */
+let lastSeq = 0;
+/** For each waiting request that may not overtake pull work, oldest first:
+ *  `lastSeq` when it arrived. No background step goes past the first of
+ *  them, so states that arrive after a removal are stored after it. */
+const marks: number[] = [];
+/** Pull work runs between other requests once it has waited this long, so a
+ *  steady stream of reads cannot hold it back for good. */
+const MAX_BACKGROUND_WAIT_MS = 250;
+/** When the last background step ended. */
+let backgroundRanAt = 0;
+/** Messages in `workQueue` that have not finished. */
+let foreground = 0;
+let backgroundScheduled = false;
+
+/** Requests that may run before queued pull work. A read that overtakes a
+ *  pulled state returns what it would have returned a moment earlier, and
+ *  these writes merge with the stored document, as a pulled state does, so
+ *  either order gives the same result. Everything else (a removal, a
+ *  replacing write, a flush) keeps its place behind the pull work that
+ *  arrived before it. */
+const OVERTAKES_PULL = new Set<RpcType>([
+  'getResource',
+  'getResourceWithSnapshot',
+  'getResourcesWithSnapshots',
+  'getLoroSnapshot',
+  'query',
+  'search',
+  'getBlob',
+  'outboxEntries',
+  'outboxWrite',
+  'putResourceWithSnapshot',
+  'putResourcesWithSnapshots',
+]);
+
+function overtakesPull(msg: WorkerRequest): boolean {
+  if (msg.type === 'putLoroSnapshot') return !msg.replace;
+  if (msg.type === 'putLoroSnapshots') return !msg.items.some(i => i.replace);
+
+  return OVERTAKES_PULL.has(msg.type);
+}
 
 /**
  * A WASM trap (a Rust panic or abort) poisons the instance: lock and borrow
@@ -879,7 +980,11 @@ function reportTrap(error: unknown): void {
     globalThis.reportError?.(error);
 }
 
-function respond(id: number, outcome: { data: unknown } | { error: unknown }) {
+function respond(
+  id: number,
+  outcome: { data: unknown } | { error: unknown },
+  t?: WorkerTiming,
+) {
   const response: WorkerResponse =
     'error' in outcome
       ? {
@@ -889,65 +994,133 @@ function respond(id: number, outcome: { data: unknown } | { error: unknown }) {
             outcome.error instanceof Error
               ? outcome.error.message
               : String(outcome.error),
+          t,
         }
-      : { id, type: 'ok', data: outcome.data };
+      : { id, type: 'ok', data: outcome.data, t };
 
   self.postMessage(response);
 }
 
-function queueApplyStates(msg: ApplyStatesRequest): void {
-  if (statesBuffer && statesBuffer.count < MAX_COALESCED_STATES) {
-    statesBuffer.msgs.push(msg);
-    statesBuffer.count += msg.subjects.length;
+async function run(msg: WorkerRequest, receivedAt: number): Promise<void> {
+  const startedAt = performance.now();
+  const timing = (): WorkerTiming => ({
+    q: startedAt - receivedAt,
+    w: performance.now() - startedAt,
+  });
 
-    return;
+  try {
+    const data = await handleMessage(msg);
+    respond(msg.id, { data }, timing());
+  } catch (error) {
+    respond(msg.id, { error }, timing());
+    reportTrap(error);
+  }
+}
+
+/** Take the oldest background request, unless it arrived after a request that
+ *  is waiting to go before it. */
+function nextBackground(): BackgroundRequest | undefined {
+  if (!background[0] || background[0].seq > (marks[0] ?? Infinity)) return;
+
+  return background.shift()!.msg;
+}
+
+/** Run the oldest background request. Pulled states that follow each other
+ *  are applied as one transaction, so a page that several of them touch (a
+ *  parent's member list) is written once. */
+async function runBackground(): Promise<void> {
+  const first = nextBackground();
+
+  if (!first) return;
+  if (first.type === 'applyStateUpdates') await applyStates(first);
+  else await run(first, performance.now());
+
+  backgroundRanAt = performance.now();
+}
+
+async function applyStates(first: ApplyStatesRequest): Promise<void> {
+  const msgs: ApplyStatesRequest[] = [first];
+  let count = first.subjects.length;
+
+  while (
+    background[0]?.msg.type === 'applyStateUpdates' &&
+    count < MAX_COALESCED_STATES
+  ) {
+    const next = nextBackground() as ApplyStatesRequest | undefined;
+
+    if (!next) break;
+    msgs.push(next);
+    count += next.subjects.length;
   }
 
-  const buffer = { msgs: [msg], count: msg.subjects.length };
+  try {
+    await handleMessage({
+      id: first.id,
+      type: 'applyStateUpdates',
+      subjects: msgs.flatMap(m => m.subjects),
+      states: msgs.flatMap(m => m.states),
+    });
+    msgs.forEach(m => respond(m.id, { data: m.subjects.length }));
+  } catch (error) {
+    msgs.forEach(m => respond(m.id, { error }));
+    reportTrap(error);
+  }
+}
 
-  statesBuffer = buffer;
-  workQueue = workQueue.then(async () => {
-    // Messages that piled up while the worker was busy are dispatched before
-    // this timer fires, so they join the buffer instead of queueing behind it.
-    await new Promise(resolve => setTimeout(resolve, 30));
+/** Whether pull work has waited too long: since it arrived, or since the last
+ *  step when there is more of it. */
+function backgroundIsOverdue(): boolean {
+  if (!background[0]) return false;
+  const since = Math.max(background[0].receivedAt, backgroundRanAt);
 
-    if (statesBuffer === buffer) statesBuffer = null;
+  return performance.now() - since > MAX_BACKGROUND_WAIT_MS;
+}
 
-    try {
-      await handleMessage({
-        id: msg.id,
-        type: 'applyStateUpdates',
-        subjects: buffer.msgs.flatMap(m => m.subjects),
-        states: buffer.msgs.flatMap(m => m.states),
-      });
-      dirty = true;
-      buffer.msgs.forEach(m => respond(m.id, { data: m.subjects.length }));
-    } catch (error) {
-      buffer.msgs.forEach(m => respond(m.id, { error }));
-      reportTrap(error);
-    }
-  });
+/** Take one background step when nothing else is queued. The timer lets
+ *  messages that arrived during the previous step be dispatched first. */
+function scheduleBackground(): void {
+  if (backgroundScheduled || background.length === 0) return;
+
+  backgroundScheduled = true;
+  setTimeout(() => {
+    backgroundScheduled = false;
+    // The last foreground message to finish schedules again.
+    if (foreground > 0) return;
+
+    workQueue = workQueue.then(runBackground).then(scheduleBackground);
+  }, 0);
 }
 
 self.onmessage = (event: MessageEvent<WorkerRequest>) => {
   const msg = event.data;
 
-  if (msg.type === 'applyStateUpdates') {
-    queueApplyStates(msg);
+  if (
+    msg.type === 'applyStateUpdates' ||
+    msg.type === 'importEnvelopes' ||
+    msg.type === 'indexPendingSearch'
+  ) {
+    background.push({ msg, seq: ++lastSeq, receivedAt: performance.now() });
+    scheduleBackground();
 
     return;
   }
 
-  // Anything else closes the buffer, so a later message cannot overtake it.
-  // Envelopes ride along with every chunk of a pull and depend on nothing
-  // in it, so they do not.
-  if (msg.type !== 'importEnvelopes') statesBuffer = null;
+  const mark = overtakesPull(msg) ? undefined : lastSeq;
+  const receivedAt = performance.now();
+
+  if (mark !== undefined) marks.push(mark);
+
+  foreground++;
   workQueue = workQueue.then(async () => {
-    try {
-      respond(msg.id, { data: await handleMessage(msg) });
-    } catch (error) {
-      respond(msg.id, { error });
-      reportTrap(error);
+    if (mark !== undefined) {
+      // Requests run in order of arrival, so `marks[0]` is this one's.
+      while (background[0] && background[0].seq <= mark) await runBackground();
+      marks.shift();
     }
+
+    await run(msg, receivedAt);
+
+    if (backgroundIsOverdue()) await runBackground();
+    if (--foreground === 0) scheduleBackground();
   });
 };

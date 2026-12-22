@@ -84,6 +84,18 @@ import {
   LIVENESS_PROBE_TIMEOUT_MS,
 } from './liveness.js';
 import { perfMark, perfSpan } from './perf-trace.js';
+import {
+  CAP_CLIENT_TELEMETRY,
+  disableClientTelemetry,
+  enableClientTelemetry,
+  isListSubject,
+  pageClock,
+  recordClientOp,
+  withClientOp,
+  sincePageClock,
+  type ClientOpKind,
+  type PageClock,
+} from './client-telemetry.js';
 import { asError } from './error.js';
 import { LoroLoader } from './loro-loader.js';
 
@@ -92,6 +104,32 @@ type Pending<T, Context = unknown> = Context & {
   reject: (error: Error) => void;
   timer: ReturnType<typeof setTimeout>;
 };
+
+/** A request's timing: its span, the kind it counts as, and when the caller
+ *  asked (before any wait for the socket or `AUTH`). */
+interface RequestOp {
+  close: ReturnType<typeof perfSpan>;
+  kind: ClientOpKind;
+  clock: PageClock;
+}
+
+function requestOp(
+  close: ReturnType<typeof perfSpan>,
+  kind: ClientOpKind,
+): RequestOp {
+  return { close, kind, clock: pageClock() };
+}
+
+function nowMs(): number {
+  return typeof performance !== 'undefined' ? performance.now() : Date.now();
+}
+
+function frameBytes(data: unknown): number {
+  if (data instanceof ArrayBuffer) return data.byteLength;
+  if (typeof data === 'string') return data.length;
+
+  return 0;
+}
 
 function takePending<T, Context>(
   requests: Map<number, Pending<T, Context>>,
@@ -150,15 +188,18 @@ function rememberDriveSize(drive: string, size: number): void {
 // 5s is too tight for a shared atomic-server under suite-wide e2e load
 // (auth race + drive sub + several parallel GETs queue up). Above ~10s, the
 // failure mode is a real server hang or stuck WS, not transient slowness.
-/** Envelopes verified per database call, and the pause between calls. */
+/** Envelopes verified per database call. The worker runs these calls only
+ *  when it has nothing else to do, so there is no pause between them. */
 const ENVELOPE_SLICE = 50;
 /** Entries in one SYNC_PUSH chunk from which it counts as a bulk pull. */
 const BULK_PULL_MIN_ENTRIES = 50;
-const ENVELOPE_SLICE_GAP_MS = 150;
 /** Resources indexed for search per database call. */
 const SEARCH_INDEX_SLICE = 100;
 
 const REQUEST_TIMEOUT = 10000;
+/** A pull that has not ended after this long is not holding reads back:
+ *  its last chunk was lost, or will never come. */
+const INCOMING_PULL_MAX_MS = 120_000;
 /** How long {@link WSClient.fetchBlobs} waits for one attachment. */
 const BLOB_FETCH_TIMEOUT = 15_000;
 /** Attachments {@link WSClient.fetchBlobs} asks for at once. */
@@ -181,6 +222,9 @@ function getError(msg: { message: string; code: number }): AtomicError {
 /** How long `authenticate` waits for the server's `CHALLENGE` before signing
  *  a timestamp-only proof (a server that predates the frame never sends it). */
 const CHALLENGE_WAIT_MS = 300;
+
+/** Timed-out GETs remembered for a late answer; see `WSClient.lateGets`. */
+const MAX_LATE_GETS = 256;
 
 /** Presence updates held for a not-yet-sent subscribe; the heartbeat repeats
  *  the latest state, so a long backlog is never worth keeping. */
@@ -366,6 +410,10 @@ export class WSClient {
     Pending<Commit, { commit: Commit }>
   >();
   private nextRequestId = 1;
+  /** GETs that timed out, by request id, so an answer the server still sends
+   *  afterwards is not lost: a late UPDATE lands by its subject anyway, but an
+   *  ERROR names only the id. Bounded; an id leaves when it is reused. */
+  private lateGets = new Map<number, string>();
   /** Callers of {@link fetchBlobs} waiting for a hash (hex) to arrive. A
    *  `BLOB_RESPONSE` carries no request id, so they are matched by hash. */
   private blobWaiters = new Map<string, Set<() => void>>();
@@ -378,20 +426,85 @@ export class WSClient {
    *  subscriptions with the connection). */
   private _subscribedDrive: string | undefined;
 
+  /** Drives whose pull the server is streaming to this socket: from a
+   *  `SYNC_DIFF` that announces pushes to its last `SYNC_PUSH`, with when it
+   *  started and on which connection. */
+  private _incomingPulls = new Map<
+    string,
+    { since: number; signal: AbortSignal }
+  >();
+
+  /**
+   * Whether the server is streaming a drive pull to this socket now. A
+   * server before 22 Dec 2026 writes a whole pull at once, and the socket
+   * delivers in order, so the answer to a GET sent meanwhile arrives after
+   * the last chunk: 11 MB at 1 MB/s timed a GET out that the server had
+   * answered in milliseconds. A newer server writes the pull in turns, but a
+   * proxy that buffers the socket still holds the answer behind what it
+   * buffered. A read that should not wait for that asks over HTTP instead.
+   */
+  public get receivingPull(): boolean {
+    const now = nowMs();
+
+    for (const [drive, pull] of this._incomingPulls) {
+      if (
+        pull.signal !== this.connection.signal ||
+        pull.signal.aborted ||
+        now - pull.since > INCOMING_PULL_MAX_MS
+      ) {
+        this._incomingPulls.delete(drive);
+      } else {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  /** Bytes received on this socket so far, and when the frame being handled
+   *  now arrived with how many bytes came before it. A request's answer is
+   *  resolved while its frame is handled, so its timing can tell the wait for
+   *  the answer from the work on it, and what arrived ahead of it. */
+  private _bytesIn = 0;
+  private _arrival: { at: number; bytesBefore: number } | undefined;
+
   /** Register before sending so even an immediate reply finds its request. */
   private request<T, Context>(
     requests: Map<number, Pending<T, Context>>,
     context: Context,
     encode: (id: number) => Uint8Array,
-    close: ReturnType<typeof perfSpan>,
+    op: RequestOp,
     timeoutError: () => Error,
+    onTimeout?: (id: number) => void,
   ): Promise<T> {
     const id = this.nextRequestId++;
     if (this.nextRequestId > 0xffff) this.nextRequestId = 1;
+    this.lateGets.delete(id);
+    const sentAt = nowMs();
+    const sentBytes = this._bytesIn;
+    let counted = false;
+
+    const close = (payload?: Parameters<RequestOp['close']>[0]) => {
+      op.close(payload);
+      if (counted) return;
+      counted = true;
+      const { ms, ...page } = sincePageClock(op.clock);
+      const arrival = this._arrival;
+      const now = nowMs();
+      const arrivedAt = arrival?.at ?? now;
+      recordClientOp(op.kind, ms, {
+        ...page,
+        wait: sentAt - op.clock.at,
+        server: arrivedAt - sentAt,
+        local: arrival ? now - arrival.at : undefined,
+        behind: ((arrival?.bytesBefore ?? this._bytesIn) - sentBytes) / 1024,
+      });
+    };
 
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         requests.delete(id);
+        onTimeout?.(id);
         close({ err: 'timeout' });
         reject(timeoutError());
       }, REQUEST_TIMEOUT);
@@ -422,6 +535,8 @@ export class WSClient {
       ? new RetiredSocketError(reason)
       : new AtomicError(reason, ErrorType.Server);
     const readError = cancellation ? new RetiredReadError(reason) : err;
+    // No answer arrives on a closed socket.
+    this.lateGets.clear();
 
     // Fail any in-flight `waitForTag` calls (e.g. an AUTH_OK that
     // will never arrive because the socket died mid-handshake).
@@ -1019,6 +1134,10 @@ export class WSClient {
 
   /** Sends a GET message for some resource over websockets. */
   public async fetch(subject: string): Promise<Resource> {
+    const op = requestOp(
+      perfSpan('ws.GET', { subject: subject.slice(0, 200) }),
+      isListSubject(subject) ? 'query.fetch' : 'resource.fetch',
+    );
     // Kick off authentication even if handleOpen hasn't yet. Just awaiting
     // authPromise can race setAgent and cache a public, filtered response.
     await this.authenticate();
@@ -1028,12 +1147,19 @@ export class WSClient {
       this.pendingGets,
       {},
       id => encodeGet(id, this.wireSubject(subject)),
-      perfSpan('ws.GET', { subject: subject.slice(0, 200) }),
+      op,
       () =>
         new AtomicError(
           'Timed out waiting for the resource to load.',
           ErrorType.Transport,
         ),
+      id => {
+        this.lateGets.set(id, subject);
+
+        if (this.lateGets.size > MAX_LATE_GETS) {
+          this.lateGets.delete(this.lateGets.keys().next().value!);
+        }
+      },
     );
   }
 
@@ -1050,6 +1176,7 @@ export class WSClient {
    */
   public async fetchMany(subjects: string[]): Promise<Array<Resource | Error>> {
     if (subjects.length === 0) return [];
+    const clock = pageClock();
     await this.authenticate();
     this.requireOpen(`fetch ${subjects.length} subjects`);
 
@@ -1074,7 +1201,11 @@ export class WSClient {
           id,
           subjects.map(s => this.wireSubject(s)),
         ),
-      perfSpan('ws.GET_MANY', { count: subjects.length }),
+      {
+        close: perfSpan('ws.GET_MANY', { count: subjects.length }),
+        kind: 'resource.fetch_many',
+        clock,
+      },
       () =>
         new AtomicError(
           'Timed out waiting for the resources to load.',
@@ -1139,6 +1270,7 @@ export class WSClient {
    * HTTP `/commit` remains the fallback when the WS isn't usable.
    */
   public async postCommit(commit: Commit): Promise<Commit> {
+    const op = requestOp(perfSpan('ws.COMMIT'), 'commit.ack');
     await this.authenticate();
     this.requireOpen('post commit');
 
@@ -1150,7 +1282,7 @@ export class WSClient {
       this.pendingCommits,
       { commit },
       id => encodeCommit(id, serialized),
-      perfSpan('ws.COMMIT'),
+      op,
       () =>
         new AtomicError(
           `COMMIT timed out after ${REQUEST_TIMEOUT}ms.`,
@@ -1208,6 +1340,30 @@ export class WSClient {
 
   // ---- Private: message handling ----
 
+  /**
+   * The app's own server asks for browser timings by listing
+   * `client-telemetry` on `AUTH_OK`, and only while it exports telemetry
+   * itself. Any other server's socket (a foreign drive's) changes nothing.
+   */
+  private applyClientTelemetryCap(): void {
+    let isAppServer = false;
+
+    try {
+      isAppServer =
+        new URL(this.store.getServerUrl()).origin === this.serverOrigin;
+    } catch {
+      return;
+    }
+
+    if (!isAppServer) return;
+
+    if (this._serverCaps.includes(CAP_CLIENT_TELEMETRY)) {
+      enableClientTelemetry(this.serverOrigin);
+    } else {
+      disableClientTelemetry();
+    }
+  }
+
   private get serverOrigin(): string {
     const url = new URL(this.ws.url);
     url.protocol = url.protocol === 'ws:' ? 'http:' : 'https:';
@@ -1247,12 +1403,18 @@ export class WSClient {
     // Any inbound frame proves the socket is alive.
     this._lastFrameAt = Date.now();
     this._probeSentAt = undefined;
+    this._arrival = { at: nowMs(), bytesBefore: this._bytesIn };
+    this._bytesIn += frameBytes(ev.data);
 
-    if (ev.data instanceof ArrayBuffer) {
-      this.handleBinary(new Uint8Array(ev.data));
-    } else if (typeof ev.data === 'string') {
-      // Legacy text messages (Loro sync, query updates) — handle minimally
-      this.handleText(ev.data);
+    try {
+      if (ev.data instanceof ArrayBuffer) {
+        this.handleBinary(new Uint8Array(ev.data));
+      } else if (typeof ev.data === 'string') {
+        // Legacy text messages (Loro sync, query updates) — handle minimally
+        this.handleText(ev.data);
+      }
+    } finally {
+      this._arrival = undefined;
     }
   }
 
@@ -1290,6 +1452,7 @@ export class WSClient {
         // Resolved by waitForTag. The payload is the server's capability
         // list; remember it so features negotiate instead of guessing.
         this._serverCaps = decodeAuthOk(payload);
+        this.applyClientTelemetryCap();
 
         break;
 
@@ -1329,9 +1492,16 @@ export class WSClient {
             takePending(this.pendingGets, msg.requestId) ??
             takePending(this.pendingGetManys, msg.requestId);
 
+          const lateGet = this.lateGets.get(msg.requestId);
+
           if (read) {
             // Only per-entry refusals inside a GET_MANY_RESULT are retried.
             read.reject(getError(msg));
+          } else if (lateGet !== undefined) {
+            // The answer to a GET that already timed out: a refusal is the
+            // truth, the timeout's "could not reach" was not.
+            this.lateGets.delete(msg.requestId);
+            this.store.applyLateReadError(lateGet, getError(msg));
           } else {
             const err = new AtomicError(
               msg.message,
@@ -1576,6 +1746,13 @@ export class WSClient {
       case Tag.SYNC_DIFF: {
         const msg = decodeSyncDiff(payload);
 
+        if (msg && msg.push.length > 0) {
+          this._incomingPulls.set(msg.drive, {
+            since: nowMs(),
+            signal: this.connection.signal,
+          });
+        }
+
         if (msg) {
           const sync = this.syncReply(msg.drive);
           if (sync)
@@ -1587,6 +1764,8 @@ export class WSClient {
 
       case Tag.SYNC_PUSH: {
         const msg = decodeSyncPush(payload);
+
+        if (msg?.last) this._incomingPulls.delete(msg.drive);
 
         if (msg) {
           // The server pushes only after this round's SYNC_DIFF. Chunks
@@ -1627,6 +1806,8 @@ export class WSClient {
               );
               this.scheduleBackgroundImport();
               sync.bulk = true;
+              sync.direct ??= new Set();
+              for (const e of direct) sync.direct.add(e.subject);
               sync.writes.push(
                 workerDb
                   .applyStateUpdates(
@@ -2025,7 +2206,7 @@ export class WSClient {
     };
 
     if (this.store.getAgent()?.subject) {
-      const authClose = perfSpan('ws.authenticate');
+      const authClose = withClientOp(perfSpan('ws.authenticate'), 'ws.auth');
       // A refusal for a clock that runs ahead or behind has already taught
       // `getTimestampNow` this server's time (see the ERROR frame handler),
       // so one more attempt signs a timestamp the server accepts. Only one:
@@ -2162,6 +2343,16 @@ export class WSClient {
       await db?.flush?.();
       if (this.activeSync(sync.drive) !== sync) return;
       sync.pulling = false;
+
+      // A screen may have opened one of these after its chunk went to the
+      // worker and before the worker stored it: that copy is the older state,
+      // and the worker announces nothing. Collections are told below.
+      const opened = [...(sync.direct ?? [])].filter(s =>
+        this.store.resources.has(s),
+      );
+
+      if (opened.length) await this.store.mergeFromLocalDatabase(opened);
+      if (this.activeSync(sync.drive) !== sync) return;
       if (sync.bulk) this.store.notifyBulkApplied();
       this.finishIfReady(sync);
     } catch (e) {
@@ -2378,7 +2569,6 @@ export class WSClient {
       }
 
       if (done === 0) return;
-      await new Promise(resolve => setTimeout(resolve, ENVELOPE_SLICE_GAP_MS));
     }
   }
 
@@ -2413,7 +2603,6 @@ export class WSClient {
 
       if (!this.backgroundIsCurrent(context)) return false;
       this.pendingEnvelopes.splice(0, slice.length);
-      await new Promise(resolve => setTimeout(resolve, ENVELOPE_SLICE_GAP_MS));
     }
 
     return this.backgroundIsCurrent(context);

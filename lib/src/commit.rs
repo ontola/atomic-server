@@ -38,6 +38,23 @@ pub struct CommitResponse {
 }
 
 impl CommitResponse {
+    /// A copy whose resources are [`Resource::clone_shallow`] copies, for a
+    /// listener that reads what a commit did (the server's fan-out).
+    pub fn clone_shallow(&self) -> Self {
+        CommitResponse {
+            commit: self.commit.clone(),
+            commit_resource: self.commit_resource.clone_shallow(),
+            resource_new: self.resource_new.as_ref().map(Resource::clone_shallow),
+            resource_old: self.resource_old.as_ref().map(Resource::clone_shallow),
+            add_atoms: self.add_atoms.clone(),
+            remove_atoms: self.remove_atoms.clone(),
+            changed_props: self.changed_props.clone(),
+            source_id: self.source_id.clone(),
+            broadcast_update: self.broadcast_update.clone(),
+            vv_before: self.vv_before.clone(),
+        }
+    }
+
     /// The delta to push to live subscribers.
     ///
     /// The server may write ops of its own after importing the author's
@@ -411,7 +428,7 @@ impl Commit {
         let genesis_signature = crate::agents::sign_as(agent, &cert.encode()).await?;
         let did = crate::genesis::GenesisCert::subject_for_signature(&genesis_signature);
 
-        // Build the loro snapshot WITH the `genesis` propval — whether or not a
+        // Build the Loro doc WITH the `genesis` propval — whether or not a
         // loro_update was pre-set (e.g. by `save_remote`). The cert rides inline.
         let doc = crate::loro::AtomicLoroDoc::new();
         if let Some(update) = &commit_builder.loro_update {
@@ -430,7 +447,8 @@ impl Commit {
         // signed genesis envelope is matched back to this change by it
         // (`crate::envelopes::attribute_history`).
         doc.commit_with_message(agent.subject.as_str());
-        let loro_update = Some(doc.export_snapshot());
+        // Signed as an update, not a snapshot: see `export_all_updates`.
+        let loro_update = Some(doc.export_all_updates());
 
         let mut commit = Commit {
             subject: temp_subject.into(),
@@ -842,16 +860,13 @@ impl Commit {
             .into());
         }
 
-        let mut applied = commit
-            .apply_changes(resource_old.clone())
-            .await
-            .map_err(|e| {
-                let message = format!(
-                    "Error applying changes to Resource {}. {}",
-                    commit.subject, e
-                );
-                e.wrap(message)
-            })?;
+        let mut applied = commit.apply_changes(resource_old).await.map_err(|e| {
+            let message = format!(
+                "Error applying changes to Resource {}. {}",
+                commit.subject, e
+            );
+            e.wrap(message)
+        })?;
 
         // Parent chains are finite and bounded. A commit that gives the
         // resource a parent (at genesis or by moving it) is checked against
@@ -1010,7 +1025,16 @@ impl Commit {
                         doc.get_all_properties()
                     })
                     .unwrap_or_default();
-                let merged_doc = applied.resource_new.build_state_doc()?;
+                // Read the open documents where there are ones: building a
+                // state doc exports and imports the whole document.
+                let (merged_built, stored_built);
+                let merged_doc = match applied.resource_new.loaded_state_doc() {
+                    Some(doc) => doc,
+                    None => {
+                        merged_built = applied.resource_new.build_state_doc()?;
+                        &merged_built
+                    }
+                };
                 let merged_state = merged_doc.get_all_properties();
 
                 // Semantic no-op: the client re-set values that already match
@@ -1059,8 +1083,14 @@ impl Commit {
                         .map(|(key, value)| (key.to_string(), value.clone()))
                         .collect::<std::collections::BTreeMap<_, _>>()
                 };
-                let stored_doc = applied.resource_old.build_state_doc()?;
-                let body_changed = body_state(&stored_doc) != body_state(&merged_doc);
+                let stored_doc = match applied.resource_old.loaded_state_doc() {
+                    Some(doc) => doc,
+                    None => {
+                        stored_built = applied.resource_old.build_state_doc()?;
+                        &stored_built
+                    }
+                };
+                let body_changed = body_state(stored_doc) != body_state(merged_doc);
                 // The writes that did not survive the merge, each with what the
                 // commit sent and what the store kept. Empty means nothing was
                 // dropped. Collecting the losers rather than answering
@@ -1243,20 +1273,24 @@ impl Commit {
                 }
             } else {
                 // This should use the _old_ resource, not the new one, as the new one might maliciously give itself write rights.
-                let write_check =
-                    crate::hierarchy::check_write(store, &resource_old, &validate_for.into()).await;
+                let write_check = crate::hierarchy::check_write(
+                    store,
+                    &applied.resource_old,
+                    &validate_for.into(),
+                )
+                .await;
                 match write_check {
                     Ok(_) => {}
                     // A chat log page takes entry changes from anyone with
                     // `append` on it, as long as each is their own.
-                    Err(write_err) if crate::hierarchy::is_chat_log(&resource_old) => {
+                    Err(write_err) if crate::hierarchy::is_chat_log(&applied.resource_old) => {
                         let for_agent: crate::agents::ForAgent = validate_for.into();
                         if commit.destroy.unwrap_or(false) {
                             return Err(write_err);
                         }
                         crate::hierarchy::check_rights(
                             store,
-                            &resource_old,
+                            &applied.resource_old,
                             &for_agent,
                             crate::hierarchy::Right::Append,
                         )
@@ -1294,14 +1328,14 @@ impl Commit {
                 && (if is_new {
                     crate::hierarchy::is_chat_log(&applied.resource_new)
                 } else {
-                    crate::hierarchy::is_chat_log(&resource_old)
+                    crate::hierarchy::is_chat_log(&applied.resource_old)
                 })
             {
                 crate::hierarchy::check_chat_log_entry_times(&applied.entry_changes)?;
             }
 
             if commit.destroy.unwrap_or(false) && !is_new {
-                commit.reject_destroy_older_than_genesis(&resource_old)?;
+                commit.reject_destroy_older_than_genesis(&applied.resource_old)?;
             }
 
             // `drive` is a rights shortcut: `check_rights` consults it *before* it
@@ -1581,8 +1615,16 @@ impl Commit {
     /// Applies the Loro CRDT update and/or destroy to the Resource.
     /// Returns the diff as atoms for index updates, plus the set of changed property URLs.
     #[tracing::instrument(skip_all)]
-    pub async fn apply_changes(&self, mut resource: Resource) -> AtomicResult<CommitApplied> {
-        let resource_unedited = resource.clone();
+    pub async fn apply_changes(&self, resource: Resource) -> AtomicResult<CommitApplied> {
+        // The unedited resource keeps the document it was loaded with. With a
+        // Loro update the edited one gets the merged document below, so it
+        // starts from the property values alone.
+        let resource_unedited = resource;
+        let mut resource = if self.loro_update.is_some() {
+            resource_unedited.clone_shallow()
+        } else {
+            resource_unedited.clone()
+        };
 
         let mut remove_atoms: Vec<Atom> = Vec::new();
         let mut add_atoms: Vec<Atom> = Vec::new();
@@ -1597,7 +1639,7 @@ impl Commit {
         if let Some(loro_update_bytes) = &self.loro_update {
             // Seed from the current resource state when no snapshot exists yet so
             // older resources can still apply snapshot/delta updates correctly.
-            let loro_doc = resource.build_state_doc()?;
+            let loro_doc = resource_unedited.build_state_doc()?;
 
             // Whether the import actually advances the oplog tells idempotent
             // replay (every op already present → VV unchanged) apart from a
@@ -2007,7 +2049,8 @@ impl CommitBuilder {
             let delta = base_vv
                 .as_ref()
                 .and_then(|vv| resource.export_open_delta(vv));
-            if let Some(update) = delta.or_else(|| resource.export_open_state()) {
+            let all = || resource.export_open_delta(&Default::default());
+            if let Some(update) = delta.or_else(all) {
                 self.loro_update = Some(update);
             }
         }
@@ -2137,8 +2180,8 @@ async fn sign_at(
             // Existing state: ship only what this commit added, so the
             // envelope does not grow with the document.
             Some(vv) => Some(doc.export_updates_since(&vv)),
-            // Genesis / no prior state: the snapshot is the whole history.
-            None => Some(doc.export_snapshot()),
+            // Genesis / no prior state: the whole history.
+            None => Some(doc.export_all_updates()),
         }
     } else {
         commitbuilder.loro_update
@@ -2465,6 +2508,78 @@ mod test {
             .await
             .unwrap();
         (store, agent)
+    }
+
+    /// A creation signs a Loro update. One that signed a snapshot (every
+    /// creation before 2026-12, and any client that has not updated) still
+    /// verifies, applies and gives the same resource.
+    #[tokio::test]
+    async fn a_creation_signs_an_update_and_a_signed_snapshot_still_applies() {
+        let agent = Agent::new(Some("creator")).unwrap();
+        let mut builder = CommitBuilder::new("placeholder".into());
+        builder.set(
+            urls::IS_A.into(),
+            Value::ResourceArray(vec![urls::DRIVE.into()]),
+        );
+        builder.set(urls::NAME.into(), Value::String("Created".into()));
+        builder.set(urls::DESCRIPTION.into(), Value::Markdown("*text*".into()));
+        builder.set(
+            urls::WRITE.into(),
+            Value::ResourceArray(vec![agent.subject.to_string().into()]),
+        );
+        let opts = CommitOpts {
+            validate_signature: true,
+            validate_schema: true,
+            update_index: true,
+            ..CommitOpts::no_validations_no_index()
+        };
+        let new_db = crate::Db::init_temp("creation_update").await.unwrap();
+        let commit = Commit::create_did(builder, &agent, &new_db).await.unwrap();
+        let update = commit.loro_update.clone().unwrap();
+        let span = crate::loro::AtomicLoroDoc::update_span(&update).unwrap();
+        assert!(!span.snapshot, "a creation signs an update");
+
+        // The same creation as an older client signed it.
+        let old_db = crate::Db::init_temp("creation_snapshot").await.unwrap();
+        let mut legacy = commit.clone();
+        let snapshot = crate::loro::AtomicLoroDoc::from_snapshot(&update)
+            .unwrap()
+            .export_snapshot();
+        assert!(
+            crate::loro::AtomicLoroDoc::update_span(&snapshot)
+                .unwrap()
+                .snapshot
+        );
+        legacy.loro_update = Some(snapshot);
+        legacy.signature = None;
+        let signed = legacy
+            .serialize_deterministically_json_ad(&old_db)
+            .await
+            .unwrap();
+        legacy.signature = Some(
+            crate::agents::sign_as(&agent, signed.as_bytes())
+                .await
+                .unwrap(),
+        );
+        assert_ne!(legacy.signature, commit.signature);
+
+        let subject = commit.subject.clone();
+        assert_eq!(legacy.subject, subject, "the id comes from the certificate");
+        new_db.apply_commit(commit, &opts).await.unwrap();
+        old_db.apply_commit(legacy, &opts).await.unwrap();
+        let state = |db: &crate::Db| {
+            let bytes = db.get_loro_snapshot_bytes(&subject.pure_id()).unwrap();
+            let doc = crate::loro::AtomicLoroDoc::from_snapshot(&bytes).unwrap();
+            (doc.get_all_properties(), doc.get_all_datatypes())
+        };
+        let (properties, datatypes) = state(&new_db);
+        assert_eq!(
+            properties[urls::NAME],
+            loro::LoroValue::from("Created"),
+            "{properties:?}"
+        );
+        assert!(properties.contains_key(urls::GENESIS));
+        assert_eq!((properties, datatypes), state(&old_db));
     }
 
     /// Creating a new `did:ad:` resource via genesis commit should succeed and

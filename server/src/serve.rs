@@ -4,7 +4,7 @@ use actix_web::{
     middleware, web, Error, HttpServer,
 };
 use atomic_lib::Storelike;
-use tracing_actix_web::{DefaultRootSpanBuilder, RootSpanBuilder};
+use tracing_actix_web::RootSpanBuilder;
 
 /// An explicit width bypasses the default eight-thread cap, but every worker
 /// still needs descriptors for its runtime before accepting client sockets.
@@ -106,24 +106,55 @@ fn raise_fd_soft_limit() {
 #[cfg(not(unix))]
 fn raise_fd_soft_limit() {}
 
-/// Custom span builder: uses "{method} {path}" when no route pattern is matched
-/// (e.g. static files), so spans are legible in SigNoz instead of just "GET".
+/// The root span of every HTTP request. Built here rather than by
+/// `DefaultRootSpanBuilder`, which records the client IP, the user agent, the
+/// host and the raw path with its query (`http.target`), and on failure the
+/// error text, which often names a resource. All of those can reach an
+/// OpenTelemetry collector. This span carries only bounded values: the method,
+/// the route label from [`crate::telemetry::http_route_label`] (a pattern,
+/// never a path), the status code and a random request id.
 struct AtomicRootSpanBuilder;
 
 impl RootSpanBuilder for AtomicRootSpanBuilder {
     fn on_request_start(request: &ServiceRequest) -> tracing::Span {
-        if request.match_pattern().is_none() {
-            let name = format!("{} {}", request.method(), request.path());
-            return tracing::info_span!("HTTP request", "otel.name" = name, "http.method" = %request.method(), "http.target" = %request.path());
-        }
-        DefaultRootSpanBuilder::on_request_start(request)
+        let method = crate::metrics::http_method_label(request.method().as_str());
+        let route =
+            crate::telemetry::http_route_label(request.match_pattern().as_deref(), request.path());
+        let request_id = actix_web::HttpMessage::extensions(request)
+            .get::<tracing_actix_web::RequestId>()
+            .map(|id| id.to_string())
+            .unwrap_or_default();
+        tracing::info_span!(
+            "HTTP request",
+            otel.name = %format!("{method} {route}"),
+            otel.kind = "server",
+            http.method = %method,
+            http.route = %route,
+            http.target = %route,
+            http.status_code = tracing::field::Empty,
+            otel.status_code = tracing::field::Empty,
+            request_id = %request_id,
+        )
     }
 
     fn on_request_end<B: MessageBody>(
         span: tracing::Span,
         outcome: &Result<ServiceResponse<B>, Error>,
     ) {
-        DefaultRootSpanBuilder::on_request_end(span, outcome);
+        let status = match outcome {
+            Ok(response) => response.status(),
+            Err(error) => error.as_response_error().status_code(),
+        };
+        span.record("http.status_code", i64::from(status.as_u16()));
+        // As `DefaultRootSpanBuilder`: a client error is not the server's.
+        span.record(
+            "otel.status_code",
+            if status.is_server_error() {
+                "ERROR"
+            } else {
+                "OK"
+            },
+        );
     }
 }
 
@@ -552,6 +583,8 @@ where
             // errors. No-op without a bound Sentry client.
             .wrap(sentry_actix::Sentry::new())
             .wrap(middleware::DefaultHeaders::new().add((SERVER_VERSION_HEADER, SERVER_VERSION)))
+            // Request duration by route pattern; a no-op unless OTel export is on.
+            .wrap(middleware::from_fn(crate::telemetry::http_metrics))
             .wrap(tracing_actix_web::TracingLogger::<AtomicRootSpanBuilder>::new())
             .wrap(middleware::Compress::default())
             // Outermost: a path with dot segments is refused before any
@@ -573,7 +606,8 @@ where
             )
     })
     .workers(workers)
-    .max_connections(max_connections);
+    .max_connections(max_connections)
+    .on_connect(limit_unsent_bytes);
 
     let protocol = if config.opts.https { "https" } else { "http" };
     let port = if config.opts.https {
@@ -682,6 +716,44 @@ where
 
     tracing::info!("Server stopped");
     Ok(())
+}
+
+/// Unsent bytes a connection's kernel send buffer may hold before the socket
+/// stops taking writes.
+#[cfg(target_os = "linux")]
+const NOTSENT_LOWAT: libc::c_int = 128 * 1024;
+
+/// Keep what a connection has not sent yet in the server rather than in the
+/// kernel (`TCP_NOTSENT_LOWAT`). On a fast path the kernel grows a socket's
+/// send buffer to megabytes, and everything written after that waits behind
+/// it: a WebSocket that paces a drive pull (`PacedFrames`) can only put a
+/// `GET` answer ahead of what is still in the server. Bytes in flight are not
+/// limited, so throughput stays the same. Plain TCP only; the built-in HTTPS
+/// listener keeps the kernel's default.
+fn limit_unsent_bytes(connection: &dyn std::any::Any, _: &mut actix_web::dev::Extensions) {
+    #[cfg(target_os = "linux")]
+    if let Some(stream) = connection.downcast_ref::<actix_web::rt::net::TcpStream>() {
+        use std::os::fd::AsRawFd;
+        // SAFETY: a valid socket descriptor and a pointer to a c_int that
+        // outlives the call, with its size.
+        let result = unsafe {
+            libc::setsockopt(
+                stream.as_raw_fd(),
+                libc::IPPROTO_TCP,
+                libc::TCP_NOTSENT_LOWAT,
+                (&NOTSENT_LOWAT as *const libc::c_int).cast(),
+                std::mem::size_of::<libc::c_int>() as libc::socklen_t,
+            )
+        };
+        if result != 0 {
+            tracing::debug!(
+                "TCP_NOTSENT_LOWAT not set: {}",
+                std::io::Error::last_os_error()
+            );
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = connection;
 }
 
 /// Amount of seconds before server shuts down connections after SIGTERM signal

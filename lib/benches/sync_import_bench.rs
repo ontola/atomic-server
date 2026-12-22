@@ -114,6 +114,7 @@ async fn run() {
             subjects: Vec::new(),
             body_subjects: HashSet::new(),
         };
+        let commits = Instant::now();
         for i in 0..n {
             let subject = source
                 .create_resource(
@@ -150,6 +151,15 @@ async fn run() {
             }
             fixture.subjects.push(subject);
         }
+        // Each resource is a genesis commit; every second one gets a second
+        // commit that adds the body.
+        println!(
+            "{}",
+            serde_json::json!({
+                "commits": n + n / 2,
+                "commitSeconds": commits.elapsed().as_secs_f64(),
+            })
+        );
         search_check(&source, &fixture);
         source.flush().unwrap();
         std::fs::write(
