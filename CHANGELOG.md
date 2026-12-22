@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Flutter app: a link to a website in a page (and buttons such as "Read more" in the Share dialog) opens in your browser. It did nothing.
 - Flutter app: you can invite people to a drive that is on no server. The link opens in their browser, which connects to your device directly, so Atomic has to be open on it while they join. The Share dialog says so, and hides the usage limit, which only a server can enforce.
 - Flutter app: My tasks in the sidebar lists the open drive's tasks, as in the web app, and an older account's demo tasks come last. An invite link made in the app points at the server that has the drive (it pointed nowhere), and "Invite someone" opens the Share dialog.
 - New forms no longer show the identifier the app made or fields the server calculates, and a resource made from a link with `parentSubject` (a new chat room in the Flutter app) lands in that drive instead of outside it.
