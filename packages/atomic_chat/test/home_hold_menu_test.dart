@@ -55,7 +55,7 @@ void main() {
     final entries = _controller(tester).homeSections.value;
     expect([for (final e in entries) e.section], HomeSection.values);
     expect({for (final e in entries) if (e.hidden) e.section},
-        {HomeSection.drives, HomeSection.notifications});
+        HomeLayout.fresh.hidden);
     expect(entries.firstWhere((e) => e.section == HomeSection.drives).count, 2);
     expect(
         entries.firstWhere((e) => e.section == HomeSection.favorites).count, 1);
@@ -86,9 +86,11 @@ void main() {
     expect(entries.length, HomeSection.values.length);
     final drives = entries.firstWhere((e) => e.section == HomeSection.drives);
     expect(drives.hidden, isTrue);
-    expect(entries.where((e) => e.hidden).length, 1);
+    // Sections the saved layout does not name start as on a new device.
+    expect({for (final e in entries) if (e.hidden) e.section},
+        HomeLayout.fresh.hidden);
     final gesture = await _holdHome(tester);
-    expect(find.text('hidden'), findsOneWidget);
+    expect(find.text('hidden'), findsWidgets);
     await gesture.up();
     await tester.pumpAndSettle();
   });
@@ -112,7 +114,6 @@ void main() {
       HomeSection.notifications: 'No notifications',
       HomeSection.chats: 'New AI chat',
       HomeSection.messages: 'No messages yet',
-      HomeSection.tasks: 'Nothing assigned to you',
     };
     for (final e in expected.entries) {
       await tester.pumpWidget(_shell(api));

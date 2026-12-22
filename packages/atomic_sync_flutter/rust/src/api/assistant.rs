@@ -154,6 +154,52 @@ impl AtomicStore {
         .map_err(AtomicError::from)
     }
 
+    /// The task timer: the newest interval of the person's private Task time
+    /// table, as the web app's My tasks shows it. JSON `{task, title,
+    /// started_at, ended_at, paused, done}` (ms, `ended_at` null while it
+    /// runs), or `null` when no timer was ever started or without an agent.
+    pub async fn task_timer(&self) -> Result<String, AtomicError> {
+        use atomic_lib::Storelike;
+        if self.db.get_default_agent().is_err() {
+            return Ok("null".into());
+        }
+        json(
+            &tasks::task_timer(&self.db)
+                .await
+                .map_err(AtomicError::from)?,
+        )
+    }
+
+    /// Starts the timer on a task (closing the interval that is open) and
+    /// moves it from Todo to Doing, as the web app's Play does. Answers as
+    /// [`Self::task_timer`]; `null` when there is no Task time table yet: the
+    /// web task page creates it on its first Play. Synced like any other edit.
+    pub async fn start_task_timer(&self, subject: String) -> Result<String, AtomicError> {
+        json(
+            &tasks::start_task_timer(
+                &self.node(),
+                self.pusher().as_ref(),
+                &subject,
+                super::simple::state::now_ms(),
+            )
+            .await
+            .map_err(AtomicError::from)?,
+        )
+    }
+
+    /// Pauses the running timer. Answers as [`Self::task_timer`].
+    pub async fn pause_task_timer(&self) -> Result<String, AtomicError> {
+        json(
+            &tasks::pause_task_timer(
+                &self.node(),
+                self.pusher().as_ref(),
+                super::simple::state::now_ms(),
+            )
+            .await
+            .map_err(AtomicError::from)?,
+        )
+    }
+
     /// What changed lately in every drive, newest first, by whom. Read from the
     /// recents index, which the store's change events keep.
     /// `include_own` adds the person's own changes (the feed's "Show mine"),
@@ -238,6 +284,35 @@ impl AtomicStore {
     pub async fn list_favorites(&self, limit: u32) -> Result<String, AtomicError> {
         json(
             &lists::list_favorites(&self.db, limit as usize)
+                .await
+                .map_err(AtomicError::from)?,
+        )
+    }
+
+    /// What others shared with the person (the web app's Shared with me),
+    /// newest first, as JSON rows like [`Self::list_favorites`].
+    pub async fn list_shared_with_me(&self, limit: u32) -> Result<String, AtomicError> {
+        json(
+            &lists::list_shared_with_me(&self.db, limit as usize)
+                .await
+                .map_err(AtomicError::from)?,
+        )
+    }
+
+    /// The ontologies in `drive`, as JSON rows like [`Self::list_favorites`].
+    pub async fn list_ontologies(&self, drive: String) -> Result<String, AtomicError> {
+        json(
+            &lists::list_ontologies(&self.db, &drive)
+                .await
+                .map_err(AtomicError::from)?,
+        )
+    }
+
+    /// The apps of `drive`, its own first, then the installed ones, as JSON
+    /// rows like [`Self::list_favorites`].
+    pub async fn list_apps(&self, drive: String) -> Result<String, AtomicError> {
+        json(
+            &lists::list_apps(&self.db, &drive)
                 .await
                 .map_err(AtomicError::from)?,
         )
@@ -736,6 +811,21 @@ pub async fn set_task_done(subject: String, done: bool) -> Result<(), String> {
     store()?.set_task_done(subject, done).await.map_err(msg)
 }
 
+/// [`AtomicStore::task_timer`] on the default store.
+pub async fn task_timer() -> Result<String, String> {
+    store()?.task_timer().await.map_err(msg)
+}
+
+/// [`AtomicStore::start_task_timer`] on the default store.
+pub async fn start_task_timer(subject: String) -> Result<String, String> {
+    store()?.start_task_timer(subject).await.map_err(msg)
+}
+
+/// [`AtomicStore::pause_task_timer`] on the default store.
+pub async fn pause_task_timer() -> Result<String, String> {
+    store()?.pause_task_timer().await.map_err(msg)
+}
+
 /// [`AtomicStore::list_activity`] on the default store.
 pub async fn list_activity(limit: u32, include_own: bool) -> Result<Vec<ActivityEntry>, String> {
     store()?
@@ -781,6 +871,21 @@ pub async fn list_children(parent: String, limit: u32) -> Result<String, String>
 /// [`AtomicStore::list_favorites`] on the default store.
 pub async fn list_favorites(limit: u32) -> Result<String, String> {
     store()?.list_favorites(limit).await.map_err(msg)
+}
+
+/// [`AtomicStore::list_shared_with_me`] on the default store.
+pub async fn list_shared_with_me(limit: u32) -> Result<String, String> {
+    store()?.list_shared_with_me(limit).await.map_err(msg)
+}
+
+/// [`AtomicStore::list_ontologies`] on the default store.
+pub async fn list_ontologies(drive: String) -> Result<String, String> {
+    store()?.list_ontologies(drive).await.map_err(msg)
+}
+
+/// [`AtomicStore::list_apps`] on the default store.
+pub async fn list_apps(drive: String) -> Result<String, String> {
+    store()?.list_apps(drive).await.map_err(msg)
 }
 
 /// [`AtomicStore::list_conversations`] on the default store.

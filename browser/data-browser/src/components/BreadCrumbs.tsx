@@ -17,6 +17,9 @@ export type CrumbHint = {
   title?: string;
   parent?: string;
   parentTitle?: string;
+  /** The task this was opened for: its bar shows above the resource. It can be
+   * the resource itself, or what the task is about (a commented document). */
+  task?: string;
 };
 
 const hints = new Map<string, { title?: string; parent?: string }>();

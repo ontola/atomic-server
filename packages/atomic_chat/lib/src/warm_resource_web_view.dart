@@ -433,6 +433,26 @@ class WarmResourceWebView with WidgetsBindingObserver, ChangeNotifier {
     this.livenessTimeout = const Duration(milliseconds: 500),
   }) : _customBuilder = builder {
     WidgetsBinding.instance.addObserver(this);
+    _changes = api.resourceChanges?.listen(_noteChanged);
+  }
+
+  StreamSubscription<List<String>>? _changes;
+
+  /// How many missed changes are kept for a spare: the newest ones.
+  static const maxMissed = 20;
+
+  void _noteChanged(List<String> subjects) {
+    final page = _warm;
+    if (page == null) return;
+    final missed = missedChanges[page] ??= {};
+    for (final s in subjects) {
+      missed
+        ..remove(s)
+        ..add(s);
+    }
+    while (missed.length > maxMissed) {
+      missed.remove(missed.first);
+    }
   }
 
   /// The pool for this device, or null where there is no web view the app
@@ -479,6 +499,12 @@ class WarmResourceWebView with WidgetsBindingObserver, ChangeNotifier {
   /// What a spare rendered ahead, by page ([showAhead]). Whoever takes the
   /// page reloads it before showing anything: it may have changed since.
   static final shownAhead = Expando<String>('shownAhead');
+
+  /// What changed in the store while a page was the spare, by page. Its store
+  /// may hold an older copy (the task timer started in the sidebar, say), so
+  /// whoever takes the page reloads these too. Read then, not as they change:
+  /// a hidden page does no work.
+  static final missedChanges = Expando<Set<String>>('missedChanges');
 
   /// A spare exists (loading or ready).
   bool get hasSpare => _warm != null || _starting;
@@ -667,6 +693,7 @@ class WarmResourceWebView with WidgetsBindingObserver, ChangeNotifier {
     page.onMessage = (m) => _answer(page, m);
     page.onLoaded = null;
     shownAhead[page] = subject;
+    missedChanges[page] = null;
     unawaited(page
         .runJavaScript('(function(e){if(e)e.show("")})(window.atomicEmbed)'));
     unawaited(_tellScheme(page));
@@ -811,6 +838,7 @@ class WarmResourceWebView with WidgetsBindingObserver, ChangeNotifier {
     if (_disposed) return;
     release();
     _disposed = true;
+    unawaited(_changes?.cancel());
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }

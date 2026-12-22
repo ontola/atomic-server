@@ -81,6 +81,20 @@ class AtomicAssistantApi extends AssistantApi {
   Future<void> setTaskDone(String subject, bool done) =>
       AtomicClient.setTaskDone(subject, done);
   @override
+  Future<TaskTimer?> taskTimer() => AtomicClient.taskTimer();
+  @override
+  Future<TaskTimer?> startTaskTimer(String subject) =>
+      AtomicClient.startTaskTimer(subject);
+  @override
+  Future<void> pauseTaskTimer() => AtomicClient.pauseTaskTimer();
+  @override
+  Future<List<RecentResource>> sharedWithMe() => AtomicClient.sharedWithMe();
+  @override
+  Future<List<RecentResource>> ontologies(String drive) =>
+      AtomicClient.ontologies(drive);
+  @override
+  Future<List<RecentResource>> apps(String drive) => AtomicClient.apps(drive);
+  @override
   Future<List<ConversationRow>> conversations() => AtomicClient.conversations();
   @override
   Future<List<ConversationMessage>> conversationMessages(String subject) =>

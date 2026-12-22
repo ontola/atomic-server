@@ -25,6 +25,16 @@ import 'presence_facepile.dart';
 import 'resource_chrome.dart';
 import 'warm_resource_web_view.dart';
 
+/// The route of a web page that lists [drive]'s things (My tasks, Apps,
+/// Ontologies, Shared with me). The page keeps no drive of its own, so every
+/// such route names it here.
+String panelPagePath(String page, String drive,
+        [Map<String, String> query = const {}]) =>
+    Uri(path: '/app/$page', queryParameters: {
+      ...query,
+      if (drive.isNotEmpty) 'drive': drive,
+    }).toString();
+
 /// A resource as the web app draws it, without the web app around it: the
 /// bundled renderer (`assets/embed`) in a web view, reading from this device's
 /// store through a JavaScript channel. No server, no sign-in, no second copy of
@@ -43,6 +53,10 @@ class ResourceView extends StatefulWidget {
   /// page's own ask to open it natively is declined (a meeting's notes,
   /// opened from its native screen).
   final bool webPage;
+
+  /// The assignment (its own subject) [subject] is opened for: the page shows
+  /// that task's bar above the resource.
+  final String? task;
 
   /// Where the bundled page comes from. A test swaps it for one that fails
   /// fast instead of starting a real server.
@@ -91,6 +105,7 @@ class ResourceView extends StatefulWidget {
     this.title = '',
     this.path,
     this.webPage = false,
+    this.task,
     this.call,
     this.menuAnchor,
   });
@@ -198,8 +213,9 @@ class _ResourceViewState extends State<ResourceView>
 
   /// What the app knows of the resource before the page has read it, for the
   /// page's breadcrumb (`setCrumbHint` in `BreadCrumbs.tsx`): the row's title
-  /// and the drive it was tapped in.
+  /// and the drive it was tapped in; and the task it is opened for.
   Map<String, String> get _crumbHint => {
+        if (widget.task case final task?) 'task': task,
         if (widget.title.isNotEmpty) 'title': widget.title,
         if (widget.drive.isNotEmpty && widget.subject != widget.drive) ...{
           'parent': widget.drive,
@@ -372,8 +388,13 @@ class _ResourceViewState extends State<ResourceView>
       // What the spare rendered ahead is read from the store again: it may
       // have changed while the page was hidden.
       final ahead = WarmResourceWebView.shownAhead[page];
-      final reload =
-          ahead == null ? '' : 'e.changed&&e.changed([${jsonEncode(ahead)}]);';
+      final stale = {
+        if (ahead != null) ahead,
+        ...?WarmResourceWebView.missedChanges[page],
+      };
+      final reload = stale.isEmpty
+          ? ''
+          : 'e.changed&&e.changed(${jsonEncode(stale.toList())});';
       // `open` replaces the page's blank first entry, so back leaves the
       // resource; an older bundle only has `show`.
       final hint = jsonEncode(_crumbHint);

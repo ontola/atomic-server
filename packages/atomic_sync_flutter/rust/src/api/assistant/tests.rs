@@ -532,6 +532,63 @@ async fn my_tasks_are_listed_and_marked_done_through_the_bridge() {
 }
 
 #[tokio::test]
+async fn the_task_timer_and_the_panel_lists_answer_through_the_bridge() {
+    let _one_at_a_time = crate::api::simple::tests::PRIVATE_DRIVE.lock().await;
+    let drive = shared_drive().await;
+    let store = db().unwrap();
+    let task = store
+        .create_resource(atomic_lib::urls::DOCUMENT_V2, drive, "Timed", None)
+        .await
+        .unwrap();
+    // No Task time table yet: nothing to show or start.
+    assert_eq!(task_timer().await.unwrap(), "null");
+    assert_eq!(start_task_timer(task.clone()).await.unwrap(), "null");
+
+    let home = store.ensure_private_drive().await.unwrap();
+    store
+        .create_resource(
+            atomic_lib::urls::TABLE,
+            &home,
+            "Task time",
+            Some(vec![
+                (
+                    atomic_lib::urls::LOCAL_ID,
+                    Value::String("installation:atomic.task-time.v1:x".into()),
+                ),
+                (
+                    atomic_lib::urls::CLASSTYPE_PROP,
+                    Value::AtomicUrl(atomic_lib::urls::FOLDER.into()),
+                ),
+            ]),
+        )
+        .await
+        .unwrap();
+    let timer: Json = serde_json::from_str(&start_task_timer(task.clone()).await.unwrap()).unwrap();
+    assert_eq!(timer["task"], task);
+    assert_eq!(timer["title"], "Timed");
+    assert_eq!(timer["paused"], false);
+    let timer: Json = serde_json::from_str(&pause_task_timer().await.unwrap()).unwrap();
+    assert_eq!(timer["paused"], true);
+    let same: Json = serde_json::from_str(&task_timer().await.unwrap()).unwrap();
+    assert_eq!(same, timer);
+
+    let ontology = store
+        .create_resource(atomic_lib::urls::ONTOLOGY, drive, "Bridge terms", None)
+        .await
+        .unwrap();
+    let list = list_ontologies(drive.to_string()).await.unwrap();
+    assert!(list.contains(&ontology), "{list}");
+    let app = store
+        .create_resource(atomic_lib::urls::INSTALLATION, drive, "Bridge app", None)
+        .await
+        .unwrap();
+    let list = list_apps(drive.to_string()).await.unwrap();
+    assert!(list.contains(&app), "{list}");
+    let shared: Vec<Json> = serde_json::from_str(&list_shared_with_me(5).await.unwrap()).unwrap();
+    assert!(shared.len() <= 5);
+}
+
+#[tokio::test]
 async fn an_imported_chat_reads_back_in_order() {
     shared_drive().await;
     let entries = json!([

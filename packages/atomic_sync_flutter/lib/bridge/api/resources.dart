@@ -203,6 +203,10 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// last. Read from the recents index, not rebuilt from the chats' pages.
   Future<String> listAiChats({required int limit, required int offset});
 
+  /// The apps of `drive`, its own first, then the installed ones, as JSON
+  /// rows like [`Self::list_favorites`].
+  Future<String> listApps({required String drive});
+
   /// The children of `parent` in the web sidebar's order, as JSON `{total,
   /// children: [{subject, title, class_name, expandable, emoji?, icon_file?,
   /// image_url?}]}`: the first `limit` by `sortOrder` (else creation time),
@@ -242,11 +246,18 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// local store; empty when there is no Inbox on this device.
   Future<String> listNotifications({required int limit});
 
+  /// The ontologies in `drive`, as JSON rows like [`Self::list_favorites`].
+  Future<String> listOntologies({required String drive});
+
   /// The `limit` resources of `drive` this device opened last, newest first, as
   /// JSON `[{subject, title, class_name, opened_at}]`. Resources that are gone
   /// are left out.
   Future<String> listRecentResources(
       {required String drive, required int limit});
+
+  /// What others shared with the person (the web app's Shared with me),
+  /// newest first, as JSON rows like [`Self::list_favorites`].
+  Future<String> listSharedWithMe({required int limit});
 
   /// Devices connected right now that are not paired.
   List<LivePeerInfo> liveUnpairedPeers();
@@ -304,6 +315,9 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// what waits in the store's outbox. Replaces the session this handle had.
   /// Writes through this handle go out over it from now on.
   Future<void> openWsSync({required String serverOrigin});
+
+  /// Pauses the running timer. Answers as [`Self::task_timer`].
+  Future<String> pauseTaskTimer();
 
   /// The profile of the signing agent: what the store holds, else what the
   /// connected server has.
@@ -460,6 +474,12 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// account's other devices starts with it.
   Future<String> startPeer();
 
+  /// Starts the timer on a task (closing the interval that is open) and
+  /// moves it from Todo to Doing, as the web app's Play does. Answers as
+  /// [`Self::task_timer`]; `null` when there is no Task time table yet: the
+  /// web task page creates it on its first Play. Synced like any other edit.
+  Future<String> startTaskTimer({required String subject});
+
   /// Work in `drive` from now on, and remember it: the next
   /// [`AtomicStore::open`] of this file starts there.
   Future<void> switchDrive({required String drive});
@@ -470,6 +490,12 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// Sync this handle's drive with every paired and every connected device,
   /// at once, each bounded in time. Starts the peer when needed.
   Future<PeersSyncOutcome> syncWithPeers();
+
+  /// The task timer: the newest interval of the person's private Task time
+  /// table, as the web app's My tasks shows it. JSON `{task, title,
+  /// started_at, ended_at, paused, done}` (ms, `ended_at` null while it
+  /// runs), or `null` when no timer was ever started or without an agent.
+  Future<String> taskTimer();
 
   /// Wait until `subject` changes or is destroyed, or `timeout_ms` passes.
   /// Call it in a loop (re-reading the resource on `Changed`) to watch a

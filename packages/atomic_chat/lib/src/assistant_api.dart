@@ -88,6 +88,27 @@ abstract class AssistantApi {
   /// Marks [subject] done (or open again), as the web app's My tasks does.
   Future<void> setTaskDone(String subject, bool done) async {}
 
+  /// The task timer: the newest interval of the person's Task time table,
+  /// running or paused; null when nothing was ever timed.
+  Future<TaskTimer?> taskTimer() async => null;
+
+  /// Starts (or resumes) the timer on [subject], which ends the running one.
+  /// Null when there is no Task time table yet: the web page's own Play makes
+  /// it on first use, so the caller opens the task there.
+  Future<TaskTimer?> startTaskTimer(String subject) async => null;
+
+  /// Ends the running interval.
+  Future<void> pauseTaskTimer() async {}
+
+  /// What other people shared with this person, as the web's Shared with me.
+  Future<List<RecentResource>> sharedWithMe() async => const [];
+
+  /// The ontologies of [drive], as the web's Ontologies panel lists them.
+  Future<List<RecentResource>> ontologies(String drive) async => const [];
+
+  /// The apps of [drive], made there and installed.
+  Future<List<RecentResource>> apps(String drive) async => const [];
+
   /// The person's conversations (DMs and group chats), newest message first.
   Future<List<ConversationRow>> conversations();
 

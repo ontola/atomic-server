@@ -159,6 +159,18 @@ typedef TaskItem = ({
   ResourcePicture? picture
 });
 
+/// The person's newest work interval in their Task time table: which task,
+/// since when (ms), and until when once it is paused. [done] is whether the
+/// task has been completed since.
+typedef TaskTimer = ({
+  String task,
+  String title,
+  int startedAt,
+  int? endedAt,
+  bool paused,
+  bool done,
+});
+
 typedef DriveInfo = ({
   String subject,
   String name,
@@ -447,6 +459,21 @@ abstract final class AssistantJson {
             picture: _picture(e),
           ),
       ];
+
+  /// The timer, or null when there is none (`null`).
+  static TaskTimer? parseTaskTimer(String? json) {
+    final e = json == null || json.isEmpty ? null : jsonDecode(json);
+    if (e is! Map) return null;
+    final ended = (e['ended_at'] as num?)?.toInt();
+    return (
+      task: e['task'] as String,
+      title: e['title'] as String? ?? '',
+      startedAt: (e['started_at'] as num?)?.toInt() ?? 0,
+      endedAt: ended,
+      paused: e['paused'] == true || ended != null,
+      done: e['done'] == true,
+    );
+  }
 
   static Map<String, String> parseIcons(String json) => {
         for (final e in (jsonDecode(json) as Map).entries)

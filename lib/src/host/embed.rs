@@ -236,7 +236,27 @@ fn search(store: &Db, args: &[Json]) -> Result<Json, String> {
         ),
         _ => None,
     };
+    // `{property: value}`, a list of values meaning all of them.
+    let mut filter_pairs = Vec::new();
+    for (property, value) in opts
+        .get("filters")
+        .and_then(Json::as_object)
+        .into_iter()
+        .flatten()
+    {
+        let one = |v: &Json| match v {
+            Json::String(s) => Some(s.clone()),
+            Json::Number(n) => Some(n.to_string()),
+            _ => None,
+        };
+        let values: Vec<String> = match value {
+            Json::Array(all) => all.iter().filter_map(one).collect(),
+            v => one(v).into_iter().collect(),
+        };
+        filter_pairs.extend(values.into_iter().map(|v| (property.clone(), v)));
+    }
     let search_opts = crate::client::search::SearchOpts {
+        filter_pairs: (!filter_pairs.is_empty()).then_some(filter_pairs),
         limit: opts.get("limit").and_then(Json::as_u64).map(|n| n as u32),
         parents,
         include_trashed: opts
@@ -937,6 +957,26 @@ mod tests {
         assert!(rows[1]["jsonAd"].is_null());
         assert!(rows[2]["jsonAd"].is_null());
         assert_eq!(calls(&fetcher), 0);
+    }
+
+    #[tokio::test]
+    async fn a_search_keeps_to_its_filters() {
+        let d = Device::new().await;
+        let h = host(&d);
+        for (class, name) in [
+            (urls::ONTOLOGY, "Wombat terms"),
+            (urls::FOLDER, "Wombat folder"),
+        ] {
+            d.store
+                .create_resource(class, &d.drive, name, None)
+                .await
+                .unwrap();
+        }
+        let only = json!({ "parents": d.drive, "filters": { (urls::IS_A): urls::ONTOLOGY } });
+        for query in ["", "wombat"] {
+            let hits = ask(&h, "search", json!([query, only])).await;
+            assert_eq!(hits.as_array().unwrap().len(), 1, "{query:?}: {hits}");
+        }
     }
 
     #[tokio::test]

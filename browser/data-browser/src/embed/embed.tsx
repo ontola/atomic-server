@@ -13,11 +13,17 @@
  *                     `hint`: the titles the app already knows (the row's
  *                     title, the drive it was tapped in), so the header is
  *                     right from its first frame; the page posts `header`
- *                     once that frame is painted
+ *                     once that frame is painted. `hint.task` is the task it
+ *                     was opened for: its bar shows above the resource
  *   changed(subjects) these resources changed in the host's store
  *   flush(leaving?)   hand every pending edit to the host; resolves when done
  *   startWelcome(id, personalDrive)  the app's first run: build the Welcome
  *                     drive (answered as a `welcomeResult` message)
+ *
+ * Page mode: `embed.html?path=<route>` starts on one of the web app's own
+ * pages (`actionPages.ts`). A `drive` in the route (`/app/my-tasks?drive=…`) is
+ * the drive the app has open: a page that lists "this drive" has no other way
+ * to know it.
  *
  * Call mode: `embed.html?call=<meeting>` renders only the meeting's call
  * (`CallPage.tsx`); the page asks the app for one with `joinCall(meeting)` and
@@ -44,6 +50,7 @@ import {
   RouterProvider,
 } from '@tanstack/react-router';
 import {
+  Client,
   enableLoro,
   StoreContext,
   type NativeChannel,
@@ -63,8 +70,11 @@ import {
   type CrumbHint,
 } from '../components/BreadCrumbs';
 import { CalculatedPageHeight } from '@tomic/ui/globalCssVars';
+import { TaskBar } from '../components/MyTasks/TaskBar';
+import { constructURL } from '../helpers/navigation';
+import { paths } from '../routes/paths';
 import { goToFirstEntry } from './resetHistory';
-import { actionPages } from './actionPages';
+import { actionPages, driveOfPath } from './actionPages';
 import { styled } from 'styled-components';
 import {
   createFlutterHost,
@@ -105,7 +115,8 @@ registerEmbedActions();
 // The app passes its light or dark mode in the URL (`?scheme=dark`), so the
 // first frame is already in it: a page loaded ahead and shown later must not
 // flash the other one before the app's `setColorScheme` arrives.
-const startScheme = new URLSearchParams(location.search).get('scheme');
+const startParams = new URLSearchParams(location.search);
+const startScheme = startParams.get('scheme');
 
 if (startScheme === 'dark' || startScheme === 'light') {
   setHostColorScheme(startScheme);
@@ -127,6 +138,13 @@ const startSidebarIcons = new URLSearchParams(location.search).get(
 if (startSidebarIcons === '0' || startSidebarIcons === '1') {
   applyHostSidebarIcons(startSidebarIcons === '1');
 }
+
+// The drive the app has open, named in the route it starts on: the pages of the
+// sidebar panels list it. A resource sets its own drive when it is shown
+// (`adoptDriveOf`).
+const startDrive = driveOfPath(startParams.get('path'));
+
+if (startDrive) setLocalStorageValue('drive', startDrive);
 
 // The app already lays the page out inside the system bars, but the web view
 // still reports their size as `env(safe-area-inset-*)`, so the page would leave
@@ -225,6 +243,8 @@ setActionsHost(window.atomicHost || window.AtomicFlutter ? channel : undefined);
 
 const { store, db } = await createEmbedStore(channel);
 
+if (startDrive) store.setDrive(startDrive);
+
 const flush = createFlush(store, db);
 
 // Presence goes through the app, not a websocket: its list comes in with
@@ -298,6 +318,12 @@ const EmbedHeader = styled.header`
   }
 `;
 
+/** The search of the show page: the resource, and the task it was opened for. */
+const shown = (subject: string, task?: string) => ({
+  subject,
+  ...(task && Client.isValidSubject(task) ? { task } : {}),
+});
+
 /** Gives the page (whose `main` scrolls) the height left under the header. */
 const BelowHeader = styled.div`
   display: contents;
@@ -309,8 +335,14 @@ const showRoute = createRoute({
   path: '/app/show',
   validateSearch: (
     search,
-  ): { subject: string; menu?: string; x?: number; y?: number } => ({
-    subject: (search.subject as string) ?? '',
+  ): {
+    subject: string;
+    task?: string;
+    menu?: string;
+    x?: number;
+    y?: number;
+  } => ({
+    ...shown((search.subject as string) ?? '', search.task as string),
     // Only the menu of the subject over a native screen (`showMenu`).
     ...(search.menu === undefined
       ? {}
@@ -322,8 +354,9 @@ const showRoute = createRoute({
   }),
   component: function Show() {
     // The app's route tree types this path without the menu's keys.
-    const { subject, menu, x, y } = showRoute.useSearch() as {
+    const { subject, task, menu, x, y } = showRoute.useSearch() as {
       subject: string;
+      task?: string;
       menu?: string;
       x?: number;
       y?: number;
@@ -427,7 +460,26 @@ const showRoute = createRoute({
         </EmbedHeader>
         <BelowHeader>
           {driveOf === subject && (
-            <ResourcePage key={subject} subject={subject} />
+            <ResourcePage
+              key={subject}
+              subject={subject}
+              header={
+                task && (
+                  <TaskBar
+                    key={task}
+                    subject={task}
+                    target={subject}
+                    onClose={() =>
+                      void router.navigate({
+                        to: '/app/show',
+                        search: { subject },
+                        replace: true,
+                      })
+                    }
+                  />
+                )
+              }
+            />
           )}
         </BelowHeader>
         {menuId > 0 && (
@@ -457,12 +509,18 @@ const actionRoutes = actionPages.map(([path, source]) =>
 
 // The titles the app knows of the first resource (`hint`, as `open` gets
 // them), so its header is right from the first frame.
+let startTask: string | undefined;
+
 try {
   const params = new URLSearchParams(location.search);
   const first = params.get('subject');
   const hint = params.get('hint');
 
-  if (first && hint) setCrumbHint(first, JSON.parse(hint) as CrumbHint);
+  if (first && hint) {
+    const known = JSON.parse(hint) as CrumbHint;
+    setCrumbHint(first, known);
+    startTask = known.task;
+  }
 } catch {
   // A hint that does not parse only costs the first frame's titles.
 }
@@ -470,10 +528,11 @@ try {
 const history = createMemoryHistory({
   initialEntries: [
     // The app opens a page of its own (notifications, settings) with `path`.
-    new URLSearchParams(location.search).get('path') ??
-      `/app/show?subject=${encodeURIComponent(
-        new URLSearchParams(location.search).get('subject') ?? '',
-      )}`,
+    startParams.get('path') ??
+      constructURL(
+        paths.show,
+        shown(startParams.get('subject') ?? '', startTask),
+      ),
   ],
 });
 
@@ -489,7 +548,10 @@ window.atomicEmbed = {
   show(subject, hint) {
     closeAllOverlays();
     setCrumbHint(subject, hint);
-    void router.navigate({ to: '/app/show', search: { subject } });
+    void router.navigate({
+      to: '/app/show',
+      search: shown(subject, hint?.task),
+    });
   },
   open(subject, hint) {
     closeAllOverlays();
@@ -499,7 +561,7 @@ window.atomicEmbed = {
     goToFirstEntry(history);
     void router.navigate({
       to: '/app/show',
-      search: { subject },
+      search: shown(subject, hint?.task),
       replace: true,
     });
   },

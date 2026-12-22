@@ -118,6 +118,26 @@ describe('strict connection queries', () => {
       readConnectionSubjects(store, 'drive', 'property', 'value'),
     ).rejects.toThrow('refusing');
   });
+  it('asks the local database when there is no server', async () => {
+    const fetchResourceFromServer = vi.fn();
+    const queryLocalDb = vi
+      .fn()
+      .mockResolvedValueOnce({ subjects: ['a', 'b'] })
+      .mockResolvedValueOnce(undefined);
+    const store = {
+      noServer: true,
+      getServerUrl: () => 'https://embed.invalid',
+      fetchResourceFromServer,
+      queryLocalDb,
+    };
+    await expect(
+      readConnectionSubjects(store, 'drive', 'property', 'value'),
+    ).resolves.toEqual(['a', 'b']);
+    await expect(
+      readConnectionSubjects(store, 'drive', 'property', 'value'),
+    ).rejects.toThrow('refusing');
+    expect(fetchResourceFromServer).not.toHaveBeenCalled();
+  });
   it('refuses incomplete pages before an adapter can create duplicates', async () => {
     const store = {
       getServerUrl: () => 'https://atomic.test',

@@ -66,6 +66,7 @@ import { useSettings } from '@helpers/AppSettings';
 import { useAISidebar } from '@components/AI/AISidebarContext';
 import { BUILD_APP_PROMPT } from '@components/AI/buildAppPrompt';
 import { useNavigateWithTransition } from '@hooks/useNavigateWithTransition';
+import { showWebAI } from '../embed/settings';
 import { constructOpenURL } from '../helpers/navigation';
 
 const ProxyCatalogApps = lazy(() =>
@@ -213,8 +214,13 @@ function IntegrationStore(): React.JSX.Element {
   useEffect(() => {
     setCatalogError(undefined);
 
-    // An origin with no node answers `/plugin-catalog` with the app's HTML.
-    if (!showExperimentalPlugins || isOriginWithoutNode(serverUrl)) {
+    // An origin with no node answers `/plugin-catalog` with the app's HTML,
+    // and the page inside the mobile app has no server at all.
+    if (
+      !showExperimentalPlugins ||
+      store.noServer ||
+      isOriginWithoutNode(serverUrl)
+    ) {
       setListings(showExperimentalPlugins ? [] : undefined);
 
       return;
@@ -232,7 +238,7 @@ function IntegrationStore(): React.JSX.Element {
       });
 
     return () => controller.abort();
-  }, [serverUrl, showExperimentalPlugins]);
+  }, [store, serverUrl, showExperimentalPlugins]);
 
   const fetchRelease = async (id: string): Promise<PublishedRelease> => {
     const response = await fetch(
@@ -373,9 +379,11 @@ function IntegrationStore(): React.JSX.Element {
           </Button>
         }
         create={
-          <PanelCreate onClick={() => askAI({ prompt: BUILD_APP_PROMPT })}>
-            Build with AI
-          </PanelCreate>
+          showWebAI() && (
+            <PanelCreate onClick={() => askAI({ prompt: BUILD_APP_PROMPT })}>
+              Build with AI
+            </PanelCreate>
+          )
         }
       >
         <Section aria-label='Discover apps'>

@@ -627,13 +627,96 @@ pub async fn private_drive_list_one(store: &Db, property: &str) -> AtomicResult<
 /// `[{subject, title, class_name, opened_at, emoji?}]` (`opened_at` is always
 /// 0). Favorites that are gone or unreadable are left out.
 pub async fn list_favorites(store: &Db, limit: usize) -> AtomicResult<Vec<Json>> {
-    let mut out = Vec::new();
     // The web app appends, so the last one listed is the newest.
-    for subject in private_drive_list(store, super::rows::FAVORITES)
+    let newest_first = private_drive_list(store, super::rows::FAVORITES)
         .await?
         .into_iter()
-        .rev()
+        .rev();
+    Ok(held_rows(store, newest_first, limit).await)
+}
+
+/// What others shared with this person (`sharedWithMe` on the private drive,
+/// the web app's Shared with me), newest first, as [`list_favorites`] rows.
+pub async fn list_shared_with_me(store: &Db, limit: usize) -> AtomicResult<Vec<Json>> {
+    let newest_first = private_drive_list(store, urls::SHARED_WITH_ME)
+        .await?
+        .into_iter()
+        .rev();
+    Ok(held_rows(store, newest_first, limit).await)
+}
+
+/// The most rows of the Ontologies and Apps lists.
+const DRIVE_LIST_LIMIT: usize = 100;
+
+/// The ontologies in `drive`, as the web app's Ontologies panel finds them
+/// (`useOntologies`), as [`list_favorites`] rows.
+pub async fn list_ontologies(store: &Db, drive: &str) -> AtomicResult<Vec<Json>> {
+    let opts = crate::client::search::SearchOpts {
+        limit: Some(DRIVE_LIST_LIMIT as u32),
+        parents: Some(vec![drive.to_string()]),
+        filter_pairs: Some(vec![(urls::IS_A.to_string(), urls::ONTOLOGY.to_string())]),
+        ..Default::default()
+    };
+    let found = crate::search::query(store, "", &opts)?;
+    let subjects = found.into_iter().map(|h| h.subject.to_string());
+    Ok(held_rows(store, subjects, DRIVE_LIST_LIMIT).await)
+}
+
+/// The apps of `drive`, as the web app's Apps panel lists them: the drive's
+/// own apps (`useDriveApps`), then the installed ones (`useInstallations`), as
+/// [`list_favorites`] rows.
+pub async fn list_apps(store: &Db, drive: &str) -> AtomicResult<Vec<Json>> {
+    let mut subjects: Vec<String> = Vec::new();
+    let app_class = drive_app_class(store, drive).await;
+    for class in app_class
+        .iter()
+        .map(String::as_str)
+        .chain([urls::INSTALLATION])
     {
+        let mut query = crate::storelike::Query::new_class(class);
+        query.drive = Some(Subject::from(drive));
+        query.limit = Some(DRIVE_LIST_LIMIT);
+        query.include_nested = false;
+        query.exclude_trashed = true;
+        for subject in store.query(&query).await?.subjects {
+            let subject = subject.to_string();
+            if !subjects.contains(&subject) {
+                subjects.push(subject);
+            }
+        }
+    }
+    let limit = subjects.len();
+    Ok(held_rows(store, subjects, limit).await)
+}
+
+/// The class of the drive's own apps: the one with shortname `app` in its
+/// default ontology. `None` for most drives, which have no apps of their own.
+async fn drive_app_class(store: &Db, drive: &str) -> Option<String> {
+    let drive = row_resource(store, &Subject::from(drive)).await?;
+    let ontology = drive.get(urls::DEFAULT_ONTOLOGY).ok()?.to_string();
+    let ontology = row_resource(store, &Subject::from(ontology.as_str())).await?;
+    for class in ontology.get_subjects(urls::CLASSES) {
+        let Some(resource) = row_resource(store, &Subject::from(class.as_str())).await else {
+            continue;
+        };
+        if resource
+            .get(urls::SHORTNAME)
+            .is_ok_and(|s| s.to_string() == "app")
+        {
+            return Some(class);
+        }
+    }
+    None
+}
+
+/// Rows of the `subjects` this device holds, at most `limit`.
+async fn held_rows(
+    store: &Db,
+    subjects: impl IntoIterator<Item = String>,
+    limit: usize,
+) -> Vec<Json> {
+    let mut out = Vec::new();
+    for subject in subjects {
         if out.len() >= limit {
             break;
         }
@@ -642,7 +725,7 @@ pub async fn list_favorites(store: &Db, limit: usize) -> AtomicResult<Vec<Json>>
         };
         out.push(resource_row(store, &subject, &resource, ("opened_at", json!(0))).await);
     }
-    Ok(out)
+    out
 }
 
 /// Full-text search (type-ahead on the last word) across every drive of the
@@ -1915,5 +1998,122 @@ mod tests {
                 store.get_resource_shallow_call_count() / reps,
             );
         }
+    }
+
+    #[tokio::test]
+    async fn shared_with_me_is_listed_newest_first_without_what_is_gone() {
+        let d = Device::new().await;
+        let home = d.store.ensure_private_drive().await.unwrap();
+        let mut shared = Vec::new();
+        for name in ["Older", "Newer"] {
+            shared.push(
+                d.store
+                    .create_resource(urls::FOLDER, &d.drive, name, None)
+                    .await
+                    .unwrap(),
+            );
+        }
+        let mut drive = d.store.get_resource(&home.as_str().into()).await.unwrap();
+        drive
+            .set_unsafe(
+                urls::SHARED_WITH_ME.into(),
+                crate::Value::ResourceArray(vec![
+                    shared[0].as_str().into(),
+                    "did:ad:notonthisdevice".into(),
+                    shared[1].as_str().into(),
+                ]),
+            )
+            .unwrap();
+        d.node.save_locally(&mut drive).await.unwrap();
+
+        let list = list_shared_with_me(&d.store, 10).await.unwrap();
+        let titles: Vec<_> = list.iter().map(|r| r["title"].as_str().unwrap()).collect();
+        assert_eq!(titles, vec!["Newer", "Older"]);
+        assert_eq!(list[0]["class_url"], urls::FOLDER);
+        assert_eq!(list_shared_with_me(&d.store, 1).await.unwrap().len(), 1);
+    }
+
+    /// Two drives, each with an ontology whose `app` class has one app, and
+    /// an installation in the first.
+    #[tokio::test]
+    async fn ontologies_and_apps_are_those_of_the_drive() {
+        use crate::Value;
+        let d = Device::new().await;
+        let mut made = Vec::new();
+        for name in ["One", "Two"] {
+            let drive = d.store.create_drive(name).await.unwrap();
+            let ontology = d
+                .store
+                .create_resource(
+                    urls::ONTOLOGY,
+                    &drive,
+                    &format!("{name} terms"),
+                    Some(vec![
+                        (urls::SHORTNAME, Value::Slug("terms".into())),
+                        (urls::DESCRIPTION, Value::Markdown("Terms".into())),
+                    ]),
+                )
+                .await
+                .unwrap();
+            let mut classes = Vec::new();
+            for shortname in ["note", "app"] {
+                let props = vec![(urls::SHORTNAME, Value::Slug(shortname.into()))];
+                classes.push(
+                    d.store
+                        .create_resource(urls::CLASS, &ontology, shortname, Some(props))
+                        .await
+                        .unwrap(),
+                );
+            }
+            let app = d
+                .store
+                .create_resource(&classes[1], &drive, &format!("{name} app"), None)
+                .await
+                .unwrap();
+            for (subject, property, value) in [
+                (
+                    &ontology,
+                    urls::CLASSES,
+                    Value::ResourceArray(classes.iter().map(|c| c.as_str().into()).collect()),
+                ),
+                (
+                    &drive,
+                    urls::DEFAULT_ONTOLOGY,
+                    Value::AtomicUrl(ontology.as_str().into()),
+                ),
+            ] {
+                let mut r = d
+                    .store
+                    .get_resource(&subject.as_str().into())
+                    .await
+                    .unwrap();
+                r.set_unsafe(property.into(), value).unwrap();
+                d.node.save_locally(&mut r).await.unwrap();
+            }
+            made.push((drive, ontology, app));
+        }
+        let (drive, ontology, app) = made[0].clone();
+        let installed = d
+            .store
+            .create_resource(urls::INSTALLATION, &drive, "Calendar", None)
+            .await
+            .unwrap();
+
+        let subjects = |rows: Vec<Json>| -> Vec<String> {
+            rows.iter()
+                .map(|r| r["subject"].as_str().unwrap().to_string())
+                .collect()
+        };
+        let ontologies = list_ontologies(&d.store, &drive).await.unwrap();
+        assert_eq!(subjects(ontologies), vec![ontology]);
+        let apps = list_apps(&d.store, &drive).await.unwrap();
+        assert_eq!(apps[0]["title"], "One app");
+        assert_eq!(subjects(apps), vec![app, installed]);
+        // A drive without an ontology has no apps.
+        assert!(list_apps(&d.store, &d.drive).await.unwrap().is_empty());
+        assert!(list_ontologies(&d.store, &d.drive)
+            .await
+            .unwrap()
+            .is_empty());
     }
 }
