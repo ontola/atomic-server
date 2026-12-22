@@ -37,11 +37,25 @@ impl InviteTokenExt for InviteToken {
 
     /// Agents that have accepted this invite so far.
     fn accepted_by(&self, store: &Db) -> AtomicResult<Vec<String>> {
-        match store.kv.get(Tree::PluginMeta, &self.acceptances_key())? {
-            Some(bytes) => serde_json::from_slice(&bytes)
-                .map_err(|e| format!("Malformed invite acceptance record: {e}").into()),
-            None => Ok(Vec::new()),
+        let read = |key: &[u8]| -> AtomicResult<Vec<String>> {
+            match store.kv.get(Tree::PluginMeta, key)? {
+                Some(bytes) => serde_json::from_slice(&bytes)
+                    .map_err(|e| format!("Malformed invite acceptance record: {e}").into()),
+                None => Ok(Vec::new()),
+            }
+        };
+        let mut accepted = read(&self.acceptances_key())?;
+        // Usages recorded before the key was canonical sit under the raw
+        // signature string; they still count.
+        let legacy_key = format!("invite-acceptances:{}", self.signature).into_bytes();
+        if legacy_key != self.acceptances_key() {
+            for agent in read(&legacy_key)? {
+                if !accepted.contains(&agent) {
+                    accepted.push(agent);
+                }
+            }
         }
+        Ok(accepted)
     }
 
     /// How many agents can still accept, or `None` when unlimited.

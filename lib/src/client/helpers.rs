@@ -30,48 +30,12 @@ use crate::{
 // addresses for domain names (closing DNS-rebinding). WASM builds run under
 // the browser's own fetch sandboxing and get neither hook.
 //
+// Replication targets (WebSocket dials) are checked the same way, by
+// `ensure_public_url`.
+//
 // Escape hatch: `ATOMIC_ALLOW_PRIVATE_FETCH=1` disables the guard for
-// deployments that intentionally want `/import` to reach internal
-// hosts. Secure by default.
-/// Errors unless `url` (http, https, ws or wss) points at a public host, for
-/// connections that are not made through reqwest, such as WebSockets. IP
-/// literals are checked directly and names are resolved. Does nothing when
-/// `ATOMIC_ALLOW_PRIVATE_FETCH` is set. A name can still change its answer
-/// between this check and the connection that follows.
-#[cfg(not(target_arch = "wasm32"))]
-pub async fn ensure_public_url(url: &str) -> AtomicResult<()> {
-    let parsed = url::Url::parse(url).map_err(|e| format!("Not a valid URL ({url}): {e}"))?;
-    if !matches!(parsed.scheme(), "http" | "https" | "ws" | "wss") {
-        return Err(format!("Unsupported scheme in {url}").into());
-    }
-    let allow = ssrf_guard::allow_private_fetch();
-    if allow {
-        return Ok(());
-    }
-    let refuse = || format!("Refusing {url}: the address is not a public one");
-    match parsed.host() {
-        Some(url::Host::Ipv4(v4)) => {
-            if ip_is_blocked(std::net::IpAddr::V4(v4)) {
-                return Err(refuse().into());
-            }
-        }
-        Some(url::Host::Ipv6(v6)) => {
-            if ip_is_blocked(std::net::IpAddr::V6(v6)) {
-                return Err(refuse().into());
-            }
-        }
-        Some(url::Host::Domain(name)) => {
-            let name = name.to_string();
-            tokio::task::spawn_blocking(move || ssrf_guard::resolve_public(&name, false))
-                .await
-                .map_err(|e| e.to_string())?
-                .map_err(|_| refuse())?;
-        }
-        None => return Err(refuse().into()),
-    }
-    Ok(())
-}
-
+// deployments that intentionally want `/import` or replication to reach
+// internal hosts. Secure by default.
 /// Whether an outbound request made for someone else must not connect to
 /// this address: anything that is not a public unicast address (loopback,
 /// private, link-local, CGNAT, reserved and documentation ranges, and IPv6
@@ -221,6 +185,41 @@ mod ssrf_guard {
                 Ok(Box::new(addrs.into_iter()) as reqwest::dns::Addrs)
             })
         }
+    }
+}
+
+/// Errors unless `url` (http, https, ws or wss) points at a public host, for
+/// connections that are not made through reqwest, such as WebSockets. IP
+/// literals are checked directly and names are resolved. Does nothing when
+/// `ATOMIC_ALLOW_PRIVATE_FETCH` is set. A name can still change its answer
+/// between this check and the connection that follows.
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn ensure_public_url(url: &str) -> AtomicResult<()> {
+    let parsed = url::Url::parse(url).map_err(|e| format!("Not a valid URL ({url}): {e}"))?;
+    if !matches!(parsed.scheme(), "http" | "https" | "ws" | "wss") {
+        return Err(format!("Unsupported scheme in {url}").into());
+    }
+    if ssrf_guard::allow_private_fetch() {
+        return Ok(());
+    }
+    let refuse = || format!("Refusing {url}: the address is not a public one");
+    match parsed.host() {
+        Some(url::Host::Ipv4(v4)) if ip_is_blocked(std::net::IpAddr::V4(v4)) => {
+            Err(refuse().into())
+        }
+        Some(url::Host::Ipv6(v6)) if ip_is_blocked(std::net::IpAddr::V6(v6)) => {
+            Err(refuse().into())
+        }
+        Some(url::Host::Domain(name)) => {
+            let name = name.to_string();
+            tokio::task::spawn_blocking(move || ssrf_guard::resolve_public(&name, false))
+                .await
+                .map_err(|e| e.to_string())?
+                .map_err(|_| refuse())?;
+            Ok(())
+        }
+        Some(_) => Ok(()),
+        None => Err(refuse().into()),
     }
 }
 

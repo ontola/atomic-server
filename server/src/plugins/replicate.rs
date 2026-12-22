@@ -105,9 +105,6 @@ fn handle_replicate_request<'a>(
         let request: ReplicateRequest =
             serde_json::from_slice(&body).map_err(|e| format!("Failed to parse request: {e}"))?;
         let ws_url = to_ws_url(&request.target)?;
-        // The target comes from a caller, and is stored and dialled again on
-        // every restart: it must be a public server before it is kept.
-        atomic_lib::client::ensure_public_url(&ws_url).await?;
 
         // Saying where a drive is replicated is a write-level decision about
         // that drive, so it takes write rights on it — the same check that
@@ -121,6 +118,10 @@ fn handle_replicate_request<'a>(
             atomic_lib::agents::ForAgent::AgentSubject(s) => s.to_string(),
             _ => return Err("Replication must be requested by a signed-in agent.".into()),
         };
+
+        // The target comes from a caller, and is stored and dialled again on
+        // every restart: it must be a public server before it is kept.
+        atomic_lib::client::ensure_public_url(&ws_url).await?;
 
         store.add_replication_target(
             &request.drive,
