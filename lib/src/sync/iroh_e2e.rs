@@ -293,7 +293,6 @@ async fn e2e_presence_crosses_the_link_without_being_stored() {
     sync_b_from_a(&pair).await;
     wait_for_live_peers(1, std::time::Duration::from_secs(3)).await;
 
-    let before = pair.db_b.all_resources(true).count();
     let mut presence = pair.db_b.subscribe_ephemeral();
 
     let payload = b"cursor-position-blob".to_vec();
@@ -317,10 +316,17 @@ async fn e2e_presence_crosses_the_link_without_being_stored() {
     assert_eq!(received.agent, "atomic:agent:someone");
     assert_eq!(received.payload, payload);
 
-    let after = pair.db_b.all_resources(true).count();
-    assert_eq!(
-        before, after,
-        "presence must not create resources — it is not data"
+    // Not a count of all resources: the live peer map is shared by the whole
+    // process, so other tests' public data can arrive here at the same time.
+    let stored: Vec<String> = pair
+        .db_b
+        .all_resources(true)
+        .filter(|r| r.to_json_ad(None).unwrap().contains("agent:someone"))
+        .map(|r| r.get_subject().to_string())
+        .collect();
+    assert!(
+        stored.is_empty(),
+        "presence must not be stored, it is not data: {stored:?}"
     );
 }
 

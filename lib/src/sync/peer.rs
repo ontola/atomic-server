@@ -4741,7 +4741,8 @@ mod live_push_read_filter_tests {
     fn register_as(key: &str, agent: ForAgent) -> (u64, tokio::sync::mpsc::Receiver<Vec<u8>>) {
         let generation =
             LIVE_PEER_GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-        let (tx, rx) = tokio::sync::mpsc::channel(8);
+        // Room for what other tests in this process push to every live peer.
+        let (tx, rx) = tokio::sync::mpsc::channel(4096);
         live_peers().insert(
             normalize_node_id(key),
             LivePeer {
@@ -4758,6 +4759,12 @@ mod live_push_read_filter_tests {
 
     fn allowed(set: &std::collections::HashSet<(String, u64)>, key: &str, g: u64) -> bool {
         set.contains(&(normalize_node_id(key), g))
+    }
+
+    /// Whether `frame` arrived. The live peer map is shared by the whole
+    /// process, so public data of other tests can arrive around it.
+    fn received(rx: &mut tokio::sync::mpsc::Receiver<Vec<u8>>, frame: &[u8]) -> bool {
+        std::iter::from_fn(|| rx.try_recv().ok()).any(|got| got == frame)
     }
 
     /// A live peer without read rights gets nothing for a private subject,
@@ -4794,10 +4801,17 @@ mod live_push_read_filter_tests {
         assert!(!allowed(&set, paired, g_paired));
 
         // The send itself honours the set.
-        send_live_update_wire_msg_except(&|_| vec![1, 2, 3], None, &set);
-        assert!(rx_stranger.try_recv().is_err(), "stranger got private data");
-        assert_eq!(rx_reader.try_recv().unwrap(), vec![1, 2, 3]);
-        assert!(rx_paired.try_recv().is_err(), "pairing alone must not leak");
+        let frame = b"live_push_filter private frame".to_vec();
+        send_live_update_wire_msg_except(&|_| frame.clone(), None, &set);
+        assert!(
+            !received(&mut rx_stranger, &frame),
+            "stranger got private data"
+        );
+        assert!(received(&mut rx_reader, &frame));
+        assert!(
+            !received(&mut rx_paired, &frame),
+            "pairing alone must not leak"
+        );
 
         // A subject that is not a resource we hold: nobody, not even a reader.
         let missing = readable_live_peers(&db, "did:ad:doesnotexist").await;
