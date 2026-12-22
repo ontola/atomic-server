@@ -249,9 +249,10 @@ async fn e2e_an_idle_link_survives_on_keepalives() {
     sync_b_from_a(&pair).await;
     wait_for_live_peers(1, std::time::Duration::from_secs(3)).await;
 
-    // Quiet for longer than a keepalive interval — but inside the liveness
-    // timeout, so only the keepalives are holding it open.
-    tokio::time::sleep(crate::sync::protocol::KEEPALIVE_INTERVAL * 2).await;
+    // Exceed the silence deadline. A forced bulk sync here would mask
+    // a dead stream by reconnecting to fetch the edit.
+    tokio::time::sleep(crate::sync::protocol::LIVENESS_TIMEOUT + std::time::Duration::from_secs(1))
+        .await;
 
     assert!(
         crate::sync::peer::live_peer_count() >= 1,
@@ -275,7 +276,15 @@ async fn e2e_an_idle_link_survives_on_keepalives() {
         .await
         .unwrap();
 
-    sync_b_from_a(&pair).await;
+    assert!(
+        wait_until(std::time::Duration::from_secs(5), || async {
+            pair.db_b
+                .get_resource_shallow(&canvas.as_str().into())
+                .is_ok()
+        })
+        .await,
+        "edit did not arrive on the idle link"
+    );
     assert_eq!(stroke_count(&pair.db_b, &canvas).await, 1);
 }
 

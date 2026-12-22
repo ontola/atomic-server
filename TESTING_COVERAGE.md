@@ -1276,7 +1276,7 @@ Both matter because `iroh_transport` holds the router and node identity in
 
 | Flow | Where |
 |---|---|
-| Drive reconciles across a real OS process boundary | `lib/tests/cross_process_sync.rs` |
+| Cross-process Iroh sync, background start after disconnect, resume and incoming live edits with both sides paused | `lib/tests/cross_process_sync.rs` |
 | Iroh NodeID survives an unclean kill (`abort()`, no flush) | `lib/tests/identity_durability.rs` |
 | Paired peer + its relay/direct addresses survive a kill | `lib/tests/identity_durability.rs` |
 | Two whole servers pair via `POST /iroh-sync` and reconcile | `server/tests/it/iroh_pairing.rs` |

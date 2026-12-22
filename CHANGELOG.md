@@ -7,7 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
-- Flutter apps pause automatic connection attempts to paired devices in the background. Live sessions and incoming sync remain available.
+- Flutter apps pause automatic retries to paired devices while in the background. Existing connections, incoming sync and explicit requests stay available. Opening the app resumes retries.
 - When the local database crashes (a WASM panic, shown as "unreachable executed"), the error it reports now says where the panic happened and why (`ClientDb worker crashed: RuntimeError: unreachable executed (panicked at …)`), in the crash error, in the requests it fails (also those of other tabs) and in the console. The panic message used to stay in the database worker, where error reporting does not see it.
 - Search finds a file by the text in it when the app that uploaded it stored that text on the File, in the new `textContent` property (for example the text of a PDF). Like any search result, it only shows to who may read the file. The web app does not write this property yet. (#477)
 - A newly published plugin's zip is now stored under its Release instead of loose in the drive root, so it no longer shows in the sidebar or on the drive page, however long the list is. Zips from plugins published earlier stay where they are.
