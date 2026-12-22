@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Search finds a file by the text in it when the app that uploaded it stored that text on the File, in the new `textContent` property (for example the text of a PDF). Like any search result, it only shows to who may read the file. The web app does not write this property yet. (#477)
 - Installing a packaged plugin no longer adds items to the drive's sidebar and drive page: the Release it runs and that Release's package zip are hidden like its Installation (the Apps panel reaches them). What a plugin creates for you, such as a connected service, still shows.
 - Apps: a service's Connect button no longer reuses a revoked Installation of the plugin that connects services; it installs the plugin again, through the review. When that Installation is paused, Connect says so and opens it to resume.
 - My tasks opens instantly with the tasks it already found, and refreshes them in the background. It used to show placeholder rows and "…" counts on every visit until each drive answered again.
