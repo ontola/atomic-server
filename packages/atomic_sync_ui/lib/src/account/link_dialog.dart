@@ -30,6 +30,10 @@ class AtomicAccountLinkDialog extends StatefulWidget {
   /// only approving the device: the page is the web app's `send-identity`.
   final bool handback;
 
+  /// Sign in there with this address: the browser opens by itself, at the
+  /// page that mails it a link once its bot check is done.
+  final String? email;
+
   const AtomicAccountLinkDialog({
     super.key,
     required this.client,
@@ -37,6 +41,7 @@ class AtomicAccountLinkDialog extends StatefulWidget {
     required this.save,
     this.openInBrowser,
     this.handback = false,
+    this.email,
   });
 
   @override
@@ -76,6 +81,10 @@ class _LinkState extends State<AtomicAccountLinkDialog> {
           .requestLink(widget.deviceName, handback: widget.handback);
       if (!mounted || generation != _generation) return;
       setState(() => _request = request);
+      // The button stays, for when the browser did not open.
+      if (widget.email != null) {
+        widget.openInBrowser?.call(_url(request)).ignore();
+      }
       _timer = Timer(request.interval, () => _poll(request, generation));
     } catch (e) {
       if (mounted && generation == _generation) {
@@ -109,10 +118,14 @@ class _LinkState extends State<AtomicAccountLinkDialog> {
     }
   }
 
-  Uri _url(AtomicDeviceLink request) => request.wantsIdentity
-      ? request
-          .sendIdentityUrl(AtomicAccountClient.appOrigin(widget.client.origin))
-      : request.approvalUrl;
+  Uri _url(AtomicDeviceLink request) {
+    final email = widget.email;
+    if (email != null) return request.emailApprovalUrl(email);
+    return request.wantsIdentity
+        ? request.sendIdentityUrl(
+            AtomicAccountClient.appOrigin(widget.client.origin))
+        : request.approvalUrl;
+  }
 
   /// Not faster than every three seconds: the code does not get approved
   /// sooner for being asked more often.
@@ -144,13 +157,19 @@ class _LinkState extends State<AtomicAccountLinkDialog> {
               if (request == null && _error == null)
                 const LinearProgressIndicator()
               else if (request != null) ...[
-                Text(t('On any device, go to')),
-                const SizedBox(height: 4),
-                SelectableText('${widget.client.origin.host}/link',
-                    style: theme.textTheme.titleMedium
-                        ?.copyWith(fontWeight: FontWeight.w600)),
-                const SizedBox(height: 4),
-                Text(t('and enter this code:')),
+                if (widget.email case final email?)
+                  Text(t(
+                      'Finish signing in with your browser. It checks that you are not a bot, then emails {email} a link. Approve this code there:',
+                      {'email': email}))
+                else ...[
+                  Text(t('On any device, go to')),
+                  const SizedBox(height: 4),
+                  SelectableText('${widget.client.origin.host}/link',
+                      style: theme.textTheme.titleMedium
+                          ?.copyWith(fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 4),
+                  Text(t('and enter this code:')),
+                ],
                 const SizedBox(height: 16),
                 Center(
                   child: ClickCursor(
@@ -166,32 +185,36 @@ class _LinkState extends State<AtomicAccountLinkDialog> {
                     ),
                   ),
                 ),
-                const SizedBox(height: 12),
                 // The same page as a QR code, for the camera of a phone that is
                 // signed in already.
-                Center(
-                  child: Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: QrImageView(
-                      data: request.approvalUrl.toString(),
-                      size: 160,
-                      backgroundColor: Colors.white,
+                if (widget.email == null) ...[
+                  const SizedBox(height: 12),
+                  Center(
+                    child: Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: QrImageView(
+                        data: request.approvalUrl.toString(),
+                        size: 160,
+                        backgroundColor: Colors.white,
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(height: 4),
-                Center(
-                  child: Text(t('Or scan it with a phone that is signed in.'), style: theme.textTheme.bodySmall),
-                ),
+                  const SizedBox(height: 4),
+                  Center(
+                    child: Text(t('Or scan it with a phone that is signed in.'),
+                        style: theme.textTheme.bodySmall),
+                  ),
+                ],
                 const SizedBox(height: 12),
                 Row(children: [
                   const SizedBox(width: 14, height: 14, child: AtomicSpinner()),
                   const SizedBox(width: 8),
-                  Text(t('Waiting for approval…'), style: theme.textTheme.bodySmall),
+                  Text(t('Waiting for approval…'),
+                      style: theme.textTheme.bodySmall),
                 ]),
                 if (_error == null && widget.openInBrowser != null) ...[
                   const SizedBox(height: 12),

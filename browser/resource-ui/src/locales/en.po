@@ -15869,3 +15869,15 @@ msgstr "Feedback could not be sent from here (an ad blocker can cause this). You
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 msgid "{0} is paused in this drive. Resume it, then connect again."
 msgstr "{0} is paused in this drive. Resume it, then connect again."
+
+#: ../data-browser/src/helpers/managed/accountProviders.ts
+msgid "Could not send the sign-in link. Try again."
+msgstr "Could not send the sign-in link. Try again."
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "Finish signing in on the page that just opened. It checks that you are not a bot and then emails you a link. This page continues by itself."
+msgstr "Finish signing in on the page that just opened. It checks that you are not a bot and then emails you a link. This page continues by itself."
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "No new page? Open it here"
+msgstr "No new page? Open it here"

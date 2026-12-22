@@ -15858,3 +15858,15 @@ msgstr "Masukan tidak dapat dikirim dari sini (pemblokir iklan bisa menjadi peny
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 msgid "{0} is paused in this drive. Resume it, then connect again."
 msgstr "{0} dijeda di drive ini. Lanjutkan, lalu hubungkan lagi."
+
+#: ../data-browser/src/helpers/managed/accountProviders.ts
+msgid "Could not send the sign-in link. Try again."
+msgstr "Tautan masuk tidak dapat dikirim. Coba lagi."
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "Finish signing in on the page that just opened. It checks that you are not a bot and then emails you a link. This page continues by itself."
+msgstr "Selesaikan proses masuk di halaman yang baru saja terbuka. Halaman itu memeriksa bahwa Anda bukan bot, lalu mengirimkan tautan lewat email. Halaman ini akan berlanjut sendiri."
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "No new page? Open it here"
+msgstr "Tidak ada halaman baru? Buka di sini"

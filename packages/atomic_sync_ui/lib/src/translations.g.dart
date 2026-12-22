@@ -52,6 +52,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Too many attempts. Wait a minute, then try again.':
         'Te veel pogingen. Wacht een minuut en probeer het opnieuw.',
     'Connect to {host}': 'Verbinden met {host}',
+    'Finish signing in with your browser. It checks that you are not a bot, then emails {email} a link. Approve this code there:':
+        'Log verder in met je browser. Daar wordt gecontroleerd of je geen bot bent en daarna krijgt {email} een link. Keur daar deze code goed:',
     'On any device, go to': 'Ga op een willekeurig apparaat naar',
     'and enter this code:': 'en vul deze code in:',
     'Or scan it with a phone that is signed in.':
@@ -213,6 +215,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Add a device': 'Gerät hinzufügen',
     'Copy code': 'Code kopieren',
     'Close': 'Schließen',
+    'Finish signing in with your browser. It checks that you are not a bot, then emails {email} a link. Approve this code there:':
+        'Schließe die Anmeldung in deinem Browser ab. Dort wird geprüft, dass du kein Bot bist, danach erhält {email} einen Link. Genehmige dort diesen Code:',
     'Cancel': 'Abbrechen',
     'Loading': 'Wird geladen',
     'Show less': 'Weniger anzeigen',
@@ -262,6 +266,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Add a device': 'Ajouter un appareil',
     'Copy code': 'Copier le code',
     'Close': 'Fermer',
+    'Finish signing in with your browser. It checks that you are not a bot, then emails {email} a link. Approve this code there:':
+        'Terminez la connexion dans votre navigateur. Il vérifie que vous n’êtes pas un robot, puis {email} reçoit un lien. Approuvez-y ce code :',
     'Cancel': 'Annuler',
     'Loading': 'Chargement',
     'Show less': 'Afficher moins',
@@ -311,6 +317,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Add a device': 'Añadir un dispositivo',
     'Copy code': 'Copiar código',
     'Close': 'Cerrar',
+    'Finish signing in with your browser. It checks that you are not a bot, then emails {email} a link. Approve this code there:':
+        'Termina de iniciar sesión en tu navegador. Allí se comprueba que no eres un bot y después {email} recibe un enlace. Aprueba allí este código:',
     'Cancel': 'Cancelar',
     'Loading': 'Cargando',
     'Show less': 'Mostrar menos',
@@ -360,6 +368,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Add a device': 'Tambahkan perangkat',
     'Copy code': 'Salin kode',
     'Close': 'Tutup',
+    'Finish signing in with your browser. It checks that you are not a bot, then emails {email} a link. Approve this code there:':
+        'Selesaikan proses masuk di browser Anda. Di sana diperiksa bahwa Anda bukan bot, lalu {email} menerima tautan. Setujui kode ini di sana:',
     'Cancel': 'Batal',
     'Loading': 'Memuat',
     'Show less': 'Tampilkan lebih sedikit',
