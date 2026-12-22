@@ -1779,7 +1779,10 @@ mod tests {
             .and_then(|v| v.rsplit_once('.').map(|(minor, _)| minor.to_string()))
             .expect("loro dependency in lib/Cargo.toml");
         let suffix = format!("/loro-{minor}");
-        assert!(CAP_ENVELOPE_REFS.ends_with(&suffix), "{CAP_ENVELOPE_REFS} vs {suffix}");
+        assert!(
+            CAP_ENVELOPE_REFS.ends_with(&suffix),
+            "{CAP_ENVELOPE_REFS} vs {suffix}"
+        );
         assert!(CAP_ENVELOPE_SNAPSHOT_REFS.ends_with(&suffix));
     }
 
