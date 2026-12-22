@@ -71,6 +71,7 @@ const ASKS_THE_PERSON: ReadonlySet<ViewOperation> = new Set([
   'fetchPublicDocument',
   'download',
   'proxyConnect',
+  'execution',
 ]);
 
 /** How long the host gets for anything else: its own recovery takes 30s. */

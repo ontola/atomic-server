@@ -34,7 +34,7 @@ use crate::{
     plugins::store_host::StoreApplyHost,
 };
 
-#[derive(serde::Deserialize, Debug)]
+#[derive(serde::Deserialize, Debug, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct AppWriteBody {
     pub drive: String,
@@ -96,8 +96,29 @@ pub async fn handle_app_write(
     let mut host = StoreApplyHost::for_installation(store, &body.drive, &body.app, agent)
         .await
         .map_err(AtomicServerError::bad_request)?;
-    // This endpoint is for a directly installed app, not for borrowing an
-    // ancestor's identity or opting into the legacy server signer.
+    // A frame has no network, and this node must not fetch whatever a frame
+    // names: see `import_file`.
+    if body.op == "importFile" {
+        crate::helpers::enforce_write_rate_limit(&appstate, &req, &host.for_agent)?;
+    }
+    let subject = perform(store, &context.origin, &mut host, body).await?;
+
+    Ok(HttpResponse::Ok().json(AppWriteResult { subject }))
+}
+
+/// One write as an app, for the person `host` acts for. The one place the
+/// operations of `/app-write` are carried out: the endpoint calls it for a
+/// view's frame, and a background run (`plugins::background`) for the same
+/// module running with nobody's tab open. `host` holds the rights: the
+/// person's, and the app agent's and its scopes.
+pub(crate) async fn perform(
+    store: &atomic_lib::Db,
+    origin: &str,
+    host: &mut StoreApplyHost,
+    body: AppWriteBody,
+) -> AtomicServerResult<String> {
+    // This is for a directly installed app, not for borrowing an ancestor's
+    // identity or opting into the legacy server signer.
     if host
         .signing_as
         .as_ref()
@@ -108,7 +129,7 @@ pub async fn handle_app_write(
         ));
     }
 
-    let subject = match body.op.as_str() {
+    match body.op.as_str() {
         "create" => {
             host.create(CreateRequest {
                 // Defaults to the app: the one place it may always write, so
@@ -143,10 +164,7 @@ pub async fn handle_app_write(
                 .await
                 .map(|_| subject)
         }
-        // A frame has no network, and this node must not fetch whatever a
-        // frame names: see `import_file`.
         "importFile" => {
-            crate::helpers::enforce_write_rate_limit(&appstate, &req, &host.for_agent)?;
             let parent = body.parent.unwrap_or_else(|| body.app.clone());
             let url = body
                 .url
@@ -155,7 +173,7 @@ pub async fn handle_app_write(
             match host.may_write(&parent).await {
                 Ok(()) => Ok(import_file(
                     store,
-                    &context.origin,
+                    origin,
                     &parent,
                     &url,
                     body.filename.as_deref(),
@@ -174,9 +192,23 @@ pub async fn handle_app_write(
     .map_err(|e| {
         let code = host.refusal_code.load(std::sync::atomic::Ordering::Relaxed);
         AtomicServerError::bad_request(e).with_code(code)
-    })?;
+    })
+}
 
-    Ok(HttpResponse::Ok().json(AppWriteResult { subject }))
+/// A document's body as Markdown, for `agent`, who must be able to read it.
+/// Shared by `/app-document-markdown` and a background run.
+pub(crate) async fn document_markdown(
+    store: &atomic_lib::Db,
+    subject: &str,
+    agent: &atomic_lib::agents::ForAgent,
+) -> AtomicServerResult<String> {
+    let mut resource = store.get_resource(&subject.into()).await?;
+    atomic_lib::hierarchy::check_read(store, &resource, agent).await?;
+
+    let doc = resource.live_doc()?;
+    Ok(atomic_lib::document_markdown::read_document_markdown(
+        doc.doc(),
+    ))
 }
 
 /// Downloads `url` and stores it as a File under `parent`, like an upload.
@@ -196,7 +228,7 @@ async fn import_file(
     if url.len() > IMPORT_URL_MAX_LENGTH {
         return Err(AtomicServerError::bad_request("File URL is too long"));
     }
-    let fetched = atomic_lib::client::helpers::fetch_public_file(url, IMPORT_FILE_MAX_BYTES)
+    let fetched = fetch_file(url)
         .await
         .map_err(|e| AtomicServerError::bad_request(e.to_string()))?;
     if fetched.bytes.is_empty() {
@@ -218,6 +250,45 @@ async fn import_file(
 
     // As `/upload` answers it: the subject a client of this origin uses.
     Ok(resource.get_subject().resolve(origin))
+}
+
+/// The guarded download of [`import_file`].
+#[cfg(not(test))]
+async fn fetch_file(
+    url: &str,
+) -> atomic_lib::errors::AtomicResult<atomic_lib::client::helpers::PublicFile> {
+    atomic_lib::client::helpers::fetch_public_file(url, IMPORT_FILE_MAX_BYTES).await
+}
+
+/// What a test answers for a URL: the bytes and their MIME type.
+#[cfg(test)]
+pub(crate) type TestFile = fn(&str) -> Option<(Vec<u8>, &'static str)>;
+
+#[cfg(test)]
+thread_local! {
+    /// Test builds only: answers an import instead of the network, so a test
+    /// can import a file without a public HTTPS server. The guard itself
+    /// (`fetch_public_file`) is not touched and has its own tests.
+    pub(crate) static TEST_FILES: std::cell::RefCell<Option<TestFile>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+async fn fetch_file(
+    url: &str,
+) -> atomic_lib::errors::AtomicResult<atomic_lib::client::helpers::PublicFile> {
+    let parsed = url::Url::parse(url).map_err(|_| "Invalid file URL")?;
+    atomic_lib::client::helpers::check_public_file_url(&parsed)?;
+    if let Some((bytes, content_type)) =
+        TEST_FILES.with(|files| files.borrow().and_then(|f| f(url)))
+    {
+        return Ok(atomic_lib::client::helpers::PublicFile {
+            bytes,
+            content_type: content_type.into(),
+            url: parsed,
+        });
+    }
+    atomic_lib::client::helpers::fetch_public_file(url, IMPORT_FILE_MAX_BYTES).await
 }
 
 /// The name the app gave, else the last segment of the URL's path. Only the
@@ -292,11 +363,7 @@ pub async fn handle_app_markdown(
     let body: AppMarkdownBody = crate::helpers::parse_json(&raw)?;
     let store = &appstate.store;
     let agent = crate::helpers::authenticate(&req, &appstate, &context, &raw).await?;
-    let mut resource = store.get_resource(&body.subject.as_str().into()).await?;
-    atomic_lib::hierarchy::check_read(store, &resource, &agent).await?;
-
-    let doc = resource.live_doc()?;
-    let markdown = atomic_lib::document_markdown::read_document_markdown(doc.doc());
+    let markdown = document_markdown(store, &body.subject, &agent).await?;
 
     Ok(HttpResponse::Ok()
         .insert_header(("Cache-Control", "no-store"))

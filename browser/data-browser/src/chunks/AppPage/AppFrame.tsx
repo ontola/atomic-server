@@ -22,6 +22,7 @@ import {
   handleRequest,
   isHostRequest,
   isWithinApp,
+  postSigned,
   type HostReply,
 } from './hostStore';
 import { LoaderBlock } from '@tomic/ui/components/Loader';
@@ -50,6 +51,10 @@ import {
 import { appAgentOf } from './appAgent';
 import { subscribeAppKeyHandover } from './appKeyHandover';
 import { ConnectDialog } from './ConnectDialog';
+import {
+  BackgroundDialog,
+  type BackgroundDeclaration,
+} from './BackgroundDialog';
 import { answerWithoutData } from './checkBridge';
 import { useHostUI } from '@components/HostUI/hostUI';
 import type { ViewChanges } from '@helpers/extensions/viewApply';
@@ -173,6 +178,9 @@ function AppFrameSession({
   // frame, so only a click the person makes here can navigate away.
   const [connectAsk, setConnectAsk] = useState<ConnectAsk>();
   const connectAskRef = useRef<ConnectAsk | undefined>(undefined);
+  // A plugin asking to work in the background: the consent is a click here.
+  const [backgroundAsk, setBackgroundAsk] = useState<BackgroundAsk>();
+  const backgroundAskRef = useRef<BackgroundAsk | undefined>(undefined);
   const [appTitle] = useTitle(useResource(app));
   const { askAI } = useAISidebar();
   const frameRef = useRef<HTMLIFrameElement>(null);
@@ -404,6 +412,83 @@ function AppFrameSession({
         return;
       }
 
+      if (data.op === 'execution') {
+        const target = data.subject ?? pageOf ?? table ?? app;
+        const body = { drive, app, target };
+        const post = (op: string, more: Record<string, unknown> = {}) =>
+          postSigned<BackgroundState>(store, '/app-background', {
+            ...body,
+            op,
+            ...more,
+          });
+        const fail = (e: unknown) =>
+          session.post({ id: data.id, error: (e as Error).message });
+
+        if (store.noServer || store.isUnhostedDrive(drive)) {
+          session.post({ id: data.id, error: NO_SERVER_APP_MESSAGE });
+
+          return;
+        }
+
+        if (data.action !== 'enable') {
+          const known = [
+            'state',
+            'disable',
+            'start',
+            'cancel',
+            'claim',
+            'release',
+          ];
+
+          if (!known.includes(String(data.action))) {
+            session.post({ id: data.id, error: 'Unknown execution action' });
+
+            return;
+          }
+
+          post(String(data.action), {
+            ...(data.action === 'start' && data.args !== undefined
+              ? { request: data.args }
+              : {}),
+            ...(data.action === 'claim' && typeof data.ttlMs === 'number'
+              ? { ttlMs: data.ttlMs }
+              : {}),
+          })
+            .then(result => session.post({ id: data.id, result }))
+            .catch(fail);
+
+          return;
+        }
+
+        // Turning it on: ask the person here, with what the package declares.
+        post('state')
+          .then(async state => {
+            if (!state.declared)
+              throw new Error('This plugin declares no background work.');
+            // One question at a time; a second ask answers the first.
+            const previous = backgroundAskRef.current;
+            previous?.reply({ id: previous.id, result: previous.state });
+            const ask: BackgroundAsk = {
+              id: data.id,
+              target,
+              targetTitle: (await store.getResource(target)).title,
+              declared: state.declared,
+              state,
+              platform:
+                isPlatformId(data.platform) && state.declared.proxy
+                  ? data.platform
+                  : undefined,
+              connectionId: data.connectionId,
+              reply: session.post,
+            };
+            backgroundAskRef.current = ask;
+            setBackgroundAsk(ask);
+          })
+          .catch(fail);
+
+        return;
+      }
+
       if (data.op === 'subscribe' && typeof data.subject === 'string') {
         const subject = data.subject;
         session.watch(subject, () =>
@@ -518,6 +603,38 @@ function AppFrameSession({
     setConnectAsk(undefined);
   };
 
+  const allowBackground = async (ask: BackgroundAsk, writes: boolean) => {
+    const appAgent = await appAgentOf(store, { drive, app });
+    const connections = proxyConnections(store);
+    const proxy = ask.platform
+      ? {
+          origin: connections.origin,
+          connections: [
+            await connections.standingGrant({
+              appAgent,
+              platform: ask.platform,
+              connectionId: ask.connectionId,
+            }),
+          ],
+          writes,
+        }
+      : undefined;
+    ask.state = await postSigned<BackgroundState>(store, '/app-background', {
+      drive,
+      app,
+      target: ask.target,
+      op: 'enable',
+      ...(proxy ? { proxy } : {}),
+    });
+  };
+
+  const finishBackgroundAsk = (ask: BackgroundAsk) => {
+    if (backgroundAskRef.current?.id !== ask.id) return;
+    ask.reply({ id: ask.id, result: ask.state });
+    backgroundAskRef.current = undefined;
+    setBackgroundAsk(undefined);
+  };
+
   const connect = async (ask: ConnectAsk) => {
     if (!store.getAgent()) throw new Error('Sign in to connect an account.');
 
@@ -593,6 +710,19 @@ function AppFrameSession({
           onClosed={used => finishAsk(connectAsk, used)}
         />
       )}
+      {backgroundAsk && (
+        <BackgroundDialog
+          app={appTitle}
+          target={backgroundAsk.targetTitle}
+          declared={backgroundAsk.declared}
+          platform={
+            backgroundAsk.platform && platformName(backgroundAsk.platform)
+          }
+          proxySite={new URL(getIntegrationProxy()).host}
+          onAllow={writes => allowBackground(backgroundAsk, writes)}
+          onClosed={() => finishBackgroundAsk(backgroundAsk)}
+        />
+      )}
       <Frame
         ref={frameRef}
         src={src}
@@ -611,6 +741,26 @@ function AppFrameSession({
       />
     </Wrapper>
   );
+}
+
+/** What `/app-background` answers: the state of one resource's background work. */
+interface BackgroundState {
+  declared?: BackgroundDeclaration;
+  enabled: boolean;
+  [key: string]: unknown;
+}
+
+/** A frame's `execution('enable')`, waiting for the person. */
+interface BackgroundAsk {
+  id: number | string;
+  target: string;
+  targetTitle: string;
+  declared: BackgroundDeclaration;
+  /** What the frame is answered with: the state before, or after turning on. */
+  state: BackgroundState;
+  platform?: string;
+  connectionId?: string;
+  reply: (reply: HostReply) => void;
 }
 
 /** How a run of an app ended. */

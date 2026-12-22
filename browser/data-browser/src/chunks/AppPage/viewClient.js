@@ -102,6 +102,7 @@ const ASKS_THE_PERSON = new Set([
   'fetchPublicDocument',
   'download',
   'proxyConnect',
+  'execution',
 ]);
 
 /** A MouseEvent or `{ x, y }`, as a point in this frame. */
@@ -636,6 +637,36 @@ export const store = {
     async environment() {
       return send('environment', {});
     },
+  },
+
+  /**
+   * Background work: this module's `run(ctx)` export, called on the drive's
+   * node with nobody's tab open (the package declares `background` in its
+   * `plugin.json`). For one resource, `target`: by default the resource or
+   * table this view is the page of.
+   *
+   * - `'state'`: `{ declared?, enabled, running, queued, foreground,
+   *   lastStartedAt?, lastSucceededAt?, lastError?, nextRunAt?, paused?,
+   *   result?, externalWrites, intervalSeconds? }`.
+   * - `'enable'`: asks the person, in the host's own UI, whether this plugin
+   *   may work unattended as them. `platform` (and `connectionId`) names the
+   *   integration-proxy connection to hand over, if the work needs one.
+   *   Resolves to the state; `enabled` stays false if they said no.
+   * - `'disable'`, `'start'` (run now; `request` is handed to the run as
+   *   `ctx.request`), `'cancel'` (do not continue after the current slice).
+   * - `'claim'` before running the same work in this frame, and `'release'`
+   *   after: `{ claimed }` is false while a background slice is running, and
+   *   no slice starts while the claim lasts (`ttlMs`, at most ten minutes).
+   */
+  async execution(action, args = {}) {
+    return send('execution', {
+      action,
+      subject: args.target,
+      platform: args.platform,
+      connectionId: args.connectionId,
+      args: args.request,
+      ttlMs: args.ttlMs,
+    });
   },
 
   proxy: {

@@ -19,105 +19,25 @@ use rquickjs::{Context, Function, Module, Runtime};
 
 struct Component;
 
-/// Installed before the plugin's own source.
-///
-/// Everything a plugin can reach that is not plain JavaScript is defined here,
-/// so the surface is one readable file rather than a set of host functions
-/// discovered by trial.
-const PRELUDE: &str = r#"
-globalThis.__atomic = (function () {
-  const input = JSON.parse(__inputJson);
+/// Installed before the plugin's own source: the host functions under their
+/// JavaScript names, the clock and the timers.
+const PRELUDE: &str = include_str!("prelude.js");
 
-  // The only clock. Frozen to the trigger so two runs over one input agree —
-  // the browser sandbox does the same, and fixtures depend on it.
-  const frozen = input.trigger.at;
-  const NativeDate = Date;
+/// The web platform APIs a bundled module expects (`URL`, `TextEncoder`,
+/// `structuredClone`, ...), after the prelude.
+const WEB: &str = include_str!("web.js");
 
-  class FrozenDate extends NativeDate {
-    constructor(...args) {
-      if (args.length === 0) super(frozen);
-      else super(...args);
-    }
-    static now() { return frozen; }
-  }
-
-  globalThis.Date = FrozenDate;
-
-  // mulberry32, seeded from the input, matching the browser.
-  let seed = input.seed !== undefined ? input.seed : hashInput(input);
-  globalThis.Math.random = function () {
-    seed = (seed + 0x6d2b79f5) >>> 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-
-  function hashInput(i) {
-    const text = `${i.trigger.kind}:${i.trigger.at}:${i.cursor ?? ''}`;
-    let hash = 2166136261;
-    for (let n = 0; n < text.length; n++) {
-      hash ^= text.charCodeAt(n);
-      hash = Math.imul(hash, 16777619);
-    }
-    return hash >>> 0;
-  }
-
-  function unwrap(result) {
-    const parsed = JSON.parse(result);
-    if (parsed.error !== undefined) throw new Error(parsed.error);
-    return parsed.ok;
-  }
-
-  input.integration = function (request) {
-    return JSON.parse(unwrap(__hostAction(JSON.stringify(request))));
-  };
-  // The host ABI (`atomic:host`): the same functions, names and error codes as
-  // every other kind of app. A failure throws an Error with `.code`.
-  function abi(name, ...args) {
-    const r = JSON.parse(__hostAbi(name, JSON.stringify(args)));
-    if (r.error !== undefined) throw Object.assign(new Error(r.error.message), { code: r.error.code });
-    return JSON.parse(r.ok);
-  }
-  globalThis.store = {
-    get: (subject) => abi('store.get', subject),
-    getMany: (subjects) => abi('store.get-many', subjects),
-    query: (spec) => abi('store.query', spec),
-    apply: (intents) => abi('store.apply', intents),
-  };
-  globalThis.net = { fetch: (request) => abi('net.fetch', request) };
-  globalThis.calls = {
-    providers: (name) => abi('calls.providers', name),
-    describe: (name) => abi('calls.describe', name),
-    call: (name, fn, args, handles = []) => abi('calls.call', name, fn, args, handles),
-  };
-
-  // The older `ctx.*` names, as thin shims over the ABI with their old shapes:
-  // `http` takes a URL request, `read` returns JSON-AD, `query` returns
-  // subjects matching an exact string value.
-  input.http = (request) => abi('net.fetch', request);
-  input.read = (subject) => {
-    const { subject: id, propvals } = abi('store.get', subject);
-    return Object.fromEntries([['@id', id], ...propvals.map((pv) => [pv.property, pv.value.val])]);
-  };
-  input.query = (property, value) => {
-    const subjects = [];
-    let cursor = null;
-    do {
-      const page = abi('store.query', {
-        filters: [{ property, op: 'eq', value: { tag: 'string', val: value } }],
-        limit: 500,
-        cursor,
-      });
-      subjects.push(...page.subjects);
-      if (!page.complete && !page.cursor) throw new Error('sandbox query is incomplete');
-      cursor = page.cursor;
-    } while (cursor);
-    return subjects;
-  };
-
-  return input;
-})();
-"#;
+/// 32 bits from the system's generator, for `crypto.getRandomValues` in a run
+/// on the real clock. `RandomState` is keyed from the system's entropy once
+/// and gives each new state a different key, so hashing nothing under it is a
+/// keyed pseudo-random function; no dependency needed for that.
+fn entropy() -> u32 {
+    use std::hash::{BuildHasher, Hasher};
+    let value = std::collections::hash_map::RandomState::new()
+        .build_hasher()
+        .finish();
+    (value ^ (value >> 32)) as u32
+}
 
 impl Guest for Component {
     fn run(source: String, input: String) -> Result<String, String> {
@@ -162,8 +82,17 @@ impl Guest for Component {
                 )
                 .map_err(|e| e.to_string())?;
 
+            globals
+                .set(
+                    "__hostEntropy",
+                    Function::new(ctx.clone(), entropy).map_err(|e| e.to_string())?,
+                )
+                .map_err(|e| e.to_string())?;
+
             ctx.eval::<(), _>(PRELUDE)
                 .map_err(|e| describe(&ctx, e, "runtime prelude"))?;
+            ctx.eval::<(), _>(WEB)
+                .map_err(|e| describe(&ctx, e, "runtime web APIs"))?;
 
             // Evaluated as a module, not a script. The browser placement
             // imports the source as an ES module, so `export function run`
@@ -176,9 +105,7 @@ impl Guest for Component {
                 .map_err(|e| describe(&ctx, e, "plugin source"))?;
 
             // A module body may await; finish it before reaching for `run`.
-            promise
-                .finish::<()>()
-                .map_err(|e| describe(&ctx, e, "plugin source"))?;
+            settle::<()>(&ctx, &promise, "plugin source")?;
 
             if ctx
                 .eval::<bool, _>("__atomic.describe === true")
@@ -203,12 +130,42 @@ impl Guest for Component {
 
             // `run` returns the verdict; the host parses and validates it, so
             // anything shaped wrong is reported in the preview rather than here.
-            ctx.eval::<rquickjs::Promise, _>(
-                "(async () => JSON.stringify((await __run(__atomic)) ?? null))()",
-            )
-            .and_then(|promise| promise.finish::<String>())
-            .map_err(|e| describe(&ctx, e, "run()"))
+            let promise = ctx
+                .eval::<rquickjs::Promise, _>(
+                    "(async () => JSON.stringify((await __run(__atomic)) ?? null))()",
+                )
+                .map_err(|e| describe(&ctx, e, "run()"))?;
+            settle::<String>(&ctx, &promise, "run()")
         })
+    }
+}
+
+/// Drives a promise to its end: `run` may be async.
+///
+/// `finish` runs the pending promise jobs. When none are left and the promise
+/// has not settled, the next timer fires (`setTimeout`, `sleep`; waiting for
+/// it happens in the host). With no timer either, nothing can ever settle the
+/// promise, and that is reported instead of waiting forever.
+fn settle<'js, T: rquickjs::FromJs<'js>>(
+    ctx: &rquickjs::Ctx<'js>,
+    promise: &rquickjs::Promise<'js>,
+    during: &str,
+) -> Result<T, String> {
+    loop {
+        match promise.finish::<T>() {
+            Ok(value) => return Ok(value),
+            Err(rquickjs::Error::WouldBlock) => {
+                let fired = ctx
+                    .eval::<bool, _>("__atomicNextTimer()")
+                    .map_err(|e| describe(ctx, e, "a timer"))?;
+                if !fired {
+                    return Err(format!(
+                        "{during}: the promise never settled. Nothing is left that could settle it: no pending job and no timer. A host call returns its value at once, so there is nothing else to wait for."
+                    ));
+                }
+            }
+            Err(e) => return Err(describe(ctx, e, during)),
+        }
     }
 }
 

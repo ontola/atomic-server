@@ -294,6 +294,48 @@ Values cross as `{tag, val}` (the WIT variant case: `string`, `integer`, `link`,
 A run plugin lists `uses` in its manifest like an app does. Its calls are limited to `read` exports, as for a frame. `store.apply` is `needs-approval`: a run plugin proposes writes by returning intents, which the host plans and applies after review. `subscribe`, `undo`, `search` and `events` are `unsupported`.
 `ctx.http`, `ctx.read` and `ctx.query` keep their shapes and are shims over `net.fetch` (which also takes the URL form `{method, url, headers, body}` there), `store.get` and `store.query`; `ctx.integration` is unchanged.
 
+## Background runs
+
+A view-only package can also work with nobody's tab open. Its `ui.js` exports `run(ctx)` next to `view`, and its `plugin.json` declares the work:
+
+```json
+"background": {
+  "intervalSeconds": 300,
+  "reason": "It keeps the tables in sync while nobody has the page open.",
+  "proxy": {
+    "reads": [{ "method": "POST", "path": "/v1/search" }],
+    "writeReason": "It sends your edits to the service."
+  }
+}
+```
+
+The server validates the field when the package is published. A server that does not know it ignores it and shows the view as before. `intervalSeconds` is at least 60 on any node. `proxy` is only for packages that call the integration proxy: `reads` lists requests that only read although their method is not `GET` (`{name}` matches one path segment), and `writeReason` says why it wants to change things at the service.
+
+**Nothing runs until a person turns it on**, for one resource (the *target*, an account for instance). A view asks with `store.execution('enable', { platform?, connectionId? })`; the host shows its own dialog with the declared reason, and a separate, unticked choice for changes at the connected service. The person's signed request (`POST /app-background`) is checked for `write` on the Installation and on the target, and stored as a grant that names them, the release they approved, and the proxy access they handed over.
+
+From then on the node that holds the [lease](#background-work-on-several-nodes-leases) calls `run(ctx)` on the interval, in the QuickJS runtime that runs `run` plugins:
+
+- `ctx.store` is the store a frame gets (`getResource`, `getMany`, `query`, `newResource`, a resource's `get`/`set`/`save`/`destroy`, `documents.getMarkdown`/`setMarkdown`, `files.importFromUrl`, `proxy.request`/`connections`/`platforms`/`document`), answered by the functions behind `/app-write` and `/app-document-markdown`. Writes are made directly, signed by the Installation's agent.
+- Every call is checked again: the grant still stands, the person who gave it may still write, and the Installation's agent may too, within its scopes. Turning it off, removing the plugin or losing a right stops the run at its next call.
+- `proxy.request` goes to the proxy the server is configured for (`--integration-proxy`, `ATOMIC_INTEGRATION_PROXY`) and nowhere else. The server signs it as the Installation's agent and adds the connection's key grant, which it keeps as a secret of the Installation; the module sees neither. A request that is not a `GET` or a declared read is refused unless the person allowed changes at the service.
+- The clock is real, and `sleep(ms)` and `setTimeout` wait without holding a thread. The usual web APIs are there: `URL`, `URLSearchParams`, `TextEncoder`/`TextDecoder`, `structuredClone`, `AbortController`, `crypto.getRandomValues`/`randomUUID`/`subtle.digest('SHA-256')`, `atob`/`btoa`, `console`. Other runs keep the frozen clock.
+- `run` may be async. A promise that nothing can settle (no pending job, no timer) ends the run with an error that says so.
+
+A run works in **slices**. `ctx.deadline` (Unix ms) is about 50 seconds after the start; a slice still going 80 seconds after it started is stopped. Return `{ continue: true }` to be called again a second later, and save as you go: a slice that is stopped or killed with the server loses nothing that was saved. At most two slices run at once on a node, and a long job waits its turn again before every slice. `{ status: {...} }` is kept as the last result; a thrown error is kept as `lastError`, and the next run waits twice as long each time, up to six hours.
+
+`store.execution(action, args?)` in a view:
+
+| action | what it does |
+| --- | --- |
+| `state` | `{ declared?, enabled, actor?, running, queued, foreground, lastStartedAt?, lastSucceededAt?, lastError?, nextRunAt?, paused?, result?, externalWrites, intervalSeconds? }` |
+| `enable` | asks the person in host UI; resolves to the state (`enabled` stays false when they say no) |
+| `disable` | removes the grant and the stored key grants |
+| `start` | runs now; `args.request` reaches the run as `ctx.request` |
+| `cancel` | do not continue after the current slice |
+| `claim`, `release` | around the same work run in the frame: `claimed` is false while a slice runs, and no slice starts during a claim (`ttlMs`, at most ten minutes). Both sides decide under one lock, so the frame and the node never both run |
+
+A **new release** is not the one the person approved: runs pause ("a new version of this plugin was installed") until someone turns background work on again. Without a grant a `run` plugin stays proposal-only: `store.apply` remains `needs-approval`.
+
 ## A server module: hooks in the commit and read path
 
 A class extender is a **server module**: a component of world `server-module`. It has the same `store`, `net` and `calls` as an app, from the same code, and it exports `hooks` instead of `app`. It is installed by the operator (manifest `world: "server-extension"`) and extends the classes `hooks.classes` names.

@@ -467,6 +467,18 @@ unhosted rejection without a server call, missing server resources, network
 failure and successful server visibility. The provider setup browser flows
 (`app-setup.spec.ts`) moved to atomic-plugins with the providers.
 
+Plugin background runs: `server/src/handlers/app_background_test.rs` runs a
+generic JS module through `POST /app-background` and the runner: nothing runs
+before a person turns it on, slices continue and failures back off, a new
+release, a lost right and a foreground claim stop a run, a target outside the
+drive is refused and the `background` declaration is validated. Not covered
+here: two nodes competing for the lease, the proxy read/write split against a
+real proxy (only the rule matcher has a unit test), and the host's
+confirmation dialog. The whole path with a real package (a Notion workspace
+behind a mock proxy, a kill mid-sync) is
+`integrations/syncables/e2e/background-sync.e2e.mjs` in atomic-plugins, run by
+hand until its pinned server has background runs.
+
 # Testing coverage map
 
 First saved-view drafts: `useTableView.debounce.test.tsx` holds initial view

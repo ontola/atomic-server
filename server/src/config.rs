@@ -184,6 +184,19 @@ pub struct Opts {
     #[clap(long, env = "ATOMIC_SERVER_URL")]
     pub server_url: Option<String>,
 
+    /// The integration proxy this server calls for plugins that work in the
+    /// background (a sync that runs with nobody's tab open). An origin, such
+    /// as `https://integrations.example.com`. Background requests go there
+    /// and nowhere else, whatever a plugin or a person names; turning
+    /// background work on is refused when the app uses another proxy. Empty
+    /// turns background proxy access off.
+    #[clap(
+        long,
+        env = "ATOMIC_INTEGRATION_PROXY",
+        default_value = "https://integrations.atomic.place"
+    )]
+    pub integration_proxy: String,
+
     /// Use HTTPS instead of HTTP.
     /// Will get certificates from LetsEncrypt fully automated.
     #[clap(long, env = "ATOMIC_HTTPS")]

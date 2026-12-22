@@ -18,7 +18,7 @@ use wasmtime_wasi::{WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
 use crate::errors::AtomicServerResult;
 
 pub use super::host_core::PluginHost;
-use super::host_core::{self, FetchRequest, HostCore, ResourceGrants, Runtime};
+use super::host_core::{self, FetchRequest, HostCore, ResourceGrants};
 
 mod bindings {
     wasmtime::component::bindgen!({
@@ -171,7 +171,7 @@ impl JsRuntime {
         // global, not a leak. How much it gets is decided by the capabilities
         // its installation was granted.
         let mut host = host;
-        let limits = host_core::limits(Runtime::Js, host.resource_grants().await);
+        let limits = host_core::limits(host.runtime(), host.resource_grants().await);
 
         let mut store = Store::new(
             &self.engine,

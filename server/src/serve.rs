@@ -536,6 +536,10 @@ where
     crate::plugins::triggers::spawn(appstate.clone());
     #[cfg(feature = "wasm-plugins")]
     crate::plugins::sync_worker::spawn(appstate.clone());
+    // Runs a view's own module with nobody's tab open, where a person turned
+    // that on. Idle otherwise.
+    #[cfg(feature = "wasm-plugins")]
+    crate::plugins::background::spawn(appstate.clone());
 
     // Embedder hook: the store, indexes and transports are up, but the HTTP
     // server hasn't started accepting connections yet. A managed-node wrapper

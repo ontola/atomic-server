@@ -38,6 +38,8 @@ pub mod actions;
 pub mod app_schema;
 #[cfg(feature = "wasm-plugins")]
 pub mod apply;
+#[cfg(feature = "wasm-plugins")]
+pub mod background;
 pub mod bind_drive;
 pub mod chatroom;
 #[cfg(feature = "wasm-plugins")]

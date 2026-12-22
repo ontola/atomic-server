@@ -171,7 +171,7 @@ fn signed_as(path: &str, appstate: &AppState, agent: &Agent) -> TestRequest {
 
 /// Publishes an agent so the server can verify its signatures, and gives it
 /// `right` on `target` — which is exactly what the Share dialog does.
-async fn share(fixture: &Fixture, target: &str, agent: &Agent, right: &str) {
+pub(super) async fn share(fixture: &Fixture, target: &str, agent: &Agent, right: &str) {
     let mut profile = atomic_lib::Resource::new(agent.subject.to_string());
     profile
         .set_unsafe(
@@ -209,7 +209,7 @@ fn create_payload(fixture: &Fixture, app: &str, name: &str) -> String {
     )
 }
 
-fn body_of(response: ServiceResponse) -> String {
+pub(super) fn body_of(response: ServiceResponse) -> String {
     let bytes = response
         .into_body()
         .try_into_bytes()
@@ -932,7 +932,7 @@ async fn read_only_means_look_not_touch() {
 /// A version 2 request signature (ontola/atomic-plugins#54): covers method
 /// and body as well as the URL. `sign_body` is what the signer thinks it
 /// sent; `send_body` is what actually goes over the wire.
-fn signed_v2(
+pub(super) fn signed_v2(
     path: &str,
     appstate: &AppState,
     method: actix_web::http::Method,
@@ -1657,7 +1657,7 @@ async fn a_package_with_neither_module_nor_view_is_refused() {
 }
 
 /// `POST` to an app endpoint with a JSON body, signed by the node's agent.
-async fn post_json(
+pub(super) async fn post_json(
     service: &impl actix_web::dev::Service<
         actix_http::Request,
         Response = ServiceResponse,

@@ -59,6 +59,9 @@ pub enum Runtime {
     /// A component on the host ABI (`host_abi`): one invocation of `invoke`,
     /// which may compute but is not an interpreter.
     App,
+    /// One slice of a background run (`background`): a view's whole bundle,
+    /// working through a large account for up to a minute.
+    Background,
 }
 
 /// The capabilities that widen a plugin's resource budget.
@@ -161,6 +164,15 @@ pub fn limits(runtime: Runtime, grants: ResourceGrants) -> Limits {
             },
             yield_interval: Some(JS_YIELD_INTERVAL),
         },
+        // A slice is bounded by its deadline long before this fuel is gone;
+        // the fuel only stops one that spins. The memory holds a bundle and
+        // the listing of a large account, and no more: both fixed, whatever
+        // the package asks for.
+        Runtime::Background => Limits {
+            fuel: 200_000_000_000,
+            memory_bytes: 512 * MIB,
+            yield_interval: Some(JS_YIELD_INTERVAL),
+        },
         Runtime::App => Limits {
             fuel: if grants.extended_fuel {
                 10_000_000_000
@@ -235,6 +247,10 @@ pub trait PluginHost: Send + 'static {
     /// under. A host without one gets the baseline.
     async fn resource_grants(&mut self) -> ResourceGrants {
         ResourceGrants::default()
+    }
+    /// Which budget the run is metered by ([`limits`]).
+    fn runtime(&self) -> Runtime {
+        Runtime::Js
     }
 }
 

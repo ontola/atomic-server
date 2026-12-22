@@ -70,6 +70,9 @@ export interface HostRequest {
   args?: unknown;
   /** `getMany`: the subjects to read, in order. Checked, since the frame sends it. */
   subjects?: unknown;
+  /** `execution`: what to do. */
+  action?: string;
+  ttlMs?: unknown;
 }
 
 /**
@@ -627,7 +630,7 @@ async function writeAsApp(
 }
 
 /** `POST`s JSON to the drive's node, signed by the person (version 2). */
-async function postSigned<T>(
+export async function postSigned<T>(
   store: Store,
   path: string,
   body: Record<string, unknown>,

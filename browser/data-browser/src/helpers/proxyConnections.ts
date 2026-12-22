@@ -581,6 +581,47 @@ export class ProxyConnections {
     };
   }
 
+  /**
+   * A key grant for the app's own agent, without an end: what the drive's
+   * node presents when it runs the app's background work, signing as that
+   * agent. Only for a connection that is this user's and delegated to the
+   * app; revoking the delegation at the proxy ends it.
+   */
+  async standingGrant(request: {
+    appAgent: string;
+    platform: string;
+    connectionId?: string;
+  }): Promise<{
+    connectionId: string;
+    platform: string;
+    connectionKey: string;
+  }> {
+    const { platform } = request;
+    if (!isPlatformId(platform)) throw new Error('Invalid platform');
+    const app = canonicalAgent(request.appAgent);
+    const row = (await this.list(platform)).find(
+      r =>
+        (!request.connectionId || r.connection_id === request.connectionId) &&
+        r.delegations.some(d => sameAgent(d.agent, app)),
+    );
+
+    if (!row)
+      throw new Error(
+        `No ${platform} connection is delegated to this app. Connect again.`,
+      );
+
+    return {
+      connectionId: row.connection_id,
+      platform,
+      connectionKey: await sealGrant({
+        proxyPublicKey: await this.proxyGrantKey(),
+        connectionId: row.connection_id,
+        sub: app,
+        key: await this.connectionKey(row.connection_id),
+      }),
+    };
+  }
+
   /** What `hostStore` answers one app's frame with. */
   host(appAgent: () => Promise<string>): ProxyHost {
     return {
