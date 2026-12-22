@@ -319,9 +319,11 @@ impl Outbox {
             .db
             .kv
             .scan_prefix(Tree::Outbox, &prefix)
-            .filter_map(|row| row.ok())
-            .filter_map(|(_, v)| serde_json::from_slice(&v).ok())
-            .collect();
+            .filter_map(|row| match row {
+                Ok((_, v)) => serde_json::from_slice(&v).ok().map(Ok),
+                Err(e) => Some(Err(e)),
+            })
+            .collect::<AtomicResult<_>>()?;
         entries.sort_by_key(|e| e.enqueued_at);
         Ok(entries)
     }
