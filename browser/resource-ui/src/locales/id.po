@@ -4310,6 +4310,18 @@ msgid "Unmute microphone"
 msgstr "Aktifkan suara mikrofon"
 
 #: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "<0/> Recording"
+msgstr "<0/> Merekam"
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "Stop recording"
+msgstr "Hentikan perekaman"
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "Record this call"
+msgstr "Rekam panggilan ini"
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
 msgid "Turn camera off"
 msgstr "Nonaktifkan kamera"
 
@@ -15858,6 +15870,18 @@ msgstr "Masukan tidak dapat dikirim dari sini (pemblokir iklan bisa menjadi peny
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 msgid "{0} is paused in this drive. Resume it, then connect again."
 msgstr "{0} dijeda di drive ini. Lanjutkan, lalu hubungkan lagi."
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "Via the LiveKit server"
+msgstr "Melalui server LiveKit"
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "Peer-to-peer, without a server"
+msgstr "Langsung antarpeserta, tanpa server"
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "The recording could not be started or stopped."
+msgstr "Perekaman tidak dapat dimulai atau dihentikan."
 
 #: ../data-browser/src/helpers/managed/accountProviders.ts
 msgid "Could not send the sign-in link. Try again."

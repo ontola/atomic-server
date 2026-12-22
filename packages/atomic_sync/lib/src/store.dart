@@ -1,6 +1,9 @@
 import 'dart:async';
 
 import 'backend.dart';
+import 'comments.dart';
+import 'files.dart';
+import 'lists.dart';
 import 'exceptions.dart';
 import 'resource.dart';
 import 'urls.dart';
@@ -27,6 +30,21 @@ class Store {
   final String? Function()? _readDrive;
 
   final StoreBackend backend;
+
+  /// Comments on resources, when the backend keeps them (the bridge and
+  /// [InMemoryBackend] do).
+  CommentsBackend? get comments =>
+      backend is CommentsBackend ? backend as CommentsBackend : null;
+
+  /// Files (blobs with a `File` resource), when the backend keeps them (the
+  /// bridge and [InMemoryBackend] do).
+  FilesBackend? get files =>
+      backend is FilesBackend ? backend as FilesBackend : null;
+
+  /// Item-by-item edits of JSON arrays with undo and redo, when the backend
+  /// has them (the bridge and [InMemoryBackend] do).
+  ListsBackend? get lists =>
+      backend is ListsBackend ? backend as ListsBackend : null;
 
   final _driveChanges = StreamController<String?>.broadcast();
   String? _drive;

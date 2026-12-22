@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 
 import 'assistant_api.dart';
 import 'follow_controller.dart';
-import 'meeting_call.dart';
+import 'package:atomic_embed/atomic_embed.dart' show MeetingCall;
 import 'meeting_lead.dart';
 import 'models.dart';
 import 'presence_facepile.dart';

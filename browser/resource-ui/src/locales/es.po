@@ -4306,6 +4306,18 @@ msgid "Unmute microphone"
 msgstr "Activar micrófono"
 
 #: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "<0/> Recording"
+msgstr "<0/> Grabando"
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "Stop recording"
+msgstr "Detener la grabación"
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "Record this call"
+msgstr "Grabar esta llamada"
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
 msgid "Turn camera off"
 msgstr "Desactivar cámara"
 
@@ -15863,6 +15875,18 @@ msgstr "No se pudieron enviar los comentarios desde aquí (un bloqueador de anun
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 msgid "{0} is paused in this drive. Resume it, then connect again."
 msgstr "{0} está en pausa en este drive. Reanúdalo y vuelve a conectar."
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "Via the LiveKit server"
+msgstr "A través del servidor LiveKit"
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "Peer-to-peer, without a server"
+msgstr "Directamente entre participantes, sin servidor"
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "The recording could not be started or stopped."
+msgstr "No se ha podido iniciar o detener la grabación."
 
 #: ../data-browser/src/helpers/managed/accountProviders.ts
 msgid "Could not send the sign-in link. Try again."
