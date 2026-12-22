@@ -418,9 +418,10 @@ pub async fn state(appstate: &AppState, key: &Key) -> Result<State, String> {
     let at = now();
     let status = &record.status;
     let running = status.running_since.is_some() && appstate.background.is_active(key);
+    // Between two slices of one run, also while it waits for its budget.
     let due = record.grant.is_some()
         && status.paused.is_none()
-        && status.next_run_at.is_some_and(|next| next <= at);
+        && (status.continuing || status.next_run_at.is_some_and(|next| next <= at));
     Ok(State {
         declared,
         enabled: record.grant.is_some(),

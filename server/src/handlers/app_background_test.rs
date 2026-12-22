@@ -1049,4 +1049,6 @@ async fn a_spent_write_budget_ends_the_slice_and_the_run_goes_on() {
     // Not at once: when the budget has a write again (20 s at 3 a minute).
     let wait = state["nextRunAt"].as_i64().unwrap() - before;
     assert!((10_000..=30_000).contains(&wait), "{wait}: {state}");
+    // And until then it is a run that is not done, not an idle one.
+    assert_eq!(state["queued"], true, "{state}");
 }
