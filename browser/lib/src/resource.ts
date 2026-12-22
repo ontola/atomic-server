@@ -2192,6 +2192,15 @@ export class Resource<C extends OptionalClass = any> {
       if (!this._loroDoc) {
         this.#cache = resourceB.#cache;
         this._auxValues = new Map(resourceB._auxValues);
+
+        // Loro is still loading, so the incoming state is only bytes: take
+        // them, or `getLoroDoc()` later builds this doc from the JSON alone.
+        // A document's body is in no JSON property, so its editor opened
+        // empty and saved that empty body over the real one.
+        if (incomingSnapshot?.length) {
+          this._loroSnapshotBytes = resourceB._loroSnapshotBytes;
+          this.materializeWhenLoroLoads();
+        }
       }
     }
 
@@ -4755,6 +4764,20 @@ export class Resource<C extends OptionalClass = any> {
     this.resetLoroState();
   }
 
+  /** Imports the buffered snapshot bytes once Loro has loaded, and tells the
+   * store, so whatever shows this resource renders it from its full state. */
+  private materializeWhenLoroLoads(): void {
+    LoroLoader.onReady(() => {
+      if (!this._loroDoc && this._loroSnapshotBytes) {
+        this.getLoroDoc();
+        // Re-notify THROUGH THE STORE — `useResource`/`useValue` re-render
+        // only on `store.notify` (snapshot-tuple bump), NOT on the Resource's
+        // own eventManager.
+        this._store?.notifyResourceUpdated(this);
+      }
+    });
+  }
+
   /**
    * Take the local database's document in the place of this one, keeping
    * nothing of what was here: not its Loro ops, not its cached values, not an
@@ -4846,15 +4869,7 @@ export class Resource<C extends OptionalClass = any> {
       // `initializedFromSnapshot` branch). Without this, the resource is stuck
       // showing its bare subject until something else pokes it — the flaky "dev
       // drive sometimes doesn't show" bug.
-      LoroLoader.onReady(() => {
-        if (!this._loroDoc && this._loroSnapshotBytes) {
-          this.getLoroDoc();
-          // Re-notify THROUGH THE STORE — `useResource`/`useValue` re-render
-          // only on `store.notify` (snapshot-tuple bump), NOT on the Resource's
-          // own eventManager.
-          this._store?.notifyResourceUpdated(this);
-        }
-      });
+      this.materializeWhenLoroLoads();
 
       // Not applied yet, but not a failure — `getLoroDoc()` will
       // import the buffer and the `loading` getter keeps it gated.
