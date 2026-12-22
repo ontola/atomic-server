@@ -1104,6 +1104,7 @@ msgstr "Error al guardar: {0}"
 #: ../data-browser/src/components/ProfileForm.tsx
 #: ../data-browser/src/routes/DataRoute.tsx
 #: ../data-browser/src/views/Canvas/CanvasPage.tsx
+#: ../data-browser/src/views/Installation/StatusButton.tsx
 msgid "Saving…"
 msgstr "Guardando…"
 
@@ -2768,7 +2769,7 @@ msgid "Enter valid JSON..."
 msgstr "Introduce un JSON válido..."
 
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
-#: ../data-browser/src/views/Installation/InstallationPage.tsx
+#: ../data-browser/src/views/Installation/StatusButton.tsx
 msgid "Install"
 msgstr "Instalar"
 
@@ -7571,16 +7572,16 @@ msgstr "No hay coincidencias. Prueba otra búsqueda."
 msgid "What the assistant can build"
 msgstr "Qué puede crear el asistente"
 
-#. 0: currentStatus
+#. 0: shownStatus
 #: ../data-browser/src/views/Installation/InstallationPage.tsx
 msgid "Status: {0}"
 msgstr "Estado: {0}"
 
-#: ../data-browser/src/views/Installation/InstallationPage.tsx
+#: ../data-browser/src/views/Installation/StatusButton.tsx
 msgid "Pause"
 msgstr "Pausar"
 
-#: ../data-browser/src/views/Installation/InstallationPage.tsx
+#: ../data-browser/src/views/Installation/StatusButton.tsx
 msgid "Resume"
 msgstr "Reanudar"
 
