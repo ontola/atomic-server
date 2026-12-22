@@ -13,7 +13,6 @@
 //! Run: cargo test -p atomic-server --test it ws_paced_pull
 
 use atomic_lib::{client::connected::Client, errors::AtomicResult, sync::protocol};
-use base64::Engine;
 use futures_util::{SinkExt, StreamExt};
 use rand::RngCore;
 use std::time::{Duration, Instant};
@@ -22,6 +21,10 @@ use tokio_tungstenite::tungstenite::Message;
 use crate::common::{start_server, wait_for_server};
 
 const FOLDERS: usize = 16;
+/// The folders' text. Punctuation has no search terms: random letters are
+/// indexed as long words, a key per three letters, which made one commit take
+/// longer than the client waits for it on a busy CI runner.
+const FILLER: &[u8] = b"!#$%&()*+,-./:;<=>?@[]^_`{|}~ ";
 /// Bytes the reader takes per second.
 const READ_BYTES_PER_SECOND: usize = 2_000_000;
 
@@ -36,13 +39,16 @@ async fn a_get_is_answered_inside_a_large_pull() -> AtomicResult<()> {
     let drive = client.new_public_drive(&agent, "Large drive").await?;
     let mut member = None;
     for i in 0..FOLDERS {
-        let mut raw = vec![0u8; 120_000];
-        rand::thread_rng().fill_bytes(&mut raw);
+        let mut text = vec![0u8; 160_000];
+        rand::thread_rng().fill_bytes(&mut text);
+        for byte in &mut text {
+            *byte = FILLER[*byte as usize % FILLER.len()];
+        }
         let mut folder = client.new_resource(&drive)?;
         folder.set_name(&format!("Folder {i}"))?;
         folder.set_unsafe(
             atomic_lib::urls::DESCRIPTION.into(),
-            atomic_lib::Value::String(base64::engine::general_purpose::STANDARD.encode(raw)),
+            atomic_lib::Value::String(String::from_utf8(text).unwrap()),
         )?;
         let subject = folder.save_remote(client.store()).await?;
         member.get_or_insert(subject);
