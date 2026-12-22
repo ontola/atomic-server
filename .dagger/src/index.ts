@@ -1140,7 +1140,17 @@ export class AtomicServer {
           dag.container().from(NODE_IMAGE).file('/usr/local/bin/node'),
         ),
       // The rustflags come from `wasm/.cargo/config.toml`.
-      ['wasm-pack', 'test', '--node', '--test', 'vault', '--test', 'shell'],
+      [
+        'wasm-pack',
+        'test',
+        '--node',
+        '--test',
+        'vault',
+        '--test',
+        'shell',
+        '--test',
+        'panic',
+      ],
     ).stdout();
   }
 
