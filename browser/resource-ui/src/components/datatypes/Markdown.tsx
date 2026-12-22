@@ -9,7 +9,7 @@ import { truncateMarkdown } from '../../helpers/markdown.js';
 import { tryExpandRef } from '@tomic/react';
 import { FC, useState } from 'react';
 import { AtomicLink, AtomicLinkProps } from '../AtomicLink.js';
-import { isAtomicIdentifier } from '@tomic/react';
+import { isAtomicIdentifier, isOwnServerUrl, useStore } from '@tomic/react';
 import { remarkMention, Mention } from './markdown/MarkdownMention.js';
 import { addFieldsIf, addIf } from '../../helpers/addIf.js';
 import { diffComponents, remarkDiff } from './markdown/MarkdownDiff.js';
@@ -31,6 +31,14 @@ type Props = {
   className?: string;
   nestedInLink?: boolean;
   markExternalLinks?: boolean;
+  /**
+   * What to do with an image hosted somewhere else. `load` (the default) shows
+   * it, like any document does. `link` shows its address as a link instead, so
+   * nothing is requested until the reader follows it. Use `link` for text the
+   * reader did not write or choose, such as an assistant's reply. Images of
+   * this app and its server are shown either way.
+   */
+  remoteImages?: 'load' | 'link';
 };
 
 const disableElementsInLink = ['a'];
@@ -60,6 +68,43 @@ const ExternalLinkComponent = ({
   );
 };
 
+/** Whether showing the image at `src` asks only this app or its own server. */
+export function isLocalImageSource(
+  src: string,
+  serverUrl: string | undefined,
+): boolean {
+  if (/^(blob:|data:image\/)/i.test(src)) return true;
+
+  let url: URL;
+
+  try {
+    url = new URL(src, window.location.href);
+  } catch {
+    return false;
+  }
+
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
+
+  return isOwnServerUrl(url.href, serverUrl);
+}
+
+/** An image that is only loaded from this app or its own server. */
+const LocalOnlyImage = ({
+  src,
+  alt,
+  title,
+}: React.ImgHTMLAttributes<HTMLImageElement>) => {
+  const store = useStore();
+
+  if (typeof src !== 'string' || !src) return null;
+
+  if (isLocalImageSource(src, store.getServerUrl())) {
+    return <img src={src} alt={alt} title={title} />;
+  }
+
+  return <AtomicLink href={src}>{src}</AtomicLink>;
+};
+
 /** Renders a markdown value */
 const Markdown: FC<Props> = ({
   text,
@@ -69,6 +114,7 @@ const Markdown: FC<Props> = ({
   className,
   nestedInLink = false,
   markExternalLinks = false,
+  remoteImages = 'load',
 }) => {
   const [collapsed, setCollapsed] = useState(true);
   const rehypeKatex = useRehypeKatex(text);
@@ -99,6 +145,9 @@ const Markdown: FC<Props> = ({
             mention: Mention,
             ...addFieldsIf(markExternalLinks, {
               a: ExternalLinkComponent,
+            }),
+            ...addFieldsIf(remoteImages === 'link', {
+              img: LocalOnlyImage,
             }),
             ...diffComponents,
             // ReactMarkdowns typing only allows existing html elements but our plugin creates a new type. It works fine, the types are just too strict.

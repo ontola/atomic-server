@@ -1,4 +1,11 @@
-import { mkdtemp, readFile, stat } from 'node:fs/promises';
+import {
+  chmod,
+  mkdtemp,
+  readdir,
+  readFile,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
@@ -10,6 +17,7 @@ import {
   loadConnection,
   normalizeServer,
   pkcePair,
+  saveConnection,
 } from './oauth.js';
 import { startFakeNode, type FakeNode } from './test-node.js';
 
@@ -54,6 +62,22 @@ const lines = async (messages: object[], bridge: Bridge) => {
 };
 
 describe('connect', () => {
+  it('replaces a token file that others could read with a private one', async () => {
+    const connection = await connected();
+    const file = configPath(node.origin);
+
+    await writeFile(file, '{}');
+    await chmod(file, 0o644);
+    await saveConnection({ ...connection, accessToken: 'access-next' });
+
+    expect((await stat(file)).mode & 0o777).toBe(0o600);
+    expect(JSON.parse(await readFile(file, 'utf8')).accessToken).toBe(
+      'access-next',
+    );
+    // Nothing is left next to it.
+    expect(await readdir(path.dirname(file))).toEqual([path.basename(file)]);
+  });
+
   it('registers, waits for the approval and keeps the token in a private file', async () => {
     const connection = await connected();
 

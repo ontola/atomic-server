@@ -40,6 +40,17 @@ pub fn destroy_envelope(store: &Db, subject: &str) -> Option<String> {
         .map(|envelope| envelope.json)
 }
 
+/// `createdAt` of the signed destroy commit kept for this tombstone, if any
+/// (see [`destroy_envelope`] for when there is none).
+pub fn destroyed_at(store: &Db, subject: &str) -> Option<i64> {
+    if !is_tombstoned(store, subject) {
+        return None;
+    }
+    crate::envelopes::latest_envelope(store, subject)
+        .filter(|envelope| envelope.is_destroy())
+        .map(|envelope| envelope.created_at)
+}
+
 /// True if we previously destroyed this subject here (do not re-import from peers).
 pub fn is_tombstoned(store: &Db, subject: &str) -> bool {
     let key = tombstone_key(subject);
@@ -48,6 +59,16 @@ pub fn is_tombstoned(store: &Db, subject: &str) -> bool {
         .get(Tree::PluginMeta, &key)
         .ok()
         .flatten()
+        .is_some()
+}
+
+/// True if any subject starting with `prefix` was destroyed here.
+pub(crate) fn any_with_prefix(store: &Db, prefix: &str) -> bool {
+    let key = [PREFIX, prefix.as_bytes()].concat();
+    store
+        .kv
+        .scan_prefix(Tree::PluginMeta, &key)
+        .next()
         .is_some()
 }
 

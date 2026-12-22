@@ -1,3 +1,4 @@
+import { HeldLocalNetworkNotice } from '@components/LocalNetworkNotice';
 import { BrowserPeerWatcher } from '../components/BrowserPeerWatcher';
 import {
   createRootRoute,
@@ -25,7 +26,6 @@ import { fetchPrivateDriveSubject } from '../helpers/privateDrive';
 import { constructOpenURL } from '../helpers/navigation';
 import { getHomeDrive } from '../helpers/homeDrive';
 import { useNavigateWithTransition } from '../hooks/useNavigateWithTransition';
-import { AppExecutionProvider } from '../chunks/AppPage/AppExecutionRuntime';
 
 export const appRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -57,9 +57,7 @@ export const rootRoute = createRootRoute({
         {/* Silently keep the device's Atomic agent aligned with the signed-in
             Managed Sync account (no-op when there's no managed session). */}
         <IdentityReconcileGate>
-          <AppExecutionProvider>
-            <Outlet />
-          </AppExecutionProvider>
+          <Outlet />
         </IdentityReconcileGate>
         {/* Consumes scanned/tapped atomic://pair deep links (QR pairing). */}
         <PairingLinkHandler />
@@ -68,6 +66,9 @@ export const rootRoute = createRootRoute({
         {/* Keeps the device-lock heartbeat alive and enforces idle policies
             while the app is open (no-op unless a policy is set). */}
         <DeviceLockWatcher />
+        {/* Explains, before the browser asks, why something on screen wants
+            to reach the person's own computer or home network. */}
+        <HeldLocalNetworkNotice />
         {/* These three have nothing to do for the first screen; mounting them
             after the first paint keeps their work out of it. */}
         <Deferred>
@@ -210,12 +211,13 @@ const TopRouteComponent: React.FC = () => {
         : window.location.origin;
 
   const subject = `${origin}${pathname}${window.location.search}`;
+  const isAppPath = pathname.startsWith('/app/');
 
   // During a route transition this outgoing component can observe the new
   // location before it unmounts. App routes are screens, not data subjects.
-  if (resolvingRoot || pathname.startsWith('/app/')) return null;
+  if (resolvingRoot || isAppPath) return null;
 
-  return <ResourcePage subject={subject} key={subject} />;
+  return <ResourcePage subject={subject} key={subject} remember />;
 };
 
 export const topRoute = createRoute({

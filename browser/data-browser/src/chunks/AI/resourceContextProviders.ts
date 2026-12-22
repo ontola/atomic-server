@@ -1,7 +1,7 @@
 // @wc-ignore-file
 /**
  * Per-class context providers (phase 2 of planning/json-ad-compact.md): when
- * a resource is attached to a chat or read via get_atomic_resource, the
+ * a resource is attached to a chat, the
  * matching provider expands it into what a person viewing it actually sees,
  * so acting on "this <thing>" needs no discovery tool calls. Tables carry
  * their row schema + rows, chatrooms their recent messages, folders their
@@ -81,7 +81,7 @@ const getChatroomContextForAgent = async (
   return [
     `Messages: ${total}${shownNote}`,
     ...lines,
-    `To post a message: create_resource with {"@class": "${dataBrowser.classes.message}", "@parent": "${shortenSubject(chatroom.subject)}", "description": "<text>"}. To read older messages: query with class "${dataBrowser.classes.message}" and where [{"property": "${core.properties.parent}", "value": "${shortenSubject(chatroom.subject)}"}].`,
+    `To post a message, in sh: create --class ${dataBrowser.classes.message} --parent ${chatroom.subject} description="<text>". To read older messages: query --class ${dataBrowser.classes.message} --parent ${chatroom.subject}`,
   ].join('\n');
 };
 

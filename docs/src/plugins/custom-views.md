@@ -128,89 +128,8 @@ Writes (`save`, `destroy`, `newResource`) follow the same rules for write access
 
 A plugin whose view edits schema (a form builder, a table editor) can declare the `edit-schema` capability next to `custom-view`. Once granted at install, its view may write the classes of the resource it shows (and, for a table, the class of its rows), the properties those classes list, and anything in their ontology, without a Write Request each time. A class that sits directly in a drive grants only itself and its properties, never the drive.
 
-Drive apps follow a stricter rule: they read what the signed-in person can read, and write only under their own app resource, signed by the app's own agent.
-
-### Built-in service apps
-
-Atomic builds the built-in Sync app from TypeScript into one browser module.
-The module uses the same frame, request protocol and Store APIs as other apps.
-Their native host selects a fixed server source and a single collection root.
-Writes use the signed-in person's existing rights, limited to that root and its
-children. The frame cannot choose a wider destination or receive connection keys.
-The host limits proxy reads to the selected service, account and collection.
-
-For hosts that provide execution control, `store.execution('start' | 'state' |
-'cancel')` manages the selected saved filter's run. A run continues across navigation
-inside the app and stops on pause, source or identity changes, or closing the app.
-Hosts without this capability reject execution requests. Account connection still
-requires the native confirmation dialog.
-
-The built-in Syncable Collection view is a native view of stored Atomic data.
-It uses no frame or provider connection. The separate Sync app saves its schema
-labels, fields and declared relationship navigation. Refreshing a provider belongs
-to that Sync app; stored fields remain browsable and update during a background run.
-
-A built-in integration uses one drive-level App per typed principal (or Public).
-The existing principal resource keeps its Table capabilities and stored views,
-so opening the App renders native collections. The provider's account chooser is
-reached through Apps rather than another folder in the drive tree. Installing or
-reconnecting the same principal reuses its App after renaming or moving it.
-A native preparation step on the existing `openResource` bridge validates the
-host's identity proof and provisions the App without expanding iframe writes to
-the drive. Connection-slot changes preserve the App's collection and row IDs.
-
-Built-in Sync reads and writes stay within the selected drive, including when
-another drive is active or cached. Its host queries verify complete server
-results before allocating identities; direct resource reads also validate drive
-ancestry. The existing bridge selects these checks natively. Frame arguments
-cannot choose a different drive or relax the checks. Ordinary native Collection
-and Table browsing continues to use stored data.
-
-Sync and account setup do not execute when their App, table or an ancestor is
-in the selected drive's Trash. They show a restore explanation instead. Exact
-identity checks include retained trashed resources, so hiding them cannot cause
-replacement Apps or collections to be allocated. Restoring is explicit; stored
-rows, rules, identities and queued changes are retained.
-
-Built-in Syncables store one entity table per drive, proxy, platform, typed
-principal and exact catalog CRUD resource. Rows use the catalog's typed canonical
-identity, independently of discovery paths or physical location. A saved filter is
-a View under that table, with a validated `ReadSelection` from `syncables/browser`
-(`bound`, `related` or constrained `fanout`). Following a relationship saves a scope
-under an existing sibling table. The native Open action does this local write;
-the source frame only saves navigation intent inside its own root. It receives no
-sibling-table or Drive-root write grant.
-
-Shared Syncables metadata uses the embedded, versioned `syncables/v1`
-vocabulary, with the same property and class subjects in every fresh drive.
-Existing installations retain validated legacy bindings; reading them does not
-create more per-drive metadata definitions or silently rewrite saved values.
-
-Catalog-derived fields belong to an ontology under the verified installation
-App. Renaming the App or catalog presentation does not change their identities.
-A datatype change creates a new property and retains the old property and data.
-Legacy provider definitions remain explicit references with their original
-subjects and parents; adopting them does not claim that they have been moved
-under the App. Conflicting, foreign or incompatible bindings are rejected before
-creating a replacement ontology. Worker lookup is read-only; initialization is
-an explicit native setup action outside iframe grants.
-
-The native Collection and raw Table renderers share `syncFilter` selection in the
-resource URL. The raw Table keeps the API-derived row schema. Relationship scope
-is recorded as `syncable-rule-memberships`, rather than invented provider fields.
-Each filter has separate status, pause state and run generation. Complete reads
-replace membership only for that filter; incomplete reads retain previous members
-and accepted observations. Canonical rows and user fields are retained. Immutable
-observations record explicit values, nulls and absent fields; absent fields do not
-erase richer data. Runs sharing a destination table queue locally for reconciliation.
-
-The host compiles requests from the current trusted catalog and saved source
-identities. Only actual matching provider responses unlock dependent reads.
-Public mode remains credential-free. The actual npm Syncables library owns API
-reading, paging and typed projection; Atomic owns permissions, storage and views.
-Migration preserves proven historical subjects and local IDs. Ambiguous or
-unprovable sources are reported before competing destinations can be allocated;
-rows moved outside the worker's root are retained and protected from refresh.
+Drive apps follow a stricter rule: they read what the signed-in person can read, and write only under their own app resource or where a resource's rights name the app's agent, signed by the app's own agent.
+Adding a drive app as a tab on a table outside the app puts the app's agent on that table's `write` rights, so the app may write the table and its rows; removing the table's last tab of that app takes it off again.
 
 ### Host UI
 
@@ -253,6 +172,18 @@ Request them after the view has loaded, ideally from a person's action.
 
 Calls that wait on the person (`confirm`, `menu`, `share`, the pickers, `form`,
 `openExternal`, `fetchPublicDocument`, `download`) have no timeout. Every other call fails after 60 seconds without an answer.
+
+### Integration proxy
+
+A view can call third-party APIs through the [integration proxy](../app/apps.md) the person uses. The frame never gets the person's credentials: the host checks each call and adds a short-lived capability.
+
+| Call | Resolves to | Notes |
+| --- | --- | --- |
+| `store.proxy.connections({ platform })` | `[{ connectionId, platform }]` | Connections for `platform` delegated to this app. |
+| `store.proxy.connect({ platform })` | `{ status, connectionId?, platform? }` | Asks the person to connect, in the host's own UI. |
+| `store.proxy.request({ platform, connectionId, path, method?, query?, body?, ifMatch? })` | `{ status, headers, body }` | One provider call. `body` is parsed when it is JSON. |
+| `store.proxy.platforms()` | `{ origin, platforms: [{ id, name, description? }] }` | The proxy in use and the services it offers, from its `/catalog/apps` index (or the ids in `/catalog` on an older proxy). Needs no connection. |
+| `store.proxy.document({ platform })` | `{ text, selection? }` | The proxy's public OpenAPI document for `platform` as YAML text, and its optional query selection as JSON text. Needs no connection. `platform` is a catalog id such as `github`. |
 
 ### Keyboard
 
@@ -299,6 +230,12 @@ store.onThemeChange(({ colorScheme }) => chart.setDark(colorScheme === 'dark'));
 .saved { color: var(--t-color-success); }
 ```
 
+## As a table tab
+
+A packaged plugin's view can also be a tab on a table. A View in the table's `table-views` whose `view-kind` is the subject of the plugin's Installation renders that Installation's `ui.js` in the same frame drive apps use, with the same `store` (including `store.getData()` for the table, and `store.proxy`). The module exports `view({ root, store })`. Every Installation of a Release shares that Release's `ui.js`, so installing the plugin in many drives does not copy its code into each one.
+
+Such a view writes as the Installation's own agent, within the Installation's write scope, and integration-proxy connections are delegated to that agent.
+
 ## Catalog collection views
 
 The Table page can open a catalog module as a collection view. A bundle has a
@@ -320,6 +257,7 @@ schema setup. A collection renderer works through `store.collection`:
 | `sort(property)` | Cycles the host's sort for a visible property. |
 | `open(subject)` | Opens the host's resource editor for a row in this view. |
 | `navigate(subject)` | Opens that row's page in the host. |
+| `openMenu(subject, at)` | Opens the host's resource menu for a row, at a `MouseEvent` or `{ x, y }` in the frame. Only honoured right after a user interaction (a click or key in the frame), so call it from an event handler. A right-click on an element with `data-atomic-subject` does this without any code (`data-kanban-card-subject` is a legacy fallback for the published Kanban view; mark rows with `data-atomic-subject`); a view that handles the right-click itself calls `preventDefault()`. |
 | `setDefault(property, value)` | Sets a bound select property's default; pass `null` to clear it. |
 | `setPresence(subject, dragging)` | Announces an active row when the host supplies presence; pass `null` to clear it. |
 

@@ -64,12 +64,13 @@ pub enum SaveOpts {
     /// Removes existing properties that are not present in the imported resource.
     /// Does not perform authorization checks.
     Save,
-    /// Add-only upsert, used for seeding built-in defaults into a store that
-    /// may already hold (possibly user-edited) copies of them.
-    /// Missing resources are added; on an existing resource only the
-    /// properties it does not have yet are added. Existing values are never
-    /// overwritten or removed, and nothing is written when there is nothing
-    /// to add.
+    /// Upsert used for seeding built-in defaults into a store that may
+    /// already hold (possibly user-edited) copies of them.
+    /// Missing resources are added; on an existing resource the properties it
+    /// does not have yet are added, and the schema-defining ones
+    /// ([`crate::populate::SCHEMA_PROPERTIES`]) are set to the imported value.
+    /// Other existing values are never overwritten, nothing is removed, and
+    /// nothing is written when nothing changes.
     /// Does not validate required properties, does not create Commits,
     /// does not perform authorization checks.
     Merge,
@@ -104,7 +105,7 @@ pub async fn parse_json_ad_resource(
 ) -> AtomicResult<Resource> {
     let json: Map<String, serde_json::Value> = serde_json::from_str(string)
         .map_err(|e| AtomicError::parse_error(&format!("Invalid JSON: {}", e), None, None))?;
-    parse_json_ad_map_to_resource(json, store, None, parse_opts).await
+    parse_json_ad_map_to_resource(json, store, None, parse_opts, None).await
 }
 
 fn object_is_property(object: &serde_json::Value) -> bool {
@@ -182,6 +183,9 @@ pub async fn parse_json_ad_string(
     store: &impl Storelike,
     parse_opts: &ParseOpts,
 ) -> AtomicResult<Vec<Resource>> {
+    // Merge fills missing fields without changing existing datatypes. A seed
+    // file can reuse the store's answers even when its vocabulary was edited.
+    let mut property_types = (parse_opts.save == SaveOpts::Merge).then(HashMap::new);
     let parsed: serde_json::Value = serde_json::from_str(string)
         .map_err(|e| AtomicError::parse_error(&format!("Invalid JSON: {}", e), None, None))?;
     let mut vec = Vec::new();
@@ -227,6 +231,7 @@ pub async fn parse_json_ad_string(
                             store,
                             overwrite_subject,
                             parse_opts,
+                            property_types.as_mut(),
                         )
                         .await
                         .map_err(|e| format!("Unable to process resource in array. {}", e))?;
@@ -241,7 +246,7 @@ pub async fn parse_json_ad_string(
             }
         }
         serde_json::Value::Object(obj) => vec.push(
-            parse_json_ad_map_to_resource(obj, store, None, parse_opts)
+            parse_json_ad_map_to_resource(obj, store, None, parse_opts, property_types.as_mut())
                 .await
                 .map_err(|e| format!("Unable to parse object. {}", e))?,
         ),
@@ -283,7 +288,7 @@ async fn reserve_did_import_subjects(
             urls::LOCAL_ID.to_string(),
             serde_json::Value::String(local_id.clone()),
         );
-        let resource = parse_json_ad_map_to_resource(reservation, store, None, parse_opts)
+        let resource = parse_json_ad_map_to_resource(reservation, store, None, parse_opts, None)
             .await
             .map_err(|e| format!("Unable to reserve DID for localId {local_id:?}: {e}"))?;
         subjects.insert(local_id.clone(), resource.get_subject().to_string());
@@ -382,6 +387,7 @@ fn parse_anonymous_resource<'a>(
     subject: Option<&'a str>,
     store: &'a impl crate::Storelike,
     parse_opts: &'a ParseOpts,
+    mut property_types: Option<&'a mut HashMap<String, DataType>>,
 ) -> AsyncResult<'a, AtomicResult<PropVals>> {
     Box::pin(async move {
         let mut propvals = PropVals::new();
@@ -395,8 +401,15 @@ fn parse_anonymous_resource<'a>(
                 ));
             }
 
-            let (updated_key, atomic_val) =
-                parse_propval(prop, val, subject, store, parse_opts).await?;
+            let (updated_key, atomic_val) = parse_propval_with_types(
+                prop,
+                val,
+                subject,
+                store,
+                parse_opts,
+                property_types.as_deref_mut(),
+            )
+            .await?;
             propvals.insert(updated_key.to_string(), atomic_val);
         }
 
@@ -411,21 +424,47 @@ pub fn parse_propval<'a>(
     store: &'a impl crate::Storelike,
     parse_opts: &'a ParseOpts,
 ) -> AsyncResult<'a, AtomicResult<(String, Value)>> {
+    parse_propval_with_types(key, val, subject, store, parse_opts, None)
+}
+
+fn parse_propval_with_types<'a>(
+    key: &'a str,
+    val: &'a serde_json::Value,
+    subject: Option<&'a str>,
+    store: &'a impl crate::Storelike,
+    parse_opts: &'a ParseOpts,
+    mut property_types: Option<&'a mut HashMap<String, DataType>>,
+) -> AsyncResult<'a, AtomicResult<(String, Value)>> {
     Box::pin(async move {
         let prop = try_to_subject(key, key, store, parse_opts).await?;
-        let property = store.get_property(&prop).await?;
+        let data_type = match property_types.as_ref().and_then(|types| types.get(&prop)) {
+            Some(cached) => cached.clone(),
+            None => {
+                let found = store.get_property(&prop).await?.data_type;
+                if let Some(types) = property_types.as_deref_mut() {
+                    types.insert(prop.clone(), found.clone());
+                }
+                found
+            }
+        };
 
-        let atomic_val: Value = match property.data_type {
+        let atomic_val: Value = match data_type {
             DataType::AtomicUrl => {
                 match val {
                     serde_json::Value::String(str) => {
                         // If the value is not a valid URL, and we have an importer, we can generate_id_from_local_id
                         let url = try_to_subject(str, &prop, store, parse_opts).await?;
-                        Value::new(&url, &property.data_type)?
+                        Value::new(&url, &data_type)?
                     }
                     serde_json::Value::Object(map) => {
-                        let propvals =
-                            parse_anonymous_resource(map, subject, store, parse_opts).await?;
+                        let propvals = parse_anonymous_resource(
+                            map,
+                            subject,
+                            store,
+                            parse_opts,
+                            property_types.as_deref_mut(),
+                        )
+                        .await?;
                         Value::NestedResource(SubResource::Nested(propvals))
                     }
                     _ => {
@@ -455,8 +494,14 @@ pub fn parse_propval<'a>(
                         }
                         // If it's an Object, it can be either an anonymous or a full resource.
                         serde_json::Value::Object(map) => {
-                            let propvals =
-                                parse_anonymous_resource(map, subject, store, parse_opts).await?;
+                            let propvals = parse_anonymous_resource(
+                                map,
+                                subject,
+                                store,
+                                parse_opts,
+                                property_types.as_deref_mut(),
+                            )
+                            .await?;
                             newvec.push(SubResource::Nested(propvals))
                         }
                         err => {
@@ -604,6 +649,7 @@ async fn parse_json_ad_map_to_resource(
     store: &impl crate::Storelike,
     overwrite_subject: Option<String>,
     parse_opts: &ParseOpts,
+    mut property_types: Option<&mut HashMap<String, DataType>>,
 ) -> AtomicResult<Resource> {
     let mut propvals = PropVals::new();
     let mut subject = overwrite_subject.clone();
@@ -684,7 +730,15 @@ async fn parse_json_ad_map_to_resource(
             continue;
         }
 
-        let result = parse_propval(&prop, &val, subject.as_deref(), store, parse_opts).await;
+        let result = parse_propval_with_types(
+            &prop,
+            &val,
+            subject.as_deref(),
+            store,
+            parse_opts,
+            property_types.as_deref_mut(),
+        )
+        .await;
 
         match result {
             Ok((new_key, atomic_val)) => {
@@ -741,15 +795,8 @@ async fn parse_json_ad_map_to_resource(
             };
             match stored {
                 Some(mut existing) => {
-                    let mut added = false;
-                    for (prop, val) in propvals {
-                        if existing.get_propvals().contains_key(&prop) {
-                            continue;
-                        }
-                        existing.set_unsafe(prop, val)?;
-                        added = true;
-                    }
-                    if added {
+                    let changed = crate::populate::merge_default_propvals(&mut existing, propvals)?;
+                    if changed {
                         store
                             .add_resource_opts(&existing, false, true, true)
                             .await?;

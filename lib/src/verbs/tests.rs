@@ -568,3 +568,160 @@ async fn a_data_command_stops_at_the_deadline() {
     );
     assert_eq!(capped.exit_code, 0);
 }
+
+/// The verbs name classes and properties by reading them. A term defined in
+/// a drive is read as the agent, like everything else: who cannot read the
+/// drive does not learn the term's name or type through a lookup.
+#[tokio::test]
+async fn schema_terms_are_read_as_the_agent() {
+    use crate::Storelike;
+    let world = world("verbs_schema_terms").await;
+
+    let mut property = Resource::new_instance(urls::PROPERTY, &world.db)
+        .await
+        .unwrap();
+    for (key, value) in [
+        (urls::SHORTNAME, Value::Slug("budget".into())),
+        (urls::DESCRIPTION, Value::Markdown("A budget".into())),
+        (urls::DATATYPE_PROP, Value::AtomicUrl(urls::STRING.into())),
+        (urls::PARENT, Value::AtomicUrl(world.drive.clone().into())),
+    ] {
+        property.set_unsafe(key.into(), value).unwrap();
+    }
+    let commit = property
+        .sign_genesis_pending(&world.owner, &world.db)
+        .await
+        .unwrap();
+    let subject = commit.subject.to_string();
+    DbBackend::new(&world.db, world.owner.subject.as_str(), ORIGIN)
+        .post_commit(&commit, "the property")
+        .await
+        .unwrap();
+
+    let lookup = |agent: &Agent| {
+        let backend = DbBackend::new(&world.db, agent.subject.as_str(), ORIGIN);
+        let subject = subject.clone();
+        async move { backend.store().get_property(&subject).await }
+    };
+    assert_eq!(lookup(&world.owner).await.unwrap().shortname, "budget");
+    assert_eq!(lookup(&world.reader).await.unwrap().shortname, "budget");
+    assert!(lookup(&world.stranger).await.is_err());
+
+    // Built-in terms stay readable by anyone.
+    let backend = DbBackend::new(&world.db, world.stranger.subject.as_str(), ORIGIN);
+    assert_eq!(
+        backend
+            .store()
+            .get_property(urls::NAME)
+            .await
+            .unwrap()
+            .shortname,
+        "name"
+    );
+    assert_eq!(
+        backend
+            .store()
+            .get_class(urls::FOLDER)
+            .await
+            .unwrap()
+            .shortname,
+        "folder"
+    );
+}
+
+/// A select column allows only its tags, which are resources. A script names
+/// a tag as a person does, by its name; the subject still works.
+#[tokio::test]
+async fn a_tag_is_set_and_queried_by_its_name() {
+    let world = world("verbs_tag_names").await;
+    let tags = ok(
+        &world,
+        &world.owner,
+        "printf '%s\\n' '{\"name\":\"Lead\"}' '{\"name\":\"Won\"}' | create --class folder --json - | jq -r '.[\"@id\"]'",
+    )
+    .await;
+    let tags: Vec<&str> = tags.lines().collect();
+
+    let mut property = Resource::new_instance(urls::PROPERTY, &world.db)
+        .await
+        .unwrap();
+    for (key, value) in [
+        (urls::SHORTNAME, Value::Slug("stage".into())),
+        (urls::DESCRIPTION, Value::Markdown("Where a deal is".into())),
+        (
+            urls::DATATYPE_PROP,
+            Value::AtomicUrl(urls::ATOMIC_URL.into()),
+        ),
+        (urls::PARENT, Value::AtomicUrl(world.drive.clone().into())),
+        (
+            urls::ALLOWS_ONLY,
+            Value::ResourceArray(tags.iter().map(|t| (*t).into()).collect()),
+        ),
+    ] {
+        property.set_unsafe(key.into(), value).unwrap();
+    }
+    let commit = property
+        .sign_genesis_pending(&world.owner, &world.db)
+        .await
+        .unwrap();
+    let stage = commit.subject.to_string();
+    DbBackend::new(&world.db, world.owner.subject.as_str(), ORIGIN)
+        .post_commit(&commit, "the property")
+        .await
+        .unwrap();
+
+    let deal = ok(
+        &world,
+        &world.owner,
+        &format!("create --class folder name=Deal {stage}=lead | jq -r '.[\"@id\"]'"),
+    )
+    .await;
+    let deal = deal.trim();
+    let read = ok(&world, &world.owner, &format!("cat {deal}")).await;
+    assert_eq!(rows(&read)[0]["stage"], tags[0], "{read}");
+
+    ok(&world, &world.owner, &format!("set {deal} {stage}=Won")).await;
+    let found = ok(
+        &world,
+        &world.owner,
+        &format!("query --class folder --where {stage}=won | jq -r .name"),
+    )
+    .await;
+    assert_eq!(found, "Deal\n");
+
+    // A name that is no tag is refused, as before.
+    let refused = sh(
+        &world,
+        &world.owner,
+        true,
+        &format!("set {deal} {stage}=Lost"),
+    )
+    .await;
+    assert_ne!(refused.exit_code, 0);
+    assert!(
+        refused
+            .output
+            .contains("stage does not allow 'Lost'. Allowed: Lead, Won."),
+        "{}",
+        refused.output
+    );
+}
+
+/// The assistant is given short refs for subjects; a script may use them.
+#[tokio::test]
+async fn a_short_ref_in_a_script_is_the_subject_it_stands_for() {
+    let world = world("verbs_refs").await;
+    let drive = &world.drive;
+    let body = drive.split(':').next_back().unwrap();
+    let short = &body[..8];
+    let script = format!("cat #{short} | jq -r .name # the drive, #nosuchref1\necho a#{short}");
+    let expanded = super::expand_refs(&world.db, &script);
+    assert_eq!(
+        expanded,
+        format!("cat {drive} | jq -r .name # the drive, #nosuchref1\necho a#{short}")
+    );
+    assert_eq!(
+        ok(&world, &world.owner, &expanded).await,
+        format!("Work\na#{short}\n")
+    );
+}

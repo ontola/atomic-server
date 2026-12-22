@@ -174,6 +174,26 @@ pub fn proxy_origin_warning(opts: &crate::config::Opts) -> Option<String> {
     ))
 }
 
+/// Said at boot when the server has not been told its name and listens on more
+/// than this machine. A server on the default domain accepts whatever name a
+/// request's `Host` header gives (see `context::host_is_served_here`): right
+/// for a desktop or a dev box, not for a node others can reach. A warning
+/// only; nothing about what is accepted changes.
+pub fn unnamed_host_warning(opts: &crate::config::Opts) -> Option<String> {
+    let domain = opts.domain.trim().to_ascii_lowercase();
+    if !(domain.is_empty() || domain == "localhost") || opts.ip.is_loopback() {
+        return None;
+    }
+
+    Some(format!(
+        "This node has no domain set (ATOMIC_DOMAIN is `localhost`) and listens on {}, which is \
+         more than this machine. It answers under any name a request's Host header gives.\n\
+         If other machines can reach it, tell it its name: --domain <name> (or \
+         ATOMIC_DOMAIN=<name>). To keep it to this machine: --ip 127.0.0.1 (or ATOMIC_IP).",
+        opts.ip
+    ))
+}
+
 fn is_private_ip(ip: &std::net::IpAddr) -> bool {
     match ip {
         std::net::IpAddr::V4(v4) => v4.is_private() || v4.is_link_local(),
@@ -417,6 +437,29 @@ mod tests {
     use super::*;
 
     const OWNER: &str = "did:ad:agent:RqPwpgHv+PK7Pnz/dVab8hmHjYnvTL1YrlVa6L9G9Zg=";
+
+    #[test]
+    fn a_node_without_a_name_that_listens_beyond_this_machine_is_warned() {
+        use clap::Parser;
+        let parse = |args: &[&str]| {
+            let mut full = vec!["atomic-server"];
+            full.extend_from_slice(args);
+            crate::config::Opts::parse_from(full)
+        };
+
+        // The defaults: domain `localhost`, bound to every interface.
+        for args in [&[][..], &["--ip", "0.0.0.0"], &["--ip", "192.168.1.40"]] {
+            let warning = unnamed_host_warning(&parse(args)).expect("warned");
+            assert!(warning.contains("any name"), "{warning}");
+            // It must carry the fix, not just the diagnosis.
+            assert!(warning.contains("--domain"), "{warning}");
+            assert!(warning.contains("ATOMIC_DOMAIN"), "{warning}");
+        }
+        assert!(unnamed_host_warning(&parse(&["--ip", "127.0.0.1"])).is_none());
+        assert!(unnamed_host_warning(&parse(&["--ip", "::1"])).is_none());
+        assert!(unnamed_host_warning(&parse(&["--domain", "atomic.example.de"])).is_none());
+        assert!(unnamed_host_warning(&parse(&["--domain", "nas.local"])).is_none());
+    }
 
     #[test]
     fn a_public_domain_without_https_or_server_url_warns_about_the_origin() {

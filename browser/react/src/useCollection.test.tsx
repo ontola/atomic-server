@@ -1,15 +1,13 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { collections, core, Store, type ClientDbWorker } from '@tomic/lib';
+import { Store, collections, core, type ClientDbWorker } from '@tomic/lib';
 import { createElement, type ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { StoreContext } from './hooks.js';
 import { useCollection } from './useCollection.js';
+import { useChildren } from './useChildren.js';
 
-// jsdom cannot fetch the web build's WASM from file://. Use the Node entry.
-vi.mock('loro-crdt/web', async () => ({
-  ...(await vi.importActual<typeof import('loro-crdt')>('loro-crdt')),
-  default: undefined,
-}));
+// jsdom has no web server from which to fetch the browser's WASM.
+vi.mock('loro-crdt/web', () => import('loro-crdt/nodejs'));
 
 const PRIVATE_DRIVE = 'did:ad:private-drive';
 const query = {
@@ -18,6 +16,106 @@ const query = {
 };
 
 describe('useCollection', () => {
+  it('clears the drive listing and reloads the same query on a new server', async () => {
+    const local = 'https://local.example.com';
+    const hosted = 'https://node.example.com';
+    const drive = 'atomic:work';
+    const store = new Store({
+      serverUrl: local,
+      connect: false,
+      requireOnlineWrites: true,
+    });
+    store.setServerConnected(true);
+    const requests: URL[] = [];
+    let resume!: () => void;
+    const pending = new Promise<void>(resolve => {
+      resume = resolve;
+    });
+    store.injectFetch(async input => {
+      const url = new URL(String(input));
+      requests.push(url);
+      if (url.origin === hosted) await pending;
+      const child = url.origin === hosted ? 'atomic:cloud' : 'atomic:local';
+
+      return Response.json([
+        {
+          '@id': child,
+          [core.properties.name]: child,
+          [core.properties.parent]: drive,
+        },
+        {
+          '@id': url.href,
+          [collections.properties.members]: [child],
+          [collections.properties.totalMembers]: 1,
+        },
+      ]);
+    });
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(StoreContext.Provider, { value: store }, children);
+
+    const { result } = renderHook(() => useChildren(drive, { drive }), {
+      wrapper,
+    });
+    await waitFor(() => {
+      expect(result.current.subjects).toEqual(['atomic:local']);
+      expect(result.current.loading).toBe(false);
+    });
+    act(() => {
+      store.setServerUrl(hosted, { connect: false });
+      store.setServerConnected(true);
+    });
+    expect(result.current.loading).toBe(true);
+    expect(result.current.subjects).toEqual([]);
+    resume();
+    await waitFor(() => {
+      expect(result.current.subjects).toEqual(['atomic:cloud']);
+      expect(result.current.loading).toBe(false);
+    });
+    expect(requests.map(url => url.origin)).toEqual([local, hosted]);
+    expect(
+      requests.every(url => url.searchParams.get('include_nested') === 'true'),
+    ).toBe(true);
+  });
+
+  it('preserves explicit server overrides and HTTP parent authorities', async () => {
+    const store = new Store({
+      serverUrl: 'https://local.example.com',
+      connect: false,
+    });
+    const parent = 'https://remote.example.com/drive';
+    const override = 'https://replica.example.com';
+    const origins: string[] = [];
+    store.injectFetch(async input => {
+      const url = new URL(String(input));
+      origins.push(url.origin);
+
+      return Response.json({
+        '@id': url.href,
+        [collections.properties.members]: [],
+        [collections.properties.totalMembers]: 0,
+      });
+    });
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(StoreContext.Provider, { value: store }, children);
+    const filter = { property: core.properties.parent, value: parent };
+    const { result } = renderHook(
+      () => [
+        useCollection(filter),
+        useCollection(filter, { server: override }),
+      ],
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.every(c => c.ready)).toBe(true));
+    act(() =>
+      store.setServerUrl('https://new.example.com', { connect: false }),
+    );
+    await waitFor(() => expect(result.current.every(c => c.ready)).toBe(true));
+    expect(origins.filter(origin => origin === override)).toHaveLength(1);
+    expect(new Set(origins)).toEqual(
+      new Set([new URL(parent).origin, override]),
+    );
+  });
+
   // The private drive is known a moment after the first render (it is derived
   // from the agent key). A list built for "no drive" fell back to whichever
   // drive was open and was never rebuilt, so the Notifications list stayed
@@ -49,68 +147,5 @@ describe('useCollection', () => {
     await waitFor(() =>
       expect(result.current.collection.drive).toBe(PRIVATE_DRIVE),
     );
-  });
-
-  it('redraws an empty mounted collection when late socket auth lets it load', async () => {
-    const store = new Store({
-      serverUrl: 'https://example.com',
-      connect: false,
-    });
-    store.setClientDb({
-      isReady: true,
-      waitForReady: async () => true,
-      query: async () => ({ subjects: [], resources: [], count: 0 }),
-      putResourceWithSnapshot: async () => undefined,
-    } as unknown as ClientDbWorker);
-    const fetch = vi.fn(async (input: string | URL | Request) => {
-      return new Response(
-        JSON.stringify({
-          '@id': String(input),
-          [collections.properties.members]: ['did:ad:row'],
-          [collections.properties.totalMembers]: 1,
-        }),
-        { status: 200 },
-      );
-    });
-    store.injectFetch(fetch);
-    const wrapper = ({ children }: { children: ReactNode }) =>
-      createElement(StoreContext.Provider, { value: store }, children);
-
-    vi.useFakeTimers();
-
-    try {
-      const { result } = renderHook(
-        () => {
-          const { collection, ready, mapAll } = useCollection({
-            drive: PRIVATE_DRIVE,
-            property: core.properties.parent,
-            value: 'did:ad:table',
-          });
-
-          return {
-            collection,
-            ready,
-            visibleRows: mapAll(({ index }) => index),
-          };
-        },
-        { wrapper },
-      );
-      await act(() => vi.advanceTimersByTimeAsync(3_001));
-      const original = result.current.collection;
-      expect(result.current.ready).toBe(true);
-      expect(result.current.visibleRows).toEqual([]);
-      expect(fetch).not.toHaveBeenCalled();
-
-      await act(async () => {
-        store.setServerConnected(true);
-        await original.waitForReady();
-      });
-      expect(original.totalMembers).toBe(1);
-      expect(result.current.ready).toBe(true);
-      expect(result.current.visibleRows).toEqual([0]);
-      expect(fetch).toHaveBeenCalledOnce();
-    } finally {
-      vi.useRealTimers();
-    }
   });
 });

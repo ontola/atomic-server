@@ -109,9 +109,7 @@ test.describe('timer view', () => {
     );
     await second.getByTestId('timer-stop').click();
 
-    // The optimistic rows can render before their saves finish. Wait for the
-    // persistence boundary before checking the active view across a reload.
-    await waitForSynced(page);
+    // Persisted: the active view is in the URL, so a reload comes back here.
     await page.reload();
     await expect(page.getByTestId('timer-new-input')).toBeVisible();
     // Two "Write the report" rows: the original and the "start again" copy.
@@ -341,9 +339,7 @@ test.describe('timer view', () => {
     await expect(breakdown).toContainText('2 rows');
     await expect(breakdown).toHaveText(/0:00:\d{2}/);
 
-    // The footer and breakdown update optimistically. Persist the View before
-    // checking that its aggregate configuration survives a full reload.
-    await waitForSynced(page);
+    // It is configuration on the View, so it survives a reload.
     await page.reload();
     await expect(page.getByRole('grid')).toBeVisible();
     await expect(page.getByTestId('table-totals')).toContainText('Sum', {

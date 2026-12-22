@@ -19,9 +19,11 @@ import {
   pullDrive,
   recoverDriveKey,
   restoreDrive,
+  mergeImportedIntoStore,
   runVaultBackup,
   setUpVaultForDrive,
   vaultLaneId,
+  VaultObjectTooLargeError,
   withVaultLock,
   type BackupOutcome,
   type DriveKeyHandle,
@@ -49,6 +51,7 @@ import {
   keepUnhostedRestoreLocal,
   reopenRestoredDrive,
 } from '../driveData';
+import { startDriveTransfer } from '../driveTransfers';
 import { fetchPrivateDriveSubject } from '../privateDrive';
 import { asError, core, server, type Agent } from '@tomic/react';
 
@@ -259,6 +262,11 @@ export function forgetEnrolledVaults(): void {
 export type EnsureVaultOutcome =
   | { status: 'skipped'; reason: string }
   | { status: 'failed'; error: Error }
+  /**
+   * The pass sealed an object the vault cannot store, so nothing went up and
+   * no retry will change that. `error` carries the sizes.
+   */
+  | { status: 'too-large'; error: VaultObjectTooLargeError }
   | BackupOutcome;
 
 /**
@@ -543,6 +551,7 @@ async function ensureVaultBackupOnce(
           signal,
           lock,
           db,
+          driveSubject,
           drivePseudonym: held.drivePseudonym,
           devicePubkey: lane,
           driveKey: held.driveKey,
@@ -551,16 +560,13 @@ async function ensureVaultBackupOnce(
           beforeImport: assertSameAccount,
         });
 
+        signal.throwIfAborted();
+
         // The import wrote the local database directly. The copies this tab
         // has open are older; merge them now, so the tab shows what came in
         // and its next save builds on it. (The database itself merges a
         // snapshot that is behind it, so nothing is lost if a tab misses this.)
-        if (pulled.changedSubjects.length || pulled.removedSubjects.length) {
-          await store.mergeFromLocalDatabase(
-            pulled.changedSubjects,
-            pulled.removedSubjects,
-          );
-        }
+        await mergeImportedIntoStore(store, pulled);
 
         if (pulled.status === 'partial') {
           console.warn(
@@ -575,7 +581,11 @@ async function ensureVaultBackupOnce(
           error instanceof VaultSessionEndedError ||
           // The vault is not answering. The backup would wait on it just as
           // long, holding the drive's lock; the pass failed, and is retried.
-          error instanceof VaultTimeoutError
+          error instanceof VaultTimeoutError ||
+          // Another tab signed in as a different account while this pull
+          // ran, so the control plane no longer knows this enrollment. The
+          // outer handler skips the pass quietly, as it does for a backup.
+          (await accountChangedSince(store, agentSubject, deps, accountEmail))
         ) {
           throw error;
         }
@@ -619,8 +629,17 @@ async function ensureVaultBackupOnce(
 
     console.warn('[cloud-vault] backup failed', error);
 
-    // A full vault is not something a retry fixes; say so once per drive
-    // until a backup succeeds again, instead of failing quietly every minute.
+    // Neither is something a retry fixes; say so once per drive until a
+    // backup succeeds again, instead of failing quietly every minute.
+    if (error instanceof VaultObjectTooLargeError) {
+      // `runVaultBackup` recorded it for the screens that show this drive's
+      // backup; they re-read on this.
+      notifyVaultChanged(driveSubject);
+      announceVaultFull(store, driveSubject, 'too-large');
+
+      return { status: 'too-large', error };
+    }
+
     if (/quota exceeded/i.test(String((error as Error)?.message))) {
       announceVaultFull(store, driveSubject);
     }
@@ -637,15 +656,25 @@ async function ensureVaultBackupOnce(
   }
 }
 
-type VaultFullListener = (driveSubject: string) => void;
+/**
+ * Why a drive is not being backed up although Cloud Vault is on: the vault is
+ * `full`, or what the pass sealed is `too-large` to store as one object.
+ */
+export type VaultBlockedReason = 'full' | 'too-large';
+
+type VaultFullListener = (
+  driveSubject: string,
+  reason: VaultBlockedReason,
+) => void;
 
 const vaultFullListeners = new Set<VaultFullListener>();
 const vaultFullAnnounced = new WeakMap<Store, Set<string>>();
 
 /**
- * Hear about drives whose Cloud Vault is full. A full vault is not a bug, so it
+ * Hear about drives that are not being backed up because their Cloud Vault is
+ * full, or because the backup is too large to store. Neither is a bug, so it
  * does not go through the error handler; the listener (CloudVaultWatcher) shows
- * an upgrade notice instead. Returns the unsubscribe function.
+ * a notice instead. Returns the unsubscribe function.
  */
 export function onVaultFull(listener: VaultFullListener): () => void {
   vaultFullListeners.add(listener);
@@ -656,7 +685,11 @@ export function onVaultFull(listener: VaultFullListener): () => void {
 }
 
 /** Says so once per drive until a backup succeeds again. */
-export function announceVaultFull(store: Store, driveSubject: string): void {
+export function announceVaultFull(
+  store: Store,
+  driveSubject: string,
+  reason: VaultBlockedReason = 'full',
+): void {
   // Nobody is listening yet (app still booting): stay unannounced so the next
   // retry can still deliver it.
   if (vaultFullListeners.size === 0) return;
@@ -671,7 +704,8 @@ export function announceVaultFull(store: Store, driveSubject: string): void {
   if (drives.has(driveSubject)) return;
 
   drives.add(driveSubject);
-  for (const listener of [...vaultFullListeners]) listener(driveSubject);
+  for (const listener of [...vaultFullListeners])
+    listener(driveSubject, reason);
 }
 
 function clearVaultFull(store: Store, driveSubject: string): void {
@@ -717,6 +751,7 @@ export async function restoreFromVault(
   // Taken before the first request, so its pagehide listener is registered
   // while this document is still the live one. The catch reads it.
   const pageSignal = pageRequestSignal();
+  let finishTransfer: (() => void) | undefined;
   let sessionEnded = false;
   // The account this restore runs for, once known. `undefined` until then.
   let account: string | null | undefined;
@@ -800,6 +835,7 @@ export async function restoreFromVault(
       };
     }
 
+    finishTransfer = startDriveTransfer(agentSubject, driveSubject);
     const db = await deps.db(store);
 
     if (!db)
@@ -846,6 +882,10 @@ export async function restoreFromVault(
     // does not remain cached in the store.
     await deps.reopenDrive?.(store, driveSubject);
 
+    // The same for everything else the import wrote and this tab already
+    // holds, as after a pull.
+    await mergeImportedIntoStore(store, outcome);
+
     await assertCurrentSession();
 
     if (
@@ -889,6 +929,7 @@ export async function restoreFromVault(
       error: asError(error),
     };
   } finally {
+    finishTransfer?.();
     unsubscribe();
     unsubscribeLogout();
   }
@@ -1108,7 +1149,15 @@ export function watchForVaultBackups(
             !enrolled.has(drive) &&
             !isEmbeddedVaultDrive(store),
         );
-        const existing = remote.length ? await deps.listVaultDrives() : [];
+        // Discovery is only needed for drives whose enrollment is unknown.
+        // Keep those queued on failure and let independent backups proceed.
+        const existing = remote.length
+          ? await deps.listVaultDrives().catch(() => {
+              remote.forEach(retry);
+
+              return [];
+            })
+          : [];
 
         for (const drive of drives) {
           if (

@@ -4,7 +4,7 @@ import {
   useStore,
   type Store,
 } from '@tomic/react';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useSettings } from '../AppSettings';
 import { usePrivateDriveList } from '../../hooks/usePrivateDriveList';
 import { useNavigateWithTransition } from '../../hooks/useNavigateWithTransition';
@@ -18,10 +18,7 @@ import {
 import { hasMembers, startConversation } from './conversations';
 import { fetchMemberOf } from './conversationsEndpoint';
 import { dedupeByMembers } from './conversationMembers';
-
-/** How often the Messages panel asks the server for conversations someone
- *  else started. Nothing pushes them yet; see `planning/notifications.md`. */
-const REFRESH_MS = 60_000;
+import { useConversationMemberships } from './useConversationMemberships';
 
 /**
  * The conversations the signed-in agent is in: the ones listed on their
@@ -32,30 +29,8 @@ export function useConversations(): string[] {
   const store = useStore();
   const { agent } = useSettings();
   const [listed] = usePrivateDriveList(conversations.properties.conversations);
-  const [fromServer, setFromServer] = useState<string[]>([]);
+  const fromServer = useConversationMemberships(store, agent?.subject);
   const hidden = useHiddenConversations(agent?.subject);
-
-  useEffect(() => {
-    if (!agent?.subject) return;
-
-    let cancelled = false;
-    const refresh = () =>
-      fetchMemberOf(store).then(found => {
-        if (!cancelled) setFromServer(found);
-      });
-
-    refresh();
-    const timer = setInterval(refresh, REFRESH_MS);
-    window.addEventListener('focus', refresh);
-    window.addEventListener('online', refresh);
-
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-      window.removeEventListener('focus', refresh);
-      window.removeEventListener('online', refresh);
-    };
-  }, [store, agent]);
 
   const all = useMemo(
     () => (agent?.subject ? [...new Set([...listed, ...fromServer])] : listed),

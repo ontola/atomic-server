@@ -5,6 +5,7 @@ import {
   useContext,
   useMemo,
   useEffect,
+  useState,
   type JSX,
 } from 'react';
 import { DarkModeOption, useDarkMode } from './useDarkMode';
@@ -17,13 +18,15 @@ import {
   Client,
   loadLenses,
 } from '@tomic/react';
-import { SIDEBAR_TOGGLE_WIDTH } from '../components/SideBar';
+import { SIDEBAR_TOGGLE_WIDTH } from '../components/SideBar/SidebarCSSVars';
+import { useMediaQuery } from '../hooks/useMediaQuery';
 import { serverURLStorage } from './serverURLStorage';
 import { useLocalStorage } from '../hooks/useLocalStorage';
 import { errorHandler } from '../handlers/errorHandler';
 import { isDev } from '../config';
 import { getLocalServerOrigin, isRunningInTauri } from './tauri';
 import { fetchManagedInfo, isAtomicServer } from './managedServer';
+import { selectDesktopDrive } from './managed/desktopDrive';
 import { rememberManagedPortalUrl } from './managed/api';
 import { isTouchPrimary } from './pointer';
 import {
@@ -69,10 +72,17 @@ export const AppSettingsContextProvider = (
     },
     [setShowSidebarIconsLocal],
   );
-  const [sideBarLocked, setSideBarLocked] = useLocalStorage(
-    'sideBarOpen',
-    window.innerWidth > SIDEBAR_TOGGLE_WIDTH,
+  const sideBarDockable = useMediaQuery(
+    `(min-width: ${SIDEBAR_TOGGLE_WIDTH}px)`,
+    true,
   );
+  const [desktopOpen, setDesktopOpen] = useLocalStorage('sideBarOpen', true);
+  const [overlayOpen, setOverlayOpen] = useState(false);
+  // Leaving the narrow layout dismisses its temporary drawer. The desktop
+  // preference survives both resizing the window and opening the drawer.
+  if (sideBarDockable && overlayOpen) setOverlayOpen(false);
+  const sideBarLocked = sideBarDockable ? desktopOpen : overlayOpen;
+  const setSideBarLocked = sideBarDockable ? setDesktopOpen : setOverlayOpen;
   // Phones and tablets default to a bottom navbar: the sidebar toggle, the
   // search button and the context menu matter more within thumb reach than a
   // navbar that sits in the same place on every device. Only the default —
@@ -214,34 +224,9 @@ export const AppSettingsContextProvider = (
         return;
       }
 
-      // A `did:` drive names no server, so this branch did nothing at all —
-      // and that is how switching away and back stranded the app. Opening an
-      // `https://…` drive repoints the store at that origin; coming back to a
-      // drive that lives on THIS device left it pointed at the previous one.
-      // Every collection then answers from a server that does not hold this
-      // drive — or, if it is unreachable, answers nothing — and the sidebar
-      // renders empty with no indication that the app is asking the wrong
-      // machine. Restarting fixed it, which is what made it look
-      // intermittent: `embeddedNodeWins` re-applies the device's own node at
-      // boot, and nothing re-applied it here.
-      //
-      // Same rule as boot: a server the person actually chose outranks the
-      // node running beside them — but it does NOT mean "stay wherever the
-      // last drive put you". Gating the whole restore on `wasExplicitlyChosen`
-      // left anyone who had ever picked a server stranded on the origin of the
-      // https drive they just came from, which is the bug this branch is
-      // supposed to fix, merely harder to reach.
-      //
-      // So come home either way; only the destination differs.
-      if (isRunningInTauri()) {
-        const chosen = serverURLStorage.wasExplicitlyChosen()
-          ? serverURLStorage.get()
-          : undefined;
-
-        setBaseURL(chosen ?? getLocalServerOrigin());
-      }
+      if (isRunningInTauri()) selectDesktopDrive(store, newDrive);
     },
-    [innerSetDrive, setBaseURL],
+    [innerSetDrive, setBaseURL, store],
   );
 
   const setAgentSafely = useCallback(
@@ -266,6 +251,7 @@ export const AppSettingsContextProvider = (
       setMainColor,
       colorfulMode,
       setColorfulMode,
+      sideBarDockable,
       sideBarLocked,
       setSideBarLocked,
       agent,
@@ -296,6 +282,7 @@ export const AppSettingsContextProvider = (
       setMainColor,
       colorfulMode,
       setColorfulMode,
+      sideBarDockable,
       sideBarLocked,
       setSideBarLocked,
       agent,
@@ -343,7 +330,9 @@ export interface AppSettings {
   drive: string;
   /** Sets the current Drive (and therefore, server!) */
   setDrive: (s: string) => void;
-  /** If the Sidebar should be locked to the side */
+  /** Whether the sidebar can dock beside the page at this width. */
+  sideBarDockable: boolean;
+  /** Whether the sidebar is pinned on desktop or the narrow drawer is open. */
   sideBarLocked: boolean;
   setSideBarLocked: (s: boolean) => void;
   /** The currently signed in Agent */
@@ -390,6 +379,7 @@ const initialState: AppSettings = {
   setColorfulMode: () => undefined,
   drive: '',
   setDrive: () => undefined,
+  sideBarDockable: true,
   sideBarLocked: false,
   setSideBarLocked: () => undefined,
   agent: undefined,

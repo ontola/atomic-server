@@ -1,4 +1,10 @@
-import { Datatype, Property, Resource, useResources } from '@tomic/react';
+import {
+  Datatype,
+  Property,
+  Resource,
+  useResources,
+  type TaskWorkflow,
+} from '@tomic/react';
 import { useMemo } from 'react';
 import { optionSubjects, useColumnConstraint } from '../useColumnConstraint.js';
 import { useKanbanGroupBy } from '../Kanban/useKanbanGroupBy.js';
@@ -24,6 +30,7 @@ export function useIssueStatus(
   viewGroupBy: string | undefined,
   setViewGroupBy: (property: string) => void,
   canWrite: boolean,
+  workflow?: TaskWorkflow,
 ): {
   model: IssueStatusModel | undefined;
   status: 'resolving' | 'creating' | 'ready';
@@ -31,19 +38,22 @@ export function useIssueStatus(
   const booleanProp = useMemo(
     () =>
       allColumns.find(
-        c => c.subject === viewGroupBy && c.datatype === Datatype.BOOLEAN,
+        c =>
+          !workflow &&
+          c.subject === viewGroupBy &&
+          c.datatype === Datatype.BOOLEAN,
       ),
-    [allColumns, viewGroupBy],
+    [allColumns, viewGroupBy, workflow],
   );
 
   const { groupBy, status } = useKanbanGroupBy(
     tableClass,
     allColumns,
-    viewGroupBy,
+    workflow?.status ?? viewGroupBy,
     setViewGroupBy,
     // Never create a Status select for a table whose view already says
     // "closed is this checkbox".
-    canWrite && !booleanProp,
+    canWrite && !booleanProp && !workflow,
   );
 
   const constraint = useColumnConstraint(
@@ -59,6 +69,16 @@ export function useIssueStatus(
   const tagResources = useResources(tagSubjects);
 
   const model = useMemo<IssueStatusModel | undefined>(() => {
+    if (workflow) {
+      return {
+        kind: 'select',
+        property: workflow.status,
+        openTag: workflow.todo,
+        closedTag: workflow.done,
+        closedTags: new Set([workflow.done]),
+      };
+    }
+
     if (booleanProp) return { kind: 'boolean', property: booleanProp.subject };
     if (!groupBy) return undefined;
 
@@ -71,7 +91,7 @@ export function useIssueStatus(
         return { subject, title, closed: isClosedStatusTag(subject, title) };
       }),
     );
-  }, [booleanProp, groupBy, tagSubjects, tagResources]);
+  }, [booleanProp, groupBy, tagSubjects, tagResources, workflow]);
 
-  return { model, status: booleanProp ? 'ready' : status };
+  return { model, status: booleanProp || workflow ? 'ready' : status };
 }

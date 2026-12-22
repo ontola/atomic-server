@@ -143,6 +143,15 @@ class AtomicAccountClient {
     _cookie = cookie;
   }
 
+  /// Request the portal's normal email link without starting device pairing.
+  Future<void> requestEmailSignIn(String email) async {
+    final response = await _request('POST', 'signup',
+        authenticated: false, body: {'email': email.trim()});
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw StateError(_errorOf(response) ?? 'Could not send the email');
+    }
+  }
+
   /// Asks the portal to create an account for [email] whose identity is the
   /// agent [agentSubject], proven by signing the portal's challenge (the same
   /// one as [signInWithAgent]). The portal mails a magic link; opening it

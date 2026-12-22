@@ -18,6 +18,37 @@ use std::ops::ControlFlow;
 /// match the same prefix the manager filters on.
 pub const SYS_ORIGIN_PREFIX: &str = "sys:";
 
+/// See [`AtomicLoroDoc::update_span`]. On the wire as
+/// `{"snapshot": bool, "peers": [[peer, start, end], ...]}`, peers as decimal
+/// strings (a peer id does not fit a JSON number).
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct UpdateSpan {
+    pub snapshot: bool,
+    #[serde(with = "span_peers")]
+    pub peers: Vec<(u64, i32, i32)>,
+}
+
+mod span_peers {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub fn serialize<S: Serializer>(peers: &[(u64, i32, i32)], s: S) -> Result<S::Ok, S::Error> {
+        peers
+            .iter()
+            .map(|(peer, start, end)| (peer.to_string(), *start, *end))
+            .collect::<Vec<_>>()
+            .serialize(s)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<(u64, i32, i32)>, D::Error> {
+        Vec::<(String, i32, i32)>::deserialize(d)?
+            .into_iter()
+            .map(|(peer, start, end)| {
+                Ok((peer.parse().map_err(serde::de::Error::custom)?, start, end))
+            })
+            .collect()
+    }
+}
+
 /// Opaque identifier for a specific version of a resource.
 /// Internally wraps Loro's Frontiers.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -191,6 +222,16 @@ impl AtomicLoroDoc {
         self.doc.export(ExportMode::Snapshot).unwrap()
     }
 
+    /// Export the whole history as one update: what a commit signs for a
+    /// resource that has no earlier state. A snapshot would hold the same,
+    /// but its bytes depend on the platform (see [`Self::export_span`]),
+    /// while any peer that holds these changes exports this update again
+    /// byte for byte. A shallow doc has no whole history and gives its
+    /// shallow snapshot.
+    pub fn export_all_updates(&self) -> Vec<u8> {
+        self.export_updates_since(&VersionVector::default())
+    }
+
     /// Export the current state with the edit history before it dropped.
     ///
     /// A *shallow snapshot* at this doc's own frontiers: every property value
@@ -272,8 +313,9 @@ impl AtomicLoroDoc {
 
     /// Returns the document to the latest version and enables editing.
     pub fn attach(&self) -> AtomicResult<()> {
-        self.doc.checkout_to_latest();
-        Ok(())
+        self.doc
+            .try_checkout_to_latest()
+            .map_err(|e| format!("Loro checkout error: {e}").into())
     }
 
     /// Returns a list of all historical versions (changes) in the document,
@@ -495,6 +537,64 @@ impl AtomicLoroDoc {
         Ok((meta.partial_start_vv, meta.partial_end_vv))
     }
 
+    /// Where a signed update sits in the history of a doc that holds it:
+    /// whether it was a snapshot, and its `[start, end)` counters per peer.
+    /// `None` for a shallow or legacy blob, which no doc exports again.
+    pub fn update_span(update: &[u8]) -> Option<UpdateSpan> {
+        let meta = LoroDoc::decode_import_blob_meta(update, false).ok()?;
+        let snapshot = match meta.mode {
+            loro::EncodedBlobMode::Snapshot => true,
+            loro::EncodedBlobMode::Updates => false,
+            _ => return None,
+        };
+        let mut peers: Vec<(u64, i32, i32)> = meta
+            .partial_end_vv
+            .iter()
+            .map(|(peer, end)| {
+                let start = meta.partial_start_vv.get(peer).copied().unwrap_or(0);
+                (*peer, start, *end)
+            })
+            .collect();
+        peers.sort_unstable();
+        Some(UpdateSpan { snapshot, peers })
+    }
+
+    /// Export the update `span` describes from this doc's history. The bytes
+    /// are the signed update only when this doc encodes those changes the
+    /// way the signer's did; the caller compares or verifies the signature.
+    pub fn export_span(&self, span: &UpdateSpan) -> Option<Vec<u8>> {
+        // The span may come from a peer: only ranges this doc holds, each
+        // peer once.
+        let held = self.doc.oplog_vv();
+        let in_order = span.peers.windows(2).all(|pair| pair[0].0 < pair[1].0);
+        let in_range = span.peers.iter().all(|(peer, start, end)| {
+            0 <= *start && start < end && *end <= held.get(peer).copied().unwrap_or(0)
+        });
+        if span.peers.is_empty() || !in_order || !in_range {
+            return None;
+        }
+        let spans: Vec<loro::IdSpan> = span
+            .peers
+            .iter()
+            .map(|(peer, start, end)| loro::IdSpan::new(*peer, *start, *end))
+            .collect();
+        let updates = self.doc.export(ExportMode::updates_in_range(spans)).ok()?;
+        if !span.snapshot {
+            return Some(updates);
+        }
+        // A snapshot also encodes how its doc happens to store the changes,
+        // so it is taken from a doc that holds exactly those and nothing else.
+        // Its blocks are LZ4, which a 32-bit build (the browser's WASM)
+        // compresses to other bytes than a 64-bit one: see
+        // `protocol::CAP_ENVELOPE_SNAPSHOT_REFS`.
+        let at = LoroDoc::new();
+        let status = at.import(&updates).ok()?;
+        if status.pending.is_some() {
+            return None;
+        }
+        at.export(ExportMode::snapshot()).ok()
+    }
+
     /// Get the raw oplog version vector.
     pub fn oplog_vv(&self) -> VersionVector {
         self.doc.oplog_vv()
@@ -524,10 +624,14 @@ impl AtomicLoroDoc {
         // cases (ref strings, lists, nested objects) and the cosmetic
         // string-likes (`Markdown`/`Slug`/`Uri`/`Date`/`Timestamp`) — see
         // [`datatype_tag`]. Plain `String` stays untagged as the default.
+        let datatypes = self.doc.get_map("datatypes");
         if let Some(tag) = datatype_tag(value) {
-            self.doc
-                .get_map("datatypes")
+            datatypes
                 .insert(property, tag)
+                .map_err(|e| format!("Loro datatype tag error: {e}"))?;
+        } else if datatypes.get(property).is_some() {
+            datatypes
+                .delete(property)
                 .map_err(|e| format!("Loro datatype tag error: {e}"))?;
         }
         match value {
@@ -820,6 +924,12 @@ impl AtomicLoroDoc {
         let root = self.doc.get_map("properties");
         root.delete(property)
             .map_err(|e| format!("Loro remove error: {e}"))?;
+        let datatypes = self.doc.get_map("datatypes");
+        if datatypes.get(property).is_some() {
+            datatypes
+                .delete(property)
+                .map_err(|e| format!("Loro datatype tag error: {e}"))?;
+        }
         Ok(())
     }
 
@@ -914,54 +1024,32 @@ impl AtomicLoroDoc {
         let imported_pending_ops = self.import_update_status(update)?;
         let after = self.get_all_properties();
         let entry_changes = crate::chat_log::diff_entries(&entries_before, &self.entries());
-        // Tags are per-property and stable; one read after the import covers
-        // both the before and after value of every property.
-        let datatypes = self.get_all_datatypes();
-        let tag_of = |key: &str| datatypes.get(key).map(String::as_str);
-        let datatypes_changed = datatypes != datatypes_before;
-        let mut changed_property_keys: Vec<String> = after
-            .iter()
-            .filter(|(key, val)| before.get(*key) != Some(*val))
-            .map(|(key, _)| key.clone())
-            .collect();
-        changed_property_keys.extend(
-            before
-                .keys()
-                .filter(|key| !after.contains_key(*key))
-                .cloned(),
-        );
-
+        let datatypes_after = self.get_all_datatypes();
+        let datatypes_changed = datatypes_before != datatypes_after;
+        let mut changed_property_keys = Vec::new();
         let mut add_atoms = Vec::new();
         let mut remove_atoms = Vec::new();
 
-        // Check for added/changed properties
-        for (key, new_val) in &after {
-            match before.get(key) {
-                Some(old_val) if old_val != new_val => {
-                    // Changed: remove old, add new
-                    if let Some(old_v) = loro_value_to_atomic_value_tagged(old_val, tag_of(key)) {
-                        remove_atoms.push(Atom::new(subject.into(), key.clone(), old_v));
-                    }
-                    if let Some(new_v) = loro_value_to_atomic_value_tagged(new_val, tag_of(key)) {
-                        add_atoms.push(Atom::new(subject.into(), key.clone(), new_v));
-                    }
-                }
-                None => {
-                    // Added
-                    if let Some(new_v) = loro_value_to_atomic_value_tagged(new_val, tag_of(key)) {
-                        add_atoms.push(Atom::new(subject.into(), key.clone(), new_v));
-                    }
-                }
-                _ => {} // Unchanged
-            }
-        }
+        let removed_keys = before.keys().filter(|key| !after.contains_key(*key));
+        for key in after.keys().chain(removed_keys) {
+            let old = before.get(key);
+            let new = after.get(key);
+            let old_tag = datatypes_before.get(key).map(String::as_str);
+            let new_tag = datatypes_after.get(key).map(String::as_str);
 
-        // Check for removed properties
-        for (key, old_val) in &before {
-            if !after.contains_key(key) {
-                if let Some(old_v) = loro_value_to_atomic_value_tagged(old_val, tag_of(key)) {
-                    remove_atoms.push(Atom::new(subject.into(), key.clone(), old_v));
-                }
+            if old != new {
+                changed_property_keys.push(key.clone());
+            } else if old_tag == new_tag {
+                continue;
+            }
+
+            // Even an unchanged primitive can move between index entries when
+            // a datatype changes. Remove the atom as it was indexed.
+            if let Some(value) = old.and_then(|v| loro_value_to_atomic_value_tagged(v, old_tag)) {
+                remove_atoms.push(Atom::new(subject.into(), key.clone(), value));
+            }
+            if let Some(value) = new.and_then(|v| loro_value_to_atomic_value_tagged(v, new_tag)) {
+                add_atoms.push(Atom::new(subject.into(), key.clone(), value));
             }
         }
 
@@ -1082,6 +1170,56 @@ fn atomic_value_from_tag(lv: &loro::LoroValue, tag: &str) -> Option<Value> {
         ("date", loro::LoroValue::String(s)) => Some(Value::Date(s.to_string())),
         ("timestamp", loro::LoroValue::I64(i)) => Some(Value::Timestamp(*i)),
         _ => None,
+    }
+}
+
+/// Whether a value materialized by [`loro_value_to_atomic_value_tagged`] can
+/// be a valid write for a Property of `datatype`. Lenient wherever a valid
+/// client's write can come out as another variant, so a correct commit is
+/// never refused:
+/// - Without a tag, the string-likes (markdown, slug, uri, date) read as a
+///   plain `String`, a URL-shaped string as `AtomicUrl`, and a `[`/`{` string
+///   as `ResourceArray`/`NestedResource`.
+/// - JavaScript writes every number as a Loro double, so an integer or a
+///   timestamp can arrive as a whole `Float` (a tag whose shape does not
+///   match falls back to the heuristic).
+/// - A nested resource or translations written as a native map read as `Json`.
+pub fn datatype_accepts(datatype: &crate::datatype::DataType, value: &Value) -> bool {
+    use crate::datatype::DataType as D;
+    let whole = |f: &f64| f.is_finite() && f.fract() == 0.0;
+    match datatype {
+        D::String | D::Markdown | D::Slug | D::Uri | D::Date => matches!(
+            value,
+            Value::String(_)
+                | Value::Markdown(_)
+                | Value::Slug(_)
+                | Value::Uri(_)
+                | Value::Date(_)
+                | Value::AtomicUrl(_)
+                | Value::ResourceArray(_)
+                | Value::NestedResource(_)
+        ),
+        D::Integer | D::Timestamp => match value {
+            Value::Integer(_) | Value::Timestamp(_) => true,
+            Value::Float(f) => whole(f),
+            _ => false,
+        },
+        D::Float => matches!(
+            value,
+            Value::Float(_) | Value::Integer(_) | Value::Timestamp(_)
+        ),
+        D::Boolean => matches!(value, Value::Boolean(_)),
+        D::AtomicUrl => matches!(
+            value,
+            Value::AtomicUrl(_) | Value::NestedResource(_) | Value::String(_) | Value::Json(_)
+        ),
+        D::ResourceArray => matches!(value, Value::ResourceArray(_) | Value::Json(_)),
+        D::LocalizedText => matches!(
+            value,
+            Value::LocalizedText(_) | Value::Json(_) | Value::String(_)
+        ),
+        // Free-form or unknown to this build: nothing to compare.
+        D::Json | D::LoroDoc | D::Unsupported(_) => true,
     }
 }
 
@@ -1440,6 +1578,82 @@ fn loro_value_to_json(lv: &loro::LoroValue) -> serde_json::Value {
 mod test {
     use super::*;
     use crate::Storelike;
+
+    /// A creation signs `export_all_updates` where it used to sign a
+    /// snapshot. The update must hold everything the snapshot does (every
+    /// container, the datatypes map, change messages) and be exported again
+    /// byte for byte by a doc that imported it and moved on.
+    #[test]
+    fn all_updates_hold_what_a_snapshot_holds_and_export_again() {
+        let author = AtomicLoroDoc::new();
+        let set = |prop: &str, value: Value| author.set_property(prop, &value).unwrap();
+        set(
+            crate::urls::NAME,
+            Value::String("https://not-a-link".into()),
+        );
+        set(crate::urls::DESCRIPTION, Value::Markdown("# Title".into()));
+        set(crate::urls::CREATED_AT, Value::Timestamp(1_775_504_552_928));
+        set(
+            crate::urls::IS_A,
+            Value::ResourceArray(vec![crate::urls::FOLDER.into(), crate::urls::DRIVE.into()]),
+        );
+        set(
+            crate::urls::PARENT,
+            Value::AtomicUrl("did:ad:parent".into()),
+        );
+        set("https://example.com/count", Value::Integer(7));
+        set("https://example.com/done", Value::Boolean(true));
+        // Containers outside `properties`: a rich text body, a nested map
+        // holding a list, and a deleted key.
+        let body = author.doc().get_text("body");
+        body.insert(0, "Hello world").unwrap();
+        body.mark(0..5, "bold", true).unwrap();
+        body.delete(5, 1).unwrap();
+        let nested = author
+            .doc()
+            .get_map("entries")
+            .insert_container("first", loro::LoroMap::new())
+            .unwrap();
+        let list = nested
+            .insert_container("items", loro::LoroList::new())
+            .unwrap();
+        list.push("a").unwrap();
+        list.push(2).unwrap();
+        author.commit_with_message("did:ad:agent:creator");
+        set("https://example.com/done", Value::Boolean(false));
+        author.remove_property("https://example.com/count").unwrap();
+        author.commit_with_message("c-second");
+        assert!(!author.get_all_datatypes().is_empty());
+
+        let update = author.export_all_updates();
+        let span = AtomicLoroDoc::update_span(&update).unwrap();
+        assert!(!span.snapshot);
+
+        let from_update = AtomicLoroDoc::from_snapshot(&update).unwrap();
+        let from_snapshot = AtomicLoroDoc::from_snapshot(&author.export_snapshot()).unwrap();
+        for doc in [&from_update, &from_snapshot] {
+            assert_eq!(doc.doc().get_deep_value(), author.doc().get_deep_value());
+            assert_eq!(doc.oplog_vv_map(), author.oplog_vv_map());
+            assert_eq!(doc.get_all_datatypes(), author.get_all_datatypes());
+            assert_eq!(
+                doc.doc().get_text("body").get_richtext_value(),
+                body.get_richtext_value()
+            );
+            let messages = |d: &AtomicLoroDoc| -> Vec<Option<String>> {
+                d.get_history().into_iter().map(|c| c.message).collect()
+            };
+            assert_eq!(messages(doc), messages(&author));
+        }
+
+        // A receiver that edits on top (another peer) still exports the
+        // signed bytes: that is what makes the creation a reference.
+        from_update.use_fresh_peer().unwrap();
+        from_update
+            .set_property(crate::urls::NAME, &Value::String("later".into()))
+            .unwrap();
+        from_update.commit_with_message("c-later");
+        assert_eq!(from_update.export_span(&span), Some(update));
+    }
 
     fn get_doc_property(doc: &AtomicLoroDoc, prop: &str) -> Option<Value> {
         let props = doc.get_all_properties();
@@ -1828,6 +2042,191 @@ mod test {
         let read = AtomicLoroDoc::from_snapshot(&doc.export_snapshot()).unwrap();
         let props = read.get_all_properties();
         assert_eq!(loro_value_to_json(&props["urn:nested"]), json);
+    }
+
+    /// Every tag `datatype_tag` writes, and the untagged shapes a JS client
+    /// or an older writer leaves, read back as a value its Property accepts.
+    #[test]
+    fn datatype_accepts_every_tagged_and_untagged_write() {
+        use crate::datatype::DataType as D;
+        let doc = AtomicLoroDoc::new();
+        let tagged: Vec<(&str, D, Value, Option<&str>)> = vec![
+            ("s", D::String, Value::String("plain".into()), None),
+            (
+                "su",
+                D::String,
+                Value::String("https://example.com".into()),
+                Some("string"),
+            ),
+            (
+                "sj",
+                D::String,
+                Value::String("[draft] {x}".into()),
+                Some("string"),
+            ),
+            (
+                "u",
+                D::AtomicUrl,
+                Value::AtomicUrl("did:ad:target".into()),
+                Some("atomicUrl"),
+            ),
+            (
+                "ra",
+                D::ResourceArray,
+                Value::ResourceArray(vec!["did:ad:x".into()]),
+                Some("resourceArray"),
+            ),
+            (
+                "j",
+                D::Json,
+                Value::Json(serde_json::json!({"a": 1})),
+                Some("json"),
+            ),
+            (
+                "lt",
+                D::LocalizedText,
+                Value::LocalizedText([("en".to_string(), "Hi".to_string())].into()),
+                Some("localizedText"),
+            ),
+            (
+                "md",
+                D::Markdown,
+                Value::Markdown("# hi".into()),
+                Some("markdown"),
+            ),
+            ("sl", D::Slug, Value::Slug("a-slug".into()), Some("slug")),
+            (
+                "uri",
+                D::Uri,
+                Value::Uri("https://example.com/x".into()),
+                Some("uri"),
+            ),
+            ("d", D::Date, Value::Date("2026-12-19".into()), Some("date")),
+            (
+                "ts",
+                D::Timestamp,
+                Value::Timestamp(1_766_000_000_000),
+                Some("timestamp"),
+            ),
+            ("i", D::Integer, Value::Integer(3), None),
+            ("f", D::Float, Value::Float(3.5), None),
+            ("b", D::Boolean, Value::Boolean(true), None),
+        ];
+        for (prop, _, value, tag) in &tagged {
+            assert_eq!(datatype_tag(value), *tag, "{prop}");
+            doc.set_property(prop, value).unwrap();
+        }
+        // Untagged, as a JS client without the Property, or an older doc,
+        // writes them: numbers are doubles, maps are native.
+        let raw = doc.doc().get_map("properties");
+        let untagged: Vec<(&str, D, loro::LoroValue)> = vec![
+            ("md_plain", D::Markdown, "# hi".into()),
+            ("uri_plain", D::Uri, "https://example.com/x".into()),
+            ("s_url", D::String, "https://example.com".into()),
+            ("s_list", D::String, "[\"a\"]".into()),
+            ("i_js", D::Integer, 3.0f64.into()),
+            ("ts_js", D::Timestamp, 1_766_000_000_000f64.into()),
+            ("f_int", D::Float, 3i64.into()),
+            (
+                "u_obj",
+                D::AtomicUrl,
+                "{\"https://atomicdata.dev/properties/name\":\"x\"}".into(),
+            ),
+        ];
+        for (prop, _, value) in &untagged {
+            raw.insert(prop, value.clone()).unwrap();
+        }
+        let lt_map = raw
+            .insert_container("lt_map", loro::LoroMap::new())
+            .unwrap();
+        lt_map.insert("en", "Hi").unwrap();
+        doc.commit();
+
+        let stored = AtomicLoroDoc::from_snapshot(&doc.export_snapshot()).unwrap();
+        let expect: Vec<(&str, D)> = tagged
+            .iter()
+            .map(|(p, d, _, _)| (*p, d.clone()))
+            .chain(untagged.iter().map(|(p, d, _)| (*p, d.clone())))
+            .chain([("lt_map", D::LocalizedText)])
+            .collect();
+        for (prop, datatype) in expect {
+            let value = get_doc_property(&stored, prop).unwrap();
+            assert!(
+                datatype_accepts(&datatype, &value),
+                "{prop}: {datatype:?} refused {value:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn datatype_accepts_refuses_a_value_of_another_kind() {
+        use crate::datatype::DataType as D;
+        let refused: Vec<(D, Value)> = vec![
+            (D::Integer, Value::String("three".into())),
+            (D::Integer, Value::Float(3.5)),
+            (D::Timestamp, Value::Boolean(true)),
+            (D::Float, Value::String("3.5".into())),
+            (D::Boolean, Value::Integer(1)),
+            (D::Boolean, Value::String("true".into())),
+            (D::String, Value::Integer(3)),
+            (D::Markdown, Value::Boolean(false)),
+            (D::AtomicUrl, Value::Integer(3)),
+            (D::ResourceArray, Value::String("did:ad:x".into())),
+            (D::ResourceArray, Value::AtomicUrl("did:ad:x".into())),
+        ];
+        for (datatype, value) in refused {
+            assert!(
+                !datatype_accepts(&datatype, &value),
+                "{datatype:?} accepted {value:?}"
+            );
+        }
+        assert!(datatype_accepts(&D::Json, &Value::Integer(1)));
+    }
+
+    #[test]
+    fn datatype_tags_follow_replacement_and_removal() {
+        let doc = AtomicLoroDoc::new();
+        doc.set_property("text", &Value::Markdown("first".into()))
+            .unwrap();
+        doc.set_property("number", &Value::Timestamp(17)).unwrap();
+        let reloaded = AtomicLoroDoc::from_snapshot(&doc.export_snapshot()).unwrap();
+        reloaded.remove_property("text").unwrap();
+        assert!(!reloaded.get_all_datatypes().contains_key("text"));
+        reloaded
+            .set_property("text", &Value::String("plain".into()))
+            .unwrap();
+        reloaded
+            .set_property("number", &Value::Integer(17))
+            .unwrap();
+
+        let stored = AtomicLoroDoc::from_snapshot(&reloaded.export_snapshot()).unwrap();
+        assert!(stored.get_all_datatypes().is_empty());
+        assert!(
+            matches!(get_doc_property(&stored, "text"), Some(Value::String(s)) if s == "plain")
+        );
+        assert!(matches!(
+            get_doc_property(&stored, "number"),
+            Some(Value::Integer(17))
+        ));
+    }
+
+    #[test]
+    fn datatype_tags_in_diffs_use_each_versions_type() {
+        let writer = AtomicLoroDoc::new();
+        writer
+            .set_property("p", &Value::Markdown("same".into()))
+            .unwrap();
+        let reader = AtomicLoroDoc::from_snapshot(&writer.export_snapshot()).unwrap();
+        let base = writer.oplog_vv();
+        // An imported edit can change the tag even if the Loro primitive stays the same.
+        writer.doc().get_map("datatypes").delete("p").unwrap();
+        let diff = reader
+            .import_update_with_diff(&writer.export_updates_since(&base), "urn:r")
+            .unwrap();
+        assert_eq!(diff.remove_atoms.len(), 1);
+        assert!(matches!(&diff.remove_atoms[0].value, Value::Markdown(s) if s == "same"));
+        assert_eq!(diff.add_atoms.len(), 1);
+        assert!(matches!(&diff.add_atoms[0].value, Value::String(s) if s == "same"));
     }
 
     #[test]

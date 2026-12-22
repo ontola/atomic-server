@@ -9,18 +9,16 @@ import {
   type RefObject,
 } from 'react';
 import { styled } from 'styled-components';
-import { SIDEBAR_BAR_HEIGHT, SIDEBAR_BAR_HEIGHT_TOUCH } from './SidebarCSSVars';
+import { HeaderButton, HeaderRow, HeaderTitle } from './SidebarSectionHeader';
+import { UiHint } from '../UiHint';
+import { FaGear, FaUser } from 'react-icons/fa6';
 import {
-  FaBell,
-  FaCirclePlus,
-  FaComment,
-  FaGear,
-  FaInfo,
-  FaPlug,
-  FaTrash,
-  FaUser,
-} from 'react-icons/fa6';
-import { LuChevronsUpDown } from 'react-icons/lu';
+  LuDownload,
+  LuEllipsis,
+  LuInfo,
+  LuMessageSquare,
+  LuTrash2,
+} from 'react-icons/lu';
 import {
   core,
   dataBrowser,
@@ -36,14 +34,16 @@ import { useSettings } from '../../helpers/AppSettings';
 import { constructOpenURL } from '../../helpers/navigation';
 import { getOrCreateTrashFolder } from '../../helpers/standardLocations';
 import { paths } from '../../routes/paths';
-import { shortcuts } from '../../actions/shortcuts';
+import { Panel, panelTitle } from './usePanelList';
+import { panelIcons } from './panelIcons';
+import { NotificationCount } from './NotificationsPanel';
 import { useNavigateWithTransition } from '../../hooks/useNavigateWithTransition';
-import { useInbox } from '../../hooks/useInbox';
 import { useHasManagedAccount } from '../../hooks/useHasManagedAccount';
 import { useIsLinkedToAccount } from '../../hooks/useIsLinkedToAccount';
 import { fallbackAccountName } from './accountRowName';
 import { useAccountAddress } from './useAccountAddress';
 import {
+  DIVIDER,
   DropdownMenu,
   type DropdownItem,
 } from '@tomic/resource-ui/components/Dropdown/index';
@@ -52,6 +52,7 @@ import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
 import { ResourceGlyph } from '../ResourceGlyph';
 import { useCombineRefs } from '@tomic/ui/hooks/useCombineRefs';
 import { useFeedbackDialog } from './FeedbackButton';
+import { isErrorReportingEnabled } from '../../helpers/sentry';
 import { OPEN_FEEDBACK_EVENT } from '../../actions/appMenuItems';
 import {
   getSyncIcon,
@@ -59,11 +60,6 @@ import {
   hasSyncWarning,
   useSyncStatus,
 } from './syncStatus';
-import {
-  SideBarMenuRow,
-  SideBarMenuRowIcon,
-  SideBarMenuRowLabel,
-} from './SideBarMenuItem';
 
 // Non standard event type so we have to type it ourselfs for now.
 type BeforeInstallPromptEvent = {
@@ -72,47 +68,23 @@ type BeforeInstallPromptEvent = {
 };
 
 export interface AccountMenuProps {
+  hiddenPanels: { panel: Panel; url: string }[];
+  unread: number;
   /** Called after an item navigates somewhere. Used for closing the sidebar. */
   onItemClick: () => void;
 }
 
-interface AccountTriggerContextValue {
-  /** Lets the feedback dialog return focus to the trigger when it closes. */
+/** Return focus to More after closing Feedback. */
+const MoreContext = createContext<{
   triggerRef: RefObject<HTMLButtonElement | null>;
   unread: number;
-}
+}>({ triggerRef: { current: null }, unread: 0 });
 
-const AccountTriggerContext = createContext<AccountTriggerContextValue>({
-  triggerRef: { current: null },
-  unread: 0,
-});
-
-/**
- * The bottom row of the sidebar: the current user, which opens a menu with
- * everything app-wide (profile, notifications, integrations, sync, feedback,
- * about), and a Settings button beside it.
- */
-export function AccountMenu(props: AccountMenuProps): JSX.Element {
-  const [agent] = useCurrentAgent();
-
-  return agent ? (
-    <SignedInAccountMenu {...props} />
-  ) : (
-    <AccountMenuRow {...props} unread={0} />
-  );
-}
-
-/** Notifications only exist for a signed-in user, so only then read the inbox. */
-function SignedInAccountMenu(props: AccountMenuProps): JSX.Element {
-  const { unread } = useInbox();
-
-  return <AccountMenuRow {...props} unread={unread} />;
-}
-
-function AccountMenuRow({
+export function AccountMenu({
   onItemClick,
+  hiddenPanels,
   unread,
-}: AccountMenuProps & { unread: number }): JSX.Element {
+}: AccountMenuProps): JSX.Element {
   const [agent] = useCurrentAgent();
   const navigate = useNavigateWithTransition();
   const syncStatus = useSyncStatus();
@@ -158,9 +130,6 @@ function AccountMenuRow({
     }
   };
 
-  const unreadLabel =
-    unread > 0 ? `Notifications, ${unread} unread` : undefined;
-
   // A warning icon leads to the banner that explains it.
   const goToSync = () => {
     if (hasSyncWarning(syncStatus)) {
@@ -172,67 +141,48 @@ function AccountMenuRow({
   };
 
   const items: DropdownItem[] = [
-    agent
-      ? {
-          id: 'profile',
-          label: 'Profile',
-          icon: <FaUser />,
-          helper: 'See and edit the current Agent / User',
-          shortcut: shortcuts.userSettings,
-          onClick: goTo(paths.profileSettings),
-        }
-      : {
-          id: 'login',
-          label: 'Sign in',
-          icon: <FaUser />,
-          helper: 'Sign in, or create a new Agent / User',
-          onClick: goTo(paths.accountSettings),
-        },
-    ...(agent
-      ? [
-          {
-            id: 'notifications',
-            label: 'Notifications',
-            icon: <FaBell />,
-            helper: unreadLabel ?? 'Messages, comments and replies for you',
-            onClick: goTo(paths.notifications),
-            suffix: unread > 0 && (
-              <Count aria-label={unreadLabel}>
-                {unread > 99 ? '99+' : unread}
-              </Count>
-            ),
-          },
-        ]
-      : []),
-    {
-      id: 'apps',
-      label: 'Apps',
-      icon: <FaPlug />,
-      helper: 'Discover apps and integrations',
-      onClick: goTo(paths.apps),
-    },
+    ...hiddenPanels.map(({ panel, url }) => {
+      const Icon = panelIcons[panel];
+
+      return {
+        id: panel,
+        label: panelTitle(panel),
+        icon: <Icon aria-hidden />,
+        onClick: goTo(url),
+        suffix: panel === Panel.Notifications && unread > 0 && (
+          <NotificationCount aria-label={`Notifications, ${unread} unread`}>
+            {unread > 99 ? '99+' : unread}
+          </NotificationCount>
+        ),
+      };
+    }),
+    ...(hiddenPanels.length ? [DIVIDER] : []),
     ...(showTrash
       ? [
           {
             id: 'trash',
             label: 'Trash',
-            icon: <FaTrash />,
+            icon: <LuTrash2 />,
             helper: 'Items you deleted from this drive',
             onClick: goToTrash,
           },
         ]
       : []),
-    {
-      id: 'feedback',
-      label: 'Feedback',
-      icon: <FaComment />,
-      helper: 'Report a bug or suggest an improvement',
-      onClick: feedback.open,
-    },
+    ...(isErrorReportingEnabled()
+      ? [
+          {
+            id: 'feedback',
+            label: 'Feedback',
+            icon: <LuMessageSquare />,
+            helper: 'Report a bug or suggest an improvement',
+            onClick: feedback.open,
+          },
+        ]
+      : []),
     {
       id: 'about',
       label: 'About',
-      icon: <FaInfo />,
+      icon: <LuInfo />,
       helper: 'Welcome page, tells about this app',
       onClick: goTo(paths.about),
     },
@@ -241,7 +191,7 @@ function AccountMenuRow({
           {
             id: 'install-app',
             label: 'Install App',
-            icon: <FaCirclePlus />,
+            icon: <LuDownload />,
             helper: 'Install app to desktop',
             onClick: install,
           },
@@ -250,39 +200,24 @@ function AccountMenuRow({
   ];
 
   return (
-    <AccountTriggerContext value={{ triggerRef, unread }}>
-      <Row data-testid='account-menu'>
-        <DropdownMenu
-          Trigger={AccountTrigger}
-          items={items}
-          searchable={false}
+    <MoreContext value={{ triggerRef, unread }}>
+      <AccountRow data-testid='account-menu'>
+        <AccountButton
+          onClick={goTo(agent ? paths.profileSettings : paths.accountSettings)}
         />
-        {/* Also in the menu; these are checked often enough for their own
-         * button. All muted like the menu's items. */}
-        {agent && (
-          <BellWrap>
-            <IconButton
-              color='textLight'
-              title={unreadLabel ?? 'Notifications'}
-              aria-label={unreadLabel ?? 'Notifications'}
-              data-testid='sidebar-notifications-button'
-              onClick={goTo(paths.notifications)}
-            >
-              <FaBell />
-            </IconButton>
-            {unread > 0 && <BellDot aria-hidden />}
-          </BellWrap>
-        )}
-        <IconButton
-          color='textLight'
-          title={`Sync: ${getSyncLabel(syncStatus)}`}
-          aria-label='Sync'
-          data-testid='sidebar-sync-button'
-          onClick={goToSync}
-        >
-          {getSyncIcon(syncStatus)}
-        </IconButton>
-        <IconButton
+        <DropdownMenu Trigger={MoreTrigger} items={items} searchable={false} />
+        <UiHint target='save-row'>
+          <AccountIconButton
+            color='textLight'
+            title={`Sync: ${getSyncLabel(syncStatus)}`}
+            aria-label='Sync'
+            data-testid='sidebar-sync-button'
+            onClick={goToSync}
+          >
+            {getSyncIcon(syncStatus)}
+          </AccountIconButton>
+        </UiHint>
+        <AccountIconButton
           color='textLight'
           title='Settings'
           aria-label='Settings'
@@ -290,23 +225,45 @@ function AccountMenuRow({
           onClick={goTo(paths.appSettings)}
         >
           <FaGear />
-        </IconButton>
-      </Row>
+        </AccountIconButton>
+      </AccountRow>
       {feedback.dialog}
-    </AccountTriggerContext>
+    </MoreContext>
   );
 }
 
-/** The user row: avatar and name. Opens the account menu. */
-function AccountTrigger({
+function MoreTrigger({
   onClick,
   menuId,
   isActive,
   ref,
   id,
 }: DropdownTriggerProps): JSX.Element {
-  const { triggerRef, unread } = useContext(AccountTriggerContext);
+  const { triggerRef, unread } = useContext(MoreContext);
   const combinedRef = useCombineRefs([ref, triggerRef]);
+
+  return (
+    <MoreButton
+      type='button'
+      color='textLight'
+      id={id}
+      ref={combinedRef}
+      onClick={onClick}
+      aria-haspopup='menu'
+      aria-expanded={isActive}
+      aria-controls={menuId}
+      title='More'
+      aria-label='More sidebar items'
+      data-testid='sidebar-more-button'
+    >
+      <LuEllipsis size='1.125em' aria-hidden />
+      {unread > 0 && <UnreadDot aria-hidden />}
+    </MoreButton>
+  );
+}
+
+function AccountButton({ onClick }: { onClick: () => void }) {
+  const { showSidebarIcons } = useSettings();
   const [agent] = useCurrentAgent();
   const agentResource = useResource(agent?.subject ?? unknownSubject);
   // `useString`, not `agentResource.get(...)`: the resource object is stable
@@ -330,37 +287,27 @@ function AccountTrigger({
     : 'Sign in';
 
   return (
-    <TriggerButton
-      as='button'
+    <ProfileButton
       type='button'
-      id={id}
-      ref={combinedRef}
       onClick={onClick}
-      aria-haspopup='menu'
-      aria-expanded={isActive}
-      aria-controls={menuId}
-      title='Account and app menu'
+      title={agent ? 'Profile' : 'Sign in'}
       data-testid='account-menu-trigger'
       data-signed-in={agent ? 'true' : undefined}
     >
-      <SideBarMenuRowIcon>
-        {agent ? (
-          // Your own avatar, by the same precedence every other resource
-          // row uses (icon image > emoji > class icon). `fallbackIcon`
-          // keeps the plain person glyph for agents without a picture.
-          <AgentGlyphSlot aria-hidden>
+      {showSidebarIcons && (
+        <AgentGlyphSlot aria-hidden>
+          {agent ? (
+            // Your own avatar, by the same precedence every other resource
+            // row uses (icon image > emoji > class icon). `fallbackIcon`
+            // keeps the plain person glyph for agents without a picture.
             <ResourceGlyph resource={agentResource} fallbackIcon={FaUser} />
-          </AgentGlyphSlot>
-        ) : (
-          <FaUser aria-hidden />
-        )}
-      </SideBarMenuRowIcon>
-      <SideBarMenuRowLabel title={name || undefined}>
-        {name}
-      </SideBarMenuRowLabel>
-      {unread > 0 && <UnreadDot aria-hidden />}
-      <LuChevronsUpDown aria-hidden />
-    </TriggerButton>
+          ) : (
+            <FaUser aria-hidden />
+          )}
+        </AgentGlyphSlot>
+      )}
+      <AccountName title={name || undefined}>{name}</AccountName>
+    </ProfileButton>
   );
 }
 
@@ -399,57 +346,31 @@ function useInstallPrompt(): [install: () => void, available: boolean] {
   return [install, available];
 }
 
-const Row = styled.div`
-  display: flex;
-  min-height: ${SIDEBAR_BAR_HEIGHT};
-  align-items: center;
+const AccountRow = styled(HeaderRow)`
+  container-type: inline-size;
   gap: 0;
-  box-sizing: border-box;
-  width: 100%;
-  min-width: 0;
 `;
 
-const BellWrap = styled.span`
-  position: relative;
-  display: inline-flex;
+const AccountIconButton = styled(IconButton)`
+  --button-padding: 0.3em;
+  flex: none;
+
+  /* Keep the profile readable even when the sidebar is dragged to 200px. */
+  @container (max-width: 11.5rem) {
+    height: 1.75rem;
+  }
 `;
 
-const BellDot = styled.span`
-  position: absolute;
-  top: 0.35rem;
-  right: 0.35rem;
-  width: 0.5rem;
-  height: 0.5rem;
-  border-radius: 50%;
-  background: ${p => p.theme.colors.main};
-  pointer-events: none;
-`;
-
-const TriggerButton = styled(SideBarMenuRow)`
+const AccountName = styled(HeaderTitle)`
   flex: 1;
-  border: 0;
-  font: inherit;
-  cursor: pointer;
-  gap: 0.25rem;
+`;
+
+const ProfileButton = styled(HeaderButton)`
   padding-inline-end: 0.25rem;
-  min-height: ${SIDEBAR_BAR_HEIGHT};
+`;
 
-  /* Narrow windows: the three icon buttons leave little room, so drop the
-   * chevron to keep the name from truncating to "Gu…". */
-  @media (max-width: 900px) {
-    & > svg:last-child {
-      display: none;
-    }
-  }
-
-  @media (pointer: coarse) {
-    min-height: ${SIDEBAR_BAR_HEIGHT_TOUCH};
-  }
-
-  &:focus-visible {
-    outline: 2px solid ${p => p.theme.colors.main};
-    outline-offset: -2px;
-  }
+const MoreButton = styled(AccountIconButton)`
+  position: relative;
 
   &[aria-expanded='true'] {
     background-color: ${p => p.theme.colors.bg1};
@@ -457,32 +378,18 @@ const TriggerButton = styled(SideBarMenuRow)`
 `;
 
 const UnreadDot = styled.span`
-  flex-shrink: 0;
+  position: absolute;
+  top: 0.125rem;
+  inset-inline-end: 0.125rem;
   width: 0.5rem;
   height: 0.5rem;
   border-radius: 50%;
   background: ${p => p.theme.colors.main};
 `;
 
-const Count = styled.span`
-  flex-shrink: 0;
-  min-width: 1.2rem;
-  padding: 0 0.35rem;
-  border-radius: 999px;
-  background: ${p => p.theme.colors.main};
-  color: white;
-  font-size: 0.7rem;
-  font-weight: 600;
-  line-height: 1.2rem;
-  text-align: center;
-`;
-
-/**
- * Sizes the avatar to the row rather than letting it inherit: `IconImg` is
- * `1.2em`, and `SideBarMenuRowIcon` only shrinks `svg` children, so an image
- * glyph would otherwise sit noticeably larger than the icons beside it.
- */
 const AgentGlyphSlot = styled.span`
+  flex: none;
+  width: 1rem;
   display: inline-flex;
   align-items: center;
   justify-content: center;

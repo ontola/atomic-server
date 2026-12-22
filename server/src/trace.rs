@@ -20,6 +20,82 @@ fn is_upstream_unreachable(event: &sentry::protocol::Event<'_>) -> bool {
             .any(|e| e.value.as_deref().is_some_and(|v| v.contains(marker)))
 }
 
+/// The `service.name` to set ourselves: `atomic-server`, unless the standard
+/// OpenTelemetry variables already name the service. A blank value counts as
+/// unset, as in the SDK.
+#[cfg_attr(not(feature = "telemetry"), allow(dead_code))]
+fn default_service_name(
+    otel_service_name: Option<&str>,
+    otel_resource_attributes: Option<&str>,
+) -> Option<&'static str> {
+    let named = otel_service_name.is_some_and(|n| !n.trim().is_empty())
+        || otel_resource_attributes.is_some_and(|attrs| {
+            attrs.split(',').any(|pair| {
+                pair.split_once('=').is_some_and(|(key, value)| {
+                    key.trim() == "service.name" && !value.trim().is_empty()
+                })
+            })
+        });
+    (!named).then_some("atomic-server")
+}
+
+/// The spans the OpenTelemetry layer exports: the request and frame roots
+/// this server builds itself, whose fields are all bounded labels and
+/// numbers.
+const OTEL_ROOT_SPANS: &[&str] = &["HTTP request", "ws.frame", "client.slow_op"];
+
+/// Whether the OpenTelemetry trace layer exports a span. Our root spans
+/// (see [`OTEL_ROOT_SPANS`]), and spans of this codebase that declare no
+/// fields at all, so they show where a frame's time went without being able
+/// to name anything. Everything else is dropped from the export, notably
+/// `#[tracing::instrument]` spans that record their arguments (a subject, a
+/// path) and every event. Stdout logging and Sentry see all of it as before.
+#[cfg_attr(not(feature = "telemetry"), allow(dead_code))]
+fn otel_exports_span(metadata: &tracing::Metadata<'_>) -> bool {
+    if !metadata.is_span() {
+        return false;
+    }
+    if OTEL_ROOT_SPANS.contains(&metadata.name()) {
+        return true;
+    }
+    let ours = metadata.target().starts_with("atomic_server")
+        || metadata.target().starts_with("atomic_lib");
+    ours && metadata.fields().is_empty()
+}
+
+/// [`otel_exports_span`], plus: a field-free span is only exported inside an
+/// exported span. Without that, store internals that run outside any request
+/// (or on a blocking thread that lost the request's context) each became a
+/// trace of their own: 130k `decode_propvals` roots in an hour on
+/// atomicdata.dev, 21 Dec 2026.
+#[cfg_attr(not(feature = "telemetry"), allow(dead_code))]
+fn otel_span_filter<S>() -> tracing_subscriber::filter::DynFilterFn<S>
+where
+    S: tracing::Subscriber + for<'a> tracing_subscriber::registry::LookupSpan<'a>,
+{
+    tracing_subscriber::filter::dynamic_filter_fn(|metadata, cx| {
+        if !otel_exports_span(metadata) {
+            return false;
+        }
+        OTEL_ROOT_SPANS.contains(&metadata.name()) || cx.lookup_current().is_some()
+    })
+}
+
+/// Overrides the level of the logs exported over OTLP (default `warn`). Takes
+/// an `EnvFilter` directive, so `off` exports none and `error` fewer.
+#[cfg_attr(not(feature = "telemetry"), allow(dead_code))]
+const OTEL_LOG_LEVEL_VAR: &str = "ATOMIC_OTEL_LOG_LEVEL";
+
+#[cfg_attr(not(feature = "telemetry"), allow(dead_code))]
+/// `tracing_actix_web` is off by default: its 4xx/5xx event prints the
+/// error (often naming a resource), and `sentry_actix` reports 5xx anyway.
+fn otel_log_filter(directive: Option<&str>) -> tracing_subscriber::EnvFilter {
+    directive
+        .filter(|d| !d.trim().is_empty())
+        .and_then(|d| tracing_subscriber::EnvFilter::try_new(d).ok())
+        .unwrap_or_else(|| tracing_subscriber::EnvFilter::new("warn,tracing_actix_web=off"))
+}
+
 /// Start logging / tracing. Creates a subscribers that logs to stdout.
 /// Also optionally creates a Chrome trace file. Starts OpenTelemetry if configured.
 /// Returns a [tracing_chrome::FlushGuard] that should be dropped when the server is no longer needed.
@@ -95,6 +171,7 @@ pub fn init_tracing(config: &crate::config::Config) -> Option<tracing_chrome::Fl
                     logs::SdkLoggerProvider, metrics::SdkMeterProvider, trace::SdkTracerProvider,
                     Resource,
                 };
+                use tracing_subscriber::Layer;
 
                 // The rustls provider tonic's TLS needs is installed at the top of
                 // `serve_with_hook`, before this runs. It used to be installed here,
@@ -108,12 +185,23 @@ pub fn init_tracing(config: &crate::config::Config) -> Option<tracing_chrome::Fl
 
                 let tls = tonic::transport::ClientTlsConfig::new().with_native_roots();
 
-                let resource = Resource::builder()
-                    .with_attributes(vec![
-                        KeyValue::new("service.name", "atomic-server"),
-                        KeyValue::new("service.version", env!("CARGO_PKG_VERSION")),
-                    ])
-                    .build();
+                // `Resource::builder()` reads `OTEL_SERVICE_NAME` and
+                // `OTEL_RESOURCE_ATTRIBUTES` (e.g. `deployment.environment=
+                // production`). Our default name only fills in when neither
+                // names the service, so one collector can tell deployments
+                // apart. Sampling follows `OTEL_TRACES_SAMPLER` /
+                // `OTEL_TRACES_SAMPLER_ARG`, which the SDK reads itself.
+                let mut resource = Resource::builder().with_attributes(vec![KeyValue::new(
+                    "service.version",
+                    env!("CARGO_PKG_VERSION"),
+                )]);
+                if let Some(name) = default_service_name(
+                    std::env::var("OTEL_SERVICE_NAME").ok().as_deref(),
+                    std::env::var("OTEL_RESOURCE_ATTRIBUTES").ok().as_deref(),
+                ) {
+                    resource = resource.with_service_name(name);
+                }
+                let resource = resource.build();
 
                 // Traces
                 let span_exporter = opentelemetry_otlp::SpanExporter::builder()
@@ -149,11 +237,22 @@ pub fn init_tracing(config: &crate::config::Config) -> Option<tracing_chrome::Fl
                     .build();
 
                 let tracer = tracer_provider.tracer("atomic-server");
-                let otel_trace_layer = tracing_opentelemetry::layer().with_tracer(tracer);
+                // Only spans that cannot carry a subject, URL, agent or IP
+                // reach the collector, see `otel_exports_span`. Events inside
+                // spans are dropped too: they would become span events with
+                // their fields.
+                let otel_trace_layer = tracing_opentelemetry::layer()
+                    .with_tracer(tracer)
+                    .with_filter(otel_span_filter());
+                // Logs: `warn` and up by default. `info!` lines name subjects
+                // and agents; stdout still gets them.
                 let otel_log_layer =
                     opentelemetry_appender_tracing::layer::OpenTelemetryTracingBridge::new(
                         &logger_provider,
-                    );
+                    )
+                    .with_filter(otel_log_filter(
+                        std::env::var(OTEL_LOG_LEVEL_VAR).ok().as_deref(),
+                    ));
                 let terminal_layer = tracing_subscriber::fmt::Layer::default();
                 // try_init: see Chrome branch — keeps parallel server tests
                 // from panicking after the first one wins the global slot.
@@ -165,6 +264,9 @@ pub fn init_tracing(config: &crate::config::Config) -> Option<tracing_chrome::Fl
 
                 opentelemetry::global::set_tracer_provider(tracer_provider);
                 opentelemetry::global::set_meter_provider(meter_provider);
+                // Per-frame spans, the latency histograms and the browser's
+                // `/telemetry/client` reports only run from here on.
+                crate::telemetry::set_export_enabled(true);
             }
             #[cfg(not(feature = "telemetry"))]
             {
@@ -212,7 +314,110 @@ pub fn init_sentry(config: &crate::config::Config) -> Option<sentry::ClientInitG
 
 #[cfg(test)]
 mod tests {
-    use super::{is_upstream_unreachable, reported_by_sentry_actix};
+    use super::{
+        default_service_name, is_upstream_unreachable, otel_log_filter, otel_span_filter,
+        reported_by_sentry_actix,
+    };
+
+    /// Collects the names of the spans and events a layer is shown.
+    #[derive(Clone, Default)]
+    struct Seen(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
+
+    impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Seen {
+        fn on_new_span(
+            &self,
+            attrs: &tracing::span::Attributes<'_>,
+            _id: &tracing::span::Id,
+            _ctx: tracing_subscriber::layer::Context<'_, S>,
+        ) {
+            self.0
+                .lock()
+                .unwrap()
+                .push(attrs.metadata().name().to_string());
+        }
+
+        fn on_event(
+            &self,
+            _event: &tracing::Event<'_>,
+            _ctx: tracing_subscriber::layer::Context<'_, S>,
+        ) {
+            self.0.lock().unwrap().push("event".to_string());
+        }
+    }
+
+    #[test]
+    fn only_spans_without_free_text_are_exported() {
+        use tracing_subscriber::layer::SubscriberExt;
+        use tracing_subscriber::Layer;
+        let seen = Seen::default();
+        let subscriber =
+            tracing_subscriber::registry().with(seen.clone().with_filter(otel_span_filter()));
+        tracing::subscriber::with_default(subscriber, || {
+            // A field-free span outside any exported span stays out.
+            drop(tracing::info_span!("decode_propvals").entered());
+            let subject = "https://example.com/secret";
+            let _http = tracing::info_span!("HTTP request", http.route = "/{resource}").entered();
+            let _frame = tracing::info_span!("ws.frame", ws.kind = "get").entered();
+            let _slow = tracing::info_span!("client.slow_op", client.op = "longtask").entered();
+            // An `#[instrument]` handler recording its argument.
+            let _handler = tracing::info_span!("get_resource", subject = subject).entered();
+            // A field-free span of ours shows where time went.
+            let _step = tracing::info_span!("apply_commit").entered();
+            // Not ours, even without fields.
+            let _h2 = tracing::info_span!(target: "h2", "poll").entered();
+            tracing::warn!(subject, "an event never becomes a span event");
+        });
+        assert_eq!(
+            *seen.0.lock().unwrap(),
+            ["HTTP request", "ws.frame", "client.slow_op", "apply_commit"]
+        );
+    }
+
+    #[test]
+    fn exported_logs_start_at_warn() {
+        use tracing::level_filters::LevelFilter;
+        assert_eq!(
+            otel_log_filter(None).max_level_hint(),
+            Some(LevelFilter::WARN)
+        );
+        assert_eq!(
+            otel_log_filter(Some(" ")).max_level_hint(),
+            Some(LevelFilter::WARN)
+        );
+        assert_eq!(
+            otel_log_filter(Some("off")).max_level_hint(),
+            Some(LevelFilter::OFF)
+        );
+        assert_eq!(
+            otel_log_filter(Some("error")).max_level_hint(),
+            Some(LevelFilter::ERROR)
+        );
+    }
+
+    #[test]
+    fn the_service_name_follows_the_standard_variables() {
+        assert_eq!(default_service_name(None, None), Some("atomic-server"));
+        assert_eq!(
+            default_service_name(Some("  "), None),
+            Some("atomic-server")
+        );
+        assert_eq!(
+            default_service_name(Some("atomic-server-atomicdata-dev"), None),
+            None
+        );
+        assert_eq!(
+            default_service_name(
+                None,
+                Some("deployment.environment=production, service.name=atomic-node")
+            ),
+            None
+        );
+        // An environment alone still needs our name.
+        assert_eq!(
+            default_service_name(None, Some("deployment.environment=production")),
+            Some("atomic-server")
+        );
+    }
 
     #[test]
     fn an_unreachable_upstream_is_not_reported() {

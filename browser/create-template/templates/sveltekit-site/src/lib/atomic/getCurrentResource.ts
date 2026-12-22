@@ -1,8 +1,8 @@
 import { CollectionBuilder, type Resource } from "@tomic/lib";
 import { driveFilter, getStore } from "./getStore";
 import { findTranslation, parseLocalizedPath } from "./i18n";
-import { website } from "$lib/ontologies/website";
-import { PUBLIC_ATOMIC_DRIVE } from "$env/static/public";
+import { website } from "#lib/ontologies/website.js";
+import { PUBLIC_ATOMIC_DRIVE } from "$app/env/public";
 
 type Fetch = typeof fetch;
 

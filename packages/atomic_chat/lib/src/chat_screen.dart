@@ -90,8 +90,8 @@ class ChatScreen extends StatefulWidget {
   /// Gets photos and files to attach; [defaultAttachmentPicker] when null.
   final AttachmentPicker? attachmentPicker;
 
-  /// The tools the model may call; the assistant's read-only tools
-  /// ([assistantTools]) when null. Only an AI that reports tool calls gets
+  /// The tools the model may call; the assistant's own ([assistantTools],
+  /// the shell) when null. Only an AI that reports tool calls gets
   /// them.
   final List<AiTool>? tools;
 
@@ -234,20 +234,22 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     if (widget.tools != null) return null;
     if (!_bridgeMade) {
       _bridgeMade = true;
-      // The drive the person is in, when the shell knows it.
-      final shell = ShellScope.maybeOf(context);
-      _ownBridge = ChatScreen.defaultToolBridge(widget.api, () async {
-        final current = shell?.drive.value ?? '';
-        if (current.isNotEmpty) return current;
-        try {
-          final drives = visibleDrives(await widget.api.drives());
-          return drives.isEmpty ? '' : drives.first.subject;
-        } catch (_) {
-          return '';
-        }
-      });
+      _ownBridge = ChatScreen.defaultToolBridge(widget.api, _drive);
     }
     return _ownBridge;
+  }
+
+  /// The drive the person is in, when the shell knows it, else their first.
+  Future<String> _drive() async {
+    final current =
+        mounted ? ShellScope.maybeOf(context)?.drive.value ?? '' : '';
+    if (current.isNotEmpty) return current;
+    try {
+      final drives = visibleDrives(await widget.api.drives());
+      return drives.isEmpty ? '' : drives.first.subject;
+    } catch (_) {
+      return '';
+    }
   }
 
   /// The AI of the linked account, once looked up; null when there is none.
@@ -463,9 +465,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   bool _ownBridgeOpenUntilDone = false;
 
-  /// The model's edits held for the person to keep or undo (see
-  /// [ReviewableBridge]). The page holding them lives only as long as this
-  /// screen, so leaving with some pending asks first ([_confirmLeave]);
+  /// The model's edits, saved already, for the person to keep or undo (see
+  /// [ReviewableBridge]). The page that can undo them lives only as long as
+  /// this screen, so leaving with some in review asks first ([_confirmLeave]);
   /// the app going to the background changes nothing: the screen and the
   /// page stay, and the bar is still there when the app is back.
   final _pending = ValueNotifier<List<PendingChange>>(const []);
@@ -502,15 +504,15 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     }
   }
 
-  /// Back with changes pending: they are lost with the page, so ask.
+  /// Back with changes in review: their undo is lost with the page, so ask.
   Future<void> _confirmLeave() async {
     final choice = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text(_pendingTitle(_pending.value.length)),
         content: const Text(
-            'Keep them to save them, or undo them. They cannot wait until '
-            'you come back.'),
+            'They are saved. Undo them now if you do not want them: that '
+            'is no longer offered when you come back.'),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(context),
@@ -1477,7 +1479,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       final done = _streamDone = Completer<void>();
       var first = true;
       final tools = ai.supportsTools
-          ? (widget.tools ?? assistantTools(widget.api))
+          ? (widget.tools ?? assistantTools(widget.api, drive: _drive))
           : null;
       final bridge = ai.supportsTools ? _toolBridge() : null;
       _sub = ai
@@ -1654,8 +1656,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       _openShortRef(url);
       return;
     }
-    final uri = Uri.tryParse(url);
-    if (uri == null || !uri.hasScheme) return _linkFailed(url);
+    final uri = launchableLink(url);
+    if (uri == null) return _linkFailed(url);
     launchUrl(uri, mode: LaunchMode.externalApplication).then((ok) {
       if (!ok) _linkFailed(url);
     }, onError: (Object _) => _linkFailed(url));
@@ -2792,7 +2794,7 @@ class _ReviewBar extends StatelessWidget {
   }
 }
 
-/// The changes held for review: each resource with Keep and Undo, and Keep
+/// The changes in review: each resource with Keep and Undo, and Keep
 /// all / Undo all. Closes when none are left.
 class _ReviewSheet extends StatelessWidget {
   final ValueListenable<List<PendingChange>> pending;
@@ -2860,6 +2862,18 @@ class _ReviewSheet extends StatelessWidget {
 /// more characters of its subject (see `browser/lib/src/subject-refs.ts`).
 @visibleForTesting
 bool isShortRef(String url) => RegExp(r'^#[A-Za-z0-9_-]{8,}$').hasMatch(url);
+
+/// The link of a message as something to hand to the OS, or null. Only web,
+/// mail and phone links leave the app: any other scheme (an app's own deep
+/// link, `intent:`, `file:`, a pairing code) would have another app act on a
+/// message's say-so.
+@visibleForTesting
+Uri? launchableLink(String url) {
+  final uri = Uri.tryParse(url.trim());
+  if (uri == null) return null;
+  const allowed = {'http', 'https', 'mailto', 'tel'};
+  return allowed.contains(uri.scheme.toLowerCase()) ? uri : null;
+}
 
 /// The resource a chat link points to: a subject itself, or the web app's
 /// `…?subject=` link to one. Null for anything else.

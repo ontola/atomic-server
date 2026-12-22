@@ -135,7 +135,8 @@ export class CollectionBuilder {
     return this;
   }
 
-  public build(): Collection {
+  /** Opt into surfacing failed server reads when no local page could answer. */
+  public build(options: { throwOnError?: boolean } = {}): Collection {
     const params = { ...this.params };
 
     const httpOrigin = (subject: string | undefined): string | undefined => {
@@ -180,7 +181,10 @@ export class CollectionBuilder {
 
     const driveOrigin = httpOrigin(params.drive);
     const server =
-      this.server ?? parentOrigin ?? driveOrigin ?? this.store.getServerUrl();
+      this.server ??
+      parentOrigin ??
+      driveOrigin ??
+      this.store.getServerUrl(params.drive);
 
     // A deep link can be opened while the local personal drive is selected.
     // Do not send that unrelated default scope to the remote parent server.
@@ -195,6 +199,7 @@ export class CollectionBuilder {
 
     return new Collection(this.store, server, params, false, {
       preferServer: this.preferServer,
+      throwOnError: options.throwOnError,
     });
   }
 

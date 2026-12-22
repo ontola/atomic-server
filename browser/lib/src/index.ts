@@ -55,6 +55,7 @@ export * from './client.js';
 export * from './genesis.js';
 export * from './commit.js';
 export * from './error.js';
+export { RetiredReadError } from './websockets.js';
 export * from './withDeadline.js';
 export * from './pkarr.js';
 export * from './datatypes.js';
@@ -108,6 +109,7 @@ export * from './lens-ensure.js';
 export * from './subject.js';
 export * from './value.js';
 export * from './urls.js';
+export * from './local-network.js';
 export * from './truncate.js';
 export * from './collection.js';
 export * from './collectionBuilder.js';
@@ -120,6 +122,15 @@ export * from './invites.js';
 export * from './pairing.js';
 export * from './loro-loader.js';
 export { getLoroFailure, loroCall, type LoroFailure } from './loro-context.js';
+export {
+  getLoroPoisoning,
+  isLoroPoisoned,
+  isLoroTrap,
+  LoroUnavailableError,
+  markLoroPoisoned,
+  onLoroPoisoned,
+  type LoroPoisoning,
+} from './loro-health.js';
 export * from './page-request-signal.js';
 export * from './presence.js';
 export * from './json-ad-compact.js';
@@ -127,6 +138,8 @@ export * from './subject-refs.js';
 export * from './standard-class-alias.js';
 export * from './class-schema.js';
 export * from './assistant-tools.js';
+export * from './shell.js';
+export { spanSince, undoSpan, type Span } from './undo-span.js';
 export * from './CryptoProvider.js';
 export {
   ClientDbWorker,
@@ -177,6 +190,19 @@ export {
   type PerfEvent,
   type PerfSnapshot,
 } from './perf-trace.js';
+export {
+  recordClientOp,
+  startClientOp,
+  pageClock,
+  sincePageClock,
+  type PageClock,
+  setClientTelemetryAppVersion,
+  flushClientTelemetry,
+  clientTelemetryEndpoint,
+  type ClientOpKind,
+  type ClientOpBreakdown,
+  type ClientTelemetryReport,
+} from './client-telemetry.js';
 export * from './child-order.js';
 
 export { WebRtcPeer } from './webrtc-peer.js';
@@ -240,8 +266,6 @@ export {
   applyHostFromStore,
   type ApplyStore,
   type ApplyHost,
-  type ApplyAuthority,
-  type ApplyWrite,
   type ApplyOptions,
   type ApplyReport,
   type ChangeOutcome,
@@ -252,7 +276,6 @@ export {
   ensureOntology,
   ensureSchema,
   findSchema,
-  findOntologyTerms,
   type ClassSpec,
   type EnsureOntologyOptions,
   type EnsuredOntology,
@@ -275,7 +298,6 @@ export {
   readSchema,
   schemaValue,
   createApp,
-  promoteApp,
   describeApp,
   updateApp,
   type AppDescription,
@@ -291,12 +313,25 @@ export {
   installCatalogApp,
   parseCatalogApp,
   readInstalledCatalogApps,
+  recordCatalogProvenance,
+  setCatalogProvenance,
   resolveModuleUrl,
   subresourceIntegrity,
   updateCatalogApp,
   type CatalogApp,
   type InstalledCatalogApp,
 } from './catalog-app.js';
+export {
+  catalogPackageProperties,
+  fetchCatalogPackage,
+  installCatalogPackage,
+  isViewOnlyRelease,
+  parseCatalogPackage,
+  publishCatalogPackage,
+  updateCatalogPackage,
+  type CatalogPackage,
+  type PublishedCatalogPackage,
+} from './catalog-package.js';
 export {
   parseManifest,
   validateManifest,
@@ -367,6 +402,7 @@ export {
 } from './plugin-connection.js';
 export {
   installRelease,
+  setInstallationRelease,
   updateInstallationRelease,
   publishZipRelease,
   readInstallationReview,
@@ -384,7 +420,17 @@ export {
 } from './plugin-install.js';
 export * from './integration-actions.js';
 
-export { taskSchema } from './task-schema.js';
+export {
+  taskSchema,
+  isResourceDone,
+  taskWorkflowOf,
+  type TaskWorkflow,
+} from './task-schema.js';
+export {
+  isTaskActivityKey,
+  randomTaskActivityKey,
+  type TaskActivityEntry,
+} from './task-activity.js';
 export {
   workSchema,
   contactSchema,
@@ -392,7 +438,6 @@ export {
   moneySchema,
   preferencesSchema,
   websiteSchema,
-  syncablesSchema,
   sharedVocabularyOntologies,
   sharedVocabularyProperties,
   sharedVocabularyClasses,

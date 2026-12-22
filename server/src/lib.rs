@@ -34,6 +34,7 @@ pub mod node_key;
 pub mod notifier;
 mod path_guard;
 pub mod plugins;
+pub mod published_vocabularies;
 pub mod push_gateway;
 pub mod rate_limit;
 pub mod routes;
@@ -43,6 +44,7 @@ pub mod write_load;
 // #[cfg(feature = "search")]
 #[cfg(test)]
 mod route_matrix_tests;
+mod telemetry;
 #[cfg(test)]
 mod tests;
 mod trace;

@@ -1,4 +1,4 @@
-import { styled } from 'styled-components';
+import { css, styled } from 'styled-components';
 import { useEffect, useEffectEvent, useRef } from 'react';
 import { ScrollArea, ScrollViewPort } from '@tomic/ui/components/ScrollArea';
 import { Column } from '@tomic/ui/components/Row';
@@ -21,11 +21,17 @@ const READER_SCROLL_EVENTS = [
 
 interface ChatMessagesContainerProps {
   enableAutoScroll?: boolean;
+  /** Message selected by Find or opened directly from a search result. */
+  activeMatch?: string;
   /** When this value changes, scroll the compact separator (or bottom) into view. */
   scrollToCompactTrigger?: number;
   /** When this value changes, force-scroll to the bottom and re-attach, e.g. after the user sends a message. */
   scrollToBottomTrigger?: number;
   fullView?: boolean;
+  /** Let messages fade under the fixed header and composer in a full-page room. */
+  fadeEdges?: boolean;
+  /** Fit short discussions to their content and scroll longer ones. */
+  compact?: boolean;
 }
 
 export const ChatMessagesContainer: React.FC<
@@ -33,9 +39,12 @@ export const ChatMessagesContainer: React.FC<
 > = ({
   children,
   enableAutoScroll,
+  activeMatch,
   scrollToCompactTrigger,
   scrollToBottomTrigger,
   fullView,
+  fadeEdges,
+  compact,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   // Whether the reader has touched the list yet (see READER_SCROLL_EVENTS).
@@ -44,9 +53,10 @@ export const ChatMessagesContainer: React.FC<
   // Whether the view is "stuck" to the bottom. The user detaches by scrolling
   // up while a message streams in, and re-attaches by scrolling back down.
   const stuckToBottomRef = useRef(true);
-  // Read inside the (mount-only) observer without re-subscribing each render.
-  const enableAutoScrollRef = useRef(enableAutoScroll);
-  enableAutoScrollRef.current = enableAutoScroll;
+  // Read the latest setting and reader position without replacing the observer.
+  const shouldFollowNewMessages = useEffectEvent(
+    () => enableAutoScroll && !activeMatch && stuckToBottomRef.current,
+  );
   // Last observed scrollHeight: an upward move while the content shrank is
   // the browser clamping, not the reader.
   const lastScrollHeightRef = useRef(0);
@@ -217,9 +227,7 @@ export const ChatMessagesContainer: React.FC<
     if (containerRef.current) {
       // Detect when new messages (or streamed tokens) are added.
       observer = new MutationObserver(mutations => {
-        if (!enableAutoScrollRef.current) return;
-        // Don't yank the user back down if they scrolled up to read.
-        if (!stuckToBottomRef.current) return;
+        if (!shouldFollowNewMessages()) return;
 
         const hasContentChanges = mutations.some(
           mutation =>
@@ -252,8 +260,32 @@ export const ChatMessagesContainer: React.FC<
     };
   }, []);
 
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!activeMatch || !container) return;
+
+    const row = Array.from(
+      container.querySelectorAll<HTMLElement>('[data-chat-message]'),
+    ).find(element => element.dataset.chatMessage === activeMatch);
+    if (!row) return;
+
+    // A search jump counts as scrolling by hand. Otherwise an image loading
+    // or a streaming response can immediately pull the reader back down.
+    readerScrolledRef.current = true;
+    stuckToBottomRef.current = false;
+    row.setAttribute('data-search-hit', '');
+    row.scrollIntoView({ block: 'center', behavior: 'instant' });
+
+    return () => row.removeAttribute('data-search-hit');
+  }, [activeMatch]);
+
   return (
-    <MessagesContainer ref={scrollRef} $fullView={fullView}>
+    <MessagesContainer
+      ref={scrollRef}
+      $fullView={fullView}
+      $compact={compact}
+      $fadeEdges={fadeEdges}
+    >
       <Column ref={containerRef}>{children}</Column>
     </MessagesContainer>
   );
@@ -264,15 +296,22 @@ export const ChatMessagesContainer: React.FC<
  * right panel or the full-page chat window), so chats look the same
  * everywhere instead of rendering as an inset box.
  */
-const MessagesContainer = styled(ScrollArea)<{ $fullView?: boolean }>`
+const MessagesContainer = styled(ScrollArea)<{
+  $fullView?: boolean;
+  $compact?: boolean;
+  $fadeEdges?: boolean;
+}>`
   overflow: auto;
   min-height: 0;
-  height: 100%;
-  padding: ${p => (p.$fullView ? '0.25rem 0' : p.theme.size())};
+  height: ${p => (p.$compact ? 'auto' : '100%')};
 
-  @media (max-width: 600px) {
-    padding: 0.25rem 0;
+  [data-chat-message][data-search-hit] {
+    outline: 2px solid ${p => p.theme.colors.main};
+    outline-offset: -2px;
+    border-radius: ${p => p.theme.radius};
+    background: ${p => p.theme.colors.bg1};
   }
+  max-height: ${p => (p.$compact ? 'min(18rem, 36dvh)' : 'none')};
 
   /* The viewport is what scrolls and therefore what clips, so the room for an
    * avatar's keyboard focus ring (2px + 2px offset) has to live here —
@@ -280,5 +319,37 @@ const MessagesContainer = styled(ScrollArea)<{ $fullView?: boolean }>`
    * Start only: message chips still bleed into the panel's right padding. */
   ${ScrollViewPort} {
     padding-inline-start: 4px;
+    max-height: inherit;
+  }
+
+  ${p =>
+    p.$fadeEdges
+      ? pageMessageEdges
+      : css`
+          padding: ${p.$fullView ? '0.25rem 0' : p.theme.size()};
+
+          @media (max-width: 600px) {
+            padding: 0.25rem 0;
+          }
+        `}
+`;
+
+const pageMessageEdges = css`
+  /* The padding scrolls away with the messages. At either end the first
+   * and last rows sit fully inside the opaque part of the viewport. */
+  ${ScrollViewPort} {
+    --chat-edge: min(1.75rem, 5dvh);
+    padding-block: var(--chat-edge);
+    scroll-padding-block: var(--chat-edge);
+
+    @media (forced-colors: none) and (prefers-contrast: no-preference) {
+      mask-image: linear-gradient(
+        to bottom,
+        transparent 0.25rem,
+        black var(--chat-edge),
+        black calc(100% - var(--chat-edge)),
+        transparent calc(100% - 0.25rem)
+      );
+    }
   }
 `;

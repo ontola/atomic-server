@@ -8,9 +8,10 @@ import 'resource_row.dart' show driveIcon;
 /// The icon of a Home section.
 IconData homeSectionIcon(HomeSection s) => switch (s) {
       HomeSection.notifications => Icons.notifications_none,
+      HomeSection.tasks => Icons.checklist_rounded,
       HomeSection.drives => driveIcon,
       HomeSection.activity => Icons.bolt_outlined,
-      HomeSection.chats => Icons.chat_bubble_outline,
+      HomeSection.chats => Icons.auto_awesome_outlined,
       HomeSection.favorites => Icons.star_border,
       HomeSection.messages => Icons.forum_outlined,
     };

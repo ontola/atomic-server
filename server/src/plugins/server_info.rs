@@ -45,6 +45,26 @@ pub struct ServerInfo {
     /// whether offering "create account" would be offering something that
     /// works.
     pub host_mode: crate::host_mode::HostModeConfig,
+    /// Where MCP clients should connect: a gateway's `/mcp` when one serves
+    /// this node under its own name (`--mcp-public-origin`). Absent otherwise,
+    /// and the app falls back to this server's own `/mcp`.
+    pub mcp_url: Option<String>,
+    /// Whether `ATOMIC_DOMAIN` names this server on the internet, rather than
+    /// `localhost` or an IP address. See [`domain_is_public`].
+    pub public_domain: bool,
+}
+
+/// True unless `domain` is `localhost` (or a `*.localhost` name) or an IP
+/// address: a server without a domain of its own. Such a server is reached by
+/// its address, and that says nothing a person recognises, so `/server` names
+/// the computer instead.
+pub fn domain_is_public(domain: &str) -> bool {
+    let host = domain.trim().trim_end_matches('.').to_ascii_lowercase();
+    let bare = host.trim_start_matches('[').trim_end_matches(']');
+
+    !(host == "localhost"
+        || host.ends_with(".localhost")
+        || bare.parse::<std::net::IpAddr>().is_ok())
 }
 
 pub fn server_info_endpoint(info: ServerInfo) -> Endpoint {
@@ -227,6 +247,24 @@ fn handle_get(
             Value::Boolean(info.host_mode.owner_agent.is_some()),
         )?;
 
+        // This computer's name, so a client can say "IRO" rather than
+        // "192.168.1.5:9883" for a server without a domain. Privacy: the
+        // fallback is the OS hostname, which a public, domain-hosted server
+        // must not leak to anyone who asks. So publish it only when the server
+        // has no public domain (`ATOMIC_DOMAIN` is localhost or an IP address),
+        // or when the operator chose a name (`--device-name` /
+        // `ATOMIC_DEVICE_NAME`, persisted), which is meant to be shown.
+        let chosen_name = !atomic_lib::sync::peer::get_device_name(context.store)
+            .trim()
+            .is_empty();
+
+        if chosen_name || !info.public_domain {
+            resource.set_unsafe(
+                urls::NAME.into(),
+                Value::String(atomic_lib::sync::peer::effective_device_name(context.store)),
+            )?;
+        }
+
         let managed = info.managed.load(std::sync::atomic::Ordering::Relaxed);
         resource.set_unsafe(urls::SERVER_MANAGED.into(), Value::Boolean(managed))?;
 
@@ -238,6 +276,10 @@ fn handle_get(
 
         if let Some(portal_url) = portal_url {
             resource.set_unsafe(urls::SERVER_PORTAL_URL.into(), Value::String(portal_url))?;
+        }
+
+        if let Some(mcp_url) = info.mcp_url.clone() {
+            resource.set_unsafe(urls::SERVER_MCP_URL.into(), Value::String(mcp_url))?;
         }
 
         if let Some(home_drive) = info.home_drive.clone() {

@@ -6,6 +6,7 @@ import {
   writeKnownPeers,
   type KnownPeer,
 } from '../../helpers/knownPeers';
+import { syncPeer } from '../../helpers/pairing';
 import { resumePeerLinks } from '../../helpers/browserPeerSync';
 import { syncSummary, showSavedServer } from '../../helpers/syncPresentation';
 import {
@@ -50,6 +51,7 @@ import {
   useStore,
   useProperty,
   useResource,
+  useArray,
   useString,
   truncateUrl,
   Datatype,
@@ -57,6 +59,7 @@ import {
   nodeId as parseNodeId,
   nodeSubject,
   core,
+  server as serverOntology,
 } from '@tomic/react';
 import { styled, keyframes, css, type DefaultTheme } from 'styled-components';
 import {
@@ -98,6 +101,7 @@ import { SyncProviderAccount } from '../../components/Cloud/SyncProviderAccount'
 import {
   accountAddress,
   getManagedAccount,
+  onManagedSessionChanged,
   type ManagedAccount,
 } from '../../helpers/managed/session';
 import { hasManagedApi, managedFetch } from '../../helpers/managed/api';
@@ -109,6 +113,7 @@ import {
   sameAgent,
 } from '../../helpers/managed/recovery';
 import { useHasPairedDevice } from '../../hooks/useHasPairedDevice';
+import { useDesktopDriveRoute } from '../../hooks/useDesktopDriveRoute';
 import { useDriveVault } from '../../helpers/managed/useDriveVault';
 import { Card } from '../../components/Card';
 import {
@@ -135,7 +140,6 @@ import {
   decodePairingEnvelope,
   PairingEnvelopeError,
   PAIRING_URI_PREFIX,
-  signRequest,
   isLoopbackHost,
 } from '@tomic/lib';
 import {
@@ -696,18 +700,12 @@ function sameInfo(prev: ManagedInfo, next: ManagedInfo): ManagedInfo {
 
 /** The Sync & devices section of the settings page. `requestedDrive` is the
  *  page's `?drive=`: the drive this section shows. */
-export function SyncSettings({
-  requestedDrive,
-  part = 'devices',
-}: {
-  requestedDrive?: string;
-  /** `account`: only the atomic.place card. `devices`: everything else. */
-  part?: 'account' | 'devices';
-}) {
+export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
   const store = useStore();
   const [status, setStatus] = useState<StoreSyncStatus>(() =>
     store.getSyncStatus(),
   );
+  const desktopRoute = useDesktopDriveRoute(status.drive ?? '');
   const [commitLog, setCommitLog] = useState<CommitLogEntry[]>(() =>
     store.getCommitLog(),
   );
@@ -718,10 +716,9 @@ export function SyncSettings({
   const { setServer, setDrive, baseURL } = useSettings();
   // The portal does not know the name of a drive this account only belongs to,
   // so the links to it carry the name this app shows.
-  const [driveName] = useString(
-    useResource(status.drive ?? undefined),
-    core.properties.name,
-  );
+  const driveRoot = useResource(status.drive ?? undefined);
+  const [driveName] = useString(driveRoot, core.properties.name);
+  const [driveClasses] = useArray(driveRoot, core.properties.isA);
   const [hostedCopy, setHostedCopy] = useState<{
     drive: string;
     origin: string;
@@ -992,10 +989,13 @@ export function SyncSettings({
     void refreshAccount();
     window.addEventListener('focus', onFocus);
     const unsubscribe = store.on(StoreEvents.AgentChanged, onFocus);
+    // Signing in from the account row's dialog lands here without a reload.
+    const unsubscribeSession = onManagedSessionChanged(onFocus);
 
     return () => {
       cancelled = true;
       unsubscribe();
+      unsubscribeSession();
       window.removeEventListener('focus', onFocus);
     };
   }, [status.drive, store]);
@@ -1066,7 +1066,7 @@ export function SyncSettings({
   useEffect(() => {
     const drive = status.drive;
 
-    if (!drive || !store.getAgent()) {
+    if (!drive || !store.getAgent() || desktopRoute === 'checking') {
       setDriveMissing(false);
 
       return;
@@ -1083,7 +1083,7 @@ export function SyncSettings({
     return () => {
       cancelled = true;
     };
-  }, [status.drive, store]);
+  }, [status.drive, status.serverUrl, desktopRoute, store]);
 
   useEffect(() => {
     const drive = status.drive;
@@ -1247,7 +1247,10 @@ export function SyncSettings({
     ? new URL(status.serverUrl).hostname
     : undefined;
   const embeddedActive =
-    isNode && !!serverHostname && isLoopbackHost(serverHostname);
+    isNode &&
+    desktopRoute !== 'remote' &&
+    !!serverHostname &&
+    isLoopbackHost(serverHostname);
   // Show a server connection card whenever the active server isn't this
   // device's own embedded one (browser: always; Tauri: only a real remote) —
   // and is a server at all. The hosted build's shared origin is not (see
@@ -1299,6 +1302,16 @@ export function SyncSettings({
     }
   });
 
+  // A desktop drive's temporary host isn't saved as a global server choice.
+  // Show the live connection here without making it the next drive's default.
+  if (
+    desktopRoute === 'remote' &&
+    showServerConn &&
+    !connectionServers.some(server => sameOrigin(server, status.serverUrl))
+  ) {
+    connectionServers.push(status.serverUrl);
+  }
+
   const accountPortalUrl = getAccountServiceUrl(managedInfo);
   // A portal is configured, rather than only the default service known.
   const hostedBuild = getManagedPortalUrl(managedInfo) !== null;
@@ -1332,7 +1345,7 @@ export function SyncSettings({
       return `${serverHostname ?? 'This server'} doesn’t offer hosting, so it can’t be switched on from here.`;
     }
 
-    if (cloudEnrolled === null) {
+    if (cloudEnrolled === null || desktopRoute === 'checking') {
       // The enrollment list needs a portal session. Without one the answer
       // never arrives, so say what would get it instead of waiting forever.
       return managedAccount
@@ -1350,6 +1363,14 @@ export function SyncSettings({
   /** Evaluated once: three JSX call sites want the same answer. */
   const cloudServerBlocked = cloudServerBlocker();
 
+  const desktopVaultHost =
+    embeddedActive &&
+    managedAccount &&
+    accountPortalUrl &&
+    vault.status.state === 'on'
+      ? serverLabel(accountPortalUrl)
+      : undefined;
+
   function summaryLine(): string {
     return syncSummary({
       missing: driveMissing,
@@ -1358,6 +1379,7 @@ export function SyncSettings({
       hosting: cloudEnrolled,
       managed: hostedBuild,
       vaultOn: vault.status.state === 'on' || vault.status.state === 'other',
+      desktopVaultHost,
     });
   }
 
@@ -1605,6 +1627,15 @@ export function SyncSettings({
       nodeInfoLoaded: managedInfoServer === status.serverUrl,
       currentServerManaged: managedInfo.managed,
       paidPlanActive: planActive && subscriptionSource === 'stripe',
+      desktop:
+        isNode && !unhostedDrive
+          ? {
+              route: desktopRoute,
+              embedded: embeddedActive,
+              hasDriveRoot: driveClasses.includes(serverOntology.classes.drive),
+              resourceCount: nodeUsage?.resourceCount,
+            }
+          : undefined,
     });
   /**
    * The one case that still asks: a plan that was not bought, such as Cloud
@@ -1760,6 +1791,22 @@ export function SyncSettings({
       };
     }
 
+    // The account already has this plan. A pending or unavailable host
+    // isn't a reason to show the upgrade button again.
+    if (isNode && accountEnrolled && !unhostedDrive) {
+      return {
+        state: 'off',
+        standing: 'current',
+        status: {
+          tone: 'muted',
+          text:
+            cloudServerBlocked ??
+            statusLabel(embeddedActive ? 'offline' : 'unknown'),
+        },
+        actions: managePlan,
+      };
+    }
+
     if (needsHostingConsent) {
       return {
         state: 'offered',
@@ -1875,63 +1922,40 @@ export function SyncSettings({
     setPeerSyncResult(null);
 
     try {
-      const syncUrl = `${getLocalServerOrigin()}/iroh-sync`;
-      const headers = await signRequest(syncUrl, agent, {
-        'Content-Type': 'application/json',
-      });
-      const res = await fetch(syncUrl, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ nodeId: canonicalNodeDid, drive: status.drive }),
-      });
-      // A refusal (401/403) may not carry JSON; still say what happened.
-      const data = await res
-        .json()
-        .catch(() => ({ error: `${res.status} ${res.statusText}`.trim() }));
+      const {
+        count: received,
+        pushed: sent,
+        peerName,
+      } = await syncPeer(canonicalNodeDid, status.drive, agent);
+      const didFallback = `${nodeSubject(rawNodeId).slice(0, 20)}...`;
+      // Say what moved in each direction. A pass that sends 49 and receives 1
+      // is not "1 resource synced", and reporting it that way hides whether
+      // the link works at all.
+      const withWhom = peerName ? ` with ${peerName}` : '';
+      const msg =
+        received === 0 && sent === 0
+          ? `Already up to date${withWhom}`
+          : `Synced${withWhom} — sent ${sent}, received ${received}`;
+      setPeerSyncResult(msg);
 
-      if (data.error) {
-        setPeerSyncResult(`Error: ${data.error}`);
+      const existing = knownPeers.findIndex(
+        p => nodeDidToRaw(p.nodeId) === rawNodeId,
+      );
+      const entry: KnownPeer = {
+        nodeId: canonicalNodeDid,
+        label: peerName ?? didFallback,
+        lastSync: new Date().toISOString(),
+      };
+
+      if (existing >= 0) {
+        const updated = [...knownPeers];
+        updated[existing] = entry;
+        savePeers(updated);
       } else {
-        // `peerName` is the remote's self-reported HELLO label. New servers
-        // populate it; older builds return null. Fall back to the truncated
-        // Node DID so the entry always has *something* to display.
-        const peerName: string | undefined =
-          typeof data.peerName === 'string' && data.peerName.trim()
-            ? data.peerName.trim()
-            : undefined;
-        const didFallback = `${nodeSubject(rawNodeId).slice(0, 20)}...`;
-        // Say what moved in each direction. A pass that sends 49 and receives 1
-        // is not "1 resource synced", and reporting it that way hides whether
-        // the link works at all.
-        const received: number =
-          typeof data.count === 'number' ? data.count : 0;
-        const sent: number = typeof data.pushed === 'number' ? data.pushed : 0;
-        const withWhom = peerName ? ` with ${peerName}` : '';
-        const msg =
-          received === 0 && sent === 0
-            ? `Already up to date${withWhom}`
-            : `Synced${withWhom} — sent ${sent}, received ${received}`;
-        setPeerSyncResult(msg);
-
-        const existing = knownPeers.findIndex(
-          p => nodeDidToRaw(p.nodeId) === rawNodeId,
-        );
-        const entry: KnownPeer = {
-          nodeId: canonicalNodeDid,
-          label: peerName ?? didFallback,
-          lastSync: new Date().toISOString(),
-        };
-
-        if (existing >= 0) {
-          const updated = [...knownPeers];
-          updated[existing] = entry;
-          savePeers(updated);
-        } else {
-          savePeers([...knownPeers, entry]);
-        }
+        savePeers([...knownPeers, entry]);
       }
     } catch (e) {
-      setPeerSyncResult(`Error: ${e}`);
+      setPeerSyncResult(`Error: ${e instanceof Error ? e.message : e}`);
     }
 
     setPeerSyncing(false);
@@ -2040,10 +2064,8 @@ export function SyncSettings({
             on this device, then Cloud Vault (encrypted backup we cannot read),
             then Cloud Server (hosting on top of that backup).
 
-            It shows under "Account & security" (`part='account'`), not in
-            this section: it is the account's, not a device's. It is built here
-            because this component owns the polling and fetches behind it;
-            closed sections unmount, so the two parts rarely both run.
+            It leads this section: where a drive is kept (this device, Cloud
+            Vault, Cloud Server) is what this page is about.
 
             Gated on a portal being known at all, so a self-hosted node with no
             control plane renders none of it. */
@@ -2054,7 +2076,6 @@ export function SyncSettings({
         portalUrl={accountPortalUrl}
         email={managedAccount ? (accountAddressLabel ?? 'Your account') : null}
         emailRecoveryOn={recoveryBackup === 'stored'}
-        onLinked={() => window.location.reload()}
       />
 
       {/* Only when it needs you: signed out, or no backup that gets you
@@ -2145,6 +2166,7 @@ export function SyncSettings({
       <ServiceRows>
         <VaultPanel
           vault={vault}
+          mergeOnly={isNode}
           included={serverRow.standing === 'current'}
           onRestored={() => window.location.reload()}
         />
@@ -2182,14 +2204,14 @@ export function SyncSettings({
     </ProviderCard>
   ) : null;
 
-  if (part === 'account') return <>{providerCard}</>;
-
   return (
     <>
+      {providerCard}
       <Lead>{summaryLine()}</Lead>
       {syncProblem && (
         <SyncProblemBanner
           problem={syncProblem}
+          activeAgent={store.getAgent()?.subject}
           notified={isErrorReportingEnabled()}
           retrying={syncRetrying}
           onTryAgain={() => void tryAgainSync()}
@@ -2314,6 +2336,7 @@ export function SyncSettings({
               services are listed above, so the old "not syncing anywhere"
               wording now sat under entries proving otherwise. */}
         {!driveMissing &&
+          !desktopVaultHost &&
           connectionCount === 0 &&
           connectionServers.length === 0 && (
             <EmptyConnections>

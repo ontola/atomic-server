@@ -7,6 +7,7 @@ import {
   useStore,
   useString,
 } from '@tomic/react';
+import { TaskBar } from '../components/MyTasks/TaskBar';
 import ResourcePage from '../views/ResourcePage';
 import { Search } from './Search/SearchRoute';
 import { About } from './AboutRoute';
@@ -19,10 +20,11 @@ import { isDriveSignInError } from '../helpers/isDriveSignInError';
 import { openPrivateHome } from '../helpers/openPrivateHome';
 import { privateHomeNudge } from '../helpers/privateHomeNudge';
 import { selectReadableDrive } from '../helpers/readableDrive';
-import { addRecentResource } from '../helpers/recentResources';
 
 export type ShowRouteSearch = {
   subject: string;
+  /** The assignment whose context to show above this resource. */
+  task?: string;
   /** Explicit workspace selection, as used by the portal Open action. */
   drive?: string;
   /**
@@ -31,12 +33,6 @@ export type ShowRouteSearch = {
    */
   view?: string;
   editColumn?: string;
-  /** Explicit row selected by a stored-data view for the Sync app. */
-  syncRow?: string;
-  /** Saved provider scope, preserved when switching Collection/Table/Sync. */
-  syncFilter?: string;
-  /** Open the Sync filter form even when the table has a default filter. */
-  createSyncFilter?: boolean;
 };
 
 export const ShowRoute = createRoute({
@@ -45,23 +41,16 @@ export const ShowRoute = createRoute({
   getParentRoute: () => appRoute,
   validateSearch: (search): ShowRouteSearch => ({
     subject: (search.subject as string) ?? '',
+    task:
+      typeof search.task === 'string' && Client.isValidSubject(search.task)
+        ? search.task
+        : undefined,
     drive:
       typeof search.drive === 'string' && Client.isValidSubject(search.drive)
         ? search.drive
         : undefined,
     view: (search.view as string) || undefined,
     editColumn: (search.editColumn as string) || undefined,
-    syncFilter:
-      typeof search.syncFilter === 'string' &&
-      Client.isValidSubject(search.syncFilter)
-        ? search.syncFilter
-        : undefined,
-    createSyncFilter: search.createSyncFilter === true || undefined,
-    syncRow:
-      typeof search.syncRow === 'string' &&
-      Client.isValidSubject(search.syncRow)
-        ? search.syncRow
-        : undefined,
   }),
 });
 
@@ -69,6 +58,7 @@ export const ShowRoute = createRoute({
 export const ShowComponent: React.FunctionComponent = () => {
   // Value shown in navbar, after Submitting
   const subject = ShowRoute.useSearch({ select: state => state.subject });
+  const task = ShowRoute.useSearch({ select: state => state.task });
   const requestedDrive = ShowRoute.useSearch({ select: state => state.drive });
   const view = ShowRoute.useSearch({ select: state => state.view });
   const { agent, baseURL, drive, setDrive } = useSettings();
@@ -133,16 +123,10 @@ export const ShowComponent: React.FunctionComponent = () => {
 
     navigate({
       to: paths.show,
-      search: {
-        subject: viewParent,
-        view: subject,
-        syncFilter: isSavedSyncRuleView(resource.get(core.properties.localId))
-          ? subject
-          : undefined,
-      },
+      search: { subject: viewParent, view: subject },
       replace: true,
     });
-  }, [isTableView, viewParent, view, subject, navigate, resource]);
+  }, [isTableView, viewParent, view, subject, navigate]);
 
   React.useEffect(() => {
     if (
@@ -191,15 +175,6 @@ export const ShowComponent: React.FunctionComponent = () => {
     });
   }, [signInFirst, subject, navigate]);
 
-  // Feeds the "recent" list the document `@` menu shows before typing.
-  React.useEffect(() => {
-    if (signInFirst || !drive || !Client.isValidSubject(subject)) return;
-    // Wait until the drive switch above has landed.
-    if (requestedDrive && requestedDrive !== drive) return;
-
-    addRecentResource(agent?.subject, drive, subject);
-  }, [signInFirst, agent, drive, requestedDrive, subject]);
-
   if (signInFirst) {
     return null;
   }
@@ -213,6 +188,24 @@ export const ShowComponent: React.FunctionComponent = () => {
       <ResourcePage
         key={subject}
         subject={subject}
+        remember={!requestedDrive || requestedDrive === drive}
+        header={
+          task &&
+          agent && (
+            <TaskBar
+              key={task}
+              subject={task}
+              target={subject}
+              onClose={() =>
+                void navigate({
+                  to: paths.show,
+                  search: { subject, view },
+                  replace: true,
+                })
+              }
+            />
+          )
+        }
         websiteVersion={
           view?.startsWith('website-version:') ? view.slice(16) : undefined
         }
@@ -222,19 +215,3 @@ export const ShowComponent: React.FunctionComponent = () => {
     return <Search />;
   }
 };
-
-/** Rule Views are selected scopes rather than extra renderer tabs. */
-function isSavedSyncRuleView(localId: unknown): boolean {
-  if (typeof localId !== 'string' || !localId.startsWith('syncables:node:'))
-    return false;
-
-  try {
-    const value = JSON.parse(
-      decodeURIComponent(localId.slice('syncables:node:'.length)),
-    );
-
-    return value?.version === 3 && value?.kind === 'rule';
-  } catch {
-    return false;
-  }
-}

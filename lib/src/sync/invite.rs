@@ -27,6 +27,7 @@ use std::time::Duration;
 
 pub use iroh::Endpoint;
 
+use super::peer::write_frame;
 use super::protocol::{self, InviteGranted};
 use crate::{
     agents::ForAgent,
@@ -87,21 +88,16 @@ pub(crate) async fn serve(payload: &[u8], store: &Db, via: &ForAgent) -> Vec<Vec
     }
 
     let target = token.target.to_string();
-    let outbox = super::outbox::Outbox::new(store.clone());
+    let local = store.for_local_write(agent);
     // A write right is also a read right (the Share dialog lists writers as
     // readers), so no reader has to infer it.
     for write in [false, true] {
         if write && !token.write {
             continue;
         }
-        match grant_rights(&invitee, &target, write, store).await {
-            Ok(response) => {
-                let _ = outbox.mark_dirty(&response).await;
-            }
-            Err(e) => {
-                tracing::warn!("[invite] could not grant {invitee} on {target}: {e}");
-                return refuse("Could not share this just now. Try again.");
-            }
+        if let Err(e) = grant_rights(&invitee, &target, write, &local).await {
+            tracing::warn!("[invite] could not grant {invitee} on {target}: {e}");
+            return refuse("Could not share this just now. Try again.");
         }
     }
     tracing::info!(
@@ -170,13 +166,6 @@ pub(super) fn answer_challenge(nonce: &[u8], node: &str, store: &Db) -> Vec<Vec<
     }
 }
 
-async fn write_frame(send: &mut iroh::endpoint::SendStream, frame: &[u8]) -> Result<(), String> {
-    send.write_all(&(frame.len() as u32).to_be_bytes())
-        .await
-        .map_err(|e| e.to_string())?;
-    send.write_all(frame).await.map_err(|e| e.to_string())
-}
-
 /// Redeems `token` at one device: connect, `AUTH` as this node's agent for the
 /// token's target, `INVITE`, wait for `INVITE_OK`.
 pub async fn redeem_at(
@@ -196,7 +185,7 @@ pub async fn redeem_at(
         .check_peer_redemption()
         .map_err(|e| unreached(e.to_string()))?;
     let remote_key = super::peer::normalize_node_id(remote_node_id);
-    let node_id: iroh::NodeId = remote_key
+    let node_id: iroh::EndpointId = remote_key
         .parse()
         .map_err(|_| unreached("That device address is not valid."))?;
     let dial = super::peer::dial_target(store, node_id);

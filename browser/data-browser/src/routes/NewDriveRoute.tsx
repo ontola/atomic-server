@@ -5,9 +5,8 @@ import { pathNames, paths } from './paths';
 import { useSettings } from '../helpers/AppSettings';
 import { useNavigateWithTransition } from '../hooks/useNavigateWithTransition';
 import { useCreateDrive } from '../hooks/useCreateDrive';
-import { Shell, Card, CardTitle } from '../views/getting-started/chrome';
+import { Page, Shell, Subtitle, Title } from '../views/getting-started/chrome';
 import { Button } from '../components/Button';
-import { Column } from '../components/Row';
 import { ErrorBlock } from '../components/ErrorLook';
 
 export const NewDriveRoute = createRoute({
@@ -51,17 +50,17 @@ function NewDrivePage(): JSX.Element {
 
   return (
     <Shell>
-      <Card>
-        <CardTitle>New drive</CardTitle>
+      <Page>
+        <Title>New drive</Title>
         {error ? (
-          <Column>
+          <>
             <ErrorBlock error={error} />
             <Button onClick={create}>Try again</Button>
-          </Column>
+          </>
         ) : (
-          <p>Creating your drive…</p>
+          <Subtitle>Creating your drive…</Subtitle>
         )}
-      </Card>
+      </Page>
     </Shell>
   );
 }

@@ -93,6 +93,56 @@ pub const MAX_PATH_LEN: usize = 4;
 /// evaluation recurse without bound.
 pub const MAX_NESTING: usize = 8;
 
+/// The longest formula, in bytes. Formulas people write are a line or two.
+pub const MAX_FORMULA_LEN: usize = 4096;
+
+/// The most tokens (names, numbers, operators, brackets) in one formula.
+///
+/// `evalexpr` builds, evaluates and drops its operator tree recursively, one
+/// stack frame per level, and a tree is never deeper than its formula has
+/// tokens. So this bounds the recursion whatever the formula's shape: nested
+/// brackets, a run of unary operators, or a long chain of binary ones. On a
+/// 2 MiB stack (test profile) every shape still passes at 2048 levels and the
+/// first one fails between 2048 and 4096, so 512 leaves a factor of four.
+pub const MAX_FORMULA_TOKENS: usize = 512;
+
+/// Parses `formula`, refusing one that is too long or has too many tokens
+/// before `evalexpr` sees it.
+fn parse_formula(formula: &str) -> Result<Node<Num>, String> {
+    if formula.len() > MAX_FORMULA_LEN {
+        return Err(format!(
+            "The formula is too long (at most {MAX_FORMULA_LEN} characters)"
+        ));
+    }
+    if count_tokens(formula) > MAX_FORMULA_TOKENS {
+        return Err(format!(
+            "The formula is too complex (at most {MAX_FORMULA_TOKENS} names, numbers and operators)"
+        ));
+    }
+    evalexpr::build_operator_tree::<Num>(formula).map_err(|e| e.to_string())
+}
+
+/// An upper bound on the tokens `evalexpr` makes of `formula`: a run of name
+/// or number characters is one, every other character that is not white space
+/// is one of its own.
+fn count_tokens(formula: &str) -> usize {
+    let mut tokens = 0;
+    let mut in_word = false;
+    for c in formula.chars() {
+        let word = c.is_alphanumeric() || c == '_' || c == '.';
+        if c.is_whitespace() {
+            in_word = false;
+        } else if !word {
+            tokens += 1;
+            in_word = false;
+        } else if !in_word {
+            tokens += 1;
+            in_word = true;
+        }
+    }
+    tokens
+}
+
 /// What a variable of a formula reads.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Binding {
@@ -437,8 +487,7 @@ impl Expression {
             return Err(format!("Formulas nest more than {MAX_NESTING} deep"));
         }
 
-        let tree =
-            evalexpr::build_operator_tree::<Num>(&self.formula).map_err(|e| e.to_string())?;
+        let tree = parse_formula(&self.formula)?;
         let mut vars = Vec::with_capacity(self.vars.len());
 
         for (name, binding) in &self.vars {
@@ -524,8 +573,7 @@ impl Expression {
             ));
         }
 
-        let tree =
-            evalexpr::build_operator_tree::<Num>(&self.formula).map_err(|e| e.to_string())?;
+        let tree = parse_formula(&self.formula)?;
         let probe = base_context(0.into());
 
         for name in tree.iter_variable_identifiers() {
@@ -1043,6 +1091,64 @@ mod tests {
         for row in [gone, none, list] {
             assert_eq!(expression.evaluate_with(&row, 0, &load), Some(-1.0));
         }
+    }
+
+    /// A formula's size is bounded before it is parsed, whatever its shape,
+    /// so parsing and evaluating one never runs out of stack. Checked on a
+    /// thread with the stack a server worker has.
+    #[test]
+    fn a_formula_is_bounded_before_it_is_parsed() {
+        let run = |formula: String| {
+            std::thread::Builder::new()
+                .stack_size(2 * 1024 * 1024)
+                .spawn(move || {
+                    let expression = Expression {
+                        formula,
+                        vars: BTreeMap::new(),
+                    };
+                    let valid = expression.validate();
+                    let compiled = expression.compile(0).map(|c| c.evaluate(&|_| None));
+                    assert_eq!(valid.is_ok(), compiled.is_ok());
+                    compiled.map_err(|e| e.to_string())
+                })
+                .unwrap()
+                .join()
+                .expect("the thread finished")
+        };
+
+        // Far past any limit, in every shape that nests: refused, not parsed.
+        let n = 200_000;
+        for formula in [
+            format!("{}1{}", "(".repeat(n), ")".repeat(n)),
+            format!("{}1", "-".repeat(n)),
+            format!("1{}", "+1".repeat(n)),
+            format!("{}1{}", "abs(".repeat(n), ")".repeat(n)),
+        ] {
+            assert!(run(formula).unwrap_err().contains("too long"));
+        }
+        // Short enough, but more tokens than allowed.
+        let n = MAX_FORMULA_TOKENS;
+        for formula in [
+            format!("{}1{}", "(".repeat(n), ")".repeat(n)),
+            format!("{}1", "-".repeat(n)),
+            format!("1{}", "+1".repeat(n)),
+            format!("{}1", "a ".repeat(n)),
+        ] {
+            assert!(formula.len() <= MAX_FORMULA_LEN);
+            assert!(run(formula).unwrap_err().contains("too complex"));
+        }
+
+        // At the limit it still works, with stack to spare.
+        let n = MAX_FORMULA_TOKENS - 1;
+        assert_eq!(run(format!("1{}", "+1".repeat(n / 2))), Ok(Some(256.0)));
+        assert_eq!(run(format!("{}1", "-".repeat(n))), Ok(Some(-1.0)));
+        let n = (MAX_FORMULA_TOKENS - 1) / 2;
+        assert_eq!(
+            run(format!("{}1{}", "(".repeat(n), ")".repeat(n))),
+            Ok(Some(1.0))
+        );
+
+        assert_eq!(count_tokens("coalesce(until, now()) - start"), 10);
     }
 
     #[test]

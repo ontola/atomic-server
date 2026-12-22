@@ -111,6 +111,7 @@ class AtomicApp extends StatefulWidget {
 }
 
 class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
+  final _loginKey = GlobalKey<LoginScreenState>();
   bool _loggedIn = false;
 
   /// What "Get started" just made: the app opens on its Welcome document.
@@ -122,7 +123,6 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
   /// Android says when the network changed (MainActivity): look for the
   /// other devices again at once instead of at the next backoff step.
   static const _networkChannel = MethodChannel('app.atomicdata.app/network');
-  Timer? _eventPoller;
   bool _backgroundSyncRunning = false;
   final _toasts = ToastController();
   int _syncFailures = 0;
@@ -137,7 +137,15 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    BackgroundActivity.instance.hostPoller = AtomicClient.backgroundActivity;
+    BackgroundActivity.instance.hostPoller = () {
+      final state = AtomicClient.backgroundActivity();
+      // The app schedules its first sync before the native task starts.
+      // Cover that window without counting the same task twice.
+      if (_backgroundSyncRunning && (state.byKind['sync'] ?? 0) == 0) {
+        return state.plus(const {'sync': 1});
+      }
+      return state;
+    };
     // Messages other people send arrive over the sync session at any time,
     // with no screen change to read them on: the conversations list and an
     // open conversation read the store again every so often (and when a
@@ -153,8 +161,8 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
         _syncNotice.lastShown = DateTime.fromMillisecondsSinceEpoch(ms);
       }
     }, onError: (Object e) => debugPrint('Reading the notice time failed: $e'));
-    _handleInitialLink();
     _linkChannel.setMethodCallHandler(_handleLinkCall);
+    _handleInitialLink();
     _networkChannel.setMethodCallHandler((call) async {
       if (call.method == 'changed') AtomicClient.peerSearchAgain();
     });
@@ -190,14 +198,21 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    BackgroundActivity.instance.hostPoller = null;
     _storeTick?.cancel();
     _storeChanges.stop();
-    _eventPoller?.cancel();
     _syncRetry?.cancel();
     _toasts.dispose();
     AppThemeMode.mode.removeListener(_themeChanged);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  /// The system switched between light and dark: with the theme on "auto"
+  /// the bar colours above follow it.
+  @override
+  void didChangePlatformBrightness() {
+    if (mounted) setState(() {});
   }
 
   @override
@@ -232,31 +247,6 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
     }
   }
 
-  bool _listening = false;
-
-  void _startEventListener() {
-    // One loop for the app's life (each resume signs in again).
-    if (_listening) return;
-    _listening = true;
-    _eventPoller?.cancel();
-    // What the server's sync session (and anything else) changed in the
-    // store, by subject: open pages follow it live.
-    _storeChanges.start();
-    // Reactive loop: blocks in Rust until an event arrives
-    Future(() async {
-      while (mounted) {
-        final event = await AtomicClient.waitForSyncEvent();
-        if (event == null) continue;
-
-        final kind = event['kind'] as String? ?? 'sync';
-        if (kind == 'connected' || kind == 'disconnected') {
-          AtomicClient.notifyLivePeersChanged();
-        }
-        // Syncing and connecting are silent: no toast for routine progress.
-      }
-    });
-  }
-
   Future<void> _handleInitialLink() async {
     // Check if the app was launched from a did:ad:node: link
     try {
@@ -280,8 +270,11 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
     }
     final peer = PairScreen.parsePeerInfo(uri);
     if (peer == null) return;
+    // Only the node ID is taken from a link, and it only fills in the pairing
+    // screen's confirm step: a link can be opened by any page or app, so it
+    // never dials, adopts a drive or adds a server by itself.
     final nodeId = peer.nodeId;
-    // Show pair dialog once the app is ready
+    // Show the pairing screen once the app is ready
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final ctx = _navKey.currentContext;
       if (ctx != null) {
@@ -318,6 +311,11 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
     try {
       if (await AccountStore.redeemSignInLink(link,
           confirmAccount: _confirmLinkedAccount)) {
+        final login = _loginKey.currentState;
+        if (!_loggedIn && login != null) {
+          await login.finishEmailSignIn();
+          return;
+        }
         _toasts.show('sign-in-link:ok', 'Signed in', icon: Icons.check);
       }
     } on StateError catch (e) {
@@ -332,7 +330,7 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
     Perf.once('session restored');
     setState(() => _loggedIn = true);
     unawaited(perfSeedIfAsked());
-    _startEventListener();
+    _storeChanges.start();
     _startBackgroundSync();
     // Not a restart: coming back from the background signs in again, and a
     // restart closed the links the resume had just reopened. Sign-out and
@@ -404,6 +402,7 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
   void _startBackgroundSync() {
     if (_backgroundSyncRunning) return;
     _backgroundSyncRunning = true;
+    BackgroundActivity.instance.poll();
     _syncRetry?.cancel();
     Future(() async {
       try {
@@ -425,6 +424,7 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
         if (mounted) _syncFailed('Sync: $e');
       } finally {
         _backgroundSyncRunning = false;
+        BackgroundActivity.instance.poll();
       }
     });
   }
@@ -464,23 +464,33 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
         View.of(context).platformDispatcher.platformBrightness ==
             Brightness.dark,
     };
-    SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle(
+    // Applied as a region around the whole app, not with one
+    // SystemChrome call: Flutter re-sends a region's style after every frame
+    // and on resume, so a bar style changed behind Flutter's back (by the
+    // OS or the activity) cannot stick. A top bar's own region still sets
+    // the status bar; this one supplies the navigation bar.
+    final overlayStyle = SystemUiOverlayStyle(
       // The bottom bar's own surface behind the OS buttons, so they form one
       // block; Android must not tint it back to a scrim.
       systemNavigationBarColor:
           (isDark ? AppColors.dark : AppColors.light).barSurface,
       systemNavigationBarDividerColor: Colors.transparent,
       systemNavigationBarContrastEnforced: false,
+      // Dark buttons on the light bar, light ones on the dark bar.
       systemNavigationBarIconBrightness:
           isDark ? Brightness.light : Brightness.dark,
       statusBarColor: Colors.transparent,
       statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
-    ));
+      statusBarBrightness: isDark ? Brightness.dark : Brightness.light,
+    );
     return MaterialApp(
       scrollBehavior: const AppScrollBehavior(),
       navigatorKey: _navKey,
-      builder: (context, child) =>
-          ToastHost(controller: _toasts, child: child ?? const SizedBox()),
+      builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
+        value: overlayStyle,
+        child:
+            ToastHost(controller: _toasts, child: child ?? const SizedBox()),
+      ),
       title: 'atomic.place',
       debugShowCheckedModeBanner: false,
       themeMode: themeMode,
@@ -519,6 +529,7 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
             )
           : !_loggedIn
               ? LoginScreen(
+                  key: _loginKey,
                   onLoggedIn: _onLoggedIn,
                   onStarted: (made) => _firstRun = made,
                 )

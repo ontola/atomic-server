@@ -3,13 +3,16 @@ import {
   FaBell,
   FaCommentDots,
   FaGear,
+  FaListCheck,
   FaPlus,
   FaPowerOff,
   FaRightLeft,
 } from 'react-icons/fa6';
+import { useNewTask } from '../hooks/useNewTask';
 import { useSettings } from '../helpers/AppSettings';
 import { useNavigateWithTransition } from '../hooks/useNavigateWithTransition';
 import { paths } from '../routes/paths';
+import { isErrorReportingEnabled } from '../helpers/sentry';
 import { useAISidebar } from '../components/AI/AISidebarContext';
 import { useAISettings } from '../components/AI/AISettingsContext';
 import { AIIcon } from '@tomic/resource-ui/components/AI/AIIcon';
@@ -36,6 +39,7 @@ export function useAppMenuItems(): {
   const { drive, setSideBarLocked } = useSettings();
   const { setIsOpen } = useAISidebar();
   const { enableAI } = useAISettings();
+  const newTask = useNewTask();
 
   const create: DropdownItem[] = [
     { id: 'app-new', label: 'New', header: true, onClick: () => undefined },
@@ -51,6 +55,18 @@ export function useAppMenuItems(): {
           search: { parentSubject: drive || undefined },
         } as never),
     },
+    ...(newTask
+      ? [
+          {
+            id: 'app-new-task',
+            label: 'New task',
+            helper: 'Add a task assigned to you in this drive.',
+            icon: <FaListCheck />,
+            keywords: ['todo', 'assign', 'issue'],
+            onClick: () => void newTask(),
+          },
+        ]
+      : []),
     ...(enableAI
       ? [
           {
@@ -95,13 +111,13 @@ export function useAppMenuItems(): {
       keywords: ['workspace', 'drives'],
       searchOnly: true,
       onClick: () => {
-        // The switcher lives in the sidebar header: show the sidebar, then
-        // open it there.
         setSideBarLocked(true);
+        // Let the originating menu or palette close before moving focus.
+        // The drive page also has a switcher with the same translated title.
         requestAnimationFrame(() =>
           document
-            .querySelector<HTMLElement>(
-              '[data-testid="sidebar"] [title="Switch Drive"]',
+            .querySelector<HTMLButtonElement>(
+              '[data-sidebar-drive-switcher][aria-expanded="false"]',
             )
             ?.click(),
         );
@@ -115,13 +131,25 @@ export function useAppMenuItems(): {
       searchOnly: true,
       onClick: () => navigate(paths.sync),
     },
+    ...(isErrorReportingEnabled()
+      ? [
+          {
+            id: 'app-feedback',
+            label: 'Give feedback',
+            icon: <FaCommentDots />,
+            keywords: ['bug', 'report', 'feedback'],
+            searchOnly: true,
+            onClick: () => window.dispatchEvent(new Event(OPEN_FEEDBACK_EVENT)),
+          },
+        ]
+      : []),
     {
-      id: 'app-feedback',
-      label: 'Give feedback',
-      icon: <FaCommentDots />,
-      keywords: ['bug', 'report', 'feedback'],
+      id: 'app-my-tasks',
+      label: 'My tasks',
+      icon: <FaListCheck />,
+      keywords: ['tasks', 'assigned', 'todo'],
       searchOnly: true,
-      onClick: () => window.dispatchEvent(new Event(OPEN_FEEDBACK_EVENT)),
+      onClick: () => navigate(paths.myTasks),
     },
     {
       id: 'app-notifications',

@@ -48,29 +48,24 @@ pub struct UnsubscribeLoroSync {
     pub subject: atomic_lib::Subject,
 }
 
-/// A Loro CRDT document update for real-time sync (not persisted): the
-/// `EPHEMERAL (0x40)` frame of kind `DOC`, on its way between a websocket
-/// and the broadcaster. `update` is the raw Loro bytes off the wire;
-/// `agent` is the identity the server verified for the sender (a peer's
-/// frame carries the agent the relaying node verified).
-#[derive(Message, Clone, Debug)]
-#[rtype(result = "()")]
-pub struct LoroSyncUpdate {
-    pub subject: atomic_lib::Subject,
-    pub agent: String,
-    pub update: Vec<u8>,
-    pub addr: Option<Addr<crate::handlers::web_sockets::WebSocketConnection>>,
+/// Socket updates require a subscription check and may be sent to peers.
+/// A peer update has already passed the peer read loop's check and must
+/// only go to local subscribers.
+pub enum EphemeralSource {
+    Socket(Addr<crate::handlers::web_sockets::WebSocketConnection>),
+    Peer,
 }
 
-/// A Loro ephemeral update (cursors, presence) — not persisted. The
-/// `EPHEMERAL (0x40)` frame of kind `LORO`; fields as [`LoroSyncUpdate`].
-#[derive(Message, Clone, Debug)]
+/// An EPHEMERAL frame, attributed to the agent verified by its source.
+/// The subject is a drive for presence and a resource for edits and cursors.
+#[derive(Message)]
 #[rtype(result = "()")]
-pub struct LoroEphemeralUpdate {
+pub struct EphemeralUpdate {
+    pub source: EphemeralSource,
+    pub kind: u8,
     pub subject: atomic_lib::Subject,
     pub agent: String,
     pub update: Vec<u8>,
-    pub addr: Option<Addr<crate::handlers::web_sockets::WebSocketConnection>>,
 }
 
 // === Drive presence messages ===
@@ -96,36 +91,6 @@ pub struct SubscribePresence {
 pub struct UnsubscribePresence {
     pub addr: Addr<crate::handlers::web_sockets::WebSocketConnection>,
     pub drive: atomic_lib::Subject,
-}
-
-/// A drive-scoped presence update — not persisted. The `EPHEMERAL (0x40)`
-/// frame of kind `PRESENCE`. `update` carries the sender's full
-/// `EphemeralStore.encodeAll()` bytes so the broadcaster can cache it per
-/// connection and replay it to newcomers. The field is named `subject`
-/// (holding the drive) like the two Loro messages above.
-#[derive(Message, Clone, Debug)]
-#[rtype(result = "()")]
-pub struct PresenceUpdate {
-    pub subject: atomic_lib::Subject,
-    pub agent: String,
-    pub update: Vec<u8>,
-    pub addr: Option<Addr<crate::handlers::web_sockets::WebSocketConnection>>,
-}
-
-/// Drive presence that arrived from a PEER, not from a local websocket.
-///
-/// Distinct from [`PresenceUpdate`] because that one is gated on the sender
-/// being a subscriber — which is where the drive read-access check happens for
-/// local clients, and is exactly the gate that should NOT be faked for relayed
-/// traffic. A peer's presence has already passed its own read check in the sync
-/// read loop, and there is no local connection to attribute it to, so it fans
-/// out to every subscriber with nobody to exclude.
-#[derive(Message, Clone, Debug)]
-#[rtype(result = "()")]
-pub struct RemotePresenceUpdate {
-    pub subject: atomic_lib::Subject,
-    pub agent: String,
-    pub update: Vec<u8>,
 }
 
 /// The `SUB <subject>` frame: subscribe this connection to a subject. For a
@@ -172,10 +137,10 @@ pub struct UnsubscribeAll {
     pub addr: Addr<crate::handlers::web_sockets::WebSocketConnection>,
 }
 
-/// Pre-encoded wire frame (`UPDATE` or `DESTROY`) ready for `ctx.binary`.
+/// Pre-encoded wire frame ready for `ctx.binary`.
 ///
 /// Sent by `CommitMonitor`'s fanout: the frame is encoded **once** from
-/// the `CommitMessage`, wrapped in an `Arc`, then dispatched to every
+/// the commit or ephemeral update, wrapped in an `Arc`, then sent to every
 /// subscriber. Each `do_send` clones only the `Arc` pointer (O(1))
 /// instead of cloning the full `CommitMessage` (which would re-clone the
 /// Loro update bytes per subscriber). See

@@ -77,9 +77,12 @@ for (const responseShape of ['array', 'envelope'] as const) {
     await expect(
       card.getByRole('heading', { name: 'Calendar sync' }),
     ).toBeVisible();
-    const search = page.getByRole('textbox', { name: 'Search apps' });
+    const search = page.getByRole('searchbox', { name: 'Search apps' });
     await search.fill('no matching listing');
     await expect(card).toHaveCount(0);
+    await search.press('Escape');
+    await expect(search).toHaveValue('');
+    await expect(card).toBeVisible();
     await search.fill('CALENDAR');
     await expect(card).toBeVisible();
     await card.getByRole('button', { name: 'Open' }).click();
@@ -120,7 +123,7 @@ test('a malformed app catalog shows an alert while Apps remains usable', async (
     page.getByRole('alert').filter({ hasText: /did not return a list/ }),
   ).toBeVisible();
   await expect(
-    page.getByRole('textbox', { name: 'Search apps' }),
+    page.getByRole('searchbox', { name: 'Search apps' }),
   ).toBeVisible();
   await expect(page.locator('[data-release]')).toHaveCount(0);
 });

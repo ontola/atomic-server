@@ -85,6 +85,10 @@ void main() {
         await cursorOver(
             tester, find.byKey(const ValueKey('home-panel-favorites'))),
         SystemMouseCursors.click);
+    expect(
+        await cursorOver(
+            tester, find.byKey(const ValueKey('home-panel-toggle-favorites'))),
+        SystemMouseCursors.click);
     expect(await cursorOver(tester, find.byIcon(Icons.search).first),
         SystemMouseCursors.click);
     expect(await cursorOver(tester, find.text('Plain doc')),

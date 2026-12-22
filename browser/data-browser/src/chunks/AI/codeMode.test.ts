@@ -198,6 +198,8 @@ describe('code-frame.html', () => {
 
     expect(csp).toContain("connect-src 'none'");
     expect(csp).toContain("default-src 'none'");
+    // Peer connections are not covered by connect-src.
+    expect(csp).toContain("webrtc 'block'");
     expect(scriptSrc).toContain(`'sha256-${hash}'`);
     expect(scriptSrc).not.toMatch(/https:|blob:|unsafe-inline|nonce/);
   });

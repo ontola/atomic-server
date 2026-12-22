@@ -5,7 +5,7 @@
  * token that is kept in a file, so the secret of the person is never involved.
  */
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, open, readFile, rename, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { homedir } from 'node:os';
 import path from 'node:path';
@@ -83,7 +83,27 @@ export async function loadConnection(
 export async function saveConnection(connection: StoredConnection) {
   const file = configPath(connection.server);
   await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
-  await writeFile(file, JSON.stringify(connection, null, 2), { mode: 0o600 });
+
+  // The file holds tokens. It is written to a new file that is created
+  // owner-only (`wx`: never an existing file or a link someone left there)
+  // and then moved into place, so the tokens are at no moment in a file
+  // others can read, also when an older file with wider permissions exists.
+  const tmp = `${file}.${randomBytes(8).toString('hex')}.tmp`;
+  const handle = await open(tmp, 'wx', 0o600);
+
+  try {
+    await handle.writeFile(JSON.stringify(connection, null, 2));
+    // `open` applies the umask, which can only take bits away; this is for a
+    // platform that ignored the mode.
+    await handle.chmod(0o600);
+    await handle.close();
+    await rename(tmp, file);
+  } catch (error) {
+    await handle.close().catch(() => undefined);
+    await rm(tmp, { force: true });
+
+    throw error;
+  }
 }
 
 interface TokenReply {

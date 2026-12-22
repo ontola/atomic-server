@@ -30,7 +30,7 @@ use atomic_lib::{
     agents::ForAgent,
     errors::AtomicResult,
     shell::{Files, Limits, Shell},
-    verbs::{CommitGate, DbBackend, ShellHost, HELP},
+    verbs::{tool_description, CommitGate, DbBackend, ShellHost},
     Subject,
 };
 use serde_json::{json, Value};
@@ -147,20 +147,15 @@ fn keep_scratch(agent: &str, files: Files) {
 /// holds the whole command overview, so no other call is needed to start.
 pub fn spec(write: bool) -> Value {
     let rights = if write {
-        "Changes are made as this connection's own identity, within what the person approved."
+        "Changes are made as this connection's own identity, within what the person approved. Who has access is changed in the app, not here: share is refused."
     } else {
         "This connection is read-only: the commands that change data are refused."
     };
-    let description = format!(
-        "Runs a bash script against Atomic Data and returns what it printed, with the exit code when it is not 0. {rights}\n\
-         Bash grammar with built-in commands only: no file system, no network, no other programs. \
-         Data commands print one JSON object per line, keyed by property shortname, with the subject as @id; pipe them into jq.\n\
-         {HELP}\n\
-         Text: jq grep sed head tail wc sort uniq cut tr echo printf cat test xargs date base64 tee. \
-         Shell: pipes, ; && ||, variables, $(...), $((...)), for, while read, if, case, functions, > >> < <<EOF. \
-         Files written with > are kept in a scratch space of this connection between calls; one script runs at a time. COMMAND --help has the options; help lists everything.\n\
-         $DRIVE is the drive commands work in unless you pass --drive or a subject, $DRIVES every drive shared with this connection, $AGENT who you are. \
-         Example: query --class document --limit 5 | jq -r '.name'"
+    let description = tool_description(
+        "Atomic Data",
+        rights,
+        "$DRIVES every drive shared with this connection, $AGENT who you are.",
+        true,
     );
     json!({
         "name": NAME,
@@ -213,21 +208,26 @@ impl Ran {
     }
 }
 
-/// Counts every commit of a script against the agent's write rate limit.
+/// Counts every commit of a script against the agent's write rate limit, and
+/// holds it to what any commit of a connection may change.
 struct Gate {
     appstate: AppState,
     agent: String,
 }
 
+#[async_trait::async_trait(?Send)]
 impl CommitGate for Gate {
-    fn before(&self) -> AtomicResult<()> {
+    async fn before(&self, commit: &atomic_lib::Commit) -> AtomicResult<()> {
         self.appstate
             .write_rate_limiter
             .check(&self.agent, false)
-            .map_err(|limited| limited.to_string().into())
+            .map_err(|limited| atomic_lib::errors::AtomicError::from(limited.to_string()))?;
+        super::write::check_keeps_sharing(&self.appstate.store, commit)
+            .await
+            .map_err(Into::into)
     }
 
-    fn applied(&self) {
+    fn applied(&self, _response: &atomic_lib::commit::CommitResponse) {
         crate::metrics::commit_applied();
     }
 }
@@ -577,6 +577,82 @@ mod tests {
         assert_ne!(saved.get(urls::NAME).unwrap().to_string(), "Taken");
     }
 
+    /// A connection edits inside what was shared with it. Who has access is
+    /// the person's to change, in the app: neither tool changes it.
+    #[actix_rt::test]
+    async fn a_connection_cannot_change_who_has_access() {
+        let appstate = appstate().await;
+        let grant = grant(&appstate, true);
+        let drive = shared_drive(&appstate, &grant.agent, true).await;
+        let rights = |resource: &atomic_lib::Resource| {
+            [urls::READ, urls::WRITE, urls::APPEND]
+                .map(|p| resource.get(p).ok().and_then(|v| v.to_subjects(None).ok()))
+        };
+        let before = rights(
+            &appstate
+                .store
+                .get_resource(&drive.as_str().into())
+                .await
+                .unwrap(),
+        );
+        let owner = appstate.store.get_default_agent().unwrap().subject;
+
+        // The shell: `share`, and the same change spelled as a property.
+        for script in [
+            "share $DRIVE --public".to_string(),
+            format!("share $DRIVE --revoke {owner}"),
+            "share $DRIVE --write public".to_string(),
+        ] {
+            let ran = sh(&appstate, &grant, &script).await;
+            assert_ne!(ran.exit_code, 0, "{script}");
+            assert!(
+                ran.stderr.contains("from the app"),
+                "{script}: {}",
+                ran.stderr
+            );
+        }
+
+        // The edit tool, with a rights property named in full.
+        let writer = crate::mcp::write::Writer::new(&appstate, ORIGIN, &grant).unwrap();
+        for property in [urls::READ, urls::WRITE, urls::APPEND] {
+            let err = writer
+                .edit(&json!({
+                    "subject": drive,
+                    "property": property,
+                    "value": [urls::PUBLIC_AGENT],
+                }))
+                .await
+                .expect_err("a rights property is not editable by a connection");
+            assert!(err.contains("from the app"), "{property}: {err}");
+        }
+        // A new resource cannot bring grants of its own either.
+        let err = writer
+            .create(&json!({"resources": [{
+                "@class": "folder",
+                "@parent": drive,
+                "name": "Open",
+                urls::READ: [urls::PUBLIC_AGENT],
+            }]}))
+            .await
+            .expect_err("a new resource takes its rights from its parent");
+        assert!(err.contains("from the app"), "{err}");
+
+        let saved = appstate
+            .store
+            .get_resource(&drive.as_str().into())
+            .await
+            .unwrap();
+        assert_eq!(rights(&saved), before);
+
+        // Ordinary edits are untouched.
+        writer
+            .edit(&json!({"subject": drive, "property": "name", "value": "Renamed"}))
+            .await
+            .expect("an ordinary edit");
+        let ran = sh(&appstate, &grant, "create --class folder name=New").await;
+        assert_eq!(ran.exit_code, 0, "{}", ran.output);
+    }
+
     #[actix_rt::test]
     async fn rights_are_the_agents() {
         let appstate = appstate().await;
@@ -762,7 +838,6 @@ mod tests {
         let grant = grant(&appstate, true);
         // Three thousand texts of a megabyte, each within jq's limit for
         // one value, kept as sort keys: 3 GiB before this was measured.
-        let started = Instant::now();
         let ran = sh(
             &appstate,
             &grant,
@@ -775,7 +850,13 @@ mod tests {
             "{}",
             ran.output
         );
-        assert!(started.elapsed() < Duration::from_secs(5));
+        // This is a memory-cap assertion, not a ten-second benchmark of the
+        // whole call (which also waits for a slot and prepares the backend).
+        // The separate deadline test checks the shell's execution time limit.
+        // A refusal must release the connection's turn, not leave it busy.
+        let next = sh(&appstate, &grant, "echo still available").await;
+        assert_eq!(next.exit_code, 0, "{}", next.output);
+        assert_eq!(next.stdout, "still available\n");
     }
 
     #[actix_rt::test]

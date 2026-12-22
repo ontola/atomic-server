@@ -4,6 +4,7 @@ import { useStore, type Store } from '@tomic/react';
 import { useLocation, useNavigate } from '@tanstack/react-router';
 import * as Sentry from '@sentry/react';
 import { useSettings } from '../helpers/AppSettings';
+import { serverURLStorage } from '../helpers/serverURLStorage';
 import { endAccountSession } from '../helpers/managed/signOut';
 import { archiveStoredAgent } from '../helpers/agentStorage';
 import {
@@ -28,13 +29,11 @@ import { handOverFrom } from '../helpers/bringAlong';
 import { onManagedSessionChanged } from '../helpers/managed/session';
 import { paths } from '../routes/paths';
 import { Button } from '@tomic/ui/components/Button';
-import { Column } from '@tomic/ui/components/Row';
 import {
-  CardError,
-  CardSubtitle,
-  CardTitle,
-  OnboardingCard,
-  OnboardingWrap,
+  ErrorText,
+  Page,
+  Subtitle,
+  Title,
   Shell,
 } from '../views/getting-started/chrome';
 
@@ -184,7 +183,7 @@ export function IdentityReconcileGate({
   children,
 }: GateProps): React.JSX.Element {
   const store = useStore();
-  const { agent, setServer } = useSettings();
+  const { agent } = useSettings();
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const [checking, setChecking] = useState(true);
@@ -330,8 +329,10 @@ export function IdentityReconcileGate({
       );
       if (!isCurrent()) return;
 
+      // Stored as inferred, not chosen: nobody picked it.
       if (!serverResult.ok) {
-        setServer(serverResult.expectedOrigin);
+        store.setServerUrl(serverResult.expectedOrigin);
+        serverURLStorage.set(serverResult.expectedOrigin);
       }
 
       // Announce this device to the account's device directory, seed KnownPeers
@@ -348,7 +349,7 @@ export function IdentityReconcileGate({
       setChecking(false);
       hasCheckedOnceRef.current = true;
     },
-    [agent?.subject, skip, store, navigate, setServer, pathname],
+    [agent?.subject, skip, store, navigate, pathname],
   );
 
   useEffect(() => {
@@ -435,71 +436,68 @@ export function IdentityReconcileGate({
   if (conflict) {
     return (
       <Shell>
-        <OnboardingWrap>
-          <OnboardingCard data-testid='identity-conflict'>
-            <Column gap='1rem'>
-              <CardTitle>Choose an identity for this browser</CardTitle>
-              <CardSubtitle>
-                This browser has an identity that is different from the one
-                saved for {conflict.managedAccountEmail}. Choose which identity
-                you want to use here.
-              </CardSubtitle>
-              {conflict.canBringAlong ? (
-                <>
-                  <Button
-                    type='button'
-                    onClick={() => void bringAlong(conflict)}
-                    disabled={resolving || bringing}
-                    data-testid='identity-conflict-bring'
-                  >
-                    {bringing
-                      ? 'Bringing your workspace…'
-                      : 'Bring this workspace into my account'}
-                  </Button>
-                  <CardSubtitle>
-                    Lets {conflict.managedAccountEmail} edit the drives made on
-                    this browser, then switches to that identity. Everything
-                    stays editable and is backed up with your account.
-                  </CardSubtitle>
-                  {bringFailed ? (
-                    <CardError role='alert'>
-                      Your workspace could not be brought into your account. Try
-                      again, or choose one of the options below.
-                    </CardError>
-                  ) : null}
-                </>
+        <Page data-testid='identity-conflict'>
+          <Title>Choose an identity for this browser</Title>
+          <Subtitle>
+            This browser has an identity that is different from the one saved
+            for {conflict.managedAccountEmail}. Choose which identity you want
+            to use here.
+          </Subtitle>
+          {conflict.canBringAlong ? (
+            <>
+              <Button
+                type='button'
+                onClick={() => void bringAlong(conflict)}
+                disabled={resolving || bringing}
+                data-testid='identity-conflict-bring'
+              >
+                {bringing
+                  ? 'Bringing your workspace…'
+                  : 'Bring this workspace into my account'}
+              </Button>
+              <Subtitle>
+                Lets {conflict.managedAccountEmail} edit the drives made on this
+                browser, then switches to that identity. Everything stays
+                editable and is backed up with your account.
+              </Subtitle>
+              {bringFailed ? (
+                <ErrorText role='alert'>
+                  Your workspace could not be brought into your account. Try
+                  again, or choose one of the options below.
+                </ErrorText>
               ) : null}
-              <Button
-                type='button'
-                subtle={conflict.canBringAlong}
-                onClick={switchToAccount}
-                disabled={resolving || bringing}
-                data-testid='identity-conflict-switch'
-              >
-                Use the account identity
-              </Button>
-              <CardSubtitle>
-                Loads the identity saved for {conflict.managedAccountEmail}. You
-                can still use this browser&apos;s current identity with its
-                agent secret.
-              </CardSubtitle>
-              <Button
-                type='button'
-                subtle
-                onClick={() => void keepLocal()}
-                disabled={resolving || bringing}
-                data-testid='identity-conflict-keep'
-              >
-                {resolving ? 'Signing out…' : 'Keep this browser identity'}
-              </Button>
-              <CardSubtitle>
-                Keeps the identity and data already on this browser, and signs
-                you out of {PRODUCT_NAME}. This identity won&apos;t be backed up
-                to {conflict.managedAccountEmail}.
-              </CardSubtitle>
-            </Column>
-          </OnboardingCard>
-        </OnboardingWrap>
+            </>
+          ) : null}
+          <Button
+            type='button'
+            subtle={conflict.canBringAlong}
+            onClick={switchToAccount}
+            disabled={resolving || bringing}
+            data-testid='identity-conflict-switch'
+          >
+            Use the account identity
+          </Button>
+          <Subtitle>
+            Loads the identity saved for {conflict.managedAccountEmail}. You can
+            still use this browser&apos;s current identity with its agent
+            secret.
+          </Subtitle>
+          <Button
+            type='button'
+            subtle
+            onClick={() => void keepLocal()}
+            disabled={resolving || bringing}
+            data-testid='identity-conflict-keep'
+          >
+            {resolving ? 'Signing out…' : 'Keep this browser identity'}
+          </Button>
+          {/* prettier-ignore */}
+          <Subtitle>
+            Keeps the identity and data already on this browser, and signs
+            you out of {PRODUCT_NAME}. This identity won&apos;t be backed up
+            to {conflict.managedAccountEmail}.
+          </Subtitle>
+        </Page>
       </Shell>
     );
   }

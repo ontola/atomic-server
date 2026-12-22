@@ -1,12 +1,14 @@
-import { driveDisplayName } from '../../helpers/driveDisplayName';
+import { sameDrive } from '../../helpers/driveSubjects';
+import { isDriveNotOnThisDevice } from '../../helpers/isDriveNotOnThisDevice';
 import {
   dataBrowser,
+  isUnauthorized,
+  type Resource,
   useCanWrite,
   useResource,
   useStore,
   useString,
   useSubject,
-  useTitle,
 } from '@tomic/react';
 import { Fragment, useEffect, useMemo, useState, type JSX } from 'react';
 import { styled } from 'styled-components';
@@ -17,6 +19,9 @@ import { ResourceSideBar } from './ResourceSideBar/ResourceSideBar';
 import { SidebarSelectionProvider } from './ResourceSideBar/SidebarSelection';
 import { SideBarHeader } from './SideBarHeader';
 import { SimpleErrorBlock } from '../ErrorLook';
+import { DriveLoading, useDriveActivity } from '../Drives/DriveLoading';
+import { useDesktopDriveRoute } from '../../hooks/useDesktopDriveRoute';
+import { useDrivePresentation } from '../Drives/useDrivePresentation';
 import { DriveSwitcher } from './DriveSwitcher';
 import { Row } from '@tomic/ui/components/Row';
 import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
@@ -26,15 +31,16 @@ import { LuChevronsUpDown } from 'react-icons/lu';
 import { useCurrentSubject } from '../../helpers/useCurrentSubject';
 import { ScrollArea } from '@tomic/ui/components/ScrollArea';
 import { DropEdge } from './ResourceSideBar/DropEdge';
-import { SIDEBAR_CHILD_LIMIT, SideBarMoreRow } from './SideBarMoreRow';
+import { SideBarMoreRow } from './SideBarMoreRow';
+import { useSidebarChildren } from './useSidebarChildren';
 import { LoaderInline } from '@tomic/ui/components/Loader';
 import { QuickCreateRow } from '../NewInstanceButton';
 import { ResourceGlyph } from '../ResourceGlyph';
 import { UiHint } from '../UiHint';
 import { useIsPrivateDrive } from '../../hooks/useIsPrivateDrive';
-import { useVisibleDriveChildren } from '../../hooks/useVisibleDriveChildren';
+import { useSharedPartName } from '../../hooks/useSharedPartName';
+import { useHiddenDriveSubjects } from '../../hooks/useVisibleDriveChildren';
 import { paths } from '../../routes/paths';
-import { useSyncStatus } from './syncStatus';
 import { useHasPairedDevice } from '../../hooks/useHasPairedDevice';
 import { useVaultBackedUp } from '../../helpers/managed/useVaultBackedUp';
 
@@ -49,14 +55,23 @@ interface SideBarDriveProps {
 export function SideBarDrive({ onItemClick }: SideBarDriveProps): JSX.Element {
   const store = useStore();
   const { drive, agent } = useSettings();
-  const driveResource = useResource(drive);
+  const hidden = useHiddenDriveSubjects(drive);
+  const checking = useDesktopDriveRoute(drive) === 'checking';
+  const {
+    resource: driveResource,
+    error,
+    pending,
+    label,
+  } = useDrivePresentation(drive);
+  const unauthorized = isUnauthorized(error);
+  const missing =
+    !unauthorized && isDriveNotOnThisDevice(drive, error, store, drive);
+  const sharedName = useSharedPartName()(drive);
   const {
     subjects: subResources,
-    allSubjects: allChildren,
     loading: childrenLoading,
-    total: totalChildren,
-    hiddenSubjects,
-  } = useVisibleDriveChildren(drive, { limit: SIDEBAR_CHILD_LIMIT });
+    showMore,
+  } = useSidebarChildren(drive, { hidden });
   const agentCanWrite = useCanWrite(driveResource);
   const [currentSubject] = useCurrentSubject();
   const currentResource = useResource(currentSubject);
@@ -66,7 +81,7 @@ export function SideBarDrive({ onItemClick }: SideBarDriveProps): JSX.Element {
   const driveHierarchy = useMemo(() => [drive], [drive]);
   const navigate = useNavigateWithTransition();
   // Read through the status so the label follows sync turning on or off.
-  const syncStatus = useSyncStatus();
+  const { status: syncStatus, syncing } = useDriveActivity(drive);
   const onlyOnThisDevice =
     !!syncStatus.drive && store.isUnhostedDrive(syncStatus.drive);
   // "Only on this device" is a data-loss warning, so it shows only when it is
@@ -85,7 +100,17 @@ export function SideBarDrive({ onItemClick }: SideBarDriveProps): JSX.Element {
   return (
     <>
       <SideBarHeader>
-        <DriveTitleLink onItemClick={onItemClick} />
+        <DriveTitleLink
+          onItemClick={onItemClick}
+          driveResource={driveResource}
+          driveName={
+            error && sharedName
+              ? sharedName
+              : unauthorized
+                ? 'Unauthorized'
+                : label
+          }
+        />
         <UiHint target='drive-switcher'>
           <div style={{ display: 'flex', alignItems: 'stretch' }}>
             <DriveSwitcher
@@ -133,7 +158,6 @@ export function SideBarDrive({ onItemClick }: SideBarDriveProps): JSX.Element {
                       subject={child}
                       renderedHierarchy={driveHierarchy}
                       onClick={onItemClick}
-                      hiddenSubjects={hiddenSubjects}
                     />
                     <DropEdge
                       parentHierarchy={driveHierarchy}
@@ -144,34 +168,31 @@ export function SideBarDrive({ onItemClick }: SideBarDriveProps): JSX.Element {
                   </Fragment>
                 );
               })
-            ) : childrenLoading ? (
-              <SideBarLoader />
-            ) : driveResource.error ? (
+            ) : checking || pending || (syncing && (!error || missing)) ? (
+              <DriveLoading syncing={syncing} />
+            ) : missing ? (
+              <DriveNotice role='status'>
+                This drive could not be loaded.
+              </DriveNotice>
+            ) : error ? (
               <SideBarErr>
-                {driveResource.isUnauthorized()
+                {unauthorized
                   ? agent
                     ? 'unauthorized'
                     : 'This drive is private, sign in to view it'
-                  : driveResource.error.message}
+                  : error.message}
               </SideBarErr>
+            ) : childrenLoading ? (
+              <SideBarLoader />
             ) : null}
-            {totalChildren > allChildren.length && (
-              <SideBarMoreRow
-                parent={drive}
-                hidden={totalChildren - allChildren.length}
-                onClick={onItemClick}
-              />
-            )}
-            {agentCanWrite && (
+            {showMore && <SideBarMoreRow onClick={showMore} />}
+            {agentCanWrite && !error && !pending && (
               <NewResourceRow gap='0' center>
-                <UiHint target='new-row'>
-                  <QuickCreateRow
-                    parent={drive}
-                    newResourceButtonTestId='sidebar-new-resource'
-                    highlightUntilUsed
-                    onItemClick={onItemClick}
-                  />
-                </UiHint>
+                <QuickCreateRow
+                  parent={drive}
+                  sidebar
+                  onItemClick={onItemClick}
+                />
               </NewResourceRow>
             )}
           </ListWrapper>
@@ -244,7 +265,9 @@ const TitleButton = styled(Button)<{ current?: boolean }>`
   }
 `;
 
-const SwitcherButton = styled(IconButton)`
+const SwitcherButton = styled(IconButton).attrs<{
+  'data-sidebar-drive-switcher'?: string;
+}>({ 'data-sidebar-drive-switcher': '' })`
   align-self: stretch;
   height: auto;
   width: auto;
@@ -279,12 +302,14 @@ const DriveSwitcherTrigger = buildDefaultTrigger(
 /** Left half of the header: glyph and name, goes to the drive's page. */
 function DriveTitleLink({
   onItemClick,
+  driveResource,
+  driveName,
 }: {
   onItemClick: () => unknown;
+  driveResource: Resource;
+  driveName: string;
 }): JSX.Element {
   const { drive, showSidebarIcons } = useSettings();
-  const driveResource = useResource(drive);
-  const [title] = useTitle(driveResource);
   const isPrivateDrive = useIsPrivateDrive(drive);
   const [currentSubject] = useCurrentSubject();
   const navigate = useNavigateWithTransition();
@@ -293,14 +318,11 @@ function DriveTitleLink({
   const [driveEmoji] = useString(driveResource, dataBrowser.properties.emoji);
   const [driveIcon] = useSubject(driveResource, dataBrowser.properties.icon);
   const hasCustomGlyph = !!(driveEmoji || driveIcon);
-  const driveName = driveResource.isUnauthorized()
-    ? 'Unauthorized'
-    : driveDisplayName(driveResource.error ? undefined : title, drive);
 
   return (
     <TitleButton
       clean
-      current={drive === currentSubject}
+      current={sameDrive(drive, currentSubject)}
       title={`Open ${driveName}`}
       aria-label={`Open ${driveName}`}
       data-testid='sidebar-drive-open'
@@ -325,6 +347,13 @@ function DriveTitleLink({
 
 const SideBarErr = styled(SimpleErrorBlock)`
   margin-inline-end: ${props => props.theme.size()};
+  overflow-wrap: anywhere;
+`;
+
+const DriveNotice = styled.p`
+  color: ${p => p.theme.colors.textLight};
+  font-size: 0.875rem;
+  margin: 0.55rem 0.75rem;
 `;
 
 const ListWrapper = styled.div`
@@ -334,6 +363,9 @@ const ListWrapper = styled.div`
 `;
 
 const StyledScrollArea = styled(ScrollArea)`
+  /* Reserve around four rows for the tree, even with every panel expanded. */
+  flex: 1 0 0;
+  min-height: min(8rem, 35%);
   overflow: hidden;
 `;
 

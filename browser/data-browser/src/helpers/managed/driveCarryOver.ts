@@ -2,7 +2,7 @@
 // (Wuchale: storage keys and log strings only, nothing user-facing.)
 import { del, get, set } from 'idb-keyval';
 import { blobHashHex, isBlobSubject } from '@tomic/react';
-import type { VaultCapableDb } from './vault';
+import { warnOutOfScope, type VaultCapableDb } from './vault';
 import { sameAgent } from './recovery';
 import { randomBytes } from '@tomic/resource-ui/helpers/bytes';
 
@@ -281,7 +281,11 @@ async function runImport(
       entry.pseudonym,
       LANE,
       [{ objectKey: entry.objectKey, sealed: entry.sealed }],
+      // One drive per staged entry, so the import can leave out the rest.
+      entry.drive,
     );
+
+    warnOutOfScope(result, entry.drive);
 
     if (result.packsRead === 0)
       throw new Error(`could not import the carried-over drive ${entry.drive}`);

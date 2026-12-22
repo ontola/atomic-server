@@ -7,7 +7,7 @@ on:
   workflow_call:
     inputs:
       runner:
-        description: JSON array of runs-on labels, e.g. '["self-hosted","Linux","X64"]'
+        description: 'JSON runs-on value, a label array or a {group, labels} object'
         type: string
         required: true
       host-profile:
@@ -93,7 +93,7 @@ jobs:
           cloud-token: ${{ secrets.DAGGER_CLOUD_TOKEN }}
           verb: call
           # `--publish-docs` only from `develop`, the branch production
-          # follows (see deploy_staging.yml), so the live docs describe what
+          # follows (see deploy_develop.yml), so the live docs describe what
           # runs in production. This pipeline previously ran on every push, and
           # netlifyDeploy used to pass `--prod` unconditionally, so a feature
           # branch republished the public docs and typedoc. Tags no longer

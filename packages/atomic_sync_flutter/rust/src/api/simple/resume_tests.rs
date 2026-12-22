@@ -4,7 +4,7 @@
 //! its own, with no server, so it never touches the default store the other
 //! tests share.
 
-use super::sync::resume_session_on;
+use super::sync::{drives_to_fetch, resume_session_on, same_drive};
 use crate::api::resources::AtomicStore;
 use atomic_lib::genesis::GenesisCert;
 use atomic_lib::Storelike;
@@ -207,4 +207,71 @@ async fn a_wrong_secret_is_refused() {
         device.db.get_active_drive().as_deref(),
         Some(made.drive.as_str())
     );
+}
+
+/// The owner's tablet: the account sign-in opens the drive the browser had
+/// open (`Ontola`), not the personal one, and the personal drive is not here.
+/// The drive list then named only `Ontola`, because the personal drive is
+/// the list of all the others. It must be fetched, and first.
+#[tokio::test]
+async fn signing_in_on_another_drive_fetches_the_personal_drive_first() {
+    let phone = open("personal-first-a").await;
+    let made = phone.setup("Alice".into()).await.unwrap();
+    let team = open("personal-first-team").await;
+    let ontola = team.setup("Team".into()).await.unwrap().drive;
+    let tablet = open("personal-first-b").await;
+    // The secret a browser hands back names no initial drive, so the agent
+    // lists none either.
+    let mut agent = atomic_lib::agents::Agent::from_secret(&made.agent_secret).unwrap();
+    agent.initial_drive = None;
+    let secret = agent.build_secret().unwrap();
+
+    resume_session_on(&tablet.db, "", &secret, Some(ontola.clone()))
+        .await
+        .unwrap();
+
+    let personal = private_drive_of(&secret);
+    let listed: Vec<_> = tablet
+        .db
+        .list_drives()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|d| d.subject)
+        .collect();
+    assert!(
+        !listed.contains(&personal),
+        "without the personal drive here, the list does not name it"
+    );
+    let wanted = drives_to_fetch(&tablet.db, &ontola).await.unwrap();
+    assert_eq!(wanted.first(), Some(&personal), "{wanted:?}");
+    assert!(!wanted.iter().any(|d| same_drive(d, &ontola)));
+}
+
+/// A personal drive that is here, or that is the drive in use, is not
+/// fetched again.
+#[tokio::test]
+async fn a_personal_drive_that_is_here_or_in_use_is_not_fetched() {
+    let phone = open("personal-here").await;
+    let made = phone.setup("Alice".into()).await.unwrap();
+    let team = open("personal-here-team").await;
+    let other = team.setup("Team".into()).await.unwrap().drive;
+
+    // In use on a new device.
+    let tablet = open("personal-in-use").await;
+    resume_session_on(&tablet.db, "", &made.agent_secret, None)
+        .await
+        .unwrap();
+    let in_use = drives_to_fetch(&tablet.db, &made.drive).await.unwrap();
+    assert!(
+        !in_use.iter().any(|d| same_drive(d, &made.drive)),
+        "{in_use:?}"
+    );
+
+    // Here, while another drive is in use.
+    resume_session_on(&phone.db, "", &made.agent_secret, Some(other.clone()))
+        .await
+        .unwrap();
+    let here = drives_to_fetch(&phone.db, &other).await.unwrap();
+    assert!(!here.iter().any(|d| same_drive(d, &made.drive)), "{here:?}");
 }

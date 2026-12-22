@@ -36,7 +36,7 @@ export const ReasoningMessage = ({
           <ReasoningSummary streaming />
         </Shimmer>
         <ReasoningMessageWrapper>
-          <Markdown text={text} maxLength={Infinity} />
+          <Markdown remoteImages='link' text={text} maxLength={Infinity} />
         </ReasoningMessageWrapper>
       </>
     );
@@ -63,7 +63,7 @@ export const ReasoningMessage = ({
       titleButton={<ReasoningSummary />}
     >
       <ReasoningMessageWrapper>
-        <Markdown text={text} maxLength={Infinity} />
+        <Markdown remoteImages='link' text={text} maxLength={Infinity} />
       </ReasoningMessageWrapper>
     </Details>
   );

@@ -84,6 +84,23 @@ impl Clone for Resource {
 pub type TagResolver<'a> = dyn Fn(&str) -> Option<&'static str> + 'a;
 
 impl Resource {
+    /// A copy for readers: the property values without the open Loro document,
+    /// which [`Clone`] copies by exporting and importing it whole. Do not edit
+    /// the copy.
+    ///
+    /// The document's content is still there: a resource that was read from
+    /// the store or changed by a commit holds its snapshot as the `loroUpdate`
+    /// value, and [`Self::materialized_state`] returns that. For a Commit it
+    /// returns nothing, as its `loroUpdate` is another resource's.
+    pub fn clone_shallow(&self) -> Self {
+        Resource {
+            propvals: self.propvals.clone(),
+            subject: self.subject.clone(),
+            commit: self.commit.clone(),
+            loro: None,
+        }
+    }
+
     fn clone_loro_state(doc: &crate::loro::AtomicLoroDoc) -> crate::loro::AtomicLoroDoc {
         let snapshot = doc.export_snapshot();
         crate::loro::AtomicLoroDoc::from_snapshot(&snapshot).expect("Failed to clone Loro doc")
@@ -637,6 +654,11 @@ impl Resource {
         self.loro().checkpoint()
     }
 
+    /// The version vector of the loaded doc, if one is loaded.
+    pub(crate) fn loaded_oplog_vv(&self) -> Option<loro::VersionVector> {
+        self.loro.as_ref().map(|doc| doc.oplog_vv())
+    }
+
     fn loro(&self) -> &crate::loro::AtomicLoroDoc {
         self.loro
             .as_ref()
@@ -991,16 +1013,35 @@ impl Resource {
     }
 
     /// Walks the parent tree upwards until there is no parent, then returns them as a vector.
+    /// The walk is bounded: it stops after [`crate::hierarchy::MAX_PARENT_DEPTH`]
+    /// ancestors, or when a parent link leads back to a resource it already passed.
     pub async fn get_parent_tree(&self, store: &impl Storelike) -> AtomicResult<Vec<Resource>> {
         let mut parents: Vec<Resource> = Vec::new();
         let mut current = self.clone();
+        let mut seen = std::collections::HashSet::new();
+        seen.insert(self.subject.pure_id());
 
-        while let Ok(parent) = current.get_parent(store).await {
+        while parents.len() < crate::hierarchy::MAX_PARENT_DEPTH {
+            let Ok(parent) = current.get_parent(store).await else {
+                break;
+            };
+            if !seen.insert(parent.get_subject().pure_id()) {
+                break;
+            }
             parents.push(parent.clone());
             current = parent;
         }
 
         Ok(parents)
+    }
+
+    /// The subjects in `property`'s link or list value; empty when the
+    /// property is missing or holds something else.
+    pub fn get_subjects(&self, property: &str) -> Vec<String> {
+        self.get(property)
+            .ok()
+            .and_then(|v| v.to_subjects(None).ok())
+            .unwrap_or_default()
     }
 
     /// Returns all PropVals.
@@ -1493,7 +1534,7 @@ impl Resource {
                     .unwrap_or_else(|| base_doc.oplog_vv()),
             )
         } else {
-            doc.export_snapshot()
+            doc.export_all_updates()
         };
         if !update.is_empty() {
             self.commit.set_loro_update(update);
@@ -1549,6 +1590,7 @@ impl Resource {
             changed_props: std::collections::HashSet::new(),
             source_id: None,
             broadcast_update: None,
+            vv_before: None,
         }
     }
 
@@ -1683,7 +1725,8 @@ impl Resource {
     /// Use this for client-side code that talks to an AtomicServer.
     pub async fn save_remote(&mut self, store: &impl Storelike) -> AtomicResult<String> {
         let agent = store.get_default_agent()?;
-        let snapshot = self.build_state_doc()?.export_snapshot();
+        let doc = self.build_state_doc()?;
+        let snapshot = doc.export_snapshot();
 
         // If this is a genesis commit (new DID resource), use create_did
         if self.subject.as_str() == "did:ad:placeholder" {
@@ -1709,7 +1752,7 @@ impl Resource {
             Ok(subject.to_string())
         } else {
             let mut commitbuilder = self.commit.clone();
-            commitbuilder.set_loro_update(snapshot.clone());
+            commitbuilder.set_loro_update(doc.export_all_updates());
 
             let commit = commitbuilder.sign(&agent, store, self).await?;
             let commit_id = commit

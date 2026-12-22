@@ -21,7 +21,23 @@ export type ManagedAccount = {
   /** The person turned assisted recovery off in their settings. */
   assisted_recovery_off?: boolean;
   created_at?: number;
+  /**
+   * Whether the sign-in behind this session is recent enough for what needs
+   * one (unlocking a backup through the account, approving a device).
+   * Absent from account services that do not report it.
+   */
+  fresh_sign_in?: boolean;
 };
+
+/**
+ * Whether a sign-in that was just asked for has happened. A session that was
+ * already there and is too old for an unlock says `fresh_sign_in: false`: the
+ * new sign-in is still to come. A service that does not report it counts as
+ * signed in, as before.
+ */
+export function hasFreshSignIn(account: ManagedAccount | null): boolean {
+  return !!account && account.fresh_sign_in !== false;
+}
 
 /** The address to show for an account. */
 export function accountAddress(account: ManagedAccount): string {
@@ -90,14 +106,29 @@ export function noteManagedSessionChanged(): void {
 // Another tab or window can sign in or out through the shared cookie; the
 // moment the user returns here is when that is worth finding out.
 if (typeof window !== 'undefined') {
-  const forget = () => {
+  const checkSession = () => {
+    const previous = settled;
+    if (!previous) return;
+
     settled = undefined;
+    // The email-link tab can establish the first account session after a
+    // reload closed the originating sign-in dialog and stopped its poll.
+    void getManagedAccount({ fresh: true })
+      .then(account => {
+        if (
+          previous.generation === sessionGeneration &&
+          previous.account?.email !== account?.email
+        ) {
+          sessionChangeListeners.run();
+        }
+      })
+      .catch(() => undefined);
   };
 
-  window.addEventListener('focus', forget);
-  window.addEventListener('pageshow', forget);
+  window.addEventListener('focus', checkSession);
+  window.addEventListener('pageshow', checkSession);
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') forget();
+    if (document.visibilityState === 'visible') checkSession();
   });
 }
 

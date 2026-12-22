@@ -37,11 +37,6 @@ fn precompressed_index() -> &'static HashMap<&'static str, (&'static [u8], &'sta
     })
 }
 
-/// Read an already embedded bundle without constructing another resource map.
-pub(crate) fn embedded_asset(path: &str) -> Option<&'static [u8]> {
-    precompressed_index().get(path).map(|(data, _)| *data)
-}
-
 /// Serve a pre-compressed `.br` asset when the request supports brotli
 /// AND a precompressed sibling exists in the embedded resource map.
 /// The build script (`build.rs`) writes these at brotli q11, which is
@@ -265,10 +260,6 @@ fn configure_wasm_plugin_routes(app: &mut actix_web::web::ServiceConfig) {
     #[cfg(feature = "wasm-plugins")]
     {
         app.service(web::resource("/plugin-ui").to(handlers::plugin_ui::handle_plugin_ui));
-        app.service(
-            web::resource("/builtin-syncables-ui")
-                .route(web::get().to(handlers::plugin_ui::handle_builtin_syncables_ui)),
-        );
         json_routes!(app;
             "/app-public-document" => handlers::app_document::read,
             "/plugin-release-pin" => handlers::plugin_release::pin,
@@ -355,6 +346,14 @@ pub fn config_routes(app: &mut actix_web::web::ServiceConfig) {
             .to(handlers::client_reports::relay),
     )
     .service(
+        web::resource(handlers::client_telemetry::PATH)
+            .app_data(web::PayloadConfig::new(
+                handlers::client_telemetry::MAX_BODY_BYTES,
+            ))
+            .guard(guard::Method(Method::POST))
+            .to(handlers::client_telemetry::handle),
+    )
+    .service(
         web::resource("/push/fcm/{token}")
             .guard(guard::Method(Method::POST))
             .to(crate::push_gateway::handle),
@@ -406,6 +405,10 @@ pub fn config_routes(app: &mut actix_web::web::ServiceConfig) {
     .service(
         web::resource("/drive-usage/breakdown")
             .to(handlers::drive_usage::handle_drive_usage_breakdown),
+    )
+    .service(
+        web::resource("/task-activity")
+            .route(web::get().to(handlers::task_activity::handle_task_activity)),
     )
     .service(
         web::resource("/history-attribution")

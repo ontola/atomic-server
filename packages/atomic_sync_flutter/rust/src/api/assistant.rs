@@ -14,7 +14,7 @@ use super::error::AtomicError;
 use super::resources::AtomicStore;
 use super::simple::state::default_store;
 use super::simple::ws_sync::SyncSession;
-use atomic_lib::host::{chats, lists, notifications};
+use atomic_lib::host::{chats, lists, notifications, shell, tasks};
 use flutter_rust_bridge::frb;
 use std::sync::Arc;
 
@@ -114,6 +114,39 @@ impl AtomicStore {
             &self.node(),
             self.pusher().as_ref(),
             &subject,
+            super::simple::state::now_ms(),
+        )
+        .await
+        .map(|_| ())
+        .map_err(AtomicError::from)
+    }
+
+    /// My tasks: the open resources whose `task/v1/assignees` name this
+    /// device's agent, in every drive on this device, by due date (none last)
+    /// then oldest first, as the web app's My tasks lists them. JSON
+    /// `[{subject, title, class_name, class_url, status, due, created_at, open,
+    /// drive, drive_name, parent_name, emoji?, icon_file?, image_url?}]`.
+    /// Empty without an agent.
+    pub async fn list_my_tasks(&self) -> Result<String, AtomicError> {
+        use atomic_lib::Storelike;
+        let Ok(agent) = self.db.get_default_agent() else {
+            return Ok("[]".into());
+        };
+        json(
+            &tasks::my_tasks(&self.db, &agent.subject.to_string())
+                .await
+                .map_err(AtomicError::from)?,
+        )
+    }
+
+    /// Marks a resource done (task status Done, `completed-at` stamped) or open
+    /// again, as the web app does. Synced like any other edit.
+    pub async fn set_task_done(&self, subject: String, done: bool) -> Result<(), AtomicError> {
+        tasks::set_done(
+            &self.node(),
+            self.pusher().as_ref(),
+            &subject,
+            done,
             super::simple::state::now_ms(),
         )
         .await
@@ -273,12 +306,7 @@ impl AtomicStore {
     /// ignore; reading what is already local does not need this.
     pub async fn follow_conversation(&self, subject: String) -> Result<(), AtomicError> {
         self.sync
-            .follow_drive(&self.db, &subject)
-            .await
-            .map_err(AtomicError::network)?;
-        // The subscription only brings what is said from now on.
-        self.sync
-            .catch_up_drive(&self.db, &subject)
+            .follow_and_catch_up(&self.db, &subject)
             .await
             .map_err(AtomicError::network)
     }
@@ -747,8 +775,7 @@ async fn follow_conversations(store: &Arc<atomic_lib::Db>, sync: &SyncSession) -
     }
     let mut followed = 0;
     for subject in subjects {
-        if sync.follow_drive(store, &subject).await.is_ok() {
-            let _ = sync.catch_up_drive(store, &subject).await;
+        if sync.follow_and_catch_up(store, &subject).await.is_ok() {
             followed += 1;
         }
     }
@@ -802,6 +829,16 @@ pub async fn list_notifications(limit: u32) -> Result<String, String> {
 /// [`AtomicStore::mark_notification_read`] on the default store.
 pub async fn mark_notification_read(subject: String) -> Result<(), String> {
     store()?.mark_notification_read(subject).await.map_err(msg)
+}
+
+/// [`AtomicStore::list_my_tasks`] on the default store.
+pub async fn list_my_tasks() -> Result<String, String> {
+    store()?.list_my_tasks().await.map_err(msg)
+}
+
+/// [`AtomicStore::set_task_done`] on the default store.
+pub async fn set_task_done(subject: String, done: bool) -> Result<(), String> {
+    store()?.set_task_done(subject, done).await.map_err(msg)
 }
 
 /// [`AtomicStore::list_activity`] on the default store.
@@ -1031,4 +1068,40 @@ pub async fn import_ai_chat(name: String, entries_json: String) -> Result<String
         .import_ai_chat(name, entries_json)
         .await
         .map_err(msg)
+}
+
+/// One script of the assistant in the agent shell (`atomic_lib::host::shell`),
+/// as this device's agent, on the default store. `drive` is `$DRIVE`, where
+/// commands work unless told otherwise; `drives` is `$DRIVES`. Without
+/// `write` every change is refused. Answers `{text, exitCode, changed}`:
+/// `text` is what the model reads. It runs on a thread of its own, within
+/// the shell's limits (10 s, a 64 KiB script, capped output); what it wrote
+/// is queued and pushed like any other local write.
+pub async fn run_shell(
+    script: String,
+    drive: Option<String>,
+    drives: Vec<String>,
+    write: bool,
+) -> Result<String, String> {
+    let store = store()?;
+    let node = atomic_lib::runtime::AtomicNode::from_db((*store.db).clone());
+    let call = shell::Script {
+        script,
+        drive: drive.filter(|d| !d.is_empty()),
+        drives,
+        write,
+    };
+    let ran = shell::run(&node, store.pusher(), call).await?;
+    Ok(serde_json::json!({
+        "text": ran.text(),
+        "exitCode": ran.exit_code,
+        "changed": ran.changed,
+    })
+    .to_string())
+}
+
+/// What the model is told about the tool that calls [`run_shell`].
+#[frb(sync)]
+pub fn shell_tool_description(write: bool) -> String {
+    shell::description(write)
 }

@@ -13,6 +13,7 @@ import {
 } from '@testing-library/react';
 
 import {
+  Agent,
   Datatype,
   LoroLoader,
   Store,
@@ -52,7 +53,8 @@ vi.mock(
       DialogContent: ({ children }: { children?: ReactNode }) => (
         <div>{children}</div>
       ),
-      useDialog: (() => [{}, () => undefined]) as never,
+      // An open dialog: a closed one renders nothing.
+      useDialog: (() => [{}, () => undefined, () => undefined, true]) as never,
     };
   },
 );
@@ -97,6 +99,25 @@ beforeAll(async () => {
 });
 
 afterEach(cleanup);
+
+it('waits for the first save before showing comments on a row with a final subject', async () => {
+  const store = new Store({ serverUrl: 'https://example.com', connect: false });
+  store.setAgent(await Agent.generateNonExtractable());
+  const row = await store.newResource({ noParent: true, deferGenesis: true });
+  const RowComments = ({ subject }: { subject: string }) => <p>{subject}</p>;
+  const dialog = () => (
+    <StoreContext value={store}>
+      <ThemeProvider theme={buildTheme()} hostOverrides={{ RowComments }}>
+        <ExpandedRowDialog subject={row.subject} open bindOpen={() => {}} />
+      </ThemeProvider>
+    </StoreContext>
+  );
+  const { rerender } = render(dialog());
+  expect(screen.queryByText(row.subject)).toBeNull();
+  row.new = false;
+  rerender(dialog());
+  expect(screen.getByText(row.subject)).toBeTruthy();
+});
 
 /** The table view's row dialog, with the calendar fields the table finds on
  * its class. */

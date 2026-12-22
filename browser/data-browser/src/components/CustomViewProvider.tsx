@@ -13,11 +13,16 @@ interface UIPluginManifest {
   css: boolean;
 }
 
-interface UIPluginListItem {
+export interface UIPluginListItem {
   plugin: string;
   classes: string[];
   uiManifest: UIPluginManifest;
   resource: string;
+  /**
+   * A packaged view's Installation. Its view runs in the app frame, which
+   * hands it the resource being shown, rather than as a server plugin's view.
+   */
+  app?: string;
 }
 
 export type UIPluginData = Omit<UIPluginListItem, 'classes'>;
@@ -45,19 +50,28 @@ type PluginListResult = [
   pluginData: Map<string, UIPluginData>,
 ];
 
-function parsePluginList(data: UIPluginListItem[]): PluginListResult {
+export function parsePluginList(data: UIPluginListItem[]): PluginListResult {
   const viewMap = new Map<string, string>();
   const dataMap = new Map<string, UIPluginData>();
 
   for (const item of data) {
+    // A packaged view is keyed by its Installation: two Installations of one
+    // package are two views, each with its own agent.
+    const key = item.app ?? item.plugin;
+
     for (const classSubject of item.classes) {
-      viewMap.set(classSubject, item.plugin);
+      // A server plugin's view of a class stays the one shown; a packaged
+      // view only takes a class nothing else claims.
+      if (item.app && viewMap.has(classSubject)) continue;
+
+      viewMap.set(classSubject, key);
     }
 
-    dataMap.set(item.plugin, {
+    dataMap.set(key, {
       plugin: item.plugin,
       uiManifest: item.uiManifest,
       resource: item.resource,
+      ...(item.app ? { app: item.app } : {}),
     });
   }
 

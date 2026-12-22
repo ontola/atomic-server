@@ -145,6 +145,7 @@ pub const SERVER_PORTAL_URL: &str = "https://atomicdata.dev/properties/server/po
 /// The Drive this server serves as its front page, if configured
 /// (`ATOMIC_HOME_DRIVE`). Absent when `/` should fall back to the sign-in flow.
 pub const SERVER_HOME_DRIVE: &str = "https://atomicdata.dev/properties/server/homeDrive";
+pub const SERVER_MCP_URL: &str = "https://atomicdata.dev/properties/server/mcpUrl";
 /// The devices this node syncs with directly — nested [PEER] resources.
 pub const SERVER_PEERS: &str = "https://atomicdata.dev/properties/server/peers";
 /// `open` or `owner` — who may create a new Drive here. Absent on a node older
@@ -226,6 +227,8 @@ pub const CHUNKS: &str = "https://atomicdata.dev/properties/chunks";
 pub const FILENAME: &str = "https://atomicdata.dev/properties/filename";
 pub const FILESIZE: &str = "https://atomicdata.dev/properties/filesize";
 pub const MIMETYPE: &str = "https://atomicdata.dev/properties/mimetype";
+/// The plain text in a File, written by the client that uploads it.
+pub const TEXT_CONTENT: &str = "https://atomicdata.dev/properties/textContent";
 pub const INTERNAL_ID: &str = "https://atomicdata.dev/properties/internalId";
 pub const DOWNLOAD_URL: &str = "https://atomicdata.dev/properties/downloadURL";
 pub const ATTACHMENTS: &str = "https://atomicdata.dev/properties/attachments";

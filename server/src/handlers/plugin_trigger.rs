@@ -16,7 +16,7 @@ use atomic_lib::{
 use crate::{
     appstate::AppState,
     errors::{AtomicServerError, AtomicServerResult},
-    helpers::authorize_plugin_write,
+    helpers::authorize_plugin_in_drive,
 };
 
 #[derive(serde::Deserialize, Debug)]
@@ -57,7 +57,9 @@ pub async fn handle_set_trigger(
     context: crate::context::RequestContext,
 ) -> AtomicServerResult<HttpResponse> {
     let body: SetTriggerBody = crate::helpers::parse_json(&raw)?;
-    let agent = authorize_plugin_write(&appstate, &req, &context, &raw, &body.plugin).await?;
+    let agent =
+        authorize_plugin_in_drive(&appstate, &req, &context, &raw, &body.drive, &body.plugin)
+            .await?;
     let key = PluginTriggerKey::new(&body.drive, &body.plugin);
 
     let Some(filters) = &body.filters else {
@@ -131,7 +133,7 @@ pub async fn handle_get_trigger(
     req: actix_web::HttpRequest,
     context: crate::context::RequestContext,
 ) -> AtomicServerResult<HttpResponse> {
-    authorize_plugin_write(&appstate, &req, &context, &[], &query.plugin).await?;
+    authorize_plugin_in_drive(&appstate, &req, &context, &[], &query.drive, &query.plugin).await?;
 
     Ok(HttpResponse::Ok().json(read(
         &appstate,

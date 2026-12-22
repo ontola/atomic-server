@@ -41,6 +41,18 @@ describe('Sentry configuration', () => {
       }),
     );
   });
+  it('passes every report through the URL scrubber', () => {
+    vi.stubGlobal('window', {});
+    vi.stubEnv('VITE_SENTRY_ENVIRONMENT', 'staging');
+    initSentry();
+    expect(Sentry.init).toHaveBeenCalledWith(
+      expect.objectContaining({
+        beforeSend: expect.any(Function),
+        beforeBreadcrumb: expect.any(Function),
+        beforeSendTransaction: expect.any(Function),
+      }),
+    );
+  });
   it('allows a runtime empty DSN to disable a configured build', () => {
     vi.stubGlobal('window', { __ATOMIC_SENTRY__: { dsn: '' } });
     initSentry();

@@ -342,8 +342,7 @@ pub async fn set_own_profile(
             resource.set_unsafe(ICON.into(), Value::AtomicUrl(file.into()))?;
         }
     }
-    let response = node.save_locally(&mut resource).await?;
-    pusher.push(&response).await;
+    super::save_and_push(node, pusher, &mut resource).await?;
     // The agent in memory carries the name too (what the app shows for "you").
     agent.name = Some(name.to_string());
     store.set_default_agent(agent);

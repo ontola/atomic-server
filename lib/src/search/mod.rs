@@ -14,6 +14,7 @@ use std::collections::{HashMap, HashSet};
 use crate::{
     client::search::SearchOpts,
     db::{
+        kv_store::{KeyReader, ValueReader},
         prop_val_sub_index::find_in_prop_val_sub_index,
         trees::{Method, Operation, Transaction, Tree},
         Db,
@@ -30,9 +31,9 @@ pub use fuzzy::{min_prefix_levenshtein, one_edits};
 pub use tokenize::tokenize;
 
 use keys::{
-    decode_doc, decode_tf, doc_id, encode_doc, encode_tf, posting_key, posting_prefix,
-    posting_typeahead_prefix, search_trees, token_from_posting_key, trigram_key, trigram_prefix,
-    DocId, DocToken, Field, SearchDoc, SEARCH_INDEX_VERSION_KEY,
+    decode_doc, decode_tf, doc_id, encode_doc, encode_tf, posting_from_key, posting_key,
+    posting_prefix, posting_typeahead_prefix, search_trees, trigram_key, trigram_prefix, DocId,
+    DocToken, Field, SearchDoc, SEARCH_INDEX_VERSION_KEY,
 };
 
 /// A ranked hit from [`query`].
@@ -48,7 +49,7 @@ const BM25_B: f32 = 0.75;
 /// still length-normalizes. Good enough that we don't need a `SearchMeta` tree.
 const AVGDL: f32 = 32.0;
 const DEFAULT_LIMIT: u32 = 30;
-const MAX_PARENT_WALK: usize = 64;
+const MAX_PARENT_WALK: usize = crate::hierarchy::MAX_PARENT_DEPTH;
 /// Generate the full 1-edit neighborhood (and prefix-scan it) up to this
 /// token length. Longer tokens use trigrams + verify.
 const EDIT_GEN_MAX_LEN: usize = 12;
@@ -559,13 +560,15 @@ struct Candidate {
 /// tokens post it, and ancestors and out-of-drive parent walks are shared.
 struct Candidates<'a> {
     store: &'a Db,
+    read_doc: ValueReader<'a>,
+    resource_exists: KeyReader<'a>,
     parents: Vec<String>,
     scope_ids: HashSet<DocId>,
     allowed: Option<HashSet<DocId>>,
     seen: HashMap<DocId, Option<Candidate>>,
     /// Ancestor rows read while walking parents.
     doc_cache: HashMap<DocId, SearchDoc>,
-    /// Outcome of the fallback resource walk, per (drive, parent).
+    /// Outcome of either ancestor walk, per (drive, parent).
     walk_cache: HashMap<(DocId, DocId), bool>,
     /// Hides what sits in the Trash; `None` when trashed items are wanted.
     trash: Option<TrashScreen<'a>>,
@@ -583,6 +586,8 @@ impl<'a> Candidates<'a> {
         let trash = (!include_trashed).then(|| TrashScreen::new(store, &parents));
         Self {
             store,
+            read_doc: store.kv.value_reader(Tree::SearchDocs),
+            resource_exists: store.kv.key_reader(Tree::Resources),
             parents,
             scope_ids,
             allowed,
@@ -617,9 +622,10 @@ impl<'a> Candidates<'a> {
                 return Ok(None);
             }
         }
-        let Some(doc) = load_doc_by_id(self.store, id, false)? else {
+        let Some(bytes) = (self.read_doc)(&id.to_be_bytes())? else {
             return Ok(None);
         };
+        let doc = decode_doc(&bytes, false);
         if doc.subject.is_empty() {
             return Ok(None);
         }
@@ -629,7 +635,12 @@ impl<'a> Candidates<'a> {
         // An entry whose resource is gone (left behind by an interrupted
         // write, or by a store older than the unindex-on-destroy) would
         // otherwise be listed and then fail to open.
-        if !self.store.has_resource_locally(&doc.subject) {
+        // SearchDocs stores pure ids. Only legacy rows need a new key to
+        // match the canonical Resources spelling used by has_resource_locally.
+        let canonical = crate::identifiers::starts_with_legacy_scheme(&doc.subject)
+            .then(|| crate::identifiers::canonicalize_scheme(&doc.subject));
+        let key = canonical.as_deref().unwrap_or(&doc.subject);
+        if !(self.resource_exists)(key.as_bytes()).unwrap_or(false) {
             return Ok(None);
         }
         if let Some(trash) = &mut self.trash {
@@ -645,29 +656,27 @@ impl<'a> Candidates<'a> {
     }
 
     fn in_parents(&mut self, doc: &SearchDoc) -> AtomicResult<bool> {
-        if in_scope(
-            &doc.subject,
-            doc,
-            &self.parents,
-            &self.scope_ids,
-            self.store,
-            &mut self.doc_cache,
-        )? {
+        // Test the hit itself before sharing an ancestor decision with siblings.
+        if self.parents.contains(&doc.subject)
+            || (doc.drive != 0 && self.scope_ids.contains(&doc.drive))
+        {
             return Ok(true);
         }
-        // Not reachable through indexed ancestors (an ancestor may have no
-        // searchable text): walk the resources themselves. The answer is the
-        // same for every sibling, so it is kept per (drive, parent).
-        if doc.drive != 0 && doc.parent != 0 {
-            let key = (doc.drive, doc.parent);
-            if let Some(known) = self.walk_cache.get(&key) {
-                return Ok(*known);
-            }
-            let verdict = resource_in_parents(self.store, &doc.subject, &self.parents)?;
-            self.walk_cache.insert(key, verdict);
-            return Ok(verdict);
+        // Unlike filter-only hits, these always have a SearchDoc. A zero
+        // parent means there is no chain to walk (common for vocabulary).
+        if doc.parent == 0 {
+            return Ok(false);
         }
-        resource_in_parents(self.store, &doc.subject, &self.parents)
+        let key = (doc.drive, doc.parent);
+        if let Some(known) = self.walk_cache.get(&key) {
+            return Ok(*known);
+        }
+        // An ancestor with no searchable text can be absent from the index.
+        let verdict =
+            indexed_parent_in_scope(doc, &self.scope_ids, self.store, &mut self.doc_cache)?
+                || resource_in_parents(self.store, &doc.subject, &self.parents)?;
+        self.walk_cache.insert(key, verdict);
+        Ok(verdict)
     }
 }
 
@@ -766,18 +775,40 @@ fn filter_only_hits(
     limit: usize,
     include_trashed: bool,
 ) -> AtomicResult<Vec<SearchHit>> {
-    let mut hits = Vec::new();
     let mut doc_cache: HashMap<DocId, SearchDoc> = HashMap::new();
     let scope_ids: HashSet<DocId> = parents.iter().map(|p| doc_id(p)).collect();
     let mut trash = (!include_trashed).then(|| TrashScreen::new(store, parents));
     let mut subjects: Vec<String> = allowed.into_iter().collect();
     subjects.sort();
+    // With several parents, hits come in the order of `parents`: the class
+    // picker asks for `[drive, other drives…, atomicdata.dev]` and lists the
+    // user's own classes first. That needs every subject's rank, so only a
+    // single scope can stop at `limit`.
+    let ranked = parents.len() > 1;
+    let mut found: Vec<(usize, String)> = Vec::new();
     for subject in subjects {
-        if !parents.is_empty()
-            && !subject_in_parents(store, &subject, parents, &scope_ids, &mut doc_cache)?
-        {
-            continue;
-        }
+        let rank = if ranked {
+            let mut rank = None;
+            for (i, parent) in parents.iter().enumerate() {
+                let one = std::slice::from_ref(parent);
+                let ids = HashSet::from([doc_id(parent)]);
+                if subject_in_parents(store, &subject, one, &ids, &mut doc_cache)? {
+                    rank = Some(i);
+                    break;
+                }
+            }
+            match rank {
+                Some(rank) => rank,
+                None => continue,
+            }
+        } else {
+            if !parents.is_empty()
+                && !subject_in_parents(store, &subject, parents, &scope_ids, &mut doc_cache)?
+            {
+                continue;
+            }
+            0
+        };
         if let Some(trash) = &mut trash {
             // A subject without a search row (no searchable text) is judged
             // from its resource instead.
@@ -791,15 +822,21 @@ fn filter_only_hits(
                 continue;
             }
         }
-        hits.push(SearchHit {
-            subject: Subject::from(subject),
-            score: 1.0,
-        });
-        if hits.len() >= limit {
+        found.push((rank, subject));
+        if !ranked && found.len() >= limit {
             break;
         }
     }
-    Ok(hits)
+    // Stable: alphabetical within each parent.
+    found.sort_by_key(|(rank, _)| *rank);
+    Ok(found
+        .into_iter()
+        .take(limit)
+        .map(|(_, subject)| SearchHit {
+            subject: Subject::from(subject),
+            score: 1.0,
+        })
+        .collect())
 }
 
 fn subject_in_parents(
@@ -811,7 +848,10 @@ fn subject_in_parents(
 ) -> AtomicResult<bool> {
     let id = doc_id(subject);
     let doc = load_doc(store, id, cache)?;
-    if in_scope(subject, &doc, parents, scope_ids, store, cache)? {
+    if parents.iter().any(|p| p == subject)
+        || (doc.drive != 0 && scope_ids.contains(&doc.drive))
+        || indexed_parent_in_scope(&doc, scope_ids, store, cache)?
+    {
         return Ok(true);
     }
     // Not in SearchDocs (no searchable text) — walk the resource itself.
@@ -1009,38 +1049,12 @@ fn score_token(
     candidates: &mut Candidates,
 ) -> AtomicResult<HashMap<DocId, f32>> {
     let mut scores: HashMap<DocId, f32> = HashMap::new();
-    let mut seen_terms: HashSet<(u8, String)> = HashSet::new();
-
-    // Always prefix-scan the original token (typeahead).
-    collect_prefix(store, q, q, fields, &mut seen_terms)?;
-
-    if q.chars().count() >= MIN_FUZZY_LEN && q.chars().count() <= EDIT_GEN_MAX_LEN {
-        for variant in one_edits(q) {
-            collect_prefix(store, &variant, q, fields, &mut seen_terms)?;
-        }
-    } else if q.chars().count() > EDIT_GEN_MAX_LEN {
-        collect_trigram_candidates(store, q, &mut seen_terms)?;
-    }
-
-    for (field_id, term) in seen_terms {
-        let field = Field::from_u8(field_id).unwrap_or(Field::Title);
-        let kind = classify_match(q, &term);
-        let boost = field.boost(kind);
-        let prefix = posting_prefix(field, &term);
-        let mut postings: Vec<(DocId, u32)> = Vec::new();
-        for pair in store.kv.scan_prefix(Tree::SearchPostings, &prefix) {
-            let (key, val) = pair?;
-            let Some(id) = id_from_posting(&key, &prefix) else {
-                continue;
-            };
-            postings.push((id, decode_tf(&val)));
-        }
+    for_each_posting_list(store, q, fields, |field, term, postings| {
+        let boost = field.boost(classify_match(q, term));
+        // Document frequency is global, before filtering candidates by scope.
         let df = postings.len() as u32;
-        if df == 0 {
-            continue;
-        }
         let idf = ((n_docs - df as f32 + 0.5) / (df as f32 + 0.5) + 1.0).ln();
-        for (id, tf) in postings {
+        for &(id, tf) in postings {
             let Some(dl) = candidates.len_of(id)? else {
                 continue;
             };
@@ -1049,7 +1063,8 @@ fn score_token(
             let add = boost * idf * tf_norm;
             scores.entry(id).and_modify(|s| *s += add).or_insert(add);
         }
-    }
+        Ok(())
+    })?;
 
     Ok(scores)
 }
@@ -1084,24 +1099,96 @@ fn classify_match(query: &str, term: &str) -> MatchKind {
     }
 }
 
-fn collect_prefix(
+/// Sorted, disjoint ranges covering the same terms as the original query
+/// and all of its one-edit variants. For example, "av" covers "avo" as well.
+fn edit_prefixes(q: &str) -> Vec<String> {
+    let mut prefixes: Vec<_> = one_edits(q).into_iter().collect();
+    prefixes.push(q.to_owned());
+    prefixes.sort_unstable();
+    prefixes.dedup_by(|next, prev| next.starts_with(prev.as_str()));
+    prefixes
+}
+
+/// Seek to the first actual posting at or after the next requested prefix.
+/// All intervening prefixes are empty, except possibly the last one: the
+/// ranges are disjoint, so only that prefix can contain the key we found.
+fn scan_edit_prefixes(
     store: &Db,
-    prefix_token: &str,
-    query: &str,
-    fields: &[Field],
-    out: &mut HashSet<(u8, String)>,
+    field: Field,
+    mut prefixes: &[String],
+    mut scan: impl FnMut(Field, &[u8]) -> AtomicResult<()>,
 ) -> AtomicResult<()> {
-    if prefix_token.is_empty() {
-        return Ok(());
+    while let Some(first) = prefixes.first() {
+        let start = posting_typeahead_prefix(field, first);
+        let Some((key, _)) = store
+            .kv
+            .range_page(Tree::SearchPostings, start, vec![field as u8 + 1], 1)?
+            .pop()
+        else {
+            break;
+        };
+        let suffix = &key[1..];
+        let past = prefixes.partition_point(|p| p.as_bytes() <= suffix);
+        let candidate = &prefixes[past - 1];
+        if suffix.starts_with(candidate.as_bytes()) {
+            scan(field, &posting_typeahead_prefix(field, candidate))?;
+        }
+        prefixes = &prefixes[past..];
     }
-    for &field in fields {
-        let prefix = posting_typeahead_prefix(field, prefix_token);
-        for pair in store.kv.scan_prefix(Tree::SearchPostings, &prefix) {
-            let (key, _) = pair?;
-            if let Some(term) = token_from_posting_key(&key, field) {
-                if term.starts_with(prefix_token) || min_prefix_levenshtein(query, &term) <= 1 {
-                    out.insert((field as u8, term));
+    Ok(())
+}
+
+/// Postings for a given field and term are contiguous. Score each run once,
+/// without reopening the tree for every term matched by the prefix.
+fn for_each_posting_list(
+    store: &Db,
+    q: &str,
+    fields: &[Field],
+    mut visit: impl FnMut(Field, &str, &[(DocId, u32)]) -> AtomicResult<()>,
+) -> AtomicResult<()> {
+    let mut postings = Vec::new();
+    let mut current = String::new();
+    let mut scan = |field, prefix: &[u8]| -> AtomicResult<()> {
+        for pair in store.kv.scan_prefix(Tree::SearchPostings, prefix) {
+            let (key, val) = pair?;
+            let Some((term, id)) = posting_from_key(&key, field) else {
+                continue;
+            };
+            if current != term {
+                if !postings.is_empty() {
+                    visit(field, &current, &postings)?;
+                    postings.clear();
                 }
+                current.clear();
+                current.push_str(term);
+            }
+            postings.push((id, decode_tf(&val)));
+        }
+        if !postings.is_empty() {
+            visit(field, &current, &postings)?;
+            postings.clear();
+        }
+        Ok(())
+    };
+
+    let len = q.chars().count();
+    if (MIN_FUZZY_LEN..=EDIT_GEN_MAX_LEN).contains(&len) {
+        let prefixes = edit_prefixes(q);
+        for &field in fields {
+            scan_edit_prefixes(store, field, &prefixes, &mut scan)?;
+        }
+    } else if len > 0 {
+        for &field in fields {
+            scan(field, &posting_typeahead_prefix(field, q))?;
+        }
+    }
+    if len > EDIT_GEN_MAX_LEN {
+        let mut terms = HashSet::new();
+        collect_trigram_candidates(store, q, &mut terms)?;
+        for (field_id, term) in terms {
+            let field = Field::from_u8(field_id).unwrap_or(Field::Title);
+            if !term.starts_with(q) || !fields.contains(&field) {
+                scan(field, &posting_prefix(field, &term))?;
             }
         }
     }
@@ -1233,7 +1320,12 @@ fn description_text(resource: &Resource) -> String {
         .unwrap_or_default()
 }
 
+/// The text of a document's body, or the text a client read from a File
+/// (`textContent`).
 fn body_text(resource: &Resource) -> String {
+    if let Ok(Value::String(text)) = resource.get(urls::TEXT_CONTENT) {
+        return text.clone();
+    }
     if let Some(doc) = resource.loaded_state_doc() {
         let text = doc.extract_document_plain_text();
         if !text.is_empty() {
@@ -1277,11 +1369,6 @@ fn trigrams(term: &str) -> Vec<String> {
     chars.windows(3).map(|w| w.iter().collect()).collect()
 }
 
-fn id_from_posting(key: &[u8], prefix: &[u8]) -> Option<DocId> {
-    let rest = key.get(prefix.len()..)?;
-    Some(u64::from_be_bytes(rest.try_into().ok()?))
-}
-
 fn term_from_trigram_key(key: &[u8], gram: &str) -> Option<String> {
     let prefix = trigram_prefix(gram);
     if key.len() <= prefix.len() {
@@ -1310,20 +1397,12 @@ fn load_doc_by_id(store: &Db, id: DocId, with_tokens: bool) -> AtomicResult<Opti
         .map(|bytes| decode_doc(&bytes, with_tokens)))
 }
 
-fn in_scope(
-    subject: &str,
+fn indexed_parent_in_scope(
     doc: &SearchDoc,
-    parents: &[String],
     scope_ids: &HashSet<DocId>,
     store: &Db,
     cache: &mut HashMap<DocId, SearchDoc>,
 ) -> AtomicResult<bool> {
-    if parents.iter().any(|p| p == subject) {
-        return Ok(true);
-    }
-    if doc.drive != 0 && scope_ids.contains(&doc.drive) {
-        return Ok(true);
-    }
     let mut seen = HashSet::new();
     let mut node = doc.clone();
     for _ in 0..MAX_PARENT_WALK {

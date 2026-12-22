@@ -32,9 +32,29 @@ pub struct CommitResponse {
     /// This, not `commit.loro_update`, is
     /// what live subscribers must receive — see [`Self::fanout_delta`].
     pub broadcast_update: Option<Vec<u8>>,
+    /// The doc's version before this commit was applied, so the drive event
+    /// can say what the commit changed (`DriveEvent::versions`).
+    pub vv_before: Option<loro::VersionVector>,
 }
 
 impl CommitResponse {
+    /// A copy whose resources are [`Resource::clone_shallow`] copies, for a
+    /// listener that reads what a commit did (the server's fan-out).
+    pub fn clone_shallow(&self) -> Self {
+        CommitResponse {
+            commit: self.commit.clone(),
+            commit_resource: self.commit_resource.clone_shallow(),
+            resource_new: self.resource_new.as_ref().map(Resource::clone_shallow),
+            resource_old: self.resource_old.as_ref().map(Resource::clone_shallow),
+            add_atoms: self.add_atoms.clone(),
+            remove_atoms: self.remove_atoms.clone(),
+            changed_props: self.changed_props.clone(),
+            source_id: self.source_id.clone(),
+            broadcast_update: self.broadcast_update.clone(),
+            vv_before: self.vv_before.clone(),
+        }
+    }
+
     /// The delta to push to live subscribers.
     ///
     /// The server may write ops of its own after importing the author's
@@ -249,7 +269,7 @@ impl std::fmt::Debug for Commit {
 
 /// Check a Property ID against the namespace, shortname and datatype in the
 /// propvals of the resource it names. All three must be present.
-fn verify_property_genesis(
+pub(crate) fn verify_property_genesis(
     subject: &str,
     propvals: &crate::resources::PropVals,
 ) -> AtomicResult<()> {
@@ -347,26 +367,11 @@ fn check_property_identity_unchanged(old: &Resource, new: &Resource) -> AtomicRe
     Ok(())
 }
 
+/// Properties that describe a Commit itself. A commit may not set them on the
+/// resource it is about.
+const COMMIT_ONLY_PROPERTIES: [&str; 3] = [urls::SUBJECT, urls::SIGNER, urls::SIGNATURE];
+
 impl Commit {
-    /// Throws an error if the parent is set to itself
-    pub fn check_for_circular_parents(&self) -> AtomicResult<()> {
-        // Check if the Loro update contains a parent property that matches the subject.
-        if let Some(loro_bytes) = &self.loro_update {
-            let doc = crate::loro::AtomicLoroDoc::from_snapshot(loro_bytes).or_else(|_| {
-                let doc = crate::loro::AtomicLoroDoc::new();
-                doc.import_update(loro_bytes)?;
-                Ok::<_, crate::errors::AtomicError>(doc)
-            })?;
-            if let Some(parent) = doc.get_string_property(urls::PARENT) {
-                if parent == self.subject {
-                    return Err("Circular parent reference".into());
-                }
-            }
-        }
-
-        Ok(())
-    }
-
     /// Creates a new Commit with a `did:ad` Subject.
     /// The ID of the Subject is the signature of the Commit.
     pub async fn create_did(
@@ -422,7 +427,6 @@ impl Commit {
         // identity verifiable offline, with no commit fetch. The cert — NOT the
         // commit — is what the DID is derived from. See
         // `planning/genesis-self-verifying.md`.
-        let private_key = agent.private_key.clone().ok_or("No private key in agent")?;
         let signer_pubkey: [u8; 32] = crate::agents::decode_base64(&agent.public_key)?
             .try_into()
             .map_err(|_| "Agent public key must be 32 bytes for the genesis certificate")?;
@@ -455,10 +459,10 @@ impl Commit {
             }
         };
         let cert_b64 = crate::agents::encode_base64(&cert.encode());
-        let genesis_signature = cert.sign(&private_key)?;
+        let genesis_signature = crate::agents::sign_as(agent, &cert.encode()).await?;
         let did = crate::genesis::GenesisCert::subject_for_signature(&genesis_signature);
 
-        // Build the loro snapshot WITH the `genesis` propval — whether or not a
+        // Build the Loro doc WITH the `genesis` propval — whether or not a
         // loro_update was pre-set (e.g. by `save_remote`). The cert rides inline.
         let doc = crate::loro::AtomicLoroDoc::new();
         if let Some(update) = &commit_builder.loro_update {
@@ -477,7 +481,8 @@ impl Commit {
         // signed genesis envelope is matched back to this change by it
         // (`crate::envelopes::attribute_history`).
         doc.commit_with_message(agent.subject.as_str());
-        let loro_update = Some(doc.export_snapshot());
+        // Signed as an update, not a snapshot: see `export_all_updates`.
+        let loro_update = Some(doc.export_all_updates());
 
         let mut commit = Commit {
             subject: temp_subject.into(),
@@ -500,8 +505,9 @@ impl Commit {
             .await
             .map_err(|e| format!("Failed serializing commit: {}", e))?;
 
-        let signature =
-            sign_message(&stringified, &private_key, &agent.public_key).map_err(|e| {
+        let signature = crate::agents::sign_as(agent, stringified.as_bytes())
+            .await
+            .map_err(|e| {
                 format!(
                     "Failed to sign message for new did:ad commit with agent {}: {}",
                     agent.subject, e
@@ -793,8 +799,6 @@ impl Commit {
             commit.validate_timestamp()?;
         }
 
-        commit.check_for_circular_parents()?;
-
         // Create a new resource if it doesn't exist yet.
         // For agent DIDs, get_resource() returns a synthetic "just-in-time" agent
         // even when no data is stored, and a profile the server stored without
@@ -862,6 +866,10 @@ impl Commit {
             }
         }
 
+        if is_new && !commit.destroy.unwrap_or(false) && opts.validate_rights {
+            commit.reject_genesis_older_than_destroy(store)?;
+        }
+
         // `previous_commit` is optional audit metadata. It is NOT a
         // validation gate. Concurrency is handled by the Loro CRDT:
         // each commit's `loro_update` carries the op's peer-scoped
@@ -886,16 +894,44 @@ impl Commit {
             .into());
         }
 
-        let mut applied = commit
-            .apply_changes(resource_old.clone())
-            .await
-            .map_err(|e| {
-                let message = format!(
-                    "Error applying changes to Resource {}. {}",
-                    commit.subject, e
-                );
-                e.wrap(message)
-            })?;
+        let mut applied = commit.apply_changes(resource_old).await.map_err(|e| {
+            let message = format!(
+                "Error applying changes to Resource {}. {}",
+                commit.subject, e
+            );
+            e.wrap(message)
+        })?;
+
+        // Parent chains are finite and bounded. A commit that gives the
+        // resource a parent (at genesis or by moving it) is checked against
+        // the ancestry it would get. That includes a resource named as its
+        // own parent.
+        if !is_destroy && (is_new || applied.changed_props.contains(urls::PARENT)) {
+            if let Ok(parent_val) = applied.resource_new.get(urls::PARENT) {
+                crate::hierarchy::check_parent_chain(
+                    store,
+                    &commit.subject,
+                    &Subject::from(parent_val.to_string()),
+                    None,
+                )
+                .await?;
+            }
+        }
+
+        // `subject`, `signer` and `signature` describe a Commit. They are not
+        // properties of the resource a commit is about. Taking one off a
+        // resource that already has it is fine.
+        if !is_destroy && !crate::hierarchy::is_commit_resource(&applied.resource_new) {
+            if let Some(prop) = COMMIT_ONLY_PROPERTIES.iter().find(|prop| {
+                applied.changed_props.contains(**prop) && applied.resource_new.get(prop).is_ok()
+            }) {
+                return Err(format!(
+                    "Commit for {} changes {prop}, which only a Commit resource may carry",
+                    commit.subject
+                )
+                .into());
+            }
+        }
 
         if is_content_addressed_id(commit.subject.as_str()) && !is_destroy {
             if is_new {
@@ -1023,7 +1059,16 @@ impl Commit {
                         doc.get_all_properties()
                     })
                     .unwrap_or_default();
-                let merged_doc = applied.resource_new.build_state_doc()?;
+                // Read the open documents where there are ones: building a
+                // state doc exports and imports the whole document.
+                let (merged_built, stored_built);
+                let merged_doc = match applied.resource_new.loaded_state_doc() {
+                    Some(doc) => doc,
+                    None => {
+                        merged_built = applied.resource_new.build_state_doc()?;
+                        &merged_built
+                    }
+                };
                 let merged_state = merged_doc.get_all_properties();
 
                 // Semantic no-op: the client re-set values that already match
@@ -1072,8 +1117,14 @@ impl Commit {
                         .map(|(key, value)| (key.to_string(), value.clone()))
                         .collect::<std::collections::BTreeMap<_, _>>()
                 };
-                let stored_doc = applied.resource_old.build_state_doc()?;
-                let body_changed = body_state(&stored_doc) != body_state(&merged_doc);
+                let stored_doc = match applied.resource_old.loaded_state_doc() {
+                    Some(doc) => doc,
+                    None => {
+                        stored_built = applied.resource_old.build_state_doc()?;
+                        &stored_built
+                    }
+                };
+                let body_changed = body_state(stored_doc) != body_state(merged_doc);
                 // The writes that did not survive the merge, each with what the
                 // commit sent and what the store kept. Empty means nothing was
                 // dropped. Collecting the losers rather than answering
@@ -1081,7 +1132,7 @@ impl Commit {
                 // alone leaves the one question the reader has ("which write
                 // lost, and to what?") to be guessed from the server's own
                 // logs, which whoever reads the error usually cannot see.
-                let dropped: Vec<String> = if body_changed || incoming_intent.is_empty() {
+                let dropped: Vec<(String, String)> = if body_changed || incoming_intent.is_empty() {
                     Vec::new()
                 } else {
                     incoming_intent
@@ -1090,11 +1141,14 @@ impl Commit {
                         .filter_map(|(key, incoming_val)| {
                             let stored = merged_state.get(key);
 
-                            if stored.is_some_and(|mv| mv == incoming_val) {
+                            if stored.is_some_and(|mv| same_up_to_scheme(mv, incoming_val)) {
                                 return None;
                             }
 
-                            Some(format!("{key}: sent {incoming_val:?}, stored {stored:?}"))
+                            Some((
+                                key.to_string(),
+                                format!("{key}: sent {incoming_val:?}, stored {stored:?}"),
+                            ))
                         })
                         .collect()
                 };
@@ -1122,6 +1176,13 @@ impl Commit {
                             *counter > 0 && stored_vv.get(peer).copied().unwrap_or(0) > 0
                         })
                     });
+
+                // The rejection goes to a caller whose rights have not been
+                // checked yet (that happens below). It may therefore name the
+                // properties the caller itself sent, never what is stored: the
+                // stored values go to the server log only.
+                let dropped_keys: Vec<&str> = dropped.iter().map(|(k, _)| k.as_str()).collect();
+                let dropped: Vec<&str> = dropped.iter().map(|(_, d)| d.as_str()).collect();
 
                 if dropped.is_empty() {
                     tracing::debug!(
@@ -1151,7 +1212,7 @@ impl Commit {
                          silently dropped by LWW against stored state. The client's Loro doc \
                          wasn't seeded from the server's current state. Refetch the resource \
                          and retry the commit. subject={} dropped={:?}",
-                        commit.subject, dropped,
+                        commit.subject, dropped_keys,
                     ))
                     .with_code(crate::sync::protocol::error_code::CAUSALITY_CONFLICT));
                 }
@@ -1246,20 +1307,24 @@ impl Commit {
                 }
             } else {
                 // This should use the _old_ resource, not the new one, as the new one might maliciously give itself write rights.
-                let write_check =
-                    crate::hierarchy::check_write(store, &resource_old, &validate_for.into()).await;
+                let write_check = crate::hierarchy::check_write(
+                    store,
+                    &applied.resource_old,
+                    &validate_for.into(),
+                )
+                .await;
                 match write_check {
                     Ok(_) => {}
                     // A chat log page takes entry changes from anyone with
                     // `append` on it, as long as each is their own.
-                    Err(write_err) if crate::hierarchy::is_chat_log(&resource_old) => {
+                    Err(write_err) if crate::hierarchy::is_chat_log(&applied.resource_old) => {
                         let for_agent: crate::agents::ForAgent = validate_for.into();
                         if commit.destroy.unwrap_or(false) {
                             return Err(write_err);
                         }
                         crate::hierarchy::check_rights(
                             store,
-                            &resource_old,
+                            &applied.resource_old,
                             &for_agent,
                             crate::hierarchy::Right::Append,
                         )
@@ -1297,14 +1362,14 @@ impl Commit {
                 && (if is_new {
                     crate::hierarchy::is_chat_log(&applied.resource_new)
                 } else {
-                    crate::hierarchy::is_chat_log(&resource_old)
+                    crate::hierarchy::is_chat_log(&applied.resource_old)
                 })
             {
                 crate::hierarchy::check_chat_log_entry_times(&applied.entry_changes)?;
             }
 
             if commit.destroy.unwrap_or(false) && !is_new {
-                commit.reject_destroy_older_than_genesis(&resource_old)?;
+                commit.reject_destroy_older_than_genesis(&applied.resource_old)?;
             }
 
             // `drive` is a rights shortcut: `check_rights` consults it *before* it
@@ -1440,12 +1505,19 @@ impl Commit {
                 crate::envelopes::check_retention_value(&applied.resource_new)?;
             }
         }
-        // Value constraints from the resource's classes, and the shape of a
-        // Class's own `constraints` map. Reconcile writes snapshots straight
-        // to the store and never gets here; peer commits opt out.
+        // Value constraints from the resource's classes, the shape of a
+        // Class's own `constraints` map, and the datatype and `allowsOnly` of
+        // each Property the commit changed (#2160). Reconcile writes snapshots
+        // straight to the store and never gets here; peer commits opt out.
         if opts.validate_schema && opts.validate_constraints {
             crate::class_constraints::validate_constraints_prop(&applied.resource_new)?;
             crate::class_constraints::check_resource(store, &applied.resource_new).await?;
+            crate::class_constraints::check_changed_properties(
+                store,
+                &applied.resource_new,
+                &applied.changed_props,
+            )
+            .await?;
         }
 
         let commit_resource: Resource = commit.into_resource(store).await?;
@@ -1507,6 +1579,7 @@ impl Commit {
             changed_props: applied.changed_props,
             source_id: opts.source_id.clone(),
             broadcast_update,
+            vv_before: applied.vv_before,
         })
     }
 
@@ -1530,6 +1603,33 @@ impl Commit {
         Ok(())
     }
 
+    /// The counterpart of [`Self::reject_destroy_older_than_genesis`]: a
+    /// genesis is as durable as a destroy (envelopes, bulk sync, an outbox
+    /// that retransmits). One that was signed before the destroy this store
+    /// holds for its subject describes the resource that was destroyed, not a
+    /// new one. A re-create is signed after the destroy and passes.
+    ///
+    /// The two clocks may differ, so this has the same allowance as the
+    /// counterpart. The genesis that this store has already applied is
+    /// refused whatever its timestamp says (`Db::apply_commit`), as a stored
+    /// destroy is.
+    ///
+    /// The refusal has its own code, `GENESIS_BEFORE_DESTROY`: unlike after a
+    /// `GENESIS_COLLISION` the resource does not exist, so the sender has to
+    /// be told that its write was not kept.
+    fn reject_genesis_older_than_destroy(&self, store: &impl Storelike) -> AtomicResult<()> {
+        if let Some(destroyed_at) = store.destroyed_at(self.subject.as_str()) {
+            if self.created_at + ACCEPTABLE_TIME_DIFFERENCE < destroyed_at {
+                return Err(AtomicError::from(format!(
+                    "Genesis commit for {} (created {}) does not postdate the destroy of that subject ({}); refusing replay",
+                    self.subject, self.created_at, destroyed_at
+                ))
+                .with_code(crate::sync::protocol::error_code::GENESIS_BEFORE_DESTROY));
+            }
+        }
+        Ok(())
+    }
+
     /// Checks if the Commit has been created in the future or if it is expired.
     #[tracing::instrument(skip_all)]
     pub fn validate_timestamp(&self) -> AtomicResult<()> {
@@ -1539,8 +1639,16 @@ impl Commit {
     /// Applies the Loro CRDT update and/or destroy to the Resource.
     /// Returns the diff as atoms for index updates, plus the set of changed property URLs.
     #[tracing::instrument(skip_all)]
-    pub async fn apply_changes(&self, mut resource: Resource) -> AtomicResult<CommitApplied> {
-        let resource_unedited = resource.clone();
+    pub async fn apply_changes(&self, resource: Resource) -> AtomicResult<CommitApplied> {
+        // The unedited resource keeps the document it was loaded with. With a
+        // Loro update the edited one gets the merged document below, so it
+        // starts from the property values alone.
+        let resource_unedited = resource;
+        let mut resource = if self.loro_update.is_some() {
+            resource_unedited.clone_shallow()
+        } else {
+            resource_unedited.clone()
+        };
 
         let mut remove_atoms: Vec<Atom> = Vec::new();
         let mut add_atoms: Vec<Atom> = Vec::new();
@@ -1555,7 +1663,7 @@ impl Commit {
         if let Some(loro_update_bytes) = &self.loro_update {
             // Seed from the current resource state when no snapshot exists yet so
             // older resources can still apply snapshot/delta updates correctly.
-            let loro_doc = resource.build_state_doc()?;
+            let loro_doc = resource_unedited.build_state_doc()?;
 
             // Whether the import actually advances the oplog tells idempotent
             // replay (every op already present → VV unchanged) apart from a
@@ -1965,7 +2073,8 @@ impl CommitBuilder {
             let delta = base_vv
                 .as_ref()
                 .and_then(|vv| resource.export_open_delta(vv));
-            if let Some(update) = delta.or_else(|| resource.export_open_state()) {
+            let all = || resource.export_open_delta(&Default::default());
+            if let Some(update) = delta.or_else(all) {
                 self.loro_update = Some(update);
             }
         }
@@ -2095,8 +2204,8 @@ async fn sign_at(
             // Existing state: ship only what this commit added, so the
             // envelope does not grow with the document.
             Some(vv) => Some(doc.export_updates_since(&vv)),
-            // Genesis / no prior state: the snapshot is the whole history.
-            None => Some(doc.export_snapshot()),
+            // Genesis / no prior state: the whole history.
+            None => Some(doc.export_all_updates()),
         }
     } else {
         commitbuilder.loro_update
@@ -2121,13 +2230,14 @@ async fn sign_at(
         .serialize_deterministically_json_ad(store)
         .await
         .map_err(|e| format!("Failed serializing commit: {}", e))?;
-    let private_key = agent.private_key.clone().ok_or("No private key in agent")?;
-    let signature = sign_message(&stringified, &private_key, &agent.public_key).map_err(|e| {
-        format!(
-            "Failed to sign message for resource {} with agent {}: {}",
-            commit.subject, agent.subject, e
-        )
-    })?;
+    let signature = crate::agents::sign_as(agent, stringified.as_bytes())
+        .await
+        .map_err(|e| {
+            format!(
+                "Failed to sign message for resource {} with agent {}: {}",
+                commit.subject, agent.subject, e
+            )
+        })?;
     commit.signature = Some(signature);
     Ok(commit)
 }
@@ -2156,6 +2266,24 @@ pub fn sign_message(message: &str, private_key: &str, public_key: &str) -> Atomi
 
 /// The amount of milliseconds that a Commit signature is valid for.
 const ACCEPTABLE_TIME_DIFFERENCE: i64 = 10000;
+
+/// Whether two Loro values are equal once `atomic:` and the legacy `did:ad:`
+/// spelling of an identifier are treated as one. A client on the canonical
+/// scheme re-sending a reference stored in the legacy spelling lost LWW to
+/// itself; that is an already-applied write, not a client that never read the
+/// resource. Genuinely different identifiers or values still differ.
+fn same_up_to_scheme(a: &loro::LoroValue, b: &loro::LoroValue) -> bool {
+    use loro::LoroValue;
+    match (a, b) {
+        (LoroValue::String(x), LoroValue::String(y)) => {
+            crate::identifiers::canonicalize_scheme(x) == crate::identifiers::canonicalize_scheme(y)
+        }
+        (LoroValue::List(x), LoroValue::List(y)) => {
+            x.len() == y.len() && x.iter().zip(y.iter()).all(|(x, y)| same_up_to_scheme(x, y))
+        }
+        _ => a == b,
+    }
+}
 
 #[cfg(test)]
 mod test {
@@ -2404,6 +2532,78 @@ mod test {
             .await
             .unwrap();
         (store, agent)
+    }
+
+    /// A creation signs a Loro update. One that signed a snapshot (every
+    /// creation before 2026-12, and any client that has not updated) still
+    /// verifies, applies and gives the same resource.
+    #[tokio::test]
+    async fn a_creation_signs_an_update_and_a_signed_snapshot_still_applies() {
+        let agent = Agent::new(Some("creator")).unwrap();
+        let mut builder = CommitBuilder::new("placeholder".into());
+        builder.set(
+            urls::IS_A.into(),
+            Value::ResourceArray(vec![urls::DRIVE.into()]),
+        );
+        builder.set(urls::NAME.into(), Value::String("Created".into()));
+        builder.set(urls::DESCRIPTION.into(), Value::Markdown("*text*".into()));
+        builder.set(
+            urls::WRITE.into(),
+            Value::ResourceArray(vec![agent.subject.to_string().into()]),
+        );
+        let opts = CommitOpts {
+            validate_signature: true,
+            validate_schema: true,
+            update_index: true,
+            ..CommitOpts::no_validations_no_index()
+        };
+        let new_db = crate::Db::init_temp("creation_update").await.unwrap();
+        let commit = Commit::create_did(builder, &agent, &new_db).await.unwrap();
+        let update = commit.loro_update.clone().unwrap();
+        let span = crate::loro::AtomicLoroDoc::update_span(&update).unwrap();
+        assert!(!span.snapshot, "a creation signs an update");
+
+        // The same creation as an older client signed it.
+        let old_db = crate::Db::init_temp("creation_snapshot").await.unwrap();
+        let mut legacy = commit.clone();
+        let snapshot = crate::loro::AtomicLoroDoc::from_snapshot(&update)
+            .unwrap()
+            .export_snapshot();
+        assert!(
+            crate::loro::AtomicLoroDoc::update_span(&snapshot)
+                .unwrap()
+                .snapshot
+        );
+        legacy.loro_update = Some(snapshot);
+        legacy.signature = None;
+        let signed = legacy
+            .serialize_deterministically_json_ad(&old_db)
+            .await
+            .unwrap();
+        legacy.signature = Some(
+            crate::agents::sign_as(&agent, signed.as_bytes())
+                .await
+                .unwrap(),
+        );
+        assert_ne!(legacy.signature, commit.signature);
+
+        let subject = commit.subject.clone();
+        assert_eq!(legacy.subject, subject, "the id comes from the certificate");
+        new_db.apply_commit(commit, &opts).await.unwrap();
+        old_db.apply_commit(legacy, &opts).await.unwrap();
+        let state = |db: &crate::Db| {
+            let bytes = db.get_loro_snapshot_bytes(&subject.pure_id()).unwrap();
+            let doc = crate::loro::AtomicLoroDoc::from_snapshot(&bytes).unwrap();
+            (doc.get_all_properties(), doc.get_all_datatypes())
+        };
+        let (properties, datatypes) = state(&new_db);
+        assert_eq!(
+            properties[urls::NAME],
+            loro::LoroValue::from("Created"),
+            "{properties:?}"
+        );
+        assert!(properties.contains_key(urls::GENESIS));
+        assert_eq!((properties, datatypes), state(&old_db));
     }
 
     /// Creating a new `did:ad:` resource via genesis commit should succeed and
@@ -3754,6 +3954,211 @@ mod test {
         .unwrap();
     }
 
+    /// A client commit is refused when a property it changes breaks its
+    /// Property's datatype or `allowsOnly` (#2160). Untouched bad data does not
+    /// block an edit, a class `constraints` map may allow more options than
+    /// the Property, and a peer-style apply keeps what it gets.
+    #[tokio::test]
+    async fn property_datatype_and_allows_only_are_enforced_on_client_commits() {
+        let (store, agent) = store_with_known_agent().await;
+        let opts = CommitOpts {
+            validate_schema: true,
+            validate_constraints: true,
+            validate_signature: true,
+            validate_timestamp: false,
+            validate_loro_causality: false,
+            validate_rights: false,
+            validate_for_agent: None,
+            update_index: true,
+            source_id: None,
+        };
+        let count_prop = "https://localhost/properties/count";
+        let color_prop = "https://localhost/properties/color";
+        let notes_prop = "https://localhost/properties/notes";
+        let red = "https://localhost/colors/red";
+        let blue = "https://localhost/colors/blue";
+
+        for (subject, name, datatype, allows) in [
+            (count_prop, "count", crate::urls::INTEGER, None),
+            (color_prop, "color", crate::urls::ATOMIC_URL, Some(red)),
+            (notes_prop, "notes", crate::urls::MARKDOWN, None),
+        ] {
+            let mut p = Resource::new(subject.into());
+            p.set_unsafe(
+                crate::urls::IS_A.into(),
+                Value::ResourceArray(vec![crate::urls::PROPERTY.to_string().into()]),
+            )
+            .unwrap();
+            p.set_unsafe(crate::urls::SHORTNAME.into(), Value::String(name.into()))
+                .unwrap();
+            p.set_unsafe(
+                crate::urls::DESCRIPTION.into(),
+                Value::String("desc".into()),
+            )
+            .unwrap();
+            p.set_unsafe(
+                crate::urls::DATATYPE_PROP.into(),
+                Value::AtomicUrl(datatype.into()),
+            )
+            .unwrap();
+            if let Some(allows) = allows {
+                p.set_unsafe(
+                    crate::urls::ALLOWS_ONLY.into(),
+                    Value::ResourceArray(vec![allows.into()]),
+                )
+                .unwrap();
+            }
+            store.add_resource(&p).await.unwrap();
+        }
+
+        async fn commit_doc(
+            store: &crate::Store,
+            agent: &crate::agents::Agent,
+            subject: &str,
+            props: &[(&str, Value)],
+            opts: &CommitOpts,
+        ) -> AtomicResult<()> {
+            let doc = crate::loro::AtomicLoroDoc::new();
+            for (prop, value) in props {
+                doc.set_property(prop, value)?;
+            }
+            let mut builder = CommitBuilder::new(subject.into());
+            builder.set_loro_update(doc.export_snapshot());
+            let commit = builder
+                .sign(agent, store, &Resource::new(subject.into()))
+                .await?;
+            store.apply_commit(commit, opts).await.map(|_| ())
+        }
+        let name = |n: &str| (crate::urls::NAME, Value::String(n.into()));
+
+        commit_doc(
+            &store,
+            &agent,
+            "https://localhost/ok",
+            &[
+                name("ok"),
+                (count_prop, Value::Integer(3)),
+                (color_prop, Value::AtomicUrl(red.into())),
+                (notes_prop, Value::Markdown("# hi".into())),
+            ],
+            &opts,
+        )
+        .await
+        .unwrap();
+
+        // What a JavaScript client writes: the number as a double, the
+        // Markdown untagged.
+        let doc = crate::loro::AtomicLoroDoc::new();
+        doc.set_property(crate::urls::NAME, &Value::String("js".into()))
+            .unwrap();
+        let props = doc.doc().get_map("properties");
+        props.insert(count_prop, 3.0f64).unwrap();
+        props.insert(notes_prop, "plain text").unwrap();
+        doc.commit();
+        let mut builder = CommitBuilder::new("https://localhost/js".into());
+        builder.set_loro_update(doc.export_snapshot());
+        let commit = builder
+            .sign(
+                &agent,
+                &store,
+                &Resource::new("https://localhost/js".into()),
+            )
+            .await
+            .unwrap();
+        store.apply_commit(commit, &opts).await.unwrap();
+
+        let err = commit_doc(
+            &store,
+            &agent,
+            "https://localhost/wrong_type",
+            &[name("x"), (count_prop, Value::String("three".into()))],
+            &opts,
+        )
+        .await
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains("Value for count breaks datatype"), "{err}");
+
+        let err = commit_doc(
+            &store,
+            &agent,
+            "https://localhost/wrong_choice",
+            &[name("x"), (color_prop, Value::AtomicUrl(blue.into()))],
+            &opts,
+        )
+        .await
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains("Value for color breaks allowsOnly"), "{err}");
+
+        // A class may offer more options than the Property: its map wins.
+        let class_subject = "https://localhost/palette";
+        commit_doc(
+            &store,
+            &agent,
+            class_subject,
+            &[
+                (
+                    crate::urls::IS_A,
+                    Value::ResourceArray(vec![crate::urls::CLASS.to_string().into()]),
+                ),
+                (crate::urls::SHORTNAME, Value::String("palette".into())),
+                (crate::urls::DESCRIPTION, Value::String("desc".into())),
+                (
+                    crate::urls::CONSTRAINTS,
+                    Value::Json(serde_json::json!({ color_prop: { "enum": [red, blue] } })),
+                ),
+            ],
+            &opts,
+        )
+        .await
+        .unwrap();
+        commit_doc(
+            &store,
+            &agent,
+            "https://localhost/blue_in_palette",
+            &[
+                (
+                    crate::urls::IS_A,
+                    Value::ResourceArray(vec![class_subject.to_string().into()]),
+                ),
+                name("x"),
+                (color_prop, Value::AtomicUrl(blue.into())),
+            ],
+            &opts,
+        )
+        .await
+        .unwrap();
+
+        // A peer-style apply keeps the bad value.
+        let peer_opts = CommitOpts {
+            validate_constraints: false,
+            ..opts.clone()
+        };
+        commit_doc(
+            &store,
+            &agent,
+            "https://localhost/legacy",
+            &[name("legacy"), (count_prop, Value::String("three".into()))],
+            &peer_opts,
+        )
+        .await
+        .unwrap();
+
+        // A client edit that does not touch the bad property still passes.
+        let legacy = store
+            .get_resource(&"https://localhost/legacy".into())
+            .await
+            .unwrap();
+        let doc = legacy.build_state_doc().unwrap();
+        doc.set_property(crate::urls::NAME, &Value::String("renamed".into()))
+            .unwrap();
+        let mut builder = CommitBuilder::new("https://localhost/legacy".into());
+        builder.set_loro_update(doc.export_snapshot());
+        let commit = builder.sign(&agent, &store, &legacy).await.unwrap();
+        store.apply_commit(commit, &opts).await.unwrap();
+    }
+
     /// A commit whose Loro delta depends on ops the server never received
     /// must be REJECTED — not silently accepted as an "idempotent replay".
     /// Loro parks such ops as pending (VV doesn't advance, diff is empty),
@@ -4067,9 +4472,54 @@ mod test {
             "the rejection says what happened: {error}"
         );
         assert!(
-            error.contains(crate::urls::NAME) && error.contains("sent") && error.contains("stored"),
-            "the rejection names the write that was dropped and both sides of it: {error}"
+            error.contains(crate::urls::NAME)
+                && !error.contains("stored Some")
+                && !error.contains("sent "),
+            "the rejection names the property that was dropped, not what is stored: {error}"
         );
+    }
+
+    /// The same drive spelled `atomic:` by the client and `did:ad:` in the
+    /// store is the same value. A profile save re-sends `personalDrive` in the
+    /// canonical spelling; losing LWW to the legacy spelling of itself is not
+    /// a dropped write, and must not fail the commit.
+    #[tokio::test]
+    async fn a_loss_to_the_legacy_spelling_of_the_same_identifier_is_accepted() {
+        let (store, agent) = store_with_known_agent().await;
+        let subject = "https://localhost/legacy_spelling_loss";
+        let prop = "https://atomicdata.dev/properties/personalDrive";
+        let rest = "hcmCsncX42v9xXHahzYtM7mqjdcC2gvTQ9R7B79nI3fnqWS_grBh2MHhB1IY-zSN8gpxnXGAeY6QMu5QFxqyDw";
+
+        let stored_doc = crate::loro::AtomicLoroDoc::new();
+        stored_doc.set_peer_id(u64::MAX - 1).unwrap();
+        stored_doc
+            .set_property(prop, &Value::String(format!("did:ad:{rest}")))
+            .unwrap();
+        stored_doc
+            .set_property(crate::urls::NAME, &Value::String("A".into()))
+            .unwrap();
+        let empty = Resource::new(subject.into());
+        let mut builder = CommitBuilder::new(subject.into());
+        builder.set_loro_update(stored_doc.export_snapshot());
+        let commit1 = builder.sign(&agent, &store, &empty).await.unwrap();
+        store.apply_commit(commit1, &OPTS).await.unwrap();
+
+        let fresh = crate::loro::AtomicLoroDoc::new();
+        fresh.set_peer_id(1).unwrap();
+        fresh
+            .set_property(prop, &Value::String(format!("atomic:{rest}")))
+            .unwrap();
+        fresh
+            .set_property(crate::urls::NAME, &Value::String("A".into()))
+            .unwrap();
+        let after_first = store.get_resource(&subject.into()).await.unwrap();
+        let mut builder2 = CommitBuilder::new(subject.into());
+        builder2.set_loro_update(fresh.export_snapshot());
+        let commit2 = builder2.sign(&agent, &store, &after_first).await.unwrap();
+        store
+            .apply_commit(commit2, &OPTS)
+            .await
+            .expect("a re-spelled but identical identifier is not a dropped write");
     }
 
     /// Two commits where each commit comes from a FRESH Loro doc with a
@@ -4377,6 +4827,58 @@ mod test {
         );
 
         let by_victim = squat(&victim)
+            .sign(&victim, &store, &Resource::new(victim.subject.to_string()))
+            .await
+            .unwrap();
+        store
+            .apply_commit(by_victim, &rights_opts())
+            .await
+            .expect("an agent creates its own Agent resource");
+    }
+
+    /// The same holds when the genesis names a parent the signer may append
+    /// to: a parent's grants do not make someone else's identity creatable.
+    #[tokio::test]
+    async fn agent_resource_under_a_parent_can_only_be_created_by_its_own_key() {
+        let (store, _known) = store_with_known_agent().await;
+        let victim = Agent::new(Some("victim")).unwrap();
+        let stranger = Agent::new(Some("stranger")).unwrap();
+        let drive = owned_drive(&store, &stranger).await;
+
+        let genesis = |signer: &Agent| {
+            let mut b = CommitBuilder::new(victim.subject.clone());
+            b.is_genesis = true;
+            b.set(
+                urls::IS_A.into(),
+                Value::from(vec![urls::AGENT.to_string()]),
+            );
+            b.set(urls::NAME.into(), Value::String("me".into()));
+            b.set(urls::PARENT.into(), Value::AtomicUrl(drive.clone().into()));
+            b.set(
+                urls::WRITE.into(),
+                Value::from(vec![signer.subject.to_string()]),
+            );
+            b
+        };
+
+        let by_stranger = genesis(&stranger)
+            .sign(
+                &stranger,
+                &store,
+                &Resource::new(victim.subject.to_string()),
+            )
+            .await
+            .unwrap();
+        store
+            .apply_commit(by_stranger, &rights_opts())
+            .await
+            .expect_err("a parent does not let anyone else create an Agent resource");
+        assert!(
+            store.get_resource(&victim.subject).await.is_err(),
+            "the refused Agent resource must not have been stored"
+        );
+
+        let by_victim = genesis(&victim)
             .sign(&victim, &store, &Resource::new(victim.subject.to_string()))
             .await
             .unwrap();
@@ -4980,6 +5482,335 @@ mod test {
             .await
             .unwrap();
         assert_eq!(found.shortname, "colour");
+    }
+
+    /// A child of `parent`, created by `agent` with a rights-checked genesis.
+    async fn child_of(store: &Store, agent: &Agent, parent: &str) -> AtomicResult<String> {
+        let mut b = CommitBuilder::new("placeholder".into());
+        b.set(urls::PARENT.into(), Value::AtomicUrl(parent.into()));
+        let genesis = Commit::create_did(b, agent, store).await?;
+        let subject = genesis.subject.to_string();
+        store.apply_commit(genesis, &rights_opts()).await?;
+        Ok(subject)
+    }
+
+    /// A rights-checked commit by `agent` that sets one property of `subject`.
+    async fn set_property(
+        store: &Store,
+        agent: &Agent,
+        subject: &str,
+        property: &str,
+        value: Value,
+    ) -> AtomicResult<CommitResponse> {
+        let mut resource = store.get_resource(&subject.into()).await?;
+        resource.set_unsafe(property.into(), value)?;
+        let update = resource
+            .get_commit_builder()
+            .clone()
+            .sign(agent, store, &resource)
+            .await?;
+        store.apply_commit(update, &rights_opts()).await
+    }
+
+    async fn stored_parent(store: &Store, subject: &str) -> String {
+        let resource = store.get_resource(&subject.into()).await.unwrap();
+        crate::identifiers::canonicalize_scheme(&resource.get(urls::PARENT).unwrap().to_string())
+    }
+
+    /// Parent chains are finite: a commit may not move a resource below one of
+    /// its own descendants, however long the way round is.
+    #[tokio::test]
+    async fn a_commit_cannot_close_a_parent_loop() {
+        let (store, owner) = store_with_known_agent().await;
+        let drive = owned_drive(&store, &owner).await;
+        let a = child_of(&store, &owner, &drive).await.unwrap();
+        let b = child_of(&store, &owner, &a).await.unwrap();
+        let c = child_of(&store, &owner, &b).await.unwrap();
+
+        for new_parent in [&b, &c, &a] {
+            let err = set_property(
+                &store,
+                &owner,
+                &a,
+                urls::PARENT,
+                Value::AtomicUrl(new_parent.as_str().into()),
+            )
+            .await
+            .expect_err("a resource cannot become its own ancestor");
+            assert!(err.to_string().contains("Circular parent"), "{err}");
+        }
+        assert_eq!(
+            stored_parent(&store, &a).await,
+            crate::identifiers::canonicalize_scheme(&drive)
+        );
+
+        // An ordinary move is unaffected.
+        set_property(
+            &store,
+            &owner,
+            &c,
+            urls::PARENT,
+            Value::AtomicUrl(a.as_str().into()),
+        )
+        .await
+        .expect("moving a resource to another ancestor is fine");
+        assert_eq!(
+            stored_parent(&store, &c).await,
+            crate::identifiers::canonicalize_scheme(&a)
+        );
+    }
+
+    /// Parent chains are bounded: a tree may be deep, up to the depth every
+    /// walker is prepared to follow, and no deeper.
+    #[tokio::test]
+    async fn a_commit_cannot_nest_deeper_than_the_depth_bound() {
+        let (store, owner) = store_with_known_agent().await;
+        let mut parent = owned_drive(&store, &owner).await;
+        // The drive is ancestor 1 of the first child.
+        for level in 1..=crate::hierarchy::MAX_RIGHTS_DEPTH {
+            parent = child_of(&store, &owner, &parent)
+                .await
+                .unwrap_or_else(|e| panic!("level {level} is within the bound: {e}"));
+        }
+        let leaf = store.get_resource(&parent.as_str().into()).await.unwrap();
+        crate::hierarchy::check_write(&store, &leaf, &(&owner).into())
+            .await
+            .expect("the deepest allowed resource is still writable by its owner");
+
+        let err = child_of(&store, &owner, &parent)
+            .await
+            .expect_err("one level more is past the bound");
+        assert!(err.to_string().contains("deeper than"), "{err}");
+    }
+
+    /// `subject`, `signer` and `signature` belong to Commits. A commit cannot
+    /// put them on the resource it is about, at genesis or later.
+    #[tokio::test]
+    async fn a_commit_cannot_set_commit_properties_on_a_resource() {
+        let (store, owner) = store_with_known_agent().await;
+        let drive = owned_drive(&store, &owner).await;
+        let doc = child_of(&store, &owner, &drive).await.unwrap();
+
+        for (property, value) in [
+            (urls::SUBJECT, Value::AtomicUrl(drive.as_str().into())),
+            (urls::SIGNER, Value::AtomicUrl(owner.subject.clone())),
+            (urls::SIGNATURE, Value::String("c2lnbmF0dXJl".into())),
+        ] {
+            let err = set_property(&store, &owner, &doc, property, value.clone())
+                .await
+                .expect_err("an update must not set a commit property");
+            assert!(
+                err.to_string().contains("only a Commit resource may carry"),
+                "{err}"
+            );
+
+            let mut b = CommitBuilder::new("placeholder".into());
+            b.set(urls::PARENT.into(), Value::AtomicUrl(drive.as_str().into()));
+            b.set(property.into(), value);
+            let genesis = Commit::create_did(b, &owner, &store).await.unwrap();
+            let subject = genesis.subject.clone();
+            store
+                .apply_commit(genesis, &rights_opts())
+                .await
+                .expect_err("a genesis must not set a commit property");
+            assert!(store.get_resource(&subject).await.is_err());
+        }
+
+        let stored = store.get_resource(&doc.as_str().into()).await.unwrap();
+        for property in [urls::SUBJECT, urls::SIGNER, urls::SIGNATURE] {
+            assert!(stored.get(property).is_err(), "{property} was not stored");
+        }
+        // Everything else about the resource is still editable.
+        set_property(
+            &store,
+            &owner,
+            &doc,
+            urls::NAME,
+            Value::String("renamed".into()),
+        )
+        .await
+        .expect("an ordinary edit is unaffected");
+    }
+
+    /// A resource that already carries a commit property (stored before the
+    /// rule above) can have it taken off, and is an ordinary resource after.
+    #[cfg(feature = "db")]
+    #[tokio::test]
+    async fn a_commit_may_remove_a_commit_property_stored_earlier() {
+        let db = crate::Db::init_temp("remove_commit_property")
+            .await
+            .unwrap();
+        let (owner, drive) = db.setup("Alice").await.unwrap();
+        let mut b = CommitBuilder::new("placeholder".into());
+        b.set(urls::PARENT.into(), Value::AtomicUrl(drive.as_str().into()));
+        let genesis = Commit::create_did(b, &owner, &db).await.unwrap();
+        let doc = genesis.subject.clone();
+        db.apply_commit(genesis, &rights_opts()).await.unwrap();
+
+        // Stored as it is, without a commit.
+        let mut legacy = db.get_resource(&doc).await.unwrap();
+        legacy
+            .set_unsafe(
+                urls::SUBJECT.into(),
+                Value::AtomicUrl(drive.as_str().into()),
+            )
+            .unwrap();
+        db.add_resource_opts(&legacy, false, true, true)
+            .await
+            .unwrap();
+
+        let mut cleaned = db.get_resource(&doc).await.unwrap();
+        assert!(cleaned.get(urls::SUBJECT).is_ok());
+        cleaned.remove_propval(urls::SUBJECT).unwrap();
+        let removal = cleaned
+            .get_commit_builder()
+            .clone()
+            .sign(&owner, &db, &cleaned)
+            .await
+            .unwrap();
+        db.apply_commit(removal, &rights_opts())
+            .await
+            .expect("removing a commit property from an ordinary resource is allowed");
+        assert!(db
+            .get_resource(&doc)
+            .await
+            .unwrap()
+            .get(urls::SUBJECT)
+            .is_err());
+
+        let mut renamed = db.get_resource(&doc).await.unwrap();
+        renamed
+            .set_unsafe(urls::NAME.into(), Value::String("renamed".into()))
+            .unwrap();
+        let update = renamed
+            .get_commit_builder()
+            .clone()
+            .sign(&owner, &db, &renamed)
+            .await
+            .unwrap();
+        db.apply_commit(update, &rights_opts())
+            .await
+            .expect("an ordinary edit afterwards is unaffected");
+        let stored = db.get_resource(&doc).await.unwrap();
+        assert!(stored.get(urls::SUBJECT).is_err());
+        assert_eq!(stored.get(urls::NAME).unwrap().to_string(), "renamed");
+    }
+
+    /// A genesis is as durable as a destroy. Once a subject was destroyed, a
+    /// genesis for it has to be newer than that destroy: the one that created
+    /// the destroyed resource is not, a re-create is. The refusal has its own
+    /// code, so a sender can tell it from a genesis whose resource exists.
+    #[cfg(feature = "db")]
+    #[tokio::test]
+    async fn a_genesis_for_a_destroyed_subject_must_postdate_the_destroy() {
+        let db = crate::Db::init_temp("genesis_after_destroy").await.unwrap();
+        db.setup("Alice").await.unwrap();
+        let bob = Agent::new(Some("bob")).unwrap();
+        db.add_resource(&bob.to_resource().unwrap()).await.unwrap();
+        let pubkey: [u8; 32] = crate::agents::decode_base64(&bob.public_key)
+            .unwrap()
+            .try_into()
+            .unwrap();
+        // A deterministic subject, so the same resource can be created twice.
+        let cert = crate::genesis::GenesisCert::for_private_drive(pubkey);
+        // A genesis for that subject, signed as if the clock read `created_at`.
+        let genesis_at = |name: &'static str, created_at: i64| {
+            let (db, bob, cert) = (&db, &bob, cert.clone());
+            async move {
+                let mut b = CommitBuilder::new("placeholder".into());
+                b.set(
+                    urls::IS_A.into(),
+                    Value::ResourceArray(vec![urls::DRIVE.into()]),
+                );
+                b.set(urls::NAME.into(), Value::String(name.into()));
+                b.set(
+                    urls::WRITE.into(),
+                    Value::ResourceArray(vec![bob.subject.to_string().into()]),
+                );
+                let mut commit = Commit::create_did_with_cert(b, bob, db, Some(cert))
+                    .await
+                    .unwrap();
+                commit.created_at = created_at;
+                commit.signature = None;
+                let stringified = commit
+                    .serialize_deterministically_json_ad(db)
+                    .await
+                    .unwrap();
+                commit.signature = Some(
+                    sign_message(
+                        &stringified,
+                        bob.private_key.as_ref().unwrap(),
+                        &bob.public_key,
+                    )
+                    .unwrap(),
+                );
+                commit
+            }
+        };
+
+        // Signed just before the destroy, so only its identity tells it from
+        // a re-create.
+        let genesis = genesis_at("First life", crate::utils::now()).await;
+        let subject = genesis.subject.clone();
+        db.apply_commit(genesis.clone(), &rights_opts())
+            .await
+            .expect("the first genesis creates the resource");
+
+        let resource = db.get_resource(&subject).await.unwrap();
+        let mut b = CommitBuilder::new(subject.clone());
+        b.destroy(true);
+        let destroy = b.sign(&bob, &db, &resource).await.unwrap();
+        let destroyed_at = destroy.created_at;
+        db.apply_commit(destroy, &rights_opts())
+            .await
+            .expect("the owner destroys it");
+        assert!(db.get_resource(&subject).await.is_err());
+        assert_eq!(db.destroyed_at(subject.as_str()), Some(destroyed_at));
+
+        let refused = |err: AtomicError, wording: &str| {
+            assert!(err.to_string().contains(wording), "{err}");
+            assert_eq!(
+                err.code,
+                crate::sync::protocol::error_code::GENESIS_BEFORE_DESTROY
+            );
+        };
+
+        // The genesis that was applied here is not a re-create, however
+        // close to the destroy it was signed.
+        let err = db
+            .apply_commit(genesis, &rights_opts())
+            .await
+            .expect_err("the genesis of the destroyed resource is not a re-create");
+        refused(err, "already applied here");
+
+        // Nor is another genesis that was signed well before the destroy.
+        let stale = genesis_at("Stale life", destroyed_at - 60_000).await;
+        let err = db
+            .apply_commit(stale, &rights_opts())
+            .await
+            .expect_err("a genesis older than the destroy is not a re-create");
+        refused(err, "does not postdate");
+
+        assert!(db.get_resource(&subject).await.is_err());
+        assert!(crate::sync::tombstones::is_tombstoned(
+            &db,
+            subject.as_str()
+        ));
+
+        // A re-create brings the subject back. Its device's clock may differ
+        // from the clock that signed the destroy by the usual allowance.
+        let again = genesis_at("Second life", destroyed_at - ACCEPTABLE_TIME_DIFFERENCE / 2).await;
+        assert_eq!(again.subject, subject);
+        db.apply_commit(again, &rights_opts())
+            .await
+            .expect("a re-create within the clock allowance is accepted");
+        let reborn = db.get_resource(&subject).await.unwrap();
+        assert_eq!(reborn.get(urls::NAME).unwrap().to_string(), "Second life");
+        assert!(!crate::sync::tombstones::is_tombstoned(
+            &db,
+            subject.as_str()
+        ));
+        assert_eq!(db.destroyed_at(subject.as_str()), None);
     }
 }
 

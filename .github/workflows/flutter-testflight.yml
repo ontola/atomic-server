@@ -87,8 +87,18 @@ jobs:
           name: atomic-ios-unsigned
           path: flutter/build/ios/iphoneos/Runner.app
           if-no-files-found: error
-      - name: Prepare temporary Apple signing
+      - name: Restore the stored Distribution certificate
+        if: env.HAS_APP_STORE_CONNECT_KEY == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/ios-signing-state
+          # Reused so CI does not create and revoke a certificate every run (each
+          # revoke emails the account owner). The key is encrypted with the API key.
+          key: ios-signing-${{ github.run_id }}
+          restore-keys: ios-signing-
+      - name: Prepare Apple signing
         env:
+          SIGNING_STATE: ${{ runner.temp }}/ios-signing-state
           APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
@@ -110,6 +120,15 @@ jobs:
           security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
           mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
           cp "$RUNNER_TEMP/ios-signing"/*.mobileprovision ~/Library/MobileDevice/Provisioning\ Profiles/
+      # Saved right after prepare, also when a later step fails: actions/cache
+      # only saves on a passing job, and a certificate whose key is lost blocks
+      # every later run (Apple allows only a few Distribution certificates).
+      - name: Save the Distribution certificate
+        if: always() && env.HAS_APP_STORE_CONNECT_KEY == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/ios-signing-state
+          key: ios-signing-${{ github.run_id }}
       - name: Build signed IPA
         if: steps.signing.outcome == 'success'
         working-directory: flutter
@@ -132,7 +151,7 @@ jobs:
           printf '%s\n' "$APP_STORE_CONNECT_PRIVATE_KEY" > "$HOME/.appstoreconnect/private_keys/AuthKey_$APP_STORE_CONNECT_KEY_ID.p8"
           xcrun altool --upload-app --type ios --file build/ios/ipa/*.ipa --apiKey "$APP_STORE_CONNECT_KEY_ID" --apiIssuer "$APP_STORE_CONNECT_ISSUER_ID"
           echo "atomic.place build ${{ steps.build.outputs.build_number }} uploaded to TestFlight; Apple processing is pending." >> "$GITHUB_STEP_SUMMARY"
-      - name: Clean up this run's Apple signing
+      - name: Delete this run's provisioning profile
         env:
           APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}

@@ -124,6 +124,24 @@ impl JsRuntime {
     ) -> AtomicServerResult<Result<String, String>> {
         self.run_inner(source, input, host, false).await
     }
+    /// [`JsRuntime::run`] with a wall-clock limit on top of the fuel budget:
+    /// fuel bounds computation, not time spent waiting. A run that is still
+    /// going at `deadline` is dropped and reported as stopped.
+    pub async fn run_within<H: PluginHost>(
+        &self,
+        source: &str,
+        input: &str,
+        host: H,
+        deadline: std::time::Duration,
+    ) -> AtomicServerResult<Result<String, String>> {
+        match tokio::time::timeout(deadline, self.run_inner(source, input, host, false)).await {
+            Ok(outcome) => outcome,
+            Err(_) => Ok(Err(format!(
+                "the plugin was stopped: it ran longer than {} seconds",
+                deadline.as_secs()
+            ))),
+        }
+    }
     pub(crate) async fn run_triggered<H: PluginHost>(
         &self,
         source: &str,
@@ -715,6 +733,33 @@ mod tests {
             .expect_err("stopped");
 
         assert!(error.contains("stopped"), "{error}");
+    }
+
+    /// A run yields while it computes, so a deadline can end it and the
+    /// thread it runs on is not held until the fuel is gone.
+    #[tokio::test]
+    async fn a_run_past_its_deadline_is_stopped() {
+        let runtime = runtime();
+        let (h, _) = host();
+        let started = std::time::Instant::now();
+
+        let error = runtime
+            .run_within(
+                "export function run() { while (true) {} }",
+                INPUT,
+                h,
+                std::time::Duration::from_millis(300),
+            )
+            .await
+            .unwrap()
+            .expect_err("stopped");
+
+        assert!(error.contains("ran longer than"), "{error}");
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(10),
+            "{:?}",
+            started.elapsed()
+        );
     }
 
     #[tokio::test]

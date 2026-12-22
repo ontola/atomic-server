@@ -32,8 +32,6 @@ import { useEffect, useId, useRef, useState } from 'react';
 import {
   FaFloppyDisk,
   FaGear,
-  FaPause,
-  FaPlay,
   FaBan,
   FaTrash,
   FaArrowUp,
@@ -56,19 +54,15 @@ import {
   onboardingSteps,
   type OnboardingStepId,
 } from './configFormLogic';
+import { StatusButton } from './StatusButton';
 import { useInstallationConfigSchema } from './useInstallationConfigSchema';
 import { ResourceInline } from '@tomic/resource-ui/views/ResourceInline/ResourceInline';
 import { useCustomViews } from '@components/CustomViewProvider';
 import {
   InstallationReviewDialog,
+  UPDATE_VERB,
   type PendingInstallation,
 } from '@chunks/Plugins/InstallationReviewDialog';
-
-const UPDATE_VERB = {
-  title: 'Update app',
-  confirm: 'Update',
-  busy: 'Updating…',
-};
 
 /**
  * One installed release on a drive, for either runtime. Status changes are
@@ -115,6 +109,9 @@ export const InstallationPage: React.FC<
   const [formRevision, setFormRevision] = useState(0);
   const saveState = useSaveState(resource);
   const [changing, setChanging] = useState(false);
+  // The status shown until the server confirms a change: the new one is set
+  // locally first, and a reload before the confirmation would show the old.
+  const [savingFrom, setSavingFrom] = useState<InstallationStatus>();
   const [pending, setPending] = useState<PendingInstallation>();
   const [publishing, setPublishing] = useState(false);
   const zipInputRef = useRef<HTMLInputElement>(null);
@@ -129,6 +126,7 @@ export const InstallationPage: React.FC<
 
   const title = `${namespace ? `${namespace}/` : ''}${name ?? ''}`;
   const currentStatus = (status as InstallationStatus | undefined) ?? 'draft';
+  const shownStatus = savingFrom ?? currentStatus;
   const declared = capabilitiesFromPermissions(permissions);
   const hasFullDriveAccess = declared.some(
     c => c.title === 'full-drive-access',
@@ -158,6 +156,7 @@ export const InstallationPage: React.FC<
 
   const changeStatus = async (next: InstallationStatus) => {
     setChanging(true);
+    setSavingFrom(currentStatus);
 
     try {
       await setStatus(next);
@@ -167,6 +166,7 @@ export const InstallationPage: React.FC<
       toast.error(err instanceof Error ? err.message : String(err));
     } finally {
       setChanging(false);
+      setSavingFrom(undefined);
     }
   };
 
@@ -251,10 +251,10 @@ export const InstallationPage: React.FC<
             <Row center gap='1ch'>
               <PluginName>{title}</PluginName>
               <StatusBadge
-                data-status={currentStatus}
-                aria-label={`Status: ${currentStatus}`}
+                data-status={shownStatus}
+                aria-label={`Status: ${shownStatus}`}
               >
-                {currentStatus}
+                {shownStatus}
               </StatusBadge>
             </Row>
             {version && <span>v{version}</span>}
@@ -264,27 +264,11 @@ export const InstallationPage: React.FC<
         <Column>
           {canWrite && (
             <Row justify='flex-end' wrapItems>
-              {currentStatus === 'active' && (
-                <Button
-                  subtle
-                  disabled={changing}
-                  onClick={() => changeStatus('paused')}
-                >
-                  <FaPause />
-                  <span>Pause</span>
-                </Button>
-              )}
-              {(currentStatus === 'paused' || currentStatus === 'draft') && (
-                <Button
-                  disabled={changing}
-                  onClick={() => changeStatus('active')}
-                >
-                  <FaPlay />
-                  <span>
-                    {currentStatus === 'draft' ? 'Install' : 'Resume'}
-                  </span>
-                </Button>
-              )}
+              <StatusButton
+                status={currentStatus}
+                saving={savingFrom !== undefined}
+                onChange={changeStatus}
+              />
               {currentStatus !== 'revoked' && (
                 <label>
                   <Button as='div' subtle disabled={changing || publishing}>

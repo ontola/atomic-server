@@ -1,5 +1,8 @@
 import type { CSSProperties, JSX, ReactNode } from 'react';
 import type { FormDefinition } from './types.js';
+import { wrapCustomCss } from './customCss.js';
+
+export { wrapCustomCss };
 
 export interface FormShellProps {
   definition: FormDefinition;
@@ -82,41 +85,6 @@ export function stylingVars(styling: FormDefinition['styling']): CSSProperties {
   }
 
   return vars as CSSProperties;
-}
-
-/** The cascade layer a form owner's custom CSS is injected into. Declared
- * (empty) by `style.css` after `atomic-form-base`, so these rules win over
- * everything the renderer ships no matter how specific ours are — and no
- * matter whether this `<style>` element is parsed before or after the
- * stylesheet. */
-const CUSTOM_LAYER = 'atomic-form-custom';
-
-/**
- * Wraps a form owner's CSS so it lands in the `atomic-form-custom` layer and
- * cannot escape the form's own root element.
- *
- * The `@scope` matters most for the builder's Preview dialog, which renders a
- * `FormShell` inside the data-browser: unscoped, a `body { background: black }`
- * would repaint the builder around it. Scoping the same way in both places
- * also keeps the preview a faithful preview — the published runtime obeys
- * exactly the rules the dialog did.
- *
- * Inside the scope, `:scope` is the form root. That is where an owner
- * overrides the theme variables (`:scope { --atomic-form-accent: #f0f }`),
- * since `:root` refers to the document element and is therefore out of reach.
- *
- * Nothing here defends against CSS that closes our braces early and writes
- * top-level rules. It does not need to on a published form — the server
- * re-serializes the CSS from a parsed AST first
- * (`server/src/forms.rs::sanitize_custom_css`), so what arrives is structurally
- * sound. In a preview the text is the owner's own, unsent, on their own screen.
- */
-export function wrapCustomCss(css: string | undefined): string | undefined {
-  const trimmed = css?.trim();
-
-  if (!trimmed) return undefined;
-
-  return `@layer ${CUSTOM_LAYER} {\n@scope (.atomic-form-shell) {\n${trimmed}\n}\n}`;
 }
 
 /**

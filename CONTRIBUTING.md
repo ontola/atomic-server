@@ -119,8 +119,7 @@ Check the Dagger index.ts file to see how cross compilation is done in the CI.
 
 ## Git policy
 
-One long-lived branch: `develop`. Staging, production and the live docs all
-follow it: every green `develop` commit is deployed. Code reaches real users
+One long-lived branch: `develop`. Production and the live docs follow it: every green `develop` commit is deployed. Code reaches real users
 fast, so a regression surfaces while the change is still fresh, instead of
 piling up behind a release tag.
 
@@ -153,6 +152,35 @@ conflict it resolved is listed in a PR comment, so the author can check the
 result. The author is only asked when a conflict is a design decision, not a
 mechanical one, or when a check that passed before now fails for a reason
 that is theirs to judge.
+
+### How this repo meets Ontola's engineering guidelines
+
+Ontola's company-wide engineering guidelines allow a project to deviate when
+it records why. This repo differs from them in two places (#3008):
+
+- **CI before merging.** The guidelines ask that a change passes CI before
+  it is merged. `main.yml` does not start on `pull_request`: a full run takes
+  about two hours and needs the self-hosted runners, which pull-request events
+  may never use. Instead, the trekmeester merges a PR only after a
+  concluded green run on the exact head it merges. A single PR gets a
+  dispatched run (Playwright light: `@smoke` and `@signin`); a batch gets a
+  `trekmeester/combined-*` branch, which runs the full suite. Authors run
+  the focused tests for their change locally and do not dispatch CI on every
+  push. The full suite runs again on `develop`; when a merge turns `develop`
+  red, a fix is pushed right away, or the PR is reverted if no quick fix
+  is at hand.
+- **Review record with batch merges.** The guidelines treat the PR review as
+  the record that a change was reviewed. A batch lands as one squash commit
+  through its batch PR (for example #2991), so the original PRs show as
+  *closed*, not *merged*. The record stays complete because the batch PR
+  links every included PR with its review verdict and the commit it was
+  reviewed at, and each original PR gets a comment linking the batch PR and
+  the green run it merged on.
+
+Debug builds of the Flutter Android app follow the guidelines: every build
+not signed with the Play upload key (debug, profile, and a local release
+build) is `io.ontola.atomic.debug` and is called "atomic.place (debug)"
+(`flutter/android/app/build.gradle`).
 
 ### Pre-commit checks
 
@@ -317,9 +345,7 @@ to the custom OCI probe module. Standalone Dagger calls use constructor
 
 An optional `"worker_profile": "64-core"` chooses 32 HTTP workers and 24
 Playwright workers per host; `"32-core"` chooses 16 and 12, and `"4-core"`
-chooses 4 HTTP workers and 1 Playwright worker. Heavy IAP installation journeys
-can saturate four cores with two browser workers and exhaust their total test
-budgets; larger profiles retain their existing concurrency. These are opt-in
+chooses 4 HTTP workers and 2 Playwright workers. These are opt-in
 measurement profiles, not demonstrated fastest settings. Explicit `workers` or
 `server_workers` values override their respective profile defaults, including
 `workers: 1` and `server_workers: 0`. Without a profile the existing defaults
@@ -595,7 +621,7 @@ We believe AI can be useful for improving software while also recognizing that i
 
 ## Releases, Versioning and Tagging
 
-Releasing is one PR plus one tag. Every user-facing PR adds a line under `## UNRELEASED` in `CHANGELOG.md` (and `browser/CHANGELOG.md` for JS changes). The **Prepare release** workflow (`.github/workflows/prepare-release.yml`) runs every Tuesday 07:00 UTC, and on demand (Actions, "Prepare release", optional `version`, default the next patch). It does steps 4 to 7 below and opens a `Release vX.Y.Z` PR against `develop`: the version bump, regenerated lockfiles, and the changelog with `UNRELEASED` moved into a dated section plus a list of merged PRs the changelog did not mention. Edit the changelog on that branch if needed and merge when green. The **Tag release** workflow (`.github/workflows/tag-release.yml`) then waits for the owner to approve the `release` environment in GitHub (web or mobile app), waits for the develop pipeline on the merge commit to pass, and pushes the tag (step 8). The scheduled run does nothing when `develop` has no commits since the last tag or a `release/v*` PR is open. Pull requests opened with `GITHUB_TOKEN` do not start CI by themselves; dispatch CI on the release branch as for any PR (see `AGENT_WORKFLOW.md`). For a minor or major version, dispatch it with `version`. The manual steps below remain the fallback.
+Releasing is one PR plus one tag. Every user-facing PR adds a line under `## UNRELEASED` in `CHANGELOG.md` (and `browser/CHANGELOG.md` for JS changes). The **Prepare release** workflow (`.github/workflows/prepare-release.yml`) runs every Tuesday 07:00 UTC, and on demand (Actions, "Prepare release", optional `version`, default the next patch). It does steps 4 to 7 below and opens a `Release vX.Y.Z` PR against `develop`: the version bump, regenerated lockfiles, and the changelog with `UNRELEASED` moved into a dated section plus a list of merged PRs the changelog did not mention. Edit the changelog on that branch if needed and merge when green. The **Tag release** workflow (`.github/workflows/tag-release.yml`) comments on the merged PR; the owner replies `/release` (on the web or in the mobile app), and the workflow checks that the comment is the owner's (by GitHub user id), waits for the develop pipeline on the merge commit to pass, and pushes the tag (step 8). The scheduled run does nothing when `develop` has no commits since the last tag or a `release/v*` PR is open. Pull requests opened with `GITHUB_TOKEN` do not start CI by themselves; dispatch CI on the release branch as for any PR (see `AGENT_WORKFLOW.md`). For a minor or major version, dispatch it with `version`. The manual steps below remain the fallback.
 
 1. Commit changes
 1. Make sure all tests run properly
@@ -627,7 +653,7 @@ Releasing is one PR plus one tag. Every user-facing PR adds a line under `## UNR
    for a version you are actually about to tag — a section for a release that
    never shipped is worse than no section, see the `[v0.40.2]` entry for how
    confusing that gets.
-1. Tag `v<version>` and push it. Nothing is tagged without the owner's approval: `tag-release.yml` does it after the owner approves, or the owner tags by hand. CI
+1. Tag `v<version>` and push it. Nothing is tagged without the owner's approval: `tag-release.yml` does it after the owner comments `/release` on the merged release PR, or the owner tags by hand. CI
    publishes crates.io, npm, pub.dev (the Dart packages), Docker, GitHub release assets and desktop
    installers. It does not deploy: production already runs the commit, because
    it followed `develop`. The tag marks which build goes to the App Store and
@@ -648,7 +674,7 @@ Note:
 ### CI/CD pipeline
 
 - Github Action for `push`: builds + tests + docker (using `dagger`, see `.dagger` and the `.github` folders)
-- Github Action for green `develop`: ask atomic-saas to deploy atomic.place, deploy staging, then atomicdata.dev + live docs, and upload to TestFlight and Play internal testing (`deploy_staging.yml`, `flutter-develop.yml`)
+- Github Action for green `develop`: ask atomic-saas to deploy atomic.place, deploy atomicdata.dev + live docs, and upload to TestFlight and Play internal testing (`deploy_develop.yml`, `flutter-develop.yml`)
 - Github Action for `tag`: create release + publish binaries + crates.io + npm + Docker (no deploy)
 - Docker tags should include immutable release tags such as `0.41.0`. `latest` is useful as a convenience tag, but downstream consumers such as Home Assistant add-ons need a changing version tag to reliably detect updates.
 
@@ -658,14 +684,15 @@ Nothing deploys until its pipeline is green.
 
 | Trigger | Deploys to | Docs / apps |
 | --- | --- | --- |
-| green `develop` | staging.atomicdata.dev, then atomicdata.dev | the live docs + typedoc sites; TestFlight and Play internal testing |
+| green `develop` | atomicdata.dev | the live docs + typedoc sites; TestFlight and Play internal testing |
 | a `v*` **tag** | nothing | nothing (crates.io, npm, pub.dev, Docker, GitHub release, desktop installers only) |
 
-Production follows `develop`, with staging as the canary: `deploy_staging.yml`
-deploys the tested commit to staging, and only if that succeeds (the deploy
-health-checks and rolls back) does the same commit go to production. Right before
-that it re-checks that the commit is still the `develop` tip, so a slow staging
-deploy can never push an older commit over a newer one. Live docs publish from
+Production follows `develop` directly (staging.atomicdata.dev was dropped on
+17 December 2026): `deploy_develop.yml` asks atomic-saas to deploy atomic.place
+and deploys the tested commit to atomicdata.dev. `deployment.yml` health-checks
+the host and rolls back on failure. Right before production it re-checks that
+the commit is still the `develop` tip, so a slow run can never push an older
+commit over a newer one. Live docs publish from
 the same `develop` run, so docs.atomicdata.dev describes what production runs.
 The `flutter-develop.yml` workflow ("Apps from green develop") builds the iOS and
 Android apps from the same commit with a build number of minutes since the Unix
@@ -699,11 +726,12 @@ passed. They used to trigger on `push`, which ran the deploy and the pipeline at
 the same time, so a red build did not stop the deploy — it just told you
 afterwards. Removing that gate is easy to do by accident, so:
 
-- **Staging** waits on `workflow_run`: _Main pipeline: build, lint, test_ must
+- **The `develop` deploy** waits on `workflow_run`: _Main pipeline: build, lint, test_ must
   **conclude successfully** on `develop`, and only then does the tested commit
   deploy. Moving it back to `push` removes the gate, not just the delay.
-- **Production** is a job in the same `deploy_staging.yml` run, so it has the
-  same gate plus a green staging deploy. Manual dispatches of
+- **Production** is a job in the same `deploy_develop.yml` run, so it has the
+  same gate. A manual dispatch of `deploy_develop.yml` deploys a ref to
+  production after the same CI check. Manual dispatches of
   `deploy_production.yml` have a `verify` job that asks the API whether a
   successful pipeline exists for the commit, and the deploy `needs:` it.
   `skip_ci_check` exists for emergencies and should feel like a decision.
@@ -711,7 +739,7 @@ afterwards. Removing that gate is easy to do by accident, so:
 Two consequences worth knowing:
 
 - `workflow_run` checks out the **default branch**, not the commit that passed.
-  Staging therefore passes `github.event.workflow_run.head_sha` into
+  `deploy_develop.yml` therefore passes `github.event.workflow_run.head_sha` into
   `deployment.yml`'s required `ref` input; production gets the same sha. Leaving it out deploys something other than what CI tested, silently.
 - Docs publishing is opt-in per ref. `dagger call ci` takes `--publish-docs`,
   and `main-ci.yml` passes it only on `develop`, the branch production follows.
@@ -728,7 +756,7 @@ Two consequences worth knowing:
 Every deploy then has to prove itself: the job polls `/server` on the target
 until it answers `200` (with enough patience for a store migration). A deploy
 that "succeeds" while the process crash-loops is otherwise invisible — that
-happened, and staging stayed dead for over an hour behind a green checkmark.
+happened, and a host stayed dead for over an hour behind a green checkmark.
 
 If the health check fails, the job restores the previous binary automatically.
 Each deploy leaves a timestamped copy, so the last one that actually served
@@ -739,10 +767,11 @@ export taken during the deploy, and expect to think.
 
 To deploy a specific commit — a rollback, or a fix that cannot wait for a full
 pipeline — use the `workflow_dispatch` on either deploy workflow and give it a
-ref. This is the rollback path: dispatch `deploy_production.yml` with the older
-sha you want live. Production dispatch has no default on purpose: type the sha
-you mean. Staging's dispatch also takes a `production` checkbox to continue to
-production. To require human approval for production,
+ref. Dispatching `deploy_develop.yml` deploys that ref to production after the
+CI check (default `develop`). This is also the rollback path: dispatch
+`deploy_production.yml` with the older sha you want live, which redeploys any
+commit. Production dispatch has no default on purpose: type the sha you mean.
+To require human approval for production,
 add reviewers to the `production` environment in the repository settings; the
 environment is already declared, so no workflow change is needed.
 

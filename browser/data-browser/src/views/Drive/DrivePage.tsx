@@ -1,12 +1,19 @@
 import { Datatype, core, useCanWrite, type Server } from '@tomic/react';
 import { ContainerNarrow } from '@tomic/ui/components/Containers';
 import { Button } from '@tomic/ui/components/Button';
+import { sameDrive } from '@helpers/driveSubjects';
 import { useSettings } from '@helpers/AppSettings';
 import { ResourcePageProps } from '../ResourcePage';
 import { EditableTitle } from '@tomic/resource-ui/components/EditableTitle';
 import { useVisibleDriveChildren } from '@hooks/useVisibleDriveChildren';
 import { useIsPrivateDrive } from '@hooks/useIsPrivateDrive';
+import {
+  DriveLoading,
+  useDriveActivity,
+} from '@components/Drives/DriveLoading';
 import { PrivateDriveBadge } from '@components/Drives/PrivateDriveBadge';
+import { HostingTag } from '@components/Drives/HostingTag';
+import { useDriveHostingStates } from '@hooks/useDriveHostingStates';
 import {
   IconPickerDialog,
   ResourceCoverImage,
@@ -19,13 +26,12 @@ import { useDialog } from '@tomic/ui/components/Dialog/useDialog';
 import { FaGear } from 'react-icons/fa6';
 import { useEffect, useState, type JSX } from 'react';
 import { useVectorIndexStatus } from '@hooks/useVectorIndexStatus';
-import { useSavedDriveToggle } from '@hooks/useSavedDriveToggle';
+import { useSavedDrives } from '@hooks/useSavedDrives';
 import { useDriveHistory } from '@hooks/useDriveHistory';
 import { usePrivateDrive } from '@hooks/usePrivateDrive';
 import { VectorIndexingIndicator } from '@components/VectorIndexingIndicator';
 import { ValueFormAddButton } from '@components/forms/ValueForm/ValueFormAddButton';
 import { FileDropZone } from '@components/forms/FileDropzone/FileDropzone';
-import { GettingStartedPanel } from '@components/SideBar/GettingStartedPanel';
 import { DriveSettingsDialog } from './DriveSettingsDialog';
 import { EmptyDriveStart } from './EmptyDriveStart';
 import {
@@ -38,7 +44,7 @@ import {
 
 /** A View for Drives, which function similar to a homepage or dashboard. */
 function DrivePage({ resource }: ResourcePageProps<Server.Drive>): JSX.Element {
-  const { drive: baseURL, setDrive: setBaseURL } = useSettings();
+  const { drive, setDrive } = useSettings();
   const { subjects: subResources, loading } = useVisibleDriveChildren(
     resource.subject,
   );
@@ -48,19 +54,24 @@ function DrivePage({ resource }: ResourcePageProps<Server.Drive>): JSX.Element {
   const vectorIndexing = useVectorIndexStatus();
 
   const canEdit = useCanWrite(resource);
-  const empty = useSettledEmpty(!loading && subResources.length === 0);
+  const { syncing } = useDriveActivity(resource.subject);
+  const waiting = (loading || syncing) && subResources.length === 0;
+  const empty = useSettledEmpty(!waiting && subResources.length === 0);
   // A starter being added: the drive has its first resource, not all of them.
   const [filling, setFilling] = useState(false);
-  const showStart =
-    canEdit && (filling || (empty && subResources.length === 0));
+  const showStart = canEdit && (filling || empty);
   const isPrivateDrive = useIsPrivateDrive(resource.subject);
   const { privateDrive } = usePrivateDrive();
-  const [isSaved] = useSavedDriveToggle(resource.subject);
+  const [savedDrives] = useSavedDrives();
+  const isSaved = savedDrives.some(subject =>
+    sameDrive(subject, resource.subject),
+  );
   const [, addToHistory] = useDriveHistory();
   const canSave = !!privateDrive && !isPrivateDrive;
+  const hosting = useDriveHostingStates().state(resource.subject);
 
-  // A drive opened by link shows up under Recently visited, where it can be
-  // starred later, unless it is already one of My drives.
+  // A drive opened by link joins the history, so it shows in the drive list
+  // and can be starred later, unless it is already one of My drives.
   useEffect(() => {
     if (canSave && !isSaved) {
       addToHistory(resource.subject);
@@ -72,10 +83,10 @@ function DrivePage({ resource }: ResourcePageProps<Server.Drive>): JSX.Element {
   // renders. It happens when another tab clears the shared `drive` setting
   // under an open one.
   useEffect(() => {
-    if (!baseURL) {
-      setBaseURL(resource.subject);
+    if (!drive) {
+      setDrive(resource.subject);
     }
-  }, [baseURL, setBaseURL, resource.subject]);
+  }, [drive, setDrive, resource.subject]);
 
   return (
     <>
@@ -93,11 +104,12 @@ function DrivePage({ resource }: ResourcePageProps<Server.Drive>): JSX.Element {
                   // name that lies about what the thing is.
                   lockedReason={
                     isPrivateDrive
-                      ? 'Your private drive keeps its name. It is tied to your account, not to a project.'
+                      ? 'Your personal drive keeps its name. It is tied to your account, not to a project.'
                       : undefined
                   }
                 />
                 {isPrivateDrive && <PrivateDriveBadge />}
+                <HostingTag hosting={hosting} />
                 {vectorIndexing && <VectorIndexingIndicator />}
               </TitleArea>
               <Actions>
@@ -116,13 +128,15 @@ function DrivePage({ resource }: ResourcePageProps<Server.Drive>): JSX.Element {
                   <FaGear />
                 </IconButton>
                 <DrivePeople />
-                {baseURL !== resource.subject && (
-                  <Button subtle onClick={() => setBaseURL(resource.subject)}>
+                {!sameDrive(resource.subject, drive) && (
+                  <Button subtle onClick={() => setDrive(resource.subject)}>
                     Set as current drive
                   </Button>
                 )}
               </Actions>
             </Header>
+
+            {waiting && !filling && <DriveLoading syncing={syncing} />}
 
             {showStart && (
               <EmptyDriveStart drive={resource.subject} onActive={setFilling} />
@@ -135,30 +149,27 @@ function DrivePage({ resource }: ResourcePageProps<Server.Drive>): JSX.Element {
               buttonLabel='Add description'
             />
 
-            <GettingStartedPanel
-              key={`getting-started-page:${resource.subject}`}
-              placement='page'
-            />
-
             <ActivityFeed
               key={resource.subject}
               subjects={subResources}
               drive={resource.subject}
             />
 
-            {!showStart && (subResources.length > 0 || !canEdit) && (
-              <section>
-                <SectionTitle>Resources</SectionTitle>
-                {subResources.length > 0 ? (
-                  <ResourceList
-                    key={resource.subject}
-                    subjects={subResources}
-                  />
-                ) : (
-                  <p>Nothing here yet.</p>
-                )}
-              </section>
-            )}
+            {!waiting &&
+              !showStart &&
+              (subResources.length > 0 || !canEdit) && (
+                <section>
+                  <SectionTitle>Resources</SectionTitle>
+                  {subResources.length > 0 ? (
+                    <ResourceList
+                      key={resource.subject}
+                      subjects={subResources}
+                    />
+                  ) : (
+                    <p>Nothing here yet.</p>
+                  )}
+                </section>
+              )}
 
             {canEdit && !showStart && subResources.length > 0 && (
               <QuickCreateCards parent={resource.subject} />
@@ -202,7 +213,7 @@ function useSettledEmpty(empty: boolean): boolean {
     return () => clearTimeout(timer);
   }, [empty]);
 
-  return settled;
+  return empty && settled;
 }
 
 export default DrivePage;

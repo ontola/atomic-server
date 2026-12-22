@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as Sentry from '@sentry/react';
-import { errorFeedbackMessage, submitFeedback } from './feedback';
+import {
+  errorFeedbackMessage,
+  feedbackMailto,
+  submitFeedback,
+} from './feedback';
 vi.mock('@sentry/react', () => ({ isEnabled: vi.fn(), sendFeedback: vi.fn() }));
 describe('feedback delivery', () => {
   it('rejects disabled reporting', async () => {
@@ -49,6 +53,23 @@ describe('feedback delivery', () => {
         source: 'error',
       },
       { includeReplay: false },
+    );
+  });
+});
+
+describe('feedbackMailto', () => {
+  const bodyOf = (href: string) =>
+    new URLSearchParams(href.slice(href.indexOf('?') + 1)).get('body')!;
+
+  it('caps the body so the link stays usable', () => {
+    const body = bodyOf(feedbackMailto('Report this error', 'x'.repeat(5000)));
+    expect(body.length).toBeLessThan(1900);
+    expect(body.endsWith('[...]')).toBe(true);
+  });
+
+  it('keeps a short body as written', () => {
+    expect(bodyOf(feedbackMailto('Send feedback', ' a+b?c=d\n'))).toBe(
+      'a+b?c=d',
     );
   });
 });

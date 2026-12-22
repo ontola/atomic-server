@@ -9,6 +9,12 @@ export const pathNames = {
   // Old name of the Apps page; redirects (see IntegrationStoreRoute).
   integrations: '/integrations',
   notifications: '/notifications',
+  myTasks: '/my-tasks',
+  messages: '/messages',
+  favorites: '/favorites',
+  sharedWithMe: '/shared-with-me',
+  aiChats: '/ai-chats',
+  ontologies: '/ontologies',
   sync: '/sync',
   storage: '/storage',
   serverSettings: '/server',
@@ -41,6 +47,7 @@ export const paths = {
   // `agentSettings` and `serverSettings` only redirect; the pages live in settings.
   profileSettings: `${pathNames.app}${pathNames.appSettings}?section=profile`,
   accountSettings: `${pathNames.app}${pathNames.appSettings}?section=account`,
+  aiSettings: `${pathNames.app}${pathNames.appSettings}?section=ai`,
   driveSettings: `${pathNames.app}${pathNames.appSettings}?section=drive`,
   connectAgent: `${pathNames.app}${pathNames.connectAgent}`,
   authorizeMcp: `${pathNames.app}${pathNames.authorizeMcp}`,
@@ -49,6 +56,12 @@ export const paths = {
   apps: `${pathNames.app}${pathNames.apps}`,
   integrations: `${pathNames.app}${pathNames.integrations}`,
   notifications: `${pathNames.app}${pathNames.notifications}`,
+  myTasks: `${pathNames.app}${pathNames.myTasks}`,
+  messages: `${pathNames.app}${pathNames.messages}`,
+  favorites: `${pathNames.app}${pathNames.favorites}`,
+  sharedWithMe: `${pathNames.app}${pathNames.sharedWithMe}`,
+  aiChats: `${pathNames.app}${pathNames.aiChats}`,
+  ontologies: `${pathNames.app}${pathNames.ontologies}`,
   // `/app/sync` itself only redirects here (see SyncRoute).
   sync: `${pathNames.app}${pathNames.appSettings}?section=sync`,
   storage: `${pathNames.app}${pathNames.storage}`,

@@ -33,6 +33,16 @@ use crate::{
 // Escape hatch: `ATOMIC_ALLOW_PRIVATE_FETCH=1` disables the guard for
 // deployments that intentionally want `/import` to reach internal
 // hosts. Secure by default.
+/// Whether an outbound request made for someone else must not connect to
+/// this address: anything that is not a public unicast address (loopback,
+/// private, link-local, CGNAT, reserved and documentation ranges, and IPv6
+/// forms that carry an IPv4 address inside them). The one address check
+/// shared by the import fetch and the server's plugin egress.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn ip_is_blocked(ip: std::net::IpAddr) -> bool {
+    ssrf_guard::ip_is_blocked(ip)
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 mod ssrf_guard {
     use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs};
@@ -373,11 +383,18 @@ async fn fetch_resource_opts(
     } else {
         fetch_body(&url, crate::parse::JSON_AD_MIME, effective_agent).await?
     };
-    let resources = Box::pin(parse_json_ad_string(&body, store, &ParseOpts::default()))
+    // Parsing must not save: the body comes from another host, and parsing
+    // with the default options writes every resource in it to the store as
+    // Sudo, whatever its `@id`. `store_fetched_response` decides what is kept.
+    let parse_opts = ParseOpts {
+        save: crate::parse::SaveOpts::DontSave,
+        ..ParseOpts::default()
+    };
+    let resources = Box::pin(parse_json_ad_string(&body, store, &parse_opts))
         .await
         .map_err(|e| format!("Error parsing body of {}. {}", subject, e))?;
 
-    if resources.len() == 1 {
+    if resources.len() == 1 && is_requested_resource(&subject_obj, subject, &resources[0]) {
         Ok(ResourceResponse::Resource(resources[0].clone()))
     } else {
         let mut main_resource: Option<Resource> = None;
@@ -522,7 +539,110 @@ async fn fetch_body_guarded(
 
     #[cfg(target_arch = "wasm32")]
     {
+        if browser_local_network::would_prompt(url) {
+            return Err(format!(
+                "Not fetched: {url} is on the local network; the app asks before it reaches there"
+            )
+            .into());
+        }
         fetch_body(url, content_type, client_agent).await
+    }
+}
+
+/// True for a host the browser counts as local (Chrome's local network
+/// access): loopback, private and link-local IPv4, `0.0.0.0`, IPv6 loopback,
+/// unspecified, unique-local `fc00::/7` and link-local `fe80::/10`,
+/// `localhost` and `.local`. `host` as `URL.hostname` gives it (IPv6 in
+/// brackets). Keep in step with `isLocalNetworkHost` in
+/// `browser/lib/src/local-network.ts`.
+#[cfg(any(target_arch = "wasm32", test))]
+fn is_local_host(host: &str) -> bool {
+    let host = host.to_ascii_lowercase();
+    let bare = host.trim_start_matches('[').trim_end_matches(']');
+    if let Ok(v4) = bare.parse::<std::net::Ipv4Addr>() {
+        return v4.is_loopback() || v4.is_private() || v4.is_link_local() || v4.is_unspecified();
+    }
+    if let Ok(v6) = bare.parse::<std::net::Ipv6Addr>() {
+        let first = v6.segments()[0];
+        return v6.is_loopback()
+            || v6.is_unspecified()
+            || first & 0xfe00 == 0xfc00
+            || first & 0xffc0 == 0xfe80;
+    }
+    host == "localhost" || host.ends_with(".localhost") || host.ends_with(".local")
+}
+
+#[cfg(test)]
+mod is_local_host_tests {
+    use super::is_local_host;
+
+    #[test]
+    fn counts_the_hosts_chrome_counts_as_local() {
+        for host in [
+            "localhost",
+            "foo.localhost",
+            "mac.local",
+            "127.0.0.1",
+            "127.5.5.5",
+            "10.0.0.5",
+            "172.16.0.1",
+            "172.31.255.1",
+            "192.168.1.20",
+            "169.254.1.1",
+            "0.0.0.0",
+            "[::1]",
+            "[::]",
+            "[fc00::1]",
+            "[fd12:3456::1]",
+            "[fe80::1]",
+            "[febf::1]",
+        ] {
+            assert!(is_local_host(host), "{host} is local");
+        }
+        for host in [
+            "example.com",
+            "localhost.example.com",
+            "172.32.0.1",
+            "172.15.0.1",
+            "11.0.0.1",
+            "0.0.0.1",
+            "192.169.0.1",
+            "[2001:db8::1]",
+            "[fec0::1]",
+            "[fc::1]",
+        ] {
+            assert!(!is_local_host(host), "{host} is not local");
+        }
+    }
+}
+
+/// In the browser, a request from a public page to a loopback, private or
+/// `.local` address makes Chrome ask "wants to access other apps and services
+/// on this device". The local database must never cause that on its own: a
+/// subject it does not hold (vocabulary of a drive made on a dev machine,
+/// `http://localhost:9883/…`) is left to the JavaScript store, which explains
+/// first and only fetches after the person agrees (`local-network.ts` in
+/// `@tomic/lib`), then stores the result here.
+#[cfg(target_arch = "wasm32")]
+mod browser_local_network {
+    use super::is_local_host;
+
+    fn page_hostname() -> Option<String> {
+        let location = js_sys::Reflect::get(&js_sys::global(), &"location".into()).ok()?;
+        js_sys::Reflect::get(&location, &"hostname".into())
+            .ok()?
+            .as_string()
+    }
+
+    pub fn would_prompt(url: &str) -> bool {
+        let Some(target) = url::Url::parse(url)
+            .ok()
+            .and_then(|u| u.host_str().map(str::to_string))
+        else {
+            return false;
+        };
+        // A page served from this machine or the home network is never asked.
+        is_local_host(&target) && page_hostname().is_some_and(|page| !is_local_host(&page))
     }
 }
 

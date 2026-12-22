@@ -208,6 +208,11 @@ export class Agent implements AgentInterface {
     return this.#cryptoProvider.sign(message);
   }
 
+  /** See {@link CryptoProvider.signingKey}. */
+  public async signingKey(): Promise<CryptoKey | undefined> {
+    return this.#cryptoProvider.signingKey?.();
+  }
+
   /** Sign raw bytes (base64url signature). Used to mint a resource's DID from
    * its binary genesis certificate. */
   public async signBytes(data: Uint8Array): Promise<string> {
@@ -238,7 +243,7 @@ export class Agent implements AgentInterface {
 
     if (!this.#cryptoProvider.signsDeterministically) {
       throw new AtomicError(
-        "Cannot work out this account's private drive: its key signs " +
+        "Cannot work out this account's personal drive: its key signs " +
           'non-deterministically and no derived subject was stored. ' +
           'Sign in with the secret again to recompute it.',
         ErrorType.Client,

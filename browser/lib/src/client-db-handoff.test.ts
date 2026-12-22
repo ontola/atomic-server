@@ -29,6 +29,7 @@ class TestChannel {
 
 class TestWorker {
   onmessage?: (event: { data: Message }) => void;
+  onerror?: (event: { message: string }) => void;
   heldType?: string;
   messages: Message[] = [];
   terminated = false;
@@ -115,6 +116,68 @@ async function openTab() {
   return client;
 }
 
+it('forwards only adjacent writes together, before the next read', async () => {
+  await openTab();
+  const follower = await openTab();
+  const start = workers[0].messages.length;
+  const snapshot = new Uint8Array([5, 6]);
+  const outbox = { agent: 'agent', puts: [], deletes: ['b'] };
+  const writes = Promise.all([
+    follower.putResourceWithSnapshot('a', 'a', snapshot),
+    follower.putLoroSnapshot('b', snapshot, 'c1', outbox, true),
+    follower.putLoroSnapshot('c', snapshot),
+    follower.putResourceWithSnapshot('d', 'd'),
+    follower.putResourceWithSnapshot('e', 'e', snapshot, outbox),
+    follower.putLoroSnapshot('f', snapshot),
+    follower.getResource('f'),
+  ]);
+  await vi.advanceTimersByTimeAsync(10);
+  await writes;
+
+  // TestChannel structured-clones the messages just like BroadcastChannel.
+  expect(workers[0].messages.slice(start)).toMatchObject([
+    { type: 'putResourceWithSnapshot', jsonAd: 'a', snapshot },
+    {
+      type: 'putLoroSnapshots',
+      items: [
+        { subject: 'b', snapshot, lastCommit: 'c1', outbox, replace: true },
+        { subject: 'c', snapshot },
+      ],
+    },
+    {
+      type: 'putResourcesWithSnapshots',
+      items: [
+        { jsonAd: 'd', snapshot: undefined },
+        { jsonAd: 'e', snapshot, outbox },
+      ],
+    },
+    { type: 'putLoroSnapshot', subject: 'f', snapshot },
+    { type: 'getResource', subject: 'f' },
+  ]);
+});
+
+it('rejects every queued write when the batch flush fails', async () => {
+  const tab = await openTab();
+  const worker = workers[0];
+  worker.heldType = 'putLoroSnapshots';
+  const saves = ['a', 'b'].map(subject =>
+    tab.putLoroSnapshot(subject, new Uint8Array([1])),
+  );
+  const results = Promise.allSettled(saves);
+  await vi.advanceTimersByTimeAsync(1);
+  const batch = worker.messages.find(msg => msg.type === worker.heldType);
+  worker.onmessage?.({
+    data: { id: batch!.id, type: 'error', message: 'disk unavailable' },
+  });
+
+  for (const result of await results) {
+    expect(result).toMatchObject({
+      status: 'rejected',
+      reason: new Error('disk unavailable'),
+    });
+  }
+});
+
 for (const replacement of ['uploading tab', 'another tab']) {
   for (const operation of ['blake3Hash', 'putBlob']) {
     it(`finishes an upload interrupted during ${operation} when ${replacement} takes leadership`, async () => {
@@ -151,6 +214,34 @@ for (const replacement of ['uploading tab', 'another tab']) {
     });
   }
 }
+
+it('replaces a worker whose WASM trapped instead of waiting on it', async () => {
+  const client = await openTab();
+  // A trap inside an async WASM call never settles its promise, so the worker
+  // never answers; the browser only reports the uncaught error.
+  workers[0].heldType = 'getResourceWithSnapshot';
+  let error: unknown;
+  void client.getResourceWithSnapshot('did:ad:a').catch(value => {
+    error = value;
+  });
+  await vi.advanceTimersByTimeAsync(10);
+  workers[0].onerror?.({ message: 'RuntimeError: unreachable executed' });
+  await vi.advanceTimersByTimeAsync(0);
+
+  expect(error).toEqual(
+    expect.objectContaining({ message: expect.stringContaining('crashed') }),
+  );
+  expect(workers[0].terminated).toBe(true);
+
+  // A read made while the new worker opens waits for it.
+  const read = client.getResourceWithSnapshot('did:ad:b');
+  await vi.advanceTimersByTimeAsync(100);
+  await expect(read).resolves.toEqual({ jsonAd: null, snapshot: null });
+  expect(workers[1].messages.map(message => message.type)).toEqual([
+    'init',
+    'getResourceWithSnapshot',
+  ]);
+});
 
 it('does not duplicate a write when the same leader announces itself again', async () => {
   await openTab();

@@ -1,4 +1,11 @@
-import { core, type Resource, type Store } from '@tomic/react';
+import {
+  core,
+  isAgentSubject,
+  sameAgent,
+  type Resource,
+  type Store,
+} from '@tomic/react';
+import { agentChoices } from './agentChoices.js';
 import { getRecentResources } from './recentResources.js';
 import { isUnavailableResource } from './unavailableResources.js';
 
@@ -98,24 +105,79 @@ export const agentMatchesQuery = (
   );
 };
 
-/** Agents with direct read or write rights on the drive whose name matches
- * `query`. Agents live outside the drive, so search never finds them. */
-export const findMemberSubjects = async (
+/** The agents in `subjects` that match what was typed (all of them when
+ * nothing is), by subject, name or shortname; `get` gives a loaded one. */
+export const filterAgents = (
+  subjects: string[],
+  query: string,
+  get: (subject: string) => Resource | undefined,
+): string[] => {
+  const needle = query.trim().toLowerCase();
+
+  return needle
+    ? subjects.filter(s => agentMatchesQuery(s, get(s), needle))
+    : subjects;
+};
+
+/**
+ * The drive's members (its direct read and write rights) that match what was
+ * typed, other than `me`: the people an `@` in a document offers first. An
+ * agent's own data is not in the drive, so the drive-scoped search never
+ * finds them. Nothing before anything is typed, like the chat composer.
+ */
+export const findDriveMembers = async (
   store: Store,
   drive: string,
   query: string,
-): Promise<string[]> => {
-  const needle = query.trim().toLowerCase();
-
-  if (!needle) return [];
+  me?: string,
+): Promise<Resource[]> => {
+  if (!query.trim()) return [];
 
   const driveResource = await store.getResource(drive);
-  const writers = (driveResource.get(core.properties.write) ?? []) as string[];
-  const readers = (driveResource.get(core.properties.read) ?? []) as string[];
-  const members = [...new Set([...writers, ...readers])];
-  const resources = await Promise.all(members.map(m => store.getResource(m)));
+  const list = (prop: string) =>
+    (driveResource.get(prop) as string[] | undefined) ?? [];
+  const subjects = agentChoices(
+    undefined,
+    list(core.properties.write),
+    list(core.properties.read),
+  ).filter(subject => !me || !sameAgent(subject, me));
+  const loaded = await Promise.all(subjects.map(s => store.getResource(s)));
+  const get = (s: string) => loaded[subjects.indexOf(s)];
 
-  return members
-    .filter((m, i) => agentMatchesQuery(m, resources[i], needle))
-    .slice(0, MAX_MENTION_SUGGESTIONS);
+  return filterAgents(subjects, query, get)
+    .map(get)
+    .filter(r => !r.error);
+};
+
+export interface RankedMention {
+  resource: Resource;
+  isPerson: boolean;
+}
+
+/** Whether a resource is someone to mention: an agent. */
+const isPerson = (r: Resource): boolean =>
+  isAgentSubject(r.subject) || r.hasClasses(core.classes.agent);
+
+/**
+ * The `@` suggestions in the order they are offered: people first (drive
+ * members, then agents a search found), then everything else, each subject
+ * once. Search hits arrive later than members; appending them never moves a
+ * person that is already listed.
+ */
+export const rankMentions = (
+  members: Resource[],
+  found: Resource[],
+): RankedMention[] => {
+  const seen = new Set<string>();
+  const people: RankedMention[] = [];
+  const rest: RankedMention[] = [];
+
+  for (const resource of [...members, ...found]) {
+    if (seen.has(resource.subject)) continue;
+    seen.add(resource.subject);
+    const person = members.includes(resource) || isPerson(resource);
+    (person ? people : rest).push({ resource, isPerson: person });
+  }
+
+  return [...people, ...rest];
 };

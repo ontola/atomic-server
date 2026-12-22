@@ -1,6 +1,12 @@
-import { useEffect, useId, useRef, useState, type RefObject } from 'react';
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type RefObject,
+} from 'react';
 import { FaComment } from 'react-icons/fa6';
-import * as Sentry from '@sentry/react';
 import {
   Dialog,
   DialogTitle,
@@ -15,7 +21,17 @@ import {
 } from '@tomic/ui/components/forms/InputStyles';
 import { Button } from '@tomic/ui/components/Button';
 import { Column } from '@tomic/ui/components/Row';
-import { errorFeedbackMessage, submitFeedback } from '../../helpers/feedback';
+import {
+  errorFeedbackMessage,
+  feedbackMailto,
+  submitFeedback,
+} from '../../helpers/feedback';
+import { isErrorReportingEnabled } from '../../helpers/sentry';
+import {
+  accountAddress,
+  getManagedAccountOrNull,
+  hasManagedSession,
+} from '../../helpers/managed/session';
 
 interface UseFeedbackDialogOptions {
   /** Prefills the message with details of this error. */
@@ -29,7 +45,7 @@ interface UseFeedbackDialogOptions {
 /**
  * The "Send feedback" dialog. Returns a function that opens it and the dialog
  * element, which the caller renders. Used by {@link FeedbackButton} and by the
- * sidebar account menu.
+ * sidebar account menu. Offer it only when {@link isErrorReportingEnabled}.
  */
 export function useFeedbackDialog({
   reportError,
@@ -37,9 +53,9 @@ export function useFeedbackDialog({
   onClosed,
 }: UseFeedbackDialogOptions = {}) {
   const feedbackTitle = reportError ? 'Report this error' : 'Send feedback';
+  const formId = useId();
   const messageId = useId();
   const emailId = useId();
-  const emailRef = useRef<HTMLInputElement>(null);
   const [dialogProps, showDialog, hideDialog] = useDialog({
     triggerRef: triggerRef as RefObject<HTMLElement>,
     onCancel: onClosed,
@@ -50,10 +66,13 @@ export function useFeedbackDialog({
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const [sent, setSent] = useState(false);
-  const enabled = Sentry.isEnabled();
+  const canSend = !!message.trim() && !busy;
 
-  async function send() {
-    if (!emailRef.current?.reportValidity()) return;
+  // A form, so Enter in the email field and Cmd/Ctrl+Enter in the message
+  // send it, and the browser checks the email address first.
+  async function send(event: FormEvent) {
+    event.preventDefault();
+    if (!canSend) return;
     setBusy(true);
     setFailed(false);
 
@@ -73,6 +92,17 @@ export function useFeedbackDialog({
     setSent(false);
     if (reportError) setMessage(errorFeedbackMessage(reportError));
     showDialog();
+
+    // Prefill the signed-in account's address. Asked only now, when someone
+    // opens the form, and only with a session, so guests send no request.
+    if (!email) {
+      void hasManagedSession()
+        .then(signedIn => (signedIn ? getManagedAccountOrNull() : null))
+        .then(account => {
+          if (account) setEmail(prev => prev || accountAddress(account));
+        })
+        .catch(() => undefined);
+    }
   }
 
   const dialog = (
@@ -84,7 +114,7 @@ export function useFeedbackDialog({
         {sent ? (
           <p role='status'>Thank you. Your feedback has been received.</p>
         ) : (
-          <Column>
+          <Column as='form' id={formId} onSubmit={send}>
             <p>
               Report a bug or suggest an improvement. Your message and optional
               email go to the Atomic team through Sentry, with technical details
@@ -100,6 +130,13 @@ export function useFeedbackDialog({
                   maxLength={10000}
                   value={message}
                   onChange={event => setMessage(event.target.value)}
+                  onKeyDown={event => {
+                    if (
+                      event.key === 'Enter' &&
+                      (event.metaKey || event.ctrlKey)
+                    )
+                      event.currentTarget.form?.requestSubmit();
+                  }}
                   disabled={busy}
                   style={{ width: '100%', boxSizing: 'border-box' }}
                 />
@@ -111,30 +148,21 @@ export function useFeedbackDialog({
                 <InputStyled
                   id={emailId}
                   type='email'
-                  ref={emailRef}
+                  autoComplete='email'
                   value={email}
                   onChange={event => setEmail(event.target.value)}
                   disabled={busy}
                 />
               </InputWrapper>
             </label>
-            {!enabled && (
-              <p role='status'>
-                Feedback reporting is unavailable on this installation. Email{' '}
-                <a href='mailto:info@ontola.io'>
-                  {/* @wc-ignore */ 'info@ontola.io'}
-                </a>
-                .
-              </p>
-            )}
             {failed && (
               <p role='alert'>
-                Feedback could not be sent. Your text is still here. Try again
-                or email{' '}
-                <a href='mailto:info@ontola.io'>
-                  {/* @wc-ignore */ 'info@ontola.io'}
-                </a>
-                .
+                Feedback could not be sent from here (an ad blocker can cause
+                this). Your text is still here.{' '}
+                <a href={feedbackMailto(feedbackTitle, message)}>
+                  Email it to {/* @wc-ignore */ 'info@ontola.io'}
+                </a>{' '}
+                instead.
               </p>
             )}
           </Column>
@@ -146,8 +174,9 @@ export function useFeedbackDialog({
         </Button>
         {!sent && (
           <Button
-            onClick={send}
-            disabled={!enabled || !message.trim() || busy}
+            type='submit'
+            form={formId}
+            disabled={!canSend}
             loading={busy ? 'Sending feedback' : undefined}
           >
             Send feedback
@@ -183,10 +212,15 @@ export function ErrorReportDialog({
   return dialog;
 }
 
-/** A floating "Feedback" button that opens the feedback dialog. */
+/**
+ * A floating "Feedback" button that opens the feedback dialog. Renders nothing
+ * on an install that cannot send feedback.
+ */
 export function FeedbackButton({ reportError }: { reportError?: Error }) {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const { open, dialog } = useFeedbackDialog({ reportError, triggerRef });
+
+  if (!isErrorReportingEnabled()) return null;
 
   return (
     <>

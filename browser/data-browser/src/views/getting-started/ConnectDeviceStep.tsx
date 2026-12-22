@@ -2,7 +2,6 @@ import { canonicalizeScheme, withDeadline } from '@tomic/lib';
 import { DiscoverWorkspace } from './DiscoverWorkspace';
 import React, { useCallback, useEffect, useState, type JSX } from 'react';
 import { styled } from 'styled-components';
-import { FaMobileScreenButton, FaLock } from 'react-icons/fa6';
 import { useStore } from '@tomic/react';
 import { useDriveVault } from '../../helpers/managed/useDriveVault';
 import {
@@ -36,11 +35,13 @@ import { fetchManagedInfo } from '../../helpers/managedServer';
 import { normalizeServerUrl, serverLabel } from '../../helpers/serverUrl';
 import { isRunningInTauri } from '../../helpers/tauri';
 import {
-  CardSubtitle,
-  CardTitle,
-  OnboardingCard,
-  OnboardingWrap,
+  ButtonStack,
+  ErrorText,
   FooterBar,
+  Page,
+  PillButton,
+  Subtitle,
+  Title,
 } from './chrome';
 
 /**
@@ -74,6 +75,8 @@ interface ConnectDeviceStepProps {
    * to sign in to, so the restore offer stays off the screen.
    */
   portalUrl: string | null;
+  /** Retry opening the drive with the identity already unlocked on this device. */
+  onRetry?: () => void;
   /** Enter the app anyway, without its data. */
   onSkip: () => void;
   /** The drive's data arrived — open it. */
@@ -81,10 +84,9 @@ interface ConnectDeviceStepProps {
 }
 
 /**
- * Shown right after signing in on a device that holds none of the account's
- * data. A secret restores *who you are*, not *what you have*: the workspace
- * still lives on whichever device made it, and the only way across is to reach
- * that device.
+ * The identity is unlocked, but opening the drive did not finish. A slow
+ * account lookup can bring us here even for a hosted drive. Desktop users
+ * can retry before choosing a backup, a different login or a peer copy.
  *
  * Both directions of the QR work, because a peer sync reconciles both ways:
  * scan the other device's code from here (phones have the camera), or let the
@@ -100,6 +102,7 @@ export function ConnectDeviceStep({
   drive,
   vaultReason,
   portalUrl,
+  onRetry,
   onSkip,
   onConnected,
 }: ConnectDeviceStepProps): JSX.Element {
@@ -363,8 +366,15 @@ export function ConnectDeviceStep({
 
   const otherDeviceRoutes = isNode ? (
     <>
+      {drive && (
+        <DiscoverWorkspace
+          key={drive}
+          drive={drive}
+          onConnected={onConnected}
+        />
+      )}
       <Section>
-        <SectionTitle>Connect to that device</SectionTitle>
+        <SectionTitle>Pair with another device</SectionTitle>
         <Explainer>
           Open <strong>Sync</strong> there and scan or paste its code here.
         </Explainer>
@@ -430,22 +440,15 @@ export function ConnectDeviceStep({
     </>
   );
 
-  // One thing at a time. The screen names a single way in — the backup when
-  // it is in reach, the account sign-in that puts it in reach, and only
-  // failing both the second-device routes. Whatever is not the one way in
-  // folds away below it: still there, no longer competing.
-  //
-  // `restore` is the only route that needs nothing but this device; the
-  // others want a second device that is switched on and reachable, which for
-  // someone restoring after losing one may not exist. `session` is the case
-  // this screen used to render as "your data is on another device" with no
-  // way to fix it: the backup is behind the account, and signing in as the
-  // agent did not sign in to the account.
+  // A confirmed backup takes precedence. Otherwise a desktop user can
+  // retry the unlocked identity before linking or pairing a device.
   const primary: 'restore' | 'session' | 'none' = canRestoreFromVault
     ? 'restore'
     : needsSession
       ? 'session'
       : 'none';
+  const retry = isNode && !canRestoreFromVault ? onRetry : undefined;
+  const provider = portalUrl ? serverLabel(portalUrl) : null;
 
   const title = {
     restore: 'Restore your workspace',
@@ -463,130 +466,162 @@ export function ConnectDeviceStep({
     none: 'Signing in restores who you are. Your workspace still lives on the device you made it with.',
   }[primary];
 
-  return (
-    <OnboardingWrap>
-      <OnboardingCard>
-        <Column gap='1rem'>
-          <Badge>
-            {primary === 'none' ? (
-              <FaMobileScreenButton aria-hidden />
-            ) : (
-              <FaLock aria-hidden />
-            )}
-          </Badge>
-          <CardTitle>
-            {isNode && drive ? 'Find your workspace' : title}
-          </CardTitle>
-          {!(isNode && drive) && <CardSubtitle>{subtitle}</CardSubtitle>}
-          {isNode && drive && (
-            <DiscoverWorkspace drive={drive} onConnected={onConnected} />
-          )}
+  const accountOffer = primary === 'session' && (
+    <VaultOffer data-testid='vault-needs-session'>
+      {canHoldProviderCookie(portalUrl) ? (
+        <>
+          <Button
+            type='button'
+            data-testid='vault-sign-in'
+            onClick={() => {
+              const portal = safePortalUrl(portalUrl);
+              if (portal)
+                void openExternal(new URL('/signin', portal).toString());
+            }}
+          >
+            {`Sign in to ${PRODUCT_NAME}`}
+          </Button>
+          <TextButton type='button' onClick={sessionArrived}>
+            I’ve signed in — check again
+          </TextButton>
+        </>
+      ) : (
+        <LinkProviderPanel
+          compact
+          portalUrl={portalUrl}
+          onLinked={retry ?? sessionArrived}
+        />
+      )}
+    </VaultOffer>
+  );
 
-          {/* The vault's own account of why there is nothing to restore. Five
+  return (
+    <Page>
+      {retry ? (
+        <>
+          <Title>Couldn’t open your drive</Title>
+          <Subtitle>
+            {provider
+              ? `Your identity is unlocked on this device. Reconnect to ${provider} without entering your secret again.`
+              : 'Your identity is unlocked on this device. You can try again without entering your secret.'}
+          </Subtitle>
+          <ButtonStack>
+            <PillButton type='button' onClick={() => retry()}>
+              Try again
+            </PillButton>
+          </ButtonStack>
+        </>
+      ) : (
+        <>
+          <Title>{title}</Title>
+          <Subtitle>{subtitle}</Subtitle>
+        </>
+      )}
+
+      {/* The vault's own account of why there is nothing to restore. Five
               situations answer "no backup" — never enrolled, enrolled but
               never uploaded, … — and they want different fixes on the other
               device, so name it. */}
-          {primary === 'none' && vaultReason && (
-            <Explainer data-testid='vault-no-backup-reason'>
-              Cloud Vault had nothing for this workspace: {vaultReason}.
+      {!retry && primary === 'none' && vaultReason && (
+        <Explainer data-testid='vault-no-backup-reason'>
+          Cloud Vault had nothing for this workspace: {vaultReason}.
+        </Explainer>
+      )}
+
+      {!retry && accountOffer}
+
+      {primary === 'restore' && (
+        <VaultOffer data-testid='vault-restore-offer'>
+          {vault.error && <ErrorText role='alert'>{vault.error}</ErrorText>}
+          {vault.restoreProgress !== null && (
+            <Explainer>
+              Restoring… {Math.round(vault.restoreProgress * 100)}%
             </Explainer>
           )}
+          <Button
+            type='button'
+            data-testid='vault-restore-now'
+            onClick={restoreFromVault}
+            disabled={vault.busy}
+          >
+            {vault.busy ? 'Restoring…' : 'Restore my workspace'}
+          </Button>
+        </VaultOffer>
+      )}
 
-          {/* Two ways to get a session, one per client (see the restore
-              step): a page on the portal's site signs in there and keeps the
-              cookie; the apps and a self-hosted origin cannot, and link this
-              device instead. */}
-          {primary === 'session' && (
-            <VaultOffer data-testid='vault-needs-session'>
-              {canHoldProviderCookie(portalUrl) ? (
-                <>
-                  <Button
-                    type='button'
-                    data-testid='vault-sign-in'
-                    onClick={() => {
-                      // A new tab, not a redirect: the sign-in is a magic
-                      // link that lands on the portal, and this screen is
-                      // where the restore happens. Leaving it means finding
-                      // the way back through Sync.
-                      const portal = safePortalUrl(portalUrl);
-
-                      if (portal) {
-                        void openExternal(
-                          new URL('/signin', portal).toString(),
-                        );
-                      }
-                    }}
-                  >
-                    {`Sign in to ${PRODUCT_NAME}`}
-                  </Button>
-                  <TextButton type='button' onClick={sessionArrived}>
-                    I’ve signed in — check again
-                  </TextButton>
-                </>
-              ) : (
-                <LinkProviderPanel
-                  compact
-                  portalUrl={portalUrl}
-                  onLinked={sessionArrived}
-                />
-              )}
-            </VaultOffer>
+      {isNode ? (
+        <div>
+          {retry && accountOffer && (
+            <RecoveryOption label={`Sign in to ${provider} another way`}>
+              {accountOffer}
+            </RecoveryOption>
           )}
-
-          {primary === 'restore' && (
-            <VaultOffer data-testid='vault-restore-offer'>
-              {vault.error && <ErrorText role='alert'>{vault.error}</ErrorText>}
-              {vault.restoreProgress !== null && (
-                <Explainer>
-                  Restoring… {Math.round(vault.restoreProgress * 100)}%
-                </Explainer>
-              )}
-              <Button
-                type='button'
-                data-testid='vault-restore-now'
-                onClick={restoreFromVault}
-                disabled={vault.busy}
-              >
-                {vault.busy ? 'Restoring…' : 'Restore my workspace'}
-              </Button>
-            </VaultOffer>
+          <RecoveryOption label='Use another device or server'>
+            {otherDeviceRoutes}
+          </RecoveryOption>
+          {retry && vaultReason && (
+            <RecoveryOption label='Cloud Vault details'>
+              <Explainer data-testid='vault-no-backup-reason'>
+                {vaultReason}
+              </Explainer>
+            </RecoveryOption>
           )}
-
-          {primary === 'none' ? (
-            otherDeviceRoutes
-          ) : (
-            /* Demoted, not removed: still the answer for a workspace that was
+        </div>
+      ) : primary === 'none' ? (
+        otherDeviceRoutes
+      ) : (
+        /* Demoted, not removed: still the answer for a workspace that was
                never backed up, or whose latest changes were made elsewhere. */
-            <OtherRoutes>
-              <OtherRoutesSummary>
-                …or bring it over from another device
-              </OtherRoutesSummary>
-              {otherDeviceRoutes}
-            </OtherRoutes>
-          )}
-        </Column>
-      </OnboardingCard>
-
+        <OtherRoutes>
+          <OtherRoutesSummary>
+            …or bring it over from another device
+          </OtherRoutesSummary>
+          {otherDeviceRoutes}
+        </OtherRoutes>
+      )}
       <FooterBar>
         <Button subtle type='button' onClick={onSkip}>
           Skip for now
         </Button>
       </FooterBar>
-    </OnboardingWrap>
+    </Page>
   );
 }
 
-const Badge = styled.div`
-  align-self: center;
-  width: 3rem;
-  height: 3rem;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 1.3rem;
-  color: ${p => p.theme.colors.main};
-  background: ${p => p.theme.colors.main}1c;
+// A closed <details> still mounts its content. Defer the first mount so
+// opening the recovery page never starts a peer search or another login.
+function RecoveryOption({
+  label,
+  children,
+}: React.PropsWithChildren<{ label: string }>) {
+  const [opened, setOpened] = useState(false);
+
+  return (
+    <Option
+      onToggle={event => {
+        if (event.currentTarget.open) setOpened(true);
+      }}
+    >
+      <summary>{label}</summary>
+      {opened && <Column gap='1rem'>{children}</Column>}
+    </Option>
+  );
+}
+
+const Option = styled.details`
+  border-top: 1px solid ${p => p.theme.colors.bg2};
+  font-size: 0.9rem;
+  summary {
+    cursor: pointer;
+    padding: 0.8rem 0;
+    color: ${p => p.theme.colors.text};
+  }
+  summary:hover {
+    color: ${p => p.theme.colors.main};
+  }
+  &[open] {
+    padding-bottom: 1rem;
+  }
 `;
 
 const Section = styled.section`
@@ -605,13 +640,10 @@ const Explainer = styled.p`
   margin: 0 0 0.6rem;
 `;
 
-/** Centred, to sit under the card's centred title rather than beside it. */
 const VaultOffer = styled.section`
   display: flex;
   flex-direction: column;
-  align-items: center;
   gap: 0.6rem;
-  text-align: center;
   padding: 0.5rem 0 0.25rem;
 `;
 
@@ -630,12 +662,6 @@ const TextButton = styled.button`
   }
 `;
 
-const ErrorText = styled.p`
-  color: ${p => p.theme.colors.alert};
-  font-size: 0.85rem;
-  margin: 0 0 0.6rem;
-`;
-
 /**
  * The second-device routes, folded away when a vault restore is on offer.
  *
@@ -652,7 +678,6 @@ const OtherRoutesSummary = styled.summary`
   cursor: pointer;
   color: ${p => p.theme.colors.textLight};
   font-size: 0.85rem;
-  text-align: center;
   padding: 0.4rem 0;
   margin-bottom: 0.4rem;
 

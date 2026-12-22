@@ -55,6 +55,7 @@ export const nodeVault = {
           unchanged: number;
           tombstones: number;
           coverage: Record<string, number>;
+          contains?: number[];
         })
       | null
     >('vault_export', {
@@ -82,6 +83,7 @@ export const nodeVault = {
       unchanged: result.unchanged,
       tombstones: result.tombstones,
       coverage: result.coverage,
+      contains: result.contains ?? [],
     };
   },
 
@@ -91,12 +93,16 @@ export const nodeVault = {
     drivePseudonym,
     devicePubkey,
     objects,
+    driveSubject,
   ): Promise<RestoreOutcome> {
     return invoke<RestoreOutcome>('vault_import', {
       key: encodeB64(key),
       keyEpoch,
       drivePseudonym,
       devicePubkey,
+      // The drive being restored, for an import that leaves out what is not
+      // in it. A native side that does not read it yet ignores the extra key.
+      driveSubject,
       // The importer plans its own order from the newest checkpoint's coverage
       // and observed maps, so this list is what the vault holds rather than a
       // sequence to apply verbatim. See `plan_restore` in the Rust side.

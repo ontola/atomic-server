@@ -85,8 +85,16 @@ The current list (`protocol::CAPABILITIES`):
 | `keepalive` | Understands `KEEPALIVE (0x41)`, and echoes it over WebSocket. |
 | `commit-ok-slim` | Answers `COMMIT` with the slim `COMMIT_OK` (`[request_id] [commit_id]`) for a client whose `HELLO` lists `commit-ok-slim`. |
 | `sync-probe` | Reads the `probe` and `subjects` keys of a `SYNC (0x30)` JSON tail and answers a stale probe with `SYNC_RESEND (0x38)`. |
+| `drive-schema` | Receives the schema block (`DRIVE_SCHEMA`) of each drive once per connection. |
 | `commit-pace` | Appends the node's write-load hint (`pace_ms`) to the slim `COMMIT_OK` of a client whose `HELLO` lists `commit-pace`, and may refuse a `COMMIT` with `BUSY (12)` when overloaded. See [Write load and pacing](#write-load-and-pacing). |
+| `envelope-refs/loro-1.18` | Reads an [envelope reference](#envelope-references) in the `ENVELOPES` section of a `SYNC_PUSH`, for a commit that signed a Loro update: every edit, and every creation since creations sign an update. Listed by whoever receives the push: a client in its `HELLO`, an Iroh peer in its `HELLO` or `AUTH_OK`. |
+| `envelope-refs-snapshot64/loro-1.18` | With `envelope-refs/loro-1.18`: also reads a reference for an older commit that signed a Loro snapshot. Listed by 64-bit builds only (not by the browser). |
 | `get-many` | Answers `GET_MANY (0x15)`, a list of subjects, with one `GET_MANY_RESULT (0x16)` holding an `UPDATE` or `ERROR` entry per subject, so a client fetches a whole list in one round trip. |
+
+An AtomicServer that exports OpenTelemetry also lists `client-telemetry` on a
+WebSocket `AUTH_OK` (not on Iroh streams): it takes the browser's timings at
+`POST /telemetry/client`. See "Performance telemetry" in the installation
+guide.
 
 The list is **additive only**: a name is never renamed or reused once
 shipped. Treat an absent name as "not supported" and fall back, never as an
@@ -97,8 +105,8 @@ error. The browser stores the list per origin; the Rust client exposes it as
 too: the browser and `WsClient` send a `HELLO` on open, listing what they
 speak (`protocol::CLIENT_CAPABILITIES`, `CLIENT_CAPABILITIES` in `ws-v2.ts`).
 The server answers nothing (its own list rides on `AUTH_OK`); the list steers
-what that connection is sent from then on. The one name a responder acts on
-today are `commit-ok-slim` and `commit-pace`. A server that predates client `HELLO`s drops the
+what that connection is sent from then on. The capabilities a responder acts on
+include `commit-ok-slim`, `commit-pace`, `drive-schema` and `envelope-refs/loro-1.18`. A server that predates client `HELLO`s drops the
 frame unread, and the client gets the pre-2026-09 behaviour.
 
 
@@ -131,6 +139,7 @@ logged and dropped, not answered.
 | `0x36` | *reserved* | nobody | nobody. Previously `QUERY_UPDATE`; retired, never reuse. It has no constant in the code, only this note. |
 | `0x37` | `HELLO` | both peers on an Iroh stream; a WebSocket client on open | Iroh handshake and live loop; the WS handler records the client's capabilities. The WS server never sends one (its capabilities ride on `AUTH_OK`). |
 | `0x38` | `SYNC_RESEND` | responder, answering a `SYNC` probe whose hash is stale | client only (browser, Iroh initiator). Tells the client to send its full version-vector `SYNC`. |
+| `0x39` | `DRIVE_SCHEMA` | either, after capability negotiation | WebSocket, Iroh and WebRTC peers. |
 | `0x40` | `EPHEMERAL` | Iroh peers; WS client and server, both ways | Iroh live loop; WS handler (`require_auth`, then the broadcaster). The server relays between the two transports. |
 | `0x41` | `KEEPALIVE` | both sides, on their own schedule | WS server **echoes** it; Iroh **never** echoes it. |
 | `0x42` | `CHALLENGE` | WS server, as its first frame | client only. Never sent on an Iroh stream. |
@@ -272,7 +281,83 @@ on a `latest` node, every one on `all`), so the receiver can attribute the
 history it imports. The receiver verifies each envelope's signature and that
 it names a subject imported from the same frame before keeping it; a bad
 envelope is dropped, never the push. A decoder that predates the flag stops
-after `count` entries and does not see the section. Each frame contains at most 100 resource entries. Receivers reject incomplete entries and incomplete flagged trailers before importing the frame.
+after `count` entries and does not see the section.
+
+`loro_bytes` is whatever Loro import takes: a delta since the receiver's version
+vector for a subject it holds, and for one it does not, either the stored
+snapshot or the subject's whole history as updates. The server sends the
+updates when they save at least 64 bytes per op, because a snapshot carries
+every value twice (in the ops and in the state); a long typing history stays a
+snapshot, which imports without replaying its ops. Each frame contains at most 100 resource entries. Receivers reject incomplete entries and incomplete flagged trailers before importing the frame.
+
+#### Envelope references
+
+The capability names carry the Loro minor version (`/loro-1.18`), because a
+reference only rebuilds where both sides encode a change to the same bytes.
+When the Loro dependency moves to another minor version, the names change with
+it, and peers on different versions send whole envelopes to each other.
+
+An envelope repeats, as base64 in its `loroUpdate`, changes that the entry's
+`loro_bytes` already carry. For a peer that listed `envelope-refs/loro-1.18` the sender
+may replace an envelope by a reference: the same commit JSON-AD (keys sorted,
+no whitespace) without `loroUpdate` and with one extra key that is not part of
+the commit:
+
+```
+"loroUpdateSpan": { "snapshot": false, "peers": [["<peer id>", start, end], ...] }
+```
+
+`peers` lists, per Loro peer in ascending order, the `[start, end)` op
+counters the signed update covers (the peer id is a decimal string).
+`snapshot` says the commit signed a snapshot rather than an update.
+
+The receiver expands a reference after importing the frame's entries, from the
+resource's Loro document:
+
+1. Export the listed spans as updates (`ExportMode::updates_in_range`).
+2. For `snapshot: true`, import those updates into an empty document and
+   export its snapshot.
+3. Put the standard base64 of the result back as `loroUpdate`, drop
+   `loroUpdateSpan`, and serialise with sorted keys and no whitespace.
+
+The result is then verified and kept like an envelope that travelled whole: a
+reference whose spans the document does not hold, or whose expansion does not
+verify against the commit's signature, is dropped.
+
+A sender uses a reference only where expanding it from its own stored document
+gives back the stored envelope byte for byte. Any other envelope travels whole
+in the same section (a resource cut to a shallow snapshot, an update a
+different Loro version encoded differently), so one frame may mix both forms.
+A peer that did not list the capability gets every envelope whole.
+
+**Updates and snapshots.** A Loro update is a list of change blocks and
+exports to the same bytes on every platform. Every commit signs one, the
+commit that creates a resource included (see
+[Commits](commits/concepts.md#loro-crdt-updates)), so every peer can rebuild
+it and it travels as a reference to everyone who listed `envelope-refs/loro-1.18`, the
+browser too.
+
+Commits that created a resource before December 2026 signed a Loro snapshot
+instead, and those stay as they were signed. A snapshot compresses its blocks
+with LZ4, and the compressor (`lz4_flex`) gives other bytes on a 32-bit target
+than on a 64-bit one. The browser runs Loro as 32-bit WASM, so a server cannot
+rebuild a snapshot a browser signed, and a browser cannot rebuild one a server
+signed. A `snapshot: true` reference is therefore sent only by a 64-bit build
+to a peer that listed `envelope-refs-snapshot64/loro-1.18`, and still only where the
+sender's own rebuild matches. In practice, for these older commits: between
+servers and native apps, a creation either of them signed travels as a
+reference; one signed in a browser travels whole to everyone; and a browser
+gets every old creation whole.
+
+Today the references are sent by the server to its WebSocket clients and
+between Iroh peers in both directions; a browser pushing to a server, WebRTC
+links and the Cloud Vault send whole envelopes.
+
+### DRIVE_SCHEMA (0x39)
+
+A peer advertising `drive-schema` receives the schema block of each drive once per connection, before the data that needs it, also when a sync probe finds equal data. The server sends it to a WebSocket client ahead of its first answer to that client's `SYNC`; an Iroh responder ahead of its answer to the dialer's `SYNC`; the Iroh dialer after the responder authenticates back; and each side of a WebRTC link once the link is ready, when the other side's `AUTH_OK` listed the capability. Clients do not send it to a server, which ignores it. See [Interpreting a Drive after sync or restore](atomic-sync/interpretation-dependencies.md).
+
+The tag precedes a UTF-8 JSON object with a `drive` subject and a `properties` map keyed by canonical Property ID. Each value contains the three [Property identity](schema/property-identity.md) fields. Receivers recompute each ID before caching the definition and skip mismatches; the hash is the whole admission check. Receivers ignore fields they do not know, and a block that does not parse is logged and dropped without ending the connection. A frame including its tag is bounded by the 1 MiB sync budget, and a larger block is split over several frames.
 
 ### HELLO (0x37)
 
@@ -522,7 +607,7 @@ Everything else is open to an anonymous socket and gated per subject by
 | `4` | `MISSING_CLASS` | The commit names a class this node does not hold, so validation cannot run. Blocking, not terminal: the class may still arrive. |
 | `5` | `AUTH_REQUIRED` | The frame needs an authenticated session. `request_id = 0`. |
 | `6` | `SYNC_REJECTED` | A commit was refused by node enrollment/quota policy ("not enrolled" is told apart from quota by its message), or a `SYNC_PUSH` was refused as a whole. Keep local edits; stop unbounded retries. Commits carry their request ID; `SYNC_PUSH` uses `request_id = 0` and message `SYNC_PUSH rejected for drive <drive>: <reason>`. |
-| `7` | `UNAUTHORIZED_READ` | A subscription or a read-side reconcile frame was refused. `request_id = 0`. Message: `<FRAME> refused for <subject>: <reason>`. |
+| `7` | `UNAUTHORIZED_READ` | A subscription or a read-side reconcile frame was refused, including a `SYNC` for a drive the node does not hold (reason `drive not held here`). `request_id = 0`. Message: `<FRAME> refused for <subject>: <reason>`. |
 | `8` | `AUTH_FAILED` | An `AUTH` frame was refused. `request_id = 0`. |
 | `9` | `INVALID_SIGNATURE` | A `COMMIT` whose signature does not verify against its signer's key, or that has none. Terminal for that envelope: sign again. |
 | `10` | `IMMUTABLE_COMMIT` | The commit's subject is itself a Commit, which can never be edited. Terminal: drop the entry; nothing is lost. |
@@ -534,6 +619,7 @@ Everything else is open to an anonymous socket and gated per subject by
 | `16` | `PENDING_DEPS` | A commit's Loro delta starts past ops the node never received, so none of it applied. Retrying the same delta cannot succeed: drop the save cursor and send a self-contained snapshot. |
 | `17` | `MISSING_PARENT` | The node does not hold the resource's parent. Blocking: park the entry; a finished resync of the drive re-arms it. |
 | `19` | `DESTROY_SETTLED` | A destroy with nothing left to do: the resource is already gone, or was re-created after the destroy was signed. An acknowledgement for the sender. |
+| `20` | `GENESIS_BEFORE_DESTROY` | A genesis for a subject the node holds a destroy for: the genesis the node had already applied, or one signed more than 10 seconds (the clock allowance) before that destroy. Terminal: the same envelope is refused every time and nothing was kept, so drop the entry and tell the person. To create the subject again, sign a new genesis. |
 
 The code is set where the refusal is raised (`AtomicError::code`) and no layer
 reads the message text; the HTTP `/commit` error body carries it as `errorCode`.
@@ -731,6 +817,14 @@ missing subject and an unreadable one give the same reason (`not readable`):
 which of the two it is is not something an agent without read rights gets to
 learn. One frame gets one answer. An accepted subscription is silent.
 
+**Rights that change later.** A commit that changes `read`, `write` or
+`append`, or moves a resource, has the open registrations in that drive
+checked again. One whose agent may no longer read is dropped and answered
+with the same refusal frame, with the reason `read access was removed`, once
+per frame the client sent. A Loro registration whose agent may still read
+but no longer write is kept, and its edits in progress are no longer
+relayed. A client that is given access again subscribes again.
+
 **Identity follows the connection.** Each registration remembers the agent
 it was admitted under. When an `AUTH` changes the connection's identity, the
 WebSocket handler sends the commit monitor a `RebindAgent` and every
@@ -770,7 +864,9 @@ the hash:
 The server recomputes the hash over the subjects this session's agent may
 read and answers `SYNC_OK (0x31)` (in sync, nothing more is exchanged) or
 `SYNC_RESEND (0x38)`. A drive the agent cannot read answers `ERROR`
-`UNAUTHORIZED_READ`.
+`UNAUTHORIZED_READ`. A drive the node does not hold is answered with
+`SYNC_RESEND` when a first upload of it would be admitted (the probe enrolls
+nothing), else with that same `ERROR`.
 
 **2. Full state.** On `SYNC_RESEND` the client sends the version vectors of
 every subject it holds in the drive, computed for the probe:
@@ -780,6 +876,14 @@ every subject it holds in the drive, computed for the probe:
 ```
 
 The server walks the drive once, compares, and answers with the diff.
+
+When the server does not hold the drive and the client sent no entries for it
+either, the two empty states would hash and diff equal. The server then
+answers `ERROR` `UNAUTHORIZED_READ` with message
+`SYNC refused for <drive>: drive not held here`, never `SYNC_OK` or an empty
+`SYNC_DIFF`: a device that only knows the drive's id must not be told it is in
+sync with a node that has none of it. A client that holds entries of the drive
+gets the ordinary diff, so a first upload still works.
 
 A `SYNC` may also carry `"subjects": [...]`, which limits the reconcile to
 that set: the server builds version vectors for just those subjects and
@@ -840,6 +944,17 @@ straight away. If the `SYNC_DIFF` has an empty `push` list the initiator
 sends its pushback immediately and stops reading, rather than waiting for
 `SYNC_PUSH` frames that will not come.
 
+The initiator counts the exchange as complete only when it reaches its end:
+`SYNC_OK`, a `SYNC_DIFF` with an empty `push` list, or the responder's `LAST`
+chunk. A stream that ends (or stays silent for 120 seconds) before that is
+reported as an incomplete sync, never as a success, even when some chunks were
+imported. Its own push is not done when written: the responder answers each
+chunk with `SYNC_OK` or `ERROR` (every responder since 0.41 does), and those
+answers arrive once the link is live. The initiator waits for them, up to 60
+seconds per chunk, before it reports the sync or stamps the peer as synced. A
+`SYNC_REJECTED` fails the sync and closes the link; no answer in time is
+reported as "not confirmed" and keeps the link, since the data may still land.
+
 Both sides then transition to live mode. On the accept side that happens once
 the bulk exchange completes: a probe answered with `SYNC_OK`, a `SYNC_DIFF`
 whose `pull` list is empty, or the initiator's `SYNC_PUSH`. A `SYNC_RESEND` is
@@ -866,6 +981,12 @@ rule: both senders close a chunk at 100 entries, the Rust sender also at
 1 MiB and the browser at 48 KiB so a slow uplink shows progress per chunk. A
 single entry larger than the byte budget is still sent alone, and receivers
 accept either.
+
+The server writes the frames of an answer to `SYNC` (its `SYNC_DIFF` and
+`SYNC_PUSH` run) and of an answer to `SYNC_PUSH` in order, but a writer turn at
+a time, so an answer to another frame on the same socket (`GET`, a query) can
+arrive between two chunks of a pull. A `KEEPALIVE` echo still comes after every
+reconcile answer queued before it.
 
 An admitted chunk is answered with `SYNC_OK (0x31)` for the drive, followed
 by any `BLOB_REQUEST` frames the chunk gave rise to. `SYNC_OK` acknowledges

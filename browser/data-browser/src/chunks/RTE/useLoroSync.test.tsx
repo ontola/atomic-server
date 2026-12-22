@@ -73,7 +73,7 @@ const wrapper =
   ({ children }: { children: React.ReactNode }) =>
     React.createElement(StoreContext.Provider, { value: store }, children);
 
-describe('the collaborative cursor heartbeat', () => {
+describe('collaborative editor sync', () => {
   beforeEach(() => {
     fakeStore.entries.clear();
     fakeStore.encoded.length = 0;
@@ -81,7 +81,55 @@ describe('the collaborative cursor heartbeat', () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     vi.useRealTimers();
+  });
+
+  it('only exchanges updates and cursors while signed in', () => {
+    const { sent, store } = storeSpy();
+    const stopDoc = vi.fn();
+    const stopCursor = vi.fn();
+    const remoteDoc = vi
+      .spyOn(store, 'subscribeLoroSync')
+      .mockReturnValue(stopDoc);
+    const remoteCursor = vi
+      .spyOn(store, 'subscribeLoroEphemeral')
+      .mockReturnValue(stopCursor);
+    const localCursor = vi.spyOn(fakeStore, 'subscribeLocalUpdates');
+    const localDoc = vi.spyOn(doc, 'subscribeLocalUpdates');
+    const broadcast = vi.spyOn(store, 'broadcastLoroSyncUpdate');
+    const bytes = new Uint8Array([5]);
+    fakeStore.entries.set(PEER, 'caret');
+
+    const { rerender } = renderHook(
+      (signedIn: boolean) => useLoroSync(resource, doc, signedIn),
+      { wrapper: wrapper(store), initialProps: false },
+    );
+
+    localDoc.mock.calls[0][0](bytes);
+    vi.advanceTimersByTime(10_000);
+    expect(remoteDoc).not.toHaveBeenCalled();
+    expect(remoteCursor).not.toHaveBeenCalled();
+    expect(localCursor).not.toHaveBeenCalled();
+    expect(broadcast).not.toHaveBeenCalled();
+    expect(sent).toHaveLength(0);
+
+    rerender(true);
+    localDoc.mock.calls[1][0](bytes);
+    vi.advanceTimersByTime(10_000);
+    expect(remoteDoc).toHaveBeenCalledOnce();
+    expect(remoteCursor).toHaveBeenCalledOnce();
+    expect(localCursor).toHaveBeenCalledOnce();
+    expect(broadcast).toHaveBeenCalledWith(resource.subject, bytes);
+    expect(sent).toHaveLength(1);
+
+    rerender(false);
+    localDoc.mock.calls[2][0](bytes);
+    vi.advanceTimersByTime(10_000);
+    expect(stopDoc).toHaveBeenCalledOnce();
+    expect(stopCursor).toHaveBeenCalledOnce();
+    expect(broadcast).toHaveBeenCalledOnce();
+    expect(sent).toHaveLength(1);
   });
 
   // A caret move emits exactly one ephemeral frame and nothing replays it, so a
@@ -91,7 +139,9 @@ describe('the collaborative cursor heartbeat', () => {
     const { sent, store } = storeSpy();
     fakeStore.entries.set(PEER, 'caret');
 
-    renderHook(() => useLoroSync(resource, doc), { wrapper: wrapper(store) });
+    renderHook(() => useLoroSync(resource, doc, true), {
+      wrapper: wrapper(store),
+    });
     expect(sent).toHaveLength(0);
 
     vi.advanceTimersByTime(10_000);
@@ -108,7 +158,9 @@ describe('the collaborative cursor heartbeat', () => {
   it('sends nothing while this tab has no cursor of its own', () => {
     const { sent, store } = storeSpy();
 
-    renderHook(() => useLoroSync(resource, doc), { wrapper: wrapper(store) });
+    renderHook(() => useLoroSync(resource, doc, true), {
+      wrapper: wrapper(store),
+    });
     vi.advanceTimersByTime(30_000);
 
     expect(sent).toHaveLength(0);
@@ -118,7 +170,7 @@ describe('the collaborative cursor heartbeat', () => {
     const { sent, store } = storeSpy();
     fakeStore.entries.set(PEER, 'caret');
 
-    const { unmount } = renderHook(() => useLoroSync(resource, doc), {
+    const { unmount } = renderHook(() => useLoroSync(resource, doc, true), {
       wrapper: wrapper(store),
     });
     vi.advanceTimersByTime(10_000);

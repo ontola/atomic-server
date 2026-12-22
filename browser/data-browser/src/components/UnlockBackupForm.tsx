@@ -3,13 +3,19 @@ import { PasskeyMark } from '@tomic/service-ui';
 import { ServiceTheme } from './ServiceTheme';
 import type { UnlockMethod } from '../helpers/managed/recovery';
 import { isAgentSecret } from '../helpers/verifyAgentSecret';
-import { CardError } from '../views/getting-started/chrome';
+import { ErrorText } from '../views/getting-started/chrome';
 
 type Props = {
   methods: UnlockMethod[];
   busy: boolean;
+  reason?: string;
   error?: string;
   onUnlock: (method: UnlockMethod, input?: string) => void;
+  /**
+   * What the field asks for, when the caller takes something else in it than
+   * the backup's own code (it then arrives as a `code` unlock).
+   */
+  inputLabel?: string;
 };
 
 /**
@@ -17,7 +23,14 @@ type Props = {
  * a recovery code, a v1 recovery password or the agent secret itself. A secret
  * is recognisable, so nobody has to pick which.
  */
-export function UnlockBackupForm({ methods, busy, error, onUnlock }: Props) {
+export function UnlockBackupForm({
+  methods,
+  busy,
+  reason,
+  error,
+  onUnlock,
+  inputLabel,
+}: Props) {
   const [value, setValue] = useState('');
 
   function submit(input: string) {
@@ -37,6 +50,7 @@ export function UnlockBackupForm({ methods, busy, error, onUnlock }: Props) {
   // field and buttons at the same height, width and corners.
   return (
     <ServiceTheme className='atomic-signin'>
+      {reason && !error ? <ErrorText role='alert'>{reason}</ErrorText> : null}
       {methods.includes('passkey') ? (
         <button
           type='button'
@@ -79,16 +93,18 @@ export function UnlockBackupForm({ methods, busy, error, onUnlock }: Props) {
           spellCheck={false}
           disabled={busy}
           placeholder={
-            methods.includes('password')
+            inputLabel ??
+            (methods.includes('password')
               ? 'Recovery password or secret'
               : methods.includes('code')
                 ? 'Recovery code or secret'
-                : 'Paste your secret'
+                : 'Paste your secret')
           }
           aria-label={
-            methods.includes('password') || methods.includes('code')
+            inputLabel ??
+            (methods.includes('password') || methods.includes('code')
               ? 'Recovery code or secret'
-              : 'Agent secret'
+              : 'Agent secret')
           }
         />
         {value.trim() ? (
@@ -101,7 +117,7 @@ export function UnlockBackupForm({ methods, busy, error, onUnlock }: Props) {
           </button>
         ) : null}
       </form>
-      {error ? <CardError role='alert'>{error}</CardError> : null}
+      {error ? <ErrorText role='alert'>{error}</ErrorText> : null}
     </ServiceTheme>
   );
 }

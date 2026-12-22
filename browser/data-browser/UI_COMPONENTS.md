@@ -42,6 +42,8 @@ This document might not be entirely up to date. If you need anything that is not
 - `src/components/ChatMessagesContainer.tsx` - Stick-to-bottom scroll container for chat-like message lists (auto-scrolls on new content unless the user scrolled up). Used by the AI chat and ChatRoom views.
 - `src/components/RightPanel/RightPanel.tsx` - Resizable drawer docked to the right of the screen; combine with `RightPanelContext` so panels (AI sidebar, Comments) are mutually exclusive.
 - `src/components/PanelLayout.tsx` - Shared animated width slot, transition timing and floating-panel backdrop for the left sidebar and right panels. Width transitions pause while resizing.
+- `src/components/PanelPage/PanelPage.tsx` - Full-page counterpart of a sidebar panel. Put `PanelPage` inside the route's `Main`, pass `usePanelSearch()` for local filtering and a `PanelCreate` for the primary action when applicable. Use `PanelList` with keyed list items and `PanelEmpty` for empty results. `PanelResourceRow` wraps the shared clickable, keyboard-accessible `ResourceRow`. Use a custom item for controls like task checkboxes.
+- `src/components/PanelPage/usePanelSearch.ts` - Use `useFilteredResources(search, subjects)` for names and descriptions or `search.filter(items, fields)` to select other fields. All words must match. Only build expensive indexes while `search.term` is set.
 - `src/components/SideBar/SideBarPanel.tsx` - Collapsible sidebar section with a header that supports mouse, pen and touch height resizing. Uses a stable height preference key; header actions remain separate from the drag/toggle target.
 
 ## Resource Views
@@ -51,11 +53,13 @@ These components help with rendering resources in different contexts.
 - `src/views/ResourceInline/ResourceInline.tsx` - Compact inline link for any resource subject, with loading/error handling and class-specific inline renderers.
 - `src/views/ResourceRow.tsx` - Compact resource row with class icon, title, truncated description, loading/error states, and optional navigation.
 - `src/views/Card/ResourceCard.tsx` - Generic card renderer for any resource subject; dispatches to class-specific cards when available and falls back to `ResourceCardDefault`.
+  - `src/views/Card/ResourceCardLayout.tsx` - Shared card header, optional menu and tag links around type-specific content. Leave out the menu label for read-only previews.
   - `src/views/Card/ResourceCardTitle.tsx` - Shared card title row with class icon, resource link, title transition, and optional actions.
 - `src/views/ResourcePage.tsx` - Full-page resource view dispatcher that picks the best page component for a resource class and falls back to `ResourcePageDefault`.
+- `src/routes/ResourceActionPage.tsx` - Shared loading and error states, linked title and return action for resource-specific routes. Pass a custom layout for a wider page.
+- `src/components/forms/OpenAddressForm.tsx` - Address field for drive settings and resource actions. It accepts copied Atomic links and passes the original subject to `onOpen`. Use `kind='drive'` to exclude relative paths and the current drive.
 - `src/components/EditableTitle.tsx` - Displays the title of a resource as h1 heading with support for editing. Useful on resource pages.
 - `src/views/ResourcePageDefault.tsx` exports `EditResourceButton`, the "Edit" button that opens a resource's edit form (renders nothing without write rights).
-- `src/chunks/PluginRuns/SyncableCollectionView.tsx` - Native collection browser driven by a stored `SyncableCollectionDescriptor`: row class, Atomic property columns, labels, count/enum formatting and optional saved child-table links. Use it for App collection directories and retained compatibility views. Canonical Syncables item tables use the ordinary Table renderer, including stored relationship navigation. It preserves collection filtering/order and cached reentry, performs scoped Open navigation, and has no iframe, provider transport or refresh controls. `syncableCollection.ts` validates descriptors and navigation targets; the Sync app owns discovery and writes.
 
 ## Dialogs, Popovers, And Menus
 
@@ -70,6 +74,7 @@ These components help with rendering resources in different contexts.
 - `src/components/Button.tsx` - Core button with default, subtle, alert, icon, clean, gutter, and loading states.
 - `src/components/ButtonLink.tsx` - Anchor styled like the default button.
 - `src/components/ButtonGroup.tsx` - Mutually exclusive icon-and-label toggle group.
+- `src/components/SegmentedControl.tsx` - Controlled radio group for a short set of mutually exclusive choices. Pass an accessible group name, the current value and labelled options. An optional icon replaces the visible label and keeps it as the tooltip and accessible name. Arrow keys move the selection.
 - `src/components/IconButton/IconButton.tsx` - Icon button with multiple visual variants and theme color keys.
 - `src/components/SkeletonButton.tsx` - Dashed empty-state button styling, Usually used for actions that create new things.
 - `src/components/AtomicLink.tsx` - Atomic Data-aware navigation link for subjects, app paths, or external URLs.
@@ -81,6 +86,7 @@ These components help with rendering resources in different contexts.
 - `src/components/forms/Checkbox.tsx` - Themed checkbox input.
 - `src/components/forms/RadioInput.tsx` - Themed radio input.
 - `src/components/forms/SliderInput.tsx` - Themed range input.
+- `@tomic/ui/components/forms/DatePicker` - Local date text with a calendar and optional 24-hour time. Use `onTextChange` for drafts and `onPick` for completed choices or clearing. The caller controls persistence.
 - `src/components/forms/MarkdownInput.tsx` - Themed markdown input.
 - `src/components/forms/EmojiInput.tsx` - Themed emoji input.
 - `src/components/ComboBox.tsx` - Filterable combobox using Downshift and QuickScore, with optional CSS anchor positioning.
@@ -97,6 +103,7 @@ These components help with rendering resources in different contexts.
 - `src/components/HighlightedCodeBlock.tsx` - Lazy-loaded syntax-highlighted code block boundary.
 - `src/components/ErrorLook.tsx` - Shared error typography, simple error box, and `ErrorBlock` with optional trace details.
 - `src/components/CommentCountBadge.tsx` - Live comment-count pill for any resource (counts Messages whose `about` points at it); highlights when there are unseen messages (device-local, via `useLastSeenComments`).
+- `src/components/DueDateChip.tsx` - A due date as a small chip ("Due 16 Dec"); pressing it opens the native date input, the cross clears it, and without a date it offers "Add date". Used by the chat composer (`/assign`) and assigned comments.
 - `src/components/Presence/ResourcePresenceRow.tsx` - Facepile of agents currently viewing a resource (ephemeral drive presence); also announces the viewer's own presence. Skips the currently-followed agent (their avatar lives in the navbar's Following indicator).
 - `src/components/Presence/AgentAvatar.tsx` - Round agent avatar: profile image (`image` File prop or `imageUrl`) with colored-initial fallback; any size. Pass `following` to paint a tight blue ring flush with the image. Exports `colorForAgent` for a stable per-agent color on any presence surface.
 - `src/components/Presence/FollowingIndicator.tsx` - Shared follow-mode avatar chrome: tight blue ring while following, expanding "Following" chip on hover/focus. Used by the navbar status and every `PresenceAvatarMenu`.

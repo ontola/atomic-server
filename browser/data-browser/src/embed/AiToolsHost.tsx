@@ -58,8 +58,8 @@ export function AiToolsHost({ drive }: { drive?: string }): null {
   const router = useRouter();
   const getDriveTree = useGetDriveStructure();
 
-  // The model's edits are held for the person to keep or undo, as in the web
-  // chat; the app lists and decides them (see `aiReview.ts`).
+  // The model's edits are saved and shown for the person to keep or undo, as
+  // in the web chat; the app lists and decides them (see `aiReview.ts`).
   const { load: loadReview, isRuntimeReady: reviewReady } =
     useContext(LazyAIChangesContext);
   const aiChanges = useAIChanges();

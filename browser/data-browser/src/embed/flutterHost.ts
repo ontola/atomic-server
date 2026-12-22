@@ -6,24 +6,6 @@ type FlutterChannel = { postMessage(message: string): void };
 
 let locked: FlutterChannel | undefined;
 
-/** Native hosts need no standalone browser fixtures or their default data. */
-export async function selectEmbedHost(
-  native: NativeChannel | undefined,
-  flutter: FlutterChannel | undefined,
-): Promise<NativeChannel> {
-  if (native) return native;
-  if (flutter) return createFlutterHost(flutter);
-  const { createMockHost } = await import('./mockHost');
-
-  // `?host=memory`: a web demo's editor in an iframe keeps its documents in
-  // the tab's sessionStorage (`mockHost.ts`).
-  return createMockHost(
-    new URLSearchParams(location.search).get('host') === 'memory'
-      ? sessionStorage
-      : undefined,
-  );
-}
-
 /**
  * Locks the app's channel to this page. The app puts a secret in the URL
  * fragment (`#ch=<token>`); this reads it once, removes it from the URL

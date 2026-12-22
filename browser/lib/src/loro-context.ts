@@ -1,4 +1,9 @@
 import type { LoroDoc } from 'loro-crdt';
+import {
+  assertLoroUsable,
+  isLoroPoisoned,
+  markLoroPoisoned,
+} from './loro-health.js';
 
 /**
  * What was being done to a Loro doc when it threw. Sizes and a verb only:
@@ -20,6 +25,10 @@ const FAILURE_KEY = 'loroFailure';
  * Run a call into loro-wasm. When it throws, the error gets a hidden
  * {@link LoroFailure} and is rethrown as it was. A wasm panic reaches us as a
  * bare `RuntimeError: unreachable` that says nothing about what was running.
+ *
+ * A `RuntimeError` here is a trap of the Loro instance, which leaves it
+ * unusable: it is noted with `markLoroPoisoned`, and later calls throw
+ * `LoroUnavailableError` without calling into the trapped instance.
  */
 export function loroCall<T>(
   op: string,
@@ -27,9 +36,17 @@ export function loroCall<T>(
   run: () => T,
   bytes?: number,
 ): T {
+  assertLoroUsable(op);
+
   try {
     return run();
   } catch (error) {
+    if (
+      typeof WebAssembly !== 'undefined' &&
+      error instanceof WebAssembly.RuntimeError
+    )
+      markLoroPoisoned(error, op);
+
     noteLoroFailure(error, op, doc, bytes);
     throw error;
   }
@@ -52,7 +69,7 @@ function noteLoroFailure(
 
   try {
     // A trapped wasm instance may not answer, or may trap again.
-    failure.ops = doc?.opCount();
+    if (!isLoroPoisoned()) failure.ops = doc?.opCount();
   } catch {
     // Leave it out.
   }

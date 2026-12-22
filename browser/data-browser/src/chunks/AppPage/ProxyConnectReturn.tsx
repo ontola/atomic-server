@@ -8,11 +8,12 @@ import { ProxyConnections } from '@helpers/proxyConnections';
  *
  * The integration proxy only returns to `/app/integrations`, with
  * `integration_state`. When that state is a handoff this browser started for
- * an app's connect dialog, this takes over the page before any
+ * an app (`AppFrame`'s connect dialog), this takes over the page before any
  * route renders — so no route's own return handling sees it — redeems the
  * code signed with the user key (which makes the user the connection's owner),
- * delegates it if needed, and goes back to the app to find the connection by
- * reference. Any other page load renders `children` untouched.
+ * delegates the connection to the app, and goes back to the app, which then
+ * finds the connection by reference. Any other page load renders `children`
+ * untouched.
  */
 export function ProxyConnectReturn({
   children,
@@ -32,9 +33,7 @@ export function ProxyConnectReturn({
         ),
     );
 
-    if (!connections?.isReturn(params)) return;
-
-    return { connections, params, returnTo: connections.keyedReturnTo(params) };
+    return connections?.isReturn(params) ? { connections, params } : undefined;
   });
   const [error, setError] = useState<string>();
 
@@ -59,14 +58,9 @@ export function ProxyConnectReturn({
   if (!pending) return <>{children}</>;
 
   return (
-    <div style={{ padding: '1rem' }}>
-      <p role={error ? 'alert' : 'status'}>
-        {error ?? 'Finishing the connection…'}
-      </p>
-      {error && pending.returnTo && (
-        <a href={pending.returnTo}>Return to the app</a>
-      )}
-    </div>
+    <p role={error ? 'alert' : 'status'} style={{ padding: '1rem' }}>
+      {error ?? 'Finishing the connection…'}
+    </p>
   );
 }
 

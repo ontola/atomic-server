@@ -11,6 +11,7 @@ import { HostedAICredits } from './HostedAICredits';
 import { compactionTokens } from './usageMetadata';
 import { isTextLikeFile } from './toolHistory';
 import { useNavigateWithTransition } from '@hooks/useNavigateWithTransition';
+import { paths } from '../../routes/paths';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Column, Row } from '@tomic/ui/components/Row';
 import { useAtomicMCPTools } from './useAtomicTools';
@@ -31,8 +32,10 @@ import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
 import { Button } from '@tomic/ui/components/Button';
 import { ButtonLink } from '@tomic/resource-ui/components/ButtonLink';
 import { FaXmark, FaPaperclip, FaFile, FaSliders } from 'react-icons/fa6';
+import { useChatFind } from '@components/ChatFind';
+import { savedMessageId } from './chatConversionUtils';
 import { ChatMessagesContainer } from '@components/ChatMessagesContainer';
-import { useStore, type Resource } from '@tomic/react';
+import { useStore } from '@tomic/react';
 import { AIProvider } from '@components/AI/aiContstants';
 import {
   AIAgent,
@@ -52,19 +55,11 @@ import { MessageContextItem } from './MessageContextItem';
 
 import { ComboBox } from '@components/ComboBox';
 import { effectFetch } from '@helpers/effectFetch';
-
-type OllamaModel = {
-  name: string;
-  model: string;
-  size: number;
-  details: {
-    format: string;
-    parent_model: string;
-    family: string;
-    parameter_size: string;
-    quantization_level: string;
-  };
-};
+import {
+  ollamaModels as parseOllamaModels,
+  ollamaTagsUrl,
+  type OllamaModel,
+} from '@components/AI/ollamaTags';
 import { useProcessMessages } from './useProcessMessages';
 import { AISetupPanel } from './AISetupPanel';
 import { useOpenRouterModels } from './useOpenRouterModels';
@@ -96,6 +91,8 @@ const AIChatInput = React.lazy(
 );
 
 interface RealAIChatProps {
+  /** Replaces `children` and receives the in-chat find of the full page. */
+  renderHeader?: (find: ReturnType<typeof useChatFind>) => React.ReactNode;
   fullView?: boolean;
   readonly?: boolean;
   initialMessages?: AtomicUIMessage[];
@@ -144,6 +141,7 @@ export const RealAIChat: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
 
 const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
   fullView = false,
+  renderHeader,
   readonly = false,
   initialMessages,
   historicalMessages,
@@ -202,14 +200,9 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
       return;
     }
 
-    return effectFetch(`${ollamaEndpoint}/api/tags`, {
-      method: 'GET',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-    })(
+    return effectFetch(ollamaTagsUrl(ollamaEndpoint))(
       data => {
-        setOllamaModels(data.models || []);
+        setOllamaModels(parseOllamaModels(data) ?? []);
       },
       e => {
         console.error('Failed to fetch Ollama models:', e);
@@ -447,9 +440,7 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
   const { tools: atomicTools } = useAtomicMCPTools({
     editModel: activeModel,
     hosted: liveActive && !openRouterApiKey,
-    onResourceEdited: (originalResource: Resource) => {
-      reportAIEdit(originalResource);
-    },
+    onResourceEdited: reportAIEdit,
   });
 
   const transport = useClientOnlyTransport({
@@ -996,10 +987,35 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
     );
   }, [selectedAgent.autoCompactThresholdPercent, modelContextLength]);
 
+  // The full page also shows messages from before the last compaction.
+  // Search only human-readable text, never tool payloads or reasoning.
+  const findRows = useMemo(() => {
+    if (!fullView || !chatSubject) return [];
+    const chat = store.getResourceLoading(chatSubject);
+    const history = historicalMessages ?? [];
+    const past = new Set(history.map(m => m.id));
+
+    return [...history, ...messages.filter(m => !past.has(m.id))]
+      .filter(
+        m =>
+          !m.metadata?.isSummary &&
+          (m.role === 'user' || m.role === 'assistant'),
+      )
+      .map(m => ({
+        id: m.id,
+        savedId: savedMessageId(chat, m),
+        text: m.parts
+          .flatMap(p => (p.type === 'text' ? [p.text] : []))
+          .join('\n'),
+      }));
+  }, [store, fullView, chatSubject, historicalMessages, messages]);
+  const find = useChatFind(fullView ? chatSubject : undefined, findRows);
+
   return (
     <ChatWindow fullView={fullView} empty={messages.length === 0}>
-      {children}
+      {renderHeader ? renderHeader(find) : children}
       <ChatMessagesContainer
+        activeMatch={find.activeId}
         enableAutoScroll={status === 'streaming' || liveActive}
         scrollToCompactTrigger={scrollToCompactTrigger}
         fullView={fullView}
@@ -1074,7 +1090,9 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
                 )}
                 {accountServiceHost &&
                   activeModel.provider === AIProvider.OpenRouter && (
-                    <Button onClick={openSaveWorkDialog}>Sign in</Button>
+                    <Button onClick={() => openSaveWorkDialog()}>
+                      Sign in
+                    </Button>
                   )}
                 <Button onClick={openAISettings}>
                   {hostedAI?.enabled
@@ -1406,7 +1424,7 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
                             </TokensUsed>
                           )}
                           <SettingsLink
-                            href='/app/settings?section=ai'
+                            href={paths.aiSettings}
                             onClick={event => {
                               if (
                                 event.metaKey ||
@@ -1416,7 +1434,7 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
                               )
                                 return;
                               event.preventDefault();
-                              navigate('/app/settings?section=ai');
+                              navigate(paths.aiSettings);
                               setControlsOpen(false);
                             }}
                           >

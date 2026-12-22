@@ -5,65 +5,6 @@ import type { Resource } from './resource.js';
 import type { Store } from './store.js';
 import { isPropertySubject } from './subject.js';
 
-/** Reads the cache without starting a resource lookup. */
-export function peekCachedResource(store: Store, subject: string) {
-  return (
-    store.resources.get(store.normalizeSubject(subject)) ??
-    store.resources.get(subject)
-  );
-}
-
-type AncestorSearch = {
-  includeSelf?: boolean;
-  maxDepth: number;
-  read?: (subject: string) => Resource | undefined;
-  observe?: (subject: string, resource: Resource | undefined) => void;
-};
-
-/**
- * Search parent links in the cache by default. A parent link can prove a
- * match before that parent is loaded. If the path ends without a match,
- * return undefined. Observers also see missing ancestors so a query can
- * invalidate when they arrive.
- */
-export function findAncestor<T>(
-  store: Store,
-  start: string | Resource,
-  match: (subject: string) => T | undefined,
-  {
-    includeSelf = false,
-    maxDepth,
-    read = subject => peekCachedResource(store, subject),
-    observe,
-  }: AncestorSearch,
-): T | undefined {
-  let subject = typeof start === 'string' ? start : start.subject;
-  const seen = new Set<string>();
-
-  for (let depth = 0; subject && depth <= maxDepth; depth++) {
-    const normalized = store.normalizeSubject(subject);
-    if (seen.has(normalized)) return undefined;
-    seen.add(normalized);
-
-    if (includeSelf || depth > 0) {
-      const result = match(normalized);
-      if (result !== undefined) return result;
-    }
-
-    if (depth === maxDepth && !observe) return undefined;
-    const resource =
-      depth === 0 && typeof start !== 'string' ? start : read(subject);
-    observe?.(normalized, resource);
-    if (!resource || resource.loading || resource.error) return undefined;
-
-    const parent = resource.get(core.properties.parent);
-    if (typeof parent !== 'string') return undefined;
-    subject = parent;
-  }
-
-  return undefined;
-}
-
 /** The drive's Trash folder, if one was ever created. */
 export const readTrashFolder = (drive: Resource): string | undefined =>
   drive.get(dataBrowser.properties.trashFolder) as string | undefined;
@@ -102,8 +43,9 @@ export type IsTrashedOptions = {
 
 /**
  * Whether the resource sits directly in the drive's Trash folder. With
- * `deep`, also when any ancestor does. A loading or unavailable ancestor
- * leaves the boolean result false until its parent is known.
+ * `deep`, also when any ancestor does. The deep walk only reads ancestors
+ * that are already loaded (`getResourceLoading`), so an unloaded ancestor
+ * ends it with `false`. A visited set ends parent cycles.
  */
 export const isTrashed = (
   store: Store,
@@ -112,20 +54,35 @@ export const isTrashed = (
   { deep = false }: IsTrashedOptions = {},
 ): boolean => {
   const trash = peekTrashFolder(store, drive);
-  if (!trash) return false;
-  const target = store.normalizeSubject(trash);
 
-  return (
-    findAncestor(
-      store,
-      subjectOrResource,
-      subject => (subject === target ? true : undefined),
-      {
-        maxDepth: deep ? Infinity : 1,
-        read: subject => store.getResourceLoading(subject),
-      },
-    ) === true
-  );
+  if (!trash) {
+    return false;
+  }
+
+  const resource =
+    typeof subjectOrResource === 'string'
+      ? store.getResourceLoading(subjectOrResource)
+      : subjectOrResource;
+
+  const visited = new Set<string>([resource.subject]);
+  let parent = resource.get(core.properties.parent) as string | undefined;
+
+  while (parent && !visited.has(parent)) {
+    if (parent === trash) {
+      return true;
+    }
+
+    if (!deep) {
+      return false;
+    }
+
+    visited.add(parent);
+    parent = store.getResourceLoading(parent).get(core.properties.parent) as
+      | string
+      | undefined;
+  }
+
+  return false;
 };
 
 /**

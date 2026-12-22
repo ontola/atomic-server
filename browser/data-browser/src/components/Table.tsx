@@ -7,102 +7,71 @@ import {
   urls,
 } from '@tomic/react';
 import { ResourceInline } from '@tomic/resource-ui/views/ResourceInline/index';
-import { useSubjectParam } from '../helpers/useCurrentSubject';
 import { FaSort, FaSortDown, FaSortUp } from 'react-icons/fa6';
 import { Button } from '@tomic/ui/components/Button';
 import { ValueForm } from '@tomic/resource-ui/components/forms/ValueForm/index';
 import { memo, type JSX } from 'react';
 
-type TableProps = {
-  /** A Collection Resource with a filter-value set */
-  resource: Resource;
+type Sorting = {
+  sortBy?: string;
+  descending: boolean;
+  onSort: (column: string) => void;
+};
+
+type TableProps = Sorting & {
   members: string[];
   /** Array of property URLs to be shown in columns */
   columns: string[];
 };
 
-/**
- * A table view for Collections. Header shows properties of the first class of
- * the collection
- */
-function Table({ resource, members, columns }: TableProps) {
-  // Don't show the shortname, it's already shown in the first row.
+function Table({ members, columns, ...sorting }: TableProps) {
+  // The shortname already appears in the resource column.
   const propsArray = columns.filter(item => item !== urls.properties.shortname);
 
-  if (resource === null) {
-    return null;
-  }
-
   return (
-    <TableStyled>
-      <Header columns={propsArray} />
-      {members.length > 0 ? (
+    <TableScroll>
+      <TableStyled>
+        <thead>
+          <tr>
+            <CellHeaderStyled style={{ minWidth: '10rem' }}>
+              Resource
+            </CellHeaderStyled>
+            {propsArray.map(prop => (
+              <HeaderItem key={prop} subject={prop} {...sorting} />
+            ))}
+          </tr>
+        </thead>
         <tbody>
-          {members.map(member => {
-            return (
-              <TableRow propsArray={propsArray} key={member} subject={member} />
-            );
-          })}
+          {members.map(member => (
+            <TableRow propsArray={propsArray} key={member} subject={member} />
+          ))}
         </tbody>
-      ) : (
-        <p>This collection is empty</p>
-      )}
-    </TableStyled>
+      </TableStyled>
+    </TableScroll>
   );
 }
 
-const TableStyled = styled.table`
-  overflow-y: auto;
-  border-collapse: collapse;
-  margin-left: ${p => -p.theme.margin}rem;
-  margin-right: ${p => -p.theme.margin}rem;
+const TableScroll = styled.div`
+  overflow-x: auto;
+  margin-inline: ${p => -p.theme.margin}rem;
   margin-bottom: ${p => p.theme.margin}rem;
-  width: calc(100% + 2rem);
 `;
 
-type HeaderProps = {
-  columns: string[];
-};
+const TableStyled = styled.table`
+  border-collapse: collapse;
+  width: 100%;
+`;
 
-function Header({ columns }: HeaderProps): JSX.Element {
-  return (
-    <thead>
-      <tr>
-        <CellHeaderStyled style={{ minWidth: '10rem' }}>
-          subject
-        </CellHeaderStyled>
-        {columns.map(prop => {
-          return <HeaderItem key={prop} subject={prop} />;
-        })}
-      </tr>
-    </thead>
-  );
-}
-
-type HeaderItemProps = {
-  subject: string;
-};
-
-function HeaderItem({ subject }: HeaderItemProps) {
-  const [sortBy, setSortBy] = useSubjectParam('sort_by');
-  const [sortDesc, setSortDesc] = useSubjectParam('sort_desc');
+function HeaderItem({
+  subject,
+  sortBy,
+  descending,
+  onSort,
+}: Sorting & { subject: string }) {
   const property = useProperty(subject);
-  // Hopefully later we can let users actually edit
-  const canSort = !property.isDynamic;
-
-  function handleToggleSort() {
-    if (sortBy === subject) {
-      if (sortDesc === 'true') {
-        setSortDesc(undefined);
-      } else {
-        setSortDesc('true');
-      }
-    } else {
-      setSortBy(subject);
-    }
-  }
-
-  const thisPropIsSorted = sortBy === subject;
+  const active = sortBy === subject;
+  const SortIcon = !active ? FaSort : descending ? FaSortDown : FaSortUp;
+  const direction = descending ? 'descending' : 'ascending';
 
   let minWidth = '6rem';
 
@@ -123,24 +92,19 @@ function HeaderItem({ subject }: HeaderItemProps) {
   }
 
   return (
-    <CellHeaderStyled style={{ minWidth }}>
+    <CellHeaderStyled
+      style={{ minWidth }}
+      aria-sort={active ? direction : undefined}
+    >
       <ResourceInline subject={subject} />{' '}
-      {canSort && (
+      {!property.isDynamic && (
         <Button
-          onClick={handleToggleSort}
-          subtle={!thisPropIsSorted}
+          title={`Sort by ${property.shortname}`}
+          onClick={() => onSort(subject)}
           icon
           data-test={`sort-${subject}`}
         >
-          {thisPropIsSorted ? (
-            sortDesc === 'true' ? (
-              <FaSortDown />
-            ) : (
-              <FaSortUp />
-            )
-          ) : (
-            <FaSort />
-          )}
+          <SortIcon />
         </Button>
       )}
     </CellHeaderStyled>

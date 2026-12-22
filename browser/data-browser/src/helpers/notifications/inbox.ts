@@ -19,6 +19,7 @@ import {
   type Resource,
   type Store,
 } from '@tomic/react';
+import { parseEntryId } from '@tomic/resource-ui/helpers/chatLog';
 import { getOrCreateDriveLocation } from '../standardLocations';
 
 export type NotificationKind = 'chat' | 'comment' | 'reply' | 'mention';
@@ -269,4 +270,76 @@ export function groupNotifications(list: Resource[]): NotificationGroup[] {
   }
 
   return [...groups.values()];
+}
+
+/** Kinds that can be about a comment thread as well as a chat. */
+const IN_A_THREAD = new Set(['reply', 'mention', 'assigned']);
+
+/**
+ * Whether opening a Notification also opens the comments panel: a comment, or
+ * a reply, mention or assignment (the server's `mention` and `assigned` kinds)
+ * of a comment rather than a chat message. Both chat replies and comment
+ * replies are recorded as "reply". A mention's or assigned comment's source is
+ * `<ChatLog page>#<entry key>`; comment pages are `about` the commented
+ * resource, chat pages are not.
+ */
+export async function opensComments(store: Store, group: NotificationGroup) {
+  if (group.kind === 'comment') return true;
+  if (!group.kind || !IN_A_THREAD.has(group.kind)) return false;
+  const source = group.items[0].get(
+    notifications.properties.notificationSource,
+  );
+  if (!group.about || typeof source !== 'string') return false;
+
+  try {
+    // Older replies are individual resources. New ones live inside a chat log.
+    const message = await store.getResource(
+      parseEntryId(source)?.page ?? source,
+    );
+
+    return (
+      !message.error &&
+      message.get(dataBrowser.properties.about) === group.about
+    );
+  } catch {
+    // The target can still be opened when the original message is unavailable.
+    return false;
+  }
+}
+
+/**
+ * The chat log entry (`<page>#<key>`) a Notification is about: the message of
+ * a mention, or an assigned comment. Undefined for anything else, such as an
+ * assigned row.
+ */
+export function commentOf(notification: Resource): string | undefined {
+  const source = notification.get(notifications.properties.notificationSource);
+
+  return typeof source === 'string' && parseEntryId(source)
+    ? source
+    : undefined;
+}
+
+/**
+ * The task of an assigned document item a Notification is about: an
+ * `assigned` Notification about a document whose source is the item's task
+ * resource (not a chat log entry). Undefined for anything else.
+ */
+export function documentItemOf(notification: Resource): string | undefined {
+  if (
+    notification.get(notifications.properties.notificationKind) !== 'assigned'
+  ) {
+    return undefined;
+  }
+
+  const source = notification.get(notifications.properties.notificationSource);
+  const about = notification.get(dataBrowser.properties.about);
+
+  return typeof source === 'string' &&
+    source &&
+    source !== about &&
+    // A comment's entry id is `<page>#<key>`, as the notifier tells them.
+    !source.includes('#')
+    ? source
+    : undefined;
 }

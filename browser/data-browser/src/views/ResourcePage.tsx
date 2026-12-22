@@ -2,7 +2,7 @@ import { useWebsiteClass } from '@chunks/Website/useWebsiteClass';
 import { useEffect, useState, lazy, Suspense } from 'react';
 import {
   useResource,
-  useStore,
+  useResourceSnapshot,
   dataBrowser,
   collections,
   server,
@@ -16,6 +16,9 @@ import {
 } from '@tomic/react';
 import { useNavigate } from '@tanstack/react-router';
 import { paths } from '../routes/paths';
+import { useSettings } from '../helpers/AppSettings';
+import { addRecentResource } from '../helpers/recentResources';
+import { isDrivePlaceholder } from '../components/Drives/useDrivePresentation';
 
 import { ContainerNarrow } from '../components/Containers';
 import Collection from '../views/CollectionPage';
@@ -31,8 +34,10 @@ import { ResourcePageDefault } from './ResourcePageDefault';
 import { Spinner } from '../components/Spinner';
 import { ChatRoomPage } from './ChatRoomPage';
 import { ConversationPage } from './Conversation/ConversationPage';
-import { InboxPage } from './InboxPage';
-import { NotificationPage } from './NotificationPage';
+import {
+  NotificationList,
+  NotificationPage,
+} from '../components/Notifications/NotificationList';
 import { MessagePage } from './MessagePage';
 import { ChatLogPage } from './ChatLogPage';
 import { ImporterPage } from './ImporterPage.jsx';
@@ -50,6 +55,10 @@ import { PluginView } from './PluginView/PluginView';
 import { MeetingPage } from './Meeting/MeetingPage';
 import { useIsPlugin } from '@chunks/PluginRuns/PluginSection';
 import { useAppClass } from '@chunks/PluginRuns/useDriveClass';
+// Not lazy: it renders on every page, and a lazy component suspends the first
+// render even when its chunk is cached. React then holds the page behind a
+// loader for at least 300 ms, which is the first thing a reload shows.
+import { ImportResolutionNotice } from '@chunks/PluginRuns/ImportResolutionNotice';
 
 const TablePage = lazy(() =>
   import('@tomic/table-page/TablePage/index').then(m => ({
@@ -78,12 +87,6 @@ const AtomicPluginPage = lazy(() =>
   })),
 );
 
-const ImportResolutionNotice = lazy(() =>
-  import('@chunks/PluginRuns/ImportResolutionNotice').then(m => ({
-    default: m.ImportResolutionNotice,
-  })),
-);
-
 const OntologyPage = lazy(() =>
   import('./OntologyPage').then(m => ({ default: m.OntologyPage })),
 );
@@ -100,6 +103,10 @@ const AppPage = lazy(() =>
   import('../chunks/AppPage').then(m => ({ default: m.AppPage })),
 );
 
+const AppResourcePage = lazy(() =>
+  import('../chunks/AppPage').then(m => ({ default: m.AppResourcePage })),
+);
+
 const FormBuilderPage = lazy(() =>
   import('../chunks/FormBuilder').then(m => ({ default: m.FormBuilderPage })),
 );
@@ -110,7 +117,10 @@ import type { ResourcePageProps } from '@tomic/resource-ui/ResourceUIHost';
 
 type Props = {
   subject: string;
+  /** Only record full-page navigation after the requested drive is active. */
+  remember?: boolean;
   websiteVersion?: string;
+  header?: React.ReactNode;
 };
 
 /**
@@ -118,14 +128,30 @@ type Props = {
  * is rendered prominently at the top. If the Resource has a
  * particular Class, it will render a different Component.
  */
-const ResourcePage: React.FC<Props> = ({ subject, websiteVersion }) => {
-  const resource = useResource(subject);
-  const { getPluginForClass, loading } = useCustomViews();
+const ResourcePage: React.FC<Props> = ({ header, ...props }) => (
+  <Main subject={props.subject}>
+    {header}
+    <ResourceContent {...props} />
+  </Main>
+);
+
+function ResourceContent({
+  subject,
+  websiteVersion,
+  remember,
+}: Omit<Props, 'header'>) {
+  const {
+    resource,
+    loading: resourceLoading,
+    error,
+  } = useResourceSnapshot(subject);
+  const { getPluginForClass, getUIPluginData, loading } = useCustomViews();
   const [isAList] = useArray(resource, core.properties.isA);
   const isA = isAList[0];
   const isPlugin = useIsPlugin(resource);
-  const store = useStore();
-  const drive = store.getDrive();
+  const { drive, agent } = useSettings();
+  const placeholder = isDrivePlaceholder(subject, drive, isAList);
+  const waiting = !error && (resourceLoading || placeholder);
   const appClass = useAppClass(drive);
   // The drive's schema can be unread on a device that has only part of the
   // drive (the embedded app has no server to ask), so an app is also known
@@ -151,7 +177,7 @@ const ResourcePage: React.FC<Props> = ({ subject, websiteVersion }) => {
   const [loadingExceeded, setLoadingExceeded] = useState(false);
 
   useEffect(() => {
-    if (!resource.loading) {
+    if (!waiting) {
       setLoadingExceeded(false);
 
       return;
@@ -160,7 +186,7 @@ const ResourcePage: React.FC<Props> = ({ subject, websiteVersion }) => {
     const id = setTimeout(() => setLoadingExceeded(true), 15000);
 
     return () => clearTimeout(id);
-  }, [resource.loading, subject]);
+  }, [waiting, subject]);
 
   // Once a subject has rendered its real view, a later `loading` flip (a
   // background refetch of the SAME subject — e.g. a POST that touches its
@@ -176,41 +202,37 @@ const ResourcePage: React.FC<Props> = ({ subject, websiteVersion }) => {
   );
 
   useEffect(() => {
-    if (!resource.loading) {
+    if (!waiting && !error) {
       setLoadedSubject(subject);
     }
-  }, [resource.loading, subject]);
+  }, [waiting, error, subject]);
 
   const hasLoadedThisSubject = loadedSubject === subject;
 
-  if (resource.loading && !loadingExceeded && !hasLoadedThisSubject) {
-    return (
-      <Main subject={subject}>
-        <Spinner centered />
-      </Main>
-    );
+  useEffect(() => {
+    if (remember && drive && hasLoadedThisSubject) {
+      addRecentResource(agent?.subject, drive, subject);
+    }
+  }, [remember, drive, hasLoadedThisSubject, agent?.subject, subject]);
+
+  if (waiting && !loadingExceeded && (placeholder || !hasLoadedThisSubject)) {
+    return <Spinner centered />;
   }
 
-  if (resource.loading && loadingExceeded) {
-    return (
-      <Main subject={subject}>
-        <ContainerNarrow>
-          <h2>Still loading…</h2>
-          <p>
-            The resource at <code>{subject}</code> hasn't loaded after 15
-            seconds. It may not exist, or the server may be unreachable.
-          </p>
-          <p>Check the browser console for details, or try navigating back.</p>
-        </ContainerNarrow>
-      </Main>
-    );
+  if (error || (placeholder && loadingExceeded)) {
+    return <ErrorPage resource={resource} error={error} />;
   }
 
-  if (resource.error) {
+  if (resourceLoading && loadingExceeded) {
     return (
-      <Main subject={subject}>
-        <ErrorPage resource={resource} />
-      </Main>
+      <ContainerNarrow>
+        <h2>Still loading…</h2>
+        <p>
+          The resource at <code>{subject}</code> hasn't loaded after 15 seconds.
+          It may not exist, or the server may be unreachable.
+        </p>
+        <p>Check the browser console for details, or try navigating back.</p>
+      </ContainerNarrow>
     );
   }
 
@@ -224,26 +246,24 @@ const ResourcePage: React.FC<Props> = ({ subject, websiteVersion }) => {
       (websiteExportClass && resource.hasClasses(websiteExportClass))
     ) {
       return (
-        <Main subject={subject}>
-          <ErrorBoundary>
-            <Suspense fallback={<Spinner centered />}>
-              {websiteExportClass ? (
-                <WebsiteExportPage resource={resource} />
-              ) : (
-                <>
-                  {websiteVersion ? (
-                    <WebsiteExportPage
-                      resource={resource}
-                      deployment={websiteVersion}
-                    />
-                  ) : (
-                    <WebsitePage resource={resource} />
-                  )}
-                </>
-              )}
-            </Suspense>
-          </ErrorBoundary>
-        </Main>
+        <ErrorBoundary>
+          <Suspense fallback={<Spinner centered />}>
+            {websiteExportClass ? (
+              <WebsiteExportPage resource={resource} />
+            ) : (
+              <>
+                {websiteVersion ? (
+                  <WebsiteExportPage
+                    resource={resource}
+                    deployment={websiteVersion}
+                  />
+                ) : (
+                  <WebsitePage resource={resource} />
+                )}
+              </>
+            )}
+          </Suspense>
+        </ErrorBoundary>
       );
     }
 
@@ -254,13 +274,11 @@ const ResourcePage: React.FC<Props> = ({ subject, websiteVersion }) => {
       (appClass === undefined && classShortname === 'app')
     ) {
       return (
-        <Main subject={subject}>
-          <ErrorBoundary>
-            <Suspense fallback={<Spinner centered />}>
-              <AppPage resource={resource} />
-            </Suspense>
-          </ErrorBoundary>
-        </Main>
+        <ErrorBoundary>
+          <Suspense fallback={<Spinner centered />}>
+            <AppPage resource={resource} />
+          </Suspense>
+        </ErrorBoundary>
       );
     }
 
@@ -268,47 +286,56 @@ const ResourcePage: React.FC<Props> = ({ subject, websiteVersion }) => {
     // cannot be a case in `selectComponent`. It gets a real page all the same.
     if (isPlugin) {
       return (
-        <Main subject={subject}>
-          <ErrorBoundary>
-            <Suspense fallback={<Spinner centered />}>
-              <AtomicPluginPage resource={resource} drive={drive!} />
-            </Suspense>
-          </ErrorBoundary>
-        </Main>
+        <ErrorBoundary>
+          <Suspense fallback={<Spinner centered />}>
+            <AtomicPluginPage resource={resource} drive={drive!} />
+          </Suspense>
+        </ErrorBoundary>
       );
     }
 
     const plugin = getPluginForClass(isA);
+    const packagedView = plugin ? getUIPluginData(plugin)?.app : undefined;
+
+    if (packagedView && drive) {
+      return (
+        <ErrorBoundary>
+          <Suspense fallback={<Spinner centered />}>
+            <AppResourcePage
+              app={packagedView}
+              drive={drive}
+              resource={subject}
+            />
+          </Suspense>
+        </ErrorBoundary>
+      );
+    }
 
     if (plugin) {
       return (
-        <Main subject={subject}>
-          <ErrorBoundary>
-            <Suspense fallback={<Spinner centered />}>
-              <PluginView resource={resource} plugin={plugin} />
-            </Suspense>
-          </ErrorBoundary>
-        </Main>
+        <ErrorBoundary>
+          <Suspense fallback={<Spinner centered />}>
+            <PluginView resource={resource} plugin={plugin} />
+          </Suspense>
+        </ErrorBoundary>
       );
     }
   }
 
   return (
-    <Main subject={subject}>
-      <ErrorBoundary>
-        <Suspense fallback={<Spinner centered />}>
-          {/* A fork renders through its content class's own view, so the bar is
+    <ErrorBoundary>
+      <Suspense fallback={<Spinner centered />}>
+        {/* A fork renders through its content class's own view, so the bar is
               the only thing telling you this is not the original. */}
-          <ForkBar resource={resource} />
-          {/* And on the original: the forks proposing changes to it. */}
-          <PendingForks resource={resource} />
-          <ImportResolutionNotice resource={resource} />
-          <ReturnComponent resource={resource} />
-        </Suspense>
-      </ErrorBoundary>
-    </Main>
+        <ForkBar resource={resource} />
+        {/* And on the original: the forks proposing changes to it. */}
+        <PendingForks resource={resource} />
+        <ImportResolutionNotice resource={resource} />
+        <ReturnComponent resource={resource} />
+      </Suspense>
+    </ErrorBoundary>
   );
-};
+}
 
 /**
  * A Redirect has two origins. The answer to accepting an invite is never stored
@@ -388,7 +415,7 @@ function selectComponent(klass: string | undefined) {
     case forms.classes.form:
       return FormBuilderPage;
     case notifications.classes.inbox:
-      return InboxPage;
+      return NotificationList;
     case notifications.classes.notification:
       return NotificationPage;
     case server.classes.installation:

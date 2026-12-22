@@ -19,7 +19,7 @@ import * as crypto from 'node:crypto';
 import { execSync } from 'node:child_process';
 import { buildWebsiteRuntime } from './scripts/build-website-runtime.mjs';
 import { collectionFramePlugin } from './collectionFramePlugin';
-import { bundleBuiltinSyncables } from './scripts/build-builtin-syncables.mjs';
+import { isShellNavigation, shellResponsesOnly } from './navigationCache';
 
 // TAURI=1 produces a Tauri-compatible bundle: no CSP nonces (Tauri serves
 // HTML verbatim, so the server's runtime ATOMICSERVER_NONCE substitution
@@ -293,17 +293,6 @@ export default defineConfig(({ mode }) => {
       wasm(),
       collectionFramePlugin(collectionFrameShell),
       {
-        name: 'builtin-syncables-bundle',
-        async generateBundle() {
-          const bundle = await bundleBuiltinSyncables();
-          this.emitFile({
-            type: 'asset',
-            fileName: 'builtin-syncables.js',
-            source: bundle.outputFiles[0].text,
-          });
-        },
-      },
-      {
         // `src/chunks/Website/runtime/{search-view.html,website-runtime.min.js}`
         // are gitignored bundles of the runtime's `.ts` sources. `config` runs
         // for dev, build and vitest alike, so every consumer finds them fresh.
@@ -532,9 +521,12 @@ export default defineConfig(({ mode }) => {
             navigateFallback: null,
             runtimeCaching: [
               {
-                // Cache ALL navigation requests (SPA — same HTML shell for all routes).
+                // Cache navigations to the app shell (`/` and `/app/…`: the
+                // same HTML for every route), and nothing else: no export or
+                // download, no invite page, no URL with a token in its query,
+                // no response sent as a file. See `navigationCache.ts`.
                 // NetworkFirst: use server when online, fall back to cache offline.
-                urlPattern: ({ request }) => request.mode === 'navigate',
+                urlPattern: isShellNavigation,
                 handler: 'NetworkFirst',
                 options: {
                   cacheName: 'html-cache',
@@ -542,9 +534,7 @@ export default defineConfig(({ mode }) => {
                     maxEntries: 10,
                     maxAgeSeconds: 60 * 60 * 24 * 7, // 7 days
                   },
-                  cacheableResponse: {
-                    statuses: [200],
-                  },
+                  plugins: [shellResponsesOnly],
                 },
               },
               {
@@ -767,6 +757,15 @@ export default defineConfig(({ mode }) => {
       assetsInlineLimit: (filePath: string) =>
         filePath.endsWith('.worker.js') ? false : undefined,
       rollupOptions: {
+        // The native panel loads a standalone input and result list. Keep
+        // the application and its WASM dependencies on the main entry.
+        input:
+          isTauri || process.env.VITE_E2E === 'true'
+            ? {
+                index: path.resolve(__dirname, 'index.html'),
+                launcher: path.resolve(__dirname, 'launcher.html'),
+              }
+            : undefined,
         output: {
           entryFileNames: `assets/[name]-[hash].js`,
           chunkFileNames: `assets/chunk_[name]-[hash].js`,

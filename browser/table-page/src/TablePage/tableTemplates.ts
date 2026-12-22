@@ -22,6 +22,7 @@ import {
   FaUserGroup,
 } from 'react-icons/fa6';
 import { TableSpec } from './createTableFromSpec.js';
+import { ME_VALUE } from './tableFiltering.js';
 
 export interface TableTemplate {
   id: string;
@@ -34,6 +35,16 @@ export interface TableTemplate {
   /** The table to build. Absent for the `blank` starting point. */
   spec?: Omit<TableSpec, 'name' | 'rowName'>;
 }
+
+/**
+ * The rows assigned to whoever is looking. The filter holds the "me" marker,
+ * not a subject, so everyone who opens the view sees their own.
+ */
+const assignedToMe: NonNullable<TableSpec['views']>[number] = {
+  name: 'Assigned to me',
+  kind: 'table',
+  filters: [{ column: 'Assignees', value: ME_VALUE }],
+};
 
 /**
  * Starting points offered in the New Table dialog (and to the assistant, through
@@ -61,7 +72,7 @@ export const TABLE_TEMPLATES: TableTemplate[] = [
     id: 'issue-tracker',
     title: 'Issue Tracker',
     description:
-      'Status, Assignee and Priority, on a kanban board or in a table.',
+      'Status, Assignees and Priority, on a kanban board or in a table.',
     rowName: 'Issue',
     icon: FaBug,
     spec: {
@@ -79,9 +90,9 @@ export const TABLE_TEMPLATES: TableTemplate[] = [
           default: 'Todo',
         },
         {
-          name: 'Assignee',
-          type: 'text',
-          propertySubject: taskSchema.properties.assignee,
+          name: 'Assignees',
+          type: 'relation',
+          propertySubject: taskSchema.properties.assignees,
         },
         {
           name: 'Priority',
@@ -96,6 +107,7 @@ export const TABLE_TEMPLATES: TableTemplate[] = [
           groupByColumn: 'Status',
           default: true,
         },
+        assignedToMe,
         { name: 'All issues', kind: 'table' },
       ],
     },
@@ -121,9 +133,9 @@ export const TABLE_TEMPLATES: TableTemplate[] = [
           propertySubject: taskSchema.properties.dueDate,
         },
         {
-          name: 'Assignee',
-          type: 'text',
-          propertySubject: taskSchema.properties.assignee,
+          name: 'Assignees',
+          type: 'relation',
+          propertySubject: taskSchema.properties.assignees,
         },
         { name: 'Estimate', type: 'decimal', description: 'In hours' },
         {
@@ -139,6 +151,7 @@ export const TABLE_TEMPLATES: TableTemplate[] = [
           groupByColumn: 'Status',
           default: true,
         },
+        assignedToMe,
         { name: 'Schedule', kind: 'calendar', groupByColumn: 'Due date' },
         {
           name: 'All tasks',

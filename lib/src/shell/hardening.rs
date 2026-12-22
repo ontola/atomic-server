@@ -43,8 +43,10 @@ fn refused(script: &str, why: &str) -> ShellResult {
         "`{shown}` said: {}",
         result.stderr.chars().take(300).collect::<String>()
     );
+    // That it ends at all, not how fast: a debug build on a busy machine
+    // took over 5 s for what takes 0.1 s alone.
     assert!(
-        started.elapsed().as_secs() < 5,
+        started.elapsed().as_secs() < 60,
         "`{shown}` took {:?}",
         started.elapsed()
     );
@@ -174,7 +176,7 @@ fn nesting_far_past_the_limit_is_an_error_not_a_crash() {
             let started = std::time::Instant::now();
             let result = run(&script);
             assert!(
-                started.elapsed().as_secs() < 5,
+                started.elapsed().as_secs() < 60,
                 "{name} x {depth} took {:?}",
                 started.elapsed()
             );
@@ -428,11 +430,15 @@ fn a_jq_program_has_a_size_and_a_depth() {
     assert!(!result.stderr.contains("unexpectedly"), "{}", result.stderr);
 }
 
-/// How far past the deadline one step may run. The longest thing that
-/// cannot be interrupted is one search of a pattern (see `pattern.rs`); an
-/// unoptimized build is several times slower than the server's.
+/// How far past the deadline one step may run on a quiet machine. The
+/// longest thing that cannot be interrupted is one search of a pattern (see
+/// `pattern.rs`), and an unoptimized build is several times slower than the
+/// server's. A busy machine gets more, by as much as it is slower
+/// (`pace.rs`): develop overshot 3 s by 1 to 2 s on a runner doing other
+/// work. The steps run far longer than this without the deadline, which
+/// `the_slow_steps_are_slow_without_a_deadline` measures.
 fn tolerance() -> std::time::Duration {
-    std::time::Duration::from_millis(if cfg!(debug_assertions) { 3_000 } else { 1_000 })
+    std::time::Duration::from_millis(3_000)
 }
 
 /// Scripts whose time goes into one command, or one expansion: the
@@ -560,7 +566,7 @@ fn slow_steps() -> Vec<(&'static str, String)> {
     ] {
         steps.push((
             name,
-            format!("printf '%0500000d' 1 > f; {command} {often} >/dev/null"),
+            format!("printf '%01500000d' 1 > f; {command} {often} >/dev/null"),
         ));
     }
     // A set of class openers that never close: found by the property test.
@@ -643,9 +649,11 @@ fn one_slow_step_ends_within_the_deadline() {
     };
     let mut slowest = (std::time::Duration::ZERO, "");
     for (name, script) in slow_steps() {
+        let pace = super::pace::Pace::start();
         let started = std::time::Instant::now();
         let result = run_with(&script, limits.clone());
         let took = started.elapsed();
+        let most = std::time::Duration::from_millis(1_000) + pace.allow(tolerance());
         if took > slowest.0 {
             slowest = (took, name);
         }
@@ -660,12 +668,42 @@ fn one_slow_step_ends_within_the_deadline() {
                 .replace('\n', " ")
         );
         assert!(
-            took < std::time::Duration::from_millis(1_000) + tolerance(),
-            "{name} took {took:?}: {}",
+            took < most,
+            "{name} took {took:?}, allowed {most:?}: {}",
             result.stderr.chars().take(200).collect::<String>()
         );
     }
     println!("STEP slowest: {} at {:?}", slowest.1, slowest.0);
+}
+
+/// What gives `one_slow_step_ends_within_the_deadline` its meaning: given
+/// 20 s instead of 1 s, a step either ends at a limit of its own well within
+/// what that test allows (which is as good as the deadline), or runs at
+/// least half again as long as that test allows, so that there it was
+/// stopped and not just quick. A step in between would pass that test whether the
+/// deadline held or not. Takes minutes, so it runs by hand:
+/// `cargo test -p atomic_lib --features db-redb,shell --lib the_slow_steps -- --ignored --nocapture`
+#[test]
+#[ignore = "takes minutes; run by hand after changing slow_steps or tolerance"]
+fn the_slow_steps_are_slow_without_a_deadline() {
+    let limits = Limits {
+        max_millis: 20_000,
+        ..Limits::default()
+    };
+    let allowed = std::time::Duration::from_millis(1_000) + tolerance();
+    let mut between = Vec::new();
+    for (name, script) in slow_steps() {
+        let pace = super::pace::Pace::start();
+        let started = std::time::Instant::now();
+        run_with(&script, limits.clone());
+        let took = started.elapsed();
+        println!("STEP given 20 s, {name}: {took:?}");
+        let quick = pace.allow(std::time::Duration::from_millis(1_500));
+        if took > quick && took < allowed.mul_f64(1.5) {
+            between.push(format!("{name} ({took:?})"));
+        }
+    }
+    assert!(between.is_empty(), "neither quick nor slow: {between:?}");
 }
 
 /// `|`, `;` and `&` start no word inside `[[ ]]`: the parser used to go
@@ -885,7 +923,7 @@ fn jq_numbers_and_pieces_have_a_size() {
         assert_ne!(result.exit_code, 0, "{shown}: {}", result.output);
         assert!(result.stderr.contains(why), "{shown}: {}", result.stderr);
         assert!(
-            started.elapsed() < std::time::Duration::from_secs(5),
+            started.elapsed() < std::time::Duration::from_secs(60),
             "{shown}: took {:?}",
             started.elapsed()
         );
@@ -923,17 +961,26 @@ fn a_script_that_holds_too_much_is_stopped() {
     ] {
         let started = std::time::Instant::now();
         let before = crate::shell::held();
-        let result = run(&format!("jq -n '{program}'"));
+        // Time enough to reach the memory limit on a busy machine; the
+        // deadline has a test of its own.
+        let limits = Limits {
+            max_millis: 120_000,
+            ..Limits::default()
+        };
+        let result = run_with(&format!("jq -n '{program}'"), limits);
         assert_ne!(result.exit_code, 0, "{program}: {}", result.output);
         assert!(
             result.stderr.contains("holds more than")
                 || result.stderr.contains("grew larger")
-                || result.stderr.contains("step budget"),
+                || result.stderr.contains("step budget")
+                // `[paths]` on a deep array builds its paths slowly; on a
+                // busy CI machine the time limit can stop it first.
+                || (program.contains("[paths]") && result.stderr.contains("ran out of time")),
             "{program}: {}",
             result.stderr
         );
         assert!(
-            started.elapsed() < std::time::Duration::from_secs(8),
+            started.elapsed() < std::time::Duration::from_secs(60),
             "{program}: {:?}",
             started.elapsed()
         );

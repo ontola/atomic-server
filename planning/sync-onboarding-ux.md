@@ -254,6 +254,31 @@ Flutter already attempts PKARR through `syncConnectivityNow`; its automatic
 fetch behavior is unchanged in this desktop debugging change. The new shared
 Rust inspection is available for a future matching confirmation step there.
 
+## A pairing code from a link is confirmed first (2026-12-09)
+
+Pairing with a node lets it sync the drive this device is on, so a node ID
+that this device did not choose itself never starts a sync.
+
+- **From outside the app** (a tapped `did:ad:node:` / `atomic:node:` /
+  `atomic://pair` link, an Android intent, a code scanned by the system
+  camera): the code only fills in a confirm step. It shows the start of the
+  node ID ("Pair with 0f1e2d3c4b5a…?") and what the node will reach ("It can
+  read and change <drive name>"), and dials only after **Pair**. Cancel
+  dials nothing and remembers nothing. From a link only the node ID is used:
+  it does not adopt a drive or add a server.
+- **Inside the app** (the camera on the pairing screen, a code pasted into
+  "Paste node ID" / "Add a device" and sent with its button): no second
+  question. Opening that screen and scanning, or pressing Connect, is the
+  choice.
+- Web and desktop: `PairingLinkHandler.tsx` shows `ConfirmationDialog` for a
+  link the shell forwarded (`DeepLinkSource` `external` in
+  `helpers/deepLinkQueue.ts`); `deliverDeepLink` marks an in-app code
+  `in-app`. Flutter: `PairScreen(initialNodeId:)` shows the confirm step
+  unless `nodeIdEntered` is set (the login screen's paste dialog).
+- A link in a chat message leaves the app only as `http`, `https`, `mailto`
+  or `tel` (`launchableLink` in `packages/atomic_chat`), so a message cannot
+  hand a pairing code to the OS.
+
 ### Account recovery after code sign-in
 
 The browser/Tauri Account recovery card offers recovery-code unlock independently of passkeys, including after a WebAuthn failure. A portal session plus the existing recovery code can add a passkey without replacing the code or older passkeys. Each passkey uses its own PRF salt. Flutter has no corresponding envelope-management card yet.
@@ -266,6 +291,14 @@ homepage panel, the app's sign-in and restore steps) renders the same
 adds only what the portal cannot do, pasting an agent secret. Native builds that
 cannot hold the account cookie link the device with a code instead. Flutter has
 no account sign-in yet.
+
+Signing in to the app with a secret also signs in to the account that identity
+is linked to (`signInAccountWithAgent`, `POST /api/auth/agent`; only a proven
+agent link counts). The desktop and Android apps ask for the session as a token
+(`bearer=true`) and keep it like a device link's. No link: the account stays
+signed out, without an error. The Sync page's account row opens the same
+sign-in dialog (`openSaveWorkDialog('sign-in')`), secret included, rather than
+a form of its own.
 
 ### Registering a Get started identity (2026-12-04)
 
@@ -377,6 +410,35 @@ Flutter Sync screen (`flutter/lib/screens/sync_screen.dart`,
 - **Pairing camera** (`scanner_frame.dart`): preview at the camera's aspect
   ratio, portrait on a portrait screen.
 
+### Flutter drive picker
+
+The drive header, the Home menu, the Drives panel’s full list and the profile
+all open the same sidebar view. On a phone it fills the screen above the bar.
+Hold the drive title or selector to switch to a recent drive, list all drives,
+start typing in search, or create a drive. Standalone settings panels without
+the app shell retain their own picker.
+
+The current drive has a check mark. A row changes the current drive. Its menu
+can open the drive page or remove the drive from the list. A confirmation
+shows the exact drive address. The private drive always stays listed. Switch
+away from the active drive before removing it. The host queues signed edits
+to the private drive and legacy agent lists and clears this device’s opened
+entry. The drive, resources and backups stay intact.
+
+### Drive list loading
+
+The picker and drive settings show “Loading drives…” while reading the list
+and “Syncing drives…” while a sync can add entries. Keep search and any
+available rows usable. Hold back empty results and starter content until the
+relevant work settles. An offline device can still show its local drives.
+
+Flutter watches the host's `sync` and `drives` jobs and reads the list again
+when the last job finishes. A failed list read offers a retry. Web and
+desktop wait for both the private drive and its saved list. They track
+WebSocket sync per drive, desktop pairing and manual sync, and Cloud Vault
+restores. Background reconnects inside the native daemon have no webview
+event. Ordinary saves and avatar loads do not start a drive spinner.
+
 ### Background sync on the phone (2026-12-03)
 
 The Flutter app registers one periodic task (`flutter/lib/atomic/background_sync.dart`,
@@ -404,3 +466,54 @@ The card says "Data size unknown" instead of guessing.
   own store, shown as such ("as of 2 h ago"); it grants nothing.
 - [ ] Then show it in the peer card and per drive ("holds 3.1 MB of Team").
 - [ ] Same for always-on servers: `driveUsage` already gives the server's side.
+
+## Sending your identity to a device (`/app/send-identity`)
+
+- The confirm card names who asks: the requesting site when the account service recorded one, otherwise "an app that did not say where it runs". It states that continuing hands over the secret key.
+- One press is not enough. The backup is opened with a passkey, a recovery code or the secret; the account alone does not open it here. A backup that has only the account wrapper asks for the code the device shows.
+- A session that came from a device link may not look up or approve a code. The page then says so and links to the account service's own `/link?code=…`, to be opened in a browser that is signed in there.
+- When the account's sign-in is too old to open the backup (`fresh_sign_in_required`), the page asks for a new sign-in instead of trying the same session again. After a mailed link, `AccountSignInPanel` waits until `/api/me` reports `fresh_sign_in: true` (services that do not report it behave as before).
+- The Flutter twin of this screen does not have these changes yet.
+
+### Flutter email sign-in
+
+On a fresh install, Sign in lets the person request an email directly from
+the portal. Android opens the HTTPS sign-in link in the app. If the browser
+gets it first, the portal offers Open Android app before using the link.
+After account confirmation Flutter recovers the identity and opens its drive.
+An account without assisted recovery still needs its secret. Browser pairing
+remains available as a separate sign-in method.
+
+### Flutter: the account says where the drives are (2026-12-13)
+
+An account sign-in on Android (Play internal testing) showed one drive and
+was connected to `atomicdata.dev`. The handback names the drive the browser
+had open, not the personal drive; the session had no server, so the
+needs-sync screen asked pkarr, took the first server that verified that
+drive's genesis (`HomeServerDiscovery.discover`), and saved it as the active
+server. The personal drive, the list of all the others, was never fetched,
+so `list_drives` named only the open drive.
+
+- **The account first, then pkarr.** `hostedDriveOrigin`
+  (`packages/atomic_sync_ui/lib/src/account/hosted_drive.dart`) is the twin
+  of `resolveHostedDriveOrigin` in `reconcile.ts`: an enrollment that is
+  `Active` or `Error` and holds data, matched by drive (either scheme). With
+  no match, it answers only when all the account's hosted drives are on one
+  node. The account sign-in (`_signInWithAccount`), the needs-sync screen and
+  every cold start ask it (5 s bound, never throws), before pkarr.
+- **Found or chosen.** `AtomicSession` keeps `atomic_server_chosen`. A server
+  picked in the server settings, or removing the one in use, is chosen; a
+  server the account, pkarr or a known-server lookup found is not. Only a
+  found server gives way to the account's answer
+  (`shouldAdoptHostedServer`, `AtomicClient.adoptAccountServer`); a missing
+  flag (installs from before) counts as found, which is how they heal. The
+  move is saved only after the new server sent the drive in use
+  (`connect_home_server`); otherwise the previous server is opened again.
+- **The personal drive comes first.** `follow_listed_drives` fetches the
+  personal drive before the others when it is missing (`drives_to_fetch`),
+  from the connected server, then paired devices and pkarr, and lists again
+  once it is here. The drive from the handback stays the one in use: it is
+  where the person was working, and the switcher now has the rest.
+- Same principle as the desktop fix (PR #2920): automatic repoints are
+  stored as inferred, a hand-picked server wins.
+

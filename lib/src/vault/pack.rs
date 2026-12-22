@@ -13,7 +13,7 @@
 
 use crate::errors::AtomicResult;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Pack layout version, independent of the envelope's. The envelope governs how
 /// bytes are encrypted; this governs what those bytes mean once open.
@@ -59,6 +59,9 @@ pub struct PackEntry {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Pack {
     pub format: u8,
+    /// One verified Property inventory for this encrypted segment.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub schema: crate::sync::protocol::PropertySchema,
     pub entries: Vec<PackEntry>,
     /// Subjects deleted in this segment, as `pure_id()` strings.
     pub tombstones: Vec<String>,
@@ -81,16 +84,59 @@ pub struct Pack {
     /// deleted data, which is the one failure this format must not have.
     #[serde(default)]
     pub observed: BTreeMap<String, u32>,
+    /// Entries for a subject that was deleted and exists again: subject →
+    /// the deletions its writer had applied when it wrote the entry, each
+    /// named by the lane segment that stores it (device pubkey → segment).
+    ///
+    /// A tombstone is not a CRDT op, so nothing in an update says whether it
+    /// was written before or after a deletion in another lane. This does: a
+    /// tombstone removes a subject and every entry for it, except an entry
+    /// that names that tombstone here. Absent for a subject that was never
+    /// deleted, which is nearly all of them, so it costs nothing then.
+    ///
+    /// Added 2026-12-10. Optional and additive: a reader that predates it
+    /// ignores the key (packs are named maps), and a pack without it reads as
+    /// "saw no deletion in another lane".
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub recreated_after: BTreeMap<String, Deletions>,
+    /// Checkpoints only: subject → where each deletion of it among
+    /// [`Self::tombstones`] is stored, as in [`Self::recreated_after`]. A
+    /// deletion that first reached the vault in a checkpoint is named by the
+    /// checkpoint (lane `checkpoint:<device pubkey>`, its number), one that
+    /// came from a segment keeps that segment's name, so a pruned segment's
+    /// deletion keeps its name too. Without a name, a reader cannot tell an
+    /// edit made without knowing of the deletion from a re-creation.
+    ///
+    /// Added 2026-12-11, optional and additive like `recreated_after`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub deleted_at: BTreeMap<String, Deletions>,
+    /// Checkpoints only: the numbers of earlier checkpoints this one provably
+    /// holds, because its writer wrote or applied each of them (and what each
+    /// of those declared in turn). **Prunable**, like [`Self::coverage`]: the
+    /// control plane deletes a contained checkpoint, and a restore skips it.
+    ///
+    /// Added 2026-12-14. Optional and additive: a reader that predates it
+    /// ignores the key, and a checkpoint without it contains nothing.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub contains: BTreeSet<u64>,
 }
+
+/// Deletions of one subject, each named by the lane segment that stores its
+/// tombstone: device pubkey → segment.
+pub type Deletions = BTreeMap<String, u32>;
 
 impl Pack {
     pub fn new(entries: Vec<PackEntry>, tombstones: Vec<String>) -> Self {
         Self {
+            schema: BTreeMap::new(),
             format: PACK_FORMAT,
             entries,
             tombstones,
             coverage: BTreeMap::new(),
             observed: BTreeMap::new(),
+            recreated_after: BTreeMap::new(),
+            deleted_at: BTreeMap::new(),
+            contains: BTreeSet::new(),
         }
     }
 
@@ -103,11 +149,15 @@ impl Pack {
         observed: BTreeMap<String, u32>,
     ) -> Self {
         Self {
+            schema: BTreeMap::new(),
             format: PACK_FORMAT,
             entries,
             tombstones,
             coverage,
             observed,
+            recreated_after: BTreeMap::new(),
+            deleted_at: BTreeMap::new(),
+            contains: BTreeSet::new(),
         }
     }
 
@@ -229,6 +279,116 @@ mod tests {
             "claiming coverage the publisher cannot prove would let the control \
              plane delete segments nothing else holds"
         );
+    }
+
+    /// `recreated_after` is the one field added after 0.41.3. A build that
+    /// predates it must read a pack that carries it, and this build a pack
+    /// that does not.
+    #[test]
+    fn a_reader_without_recreated_after_reads_a_pack_that_has_it() {
+        // The pack as 0.41.3 declares it.
+        #[derive(Deserialize)]
+        struct OldPack {
+            format: u8,
+            entries: Vec<PackEntry>,
+            tombstones: Vec<String>,
+            #[serde(default)]
+            coverage: BTreeMap<String, u32>,
+            #[serde(default)]
+            observed: BTreeMap<String, u32>,
+        }
+
+        let mut pack = sample();
+        pack.recreated_after.insert(
+            "did:ad:drive/resource-a".into(),
+            BTreeMap::from([("dev-a".to_string(), 3u32)]),
+        );
+        let encoded = pack.encode().unwrap();
+        let old: OldPack = rmp_serde::from_slice(&encoded).unwrap();
+        assert_eq!(old.format, PACK_FORMAT);
+        assert_eq!(old.entries, pack.entries);
+        assert_eq!(old.tombstones, pack.tombstones);
+        assert!(old.coverage.is_empty() && old.observed.is_empty());
+        assert_eq!(Pack::decode(&encoded).unwrap(), pack);
+
+        // Not written when empty: a pack that re-creates nothing is byte for
+        // byte what it was before the field existed.
+        let plain = sample();
+        let bytes = plain.encode().unwrap();
+        assert!(!bytes.windows(15).any(|w| w == b"recreated_after"));
+        assert!(Pack::decode(&bytes).unwrap().recreated_after.is_empty());
+    }
+
+    /// `deleted_at` came after `recreated_after`: a reader that knows only
+    /// that one (or neither) still reads a checkpoint that carries it.
+    #[test]
+    fn a_reader_without_deleted_at_reads_a_checkpoint_that_has_it() {
+        #[derive(Deserialize)]
+        struct PreviousPack {
+            format: u8,
+            entries: Vec<PackEntry>,
+            tombstones: Vec<String>,
+            #[serde(default)]
+            coverage: BTreeMap<String, u32>,
+            #[serde(default)]
+            observed: BTreeMap<String, u32>,
+            #[serde(default)]
+            recreated_after: BTreeMap<String, Deletions>,
+        }
+
+        let mut pack = Pack::checkpoint(
+            sample().entries,
+            vec!["did:ad:drive/gone".into()],
+            BTreeMap::from([("dev-a".to_string(), 2u32)]),
+            BTreeMap::from([("dev-a".to_string(), 2u32)]),
+        );
+        pack.deleted_at.insert(
+            "did:ad:drive/gone".into(),
+            BTreeMap::from([("checkpoint:dev-a".to_string(), 4u32)]),
+        );
+        let encoded = pack.encode().unwrap();
+        let previous: PreviousPack = rmp_serde::from_slice(&encoded).unwrap();
+        assert_eq!(previous.format, PACK_FORMAT);
+        assert_eq!(previous.entries, pack.entries);
+        assert_eq!(previous.tombstones, pack.tombstones);
+        assert_eq!(previous.coverage, pack.coverage);
+        assert_eq!(previous.observed, pack.observed);
+        assert!(previous.recreated_after.is_empty());
+        assert_eq!(Pack::decode(&encoded).unwrap(), pack);
+
+        let plain = sample();
+        let bytes = plain.encode().unwrap();
+        assert!(!bytes.windows(10).any(|w| w == b"deleted_at"));
+        assert!(Pack::decode(&bytes).unwrap().deleted_at.is_empty());
+    }
+
+    /// `contains` is additive too: an older reader reads a checkpoint that
+    /// declares it, and a checkpoint without it contains nothing.
+    #[test]
+    fn a_reader_without_contains_reads_a_checkpoint_that_has_it() {
+        #[derive(Deserialize)]
+        struct PreviousPack {
+            format: u8,
+            #[serde(default)]
+            coverage: BTreeMap<String, u32>,
+        }
+
+        let mut pack = Pack::checkpoint(
+            sample().entries,
+            Vec::new(),
+            BTreeMap::from([("dev-a".to_string(), 2u32)]),
+            BTreeMap::new(),
+        );
+        pack.contains = BTreeSet::from([3, 4]);
+        let encoded = pack.encode().unwrap();
+        let previous: PreviousPack = rmp_serde::from_slice(&encoded).unwrap();
+        assert_eq!(previous.format, PACK_FORMAT);
+        assert_eq!(previous.coverage, pack.coverage);
+        assert_eq!(Pack::decode(&encoded).unwrap().contains, pack.contains);
+
+        let bytes = sample().encode().unwrap();
+        assert!(!bytes.windows(8).any(|w| w == b"contains"));
+        assert!(Pack::decode(&bytes).unwrap().contains.is_empty());
     }
 
     #[test]

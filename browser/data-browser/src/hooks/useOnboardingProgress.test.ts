@@ -41,8 +41,33 @@ describe('deriveOnboardingSteps', () => {
   it('lists the steps in order, none done for a new person', () => {
     const steps = deriveOnboardingSteps(base);
 
-    expect(steps.map(s => s.id)).toEqual(['name', 'create', 'invite', 'save']);
+    expect(steps.map(s => s.id)).toEqual([
+      'profile',
+      'name',
+      'edit',
+      'create',
+      'invite',
+      'save',
+    ]);
     expect(steps.some(s => s.done)).toBe(false);
+  });
+
+  it('counts editing independently of creating a new resource', () => {
+    expect(done({ ...base, editedDocument: true })).toMatchObject({
+      edit: true,
+      create: false,
+    });
+    expect(done({ ...base, childCount: 5 }).edit).toBe(false);
+  });
+
+  it('recognises a saved profile name independently of the drive title', () => {
+    expect(
+      done({ ...base, profileName: '   ', driveName: 'Acme' }).profile,
+    ).toBe(false);
+    expect(done({ ...base, profileName: 'Jo' })).toMatchObject({
+      profile: true,
+      name: false,
+    });
   });
 
   it('counts a name as done once it is not a default one', () => {
@@ -174,11 +199,15 @@ describe('deriveAdvancedSteps', () => {
     expect(adv({ hasConversation: true }).message).toBe(true);
   });
 
-  it('counts the desktop step once clicked, and leaves it out in the desktop app', () => {
-    expect(adv({ desktopDownloadOpened: true }).desktop).toBe(true);
-    expect(adv({ inDesktopApp: true })).not.toHaveProperty('desktop');
-    expect(
-      deriveAdvancedSteps({ ...base, inDesktopApp: true }).map(s => s.id),
-    ).toEqual(['table', 'form', 'ai', 'app', 'message']);
+  it('only credits installation for the platform running the installed app', () => {
+    expect(adv({ device: 'desktop', installed: true }).desktop).toBe(true);
+    expect(adv({ device: 'desktop', installed: true })).not.toHaveProperty(
+      'mobile',
+    );
+    expect(adv({ device: 'mobile', installed: false }).mobile).toBe(false);
+    expect(adv({ device: 'mobile', installed: true }).mobile).toBe(true);
+    expect(adv({ device: 'mobile', installed: true })).not.toHaveProperty(
+      'desktop',
+    );
   });
 });

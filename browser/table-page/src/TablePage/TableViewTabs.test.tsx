@@ -16,9 +16,12 @@ import {
 import {
   core,
   dataBrowser,
+  Datatype,
   LoroLoader,
+  type Property,
   Store,
   StoreContext,
+  taskSchema,
 } from '@tomic/react';
 import { DropdownPortalContext } from '@tomic/ui/components/Dropdown/dropdownContext';
 import { buildTheme, ThemeProvider } from '../../test/providers';
@@ -63,12 +66,12 @@ function Harness({
   store,
   initial,
   setViewKind,
-  allowCollection = false,
+  allColumns,
 }: {
   store: Store;
   initial: string[];
   setViewKind: (subject: string, kind: string) => void;
-  allowCollection?: boolean;
+  allColumns: Property[];
 }) {
   const portal = useRef<HTMLDivElement>(null);
   const [views, setViews] = useState(initial);
@@ -85,13 +88,13 @@ function Harness({
 
   return (
     <StoreContext value={store}>
-      <ThemeProvider theme={buildTheme(false, '#1b50d8')}>
+      <ThemeProvider
+        theme={buildTheme(false, '#1b50d8')}
+        hostOverrides={{ TaskListView: () => null }}
+      >
         <DropdownPortalContext.Provider value={portal}>
           <TableViewTabs
             rowClass='https://example.com/classes/piece'
-            builtinKinds={
-              allowCollection ? ['table', 'syncable-collection'] : undefined
-            }
             views={views}
             activeView={active}
             setActiveView={setActive}
@@ -102,7 +105,7 @@ function Harness({
             deleteView={() => undefined}
             viewName=''
             renameView={() => undefined}
-            allColumns={[]}
+            allColumns={allColumns}
             columns={[]}
             derivedColumns={[]}
             showColumn={() => undefined}
@@ -120,7 +123,10 @@ function Harness({
   );
 }
 
-async function setup(views: Array<[string, string]>, allowCollection = false) {
+async function setup(
+  views: Array<[string, string]>,
+  allColumns: Property[] = [],
+) {
   const store = new Store({ serverUrl: 'https://example.com', connect: false });
   const subjects: string[] = [];
 
@@ -134,11 +140,11 @@ async function setup(views: Array<[string, string]>, allowCollection = false) {
       store={store}
       initial={subjects}
       setViewKind={setViewKind}
-      allowCollection={allowCollection}
+      allColumns={allColumns}
     />,
   );
 
-  return { setViewKind, store, subjects };
+  return { setViewKind };
 }
 
 /** Clicking the active tab opens its menu. */
@@ -152,6 +158,7 @@ it('adds a Calendar view from the only Table tab and keeps the table (#1806)', a
   const { setViewKind } = await setup([['All pieces', 'table']]);
 
   const menu = await openMenu('All pieces');
+  expect(within(menu).queryByText('Task list')).toBeNull();
   fireEvent.click(within(menu).getByRole('menuitem', { name: 'Calendar' }));
 
   await waitFor(() =>
@@ -164,6 +171,55 @@ it('adds a Calendar view from the only Table tab and keeps the table (#1806)', a
   expect(
     screen.getByRole('tab', { name: 'Calendar' }).getAttribute('aria-selected'),
   ).toBe('true');
+});
+
+const taskColumns = [
+  taskSchema.properties.status,
+  taskSchema.properties.assignees,
+].map(subject => ({
+  subject,
+  datatype: Datatype.RESOURCEARRAY,
+  shortname: subject.split('/').pop()!,
+  description: '',
+}));
+
+it('adds a Task list from + without replacing the Board or filtered table', async () => {
+  const { setViewKind } = await setup(
+    [
+      ['Board', 'kanban'],
+      ['Assigned to me', 'table'],
+    ],
+    taskColumns,
+  );
+  fireEvent.click(await screen.findByRole('button', { name: 'Add view' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Task list' }));
+
+  await waitFor(() =>
+    expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual([
+      'Board',
+      'Assigned to me',
+      'Task list',
+    ]),
+  );
+  expect(setViewKind).not.toHaveBeenCalled();
+});
+
+it('can change a duplicate table to Task list when its task columns are hidden', async () => {
+  const { setViewKind } = await setup(
+    [
+      ['Assigned to me', 'table'],
+      ['All tasks', 'table'],
+    ],
+    taskColumns,
+  );
+  const menu = await openMenu('Assigned to me');
+  const choices = within(menu).getAllByRole('menuitem', { name: 'Task list' });
+  expect(choices).toHaveLength(2);
+  fireEvent.click(choices[1]);
+  expect(setViewKind).toHaveBeenCalledWith(
+    expect.stringMatching(/^_new:view-/),
+    'tasks',
+  );
 });
 
 it('offers no in-place change, and no delete, on the last table view', async () => {
@@ -203,70 +259,3 @@ it('offers an in-place change while another table view remains', async () => {
     'calendar',
   );
 });
-
-it('keeps collection views out of a table without a valid descriptor', async () => {
-  await setup([['All pieces', 'table']]);
-  const menu = await openMenu('All pieces');
-
-  expect(within(menu).queryByText('Syncable Collections')).toBeNull();
-  expect(within(menu).queryByText('Sync')).toBeNull();
-});
-
-it('manually adds an applicable generic collection view while keeping the Table tab', async () => {
-  await setup([['All pieces', 'table']], true);
-  fireEvent.click(screen.getByRole('button', { name: 'Add view' }));
-  const menu = await screen.findByRole('menu');
-  fireEvent.click(
-    within(menu).getByRole('menuitem', { name: 'Syncable Collections' }),
-  );
-
-  await waitFor(() =>
-    expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual([
-      'All pieces',
-      'Syncable Collections',
-    ]),
-  );
-});
-
-it('offers the generic collection view in applicable add and change menus', async () => {
-  const { setViewKind } = await setup(
-    [
-      ['All repositories', 'table'],
-      ['Another table', 'table'],
-    ],
-    true,
-  );
-  const menu = await openMenu('All repositories');
-  const choices = within(menu).getAllByRole('menuitem', {
-    name: 'Syncable Collections',
-  });
-
-  expect(choices).toHaveLength(2);
-  expect(within(menu).queryByText('Sync')).toBeNull();
-  fireEvent.click(choices[1]);
-  expect(setViewKind).toHaveBeenCalledWith(
-    expect.stringMatching(/^_new:view-/),
-    'syncable-collection',
-  );
-});
-
-it.each(['Collection', 'Browse', 'Syncable Collection'])(
-  'labels historical %s tabs without rewriting names or changing custom titles',
-  async storedName => {
-    const { store, subjects } = await setup([
-      [storedName, 'syncable-collection'],
-      ['My saved repositories', 'syncable-collection'],
-      ['Browse', 'table'],
-    ]);
-    expect(
-      await screen.findByRole('tab', { name: 'Syncable Collections' }),
-    ).toBeTruthy();
-    expect(
-      screen.getByRole('tab', { name: 'My saved repositories' }),
-    ).toBeTruthy();
-    expect(screen.getByRole('tab', { name: 'Browse' })).toBeTruthy();
-    expect(
-      (await store.getResource(subjects[0])).get(core.properties.name),
-    ).toBe(storedName);
-  },
-);

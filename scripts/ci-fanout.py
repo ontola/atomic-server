@@ -51,29 +51,6 @@ class CommandExecutionError(RuntimeError):
     """A subprocess completed unsuccessfully, rather than a controller defect."""
 
 
-def transient_observation_error(error):
-    """Only a lost SSH transport, never an auth, remote-command or data error."""
-    if isinstance(error, subprocess.TimeoutExpired):
-        return True
-    return (isinstance(error, CommandExecutionError)
-            and str(error).startswith('Command failed: ssh (exit 255):')
-            and any(message in str(error).lower() for message in (
-                'connection reset by peer', 'connection timed out', 'operation timed out',
-                'timeout, server ')))
-
-
-def transient_dagger_api_error(error):
-    """The observed cold Bun SDK registry lookup failure, before any test runs."""
-    diagnostic = str(error).lower()
-    return (isinstance(error, CommandExecutionError)
-            and diagnostic.startswith('command failed: ssh (exit 1):')
-            and 'failed to initialize module' in diagnostic
-            and 'https://registry-1.docker.io/v2/oven/bun/manifests/' in diagnostic
-            and any(message in diagnostic for message in (
-                'i/o timeout', 'connection reset by peer', 'connection timed out',
-                'tls handshake timeout')))
-
-
 class PhaseFailure(RuntimeError):
     """A completed check/test failed; independent scheduled work can continue."""
 
@@ -216,7 +193,7 @@ def validate_archive(path, source, check=None):
 WORKER_PROFILES = {
     '64-core': {'vcpus': 64, 'workers': 24, 'server_workers': 32},
     '32-core': {'vcpus': 32, 'workers': 12, 'server_workers': 16},
-    '4-core': {'vcpus': 4, 'workers': 1, 'server_workers': 4},
+    '4-core': {'vcpus': 4, 'workers': 2, 'server_workers': 4},
 }
 
 
@@ -228,52 +205,6 @@ def worker_budget(config):
             'http_workers_requested': config['server_workers']}
 
 
-def selected_validation_scope(config):
-    return 'selected-browser' if config.get('check_only') == 'browser-focused' else 'selected-check'
-
-
-def validate_focused_browser(selection):
-    if (not isinstance(selection, dict) or set(selection) != {'project', 'file', 'title'}
-            or selection['project'] != 'chromium'
-            or not isinstance(selection['file'], str)
-            or not re.fullmatch(r'tests/[A-Za-z0-9_./-]+\.spec\.ts', selection['file'])
-            or any(part in ('', '.', '..') for part in selection['file'].split('/'))
-            or not isinstance(selection['title'], str) or not 1 <= len(selection['title']) <= 500
-            or not selection['title'].strip()
-            or any(ord(char) < 32 or ord(char) == 127 for char in selection['title'])):
-        raise ValueError('focused_browser requires an exact chromium project, test file and title')
-
-
-def focused_browser_args(source, selection, workers, destination):
-    selections = focused_browser_selections(selection)
-    if isinstance(selection, list):
-        return ['browser-focused', '--expected-commit', source, '--test-selections-json',
-                focused_browser_selection_json(selections), '--playwright-workers', str(workers),
-                'export', '--path', destination]
-    return ['browser-focused', '--expected-commit', source, '--test-file', selection['file'],
-            '--test-title', selection['title'], '--playwright-project', selection['project'],
-            '--playwright-workers', str(workers), 'export', '--path', destination]
-
-
-def focused_browser_selections(selection):
-    selections = [selection] if isinstance(selection, dict) else selection
-    if not isinstance(selections, list) or not 1 <= len(selections) <= 16:
-        raise ValueError('focused_browser requires between one and sixteen exact selections')
-    seen = set()
-    for item in selections:
-        validate_focused_browser(item)
-        key = (item['project'], item['file'], item['title'])
-        if key in seen:
-            raise ValueError('focused browser selections must be distinct')
-        seen.add(key)
-    return selections
-
-
-def focused_browser_selection_json(selections):
-    return json.dumps([{'project': item['project'], 'testFile': item['file'], 'testTitle': item['title']}
-                       for item in selections], ensure_ascii=False, separators=(',', ':'))
-
-
 def validate_config(config):
     profile = config.setdefault('worker_profile', '')
     if not isinstance(profile, str) or profile not in ('', *WORKER_PROFILES):
@@ -283,12 +214,8 @@ def validate_config(config):
     for key in ('workers', 'server_workers'):
         if profile:
             config.setdefault(key, WORKER_PROFILES[profile][key])
-    if 'check_only' in config and config['check_only'] not in ('flutter-test', 'browser-focused'):
-        raise ValueError('check_only supports only standalone flutter-test or browser-focused')
-    if config.get('check_only') == 'browser-focused':
-        focused_browser_selections(config.get('focused_browser'))
-    elif 'focused_browser' in config:
-        raise ValueError('focused_browser requires the explicit browser-focused scope')
+    if 'check_only' in config and config['check_only'] != 'flutter-test':
+        raise ValueError('check_only supports only the standalone flutter-test check')
     if not safe_slug(config.get('batch_key')):
         raise ValueError('batch_key must be a unique safe identifier')
     if not re.fullmatch(r'[0-9a-f]{40}', config.get('source_commit', '')):
@@ -351,12 +278,11 @@ def validate_config(config):
         if type(account.get('nodes')) is not int or not 1 <= account['nodes'] <= 128:
             raise ValueError('each account needs a positive node count')
     total = sum(account['nodes'] for account in accounts)
-    minimum_nodes = 1 if config.get('check_only') else 2
-    if not minimum_nodes <= total <= 128:
-        raise ValueError('total nodes must be between ' + str(minimum_nodes) + ' and 128')
+    if not 2 <= total <= 128:
+        raise ValueError('total nodes must be between 2 and 128')
     initial = config.setdefault('initial_nodes', min(total, len(CHECKS) + 1))
-    if type(initial) is not int or not minimum_nodes <= initial <= total:
-        raise ValueError('initial_nodes must be an integer between ' + str(minimum_nodes) + ' and total nodes')
+    if type(initial) is not int or not 2 <= initial <= total:
+        raise ValueError('initial_nodes must be an integer between 2 and total nodes')
     return config
 
 
@@ -458,46 +384,6 @@ def zero_retry_project(report):
     if not name or any(identity[0] != name for identity, _, _ in report_cases(report)):
         raise ValueError('browser report project identity differs from its configuration')
     return name
-
-
-def focused_browser_identity(report, selection, executed=False):
-    """The exact selected set, with one ordinary retry-zero result per case."""
-    selections = focused_browser_selections(selection)
-    if (zero_retry_project(report) != 'chromium' or report.get('errors') != []
-            or type(report['config']['projects'][0].get('retries')) is not int):
-        raise ValueError('focused browser report project/errors differ')
-    cases = report_cases(report)
-    if len(cases) != len(selections):
-        raise ValueError('focused browser selection must contain exactly the selected tests')
-    shard = report.get('config', {}).get('shard')
-    if (not isinstance(shard, dict) or set(shard) != {'current', 'total'}
-            or any(type(shard[key]) is not int or shard[key] != 1 for key in ('current', 'total'))):
-        raise ValueError('focused browser report is not a single shard')
-    expected = {(item['project'], item['file'], item['title']) for item in selections}
-    seen, ids, identities = set(), set(), []
-    for identity, spec, test in cases:
-        raw_file = spec.get('file', '')
-        file = raw_file.replace(chr(92), '/').removeprefix('/app/e2e/') if isinstance(raw_file, str) else ''
-        key = (identity[0], file, ' '.join(identity[4]))
-        if (key not in expected or key in seen or not isinstance(spec.get('id'), str)
-                or not spec['id'] or spec['id'] in ids or type(identity[2]) is not int
-                or type(identity[3]) is not int or identity[2] <= 0 or identity[3] <= 0):
-            raise ValueError('focused browser report identity differs from exact selection')
-        seen.add(key)
-        ids.add(spec['id'])
-        if executed:
-            results = test.get('results')
-            if (test.get('status') != 'expected' or test.get('expectedStatus') != 'passed'
-                    or not isinstance(results, list) or len(results) != 1
-                    or results[0].get('status') != 'passed'
-                    or type(results[0].get('retry')) is not int or results[0]['retry'] != 0):
-                raise ValueError('focused browser case did not pass exactly once without retries')
-        elif test.get('expectedStatus') != 'passed' or test.get('results') != []:
-            raise ValueError('focused browser list must contain only unexecuted runnable tests')
-        identities.append((identity, spec['id']))
-    if seen != expected:
-        raise ValueError('focused browser report selection is incomplete')
-    return identities[0] if isinstance(selection, dict) else tuple(sorted(identities))
 
 
 def failed_browser_cases(report):
@@ -776,16 +662,11 @@ class Controller:
                 'two_machine_preflight_before_real_build': True,
                 'browser_canary_before_additional_shards': True}
         if self.config.get('check_only'):
-            focused = self.config['check_only'] == 'browser-focused'
-            plan.update(validation_scope=selected_validation_scope(self.config),
-                        check_jobs=[] if focused else ['flutter-test'],
-                        browser_shards=1 if focused else 0, initial_nodes=1, canary_before_remaining_nodes=False,
+            plan.update(validation_scope='selected-check', check_jobs=['flutter-test'],
+                        browser_shards=0, initial_nodes=1, canary_before_remaining_nodes=False,
                         builder_ready_before_parallel_initial_nodes=False,
                         two_machine_preflight_before_real_build=False,
                         browser_canary_before_additional_shards=False)
-            if focused:
-                plan.update(focused_browser=copy.deepcopy(self.config['focused_browser']),
-                            selected_test_count=len(focused_browser_selections(self.config['focused_browser'])))
         return plan
 
     def initialize(self, plan):
@@ -821,9 +702,7 @@ class Controller:
                  'keys': {}, 'status': 'initialized', 'created_at': stamp(), 'stop_requested': False,
                  'controller_pid': os.getpid(), **budget}
         if self.config.get('check_only'):
-            state.update(validation_scope=selected_validation_scope(self.config), selected_check=self.config['check_only'])
-            if self.config['check_only'] == 'browser-focused':
-                state['focused_browser'] = self.config['focused_browser']
+            state.update(validation_scope='selected-check', selected_check=self.config['check_only'])
         self.path.write_text(json.dumps(state, indent=2) + '\n')
         self.path.chmod(0o600)
         (self.root / 'cloud-init.yaml').write_text(self.cloud_init(plan['dagger_version']))
@@ -1034,23 +913,6 @@ runcmd:
         return execute(['ssh', *self.ssh_options(node, first), 'root@' + node['ip'], command],
                        timeout=timeout, input=input, text=True)
 
-    def read_only_ssh(self, node_id, command, maximum, retryable, operation):
-        # Callers are result observation and API introspection only. In
-        # particular, phase launches/uploads/tests must never use this retry.
-        for attempt in range(3):
-            try:
-                output = self.ssh(node_id, command, timeout=self.artifact_transfer_timeout(maximum))
-            except (CommandExecutionError, subprocess.TimeoutExpired) as error:
-                self.check_deadline()
-                if attempt == 2 or not retryable(error):
-                    raise
-                self.event(node_id + ': transient ' + operation + ' failure; retry '
-                           + str(attempt + 2) + '/3: ' + str(error))
-                time.sleep(self.artifact_transfer_timeout(2))
-            else:
-                self.check_deadline()
-                return output
-
     def scp(self, node_id, sources, destination, download=False, timeout=180, cancel=None):
         node = self.read()['nodes'][node_id]
         remote = 'root@' + node['ip'] + ':'
@@ -1141,8 +1003,6 @@ dagger version
                       'worker_profile': self.config['worker_profile'],
                       'test_run_key': self.config['test_run_key'],
                       'cache_namespace': self.config['cache_namespace']}
-            if name == 'browser-focused':
-                config['focused_browser'] = self.config['focused_browser']
             additional = self.phase_config_fields(node_id, name, kind)
             if set(additional) & set(config):
                 raise ValueError('phase extension cannot replace core source/identity fields')
@@ -1165,7 +1025,7 @@ dagger version
         command = ('if test -f ' + shlex.quote(path) + '; then cat ' + shlex.quote(path) +
                    '; else systemctl show atomic-ci-' + node['phase'] +
                    '.service --property=ActiveState --property=SubState; fi')
-        output = self.read_only_ssh(node_id, command, 45, transient_observation_error, 'result observation')
+        output = self.ssh(node_id, command)
         if output.lstrip().startswith('{'):
             result = json.loads(output)
             expected = {'batch_key': self.config['batch_key'], 'source_commit': self.config['source_commit'],
@@ -1234,9 +1094,6 @@ dagger version
         return pending
 
     def run_check_worker(self, node_id, pending):
-        # Cold SDK/container initialization is infrastructure preparation, not
-        # a failed test. Prove the pinned API is usable before claiming work.
-        self.prepare_dagger_api(node_id)
         while True:
             self.check_deadline()
             try:
@@ -2010,8 +1867,8 @@ systemctl reload ssh
         execute(['ssh', *self.ssh_options(node), 'root@' + node['ip'],
                  'mkdir -p /opt/atomic-ci/oci-smoke && tar -C /opt/atomic-ci/oci-smoke -xzf -'],
                 input=data.getvalue(), timeout=self.artifact_transfer_timeout(60))
-        output = self.read_only_ssh(node_id, 'cd /opt/atomic-ci/repo && dagger functions',
-                                    300, transient_dagger_api_error, 'Dagger API initialization')
+        output = self.ssh(node_id, 'cd /opt/atomic-ci/repo && dagger functions',
+                          timeout=self.artifact_transfer_timeout(300))
         (self.root / node_id / 'dagger-functions.log').write_text(output)
         self.check_deadline()
         self.node_update(node_id, dagger_api_prepared={'node_id': node_id,
@@ -2032,94 +1889,10 @@ systemctl reload ssh
         self.ssh(worker, 'rm -rf /opt/atomic-ci/bundle')
         self.update(lambda state:state.update(oci_probe_passed_at=stamp()))
 
-    def run_selected_browser(self):
-        """An exact browser case set; this evidence never certifies full CI."""
-        node_id = next(iter(self.read()['nodes']))
-        selection = self.config['focused_browser']
-        phase = 'browser-focused'
-        destination = '/opt/atomic-ci/results/' + phase + '/browser'
-        args = focused_browser_args(self.config['source_commit'], selection, self.config['workers'], destination)
-        self.create(node_id)
-        self.source_inputs([node_id])
-        self.phase(node_id, phase, 'browser', args)
-        try:
-            self.wait([node_id])
-        except PhaseFailure as error:
-            self.record_phase_failure(error)
-            raise
-        local = self.retrieve(node_id)
-        result_path = local / 'results' / phase / 'result.json'
-        result = json.loads(result_path.read_text())
-        node = self.read()['nodes'][node_id]
-        expected = {'batch_key': self.config['batch_key'], 'source_commit': self.config['source_commit'],
-                    'node_id': node_id, 'phase': phase}
-        commands = result.get('commands')
-        namespace = self.config['cache_namespace'] or self.config['batch_key'] + '-' + node_id
-        command = ['dagger', 'call', '--cache-namespace', namespace,
-                   '--max-build-jobs', str(self.config['build_jobs']), '--build-jobs', str(self.config['build_jobs'])]
-        if self.config['test_run_key']:
-            command += ['--test-run-key', self.config['test_run_key']]
-        if self.config['server_workers']:
-            command += ['--http-workers', str(self.config['server_workers'])]
-        budget = {'profile': self.config['worker_profile'], 'http_workers_requested': self.config['server_workers'],
-                  'playwright_workers_per_host': self.config['workers']}
-        if (result != node['phase_results'].get(phase)
-                or any(result.get(key) != value for key, value in expected.items())
-                or result.get('status') != 'passed' or not result.get('finished_at')
-                or type(result.get('browser_exit_code')) is not int or result['browser_exit_code'] != 0
-                or result.get('worker_budget') != budget
-                or not isinstance(commands, list) or len(commands) != 1
-                or not isinstance(commands[0], dict)
-                or type(commands[0].get('exit_code')) is not int or commands[0]['exit_code'] != 0
-                or commands[0].get('command') != command + args):
-            raise ValueError('selected browser result lacks matching successful source-pinned evidence')
-        root = local / 'results' / phase / 'browser'
-        receipt_path = root / 'browser-run.json'
-        receipt = json.loads(receipt_path.read_text())
-        fingerprint = node.get('source_input_fingerprint', '')
-        selections = focused_browser_selections(selection)
-        selection_json = focused_browser_selection_json(selections)
-        expected_receipt = {'version': 2, 'kind': 'browser-focused', 'sourceCommit': self.config['source_commit'],
-            'sourceFingerprint': fingerprint, 'selectionJson': selection_json,
-            'selectionSha256': hashlib.sha256(selection_json.encode('utf-8')).hexdigest(),
-            'selectedCount': len(selections), 'shardIndex': 1, 'shardCount': 1, 'playwrightRetries': 0,
-            'playwrightWorkers': self.config['workers'], 'httpWorkersRequested': self.config['server_workers']}
-        if (not re.fullmatch(r'[a-f0-9]{64}', fingerprint)
-                or any(receipt.get(key) != value for key, value in expected_receipt.items())
-                or any(type(receipt.get(key)) is not int for key in ('version', 'shardIndex', 'shardCount',
-                    'playwrightRetries', 'playwrightWorkers', 'httpWorkersRequested', 'selectedCount'))):
-            raise ValueError('selected browser execution receipt identity differs')
-        artifacts = {'reportSha256': 'test-results.json', 'listSha256': 'selected-test-list.json',
-                     'lastRunSha256': 'test-results/.last-run.json', 'exitCodeSha256': 'test-exit-code'}
-        if any(receipt.get(field) != file_sha256(root / file) for field, file in artifacts.items()):
-            raise ValueError('selected browser execution artifact hash mismatch')
-        if (root / 'test-exit-code').read_text().strip() != '0':
-            raise ValueError('selected browser native exit differs from the phase result')
-        last_run = json.loads((root / 'test-results/.last-run.json').read_text())
-        if last_run.get('status') != 'passed' or last_run.get('failedTests') != []:
-            raise ValueError('selected browser last-run artifact does not describe a clean pass')
-        listed = json.loads((root / 'selected-test-list.json').read_text())
-        report = json.loads((root / 'test-results.json').read_text())
-        if any(type(value.get('config', {}).get('workers')) is not int
-               or value['config']['workers'] != self.config['workers'] for value in (listed, report)):
-            raise ValueError('selected browser raw report worker budget differs from the scheduled run')
-        if focused_browser_identity(listed, selection) != focused_browser_identity(report, selection, executed=True):
-            raise ValueError('selected browser execution differs from the verified test list')
-        self.check_deadline()
-        scoped = dict(expected, status='passed', validation_scope='selected-browser', selections=selections,
-                      source_fingerprint=fingerprint, browser_run_sha256=file_sha256(receipt_path),
-                      result_sha256=file_sha256(result_path), result_path=str(result_path.relative_to(self.root)),
-                      artifact_hashes={field: receipt[field] for field in artifacts}, finished_at=result['finished_at'])
-        self.update(lambda state: state.update(selected_browser_receipt=scoped, validation_completed_at=stamp()))
-        self.cleanup(str(len(selections)) + ' selected browser cases passed; unrelated full CI checks were not run', successful=True)
-
     def run_selected_check(self):
         """One explicit standalone check; this receipt never certifies full CI."""
         node_id = next(iter(self.read()['nodes']))
         name = self.config['check_only']
-        if name == 'browser-focused':
-            self.run_selected_browser()
-            return
         phase = 'check-' + name
         self.create(node_id)
         self.phase(node_id, phase, 'check', [name])
@@ -2152,7 +1925,7 @@ systemctl reload ssh
     def run(self):
         plan = self.plan()
         fixture = Path(self.config.get('oci_probe_dir', ''))
-        if self.config.get('check_only') != 'flutter-test' and (not fixture.is_absolute() or not (fixture / 'dagger.json').is_file()):
+        if not self.config.get('check_only') and (not fixture.is_absolute() or not (fixture / 'dagger.json').is_file()):
             raise ValueError('oci_probe_dir must point to the reviewed portable OCI fixture')
         self.initialize(plan)
         watcher = None

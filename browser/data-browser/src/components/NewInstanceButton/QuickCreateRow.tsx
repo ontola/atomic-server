@@ -11,6 +11,8 @@ import { css, keyframes, styled } from 'styled-components';
 import { transparentize } from 'polished';
 import { Row } from '@tomic/ui/components/Row';
 import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
+import { UiHint } from '../UiHint';
+import { dismissUiHint, useUiHint } from '../../hooks/uiHint';
 import { useNewResourceUI } from '../forms/NewForm/useNewResourceUI';
 import { dataBrowser } from '@tomic/react';
 import { useNewRoute } from '../../helpers/useNewRoute';
@@ -19,130 +21,145 @@ import { useNewActionDiscovered } from '../../hooks/useNewActionDiscovered';
 interface QuickCreateRowProps {
   parent: string;
   className?: string;
-  /** E2E: only set on the sidebar row so "New" is unique (drive/folder rows omit this). */
-  newResourceButtonTestId?: string;
+  /** Keep the shortcuts visible on the folder page, including on touch screens. */
+  showShortcuts?: boolean;
+  /** Only the sidebar New button gets the initial highlight and onboarding hint. */
+  sidebar?: boolean;
   /** e.g. close sidebar on narrow viewports (same callback as sidebar resource links). */
   onItemClick?: () => unknown;
-  /**
-   * Make "New" stand out until this browser has opened the New page once.
-   * Only the drive's sidebar row sets this, so there's one highlighted
-   * button on screen, not one per folder.
-   */
-  highlightUntilUsed?: boolean;
 }
 
 /** Leading column width matches sidebar tree class / caret slot (see SidebarItemTitle). */
 const SIDEBAR_LEADING_SLOT = '1.5rem';
 
+/** Shared by the sidebar, the in-app palette and the desktop launcher.
+ * Stable ids also serve as English search terms when titles are translated. */
+export function useQuickCreateShortcuts() {
+  return [
+    {
+      id: 'meeting',
+      type: dataBrowser.classes.meeting,
+      title: 'New Meeting',
+      aliases: ['vergadering', 'overleg'],
+      Icon: FaVideo,
+    },
+    {
+      id: 'document',
+      type: dataBrowser.classes.documentV2,
+      title: 'New Document',
+      aliases: [],
+      Icon: FaFileLines,
+    },
+    {
+      id: 'table',
+      type: dataBrowser.classes.table,
+      title: 'New Table',
+      aliases: ['tabel'],
+      Icon: FaTable,
+    },
+    {
+      id: 'folder',
+      type: dataBrowser.classes.folder,
+      title: 'New Folder',
+      aliases: ['map'],
+      Icon: FaFolder,
+    },
+    {
+      id: 'chatroom',
+      type: dataBrowser.classes.chatroom,
+      title: 'New ChatRoom',
+      aliases: ['chat room', 'chatruimte'],
+      Icon: FaComment,
+    },
+  ];
+}
+
 /** A row of buttons for quickly creating new resources */
 export function QuickCreateRow({
   parent,
   className,
-  newResourceButtonTestId,
+  sidebar = false,
+  showShortcuts,
   onItemClick,
-  highlightUntilUsed,
 }: QuickCreateRowProps): JSX.Element {
   const createNewResource = useNewResourceUI();
   const [newActionDiscovered] = useNewActionDiscovered();
-  const highlight = !!highlightUntilUsed && !newActionDiscovered;
+  const tableHint = useUiHint('new-table');
+  const guideTable = sidebar && tableHint.text !== undefined;
+  const highlight = sidebar && !newActionDiscovered && !guideTable;
   // The "New" button needs to land on /app/new with `parent` preserved as
   // `parentSubject` — otherwise NewRoute falls back to drive and any upload
   // there gets reparented to the drive instead of this row's container.
   const navigateToNewRoute = useNewRoute(parent);
+  const shortcuts = useQuickCreateShortcuts();
+
+  const trigger = (
+    <NewResourceTrigger
+      type='button'
+      title='New resource'
+      data-testid={sidebar ? 'sidebar-new-resource' : undefined}
+      data-highlighted={highlight || undefined}
+      $highlight={highlight}
+      onClick={() => {
+        if (guideTable) dismissUiHint();
+        onItemClick?.();
+        navigateToNewRoute();
+      }}
+    >
+      <PlusSlot>
+        <FaPlus />
+      </PlusSlot>
+      <NewLabelText>New</NewLabelText>
+    </NewResourceTrigger>
+  );
 
   return (
-    <QuickRow gap='0.15rem' center align='center' className={className}>
-      <NewResourceOpacity $highlight={highlight}>
-        <NewResourceTrigger
-          type='button'
-          title='New resource'
-          data-testid={newResourceButtonTestId}
-          data-highlighted={highlight || undefined}
-          $highlight={highlight}
-          onClick={() => {
-            onItemClick?.();
-            navigateToNewRoute();
-          }}
-        >
-          <PlusSlot>
-            <FaPlus />
-          </PlusSlot>
-          <NewLabelText>New</NewLabelText>
-        </NewResourceTrigger>
-      </NewResourceOpacity>
-      <IconButtonWrapper style={{ '--i': 0 } as CSSProperties}>
-        <IconButton
-          color='textLight'
-          title='New Meeting'
-          onClick={() => {
-            onItemClick?.();
-            createNewResource(dataBrowser.classes.meeting, parent);
-          }}
-        >
-          <FaVideo />
-        </IconButton>
-      </IconButtonWrapper>
-      <IconButtonWrapper style={{ '--i': 1 } as CSSProperties}>
-        <IconButton
-          color='textLight'
-          title='New Document'
-          onClick={() => {
-            onItemClick?.();
-            createNewResource(dataBrowser.classes.documentV2, parent);
-          }}
-        >
-          <FaFileLines />
-        </IconButton>
-      </IconButtonWrapper>
-      <IconButtonWrapper style={{ '--i': 2 } as CSSProperties}>
-        <IconButton
-          color='textLight'
-          title='New Table'
-          onClick={() => {
-            onItemClick?.();
-            createNewResource(dataBrowser.classes.table, parent);
-          }}
-        >
-          <FaTable />
-        </IconButton>
-      </IconButtonWrapper>
-      <IconButtonWrapper style={{ '--i': 3 } as CSSProperties}>
-        <IconButton
-          color='textLight'
-          title='New Folder'
-          onClick={() => {
-            onItemClick?.();
-            createNewResource(dataBrowser.classes.folder, parent);
-          }}
-        >
-          <FaFolder />
-        </IconButton>
-      </IconButtonWrapper>
-      <IconButtonWrapper style={{ '--i': 4 } as CSSProperties}>
-        <IconButton
-          color='textLight'
-          title='New ChatRoom'
-          onClick={() => {
-            onItemClick?.();
-            createNewResource(dataBrowser.classes.chatroom, parent);
-          }}
-        >
-          <FaComment />
-        </IconButton>
-      </IconButtonWrapper>
+    <QuickRow
+      data-guide-table={guideTable || undefined}
+      gap='0.15rem'
+      center
+      align='center'
+      className={className}
+    >
+      {sidebar ? <UiHint target='new-row'>{trigger}</UiHint> : trigger}
+      {shortcuts.map(({ id, type, title, Icon }, index) => {
+        const table = sidebar && id === 'table';
+        const button = (
+          <IconButton
+            key={type}
+            color={table && guideTable ? 'main' : 'textLight'}
+            title={title}
+            onClick={() => {
+              if (sidebar) dismissUiHint();
+              onItemClick?.();
+              createNewResource(type, parent);
+            }}
+          >
+            <Icon />
+          </IconButton>
+        );
+
+        return showShortcuts ? (
+          button
+        ) : (
+          <IconButtonWrapper
+            key={type}
+            style={{ '--i': index } as CSSProperties}
+            data-table={table || undefined}
+          >
+            {table ? (
+              <UiHint target='new-table' dismissOnClick>
+                {button}
+              </UiHint>
+            ) : (
+              button
+            )}
+          </IconButtonWrapper>
+        );
+      })}
     </QuickRow>
   );
 }
-
-const NewResourceOpacity = styled.span<{ $highlight: boolean }>`
-  display: inline-flex;
-  opacity: ${p => (p.$highlight ? 1 : 0.55)};
-  transition: opacity 0.2s;
-
-  &:hover {
-    opacity: 1;
-  }
-`;
 
 /** Delay before the pulse, so it greets someone who's looking around rather
  *  than competing with the page they just landed on. */
@@ -221,10 +238,10 @@ const NewLabelText = styled.span`
 `;
 
 /**
- * Only "New" shows at rest. The class shortcuts slide in left to right when
+ * In the sidebar only "New" shows at rest. The class shortcuts slide in left to right when
  * the row is hovered or focused — a hint of what's there without a
  * permanent strip of grey icons under every tree. Touch has no hover, so
- * there they stay hidden and the "New" page carries the same choices.
+ * only the shortcut targeted by an active guide is shown there.
  */
 const QuickRow = styled(Row)``;
 
@@ -249,6 +266,18 @@ const IconButtonWrapper = styled.span`
 
   ${QuickRow}:hover &:hover,
   &:focus-within {
+    opacity: 1;
+  }
+
+  /* Keep the target stationary and visible even without hover. */
+  ${QuickRow}[data-guide-table] & {
+    transition: none;
+    transform: none;
+    opacity: 0.5;
+  }
+
+  ${QuickRow}[data-guide-table] &[data-table] {
+    display: inline-flex;
     opacity: 1;
   }
 

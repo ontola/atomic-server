@@ -125,6 +125,9 @@ export function ActiveCellIndicator({
       });
     },
     [
+      activeCellRef,
+      scrollerRef,
+      multiSelectCornerCellRef,
       selectedColumn,
       selectedRow,
       sizeStr,
@@ -226,7 +229,7 @@ const Indicator = styled.div.attrs<IndicatorProps>(p => ({
     height var(--speed) ease-out;
   z-index: 1;
   background-color: ${p =>
-    p.cursorMode === CursorMode.Edit
-      ? 'none'
-      : transparentize(0.85, tableTheme(p.theme).colors.main)};
+    p.cursorMode === CursorMode.MultiSelect
+      ? transparentize(0.92, tableTheme(p.theme).colors.text)
+      : 'transparent'};
 `;

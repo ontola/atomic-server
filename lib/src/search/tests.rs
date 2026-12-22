@@ -365,6 +365,49 @@ async fn update_replaces_old_title() {
     assert!(subjects(&new).contains(&id), "new title should be indexed");
 }
 
+/// The text a client read from a file (`textContent`) finds the File, until
+/// the text is replaced, and only for who may read it.
+#[tokio::test]
+#[timeout(120000)]
+async fn a_file_is_found_by_its_text() {
+    let (store, drive) = setup_store("file_text").await;
+    let id = store
+        .create_resource(
+            urls::FILE,
+            &drive,
+            "Report",
+            Some(vec![
+                (urls::DOWNLOAD_URL, Value::String("/download/x".into())),
+                (
+                    urls::TEXT_CONTENT,
+                    Value::String("first page\u{c}the heating network".into()),
+                ),
+            ]),
+        )
+        .await
+        .unwrap();
+    let find = |q: &str| subjects(&query(&store, q, &opts_parents(&drive)).unwrap());
+    assert_eq!(find("report heating"), vec![id.clone()]);
+    // A word at a page break is a word of its own.
+    assert_eq!(find("page the"), vec![id.clone()]);
+
+    let readable = |agent| store.resolve_search_hits(vec![id.clone()], agent, 10);
+    assert_eq!(readable(crate::agents::ForAgent::Sudo).await.len(), 1);
+    assert!(readable(crate::agents::ForAgent::Public).await.is_empty());
+
+    let mut file = store.get_resource(&id.as_str().into()).await.unwrap();
+    file.set(
+        urls::TEXT_CONTENT.into(),
+        Value::String("a cooling tower".into()),
+        &store,
+    )
+    .await
+    .unwrap();
+    file.save_locally(&store).await.unwrap();
+    assert!(find("heating").is_empty());
+    assert_eq!(find("cooling"), vec![id]);
+}
+
 #[tokio::test]
 #[timeout(120000)]
 async fn delete_removes_from_index() {
@@ -618,6 +661,122 @@ fn count_ops(tx: &crate::db::trees::Transaction, tree: crate::db::trees::Tree) -
     tx.iter().filter(|op| op.tree == tree).count()
 }
 
+/// Unscoped roots have no ancestors to walk. A folder without any text,
+/// however, has no search row and still needs the resource fallback.
+#[tokio::test]
+async fn scoped_prefix_skips_unrelated_roots_but_walks_unindexed_parents() {
+    let (store, drive) = setup_store("scoped_roots").await;
+    for i in 0..20 {
+        let mut root = Resource::new(format!("atomic:root-{i}"));
+        root.set_unsafe(urls::NAME.into(), Value::String("Zyzzyva".into()))
+            .unwrap();
+        apply_index(&store, &root).await;
+    }
+    let mut folder = Resource::new("atomic:no-text".into());
+    folder
+        .set_unsafe(urls::PARENT.into(), Value::AtomicUrl(drive.clone().into()))
+        .unwrap();
+    apply_index(&store, &folder).await;
+    for i in 0..3 {
+        let mut child = Resource::new(format!("atomic:child-{i}"));
+        child
+            .set_unsafe(urls::NAME.into(), Value::String("Zyzzyva".into()))
+            .unwrap();
+        child
+            .set_unsafe(
+                urls::PARENT.into(),
+                Value::AtomicUrl(folder.get_subject().clone()),
+            )
+            .unwrap();
+        apply_index(&store, &child).await;
+    }
+    store.reset_fetch_counters();
+    let hits = query(&store, "zy", &opts_parents(&drive)).unwrap();
+    assert_eq!(hits.len(), 3);
+    assert!(hits
+        .iter()
+        .all(|hit| hit.subject.as_str().starts_with("atomic:child-")));
+    assert!(store.get_resource_shallow_call_count() <= 2);
+}
+
+/// Compare against exhaustive matching, including the full posting lists
+/// (BM25 needs each term's TFs and global DF exactly once).
+#[tokio::test]
+#[timeout(120000)]
+async fn prefix_scans_match_exhaustive_postings() {
+    use super::{
+        decode_tf, for_each_posting_list, min_prefix_levenshtein, one_edits, posting_from_key,
+        Field,
+    };
+    use crate::db::trees::Tree;
+
+    let (store, drive) = setup_store("prefix_scans").await;
+    for (id, name, description) in [
+        ("one", "Avocado avocado avow café", "Avocado abcdefghijklm"),
+        ("two", "Avocado abcdefghijklmno", "Avow avo abcxefghijklm"),
+        ("three", "Avacado avo caféine", "Avocado avocado"),
+    ] {
+        let r = plain(
+            &store,
+            &drive,
+            &format!("atomic:fts-{id}"),
+            name,
+            description,
+        );
+        apply_index(&store, &r).await;
+    }
+
+    for q in [
+        "a",
+        "av",
+        "avo",
+        "avocado",
+        "avcado",
+        "avocdao",
+        "café",
+        "abcdefghijkl",
+        "abcdefghijklm",
+        "zzzzzz",
+    ] {
+        let len = q.chars().count();
+        let fields: &[Field] = if len < 3 {
+            &[Field::Title]
+        } else {
+            &Field::ALL
+        };
+        let edits = if (3..=12).contains(&len) {
+            one_edits(q)
+        } else {
+            Default::default()
+        };
+        let mut expected = HashMap::new();
+        for pair in store.kv.iter_tree(Tree::SearchPostings) {
+            let (key, val) = pair.unwrap();
+            let field = Field::from_u8(key[0]).unwrap();
+            let (term, id) = posting_from_key(&key, field).unwrap();
+            if fields.contains(&field)
+                && (term.starts_with(q)
+                    || edits.iter().any(|e| term.starts_with(e.as_str()))
+                    || (len > 12 && min_prefix_levenshtein(q, term) <= 1))
+            {
+                expected
+                    .entry((field, term.to_owned()))
+                    .or_insert_with(Vec::new)
+                    .push((id, decode_tf(&val)));
+            }
+        }
+
+        let mut actual = HashMap::new();
+        for_each_posting_list(&store, q, fields, |field, term, postings| {
+            let duplicate = actual.insert((field, term.to_owned()), postings.to_vec());
+            assert!(duplicate.is_none(), "scored {field:?} {term} twice for {q}");
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(actual, expected, "query {q}");
+    }
+}
+
 /// A document of one title and one description word keeps its postings small:
 /// the key ends in an 8-byte id, not the subject, and the term frequency takes
 /// one byte.
@@ -633,9 +792,10 @@ async fn postings_are_keyed_by_a_short_document_id() {
     let mut seen = 0;
     for pair in store.kv.iter_tree(Tree::SearchPostings) {
         let (key, val) = pair.unwrap();
-        let token = super::keys::token_from_posting_key(&key, super::keys::Field::Title)
-            .or_else(|| super::keys::token_from_posting_key(&key, super::keys::Field::Description));
-        if matches!(token.as_deref(), Some("zebrafish" | "grazing")) {
+        let token = super::keys::posting_from_key(&key, super::keys::Field::Title)
+            .or_else(|| super::keys::posting_from_key(&key, super::keys::Field::Description))
+            .map(|(term, _)| term);
+        if matches!(token, Some("zebrafish" | "grazing")) {
             // field (1) + token + 0x00 + 8-byte id
             assert_eq!(key.len(), 1 + token.unwrap().len() + 1 + 8);
             assert_eq!(val.len(), 1);
@@ -1077,4 +1237,87 @@ async fn ontology_name_and_description_properties_are_indexed() {
     assert!(query(&store, "example", &opts_parents(&drive))
         .unwrap()
         .is_empty());
+}
+
+/// The class picker of a Relation column searches `isA:Class` under
+/// `[drive, other drives…, "https://atomicdata.dev"]`. A table's row class
+/// ("Medewerker") sits in an ontology next to the row classes of the other
+/// tables. With nothing typed the hits must follow that order, so the user's
+/// own classes come first; they used to be sorted by subject only, which put
+/// the first parents' classes wherever their (random) DIDs happened to sort.
+#[tokio::test]
+#[timeout(120000)]
+async fn class_picker_finds_row_classes_and_lists_them_in_parent_order() {
+    let (store, drive) = setup_store("row_class").await;
+    let ontology = note(&store, &drive, "Ontologie").await;
+    let other = note(&store, &drive, "Andere drive").await;
+    let class = |subject: &str, parent: &str, name: &str| {
+        let mut r = Resource::new(subject.into());
+        for (p, v) in [
+            (urls::IS_A, Value::ResourceArray(vec![urls::CLASS.into()])),
+            (urls::NAME, Value::String(name.into())),
+            (urls::SHORTNAME, Value::Slug(name.to_lowercase())),
+            (
+                urls::DESCRIPTION,
+                Value::String(format!("Represents a row in the {name}s table")),
+            ),
+            (urls::PARENT, Value::AtomicUrl(parent.into())),
+            (urls::DRIVE_PROP, Value::AtomicUrl(drive.as_str().into())),
+        ] {
+            r.set_unsafe(p.into(), v).unwrap();
+        }
+        r
+    };
+    for i in 0..40 {
+        let subject = format!("did:ad:row-class-{i:02}");
+        store
+            .add_resource(&class(&subject, &ontology, &format!("Deal{i}")))
+            .await
+            .unwrap();
+    }
+    store
+        .add_resource(&class(
+            "did:ad:zz-row-class-medewerker",
+            &other,
+            "Medewerker",
+        ))
+        .await
+        .unwrap();
+    let is_medewerker = |s: &String| s.ends_with("zz-row-class-medewerker");
+
+    let opts = |parents: &[&str]| SearchOpts {
+        parents: Some(parents.iter().map(|p| p.to_string()).collect()),
+        filters: Some(HashMap::from([(
+            urls::IS_A.to_string(),
+            urls::CLASS.to_string(),
+        )])),
+        limit: Some(30),
+        ..Default::default()
+    };
+    let picker = opts(&[&drive, "https://atomicdata.dev"]);
+    for q in ["medew", "medewerker", "Medewerker"] {
+        let hits = subjects(&query(&store, q, &picker).unwrap());
+        assert!(hits.iter().any(is_medewerker), "{q:?} missed it: {hits:?}");
+    }
+
+    // Empty query: the first parent's classes first, though their subject
+    // sorts last; then the next parent's; atomicdata.dev only after those.
+    let hits = subjects(
+        &query(
+            &store,
+            "",
+            &opts(&[&other, &ontology, "https://atomicdata.dev"]),
+        )
+        .unwrap(),
+    );
+    assert!(is_medewerker(&hits[0]), "{hits:?}");
+    assert!(hits[1].contains("row-class-00"), "{hits:?}");
+    assert_eq!(hits.len(), 30);
+    assert!(
+        !hits.iter().any(|h| h.contains("atomicdata.dev")),
+        "{hits:?}"
+    );
+
+    let hits = subjects(&query(&store, "", &opts(&["https://atomicdata.dev", &other])).unwrap());
+    assert!(hits[0].starts_with("https://atomicdata.dev/"), "{hits:?}");
 }

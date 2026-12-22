@@ -62,6 +62,17 @@ describe('serializeMentions', () => {
     );
   });
 
+  it('uses the newest pick for a mention that was deleted and picked again', () => {
+    // Picked "Michiel de Jong", deleted it, picked another "Michiel de Jong".
+    // The deleted pick must not end up in the message.
+    expect(
+      serializeMentions('@Michiel de Jong hoi', [
+        m('did:ad:agent:stale', 'Michiel de Jong'),
+        m('did:ad:agent:michiel', 'Michiel de Jong'),
+      ]),
+    ).toBe('[@ id="did:ad:agent:michiel" label="Michiel de Jong"] hoi');
+  });
+
   it('leaves edited mentions and plain text alone', () => {
     expect(
       serializeMentions('@An x (a+b)', [m('1', 'Ann'), m('2', 'a+b')]),

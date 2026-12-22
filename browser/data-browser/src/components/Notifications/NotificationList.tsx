@@ -1,138 +1,265 @@
+import { useEffect } from 'react';
+import { FaArrowLeft, FaBell } from 'react-icons/fa6';
+import toast from 'react-hot-toast';
 import { styled } from 'styled-components';
 import {
   core,
-  unknownSubject,
   useResource,
+  useResourceSnapshot,
+  useResources,
   useStore,
+  useString,
   useTitle,
 } from '@tomic/react';
+import { AtomicLink } from '@tomic/resource-ui/components/AtomicLink';
+import Markdown from '@tomic/resource-ui/components/datatypes/Markdown';
+import { formatTimeAgo } from '@tomic/resource-ui/helpers/formatTimeAgo';
+import { Button } from '@tomic/ui/components/Button';
+import { Column, Row } from '@tomic/ui/components/Row';
+import { PanelPage, PanelList, PanelEmpty } from '../PanelPage/PanelPage';
+import { usePanelSearch, type PanelSearch } from '../PanelPage/usePanelSearch';
+import { Panel } from '../SideBar/usePanelList';
+import { useStableSubjects } from '../../hooks/useStableSubjects';
 import { useInbox } from '../../hooks/useInbox';
 import {
+  commentOf,
+  documentItemOf,
   groupNotifications,
   isUnread,
   markRead,
   occurredAt,
+  opensComments,
   type NotificationGroup,
 } from '../../helpers/notifications/inbox';
 import { actorName } from '../../helpers/notifications/actorName';
-import { formatTimeAgo } from '@tomic/resource-ui/helpers/formatTimeAgo';
-import { constructOpenURL } from '../../helpers/navigation';
-import { useNavigateWithTransition } from '../../hooks/useNavigateWithTransition';
-import { useRightPanel } from '../RightPanel/RightPanelContext';
+import { paths } from '../../routes/paths';
+import type { ResourcePageProps } from '../../views/ResourcePage';
+import { ContainerNarrow } from '../Containers';
 import { AgentAvatar } from '../Presence/AgentAvatar';
-import { Button } from '@tomic/ui/components/Button';
-import { Row } from '@tomic/ui/components/Row';
-import { LoaderBlock } from '@tomic/ui/components/Loader';
+import { useOpenNotification } from './useOpenNotification';
+import { focusItem } from '../../helpers/focusedItem';
+import { notificationHeadline } from './notificationHeadline';
 
-/**
- * Everything in your Inbox, newest first: who said what where, one row per
- * conversation. Unread rows carry a dot; opening one reads it and takes you
- * to the conversation.
- */
+function reportReadError() {
+  toast.error('Could not mark notifications as read.');
+}
+
+/** The notifications route and the Inbox resource share this view. */
 export function NotificationList(): React.JSX.Element {
   const store = useStore();
-  const { items, unread, loading } = useInbox();
-  const navigate = useNavigateWithTransition();
-  const { setPanelOpen } = useRightPanel();
-
-  const open = (group: NotificationGroup) => {
-    void markRead(
-      store,
-      group.items.map(n => n.subject),
-    );
-    if (!group.about) return;
-    navigate(constructOpenURL(group.about));
-
-    if (group.kind === 'comment') {
-      setPanelOpen('comments', true);
-    }
-  };
-
+  const { items, unread, loading, privateDrive } = useInbox();
+  const search = usePanelSearch();
   const markAllRead = () =>
     void markRead(
       store,
       items.filter(isUnread).map(n => n.subject),
-    );
+    ).catch(reportReadError);
 
   return (
-    <Column>
-      <Row center justify='space-between' wrapItems>
-        <h1>Notifications</h1>
-        {unread > 0 && (
+    <PanelPage
+      panel={Panel.Notifications}
+      search={search}
+      action={
+        unread > 0 && (
           <Button subtle onClick={markAllRead}>
             Mark all as read
           </Button>
-        )}
-      </Row>
-      {loading && items.length === 0 && <LoadingRows />}
-      {!loading && items.length === 0 && (
-        <Empty>
-          Nothing yet. New messages in your chats, comments on your things and
-          replies to you show up here.
-        </Empty>
-      )}
-      <List aria-label='Notifications'>
-        {groupNotifications(items).map(group => {
-          const latest = group.items[0];
-
-          return (
-            <li key={group.key}>
-              <Item
-                type='button'
-                onClick={() => open(group)}
-                data-unread={group.unread || undefined}
-              >
-                <AgentAvatar agentSubject={group.actors[0] ?? ''} size='2rem' />
-                <Text>
-                  <Title>
-                    <Headline group={group} />
-                  </Title>
-                  <Body>
-                    {latest.get(core.properties.description) as string}
-                  </Body>
-                </Text>
-                <When>{formatTimeAgo(new Date(occurredAt(latest)))}</When>
-                {group.unread && <Dot aria-label='Unread' />}
-              </Item>
-            </li>
-          );
-        })}
-      </List>
-    </Column>
+        )
+      }
+    >
+      <NotificationRows
+        items={items}
+        loading={loading}
+        search={search}
+        empty={
+          privateDrive
+            ? 'No notifications yet. Messages, comments, replies and assignments will appear here.'
+            : 'Notifications need a personal drive.'
+        }
+      />
+    </PanelPage>
   );
 }
 
-/** Placeholder rows until the list is known, so "Nothing yet" never flashes. */
-function LoadingRows(): React.JSX.Element {
+export function NotificationRows({
+  items,
+  loading,
+  onPanelOpen,
+  search,
+  empty,
+}: Pick<ReturnType<typeof useInbox>, 'items' | 'loading'> & {
+  onPanelOpen?: () => void;
+  search?: PanelSearch;
+  empty?: string;
+}) {
+  const groups = groupNotifications(items);
+  const related = useResources(
+    useStableSubjects(
+      search?.term
+        ? [
+            ...new Set(
+              groups.flatMap(g =>
+                g.about ? [...g.actors, g.about] : g.actors,
+              ),
+            ),
+          ]
+        : [],
+    ),
+  );
+  // Keep the entire group and its unread state when an older message matches.
+  const visible = search
+    ? search.filter(groups, group => [
+        ...group.actors.map(actor => related.get(actor)?.title),
+        group.about && related.get(group.about)?.title,
+        ...group.items.flatMap(item => [
+          item.get(core.properties.name),
+          item.get(core.properties.description),
+        ]),
+      ])
+    : groups;
+
   return (
-    <List aria-label='Loading notifications' aria-busy='true'>
-      {[0, 1, 2].map(i => (
-        <li key={i}>
-          <SkeletonRow />
+    <PanelList
+      items={visible}
+      loading={loading}
+      empty={empty && <PanelEmpty search={search} title={empty} />}
+      aria-label={onPanelOpen ? 'Recent notifications' : 'Notifications'}
+    >
+      {group => (
+        <li key={group.key}>
+          <Notification group={group} onPanelOpen={onPanelOpen} />
         </li>
-      ))}
-    </List>
+      )}
+    </PanelList>
   );
 }
 
-/** Who, what and where, written now: current names, the reader's language. */
-function Headline({ group }: { group: NotificationGroup }): React.JSX.Element {
-  const [firstTitle] = useTitle(useResource(group.actors[0] ?? unknownSubject));
-  const [secondTitle] = useTitle(
-    useResource(group.actors[1] ?? unknownSubject),
+export function NotificationPage({
+  resource,
+}: ResourcePageProps): React.JSX.Element {
+  const store = useStore();
+  const snapshot = useResourceSnapshot(resource.subject);
+  const [group] = groupNotifications([snapshot.resource]);
+
+  useEffect(() => {
+    void markRead(store, [resource.subject]).catch(reportReadError);
+  }, [store, resource.subject]);
+
+  return (
+    <ContainerNarrow>
+      <Notification group={group} detail />
+    </ContainerNarrow>
   );
+}
+
+function Notification({
+  group,
+  detail,
+  onPanelOpen,
+}: {
+  group: NotificationGroup;
+  detail?: boolean;
+  onPanelOpen?: () => void;
+}) {
+  const store = useStore();
+  const openTarget = useOpenNotification();
+  const latest = group.items[0];
+  const [body] = useString(latest, core.properties.description);
+  const title = useHeadline(group);
+  const timestamp = occurredAt(latest);
+  const date = new Date(timestamp);
+  const time = timestamp > 0 && Number.isFinite(date.getTime()) && (
+    <When dateTime={date.toISOString()} title={date.toLocaleString()}>
+      {formatTimeAgo(date)}
+    </When>
+  );
+  const avatarSize = onPanelOpen ? '1.25rem' : '2rem';
+  const avatar = group.actors[0] ? (
+    <AgentAvatar agentSubject={group.actors[0]} size={avatarSize} />
+  ) : (
+    <FaBell size={avatarSize} aria-hidden />
+  );
+
+  const open = () => {
+    // An assigned document item: the document, scrolled to the item.
+    const docItem = documentItemOf(latest);
+
+    void openTarget(group.about ?? latest.subject, {
+      comments: docItem ? false : () => opensComments(store, group),
+      comment: commentOf(latest),
+      onOpen: () => {
+        onPanelOpen?.();
+        if (docItem) focusItem(docItem);
+
+        if (!detail && group.unread) {
+          void markRead(
+            store,
+            group.items.map(n => n.subject),
+          ).catch(reportReadError);
+        }
+      },
+    });
+  };
+
+  if (detail) {
+    const conversation =
+      group.kind === 'chat' ||
+      group.kind === 'comment' ||
+      group.kind === 'reply' ||
+      group.kind === 'mention' ||
+      (group.kind === 'assigned' && !!commentOf(latest));
+
+    return (
+      <Column gap='1.5rem' align='flex-start'>
+        <AtomicLink path={paths.notifications}>
+          <FaArrowLeft aria-hidden /> All notifications
+        </AtomicLink>
+        <Row center>
+          {avatar}
+          {time}
+        </Row>
+        <Heading>{title}</Heading>
+        {body && <Markdown text={body} />}
+        {group.about && (
+          <Button onClick={open}>
+            {conversation ? 'Open conversation' : 'Open resource'}
+          </Button>
+        )}
+      </Column>
+    );
+  }
+
+  return (
+    <Item
+      type='button'
+      onClick={open}
+      data-panel={onPanelOpen ? '' : undefined}
+      title={onPanelOpen ? title : undefined}
+      data-unread={group.unread || undefined}
+    >
+      {avatar}
+      <Text>
+        <Title>{title}</Title>
+        {!onPanelOpen && body && <Body>{body}</Body>}
+      </Text>
+      {!onPanelOpen && time}
+      {group.unread && <Dot role='img' aria-label='Unread' />}
+    </Item>
+  );
+}
+
+function useHeadline(group: NotificationGroup) {
+  const [stored] = useString(group.items[0], core.properties.name);
+  const [firstTitle] = useTitle(useResource(group.actors[0]));
+  const [secondTitle] = useTitle(useResource(group.actors[1]));
+  const target = useResource(group.about);
+  const [on] = useTitle(target);
+  if (!group.actors[0] || !group.about || target.loading || target.error || !on)
+    return stored;
+
   const first = actorName(firstTitle, group.actors[0]) ?? 'Someone';
   const second = actorName(secondTitle, group.actors[1]) ?? 'Someone';
-  const [on] = useTitle(useResource(group.about ?? unknownSubject));
-  const count = group.items.length;
   const others = group.actors.length - 1;
-
-  // Before the names load, or for kinds this version doesn't know, the text
-  // the notification was stored with.
-  const stored = group.items[0].get(core.properties.name) as string;
-
-  if (!group.actors[0] || !on) return <>{stored}</>;
-
   let who = first;
 
   if (others === 1) {
@@ -141,79 +268,64 @@ function Headline({ group }: { group: NotificationGroup }): React.JSX.Element {
     who = `${first} and ${others} others`;
   }
 
-  switch (group.kind) {
-    case 'chat':
-      return count === 1 ? (
-        <>{`${who} in ${on}`}</>
-      ) : (
-        <>{`${who}: ${count} new messages in ${on}`}</>
-      );
-    case 'comment':
-      return count === 1 ? (
-        <>{`${who} commented on ${on}`}</>
-      ) : (
-        <>{`${who}: ${count} comments on ${on}`}</>
-      );
-    case 'mention':
-      return count === 1 ? (
-        <>{`${who} mentioned you in ${on}`}</>
-      ) : (
-        <>{`${who}: ${count} mentions of you in ${on}`}</>
-      );
-    case 'reply':
-      return count === 1 ? (
-        <>{`${who} replied to you in ${on}`}</>
-      ) : (
-        <>{`${who}: ${count} replies to you in ${on}`}</>
-      );
-    default:
-      return <>{stored}</>;
-  }
+  return (
+    notificationHeadline(
+      group.kind,
+      who,
+      on,
+      group.items.length,
+      !!commentOf(group.items[0]),
+      !!documentItemOf(group.items[0]),
+    ) ?? stored
+  );
 }
 
-const Column = styled.div`
-  display: flex;
-  flex-direction: column;
-  gap: ${p => p.theme.size(3)};
-`;
-
-const Empty = styled.p`
-  color: ${p => p.theme.colors.textLight};
-`;
-
-const SkeletonRow = styled(LoaderBlock)`
-  height: 3.25rem;
-`;
-
-const List = styled.ul`
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-
-  & > li {
-    list-style: none;
-    margin: 0;
-  }
+const Heading = styled.h1`
+  overflow-wrap: anywhere;
 `;
 
 const Item = styled.button`
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto 0.5rem;
   align-items: center;
-  gap: 0.75rem;
+  gap: 0.25rem 0.75rem;
   width: 100%;
   padding: 0.6rem 0.75rem;
   border: none;
   border-radius: ${p => p.theme.radius};
   background: transparent;
   color: ${p => p.theme.colors.text};
-  text-align: left;
+  text-align: start;
   cursor: pointer;
+
+  @container (max-width: 28rem) {
+    grid-template-columns: auto minmax(0, 1fr) 0.5rem;
+    align-items: start;
+    time {
+      grid-column: 2;
+      grid-row: 2;
+    }
+  }
 
   &[data-unread] {
     background: ${p => p.theme.colors.bg1};
+  }
+
+  &[data-panel] {
+    grid-template-columns: auto minmax(0, 1fr) 0.5rem;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.35rem 0.5rem;
+    font-size: 0.875rem;
+    background: transparent;
+
+    &:not([data-unread]) {
+      color: ${p => p.theme.colors.textLight};
+    }
+
+    @media (pointer: coarse) {
+      min-height: 2.75rem;
+    }
   }
 
   &:hover,
@@ -225,17 +337,21 @@ const Item = styled.button`
 const Text = styled.span`
   display: flex;
   flex-direction: column;
-  flex: 1;
+  gap: 0.2rem;
   min-width: 0;
 `;
 
-/* Up to two lines: a grouped headline names people, a count and a place. */
 const Title = styled.span`
   font-weight: 600;
+  overflow-wrap: anywhere;
   overflow: hidden;
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 3;
+
+  button[data-panel] & {
+    -webkit-line-clamp: 2;
+  }
 
   button:not([data-unread]) & {
     font-weight: 400;
@@ -249,14 +365,15 @@ const Body = styled.span`
   white-space: nowrap;
 `;
 
-const When = styled.span`
-  flex-shrink: 0;
+const When = styled.time`
   font-size: 0.8rem;
   color: ${p => p.theme.colors.textLight};
 `;
 
 const Dot = styled.span`
-  flex-shrink: 0;
+  grid-column: -2;
+  grid-row: 1;
+  align-self: center;
   width: 0.5rem;
   height: 0.5rem;
   border-radius: 50%;

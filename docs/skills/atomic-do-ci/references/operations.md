@@ -238,7 +238,7 @@ can still affect fingerprint timing; inspect the startup and source logs before
 attributing a timeout to the application tests.
 
 For a four-core account, use `worker_profile: "4-core"` with the matching size
-and actual price. It selects one Playwright worker and four HTTP workers per
+and actual price. It selects two Playwright workers and four HTTP workers per
 host unless explicitly overridden. The controller may be smaller, but cannot
 exceed four vCPUs with this profile. Choose adequate boot disks for cold Docker
 and Cargo state; the separate scratch-volume mode retains its narrower contract.
@@ -331,16 +331,6 @@ snapshot. Record ongoing volume storage, controller lifetime and test-machine
 lifetimes separately. Fetching reports must not download the multi-GB cache.
 
 ## Monitor, interpret and clean up
-
-Full-CI workers prepare the source-bound Dagger API before claiming check jobs.
-Known Docker Hub Bun-SDK initialization connection timeouts may retry that
-introspection up to three times. Read-only result polling likewise retries a
-lost SSH transport up to three times, with each attempt and delay bounded by
-the original campaign deadline. Retry events remain in the controller log.
-Phase launches and tests still execute once; authentication, source/receipt
-mismatches and other command failures remain fatal. These infrastructure
-retries are separate from the final failed-browser-test retry round.
-
 
 Keep the controller alive and the laptop awake if it owns orchestration; an
 awake assertion does not guarantee operation with the lid closed. Preserve logs
@@ -514,47 +504,3 @@ old entry while retaining its manifest, inventory, build receipt and provenance.
 Reports, snapshots and volume size remain intact. `cache-maintenance.json` records
 the decision. If protected/unknown contents prevent the reserve, setup fails
 before expensive worker allocation.
-
-
-## Validate selected browser cases after a reviewed fix
-
-For an explicitly authorized focused rerun, use the same cloud launcher with:
-
-```json
-{
-  "check_only": "browser-focused",
-  "focused_browser": {
-    "project": "chromium",
-    "file": "tests/syncables-apps.spec.ts",
-    "title": "installs the authorized principal once through the sandboxed catalog chooser"
-  }
-}
-```
-
-Keep the normal exact source, clean owned worktree, account identity, price,
-budget and finite deadline settings. Explicit selected scopes allow one configured node; full CI still requires at
-least two. This scope creates only the first test worker even if more were
-configured, and the plan conservatively prices every configured node. It builds
-the app/server at the new source and runs the selection with zero retries. It does not dispatch the other ten
-checks or certify the complete browser inventory. Existing Flutter-only and full
-runs retain their previous behavior.
-
-The `focused_browser` value can also be an array of 1–16 distinct exact
-selections. Use the complete space-separated describe path followed by the test
-title for a nested case. An ambiguous file/title cross-product is rejected
-before execution, rather than running extra cases.
-
-Require the exported list proof and actual report to contain exactly the chosen
-project/file/title set. Verify one completed pass per case, no skipped/flaky/unrun case or
-global error, the original exit-code file, source fingerprint and artifact hashes.
-The version-2 execution receipt binds the normalized selection JSON and its
-hash, count, source fingerprint and raw artifacts. The controller receipt is
-`selected_browser_receipt` under `validation_scope: selected-browser`;
-it is never a full-CI receipt. Collect original reports before finalizing, then
-independently verify owned workers/controller/keys are absent.
-
-If the user authorizes reuse of earlier green results, record both source SHAs,
-the reviewed intervening diff and that authorization in a separate composite
-validation record. Do not rewrite old receipts or describe the new commit as
-having passed a fresh full run. Changed runtime areas still need appropriate
-validation, and the integration base must be rechecked before merging.

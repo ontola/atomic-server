@@ -268,6 +268,17 @@ export async function resolveOntologyParent(
     : driveSubject;
 }
 
+/** Naming fields shared by a new row class and a corrected draft. */
+export function rowClassNaming(tableName: string, rowName?: string) {
+  const name = rowName?.trim() || 'Row';
+
+  return {
+    [core.properties.shortname]: stringToSlug(name),
+    [core.properties.name]: name,
+    [core.properties.description]: `Represents a row in the ${tableName} table`,
+  };
+}
+
 /**
  * Creates (but does not save) a table's row class — named after what a single
  * row IS ("Issue", "Employee"), not a generic "row", which reads wrong on
@@ -278,16 +289,11 @@ export async function createRowClass(
   store: Store,
   opts: { parent: string; tableName: string; rowName?: string },
 ): Promise<Resource> {
-  const rowName = opts.rowName?.trim() || 'Row';
-
   return store.newResource({
     parent: opts.parent,
     isA: core.classes.class,
     propVals: {
-      [core.properties.shortname]: stringToSlug(rowName),
-      [core.properties.name]: rowName,
-      [core.properties.description]:
-        `Represents a row in the ${opts.tableName} table`,
+      ...rowClassNaming(opts.tableName, opts.rowName),
       [core.properties.recommends]: [core.properties.name],
     },
   });
@@ -314,14 +320,19 @@ export async function createColumnOnClass(
 
   if (column.propertySubject) {
     const property = await store.getResource(column.propertySubject);
+    const datatype = property.get(core.properties.datatype);
+    // A shared relation property decides whether it holds one link or many
+    // (`task/v1/assignees` holds several Agents).
     const expected =
       column.type === 'select'
-        ? Datatype.RESOURCEARRAY
-        : DATATYPE_BY_TYPE[column.type];
+        ? [Datatype.RESOURCEARRAY]
+        : column.type === 'relation'
+          ? [Datatype.ATOMIC_URL, Datatype.RESOURCEARRAY]
+          : [DATATYPE_BY_TYPE[column.type]];
 
     if (
       !property.hasClasses(core.classes.property) ||
-      property.get(core.properties.datatype) !== expected
+      !expected.includes(datatype as Datatype)
     ) {
       throw new Error(
         `Shared property ${column.name} has an incompatible datatype`,

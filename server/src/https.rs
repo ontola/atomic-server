@@ -122,10 +122,11 @@ async fn cert_init_server(
                 &address
             );
             let init_server = HttpServer::new(move || {
-                App::new().service(
-                    actix_files::Files::new("/.well-known", well_known_folder.clone())
-                        .show_files_listing(),
-                )
+                // Serves the challenge file by its name; the folder is not listed.
+                App::new().service(actix_files::Files::new(
+                    "/.well-known",
+                    well_known_folder.clone(),
+                ))
             });
 
             let running_server = init_server.bind(&address)?.run();
@@ -349,7 +350,8 @@ fn write_certs(
     info!("Writing TLS certificates to {:?}", config.https_path);
     fs::create_dir_all(PathBuf::from(&config.https_path))?;
     fs::write(&config.cert_path, cert_chain_pem)?;
-    fs::write(&config.key_path, private_key_pem)?;
+    // The private key is the owner's alone, like the node key.
+    crate::node_key::write_private(&config.key_path, private_key_pem.as_bytes())?;
     set_certs_created_at_file(config);
 
     Ok(())

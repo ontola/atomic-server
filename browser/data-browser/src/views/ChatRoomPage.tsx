@@ -14,17 +14,13 @@ export function ChatRoomPage({ resource }: ResourcePageProps) {
     <PageWrapper>
       <ResourceCoverImage resource={resource} />
       <FullPageWrapper>
-        <Column fullHeight>
-          <EditableTitle
+        <Column fullHeight gap='0'>
+          <RoomTitle
             resource={resource}
             onCommit={() => inputRef.current?.focus()}
             withDecorations
           />
-          <ChatRoomView
-            resource={resource}
-            inputRef={inputRef}
-            viewTransition
-          />
+          <ChatRoomView resource={resource} inputRef={inputRef} fullPage />
         </Column>
       </FullPageWrapper>
     </PageWrapper>
@@ -35,6 +31,10 @@ const PageWrapper = styled.div`
   display: flex;
   flex-direction: column;
   height: 100%;
+`;
+
+const RoomTitle = styled(EditableTitle)`
+  margin-block: 0;
 `;
 
 const FullPageWrapper = styled.div`

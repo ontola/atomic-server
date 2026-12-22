@@ -22,7 +22,7 @@ async function optimizeDepsInclude(): Promise<string[]> {
 
 /** The bare imports `vite-plugin-prismjs` writes in place of `import 'prismjs'`. */
 function prismImports(): string[] {
-  const plugin = prismjs(prismjsOptions) as {
+  const plugin = prismjs(prismjsOptions) as unknown as {
     transform: (code: string, id: string) => { code: string } | undefined;
   };
 

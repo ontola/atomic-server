@@ -1,6 +1,8 @@
 //! Server sync: websocket, resume, connectivity, followed drives, events.
 
 use super::*;
+use crate::api::node::{PeerSyncOutcome, PeersSyncOutcome};
+use atomic_lib::sync::peer;
 
 // ── 6b. WebSocket sync (server-backed, same as browser) ─────────────────────
 
@@ -85,6 +87,7 @@ pub async fn resume_app_session(
     drive_hint: Option<String>,
 ) -> Result<String, String> {
     let store = db()?;
+    state::default_store()?.sync.before_sign_in(&secret).map_err(err)?;
     if !resume_session_on(store.as_ref(), &server_url, &secret, drive_hint).await? {
         return Ok("needs_sync".into());
     }
@@ -166,7 +169,7 @@ pub(crate) async fn drive_resource_exists(store: &atomic_lib::Db) -> bool {
         return false;
     };
     let subject = atomic_lib::Subject::from_raw(&drive, store.get_base_domain().as_deref());
-    store.get_resource(&subject).await.is_ok()
+    store.has_stored_resource(&subject)
 }
 
 /// How long a cold start or sign-in waits for the session's server.
@@ -224,6 +227,10 @@ pub struct SyncConnectivityReport {
 
 /// Start Iroh, sync known peers (then pkarr). Returns JSON [`SyncConnectivityReport`].
 pub async fn sync_connectivity_now() -> Result<String, String> {
+    serde_json::to_string(&sync_now_report().await?).map_err(|e| e.to_string())
+}
+
+pub(crate) async fn sync_now_report() -> Result<SyncConnectivityReport, String> {
     let store = db()?;
     // The user asked: every known device is tried again.
     atomic_lib::sync::dial_gate::reset_unreachable_peers();
@@ -243,7 +250,7 @@ pub async fn sync_connectivity_now() -> Result<String, String> {
     } else if !report.message.starts_with("No other device found yet") {
         activity_status::record_error(report.message.lines().next().unwrap_or("Sync failed"));
     }
-    serde_json::to_string(&report).map_err(|e| e.to_string())
+    Ok(report)
 }
 
 pub(crate) async fn sync_connectivity_inner(
@@ -256,43 +263,20 @@ pub(crate) async fn sync_connectivity_inner(
     // the known peers are dialled at once: one after the other, a few gone
     // devices at 22 s each held the "Looking for your devices" screen for
     // minutes.
-    let peers_json = get_known_peers();
-    let peers: Vec<serde_json::Value> = serde_json::from_str(&peers_json).unwrap_or_default();
-    let known_ids: Vec<String> = peers
-        .iter()
-        .filter_map(|p| p.get("node_id").and_then(|v| v.as_str()))
-        .filter(|id| !id.is_empty())
-        .map(str::to_string)
+    let peers = peer::get_known_peers(store);
+    let known_ids: Vec<_> = peers.iter()
+        .filter(|p| !p.node_id.is_empty())
+        .map(|p| p.node_id.clone())
         .collect();
-    let drive_ref = drive.as_str();
-    let known = dial_all(
-        &known_ids,
-        PEER_SYNC_ATTEMPT_TIMEOUT,
-        |node_id| async move {
-            atomic_lib::sync::peer::sync_drive_with_peer_if_needed(&node_id, drive_ref, store)
-                .await
-                .map_err(|e| e.to_string())
-        },
+    let (known, announced) = tokio::join!(
+        sync_peers(store, &drive, &known_ids),
+        pkarr_peers(store, &drive),
     );
-    let (known, announced) = tokio::join!(known, pkarr_peers(store, drive_ref));
 
-    let mut imported: i32 = 0;
-    let mut errors: Vec<String> = Vec::new();
-    let mut peers_failed = false;
+    let mut imported = known.imported as i32;
+    let mut errors = known.failures;
+    let mut peers_failed = !errors.is_empty();
     let mut lookup_failed = false;
-    for (node_id, result) in known {
-        match result {
-            Ok(count) => {
-                imported += count as i32;
-                tracing::info!("[sync_now] peer {node_id}: {count} resources");
-            }
-            Err(e) => {
-                tracing::warn!("[sync_now] peer {node_id} failed: {e}");
-                peers_failed = true;
-                errors.push(format!("{}: {e}", short_id(&node_id)));
-            }
-        }
-    }
     match announced {
         PkarrOutcome::NoneAnnounced => {}
         PkarrOutcome::Synced(count) => imported += count as i32,
@@ -310,24 +294,15 @@ pub(crate) async fn sync_connectivity_inner(
         tokio::spawn(follow_listed_drives(drive.clone()));
     }
 
-    let live = atomic_lib::sync::peer::live_peer_count() as u32;
-    let live_ids: std::collections::HashSet<String> = atomic_lib::sync::peer::live_peer_ids()
+    let live_ids: std::collections::HashSet<_> = peer::live_peer_ids().into_iter().collect();
+    let live = live_ids.len() as u32;
+    let live_names: Vec<_> = peers
         .into_iter()
-        .collect();
-    let live_names: Vec<String> = peers
-        .iter()
-        .filter_map(|p| {
-            let id = p.get("node_id")?.as_str()?;
-            if live_ids.contains(&atomic_lib::sync::peer::normalize_node_id(id)) {
-                let name = p.get("name").and_then(|v| v.as_str()).unwrap_or("");
-                if name.is_empty() {
-                    Some(format!("{}…", &id[..id.len().min(8)]))
-                } else {
-                    Some(name.to_string())
-                }
-            } else {
-                None
-            }
+        .filter(|p| live_ids.contains(&peer::normalize_node_id(&p.node_id)))
+        .map(|p| if p.name.is_empty() {
+            format!("{}…", &p.node_id[..p.node_id.len().min(8)])
+        } else {
+            p.name
         })
         .collect();
     let message = if live > 0 {
@@ -368,6 +343,41 @@ pub(crate) async fn sync_connectivity_inner(
         details: if failed { errors } else { Vec::new() },
         kind,
     })
+}
+
+/// An explicit dial replaces the live connection. Background sync reuses it.
+pub(crate) async fn sync_one(store: &Db, drive: &str, id: &str) -> Result<PeerSyncOutcome, String> {
+    let outcome = peer::sync_drive_with_peer_outcome(id, drive, store).await.map_err(err)?;
+    Ok(PeerSyncOutcome {
+        imported: outcome.count as u32,
+        pushed: outcome.pushed as u32,
+        in_sync: outcome.in_sync,
+        peer_name: outcome.peer_name,
+    })
+}
+
+pub(crate) async fn sync_peers(store: &Db, drive: &str, ids: &[String]) -> PeersSyncOutcome {
+    let results = dial_all(ids, PEER_SYNC_ATTEMPT_TIMEOUT, |id| async move {
+        peer::sync_drive_with_peer_if_needed(&id, drive, store)
+            .await
+            .map_err(|e| e.to_string())
+    })
+    .await;
+    let mut outcome = PeersSyncOutcome { imported: 0, answered: 0, failures: vec![] };
+    for (id, result) in results {
+        match result {
+            Ok(count) => {
+                tracing::info!("[sync_now] peer {id}: {count} resources");
+                outcome.imported += count as u32;
+                outcome.answered += 1;
+            }
+            Err(e) => {
+                tracing::warn!("[sync_now] peer {id} failed: {e}");
+                outcome.failures.push(format!("{}: {e}", short_id(&id)));
+            }
+        }
+    }
+    outcome
 }
 
 /// Dials every node at once, each bounded by `per_attempt`, and returns each
@@ -413,7 +423,7 @@ pub(crate) async fn pkarr_peers(store: &atomic_lib::Db, drive: &str) -> PkarrOut
     // answer.
     peer_search::search_again_now();
     let lookup = tokio::time::timeout(PKARR_RESOLVE_TIMEOUT, async {
-        let my_node_id = atomic_lib::sync::peer::get_node_id()
+        let my_node_id = peer::get_node_id()
             .ok_or("Peer not started")?
             .to_string();
         // Only other devices: a drive on this device alone names none,
@@ -447,7 +457,7 @@ pub(crate) async fn pkarr_peers(store: &atomic_lib::Db, drive: &str) -> PkarrOut
         Box::pin(async move {
             tokio::time::timeout(
                 PEER_SYNC_ATTEMPT_TIMEOUT,
-                atomic_lib::sync::peer::sync_drive_with_peer_if_needed(node_id, drive, store),
+                peer::sync_drive_with_peer_if_needed(node_id, drive, store),
             )
             .await
             .map_err(|_| format!("{}: timed out", short_id(node_id)))?
@@ -522,68 +532,113 @@ pub async fn connect_home_server(origin: String) -> Result<(), String> {
     Ok(())
 }
 
-/// Node ids of the live peers, then the known (paired) ones, minus `skip`.
-pub(crate) fn peer_ids_to_try(skip: &std::collections::HashSet<String>) -> Vec<String> {
-    let mut ids = atomic_lib::sync::peer::live_peer_ids();
-    let known: Vec<serde_json::Value> =
-        serde_json::from_str(&get_known_peers()).unwrap_or_default();
-    for peer in known {
-        if let Some(id) = peer.get("node_id").and_then(|v| v.as_str()) {
-            if !id.is_empty() && !ids.iter().any(|i| i == id) {
-                ids.push(id.to_string());
-            }
+/// Live devices first, then paired devices from the calling store.
+pub(crate) fn live_and_paired_ids(store: &Db) -> Vec<String> {
+    let mut ids = peer::live_peer_ids();
+    for peer in peer::get_known_peers(store) {
+        if !peer.node_id.is_empty() && !ids.contains(&peer.node_id) {
+            ids.push(peer.node_id);
         }
     }
-    ids.retain(|id| !skip.contains(id));
     ids
 }
 
-pub(crate) static OTHER_DRIVES_RUNNING: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
+/// Keep the first spelling, with the home drive first. A locator and
+/// either scheme may refer to the same drive.
+fn unique_drives(home: &str, listed: impl Iterator<Item = String>) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    std::iter::once(home.to_owned())
+        .chain(listed)
+        .filter(|s| seen.insert(drive_key(s)))
+        .collect()
+}
 
-/// The drives the personal drive lists that this device does not hold yet:
-/// fetched from the server the session is on, or else from a live paired
-/// device. Each drive is tried once per run and a drive nobody here has is
-/// skipped, not an error. One run at a time, in the background.
-pub(crate) async fn follow_listed_drives(home: String) {
-    use std::sync::atomic::Ordering;
-    if OTHER_DRIVES_RUNNING.swap(true, Ordering::SeqCst) {
-        return;
+async fn listed_drives(store: &Db, home: &str) -> Result<Vec<String>, String> {
+    let drives = store.list_drives().await.map_err(err)?;
+    Ok(unique_drives(home, drives.into_iter().map(|d| d.subject)))
+}
+
+/// The drives of the person that this device does not hold yet, in the order
+/// to fetch them: the personal (private) drive first, because it is the list
+/// of all the others, then the drives the lists name. Without the personal
+/// drive here `list_drives` names only the drive in use, so a sign-in that
+/// opened another drive (the account's handback names the one the browser
+/// had open) showed that one drive and nothing else. `home` (the drive in
+/// use) and legacy `https://` drives are left out.
+pub(crate) async fn drives_to_fetch(store: &Db, home: &str) -> Result<Vec<String>, String> {
+    let drives = store.list_drives().await.map_err(err)?;
+    let mut seen = std::collections::HashSet::new();
+    seen.insert(drive_key(home));
+    let mut wanted = Vec::new();
+    if let Ok(personal) = store.private_drive_subject() {
+        if seen.insert(drive_key(&personal)) && !store.has_resource_locally(&personal) {
+            wanted.push(personal);
+        }
     }
+    wanted.extend(
+        drives
+            .into_iter()
+            // A legacy `https://` drive lives on its own server, which neither
+            // the connected node nor a peer serves: asking each of them for
+            // every such drive was hundreds of dials at start-up, all refused.
+            .filter(|d| !d.subject.starts_with("http://") && !d.subject.starts_with("https://"))
+            .filter(|d| seen.insert(drive_key(&d.subject)) && !store.has_resource_locally(&d.subject))
+            .map(|d| d.subject),
+    );
+    Ok(wanted)
+}
+
+/// A drive subject without its scheme and query: one key for both spellings.
+fn drive_key(s: &str) -> String {
+    s.trim_start_matches("did:ad:")
+        .trim_start_matches("atomic:")
+        .split('?')
+        .next()
+        .unwrap_or("")
+        .to_string()
+}
+
+pub(crate) fn same_drive(a: &str, b: &str) -> bool {
+    drive_key(a) == drive_key(b)
+}
+
+/// The drives of the person that this device does not hold yet
+/// ([`drives_to_fetch`]): fetched from the server the session is on, or else
+/// from a live paired device or pkarr's nodes. The personal drive goes first
+/// and alone, since what it lists is only known once it is here. Each drive
+/// is tried once per run and a drive nobody here has is skipped, not an
+/// error. Then request the history of every locally held drive. One run at a
+/// time, in the background; dropping the task also releases the guard.
+pub(crate) async fn follow_listed_drives(home: String) {
+    static RUN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let Ok(_run) = RUN.try_lock() else { return };
     let _busy = busy(Kind::Drives);
-    let Ok(store) = db() else {
-        OTHER_DRIVES_RUNNING.store(false, Ordering::SeqCst);
-        return;
-    };
-    let drives = match store.list_drives().await {
+    let Ok(handle) = state::default_store() else { return };
+    let store = handle.db.as_ref();
+    let mut wanted = match drives_to_fetch(store, &home).await {
         Ok(drives) => drives,
         Err(e) => {
             tracing::warn!("[home] cannot list drives: {e}");
-            OTHER_DRIVES_RUNNING.store(false, Ordering::SeqCst);
             return;
         }
     };
-    let key = |s: &str| {
-        s.trim_start_matches("did:ad:")
-            .trim_start_matches("atomic:")
-            .split('?')
-            .next()
-            .unwrap_or("")
-            .to_string()
-    };
-    let mut seen = std::collections::HashSet::new();
-    seen.insert(key(&home));
-    let wanted: Vec<String> = drives
-        .into_iter()
-        // A legacy `https://` drive lives on its own server, which neither
-        // the connected node nor a peer serves: asking each of them for every
-        // such drive was hundreds of dials at start-up, all refused.
-        .filter(|d| !d.subject.starts_with("http://") && !d.subject.starts_with("https://"))
-        .filter(|d| seen.insert(key(&d.subject)) && !store.has_resource_locally(&d.subject))
-        .map(|d| d.subject)
-        .collect();
-    tracing::info!("[home] fetching {} other drives", wanted.len());
     let dead_peers = std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashSet::new()));
+    let personal = store.private_drive_subject().ok();
+    if let Some(personal) = personal.filter(|p| wanted.first() == Some(p)) {
+        let got = fetch_other_drive(handle, personal.clone(), dead_peers.clone()).await;
+        tracing::info!(
+            "[home] personal drive {}",
+            if got { "fetched" } else { "not available here" }
+        );
+        // What the personal drive lists is known now.
+        wanted = drives_to_fetch(store, &home)
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|d| !same_drive(d, &personal))
+            .collect();
+    }
+    tracing::info!("[home] fetching {} other drives", wanted.len());
     let mut followed = 0;
     // A few at a time: each one is a round trip or a dial.
     for chunk in wanted.chunks(OTHER_DRIVES_PARALLEL) {
@@ -593,7 +648,7 @@ pub(crate) async fn follow_listed_drives(home: String) {
                 // Not a burst of relay requests: one every so often.
                 tokio::time::sleep(OTHER_DRIVES_STAGGER).await;
             }
-            tasks.spawn(fetch_other_drive(drive.clone(), dead_peers.clone()));
+            tasks.spawn(fetch_other_drive(handle, drive.clone(), dead_peers.clone()));
         }
         while let Some(done) = tasks.join_next().await {
             if matches!(done, Ok(true)) {
@@ -605,8 +660,16 @@ pub(crate) async fn follow_listed_drives(home: String) {
         "[home] other drives: {followed} followed, {} not available here",
         wanted.len() - followed
     );
-    catch_up_listed_drives(&home).await;
-    OTHER_DRIVES_RUNNING.store(false, Ordering::SeqCst);
+    // Fetching the private drive may have revealed more drives.
+    // SUB brings future changes only. Request history one drive at a time.
+    let Ok(subjects) = listed_drives(store, &home).await else { return };
+    for subject in subjects {
+        if store.has_resource_locally(&subject) {
+            if let Err(e) = handle.sync.follow_and_catch_up(store, &subject).await {
+                tracing::debug!("[home] catch-up skipped for {subject}: {e}");
+            }
+        }
+    }
 }
 
 /// When the missing drives were last looked for in the background, and how
@@ -692,7 +755,7 @@ pub(crate) async fn follow_listed_drives_if_missing(store: atomic_lib::Db) {
     // Taken once: a redial drops the live link for a moment, and a device
     // found by the peer search is not in the known list, so asking again per
     // drive would find no one.
-    let peers = peer_ids_to_try(&Default::default());
+    let peers = live_and_paired_ids(&store);
     let mut unreachable: Vec<String> = Vec::new();
     let mut followed = 0;
     for drive in &wanted {
@@ -801,54 +864,6 @@ fn should_look_for_missing(missing: usize, now: std::time::Instant) -> bool {
     due
 }
 
-/// Every drive the person lists, the one in use included: subscribed to, and
-/// asked (`SYNC`) for what this device lacks of it. A subscription only
-/// brings what happens from then on, and fetching a drive brings its root
-/// only, so without this the Activity feed (and everything else under such a
-/// drive) had nothing from before the subscription. One drive at a time; the
-/// server answers each with just the resources newer than the device's
-/// version vectors, so a drive already up to date costs one small frame.
-/// Without an open session nothing happens (the next `open_ws_sync` runs it).
-pub(crate) async fn catch_up_listed_drives(home: &str) {
-    let Ok(store) = db() else { return };
-    let Ok(drives) = store.list_drives().await else {
-        return;
-    };
-    let mut subjects: Vec<String> = vec![home.to_string()];
-    for d in drives {
-        if !subjects.iter().any(|s| same_drive(s, &d.subject)) {
-            subjects.push(d.subject);
-        }
-    }
-    let mut caught_up = 0;
-    for subject in &subjects {
-        if !store.has_resource_locally(subject) {
-            continue;
-        }
-        if ws_sync::follow_drive(subject).await.is_ok()
-            && ws_sync::catch_up_drive(subject).await.is_ok()
-        {
-            caught_up += 1;
-        }
-    }
-    tracing::info!(
-        "[home] caught up on {caught_up} of {} drives",
-        subjects.len()
-    );
-}
-
-pub(crate) fn same_drive(a: &str, b: &str) -> bool {
-    let key = |s: &str| {
-        s.trim_start_matches("did:ad:")
-            .trim_start_matches("atomic:")
-            .split('?')
-            .next()
-            .unwrap_or("")
-            .to_string()
-    };
-    key(a) == key(b)
-}
-
 pub(crate) const OTHER_DRIVES_PARALLEL: usize = 4;
 
 /// Between the starts of the drives of one batch.
@@ -858,23 +873,26 @@ pub(crate) const OTHER_DRIVES_STAGGER: std::time::Duration = std::time::Duration
 /// likely to be: the server the session is connected to, then the paired
 /// devices, then whatever pkarr says hosts this drive (its announced Iroh
 /// nodes). Whether it arrived is whether it is stored here afterwards.
-pub(crate) async fn fetch_other_drive(
+async fn fetch_other_drive(
+    handle: &'static crate::api::resources::AtomicStore,
     drive: String,
     dead_peers: std::sync::Arc<std::sync::Mutex<std::collections::HashSet<String>>>,
 ) -> bool {
-    let Ok(store) = db() else { return false };
-    let store = store.as_ref();
+    let store = handle.db.as_ref();
 
     // 1. The connected server.
-    match ws_sync::follow_drive(&drive).await {
+    match handle.sync.follow_drive(store, &drive).await {
         Ok(()) if store.has_resource_locally(&drive) => return true,
         Ok(()) => tracing::info!("[home] {drive}: the server sent nothing"),
         Err(e) => tracing::info!("[home] {drive}: not on the connected server: {e}"),
     }
 
     // 2. Paired devices, then 3. pkarr's nodes for this drive.
-    let mut candidates = peer_ids_to_try(&dead_peers.lock().map(|d| d.clone()).unwrap_or_default());
-    let own = atomic_lib::sync::peer::get_node_id().map(|n| n.to_string());
+    let mut candidates = live_and_paired_ids(store);
+    if let Ok(dead) = dead_peers.lock() {
+        candidates.retain(|id| !dead.contains(id));
+    }
+    let own = peer::get_node_id().map(|n| n.to_string());
     // In the background nothing asks the directory (the connected server and
     // the paired devices above still work).
     let lookup = if peer_search::PEER_SEARCH.is_paused() {
@@ -920,12 +938,6 @@ pub(crate) async fn fetch_other_drive(
         }
     }
     false
-}
-
-/// Iroh: known peers, then pkarr discover. Returns true if any sync ran.
-pub(crate) async fn try_auto_peer_sync(store: &atomic_lib::Db) -> Result<bool, String> {
-    let report = sync_connectivity_inner(store).await?;
-    Ok(report.imported > 0 || report.live_peers > 0)
 }
 
 /// Block until a local DB event arrives. Returns JSON, or None on timeout.
@@ -976,14 +988,14 @@ pub(crate) fn db_event_to_json(event: atomic_lib::DbEvent) -> String {
 }
 
 pub fn poll_sync_events() -> String {
-    let events = atomic_lib::sync::peer::poll_sync_events();
+    let events = peer::poll_sync_events();
     serde_json::to_string(&events).unwrap_or_else(|_| "[]".into())
 }
 
 pub async fn wait_for_sync_event() -> String {
     let result = tokio::time::timeout(
         std::time::Duration::from_secs(60),
-        atomic_lib::sync::peer::wait_for_sync_event(),
+        peer::wait_for_sync_event(),
     )
     .await;
     match result {
@@ -1017,6 +1029,18 @@ mod missing_drives_tests {
         assert!(
             should_look_for_missing(1, t0),
             "a new one listed after all were here"
+        );
+    }
+}
+
+#[cfg(test)]
+mod drive_tests {
+    #[test]
+    fn home_first_and_one_entry_per_drive_in_listing_order() {
+        let listed = ["atomic:b?at=1", "did:ad:home", "did:ad:b", "https://example.org/c"];
+        assert_eq!(
+            super::unique_drives("atomic:home", listed.into_iter().map(String::from)),
+            ["atomic:home", "atomic:b?at=1", "https://example.org/c"]
         );
     }
 }

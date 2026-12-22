@@ -1,0 +1,159 @@
+import {
+  CollectionBuilder,
+  commits,
+  core,
+  dataBrowser,
+  taskSchema,
+  type Resource,
+  type Store,
+} from '@tomic/react';
+import { buildTableFromSpec } from './createTableFromSpec.js';
+import { attachPropertiesToClass } from './Kanban/createSelectProperty.js';
+import { withTableRowDefaults } from './rowDefaults.js';
+import { TABLE_TEMPLATES } from './tableTemplates.js';
+
+/** A separate private practice table is excluded from quick add. Welcome's
+ * Tasks table, in contrast, is the ordinary task table for that drive. */
+export const ONBOARDING_BOARD_ID = 'atomic.onboarding.v1';
+export const WELCOME_TASKS_ID = 'atomic.welcome.tasks.v1';
+
+/** A table of the drive and the properties its rows have. */
+export interface TaskTableCandidate {
+  table: string;
+  rowClass: string;
+  properties: string[];
+  localId?: string;
+}
+
+/**
+ * The table a new task goes into: one whose rows have the shared task status,
+ * preferably one that also has Assignees. Undefined when the drive has none.
+ */
+export function pickTaskTable(
+  candidates: TaskTableCandidate[],
+): TaskTableCandidate | undefined {
+  const tasks = candidates.filter(
+    c =>
+      c.properties.includes(taskSchema.properties.status) &&
+      c.localId !== ONBOARDING_BOARD_ID &&
+      !c.localId?.startsWith(`installation:${ONBOARDING_BOARD_ID}:`),
+  );
+
+  return (
+    tasks.find(c => c.properties.includes(taskSchema.properties.assignees)) ??
+    tasks[0]
+  );
+}
+
+async function taskTableCandidates(
+  store: Store,
+  drive: string,
+): Promise<TaskTableCandidate[]> {
+  const tables = await new CollectionBuilder(store)
+    .setDrive(drive)
+    .setProperty(core.properties.isA)
+    .setValue(dataBrowser.classes.table)
+    .setPageSize(100)
+    .build()
+    .getAllMembers();
+
+  const found = await Promise.all(
+    tables.map(async (table): Promise<TaskTableCandidate | undefined> => {
+      const resource = await store.getResource(table);
+      const rowClass = resource.get(core.properties.classtype);
+      const localId = resource.get(core.properties.localId);
+
+      if (typeof rowClass !== 'string') return undefined;
+
+      const cls = await store.getResource(rowClass);
+
+      const list = (prop: string) => {
+        const value = cls.get(prop);
+
+        return Array.isArray(value) ? (value as string[]) : [];
+      };
+
+      return {
+        table,
+        localId: typeof localId === 'string' ? localId : undefined,
+        rowClass,
+        properties: [
+          ...list(core.properties.recommends),
+          ...list(core.properties.requires),
+        ],
+      };
+    }),
+  );
+
+  return found.filter(c => c !== undefined);
+}
+
+/**
+ * Adds a task assigned to `agent` in `drive`: in the drive's task table, or in
+ * a new one made from the "Project tasks" template when it has none. A task
+ * table without an Assignees column gets one, so the assignment shows, when
+ * `agent` may change its row class; otherwise the row still carries the
+ * assignment (My tasks finds it) and the table just has no column for it.
+ * Returns the new row.
+ */
+export async function createAssignedTask(
+  store: Store,
+  opts: {
+    drive: string;
+    agent: string;
+    name: string;
+    /** Local date (YYYY-MM-DD). Omit to keep the table default, null to clear it. */
+    dueDate?: string | null;
+    addToOntology: (resource: Resource) => Promise<void>;
+  },
+): Promise<string> {
+  let picked = pickTaskTable(await taskTableCandidates(store, opts.drive));
+
+  if (!picked) {
+    const template = TABLE_TEMPLATES.find(t => t.id === 'project-tasks')!;
+    const built = await buildTableFromSpec(
+      store,
+      {
+        ...structuredClone(template.spec!),
+        name: template.title,
+        rowName: template.rowName,
+      },
+      {
+        parent: opts.drive,
+        driveSubject: opts.drive,
+        addToOntology: opts.addToOntology,
+      },
+    );
+    picked = {
+      table: built.tableSubject,
+      rowClass: built.classSubject,
+      properties: Object.values(built.columns),
+    };
+  } else if (!picked.properties.includes(taskSchema.properties.assignees)) {
+    const cls = await store.getResource(picked.rowClass);
+    const [canWrite] = await cls.canWrite(opts.agent);
+
+    if (canWrite) {
+      await attachPropertiesToClass(store, cls, [
+        taskSchema.properties.assignees,
+      ]);
+    }
+  }
+
+  const propVals = await withTableRowDefaults(store, picked.table, {
+    [core.properties.name]: opts.name,
+    [taskSchema.properties.assignees]: [opts.agent],
+    [commits.properties.createdAt]: Date.now(),
+    [taskSchema.properties.dueDate]: opts.dueDate ?? undefined,
+  });
+  if (opts.dueDate === null) delete propVals[taskSchema.properties.dueDate];
+
+  const row = await store.newResource({
+    parent: picked.table,
+    isA: picked.rowClass,
+    propVals,
+  });
+  await row.save();
+
+  return row.subject;
+}

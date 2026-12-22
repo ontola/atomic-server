@@ -264,10 +264,13 @@ test.describe('documents', async () => {
     test.slow();
 
     await newResource('document', page);
-    await editTitle(`Toolbar Doc ${timestamp()}`, page);
-
     const editor = page.getByLabel('Rich Text Editor');
-    await expect(editor).toBeVisible({ timeout: 30000 });
+    await expect(editor).toHaveAttribute('contenteditable', 'true', {
+      timeout: 30000,
+    });
+    await editTitle(`Toolbar Doc ${timestamp()}`, page);
+    await expect(editor).toBeFocused();
+    await expect(editor).toHaveAttribute('aria-readonly', 'false');
     const toolbar = page.getByRole('toolbar', { name: 'Formatting' });
     // Hidden by default; the toggle sits next to the title.
     await expect(toolbar).not.toBeVisible();
@@ -287,9 +290,34 @@ test.describe('documents', async () => {
     await page.reload();
     await expect(editor).toBeVisible({ timeout: 30000 });
     await expect(toolbar).toBeVisible();
+    await expect(editor).toHaveAttribute('aria-readonly', 'false');
 
     await page.getByTitle('Hide formatting toolbar').click();
     await expect(toolbar).not.toBeVisible();
+  });
+
+  test('a public document is read-only for a viewer without edit rights', async ({
+    page,
+    browser,
+  }) => {
+    await makeDrivePublic(page);
+    await newResource('document', page);
+    await editTitle('Public notes', page);
+    const viewer = await openNewSubjectWindow(
+      browser,
+      await getCurrentSubject(page),
+    );
+
+    try {
+      const editor = viewer.getByLabel('Rich Text Editor');
+      await expect(editor).toHaveAttribute('contenteditable', 'false', {
+        timeout: 30000,
+      });
+      await expect(editor).toHaveAttribute('aria-readonly', 'true');
+      await expect(viewer.getByTitle(/formatting toolbar/)).toHaveCount(0);
+    } finally {
+      await viewer.context().close();
+    }
   });
 
   test('opens a v1 document and migrates it silently into the editor', async ({

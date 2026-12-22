@@ -10,7 +10,7 @@ Your choice is saved in this browser for this app address.
 Changing the interface language changes buttons, menus and explanatory text.
 It does not translate your documents, drive names or other saved content.
 For example, a drive you named “Disco Privado” keeps that name in every
-interface language. The special **Private drive** label is interface text;
+interface language. The special **Personal** drive label is interface text;
 changing its language does not change sharing permissions.
 
 Plugins supply their own interfaces and may support a different set of

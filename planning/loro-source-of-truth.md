@@ -117,6 +117,12 @@ splice a type from one peer onto another peer's value. Instead:
   lists, maps). One LWW register per such property; changes only if the
   property's type changes.
 
+The tag describes the current value. Replacing a tagged value with one that
+needs no tag removes the old entry, as does deleting the property. When
+importing an update, materialize the old value with its old tag and the new
+value with its new tag. A change of tag alone can change the Atomic value
+used by an index.
+
 **Materialized `Value` set.** Materialization produces only these; lists and
 maps always carry a tag, scalars and plain strings never do:
 

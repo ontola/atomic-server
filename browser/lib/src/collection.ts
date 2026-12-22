@@ -12,7 +12,21 @@ import { isCommitSubject } from './commit.js';
 import { canonicalizeScheme } from './subject.js';
 import { core } from './ontologies/core.js';
 import { withDeadline } from './withDeadline.js';
-import { findAncestor, peekCachedResource } from './trash.js';
+import {
+  pageClock,
+  recordClientOp,
+  sincePageClock,
+  type ClientOpBreakdown,
+} from './client-telemetry.js';
+
+/** Where a page load's time went: the parts {@link Collection} measures. */
+type LoadParts = Required<
+  Pick<ClientOpBreakdown, 'server' | 'local' | 'queue'>
+>;
+
+function nowMs(): number {
+  return typeof performance !== 'undefined' ? performance.now() : Date.now();
+}
 
 /**
  * Strips `did:ad:commit:` subjects from a member list. Commit resources don't
@@ -47,7 +61,6 @@ function filterIndexLeakage(subjects: string[]): string[] {
  * gives the socket a few lines down.
  */
 const LOCAL_DB_READY_GRACE_MS = 3000;
-const MAX_VISIBILITY_DEPTH = 64;
 
 /**
  * How a {@link PropVal} compares the resource's value to the filter value.
@@ -297,6 +310,9 @@ export class Collection {
   public readonly __internalObject = this;
   private store: Store;
   private pages = new Map<number, Resource<Collections.Collection>>();
+  /** Where the time of each page load in flight went, for the client's
+   *  timing telemetry (`collection.load` and its parts). */
+  private loadTimings = new Map<number, LoadParts>();
   /**
    * subject → page index. Lets `applyResourceChange` answer "is this
    * subject already a member" in O(1) instead of scanning every loaded
@@ -331,150 +347,12 @@ export class Collection {
   private _totalMembers = 0;
   /** Full local query membership, including rows outside cached pages. */
   private _queriedMembers = new Set<string>();
-  /** A server page's count includes members whose identities we have not read. */
-  private _serverMembershipIncomplete = false;
-  /** Cached ancestry that can change visibility without changing a row's fields. */
-  private _visibilityAncestors = new Map<string, string | undefined>();
-  /** Only an accepted complete local Drive query can vouch for uncached ancestry. */
-  private _visibilityAuthority = { local: false };
-
-  private cachedResource(subject: string): Resource | undefined {
-    return peekCachedResource(this.store, subject);
-  }
-
-  private visibilityStamp(resource: Resource | undefined): string | undefined {
-    if (!resource || resource.error || resource.loading) return undefined;
-
-    return JSON.stringify([
-      resource.get(core.properties.parent),
-      resource.get('https://atomicdata.dev/properties/drive'),
-      resource.get(dataBrowser.properties.trashFolder),
-    ]);
-  }
-
-  /** Explicitly browsing a folder in Trash is allowed by the query engine. */
-  private listsTrashedFolder(trash: string): boolean {
-    const constraints = [this.params, ...(this.params.filters ?? [])];
-    const normalize = (subject: string) => this.store.normalizeSubject(subject);
-    const expectedTrash = normalize(trash);
-
-    for (const constraint of constraints) {
-      if (
-        constraint.property !== core.properties.parent ||
-        typeof constraint.value !== 'string' ||
-        ('operator' in constraint &&
-          constraint.operator &&
-          constraint.operator !== 'eq')
-      )
-        continue;
-      if (
-        findAncestor(
-          this.store,
-          constraint.value,
-          subject => (subject === expectedTrash ? true : undefined),
-          { includeSelf: true, maxDepth: MAX_VISIBILITY_DEPTH - 1 },
-        )
-      )
-        return true;
-    }
-
-    return false;
-  }
-
-  /** No transport: undefined means cached ancestry cannot establish visibility. */
-  private cachedVisibility(
-    resource: Resource,
-    remember = false,
-  ): boolean | undefined {
-    const drive = this.params.drive;
-    if (!drive) return true;
-    const normalize = (subject: string) => this.store.normalizeSubject(subject);
-    const expectedDrive = normalize(drive);
-    const assignedDrive = resource.get(
-      'https://atomicdata.dev/properties/drive',
-    );
-    if (
-      typeof assignedDrive === 'string' &&
-      normalize(assignedDrive) !== expectedDrive
-    )
-      return false;
-    const driveResource = this.cachedResource(drive);
-    if (remember)
-      this._visibilityAncestors.set(
-        expectedDrive,
-        this.visibilityStamp(driveResource),
-      );
-    if (!driveResource || driveResource.loading || driveResource.error)
-      return undefined;
-    const trash = driveResource.get(dataBrowser.properties.trashFolder);
-    if (!this.params.include_trashed && typeof trash !== 'string')
-      return undefined;
-    if (resource.loading || resource.error) return undefined;
-    if (normalize(resource.subject) === expectedDrive) return true;
-    const excludedTrash =
-      !this.params.include_trashed &&
-      typeof trash === 'string' &&
-      !this.listsTrashedFolder(trash)
-        ? normalize(trash)
-        : undefined;
-
-    return findAncestor(
-      this.store,
-      resource,
-      subject => {
-        if (subject === excludedTrash) return false;
-        if (subject === expectedDrive) return true;
-
-        return undefined;
-      },
-      {
-        maxDepth: MAX_VISIBILITY_DEPTH,
-        observe: remember
-          ? (subject, ancestor) =>
-              this._visibilityAncestors.set(
-                subject,
-                this.visibilityStamp(ancestor),
-              )
-          : undefined,
-      },
-    );
-  }
-
-  private rememberVisibility(): void {
-    this._visibilityAncestors.clear();
-    if (!this.params.drive) return;
-    this._visibilityAncestors.set(
-      this.store.normalizeSubject(this.params.drive),
-      this.visibilityStamp(this.cachedResource(this.params.drive)),
-    );
-    const scope = this.params.value && this.cachedResource(this.params.value);
-    if (this.params.value)
-      this._visibilityAncestors.set(
-        this.store.normalizeSubject(this.params.value),
-        this.visibilityStamp(scope || undefined),
-      );
-
-    if (scope) {
-      this.cachedVisibility(scope, true);
-    }
-
-    for (const subject of this._memberIndex.keys()) {
-      const resource = this.cachedResource(subject);
-      this._visibilityAncestors.set(
-        this.store.normalizeSubject(subject),
-        this.visibilityStamp(resource),
-      );
-      if (resource) this.cachedVisibility(resource, true);
-    }
-  }
 
   /** Statistics from the last loaded page. The store computes them over every
    *  matching resource, so any page carries the same numbers. */
   private _aggregates: AggregateOutcome[] = [];
 
   private _waitForReady: Promise<void>;
-  private _awaitingConnection = false;
-  private _connectionRetry: Promise<void> | undefined;
   /** One in-flight fetch per page. A virtualized list mounts several rows from
    * the same missing page in one render; without sharing this promise, every
    * row starts the same local query and the competing hydrations can leave the
@@ -492,6 +370,7 @@ export class Collection {
   private static legacyQueryServers = new WeakMap<Store, Set<string>>();
   private legacyQuery = false;
   private readonly preferServer: boolean;
+  private readonly throwOnError: boolean;
   private legacyMembers?: Promise<string[]>;
 
   public constructor(
@@ -499,12 +378,13 @@ export class Collection {
     server: string,
     params: CollectionParams,
     noFetch = false,
-    options: { preferServer?: boolean } = {},
+    options: { preferServer?: boolean; throwOnError?: boolean } = {},
   ) {
     this.store = store;
     this.server = server;
     this.params = params;
     this.preferServer = !!options.preferServer;
+    this.throwOnError = !!options.throwOnError;
 
     if (!noFetch) {
       store.registerBulkRefreshable(this);
@@ -520,6 +400,9 @@ export class Collection {
       // Reproducible under `ATOMIC_TEST_CPU_THROTTLE=5` via
       // `perf-sidebar-reload.spec.ts`.
       this._waitForReady = this.refresh();
+      // Fetching starts at construction. A reader may await readiness later,
+      // so handle the rejection now without replacing the rejected promise.
+      if (this.throwOnError) void this._waitForReady.catch(() => undefined);
     }
 
     this.clearPages = this.clearPages.bind(this);
@@ -590,22 +473,6 @@ export class Collection {
     return this._waitForReady;
   }
 
-  /** Resume only a first page that ran out of time waiting for connection.
-   * Mounted consumers can await the same retry that the store starts. */
-  public resumeAfterConnection(): Promise<void> | undefined {
-    if (!this.store.serverConnected) return;
-    if (this._connectionRetry) return this._connectionRetry;
-    if (!this._awaitingConnection) return;
-    this._awaitingConnection = false;
-    if (this.pages.has(0)) return;
-
-    this._connectionRetry = this.refresh().finally(() => {
-      this._connectionRetry = undefined;
-    });
-
-    return this._connectionRetry;
-  }
-
   public async getMemberWithIndex(index: number): Promise<string | undefined> {
     if (index >= this.totalMembers) {
       throw new Error('Index out of bounds');
@@ -647,7 +514,6 @@ export class Collection {
     this.legacyMembers = undefined;
     this._memberIndex.clear();
     this._queriedMembers.clear();
-    this.rememberVisibility();
     // Note: `_optimisticAdds` is preserved on `clearPages` — they
     // represent subjects we trust are members (locally-created and
     // confirmed at the resource layer); the next `setPage` merges
@@ -669,7 +535,6 @@ export class Collection {
   /** Stamp an empty page so callers see `pages.has(page) === true`
    * + `totalMembers === 0` as the authoritative "no children" state. */
   private setEmptyPage(page: number): void {
-    this._serverMembershipIncomplete = false;
     const empty = new Resource<Collections.Collection>(this.buildSubject(page));
     this.writePageMembers(empty, [], 0);
     this.setPage(page, empty);
@@ -696,20 +561,7 @@ export class Collection {
     const incomingMembers = resource.getSubjects(
       collections.properties.members,
     );
-    const retained = incomingMembers.filter(s => {
-      const candidate = this.cachedResource(s);
-
-      return (
-        !this.isDestroyed(s) &&
-        (!candidate || this.cachedVisibility(candidate) !== false)
-      );
-    });
-
-    for (const subject of this._optimisticAdds) {
-      const candidate = this.cachedResource(subject);
-      if (candidate && this.cachedVisibility(candidate) === false)
-        this._optimisticAdds.delete(subject);
-    }
+    const retained = incomingMembers.filter(s => !this.isDestroyed(s));
 
     if (retained.length !== incomingMembers.length) {
       const total = resource.get(collections.properties.totalMembers);
@@ -764,8 +616,6 @@ export class Collection {
     for (const s of resource.getSubjects(collections.properties.members)) {
       this._memberIndex.set(s, pageIdx);
     }
-
-    this.rememberVisibility();
   }
 
   /** Tracks an in-flight `refresh()` so concurrent callers reuse the same
@@ -869,25 +719,6 @@ export class Collection {
     // Removals arrive as `ResourceRemoved` (`resource === undefined`).
     if (resource && (resource.loading || resource.error)) return 'unchanged';
 
-    const normalizedSubject = this.store.normalizeSubject(subject);
-    const scopeChanged =
-      this._visibilityAncestors.has(normalizedSubject) &&
-      this._visibilityAncestors.get(normalizedSubject) !==
-        this.visibilityStamp(resource);
-
-    if (scopeChanged) {
-      // A folder/Drive change can hide children without changing their query
-      // property. Requery the normal index, retaining no now-hidden optimistic rows.
-      for (const optimistic of this._optimisticAdds) {
-        const candidate = this.cachedResource(optimistic);
-        if (candidate && this.cachedVisibility(candidate) === false)
-          this._optimisticAdds.delete(optimistic);
-      }
-    }
-
-    const visibility = resource ? this.cachedVisibility(resource) : undefined;
-    if (visibility === false) this._optimisticAdds.delete(subject);
-
     // `r.get(fp)` is a string for single-valued properties (e.g. `parent`)
     // and an array for multi-valued ones (e.g. `isA`). Match like
     // server-side `/query` does ("value-in-property").
@@ -898,7 +729,6 @@ export class Collection {
       // carrying its full body, and each one used to read as a member that
       // matches the filter.
       !this.isDestroyed(subject) &&
-      visibility !== false &&
       constraintMatches(resource, fp, fv) &&
       // Every extra AND constraint must also hold (multi-property filtering).
       (this.params.filters ?? []).every(
@@ -921,23 +751,6 @@ export class Collection {
     const foundInPage = this._memberIndex.get(subject);
     const currentlyMember = foundInPage !== undefined;
 
-    // Matching field values alone cannot prove that a server-scoped row is
-    // outside Trash. Offline WebSocket state does not make HTTP data local.
-    if (scopeChanged && (!currentlyMember || matches))
-      return this._assemblingPage ? 'unchanged' : 'membership-stale';
-
-    const locallyAuthoritative =
-      this.store.noServer ||
-      this.store.isUnhostedSubject(fv) ||
-      (this._visibilityAuthority.local &&
-        this.store.hasCompletedDriveSyncFor(this.params.drive));
-
-    if (matches && visibility === undefined && !locallyAuthoritative) {
-      if (this._assemblingPage || resource?.new) return 'unchanged';
-
-      return 'membership-stale';
-    }
-
     // Computed constraints are evaluated by the query engine. Matching the
     // stored parent/class alone must not admit a row that the computed filter
     // excluded (especially while cold-load notifications arrive after a query).
@@ -954,8 +767,7 @@ export class Collection {
     // don't track had a property change that doesn't make it a member.
     // Bail before the more expensive add/remove logic below.
     if (!matches && !currentlyMember) {
-      return this._queriedMembers.has(subject) ||
-        (!resource && this._serverMembershipIncomplete)
+      return this._queriedMembers.has(subject)
         ? 'membership-stale'
         : 'unchanged';
     }
@@ -981,12 +793,6 @@ export class Collection {
       // Keep this *off* during `queryLocalDb()` itself so a resource the
       // user creates while the query is in flight still appears.
       if (this._assemblingPage) return 'unchanged';
-
-      // A matching UPDATE outside the loaded server page might already be
-      // included in its total. It proves membership, not a new member. Ask
-      // again for both old-row updates and genuine additions instead of
-      // optimistically counting every off-page update a second time.
-      if (this._serverMembershipIncomplete) return 'membership-stale';
 
       // No page loaded yet — either the constructor's initial
       // `fetchPage(0)` hasn't completed, or `refresh()`'s active loop
@@ -1019,7 +825,6 @@ export class Collection {
         this.writePageMembers(page, members, total);
         this.setPage(0, page);
         this._totalMembers = total;
-        this.cachedVisibility(resource, true);
 
         return 'member-added';
       }
@@ -1052,7 +857,6 @@ export class Collection {
         this.pages.size === 1,
       );
       this.writePageMembers(lastPage, sorted.members, this._totalMembers);
-      this.cachedVisibility(resource, true);
 
       // A row that arrives while the rows around it are still loading cannot be
       // compared with them, so it went to the end. That stuck: after a reload
@@ -1086,7 +890,6 @@ export class Collection {
       this._memberIndex.delete(subject);
       this._optimisticAdds.delete(subject);
       this.writePageMembers(page, next, this._totalMembers);
-      this.rememberVisibility();
 
       return 'member-removed';
     }
@@ -1103,9 +906,6 @@ export class Collection {
     // so they should observe the same membership.
     collection._memberIndex = this._memberIndex;
     collection._queriedMembers = this._queriedMembers;
-    collection._serverMembershipIncomplete = this._serverMembershipIncomplete;
-    collection._visibilityAncestors = this._visibilityAncestors;
-    collection._visibilityAuthority = this._visibilityAuthority;
 
     return collection;
   }
@@ -1202,9 +1002,41 @@ export class Collection {
     return url.toString();
   }
 
+  /**
+   * {@link fetchPageUntimed}, timed: the whole load counts as
+   * `collection.load`, with how much of it went to the server, the local
+   * database and its worker's queue.
+   */
   private async fetchPage(page: number): Promise<void> {
-    if (page === 0) this._awaitingConnection = false;
+    if (!this.params.property || !this.params.value) {
+      return this.fetchPageUntimed(page);
+    }
 
+    const clock = pageClock();
+    const parts = { server: 0, local: 0, queue: 0 };
+    // A second load of the same page while one runs keeps its own tally.
+    const outer = this.loadTimings.get(page);
+    this.loadTimings.set(page, parts);
+
+    try {
+      await this.fetchPageUntimed(page);
+    } finally {
+      if (outer) this.loadTimings.set(page, outer);
+      else if (this.loadTimings.get(page) === parts)
+        this.loadTimings.delete(page);
+      const { ms, ...onPage } = sincePageClock(clock);
+      recordClientOp('collection.load', ms, { ...parts, ...onPage });
+    }
+  }
+
+  /** Adds `ms` of `part` to the tally of the page load in flight. */
+  private addLoadTime(page: number, part: keyof LoadParts, ms: number): void {
+    const parts = this.loadTimings.get(page);
+
+    if (parts) parts[part] += ms;
+  }
+
+  private async fetchPageUntimed(page: number): Promise<void> {
     // No-op when there's nothing to filter by. Without this, callers who
     // pass an undefined `value` (e.g. `useChildren(undefined)` for tables
     // and chatrooms that render children in their own UI) would fall
@@ -1225,6 +1057,29 @@ export class Collection {
       await this.fetchPageFromServer(page);
 
       return;
+    }
+
+    // On desktop the drive's node can answer a signed HTTP query while
+    // the new socket is still authenticating. Nested pages also need HTTP
+    // once connected: a socket GET carries only the query's own snapshot,
+    // without the referenced children. Keep the socket fallback on failure.
+    if (
+      this.store.requireOnlineWrites &&
+      (!this.store.serverConnected || this.params.include_nested) &&
+      !this.store.getClientDb() &&
+      this.params.property === core.properties.parent &&
+      this.params.drive &&
+      canonicalizeScheme(this.params.drive) ===
+        canonicalizeScheme(this.params.value) &&
+      !this.store.isUnhostedSubject(this.params.value)
+    ) {
+      try {
+        await this.fetchPageFromServer(page, { noWebSocket: true });
+
+        return;
+      } catch {
+        // The socket may still come up.
+      }
     }
 
     // A list that grows large is cheaper for the server to sort and page than
@@ -1303,20 +1158,26 @@ export class Collection {
       return;
     }
 
-    // Local data cannot answer. Wait briefly for an authenticated socket,
-    // then let the offline render settle. A later connection will give this
-    // unanswered query another chance without polling or requiring a reload.
-    if (!this.store.serverConnected)
-      await this.store.waitForServerConnected(3000);
-
+    // The local DB couldn't answer and the socket isn't up yet — the cold-load
+    // window. This wait used to be reserved for stores with no OPFS at all,
+    // which left the far more common case (OPFS present, index not populated
+    // for this parent) falling off the end of this method: no fetch, no retry,
+    // and `_waitForReady` resolving anyway, so the UI rendered "no members"
+    // with neither a loader nor an error and nothing ever asked again. A
+    // signed-in session loses this race by design — `serverConnected` only
+    // flips after AUTH_OK — which is why the sidebar came up empty when signed
+    // in and full when signed out. Being offline for real costs one bounded
+    // wait, and the page still ends up empty, which is the truth then.
     if (!this.store.serverConnected) {
-      if (page === 0 && !this.pages.has(0)) this._awaitingConnection = true;
-
-      return;
+      await this.store.waitForServerConnected(3000);
     }
 
-    await this.fetchPageFromServer(page).catch(() => undefined);
-    this.retryAfterDriveSync();
+    if (this.store.serverConnected) {
+      await this.fetchPageFromServer(page).catch(error => {
+        if (this.throwOnError) throw error;
+      });
+      this.retryAfterDriveSync();
+    }
   }
 
   /**
@@ -1418,9 +1279,6 @@ export class Collection {
     const fetched = this.pages.get(page);
 
     if (!fetched) return;
-    // A local member absent from this server page may be on another page and
-    // already counted. Only a complete server answer proves it is local-only.
-    if (this._serverMembershipIncomplete) return;
 
     const members = fetched.props.members ?? [];
     const localOnly = local.filter(s => !members.includes(s));
@@ -1448,6 +1306,39 @@ export class Collection {
    * delivered everything the server has.
    */
   private async fetchPageFromLocalDb(page: number): Promise<'ok' | 'no-db'> {
+    const start = nowMs();
+
+    try {
+      return await this.fetchPageFromLocalDbUntimed(page);
+    } finally {
+      const ms = nowMs() - start;
+      this.addLoadTime(page, 'local', ms);
+      recordClientOp('collection.local', ms);
+    }
+  }
+
+  /** Until the local database is ready or the server connected, whichever
+   *  comes first. */
+  private async untilReadyOrConnected(clientDb: {
+    waitForReady(): Promise<boolean>;
+  }): Promise<void> {
+    let off: (() => void) | undefined;
+
+    try {
+      await Promise.race([
+        clientDb.waitForReady(),
+        new Promise<void>(resolve => {
+          off = this.store.onceServerConnected(resolve);
+        }),
+      ]);
+    } finally {
+      off?.();
+    }
+  }
+
+  private async fetchPageFromLocalDbUntimed(
+    page: number,
+  ): Promise<'ok' | 'no-db'> {
     // Both property and value are required for a meaningful local query.
     if (!this.params.property || !this.params.value) {
       return 'no-db';
@@ -1477,8 +1368,12 @@ export class Collection {
       // instead. With no server to ask, this database is the only source this
       // query has, so it is worth every second it takes — an offline page that
       // asked nobody would render as if the drive were empty.
+      // Waiting for the database ends when the server connects, though: a
+      // socket still connecting when the grace ran out kept a list waiting
+      // 52 s for a slow database open while the server would have answered in
+      // 91 ms (production, 21 Dec 2026).
       if (!clientDb.isReady && !this.store.serverConnected) {
-        await clientDb.waitForReady();
+        await this.untilReadyOrConnected(clientDb);
       }
     }
 
@@ -1486,10 +1381,9 @@ export class Collection {
       return 'no-db';
     }
 
-    // Query without sort — sorted queries with DID drives don't work in the
-    // WASM DB yet (drive-scoped index keys don't match DID subjects).
-    // We fetch all matching subjects with their JSON-AD payloads, hydrate
-    // them into the store, and sort client-side. Hydrating up front matters:
+    // Query without sort: we fetch all matching subjects with their JSON-AD
+    // payloads, hydrate them into the store, and sort client-side. Hydrating
+    // up front matters:
     // immediately after a page reload `store.resources` is empty, so without
     // it the sort key lookup returns `undefined` for every member and the
     // sort silently degrades to the index's natural order.
@@ -1521,7 +1415,7 @@ export class Collection {
     // not queue a query behind the sync's writes first.
     if (
       this.store.serverConnected &&
-      this.store.isDriveSyncPulling() &&
+      this.store.isDriveSyncPulling(drive) &&
       !this.store.hasCompletedDriveSyncFor(drive)
     ) {
       return 'no-db';
@@ -1537,9 +1431,11 @@ export class Collection {
       property: this.params.property,
       value: this.params.value,
       filters: this.params.filters,
-      // Keep the selected Drive for single-property queries too: property
-      // values can repeat in another Drive, including local IDs. Sorting remains
-      // client-side to avoid the WASM sorted-query issue described above.
+      // Always scoped. Without `filters` (and without `sort_by`) the WASM DB
+      // answers from its basic prop/val index, which checks each row's
+      // `drive` stamp against a DID drive. Leaving the drive out listed every
+      // synced drive's matches (#2944: apps installed in one drive showed as
+      // installed in all of them).
       drive,
       includeResources: true,
       // Aggregated in WASM over the whole matching set, exactly as the server
@@ -1565,6 +1461,9 @@ export class Collection {
         ? await withDeadline(query, this.store.localReadDeadlineMs(), null)
         : await query;
 
+    // The worker says how long the query waited behind other work.
+    if (result?.timing) this.addLoadTime(page, 'queue', result.timing.queueMs);
+
     // Worker returned no result (query error / DB not available). Don't
     // overwrite the page — `fetchPage` races us against `/query`, and a
     // late `setEmptyPage` here can clobber a server result that already
@@ -1576,7 +1475,7 @@ export class Collection {
     // The sync may have started pulling while the query ran.
     if (
       this.store.serverConnected &&
-      this.store.isDriveSyncPulling() &&
+      this.store.isDriveSyncPulling(drive) &&
       !this.store.hasCompletedDriveSyncFor(drive)
     ) {
       return 'no-db';
@@ -1606,7 +1505,6 @@ export class Collection {
     },
     drive: string | undefined,
     syncedWhenAsked: boolean,
-    fromLocal = true,
   ): 'ok' | 'no-db' {
     if (result.count === 0) {
       this._queriedMembers.clear();
@@ -1625,8 +1523,6 @@ export class Collection {
         // populated the page with non-empty data, leave it — server is
         // authoritative for the instant of the query.
         if (!this.pages.has(page)) {
-          this._visibilityAuthority.local =
-            fromLocal && drive === this.params.drive;
           this.setEmptyPage(page);
         }
 
@@ -1642,9 +1538,6 @@ export class Collection {
       return 'no-db';
     }
 
-    this._visibilityAuthority.local =
-      fromLocal && syncedWhenAsked && drive === this.params.drive;
-
     // Destroyed subjects are dropped from the page below, so they must not
     // count as "the query accounted for this one" either — that is what the
     // add path reads to decide a matching subject is not new. Leaving them in
@@ -1652,7 +1545,6 @@ export class Collection {
     this._queriedMembers = new Set(
       filterIndexLeakage(result.subjects).filter(s => !this.isDestroyed(s)),
     );
-    this._serverMembershipIncomplete = false;
 
     // Notifications may have arrived while the local query was pending.
     // Its full result already accounts for them, even outside page zero.
@@ -1789,7 +1681,6 @@ export class Collection {
   /** Old nodes have no drive or multi-filter query support. Fetch the base
    * match set, then apply scope, AND filters, sorting and pagination here. */
   private async fetchLegacyPage(page: number): Promise<void> {
-    this._visibilityAuthority.local = false;
     this.legacyMembers ??= this.loadLegacyMembers();
     const subjects = [...(await this.legacyMembers)];
 
@@ -1804,7 +1695,6 @@ export class Collection {
       { subjects, count: subjects.length },
       this.params.drive,
       this.store.hasCompletedDriveSyncFor(this.params.drive),
-      false,
     );
   }
 
@@ -1828,6 +1718,7 @@ export class Collection {
         page_size: '500',
       },
       true,
+      { throwOnError: this.throwOnError },
     );
     await raw.fetchPageFromServer(0);
     const candidates = await raw.getAllMembers();
@@ -1930,8 +1821,25 @@ export class Collection {
     this._syncRetry = this.store.onceDriveSynced(drive, retry);
   }
 
-  private async fetchPageFromServer(page: number): Promise<void> {
-    this._visibilityAuthority.local = false;
+  private async fetchPageFromServer(
+    page: number,
+    options?: { noWebSocket: boolean },
+  ): Promise<void> {
+    const start = nowMs();
+
+    try {
+      return await this.fetchPageFromServerUntimed(page, options);
+    } finally {
+      const ms = nowMs() - start;
+      this.addLoadTime(page, 'server', ms);
+      recordClientOp('collection.server', ms);
+    }
+  }
+
+  private async fetchPageFromServerUntimed(
+    page: number,
+    options?: { noWebSocket: boolean },
+  ): Promise<void> {
     if (
       this.legacyQuery ||
       (/^https?:\/\//.test(this.params.drive ?? '') &&
@@ -1942,12 +1850,9 @@ export class Collection {
     const resource =
       await this.store.fetchResourceFromServer<Collections.Collection>(
         subject,
-        {
-          // Query pages are independently generated snapshots, not edits of one
-          // persistent document. Merging can retain an old members container
-          // alongside a newer total, or resurrect removed matches on refresh.
-          forceOverride: true,
-        },
+        this.server !== this.store.getServerUrl()
+          ? { ...options, drive: this.params.drive }
+          : options,
       );
 
     if (!resource) {
@@ -1967,9 +1872,10 @@ export class Collection {
         servers.add(this.server);
         Collection.legacyQueryServers.set(this.store, servers);
 
-        return this.fetchPageFromServer(page);
+        return this.fetchPageFromServerUntimed(page);
       }
 
+      if (this.throwOnError) throw resource.error;
       throw new Error(
         `Invalid collection: resource has error: ${resource.error}`,
       );
@@ -1999,15 +1905,6 @@ export class Collection {
 
     if (!isNumber(answeredTotal)) {
       throw new Error('Invalid collection: total-members is not a number');
-    }
-
-    this._serverMembershipIncomplete = answeredTotal > filteredMembers.length;
-    this._queriedMembers.clear();
-
-    if (this._serverMembershipIncomplete) {
-      // Absence from one page cannot prove an optimistic row is absent from
-      // the server's whole result. Let its authoritative count/page win.
-      this._optimisticAdds.clear();
     }
 
     // The answer is the store's copy of the query resource, shared by every

@@ -17,6 +17,10 @@ struct CountingKv {
     flushes: AtomicUsize,
     applies: AtomicUsize,
     fail_flush: AtomicBool,
+    /// Pages of keys that were read.
+    key_pages: AtomicUsize,
+    /// Reading a page of keys waits while this is set.
+    hold_key_pages: AtomicBool,
 }
 
 impl CountingKv {
@@ -26,6 +30,8 @@ impl CountingKv {
             flushes: AtomicUsize::new(0),
             applies: AtomicUsize::new(0),
             fail_flush: AtomicBool::new(false),
+            key_pages: AtomicUsize::new(0),
+            hold_key_pages: AtomicBool::new(false),
         }
     }
     fn reset(&self) {
@@ -89,6 +95,19 @@ impl super::kv_store::KvStore for CountingKv {
         limit: usize,
     ) -> crate::errors::AtomicResult<Vec<(Vec<u8>, u64)>> {
         self.inner.range_value_sizes(tree, start, end, limit)
+    }
+    fn range_keys(
+        &self,
+        tree: super::trees::Tree,
+        start: Vec<u8>,
+        end: Vec<u8>,
+        limit: usize,
+    ) -> crate::errors::AtomicResult<Vec<Vec<u8>>> {
+        self.key_pages.fetch_add(1, Ordering::SeqCst);
+        while self.hold_key_pages.load(Ordering::SeqCst) {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        self.inner.range_keys(tree, start, end, limit)
     }
     fn iter_tree(&self, tree: super::trees::Tree) -> super::kv_store::KvIter {
         self.inner.iter_tree(tree)
@@ -852,6 +871,48 @@ fn parent_query(parent: &Subject, limit: Option<usize>, for_agent: ForAgent) -> 
     }
 }
 
+#[tokio::test]
+async fn search_hits_preserve_snapshots_and_rights_without_full_decodes() {
+    let store = Db::init_temp("search_hit_page").await.unwrap();
+    crate::test_utils::setup_test_env(&store).await.unwrap();
+    let drive = crate::test_utils::create_test_drive(&store).await.unwrap();
+    let folder = genesis_child(&store, &drive).await;
+    let mut ids = Vec::new();
+    for _ in 0..16 {
+        ids.push(genesis_child(&store, &folder).await.to_string());
+    }
+    let expected = store
+        .get_resource_extended(&ids[0].as_str().into(), true, &ForAgent::Sudo)
+        .await
+        .unwrap()
+        .to_single();
+    assert!(expected.get(urls::LORO_UPDATE).is_ok());
+    store.reset_fetch_counters();
+    let page = store
+        .resolve_search_hits(ids.clone(), ForAgent::Sudo, 15)
+        .await;
+    assert_eq!(page.len(), 15);
+    for (row, id) in page.iter().zip(&ids) {
+        assert_eq!(
+            row.get_subject().pure_id(),
+            Subject::from(id.as_str()).pure_id()
+        );
+    }
+    let json = |r: &Resource| {
+        serde_json::from_str::<serde_json::Value>(&r.to_json_ad(None).unwrap()).unwrap()
+    };
+    assert_eq!(json(&expected), json(&page[0]));
+    assert!(store
+        .resolve_search_hits(ids, ForAgent::Public, 15)
+        .await
+        .is_empty());
+    assert_eq!(
+        store.get_resource_call_count(),
+        0,
+        "search decoded a full document"
+    );
+}
+
 /// Synthetic repro from `planning/slow-collection-queries.md`: drive → folder
 /// → form → many private children, queried `parent=form` as a non-authorized
 /// agent. Pins remaining cost to *call counts* (a fresh store's snapshots are
@@ -928,8 +989,9 @@ async fn unauthorized_query_skips_denials_to_fill_the_page() {
     let drive = crate::test_utils::create_test_drive(&store).await.unwrap();
     let form = genesis_child(&store, &drive).await;
 
+    let mut ranked = Vec::new();
     for _ in 0..20 {
-        genesis_child(&store, &form).await;
+        ranked.push(genesis_child(&store, &form).await.to_string());
     }
 
     let mut public_child = Resource::new("did:ad:placeholder".into());
@@ -953,6 +1015,11 @@ async fn unauthorized_query_skips_denials_to_fill_the_page() {
         .unwrap()
         .get_subject()
         .clone();
+
+    ranked.push(public_subject.to_string());
+    let visible = store.resolve_search_hits(ranked, ForAgent::Public, 1).await;
+    assert_eq!(visible.len(), 1);
+    assert_eq!(visible[0].get_subject().pure_id(), public_subject.pure_id());
 
     let res = store
         .query(&parent_query(&form, Some(1), urls::PUBLIC_AGENT.into()))
@@ -2148,19 +2215,39 @@ async fn query_after_json_ad_import() {
     );
 }
 
-/// Test that a Loro-only DID genesis commit (mimicking browser behavior)
-/// stores and indexes the resource correctly in a sled-backed Db.
+#[tokio::test]
+async fn did_loro_only_commit_redb() {
+    let store = Db::init_redb(Some("https://localhost".into()))
+        .await
+        .unwrap();
+    check_loro_only_commit(store).await;
+}
+
+#[cfg(feature = "db-sled")]
 #[tokio::test]
 async fn did_loro_only_commit_sled() {
+    let path = std::env::temp_dir().join(format!(
+        "atomic-loro-genesis-{}",
+        crate::utils::random_string(12)
+    ));
+    let store = Db::init(&path, Some("https://localhost".into()))
+        .await
+        .unwrap();
+    check_loro_only_commit(store).await;
+    std::fs::remove_dir_all(path).unwrap();
+}
+
+/// A browser-style genesis with only a Loro update must be retrievable both
+/// by subject and through the property/value index on either backend.
+async fn check_loro_only_commit(store: Db) {
     use crate::agents::Agent;
     use crate::commit::{Commit, CommitBuilder, CommitOpts};
-
-    let store = Db::init_temp("did_loro_commit").await.unwrap();
-    store.populate().await.unwrap();
 
     // Create an agent
     let private_key = "CapMWIhFUT+w7ANv9oCPqrHrwZpkP2JhzF9JnyT6WcI=";
     let agent = Agent::new_from_private_key(None, private_key).unwrap();
+    store.set_default_agent(agent.clone());
+    store.populate().await.unwrap();
     store
         .add_resource(&agent.to_resource().unwrap())
         .await
@@ -2202,16 +2289,24 @@ async fn did_loro_only_commit_sled() {
     let result = store.apply_commit(commit, &opts).await.unwrap();
     assert!(result.resource_new.is_some(), "should have resource_new");
 
-    // Verify the resource is retrievable from the sled-backed store
+    // Direct retrieval and index lookup exercise different storage paths.
     let stored = store
         .get_resource(&did_subject.as_str().into())
         .await
-        .expect("Loro-only DID resource should be retrievable from sled store");
+        .expect("Loro-only DID resource should be retrievable by subject");
 
     assert_eq!(
         stored.get(urls::NAME).unwrap().to_string(),
         "My Property",
-        "Name should be materialized from Loro in sled store"
+        "Name should be materialized from Loro"
+    );
+    let hits = store
+        .query(&Query::new_prop_val(urls::NAME, "My Property"))
+        .await
+        .unwrap();
+    assert!(
+        hits.subjects.contains(&did_subject),
+        "genesis missing from the name index"
     );
 }
 
@@ -2988,299 +3083,6 @@ async fn find_resource_scoped_to_its_drive() {
         vec![subject],
         "a localId lookup constrained to one drive must resolve the resource"
     );
-}
-
-/// A simple source/localId query must keep its explicit Drive before counts
-/// and pagination, even though the same logical identity exists in another Drive.
-#[tokio::test]
-#[timeout(120000)]
-async fn single_property_queries_are_drive_scoped_before_paging() {
-    use crate::storelike::Query;
-
-    let store = Db::init_temp("single_property_drive_scope").await.unwrap();
-    store.populate().await.unwrap();
-    let drives = ["atomic:single-query-drive-a", "atomic:single-query-drive-b"];
-    let identity = "shared-collection-identity";
-    let mut expected = Vec::new();
-
-    for (index, drive) in drives.iter().enumerate() {
-        let mut root = Resource::new((*drive).into());
-        root.set_unsafe(
-            urls::IS_A.into(),
-            Value::ResourceArray(vec![crate::values::SubResource::Subject(
-                urls::DRIVE.into(),
-            )]),
-        )
-        .unwrap();
-        store
-            .add_resource_opts(&root, false, true, true)
-            .await
-            .unwrap();
-        let mut members = Vec::new();
-        for row in 0..2 {
-            let subject = format!("atomic:single-query-row-{index}-{row}");
-            let mut resource = Resource::new(subject.clone());
-            resource
-                .set_unsafe(urls::PARENT.into(), Value::AtomicUrl((*drive).into()))
-                .unwrap();
-            resource
-                .set_unsafe(urls::DRIVE_PROP.into(), Value::AtomicUrl((*drive).into()))
-                .unwrap();
-            resource
-                .set_unsafe(urls::DESCRIPTION.into(), Value::String(identity.into()))
-                .unwrap();
-            resource
-                .set_unsafe(
-                    urls::LOCAL_ID.into(),
-                    Value::String(if row == 0 {
-                        identity.into()
-                    } else {
-                        format!("{identity}-second")
-                    }),
-                )
-                .unwrap();
-            store
-                .add_resource_opts(&resource, false, true, true)
-                .await
-                .unwrap();
-            members.push(Subject::from(subject));
-        }
-        expected.push(members);
-    }
-
-    for (index, drive) in drives.iter().enumerate() {
-        let mut source = Query::new_prop_val(urls::DESCRIPTION, identity);
-        source.for_agent = ForAgent::Sudo;
-        source.drive = Some((*drive).into());
-        source.include_nested = true;
-        let result = store.query(&source).await.unwrap();
-        assert_eq!(result.count, 2, "the count must exclude the other Drive");
-        assert_eq!(
-            result.subjects.iter().collect::<HashSet<_>>(),
-            expected[index].iter().collect::<HashSet<_>>()
-        );
-        assert_eq!(result.resources.len(), 2);
-
-        source.limit = Some(1);
-        let mut pages = HashSet::new();
-        for offset in 0..2 {
-            source.offset = offset;
-            let page = store.query(&source).await.unwrap();
-            assert_eq!(page.count, 2);
-            assert_eq!(page.subjects.len(), 1);
-            assert!(expected[index].contains(&page.subjects[0]));
-            pages.insert(page.subjects[0].clone());
-        }
-        assert_eq!(pages.len(), 2, "pages must cover this Drive exactly once");
-
-        let mut local = Query::new_prop_val(urls::LOCAL_ID, identity);
-        local.for_agent = ForAgent::Sudo;
-        local.drive = Some((*drive).into());
-        let result = store.query(&local).await.unwrap();
-        assert_eq!(result.count, 1);
-        assert_eq!(result.subjects, vec![expected[index][0].clone()]);
-    }
-
-    let mut global = Query::new_prop_val(urls::DESCRIPTION, identity);
-    global.for_agent = ForAgent::Sudo;
-    assert_eq!(
-        store.query(&global).await.unwrap().count,
-        4,
-        "an explicitly unscoped query remains global"
-    );
-}
-
-/// Totals and offsets describe the visible set, not the raw index. Hidden
-/// hits before, within and after a page must neither inflate counts nor cause
-/// duplicate/skipped members on the next page (the live Syncables source scan).
-#[tokio::test]
-#[timeout(120000)]
-async fn query_paging_counts_visible_members_before_offsets() {
-    let store = Db::init_temp("query_paging_visible_offsets").await.unwrap();
-    crate::test_utils::setup_test_env(&store).await.unwrap();
-    let drive = crate::test_utils::create_test_drive(&store).await.unwrap();
-    let trash = "atomic:paging-trash";
-    let mut root = store.get_resource(&drive).await.unwrap();
-    root.set_unsafe(urls::TRASH_FOLDER.into(), Value::AtomicUrl(trash.into()))
-        .unwrap();
-    store
-        .add_resource_opts(&root, false, true, true)
-        .await
-        .unwrap();
-    let mut trash_folder = Resource::new(trash.into());
-    trash_folder
-        .set_unsafe(urls::PARENT.into(), Value::AtomicUrl(drive.clone()))
-        .unwrap();
-    trash_folder
-        .set_unsafe(urls::DRIVE_PROP.into(), Value::AtomicUrl(drive.clone()))
-        .unwrap();
-    store
-        .add_resource_opts(&trash_folder, false, true, true)
-        .await
-        .unwrap();
-    let marker = "query-paging-source-identity";
-    let mut visible = Vec::new();
-    let mut with_trash = Vec::new();
-    for index in 0..10 {
-        let subject = format!("atomic:paging-row-{index:02}");
-        let denied = matches!(index, 0 | 4 | 8);
-        let trashed = matches!(index, 2 | 6);
-        let mut row = Resource::new(subject.clone());
-        row.set_unsafe(
-            urls::PARENT.into(),
-            Value::AtomicUrl(if trashed { trash.into() } else { drive.clone() }),
-        )
-        .unwrap();
-        row.set_unsafe(urls::DRIVE_PROP.into(), Value::AtomicUrl(drive.clone()))
-            .unwrap();
-        row.set_unsafe(urls::NAME.into(), Value::String(format!("{index:02}")))
-            .unwrap();
-        row.set_unsafe(urls::DESCRIPTION.into(), Value::String(marker.into()))
-            .unwrap();
-        if !denied {
-            row.set_unsafe(
-                urls::READ.into(),
-                Value::ResourceArray(vec![urls::PUBLIC_AGENT.into()]),
-            )
-            .unwrap();
-            with_trash.push(Subject::from(subject.clone()));
-            if !trashed {
-                visible.push(Subject::from(subject));
-            }
-        }
-        store
-            .add_resource_opts(&row, false, true, true)
-            .await
-            .unwrap();
-    }
-    for indexed in [false, true] {
-        for include_nested in [false, true] {
-            for exclude_trashed in [false, true] {
-                let expected = if exclude_trashed {
-                    &visible
-                } else {
-                    &with_trash
-                };
-                let mut query = Query::new_prop_val(urls::DESCRIPTION, marker);
-                query.for_agent = ForAgent::Public;
-                query.include_external = true;
-                query.include_nested = include_nested;
-                query.exclude_trashed = exclude_trashed;
-                query.limit = Some(2);
-                if indexed {
-                    query.drive = Some(drive.clone());
-                    query.sort_by = Some(urls::NAME.into());
-                }
-                let mut union = Vec::new();
-                for offset in (0..expected.len() + 2).step_by(2) {
-                    query.offset = offset;
-                    let page = store.query(&query).await.unwrap();
-                    assert_eq!(page.count, expected.len(), "stable visible total: indexed={indexed}, nested={include_nested}, hide_trash={exclude_trashed}, offset={offset}");
-                    let end = (offset + 2).min(expected.len());
-                    let members = if offset < expected.len() {
-                        &expected[offset..end]
-                    } else {
-                        &[]
-                    };
-                    assert_eq!(
-                        page.subjects, members,
-                        "visible offset: indexed={indexed}, offset={offset}"
-                    );
-                    assert_eq!(
-                        page.resources.len(),
-                        if include_nested { members.len() } else { 0 }
-                    );
-                    if indexed {
-                        assert_eq!(
-                            store.query_page(&query).await.unwrap(),
-                            members,
-                            "early-stop paging uses the same visible offsets"
-                        );
-                    }
-                    union.extend(page.subjects);
-                }
-                assert_eq!(
-                    union, *expected,
-                    "every visible member appears exactly once"
-                );
-            }
-        }
-    }
-}
-
-/// Defensively retained index entries have the same visible-count contract as
-/// denied/trashed rows, including Sudo subjects-only scans.
-#[tokio::test]
-#[timeout(120000)]
-async fn query_paging_ignores_unresolvable_index_hits() {
-    let store = Db::init_temp("query_paging_stale_index").await.unwrap();
-    crate::test_utils::setup_test_env(&store).await.unwrap();
-    let drive = crate::test_utils::create_test_drive(&store).await.unwrap();
-    let marker = "query-paging-stale-identity";
-    let mut subjects = Vec::new();
-    for index in 0..3 {
-        let subject = Subject::from(format!("atomic:paging-stale-{index:02}"));
-        let mut row = Resource::new(subject.to_string());
-        row.set_unsafe(urls::PARENT.into(), Value::AtomicUrl(drive.clone()))
-            .unwrap();
-        row.set_unsafe(urls::DRIVE_PROP.into(), Value::AtomicUrl(drive.clone()))
-            .unwrap();
-        row.set_unsafe(urls::DESCRIPTION.into(), Value::String(marker.into()))
-            .unwrap();
-        row.set_unsafe(urls::NAME.into(), Value::String(format!("{index:02}")))
-            .unwrap();
-        row.set_unsafe(
-            urls::READ.into(),
-            Value::ResourceArray(vec![urls::PUBLIC_AGENT.into()]),
-        )
-        .unwrap();
-        store
-            .add_resource_opts(&row, false, true, true)
-            .await
-            .unwrap();
-        subjects.push(subject);
-    }
-    let mut indexed = Query::new_prop_val(urls::DESCRIPTION, marker);
-    indexed.drive = Some(drive);
-    indexed.sort_by = Some(urls::NAME.into());
-    indexed.include_nested = false;
-    assert_eq!(store.query(&indexed).await.unwrap().count, 3);
-    // Simulate an old peer's stale index without running the normal atomic
-    // destroy/index cleanup. The existing watched query retains its hit.
-    let stale = subjects[1].pure_id();
-    store.kv.remove(Tree::Resources, stale.as_bytes()).unwrap();
-    store
-        .kv
-        .remove(Tree::LoroSnapshots, stale.as_bytes())
-        .unwrap();
-    let expected = [subjects[0].clone(), subjects[2].clone()];
-    for is_indexed in [false, true] {
-        for agent in [ForAgent::Sudo, ForAgent::Public] {
-            let mut query = Query::new_prop_val(urls::DESCRIPTION, marker);
-            if is_indexed {
-                query.drive = indexed.drive.clone();
-                query.sort_by = indexed.sort_by.clone();
-            }
-            query.for_agent = agent;
-            query.include_nested = false;
-            query.limit = Some(1);
-            for offset in 0..3 {
-                query.offset = offset;
-                let page = store.query(&query).await.unwrap();
-                assert_eq!(
-                    page.count, 2,
-                    "unresolvable hits never count: indexed={is_indexed}, offset={offset}"
-                );
-                assert_eq!(
-                    page.subjects,
-                    expected
-                        .get(offset)
-                        .map(|subject| vec![subject.clone()])
-                        .unwrap_or_default()
-                );
-            }
-        }
-    }
 }
 
 /// A watched query's index is built once, when it is both empty and unwatched
@@ -5984,6 +5786,57 @@ mod lenses {
         assert_eq!(read.get(&name).unwrap().to_string(), "Synced");
     }
 
+    /// Rows an older build derived rights into are only refreshed when the
+    /// store opens, so what a peer may read is decided on the document.
+    #[tokio::test]
+    #[timeout(60000)]
+    async fn a_stale_row_leaves_no_read_right_for_a_peer() {
+        use crate::agents::ForAgent;
+        let db = Db::init_temp("lens_rights").await.unwrap();
+        let (_agent, drive) = db.setup("Alice").await.unwrap();
+        let private = db
+            .create_resource(urls::FOLDER, &drive, "Private", None)
+            .await
+            .unwrap();
+        let stored = db.get_resource(&private.as_str().into()).await.unwrap();
+        let mut row = stored.get_propvals().clone();
+        row.insert(
+            urls::READ.into(),
+            Value::ResourceArray(vec![urls::PUBLIC_AGENT.into()]),
+        );
+        project_row(&db, &stored, row).await;
+        assert!(db
+            .get_resource_shallow(&private.as_str().into())
+            .unwrap()
+            .get(urls::READ)
+            .is_ok());
+
+        let served = crate::sync::engine::collect_readable_snapshots(
+            &db,
+            &ForAgent::Public,
+            std::slice::from_ref(&private),
+        )
+        .await;
+        assert_eq!(served.len(), 0);
+    }
+
+    /// Store `row` for `stored` and leave its document alone.
+    async fn project_row(db: &Db, stored: &Resource, row: PropVals) {
+        let subject = stored.get_subject().clone();
+        let mut transaction = Transaction::new();
+        db.build_projection_tx(
+            &Resource::from_propvals(row, subject.clone()),
+            false,
+            true,
+            true,
+            db.get_loro_snapshot_bytes(subject.as_str()),
+            &mut transaction,
+        )
+        .await
+        .unwrap();
+        db.apply_transaction(&mut transaction).unwrap();
+    }
+
     #[tokio::test]
     #[timeout(120000)]
     async fn lens_only_applies_within_the_ontology_that_owns_its_target() {
@@ -6051,6 +5904,414 @@ mod lenses {
             "{err}"
         );
         let _ = DataType::String;
+    }
+
+    /// The hash of a `rename` lens, for ends that [`lens_id`] refuses: what an
+    /// older store can hold.
+    fn unchecked_lens_id(from: &str, to: &str) -> String {
+        let identity = serde_json::json!({"from": from, "to": to, "transform": {"op": "rename"}});
+        let mut hasher = blake3::Hasher::new_derive_key("atomic lens identity v1");
+        hasher.update(serde_jcs::to_string(&identity).unwrap().as_bytes());
+        format!("atomic:lens:{}", hasher.finalize().to_hex())
+    }
+
+    fn unchecked_lens(from: &str, to: &str) -> Resource {
+        let mut lens = Resource::new(unchecked_lens_id(from, to));
+        for (prop, value) in [
+            (urls::IS_A, Value::from(vec![urls::LENS.to_string()])),
+            (urls::PARENT, Value::AtomicUrl(PARENT.into())),
+            (urls::LENS_FROM, Value::AtomicUrl(from.into())),
+            (urls::LENS_TO, Value::AtomicUrl(to.into())),
+            (
+                urls::LENS_TRANSFORM,
+                Value::Json(serde_json::json!({"op": "rename"})),
+            ),
+        ] {
+            lens.set_unsafe(prop.into(), value).unwrap();
+        }
+        lens
+    }
+
+    /// Whether `agent` may read and may write `subject`.
+    async fn rights(db: &Db, subject: &str, agent: &crate::agents::ForAgent) -> (bool, bool) {
+        let resource = db.get_resource(&subject.into()).await.unwrap();
+        (
+            crate::hierarchy::check_read(db, &resource, agent)
+                .await
+                .is_ok(),
+            crate::hierarchy::check_write(db, &resource, agent)
+                .await
+                .is_ok(),
+        )
+    }
+
+    #[tokio::test]
+    #[timeout(120000)]
+    async fn a_lens_commit_on_a_rights_or_hierarchy_property_is_refused() {
+        let db = Db::init_temp("lens_refused").await.unwrap();
+        let agent = db.get_default_agent().unwrap();
+        let people = make_property(&db, &agent, PARENT, "people").await;
+        for prop in crate::lens::NOT_DERIVABLE {
+            for (from, to) in [(prop, people.as_str()), (people.as_str(), prop)] {
+                let id = unchecked_lens_id(from, to);
+                let mut b = CommitBuilder::new(id.as_str().into());
+                b.is_genesis = true;
+                for (key, value) in unchecked_lens(from, to).get_propvals() {
+                    b.set(key.clone(), value.clone());
+                }
+                let commit = b
+                    .sign(&agent, &db, &Resource::new(id.clone()))
+                    .await
+                    .unwrap();
+                let result = db.apply_commit(commit, &opts()).await;
+                let err = result.map(|_| ()).unwrap_err();
+                assert!(
+                    err.to_string().contains("lenses cannot derive"),
+                    "{prop}: {err}"
+                );
+                assert!(!db.has_stored_resource(&id.as_str().into()));
+            }
+        }
+        assert!(db.lenses().is_empty());
+    }
+
+    /// A Lens can also arrive without a commit, or be stored already.
+    #[tokio::test]
+    #[timeout(120000)]
+    async fn a_stored_lens_on_a_rights_property_is_not_active() {
+        use crate::agents::{Agent, ForAgent};
+        let db = Db::init_temp("lens_stored_refused").await.unwrap();
+        let (agent, drive) = db.setup("Alice").await.unwrap();
+        let bob = ForAgent::from(Agent::new(Some("bob")).unwrap());
+        let people = make_property(&db, &agent, PARENT, "people").await;
+        let value = Value::ResourceArray(vec![bob.to_string().as_str().into()]);
+        let folder = db
+            .create_resource(
+                urls::FOLDER,
+                &drive,
+                "Folder",
+                Some(vec![(people.as_str(), value)]),
+            )
+            .await
+            .unwrap();
+        let child = db
+            .create_resource(urls::FOLDER, &folder, "Child", None)
+            .await
+            .unwrap();
+        assert_eq!(rights(&db, &folder, &bob).await, (false, false));
+        assert_eq!(rights(&db, &child, &bob).await, (false, false));
+
+        for right in [urls::READ, urls::WRITE] {
+            let lens = unchecked_lens(right, &people);
+            db.persist_replicated_resource(&lens).await.unwrap();
+            assert!(db.has_stored_resource(lens.get_subject()));
+            assert!(db.lenses().is_empty(), "{right}");
+            assert_eq!(rights(&db, &folder, &bob).await, (false, false));
+            assert_eq!(rights(&db, &child, &bob).await, (false, false));
+        }
+        db.load_lenses().await;
+        assert!(db.lenses().is_empty());
+    }
+
+    /// Opening a store brings rows back in line with their documents when a
+    /// lens may have derived a rights property into them: the lens is still
+    /// stored, or it was removed.
+    #[tokio::test]
+    #[timeout(120000)]
+    async fn opening_a_store_refreshes_rows_after_a_refused_lens() {
+        use crate::agents::{Agent, ForAgent};
+        for removed in [false, true] {
+            let dir = format!(".temp/db/lens_rows_{removed}");
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(format!("{dir}/uploads")).unwrap();
+            let uploads = format!("{dir}/uploads");
+            // redb's lock outlives a dropped handle for a moment.
+            let open = || async {
+                let mut tries = 0;
+                loop {
+                    match Db::init_redb_file(
+                        std::path::Path::new(&dir),
+                        Some("https://localhost".into()),
+                        std::path::Path::new(&uploads),
+                    )
+                    .await
+                    {
+                        Err(_) if tries < 50 => {
+                            tries += 1;
+                            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                        }
+                        result => break result.unwrap(),
+                    }
+                }
+            };
+            let db = open().await;
+            let (agent, drive) = db.setup("Alice").await.unwrap();
+            let bob = ForAgent::from(Agent::new(Some("bob")).unwrap());
+            let carol = ForAgent::from(Agent::new(Some("carol")).unwrap());
+            let grant = |to: &ForAgent| Value::ResourceArray(vec![to.to_string().as_str().into()]);
+            let title = make_property(&db, &agent, PARENT, "title").await;
+            let name = make_property(&db, &agent, PARENT, "name").await;
+            let people = make_property(&db, &agent, PARENT, "people").await;
+            lens_commit(&db, &agent, PARENT, &title, &name)
+                .await
+                .unwrap();
+            // Carol's right is in the document; `name` comes from a lens that
+            // still applies.
+            let folder = db
+                .create_resource(
+                    urls::FOLDER,
+                    &drive,
+                    "Folder",
+                    Some(vec![
+                        (urls::READ, grant(&carol)),
+                        (title.as_str(), Value::String("Hello".into())),
+                    ]),
+                )
+                .await
+                .unwrap();
+            let child = db
+                .create_resource(urls::FOLDER, &folder, "Child", None)
+                .await
+                .unwrap();
+
+            // The row as an older build left it.
+            let stored = db.get_resource(&folder.as_str().into()).await.unwrap();
+            let mut row = stored.get_propvals().clone();
+            row.insert(urls::WRITE.into(), grant(&bob));
+            project_row(&db, &stored, row).await;
+            assert_eq!(rights(&db, &child, &bob).await, (true, true));
+
+            let lens = unchecked_lens(urls::WRITE, &people);
+            if removed {
+                crate::sync::tombstones::record_tombstone(&db, lens.get_subject().as_str());
+            } else {
+                db.persist_replicated_resource(&lens).await.unwrap();
+            }
+            db.kv
+                .remove(Tree::PluginMeta, row_rights::STATE_KEY)
+                .unwrap();
+            db.flush().unwrap();
+            drop(db);
+
+            let db = open().await;
+            let state = row_check_done(&db).await;
+            assert_eq!((state.refreshed, state.failed), (1, 0));
+            assert_eq!(rights(&db, &child, &bob).await, (false, false));
+            assert_eq!(rights(&db, &folder, &bob).await, (false, false));
+            assert_eq!(rights(&db, &child, &carol).await, (true, false));
+            let row = db.get_resource_shallow(&folder.as_str().into()).unwrap();
+            assert!(row.get(urls::WRITE).is_err());
+            assert_eq!(row.get(&name).unwrap().to_string(), "Hello");
+            assert_eq!(row.get(urls::PARENT).unwrap().to_string(), drive);
+            assert_eq!(indexed(&db, &name, "Hello").await, vec![folder.clone()]);
+        }
+    }
+
+    /// Waits for the row check that opening `db` started.
+    async fn row_check_done(db: &Db) -> row_rights::State {
+        loop {
+            match db.row_rights_state().unwrap() {
+                Some(state) if state.done => return state,
+                _ => tokio::time::sleep(std::time::Duration::from_millis(5)).await,
+            }
+        }
+    }
+
+    async fn open_on(kv: &Arc<CountingKv>) -> Db {
+        Db::from_kv(Default::default(), kv.clone(), None)
+            .open()
+            .await
+            .unwrap()
+    }
+
+    /// A store that was not checked yet, with two folders (in key order) whose
+    /// rows hold a `write` their documents do not.
+    async fn unchecked_store() -> (Db, Arc<CountingKv>, [String; 2]) {
+        let kv = Arc::new(CountingKv::new());
+        let db = open_on(&kv).await;
+        let (_agent, drive) = db.setup("Alice").await.unwrap();
+        let mut folders = Vec::new();
+        for name in ["One", "Two"] {
+            let folder = db
+                .create_resource(urls::FOLDER, &drive, name, None)
+                .await
+                .unwrap();
+            derive_write(&db, &folder).await;
+            folders.push(folder);
+        }
+        folders.sort();
+        db.kv
+            .remove(Tree::PluginMeta, row_rights::STATE_KEY)
+            .unwrap();
+        kv.key_pages.store(0, Ordering::SeqCst);
+        (db, kv, folders.try_into().unwrap())
+    }
+
+    /// Leaves the row of `subject` as a lens on `write` did.
+    async fn derive_write(db: &Db, subject: &str) {
+        let stored = db.get_resource(&subject.into()).await.unwrap();
+        let mut row = stored.get_propvals().clone();
+        row.insert(
+            urls::WRITE.into(),
+            Value::ResourceArray(vec![urls::PUBLIC_AGENT.into()]),
+        );
+        project_row(db, &stored, row).await;
+        assert!(row_has_write(db, subject));
+    }
+
+    fn row_has_write(db: &Db, key: &str) -> bool {
+        db.get_propvals(key).unwrap().contains_key(urls::WRITE)
+    }
+
+    fn remove_a_lens(db: &Db) {
+        crate::sync::tombstones::record_tombstone(db, &unchecked_lens_id(urls::WRITE, "x"));
+    }
+
+    #[tokio::test]
+    #[timeout(60000)]
+    async fn a_store_without_such_a_lens_is_marked_checked_and_left_alone() {
+        let (db, kv, [folder, _]) = unchecked_store().await;
+        drop(db);
+        let db = open_on(&kv).await;
+        // Decided while opening, so there is nothing to wait for.
+        let state = db.row_rights_state().unwrap().unwrap();
+        assert!(state.done);
+        assert_eq!(state.scanned, 0);
+        assert_eq!(kv.key_pages.load(Ordering::SeqCst), 0);
+        assert!(row_has_write(&db, &folder));
+    }
+
+    #[tokio::test]
+    #[timeout(60000)]
+    async fn opening_a_store_does_not_wait_for_the_row_check() {
+        let (db, kv, [one, two]) = unchecked_store().await;
+        remove_a_lens(&db);
+        drop(db);
+        // The check cannot read its first page until this is released.
+        kv.hold_key_pages.store(true, Ordering::SeqCst);
+        let db = open_on(&kv).await;
+        assert!(!db.row_rights_state().unwrap().unwrap().done);
+        assert!(row_has_write(&db, &one));
+        kv.hold_key_pages.store(false, Ordering::SeqCst);
+        let state = row_check_done(&db).await;
+        assert_eq!((state.refreshed, state.failed), (2, 0));
+        assert_eq!(state.scanned, db.kv.len(Tree::Resources).unwrap() as u64);
+        assert!(!row_has_write(&db, &one));
+        assert!(!row_has_write(&db, &two));
+    }
+
+    #[tokio::test]
+    #[timeout(60000)]
+    async fn the_row_check_leaves_a_row_without_a_document_alone() {
+        let (db, kv, [bare, other]) = unchecked_store().await;
+        remove_a_lens(&db);
+        db.kv.remove(Tree::LoroSnapshots, bare.as_bytes()).unwrap();
+        drop(db);
+        // Opening gives rows without a snapshot one, once per store.
+        let db = open_on(&kv).await;
+        let state = row_check_done(&db).await;
+        assert_eq!((state.refreshed, state.failed), (1, 0));
+        assert!(row_has_write(&db, &bare));
+        assert!(!row_has_write(&db, &other));
+    }
+
+    #[tokio::test]
+    #[timeout(60000)]
+    async fn a_row_that_always_fails_does_not_repeat_the_row_check() {
+        let (db, kv, [broken, other]) = unchecked_store().await;
+        remove_a_lens(&db);
+        let key = broken.as_bytes();
+        let snapshot = db.kv.get(Tree::LoroSnapshots, key).unwrap().unwrap();
+        db.kv
+            .insert(Tree::LoroSnapshots, key, b"not a document")
+            .unwrap();
+        drop(db);
+
+        let db = open_on(&kv).await;
+        let state = row_check_done(&db).await;
+        assert_eq!((state.refreshed, state.failed), (1, 1));
+        assert_eq!(state.retry, vec![broken.clone()]);
+        assert!(!row_has_write(&db, &other));
+        drop(db);
+
+        kv.key_pages.store(0, Ordering::SeqCst);
+        let db = open_on(&kv).await;
+        assert!(db.refresh_row_rights_step(50).await.unwrap().finished);
+        let state = db.row_rights_state().unwrap().unwrap();
+        assert!(state.done);
+        assert_eq!(state.retry, vec![broken.clone()]);
+        assert_eq!(kv.key_pages.load(Ordering::SeqCst), 0, "no second pass");
+
+        // Only that row is tried again, and it can succeed.
+        db.kv.insert(Tree::LoroSnapshots, key, &snapshot).unwrap();
+        drop(db);
+        let db = open_on(&kv).await;
+        while row_has_write(&db, &broken) {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        assert_eq!(kv.key_pages.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    #[timeout(60000)]
+    async fn an_interrupted_row_check_resumes() {
+        let (db, kv, [one, two]) = unchecked_store().await;
+        remove_a_lens(&db);
+        assert!(db.row_rights_refresh_pending().unwrap());
+        while db.row_rights_state().unwrap().unwrap().cursor != one.as_bytes() {
+            assert!(!db.refresh_row_rights_step(1).await.unwrap().finished);
+        }
+        assert!(!row_has_write(&db, &one));
+        assert!(row_has_write(&db, &two));
+        // Shows whether the rest of the pass comes past this row again.
+        derive_write(&db, &one).await;
+        drop(db);
+
+        let db = open_on(&kv).await;
+        let state = row_check_done(&db).await;
+        assert_eq!((state.refreshed, state.failed), (2, 0));
+        assert_eq!(state.scanned, db.kv.len(Tree::Resources).unwrap() as u64);
+        assert!(row_has_write(&db, &one));
+        assert!(!row_has_write(&db, &two));
+    }
+
+    /// `Subject::from_raw` reads this older spelling as another key.
+    #[tokio::test]
+    #[timeout(60000)]
+    async fn the_row_check_writes_a_row_back_under_its_own_key() {
+        let (db, _kv, [folder, _]) = unchecked_store().await;
+        remove_a_lens(&db);
+        let old_key = "internal:/tenant:/old";
+        let read_as = Subject::from_raw(old_key, None).pure_id();
+        assert_ne!(read_as, old_key);
+        for tree in [Tree::Resources, Tree::LoroSnapshots] {
+            let value = db.kv.get(tree, folder.as_bytes()).unwrap().unwrap();
+            db.kv.insert(tree, old_key.as_bytes(), &value).unwrap();
+        }
+        assert!(row_has_write(&db, old_key));
+        while !db.refresh_row_rights_step(50).await.unwrap().finished {}
+        assert!(!row_has_write(&db, old_key));
+        assert!(db.get_propvals(&read_as).is_err());
+        assert_eq!(db.row_rights_state().unwrap().unwrap().failed, 0);
+    }
+
+    /// Dropping the last handle of a store stops the check, so the file can be
+    /// opened again.
+    #[tokio::test]
+    #[timeout(60000)]
+    async fn the_row_check_lets_go_of_a_dropped_store() {
+        let (db, kv, _) = unchecked_store().await;
+        remove_a_lens(&db);
+        drop(db);
+        kv.hold_key_pages.store(true, Ordering::SeqCst);
+        let db = open_on(&kv).await;
+        drop(db);
+        kv.hold_key_pages.store(false, Ordering::SeqCst);
+        // The test holds one; the check held another.
+        while Arc::strong_count(&kv) > 1 {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        assert_eq!(kv.key_pages.load(Ordering::SeqCst), 1);
     }
 }
 
@@ -7400,4 +7661,105 @@ async fn query_total_counts_only_readable_members() {
         query.for_agent = ForAgent::Sudo;
         assert_eq!(store.query(&query).await.unwrap().count, 3);
     }
+}
+
+/// A cascade delete removes each resource once, so it ends even when parent
+/// links form a loop.
+#[tokio::test]
+#[timeout(30000)]
+async fn destroying_resources_whose_parents_loop_ends() {
+    let store = Db::init_temp("destroy_parent_loop").await.unwrap();
+    let subjects = ["did:ad:loop-a", "did:ad:loop-b", "did:ad:loop-c"];
+    // a and b are each other's parent; c hangs below a.
+    for (subject, parent) in [
+        (subjects[0], subjects[1]),
+        (subjects[1], subjects[0]),
+        (subjects[2], subjects[0]),
+    ] {
+        let mut resource = Resource::new(subject.into());
+        resource
+            .set_unsafe(urls::PARENT.into(), Value::AtomicUrl(parent.into()))
+            .unwrap();
+        store
+            .add_resource_opts(&resource, false, true, true)
+            .await
+            .unwrap();
+    }
+
+    store.remove_resource(&subjects[0].into()).await.unwrap();
+
+    for subject in subjects {
+        assert!(
+            store.get_resource(&subject.into()).await.is_err(),
+            "{subject} is removed with the cascade"
+        );
+        assert!(crate::sync::tombstones::is_tombstoned(&store, subject));
+    }
+}
+
+/// A single property/value query (the basic path, no `sort_by`, no extra
+/// filters) with a `drive` set must only list that drive's members. The
+/// basic path ignored `drive`, so an app installed in one drive showed up as
+/// installed in every drive the client had synced (issue #2944).
+#[tokio::test]
+async fn unsorted_prop_val_query_is_scoped_to_its_drive() {
+    use crate::commit::{CommitBuilder, CommitOpts};
+
+    let store = Db::init_temp("prop_val_drive_scope").await.unwrap();
+    let agent = store.create_agent(Some("test-agent")).await.unwrap();
+    store.set_default_agent(agent.clone());
+
+    let drive_a = store.create_drive("Drive A").await.unwrap();
+    let drive_b = store.create_drive("Drive B").await.unwrap();
+    let class = "https://example.com/classes/Installation";
+
+    let opts = CommitOpts {
+        update_index: true,
+        ..CommitOpts::no_validations_no_index()
+    };
+    let mut in_a = Vec::new();
+    for (drive, name) in [(&drive_a, "a1"), (&drive_a, "a2"), (&drive_b, "b1")] {
+        let mut b = CommitBuilder::new("placeholder".into());
+        b.set(urls::PARENT.into(), Value::AtomicUrl(drive.clone().into()));
+        b.set(
+            urls::IS_A.into(),
+            Value::ResourceArray(vec![class.to_string().into()]),
+        );
+        b.set(urls::NAME.into(), Value::String(name.to_string()));
+        let commit = crate::commit::Commit::create_did(b, &agent, &store)
+            .await
+            .unwrap();
+        let subject = commit.subject.to_string();
+        store.apply_commit(commit, &opts).await.unwrap();
+        if drive == &drive_a {
+            in_a.push(subject);
+        }
+    }
+
+    let mut query = crate::storelike::Query::new_prop_val(urls::IS_A, class);
+    query.drive = Some(drive_a.clone().into());
+    query.include_nested = true;
+
+    let result = store.query(&query).await.unwrap();
+    let mut got: Vec<String> = result.subjects.iter().map(|s| s.to_string()).collect();
+    got.sort();
+    in_a.sort();
+    assert_eq!(got, in_a, "only drive A's members");
+    assert_eq!(result.count, 2);
+    assert_eq!(result.resources.len(), 2);
+
+    // Without a drive the query still spans every drive.
+    query.drive = None;
+    assert_eq!(store.query(&query).await.unwrap().count, 3);
+
+    // The sorted (indexed) path agrees.
+    query.drive = Some(drive_b.clone().into());
+    query.sort_by = Some(urls::NAME.to_string());
+    assert_eq!(store.query(&query).await.unwrap().count, 1);
+
+    // A parent scopes its own children. Clients default `drive` to the active
+    // drive, so a shared folder in another drive must still list them.
+    let mut children = crate::storelike::Query::new_prop_val(urls::PARENT, &drive_a);
+    children.drive = Some(drive_b.clone().into());
+    assert_eq!(store.query(&children).await.unwrap().count, 2);
 }

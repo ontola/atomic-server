@@ -14,8 +14,8 @@
 //! fine. A malicious peer that announces itself for a drive gets rejected
 //! the moment the client checks commit signatures.
 //!
-//! Addressing (relay URL, direct addresses) is handled by Iroh's
-//! `discovery_n0()`. Pkarr only maps: drive_did → [NodeID, NodeID, ...].
+//! Addressing (relay URL, direct addresses) is handled by Iroh's n0
+//! address lookup (`presets::N0`). Pkarr only maps: drive_did → [NodeID, NodeID, ...].
 
 use crate::errors::AtomicResult;
 

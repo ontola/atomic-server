@@ -7,6 +7,44 @@ msgstr ""
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Nothing assigned to you"
+msgstr ""
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Untitled"
+msgstr "Tanpa judul"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Todo"
+msgstr ""
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Doing"
+msgstr ""
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Blocked"
+msgstr ""
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Mark done"
+msgstr "Tandai selesai"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+#: ../lib/src/account/link_dialog.dart
+#: ../lib/src/user_panel.dart
+msgid "Try again"
+msgstr "Coba lagi"
+
+#: ../../atomic_chat/lib/src/my_tasks.dart
+msgid "Overdue"
+msgstr "Terlambat"
+
+#: ../../atomic_chat/lib/src/my_tasks.dart
+msgid "Today"
+msgstr "Hari ini"
+
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 msgid "Account"
 msgstr "Akun"
@@ -48,6 +86,14 @@ msgid "This device cannot be reached by others right now. {why}"
 msgstr ""
 
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
+msgid "Invitation accepted."
+msgstr "Undangan diterima."
+
+#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
+msgid "It is still loading from the other device."
+msgstr ""
+
+#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 msgid "the drive"
 msgstr ""
 
@@ -57,10 +103,6 @@ msgstr ""
 
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 msgid "You can now read {what}, and it is open."
-msgstr ""
-
-#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
-msgid "It is still loading from the other device."
 msgstr ""
 
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
@@ -137,16 +179,13 @@ msgid "Open in your browser"
 msgstr ""
 
 #: ../lib/src/account/link_dialog.dart
-msgid "Try again"
-msgstr "Coba lagi"
-
-#: ../lib/src/account/link_dialog.dart
 #: ../lib/src/server_settings_section.dart
 #: ../lib/src/user_panel.dart
 msgid "Cancel"
 msgstr "Batal"
 
 #: ../lib/src/atomic_spinner.dart
+#: ../lib/src/user_panel.dart
 msgid "Loading"
 msgstr "Memuat"
 
@@ -265,6 +304,7 @@ msgid "Drives"
 msgstr "Drive"
 
 #: ../lib/src/peer_details_sheet.dart
+#: ../lib/src/user_panel.dart
 msgid "Syncing…"
 msgstr "Menyinkronkan…"
 
@@ -660,6 +700,10 @@ msgstr "Masuk"
 #: ../lib/src/user_panel.dart
 msgid "No drive"
 msgstr ""
+
+#: ../lib/src/user_panel.dart
+msgid "Could not load drives"
+msgstr "Gagal memuat drive"
 
 #: ../lib/src/user_panel.dart
 msgid "Invite someone"

@@ -5,11 +5,8 @@
 //! server is not known). The File is an ordinary child of its parent, so the data browser
 //! shows and opens it; the server asks for the blob on the next sync.
 
-use super::{own_commit_opts, LocalWritePusher};
-use crate::{
-    commit::CommitBuilder, errors::AtomicResult, runtime::AtomicNode, urls, Commit, Db, Storelike,
-    Value,
-};
+use super::{create, LocalWritePusher};
+use crate::{errors::AtomicResult, runtime::AtomicNode, urls, Db, Storelike, Value};
 
 /// The largest file [`upload_file`] takes and [`file_blob`] hands out.
 pub const MAX_UPLOAD_BYTES: usize = 64 * 1024 * 1024;
@@ -54,12 +51,7 @@ pub async fn upload_file(
     let hex = hash.to_hex().to_string();
     store.put_blob(hash.as_bytes(), bytes).await?;
 
-    let mut builder = CommitBuilder::new("placeholder".into());
-    builder.set(
-        urls::IS_A.into(),
-        Value::ResourceArray(vec![urls::FILE.into()]),
-    );
-    builder.set(urls::PARENT.into(), Value::AtomicUrl(parent.into()));
+    let mut builder = create::child_builder(parent, urls::FILE);
     builder.set(urls::FILENAME.into(), Value::String(filename.into()));
     builder.set(urls::FILESIZE.into(), Value::Integer(bytes.len() as i64));
     builder.set(urls::MIMETYPE.into(), Value::String(mimetype));
@@ -79,11 +71,7 @@ pub async fn upload_file(
         urls::DOWNLOAD_URL.into(),
         Value::String(format!("{origin}/download/files/{hex}")),
     );
-    let commit = Commit::create_did(builder, &agent, store).await?;
-    let subject = commit.subject.to_string();
-    let response = node.apply_local_commit(commit, &own_commit_opts()).await?;
-    pusher.push(&response).await;
-    Ok(subject)
+    create::create_and_push(node, pusher, &agent, builder).await
 }
 
 /// The bytes of a File resource's blob when this store holds both the File

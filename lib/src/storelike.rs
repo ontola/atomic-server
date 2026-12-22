@@ -20,6 +20,19 @@ pub enum PathReturn {
     Atom(Box<Atom>),
 }
 
+/// Whether two URLs have the same scheme, host and port.
+fn same_authority(a: &str, b: &str) -> bool {
+    match (url::Url::parse(a), url::Url::parse(b)) {
+        (Ok(a), Ok(b)) => {
+            a.scheme() == b.scheme()
+                && a.host_str().is_some()
+                && a.host_str() == b.host_str()
+                && a.port_or_known_default() == b.port_or_known_default()
+        }
+        _ => false,
+    }
+}
+
 pub enum ResourceResponse {
     Resource(Resource),
     ResourceWithReferenced(Resource, Vec<Resource>),
@@ -206,6 +219,14 @@ pub trait Storelike: Sized + Send + Sync {
     /// this to call the real KV-backed implementation.
     fn clear_tombstone(&self, _subject: &str) {}
 
+    /// When `subject` was destroyed here by a signed destroy commit that this
+    /// store still holds: that commit's `createdAt`. `None` when the subject
+    /// is not tombstoned, or no destroy commit is kept for it. No-op default
+    /// for stores with no tombstone concept; `Db` overrides it.
+    fn destroyed_at(&self, _subject: &str) -> Option<i64> {
+        None
+    }
+
     /// Set the active drive subject.
     fn set_active_drive(&self, _drive: &str) -> AtomicResult<()> {
         Err("set_active_drive not implemented for this store".into())
@@ -351,8 +372,16 @@ pub trait Storelike: Sized + Send + Sync {
             }
             ResourceResponse::ResourceWithReferenced(resource, referenced) => {
                 self.add_resource_opts(&resource, true, true, true).await?;
+                // Resources that came along are kept only when they live on the
+                // authority that was asked. A remote host may not create or
+                // replace resources on any other host, this server's included.
+                // DID subjects are answered by our own server and are exempt.
+                let own_server =
+                    Subject::from_raw(subject, self.get_base_domain().as_deref()).is_did();
                 for r in referenced {
-                    self.add_resource_opts(&r, true, true, true).await?;
+                    if own_server || same_authority(subject, r.get_subject().as_str()) {
+                        self.add_resource_opts(&r, true, true, true).await?;
+                    }
                 }
 
                 Ok(resource)
@@ -806,9 +835,8 @@ pub struct Query {
     /// A query that lists the children of the Trash folder itself (a `parent`
     /// filter) is the Trash view and is never filtered.
     ///
-    /// Exact totals check every candidate with shallow reads; nested bodies are
-    /// loaded only for the returned page. Trashed, unreadable and unresolvable
-    /// members consume neither `count` nor the visible offset.
+    /// Costs one shallow read per member of the returned page; trashed members
+    /// do not count towards `count`, like members the agent cannot read.
     pub exclude_trashed: bool,
 }
 
@@ -883,4 +911,27 @@ pub struct QueryResult {
     /// One outcome per requested aggregate, in the order they were asked for.
     /// Empty unless the query carried an [crate::aggregate::Aggregation].
     pub aggregates: Vec<crate::aggregate::AggregateOutcome>,
+}
+
+#[cfg(test)]
+mod fetch_scope_tests {
+    use super::same_authority;
+
+    #[test]
+    fn a_fetched_resource_may_only_bring_resources_of_its_own_host() {
+        assert!(same_authority(
+            "https://a.example/x",
+            "https://a.example/y/z"
+        ));
+        assert!(!same_authority(
+            "https://a.example/x",
+            "https://b.example/x"
+        ));
+        assert!(!same_authority(
+            "https://a.example/x",
+            "https://a.example:8443/x"
+        ));
+        assert!(!same_authority("https://a.example/x", "http://a.example/x"));
+        assert!(!same_authority("https://a.example/x", "not a url"));
+    }
 }

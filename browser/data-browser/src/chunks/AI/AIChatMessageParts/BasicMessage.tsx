@@ -20,7 +20,14 @@ const MessageWrapper = styled.div`
 export const BasicMessage = ({ text }: { text: string }) => {
   return (
     <MessageWrapper data-testid='ai-message-text'>
-      <Markdown markExternalLinks text={text} maxLength={Infinity} />
+      <Markdown
+        markExternalLinks
+        // A reply can carry an image address nobody here chose; loading it
+        // would contact that host just by showing the message.
+        remoteImages='link'
+        text={text}
+        maxLength={Infinity}
+      />
     </MessageWrapper>
   );
 };

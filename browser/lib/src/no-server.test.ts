@@ -22,7 +22,7 @@ const driveJsonAd = JSON.stringify({
   '@id': DRIVE,
   [core.properties.isA]: [server.classes.drive],
   [core.properties.name]: "Tester's Drive",
-  [core.properties.description]: 'Your private drive.',
+  [core.properties.description]: 'Your personal drive.',
   [core.properties.read]: [AGENT],
   [core.properties.write]: [AGENT],
 });

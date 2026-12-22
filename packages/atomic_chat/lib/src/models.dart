@@ -137,6 +137,28 @@ typedef NotificationItem = ({
   ResourcePicture? actor
 });
 
+/// One of My tasks: something assigned to the person (a table row, a
+/// document, a message), as the web app's My tasks lists it. `status` is the
+/// `task/v1` tag's subject ('' without one), `due` a `YYYY-MM-DD` date ('' when
+/// none), `open` what a tap shows (a message opens its chat or what it
+/// comments on), `parentName` the table or folder it is in ('' when straight
+/// in the drive).
+typedef TaskItem = ({
+  String subject,
+  String title,
+  String className,
+  String classUrl,
+  String status,
+  String due,
+  int createdAt,
+  String open,
+  String drive,
+  String driveName,
+  String parentName,
+  String? emoji,
+  ResourcePicture? picture
+});
+
 typedef DriveInfo = ({
   String subject,
   String name,
@@ -404,6 +426,25 @@ abstract final class AssistantJson {
             occurredAt: (e['occurred_at'] as num?)?.toInt() ?? 0,
             read: e['read'] == true,
             actor: ResourcePicture.fromJson(e['actor_picture'], person: true),
+          ),
+      ];
+
+  static List<TaskItem> parseTasks(String json) => [
+        for (final e in jsonDecode(json) as List)
+          (
+            subject: e['subject'] as String,
+            title: e['title'] as String? ?? '',
+            className: e['class_name'] as String? ?? '',
+            classUrl: e['class_url'] as String? ?? '',
+            status: e['status'] as String? ?? '',
+            due: e['due'] as String? ?? '',
+            createdAt: (e['created_at'] as num?)?.toInt() ?? 0,
+            open: e['open'] as String? ?? '',
+            drive: e['drive'] as String? ?? '',
+            driveName: e['drive_name'] as String? ?? '',
+            parentName: e['parent_name'] as String? ?? '',
+            emoji: _emoji(e),
+            picture: _picture(e),
           ),
       ];
 

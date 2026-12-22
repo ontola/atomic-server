@@ -47,13 +47,13 @@ import {
 import { useIsLinkedToAccount } from '@hooks/useIsLinkedToAccount';
 import { openSaveWorkDialog } from '../SaveWork/saveWorkDialogState';
 import { sendShareInvites } from '../../helpers/managed/shareInvites';
-import { EmailInviteInput, isEmailAddress } from './EmailInviteInput';
+import { EmailInviteInput, parseRecipients } from './EmailInviteInput';
 import { describeEditorSeats, useEditorSeats } from './useEditorSeats';
 import { PeopleWithAccess, effectiveRole } from './PeopleWithAccess';
 import { ResourceLinkNavigationContext } from '@tomic/resource-ui/components/ResourceLinkNavigationContext';
 import { PublicAccess } from './PublicAccess';
 import { RoleSwitch, type ShareRole } from './RoleSelect';
-import { useShareRights } from './useShareRights';
+import { grantShareAccess, useShareRights } from './useShareRights';
 import { usePendingInvites } from './usePendingInvites';
 import { useClassLabel } from './useClassLabel';
 import { inviteLinkPrefix, useCreateInviteLink } from './useCreateInviteLink';
@@ -227,15 +227,18 @@ function ShareOverview({
   const agentResource = useResource(agent?.subject);
   const [agentName] = useTitle(agentResource);
 
-  const [emails, setEmails] = useState<string[]>([]);
+  const [recipients, setRecipients] = useState<string[]>([]);
   const [draft, setDraft] = useState('');
-  const [emailRole, setEmailRole] = useState<ShareRole>('write');
+  const [role, setRoleForInvite] = useState<ShareRole>('write');
   const [message, setMessage] = useState('');
   const [sending, setSending] = useState(false);
   const [err, setErr] = useState<Error>();
 
-  const composing =
-    hasAccount && canWrite && (emails.length > 0 || draft.trim() !== '');
+  const composing = canWrite && (recipients.length > 0 || draft.trim() !== '');
+  const { agents, emails, invalid } = parseRecipients(
+    [...recipients, draft.trim()],
+    hasAccount,
+  );
 
   const publicRight = rights.find(
     r => r.agentSubject === urls.instances.publicAgent,
@@ -245,48 +248,75 @@ function ShareOverview({
   );
 
   const resetCompose = () => {
-    setEmails([]);
+    setRecipients([]);
     setDraft('');
     setMessage('');
     setErr(undefined);
   };
 
   const handleSend = async () => {
-    const typed = draft.trim().toLowerCase();
-    const recipients = typed ? [...emails, typed] : emails;
-    const invalid = recipients.find(e => !isEmailAddress(e));
+    if (!composing || sending) return;
 
-    if (invalid) {
-      setErr(new Error(`${invalid} is not an email address.`));
+    if (invalid.length) {
+      setErr(
+        new Error(
+          hasAccount
+            ? 'Enter a valid email address or Atomic ID.'
+            : 'Enter a valid Atomic ID.',
+        ),
+      );
 
       return;
     }
-
-    if (recipients.length === 0) return;
 
     setSending(true);
     setErr(undefined);
 
     try {
-      const link = await createInviteLink({ write: emailRole === 'write' });
-      await sendShareInvites({
-        emails: Array.from(new Set(recipients)),
-        link,
-        title,
-        write: emailRole === 'write',
-        inviterName: agentName,
-        message: message.trim(),
-      });
-      const sent = Array.from(new Set(recipients));
-      // The invites are out; failing to note them must not read as a failed send.
-      await pending
-        .record(sent, emailRole)
-        .catch(error => store.notifyError(error as Error));
-      toast.success(
-        recipients.length === 1
-          ? `Invite sent to ${recipients[0]}`
-          : `Invite sent to ${recipients.length} people`,
-      );
+      if (agents.length) {
+        const granted = await grantShareAccess(
+          resource,
+          agents,
+          role,
+          agent?.subject,
+          inheritedRights,
+        );
+
+        if (!granted && !emails.length) {
+          setErr(new Error('These people already have access.'));
+          setSending(false);
+
+          return;
+        }
+
+        if (granted) toast.success('Access granted.');
+
+        // If mail delivery fails, only the emails still need to be retried.
+        setRecipients(emails);
+        setDraft('');
+      }
+
+      if (emails.length) {
+        const link = await createInviteLink({ write: role === 'write' });
+        await sendShareInvites({
+          emails,
+          link,
+          title,
+          write: role === 'write',
+          inviterName: agentName,
+          message: message.trim(),
+        });
+        // The invites are out; failing to note them must not read as a failed send.
+        await pending
+          .record(emails, role)
+          .catch(error => store.notifyError(error as Error));
+        toast.success(
+          emails.length === 1
+            ? `Invite sent to ${emails[0]}`
+            : `Invite sent to ${emails.length} people`,
+        );
+      }
+
       resetCompose();
     } catch (e) {
       setErr(e as Error);
@@ -310,27 +340,39 @@ function ShareOverview({
               onDone={onDone}
             />
           )}
-          {canWrite && hasAccount && (
+          {canWrite && (
             <EmailInviteInput
-              emails={emails}
-              onEmailsChange={setEmails}
+              recipients={recipients}
+              onRecipientsChange={next => {
+                setRecipients(next);
+                setErr(undefined);
+              }}
+              allowEmail={hasAccount}
               draft={draft}
-              onDraftChange={setDraft}
-              role={emailRole}
-              onRoleChange={setEmailRole}
+              onDraftChange={next => {
+                setDraft(next);
+                setErr(undefined);
+              }}
+              role={role}
+              onRoleChange={setRoleForInvite}
               disabled={sending}
             />
           )}
           {canWrite && hasAccount && editorSeats && (
             <SeatsNote>{describeEditorSeats(editorSeats)}</SeatsNote>
           )}
-          {canWrite && !hasAccount && (
+          {canWrite && !hasAccount && !composing && (
             <InviteLinkField
               createInviteLink={createInviteLink}
               onCopied={pending.recordLink}
             />
           )}
-          {composing ? (
+          {composing && agents.length > 0 && (
+            <SeatsNote>
+              People added by Atomic ID won't receive an email.
+            </SeatsNote>
+          )}
+          {composing && hasAccount && emails.length > 0 && (
             <MessageField>
               <label htmlFor='share-invite-message'>
                 <strong>Message</strong> <Optional>(optional)</Optional>
@@ -345,7 +387,8 @@ function ShareOverview({
                 disabled={sending}
               />
             </MessageField>
-          ) : (
+          )}
+          {!composing && (
             <>
               {/* Opening a profile closes the dialog behind it. */}
               <ResourceLinkNavigationContext.Provider value={onDone}>
@@ -414,7 +457,7 @@ function ShareOverview({
               loading={sending ? 'Sending…' : undefined}
               data-test='share-send'
             >
-              Send
+              {agents.length || !hasAccount ? 'Share' : 'Send'}
             </Button>
           </>
         ) : (
@@ -591,7 +634,7 @@ function PrivateDriveWarning(): JSX.Element {
     <PrivateDriveWarningBox role='alert'>
       <FaTriangleExclamation />
       <span>
-        This is your <strong>private drive</strong>. Sharing it shares your
+        This is your <strong>personal drive</strong>. Sharing it shares your
         drive list, favourites, notifications and AI chats along with it. To
         work with someone, make a drive for the work and share that instead.
       </span>
@@ -726,6 +769,7 @@ const Optional = styled.span`
 
 const Split = styled.div`
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.75rem;
 `;

@@ -1,5 +1,11 @@
 import { useEffect, useState } from 'react';
-import { isPlainObject, parseCatalogApp, type CatalogApp } from '@tomic/react';
+import {
+  isPlainObject,
+  parseCatalogApp,
+  parseCatalogPackage,
+  type CatalogApp,
+  type CatalogPackage,
+} from '@tomic/react';
 import { useMarketplaceUrls } from '@helpers/pluginCatalogUrl';
 
 const CATALOG_ENTRY_CLASS =
@@ -9,6 +15,9 @@ const SHORTNAME_PROP = 'https://atomicdata.dev/properties/shortname';
 const EXPERIMENTAL_PROP =
   'https://atomicdata.dev/integrations/properties/experimental';
 const ENABLED_PROP = 'https://atomicdata.dev/integrations/properties/enabled';
+const LISTED_PROP = 'https://atomicdata.dev/integrations/properties/listed';
+const SERVICE_CLASS_PROP =
+  'https://atomicdata.dev/integrations/properties/service-class';
 const REQUIRES_API_PLUGINS_PROP =
   'https://atomicdata.dev/integrations/properties/requires-api-plugins';
 
@@ -18,12 +27,38 @@ export interface CatalogEntry {
   shortname: string;
   experimental: boolean;
   enabled: boolean;
+  /**
+   * False for an entry that is only installed when something else asks for
+   * it by id (a dependency, such as the plugin behind a Connect button). It
+   * is never offered as a card. True unless the catalog says `listed: false`.
+   */
+  listed: boolean;
   requiresApiPlugins: boolean;
   /** Set when the entry is an installable drive app (`app-module`). */
   app?: CatalogApp;
+  /** Set when the entry is an installable packaged plugin (`plugin-package`). */
+  plugin?: CatalogPackage;
+  /**
+   * The class of the resource a service's Connect button makes on the Apps
+   * page (`service-class`). Set on the packaged plugin that connects
+   * integration-proxy services: Connect installs that plugin (or reuses the
+   * drive's Installation) and its views take over from there. Core never
+   * names that class itself.
+   */
+  serviceClass?: string;
   /** The marketplace (catalog.json URL) the entry came from. */
   catalogUrl?: string;
 }
+
+const isHttpsUrl = (value: unknown): value is string => {
+  if (typeof value !== 'string') return false;
+
+  try {
+    return new URL(value).protocol === 'https:';
+  } catch {
+    return false;
+  }
+};
 
 /** Malformed entries are skipped, so one bad row can't hide the rest. */
 export function parseCatalogEntries(
@@ -45,11 +80,19 @@ export function parseCatalogEntries(
         shortname,
         experimental: resource[EXPERIMENTAL_PROP] !== false,
         enabled: resource[ENABLED_PROP] === true,
+        listed: resource[LISTED_PROP] !== false,
         requiresApiPlugins: resource[REQUIRES_API_PLUGINS_PROP] === true,
+        ...(isHttpsUrl(resource[SERVICE_CLASS_PROP])
+          ? { serviceClass: resource[SERVICE_CLASS_PROP] }
+          : {}),
         // Resolved against the catalog it came from, so a catalog can name
         // its modules relative to itself.
         ...(catalogUrl
-          ? { app: parseCatalogApp(resource, catalogUrl), catalogUrl }
+          ? {
+              app: parseCatalogApp(resource, catalogUrl),
+              plugin: parseCatalogPackage(resource, catalogUrl),
+              catalogUrl,
+            }
           : {}),
       },
     ];
@@ -209,6 +252,35 @@ function hostOf(url: string): string {
  */
 export function hasExperimentalEntries(entries: CatalogEntry[]): boolean {
   return entries.some(
-    entry => entry.enabled && entry.experimental && !entry.requiresApiPlugins,
+    entry =>
+      entry.enabled &&
+      entry.listed &&
+      entry.experimental &&
+      !entry.requiresApiPlugins,
+  );
+}
+
+/**
+ * The catalog entry that connects integration-proxy services: an enabled
+ * packaged plugin that names a `service-class`. `undefined` when the catalog
+ * has none, and then the Apps page offers no services. The first one wins
+ * when several catalogs have one.
+ */
+export function serviceConnector(
+  entries: CatalogEntry[],
+):
+  | (CatalogEntry & { plugin: CatalogPackage; serviceClass: string })
+  | undefined {
+  return entries.find(
+    (
+      entry,
+    ): entry is CatalogEntry & {
+      plugin: CatalogPackage;
+      serviceClass: string;
+    } =>
+      entry.enabled &&
+      !entry.requiresApiPlugins &&
+      !!entry.plugin &&
+      !!entry.serviceClass,
   );
 }

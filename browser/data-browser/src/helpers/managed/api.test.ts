@@ -278,6 +278,7 @@ describe('browser control-plane routing', () => {
   it('keeps cookie credentials for an unlinked hosted browser session', async () => {
     vi.stubGlobal('window', {
       location: new URL('https://app.atomic.place/app/sync'),
+      __ATOMIC_MANAGED__: { portalUrl: 'https://atomic.place' },
     });
     vi.stubEnv('VITE_MANAGED_API_BASE', 'https://atomic.place/api');
     const api = await freshApi();
@@ -325,6 +326,8 @@ describe('managed request credentials', () => {
     ],
     ['http://app.atomic.place/app', 'https://atomic.place/api'],
     ['https://app.atomic.place/app', 'http://atomic.place/api'],
+    // A customer subdomain is not the app the portal serves.
+    ['https://acme.atomic.place/app', 'https://atomic.place/api'],
   ])('omits cookies from unlinked %s to %s', async (here, apiBase) => {
     at(here);
     vi.stubEnv('VITE_MANAGED_API_BASE', apiBase);
@@ -347,7 +350,11 @@ describe('managed request credentials', () => {
     ['http://127.0.0.1:11870/app/sync', 'http://127.0.0.1:3030/api'],
     ['https://app.atomic.place/app/sync', '/api'],
   ])('keeps hosted cookies from %s to %s', async (here, apiBase) => {
-    at(here);
+    // The app the portal serves carries its marker.
+    vi.stubGlobal('window', {
+      location: new URL(here),
+      __ATOMIC_MANAGED__: {},
+    });
     vi.stubEnv('VITE_MANAGED_API_BASE', apiBase);
     const api = await freshApi();
     const fetch = vi

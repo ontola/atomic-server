@@ -1,3 +1,6 @@
+import { KanbanTaskTimerControl } from './components/MyTasks/TaskTimerControl';
+import { RowComments } from './components/CommentsPanel/CommentsPanelContainer';
+import { openTaskGuide } from './helpers/tasks/onboardingGuide';
 import { lazy, Suspense, useMemo, type PropsWithChildren } from 'react';
 import { useNavigate, useRouter, useSearch } from '@tanstack/react-router';
 import { dataBrowser, useResource, useStore } from '@tomic/react';
@@ -8,7 +11,11 @@ import {
 } from '@tomic/resource-ui/ResourceUIHost';
 import type { AppFrameHostProps } from '@tomic/resource-ui/collectionView';
 import { useSettings } from './helpers/AppSettings';
-import { useViewCatalogUrl } from './helpers/viewCatalogUrl';
+import { useAllDrives } from './hooks/useAllDrives';
+import {
+  DEFAULT_VIEW_CATALOG_URL,
+  useViewCatalogUrl,
+} from './helpers/viewCatalogUrl';
 import { useNavigateWithTransition } from './hooks/useNavigateWithTransition';
 import { constructOpenURL, pathToURL } from './helpers/navigation';
 import { isRunningInTauri } from './helpers/tauri';
@@ -17,16 +24,12 @@ import { holdBootSplash } from './helpers/bootSplash';
 import { isEmbedded } from './helpers/embedMode';
 import { loadAtomicWasm } from './helpers/managed/recovery';
 import { useDriveApps } from './chunks/AppPage/useDriveApps';
-import { TableExtensionContext } from '@tomic/table-page/TablePage/TableExtension';
-const SyncableTableExtension = lazy(() =>
-  import('./chunks/PluginRuns/SyncableTableExtension').then(m => ({
-    default: m.SyncableTableExtension,
-  })),
-);
+import { grantAppTable, revokeAppTable } from './chunks/AppPage/appTableAccess';
 const LazyAppFrame = lazy(() =>
   import('./chunks/AppPage/AppFrame').then(m => ({ default: m.AppFrame })),
 );
 const ResourceCard = lazy(() => import('./views/Card/ResourceCard'));
+const TaskListView = lazy(() => import('./components/MyTasks/TableTaskList'));
 const TableRTE = lazy(() =>
   import('./chunks/RTE/TableRTE').then(m => ({ default: m.TableRTE })),
 );
@@ -57,16 +60,28 @@ function AppFrame(props: AppFrameHostProps) {
 }
 
 function DriveApps({
-  drive,
   children,
 }: {
-  drive?: string;
   children: (apps: DriveAppsData) => React.ReactNode;
 }) {
   const store = useStore();
-  const apps = useDriveApps(drive ?? store.getDrive());
+  const drive = store.getDrive();
+  const apps = useDriveApps(drive);
+  const withGrants = useMemo(
+    (): DriveAppsData =>
+      drive
+        ? {
+            ...apps,
+            grantTable: (app, table) =>
+              grantAppTable(store, { drive, app, table }),
+            revokeTable: (app, table) =>
+              revokeAppTable(store, { drive, app, table }),
+          }
+        : apps,
+    [apps, store, drive],
+  );
 
-  return children(apps);
+  return children(withGrants);
 }
 
 function EmbeddedResource(props: { subject: string; highlight?: boolean }) {
@@ -101,7 +116,16 @@ function ErrorFallback({
 
 /** The Atomic shell supplies navigation and integrations; the packages own the complete page and record UI. */
 export function AtomicResourceUIHost({ children }: PropsWithChildren) {
-  const settings = useSettings();
+  const store = useStore();
+  const appSettings = useSettings();
+  // Class pickers also search the user's other drives.
+  const { drives: allDrives } = useAllDrives();
+  const drivesKey = allDrives.join('\n');
+  const settings = useMemo(
+    () => ({ ...appSettings, drives: allDrives }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [appSettings, drivesKey],
+  );
   const viewCatalogUrl = useViewCatalogUrl();
   const navigate = useNavigate();
   const navigateWithTransition = useNavigateWithTransition();
@@ -130,6 +154,12 @@ export function AtomicResourceUIHost({ children }: PropsWithChildren) {
       WorkspaceControls,
       ResourceCard: EmbeddedResource,
       errorFallback: ErrorFallback,
+      TaskTimerControl: KanbanTaskTimerControl,
+      TaskListView,
+      RowComments,
+      openTaskGuide: row =>
+        openTaskGuide(row, store, settings, navigateWithTransition),
+      preferNativeTaskViews: viewCatalogUrl === DEFAULT_VIEW_CATALOG_URL,
       FeedbackButton,
       feedback: rootWelcomeChromeHidden ? (
         <Suspense fallback={null}>
@@ -139,6 +169,7 @@ export function AtomicResourceUIHost({ children }: PropsWithChildren) {
     }),
     [
       settings,
+      store,
       search,
       navigate,
       navigateWithTransition,
@@ -149,10 +180,6 @@ export function AtomicResourceUIHost({ children }: PropsWithChildren) {
   );
 
   return (
-    <ResourceUIHostProvider value={value}>
-      <TableExtensionContext value={SyncableTableExtension}>
-        {children}
-      </TableExtensionContext>
-    </ResourceUIHostProvider>
+    <ResourceUIHostProvider value={value}>{children}</ResourceUIHostProvider>
   );
 }

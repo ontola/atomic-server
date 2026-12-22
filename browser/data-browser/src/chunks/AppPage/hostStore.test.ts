@@ -376,6 +376,49 @@ describe('writing as the app', () => {
     ).resolves.toEqual({ table: 'did:ad:other', rowClass: undefined });
   });
 
+  it('names the saved View it is the tab of', async () => {
+    const store = fakeStore();
+    const data = (table: string) =>
+      handleRequest(
+        store,
+        APP,
+        DRIVE,
+        req('data'),
+        table,
+        undefined,
+        undefined,
+        'did:ad:view',
+      );
+
+    await expect(data('did:ad:other')).resolves.toEqual({
+      table: 'did:ad:other',
+      rowClass: undefined,
+      view: 'did:ad:view',
+    });
+    // Not a tab of a saved View: nothing to name, as before.
+    await expect(
+      handleRequest(store, APP, DRIVE, req('data'), 'did:ad:other'),
+    ).resolves.not.toHaveProperty('view');
+  });
+
+  it('names the resource it is the default view of, and nothing else', async () => {
+    const store = fakeStore();
+
+    await expect(
+      handleRequest(
+        store,
+        APP,
+        DRIVE,
+        req('data'),
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        'did:ad:github-platform',
+      ),
+    ).resolves.toEqual({ resource: 'did:ad:github-platform' });
+  });
+
   it('refuses an operation it does not implement', async () => {
     const store = fakeStore();
 
@@ -503,22 +546,52 @@ describe('integration-proxy capabilities', () => {
 
 describe('proxyFetch', () => {
   const proxy = {
-    capability: vi.fn(),
+    // Stands in for the page's check that the connection is the user's and
+    // delegated to this app; it only knows `c1`.
+    capability: vi.fn(async ({ connectionId }: { connectionId: string }) => {
+      if (connectionId !== 'c1') throw new Error('Not delegated to this app');
+
+      return {
+        capability: 'cap-c1',
+        connectionKey: 's1.grant-c1',
+        aud: 'https://proxy.example',
+        exp: Date.now() / 1000 + 600,
+        connectionId,
+        platform: 'pets',
+      };
+    }),
     connections: vi.fn(),
     origin: 'https://proxy.example',
   };
-  const call = (extra: Record<string, unknown>) =>
+  const mint = (connectionId: string, app = APP, store = fakeStore()) =>
     handleRequest(
-      fakeStore(),
-      APP,
+      store,
+      app,
+      DRIVE,
+      req('proxyCapability', {
+        platform: 'pets',
+        connectionId,
+        publicKey: 'frame-key',
+      }),
+      undefined,
+      proxy,
+    );
+  const call = (
+    extra: Record<string, unknown>,
+    app = APP,
+    store = fakeStore(),
+  ) =>
+    handleRequest(
+      store,
+      app,
       DRIVE,
       req('proxyFetch', {
         url: 'https://proxy.example/proxy/c1/pets/pets',
         method: 'GET',
         headers: {
-          Authorization: 'Capability x',
+          Authorization: 'Capability cap-c1',
           'x-atomic-agent': 'a',
-          'x-connection-key': 's1.grant',
+          'x-connection-key': 's1.grant-c1',
         },
         ...extra,
       }),
@@ -526,7 +599,72 @@ describe('proxyFetch', () => {
       proxy,
     );
 
+  beforeEach(() => mint('c1'));
   afterEach(() => vi.unstubAllGlobals());
+
+  it('sends only for a connection this page minted this app a capability for', async () => {
+    const fetchMock = vi.fn(async () => new Response('{}'));
+    vi.stubGlobal('fetch', fetchMock);
+    const refused = 'no access to that connection';
+
+    // A connection nobody minted for, whatever the frame puts in the header.
+    await expect(
+      call({ url: 'https://proxy.example/proxy/c2/pets/pets' }),
+    ).rejects.toThrow(refused);
+    await expect(mint('c2')).rejects.toThrow('Not delegated');
+    await expect(
+      call({ url: 'https://proxy.example/proxy/c2/pets/pets' }),
+    ).rejects.toThrow(refused);
+    // Not the proxy's connection routes at all.
+    await expect(call({ url: 'https://proxy.example/proxy/' })).rejects.toThrow(
+      refused,
+    );
+    await expect(
+      call({ url: 'https://proxy.example/proxy/x/../c1/../c2/pets/pets' }),
+    ).rejects.toThrow(refused);
+    // The right connection, with a capability the page did not mint, or none.
+    await expect(
+      call({ headers: { Authorization: 'Capability other' } }),
+    ).rejects.toThrow(refused);
+    await expect(call({ headers: {} })).rejects.toThrow(refused);
+    // Another platform than the capability names.
+    await expect(
+      call({ url: 'https://proxy.example/proxy/c1/other/pets' }),
+    ).rejects.toThrow(refused);
+    // Another app, or another signed-in user, has its own capabilities.
+    await expect(call({}, 'did:ad:other-app')).rejects.toThrow(refused);
+    await expect(
+      call({}, APP, {
+        ...fakeStore(),
+        getAgent: () => ({ subject: 'did:ad:agent:someone-else' }),
+      } as never),
+    ).rejects.toThrow(refused);
+
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('sends the credentials the page minted, not the ones the frame built', async () => {
+    const fetchMock = vi.fn(async () => new Response('{}'));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await call({
+      headers: {
+        authorization: 'Capability cap-c1',
+        'x-connection-key': 's1.something-else',
+        'x-atomic-signature': 'sig',
+      },
+    });
+
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [
+      string,
+      RequestInit,
+    ];
+    const headers = new Headers(init.headers);
+    expect(url).toBe('https://proxy.example/proxy/c1/pets/pets');
+    expect(headers.get('authorization')).toBe('Capability cap-c1');
+    expect(headers.get('x-connection-key')).toBe('s1.grant-c1');
+    expect(headers.get('x-atomic-signature')).toBe('sig');
+  });
 
   it('sends to the proxy origin and returns only allowlisted headers', async () => {
     const fetchMock = vi.fn(
@@ -552,7 +690,9 @@ describe('proxyFetch', () => {
     expect(init.redirect).toBe('error');
     // The key grant reaches the proxy; it is the only way to open the
     // connection's credential.
-    expect(new Headers(init.headers).get('x-connection-key')).toBe('s1.grant');
+    expect(new Headers(init.headers).get('x-connection-key')).toBe(
+      's1.grant-c1',
+    );
   });
 
   it('refuses another origin, a non-proxy path and bad methods', async () => {
@@ -581,6 +721,149 @@ describe('proxyFetch', () => {
     );
 
     await expect(call({})).rejects.toThrow('exceeds 10 MB');
+  });
+});
+
+describe('proxyDocument', () => {
+  const proxy = {
+    capability: vi.fn(),
+    connections: vi.fn(),
+    origin: 'https://proxy.example',
+  };
+  const call = (platform: unknown, withProxy = true) =>
+    handleRequest(
+      fakeStore(),
+      APP,
+      DRIVE,
+      req('proxyDocument', { platform }),
+      undefined,
+      withProxy ? proxy : undefined,
+    );
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('reads the API document and its selection from the catalog', async () => {
+    const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+      expect(init.credentials).toBe('omit');
+      expect(init.redirect).toBe('error');
+
+      return url.endsWith('.yaml')
+        ? new Response('openapi: 3.1.0')
+        : new Response('{"paths":[]}');
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(call('pets')).resolves.toEqual({
+      text: 'openapi: 3.1.0',
+      selection: '{"paths":[]}',
+    });
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      'https://proxy.example/catalog/pets.yaml',
+      'https://proxy.example/catalog/pets.selection.json',
+    ]);
+  });
+
+  it('leaves the selection out when the catalog has none', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) =>
+        url.endsWith('.yaml')
+          ? new Response('openapi: 3.1.0')
+          : new Response('', { status: 404 }),
+      ),
+    );
+
+    await expect(call('pets')).resolves.toEqual({ text: 'openapi: 3.1.0' });
+  });
+
+  it('refuses a platform that is not a catalog id, before fetching', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    for (const platform of ['../secrets', 'Pets', 'a/b', '', 'x'.repeat(81)])
+      await expect(call(platform)).rejects.toThrow();
+
+    await expect(call('pets', false)).rejects.toThrow(
+      'cannot reach the integration proxy',
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('reports a missing platform and a failing catalog', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('', { status: 404 })),
+    );
+    await expect(call('pets')).rejects.toThrow('has no platform pets');
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('', { status: 502 })),
+    );
+    await expect(call('pets')).rejects.toThrow('HTTP 502');
+  });
+});
+
+describe('proxyPlatforms', () => {
+  const proxy = {
+    capability: vi.fn(),
+    connections: vi.fn(),
+    origin: 'https://proxy.example',
+  };
+  const call = () =>
+    handleRequest(
+      fakeStore(),
+      APP,
+      DRIVE,
+      req('proxyPlatforms'),
+      undefined,
+      proxy,
+    );
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('lists the services from the app index, skipping invalid entries', async () => {
+    const fetchMock = vi.fn(async () =>
+      Response.json({
+        version: 1,
+        platforms: [
+          { id: 'github', name: 'GitHub', description: ' Issues and PRs ' },
+          { id: 'pets', name: '' },
+          { id: '../x', name: 'Bad' },
+          { id: 'github', name: 'Duplicate' },
+          null,
+        ],
+      }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(call()).resolves.toEqual({
+      origin: 'https://proxy.example',
+      platforms: [
+        { id: 'github', name: 'GitHub', description: 'Issues and PRs' },
+        { id: 'pets', name: 'pets' },
+      ],
+    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://proxy.example/catalog/apps',
+      expect.objectContaining({ credentials: 'omit', redirect: 'error' }),
+    );
+  });
+
+  it('reports a proxy without an app index', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('', { status: 404 })),
+    );
+    await expect(call()).rejects.toThrow('HTTP 404');
+  });
+
+  it('reports a failing catalog', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('', { status: 500 })),
+    );
+    await expect(call()).rejects.toThrow('HTTP 500');
   });
 });
 

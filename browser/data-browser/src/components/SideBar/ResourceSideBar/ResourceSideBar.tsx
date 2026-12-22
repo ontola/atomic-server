@@ -1,11 +1,5 @@
 import { useWebsiteClass } from '@chunks/Website/useWebsiteClass';
 import {
-  isSyncablesPlatformRoot,
-  withoutTableViews,
-} from '@chunks/PluginRuns/syncablesNavigation';
-import { useSyncablesNavigation } from '@chunks/PluginRuns/useSyncablesNavigation';
-import { findSyncableLegacyAccounts } from '@chunks/PluginRuns/syncablePlatform';
-import {
   Fragment,
   memo,
   useCallback,
@@ -19,12 +13,10 @@ import {
   dataBrowser,
   forms,
   notifications,
-  useResourceSnapshot,
-  useStore,
+  useResource,
   useCanWrite,
   unknownSubject,
 } from '@tomic/react';
-import { useChildren } from '@tomic/react';
 // Evaluated here, ahead of the row's context menu, on purpose: the module cycle
 // routes > Dropdown > ResourceContextMenu only loads in an order that works
 // when this comes first ("Cannot access 'DIVIDER' before initialization").
@@ -41,7 +33,8 @@ import { useDraggable, useDroppable } from '@dnd-kit/core';
 import { SidebarItemTitle } from './SidebarItemTitle';
 import { TextWrapper } from './shared';
 import { DropEdge } from './DropEdge';
-import { SIDEBAR_CHILD_LIMIT, SideBarMoreRow } from '../SideBarMoreRow';
+import { SideBarMoreRow } from '../SideBarMoreRow';
+import { useSidebarChildren } from '../useSidebarChildren';
 import { SideBarDragData, SideBarDropData } from '../useSidebarDnd';
 import { transparentize } from 'polished';
 import { transition } from '@tomic/ui/helpers/transition';
@@ -51,133 +44,68 @@ interface ResourceSideBarProps {
   renderedHierarchy: string[];
   /** When a SideBar item is clicked, we should close the SideBar (on mobile devices) */
   onClick?: () => unknown;
-  hiddenSubjects?: ReadonlySet<string>;
 }
 
 /** Renders a Resource as a nav item for in the sidebar. */
-export const ResourceSideBar: React.FC<ResourceSideBarProps> = memo(
-  ({ subject, renderedHierarchy, onClick, hiddenSubjects }) => {
-    if (renderedHierarchy.length === 0) {
-      throw new Error('renderedHierarchy should not be empty');
-    }
+export function ResourceSideBar(props: ResourceSideBarProps) {
+  const { subject, renderedHierarchy } = props;
 
-    // Prevent infinite recursion: stop if we've already rendered this subject
-    // in the hierarchy, or if we're too deep.
-    const MAX_DEPTH = 10;
+  if (renderedHierarchy.length === 0) {
+    throw new Error('renderedHierarchy should not be empty');
+  }
 
-    const recursive =
-      renderedHierarchy.includes(subject) ||
-      renderedHierarchy.length > MAX_DEPTH;
+  // Prevent infinite recursion: stop if we've already rendered this subject
+  // in the hierarchy, or if we're too deep.
+  const MAX_DEPTH = 10;
 
-    const snapshot = useResourceSnapshot(subject, { allowIncomplete: true });
-    const resource = snapshot.resource;
-    const syncableNavigation = useSyncablesNavigation(resource);
-    const store = useStore();
-    const drive = store.getDrive();
+  if (
+    !subject ||
+    subject === unknownSubject ||
+    renderedHierarchy.includes(subject) ||
+    renderedHierarchy.length > MAX_DEPTH
+  ) {
+    return null;
+  }
+
+  return <ResourceBranch {...props} />;
+}
+
+const ResourceBranch: React.FC<ResourceSideBarProps> = memo(
+  ({ subject, renderedHierarchy, onClick }) => {
+    const resource = useResource(subject, { allowIncomplete: true });
     const canWrite = useCanWrite(resource);
     const active = useIsCurrentSubject(subject);
     const ancestryWhenAncestor = useAncestryIfAncestor(subject);
     const [open, setOpen] = useState(active);
 
-    // Ordinary tables show rows in the grid. Syncables directory tables hold
-    // navigable resources. Other views such as chatrooms and forms present
-    // their children in their own UI.
+    // Classes that own their children's display in their own UI — skip the
+    // sidebar tree for them. Tables show rows in the grid view, chatrooms
+    // and meetings show messages in the timeline, AI chats show messages
+    // in the AI panel, ontologies show classes/properties in their
+    // dedicated panel, forms show their results table via the builder's
+    // Results tab. Listing those children again in the sidebar would be
+    // noisy and confuses drop targeting.
     //
     // `allowIncomplete` means `classes` is `[]` until `isA` hydrates. Treat
     // that as hidden too: otherwise `useChildren` fetches every table row
     // into the tree, then hides them when the class arrives — the sidebar
     // flash on open.
-    const {
-      classes,
-      isTable,
-      isDirectory,
-      isPlatformRoot,
-      navigationDecorations,
-    } = useMemo(() => {
-      const current = snapshot.resource;
-      const currentClasses = current.getClasses();
-      const table = currentClasses.includes(dataBrowser.classes.table);
-      const directory = table && syncableNavigation.isDirectory;
-      const icon = current.get(dataBrowser.properties.icon);
-
-      return {
-        classes: currentClasses,
-        isTable: table,
-        isDirectory: directory,
-        isPlatformRoot: isSyncablesPlatformRoot(
-          current.get(core.properties.localId),
-        ),
-        // An app's icon is stored alongside its data, but is not a folder to browse.
-        navigationDecorations: [
-          ...(directory ||
-          isSyncablesPlatformRoot(current.get(core.properties.localId))
-            ? current.getSubjects(dataBrowser.properties.tableViews)
-            : []),
-          ...(typeof icon === 'string' ? [icon] : []),
-        ],
-      };
-    }, [snapshot, syncableNavigation.isDirectory]);
-    const [legacyNavigation, setLegacyNavigation] = useState<{
-      snapshot: typeof snapshot;
-      drive: string;
-      hidden?: string;
-    }>();
-    const legacySnapshot = useResourceSnapshot(
-      legacyNavigation?.hidden ?? unknownSubject,
-      { allowIncomplete: true },
-    );
-    useEffect(() => {
-      if (!isPlatformRoot || !drive || snapshot.loading || snapshot.error)
-        return;
-      let cancelled = false;
-      void findSyncableLegacyAccounts(store, drive, subject)
-        .then(hidden => {
-          if (!cancelled) setLegacyNavigation({ snapshot, drive, hidden });
-        })
-        .catch(() => {
-          // A failed validation must never hide an unrelated user resource.
-          if (!cancelled) setLegacyNavigation({ snapshot, drive });
-        });
-
-      return () => {
-        cancelled = true;
-      };
-    }, [store, drive, subject, snapshot, isPlatformRoot, legacySnapshot]);
-    const validatingLegacy =
-      isPlatformRoot &&
-      (legacyNavigation?.snapshot !== snapshot ||
-        legacyNavigation?.drive !== drive);
-    const hiddenNavigation = [
-      ...navigationDecorations,
-      ...(hiddenSubjects ?? []),
-      ...(isPlatformRoot && legacyNavigation?.hidden
-        ? [legacyNavigation.hidden]
-        : []),
-    ];
+    const classes = resource.getClasses();
     const websiteClass = useWebsiteClass(classes.join('|'));
     const hideChildren =
-      recursive ||
-      validatingLegacy ||
       !!websiteClass ||
       classes.length === 0 ||
-      (isTable && !isDirectory) ||
+      classes.includes(dataBrowser.classes.table) ||
       classes.includes(dataBrowser.classes.chatroom) ||
       classes.includes(dataBrowser.classes.meeting) ||
       classes.includes(ai.classes.aiChat) ||
       classes.includes(core.classes.ontology) ||
       classes.includes(forms.classes.form);
-    const hideDropTargets = hideChildren || isTable;
 
-    const { subjects: children, total } = useChildren(
+    const { subjects: subResources, showMore } = useSidebarChildren(
       hideChildren ? undefined : subject,
-      { limit: SIDEBAR_CHILD_LIMIT + hiddenNavigation.length },
+      { expanded: open },
     );
-    const visibleChildren = withoutTableViews(children, hiddenNavigation);
-    const totalChildren = total - (children.length - visibleChildren.length);
-    const subResources =
-      visibleChildren.length > SIDEBAR_CHILD_LIMIT
-        ? visibleChildren.slice(0, SIDEBAR_CHILD_LIMIT)
-        : visibleChildren;
 
     const dragData: SideBarDragData = {
       renderedUnder: renderedHierarchy.at(-1)!,
@@ -185,6 +113,8 @@ export const ResourceSideBar: React.FC<ResourceSideBarProps> = memo(
 
     const {
       setNodeRef,
+      setActivatorNodeRef,
+      isDragging,
       listeners,
       attributes,
       over,
@@ -204,11 +134,13 @@ export const ResourceSideBar: React.FC<ResourceSideBarProps> = memo(
     //  - the user can't write here,
     //  - this row IS the dragged item (drop-on-self),
     //  - an ancestor of this row is being dragged (would create a cycle),
-    //  - this row owns app data (such as table rows or chat messages).
+    //  - this row's class never renders children in the sidebar
+    //    (tables, chatrooms) — accepting a drop would silently reparent
+    //    the item under something that can't show it.
     const draggedId = draggingNode?.id as string | undefined;
     const dropDisabled =
       !canWrite ||
-      hideDropTargets ||
+      hideChildren ||
       (!!draggedId &&
         (draggedId === subject || renderedHierarchy.includes(draggedId)));
     const dropData: SideBarDropData = {
@@ -231,37 +163,11 @@ export const ResourceSideBar: React.FC<ResourceSideBarProps> = memo(
     );
 
     const hasSubResources = subResources.length > 0;
+    // Hide descendants while dragging the folder and restore them on Escape.
+    const expanded = open && !isDragging;
 
     const toggleExpanded = useCallback(() => setOpen(prev => !prev), []);
 
-    const TitleComp = useMemo(
-      () => (
-        <SidebarItemTitle
-          subject={subject}
-          active={active}
-          onClick={onClick}
-          ref={setItemRef}
-          listeners={canWrite ? listeners : undefined}
-          attributes={canWrite ? attributes : undefined}
-          expandable={hasSubResources}
-          expanded={open}
-          onToggleExpand={hasSubResources ? toggleExpanded : undefined}
-        />
-      ),
-      [
-        subject,
-        active,
-        onClick,
-        listeners,
-        attributes,
-        canWrite,
-        setItemRef,
-        hasSubResources,
-        open,
-        toggleExpanded,
-      ],
-    );
-    const isDragging = draggingNode?.id === subject;
     const isHoveringOver = over?.data.current?.parent === subject;
     const hierarchyWithItself = useMemo(
       () => [...renderedHierarchy, subject],
@@ -269,20 +175,10 @@ export const ResourceSideBar: React.FC<ResourceSideBarProps> = memo(
     );
 
     useEffect(() => {
-      if (isDragging) {
-        setOpen(false);
-      }
-    }, [isDragging]);
-
-    useEffect(() => {
       if (ancestryWhenAncestor) {
         setOpen(true);
       }
     }, [ancestryWhenAncestor]);
-
-    if (recursive || !subject || subject === unknownSubject) {
-      return null;
-    }
 
     // App data, not content: reached from Notifications, never the tree.
     if (
@@ -292,7 +188,7 @@ export const ResourceSideBar: React.FC<ResourceSideBarProps> = memo(
       return null;
     }
 
-    if (snapshot.loading) {
+    if (resource.loading) {
       return (
         <TreeLoadingRow
           onClick={onClick}
@@ -305,7 +201,7 @@ export const ResourceSideBar: React.FC<ResourceSideBarProps> = memo(
       );
     }
 
-    if (snapshot.error) {
+    if (resource.error) {
       return (
         <StyledLink subject={subject} clean>
           <TreeLoadingRow
@@ -323,20 +219,32 @@ export const ResourceSideBar: React.FC<ResourceSideBarProps> = memo(
     }
 
     return (
-      <Wrapper highlight={isHoveringOver}>
+      <Wrapper $highlight={isHoveringOver}>
         <Details
-          initialState={open}
-          open={open}
+          initialState={expanded}
+          open={expanded}
           disabled={!hasSubResources}
           onStateToggle={setOpen}
           data-test='resource-sidebar'
           showCaret={false}
           summaryClickable={false}
-          title={TitleComp}
+          title={
+            <SidebarItemTitle
+              subject={subject}
+              active={active}
+              onClick={onClick}
+              ref={setItemRef}
+              dragHandleRef={setActivatorNodeRef}
+              listeners={listeners}
+              attributes={canWrite ? attributes : undefined}
+              expanded={expanded}
+              onToggleExpand={hasSubResources ? toggleExpanded : undefined}
+            />
+          }
         >
           {hasSubResources && (
             <>
-              {!hideDropTargets && (
+              {!websiteClass && (
                 <DropEdge
                   parentHierarchy={hierarchyWithItself}
                   index={0}
@@ -350,9 +258,8 @@ export const ResourceSideBar: React.FC<ResourceSideBarProps> = memo(
                     subject={child}
                     renderedHierarchy={hierarchyWithItself}
                     onClick={onClick}
-                    hiddenSubjects={hiddenSubjects}
                   />
-                  {!hideDropTargets && (
+                  {!websiteClass && (
                     <DropEdge
                       parentHierarchy={hierarchyWithItself}
                       index={idx + 1}
@@ -362,13 +269,7 @@ export const ResourceSideBar: React.FC<ResourceSideBarProps> = memo(
                   )}
                 </Fragment>
               ))}
-              {totalChildren > subResources.length && (
-                <SideBarMoreRow
-                  parent={subject}
-                  hidden={totalChildren - subResources.length}
-                  onClick={onClick}
-                />
-              )}
+              {showMore && <SideBarMoreRow onClick={showMore} />}
             </>
           )}
         </Details>
@@ -377,9 +278,9 @@ export const ResourceSideBar: React.FC<ResourceSideBarProps> = memo(
   },
 );
 
-const Wrapper = styled.div<{ highlight: boolean }>`
+const Wrapper = styled.div<{ $highlight: boolean }>`
   background-color: ${p =>
-    p.highlight ? transparentize(0.9, p.theme.colors.main) : 'none'};
+    p.$highlight ? transparentize(0.9, p.theme.colors.main) : 'transparent'};
 
   border-radius: ${({ theme }) => theme.radius};
   ${transition('background-color')}

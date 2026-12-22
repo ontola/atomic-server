@@ -55,6 +55,8 @@ export interface TablePageContextType {
   toggleSplitLanguages: (property: string) => void;
   /** Every property of the row class — what a computed column's arguments pick from. */
   classProperties: Property[];
+  /** Skip the row avatar when the view already shows the assignees. */
+  assigneesVisible?: boolean;
   /** The statistics this view shows, as configured. */
   aggregates: TableAggregate[];
   /** What the store computed for them, over every matching row. */

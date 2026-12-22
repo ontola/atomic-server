@@ -4,7 +4,9 @@ import {
   commits,
   core,
   dataBrowser,
+  Datatype,
   getEffectiveConstraint,
+  type AtomicValue,
   type JSONValue,
   type Resource,
   type Store,
@@ -73,6 +75,21 @@ function readPatch(
   return props;
 }
 
+function isReferenceDatatype(datatype: string): boolean {
+  return (
+    datatype === Datatype.RESOURCEARRAY || datatype === Datatype.ATOMIC_URL
+  );
+}
+
+/** The subjects a reference value points at; nested resources have none. */
+function subjectsIn(value: unknown): string[] {
+  const values = Array.isArray(value) ? value : [value];
+
+  return values.filter(
+    (entry): entry is string => typeof entry === 'string' && entry !== '',
+  );
+}
+
 function optionsFor(
   store: Store,
   context: CollectionViewHost,
@@ -117,6 +134,7 @@ export async function collectionRequest(
 
     const point =
       args.command === 'columnMenu' &&
+      hasUserActivation() &&
       typeof args.params.x === 'number' &&
       typeof args.params.y === 'number'
         ? framePoint?.(args.params.x, args.params.y)
@@ -218,7 +236,13 @@ export async function collectionRequest(
     const allowed = allowedProperties(context);
     allowed.add(commits.properties.createdAt);
     const writable = context.canWrite && (await canWrite(store, context.table));
-    const rows = [];
+    const rows: {
+      subject: string;
+      title: string;
+      props: Record<string, AtomicValue>;
+      canWrite: boolean;
+      computed?: Record<string, string>;
+    }[] = [];
 
     // Keep the host responsive for table views over large collections.
     for (let offset = 0; offset < subjects.length; offset += 50) {
@@ -245,24 +269,64 @@ export async function collectionRequest(
     }
 
     const bound = [...new Set(Object.values(context.bindings))];
-    const options = Object.fromEntries(
-      await Promise.all(
-        bound.map(async property => [
-          property,
-          await Promise.all(
-            optionsFor(store, context, property).map(async subject => {
-              const tag = await store.getResource(subject);
 
-              return {
-                subject,
-                title: tag.error ? '' : tag.title,
-                color: tag.error
-                  ? undefined
-                  : tag.get(dataBrowser.properties.color),
-              };
-            }),
-          ),
-        ]),
+    const describe = async (subject: string) => {
+      const tag = await store.getResource(subject);
+
+      return {
+        subject,
+        title: tag.error ? '' : tag.title,
+        color: tag.error ? undefined : tag.get(dataBrowser.properties.color),
+      };
+    };
+
+    // A bound property lists every option it allows (a board's lanes).
+    const boundOptions = await Promise.all(
+      bound.map(async property => [
+        property,
+        await Promise.all(optionsFor(store, context, property).map(describe)),
+      ]),
+    );
+
+    // Any other shown column that points at resources lists the ones its rows
+    // point at, so a view can show their names. Views label a value from
+    // `options` and fall back to the raw subject, which for an Assignees
+    // column was `atomic:agent:…` where the row's own page says "Dev User".
+    const referenced = await Promise.all(
+      context.columns
+        .filter(
+          ({ subject, datatype }) =>
+            !bound.includes(subject) && isReferenceDatatype(datatype),
+        )
+        .map(async ({ subject: property }) => {
+          const targets = [
+            ...new Set(rows.flatMap(row => subjectsIn(row.props[property]))),
+          ];
+          const described = await Promise.all(targets.map(describe));
+
+          return [
+            property,
+            described.filter(option => option.title !== ''),
+          ] as const;
+        }),
+    );
+    const options = Object.fromEntries([
+      ...referenced.filter(([, values]) => values.length > 0),
+      ...boundOptions,
+    ]);
+    const titles = new Map(
+      await Promise.all(
+        context.properties.map(async ({ subject }) => {
+          const property = await store.getResource(subject);
+          const name = property.error
+            ? undefined
+            : property.get(core.properties.name);
+
+          return [
+            subject,
+            typeof name === 'string' ? name : undefined,
+          ] as const;
+        }),
       ),
     );
 
@@ -298,6 +362,8 @@ export async function collectionRequest(
         ({ subject, shortname, datatype }) => ({
           subject,
           shortname,
+          // The name someone gave the column, as the table's heading shows it.
+          title: titles.get(subject),
           datatype,
         }),
       ),
@@ -361,12 +427,23 @@ export async function collectionRequest(
     action !== 'patch' &&
     action !== 'open' &&
     action !== 'navigate' &&
+    action !== 'menu' &&
     action !== 'setPresence'
   ) {
     throw new Error('Unknown collection operation.');
   }
 
   const subject = args.subject;
+  // Read the point now: the frame may move while the row is checked. A menu
+  // opens only right after the person did something (in the frame counts:
+  // activation reaches the host), never on a frame's own timer.
+  const menuPoint =
+    action === 'menu' &&
+    hasUserActivation() &&
+    typeof args.x === 'number' &&
+    typeof args.y === 'number'
+      ? framePoint?.(args.x, args.y)
+      : undefined;
 
   if (
     typeof subject !== 'string' ||
@@ -382,6 +459,13 @@ export async function collectionRequest(
   }
 
   if (action === 'open') return context.openRow(subject);
+
+  if (action === 'menu') {
+    if (menuPoint) context.openMenu?.(subject, menuPoint);
+
+    return;
+  }
+
   if (action === 'navigate') return context.navigate(subject);
 
   if (action === 'setPresence') {
@@ -413,6 +497,17 @@ export async function collectionRequest(
   }
 
   await row.save();
+}
+
+/**
+ * Whether the person interacted a moment ago (transient user activation). A
+ * click or key in the sandboxed frame activates the host too. A browser
+ * without the API is trusted.
+ */
+function hasUserActivation(): boolean {
+  const activation = globalThis.navigator?.userActivation;
+
+  return activation === undefined || activation.isActive;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

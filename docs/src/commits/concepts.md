@@ -1,4 +1,6 @@
 {{#title Atomic Commits: Concepts}}
+
+[Task activity preview](task-activity.md) groups retained authorized changes without a separate log.
 # Atomic Commits: Concepts
 
 ## Commit
@@ -47,6 +49,23 @@ The server:
 4. Stores the updated Loro snapshot for future merges
 
 Because Loro is a CRDT, concurrent updates from different clients merge deterministically without conflicts.
+
+**The first commit signs an update too.** A commit that creates a resource (or
+that has no earlier version to count from) carries the whole history as one
+Loro update: `doc.export({ mode: "update" })` in JavaScript,
+`ExportMode::updates` from an empty version vector in Rust. It does not sign a
+Loro snapshot. Both hold the same changes, but a snapshot is compressed and
+comes out as different bytes on different platforms, while an update is
+exported to the same bytes by every peer that holds those changes. That lets a
+sync send the signed commit as a short
+[reference](../websockets.md#envelope-references) instead of repeating its
+content. The one exception is a document whose history was discarded (a
+shallow document): it has no whole history to export, so it signs its shallow
+snapshot.
+
+Commits made before December 2026 signed a snapshot when they created a
+resource. They stay valid, and a server accepts a snapshot in `loroUpdate`
+from any client: it imports either form and ends up with the same document.
 
 ### Deprecated: `set`, `push`, `remove`
 

@@ -63,6 +63,7 @@ You can build your own in JavaScript, Rust or Flutter, and it shares Drives with
 ## Where to start
 
 - **I want to use the app:** go to [atomic.place](https://atomic.place) and read [using the app](atomicserver/gui.md).
+- **I want to see what fits:** read [what you can build](usecases/intro.md).
 - **I want to build an app:** follow the [local-first guide](local-first-guide/1-index.md), then see [building on the sync engine](atomic-sync/building-on-the-sync-engine.md) and the [clients and SDKs](tooling.md).
 - **I want to self-host:** [install AtomicServer](atomicserver/installation.md).
 - **I want to implement the spec:** start with the [Atomic Data overview](atomic-data-overview.md) and the [core concepts](core/concepts.md).

@@ -88,12 +88,10 @@ try {
   await plugin.view({ root, store });
   // Says it got to the end, and how much it drew. Silence is not success: an
   // app whose view() resolves having rendered nothing is a blank panel.
-  if (window.parent) {
-    window.parent.postMessage({
-      type: '__atomic_plugin_rendered',
-      children: root.childElementCount,
-    }, '*');
-  }
+  window.__atomicPost({
+    type: '__atomic_plugin_rendered',
+    children: root.childElementCount,
+  });
 } catch (e) {
   root.textContent = String(e && e.message ? e.message : e);
   window.__atomicReportError(e, 'load');
@@ -104,17 +102,30 @@ try {
 // frame is null-origin, so its console belongs to nobody. This classic script
 // runs before the module above (a module is deferred), so the reporter exists
 // by the time a load-time throw looks for it.
-window.__atomicReportError = function (error, phase) {
-  if (!window.parent) return;
+//
+// The host answers the ready message below with a private port, and hears
+// this document on that port only: the window stays the same when a frame
+// goes to another page, the port does not go along.
+window.__atomicHostPort = new Promise(function (resolve) {
+  window.addEventListener('message', function (e) {
+    if (e.source !== window.parent) return;
+    if (e.data && e.data.type === '__atomic_port' && e.ports[0]) resolve(e.ports[0]);
+  });
+});
 
+window.__atomicPost = function (message) {
+  window.__atomicHostPort.then(function (port) { port.postMessage(message); });
+};
+
+window.__atomicReportError = function (error, phase) {
   var message = error && error.message ? error.message : String(error);
 
-  window.parent.postMessage({
+  window.__atomicPost({
     type: '__atomic_plugin_error',
     phase: phase || 'runtime',
     message: message,
     stack: error && error.stack ? String(error.stack) : undefined,
-  }, '*');
+  });
 };
 
 window.addEventListener('error', function (e) {
@@ -132,7 +143,7 @@ window.addEventListener('message', function (e) {
     if (s) s.textContent = e.data.css;
   }
 });
-if (window.parent) window.parent.postMessage({ type: '__atomic_plugin_ready' }, '*');
+if (window.parent) window.parent.postMessage({ type: '__atomic_plugin_ready', port: true }, '*');
 </script>
 </head>
 <body><div id="root"></div></body>

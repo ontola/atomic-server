@@ -1,244 +1,24 @@
-import { canViewAccess } from '@helpers/extensions/viewPolicy';
-import type { NativeAppWrite, Store } from '@tomic/react';
+import { canViewAccess, type ViewPolicy } from '@helpers/extensions/viewPolicy';
+import { server, type NativeAppWrite, type Store } from '@tomic/react';
 import { HostError, toHostErrorCode } from '@tomic/plugin';
-import type { ProxyHost } from '@helpers/proxyConnections';
 import {
-  ALL_MEMBERS_CAP,
-  parseViewQuery,
-  runViewQuery,
-  type ViewQuery,
-} from '@helpers/extensions/viewQuery';
+  isPlatformId,
+  type MintedCapability,
+  type ProxyHost,
+} from '@helpers/proxyConnections';
+import { parseViewQuery, runViewQuery } from '@helpers/extensions/viewQuery';
 import { noServerHost } from './noServer';
+import { appAgentOf } from './appAgent';
 import { appUploadFile, readViewFile } from './viewFiles';
 import { ViewChanges } from '@helpers/extensions/viewApply';
 import { parseViewSearch, runViewSearch } from '@helpers/extensions/viewSearch';
 import {
   core,
-  collections,
-  isAtomicIdentifier,
-  readConnectionSubjects,
   destinationTablesFor,
   errorMessageFromResponse,
   signRequest,
-  subjectsReferToSameResource,
 } from '@tomic/react';
-import { applyHostFromStore, readSchema, schemaValue } from '@tomic/lib';
-import type { ApplyHost, JSONValue } from '@tomic/lib';
-
-/** Authority selected by the mounting host, never supplied by frame messages. */
-export interface HostStoreProfile {
-  /** Hosted Sync identity lookup must never infer absence from a partial cache. */
-  authoritativeQueries?: true;
-  /** Native identity checks include retained records so Trash cannot imply absence. */
-  retainedIdentityProperties?: readonly string[];
-  /** Optional native read boundary; ordinary App reads retain their existing scope. */
-  authorizeRead?: (subject: string) => Promise<void>;
-  /** False requires proven foreign Drive ancestry; unresolved membership must throw. */
-  queryMemberInScope?: (subject: string) => Promise<boolean>;
-  context?: Record<string, unknown>;
-  /** Optional built-in setup, scoped and guarded by the mounting host. */
-  prepareContext?: (
-    assertCurrent: () => void,
-  ) => Promise<Record<string, unknown>>;
-  access: {
-    root: string;
-    signal?: AbortSignal;
-    assertCurrent: () => void;
-  };
-  execution?: (action: 'start' | 'state' | 'cancel') => Promise<unknown>;
-}
-
-export function assertHostProfile(profile?: HostStoreProfile): void {
-  profile?.access.signal?.throwIfAborted();
-  profile?.access.assertCurrent();
-}
-
-/** Only pagination metadata is retained; every child page is read from the server. */
-const childQueryPages = new WeakMap<
-  HostStoreProfile,
-  { key: string; next: number; total?: number; seen: Set<string> }
->();
-// Match the frame's existing 200-page, 100-member enumeration bound. Retained
-// identity queries still use readConnectionSubjects and its 10,000-member limit.
-const MAX_AUTHORITATIVE_CHILDREN = 20_000;
-
-async function readAuthoritativeChildPage(
-  store: Store,
-  drive: string,
-  query: ViewQuery,
-  profile: HostStoreProfile,
-): Promise<string[] | undefined> {
-  const authorize = profile.authorizeRead;
-  const inScope = profile.queryMemberInScope;
-  const parent = query.value;
-  const page = query.page;
-  if (
-    query.property !== core.properties.parent ||
-    profile.retainedIdentityProperties?.includes(core.properties.parent) ||
-    parent === undefined ||
-    page === undefined ||
-    !authorize ||
-    !inScope
-  )
-    return undefined;
-
-  const key = JSON.stringify([
-    store.getServerUrl(),
-    drive,
-    store.normalizeSubject(parent),
-    query.pageSize,
-  ]);
-  const previous = childQueryPages.get(profile);
-  // Arbitrary direct page requests retain the complete-query behavior. Only
-  // sequential child enumeration can prove that preceding pages were seen.
-  if (page !== 0 && (previous?.key !== key || previous.next !== page))
-    return undefined;
-  const series =
-    page === 0 ? { key, next: 0, seen: new Set<string>() } : previous!;
-  childQueryPages.set(profile, series);
-
-  const current = () => {
-    assertHostProfile(profile);
-    if (childQueryPages.get(profile) !== series || series.next !== page)
-      throw new Error('The child query changed during pagination');
-  };
-
-  const authorizeParent = async () => {
-    current();
-    await authorize(parent);
-    current();
-    if ((await inScope(parent)) !== true)
-      throw new Error('The query parent Drive could not be proven');
-    current();
-  };
-
-  try {
-    await authorizeParent();
-    const url = new URL('/query', store.getServerUrl());
-    for (const [name, value] of Object.entries({
-      drive,
-      property: core.properties.parent,
-      value: parent,
-      page_size: String(query.pageSize),
-      current_page: String(page),
-      include_nested: 'false',
-    }))
-      url.searchParams.set(name, value);
-    const result = await store.fetchResourceFromServer(url.href, {
-      noWebSocket: true,
-      forceOverride: true,
-    });
-    current();
-    if (result.error) throw result.error;
-    result.getLoroDoc();
-    const total = result.get(collections.properties.totalMembers);
-    const members = result.get(collections.properties.members);
-    if (
-      typeof total !== 'number' ||
-      !Number.isSafeInteger(total) ||
-      total < 0 ||
-      total > MAX_AUTHORITATIVE_CHILDREN ||
-      !Array.isArray(members) ||
-      members.some(subject => typeof subject !== 'string') ||
-      members.length !==
-        Math.max(0, Math.min(query.pageSize, total - page * query.pageSize))
-    )
-      throw new Error('Invalid or incomplete authoritative child query page');
-    if (series.total !== undefined && series.total !== total)
-      throw new Error('Child query membership changed during pagination');
-    const normalized = new Set<string>();
-
-    for (const subject of members as string[]) {
-      if (!isAtomicIdentifier(subject)) {
-        const member = new URL(subject);
-        if (
-          member.origin !== new URL(store.getServerUrl()).origin ||
-          member.username ||
-          member.password ||
-          member.hash
-        )
-          throw new Error('The child query returned another server resource');
-      }
-
-      const canonical = store.normalizeSubject(subject);
-      if (normalized.has(canonical) || series.seen.has(canonical))
-        throw new Error('The child query returned duplicate members');
-      normalized.add(canonical);
-    }
-
-    const rows = await store.getResources(members as string[]);
-    current();
-    if (rows.length !== members.length)
-      throw new Error('The child query resources could not be loaded');
-
-    const assertParents = () => {
-      for (const [index, row] of rows.entries()) {
-        if (row.error) throw row.error;
-        const actual = row.get(core.properties.parent);
-        const stampedDrive = row.get('https://atomicdata.dev/properties/drive');
-        if (
-          !subjectsReferToSameResource(row.subject, members[index] as string) ||
-          typeof actual !== 'string' ||
-          !subjectsReferToSameResource(actual, parent) ||
-          (stampedDrive !== undefined &&
-            (typeof stampedDrive !== 'string' ||
-              !subjectsReferToSameResource(stampedDrive, drive)))
-        )
-          throw new Error(
-            'A query member moved outside the requested parent or Drive',
-          );
-      }
-    };
-
-    assertParents();
-
-    for (const subject of members as string[]) {
-      if ((await inScope(subject)) !== true)
-        throw new Error('The query member Drive could not be proven');
-      current();
-      await authorize(subject);
-      current();
-    }
-
-    await authorizeParent();
-    assertParents();
-    for (const subject of normalized) series.seen.add(subject);
-    series.total = total;
-    series.next = page + 1;
-
-    return members as string[];
-  } catch (error) {
-    if (childQueryPages.get(profile) === series)
-      childQueryPages.delete(profile);
-    throw error;
-  }
-}
-
-/** Pin the actor and server in addition to the host's source validation. */
-export function bindHostProfile(
-  store: Store,
-  profile: HostStoreProfile,
-  signal?: AbortSignal,
-): HostStoreProfile {
-  const actor = store.getAgent();
-  const server = store.getServerUrl();
-
-  return {
-    ...profile,
-    access: {
-      ...profile.access,
-      signal:
-        signal && profile.access.signal
-          ? AbortSignal.any([signal, profile.access.signal])
-          : (signal ?? profile.access.signal),
-      assertCurrent: () => {
-        profile.access.assertCurrent();
-        if (store.getAgent() !== actor || store.getServerUrl() !== server)
-          throw new Error('This view session is no longer current');
-      },
-    },
-  };
-}
+import { readSchema, schemaValue } from '@tomic/lib';
 
 /**
  * Answers the data requests an app's view makes.
@@ -282,14 +62,6 @@ export interface HostRequest {
   args?: unknown;
   /** `getMany`: the subjects to read, in order. Checked, since the frame sends it. */
   subjects?: unknown;
-  path?: string;
-  query?: unknown;
-  ifMatch?: string;
-  /** Presentation hint from a built-in worker. It grants no read authority. */
-  readProgress?: 'page';
-  action?: unknown;
-  /** Requests a built-in view's deferred context from its mounting host. */
-  prepare?: unknown;
 }
 
 /**
@@ -317,7 +89,10 @@ export function isHostRequest(data: unknown): data is HostRequest {
 }
 
 /**
- * Whether `subject` is the app or something under it.
+ * Whether the app may write `subject`: it is the app or something under it,
+ * or (given the app's `drive`) a resource whose rights, or an ancestor's,
+ * name the app's own agent. The second is how a person lets an app write a
+ * table outside its subtree: adding the app as a tab there grants it.
  *
  * Bounded rather than exhaustive: a cycle in a parent chain would otherwise
  * hang the frame's request, and twelve levels is far deeper than any app's own
@@ -327,8 +102,77 @@ export async function isWithinApp(
   store: Store,
   subject: string,
   app: string,
+  drive?: string,
 ): Promise<boolean> {
-  return canViewAccess(store, subject, { kind: 'app', root: app }, 'write');
+  if (await canViewAccess(store, subject, { kind: 'app', root: app }, 'write'))
+    return true;
+  if (drive === undefined) return false;
+  const policy = await grantPolicy(store, drive, app);
+  if (!policy || !(await canViewAccess(store, subject, policy, 'write')))
+    return false;
+
+  // Outside its own subtree an app writes for the person using it, so the
+  // person must be allowed to write there too: being able to use the app
+  // does not stretch someone's own rights onto a table they can only read.
+  const person = store.getAgent()?.subject;
+  if (!person) return false;
+  const [personMayWrite] = await (
+    await store.getResource(subject)
+  ).canWrite(person);
+
+  return personMayWrite;
+}
+
+/**
+ * The policy for writes a person granted the app outside its subtree. A
+ * packaged plugin's Installation names its agent itself (`pluginAgent`), and
+ * gets the packaged-view check `legacyViewAdapter` uses; a drive app's agent
+ * comes from `/app-agent`. An unhosted drive's apps write as the person, so
+ * a grant to an app agent means nothing there.
+ */
+async function grantPolicy(
+  store: Store,
+  drive: string,
+  app: string,
+): Promise<ViewPolicy | undefined> {
+  if (!store.noServer && store.isUnhostedDrive(drive)) return undefined;
+  const pluginAgent = (await store.getResource(app)).get(
+    server.properties.pluginAgent,
+  );
+
+  if (typeof pluginAgent === 'string' && pluginAgent)
+    return { kind: 'packaged', root: app, classes: [], agent: pluginAgent };
+
+  const agent = await grantedAgent(store, drive, app);
+
+  return agent ? { kind: 'app', root: app, agent } : undefined;
+}
+
+/**
+ * The app's agent, for rights a person granted it outside its subtree.
+ * Looked up once per page; a failed lookup counts as no grant and is tried
+ * again next time.
+ */
+const grantedAgents = new Map<string, Promise<string | undefined>>();
+
+function grantedAgent(
+  store: Store,
+  drive: string,
+  app: string,
+): Promise<string | undefined> {
+  const key = JSON.stringify([store.getServerUrl(), drive, app]);
+  let found = grantedAgents.get(key);
+
+  if (!found) {
+    found = appAgentOf(store, { drive, app }).catch(() => {
+      grantedAgents.delete(key);
+
+      return undefined;
+    });
+    grantedAgents.set(key, found);
+  }
+
+  return found;
 }
 
 export async function handleRequest(
@@ -345,43 +189,12 @@ export async function handleRequest(
   proxy?: ProxyHost,
   /** This frame's `apply` and `undo` history. */
   changes?: ViewChanges,
-  profile?: HostStoreProfile,
+  /** The saved View of `table` this app is the tab of, if any. */
+  view?: string,
+  /** The resource this app is the default view of, if any. */
+  pageOf?: string,
 ): Promise<unknown> {
-  assertHostProfile(profile);
-  const result = await handleOperation(
-    store,
-    app,
-    drive,
-    request,
-    table,
-    proxy,
-    changes,
-    profile,
-  );
-  assertHostProfile(profile);
-
-  return result;
-}
-
-// @wc-ignore
-async function handleOperation(
-  ...args: Parameters<typeof handleRequest>
-): Promise<unknown> {
-  const [store, app, drive, request, table, proxy, changes, profile] = args;
-
   switch (request.op) {
-    case 'execution': {
-      if (!profile?.execution)
-        throw new Error('This host cannot manage view execution');
-      const { action } = request;
-      if (action !== 'start' && action !== 'state' && action !== 'cancel')
-        throw new Error('Unknown view execution action');
-      const result = await profile.execution(action);
-      assertHostProfile(profile);
-
-      return result;
-    }
-
     case 'apply':
       if (!changes) throw new Error('This host cannot apply changes.');
 
@@ -398,15 +211,16 @@ async function handleOperation(
       return app;
 
     case 'data': {
+      // The page of one resource: the app's package is the default view of
+      // that resource's class, so the resource is all it is pointed at.
+      if (pageOf) return { resource: pageOf };
+
       // The table it was pointed at, if any, and its own otherwise. So one
       // app can be its own thing on its own page and a view of someone
       // else's rows on a table tab, without knowing which it is.
-      const resource = profile ? undefined : await store.getResource(app);
-      const schema = profile ? undefined : await readSchema(store, drive);
-      const value =
-        resource && schema
-          ? await schemaValue(store, schema, resource, 'app-data')
-          : undefined;
+      const resource = await store.getResource(app);
+      const schema = await readSchema(store, drive);
+      const value = await schemaValue(store, schema, resource, 'app-data');
       const own = typeof value === 'string' && value ? value : undefined;
       const subject = table ?? own;
 
@@ -419,9 +233,7 @@ async function handleOperation(
       // A table an importer's Set up created together with others (a
       // manifest `destination.tables`): its siblings, by the keys the
       // manifest declared, so a view of transactions can find statements.
-      const tables = profile
-        ? undefined
-        : await destinationTablesFor(store, drive, subject);
+      const tables = await destinationTablesFor(store, drive, subject);
 
       return {
         table: subject,
@@ -429,18 +241,21 @@ async function handleOperation(
           | string
           | undefined,
         ...(tables ? { tables } : {}),
+        // The tab this app is on, so it can tell its tabs apart. Only with a
+        // table: a View is always a table's tab, so one without is ignored.
+        ...(table && view ? { view } : {}),
       };
     }
 
     case 'get':
-      return readForApp(store, required(request.subject, 'subject'), profile);
+      return readForApp(store, required(request.subject, 'subject'));
 
     case 'readFile': {
       const actor = store.getAgent();
-      const server = store.getServerUrl();
+      const serverUrl = store.getServerUrl();
 
       const current = () => {
-        if (store.getAgent() !== actor || store.getServerUrl() !== server)
+        if (store.getAgent() !== actor || store.getServerUrl() !== serverUrl)
           throw new Error('This view session is no longer current');
       };
 
@@ -477,11 +292,7 @@ async function handleOperation(
       return Promise.all(
         (subjects as string[]).map(async subject => {
           try {
-            const { propVals, ...rest } = await readForApp(
-              store,
-              subject,
-              profile,
-            );
+            const { propVals, ...rest } = await readForApp(store, subject);
 
             return { ...rest, props: propVals, loading: false };
           } catch (e) {
@@ -491,125 +302,41 @@ async function handleOperation(
       );
     }
 
-    case 'query': {
-      const query = parseViewQuery(
-        request as unknown as Record<string, unknown>,
-      );
-
-      if (profile?.authoritativeQueries) {
-        if (store.noServer)
-          throw new Error('A hosted identity query requires the server');
-        if (
-          !query.property ||
-          query.value === undefined ||
-          query.filters.length ||
-          query.sortBy ||
-          query.sortDesc
-        )
-          throw new Error(
-            'This hosted identity query requires an unsorted property and value',
-          );
-        const children = await readAuthoritativeChildPage(
-          store,
-          drive,
-          query,
-          profile,
-        );
-        if (children !== undefined) return children;
-        const subjects = await readConnectionSubjects(
-          {
-            getServerUrl: () => store.getServerUrl(),
-            fetchResourceFromServer: async (...fetchArgs) => {
-              assertHostProfile(profile);
-              const result = await store.fetchResourceFromServer(...fetchArgs);
-              assertHostProfile(profile);
-
-              return result;
-            },
-          },
-          drive,
-          query.property,
-          query.value,
-          profile.retainedIdentityProperties?.includes(query.property)
-            ? { includeTrashed: true }
-            : undefined,
-        );
-        assertHostProfile(profile);
-        const scoped: string[] = [];
-
-        for (const subject of subjects) {
-          assertHostProfile(profile);
-          const included = profile.queryMemberInScope
-            ? await profile.queryMemberInScope(subject)
-            : true;
-          assertHostProfile(profile);
-          if (typeof included !== 'boolean')
-            throw new Error('The query member Drive could not be proven');
-          if (included) scoped.push(subject);
-        }
-
-        const start = (query.page ?? 0) * query.pageSize;
-
-        return scoped.slice(
-          start,
-          query.page === undefined ? ALL_MEMBERS_CAP : start + query.pageSize,
-        );
-      }
-
+    case 'query':
       // A collection, not `search`. Search drops `filters` whenever it falls
       // back to the local index — property-value constraints need the
       // server's — so an app asking for its own children quietly received the
       // whole drive. Wrong, and a far bigger answer than it asked for.
-      return await runViewQuery(store, query, profile ? drive : undefined);
-    }
+      return await runViewQuery(
+        store,
+        parseViewQuery(request as unknown as Record<string, unknown>),
+      );
 
     case 'search':
-      if (profile?.authorizeRead)
-        throw new Error('This Drive-scoped view does not support search');
-
       return await runViewSearch(
         store,
         parseViewSearch(request as unknown as Record<string, unknown>),
       );
 
-    case 'context': {
-      let prepared: Record<string, unknown> | undefined;
-
-      if (request.prepare !== undefined) {
-        if (request.prepare !== true || !profile?.prepareContext)
-          throw new Error('This view cannot prepare additional context');
-        prepared = await profile.prepareContext(() =>
-          assertHostProfile(profile),
-        );
-      }
-
+    case 'context':
       return {
-        ...profile?.context,
-        ...prepared,
         subject: table ?? app,
         agent: store.getAgent()?.subject,
       };
-    }
 
     case 'create': {
       // Defaulting the parent to the app is not a convenience: it is the one
       // place a view may always write, so it is the only sensible default.
-      const parent = request.parent ?? profile?.access.root ?? app;
+      const parent = request.parent ?? app;
 
-      await authorizeViewWrite(store, parent, app, profile);
+      await refuseOutsideApp(store, parent, app, drive);
 
-      const { subject } = await writeAsApp(
-        store,
-        drive,
-        app,
-        {
-          op: 'create',
-          parent,
-          isA: request.isA ?? [],
-          propVals: request.propVals ?? {},
-        },
-        profile,
-      );
+      const { subject } = await writeAsApp(store, drive, app, {
+        op: 'create',
+        parent,
+        isA: request.isA ?? [],
+        propVals: request.propVals ?? {},
+      });
 
       const created = await store.getResource(subject);
 
@@ -619,7 +346,7 @@ async function handleOperation(
     case 'save': {
       const subject = required(request.subject, 'subject');
 
-      await authorizeViewWrite(store, subject, app, profile);
+      await refuseOutsideApp(store, subject, app, drive);
 
       // `save` on the server only sets, so a property the view removed goes
       // as its own write. Without this, `resource.remove(p).save()` left `p`
@@ -631,31 +358,19 @@ async function handleOperation(
       );
 
       if (removed.length) {
-        await writeAsApp(
-          store,
-          drive,
-          app,
-          {
-            op: 'remove',
-            subject,
-            properties: removed,
-          },
-          profile,
-        );
+        await writeAsApp(store, drive, app, {
+          op: 'remove',
+          subject,
+          properties: removed,
+        });
       }
 
-      await writeAsApp(
-        store,
-        drive,
-        app,
-        {
-          op: 'save',
-          subject,
-          propVals: request.propVals ?? {},
-        },
-        profile,
-      );
-      if (!profile) await refresh(store, subject);
+      await writeAsApp(store, drive, app, {
+        op: 'save',
+        subject,
+        propVals: request.propVals ?? {},
+      });
+      await refresh(store, subject);
 
       return { subject };
     }
@@ -663,8 +378,8 @@ async function handleOperation(
     case 'destroy': {
       const subject = required(request.subject, 'subject');
 
-      await authorizeViewWrite(store, subject, app, profile);
-      await destroyAsApp(store, drive, app, subject, profile);
+      await refuseOutsideApp(store, subject, app, drive);
+      await destroyAsApp(store, drive, app, subject);
 
       return { subject };
     }
@@ -678,27 +393,30 @@ async function handleOperation(
       if (!proxy)
         throw new Error('This host cannot reach the integration proxy.');
 
-      return await proxy.capability({
+      const minted = await proxy.capability({
         platform: required(request.platform, 'platform'),
         connectionId: required(request.connectionId, 'connectionId'),
         publicKey: required(request.publicKey, 'publicKey'),
       });
+      rememberCapability(mintedKey(store, proxy, app), minted);
+
+      return minted;
     }
 
     // The frame's CSP allows no network, so the signed request it built is
-    // sent from here. Only to the proxy this host is configured for.
+    // sent from here. Only to the proxy this host is configured for, and only
+    // for a connection this page minted this app a capability for: that is
+    // where it was checked that the connection is the user's and delegated to
+    // this app.
     case 'proxyFetch': {
       if (!proxy)
         throw new Error('This host cannot reach the integration proxy.');
 
-      if (proxy.request) {
-        const response = await proxy.request(request, profile?.access.signal);
-        assertHostProfile(profile);
-
-        return response;
-      }
-
-      return await proxyFetch(proxy.origin, request);
+      return await proxyFetch(
+        proxy.origin,
+        request,
+        mintedCapabilities.get(mintedKey(store, proxy, app)) ?? [],
+      );
     }
 
     // Another app's export, over the same signed route as MCP uses. The
@@ -719,6 +437,29 @@ async function handleOperation(
         ? await proxy.connections(required(request.platform, 'platform'))
         : [];
 
+    // The public OpenAPI document the configured proxy serves for a platform,
+    // as text. It holds no credential and needs no connection; the frame
+    // cannot fetch it itself (`connect-src 'none'`).
+    case 'proxyPlatforms': {
+      if (!proxy)
+        throw new Error('This host cannot reach the integration proxy.');
+
+      return {
+        origin: proxy.origin,
+        platforms: await proxyPlatforms(proxy.origin),
+      };
+    }
+
+    case 'proxyDocument': {
+      if (!proxy)
+        throw new Error('This host cannot reach the integration proxy.');
+
+      return await proxyDocument(
+        proxy.origin,
+        required(request.platform, 'platform'),
+      );
+    }
+
     // Subscriptions are wired by the caller, which owns the frame it has to
     // post back to.
     case 'subscribe':
@@ -733,20 +474,10 @@ async function handleOperation(
 }
 
 /** One resource, as this person's store has it. What `get` answers. */
-async function readForApp(
-  store: Store,
-  subject: string,
-  profile?: HostStoreProfile,
-) {
-  assertHostProfile(profile);
-  await profile?.authorizeRead?.(subject);
-  assertHostProfile(profile);
+async function readForApp(store: Store, subject: string) {
   const resource = await store.getResource(subject);
-  assertHostProfile(profile);
+
   if (resource.error) throw resource.error;
-  // A delayed resource read must not outlive a move outside the selected Drive.
-  await profile?.authorizeRead?.(resource.subject);
-  assertHostProfile(profile);
 
   return {
     subject: resource.subject,
@@ -763,16 +494,9 @@ export function appChanges(
   store: Store,
   drive: string,
   app: string,
-  profile?: HostStoreProfile,
 ): ViewChanges {
-  if (profile)
-    return new ViewChanges(store, {
-      authorize: subject => authorizeViewWrite(store, subject, app, profile),
-      writes: userViewWrites(store, profile),
-    });
-
   return new ViewChanges(store, {
-    authorize: subject => refuseOutsideApp(store, subject, app),
+    authorize: subject => refuseOutsideApp(store, subject, app, drive),
     writes: {
       create: async ({ parent, isA, propVals }) => {
         const { subject } = await writeAsApp(store, drive, app, {
@@ -822,39 +546,7 @@ async function writeAsApp(
   drive: string,
   app: string,
   request: NativeAppWrite,
-  profile?: HostStoreProfile,
 ): Promise<{ subject: string }> {
-  if (profile) {
-    const writes = userViewWrites(store, profile);
-
-    switch (request.op) {
-      case 'create':
-        return {
-          subject: await writes.create({
-            parent: request.parent ?? profile.access.root,
-            isA: request.isA ?? [],
-            propVals: (request.propVals ?? {}) as Record<string, JSONValue>,
-          }),
-        };
-      case 'save':
-        await writes.set(
-          required(request.subject, 'subject'),
-          (request.propVals ?? {}) as Record<string, JSONValue>,
-        );
-        break;
-      case 'remove':
-        await writes.remove(
-          required(request.subject, 'subject'),
-          request.properties ?? [],
-        );
-        break;
-      case 'destroy':
-        await writes.destroy(required(request.subject, 'subject'));
-    }
-
-    return { subject: required(request.subject, 'subject') };
-  }
-
   // No server: the device's host holds the app's key and signs the write.
   if (store.noServer) {
     return await noServerHost(store).appWrite(drive, app, request);
@@ -953,127 +645,9 @@ async function destroyAsApp(
   drive: string,
   app: string,
   subject: string,
-  profile?: HostStoreProfile,
 ): Promise<void> {
-  await writeAsApp(store, drive, app, { op: 'destroy', subject }, profile);
+  await writeAsApp(store, drive, app, { op: 'destroy', subject });
   store.removeResource(subject);
-}
-
-export async function authorizeViewWrite(
-  store: Store,
-  subject: string,
-  app: string,
-  profile?: HostStoreProfile,
-): Promise<void> {
-  if (!profile) return refuseOutsideApp(store, subject, app);
-  assertHostProfile(profile);
-  if (!(await isWithinApp(store, subject, profile.access.root)))
-    throw new Error(
-      'This view may only write its selected resource and children',
-    );
-  const resource = await store.getResource(subject);
-  if (resource.error) throw resource.error;
-  const [canWrite] = await resource.canWrite(store.getAgent()?.subject);
-  assertHostProfile(profile);
-  if (!canWrite) throw new Error('Write access to this resource is required');
-}
-
-/** Scope policy for the shared user Store writer. No second CRUD adapter. */
-function userViewWrites(store: Store, profile: HostStoreProfile): ApplyHost {
-  const authorize = (subject: string) =>
-    authorizeViewWrite(store, subject, profile.access.root, profile);
-
-  const parentOf = async (values: Record<string, JSONValue>) => {
-    const parent = values[core.properties.parent];
-
-    if (parent !== undefined) {
-      if (typeof parent !== 'string')
-        throw new Error('A parent must be a resource');
-      await authorize(parent);
-    }
-  };
-
-  return applyHostFromStore(store, {
-    assertCurrent: write => {
-      assertHostProfile(profile);
-      if (!write) return;
-      assertCachedWriteScope(
-        store,
-        write.op === 'create' ? write.parent : write.subject,
-        profile.access.root,
-      );
-
-      if (write.op === 'set' || write.op === 'create') {
-        const parent = write.propVals[core.properties.parent];
-        if (typeof parent === 'string')
-          assertCachedWriteScope(
-            store,
-            parent,
-            profile.access.root,
-            write.op === 'set' ? write.subject : undefined,
-          );
-      }
-    },
-    authorize: async write => {
-      if (write.op === 'create') {
-        await authorize(write.parent);
-        await parentOf(write.propVals);
-        if (
-          write.propVals[core.properties.parent] !== undefined &&
-          write.propVals[core.properties.parent] !== write.parent
-        )
-          throw new Error(
-            'The resource parent must match its selected destination',
-          );
-
-        return;
-      }
-
-      await authorize(write.subject);
-
-      if (write.op === 'set') {
-        if (
-          write.subject === profile.access.root &&
-          write.propVals[core.properties.parent] !== undefined
-        )
-          throw new Error('This view cannot move its selected root');
-        await parentOf(write.propVals);
-      }
-
-      if (
-        write.op === 'remove' &&
-        write.properties.includes(core.properties.parent)
-      )
-        throw new Error('This view cannot remove the resource parent');
-    },
-  });
-}
-
-/** Authorization loaded these ancestors. Recheck synchronously after awaited
- * metadata reads, so a moved row cannot receive a delayed write at its old root. */
-function assertCachedWriteScope(
-  store: Store,
-  subject: string,
-  root: string,
-  forbiddenAncestor?: string,
-) {
-  const seen = new Set<string>();
-  let current: string | undefined = subject;
-
-  for (let depth = 0; current && depth < 12; depth++) {
-    if (current === forbiddenAncestor) break;
-    if (current === root) return;
-    if (seen.has(current)) break;
-    seen.add(current);
-    const resource = store.resources.get(store.normalizeSubject(current));
-    if (!resource || resource.error) break;
-    const parent = resource.get(core.properties.parent);
-    current = typeof parent === 'string' ? parent : undefined;
-  }
-
-  throw new Error(
-    'This view may only write its selected resource and children',
-  );
 }
 
 /**
@@ -1109,8 +683,9 @@ async function refuseOutsideApp(
   store: Store,
   subject: string,
   app: string,
+  drive: string,
 ): Promise<void> {
-  if (await isWithinApp(store, subject, app)) return;
+  if (await isWithinApp(store, subject, app, drive)) return;
 
   throw new Error(
     'This app may only write its own data. Writing here needs rights its key does not have.',
@@ -1213,10 +788,39 @@ async function callExport(
   );
 }
 
-/** Send a frame's signed proxy request, if it stays within the proxy. */
+/**
+ * The capabilities this page minted, per signed-in user, proxy and app. A
+ * frame's request is only sent with one of these. Expired ones are dropped at
+ * the next mint; until then the proxy refuses them, which is how the frame
+ * learns to ask for a new one.
+ */
+const mintedCapabilities = new Map<string, MintedCapability[]>();
+
+function mintedKey(store: Store, proxy: ProxyHost, app: string): string {
+  return JSON.stringify([store.getAgent()?.subject, proxy.origin, app]);
+}
+
+/** The `Authorization` value a request with this capability carries. */
+const authorizationOf = (minted: MintedCapability) =>
+  /* @wc-ignore */ `Capability ${minted.capability}`;
+
+const stillRuns = (minted: MintedCapability) => minted.exp * 1000 > Date.now();
+
+function rememberCapability(key: string, minted: MintedCapability): void {
+  mintedCapabilities.set(key, [
+    ...(mintedCapabilities.get(key) ?? []).filter(stillRuns),
+    minted,
+  ]);
+}
+
+/**
+ * Send a frame's signed proxy request, if it stays within the proxy and
+ * within a connection this page minted the app a capability for.
+ */
 async function proxyFetch(
   origin: string,
   request: HostRequest,
+  minted: MintedCapability[],
 ): Promise<{ status: number; headers: Record<string, string>; text: string }> {
   const method = String(request.method ?? '').toUpperCase();
 
@@ -1260,6 +864,31 @@ async function proxyFetch(
     headers.set(lower, value);
   }
 
+  // `/proxy/<connection>/<platform>/…`: the capability the frame names must
+  // be one this page minted for exactly that connection.
+  const [, , connection = '', platform] = url.pathname.split('/');
+  let connectionId = '';
+
+  try {
+    connectionId = decodeURIComponent(connection);
+  } catch {
+    // Not a connection id; refused below.
+  }
+
+  const capability = minted.find(
+    candidate =>
+      candidate.connectionId === connectionId &&
+      candidate.platform === platform &&
+      headers.get('authorization') === authorizationOf(candidate),
+  );
+
+  if (!connectionId || !capability)
+    throw new Error('This app has no access to that connection');
+
+  // The credentials are the host's own copies, whatever the frame sent.
+  headers.set('authorization', authorizationOf(capability));
+  headers.set('x-connection-key', capability.connectionKey);
+
   const response = await fetch(url.href, {
     method,
     body: request.body,
@@ -1279,6 +908,98 @@ async function proxyFetch(
   }
 
   return { status: response.status, headers: out, text };
+}
+
+/**
+ * `GET /catalog/<platform>.yaml` from the proxy at `origin`, and the optional
+ * `<platform>.selection.json` next to it. Text only: the frame parses it.
+ */
+export async function proxyDocument(
+  origin: string,
+  platform: string,
+): Promise<{ text: string; selection?: string }> {
+  if (!isPlatformId(platform)) throw new Error('Invalid platform');
+
+  const read = async (file: string) => {
+    const response = await fetch(new URL(`/catalog/${file}`, origin).href, {
+      credentials: 'omit',
+      redirect: 'error',
+      referrerPolicy: 'no-referrer',
+      signal: AbortSignal.timeout(PROXY_TIMEOUT),
+    });
+
+    if (response.status === 404) return undefined;
+
+    if (!response.ok)
+      throw new Error(
+        `The integration catalog answered HTTP ${response.status}`,
+      );
+
+    return await limitedText(response);
+  };
+
+  const [text, selection] = await Promise.all([
+    read(`${platform}.yaml`),
+    read(`${platform}.selection.json`),
+  ]);
+
+  if (text === undefined)
+    throw new Error(`The integration catalog has no platform ${platform}`);
+
+  return { text, ...(selection === undefined ? {} : { selection }) };
+}
+
+/** One service the integration proxy offers: public metadata only. */
+export interface ProxyPlatform {
+  id: string;
+  name: string;
+  description?: string;
+}
+
+/**
+ * The services the integration proxy offers, from its `/catalog/apps` index
+ * (at most 1,000). Entries with an invalid or repeated id are skipped.
+ */
+export async function proxyPlatforms(origin: string): Promise<ProxyPlatform[]> {
+  const response = await fetch(new URL('/catalog/apps', origin).href, {
+    credentials: 'omit',
+    redirect: 'error',
+    referrerPolicy: 'no-referrer',
+    signal: AbortSignal.timeout(PROXY_TIMEOUT),
+  });
+
+  if (!response.ok)
+    throw new Error(`The integration catalog answered HTTP ${response.status}`);
+
+  const index = JSON.parse(await limitedText(response)) as unknown;
+  const platforms =
+    index && typeof index === 'object' && !Array.isArray(index)
+      ? (index as { platforms?: unknown }).platforms
+      : undefined;
+
+  if (!Array.isArray(platforms))
+    throw new Error('The integration catalog index has no platforms');
+
+  const text = (value: unknown, max: number) =>
+    typeof value === 'string' && value.trim()
+      ? value.trim().slice(0, max)
+      : undefined;
+  const found = new Map<string, ProxyPlatform>();
+
+  for (const entry of platforms.slice(0, 1000)) {
+    const { id, name, description } = (entry ?? {}) as Record<string, unknown>;
+
+    if (!isPlatformId(id) || found.has(id)) continue;
+
+    const summary = text(description, 500);
+    found.set(id, {
+      id,
+      name: text(name, 200) ?? id,
+      ...(summary ? { description: summary } : {}),
+    });
+  }
+
+  return [...found.values()];
 }
 
 async function limitedText(response: Response): Promise<string> {

@@ -20,6 +20,7 @@ import type {
   ClientDbQueryResult,
 } from './client-db.js';
 import { asError } from './error.js';
+import { shellSigner, type ClientDbShellRun } from './shell-signer.js';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type WasmModule = any;
@@ -255,10 +256,6 @@ export class NodeClientDb {
       opts.offset ?? null,
       opts.includeResources ?? null,
       opts.drive ?? null,
-      opts.filters ?? null,
-      opts.aggregation ?? null,
-      opts.expressionFilters ?? null,
-      opts.includeTrashed ?? null,
     );
 
     return r as ClientDbQueryResult;
@@ -374,6 +371,16 @@ export class NodeClientDb {
 
   async getDriveSubjects(drive: string): Promise<string[]> {
     return (await this.requireDb().getDriveSubjects(drive)) as string[];
+  }
+
+  async sh(run: ClientDbShellRun): Promise<string> {
+    return (await this.requireDb().sh(
+      run.script,
+      run.agent,
+      shellSigner(run.signKey),
+      run.drive,
+      run.drives,
+    )) as string;
   }
 
   async getVersionVectorsForSubjects(

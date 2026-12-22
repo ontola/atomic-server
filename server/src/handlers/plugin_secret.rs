@@ -18,7 +18,7 @@ use atomic_lib::{
     Storelike,
 };
 
-use crate::{appstate::AppState, errors::AtomicServerResult, helpers::authorize_plugin_write};
+use crate::{appstate::AppState, errors::AtomicServerResult, helpers::authorize_plugin_in_drive};
 
 #[derive(serde::Deserialize, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -125,7 +125,7 @@ pub async fn handle_set_secret(
     context: crate::context::RequestContext,
 ) -> AtomicServerResult<HttpResponse> {
     let body: SetSecretBody = crate::helpers::parse_json(&raw)?;
-    authorize_plugin_write(&appstate, &req, &context, &raw, &body.plugin).await?;
+    authorize_plugin_in_drive(&appstate, &req, &context, &raw, &body.drive, &body.plugin).await?;
 
     PluginSecretKey::validate_name(&body.name)?;
 
@@ -167,7 +167,7 @@ pub async fn handle_list_secrets(
     req: actix_web::HttpRequest,
     context: crate::context::RequestContext,
 ) -> AtomicServerResult<HttpResponse> {
-    authorize_plugin_write(&appstate, &req, &context, &[], &query.plugin).await?;
+    authorize_plugin_in_drive(&appstate, &req, &context, &[], &query.drive, &query.plugin).await?;
 
     Ok(HttpResponse::Ok().json(view(&appstate, &query.drive, &query.plugin).await?))
 }
@@ -179,7 +179,7 @@ pub async fn handle_delete_secret(
     req: actix_web::HttpRequest,
     context: crate::context::RequestContext,
 ) -> AtomicServerResult<HttpResponse> {
-    authorize_plugin_write(&appstate, &req, &context, &[], &query.plugin).await?;
+    authorize_plugin_in_drive(&appstate, &req, &context, &[], &query.drive, &query.plugin).await?;
 
     let name = query.name.as_ref().ok_or("Which secret? Pass `name`.")?;
 

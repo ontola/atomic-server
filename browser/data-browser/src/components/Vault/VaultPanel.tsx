@@ -12,6 +12,7 @@ import { UsageMeter } from '../Cloud/UsageMeter';
 import { VaultStorage } from './VaultStorage';
 import { VaultRestoreDialog } from './VaultRestoreDialog';
 import { PRODUCT_NAME } from '../../helpers/managed/product';
+import { formatBytes } from '../../helpers/formatBytes';
 import {
   getVaultUsage,
   type RestoreOutcome,
@@ -37,14 +38,23 @@ export function VaultPanel({
   vault,
   onRestored,
   included = false,
+  mergeOnly = false,
 }: {
   vault: UseVaultBackup;
   /** Called after a successful restore, so the host can refresh its view. */
   onRestored?: () => void;
   /** Cloud Server is on, so the vault is part of it rather than the plan. */
   included?: boolean;
+  /** A native node merges the latest state. Point-in-time rollback needs the browser database. */
+  mergeOnly?: boolean;
 }) {
-  const { status, busy, error, restoreProgress } = vault;
+  const {
+    status,
+    busy,
+    error,
+    restoreProgress,
+    problem: backupProblem,
+  } = vault;
   const [storageOpen, setStorageOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [snapshots, setSnapshots] = useState<VaultSnapshotUsage[] | null>(null);
@@ -105,6 +115,8 @@ export function VaultPanel({
   // not list any (older, or unreachable just now) keeps the plain restore.
   async function handleRestoreClick() {
     if (status.state !== 'on') return;
+
+    if (mergeOnly) return handleRestore();
 
     const listed = await getVaultUsage(status.enrollment.drive_pseudonym)
       .then(usage => usage.snapshots ?? [])
@@ -233,6 +245,14 @@ export function VaultPanel({
   // Included in Cloud Server, the vault's allowance is part of that plan, whose
   // own meter carries the limit. Quoting it here reads as the vault's limit.
   // Close to full it comes back, so a near-full vault is never hidden.
+  // The vault is on and this drive does not fit in it. Said in the place of
+  // "Backed up …", which would be false, or true of an older copy only.
+  const tooLarge = backupProblem
+    ? backupProblem.nothingStored
+      ? `This drive is not backed up. It needs ${formatBytes(backupProblem.bytes)}, and Cloud Vault stores at most ${formatBytes(backupProblem.limitBytes)} in one backup.`
+      : `New changes are not being backed up. They need ${formatBytes(backupProblem.bytes)}, and Cloud Vault stores at most ${formatBytes(backupProblem.limitBytes)} in one backup.`
+    : null;
+
   const quota = enrollment.quota_bytes > 0 ? enrollment.quota_bytes : null;
   const nearlyFull = quota !== null && enrollment.used_bytes >= quota * 0.9;
   const showQuota = !included || nearlyFull;
@@ -268,21 +288,33 @@ export function VaultPanel({
                       </span>
                     ),
                   }
-                : {
-                    tone: 'ok',
-                    text: (
-                      // The object count is an attribute as well as prose: a
-                      // test asserting that a second backup stored something
-                      // should read the number, not parse a sentence.
-                      <span
-                        data-testid='vault-summary'
-                        data-vault-objects={details.confirmed_objects}
-                        data-vault-bytes={enrollment.used_bytes}
-                      >
-                        {summary}
-                      </span>
-                    ),
-                  }
+                : tooLarge
+                  ? {
+                      tone: 'error',
+                      text: (
+                        <span
+                          data-testid='vault-too-large'
+                          data-vault-objects={details.confirmed_objects}
+                        >
+                          {tooLarge}
+                        </span>
+                      ),
+                    }
+                  : {
+                      tone: 'ok',
+                      text: (
+                        // The object count is an attribute as well as prose: a
+                        // test asserting that a second backup stored something
+                        // should read the number, not parse a sentence.
+                        <span
+                          data-testid='vault-summary'
+                          data-vault-objects={details.confirmed_objects}
+                          data-vault-bytes={enrollment.used_bytes}
+                        >
+                          {summary}
+                        </span>
+                      ),
+                    }
         }
         details={
           <>
@@ -341,7 +373,8 @@ export function VaultPanel({
               onClick={() => void handleRestoreClick()}
               disabled={busy}
             >
-              <FaRotateLeft /> <span>Restore</span>
+              <FaRotateLeft />{' '}
+              <span>{mergeOnly ? 'Merge latest backup' : 'Restore'}</span>
             </Button>
             <Button
               data-testid='vault-download'

@@ -5,7 +5,7 @@ use super::{
     val_prop_sub_index::{valpropsub_key, valpropsub_legacy_key},
 };
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Tree {
     /// Full resources, Key: Subject, Value: [Propvals](crate::resources::PropVals)
     Resources,

@@ -117,9 +117,9 @@ for (const unhosted of [true, false]) {
         page.getByRole('button', { name: 'Switch', exact: true }),
       ).toHaveCount(0);
     } else {
-      // The provider card (vault, plan, account session) lives under
-      // Account & security, not under Sync & devices.
-      await page.goto(`${FRONTEND_URL}/app/settings?section=account`);
+      // The provider card (vault, plan, account session) leads Sync &
+      // devices.
+      await page.goto(`${FRONTEND_URL}/app/settings?section=sync`);
       await expect(
         page.getByText(
           'Your account session has ended. Sign in again to resume backup.',

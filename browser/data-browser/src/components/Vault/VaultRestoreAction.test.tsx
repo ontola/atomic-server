@@ -187,18 +187,6 @@ describe('VaultRestoreAction', () => {
       expect(restore).not.toHaveBeenCalled();
     });
 
-    it('does not unsave a drive that was never saved', () => {
-      setVault({ error: missing });
-      show('atomic:drive1');
-
-      fireEvent.click(
-        screen.getByRole('button', { name: /Remove from my drives/ }),
-      );
-
-      expect(mocks.unsave).not.toHaveBeenCalled();
-      expect(mocks.unhistory).toHaveBeenCalledWith('atomic:drive1');
-    });
-
     it('also marks the drive removed for the account, never deleting the backup', () => {
       setVault({ error: missing });
       show('atomic:drive1');

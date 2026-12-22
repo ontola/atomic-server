@@ -200,36 +200,7 @@ impl AgentProfiles {
     }
 }
 
-/// The public key an agent subject names, in one spelling: `atomic:agent:K`,
-/// `did:ad:agent:K` and the legacy `https://host/agents/K` /
-/// `internal:/agents/K` all give the same key, as do the standard and the
-/// URL-safe base64 alphabet (with or without padding). `None` when the
-/// subject names no agent.
-pub fn agent_key(subject: &str) -> Option<String> {
-    let migrated =
-        crate::agents::migrate_legacy_agent_subject(subject.trim().trim_end_matches('/'));
-    let key = crate::identifiers::agent_public_key(&migrated)?;
-    let key: String = key
-        .trim_end_matches('=')
-        .chars()
-        .map(|c| match c {
-            '-' => '+',
-            '_' => '/',
-            c => c,
-        })
-        .collect();
-    (!key.is_empty()).then_some(key)
-}
-
-/// Whether two subjects name the same agent, whatever their spelling (see
-/// [`agent_key`]). Subjects that name no agent compare as strings.
-pub fn same_agent(a: &str, b: &str) -> bool {
-    match (agent_key(a), agent_key(b)) {
-        (Some(a), Some(b)) => a == b,
-        (None, None) => a == b,
-        _ => false,
-    }
-}
+pub use crate::agents::{agent_key, same_agent};
 
 /// What to call an agent whose name is not known: the start of its key
 /// (`a3f9…`), so two unknown members still look different.

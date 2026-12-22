@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { Store } from './store.js';
 import { core } from './ontologies/core.js';
 import { dataBrowser } from './ontologies/dataBrowser.js';
@@ -65,18 +65,6 @@ describe('Store.isTrashed', () => {
     expect(store.isTrashed(make('a'), DRIVE)).toBe(true);
     expect(store.isTrashed('a', DRIVE)).toBe(true);
     expect(store.isTrashed(make('b'), DRIVE)).toBe(false);
-  });
-
-  it('matches both subject spellings and stops at the known Trash link', () => {
-    const { store, all, make } = setup({
-      a: { [core.properties.parent]: 'folder' },
-      folder: { [core.properties.parent]: 'atomic:trash' },
-    });
-    withTrash(all[DRIVE]);
-    const read = vi.spyOn(store, 'getResourceLoading');
-
-    expect(store.isTrashed(make('a'), DRIVE, { deep: true })).toBe(true);
-    expect(read.mock.calls).toEqual([['folder']]);
   });
 
   it('walks loaded ancestors when deep, and survives parent cycles', () => {

@@ -30,6 +30,11 @@ class AtomicAssistantApi extends AssistantApi {
   @override
   Future<List<DriveInfo>> drives() => AtomicClient.listDrivesWithNames();
   @override
+  Future<String> privateDriveSubject() => ffi_simple.privateDriveSubject();
+  @override
+  Future<void> forgetDrive(String subject) =>
+      ffi_simple.forgetDrive(subject: subject);
+  @override
   Future<DriveChildren> driveChildren(String parent) async =>
       AssistantJson.parseDriveChildren(
           await ffi_assistant.listChildren(parent: parent, limit: 200));
@@ -70,6 +75,11 @@ class AtomicAssistantApi extends AssistantApi {
   @override
   Future<void> markNotificationRead(String subject) =>
       AtomicClient.markNotificationRead(subject);
+  @override
+  Future<List<TaskItem>> myTasks() => AtomicClient.myTasks();
+  @override
+  Future<void> setTaskDone(String subject, bool done) =>
+      AtomicClient.setTaskDone(subject, done);
   @override
   Future<List<ConversationRow>> conversations() => AtomicClient.conversations();
   @override
@@ -308,6 +318,12 @@ class AtomicAssistantApi extends AssistantApi {
   @override
   Future<String> resourceText(String subject, {int maxChars = 4000}) =>
       AtomicClient.resourceText(subject, maxChars: maxChars);
+  @override
+  String? shellToolDescription() => AtomicClient.shellToolDescription();
+  @override
+  Future<String> runShell(String script,
+          {String? drive, List<String> drives = const []}) =>
+      AtomicClient.runShell(script, drive: drive, drives: drives);
   @override
   String webUrl(String subject) => AtomicClient.resourceWebUrl(subject);
   @override

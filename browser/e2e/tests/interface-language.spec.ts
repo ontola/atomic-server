@@ -7,13 +7,13 @@ import {
 } from './test-utils';
 
 const english = {
-  account: 'Account & security',
+  account: 'Profile & account',
   settings: 'Settings',
   drives: 'My drives',
   name: 'Your name',
   profile: 'More profile fields',
   signOut: 'Sign out',
-  privateDrive: 'Private drive',
+  personalBadge: 'Personal',
   appearance: 'Appearance',
   switchDrive: 'Switch Drive',
 };
@@ -28,13 +28,13 @@ const languages: Array<{
   {
     locale: 'es',
     labels: {
-      account: 'Cuenta y seguridad',
+      account: 'Perfil y cuenta',
       settings: 'Configuración',
       drives: 'Mis unidades',
       name: 'Tu nombre',
       profile: 'Más campos del perfil',
       signOut: 'Cerrar sesión',
-      privateDrive: 'Unidad privada',
+      personalBadge: 'Personal',
       appearance: 'Apariencia',
       switchDrive: 'Cambiar de unidad',
     },
@@ -42,13 +42,13 @@ const languages: Array<{
   {
     locale: 'fr',
     labels: {
-      account: 'Compte et sécurité',
+      account: 'Profil et compte',
       settings: 'Paramètres',
       drives: 'Mes lecteurs',
       name: 'Votre nom',
       profile: 'Plus de champs de profil',
       signOut: 'Se déconnecter',
-      privateDrive: 'Lecteur privé',
+      personalBadge: 'Personnel',
       appearance: 'Apparence',
       switchDrive: 'Changer de lecteur',
     },
@@ -56,13 +56,13 @@ const languages: Array<{
   {
     locale: 'de',
     labels: {
-      account: 'Konto und Sicherheit',
+      account: 'Profil und Konto',
       settings: 'Einstellungen',
       drives: 'Meine Laufwerke',
       name: 'Dein Name',
       profile: 'Weitere Profilfelder',
       signOut: 'Abmelden',
-      privateDrive: 'Privates Laufwerk',
+      personalBadge: 'Persönlich',
       appearance: 'Darstellung',
       switchDrive: 'Laufwerk wechseln',
     },
@@ -71,13 +71,13 @@ const languages: Array<{
     locale: 'nl',
     pickerName: 'Nederlands',
     labels: {
-      account: 'Account en beveiliging',
+      account: 'Profiel en account',
       settings: 'Instellingen',
       drives: 'Mijn schijven',
       name: 'Je naam',
       profile: 'Meer profielvelden',
       signOut: 'Uitloggen',
-      privateDrive: 'Privéschijf',
+      personalBadge: 'Persoonlijk',
       appearance: 'Uiterlijk',
       switchDrive: 'Van schijf wisselen',
     },
@@ -86,13 +86,13 @@ const languages: Array<{
     locale: 'id',
     pickerName: 'Bahasa Indonesia',
     labels: {
-      account: 'Akun dan keamanan',
+      account: 'Profil dan akun',
       settings: 'Pengaturan',
       drives: 'Drive saya',
       name: 'Nama Anda',
       profile: 'Kolom profil lainnya',
       signOut: 'Keluar',
-      privateDrive: 'Drive pribadi',
+      personalBadge: 'Pribadi',
       appearance: 'Tampilan',
       switchDrive: 'Ganti drive',
     },
@@ -148,7 +148,7 @@ async function expectDriveMenu(
     .click();
   const menu = page.getByRole('menu');
   await expect(
-    menu.getByText(labels.privateDrive, { exact: true }),
+    menu.getByText(labels.personalBadge, { exact: true }),
   ).toBeVisible();
   await expect(menu.getByText(driveTitle, { exact: true })).toBeVisible();
   await expect(menu).not.toContainText(/\[i18n-404:/);

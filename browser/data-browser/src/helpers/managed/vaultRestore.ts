@@ -244,7 +244,7 @@ export async function restoreDriveToSnapshot({
       devicePubkey,
       driveKey,
       keyEpoch,
-      source: async () => [sealed],
+      source: async () => sealed,
     });
 
     if (imported.packsRead !== 1 || imported.objectsUnreadable > 0) {

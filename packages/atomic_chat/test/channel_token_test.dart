@@ -16,6 +16,26 @@ void main() {
     expect(acceptsChannelMessage('', '{"token":"","method":"x"}'), isFalse);
   });
 
+  test('navigation stays on the page origin, compared as parsed', () {
+    const origin = 'https://app.example';
+    expect(isSameOrigin('https://app.example/app/show?subject=x', origin),
+        isTrue);
+    expect(isSameOrigin('https://app.example', origin), isTrue);
+    expect(isSameOrigin('https://APP.example:443/x', origin), isTrue);
+    // A prefix of the string, another host.
+    expect(isSameOrigin('https://app.example.other.test/x', origin), isFalse);
+    expect(isSameOrigin('https://app.example@other.test/x', origin), isFalse);
+    expect(isSameOrigin('https://app.example:8443/x', origin), isFalse);
+    expect(isSameOrigin('http://app.example/x', origin), isFalse);
+    expect(isSameOrigin('about:blank', origin), isFalse);
+    expect(isSameOrigin('javascript:alert(1)', origin), isFalse);
+    expect(isSameOrigin('/relative', origin), isFalse);
+    expect(isSameOrigin('http://localhost:8080.other.test/',
+        'http://localhost:8080'), isFalse);
+    expect(isSameOrigin('http://localhost:8080/app', 'http://localhost:8080'),
+        isTrue);
+  });
+
   // The app's own scripts in the page (reveal, paint, flush answers) post
   // through the raw channel, so they have to add the token themselves: run
   // in a page, this script posts `{"token":"abc123","method":"revealed",..}`,

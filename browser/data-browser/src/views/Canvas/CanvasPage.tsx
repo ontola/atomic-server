@@ -9,6 +9,7 @@ import {
   isBlobSubject,
   newCanvasElementId,
   server,
+  localNetworkSafeUrl,
   parseCanvasStrokes,
   ResourceEvents,
   strokeToJson,
@@ -170,7 +171,9 @@ async function resolveImageUrl(
 
   const url = file.get(server.properties.downloadUrl);
 
-  return typeof url === 'string' ? url : undefined;
+  return typeof url === 'string'
+    ? localNetworkSafeUrl(url, store.getServerUrl())
+    : undefined;
 }
 
 function loadImageSize(url: string): Promise<{ w: number; h: number }> {

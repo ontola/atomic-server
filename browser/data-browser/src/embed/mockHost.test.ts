@@ -113,7 +113,7 @@ describe('the memory host (?host=memory)', () => {
       'bulletList',
     ]);
     expect(body.children[0].attributes).toEqual({ level: 2 });
-    expect(JSON.stringify(body.children[1])).toContain('speeltuin');
+    expect(JSON.stringify(body.children[1])).toContain('playground');
     // Its properties stay what they were.
     expect(doc.getMap('properties').get(NAME)).toBe('Proposal');
     expect(JSON.parse(row.jsonAd)[NAME]).toBe('Proposal');

@@ -27,7 +27,7 @@
 use crate::errors::AtomicResult;
 
 use super::{
-    kv_store::{KvIter, KvPair, KvStore},
+    kv_store::{KeyReader, KvIter, KvPair, KvStore, ValueReader},
     trees::{Method, Operation, Tree},
     write_log::{logged_subject, WriteLog},
 };
@@ -261,6 +261,31 @@ impl CompressedKv {
         }
     }
 
+    fn encode_batch<'a>(&self, operations: &'a [Operation]) -> std::borrow::Cow<'a, [Operation]> {
+        if !operations.iter().any(|op| {
+            op.tree == Tree::LoroSnapshots || (is_compressed_tree(op.tree) && op.val.is_some())
+        }) {
+            return std::borrow::Cow::Borrowed(operations);
+        }
+        let mut encoded = Vec::with_capacity(operations.len());
+        for op in operations {
+            let val = match (&op.val, is_compressed_tree(op.tree)) {
+                (Some(val), true) => Some(self.encoded(op.tree, &op.key, val, operations)),
+                (val, _) => val.clone(),
+            };
+            encoded.push(Operation {
+                tree: op.tree,
+                method: op.method.clone(),
+                key: op.key.clone(),
+                val,
+            });
+            if op.tree == Tree::LoroSnapshots {
+                encoded.push(version_vector_op(&op.key, op.val.as_deref()));
+            }
+        }
+        std::borrow::Cow::Owned(encoded)
+    }
+
     /// Log a finished write (or buffer it while batching).
     fn wrote(&self, subjects: Vec<String>) {
         if subjects.is_empty() {
@@ -405,6 +430,18 @@ impl KvStore for CompressedKv {
         self.inner.contains_key(tree, key)
     }
 
+    fn value_reader(&self, tree: Tree) -> ValueReader<'_> {
+        if is_compressed_tree(tree) {
+            Box::new(move |key| self.get(tree, key))
+        } else {
+            self.inner.value_reader(tree)
+        }
+    }
+
+    fn key_reader(&self, tree: Tree) -> KeyReader<'_> {
+        self.inner.key_reader(tree)
+    }
+
     fn scan_prefix(&self, tree: Tree, prefix: &[u8]) -> KvIter {
         self.decoded(tree, self.inner.scan_prefix(tree, prefix))
     }
@@ -451,6 +488,16 @@ impl KvStore for CompressedKv {
         self.inner.range_value_sizes(tree, start, end, limit)
     }
 
+    fn range_keys(
+        &self,
+        tree: Tree,
+        start: Vec<u8>,
+        end: Vec<u8>,
+        limit: usize,
+    ) -> AtomicResult<Vec<Vec<u8>>> {
+        self.inner.range_keys(tree, start, end, limit)
+    }
+
     fn iter_tree(&self, tree: Tree) -> KvIter {
         self.decoded(tree, self.inner.iter_tree(tree))
     }
@@ -477,31 +524,24 @@ impl KvStore for CompressedKv {
     }
 
     fn apply_batch(&self, operations: &[Operation]) -> AtomicResult<()> {
-        if !operations.iter().any(|op| {
-            op.tree == Tree::LoroSnapshots || (is_compressed_tree(op.tree) && op.val.is_some())
-        }) {
-            self.inner.apply_batch(operations)?;
-            self.wrote(logged_ops(operations));
-            return Ok(());
-        }
-        let mut encoded = Vec::with_capacity(operations.len());
-        for op in operations {
-            let val = match (&op.val, is_compressed_tree(op.tree)) {
-                (Some(val), true) => Some(self.encoded(op.tree, &op.key, val, operations)),
-                (val, _) => val.clone(),
-            };
-            encoded.push(Operation {
-                tree: op.tree,
-                method: op.method.clone(),
-                key: op.key.clone(),
-                val,
-            });
-            if op.tree == Tree::LoroSnapshots {
-                encoded.push(version_vector_op(&op.key, op.val.as_deref()));
-            }
-        }
-        self.inner.apply_batch(&encoded)?;
+        self.inner.apply_batch(&self.encode_batch(operations))?;
         self.wrote(logged_ops(operations));
+        Ok(())
+    }
+
+    fn apply_durable_batch(&self, operations: &[Operation]) -> AtomicResult<()> {
+        // Keep begin_batch from putting a local save in a bulk writer's
+        // buffer between this check and the durable commit.
+        let batch = self
+            .batched
+            .lock()
+            .map_err(|_| "bulk write lock poisoned")?;
+        if batch.is_some() {
+            return Err("cannot commit a durable write during a buffered batch".into());
+        }
+        self.inner
+            .apply_durable_batch(&self.encode_batch(operations))?;
+        self.log.record(logged_ops(operations));
         Ok(())
     }
 
@@ -536,6 +576,45 @@ impl KvStore for CompressedKv {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn redb_point_readers_reuse_their_view_and_respect_buffered_values() {
+        let inner = crate::db::redb_store::RedbStore::new_memory().unwrap();
+        let store = CompressedKv::new(Arc::new(inner));
+        let resource = b"repeated property values".repeat(100);
+        store.insert(Tree::Resources, b"r", &resource).unwrap();
+        store.insert(Tree::SearchDocs, b"d", b"before").unwrap();
+
+        let doc = store.value_reader(Tree::SearchDocs);
+        let exists = store.key_reader(Tree::Resources);
+        assert_eq!(
+            store.value_reader(Tree::Resources)(b"r").unwrap(),
+            Some(resource)
+        );
+        store.remove(Tree::Resources, b"r").unwrap();
+        store.insert(Tree::SearchDocs, b"d", b"after").unwrap();
+        // A fresh point lookup per call would see the later commit.
+        assert!(exists(b"r").unwrap());
+        assert!(!exists(b"other").unwrap());
+        assert_eq!(doc(b"d").unwrap(), Some(b"before".to_vec()));
+        assert!(!store.key_reader(Tree::Resources)(b"r").unwrap());
+        assert_eq!(
+            store.value_reader(Tree::SearchDocs)(b"d").unwrap(),
+            Some(b"after".to_vec())
+        );
+
+        store.begin_batch();
+        store.insert(Tree::Resources, b"r", b"pending").unwrap();
+        assert!(!store.key_reader(Tree::Resources)(b"r").unwrap());
+        store.insert(Tree::SearchDocs, b"d", b"pending").unwrap();
+        let buffered = store.value_reader(Tree::SearchDocs);
+        assert_eq!(buffered(b"d").unwrap(), Some(b"pending".to_vec()));
+        store.remove(Tree::SearchDocs, b"d").unwrap();
+        assert_eq!(buffered(b"d").unwrap(), None);
+        store.commit_batch().unwrap();
+        assert!(store.key_reader(Tree::Resources)(b"r").unwrap());
+        assert_eq!(store.value_reader(Tree::SearchDocs)(b"d").unwrap(), None);
+    }
 
     #[test]
     fn values_round_trip_and_old_rows_pass_through() {

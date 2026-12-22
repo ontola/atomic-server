@@ -57,6 +57,8 @@ struct LinkState {
     session: BrowserPeerSession,
     challenged: bool,
     accepted: bool,
+    /// The peer accepts `DRIVE_SCHEMA`; cleared once this link sent it.
+    send_schema: bool,
     authenticated: bool,
 }
 
@@ -124,6 +126,7 @@ impl WebRtcPeerLink {
                     session,
                     challenged: false,
                     accepted: false,
+                    send_schema: false,
                     authenticated: false,
                 }),
                 events,
@@ -179,6 +182,9 @@ impl WebRtcPeerLink {
                     return Err("Unexpected authentication acknowledgement".into());
                 }
                 state.accepted = true;
+                state.send_schema = protocol::decode_auth_ok(&frame[1..])
+                    .iter()
+                    .any(|cap| cap == protocol::CAP_DRIVE_SCHEMA);
             }
             _ => {
                 let result = ws_apply::import_scope(
@@ -211,6 +217,10 @@ impl WebRtcPeerLink {
             }
         }
         out.ready = state.ready();
+        if out.ready && std::mem::take(&mut state.send_schema) {
+            out.frames
+                .extend(super::schema::drive_schema_frames(&self.db, &self.drive).await);
+        }
         Ok(out)
     }
 
@@ -230,35 +240,7 @@ impl WebRtcPeerLink {
         if !vvs.is_empty() && !state.session.can_send(&self.db, &self.drive).await {
             return Err("Peer access removed".into());
         }
-        let hash = engine::compute_drive_hash(&vvs);
-        let mut peers = std::collections::BTreeSet::new();
-        for vv in vvs.values() {
-            peers.extend(vv.keys().cloned());
-        }
-        let peers: Vec<String> = peers.into_iter().collect();
-        let index: std::collections::HashMap<&str, usize> = peers
-            .iter()
-            .enumerate()
-            .map(|(i, p)| (p.as_str(), i))
-            .collect();
-        let resources = vvs
-            .iter()
-            .map(|(subject, vv)| {
-                let mut counters = vec![0i32; peers.len()];
-                for (peer, &counter) in vv {
-                    if let Some(&i) = index.get(peer.as_str()) {
-                        counters[i] = counter;
-                    }
-                }
-                (subject.clone(), counters)
-            })
-            .collect();
-        Ok(Some(protocol::encode_sync(
-            &self.drive,
-            &hash,
-            &peers,
-            &resources,
-        )))
+        Ok(Some(engine::encode_dense_sync(&self.drive, &vvs, None)))
     }
 
     /// Waits for a local write, or presence announced on this node, that the

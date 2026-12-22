@@ -165,32 +165,29 @@
     />
     <title>__APP_NAME__</title>
     <style>
+      /* The splash wears the onboarding's surface (the gradient and 72px grid
+         of service-ui's background.css, which cannot load this early), with
+         a cyan-to-blue glow behind the mark. The script at the top of <body>
+         picks the theme: the app's dark mode setting, else the OS's. */
       :root {
         --text-splash: black;
         --background-color: white;
+        --splash-gradient: #fafafa 0%, #f2f4f8 46%, #eef1f6 100%;
+        --splash-grid: rgba(0, 0, 0, 0.045);
+        --splash-glow: 0.16;
       }
 
-      @media (prefers-color-scheme: dark) {
-        :root {
-          --text-splash: white;
-          --background-color: black;
-        }
-      }
-
-      /* Set by the script below when the in-app dark mode setting overrides
-         the OS preference */
       :root[data-splash-theme='dark'] {
         --text-splash: white;
         --background-color: black;
-      }
-
-      :root[data-splash-theme='light'] {
-        --text-splash: black;
-        --background-color: white;
+        --splash-gradient: #030406 0%, #0b1118 46%, #090909 100%;
+        --splash-grid: rgba(255, 255, 255, 0.05);
+        --splash-glow: 0.32;
       }
 
       body {
         background-color: var(--background-color);
+        color: var(--text-splash);
       }
 
       /* The boot splash: the orbiting mark from atomic.place's hero, alone on
@@ -206,12 +203,45 @@
            do: the caption hangs below it instead of pushing it up. */
         display: grid;
         place-items: center;
-        --boot-mark-size: min(11rem, 36vw);
-        background-color: var(--background-color);
+        --boot-mark-size: min(8rem, 36vw);
+        background: linear-gradient(135deg, var(--splash-gradient));
         color: var(--text-splash);
         transition:
           opacity 200ms ease,
           visibility 0s;
+      }
+
+      #boot-splash::before,
+      #boot-splash::after {
+        content: '';
+        position: absolute;
+        pointer-events: none;
+      }
+
+      #boot-splash::before {
+        inset: 0;
+        opacity: 0.4;
+        background-image:
+          linear-gradient(var(--splash-grid) 1px, transparent 1px),
+          linear-gradient(90deg, var(--splash-grid) 1px, transparent 1px);
+        background-size: 72px 72px;
+        mask-image: linear-gradient(to bottom, black, transparent 76%);
+      }
+
+      #boot-splash::after {
+        left: 50%;
+        top: 50%;
+        width: 46rem;
+        aspect-ratio: 1;
+        translate: -50% -50%;
+        background: radial-gradient(
+          closest-side,
+          rgb(1 236 255 / var(--splash-glow)),
+          rgb(34 16 255 / calc(var(--splash-glow) * 0.55)) 45%,
+          transparent 72%
+        );
+        filter: blur(30px);
+        opacity: 0.55;
       }
 
       #boot-splash.boot-splash-leaving {
@@ -227,6 +257,7 @@
          first paint until the splash has faded away. */
       .boot-mark {
         position: relative;
+        z-index: 1;
         width: var(--boot-mark-size);
         aspect-ratio: 1;
         --orbit-period: 2.4s;
@@ -258,6 +289,7 @@
       /* Said only when it takes a while, so a quick start is just the mark. */
       .boot-caption {
         position: absolute;
+        z-index: 1;
         top: calc(50% + var(--boot-mark-size) / 2 + 1.75rem);
         left: 0;
         right: 0;
@@ -362,18 +394,22 @@
   <body>
     <script>
       // The app's dark mode setting ('always' | 'never' | 'auto', stored by
-      // useDarkMode) can override the OS preference. Apply it before first
-      // paint so the splash doesn't flash the wrong theme.
-      try {
-        var darkMode = JSON.parse(localStorage.getItem('darkMode'));
-
-        if (darkMode === 'always' || darkMode === 'never') {
-          document.documentElement.dataset.splashTheme =
-            darkMode === 'always' ? 'dark' : 'light';
+      // useDarkMode) overrides the OS preference. Pick the splash's theme
+      // before first paint so it doesn't flash the wrong one.
+      (function () {
+        var darkMode;
+        try {
+          darkMode = JSON.parse(localStorage.getItem('darkMode'));
+        } catch (e) {
+          // Broken or missing storage: follow the OS.
         }
-      } catch (e) {
-        // Broken localStorage value: fall back to the OS preference.
-      }
+        var dark =
+          darkMode === 'always' ||
+          (darkMode !== 'never' &&
+            !!window.matchMedia &&
+            matchMedia('(prefers-color-scheme: dark)').matches);
+        document.documentElement.dataset.splashTheme = dark ? 'dark' : 'light';
+      })();
     </script>
     <div id="boot-splash" role="status" aria-live="polite">
       <span class="boot-mark" aria-hidden="true">

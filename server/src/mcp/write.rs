@@ -288,13 +288,35 @@ impl<'a> Writer<'a> {
     }
 }
 
+/// What a connection is told when a change would alter who has access.
+pub const SHARING_REFUSED: &str = "A connection cannot change who has access to data. \
+     Ask the person to share it from the app (Share in the resource's menu).";
+
+/// A connection works inside what was shared with it; who else gets in stays
+/// the person's decision, made in the app. So a commit signed for a
+/// connection may not change `read`, `write` or `append` of any resource, nor
+/// move a drive (`parent`, `drive`): the grant model has no scope for it.
+/// Every commit a connection makes passes here, whichever tool built it.
+pub async fn check_keeps_sharing(
+    store: &atomic_lib::Db,
+    commit: &atomic_lib::Commit,
+) -> Result<(), String> {
+    match atomic_lib::verbs::changes_sharing(store, commit).await {
+        Ok(false) => Ok(()),
+        Ok(true) => Err(SHARING_REFUSED.into()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
 /// Sends a signed commit through the same pipeline as any client's: signature,
-/// rights, subject ownership, broadcast.
+/// rights, subject ownership, broadcast. A commit that would change who has
+/// access is refused first ([`check_keeps_sharing`]).
 pub async fn submit_commit(
     appstate: &AppState,
     origin: &str,
     commit: atomic_lib::Commit,
 ) -> Result<(), String> {
+    check_keeps_sharing(&appstate.store, &commit).await?;
     let json = commit
         .into_resource(&appstate.store)
         .await

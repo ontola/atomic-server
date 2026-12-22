@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { ME_VALUE } from './tableFiltering.js';
 import { TABLE_TEMPLATES } from './tableTemplates.js';
 import { VIEW_KINDS } from './tableViewKinds.js';
 import { bindFormula, columnSlugs } from './derivedColumns.js';
@@ -382,10 +383,21 @@ it('task templates reuse the same semantic properties rather than generating cop
   const issues = TABLE_TEMPLATES.find(t => t.id === 'issue-tracker')!.spec!;
   const tasks = TABLE_TEMPLATES.find(t => t.id === 'project-tasks')!.spec!;
 
-  for (const name of ['Status', 'Assignee', 'Description']) {
+  for (const name of ['Status', 'Assignees', 'Description']) {
     const issue = issues.columns.find(c => c.name === name)!;
     const task = tasks.columns.find(c => c.name === name)!;
     expect(issue.propertySubject).toBeTruthy();
     expect(issue.propertySubject).toEqual(task.propertySubject);
+  }
+});
+
+it('task templates have an "Assigned to me" view next to the board', () => {
+  for (const id of ['issue-tracker', 'project-tasks']) {
+    const views = TABLE_TEMPLATES.find(t => t.id === id)!.spec!.views!;
+    const board = views.findIndex(v => v.name === 'Board');
+    const mine = views[board + 1];
+    expect(mine.name).toBe('Assigned to me');
+    // The viewer marker, not anyone's subject.
+    expect(mine.filters).toEqual([{ column: 'Assignees', value: ME_VALUE }]);
   }
 });

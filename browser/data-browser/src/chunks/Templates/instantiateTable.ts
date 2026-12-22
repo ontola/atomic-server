@@ -11,14 +11,23 @@ export async function instantiateTableTemplate(
   rowName: string | undefined,
   target: Parameters<typeof buildTableFromSpec>[2],
   examples = false,
+  viewNames?: Readonly<Record<string, string>>,
 ) {
   const source = TABLE_TEMPLATES.find(t => t.id === catalogId);
   if (!source?.spec) throw new Error(`Unknown table template: ${catalogId}`);
 
+  const spec = structuredClone(source.spec);
+
+  if (viewNames) {
+    for (const view of spec.views ?? []) {
+      view.name = viewNames[view.name] ?? view.name;
+    }
+  }
+
   return buildTableFromSpec(
     store,
     {
-      ...structuredClone(source.spec),
+      ...spec,
       name,
       rowName: rowName ?? source.rowName,
       rows: examples

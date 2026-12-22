@@ -16,6 +16,7 @@ import { Agent } from '@tomic/lib';
 import { signInWithAccountPasskey } from '../../helpers/managed/accountPasskey';
 import {
   getManagedAccount,
+  hasFreshSignIn,
   noteManagedSessionChanged,
 } from '../../helpers/managed/session';
 import {
@@ -34,7 +35,7 @@ import {
 import { setAccountReturnHandler } from '../../helpers/deepLinkQueue';
 import { openExternal } from '../../helpers/openExternal';
 import { isRunningInTauri } from '../../helpers/tauri';
-import { CardError } from './chrome';
+import { ErrorText } from './chrome';
 import { asError } from '@tomic/react';
 
 const EMAIL_POLL_MS = 2000;
@@ -58,6 +59,24 @@ function usePasskeysOnThisDevice(): boolean | undefined {
   }, []);
 
   return usable;
+}
+
+/**
+ * Sign the account in with a pasted agent secret: the account the identity is
+ * linked to, as on the portal. Null when signed in, otherwise what to tell.
+ */
+async function signInAccountWithSecret(secret: string): Promise<string | null> {
+  let agent: Agent;
+
+  try {
+    agent = await Agent.fromSecret(secret.trim());
+  } catch {
+    return 'That is not an Atomic secret. Copy the whole secret and try again.';
+  }
+
+  return (await signInAccountWithAgent(agent, { proven: true, retry: true }))
+    ? null
+    : 'This secret is not linked to an atomic.place account, or could not be checked. Try another way to sign in.';
 }
 
 const NO_PROVIDERS: AccountProviders = {
@@ -86,6 +105,9 @@ type SignInPanelProps = {
   /** The identity this browser holds. Sent with the email, so the account the
    * link creates is linked to it and a later sign-in finds the same identity. */
   agent?: Agent;
+  /** Also offer "Sign in with secret" where the sign-in opens the system
+   * browser; the browser panel always offers it. */
+  offerSecret?: boolean;
 };
 
 export function AccountSignInPanel({
@@ -123,7 +145,10 @@ export function AccountSignInPanel({
   }, [portalUrl]);
 
   // The email link opens on the portal, in another tab or on the phone that
-  // got the mail. The shared cookie is how this page hears about it.
+  // got the mail. The shared cookie is how this page hears about it. A
+  // session that was already here before the mail went out does not count:
+  // when the service says it is not a fresh sign-in, the link has not been
+  // opened yet, and continuing would retry with the session that was refused.
   useEffect(() => {
     if (!sentTo) return;
 
@@ -131,7 +156,7 @@ export function AccountSignInPanel({
       void getManagedAccount({ fresh: true })
         .catch(() => null)
         .then(account => {
-          if (account) {
+          if (hasFreshSignIn(account)) {
             noteManagedSessionChanged();
             window.clearInterval(timer);
             signedIn.current();
@@ -158,29 +183,11 @@ export function AccountSignInPanel({
   async function handleSecret(secret: string) {
     setBusy(true);
     setError(null);
-
-    let ok = false;
-
-    try {
-      const agent = await Agent.fromSecret(secret.trim());
-
-      ok = await signInAccountWithAgent(agent, { proven: true, retry: true });
-    } catch {
-      setBusy(false);
-      setError(
-        'That is not an Atomic secret. Copy the whole secret and try again.',
-      );
-
-      return;
-    }
-
+    const refused = await signInAccountWithSecret(secret);
     setBusy(false);
 
-    if (ok) onSignedIn();
-    else
-      setError(
-        'This secret is not linked to an atomic.place account, or could not be checked. Try another way to sign in.',
-      );
+    if (refused) setError(refused);
+    else onSignedIn();
   }
 
   async function handleEmail(event: FormEvent<HTMLFormElement>) {
@@ -258,7 +265,7 @@ export function AccountSignInPanel({
         theme={theme.darkMode ? 'dark' : 'light'}
         assistedRecovery={providers.assisted_recovery}
         showInfo={!hideInfo}
-        notice={error ? <CardError role='alert'>{error}</CardError> : null}
+        notice={error ? <ErrorText role='alert'>{error}</ErrorText> : null}
       />
     </ServiceTheme>
   );
@@ -285,6 +292,7 @@ export function AccountSignInViaBrowser({
   initialEmail,
   hidePasskey,
   hideInfo,
+  offerSecret,
 }: SignInPanelProps) {
   const theme = useTheme();
   const [providers, setProviders] = useState<AccountProviders>(NO_PROVIDERS);
@@ -420,6 +428,20 @@ export function AccountSignInViaBrowser({
         githubHref={null}
         onGitHub={providers.github ? () => void open('github') : undefined}
         onPasskey={() => void open('passkey')}
+        onSecret={
+          offerSecret
+            ? secret => {
+                setBusy(true);
+                setError(null);
+                void signInAccountWithSecret(secret).then(refused => {
+                  setBusy(false);
+
+                  if (refused) setError(refused);
+                  else signedIn.current();
+                });
+              }
+            : undefined
+        }
         passkeySupported={!hidePasskey}
         email={email}
         onEmailChange={setEmail}
@@ -433,7 +455,7 @@ export function AccountSignInViaBrowser({
         showInfo={!hideInfo}
         notice={
           error ? (
-            <CardError role='alert'>{error}</CardError>
+            <ErrorText role='alert'>{error}</ErrorText>
           ) : request ? (
             <Sent role='status' data-testid='link-user-code'>
               Finish in your browser, then approve the code{' '}

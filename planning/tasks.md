@@ -1,0 +1,266 @@
+# Tasks: assignees, My tasks, assignment notifications
+
+Status: **Task views, private timers and onboarding, 2026-12-17.** Strategy:
+[Atomic tasks strategy](https://claude.ai/artifact/Qkhcks96vc1GQqGNvaNHvV).
+A task is a role any table row plays through the shared `task/v1` vocabulary
+(`lib/defaults/tasks.json`, `browser/lib/src/task-schema.ts`); Atomic gets no
+project-management module.
+
+## Decisions
+
+- **Assignees are Agents.** `task/v1/assignees` is a ResourceArray of Agents,
+  people and AI agents alike. The free-text `task/v1/assignee` stays readable,
+  marked legacy; nothing rewrites it and there is no lens (a name does not
+  name an Agent).
+- **Templates** ("Project tasks", "Issue tracker") get an Assignees relation
+  column on the shared property; no new column type.
+- **Picker**: the relation picker lists me and the drive's members, not the
+  public agent; search is the fallback.
+- **My tasks** opens from the panel title or Cmd+K at `/app/my-tasks`.
+  The caret folds the panel. Assignments open with a task bar above the
+  resource so an assigned comment stays in its original context. On the
+  task's own page the bar omits the duplicate title and description.
+  All drives includes the drives in
+  the switcher. Enter adds a task to the active drive in either view.
+  Open tasks use an empty circle and completed tasks a green check, as
+  in Issues. The accent color marks the selected filter.
+- **Task list** is an optional saved view for tables with the shared Status
+  and Assignees properties. It uses the same checklist as My tasks, with
+  the table's filtered rows and search. New tasks go into that table and
+  are assigned to their creator. Each open group has a plus with an
+  editable local date. Overdue suggests yesterday, Today uses today,
+  This week suggests tomorrow, Later uses next Monday and No date
+  leaves the date blank. My tasks and Task list remember the same New task
+  setting per agent on this device. Table default preserves table defaults.
+  No date clears them. Today, Tomorrow and Next week (Monday) follow the
+  local calendar. Choosing a specific date or using a section's plus
+  overrides the setting for one task.
+- **Reassign** transfers your place on a writable task in one edit. Use
+  the task's drive for the picker, preserve other assignees and leave
+  status and due date alone. The regular Assign action adds a person.
+- **Notifications** (`assigned` kind, `lib/src/notify.rs`): the notifier
+  watches drives a local Inbox owner shares with someone. Each drive event of
+  a commit carries its signer and the row's version vectors before and after,
+  so the notifier compares the assignees at those two versions from the row's
+  Loro history and tells whoever the commit added, naming the signer. No
+  per-row state. Drives watched only for this skip every event that does not
+  touch assignees. A replica (peer sync) carries no commit and is told by the
+  node that took the commit. The signer never gets their own assignment
+  notification. A desktop node's default agent can also sign as a person.
+  The My tasks smoke test checks a handoff between two accounts, from
+  cancelling the picker through opening the notification and reading it.
+- **Any resource is assignable** (2026-12-11): "Assign…", "Assign to me" and
+  "Mark done" / "Reopen" are resource actions (context menu, Cmd+J), for any
+  class you may write except conversations and properties. The picker is the
+  Assignees field's (`useAgentOptions` through `SearchBox`), in a dialog
+  opened through `assignDialogState`.
+- **Done**: a status decides when there is one (Done or not); without a
+  status, `task/v1/completed-at` (timestamp) marks it done (`isResourceDone`).
+  A local `set`/`remove` of `task/v1/status` stamps `completed-at` when Done
+  and clears it otherwise, so it is informational for tasks; a stale stamp
+  (old client, concurrent edit) never hides a reopened task. The server never
+  stamps. `setDone` (My tasks,
+  Mark done) sets it and moves a task status along (Done, Todo on reopen).
+- **"Assigned to me"**: the filter marker `did:ad:agent:me` (`ME_VALUE`; a bare
+  `me` on `task/v1/assignees` from older views) on an Agent column is resolved to
+  the viewer when the query is compiled (`splitFilters`), so a view is per
+  viewer. The task templates ship an "Assigned to me" table view next to
+  Board; existing tables are untouched.
+- **Comments** (2026-12-15): a chat log entry (`page#key`) is not a
+  resource and is not indexed, so it cannot hold assignees itself. Assigning
+  one (the message's More menu: Assign…, Assign to me) makes a classless
+  task resource, a child of the page, `about` the entry id, holding
+  `task/v1/assignees` (and later `completed-at`); the entry points back with
+  its `task` field (`assignEntry`, `helpers/tasks/commentTask.ts`). The
+  picker, Mark done, My tasks and the `assigned` notification are #2870's,
+  unchanged; My tasks shows the entry's text and opens the comments at it,
+  and the notifier names the comment (`about` the commented item,
+  `notificationSource` the entry id, the message as body), so it opens like
+  a mention. Old Message resources in a thread get the same menu on
+  themselves. Chosen over task fields inside the entry, which would need an
+  entry index for My tasks and entry-aware versions of the picker, Mark
+  done, the task rows and the notifier.
+- **`/assign` in the composer** (2026-12-15): `/assign @Michiel tomorrow
+  can you check?` sends the message as an assignment. The text keeps what
+  was typed; chips above the input show the assignees (the picked mentions
+  right after `/assign`) and the due date (one plain date phrase right after
+  them: today, tomorrow, a weekday's next occurrence, `20 dec`, `20-12`,
+  English and Dutch, `helpers/dates/dueWords.ts`, the local civil day). The
+  date chip opens the native date input; Escape or the cross cancels.
+  Cmd/Ctrl+J in the composer inserts `/assign @` instead of opening the
+  resource menu, and typing `/as` offers the command. On send the command
+  and the date word leave the text, the mentions stay. One send, one
+  notification: `appendToChatLog`'s `prepareEntry` saves the task first
+  (`saveEntryTask`, child of the page, or of the chat while the page is new)
+  and writes its `task` link into the entry in the same commit as the
+  message, and `handle_mentions` skips the agents the linked task assigns.
+  Chosen over deduping queued notifications, which fails when the mention
+  and the assignment are seen in different rounds. An assigned comment shows
+  "Due 16 Dec" next to its assignees; the chip edits `task/v1/due-date`.
+- **`/assign` in documents** (2026-12-15): the slash menu's Assign (or
+  Cmd/Ctrl+J on a line, stopped before the resource menu's document
+  listener) makes the line a checklist item and opens the Assign dialog
+  (`openAssignDialog` with the document's `assignDocItem` as what a pick
+  does), the same people picker as any resource and a comment.
+  Like a comment, the item gets a classless task resource, a child of the
+  document, `about` the document. The item holds two node attributes
+  (`AssignableTaskItem`, stored by loro-prosemirror next to `checked`):
+  `itemId`, a random id given on /assign, which the picker follows while it
+  is open, and `task`, the task subject. The task's DID is minted before it
+  is saved, so the item points at it and the document is saved first; the
+  notifier then finds the item by `task` and quotes it. One task has one
+  item: Enter does not keep either attribute (`keepOnSplit: false`), and
+  pasted or dropped content keeps `task` only when it moves the item in
+  this editor (a drag that moves it, or a paste of an item this editor cut
+  that is no longer in the document). A copy, a second paste of one cut, or
+  content from another document is a new item. A chip (`DocTaskChip`, a
+  widget decoration keyed by task) at the end of the item's first line
+  shows the assignee (pressing it opens the Assign dialog, which adds
+  someone), the due date (`DueDateChip`), and a cross that removes the
+  assignment (clears the attribute, deletes the task).
+  **Done both ways**: the task's done state is the truth. A local checkbox
+  change of an assigned item (`docTasks` plugin, `appendTransaction`,
+  skipping remote Loro imports) calls `setDone`; the chip, in every open
+  editor that may write, checks or unchecks the item when the task's done
+  state changes or first loads and differs (marked so it is not sent back).
+  So My tasks' Mark done shows in the document live, or the next time a
+  writer opens it. My tasks shows the item's first line and "Document ·
+  <title> · <drive>" and opens the document scrolled to the item,
+  highlighted (`focusItem`, the same store as an opened comment). The notification is about the document,
+  with the task as `notificationSource` and the item's text as body:
+  "{who} assigned you something in {doc}" (nl "{who} heeft je iets
+  toegewezen in {doc}"). Chosen over a task per item inside the document's
+  Loro state, which My tasks, the picker, Mark done and the notifier could
+  not see.
+- **New task** (Cmd+K, More menu): the drive's table whose class has
+  `task/v1/status` (preferring one with Assignees), else a new "Project
+  tasks" table; adds the Assignees column when the class is writable.
+
+## Known limits
+
+- A comment's task can drift from the comment: the entry's `task` link is
+  written with the whole entry, so an edit by its author that races the
+  first assignment can drop the link (the task, and My tasks, keep working;
+  the comment no longer shows its assignees). Deleting the comment leaves its
+  task.
+- Only a writer of the chat log page can assign a comment (the server lets
+  others change only their own entries), as `canAssign` needs write rights
+  for any resource.
+- "me" resolves to the viewer's subject as spelled by their agent; a row that
+  names them in the other scheme spelling (`atomic:` / `did:ad:`) is not
+  matched by the table filter (My tasks queries both).
+- Template view names ("Assigned to me") are stored data, not translated.
+- `/assign` takes only mentions picked from the list, right after the
+  command; a typed `@name` or a date later in the text stays plain text.
+  "next monday" or "in 3 days" are not read.
+- If saving the task fails (no write rights on the chat), the message is
+  still sent, with ordinary mention notifications, and the error is shown.
+
+- Document items: a client from before assignable items opens such a
+  document fine (unknown attributes are dropped from its view, kept in the
+  Loro state when it types, also in the item), but when it changes the
+  item's own attributes (checks it), loro-prosemirror writes them as its
+  schema has them and the `itemId` and `task` link is lost: the task and My
+  tasks keep working, the chip is gone. Tested in
+  `assignableTaskItemLoro.test.ts`. Also lost by Loro undo of the
+  assignment; undo of a checkbox change is a remote-style import and does
+  not move the task (the chip puts the item back on next open).
+- Deleting an assigned item, or its document, leaves its task; so does
+  cutting it from one document and pasting it into another. A duplicated
+  document points at the same tasks. Enter at the very start of an
+  assigned item leaves the assignment on the (empty) first half. The due
+  date is picked with the date chip, not typed as a word as in the chat
+  composer.
+- Doc @mention notifications (2026-12-15, see `planning/notifications.md`):
+  a mention on an assigned item is only `assigned` for its assignees (when
+  the notifier sees the document before the task, the mention waits for
+  the task, `Queued::item`). Typed in one commit and assigned in a later
+  one, it is told twice (`mention`, then `assigned`).
+- "This week" is Monday to Sunday.
+- The drive name in a My tasks row comes from the row's `drive` property
+  (`driveOfSubject` per row looped).
+- `docs-screenshots/setup.ts` still writes the legacy `assignee`.
+- `pnpm clean-translations` fails parsing
+  `chunks/PluginRuns/syncablePlatform.test.ts` (also on `develop`); move it
+  aside while settling.
+
+## Follow-ups
+
+- [x] Playwright coverage for My tasks and New task in `my-tasks.spec.ts`.
+- [ ] Due-date reminders (`due` kind).
+- [ ] Assignment notifications for drives no server hosts.
+- [x] Flutter: My tasks (2026-12-15). A Home section (`HomeSection.tasks`,
+  after Notifications) lists the open tasks from `atomic_lib::host::tasks`
+  (`my_tasks`: the same `assignees` lookup per agent spelling, limit 1000,
+  done ones left out, by due date then age), with status, where it is and a
+  check that marks it done (`set_done`, the web's `setDone`). Due dates show
+  as "Overdue", "Today" or a short date; the section has no group headings.
+  Like Messages and Favorites the panel is left out while empty; the Home
+  menu still opens its page with the empty text.
+- [ ] Flutter: assignee picker.
+- [ ] My tasks for drives not yet stored on this device (#2472).
+
+## Personal task timers
+
+Start from an assignment in My tasks or its compact sidebar panel. Both
+surfaces show the same current task and clock. Pause ends that work interval;
+Resume creates a new interval. Starting another task closes the previous
+interval. The sidebar pins the current task above at most three assignments.
+Folding the panel moves the running clock into its heading. In short windows
+the panel pages move into More, leaving the drive tree scrollable.
+
+The first use creates an ordinary **Task time** table from the Time tracker
+template on the acting identity's unshared private drive. Each interval is a
+normal row with work/v1 start, end and project fields. The task relation
+points at the assignment. Project defaults to the source drive. The report
+totals completed intervals by project or task. Existing billing metadata is
+left alone. Time stays in the personal drive even for a shared assignment.
+
+Play and Resume link edits to existing items in the same hosted drive.
+The tab that started the interval remembers its ID through a reload. Synced
+timers from other devices show time only. Pause, completion and switching
+stop the previous link before writing to the time log. A viewer needs
+access to both the task and the edited item to see a link in Task activity.
+
+New accounts use the Tasks board in the Welcome drive for practice. Its
+assigned rows are also the rows in My tasks. Automatic progress stops if the
+drive is shared. Existing accounts can opt into a personal practice board.
+The document lesson opens the original welcome document and completes on a
+local body edit. The timer and completion lessons open the board. Lessons
+about features such as sharing open a hint at the relevant control.
+
+The current timer is the newest row of that table: running while it has no
+end. Every device reads it from the synced table, and Flutter can do the same
+later. Starting a task first ends the open interval, so there is at most one.
+Two devices that start at the same moment can still each close the old
+interval and open one; the rows can be corrected in the table. There are no
+per-tick writes, invoices or team permissions for time logs.
+
+## Table workflow roles
+
+A table writer picks, from a Board column's menu, which option of the grouped
+select property means Todo, Doing and Done. They are stored on the table as
+ordinary typed properties: `task/v1/status-property` and `todo-status`,
+`doing-status` and `done-status` (atomicURL), so they hold the property's and
+tags' subjects, not column titles. Until all three roles are set the table has
+no workflow. The canonical `task/v1/status` already has these meanings and is
+never mapped.
+
+For a custom workflow, `completed-at` is the cross-client completion signal.
+Dragging a card into Done stamps it. Moving it out clears it in the same edit.
+The checkbox also moves the card, and starting work moves a single Todo to
+Doing when the user may edit the row. Column names alone have no effect.
+
+### DocFeed pilot boundary
+
+A private Task time table is the first slice, not a team timesheet. To add
+team reporting, choose the approved report readers and a dedicated private
+hours drive first. A synthetic test should prove each person can edit their
+own table while report readers can only read the agreed records and regular
+task viewers see no time data. Do not copy private history or infer a shared
+project from the destination drive. The report combines one closed week across
+those identities, grouping by person, source project/drive and task, with
+billable time separate. Explicitly flag overlapping intervals for review.
+Clockify import needs provider-qualified source IDs for idempotency, and an
+agreed project/person mapping. Compare one closed week before changing the
+system of record.

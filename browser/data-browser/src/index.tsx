@@ -6,10 +6,14 @@ import { reactErrorHandler } from '@sentry/react';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { sha256, sha512 } from '@noble/hashes/sha2.js';
+// Before App, whose module waits for storage: the window must be closable
+// while the app starts, and when that fails.
+import './helpers/mountWindowControls';
 import App from './App';
+import { captureSecretFragment } from './helpers/secretFragment';
 import { initSentry } from './helpers/sentry';
+import { setClientTelemetryAppVersion } from '@tomic/react';
 import { reloadOnStaleChunk } from './helpers/staleChunkReload';
-import { markBootEntryLoaded } from './helpers/bootRecovery';
 import {
   afterNextPaint,
   hideBootSplashWhenSettled,
@@ -22,9 +26,6 @@ import './helpers/wheelSession';
 // Side-effect import: queues atomic:// deep links forwarded by the Tauri
 // shell so a link that launched the app isn't lost before React mounts.
 import './helpers/deepLinkQueue';
-
-// Every static import succeeded; a later failed load gets its own bounded retry.
-markBootEntryLoaded();
 
 /**
  * Polyfill for crypto.subtle.digest in non-secure contexts (e.g., local IPs).
@@ -77,8 +78,12 @@ if (
   }
 }
 
+// A handed-over `#secret=` leaves the URL before anything records URLs.
+captureSecretFragment();
 // Before the first render, so errors thrown while mounting are reported too.
 initSentry();
+// Sent with the browser's timings, to a server that asks for them.
+setClientTelemetryAppVersion(__APP_VERSION__);
 reloadOnStaleChunk();
 
 const root = createRoot(document.getElementById('root')!, {

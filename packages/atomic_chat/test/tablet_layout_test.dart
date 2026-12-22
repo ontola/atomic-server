@@ -996,19 +996,20 @@ void main() {
       });
     }
 
-    testWidgets('a heading is one tap target across the whole row',
+    testWidgets('a heading has separate open and fold targets',
         (tester) async {
       _size(tester, _phone);
       await tester.pumpWidget(_shell(_api()));
       await _settle(tester);
       final heading = find.byKey(const ValueKey('home-panel-favorites'));
       final ink = find.descendant(of: heading, matching: find.byType(InkWell));
-      expect(tester.getSize(ink).width, _phone.width);
-      // A tap still folds it.
-      await tester.tap(heading);
+      expect(ink, findsNWidgets(2));
+      final toggle = find.byKey(const ValueKey('home-panel-toggle-favorites'));
+      expect(tester.getSize(toggle).width, greaterThanOrEqualTo(44));
+      await tester.tap(toggle);
       await _settle(tester);
       expect(find.text('Plans'), findsNothing);
-      await tester.tap(heading);
+      await tester.tap(toggle);
       await _settle(tester);
       expect(find.text('Plans'), findsOneWidget);
       await _done(tester);
@@ -1369,7 +1370,7 @@ void main() {
       Future<List<String>> switcher() async {
         await tester.tap(find.byKey(const Key('current-drive-switch')));
         await _settle(tester);
-        // The current drive is the header, so it is not a row.
+        // All drives are rows, with the current one marked.
         final tops = {
           for (final d in ['a', 'b', 'c'])
             if (find
@@ -1389,19 +1390,17 @@ void main() {
         await _settle(tester);
       }
 
-      // Alpha, the first drive, is current: the others in the host's order.
-      expect(await switcher(), ['c', 'b']);
-      // Picking Beta makes it the active drive (out of the list) and, once
-      // another drive is current, the first in it.
+      expect(await switcher(), ['a', 'c', 'b']);
+      // The active drive stays first, followed by recent drives.
       await tester
-          .tap(find.byKey(const ValueKey('drive-switcher-open-did:ad:b')));
+          .tap(find.byKey(const ValueKey('drive-switcher-row-did:ad:b')));
       await _settle(tester);
       expect(api.activeSet, ['did:ad:b']);
       expect(find.byKey(const Key('drive-switcher')), findsNothing);
       expect(
           tester.widget<Text>(find.byKey(const Key('current-drive-name'))).data,
           'Beta');
-      expect(await switcher(), ['a', 'c']);
+      expect(await switcher(), ['b', 'a', 'c']);
       await close();
 
       // A fresh start reads the visits from the device.
@@ -1410,7 +1409,7 @@ void main() {
       await warmDriveVisits();
       await tester.pumpWidget(_shell(_VisitApi()));
       await _settle(tester);
-      expect(await switcher(), ['b', 'c']);
+      expect(await switcher(), ['a', 'b', 'c']);
       await close();
       await _done(tester);
     });

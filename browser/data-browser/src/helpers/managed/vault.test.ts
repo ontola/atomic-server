@@ -1,18 +1,31 @@
+import { readFileSync } from 'node:fs';
+import { resolve as resolvePath } from 'node:path';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   agentVaultProof,
   enrollVault,
   getVaultUsage,
   freeUpVaultStorage,
-  deleteVaultSnapshot,
   vaultLaneId,
   backupDrive,
   restoreDrive,
+  mergeImportedIntoStore,
   setUpVaultForDrive,
   recoverDriveKey,
   nextSegmentFor,
   runVaultBackup,
   compactVaultBackup,
+  forgetVaultBackupProblems,
+  getVaultBackupProblem,
+  onVaultBackupProblemChanged,
+  VAULT_MAX_OBJECT_BYTES,
+  VAULT_MAX_OBJECT_PARTS,
+  VAULT_PART_BYTES,
+  VaultObjectTooLargeError,
+  VaultTimeoutError,
+  batchVaultObjects,
+  vaultMaxBackupBytes,
+  vaultObjectHead,
   VaultSessionEndedError,
   type VaultCapableDb,
   type VaultKeyOps,
@@ -75,6 +88,7 @@ function sealedPack(objectKey: string, bytes = 4) {
 function sealedCheckpoint(
   objectKey: string,
   coverage: Record<string, number> = {},
+  contains: number[] = [],
 ) {
   return {
     objectKey,
@@ -84,6 +98,7 @@ function sealedCheckpoint(
     unchanged: 0,
     tombstones: 0,
     coverage,
+    contains,
   };
 }
 
@@ -289,8 +304,11 @@ describe('backupDrive', () => {
    */
   it('publishes a checkpoint after confirming it, with its coverage', async () => {
     const coverage = { [DEVICE]: 4 };
+    const contains = [1, 2];
     const db: VaultCapableDb = {
-      vaultExport: vi.fn(async () => sealedCheckpoint(CKPT_KEY, coverage)),
+      vaultExport: vi.fn(async () =>
+        sealedCheckpoint(CKPT_KEY, coverage, contains),
+      ),
       vaultImport: vi.fn(),
       vaultCommitSegment: vi.fn(),
     };
@@ -351,7 +369,11 @@ describe('backupDrive', () => {
     expect(order[2]).toContain('/confirm-upload');
     expect(order[3]).toContain('/checkpoint');
 
-    expect(bodies['checkpoint']).toMatchObject({ checkpoint_n: 3, coverage });
+    expect(bodies['checkpoint']).toMatchObject({
+      checkpoint_n: 3,
+      coverage,
+      contains,
+    });
   });
 
   it('keeps the cursor when checkpoint publication conflicts', async () => {
@@ -627,6 +649,73 @@ describe('restoreDrive', () => {
 
     expect(outcome.resourcesRestored).toBe(0);
     expect(db.vaultImport).not.toHaveBeenCalled();
+  });
+
+  it('scopes the import to the drive being restored', async () => {
+    const drive = 'did:ad:drive-being-restored';
+    const sealed = { objectKey: 'k1', sealed: new Uint8Array([1]) };
+    const db = {
+      vaultExport: vi.fn(),
+      vaultCommitSegment: vi.fn(),
+      vaultImport: vi.fn(async () => ({
+        packsRead: 1,
+        resourcesRestored: 3,
+        tombstonesApplied: 0,
+        objectsSkipped: 0,
+        objectsUnreadable: 0,
+        outOfScope: 2,
+      })),
+    };
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const outcome = await restoreDrive({
+      db,
+      driveSubject: drive,
+      drivePseudonym: PSEUDONYM,
+      devicePubkey: DEVICE,
+      driveKey: KEY,
+      source: async () => [sealed],
+    });
+
+    expect(db.vaultImport).toHaveBeenCalledWith(
+      KEY,
+      1,
+      PSEUDONYM,
+      DEVICE,
+      [sealed],
+      drive,
+    );
+    expect(outcome.outOfScope).toBe(2);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('left out 2'));
+    warn.mockRestore();
+  });
+
+  it('leaves the import unscoped when the drive is not known', async () => {
+    const db = {
+      vaultExport: vi.fn(),
+      vaultCommitSegment: vi.fn(),
+      vaultImport: vi.fn(async () => ({
+        packsRead: 1,
+        resourcesRestored: 1,
+        tombstonesApplied: 0,
+        objectsSkipped: 0,
+        objectsUnreadable: 0,
+      })),
+    };
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await restoreDrive({
+      db,
+      drivePseudonym: PSEUDONYM,
+      devicePubkey: DEVICE,
+      driveKey: KEY,
+      source: async () => [{ objectKey: 'k1', sealed: new Uint8Array([1]) }],
+    });
+
+    expect(db.vaultImport.mock.calls[0]).toHaveLength(6);
+    expect((db.vaultImport.mock.calls[0] as unknown[])[5]).toBeUndefined();
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 
   /**
@@ -1404,6 +1493,164 @@ describe('scheduling', () => {
     expect(exports).toBe(2);
   });
 
+  describe('an object the vault cannot store', () => {
+    const args = (db: VaultCapableDb) => ({
+      db,
+      driveSubject: 'did:ad:drive',
+      drivePseudonym: PSEUDONYM,
+      devicePubkey: DEVICE,
+      driveKey: KEY,
+    });
+    const dbSealing = (
+      pack: ReturnType<typeof sealedPack | typeof sealedCheckpoint>,
+    ): VaultCapableDb => ({
+      vaultExport: vi.fn(async () => pack),
+      vaultImport: vi.fn(),
+      vaultCommitSegment: vi.fn(),
+    });
+    const stored = (confirmed: number): VaultDriveState => ({
+      ...state({}),
+      confirmed_objects: confirmed,
+    });
+    /** Stands in for the control plane and for storage. */
+    const servePass = (confirmed: number, refuseUpload?: string) =>
+      mockFetch(url => {
+        if (url.endsWith('/state')) {
+          return { ok: true, status: 200, json: async () => stored(confirmed) };
+        }
+
+        if (url.endsWith('/upload-urls')) {
+          return refuseUpload
+            ? {
+                ok: false,
+                status: 400,
+                json: async () => ({ error: refuseUpload }),
+              }
+            : {
+                ok: true,
+                status: 200,
+                json: async () => ({
+                  uploads: [
+                    {
+                      object_id: 'o1',
+                      object_key: PACK_KEY,
+                      url: 'https://storage.test/put',
+                      method: 'PUT',
+                      headers: [],
+                      size_bytes: 4,
+                    },
+                  ],
+                }),
+              };
+        }
+
+        return undefined;
+      });
+
+    beforeEach(forgetVaultBackupProblems);
+
+    /**
+     * The first pass of a drive is a checkpoint: the whole drive as one
+     * object. Over the limit, the control plane refuses it and nothing is
+     * ever stored. That used to be a console warning under a Sync page that
+     * said the vault was on.
+     */
+    it('is a typed failure, known before anything is asked of the control plane', async () => {
+      const tooBig = {
+        ...sealedCheckpoint(CKPT_KEY),
+        sealed: new Uint8Array(VAULT_MAX_OBJECT_BYTES + 1),
+      };
+      const db = dbSealing(tooBig);
+      const calls = servePass(0);
+      const heard: string[] = [];
+      const off = onVaultBackupProblemChanged(drive => heard.push(drive));
+
+      const error = await runVaultBackup(args(db)).catch(e => e);
+      off();
+
+      expect(error).toBeInstanceOf(VaultObjectTooLargeError);
+      expect(error).toMatchObject({
+        kind: 'checkpoint',
+        bytes: VAULT_MAX_OBJECT_BYTES + 1,
+        limitBytes: VAULT_MAX_OBJECT_BYTES,
+      });
+      // A sentence a person can read, with both sizes.
+      expect(error.message).toContain('64\u00a0MB');
+      expect(calls.map(c => c.url.split('/').pop())).toEqual(['state']);
+      expect(db.vaultCommitSegment).not.toHaveBeenCalled();
+      expect(getVaultBackupProblem('did:ad:drive')).toEqual({
+        kind: 'too-large',
+        bytes: VAULT_MAX_OBJECT_BYTES + 1,
+        limitBytes: VAULT_MAX_OBJECT_BYTES,
+        nothingStored: true,
+      });
+      expect(heard).toEqual(['did:ad:drive']);
+    });
+
+    /** A control plane whose limit is lower than the one this client knows. */
+    it('is recognised when the control plane is the one that refuses', async () => {
+      const db = dbSealing(sealedPack(PACK_KEY));
+      servePass(12, 'size_bytes exceeds per-object limit of 2');
+
+      const error = await runVaultBackup(args(db)).catch(e => e);
+
+      expect(error).toBeInstanceOf(VaultObjectTooLargeError);
+      expect(error).toMatchObject({ kind: 'pack', bytes: 4, limitBytes: 2 });
+      expect(db.vaultCommitSegment).not.toHaveBeenCalled();
+      // The vault holds earlier objects: an older copy exists.
+      expect(getVaultBackupProblem('did:ad:drive')).toMatchObject({
+        nothingStored: false,
+      });
+    });
+
+    it('leaves other refusals as they were', async () => {
+      const db = dbSealing(sealedPack(PACK_KEY));
+      servePass(0, 'key_epoch must be greater than zero');
+
+      const error = await runVaultBackup(args(db)).catch(e => e);
+
+      expect(error).not.toBeInstanceOf(VaultObjectTooLargeError);
+      expect(error.message).toBe('key_epoch must be greater than zero');
+      expect(getVaultBackupProblem('did:ad:drive')).toBeUndefined();
+    });
+
+    it('is forgotten once a pass goes through', async () => {
+      const tooBig = {
+        ...sealedPack(PACK_KEY),
+        sealed: new Uint8Array(VAULT_MAX_OBJECT_BYTES + 1),
+      };
+      servePass(3);
+      await runVaultBackup(args(dbSealing(tooBig))).catch(() => undefined);
+      expect(getVaultBackupProblem('did:ad:drive')).toBeDefined();
+
+      // A pass that had nothing to seal is not proof: the oversized object
+      // was not uploaded. Only a suspended vault skips the export.
+      mockFetch(url =>
+        url.endsWith('/state')
+          ? {
+              ok: true,
+              status: 200,
+              json: async () => state({}, 'suspended'),
+            }
+          : undefined,
+      );
+      await runVaultBackup(args(dbSealing(tooBig)));
+      expect(getVaultBackupProblem('did:ad:drive')).toBeDefined();
+
+      const heard: string[] = [];
+      const off = onVaultBackupProblemChanged(drive => heard.push(drive));
+      servePass(3);
+      const outcome = await runVaultBackup(
+        args(dbSealing(sealedPack(PACK_KEY))),
+      );
+      off();
+
+      expect(outcome.status).toBe('backed-up');
+      expect(getVaultBackupProblem('did:ad:drive')).toBeUndefined();
+      expect(heard).toEqual(['did:ad:drive']);
+    });
+  });
+
   /** A suspended vault refuses uploads; asking every tick just buries the log. */
   it('does not attempt a backup while the vault is suspended', async () => {
     const db: VaultCapableDb = {
@@ -1708,39 +1955,6 @@ describe('storage routes the control plane does not have yet', () => {
     );
 
     await expect(freeUpVaultStorage('pseudonym', false)).rejects.toThrow(
-      'Storage details are not available on your account yet.',
-    );
-  });
-});
-
-describe('managing storage', () => {
-  afterEach(() => vi.restoreAllMocks());
-
-  const freed = {
-    pruned: 2,
-    blobs_pruned: 0,
-    bytes_reclaimed: 9,
-    delete_failures: 0,
-  };
-
-  it('deletes a snapshot with a POST to its route', async () => {
-    const fetch = vi
-      .spyOn(globalThis, 'fetch')
-      .mockResolvedValue(new Response(JSON.stringify(freed), { status: 200 }));
-
-    await expect(deleteVaultSnapshot('ps', 'snap-1')).resolves.toEqual(freed);
-    const call = fetch.mock.calls.find(c =>
-      String(c[0]).endsWith('/cloud-vault/ps/snapshots/snap-1/delete'),
-    );
-    expect(call?.[1]?.method).toBe('POST');
-  });
-
-  it('answers a missing route with the plain sentence', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-      new Response('Not found', { status: 404 }),
-    );
-
-    await expect(deleteVaultSnapshot('ps', 'x')).rejects.toThrow(
       'Storage details are not available on your account yet.',
     );
   });
@@ -2077,8 +2291,444 @@ it('restores a readable checkpoint alongside a missing segment', async () => {
       driveKey: KEY,
     }),
   ).resolves.toMatchObject({ packsRead: 1, objectsUnreadable: 1 });
-  expect(db.vaultImport).toHaveBeenCalledWith(KEY, 1, PSEUDONYM, DEVICE, [
-    { objectKey: checkpoint, sealed: new Uint8Array([1]) },
-    { objectKey: delta, sealed: new Uint8Array(0) },
-  ]);
+  expect(db.vaultImport).toHaveBeenCalledWith(
+    KEY,
+    1,
+    PSEUDONYM,
+    DEVICE,
+    [
+      { objectKey: checkpoint, sealed: new Uint8Array([1]) },
+      { objectKey: delta, sealed: new Uint8Array(0) },
+    ],
+    // No drive was named, so the import is not held to one.
+    undefined,
+  );
+});
+
+describe('mergeImportedIntoStore', () => {
+  /** A manual restore used to leave the open tab on its older copies. */
+  it('hands what an import wrote and deleted to the store', async () => {
+    const store = { mergeFromLocalDatabase: vi.fn(async () => undefined) };
+
+    await mergeImportedIntoStore(store, {
+      changedSubjects: ['did:ad:note'],
+      removedSubjects: ['did:ad:gone'],
+    });
+
+    expect(store.mergeFromLocalDatabase).toHaveBeenCalledExactlyOnceWith(
+      ['did:ad:note'],
+      ['did:ad:gone'],
+      [],
+    );
+  });
+
+  /** A re-creation: merging it into the open (deleted) copy would leak. */
+  it('says which subjects the store must read again instead of merging', async () => {
+    const store = { mergeFromLocalDatabase: vi.fn(async () => undefined) };
+
+    await mergeImportedIntoStore(store, {
+      changedSubjects: ['did:ad:note', 'did:ad:remade'],
+      removedSubjects: [],
+      replacedSubjects: ['did:ad:remade'],
+    });
+
+    expect(store.mergeFromLocalDatabase).toHaveBeenCalledExactlyOnceWith(
+      ['did:ad:note', 'did:ad:remade'],
+      [],
+      ['did:ad:remade'],
+    );
+  });
+
+  it('leaves the store alone when the import changed nothing', async () => {
+    const store = { mergeFromLocalDatabase: vi.fn(async () => undefined) };
+
+    // A db that does not report subjects (the desktop node) counts as nothing.
+    await mergeImportedIntoStore(store, {});
+    await mergeImportedIntoStore(store, {
+      changedSubjects: [],
+      removedSubjects: [],
+    });
+
+    expect(store.mergeFromLocalDatabase).not.toHaveBeenCalled();
+  });
+});
+
+describe('an object in parts', () => {
+  const PART_KEY = (n: number) =>
+    `vault/${PSEUDONYM}/checkpoints/ckpt-000001.image/${String(n).padStart(6, '0')}`;
+  const SEG_PART_KEY = (n: number) =>
+    `vault/${PSEUDONYM}/lanes/${DEVICE}/seg-000001.part/${String(n).padStart(6, '0')}`;
+
+  /** A checkpoint cut into `count` parts of `size` bytes, as wasm hands it over. */
+  function partedDb(count: number, size = 5) {
+    const events: string[] = [];
+    const parts = Array.from({ length: count }, (_, i) => ({
+      objectKey: PART_KEY(i),
+      sealedLength: size,
+    }));
+    const db = {
+      vaultExport: vi.fn(async () => ({
+        ...sealedCheckpoint(CKPT_KEY, { [DEVICE]: 0 }),
+        parts,
+        bytes: 8 + count * size,
+        tooLarge: false,
+      })),
+      vaultExportPart: vi.fn(async (objectKey: string) => {
+        events.push(`part ${objectKey.slice(-1)}`);
+
+        return new Uint8Array(size).fill(3);
+      }),
+      vaultExportClose: vi.fn(),
+      vaultImport: vi.fn(),
+      vaultCommitSegment: vi.fn(),
+    } satisfies VaultCapableDb;
+
+    return { db, events };
+  }
+
+  /** Control plane and storage: a URL per requested object, keys by kind. */
+  function serveParts(
+    events: string[],
+    hang?: (url: string) => boolean,
+  ): { bodies: Record<string, unknown> } {
+    const bodies: Record<string, unknown> = {};
+    mockFetch((url, init) => {
+      const route = url.split('/').pop()!;
+
+      if (init?.body && typeof init.body === 'string') {
+        bodies[route] = JSON.parse(init.body);
+      }
+
+      if (route === 'upload-urls') {
+        const { objects } = JSON.parse(String(init?.body)) as {
+          objects: { kind: string; chunk_index?: number }[];
+        };
+
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            uploads: objects.map(o => {
+              const key =
+                o.kind === 'checkpoint_image'
+                  ? PART_KEY(o.chunk_index!)
+                  : CKPT_KEY;
+
+              return {
+                object_id: `id:${key.slice(-8)}`,
+                object_key: key,
+                url: `https://storage.test/${key}`,
+                method: 'PUT',
+                headers: [],
+                size_bytes: 1,
+              };
+            }),
+          }),
+        };
+      }
+
+      if (url.startsWith('https://storage.test/')) {
+        events.push(`put ${url.endsWith('.loro') ? 'head' : url.slice(-1)}`);
+
+        if (hang?.(url)) return new Promise(() => undefined);
+      }
+
+      return undefined;
+    });
+
+    return { bodies };
+  }
+
+  it('uploads every part, one at a time, then the head, and confirms them in that order', async () => {
+    const { db, events } = partedDb(3);
+    const { bodies } = serveParts(events);
+
+    const outcome = await backupDrive({
+      db,
+      ...PASS,
+      driveHasCheckpoint: false,
+      maxObjectParts: 32,
+    });
+
+    // The control plane's limit reaches the exporter.
+    expect(db.vaultExport.mock.calls[0]).toHaveLength(11);
+    expect((db.vaultExport.mock.calls[0] as unknown[])[10]).toBe(32);
+    expect((bodies['upload-urls'] as { objects: unknown[] }).objects).toEqual([
+      expect.objectContaining({
+        kind: 'checkpoint_image',
+        chunk_index: 0,
+        size_bytes: 5,
+        checkpoint_n: 1,
+      }),
+      expect.objectContaining({ kind: 'checkpoint_image', chunk_index: 1 }),
+      expect.objectContaining({ kind: 'checkpoint_image', chunk_index: 2 }),
+      expect.objectContaining({
+        kind: 'checkpoint',
+        part_count: 3,
+        size_bytes: 8,
+      }),
+    ]);
+    // A part is taken from the db only when it is about to be uploaded.
+    expect(events).toEqual([
+      'part 0',
+      'put 0',
+      'part 1',
+      'put 1',
+      'part 2',
+      'put 2',
+      'put head',
+    ]);
+    expect(
+      (
+        bodies['confirm-upload'] as { confirmations: { object_id: string }[] }
+      ).confirmations.map(c => c.object_id),
+    ).toEqual(
+      [PART_KEY(0), PART_KEY(1), PART_KEY(2), CKPT_KEY].map(
+        k => `id:${k.slice(-8)}`,
+      ),
+    );
+    expect(bodies.checkpoint).toMatchObject({
+      checkpoint_object_id: `id:${CKPT_KEY.slice(-8)}`,
+    });
+    expect(db.vaultCommitSegment).toHaveBeenCalledOnce();
+    // Only this export's parts: another drive's export keeps its own.
+    expect(db.vaultExportClose).toHaveBeenCalledWith(CKPT_KEY);
+    expect(outcome).toMatchObject({ status: 'backed-up', bytes: 8 + 3 * 5 });
+  });
+
+  it('asks for a segment and its parts in one request', async () => {
+    const events: string[] = [];
+    const bodies: unknown[] = [];
+    const db = {
+      vaultExport: vi.fn(async () => ({
+        ...sealedPack(PACK_KEY),
+        parts: [0, 1].map(i => ({
+          objectKey: SEG_PART_KEY(i),
+          sealedLength: 6,
+        })),
+        bytes: 16,
+      })),
+      vaultExportPart: vi.fn(async () => new Uint8Array(6)),
+      vaultExportClose: vi.fn(),
+      vaultImport: vi.fn(),
+      vaultCommitSegment: vi.fn(),
+    } satisfies VaultCapableDb;
+    mockFetch((url, init) => {
+      if (!url.endsWith('/upload-urls')) {
+        if (url.startsWith('https://storage.test/')) events.push(url);
+
+        return undefined;
+      }
+
+      const { objects } = JSON.parse(String(init?.body)) as {
+        objects: { chunk_index?: number }[];
+      };
+      bodies.push(objects);
+
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          uploads: objects.map(o => ({
+            object_id: `id${o.chunk_index ?? 'head'}`,
+            object_key:
+              o.chunk_index === undefined
+                ? PACK_KEY
+                : SEG_PART_KEY(o.chunk_index),
+            url: `https://storage.test/${o.chunk_index ?? 'head'}`,
+            method: 'PUT',
+            headers: [],
+            size_bytes: 1,
+          })),
+        }),
+      };
+    });
+
+    await backupDrive({ db, ...PASS, maxObjectParts: 32 });
+
+    expect(bodies).toEqual([
+      [
+        expect.objectContaining({
+          kind: 'pack',
+          segment: 1,
+          chunk_index: 0,
+          lane_device_pubkey: DEVICE,
+        }),
+        expect.objectContaining({ kind: 'pack', segment: 1, chunk_index: 1 }),
+        expect.objectContaining({ kind: 'pack', segment: 1, part_count: 2 }),
+      ],
+    ]);
+    expect(events).toEqual([
+      'https://storage.test/0',
+      'https://storage.test/1',
+      'https://storage.test/head',
+    ]);
+  });
+
+  it('gives each part its own deadline, and a part that hangs fails the pass unconfirmed', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+    try {
+      const { db, events } = partedDb(3);
+      serveParts(events, url => url.endsWith('000001'));
+
+      const pass = backupDrive({
+        db,
+        ...PASS,
+        driveHasCheckpoint: false,
+        maxObjectParts: 32,
+      }).catch(e => e);
+      // Part 0 went through; part 1 hangs. Its deadline is its own: the
+      // base minute plus its bytes at the slowest link, not the whole object's.
+      await vi.advanceTimersByTimeAsync(61_000);
+      const error = await pass;
+
+      expect(error).toBeInstanceOf(VaultTimeoutError);
+      expect(events).toEqual(['part 0', 'put 0', 'part 1', 'put 1']);
+      expect(db.vaultCommitSegment).not.toHaveBeenCalled();
+      expect(db.vaultExportClose).toHaveBeenCalledWith(CKPT_KEY);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('treats any part already stored as a taken number', async () => {
+    const { db, events } = partedDb(2);
+    let asked = 0;
+    mockFetch((url, init) => {
+      if (url.startsWith('https://storage.test/')) events.push('put');
+
+      if (!url.endsWith('/upload-urls')) return undefined;
+
+      asked++;
+      const { objects } = JSON.parse(String(init?.body)) as {
+        objects: { kind: string; chunk_index?: number }[];
+      };
+
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          uploads: objects.map(o => ({
+            object_id: 'x',
+            object_key:
+              o.kind === 'checkpoint_image'
+                ? PART_KEY(o.chunk_index!)
+                : CKPT_KEY,
+            url: 'https://storage.test/x',
+            method: 'PUT',
+            headers: [],
+            size_bytes: 1,
+            already_stored: asked === 1 && o.chunk_index === 1,
+          })),
+        }),
+      };
+    });
+
+    // Number 1 is taken because one of its parts is: nothing is uploaded
+    // under it, and the retry under number 2 uploads both parts and the head.
+    await backupDrive({
+      db,
+      ...PASS,
+      driveHasCheckpoint: false,
+      maxObjectParts: 32,
+    }).catch(() => undefined);
+
+    expect(db.vaultExport).toHaveBeenCalledTimes(2);
+    expect((db.vaultExport.mock.calls[1] as unknown[])[6]).toBe(2);
+    expect(events).toEqual(['part 0', 'put', 'part 1', 'put', 'put']);
+  });
+
+  it('is too large only beyond the parts allowed', async () => {
+    const db = {
+      vaultExport: vi.fn(async () => ({
+        ...sealedCheckpoint(CKPT_KEY),
+        sealed: new Uint8Array(0),
+        bytes: 2 * 1024 * 1024 * 1024,
+        tooLarge: true,
+      })),
+      vaultImport: vi.fn(),
+      vaultCommitSegment: vi.fn(),
+    } satisfies VaultCapableDb;
+    const calls = mockFetch(() => undefined);
+
+    const error = await backupDrive({ db, ...PASS, maxObjectParts: 63 }).catch(
+      e => e,
+    );
+
+    expect(error).toBeInstanceOf(VaultObjectTooLargeError);
+    expect(error).toMatchObject({
+      kind: 'checkpoint',
+      bytes: 2 * 1024 * 1024 * 1024,
+      // The lower of the control plane's 63 parts and a browser's 8.
+      limitBytes: VAULT_MAX_OBJECT_PARTS * VAULT_PART_BYTES,
+    });
+    expect(VAULT_MAX_OBJECT_PARTS * VAULT_PART_BYTES).toBe(256 * 1024 * 1024);
+    expect(error.message).toContain('at most 256\u00a0MB');
+    expect(calls).toHaveLength(0);
+    expect(db.vaultCommitSegment).not.toHaveBeenCalled();
+  });
+
+  it('says the limit the export applied', async () => {
+    const db = {
+      vaultExport: vi.fn(async () => ({
+        ...sealedCheckpoint(CKPT_KEY),
+        sealed: new Uint8Array(0),
+        bytes: 300 * 1024 * 1024,
+        tooLarge: true,
+        maxBytes: 4 * VAULT_PART_BYTES,
+      })),
+      vaultImport: vi.fn(),
+      vaultCommitSegment: vi.fn(),
+    } satisfies VaultCapableDb;
+    mockFetch(() => undefined);
+
+    const error = await backupDrive({ db, ...PASS, maxObjectParts: 63 }).catch(
+      e => e,
+    );
+
+    expect(error).toBeInstanceOf(VaultObjectTooLargeError);
+    expect(error).toMatchObject({ limitBytes: 4 * VAULT_PART_BYTES });
+    expect(error.message).toContain('at most 128\u00a0MB');
+  });
+
+  it('knows the limits with and without parts', () => {
+    expect(vaultMaxBackupBytes(undefined)).toBe(VAULT_MAX_OBJECT_BYTES);
+    expect(vaultMaxBackupBytes(0)).toBe(VAULT_MAX_OBJECT_BYTES);
+    expect(vaultMaxBackupBytes(4)).toBe(4 * VAULT_PART_BYTES);
+    expect(vaultMaxBackupBytes(1000)).toBe(
+      VAULT_MAX_OBJECT_PARTS * VAULT_PART_BYTES,
+    );
+  });
+
+  it('groups the same part keys as atomic_lib', () => {
+    const cases = JSON.parse(
+      readFileSync(
+        resolvePath(
+          __dirname,
+          '../../../../../lib/tests/fixtures/vault-object-keys.json',
+        ),
+        'utf8',
+      ),
+    ) as [string, string, number | null][];
+    for (const [key, head] of cases) expect(vaultObjectHead(key)).toBe(head);
+  });
+
+  it('never batches a head apart from its parts', () => {
+    const keys = [
+      'a.pack',
+      PACK_KEY,
+      SEG_PART_KEY(0),
+      SEG_PART_KEY(1),
+      'z.pack',
+    ];
+    const batches = batchVaultObjects(
+      keys.map(object_key => ({ object_key })),
+      2,
+    ).map(batch => batch.map(o => o.object_key));
+    expect(batches).toEqual([
+      ['a.pack', PACK_KEY, SEG_PART_KEY(0), SEG_PART_KEY(1)],
+      ['z.pack'],
+    ]);
+  });
 });

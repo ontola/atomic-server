@@ -41,12 +41,15 @@ test.describe('chat mentions', () => {
       page.locator('[data-entry-key]').filter({ hasText: 'Mention Target' }),
     ).toHaveCount(1);
 
-    // Drive members are found by name too (the dev user is the drive owner).
+    // You are not offered to yourself: the dev user owns the drive and is
+    // its only member, so `@Dev` finds no person. Mentioning someone else is
+    // covered in mention-notification.spec.ts.
     await input.pressSequentially('and @Dev');
+    await expect(page.getByTestId('chat-mention-picker')).toBeVisible();
     await expect(
       page.getByTestId('chat-mention-picker').getByRole('button', {
         name: 'Dev User',
       }),
-    ).toBeVisible({ timeout: 15000 });
+    ).toHaveCount(0);
   });
 });

@@ -11,6 +11,7 @@ import {
   pullDrive,
   runVaultBackup,
   withVaultLock,
+  type RestoreOutcome,
   type VaultCapableDb,
 } from './vault';
 
@@ -80,7 +81,11 @@ async function acrossHttp(route: Route, test: () => Promise<void>) {
 }
 
 /** A vault holding `keys`, served the way the control plane serves one. */
-function vaultRoutes(keys: string[], lanes: Record<string, number>): Route {
+function vaultRoutes(
+  keys: string[],
+  lanes: Record<string, number>,
+  extraState: Record<string, unknown> = {},
+): Route {
   return (req, _body, origin) => {
     const url = req.url ?? '';
 
@@ -100,6 +105,7 @@ function vaultRoutes(keys: string[], lanes: Record<string, number>): Route {
             })),
           pending_uploads: 0,
           confirmed_objects: keys.length,
+          ...extraState,
         },
       ];
     }
@@ -182,7 +188,8 @@ function pullingDb(imported: Record<string, number>) {
         _pseudonym: string,
         _device: string,
         objects: { objectKey: string; sealed: Uint8Array }[],
-      ) => {
+        _driveSubject?: string,
+      ): Promise<RestoreOutcome> => {
         imports.push(objects.map(o => o.objectKey));
 
         for (const { objectKey, sealed } of objects) {
@@ -208,7 +215,10 @@ function pullingDb(imported: Record<string, number>) {
   return { db, imports };
 }
 
+const DRIVE = 'did:ad:pulleddrive';
+
 const pullArgs = {
+  driveSubject: DRIVE,
   drivePseudonym: PSEUDONYM,
   devicePubkey: ME,
   driveKey: new Uint8Array(32).fill(7),
@@ -247,6 +257,7 @@ describe('pullDrive', () => {
       objects: 0,
       changedSubjects: [],
       removedSubjects: [],
+      replacedSubjects: [],
       // The answer to that one request, for the backup that follows.
       state: expect.objectContaining({ lanes: { [ME]: 2, [OTHER]: 1 } }),
     });
@@ -272,6 +283,15 @@ describe('pullDrive', () => {
     );
 
     expect(imports).toEqual([[segmentKey(OTHER, 2), segmentKey(OTHER, 3)]]);
+    // Held to the drive it pulls, like a restore: entries outside it are left out.
+    expect(db.vaultImport).toHaveBeenCalledWith(
+      pullArgs.driveKey,
+      1,
+      PSEUDONYM,
+      ME,
+      expect.any(Array),
+      DRIVE,
+    );
     // One state read, one listing, one signing request, the two bodies.
     expect(calls.slice(0, 3)).toEqual([
       'GET state',
@@ -282,6 +302,74 @@ describe('pullDrive', () => {
     expect(outcome?.status).toBe('pulled');
     expect(outcome?.objects).toBe(2);
     expect(outcome?.changedSubjects).toHaveLength(2);
+  });
+
+  it('hands the older checkpoints the control plane keeps to the plan', async () => {
+    // A catch-up: nothing moved, and `plan_pull` picks checkpoint 3, which
+    // this device does not hold, because the state says it is kept.
+    const keys = [checkpointKey(3), checkpointKey(4)];
+    const asked: (number[] | undefined)[] = [];
+    const imported: string[][] = [];
+    let held = false;
+    const db = {
+      vaultExport: vi.fn(async () => null),
+      vaultCommitSegment: vi.fn(),
+      vaultPullPlan: vi.fn(
+        async (
+          _p: string,
+          _d: string,
+          _heads: Record<string, number>,
+          _listed: string[] = [],
+          _published?: number,
+          unsuperseded?: number[],
+        ) => {
+          asked.push(unsuperseded);
+          const catchUp =
+            !held && unsuperseded?.includes(3) ? checkpointKey(3) : undefined;
+
+          return {
+            behind: !!catchUp,
+            objects: catchUp ? [catchUp] : [],
+            anchor: catchUp ?? null,
+          };
+        },
+      ),
+      vaultImport: vi.fn(
+        async (
+          _k: Uint8Array,
+          _e: number,
+          _p: string,
+          _d: string,
+          objects: { objectKey: string }[],
+        ) => {
+          imported.push(objects.map(o => o.objectKey));
+          held = true;
+
+          return {
+            packsRead: 1,
+            resourcesRestored: 1,
+            tombstonesApplied: 0,
+            objectsSkipped: 0,
+            objectsUnreadable: 0,
+            changedSubjects: [],
+            removedSubjects: [],
+          };
+        },
+      ),
+    } satisfies VaultCapableDb;
+    let outcome: Awaited<ReturnType<typeof pullDrive>> | undefined;
+
+    await acrossHttp(
+      vaultRoutes(keys, {}, { unsuperseded_checkpoints: [3] }),
+      async () => {
+        outcome = await pullDrive({ ...pullArgs, db });
+      },
+    );
+
+    expect(asked[0]).toEqual([3]);
+    expect(asked[1]).toEqual([3]);
+    expect(imported).toEqual([[checkpointKey(3)]]);
+    expect(outcome?.status).toBe('pulled');
   });
 
   it('fetches a checkpoint another device published, once, though no lane moved', async () => {
@@ -407,6 +495,190 @@ describe('pullDrive', () => {
     // The second pull read the state and stopped there.
     expect(calls.filter(call => call === 'GET state')).toHaveLength(2);
     expect(calls.filter(call => call === 'GET objects')).toHaveLength(1);
+  });
+
+  it('reports completed changes when a later batch temporarily fails', async () => {
+    const keys = Array.from({ length: 17 }, (_, i) => segmentKey(OTHER, i + 1));
+    const cursor: Record<string, number> = {};
+    const { db, imports } = pullingDb(cursor);
+    const original = db.vaultImport.getMockImplementation()!;
+    db.vaultImport.mockImplementationOnce(async (...args) => ({
+      ...(await original(...args)),
+      removedSubjects: ['did:ad:deleted'],
+    }));
+    const routes = vaultRoutes(keys, { [OTHER]: 17 });
+    let fail = true;
+
+    await acrossHttp(
+      async (request, body, origin) => {
+        if (fail && request.url === '/body/' + encodeURIComponent(keys[16])) {
+          fail = false;
+
+          return [503, { error: 'temporarily unavailable' }];
+        }
+
+        return routes(request, body, origin);
+      },
+      async () => {
+        const partial = await pullDrive({ ...pullArgs, db });
+        expect(partial).toMatchObject({
+          status: 'partial',
+          objects: 16,
+          changedSubjects: keys
+            .slice(0, 16)
+            .map(key => `did:ad:changed-by:${key}`),
+          removedSubjects: ['did:ad:deleted'],
+        });
+        expect(cursor[OTHER]).toBe(16);
+        const retry = await pullDrive({ ...pullArgs, db });
+        expect(retry.status).toBe('pulled');
+        expect(retry.changedSubjects).toEqual([
+          `did:ad:changed-by:${keys[16]}`,
+        ]);
+        expect(imports).toEqual([keys.slice(0, 16), keys.slice(16)]);
+      },
+    );
+  });
+
+  it('reports a subject deleted by one batch and stored again by the next as replaced', async () => {
+    const keys = Array.from({ length: 17 }, (_, i) => segmentKey(OTHER, i + 1));
+    const cursor: Record<string, number> = {};
+    const { db } = pullingDb(cursor);
+    const original = db.vaultImport.getMockImplementation()!;
+    db.vaultImport
+      .mockImplementationOnce(async (...args) => ({
+        ...(await original(...args)),
+        changedSubjects: ['did:ad:remade-in-batch', 'did:ad:other'],
+        removedSubjects: ['did:ad:remade'],
+        replacedSubjects: ['did:ad:remade-in-batch'],
+      }))
+      .mockImplementationOnce(async (...args) => ({
+        ...(await original(...args)),
+        changedSubjects: ['did:ad:remade', 'did:ad:other'],
+        removedSubjects: [],
+      }));
+    const routes = vaultRoutes(keys, { [OTHER]: 17 });
+
+    await acrossHttp(routes, async () => {
+      const outcome = await pullDrive({ ...pullArgs, db });
+      expect(outcome.status).toBe('pulled');
+      expect(outcome.removedSubjects).toEqual([]);
+      expect([...outcome.replacedSubjects].sort()).toEqual([
+        'did:ad:remade',
+        'did:ad:remade-in-batch',
+      ]);
+    });
+  });
+
+  it.each(['elapsed backoff', 'new key epoch'])(
+    'retries a repaired object with unchanged lane heads after %s',
+    async retryTrigger => {
+      const keys = [segmentKey(OTHER, 1)];
+      const cursor: Record<string, number> = {};
+      const { db } = pullingDb(cursor);
+      const original = db.vaultImport.getMockImplementation()!;
+      db.vaultImport.mockImplementation(async (...args) => {
+        if (
+          new TextDecoder().decode(args[4][0].sealed) === 'temporarily corrupt'
+        ) {
+          return {
+            packsRead: 0,
+            resourcesRestored: 0,
+            tombstonesApplied: 0,
+            objectsSkipped: 0,
+            objectsUnreadable: 1,
+            changedSubjects: [],
+            removedSubjects: [],
+          };
+        }
+
+        return original(...args);
+      });
+      let keyEpoch = 1;
+      const routes = vaultRoutes(keys, { [OTHER]: 1 });
+      let corrupt = true;
+      let now = Date.now();
+      vi.spyOn(Date, 'now').mockImplementation(() => now);
+
+      const calls = await acrossHttp(
+        async (request, body, origin) => {
+          if (corrupt && request.url?.startsWith('/body/')) {
+            return [200, Buffer.from('temporarily corrupt')];
+          }
+
+          if (request.url?.endsWith('/state') && keyEpoch > 1) {
+            const [status, response] = await routes(request, body, origin);
+
+            return [
+              status,
+              {
+                ...(response as object),
+                enrollment: { ...enrollment, key_epoch: keyEpoch },
+              },
+            ];
+          }
+
+          return routes(request, body, origin);
+        },
+        async () => {
+          expect((await pullDrive({ ...pullArgs, db })).status).toBe('partial');
+          corrupt = false;
+          expect((await pullDrive({ ...pullArgs, db })).status).toBe('partial');
+          expect(cursor[OTHER]).toBeUndefined();
+          expect(db.vaultImport).toHaveBeenCalledOnce();
+          const refreshDriveKey = vi.fn(async () => ({
+            driveKey: pullArgs.driveKey,
+            keyEpoch,
+          }));
+
+          if (retryTrigger === 'new key epoch') keyEpoch = 2;
+          else now += 60_001;
+
+          expect(
+            (await pullDrive({ ...pullArgs, db, refreshDriveKey })).status,
+          ).toBe('pulled');
+          expect(refreshDriveKey).toHaveBeenCalledTimes(keyEpoch === 2 ? 1 : 0);
+          expect(cursor[OTHER]).toBe(1);
+        },
+      );
+
+      expect(calls.filter(call => call === 'GET state')).toHaveLength(3);
+      expect(calls.filter(call => call === 'GET objects')).toHaveLength(2);
+    },
+  );
+
+  it('does not report completed batches to a different account', async () => {
+    const keys = Array.from({ length: 17 }, (_, i) => segmentKey(OTHER, i + 1));
+    const cursor: Record<string, number> = {};
+    const { db } = pullingDb(cursor);
+    const routes = vaultRoutes(keys, { [OTHER]: 17 });
+    const abort = new AbortController();
+    const beforeImport = vi.fn(() => {
+      if (cursor[OTHER] === 16) abort.abort();
+    });
+
+    await acrossHttp(
+      async (request, body, origin) => {
+        if (request.url === '/body/' + encodeURIComponent(keys[16])) {
+          return [503, { error: 'temporarily unavailable' }];
+        }
+
+        return routes(request, body, origin);
+      },
+      async () => {
+        await expect(
+          pullDrive({
+            ...pullArgs,
+            db,
+            signal: abort.signal,
+            beforeImport,
+          }),
+        ).rejects.toMatchObject({ name: 'AbortError' });
+      },
+    );
+
+    expect(db.vaultImport).toHaveBeenCalledOnce();
+    expect(beforeImport).toHaveBeenCalledTimes(2);
   });
 
   it('does nothing on a database that cannot pull', async () => {

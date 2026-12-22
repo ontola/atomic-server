@@ -14,7 +14,6 @@
 use super::tests::{shared_drive, PRIVATE_DRIVE};
 use super::*;
 use atomic_lib::client::connected::Client;
-use atomic_lib::Storelike;
 
 const SERVER_BIN_ENV: &str = "ATOMIC_SERVER_BIN";
 const FROM_SERVER: &str = "written-on-the-server";
@@ -109,18 +108,19 @@ async fn a_resource_round_trips_with_a_real_server_over_iroh_and_websocket() {
         std::process::id()
     )))
     .unwrap();
-    let _server = ServerProcess(
-        std::process::Command::new(bin)
+    let start_server = || ServerProcess(
+        std::process::Command::new(&bin)
             .args(["--initialize", "--ip", "127.0.0.1", "--port", &port.to_string()])
             .arg("--data-dir")
             .arg(dir.join("db"))
             .arg("--config-dir")
             .arg(dir.join("config"))
             .stdout(log.try_clone().unwrap())
-            .stderr(log)
+            .stderr(log.try_clone().unwrap())
             .spawn()
             .expect("spawn atomic-server"),
     );
+    let server = start_server();
 
     // The device's agent owns the server's drive, so the Iroh peer serves it
     // everything and the WebSocket accepts its commits.
@@ -206,6 +206,11 @@ async fn a_resource_round_trips_with_a_real_server_over_iroh_and_websocket() {
             "the server's resource never reached the bridge over WebSocket"
         );
     }
+    // Replace a running connection. The next edit must use the new session.
+    let handle = state::default_store().unwrap();
+    assert!(handle.is_syncing());
+    open_ws_sync(base_url.clone()).await.expect("reconnect");
+    assert!(handle.is_syncing());
     // Device to server, over WebSocket.
     set_property(
         subject.clone(),
@@ -220,7 +225,32 @@ async fn a_resource_round_trips_with_a_real_server_over_iroh_and_websocket() {
             .is_some_and(|d| d.contains(FROM_DEVICE))
     })
     .await;
-    let _ = close_ws_sync().await;
-    set_active_drive(drive_before.to_string()).await.unwrap();
+    drop(server);
+    assert!(eventually(5, || async { !handle.is_syncing() }).await);
+    assert!(!handle.push_pending().await);
+    assert_eq!(handle.connected_server().as_deref(), Some(base_url.as_str()));
     assert!(arrived, "the bridge's edit never reached the server");
+
+    // No Dart resume or second open: a restarted server must see the edit
+    // made while it was down, and the handle must receive live updates again.
+    set_property(
+        subject.clone(),
+        atomic_lib::urls::DESCRIPTION.into(),
+        "while offline".into(),
+    )
+    .await
+    .unwrap();
+    let _server = start_server();
+    assert!(eventually(45, || async {
+        handle.is_syncing() && server_description(port, &subject).await.as_deref() == Some("while offline")
+    }).await, "the session did not reconnect and drain");
+    let mut second = client.new_resource(&drive).unwrap();
+    second.set_name("After reconnect").unwrap();
+    let second = second.save_remote(client.store()).await.unwrap().to_string();
+    assert!(eventually(15, || async {
+        get_property(second.clone(), atomic_lib::urls::NAME.into()).await.is_ok_and(|v| v.contains("After reconnect"))
+    }).await, "subscription was not restored");
+    close_ws_sync().await.unwrap();
+    assert!(!handle.is_syncing());
+    set_active_drive(drive_before.to_string()).await.unwrap();
 }

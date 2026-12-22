@@ -1,5 +1,19 @@
 [
   {
+    "@id": "https://atomicdata.dev/task/v1/activity-key",
+    "https://atomicdata.dev/properties/isA": [
+      "https://atomicdata.dev/classes/Property"
+    ],
+    "https://atomicdata.dev/properties/name": "Task activity key",
+    "https://atomicdata.dev/properties/shortname": "activity-key",
+    "https://atomicdata.dev/properties/description": "Opaque key for matching task work on existing Loro changes. Do not copy it outside the task.",
+    "https://atomicdata.dev/properties/datatype": "https://atomicdata.dev/datatypes/string",
+    "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/task/v1",
+    "https://atomicdata.dev/properties/read": [
+      "https://atomicdata.dev/agents/publicAgent"
+    ]
+  },
+  {
     "@id": "https://atomicdata.dev/task/v1/status",
     "https://atomicdata.dev/properties/isA": [
       "https://atomicdata.dev/classes/Property",
@@ -42,8 +56,23 @@
     ],
     "https://atomicdata.dev/properties/name": "Assignee",
     "https://atomicdata.dev/properties/shortname": "assignee",
-    "https://atomicdata.dev/properties/description": "Free-text assignee label. Not an identity or person relation.",
+    "https://atomicdata.dev/properties/description": "Legacy free-text assignee label, kept readable for existing tables. Not an identity or person relation: new tables use assignees.",
     "https://atomicdata.dev/properties/datatype": "https://atomicdata.dev/datatypes/string",
+    "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/task/v1",
+    "https://atomicdata.dev/properties/read": [
+      "https://atomicdata.dev/agents/publicAgent"
+    ]
+  },
+  {
+    "@id": "https://atomicdata.dev/task/v1/assignees",
+    "https://atomicdata.dev/properties/isA": [
+      "https://atomicdata.dev/classes/Property"
+    ],
+    "https://atomicdata.dev/properties/name": "Assignees",
+    "https://atomicdata.dev/properties/shortname": "assignees",
+    "https://atomicdata.dev/properties/description": "The people or agents responsible for the task. Each is an Agent, a person or an AI agent alike.",
+    "https://atomicdata.dev/properties/datatype": "https://atomicdata.dev/datatypes/resourceArray",
+    "https://atomicdata.dev/properties/classtype": "https://atomicdata.dev/classes/Agent",
     "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/task/v1",
     "https://atomicdata.dev/properties/read": [
       "https://atomicdata.dev/agents/publicAgent"
@@ -58,6 +87,76 @@
     "https://atomicdata.dev/properties/shortname": "due-date",
     "https://atomicdata.dev/properties/description": "Calendar date on which the task is due.",
     "https://atomicdata.dev/properties/datatype": "https://atomicdata.dev/datatypes/date",
+    "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/task/v1",
+    "https://atomicdata.dev/properties/read": [
+      "https://atomicdata.dev/agents/publicAgent"
+    ]
+  },
+  {
+    "@id": "https://atomicdata.dev/task/v1/completed-at",
+    "https://atomicdata.dev/properties/isA": [
+      "https://atomicdata.dev/classes/Property"
+    ],
+    "https://atomicdata.dev/properties/name": "Completed at",
+    "https://atomicdata.dev/properties/shortname": "completed-at",
+    "https://atomicdata.dev/properties/description": "When the resource was marked done. Any resource can carry it, not only a task row. A resource with a status is done when that status is Done; one without a status is done when it has this.",
+    "https://atomicdata.dev/properties/datatype": "https://atomicdata.dev/datatypes/timestamp",
+    "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/task/v1",
+    "https://atomicdata.dev/properties/read": [
+      "https://atomicdata.dev/agents/publicAgent"
+    ]
+  },
+  {
+    "@id": "https://atomicdata.dev/task/v1/status-property",
+    "https://atomicdata.dev/properties/isA": [
+      "https://atomicdata.dev/classes/Property"
+    ],
+    "https://atomicdata.dev/properties/name": "Status property",
+    "https://atomicdata.dev/properties/shortname": "status-property",
+    "https://atomicdata.dev/properties/description": "On a table: the select property whose options are its rows' workflow states. Set together with todo-status, doing-status and done-status. The column only shows the state; completed-at stays what marks a row done.",
+    "https://atomicdata.dev/properties/datatype": "https://atomicdata.dev/datatypes/atomicURL",
+    "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/task/v1",
+    "https://atomicdata.dev/properties/read": [
+      "https://atomicdata.dev/agents/publicAgent"
+    ]
+  },
+  {
+    "@id": "https://atomicdata.dev/task/v1/todo-status",
+    "https://atomicdata.dev/properties/isA": [
+      "https://atomicdata.dev/classes/Property"
+    ],
+    "https://atomicdata.dev/properties/name": "Todo status",
+    "https://atomicdata.dev/properties/shortname": "todo-status",
+    "https://atomicdata.dev/properties/description": "On a table: the option of its status-property that a reopened row moves to.",
+    "https://atomicdata.dev/properties/datatype": "https://atomicdata.dev/datatypes/atomicURL",
+    "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/task/v1",
+    "https://atomicdata.dev/properties/read": [
+      "https://atomicdata.dev/agents/publicAgent"
+    ]
+  },
+  {
+    "@id": "https://atomicdata.dev/task/v1/doing-status",
+    "https://atomicdata.dev/properties/isA": [
+      "https://atomicdata.dev/classes/Property"
+    ],
+    "https://atomicdata.dev/properties/name": "Doing status",
+    "https://atomicdata.dev/properties/shortname": "doing-status",
+    "https://atomicdata.dev/properties/description": "On a table: the option of its status-property that a Todo row moves to when someone starts working on it.",
+    "https://atomicdata.dev/properties/datatype": "https://atomicdata.dev/datatypes/atomicURL",
+    "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/task/v1",
+    "https://atomicdata.dev/properties/read": [
+      "https://atomicdata.dev/agents/publicAgent"
+    ]
+  },
+  {
+    "@id": "https://atomicdata.dev/task/v1/done-status",
+    "https://atomicdata.dev/properties/isA": [
+      "https://atomicdata.dev/classes/Property"
+    ],
+    "https://atomicdata.dev/properties/name": "Done status",
+    "https://atomicdata.dev/properties/shortname": "done-status",
+    "https://atomicdata.dev/properties/description": "On a table: the option of its status-property that a row moves to when it is marked done.",
+    "https://atomicdata.dev/properties/datatype": "https://atomicdata.dev/datatypes/atomicURL",
     "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/task/v1",
     "https://atomicdata.dev/properties/read": [
       "https://atomicdata.dev/agents/publicAgent"
@@ -123,7 +222,14 @@
       "https://atomicdata.dev/task/v1/status",
       "https://atomicdata.dev/task/v1/body",
       "https://atomicdata.dev/task/v1/assignee",
-      "https://atomicdata.dev/task/v1/due-date"
+      "https://atomicdata.dev/task/v1/assignees",
+      "https://atomicdata.dev/task/v1/due-date",
+      "https://atomicdata.dev/task/v1/completed-at",
+      "https://atomicdata.dev/task/v1/status-property",
+      "https://atomicdata.dev/task/v1/todo-status",
+      "https://atomicdata.dev/task/v1/doing-status",
+      "https://atomicdata.dev/task/v1/done-status",
+      "https://atomicdata.dev/task/v1/activity-key"
     ],
     "https://atomicdata.dev/properties/read": [
       "https://atomicdata.dev/agents/publicAgent"

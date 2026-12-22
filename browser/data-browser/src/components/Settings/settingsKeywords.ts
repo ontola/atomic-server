@@ -8,12 +8,12 @@
  */
 export const settingsKeywords = {
   profile:
-    'profile name avatar picture user agent sign out log out logout login log in uitloggen afmelden',
+    'profile account name avatar picture user agent sign out log out logout login log in sign in uitloggen afmelden inloggen aanmelden',
   account:
-    'account security recovery passkey backup agent secret connected apps mcp device lock idle forget login log in sign in inloggen aanmelden atomic.place cloud vault cloud server plan subscription abonnement email recovery herstel e-mail credits',
+    'security account recovery passkey backup agent secret connected apps mcp device lock idle forget email recovery herstel e-mail',
   drive:
-    'drive drives switch current my drives recently visited open url did new private',
-  sync: 'sync devices device backup paired pairing connect another device local database restore offline',
+    'drive drives switch current my drives recently visited open url did new private remove delete',
+  sync: 'sync devices device backup paired pairing connect another device local database restore offline atomic.place account cloud vault cloud server hosting plan subscription abonnement credits email',
   appearance:
     'appearance theme thema dark donker light licht color colour kleur taal sidebar icons pictures avatars language locale panels messages favorites shared with me templates ontology aichats apps hide templates',
   accessibility:

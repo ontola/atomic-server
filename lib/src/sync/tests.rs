@@ -464,13 +464,11 @@ mod peer_sync_tests {
             .unwrap();
 
         let (node_id_a, router_a) = peer::start(db_a.clone()).await.unwrap();
-        let ep_b = iroh::Endpoint::builder()
-            .discovery_n0()
+        let ep_b = iroh::Endpoint::builder(iroh::endpoint::presets::N0)
             .bind()
             .await
             .unwrap();
-        ep_b.add_node_addr(router_a.endpoint().node_addr().await.unwrap())
-            .unwrap();
+        crate::sync::peer::add_endpoint_addr(&ep_b, router_a.endpoint().addr()).unwrap();
 
         // Bob is not Alice. That is not the question being asked.
         let imported = peer::sync_drive_with_peer_using(
@@ -496,7 +494,7 @@ mod peer_sync_tests {
     /// handshake `SYNC` → `SYNC_PUSH` exchange, and the `BLOB_REQUEST` /
     /// `BLOB_RESPONSE` frames running over QUIC streams.
     ///
-    /// Uses `discovery_n0()` so the test depends on iroh.network relays;
+    /// Uses the n0 preset so the test depends on the n0 relays;
     /// other tests in this module already do the same.
     #[cfg(feature = "iroh")]
     #[tokio::test]
@@ -543,13 +541,12 @@ mod peer_sync_tests {
 
         // Bring up A's Iroh listener and a client endpoint for B.
         let (node_id_a, router_a) = peer::start(db_a.clone()).await.unwrap();
-        let ep_b = iroh::Endpoint::builder()
-            .discovery_n0()
+        let ep_b = iroh::Endpoint::builder(iroh::endpoint::presets::N0)
             .bind()
             .await
             .unwrap();
-        let node_addr_a = router_a.endpoint().node_addr().await.unwrap();
-        ep_b.add_node_addr(node_addr_a).unwrap();
+        let node_addr_a = router_a.endpoint().addr();
+        crate::sync::peer::add_endpoint_addr(&ep_b, node_addr_a).unwrap();
 
         let imported =
             peer::sync_drive_with_peer_using(&ep_b, &node_id_a.to_string(), &drive_a, &db_b, true)
@@ -902,11 +899,15 @@ mod peer_sync_tests {
         db_b.load_agent_from_secret(&secret).await.unwrap();
 
         // Create a separate Iroh endpoint for Device B
-        let ep_b = iroh::Endpoint::builder().bind().await.unwrap();
+        let ep_b = iroh::Endpoint::builder(iroh::endpoint::presets::Minimal)
+            .relay_mode(iroh::RelayMode::Default)
+            .bind()
+            .await
+            .unwrap();
 
         // Tell Device B how to reach Device A (localhost direct address)
-        let node_addr_a = _router_a.endpoint().node_addr().await.unwrap();
-        ep_b.add_node_addr(node_addr_a).unwrap();
+        let node_addr_a = _router_a.endpoint().addr();
+        crate::sync::peer::add_endpoint_addr(&ep_b, node_addr_a).unwrap();
 
         // Sync using the explicit endpoint
         let result = peer::sync_drive_with_peer_using(
@@ -991,20 +992,19 @@ mod peer_sync_tests {
         db_b.set_default_agent(agent_b.clone());
 
         // Create a separate Iroh endpoint for Device B
-        let ep_b = iroh::Endpoint::builder()
-            .discovery_n0()
+        let ep_b = iroh::Endpoint::builder(iroh::endpoint::presets::N0)
             .bind()
             .await
             .unwrap();
 
         // Tell Device B how to reach Device A
-        let node_addr_a = _router_a.endpoint().node_addr().await.unwrap();
-        ep_b.add_node_addr(node_addr_a).unwrap();
+        let node_addr_a = _router_a.endpoint().addr();
+        crate::sync::peer::add_endpoint_addr(&ep_b, node_addr_a).unwrap();
 
         let node_id_for_sync = if via_pkarr {
             // Discover Device A's NodeID via pkarr relay
             // Filter out Device B's own NodeID (in tests, the global ENDPOINT is Device A's)
-            let my_node_id_b = ep_b.node_id().to_string();
+            let my_node_id_b = ep_b.id().to_string();
             let discovered_node_id =
                 crate::discovery::resolve_node_ids_filtered(&drive_a, Some(my_node_id_b.as_str()))
                     .await
@@ -1126,13 +1126,12 @@ mod peer_sync_tests {
         println!("Device A NodeID: {node_id_a}");
 
         // Device B needs its own endpoint (can't reuse global — same process)
-        let ep_b = iroh::Endpoint::builder()
-            .discovery_n0()
-            .discovery_local_network()
+        let ep_b = iroh::Endpoint::builder(iroh::endpoint::presets::N0)
+            .address_lookup(iroh_mdns_address_lookup::MdnsAddressLookup::builder())
             .bind()
             .await
             .unwrap();
-        let node_id_b = ep_b.node_id();
+        let node_id_b = ep_b.id();
         println!("Device B NodeID: {node_id_b}");
 
         // === QR scan: Device B gets Device A's NodeID ===
@@ -1141,8 +1140,8 @@ mod peer_sync_tests {
         println!("QR code: {qr_content}");
 
         // Device B adds Device A's address (on same machine, use direct addr)
-        let node_addr_a = router_a.endpoint().node_addr().await.unwrap();
-        ep_b.add_node_addr(node_addr_a).unwrap();
+        let node_addr_a = router_a.endpoint().addr();
+        crate::sync::peer::add_endpoint_addr(&ep_b, node_addr_a).unwrap();
 
         // === Device B syncs with Device A ===
         let count_b =
@@ -1222,15 +1221,14 @@ mod peer_sync_tests {
 
         // === Start Iroh, sync ===
         let (node_id_a, router_a) = peer::start(db_a.clone()).await.unwrap();
-        let ep_b = iroh::Endpoint::builder()
-            .discovery_n0()
-            .discovery_local_network()
+        let ep_b = iroh::Endpoint::builder(iroh::endpoint::presets::N0)
+            .address_lookup(iroh_mdns_address_lookup::MdnsAddressLookup::builder())
             .bind()
             .await
             .unwrap();
 
-        let node_addr_a = router_a.endpoint().node_addr().await.unwrap();
-        ep_b.add_node_addr(node_addr_a).unwrap();
+        let node_addr_a = router_a.endpoint().addr();
+        crate::sync::peer::add_endpoint_addr(&ep_b, node_addr_a).unwrap();
 
         let count =
             peer::sync_drive_with_peer_using(&ep_b, &node_id_a.to_string(), &drive_a, &db_b, true)
@@ -1352,14 +1350,13 @@ mod peer_sync_tests {
         db_b.load_agent_from_secret(&secret).await.unwrap();
 
         let (node_id_a, router_a) = peer::start(db_a.clone()).await.unwrap();
-        let ep_b = iroh::Endpoint::builder()
-            .discovery_n0()
-            .discovery_local_network()
+        let ep_b = iroh::Endpoint::builder(iroh::endpoint::presets::N0)
+            .address_lookup(iroh_mdns_address_lookup::MdnsAddressLookup::builder())
             .bind()
             .await
             .unwrap();
-        let node_addr_a = router_a.endpoint().node_addr().await.unwrap();
-        ep_b.add_node_addr(node_addr_a).unwrap();
+        let node_addr_a = router_a.endpoint().addr();
+        crate::sync::peer::add_endpoint_addr(&ep_b, node_addr_a).unwrap();
 
         let count =
             peer::sync_drive_with_peer_using(&ep_b, &node_id_a.to_string(), &drive_a, &db_b, true)
@@ -1412,14 +1409,13 @@ mod peer_sync_tests {
 
         // === Start Iroh on both, do initial sync ===
         let (node_id_a, router_a) = peer::start(db_a.clone()).await.unwrap();
-        let ep_b = iroh::Endpoint::builder()
-            .discovery_n0()
-            .discovery_local_network()
+        let ep_b = iroh::Endpoint::builder(iroh::endpoint::presets::N0)
+            .address_lookup(iroh_mdns_address_lookup::MdnsAddressLookup::builder())
             .bind()
             .await
             .unwrap();
-        let node_addr_a = router_a.endpoint().node_addr().await.unwrap();
-        ep_b.add_node_addr(node_addr_a).unwrap();
+        let node_addr_a = router_a.endpoint().addr();
+        crate::sync::peer::add_endpoint_addr(&ep_b, node_addr_a).unwrap();
 
         let count =
             peer::sync_drive_with_peer_using(&ep_b, &node_id_a.to_string(), &drive_a, &db_b, true)
@@ -1507,14 +1503,13 @@ mod peer_sync_tests {
         db_b.load_agent_from_secret(&secret).await.unwrap();
 
         let (node_id_a, router_a) = peer::start(db_a.clone()).await.unwrap();
-        let ep_b = iroh::Endpoint::builder()
-            .discovery_n0()
-            .discovery_local_network()
+        let ep_b = iroh::Endpoint::builder(iroh::endpoint::presets::N0)
+            .address_lookup(iroh_mdns_address_lookup::MdnsAddressLookup::builder())
             .bind()
             .await
             .unwrap();
-        let node_addr_a = router_a.endpoint().node_addr().await.unwrap();
-        ep_b.add_node_addr(node_addr_a).unwrap();
+        let node_addr_a = router_a.endpoint().addr();
+        crate::sync::peer::add_endpoint_addr(&ep_b, node_addr_a).unwrap();
 
         // Initial sync
         peer::sync_drive_with_peer_using(&ep_b, &node_id_a.to_string(), &drive_a, &db_b, true)
@@ -1598,13 +1593,12 @@ mod peer_sync_tests {
 
         // Initial sync
         let (node_id_a, router_a) = peer::start(db_a.clone()).await.unwrap();
-        let ep_b = iroh::Endpoint::builder()
-            .discovery_n0()
+        let ep_b = iroh::Endpoint::builder(iroh::endpoint::presets::N0)
             .bind()
             .await
             .unwrap();
-        let node_addr_a = router_a.endpoint().node_addr().await.unwrap();
-        ep_b.add_node_addr(node_addr_a).unwrap();
+        let node_addr_a = router_a.endpoint().addr();
+        crate::sync::peer::add_endpoint_addr(&ep_b, node_addr_a).unwrap();
 
         let count =
             peer::sync_drive_with_peer_using(&ep_b, &node_id_a.to_string(), &drive_a, &db_b, true)
@@ -2937,6 +2931,30 @@ mod peer_sync_tests {
         );
     }
 
+    #[test]
+    fn dense_sync_preserves_hash_and_wire_spelling_while_catch_up_forces_a_diff() {
+        use crate::sync::{engine, protocol};
+        use std::collections::HashMap;
+        let vvs = HashMap::from([
+            ("atomic:a".into(), HashMap::from([("p2".into(), 3)])),
+            ("atomic:b".into(), HashMap::from([("p1".into(), 2)])),
+        ]);
+        let frame = engine::encode_dense_sync("atomic:d", &vvs, Some(engine::WireScheme::LEGACY));
+        let full = protocol::decode_sync(&frame[1..]).unwrap();
+        assert_eq!(full.drive, "did:ad:d");
+        assert_eq!(full.drive_hash, engine::compute_drive_hash(&vvs));
+        assert_eq!(full.peers, ["p1", "p2"]);
+        assert_eq!(full.resources["did:ad:a"], [0, 3]);
+        assert_eq!(full.resources["did:ad:b"], [2, 0]);
+
+        let frame = engine::encode_catch_up("atomic:d", &vvs);
+        let catch_up = protocol::decode_sync(&frame[1..]).unwrap();
+        assert!(catch_up.drive_hash.is_empty());
+        assert_eq!(catch_up.peers, full.peers);
+        assert_eq!(catch_up.resources["atomic:a"], [0, 3]);
+        assert_eq!(catch_up.resources["atomic:b"], [2, 0]);
+    }
+
     /// The hash a drive with many peers is compared by must not depend on how
     /// the peers are numbered, and must match the browser's
     /// `canonicalDriveHashV2` byte for byte (its test pins the same vectors).
@@ -3102,6 +3120,176 @@ mod peer_sync_tests {
                 .any(|s| crate::Subject::from_raw(s, None).pure_id() == other_subject),
             "kept in another drive: {:?}",
             diff.pull
+        );
+    }
+
+    /// What a cold pull of a drive puts on the wire, per part. The fixture of
+    /// `browser/lib/tests/get-during-pull.integration.test.ts`: 16 folders,
+    /// each one signed commit with 160 KB of text that does not compress.
+    /// Sending the stored snapshots, the Loro bytes were twice the text.
+    #[tokio::test]
+    async fn a_cold_pull_sends_each_value_once() {
+        use base64::Engine;
+        use rand::RngCore;
+        let db = Db::init_temp("cold_pull_bytes").await.unwrap();
+        let agent = crate::agents::Agent::new(Some("Alice")).unwrap();
+        db.set_default_agent(agent.clone());
+        let opts = crate::commit::CommitOpts {
+            validate_signature: true,
+            validate_timestamp: false,
+            validate_rights: false,
+            update_index: true,
+            ..crate::commit::CommitOpts::no_validations_no_index()
+        };
+        let mut builder = crate::commit::CommitBuilder::new("placeholder".into());
+        builder.set(
+            crate::urls::IS_A.into(),
+            crate::Value::ResourceArray(vec![crate::urls::DRIVE.into()]),
+        );
+        builder.set(
+            crate::urls::NAME.into(),
+            crate::Value::String("Large drive".into()),
+        );
+        for p in [crate::urls::WRITE, crate::urls::READ] {
+            builder.set(
+                p.into(),
+                crate::Value::ResourceArray(vec![agent.subject.to_string().into()]),
+            );
+        }
+        let commit = crate::commit::Commit::create_did(builder, &agent, &db)
+            .await
+            .unwrap();
+        let drive = commit.subject.to_string();
+        db.apply_commit(commit, &opts).await.unwrap();
+
+        let mut text_bytes = 0;
+        for i in 0..16 {
+            let mut raw = vec![0u8; 120_000];
+            rand::thread_rng().fill_bytes(&mut raw);
+            let text = base64::engine::general_purpose::STANDARD.encode(raw);
+            text_bytes += text.len();
+            let mut builder = crate::commit::CommitBuilder::new("placeholder".into());
+            builder.set(
+                crate::urls::IS_A.into(),
+                crate::Value::ResourceArray(vec![crate::urls::FOLDER.into()]),
+            );
+            builder.set(
+                crate::urls::PARENT.into(),
+                crate::Value::AtomicUrl(drive.clone().into()),
+            );
+            builder.set(
+                crate::urls::NAME.into(),
+                crate::Value::String(format!("Folder {i}")),
+            );
+            builder.set(
+                crate::urls::DESCRIPTION.into(),
+                crate::Value::Markdown(text),
+            );
+            let commit = crate::commit::Commit::create_did(builder, &agent, &db)
+                .await
+                .unwrap();
+            db.apply_commit(commit, &opts).await.unwrap();
+        }
+
+        let frames = crate::sync::engine::handle_sync_vv(
+            &drive,
+            "",
+            &[],
+            &std::collections::HashMap::new(),
+            &db,
+            &ForAgent::from(&agent),
+        )
+        .await;
+        let (mut total, mut diff, mut push_frames, mut loro, mut snapshots) = (0, 0, 0, 0, 0);
+        let (mut envelopes, mut envelope_updates) = (0, 0);
+        for frame in &frames {
+            total += frame.len();
+            match frame[0] {
+                crate::sync::protocol::tag::SYNC_DIFF => diff += frame.len(),
+                crate::sync::protocol::tag::SYNC_PUSH => {
+                    push_frames += 1;
+                    let push = crate::sync::protocol::decode_sync_push(&frame[1..]).unwrap();
+                    for e in &push.entries {
+                        loro += e.loro_bytes.len();
+                        let pure = crate::Subject::from_raw(&e.subject, None).pure_id();
+                        let stored = db.get_loro_snapshot_bytes(&pure).unwrap();
+                        snapshots += stored.len();
+                        // The receiver ends up with the same document.
+                        let pushed =
+                            crate::loro::AtomicLoroDoc::from_snapshot(&e.loro_bytes).unwrap();
+                        let held = crate::loro::AtomicLoroDoc::from_snapshot(&stored).unwrap();
+                        assert_eq!(pushed.doc().get_deep_value(), held.doc().get_deep_value());
+                        assert_eq!(pushed.oplog_vv_map(), held.oplog_vv_map());
+                    }
+                    for e in &push.envelopes {
+                        envelopes += e.json.len();
+                        let v: serde_json::Value = serde_json::from_str(&e.json).unwrap();
+                        envelope_updates +=
+                            v[crate::urls::LORO_UPDATE].as_str().map_or(0, str::len);
+                    }
+                }
+                _ => {}
+            }
+        }
+        println!(
+            "cold pull of {text_bytes} B of text: {total} B in {} frames. SYNC_DIFF {diff}; \
+             {push_frames} SYNC_PUSH: Loro {loro} (stored snapshots {snapshots}), envelopes \
+             {envelopes} (base64 loroUpdate {envelope_updates}), framing and subjects {}",
+            frames.len(),
+            total - diff - loro - envelopes
+        );
+        // Each value once in the Loro bytes, not once in the ops and again in
+        // the state.
+        assert!(loro < text_bytes * 11 / 10, "{loro} B for {text_bytes} B");
+
+        // A peer that listed `envelope-refs` does not get the value a third
+        // time, base64 in the envelope that signed it. A browser lists no
+        // more than that: a creation signs an update, which every platform
+        // rebuilds.
+        let frames = crate::sync::engine::handle_sync_vv_filtered(
+            &drive,
+            "",
+            &[],
+            &std::collections::HashMap::new(),
+            None,
+            &db,
+            &ForAgent::from(&agent),
+            crate::sync::engine::WireScheme::from_caps(&[
+                crate::identifiers::CAP_CANONICAL_SCHEME,
+                crate::sync::protocol::CAP_ENVELOPE_REFS,
+            ]),
+            false,
+        )
+        .await;
+        let with_refs: usize = frames.iter().map(Vec::len).sum();
+        println!(
+            "with envelope-refs: {with_refs} B in {} frames",
+            frames.len()
+        );
+        assert!(with_refs < text_bytes * 11 / 10, "{with_refs} B");
+    }
+
+    /// A document typed one key at a time is pushed as its snapshot: replaying
+    /// 20 000 ops costs the receiver more than the bytes it would save.
+    #[test]
+    fn a_long_edit_history_is_pushed_as_its_snapshot() {
+        use rand::Rng;
+        let typed = crate::loro::AtomicLoroDoc::new();
+        let text = typed.doc().get_text("doc");
+        let mut rng = rand::thread_rng();
+        for i in 0..20_000 {
+            let at = rng.gen_range(0..=i);
+            let c = char::from(rng.gen_range(b'a'..=b'z'));
+            text.insert(at, &c.to_string()).unwrap();
+            if i % 50 == 0 {
+                typed.doc().commit();
+            }
+        }
+        typed.doc().commit();
+        let snapshot = typed.export_snapshot();
+        assert_eq!(
+            crate::sync::engine::full_history(snapshot.clone()),
+            snapshot
         );
     }
 }

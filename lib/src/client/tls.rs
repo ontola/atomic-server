@@ -16,6 +16,8 @@ pub(crate) fn install_default_provider() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
         // Err means another provider is already installed: fine.
+        // rustls 0.23.48 deprecates the ring provider (no post-quantum key exchange); we keep ring on purpose until we choose a replacement.
+        #[allow(deprecated)]
         let _ = rustls::crypto::ring::default_provider().install_default();
     });
 }
@@ -38,6 +40,7 @@ pub(crate) fn root_store() -> RootCertStore {
 /// A client config using the ring provider explicitly (never the process
 /// default) and [`root_store`].
 #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+#[allow(deprecated)] // ring provider, see install_default above
 pub(crate) fn build_client_config() -> Result<ClientConfig, rustls::Error> {
     Ok(
         ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))

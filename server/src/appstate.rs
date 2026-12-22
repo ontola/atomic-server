@@ -153,6 +153,11 @@ impl AppState {
                 .filter(|d| !d.is_empty())
                 .map(str::to_string),
             host_mode: config.host_mode.clone(),
+            mcp_url: config
+                .mcp_public_origin
+                .as_ref()
+                .map(|gateway| crate::mcp::oauth::resource_url(&gateway.origin)),
+            public_domain: plugins::server_info::domain_is_public(&config.opts.domain),
         };
 
         // Register all built-in endpoints
@@ -195,6 +200,12 @@ impl AppState {
                 .await
                 .map_err(|e| format!("Failed to repopulate defaults. {}", e))?;
         }
+
+        // Vocabularies whose address is this node, e.g. the syncables terms on
+        // atomicdata.dev. A no-op on every other node.
+        crate::published_vocabularies::publish_own(&store)
+            .await
+            .map_err(|e| format!("Failed to publish vocabularies. {}", e))?;
 
         // Legacy `Plugin` + `pluginFile` resources become Installations, once.
         // After the default agent is set (the migration commits as the server)
@@ -254,9 +265,7 @@ impl AppState {
 
         // This closure is called every time a Commit is created
         let send_commit = move |commit_response: &CommitResponse| {
-            commit_monitor_clone.do_send(crate::actor_messages::CommitMessage {
-                commit_response: commit_response.clone(),
-            });
+            commit_monitor_clone.do_send(crate::commit_monitor::commit_message(commit_response));
         };
         store.set_handle_commit(Box::new(send_commit));
 

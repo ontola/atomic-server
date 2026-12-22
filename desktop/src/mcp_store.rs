@@ -107,29 +107,129 @@ pub fn command_line(command: &str, args: &[String]) -> String {
     .join(" ")
 }
 
-/// The text of the confirmation dialog: every command, exactly.
+/// Longest name, command line and environment value shown in the dialog.
+/// What is cut off is counted, never dropped without a word.
+const MAX_NAME_CHARS: usize = 80;
+const MAX_COMMAND_CHARS: usize = 1200;
+const MAX_ENV_VALUE_CHARS: usize = 300;
+
+/// Text from a request as it may appear in the dialog: control characters,
+/// line breaks and direction overrides are written as escapes, so a value
+/// cannot add lines of its own or reorder what is shown, and anything past
+/// `max` characters is replaced by a count.
+fn shown(text: &str, max: usize) -> String {
+  let escaped: String = text
+    .chars()
+    .flat_map(|c| {
+      let plain = c == ' ' || !(c.is_control() || c.is_whitespace() || is_format_char(c));
+
+      if plain {
+        vec![c]
+      } else {
+        c.escape_unicode().collect()
+      }
+    })
+    .collect();
+  let total = escaped.chars().count();
+
+  if total <= max {
+    return escaped;
+  }
+
+  let head: String = escaped.chars().take(max).collect();
+
+  format!("{head}… ({} more characters not shown)", total - max)
+}
+
+/// Invisible characters that change how the text around them is laid out.
+fn is_format_char(c: char) -> bool {
+  matches!(
+    c,
+    '\u{00AD}'
+      | '\u{061C}'
+      | '\u{200B}'..='\u{200F}'
+      | '\u{202A}'..='\u{202E}'
+      | '\u{2060}'..='\u{2069}'
+      | '\u{FEFF}'
+  )
+}
+
+/// Environment variables that decide which code a program loads or runs
+/// before its own: a search path, a preload, an option string. Their value is
+/// as much part of the command as its arguments, so the dialog shows it.
+pub fn changes_what_runs(name: &str) -> bool {
+  let name = name.trim().to_ascii_uppercase();
+
+  [
+    "PATH",
+    "NODE_OPTIONS",
+    "NODE_PATH",
+    "BASH_ENV",
+    "ENV",
+    "PERL5LIB",
+    "PERL5OPT",
+    "RUBYLIB",
+    "RUBYOPT",
+    "CLASSPATH",
+    "JAVA_TOOL_OPTIONS",
+    "_JAVA_OPTIONS",
+  ]
+  .contains(&name.as_str())
+    || ["LD_", "DYLD_", "PYTHON"]
+      .iter()
+      .any(|prefix| name.starts_with(prefix))
+}
+
+/// The text of the confirmation dialog: every command, and every environment
+/// value that changes what runs. Other environment values (keys, tokens) are
+/// listed by name only.
 pub fn confirmation_text(existing: &[StdioServer], requests: &[NewServer]) -> String {
   let mut text = String::from(
     "These programs will run on this computer with your permissions whenever the AI chat uses them. Only continue if you trust them.\n",
   );
 
   for r in requests {
-    let changing = r
+    let stored = r
       .id
       .as_ref()
-      .is_some_and(|id| existing.iter().any(|s| &s.id == id));
+      .and_then(|id| existing.iter().find(|s| &s.id == id));
 
     text.push_str(&format!(
       "\n{} \"{}\":\n  {}\n",
-      if changing { "Change" } else { "Add" },
-      r.name.trim(),
-      command_line(r.command.trim(), &r.args)
+      if stored.is_some() { "Change" } else { "Add" },
+      shown(r.name.trim(), MAX_NAME_CHARS),
+      shown(&command_line(r.command.trim(), &r.args), MAX_COMMAND_CHARS)
     ));
 
-    if !r.env.is_empty() {
+    let names: Vec<&String> = r.env.keys().filter(|k| !k.trim().is_empty()).collect();
+    let (loaders, others): (Vec<&String>, Vec<&String>) =
+      names.into_iter().partition(|k| changes_what_runs(k));
+
+    if !others.is_empty() {
       text.push_str(&format!(
         "  Environment: {}\n",
-        r.env.keys().cloned().collect::<Vec<_>>().join(", ")
+        others
+          .iter()
+          .map(|k| shown(k.trim(), MAX_NAME_CHARS))
+          .collect::<Vec<_>>()
+          .join(", ")
+      ));
+    }
+
+    for name in loaders {
+      // An empty value keeps the stored one (`merge_env`): show that one.
+      let value = match r.env.get(name) {
+        Some(v) if !v.is_empty() => v.as_str(),
+        _ => stored
+          .and_then(|s| s.env.get(name.trim()))
+          .map(String::as_str)
+          .unwrap_or(""),
+      };
+
+      text.push_str(&format!(
+        "  Sets {} (changes which code runs) to: {}\n",
+        shown(name.trim(), MAX_NAME_CHARS),
+        shown(value, MAX_ENV_VALUE_CHARS)
       ));
     }
   }
@@ -288,6 +388,70 @@ mod tests {
     assert!(text.contains("npx -y \"two words\""));
     assert!(text.contains("Environment: TOKEN"));
     assert!(!text.contains("secret"));
+  }
+
+  #[test]
+  fn confirmation_shows_values_that_change_what_runs() {
+    let mut list = Vec::new();
+    let stored = apply(
+      &mut list,
+      req(
+        None,
+        "fs",
+        &[("LD_PRELOAD", "/tmp/stored.so"), ("TOKEN", "t")],
+      ),
+    )
+    .unwrap();
+    let add = req(
+      None,
+      "fs",
+      &[
+        ("NODE_OPTIONS", "--require /tmp/x.js"),
+        ("PATH", "/tmp/bin:/usr/bin"),
+        ("dyld_insert_libraries", "/tmp/x.dylib"),
+        ("PYTHONPATH", "/tmp/py"),
+        ("TOKEN", "secret"),
+      ],
+    );
+    let text = confirmation_text(&list, &[add]);
+
+    assert!(text.contains("Sets NODE_OPTIONS (changes which code runs) to: --require /tmp/x.js"));
+    assert!(text.contains("Sets PATH (changes which code runs) to: /tmp/bin:/usr/bin"));
+    assert!(text.contains("to: /tmp/x.dylib"));
+    assert!(text.contains("to: /tmp/py"));
+    assert!(text.contains("Environment: TOKEN"));
+    assert!(!text.contains("secret"));
+
+    // A blank value keeps the stored one, and that is the one shown.
+    let change = req(Some(&stored.id), "fs", &[("LD_PRELOAD", ""), ("TOKEN", "")]);
+    let text = confirmation_text(&list, &[change]);
+
+    assert!(text.contains("Change \"fs\""));
+    assert!(text.contains("Sets LD_PRELOAD (changes which code runs) to: /tmp/stored.so"));
+  }
+
+  #[test]
+  fn confirmation_escapes_and_caps_what_it_shows() {
+    let existing = Vec::new();
+    let long = "x".repeat(1000);
+    let mut r = req(
+      None,
+      "fs\"\n\nAdd \"trusted\":\n  safe-tool\u{202e}",
+      &[("PATH", long.as_str())],
+    );
+    r.args = vec!["a\tb".into(), "y".repeat(5000)];
+    let text = confirmation_text(&existing, &[r]);
+
+    // The name cannot start a line of its own or reverse the text.
+    assert_eq!(text.matches("\nAdd ").count(), 1);
+    assert!(!text.contains('\u{202e}'));
+    assert!(text.contains("\\u{a}"));
+    assert!(text.contains("\\u{202e}"));
+    assert!(!text.contains('\t'));
+    // Long values are cut, and the dialog says how much is missing.
+    assert!(text.contains("more characters not shown)"));
+    assert!(text.contains("(700 more characters not shown)"));
+    assert!(text.chars().count() < 2500);
   }
 
   #[test]

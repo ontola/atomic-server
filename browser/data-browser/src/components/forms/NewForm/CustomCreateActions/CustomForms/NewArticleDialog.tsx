@@ -1,124 +1,92 @@
-import { validateDatatype, Datatype, core, dataBrowser } from '@tomic/react';
-import { useState, useCallback, FormEvent, FC, useEffect } from 'react';
-import { styled } from 'styled-components';
+import {
+  core,
+  dataBrowser,
+  extractDidSubject,
+  isHttpSubject,
+  useStore,
+  type Resource,
+} from '@tomic/react';
+import { useRef, useState } from 'react';
 import { stringToSlug } from '@tomic/resource-ui/helpers/stringToSlug';
-import { Button } from '@tomic/ui/components/Button';
+import type { CustomResourceDialogProps } from '../../useNewResourceUI';
+import { useSaveAndNavigate } from '../../../../../hooks/useCreateAndNavigate';
 import {
-  useDialog,
-  Dialog,
-  DialogContent,
-  DialogActions,
-} from '../../../../Dialog';
-import Field from '../../../Field';
-import {
-  InputWrapper,
-  InputStyled,
-} from '@tomic/ui/components/forms/InputStyles';
-import { CustomResourceDialogProps } from '../../useNewResourceUI';
-import { useCreateAndNavigate } from '../../../../../hooks/useCreateAndNavigate';
+  CreateResourceDialog,
+  Explanation,
+  NameField,
+} from './CreateResourceDialog';
 
-export const NewArticleDialog: FC<CustomResourceDialogProps> = ({
+/** Append a slug to the resource path, independently of URL query/fragment. */
+function httpArticleSubject(parent: string, shortName: string): string {
+  const url = new URL(parent);
+  url.pathname = `${url.pathname.replace(/\/$/, '')}/${shortName}`;
+  url.search = '';
+  url.hash = '';
+
+  return url.href;
+}
+
+export function NewArticleDialog({
   parent,
   onClose,
   skipNavigation,
   onCreated,
-}) => {
+}: CustomResourceDialogProps) {
   const [name, setName] = useState('');
-  const [valid, setValid] = useState(false);
+  const store = useStore();
+  const saveAndNavigate = useSaveAndNavigate();
+  // A failed save keeps its draft, so a retry saves the same resource.
+  const draft = useRef<Resource | undefined>(undefined);
+  // Minted identifiers are generated on save and cannot include a URL path.
+  const useTitleInUrl = isHttpSubject(parent) && !extractDidSubject(parent);
+  const slug = useTitleInUrl ? stringToSlug(name) : undefined;
 
-  const createResourceAndNavigate = useCreateAndNavigate();
+  const saveArticle = async () => {
+    const subject = slug
+      ? store.normalizeSubject(httpArticleSubject(parent, slug))
+      : undefined;
 
-  const onSuccess = useCallback(async () => {
-    const shortName = stringToSlug(name);
-
-    const subject = `${parent}/${shortName}`;
-
-    // TODO: make subject and stuff.
-    createResourceAndNavigate(
-      dataBrowser.classes.article,
-      {
-        [core.properties.name]: name,
-        [core.properties.description]: '',
-      },
-      {
+    // HTTP subjects follow the title's slug; minted identifiers stay stable.
+    if (!draft.current || (subject && draft.current.subject !== subject)) {
+      draft.current = await store.newResource({
         parent,
         subject,
-        onCreated,
-        skipNavigation,
-      },
-    );
-
-    onClose();
-  }, [
-    name,
-    createResourceAndNavigate,
-    onClose,
-    parent,
-    skipNavigation,
-    onCreated,
-  ]);
-
-  const [dialogProps, show, hide] = useDialog({ onSuccess, onCancel: onClose });
-
-  const onNameChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setName(e.target.value);
-    const value = stringToSlug(e.target.value);
-
-    try {
-      validateDatatype(value, Datatype.SLUG);
-      setValid(true);
-    } catch (_) {
-      setValid(false);
+        isA: dataBrowser.classes.article,
+        propVals: {
+          [core.properties.name]: name,
+          [core.properties.description]: '',
+        },
+      });
+    } else if (draft.current.get(core.properties.name) !== name) {
+      await draft.current.set(core.properties.name, name);
     }
+
+    return saveAndNavigate(draft.current, {
+      onCreated,
+      skipNavigation,
+      throwOnSaveError: true,
+    });
   };
 
-  useEffect(() => {
-    show();
-  }, []);
-
   return (
-    <Dialog {...dialogProps}>
-      <H1>New Article</H1>
-      <DialogContent>
-        <form
-          onSubmit={(e: FormEvent) => {
-            e.preventDefault();
-            hide(true);
-          }}
-        >
-          <Field required label='Title'>
-            <InputWrapper>
-              <InputStyled
-                placeholder='New Article'
-                value={name}
-                autoFocus={true}
-                onChange={onNameChange}
-              />
-            </InputWrapper>
-          </Field>
-          <Explanation>
-            Title is used to construct the subject, keep in mind that the
-            subject cannot be changed later.
-          </Explanation>
-        </form>
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={() => hide(false)} subtle>
-          Cancel
-        </Button>
-        <Button onClick={() => hide(true)} disabled={!valid}>
-          Create
-        </Button>
-      </DialogActions>
-    </Dialog>
+    <CreateResourceDialog
+      title='New Article'
+      onClose={onClose}
+      disabled={useTitleInUrl ? !slug : !name.trim()}
+      onCreate={saveArticle}
+    >
+      <NameField
+        label='Title'
+        placeholder='New Article'
+        value={name}
+        onChange={setName}
+      />
+      {useTitleInUrl && (
+        <Explanation>
+          Title is used to construct the subject, keep in mind that the subject
+          cannot be changed later.
+        </Explanation>
+      )}
+    </CreateResourceDialog>
   );
-};
-
-const H1 = styled.h1`
-  margin: 0;
-`;
-
-const Explanation = styled.p`
-  color: ${p => p.theme.colors.textLight};
-  max-width: 60ch;
-`;
+}

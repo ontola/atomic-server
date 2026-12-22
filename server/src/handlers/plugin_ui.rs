@@ -20,6 +20,50 @@ pub struct PluginUiQuery {
     /// Required when `plugin` is a subject: a null-origin iframe cannot sign a
     /// request, so the authenticated parent mints it a capability instead.
     pub token: Option<String>,
+    /// `port` when the host answers the shell's ready message with a private
+    /// `MessagePort` (see [`host_transport`]). A host that does not say so
+    /// gets the shell that talks over the window, as before.
+    pub transport: Option<String>,
+}
+
+impl PluginUiQuery {
+    fn wants_port(&self) -> bool {
+        self.transport.as_deref() == Some("port")
+    }
+}
+
+/// How a frame's shell reaches the host: `window.__atomicPost` and the ready
+/// message. Mirrors `appFrameDocument.ts`.
+///
+/// With `port`, the shell asks the host for a private `MessagePort` and sends
+/// everything else over it: `window.__atomicHostPort` is a promise of that
+/// port, which `view-client.js` uses too. A port belongs to the document that
+/// received it, a window does not. Only a host that asked for this gets it
+/// (`transport=port`), because a host that does not know the ready message's
+/// `port` field would never hand a port over.
+fn host_transport(port: bool) -> (&'static str, &'static str) {
+    if port {
+        (
+            r#"window.__atomicHostPort = new Promise(function (resolve) {
+  window.addEventListener('message', function (e) {
+    if (e.source !== window.parent) return;
+    if (e.data && e.data.type === '__atomic_port' && e.ports[0]) resolve(e.ports[0]);
+  });
+});
+
+window.__atomicPost = function (message) {
+  window.__atomicHostPort.then(function (port) { port.postMessage(message); });
+};"#,
+            "if (window.parent) window.parent.postMessage({ type: '__atomic_plugin_ready', port: true }, '*');",
+        )
+    } else {
+        (
+            r#"window.__atomicPost = function (message) {
+  if (window.parent) window.parent.postMessage(message, '*');
+};"#,
+            "if (window.parent) window.parent.postMessage({ type: '__atomic_plugin_ready' }, '*');",
+        )
+    }
 }
 
 /// A plugin whose source lives in the drive rather than on the filesystem.
@@ -97,6 +141,11 @@ pub struct UIPluginListItem {
     pub classes: Vec<String>,
     pub ui_manifest: PluginUIManifest,
     pub resource: String,
+    /// Set for a packaged view (a view-only package's Installation): the
+    /// Installation, whose view runs in the app frame rather than as a
+    /// server plugin's view.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub app: Option<String>,
 }
 
 /// The `plugin` query parameter is `namespace.name`, both identifiers being
@@ -137,7 +186,18 @@ async fn release_file(
 /// their contents to this shell. Only messages from that parent can install
 /// the module, which is locked to a fresh per-response nonce. No credentials
 /// are exposed to the null-origin plugin (see PluginView.tsx).
-fn render_plugin_ui_html(nonce: &str) -> String {
+///
+/// A packaged view bundles its own SDK, which talks to the host over the
+/// window. `port` is therefore only for a view whose SDK reads
+/// `window.__atomicHostPort`: once a host has handed a port over, it no longer
+/// listens to the window.
+fn render_plugin_ui_html(nonce: &str, port: bool) -> String {
+    let (transport, ready) = if port {
+        host_transport(true)
+    } else {
+        ("", host_transport(false).1)
+    };
+
     format!(
         r#"<!DOCTYPE html>
 <html lang="en">
@@ -148,6 +208,7 @@ fn render_plugin_ui_html(nonce: &str) -> String {
 <style>html,body{{margin:0;padding:0;height:100%}}#root{{height:100%}}</style>
 <style id="__atomic_theme"></style>
 <script nonce="{nonce}">
+{transport}
 var loaded = false;
 window.addEventListener('message', function (e) {{
   if (e.source !== window.parent) return;
@@ -168,7 +229,7 @@ window.addEventListener('message', function (e) {{
     document.head.appendChild(script);
   }}
 }});
-if (window.parent) window.parent.postMessage({{ type: '__atomic_plugin_ready' }}, '*');
+{ready}
 </script>
 </head>
 <body><div id="root"></div></body>
@@ -185,7 +246,9 @@ fn render_drive_plugin_ui_html_with(
     css_exists: bool,
     nonce: &str,
     calls_view: bool,
+    port: bool,
 ) -> String {
+    let (transport, ready) = host_transport(port);
     let js_url = format!(
         "/plugin-ui?{}",
         query_string.replace("format=html", "format=js")
@@ -226,12 +289,10 @@ try {{
   // Says it got to the end, and how much it drew. Silence is not success: an
   // app whose view() resolves having rendered nothing is a blank panel, which
   // looks exactly like one that never loaded. The count tells those apart.
-  if (window.parent) {{
-    window.parent.postMessage({{
-      type: '__atomic_plugin_rendered',
-      children: root.childElementCount,
-    }}, '*');
-  }}
+  window.__atomicPost({{
+    type: '__atomic_plugin_rendered',
+    children: root.childElementCount,
+  }});
 }} catch (e) {{
   root.textContent = String(e && e.message ? e.message : e);
   window.__atomicReportError(e, 'load');
@@ -262,12 +323,12 @@ try {{
 // This block sits after the module script in the document but runs before it:
 // a `type=module` script is deferred, a classic inline one is not. So the
 // reporter exists by the time a load-time throw looks for it.
-window.__atomicReportError = function (error, phase) {{
-  if (!window.parent) return;
+{transport}
 
+window.__atomicReportError = function (error, phase) {{
   var message = error && error.message ? error.message : String(error);
 
-  window.parent.postMessage({{
+  window.__atomicPost({{
     type: '__atomic_plugin_error',
     phase: phase || 'runtime',
     message: message,
@@ -275,7 +336,7 @@ window.__atomicReportError = function (error, phase) {{
     // and a fix. It describes only the app's own source, which its author is
     // already allowed to read.
     stack: error && error.stack ? String(error.stack) : undefined,
-  }}, '*');
+  }});
 }};
 
 window.addEventListener('error', function (e) {{
@@ -296,55 +357,12 @@ window.addEventListener('message', function (e) {{
     if (s) s.textContent = e.data.css;
   }}
 }});
-if (window.parent) window.parent.postMessage({{ type: '__atomic_plugin_ready' }}, '*');
+{ready}
 </script>
 </head>
 <body><div id="root"></div></body>
 </html>"#
     )
-}
-
-/// Built-in Syncables uses the same isolated plugin shell and host bridge as
-/// ordinary apps, but its JavaScript is part of this Atomic Server release.
-/// No executable service catalog data is loaded or evaluated.
-///
-/// This route serves only immutable first-party assets. The iframe remains
-/// sandboxed and null-origin, with `connect-src 'none'`; provider access is
-/// mediated by the host's scoped integration-proxy transport.
-#[derive(serde::Deserialize)]
-pub struct BuiltinSyncablesQuery {
-    pub format: String,
-}
-
-pub async fn handle_builtin_syncables_ui(
-    query: web::Query<BuiltinSyncablesQuery>,
-) -> AtomicServerResult<HttpResponse> {
-    match query.format.as_str() {
-        "html" => {
-            let nonce = frame_nonce();
-            let html = render_drive_plugin_ui_html_with("format=html", false, &nonce, true)
-                .replace("/plugin-ui?format=", "/builtin-syncables-ui?format=");
-            Ok(HttpResponse::Ok()
-                .content_type("text/html; charset=utf-8")
-                .insert_header(("Content-Security-Policy", frame_csp(&nonce)))
-                .body(html))
-        }
-        "client" => Ok(HttpResponse::Ok()
-            .content_type("application/javascript")
-            .insert_header((header::ACCESS_CONTROL_ALLOW_ORIGIN, "*"))
-            .body(include_str!("../../assets_tmp/view-client.js"))),
-        "js" => {
-            let script = crate::routes::embedded_asset("builtin-syncables.js")
-                .ok_or("The built-in Sync app bundle is missing. Build the Data Browser first.")?;
-            Ok(HttpResponse::Ok()
-                .content_type("application/javascript")
-                .insert_header((header::ACCESS_CONTROL_ALLOW_ORIGIN, "*"))
-                .body(script))
-        }
-        _ => Err(AtomicServerError::bad_request(
-            "Unknown built-in Syncables iframe asset",
-        )),
-    }
 }
 
 /// Retrieves the UI js script for the plugin.
@@ -382,7 +400,14 @@ pub async fn handle_plugin_ui(
                 .body("This plugin view needs a valid, unexpired token."));
         }
 
-        return serve_drive_plugin(&appstate, plugin_name, format, req.query_string()).await;
+        return serve_drive_plugin(
+            &appstate,
+            plugin_name,
+            format,
+            req.query_string(),
+            query.wants_port(),
+        )
+        .await;
     }
 
     let (namespace, name) = match split_plugin_name(plugin_name) {
@@ -394,7 +419,7 @@ pub async fn handle_plugin_ui(
     // with its own CSP so the plugin script isn't blocked by the parent CSP.
     if format == "html" {
         let nonce = frame_nonce();
-        let body = render_plugin_ui_html(&nonce);
+        let body = render_plugin_ui_html(&nonce, query.wants_port());
         let csp = frame_csp(&nonce);
 
         return Ok(HttpResponse::Ok()
@@ -438,8 +463,10 @@ pub async fn handle_plugin_ui(
 /// not send it anywhere: `connect-src 'none'`, and images and fonts only from
 /// this server and `data:` (plus `blob:` images): a remote URL can carry data
 /// in its query. The one legitimate request, to the integration proxy, is made by
-/// the host (`proxyFetch`). A frame can still navigate itself to another URL;
-/// no CSP directive stops that, see `planning/host-abi.md`. `allow-modals`
+/// the host (`proxyFetch`). Nothing in this policy says where the frame itself
+/// may go next: that is the embedding page's `frame-src`, which covers every
+/// navigation of a frame it holds (`spa_csp` in `single_page_app.rs`, and see
+/// `planning/host-abi.md`). `allow-modals`
 /// mirrors the iframe's own `sandbox` attribute; the CSP can only narrow it.
 fn frame_csp(nonce: &str) -> String {
     format!(
@@ -463,12 +490,13 @@ async fn serve_drive_plugin(
     plugin: &str,
     format: &str,
     query_string: &str,
+    port: bool,
 ) -> AtomicServerResult<HttpResponse> {
     if format == "html" {
         let nonce = frame_nonce();
         // No stylesheet: a plugin in the drive is one module. Its styles belong
         // in it, next to the markup they describe.
-        let body = render_drive_plugin_ui_html_with(query_string, false, &nonce, true);
+        let body = render_drive_plugin_ui_html_with(query_string, false, &nonce, true, port);
         let csp = frame_csp(&nonce);
 
         return Ok(HttpResponse::Ok()
@@ -483,7 +511,10 @@ async fn serve_drive_plugin(
         return Ok(HttpResponse::Ok()
             .content_type("application/javascript")
             .insert_header((header::ACCESS_CONTROL_ALLOW_ORIGIN, "*"))
-            .body(include_str!("../../assets_tmp/view-client.js")));
+            .body(include_str!(concat!(
+                env!("ATOMIC_ASSETS_DIR"),
+                "/view-client.js"
+            ))));
     }
 
     if format != "js" {
@@ -498,9 +529,16 @@ async fn serve_drive_plugin(
         .await
         .map_err(|e| format!("{plugin} could not be read: {e}"))?;
 
-    let source = source_of(appstate, &resource)
-        .await
-        .ok_or_else(|| AtomicServerError::bad_request("This plugin has no source"))?;
+    // A packaged plugin's Installation has no source in the drive: its code is
+    // the `ui.js` of the Release it pins, shared by every Installation of it.
+    let source = match source_of(appstate, &resource).await {
+        Some(source) => source,
+        None if resource.has_class(urls::INSTALLATION) => release_file(appstate, &resource, "js")
+            .await?
+            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+            .ok_or_else(|| AtomicServerError::bad_request("This plugin's release has no ui.js"))?,
+        None => return Err(AtomicServerError::bad_request("This plugin has no source")),
+    };
 
     Ok(HttpResponse::Ok()
         .content_type("application/javascript")
@@ -600,10 +638,73 @@ pub async fn handle_plugin_list(
                 css: release_file(&appstate, &resource, "css").await?.is_some(),
             },
             resource: meta.subject,
+            app: None,
         });
     }
 
+    plugin_list.extend(packaged_views(&appstate, drive_subject, &for_agent).await);
+
     Ok(HttpResponse::Ok().json(plugin_list))
+}
+
+/// The drive's packaged views that are the default view of some class: the
+/// active Installations, readable by `for_agent`, whose release declares
+/// `entrypoints.viewClasses`. A view-only package has no class extender, so
+/// without this its view could only be a table tab.
+async fn packaged_views(
+    appstate: &AppState,
+    drive: &str,
+    for_agent: &atomic_lib::agents::ForAgent,
+) -> Vec<UIPluginListItem> {
+    let store = &appstate.store;
+    let mut query = atomic_lib::storelike::Query::new_class(urls::INSTALLATION);
+    query.drive = Some(drive.into());
+    query.for_agent = for_agent.clone();
+    query.include_nested = false;
+    let found = match store.query(&query).await {
+        Ok(result) => result.subjects,
+        Err(e) => {
+            tracing::debug!("plugin-list: cannot list installations of {drive}: {e}");
+            return Vec::new();
+        }
+    };
+
+    let mut views = Vec::new();
+    for subject in found {
+        let subject = subject.to_string();
+        let Ok(installation) = store.get_resource(&subject.as_str().into()).await else {
+            continue;
+        };
+        if crate::plugins::installation::is_suspended(&installation) {
+            continue;
+        }
+        let Ok(Value::String(release_id)) = installation.get(urls::RELEASE_ID) else {
+            continue;
+        };
+        let Ok(release) = store.get_plugin_release(release_id) else {
+            continue;
+        };
+        let Ok(manifest) =
+            serde_json::from_value::<crate::plugins::manifest::Manifest>(release.manifest)
+        else {
+            continue;
+        };
+        let classes = manifest.entrypoints.view_class_urls().to_vec();
+        if classes.is_empty() {
+            continue;
+        }
+        let (Some(namespace), Some(name)) = (&manifest.namespace, &manifest.name) else {
+            continue;
+        };
+        views.push(UIPluginListItem {
+            plugin: format!("{namespace}.{name}"),
+            classes,
+            ui_manifest: PluginUIManifest { css: false },
+            resource: subject.clone(),
+            app: Some(subject),
+        });
+    }
+    views
 }
 
 #[cfg(test)]
@@ -631,7 +732,7 @@ mod tests {
 
     #[test]
     fn browser_frame_shell_matches() {
-        let html = render_drive_plugin_ui_html_with("format=html", false, "n0nce", true);
+        let html = render_drive_plugin_ui_html_with("format=html", false, "n0nce", true, false);
 
         for part in [
             "type: '__atomic_plugin_rendered'",
@@ -646,6 +747,56 @@ mod tests {
                 "appFrameDocument.ts lacks {part}"
             );
         }
+    }
+
+    /// A host that asks for it gets a shell that takes a private port, the
+    /// same lines as the browser's own shell has.
+    #[test]
+    fn port_transport_matches_the_browser_frame() {
+        let (transport, ready) = host_transport(true);
+
+        assert!(APP_FRAME_TS.contains(transport), "transport drifted");
+        assert!(APP_FRAME_TS.contains(ready), "ready message drifted");
+
+        let app = render_drive_plugin_ui_html_with("format=html", false, "n0nce", true, true);
+        let packaged = render_plugin_ui_html("n0nce", true);
+
+        for html in [&app, &packaged] {
+            assert!(html.contains(transport));
+            assert!(html.contains(ready));
+            assert!(!html.contains("{ type: '__atomic_plugin_ready' }"));
+        }
+
+        // Nothing but the ready message goes to the window.
+        assert_eq!(app.matches("window.parent.postMessage(").count(), 1);
+        assert_eq!(packaged.matches("window.parent.postMessage(").count(), 1);
+    }
+
+    /// A host that does not ask keeps the window: it may not know about ports,
+    /// and a packaged view's own SDK talks to the window.
+    #[test]
+    fn the_window_stays_the_transport_unless_the_host_asks() {
+        let app = render_drive_plugin_ui_html_with("format=html", false, "n0nce", true, false);
+        let packaged = render_plugin_ui_html("n0nce", false);
+
+        for html in [&app, &packaged] {
+            assert!(html.contains("{ type: '__atomic_plugin_ready' }"));
+            assert!(!html.contains("__atomicHostPort"));
+            assert!(!html.contains("port: true"));
+        }
+
+        assert!(app.contains("window.parent.postMessage(message, '*')"));
+
+        let query = |transport: Option<&str>| PluginUiQuery {
+            drive: String::new(),
+            plugin: String::new(),
+            format: "html".into(),
+            token: None,
+            transport: transport.map(str::to_string),
+        };
+        assert!(query(Some("port")).wants_port());
+        assert!(!query(None).wants_port());
+        assert!(!query(Some("window")).wants_port());
     }
 
     /// Directives as `name -> value` pairs, `'self'` and `sandbox` left out.
@@ -716,7 +867,7 @@ mod tests {
     /// host, and these are the three ways out.
     #[test]
     fn every_route_out_of_a_broken_app_reaches_the_host() {
-        let html = render_drive_plugin_ui_html_with("format=html", false, "n0nce", true);
+        let html = render_drive_plugin_ui_html_with("format=html", false, "n0nce", true, false);
 
         // Threw while opening.
         assert!(html.contains("window.__atomicReportError(e, 'load')"));
@@ -734,7 +885,7 @@ mod tests {
     /// is still loading — or one that rendered nothing at all.
     #[test]
     fn an_app_that_worked_says_so_and_says_how_much_it_drew() {
-        let html = render_drive_plugin_ui_html_with("format=html", false, "n0nce", true);
+        let html = render_drive_plugin_ui_html_with("format=html", false, "n0nce", true, false);
 
         assert!(html.contains("'__atomic_plugin_rendered'"));
         assert!(html.contains("root.childElementCount"));
@@ -746,7 +897,7 @@ mod tests {
     /// every load-time error.
     #[test]
     fn the_reporter_is_defined_by_the_time_a_load_error_looks_for_it() {
-        let html = render_drive_plugin_ui_html_with("format=html", false, "n0nce", true);
+        let html = render_drive_plugin_ui_html_with("format=html", false, "n0nce", true, false);
 
         let reporter = html
             .find("window.__atomicReportError = function")

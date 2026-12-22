@@ -1,5 +1,4 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import * as Sentry from '@sentry/react';
 import { type Ai, useStore } from '@tomic/react';
 import {
   Dialog,
@@ -14,7 +13,7 @@ import {
   InputWrapper,
   TextAreaStyled,
 } from '@tomic/ui/components/forms/InputStyles';
-import { submitFeedback } from '@helpers/feedback';
+import { feedbackMailto, submitFeedback } from '@helpers/feedback';
 import { loadChatMessages } from './chatConversionUtils';
 import {
   formatAIChatReport,
@@ -49,7 +48,10 @@ export default function ReportAIChatDialog({
   const [sending, setSending] = useState(false);
   const [sendFailed, setSendFailed] = useState(false);
   const [sent, setSent] = useState(false);
-  const enabled = Sentry.isEnabled();
+
+  const reportText =
+    /* @wc-ignore */
+    `What went wrong:\n${details.trim() || '(No description)'}\n\n${transcript}`;
 
   useEffect(() => {
     if (!show) return;
@@ -87,10 +89,7 @@ export default function ReportAIChatDialog({
     setCopied(false);
 
     try {
-      await navigator.clipboard.writeText(
-        /* @wc-ignore */
-        `What went wrong:\n${details.trim() || '(No description)'}\n\n${transcript}`,
-      );
+      await navigator.clipboard.writeText(reportText);
       setCopied(true);
     } catch {
       setCopyFailed(true);
@@ -103,12 +102,7 @@ export default function ReportAIChatDialog({
     setSendFailed(false);
 
     try {
-      await submitFeedback(
-        /* @wc-ignore */
-        `What went wrong:\n${details.trim() || '(No description)'}\n\n${transcript}`,
-        email,
-        'ai-chat',
-      );
+      await submitFeedback(reportText, email, 'ai-chat');
       setSent(true);
     } catch {
       setSendFailed(true);
@@ -194,12 +188,6 @@ export default function ReportAIChatDialog({
                     />
                   </InputWrapper>
                 </label>
-                {!enabled && (
-                  <p role='status'>
-                    Feedback reporting is unavailable on this installation. You
-                    can copy the report instead.
-                  </p>
-                )}
                 {copied && <p role='status'>Report copied to clipboard.</p>}
                 {copyFailed && (
                   <p role='alert'>
@@ -208,8 +196,12 @@ export default function ReportAIChatDialog({
                 )}
                 {sendFailed && (
                   <p role='alert'>
-                    The report could not be sent. Your text is still here; try
-                    again.
+                    The report could not be sent from here (an ad blocker can
+                    cause this). Your text is still here.{' '}
+                    <a href={feedbackMailto('Report AI chat', reportText)}>
+                      Email it to {/* @wc-ignore */ 'info@ontola.io'}
+                    </a>{' '}
+                    instead, or use Copy report for the full text.
                   </p>
                 )}
               </>
@@ -232,13 +224,7 @@ export default function ReportAIChatDialog({
             </Button>
             <Button
               onClick={() => void send()}
-              disabled={
-                loading ||
-                loadFailed ||
-                !enabled ||
-                !transcript.trim() ||
-                sending
-              }
+              disabled={loading || loadFailed || !transcript.trim() || sending}
               loading={sending ? 'Sending report' : undefined}
             >
               Send report

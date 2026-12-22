@@ -1,0 +1,83 @@
+import { renderHook, waitFor } from '@testing-library/react';
+import type { Store } from '@tomic/lib';
+import { createElement, type ReactNode } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { StoreContext } from './hooks.js';
+import { objectUrlType, useBlobObjectUrl } from './useFileObjectUrl.js';
+
+describe('objectUrlType', () => {
+  it('keeps the types a media element or the PDF viewer renders', () => {
+    for (const type of [
+      'image/png',
+      'image/jpeg',
+      'image/gif',
+      'image/webp',
+      'image/avif',
+      'image/svg+xml',
+      'audio/mpeg',
+      'video/mp4',
+      'application/pdf',
+    ]) {
+      expect(objectUrlType(type)).toBe(type);
+    }
+
+    expect(objectUrlType(' Image/PNG ')).toBe('image/png');
+    expect(objectUrlType('video/mp4; codecs="avc1"')).toBe('video/mp4');
+  });
+
+  it('turns every other type into a plain download', () => {
+    for (const type of [
+      'text/html',
+      'text/html; charset=utf-8',
+      'application/xhtml+xml',
+      'text/xml',
+      'application/xml',
+      'image/svg+xml-not',
+      'text/javascript',
+      'text/plain',
+      'application/json',
+      'multipart/form-data',
+      'image/png, text/html',
+      '',
+      undefined,
+    ]) {
+      expect(objectUrlType(type)).toBe('application/octet-stream');
+    }
+  });
+});
+
+describe('useBlobObjectUrl', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const urlFor = async (blobDid: string, mimetype: string) => {
+    const blobs: Blob[] = [];
+    vi.spyOn(URL, 'createObjectURL').mockImplementation(blob => {
+      blobs.push(blob as Blob);
+
+      return `blob:test/${blobs.length}`;
+    });
+    const clientDb = { getBlob: async () => new Uint8Array([1, 2, 3]) };
+    const store = { getClientDb: () => clientDb } as unknown as Store;
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(StoreContext.Provider, { value: store }, children);
+    const { result } = renderHook(
+      () => useBlobObjectUrl(blobDid, undefined, mimetype),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current).toBe('blob:test/1'));
+
+    return blobs[0];
+  };
+
+  it('types the object URL of a file that claims to be a page as a download', async () => {
+    const blob = await urlFor(`did:ad:blob:${'ab'.repeat(32)}`, 'text/html');
+
+    expect(blob.type).toBe('application/octet-stream');
+  });
+
+  it('keeps the type of an image', async () => {
+    const blob = await urlFor(`did:ad:blob:${'cd'.repeat(32)}`, 'image/png');
+
+    expect(blob.type).toBe('image/png');
+  });
+});

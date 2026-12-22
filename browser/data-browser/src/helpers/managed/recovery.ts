@@ -1399,15 +1399,22 @@ export function backupOwnerMismatch(
  * works) comes back for the person to choose from, with `reason` saying why
  * the silent part did not open the backup (the error it hit, or that the
  * backup belongs to another address), when it can tell.
+ *
+ * `assisted: false` leaves the account-alone way out, for a caller that needs
+ * the person to show they are here: the passkey still asks on this gesture,
+ * and anything else is theirs to type.
  */
 export async function tryAutoUnlock(
   recovery: RecoverySecret,
   accountEmail: string | undefined,
+  { assisted = true }: { assisted?: boolean } = {},
 ): Promise<{ secret: string } | { methods: UnlockMethod[]; reason?: string }> {
   const methods = unlockMethods(recovery, accountEmail);
   let reason: string | undefined;
 
   for (const method of methods) {
+    if (method === 'assisted' && !assisted) continue;
+
     if (method !== 'assisted' && method !== 'passkey') break;
 
     // Cancelled or refused (Safari can, after network round trips): the

@@ -16,6 +16,7 @@ mod app_endpoints_test;
 pub mod app_write;
 pub mod blob;
 pub mod client_reports;
+pub mod client_telemetry;
 pub mod collection_frame;
 pub mod commit;
 pub mod download;
@@ -52,6 +53,7 @@ pub mod plugin_ui;
 pub mod post_resource;
 pub mod search;
 pub mod single_page_app;
+pub mod task_activity;
 pub mod upload;
 #[cfg(feature = "vector-search")]
 pub mod vector_search;

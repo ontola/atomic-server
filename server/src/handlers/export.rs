@@ -198,7 +198,10 @@ impl<'a> CSVExporter<'a> {
 
         for item in results.resources.iter() {
             let mut line_vec: Vec<String> = vec![String::new(); encountered_properties.len()];
-            line_vec.insert(0, item.get_subject().to_string());
+            line_vec.insert(
+                0,
+                CSVExporter::escape_csv_value(item.get_subject().to_string()),
+            );
 
             for (prop, value) in item.get_propvals().iter() {
                 if prop == urls::PARENT || prop == urls::LAST_COMMIT {
@@ -242,7 +245,7 @@ impl<'a> CSVExporter<'a> {
             } else {
                 prop.to_string()
             };
-            header.push_str(&format!(",{}", name));
+            header.push_str(&format!(",{}", CSVExporter::escape_csv_value(name)));
         }
 
         Ok(header)
@@ -318,14 +321,23 @@ impl<'a> CSVExporter<'a> {
         subject
     }
 
+    /// One CSV field. Text a spreadsheet would read as a formula (it starts
+    /// with `=`, `+`, `-`, `@`, a tab or a carriage return) gets a leading
+    /// `'`, so it opens as the text it is; a plain number such as `-5` is
+    /// left alone. A field holding a quote, a comma or a line break is
+    /// quoted, with its quotes doubled.
     fn escape_csv_value(value: String) -> String {
-        let no_quotes = value.replace('"', "\"\"");
-        let reg = regex::Regex::new(r"\n|,").unwrap();
-
-        if reg.is_match(&no_quotes) {
-            format!("\"{}\"", no_quotes)
+        let is_number = value.parse::<f64>().is_ok_and(f64::is_finite);
+        let value = if value.starts_with(['=', '+', '-', '@', '\t', '\r']) && !is_number {
+            format!("'{value}")
         } else {
-            no_quotes
+            value
+        };
+
+        if value.contains(['"', ',', '\n', '\r']) {
+            format!("\"{}\"", value.replace('"', "\"\""))
+        } else {
+            value
         }
     }
 }
@@ -334,6 +346,34 @@ impl<'a> CSVExporter<'a> {
 mod tests {
     use super::*;
     use atomic_lib::test_utils::init_store;
+
+    #[test]
+    fn csv_fields_are_quoted_and_never_open_as_formulas() {
+        let escape = |value: &str| CSVExporter::escape_csv_value(value.to_string());
+
+        // Text that a spreadsheet would evaluate is marked as text.
+        assert_eq!(escape("=1+1"), "'=1+1");
+        assert_eq!(escape("+1+1"), "'+1+1");
+        assert_eq!(escape("-1+1"), "'-1+1");
+        assert_eq!(escape("@name"), "'@name");
+        assert_eq!(escape("\tx"), "'\tx");
+        assert_eq!(escape("\rx"), "\"'\rx\"");
+        assert_eq!(escape("=a,b"), "\"'=a,b\"");
+        // Numbers stay numbers.
+        assert_eq!(escape("-5"), "-5");
+        assert_eq!(escape("+5"), "+5");
+        assert_eq!(escape("-1.5e3"), "-1.5e3");
+        assert_eq!(escape("-inf"), "'-inf");
+        // Quoting: quotes, commas and both line breaks.
+        assert_eq!(escape("a\"b"), "\"a\"\"b\"");
+        assert_eq!(escape("a,b"), "\"a,b\"");
+        assert_eq!(escape("a\nb"), "\"a\nb\"");
+        assert_eq!(escape("a\rb"), "\"a\rb\"");
+        // Ordinary text is untouched.
+        assert_eq!(escape("plain text"), "plain text");
+        assert_eq!(escape("a-b=c"), "a-b=c");
+        assert_eq!(escape(""), "");
+    }
 
     /// Exporting a Table runs a `parent` query for its rows. Indexed queries
     /// must be drive-scoped, so this fails with "Indexed queries require a

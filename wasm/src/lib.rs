@@ -12,17 +12,21 @@ use atomic_lib::{
     storelike::{Query, QueryResult, Storelike},
     vault::dek::DriveVaultKey,
     vault::keys::{argon2id_derive_key, Argon2Params},
+    vault::parts::{parse_part_key, ObjectSplit},
     vault::secret_envelope::{NewWrapper, SecretEnvelope, Unlock},
     vault::store::{MemoryVaultStore, VaultObjectStore},
     vault::sync::{
         blob_chunks, blob_id_hex, commit_lane_state, drive_file_hashes, drive_prefix,
-        export_vault_segment, import_vault_batch, merge_into_stored, plan_pull, read_lane_state,
-        read_verified_blob, restore_blob_group, seal_blob_chunk, stored_holds_ops_missing_from,
-        BlobGroupOutcome, CheckpointPolicy, HistoryKeep, SegmentKind, BLOB_SEAL_OVERHEAD,
+        export_vault_segment_split, import_vault_batch_into, merge_into_stored, plan_pull,
+        read_lane_state, read_verified_blob, restore_blob_group, seal_blob_chunk,
+        stored_holds_ops_missing_from, BlobGroupOutcome, CheckpointPolicy, HistoryKeep,
+        SegmentKind, BLOB_SEAL_OVERHEAD,
     },
     Db, Resource, Subject, Value,
 };
 use wasm_bindgen::prelude::*;
+
+mod shell;
 
 /// Initialize panic hook for better error messages in the browser console.
 #[wasm_bindgen(start)]
@@ -65,6 +69,12 @@ pub struct ClientDb {
     /// The store hands out whole values, so one file at a time is held in
     /// memory; see `vaultBlobOpen`.
     blob_cache: std::cell::RefCell<Option<(String, std::rc::Rc<Vec<u8>>)>>,
+    /// The parts of each object a `vaultExport` cut into parts, by the
+    /// object's key, until `vaultExportPart` hands each over or
+    /// `vaultExportClose` drops them. Keyed, because the backup lock is per
+    /// drive: two drives may be between export and upload at once, and one
+    /// must not drop the other's parts.
+    export_parts: std::cell::RefCell<std::collections::BTreeMap<String, MemoryVaultStore>>,
 }
 
 impl ClientDb {
@@ -159,6 +169,7 @@ impl ClientDb {
             peer_sessions: Default::default(),
             next_peer_session: 0,
             blob_cache: Default::default(),
+            export_parts: Default::default(),
         })
     }
 
@@ -173,6 +184,7 @@ impl ClientDb {
             peer_sessions: Default::default(),
             next_peer_session: 0,
             blob_cache: Default::default(),
+            export_parts: Default::default(),
         })
     }
 
@@ -853,6 +865,26 @@ impl ClientDb {
         serde_json::to_string(&step).map_err(to_js_err)
     }
 
+    /// Whether stored rows still have to be compared with their documents
+    /// (`Db::row_rights_refresh_pending`). Call once per open; the worker then
+    /// runs `refreshRowRightsStep` between requests until it is done.
+    #[wasm_bindgen(js_name = "rowRightsRefreshPending")]
+    pub fn row_rights_refresh_pending(&self) -> Result<bool, JsError> {
+        self.db().row_rights_refresh_pending().map_err(to_js_err)
+    }
+
+    /// Compare up to `limit` more rows. Returns `{ "scanned": n, "refreshed": n,
+    /// "failed": n, "finished": bool }` as JSON.
+    #[wasm_bindgen(js_name = "refreshRowRightsStep")]
+    pub async fn refresh_row_rights_step(&self, limit: u32) -> Result<String, JsError> {
+        let step = self
+            .db()
+            .refresh_row_rights_step(limit as usize)
+            .await
+            .map_err(to_js_err)?;
+        serde_json::to_string(&step).map_err(to_js_err)
+    }
+
     /// Whether old chat `Message` resources may still have to be moved into
     /// chat log pages (`Db::message_migration_pending`).
     #[wasm_bindgen(js_name = "messageMigrationPending")]
@@ -927,6 +959,7 @@ impl ClientDb {
         let items: Vec<serde_json::Value> =
             serde_json::from_str(envelopes_json).map_err(to_js_err)?;
         let mut kept = 0u32;
+        let mut doc = atomic_lib::envelopes::ReferenceDoc::default();
         for item in items {
             let (Some(subject), Some(json)) = (
                 item.get("subject").and_then(|v| v.as_str()),
@@ -934,7 +967,7 @@ impl ClientDb {
             ) else {
                 continue;
             };
-            if atomic_lib::envelopes::import_envelope(self.db(), subject, json)
+            if atomic_lib::envelopes::import_envelope_with(self.db(), subject, json, &mut doc)
                 .await
                 .is_ok()
             {
@@ -1022,6 +1055,32 @@ impl ClientDb {
         }
 
         serde_wasm_bindgen::to_value(&result).map_err(|e| JsError::new(&e.to_string()))
+    }
+
+    /// The `DRIVE_SCHEMA` frames for `drive`: the same block every
+    /// transport sends, once per drive per connection.
+    #[wasm_bindgen(js_name = "driveSchemaFrames")]
+    pub async fn drive_schema_frames(&self, drive: String) -> js_sys::Array {
+        atomic_lib::sync::schema::drive_schema_frames(self.db(), &drive)
+            .await
+            .into_iter()
+            .map(|frame| js_sys::Uint8Array::from(frame.as_slice()))
+            .collect()
+    }
+
+    /// Verify and cache a received `DRIVE_SCHEMA` payload (after the tag).
+    #[wasm_bindgen(js_name = "cacheDriveSchema")]
+    pub fn cache_drive_schema(&self, payload: &[u8]) {
+        atomic_lib::sync::schema::receive(self.db(), payload);
+    }
+
+    #[wasm_bindgen(js_name = "cachedPropertyIdentity")]
+    pub fn cached_property_identity(&self, subject: &str) -> Result<JsValue, JsError> {
+        let identity = self
+            .db()
+            .cached_property_identity(subject)
+            .map_err(to_js_err)?;
+        serde_wasm_bindgen::to_value(&identity).map_err(to_js_err)
     }
 
     /// Version vectors for just ONE drive's resources, instead of every
@@ -1432,6 +1491,56 @@ struct VaultExportResult {
     /// Checkpoints only: lanes this object provably subsumes. JS publishes this
     /// verbatim; the control plane prunes against it.
     coverage: std::collections::BTreeMap<String, u32>,
+    /// Checkpoints only: earlier checkpoints this object provably contains.
+    /// JS publishes this with the coverage; the control plane deletes them.
+    contains: Vec<u64>,
+    /// The parts the object was cut into, in order, when it did not fit in
+    /// one; `sealed` is then its small head. Fetch each with
+    /// `vaultExportPart`, upload every part before the head. Empty otherwise.
+    parts: Vec<VaultExportPart>,
+    /// Every sealed byte, head and parts: what the vault is charged.
+    bytes: u64,
+    /// More parts than allowed: nothing was sealed (`sealed` is empty) and the
+    /// lane did not move. `bytes` is what it would have taken.
+    too_large: bool,
+    /// The most plaintext this export stores in parts: the lower of the
+    /// control plane's parts and this client's (8 parts of 32 MiB in a
+    /// browser). Absent when objects are not cut. What JS tells the user is
+    /// the limit.
+    max_bytes: Option<u64>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct VaultExportPart {
+    object_key: String,
+    sealed_length: u64,
+}
+
+/// How `vaultExport` may store what it sealed: a number is the control
+/// plane's `max_object_parts`; an object sets the ceilings outright (tests).
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct VaultSplitInput {
+    max_object_bytes: usize,
+    part_bytes: usize,
+    max_parts: u32,
+}
+
+fn object_split(split: JsValue) -> Result<ObjectSplit, JsError> {
+    if split.is_undefined() || split.is_null() {
+        return Ok(ObjectSplit::WHOLE);
+    }
+    if let Some(n) = split.as_f64() {
+        // A float-to-int cast saturates, and NaN becomes 0 ("no parts").
+        return Ok(ObjectSplit::hosted(n as u32));
+    }
+    let input: VaultSplitInput = serde_wasm_bindgen::from_value(split).map_err(to_js_err)?;
+    Ok(ObjectSplit {
+        max_object_bytes: input.max_object_bytes,
+        part_bytes: input.part_bytes,
+        max_parts: input.max_parts,
+    })
 }
 
 /// Add `sealed` to a serialised {@link VaultExportResult} as a `Uint8Array`.
@@ -1492,11 +1601,19 @@ struct VaultImportResult {
     /// or foreign; the rest still restored, and the UI must say so rather than
     /// report a clean restore.
     objects_unreadable: usize,
+    /// Entries and deletions left out because they are about a subject
+    /// outside the drive being restored (only with `drive_subject`).
+    out_of_scope: usize,
     /// Subjects the import wrote to. A tab that holds one in memory merges the
     /// stored document into its own (`Store.mergeFromLocalDatabase`).
     changed_subjects: Vec<String>,
     /// Subjects the import deleted.
     removed_subjects: Vec<String>,
+    /// The subjects among `changed_subjects` whose stored document took the
+    /// place of the one stored before (a resource re-created after a
+    /// deletion). A tab drops its copy of these and reads the stored one;
+    /// merging would bring the deleted content back.
+    replaced_subjects: Vec<String>,
 }
 
 /// What `vaultPullPlan` decided.
@@ -1753,6 +1870,13 @@ impl ClientDb {
     /// snapshot (current values, no edit history) and no signed envelopes.
     /// It only matters when this pass is a checkpoint. Omit for the default.
     ///
+    /// `split` says how an object larger than one may be stored: the control
+    /// plane's `max_object_parts` (from `GET /state`), or nothing for "one
+    /// object, whatever its size". A larger object comes back as a head in
+    /// `sealed` plus `parts`, which `vaultExportPart` hands over one by one,
+    /// so JS holds one part at a time. One beyond the parts allowed comes
+    /// back `tooLarge`, with nothing sealed.
+    ///
     /// The returned bytes are already encrypted: the control plane and the
     /// bucket only ever see ciphertext.
     #[wasm_bindgen(js_name = "vaultExport")]
@@ -1769,8 +1893,16 @@ impl ClientDb {
         drive_has_checkpoint: bool,
         observed_lanes: JsValue,
         current_state_only: Option<bool>,
+        split: JsValue,
     ) -> Result<JsValue, JsError> {
         let key = drive_key(key_bytes, key_epoch)?;
+        let split = object_split(split)?;
+        // A pass for this drive starts afresh: parts an earlier pass of the
+        // same drive left are not handed over. Other drives keep theirs.
+        let prefix = drive_prefix(drive_pseudonym);
+        self.export_parts
+            .borrow_mut()
+            .retain(|object_key, _| !object_key.starts_with(&prefix));
         let subject = Subject::from_raw(drive_subject, self.db().get_base_domain().as_deref());
         let staging = MemoryVaultStore::new();
 
@@ -1781,7 +1913,7 @@ impl ClientDb {
                 serde_wasm_bindgen::from_value(observed_lanes).map_err(to_js_err)?
             };
 
-        let summary = export_vault_segment(
+        let summary = export_vault_segment_split(
             self.db(),
             &subject,
             &key,
@@ -1800,6 +1932,7 @@ impl ClientDb {
                 },
                 ..CheckpointPolicy::default()
             },
+            split,
         )
         .await
         .map_err(to_js_err)?;
@@ -1808,7 +1941,29 @@ impl ClientDb {
             return Ok(JsValue::NULL);
         };
 
-        let sealed = staging.get(&summary.object_key).map_err(to_js_err)?;
+        let sealed = if summary.too_large {
+            Vec::new()
+        } else {
+            staging.remove(&summary.object_key).ok_or_else(|| {
+                JsError::new("the vault export stored no object under its own key")
+            })?
+        };
+        let parts = summary
+            .parts
+            .iter()
+            .map(|object_key| {
+                Ok(VaultExportPart {
+                    object_key: object_key.clone(),
+                    sealed_length: staging.get(object_key).map_err(to_js_err)?.len() as u64,
+                })
+            })
+            .collect::<Result<Vec<_>, JsError>>()?;
+        if !parts.is_empty() {
+            // Moved, not copied: the parts stay where the export put them.
+            self.export_parts
+                .borrow_mut()
+                .insert(summary.object_key.clone(), staging);
+        }
         let result = serde_wasm_bindgen::to_value(&VaultExportResult {
             object_key: summary.object_key,
             kind: match summary.kind {
@@ -1819,10 +1974,47 @@ impl ClientDb {
             unchanged: summary.unchanged,
             tombstones: summary.tombstones,
             coverage: summary.coverage,
+            contains: summary.contains,
+            parts,
+            bytes: summary.sealed_bytes,
+            too_large: summary.too_large,
+            max_bytes: split.max_bytes(),
         })
         .map_err(to_js_err)?;
 
         attach_sealed(result, &sealed)
+    }
+
+    /// One part of an object a `vaultExport` cut into parts, sealed. Handed
+    /// over once: the db keeps no copy after this.
+    #[wasm_bindgen(js_name = "vaultExportPart")]
+    pub fn vault_export_part(&self, object_key: &str) -> Result<js_sys::Uint8Array, JsError> {
+        let mut exports = self.export_parts.borrow_mut();
+        let head = parse_part_key(object_key).map(|(head, _)| head);
+        let bytes = head
+            .as_ref()
+            .and_then(|head| exports.get(head))
+            .and_then(|staging| staging.remove(object_key))
+            .ok_or_else(|| {
+                JsError::new(&format!(
+                    "{object_key} is not a part of a pending vault export, or was handed over already"
+                ))
+            })?;
+        if let Some(head) = head {
+            if exports.get(&head).is_some_and(MemoryVaultStore::is_empty) {
+                exports.remove(&head);
+            }
+        }
+        drop(exports);
+        Ok(js_sys::Uint8Array::from(bytes.as_slice()))
+    }
+
+    /// Drop whatever is left of the parts of the export of `object_key` (the
+    /// head's key, `objectKey` of the `vaultExport` result). Other exports
+    /// keep theirs.
+    #[wasm_bindgen(js_name = "vaultExportClose")]
+    pub fn vault_export_close(&self, object_key: &str) {
+        self.export_parts.borrow_mut().remove(object_key);
     }
 
     /// Record that a sealed segment is durably in the vault.
@@ -1855,6 +2047,12 @@ impl ClientDb {
     /// Spans every device lane, not just this device's. Each device appends
     /// only to its own lane, so restoring one lane would silently drop every
     /// other device's history while reporting success.
+    ///
+    /// `drive_subject` is the drive being restored. With it, only subjects in
+    /// that drive are written or removed and the rest is counted as
+    /// `outOfScope`; pass it whenever the caller knows the drive, for a pull
+    /// (`vaultPullPlan`'s objects) as much as for a restore. Without it (older
+    /// callers) every entry is applied.
     #[wasm_bindgen(js_name = "vaultImport")]
     pub async fn vault_import(
         &self,
@@ -1863,24 +2061,32 @@ impl ClientDb {
         drive_pseudonym: &str,
         device_pubkey: &str,
         objects: JsValue,
+        drive_subject: Option<String>,
     ) -> Result<JsValue, JsError> {
         let key = drive_key(key_bytes, key_epoch)?;
         let objects: Vec<VaultObjectInput> =
             serde_wasm_bindgen::from_value(objects).map_err(to_js_err)?;
 
-        let staging = MemoryVaultStore::new();
-        for object in &objects {
+        // Moved in, not copied, and read once: a part leaves the staging
+        // store as it is added to its object, so an object in parts is not
+        // held twice while it is reassembled.
+        let staging = MemoryVaultStore::read_once();
+        for object in objects {
             staging
-                .put(&object.object_key, &object.sealed)
+                .put_owned(&object.object_key, object.sealed)
                 .map_err(to_js_err)?;
         }
 
-        let summary = import_vault_batch(
+        let drive = drive_subject
+            .filter(|subject| !subject.is_empty())
+            .map(|subject| atomic_lib::Subject::from_raw(&subject, None));
+        let summary = import_vault_batch_into(
             self.db(),
             &key,
             &staging,
             &drive_prefix(drive_pseudonym),
             Some((drive_pseudonym, device_pubkey)),
+            drive.as_ref(),
         )
         .await
         .map_err(to_js_err)?;
@@ -1891,8 +2097,10 @@ impl ClientDb {
             tombstones_applied: summary.tombstones_applied,
             objects_skipped: summary.objects_skipped,
             objects_unreadable: summary.objects_unreadable,
+            out_of_scope: summary.out_of_scope,
             changed_subjects: summary.changed.into_iter().collect(),
             removed_subjects: summary.removed.into_iter().collect(),
+            replaced_subjects: summary.replaced.into_iter().collect(),
         })
         .map_err(to_js_err)
     }
@@ -1909,6 +2117,11 @@ impl ClientDb {
     /// published is fetched once, because a checkpoint pass writes no segment
     /// and may carry edits that are nowhere else. The decision lives in
     /// `plan_pull` (`lib/src/vault/sync.rs`).
+    ///
+    /// `unsuperseded_checkpoints` is that answer's list of the older
+    /// checkpoints the control plane keeps because nothing contains them.
+    /// When there is nothing else to fetch, the plan is one of those this
+    /// device does not hold, as `anchor`, so the next checkpoint contains it.
     #[wasm_bindgen(js_name = "vaultPullPlan")]
     pub fn vault_pull_plan(
         &self,
@@ -1917,6 +2130,7 @@ impl ClientDb {
         lane_heads: JsValue,
         object_keys: Vec<String>,
         published_checkpoint: Option<f64>,
+        unsuperseded_checkpoints: Option<Vec<f64>>,
     ) -> Result<JsValue, JsError> {
         let heads: std::collections::BTreeMap<String, u32> =
             if lane_heads.is_undefined() || lane_heads.is_null() {
@@ -1927,7 +2141,19 @@ impl ClientDb {
         let state = read_lane_state(self.db(), drive_pseudonym, device_pubkey);
         // A float-to-int cast saturates, and NaN becomes 0 ("unknown").
         let published = published_checkpoint.unwrap_or(0.0) as u64;
-        let plan = plan_pull(&state, device_pubkey, &heads, &object_keys, published);
+        let unsuperseded: Vec<u64> = unsuperseded_checkpoints
+            .unwrap_or_default()
+            .into_iter()
+            .map(|n| n as u64)
+            .collect();
+        let plan = plan_pull(
+            &state,
+            device_pubkey,
+            &heads,
+            &object_keys,
+            published,
+            &unsuperseded,
+        );
 
         serde_wasm_bindgen::to_value(&VaultPullPlan {
             behind: plan.behind,

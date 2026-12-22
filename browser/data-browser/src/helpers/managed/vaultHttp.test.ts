@@ -276,6 +276,8 @@ it('refreshes a stale listing before fetching recovery bytes', async () => {
         options.drivePseudonym,
         options.devicePubkey,
         [{ objectKey: checkpoint, sealed: new Uint8Array([8, 9]) }],
+        // No drive was named, so the import is not held to one.
+        undefined,
       );
     },
   );

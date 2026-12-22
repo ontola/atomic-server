@@ -26,8 +26,9 @@ that code compiled into a code path that runs by default — it installs an open
 sync policy (every drive allowed, no quotas) and passes a no-op readiness hook.
 So running your own node keeps your data, and your traffic, entirely yours.
 
-The only exception is [error reporting](#error-reporting-opt-in), which is off
-unless you configure it yourself.
+The only exceptions are [error reporting](#error-reporting-opt-in) and
+[performance telemetry](#performance-telemetry-opt-in), which are off unless
+you configure them yourself, and then go only where you point them.
 
 ## Error reporting (opt-in)
 
@@ -51,6 +52,71 @@ for that), no personal data is attached, and the served front-end bundle is
 identical whether or not a DSN is set: it only contacts Sentry when the server
 injects one. Browser errors carry a few tags about the setup (app version,
 server host and port, connection and sync state), never workspace content.
+
+## Performance telemetry (opt-in)
+
+To find out when and where your server is slow, it can export traces, logs and
+metrics over OTLP (gRPC) to an OpenTelemetry collector, such as
+[SigNoz](https://signoz.io), Jaeger or Grafana. Off by default. Turn it on with:
+
+```sh
+ATOMIC_TRACING=opentelemetry
+OTEL_EXPORTER_OTLP_ENDPOINT=https://ingest.eu2.signoz.cloud:443   # default http://localhost:4317
+OTEL_EXPORTER_OTLP_HEADERS=signoz-ingestion-key=<key>             # if your collector needs one
+OTEL_SERVICE_NAME=atomic-server-myhost                            # default atomic-server
+OTEL_RESOURCE_ATTRIBUTES=deployment.environment=production
+# Optional sampling of root spans (default: keep all)
+OTEL_TRACES_SAMPLER=parentbased_traceidratio
+OTEL_TRACES_SAMPLER_ARG=0.25
+```
+
+What it exports:
+
+- A span per HTTP request, `<METHOD> <route>`, with `http.method` (a standard
+  method, else `other`), `http.route` and `http.target` (both the route label:
+  a pattern such as `/blob/{hash}`, `/query` or `/{resource}`, never the path
+  or its query), `http.status_code`, `otel.status_code` and a random
+  `request_id`.
+- A root span per WebSocket frame that does work (`ws get`, `ws query` for a
+  list, `ws commit`, `ws sync`, …) with `ws.kind`, `ws.outcome` (`ok`,
+  `error`, `busy`), `ws.queue_ms` (time waited before the work started),
+  `ws.work_ms`, `ws.response_frames` and `ws.response_bytes`. A `ws sync`
+  answer is written a little at a time, so other answers go out in between;
+  its `ws.sent_ms` is when its last frame was handed to the socket, counted
+  from receipt. Keepalives and
+  cursor updates are not traced.
+- Below those, only spans of the server that declare no fields (their name and
+  timing). Spans that record arguments, and log events inside spans, are not
+  exported.
+- Histograms in milliseconds: `atomic.ws.frame.duration` and
+  `atomic.ws.frame.queue` (by `ws.kind`, `ws.outcome`) and
+  `atomic.http.request.duration` (by `http.route`, `http.request.method` and
+  `http.response.status_class`), plus a few counters (`commits.applied`,
+  `resources.fetched.http`, `search.queries`, `drives.created`).
+- The browser's own timings, only while export is on. The server then lists
+  `client-telemetry` in its WebSocket `AUTH_OK`, and the bundled app sends,
+  about once a minute, per operation (resource fetch, list load split into
+  server, local database and queue time, commit acknowledgement, local
+  database queue, long tasks) a histogram and its slowest few to
+  `POST /telemetry/client`. They become `atomic.client.op.duration` (by
+  `client.op`, `client.browser`) and a `client.slow_op` span for each
+  operation over a second, with `client.op`, `client.duration_ms`,
+  `client.server_ms`, `client.local_ms`, `client.queue_ms`, `client.browser`
+  and `client.app_version`. Without export the endpoint answers 404 and the
+  app sends nothing.
+- Logs at `warn` and above, except the per-request error events of `tracing_actix_web`. Set `ATOMIC_OTEL_LOG_LEVEL` to change that (an
+  `EnvFilter` directive: `error`, `off`, `info,atomic_lib=warn`); stdout keeps
+  its own level.
+
+No span or metric carries a subject, a drive, a URL or path, an agent, a client
+IP or a user agent. Every resource sets `service.name`, `service.version` and
+whatever `OTEL_RESOURCE_ATTRIBUTES` adds. Log lines are free text: a warning
+can name the resource it is about. Set `ATOMIC_OTEL_LOG_LEVEL=off` to export no
+logs at all.
+
+Everything goes to the collector you configure, and nowhere else. Queries and
+an alert for SigNoz are in
+[`deploy/signoz/README.md`](https://github.com/ontola/atomic-server/tree/develop/deploy/signoz).
 
 ## 1. Run using docker
 
@@ -182,6 +248,32 @@ Three things worth knowing:
 You can read the current setting back from the `/server` endpoint, under
 `https://atomicdata.dev/properties/server/homeDrive`.
 
+## Frames: showing the app in another site, or apps from another server (opt-in)
+
+The app page sends a Content-Security-Policy that keeps frames to this server:
+other sites cannot show the app in a frame (`frame-ancestors 'self'`), and the
+app only shows app and plugin frames that come from this server's own names
+(`frame-src`). Two options widen that, each a comma-separated list of origins
+(a scheme, a host and an optional port). Both are empty by default, and the
+server refuses to start when an entry is not an origin.
+
+```env
+# Sites that may show this server's app in a frame, for example a Home
+# Assistant dashboard (Webpage card or panel) or an intranet portal. Use the
+# origin people open that site under, and list each one if there are several.
+ATOMIC_FRAME_ANCESTORS=http://homeassistant.local:8123
+
+# Other AtomicServers whose drives people open in this server's app. The app
+# loads a drive's app frames from the server the drive is on.
+ATOMIC_FRAME_SOURCES=https://atomic.example.org
+```
+
+The flags are `--frame-ancestors` and `--frame-sources`. `/form` pages and
+published websites have their own policy and can be embedded anywhere without
+either option. The framing site has to point at the server's own address:
+AtomicServer has no option to run under a path prefix, so Home Assistant
+ingress is not supported.
+
 ## Vector search embeddings (opt-in)
 
 Semantic search is opt-in twice over: it has to be **compiled in**, and then **switched on**.
@@ -300,6 +392,18 @@ free storage.
 
 This is not about privacy of what you already have — your existing Drives stay
 as private as their permissions say. It is about who may put *new* data here.
+
+### Give the server its name
+
+A server left on the default domain (`ATOMIC_DOMAIN=localhost`) has not been told what it is called, so it answers under any name a request's `Host` header gives. That suits a desktop or a development machine. On a server other machines can reach, set its name, so it only answers as itself:
+
+```
+ATOMIC_DOMAIN=atomic.example.com
+```
+
+`--domain` does the same. To keep an unnamed server to its own machine, bind it there with `ATOMIC_IP=127.0.0.1` (or `--ip`). The server prints a warning at start when it has no domain and listens on more than the local machine; the default bind address (`::`) is every interface.
+
+Without a domain, apps reach the server by its address (`192.168.1.5:9883`), so the `/server` endpoint reports the computer's name instead, as `https://atomicdata.dev/properties/name`, and the drive list shows that name. It is the name set with `ATOMIC_DEVICE_NAME` (or `--device-name`), or else the computer's hostname. A server with a public `ATOMIC_DOMAIN` keeps its hostname to itself and reports a name only when you set one.
 
 ### Name yourself as the owner
 

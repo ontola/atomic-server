@@ -16,7 +16,6 @@ let nextId = 0;
 /** The host refuses larger `getMany` batches; say so before asking. */
 const MAX_GET_MANY = 100;
 const pending = new Map();
-let proxyTransport;
 const collectionPort = globalThis.__atomicCollectionPort;
 const collectionListeners = new Set();
 
@@ -29,14 +28,39 @@ collectionPort?.addEventListener('message', event => {
 });
 collectionPort?.start();
 
+/**
+ * A private port to the host, when the page shell was handed one (a promise:
+ * the port can arrive after this module starts). Without it the window
+ * carries the traffic.
+ */
+const hostPort = globalThis.__atomicHostPort;
+/** Everything the host says, whichever way it came. */
+const hostListeners = new Set();
+
+function fromHost(data) {
+  for (const listener of [...hostListeners]) listener(data);
+}
+
+function fromWindow(event) {
+  if (event.source === window.parent) fromHost(event.data);
+}
+
+window.addEventListener('message', fromWindow);
+hostPort?.then(port => {
+  // From here on the port is the only way the host reaches this module.
+  window.removeEventListener('message', fromWindow);
+  port.addEventListener('message', event => fromHost(event.data));
+  port.start();
+});
+
 function post(message) {
   if (collectionPort) collectionPort.postMessage(message);
+  else if (hostPort) hostPort.then(port => port.postMessage(message));
   else window.parent.postMessage(message, '*');
 }
 
-window.addEventListener('message', event => {
-  if (event.source !== window.parent) return;
-  if (!collectionPort) receive(event.data);
+hostListeners.add(data => {
+  if (!collectionPort) receive(data);
 });
 
 function receive(message) {
@@ -153,27 +177,52 @@ window.addEventListener('keydown', event => {
   });
 });
 
+/**
+ * Right-click on a row opens the host's resource menu, as it does everywhere
+ * else in the app. The contract: a view marks each row with
+ * `data-atomic-subject="<subject>"`. `data-kanban-card-subject` is only a
+ * fallback for the Kanban view published before that contract; new views
+ * must not rely on it, and it goes once Kanban ships `data-atomic-subject`.
+ * Text fields keep the browser's menu (paste, spelling), and a view that
+ * handles the event itself calls `preventDefault()`. The host opens the menu
+ * only right after a user interaction, so `store.collection.openMenu` from
+ * anything but a gesture does nothing.
+ */
+const ROW_SELECTOR = '[data-atomic-subject], [data-kanban-card-subject]';
+
+if (collectionPort) {
+  window.addEventListener('contextmenu', event => {
+    if (event.defaultPrevented) return;
+    const target = event.target;
+    if (typeof target?.closest !== 'function') return;
+    if (target.closest('input, textarea, [contenteditable="true"]')) return;
+    const row = target.closest(ROW_SELECTOR);
+    const subject =
+      row?.dataset?.atomicSubject ?? row?.dataset?.kanbanCardSubject;
+    if (!subject) return;
+
+    event.preventDefault();
+    store.collection.openMenu(subject, event).catch(() => undefined);
+  });
+}
+
 function send(op, payload) {
   const id = ++nextId;
 
   return new Promise((resolve, reject) => {
-    // Catalog preparation is owned by this frame's host session. Let its
-    // guarded saves finish or fail rather than dropping a still-running reply.
-    const preparesCatalog = op === 'context' && payload.prepare === true;
     // A host that never answers would otherwise leave the plugin waiting
     // forever. Allow the host's 30s database-leader / websocket recovery to
     // finish before abandoning a cold-start query after a page reload.
     //
     // Not for a question the person answers: they may take as long as they
     // like, and a confirm that rejected while still on screen would be a lie.
-    const timer =
-      ASKS_THE_PERSON.has(op) || preparesCatalog
-        ? undefined
-        : setTimeout(() => {
-            if (pending.delete(id)) {
-              reject(new Error(`The host did not answer ${op} in time.`));
-            }
-          }, 60000);
+    const timer = ASKS_THE_PERSON.has(op)
+      ? undefined
+      : setTimeout(() => {
+          if (pending.delete(id)) {
+            reject(new Error(`The host did not answer ${op} in time.`));
+          }
+        }, 60000);
     pending.set(id, { resolve, reject, timer });
     post({ type: 'atomic.view.request', version: 1, id, op, args: payload });
   });
@@ -283,6 +332,9 @@ export const store = {
       send('collection', { action: 'patch', subject, props }),
     open: subject => send('collection', { action: 'open', subject }),
     navigate: subject => send('collection', { action: 'navigate', subject }),
+    /** The host's resource menu for a row, at a MouseEvent or `{ x, y }`. */
+    openMenu: (subject, at) =>
+      send('collection', { action: 'menu', subject, ...point(at) }),
     setDefault: (property, value) =>
       send('collection', { action: 'setDefault', property, value }),
     /** Publish hover or drag on a visible row. Pass null to clear it. */
@@ -301,6 +353,9 @@ export const store = {
    * A table rather than a folder, so the same rows are sortable, filterable
    * and editable outside the app without the app implementing any of that.
    * Create rows with this as their parent and class and they show up in both.
+   *
+   * On a table tab, `view` is the saved View that tab is, so two tabs of the
+   * same app can keep different settings.
    */
   async getData() {
     return send('data', {});
@@ -328,19 +383,8 @@ export const store = {
   },
 
   /** `{ subject, agent }`: what this view shows, and who is looking. */
-  async getContext({ prepare } = {}) {
-    const context = await send('context', prepare === true ? { prepare } : {});
-    proxyTransport = context?.proxyTransport;
-
-    return context;
-  },
-
-  /** Manage the foreground execution selected by this host and resource. */
-  async execution(action) {
-    if (!['start', 'state', 'cancel'].includes(action))
-      throw new Error('Unknown view execution action');
-
-    return send('execution', { action });
+  async getContext() {
+    return send('context', {});
   },
 
   /**
@@ -418,12 +462,11 @@ export const store = {
    * changed, or write somewhere you are not watching.
    */
   subscribe(subject, handler) {
-    const listener = event => {
+    const listener = data => {
       if (
-        event.source === window.parent &&
-        event.data?.type === 'atomic.view.change' &&
-        event.data.version === 1 &&
-        event.data.subject === subject
+        data?.type === 'atomic.view.change' &&
+        data.version === 1 &&
+        data.subject === subject
       ) {
         // Apps written before the resource was passed along ignore it; a
         // failed read (the subject was just destroyed) still notifies them.
@@ -431,11 +474,11 @@ export const store = {
       }
     };
 
-    window.addEventListener('message', listener);
+    hostListeners.add(listener);
     void send('subscribe', { subject });
 
     return () => {
-      window.removeEventListener('message', listener);
+      hostListeners.delete(listener);
       void send('unsubscribe', { subject });
     };
   },
@@ -596,7 +639,6 @@ export const store = {
       query,
       body,
       ifMatch,
-      readProgress,
     }) {
       return proxyRequest({
         platform,
@@ -606,7 +648,6 @@ export const store = {
         query,
         body,
         ifMatch,
-        readProgress,
       });
     },
 
@@ -622,11 +663,26 @@ export const store = {
      * one, the page goes to the proxy and back, reloading this view, so the
      * promise does not settle; if they cancel, `{ status: 'cancelled' }`.
      */
-    async connect({ platform, connectionId }) {
-      return send('proxyConnect', {
-        platform,
-        ...(connectionId ? { connectionId } : {}),
-      });
+    async connect({ platform }) {
+      return send('proxyConnect', { platform });
+    },
+
+    /**
+     * The integration proxy in use and the services it offers:
+     * `{ origin, platforms: [{ id, name, description? }] }`. Needs no
+     * connection.
+     */
+    async platforms() {
+      return send('proxyPlatforms', {});
+    },
+
+    /**
+     * The public OpenAPI document the integration proxy serves for
+     * `platform`: `{ text, selection? }`, both as text (YAML, and JSON for
+     * the optional query selection). Needs no connection.
+     */
+    async document({ platform }) {
+      return send('proxyDocument', { platform });
     },
   },
 };
@@ -817,7 +873,6 @@ async function proxyRequest({
   query,
   body,
   ifMatch,
-  readProgress,
 }) {
   const verb = String(method).toUpperCase();
   if (!PROXY_METHODS.includes(verb)) throw new Error('Invalid proxy method');
@@ -827,25 +882,6 @@ async function proxyRequest({
     throw new Error('A GET proxy request has no body');
   if (ifMatch !== undefined && typeof ifMatch !== 'string')
     throw new Error('Invalid If-Match');
-
-  if (proxyTransport === 'host') {
-    const response = await send('proxyFetch', {
-      platform,
-      connectionId,
-      path,
-      method: verb,
-      query,
-      body,
-      ifMatch,
-      ...(readProgress === 'page' ? { readProgress } : {}),
-    });
-
-    return {
-      status: response.status,
-      headers: response.headers ?? {},
-      body: parseBody(response.text),
-    };
-  }
 
   const attempt = async fresh => {
     const cap = await capabilityFor(platform, connectionId, fresh);

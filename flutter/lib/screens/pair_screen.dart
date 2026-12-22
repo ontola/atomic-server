@@ -20,7 +20,7 @@ import '../atomic/atomic_client.dart';
 import '../atomic/session.dart';
 import 'scanner_frame.dart';
 
-enum _Step { loading, showQr, syncing, done, error }
+enum _Step { loading, showQr, confirm, syncing, done, error }
 
 /// Parsed result from a QR code or DID URI.
 ///
@@ -41,20 +41,84 @@ class PeerInfo {
   final List<String>? drives;
 }
 
+/// What the pairing screen asks of the store. A seam, so a widget test can
+/// see when the screen dials.
+class PairBackend {
+  const PairBackend();
+
+  /// This device's node ID, starting the peer when it is not running yet.
+  Future<String> startPeer() async =>
+      await AtomicClient.getPeerId() ?? await AtomicClient.startPeer();
+
+  Future<PeerSyncResult> sync(String nodeId) => AtomicClient.peerSync(nodeId);
+
+  Future<void> remember(String nodeId, String name) =>
+      AtomicClient.addKnownPeer(nodeId, name);
+
+  /// The persisted device name, else the one the OS gives.
+  Future<String> deviceName() async {
+    var name = await AtomicClient.getDeviceName();
+    if (name.isEmpty) {
+      name = await PairScreen.getDeviceName();
+      if (name.isNotEmpty && name != 'localhost') {
+        await AtomicClient.setDeviceName(name);
+      }
+    }
+    return name;
+  }
+
+  /// The name of the drive a sync is of. Null when this device has no drive
+  /// yet, empty when the drive has no name.
+  Future<String?> activeDriveName() async {
+    final drive = AtomicClient.getActiveDrive();
+    if (drive == null) return null;
+    try {
+      return await AtomicClient.getProperty(
+          drive, 'https://atomicdata.dev/properties/name');
+    } catch (_) {
+      return '';
+    }
+  }
+}
+
 class PairScreen extends StatefulWidget {
-  /// If non-null, skip straight to syncing with this node ID (from deep link).
+  /// A node ID the screen was opened with. Unless [nodeIdEntered], it only
+  /// fills in a confirm step: nothing is dialed before the person presses
+  /// "Pair".
   final String? initialNodeId;
 
-  const PairScreen({super.key, this.initialNodeId});
+  /// Whether the person entered [initialNodeId] in this app and pressed a
+  /// button to connect to it (the "Paste node ID" dialog). Then that press
+  /// was the confirmation. A node ID from a link, an intent or a code scanned
+  /// outside the app is never entered by the person: leave this false.
+  final bool nodeIdEntered;
 
-  static Future<int?> show(BuildContext context, {String? nodeId}) {
+  final PairBackend backend;
+
+  const PairScreen({
+    super.key,
+    this.initialNodeId,
+    this.nodeIdEntered = false,
+    this.backend = const PairBackend(),
+  });
+
+  static Future<int?> show(
+    BuildContext context, {
+    String? nodeId,
+    bool nodeIdEntered = false,
+  }) {
     // A page, not a dialog: nothing of the screen it was opened from stays
     // visible behind the result.
     return Navigator.of(context).push<int>(MaterialPageRoute<int>(
       fullscreenDialog: true,
-      builder: (_) => PairScreen(initialNodeId: nodeId),
+      builder: (_) =>
+          PairScreen(initialNodeId: nodeId, nodeIdEntered: nodeIdEntered),
     ));
   }
+
+  /// The start of a node ID, short enough to compare by eye.
+  static String shortNodeId(String nodeId) =>
+      nodeId.length <= 12 ? nodeId : '${nodeId.substring(0, 12)}…';
 
   /// Parse a QR code value into a PeerInfo. Null when it is not a pairing code
   /// this app understands. The formats are `PairingCode.parse`'s (the package
@@ -97,6 +161,9 @@ class _PairScreenState extends State<PairScreen> {
   MobileScannerController? _scanController;
   String _deviceName = '';
 
+  /// Null: this device has no drive yet. Empty: the drive has no name.
+  String? _driveName;
+
   @override
   void initState() {
     super.initState();
@@ -105,15 +172,10 @@ class _PairScreenState extends State<PairScreen> {
   }
 
   void _loadDeviceName() async {
-    // Prefer persisted name, fall back to OS name
-    var name = await AtomicClient.getDeviceName();
-    if (name.isEmpty) {
-      name = await PairScreen.getDeviceName();
-      if (name.isNotEmpty && name != 'localhost') {
-        await AtomicClient.setDeviceName(name);
-      }
-    }
-    if (mounted) setState(() => _deviceName = name);
+    try {
+      final name = await widget.backend.deviceName();
+      if (mounted) setState(() => _deviceName = name);
+    } catch (_) {}
   }
 
   @override
@@ -124,19 +186,38 @@ class _PairScreenState extends State<PairScreen> {
 
   Future<void> _ensurePeerStarted() async {
     try {
-      var nodeId = await AtomicClient.getPeerId();
-      nodeId ??= await AtomicClient.startPeer();
-      // Start camera immediately
-      _scanController = MobileScannerController();
-      setState(() {
-        _myNodeId = nodeId;
-        _step = _Step.showQr;
-      });
+      final nodeId = await widget.backend.startPeer();
+      final given = widget.initialNodeId;
+      if (!mounted) return;
 
-      if (widget.initialNodeId != null) {
-        _scannedNodeId = widget.initialNodeId;
-        _doSync(widget.initialNodeId!);
+      if (given == null) {
+        // Start camera immediately
+        _scanController = MobileScannerController();
+        setState(() {
+          _myNodeId = nodeId;
+          _step = _Step.showQr;
+        });
+        return;
       }
+
+      _myNodeId = nodeId;
+      _scannedNodeId = given;
+
+      if (widget.nodeIdEntered) {
+        // Typed or pasted here and sent with a press: that was the choice.
+        _doSync(given);
+        return;
+      }
+
+      // The node ID came from outside the app (a link, an intent, a code
+      // scanned elsewhere). Opening a link is not a choice to pair: show who
+      // and what, and dial only after the press.
+      final driveName = await widget.backend.activeDriveName();
+      if (!mounted) return;
+      setState(() {
+        _driveName = driveName;
+        _step = _Step.confirm;
+      });
     } catch (e) {
       setState(() {
         _error = 'Failed to start peer: $e';
@@ -153,6 +234,8 @@ class _PairScreenState extends State<PairScreen> {
     final peer = PairScreen.parsePeerInfo(barcode.rawValue!);
     if (peer == null) return;
 
+    // No confirm step here: the person opened this screen and pointed the
+    // camera at the other device's code, which is the choice to pair with it.
     _scanned = true;
     _scanController?.stop();
     _scannedNodeId = peer.nodeId;
@@ -204,13 +287,13 @@ class _PairScreenState extends State<PairScreen> {
       _error = null;
     });
     try {
-      final result = await AtomicClient.peerSync(nodeId).timeout(
+      final result = await widget.backend.sync(nodeId).timeout(
         const Duration(seconds: 25),
         onTimeout: () => throw Exception(
           'Sync timed out after 25s. Keep both devices open on Wi‑Fi and try again.',
         ),
       );
-      await AtomicClient.addKnownPeer(nodeId, name);
+      await widget.backend.remember(nodeId, name);
       if (!mounted) return;
       setState(() {
         _syncResult = result;
@@ -271,6 +354,20 @@ class _PairScreenState extends State<PairScreen> {
             onPressed: () => Navigator.pop(context),
           ),
         ];
+      case _Step.confirm:
+        return [
+          SyncActionButton(
+            label: 'Cancel',
+            onPressed: () => Navigator.pop(context),
+          ),
+          const SizedBox(width: SyncGap.m),
+          SyncActionButton(
+            key: const ValueKey('pair-confirm'),
+            label: 'Pair',
+            kind: SyncButtonKind.primary,
+            onPressed: () => _doSync(_scannedNodeId!),
+          ),
+        ];
       case _Step.done:
         return [
           SyncActionButton(
@@ -293,6 +390,7 @@ class _PairScreenState extends State<PairScreen> {
               if (_scannedNodeId != null) {
                 _doSync(_scannedNodeId!, _scannedName ?? '');
               } else {
+                _scanController ??= MobileScannerController();
                 setState(() => _step = _Step.showQr);
               }
             },
@@ -364,10 +462,43 @@ class _PairScreenState extends State<PairScreen> {
           ],
         );
 
+      case _Step.confirm:
+        final shortId = PairScreen.shortNodeId(_scannedNodeId!);
+        final driveName = _driveName;
+        return Column(
+          key: const ValueKey('confirm'),
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'Pair with $shortId?',
+              style: SyncText.header(c),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              driveName == null
+                  ? 'It can add its workspace to this device.'
+                  : driveName.isEmpty
+                      ? 'It can read and change the workspace on this device.'
+                      : 'It can read and change $driveName.',
+              key: const ValueKey('pair-confirm-scope'),
+              style: SyncText.body(c),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Only pair with a device that is yours. Check that its node ID '
+              'starts with the same characters.',
+              style: SyncText.caption(c),
+              textAlign: TextAlign.center,
+            ),
+          ],
+        );
+
       case _Step.syncing:
         final label = (_scannedName != null && _scannedName!.isNotEmpty)
             ? _scannedName!
-            : '${_scannedNodeId!.substring(0, 12)}...';
+            : PairScreen.shortNodeId(_scannedNodeId!);
         return SizedBox(
           key: const ValueKey('syncing'),
           height: 200,

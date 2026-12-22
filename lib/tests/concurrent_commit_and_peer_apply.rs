@@ -121,6 +121,65 @@ async fn a_local_edit_racing_a_peer_update_keeps_both() {
     // roughly a third of everything before the lock existed.
 }
 
+/// E1 (sync audit, 9 Dec): the batch apply used by the WS catch-up
+/// (`ws_apply::apply_state_updates`, also wasm and Flutter) read the stored
+/// snapshot, merged and wrote it back without the subject lock. A local commit
+/// landing in between was replaced by the stale snapshot plus the remote ops,
+/// and the outbox then had nothing left to send for it.
+async fn peer_batch_apply(store: &atomic_lib::Db, canvas: &str, round: usize) {
+    let mut peer = store.get_resource(&canvas.into()).await.unwrap();
+    peer.ensure_materialized().unwrap();
+    peer.push_list_item(STROKE_DATA, serde_json::json!({ "batch": round }))
+        .unwrap();
+    let update = peer.materialized_state().unwrap();
+
+    atomic_lib::sync::ws_apply::apply_state_updates(store, &[(canvas.to_string(), update)], false)
+        .await
+        .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_local_edit_racing_a_batch_state_apply_keeps_both() {
+    let store = atomic_lib::Db::init_temp("concurrent_commit_batch_race")
+        .await
+        .unwrap();
+    let canvas = new_canvas(&store, "Batch race canvas").await;
+
+    let local = {
+        let store = store.clone();
+        let canvas = canvas.clone();
+        tokio::spawn(async move {
+            for round in 0..ROUNDS {
+                local_edit(&store, &canvas, round).await;
+                tokio::task::yield_now().await;
+            }
+        })
+    };
+
+    let remote = {
+        let store = store.clone();
+        let canvas = canvas.clone();
+        tokio::spawn(async move {
+            for round in 0..ROUNDS {
+                peer_batch_apply(&store, &canvas, round).await;
+                tokio::task::yield_now().await;
+            }
+        })
+    };
+
+    local.await.unwrap();
+    remote.await.unwrap();
+
+    let survived = stroke_count(&store, &canvas).await;
+    eprintln!("{survived} of {} operations survived", ROUNDS * 2);
+
+    assert_eq!(
+        survived,
+        ROUNDS * 2,
+        "a local commit racing a batch state apply was overwritten"
+    );
+}
+
 /// The control that makes the test above meaningful: the same operations,
 /// interleaved but never concurrent, keep every one. If this ever fails, the
 /// problem is the operations rather than the race.

@@ -35,6 +35,10 @@ export type ViewOperation =
   | 'proxyConnections'
   /** Ask the person, in host UI, to connect a proxy platform for this app. */
   | 'proxyConnect'
+  /** The public OpenAPI document the integration proxy serves for a platform. */
+  | 'proxyDocument'
+  /** The services the integration proxy offers (`/catalog/apps`). */
+  | 'proxyPlatforms'
   /** A function another app in the drive exports (`POST /host/call`). */
   | 'call'
   /**
@@ -60,9 +64,7 @@ export type ViewOperation =
   /** Several writes as one change, in the intent format `run()` returns. */
   | 'apply'
   /** Reverts the view's latest `apply`. */
-  | 'undo'
-  /** Host-selected foreground execution of this view's bound resource. */
-  | 'execution';
+  | 'undo';
 export interface ViewRequest {
   type: 'atomic.view.request';
   version: 1;
@@ -125,6 +127,8 @@ export function isViewRequest(value: unknown): value is ViewRequest {
       'proxyFetch',
       'proxyConnections',
       'proxyConnect',
+      'proxyDocument',
+      'proxyPlatforms',
       'call',
       'confirm',
       'toast',
@@ -143,7 +147,6 @@ export function isViewRequest(value: unknown): value is ViewRequest {
       'form',
       'apply',
       'undo',
-      'execution',
     ].includes(request.op) &&
     !!request.args &&
     typeof request.args === 'object' &&

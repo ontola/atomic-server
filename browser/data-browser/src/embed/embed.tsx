@@ -67,10 +67,11 @@ import { goToFirstEntry } from './resetHistory';
 import { actionPages } from './actionPages';
 import { styled } from 'styled-components';
 import {
-  selectEmbedHost,
+  createFlutterHost,
   flutterChannel,
   lockFlutterChannel,
 } from './flutterHost';
+import { createMockHost } from './mockHost';
 import { createFlush } from './flush';
 import {
   adoptDriveOf,
@@ -216,7 +217,17 @@ declare global {
 // the app's token from here on.
 lockFlutterChannel();
 
-const channel = await selectEmbedHost(window.atomicHost, flutterChannel());
+const channel: NativeChannel =
+  window.atomicHost ??
+  (flutterChannel()
+    ? createFlutterHost(flutterChannel()!)
+    : // `?host=memory`: a web demo's editor in an iframe keeps its documents
+      // in the tab's sessionStorage (`mockHost.ts`).
+      createMockHost(
+        new URLSearchParams(location.search).get('host') === 'memory'
+          ? sessionStorage
+          : undefined,
+      ));
 // Only the app can open its own screens; the mock host answers nothing to that.
 setActionsHost(window.atomicHost || window.AtomicFlutter ? channel : undefined);
 

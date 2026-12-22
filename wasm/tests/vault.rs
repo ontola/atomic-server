@@ -45,6 +45,7 @@ async fn a_bad_key_length_is_an_error_not_a_panic() {
             false,
             JsValue::UNDEFINED,
             None,
+            JsValue::UNDEFINED,
         )
         .await;
     assert!(result.is_err(), "a 31-byte key must be rejected");
@@ -68,6 +69,7 @@ async fn an_empty_drive_exports_nothing() {
             false,
             JsValue::UNDEFINED,
             None,
+            JsValue::UNDEFINED,
         )
         .await
         .expect("export should succeed, not throw");
@@ -82,7 +84,7 @@ async fn importing_no_objects_is_a_no_op() {
     let key = vault_generate_key();
     let empty = serde_wasm_bindgen::to_value(&Vec::<u8>::new()).unwrap();
     let summary = db
-        .vault_import(&key, 1, PSEUDONYM, DEVICE, empty)
+        .vault_import(&key, 1, PSEUDONYM, DEVICE, empty, None)
         .await
         .expect("import of nothing should succeed");
     assert!(!summary.is_null());
@@ -201,6 +203,7 @@ async fn a_real_export_hands_js_binary_not_a_number_array() {
             false,
             JsValue::UNDEFINED,
             None,
+            JsValue::UNDEFINED,
         )
         .await
         .expect("export should succeed");
@@ -238,13 +241,29 @@ async fn a_current_state_checkpoint_is_smaller_and_restores() {
 
     let drive = "did:ad:vaultshallowtest";
     let db = ClientDb::new_in_memory(None).await.expect("in-memory db");
+    // The edits have to be in the document's history, the way a tab writes
+    // them: one Loro document that took every edit, stored as its snapshot.
+    // `putResource` is not that. It stores a document seeded from the row's
+    // current values, so twenty calls leave one change and no history, and a
+    // shallow snapshot of a document without history is larger than its
+    // updates (the snapshot's fixed part), not smaller.
+    let doc = atomic_lib::loro::AtomicLoroDoc::new();
     for i in 0..20 {
-        db.put_resource(&format!(
-            r#"{{"@id":"{drive}","https://atomicdata.dev/properties/name":"edit {i}"}}"#
-        ))
-        .await
+        doc.set_property(
+            atomic_lib::urls::NAME,
+            &atomic_lib::Value::String(format!("edit {i}")),
+        )
         .expect("edit");
+        doc.set_property(
+            atomic_lib::urls::DESCRIPTION,
+            &atomic_lib::Value::String(format!("{i}: {}", "lorem ipsum ".repeat(40))),
+        )
+        .expect("edit");
+        doc.commit();
     }
+    db.put_loro_snapshot(drive, doc.export_snapshot(), None, None)
+        .await
+        .expect("store the edited document");
     let key = vault_generate_key();
 
     let mut sizes = Vec::new();
@@ -262,6 +281,7 @@ async fn a_current_state_checkpoint_is_smaller_and_restores() {
                 false,
                 JsValue::UNDEFINED,
                 Some(current_state_only),
+                JsValue::UNDEFINED,
             )
             .await
             .expect("export");
@@ -297,9 +317,20 @@ async fn a_current_state_checkpoint_is_smaller_and_restores() {
     .unwrap();
     let objects = js_sys::Array::of1(&object).into();
     fresh
-        .vault_import(&key, 1, PSEUDONYM, DEVICE, objects)
+        .vault_import(&key, 1, PSEUDONYM, DEVICE, objects, None)
         .await
         .expect("a shallow checkpoint restores");
+
+    let restored = fresh
+        .get_resource(drive)
+        .await
+        .expect("lookup")
+        .as_string()
+        .unwrap_or_default();
+    assert!(
+        restored.contains("edit 19") && !restored.contains("edit 18"),
+        "the current name, and only that, comes back: {restored}"
+    );
 }
 
 /// The person's profile travels with their drive.
@@ -341,6 +372,7 @@ async fn the_drive_owners_profile_is_restored_with_the_drive() {
             false,
             JsValue::UNDEFINED,
             None,
+            JsValue::UNDEFINED,
         )
         .await
         .expect("export");
@@ -363,7 +395,7 @@ async fn the_drive_owners_profile_is_restored_with_the_drive() {
     js_sys::Reflect::set(&object, &JsValue::from_str("sealed"), &sealed).unwrap();
     let objects = js_sys::Array::of1(&object).into();
     fresh
-        .vault_import(&key, 1, PSEUDONYM, DEVICE, objects)
+        .vault_import(&key, 1, PSEUDONYM, DEVICE, objects, None)
         .await
         .expect("restore");
 
@@ -436,6 +468,7 @@ async fn a_pull_names_the_new_segment_and_survives_a_stale_write() {
             false,
             JsValue::UNDEFINED,
             None,
+            JsValue::UNDEFINED,
         )
         .await
         .expect("export");
@@ -451,6 +484,7 @@ async fn a_pull_names_the_new_segment_and_survives_a_stale_write() {
         PSEUDONYM,
         OTHER,
         js_sys::Array::of1(&checkpoint_object).into(),
+        None,
     )
     .await
     .expect("restore");
@@ -486,6 +520,7 @@ async fn a_pull_names_the_new_segment_and_survives_a_stale_write() {
             true,
             JsValue::UNDEFINED,
             None,
+            JsValue::UNDEFINED,
         )
         .await
         .expect("export");
@@ -505,7 +540,7 @@ async fn a_pull_names_the_new_segment_and_survives_a_stale_write() {
     let listing = vec![checkpoint_key.clone(), segment_key.clone()];
 
     let first = b
-        .vault_pull_plan(PSEUDONYM, OTHER, heads.clone(), Vec::new(), Some(1.0))
+        .vault_pull_plan(PSEUDONYM, OTHER, heads.clone(), Vec::new(), Some(1.0), None)
         .expect("plan without a listing");
     assert_eq!(
         js_sys::Reflect::get(&first, &JsValue::from_str("behind"))
@@ -515,7 +550,7 @@ async fn a_pull_names_the_new_segment_and_survives_a_stale_write() {
         "A wrote a segment B has not imported"
     );
     let plan = b
-        .vault_pull_plan(PSEUDONYM, OTHER, heads.clone(), listing.clone(), None)
+        .vault_pull_plan(PSEUDONYM, OTHER, heads.clone(), listing.clone(), None, None)
         .expect("plan");
     assert_eq!(
         strings(&plan, "objects"),
@@ -530,13 +565,14 @@ async fn a_pull_names_the_new_segment_and_survives_a_stale_write() {
             PSEUDONYM,
             OTHER,
             js_sys::Array::of1(&segment_object).into(),
+            None,
         )
         .await
         .expect("pull");
     assert_eq!(strings(&summary, "changedSubjects").len(), 1);
 
     let done = b
-        .vault_pull_plan(PSEUDONYM, OTHER, heads, listing, None)
+        .vault_pull_plan(PSEUDONYM, OTHER, heads, listing, None, None)
         .expect("plan");
     assert_eq!(
         js_sys::Reflect::get(&done, &JsValue::from_str("behind"))
@@ -574,6 +610,7 @@ async fn a_pull_names_the_new_segment_and_survives_a_stale_write() {
             true,
             JsValue::UNDEFINED,
             None,
+            JsValue::UNDEFINED,
         )
         .await
         .expect("export");
@@ -730,4 +767,551 @@ async fn an_explicit_replace_still_replaces() {
         "got: {stored}"
     );
     assert!(!stored.contains("Fresh answer"), "got: {stored}");
+}
+
+/// A deletes a note and makes it again as a new document; C, which still holds
+/// the deleted note, pulls both. The import reports the note as replaced, so
+/// the tab drops its open copy and reads the stored document
+/// (`Store.mergeFromLocalDatabase`). The tab's next write then descends from
+/// the re-creation, and what is stored holds it and the tab's new edit, and
+/// nothing of the deleted note.
+#[wasm_bindgen_test]
+async fn a_pull_reports_a_recreated_subject_as_replaced() {
+    use atomic_lib::loro::AtomicLoroDoc;
+    use wasm_bindgen::JsCast;
+
+    const THIRD: &str = "0505050505050505050505050505050505050505050505050505050505050505";
+    let drive = "did:ad:vaultrecreatetest";
+    let note = "did:ad:vaultrecreatenote";
+    let key = vault_generate_key();
+    async fn export(
+        db: &ClientDb,
+        drive: &str,
+        key: &[u8],
+        segment: u32,
+        has_checkpoint: bool,
+    ) -> JsValue {
+        let out = db
+            .vault_export(
+                drive,
+                key,
+                1,
+                PSEUDONYM,
+                DEVICE,
+                segment,
+                1,
+                has_checkpoint,
+                JsValue::UNDEFINED,
+                None,
+                JsValue::UNDEFINED,
+            )
+            .await
+            .expect("export");
+        assert!(!out.is_null(), "segment {segment} exported nothing");
+        db.vault_commit_segment(PSEUDONYM, DEVICE, segment)
+            .expect("commit");
+        sealed_object(&out).1
+    }
+
+    let a = ClientDb::new_in_memory(None).await.expect("in-memory db");
+    a.put_resource(&format!(r#"{{"@id":"{drive}","{TAB_NAME}":"Drive"}}"#))
+        .await
+        .expect("seed the drive");
+    a.put_resource(&format!(
+        r#"{{"@id":"{note}","{parent}":"{drive}","{TAB_NAME}":"Shared note","{TAB_DESCRIPTION}":"Only in the deleted note"}}"#,
+        parent = atomic_lib::urls::PARENT,
+    ))
+    .await
+    .expect("seed the note");
+    let checkpoint = export(&a, drive, &key, 1, false).await;
+
+    let c = ClientDb::new_in_memory(None).await.expect("in-memory db");
+    c.vault_import(
+        &key,
+        1,
+        PSEUDONYM,
+        THIRD,
+        js_sys::Array::of1(&checkpoint).into(),
+        None,
+    )
+    .await
+    .expect("restore");
+    assert!(stored_row(&c, note)
+        .await
+        .contains("Only in the deleted note"));
+
+    a.remove_resource(note).await.expect("delete");
+    let deletion = export(&a, drive, &key, 2, true).await;
+    let again = AtomicLoroDoc::new();
+    again
+        .set_property(
+            atomic_lib::urls::PARENT,
+            &atomic_lib::Value::AtomicUrl(drive.into()),
+        )
+        .expect("parent");
+    again
+        .set_property(TAB_NAME, &atomic_lib::Value::String("Made again".into()))
+        .expect("name");
+    again.commit();
+    a.put_loro_snapshot(note, again.export_snapshot(), None, Some(true))
+        .await
+        .expect("re-create");
+    let recreation = export(&a, drive, &key, 3, true).await;
+
+    let summary = c
+        .vault_import(
+            &key,
+            1,
+            PSEUDONYM,
+            THIRD,
+            js_sys::Array::of2(&deletion, &recreation).into(),
+            None,
+        )
+        .await
+        .expect("pull");
+    // Reported in the store's own spelling, as `changedSubjects` is.
+    let replaced = strings(&summary, "replacedSubjects");
+    assert!(
+        replaced.len() == 1 && replaced[0].ends_with(":vaultrecreatenote"),
+        "got: {replaced:?}"
+    );
+    assert!(strings(&summary, "changedSubjects").contains(&replaced[0]));
+    assert!(strings(&summary, "removedSubjects").is_empty());
+
+    // What the tab holds after it read the stored document, plus its edit.
+    let open = AtomicLoroDoc::from_snapshot(
+        &c.get_loro_snapshot(note)
+            .expect("snapshot")
+            .unchecked_into::<js_sys::Uint8Array>()
+            .to_vec(),
+    )
+    .expect("doc");
+    open.set_property(
+        TAB_DESCRIPTION,
+        &atomic_lib::Value::String("Edited on c".into()),
+    )
+    .expect("describe");
+    open.commit();
+    c.put_loro_snapshot(note, open.export_snapshot(), None, None)
+        .await
+        .expect("save");
+    let stored = stored_row(&c, note).await;
+    assert!(
+        stored.contains("Made again") && stored.contains("Edited on c"),
+        "got: {stored}"
+    );
+    assert!(
+        !stored.contains("Only in the deleted note") && !stored.contains("Shared note"),
+        "the deleted note leaked into its re-creation: {stored}"
+    );
+}
+
+/// A checkpoint larger than one object crosses the boundary as a head plus
+/// parts that JS fetches one by one, each handed over once, and the head and
+/// parts import into a fresh store. Ceilings are tiny so a test drive splits.
+#[wasm_bindgen_test]
+async fn a_checkpoint_in_parts_crosses_the_boundary_part_by_part() {
+    use wasm_bindgen::JsCast;
+
+    let db = ClientDb::new_in_memory(None).await.expect("in-memory db");
+    let drive = "did:ad:vaultpartstest";
+    let long = "spans parts ".repeat(800);
+    db.put_resource(&format!(
+        r#"{{"@id":"{drive}","https://atomicdata.dev/properties/description":"{long}"}}"#
+    ))
+    .await
+    .expect("seed a resource larger than a part");
+
+    let get = |value: &JsValue, name: &str| {
+        js_sys::Reflect::get(value, &JsValue::from_str(name)).expect(name)
+    };
+    let split_of = |max_parts: f64| -> JsValue {
+        let split = js_sys::Object::new();
+        for (name, value) in [
+            ("maxObjectBytes", 2048.0),
+            ("partBytes", 1024.0),
+            ("maxParts", max_parts),
+        ] {
+            js_sys::Reflect::set(&split, &JsValue::from_str(name), &value.into()).unwrap();
+        }
+        split.into()
+    };
+    let split = split_of(64.0);
+    let key = vault_generate_key();
+    let out = db
+        .vault_export(
+            drive,
+            &key,
+            1,
+            PSEUDONYM,
+            DEVICE,
+            1,
+            1,
+            false,
+            JsValue::UNDEFINED,
+            None,
+            split,
+        )
+        .await
+        .expect("export");
+    assert_eq!(get(&out, "tooLarge").as_bool(), Some(false));
+    let head = get(&out, "sealed")
+        .unchecked_into::<js_sys::Uint8Array>()
+        .to_vec();
+    assert_eq!(head[0], 2, "a head is sealed under envelope version 2");
+    let parts = js_sys::Array::from(&get(&out, "parts"));
+    assert!(parts.length() > 3, "{} parts", parts.length());
+
+    let objects = js_sys::Array::new();
+    let mut total = head.len() as f64;
+    for part in parts.iter() {
+        let object_key = get(&part, "objectKey").as_string().unwrap();
+        assert!(object_key.contains("/checkpoints/ckpt-000001.image/"));
+        let sealed = db.vault_export_part(&object_key).expect("a part");
+        assert_eq!(
+            sealed.length() as f64,
+            get(&part, "sealedLength").as_f64().unwrap()
+        );
+        assert!(sealed.length() <= 2048);
+        total += sealed.length() as f64;
+        assert!(
+            db.vault_export_part(&object_key).is_err(),
+            "a part is handed over once"
+        );
+        let object = js_sys::Object::new();
+        js_sys::Reflect::set(&object, &JsValue::from_str("objectKey"), &object_key.into()).unwrap();
+        js_sys::Reflect::set(&object, &JsValue::from_str("sealed"), &sealed).unwrap();
+        objects.push(&object);
+    }
+    assert_eq!(get(&out, "bytes").as_f64(), Some(total));
+    assert_eq!(get(&out, "maxBytes").as_f64(), Some(64.0 * 1024.0));
+    db.vault_export_close(&get(&out, "objectKey").as_string().unwrap());
+
+    let head_object = js_sys::Object::new();
+    js_sys::Reflect::set(
+        &head_object,
+        &JsValue::from_str("objectKey"),
+        &JsValue::from_str(&format!("vault/{PSEUDONYM}/checkpoints/ckpt-000001.loro")),
+    )
+    .unwrap();
+    js_sys::Reflect::set(
+        &head_object,
+        &JsValue::from_str("sealed"),
+        &js_sys::Uint8Array::from(head.as_slice()),
+    )
+    .unwrap();
+    objects.push(&head_object);
+
+    let fresh = ClientDb::new_in_memory(None).await.expect("in-memory db");
+    let summary = fresh
+        .vault_import(&key, 1, PSEUDONYM, DEVICE, objects.into(), None)
+        .await
+        .expect("a checkpoint in parts restores");
+    assert_eq!(get(&summary, "objectsUnreadable").as_f64(), Some(0.0));
+    let restored = fresh
+        .get_resource(drive)
+        .await
+        .expect("lookup")
+        .as_string()
+        .unwrap_or_default();
+    assert!(restored.contains(&long), "the whole value comes back");
+
+    // Beyond the parts allowed: nothing sealed, nothing handed over.
+    let tight = split_of(2.0);
+    let refused = db
+        .vault_export(
+            drive,
+            &key,
+            1,
+            PSEUDONYM,
+            DEVICE,
+            1,
+            1,
+            false,
+            JsValue::UNDEFINED,
+            None,
+            tight,
+        )
+        .await
+        .expect("export");
+    assert_eq!(get(&refused, "tooLarge").as_bool(), Some(true));
+    assert!(get(&refused, "bytes").as_f64().unwrap() > 2048.0);
+    assert_eq!(
+        get(&refused, "sealed")
+            .unchecked_into::<js_sys::Uint8Array>()
+            .length(),
+        0
+    );
+}
+
+/// Tiny ceilings, so a test drive is cut into several parts.
+fn tiny_split() -> JsValue {
+    let split = js_sys::Object::new();
+    for (name, value) in [
+        ("maxObjectBytes", 2048.0),
+        ("partBytes", 1024.0),
+        ("maxParts", 64.0),
+    ] {
+        js_sys::Reflect::set(&split, &JsValue::from_str(name), &value.into()).unwrap();
+    }
+    split.into()
+}
+
+fn field(value: &JsValue, name: &str) -> JsValue {
+    js_sys::Reflect::get(value, &JsValue::from_str(name)).expect(name)
+}
+
+fn import_object(object_key: &str, sealed: &js_sys::Uint8Array) -> js_sys::Object {
+    let object = js_sys::Object::new();
+    js_sys::Reflect::set(&object, &JsValue::from_str("objectKey"), &object_key.into()).unwrap();
+    js_sys::Reflect::set(&object, &JsValue::from_str("sealed"), sealed).unwrap();
+    object
+}
+
+/// Two drives backing up at once on one database (the backup lock is per
+/// drive): each export keeps its own parts. Fetching them interleaved, and
+/// closing one export, leaves the other's parts in place, and both restore.
+#[wasm_bindgen_test]
+async fn two_drives_exporting_in_parts_at_once_keep_their_own_parts() {
+    use wasm_bindgen::JsCast;
+
+    let db = ClientDb::new_in_memory(None).await.expect("in-memory db");
+    let key = vault_generate_key();
+    let drives = [
+        ("did:ad:vaultpartsfirst", "pseudonymfirst", "first drive "),
+        (
+            "did:ad:vaultpartssecond",
+            "pseudonymsecond",
+            "second drive ",
+        ),
+    ];
+    let mut exports = Vec::new();
+    for (drive, pseudonym, text) in drives {
+        let long = text.repeat(700);
+        db.put_resource(&format!(
+            r#"{{"@id":"{drive}","https://atomicdata.dev/properties/description":"{long}"}}"#
+        ))
+        .await
+        .expect("seed a resource larger than a part");
+        // Both exported before either hands a part over.
+        let out = db
+            .vault_export(
+                drive,
+                &key,
+                1,
+                pseudonym,
+                DEVICE,
+                1,
+                1,
+                false,
+                JsValue::UNDEFINED,
+                None,
+                tiny_split(),
+            )
+            .await
+            .expect("export");
+        let parts: Vec<(String, f64)> = js_sys::Array::from(&field(&out, "parts"))
+            .iter()
+            .map(|part| {
+                (
+                    field(&part, "objectKey").as_string().unwrap(),
+                    field(&part, "sealedLength").as_f64().unwrap(),
+                )
+            })
+            .collect();
+        assert!(parts.len() > 3, "{} parts", parts.len());
+        let head_key = field(&out, "objectKey").as_string().unwrap();
+        assert!(head_key.starts_with(&format!("vault/{pseudonym}/")));
+        let head = field(&out, "sealed").unchecked_into::<js_sys::Uint8Array>();
+        exports.push((
+            drive,
+            pseudonym,
+            long,
+            head_key,
+            head,
+            parts,
+            js_sys::Array::new(),
+        ));
+    }
+
+    // Interleaved: a part of one, then a part of the other.
+    for (_, _, _, _, _, parts, objects) in &exports {
+        let (object_key, length) = &parts[0];
+        let sealed = db.vault_export_part(object_key).expect("its own part");
+        assert_eq!(sealed.length() as f64, *length);
+        objects.push(&import_object(object_key, &sealed));
+    }
+    // A new pass of the first drive drops what that drive's last pass left,
+    // and nothing of the second drive's.
+    let (drive, pseudonym, ..) = exports[0];
+    db.vault_export(
+        drive,
+        &key,
+        1,
+        pseudonym,
+        DEVICE,
+        1,
+        1,
+        false,
+        JsValue::UNDEFINED,
+        None,
+        tiny_split(),
+    )
+    .await
+    .expect("export again");
+    // Closing the first drive's export leaves the second's parts.
+    db.vault_export_close(&exports[0].3);
+    assert!(db.vault_export_part(&exports[0].5[1].0).is_err());
+    let (_, _, _, head_key, _, parts, objects) = &exports[1];
+    for (object_key, length) in &parts[1..] {
+        let sealed = db.vault_export_part(object_key).expect("its own part");
+        assert_eq!(sealed.length() as f64, *length);
+        objects.push(&import_object(object_key, &sealed));
+    }
+    db.vault_export_close(head_key);
+
+    // The second drive, whose parts were all handed over, restores whole.
+    let (drive, pseudonym, long, head_key, head, _, objects) = &exports[1];
+    objects.push(&import_object(head_key, head));
+    let fresh = ClientDb::new_in_memory(None).await.expect("in-memory db");
+    let summary = fresh
+        .vault_import(&key, 1, pseudonym, DEVICE, objects.into(), None)
+        .await
+        .expect("restores");
+    assert_eq!(field(&summary, "objectsUnreadable").as_f64(), Some(0.0));
+    let restored = fresh
+        .get_resource(drive)
+        .await
+        .expect("lookup")
+        .as_string()
+        .unwrap_or_default();
+    assert!(
+        restored.contains(long.as_str()),
+        "the whole value comes back"
+    );
+}
+
+/// Two drives exporting at once, each completing: every part of each comes
+/// back from its own export, and both restore.
+#[wasm_bindgen_test]
+async fn two_drives_interleaved_both_complete() {
+    use wasm_bindgen::JsCast;
+
+    let db = ClientDb::new_in_memory(None).await.expect("in-memory db");
+    let key = vault_generate_key();
+    let mut exports = Vec::new();
+    for (drive, pseudonym, text) in [
+        ("did:ad:vaultbotha", "pseudonymbotha", "drive a "),
+        ("did:ad:vaultbothb", "pseudonymbothb", "drive b "),
+    ] {
+        let long = text.repeat(700);
+        db.put_resource(&format!(
+            r#"{{"@id":"{drive}","https://atomicdata.dev/properties/description":"{long}"}}"#
+        ))
+        .await
+        .expect("seed");
+        let out = db
+            .vault_export(
+                drive,
+                &key,
+                1,
+                pseudonym,
+                DEVICE,
+                1,
+                1,
+                false,
+                JsValue::UNDEFINED,
+                None,
+                tiny_split(),
+            )
+            .await
+            .expect("export");
+        let parts: Vec<(String, f64)> = js_sys::Array::from(&field(&out, "parts"))
+            .iter()
+            .map(|part| {
+                (
+                    field(&part, "objectKey").as_string().unwrap(),
+                    field(&part, "sealedLength").as_f64().unwrap(),
+                )
+            })
+            .collect();
+        let head_key = field(&out, "objectKey").as_string().unwrap();
+        let head = field(&out, "sealed").unchecked_into::<js_sys::Uint8Array>();
+        exports.push((
+            drive,
+            pseudonym,
+            long,
+            head_key,
+            head,
+            parts,
+            js_sys::Array::new(),
+        ));
+    }
+    let most = exports.iter().map(|e| e.5.len()).max().unwrap();
+    for index in 0..most {
+        for (_, _, _, _, _, parts, objects) in &exports {
+            if let Some((object_key, length)) = parts.get(index) {
+                let sealed = db.vault_export_part(object_key).expect("its own part");
+                assert_eq!(sealed.length() as f64, *length);
+                objects.push(&import_object(object_key, &sealed));
+            }
+        }
+    }
+    for (drive, pseudonym, long, head_key, head, _, objects) in &exports {
+        db.vault_export_close(head_key);
+        objects.push(&import_object(head_key, head));
+        let fresh = ClientDb::new_in_memory(None).await.expect("in-memory db");
+        let summary = fresh
+            .vault_import(&key, 1, pseudonym, DEVICE, objects.into(), None)
+            .await
+            .expect("restores");
+        assert_eq!(field(&summary, "objectsUnreadable").as_f64(), Some(0.0));
+        let restored = fresh
+            .get_resource(drive)
+            .await
+            .expect("lookup")
+            .as_string()
+            .unwrap_or_default();
+        assert!(restored.contains(long.as_str()), "{drive} comes back whole");
+    }
+}
+
+/// A browser writes at most 8 parts of 32 MiB, whatever the control plane
+/// allows, and says so: `maxBytes` is what JS shows as the limit.
+#[wasm_bindgen_test]
+async fn a_browser_writes_at_most_eight_parts() {
+    use atomic_lib::vault::parts::{ObjectSplit, MAX_PARTS, PART_BYTES, READ_MAX_BYTES};
+
+    assert_eq!(MAX_PARTS, 8);
+    assert_eq!(ObjectSplit::hosted(32).max_parts, 8);
+    assert_eq!(ObjectSplit::hosted(4).max_parts, 4);
+    assert!(READ_MAX_BYTES >= u64::from(MAX_PARTS) * PART_BYTES as u64);
+
+    let db = ClientDb::new_in_memory(None).await.expect("in-memory db");
+    let drive = "did:ad:vaultlimittest";
+    db.put_resource(&format!(
+        r#"{{"@id":"{drive}","https://atomicdata.dev/properties/name":"Limit"}}"#
+    ))
+    .await
+    .expect("seed");
+    let out = db
+        .vault_export(
+            drive,
+            &vault_generate_key(),
+            1,
+            PSEUDONYM,
+            DEVICE,
+            1,
+            1,
+            false,
+            JsValue::UNDEFINED,
+            None,
+            JsValue::from_f64(32.0),
+        )
+        .await
+        .expect("export");
+    assert_eq!(
+        field(&out, "maxBytes").as_f64(),
+        Some(8.0 * 32.0 * 1024.0 * 1024.0)
+    );
 }

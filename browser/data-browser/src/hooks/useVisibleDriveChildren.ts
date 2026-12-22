@@ -18,8 +18,8 @@ import {
   isDuplicateStandardLocation,
   isHiddenFromChildLists,
   isStandardNamedFolder,
+  releasePackageFiles,
 } from '../helpers/hiddenFromChildLists';
-import { useSyncableSetupSubjects } from '@chunks/PluginRuns/useSyncableSetupSubjects';
 
 /**
  * The children of a drive minus its schema plumbing, shared by the sidebar and
@@ -35,6 +35,9 @@ import { useSyncableSetupSubjects } from '@chunks/PluginRuns/useSyncableSetupSub
  * class, and agent notes (a PlainText `about` an agent) are hidden too,
  * wherever they sit (the AI sidebar and the agent's page reach them), which
  * also covers legacy drives whose chats sit in a folder. Meetings show.
+ * Installed plugins are plumbing too: their Installation, the Release it runs
+ * and that Release's package zip are hidden (the Apps panel reaches them),
+ * while what a plugin creates for the user, such as a connected service, shows.
  *
  * `subjects` is the filtered list; `allSubjects` is what `useChildren`
  * returned, so callers can tell "nothing" from "only hidden resources".
@@ -43,43 +46,65 @@ export function useVisibleDriveChildren(
   drive: string,
   options?: { limit?: number },
 ) {
-  const { subjects: allSubjects, loading, total } = useChildren(drive, options);
+  const {
+    subjects: allSubjects,
+    loading,
+    total,
+  } = useChildren(drive, { ...options, drive });
   const hidden = useHiddenDriveSubjects(drive);
+  const subjects = useVisibleChildSubjects(allSubjects, { drive, hidden });
+
+  return { subjects, allSubjects, loading, total };
+}
+
+/** Drive pointers and duplicate standard locations only apply at the root.
+ * Class-based exclusions also apply in ordinary folders. */
+export function useVisibleChildSubjects(
+  allSubjects: string[],
+  { drive, hidden }: { drive?: string; hidden?: Set<string> },
+) {
   const children = useResources(allSubjects);
   const emptyFolders = useEmptyFolders(
-    allSubjects.filter(subject => {
+    drive,
+    drive
+      ? allSubjects.filter(subject => {
+          const child = children.get(subject);
+
+          return (
+            !hidden?.has(canonicalizeScheme(subject)) &&
+            !!child &&
+            isStandardNamedFolder(child)
+          );
+        })
+      : [],
+  );
+
+  return useMemo(() => {
+    const packages = releasePackageFiles(children.values());
+
+    return allSubjects.filter(subject => {
+      if (hidden?.has(canonicalizeScheme(subject))) return false;
+      if (packages.has(canonicalizeScheme(subject))) return false;
+
       const child = children.get(subject);
+      if (!child) return true;
+      const classes = child.getClasses();
 
-      return (
-        !hidden.has(canonicalizeScheme(subject)) &&
-        !!child &&
-        isStandardNamedFolder(child)
+      return !(
+        classes.includes(notifications.classes.notification) ||
+        classes.includes(notifications.classes.inbox) ||
+        isHiddenFromChildLists(
+          classes,
+          child.get(dataBrowser.properties.about) as string | undefined,
+        ) ||
+        (drive &&
+          isDuplicateStandardLocation(
+            child,
+            emptyFolders.has(subject) ? 0 : undefined,
+          ))
       );
-    }),
-  );
-  const subjects = useMemo(
-    () =>
-      allSubjects.filter(subject => {
-        if (hidden.has(canonicalizeScheme(subject))) return false;
-
-        const child = children.get(subject);
-
-        return !(
-          child &&
-          (isHiddenFromChildLists(
-            child.getClasses(),
-            child.get(dataBrowser.properties.about) as string | undefined,
-          ) ||
-            isDuplicateStandardLocation(
-              child,
-              emptyFolders.has(subject) ? 0 : undefined,
-            ))
-        );
-      }),
-    [allSubjects, children, hidden, emptyFolders],
-  );
-
-  return { subjects, allSubjects, loading, total, hiddenSubjects: hidden };
+    });
+  }, [allSubjects, children, drive, hidden, emptyFolders]);
 }
 
 /**
@@ -88,7 +113,6 @@ export function useVisibleDriveChildren(
  * app identities folder (listed in Drive settings).
  */
 export function useHiddenDriveSubjects(drive: string): Set<string> {
-  const setupSubjects = useSyncableSetupSubjects(drive);
   const driveResource = useResource(drive);
   const [defaultOntology] = useString(
     driveResource,
@@ -116,7 +140,6 @@ export function useHiddenDriveSubjects(drive: string): Set<string> {
           inbox,
           trashFolder,
           appIdentities,
-          ...setupSubjects,
         ]
           .filter((subject): subject is string => !!subject)
           .map(canonicalizeScheme),
@@ -128,7 +151,6 @@ export function useHiddenDriveSubjects(drive: string): Set<string> {
       inbox,
       trashFolder,
       appIdentities,
-      setupSubjects,
     ],
   );
 }
@@ -138,12 +160,16 @@ export function useHiddenDriveSubjects(drive: string): Set<string> {
  * name that is not the drive's pointer), so one page-size-1 query each is
  * cheap. A folder is only in the set once its count is known to be zero.
  */
-function useEmptyFolders(folders: string[]): Set<string> {
+function useEmptyFolders(
+  drive: string | undefined,
+  folders: string[],
+): Set<string> {
   const store = useStore();
   const [empty, setEmpty] = useState<Set<string>>(new Set());
   const key = folders.join(' ');
 
   useEffect(() => {
+    if (!drive) return;
     let cancelled = false;
 
     Promise.all(
@@ -152,6 +178,7 @@ function useEmptyFolders(folders: string[]): Set<string> {
         .filter(Boolean)
         .map(async folder => {
           const collection = await new CollectionBuilder(store)
+            .setDrive(drive)
             .setProperty(core.properties.parent)
             .setValue(folder)
             .setPageSize(1)
@@ -168,7 +195,7 @@ function useEmptyFolders(folders: string[]): Set<string> {
     return () => {
       cancelled = true;
     };
-  }, [key, store]);
+  }, [drive, key, store]);
 
   return empty;
 }

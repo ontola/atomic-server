@@ -3,7 +3,7 @@ import { renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import toast from 'react-hot-toast';
 import { SaveQueuedError } from '@tomic/react';
-import { useCreateAndNavigate } from './useCreateAndNavigate';
+import { keepQueued, useCreateAndNavigate } from './useCreateAndNavigate';
 
 const navigate = vi.fn(async () => undefined);
 const store = {
@@ -58,5 +58,14 @@ describe('useCreateAndNavigate', () => {
     expect(navigate).not.toHaveBeenCalled();
     expect(store.notifyError).toHaveBeenCalledWith(error);
     expect(toast.error).toHaveBeenCalledOnce();
+  });
+
+  it('lets a multi-step create continue past a queued save only', async () => {
+    await expect(
+      Promise.reject(new SaveQueuedError()).catch(keepQueued),
+    ).resolves.toBeUndefined();
+    await expect(
+      Promise.reject(new Error('Unauthorized')).catch(keepQueued),
+    ).rejects.toThrow('Unauthorized');
   });
 });
