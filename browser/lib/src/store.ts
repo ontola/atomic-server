@@ -419,8 +419,9 @@ export interface DriveSyncSession {
   started?: Promise<void>;
   bulk?: boolean;
   /** Subjects a bulk pull sent to the database worker because nothing held
-   *  them in memory at that moment. */
-  direct?: string[];
+   *  them in memory at that moment. Which of them were opened since is only
+   *  known at the end of the pull, so all are kept. */
+  direct?: Set<string>;
   probe?: DriveSyncState;
   /** The connection the round belongs to. */
   signal?: AbortSignal;

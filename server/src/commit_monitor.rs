@@ -366,12 +366,9 @@ async fn external_change(
         .flatten()
         .filter(|bytes| !bytes.is_empty())?;
 
-    // The stored row holds what is read here; opening the snapshot as well
-    // cost a full decode per imported resource.
-    let resource = store.get_resource_shallow(subject).ok().map(|mut r| {
-        store.serve_derived_last_commit(&mut r, &subject.pure_id(), None);
-        r
-    });
+    // Present locally by construction — this event fired because it was just
+    // written — so this reads the store rather than reaching for the network.
+    let resource = store.get_resource(subject).await.ok();
     let commit_id = resource
         .as_ref()
         .and_then(|r| r.get(atomic_lib::urls::LAST_COMMIT).ok())
@@ -408,9 +405,12 @@ fn forward_external_changes(
     use tokio::sync::broadcast::error::RecvError;
 
     // Read now, with the subscription, not when the task first runs.
-    let mut cursor = store.write_log().generation();
+    let mut lag = atomic_lib::db::write_log::LagCursor::new(&store);
     async move {
         loop {
+            if events.is_empty() {
+                lag.caught_up(&store);
+            }
             match events.recv().await {
                 Ok(DbEvent::Changed {
                     subject,
@@ -442,22 +442,13 @@ fn forward_external_changes(
                 }),
                 Ok(_) => {}
                 Err(RecvError::Lagged(skipped)) => {
-                    let (now, written, complete) = store.write_log().written_since(cursor);
-                    cursor = now;
-                    tracing::warn!(
-                        skipped,
-                        resending = written.len(),
-                        complete,
-                        "Commit monitor fell behind the store's events; resending what was written"
-                    );
-                    let base_domain = store.get_base_domain();
-                    for subject in written {
-                        let subject =
-                            atomic_lib::Subject::from_raw(&subject, base_domain.as_deref());
+                    for subject in lag.missed(&store, skipped, "The commit monitor") {
                         if let Some(msg) = external_change(&store, &subject, None).await {
                             send(msg);
                         }
-                        // Let the monitor send each before the next is read.
+                        // Reading the store never suspends. Give the other
+                        // tasks on this thread a turn between them; it does
+                        // not wait for the monitor to have sent this one.
                         tokio::task::yield_now().await;
                     }
                 }
@@ -964,6 +955,26 @@ impl Handler<RebindAgent> for CommitMonitor {
     }
 }
 
+/// The message the commit hook sends the monitor. It needs the property values
+/// and, for the vector index, the text of the document body; that is read from
+/// the snapshot bytes. A full clone exports and imports both Loro documents.
+pub fn commit_message(response: &atomic_lib::commit::CommitResponse) -> CommitMessage {
+    CommitMessage {
+        commit_response: response.clone_shallow(),
+    }
+}
+
+/// Whether a commit left the text that the vector index holds as it was.
+fn indexed_text_unchanged(
+    old: Option<&atomic_lib::Resource>,
+    new: Option<&atomic_lib::Resource>,
+) -> bool {
+    old.zip(new).is_some_and(|(old, new)| {
+        crate::vector_search::get_resource_text_parts(old)
+            == crate::vector_search::get_resource_text_parts(new)
+    })
+}
+
 impl Handler<CommitMessage> for CommitMonitor {
     type Result = ResponseActFuture<Self, ()>;
 
@@ -1147,13 +1158,7 @@ impl Handler<CommitMessage> for CommitMonitor {
                 // This is important for performance!
                 // Reading the text decodes both documents: only with an index.
                 let vector_text_unchanged = vector_search_state.is_enabled()
-                    && resource_old
-                        .as_ref()
-                        .zip(resource_new.as_ref())
-                        .is_some_and(|(old, new)| {
-                            crate::vector_search::get_resource_text_parts(old)
-                                == crate::vector_search::get_resource_text_parts(new)
-                        });
+                    && indexed_text_unchanged(resource_old.as_ref(), resource_new.as_ref());
 
                 if let Some(resource) = resource_new.as_ref() {
                     if let Ok(classes) = resource.get(atomic_lib::urls::IS_A) {
@@ -1789,6 +1794,43 @@ mod tests {
         peer_renames(&store, &later, "Renamed later").await;
         waiting.insert(pure(&later));
         receive(&mut waiting).await;
+    }
+
+    /// An edit of a document's body changes no property. The monitor must
+    /// still see it, or the vector index keeps the old text (or none).
+    #[tokio::test]
+    async fn a_body_edit_reaches_the_vector_index() {
+        let mut store = Db::init_temp("monitor_body_edit").await.unwrap();
+        let (_agent, drive) = store.setup("Alice").await.unwrap();
+        let subject = store
+            .create_resource(atomic_lib::urls::FOLDER, &drive, "Notes", None)
+            .await
+            .unwrap();
+        let (tx, mut messages) = tokio::sync::mpsc::unbounded_channel();
+        store.set_handle_commit(Box::new(move |response| {
+            let _ = tx.send(commit_message(response).commit_response);
+        }));
+        let mut edit = async |text: &str| {
+            let mut resource = store.get_resource(&subject.as_str().into()).await.unwrap();
+            let doc = resource.live_doc().unwrap().doc();
+            doc.get_text("documentContent").insert(0, text).unwrap();
+            resource.save_locally(&store).await.unwrap();
+            messages.recv().await.unwrap()
+        };
+        let body = |resource: &Option<atomic_lib::Resource>| {
+            crate::vector_search::get_resource_text_parts(resource.as_ref().unwrap()).2
+        };
+
+        let first = edit("world").await;
+        assert_eq!(body(&first.resource_new).as_deref(), Some("world"));
+
+        let second = edit("Hello ").await;
+        assert_eq!(body(&second.resource_old).as_deref(), Some("world"));
+        assert_eq!(body(&second.resource_new).as_deref(), Some("Hello world"));
+        assert!(!indexed_text_unchanged(
+            second.resource_old.as_ref(),
+            second.resource_new.as_ref()
+        ));
     }
 
     #[test]

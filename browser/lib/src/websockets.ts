@@ -1804,7 +1804,8 @@ export class WSClient {
               );
               this.scheduleBackgroundImport();
               sync.bulk = true;
-              (sync.direct ??= []).push(...direct.map(e => e.subject));
+              sync.direct ??= new Set();
+              for (const e of direct) sync.direct.add(e.subject);
               sync.writes.push(
                 workerDb
                   .applyStateUpdates(
@@ -2344,9 +2345,11 @@ export class WSClient {
       // A screen may have opened one of these after its chunk went to the
       // worker and before the worker stored it: that copy is the older state,
       // and the worker announces nothing. Collections are told below.
-      const opened = sync.direct?.filter(s => this.store.resources.has(s));
+      const opened = [...(sync.direct ?? [])].filter(s =>
+        this.store.resources.has(s),
+      );
 
-      if (opened?.length) await this.store.mergeFromLocalDatabase(opened);
+      if (opened.length) await this.store.mergeFromLocalDatabase(opened);
       if (this.activeSync(sync.drive) !== sync) return;
       if (sync.bulk) this.store.notifyBulkApplied();
       this.finishIfReady(sync);

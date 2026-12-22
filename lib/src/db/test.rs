@@ -5767,6 +5767,56 @@ mod lenses {
         assert_eq!(read.get(&name).unwrap().to_string(), "Synced");
     }
 
+    /// A lens can derive any property, `read` too. The stored row keeps such a
+    /// value after the lens is gone, the document never held it: what a peer
+    /// may read is decided on the document.
+    #[tokio::test]
+    #[timeout(120000)]
+    async fn a_removed_lens_leaves_no_read_right_for_a_peer() {
+        use crate::agents::ForAgent;
+        let db = Db::init_temp("lens_rights").await.unwrap();
+        let (agent, drive) = db.setup("Alice").await.unwrap();
+        let viewers = make_property(&db, &agent, PARENT, "viewers").await;
+        let props = vec![(
+            viewers.as_str(),
+            Value::ResourceArray(vec![urls::PUBLIC_AGENT.into()]),
+        )];
+        let private = db
+            .create_resource(urls::FOLDER, &drive, "Private", Some(props))
+            .await
+            .unwrap();
+        let served = async || {
+            crate::sync::engine::collect_readable_snapshots(
+                &db,
+                &ForAgent::Public,
+                std::slice::from_ref(&private),
+            )
+            .await
+            .len()
+        };
+        assert_eq!(served().await, 0);
+
+        lens_commit(&db, &agent, PARENT, urls::READ, &viewers)
+            .await
+            .unwrap();
+        assert_eq!(served().await, 1, "the lens derives `read`");
+
+        let lens = lens_id(urls::READ, &viewers, &serde_json::json!({"op": "rename"})).unwrap();
+        let stored = db.get_resource(&lens.as_str().into()).await.unwrap();
+        let mut b = CommitBuilder::new(lens.as_str().into());
+        b.destroy(true);
+        let commit = b.sign(&agent, &db, &stored).await.unwrap();
+        db.apply_commit(commit, &opts()).await.unwrap();
+        assert!(db.lenses().is_empty());
+        assert!(db
+            .get_resource(&private.as_str().into())
+            .await
+            .unwrap()
+            .get(urls::READ)
+            .is_err());
+        assert_eq!(served().await, 0, "the row still holds the derived `read`");
+    }
+
     #[tokio::test]
     #[timeout(120000)]
     async fn lens_only_applies_within_the_ontology_that_owns_its_target() {

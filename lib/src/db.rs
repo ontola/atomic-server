@@ -2208,7 +2208,7 @@ impl Db {
     /// envelope's commit id). Without one, a stamp an old doc still holds
     /// stands; without that, the newest envelope (a row written from a synced
     /// doc), then the genesis commit of a resource named after it.
-    pub fn serve_derived_last_commit(
+    pub(crate) fn serve_derived_last_commit(
         &self,
         resource: &mut Resource,
         subject: &str,

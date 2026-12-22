@@ -879,7 +879,22 @@ const MAX_COALESCED_STATES = 200;
  *  waiting for the worker to have nothing else to do. A first pull queues
  *  dozens of batches of 100 faster than they are stored; kept in `workQueue`
  *  they held back every read and every save checkpoint until the last one. */
-const background: BackgroundRequest[] = [];
+const background: {
+  msg: BackgroundRequest;
+  seq: number;
+  receivedAt: number;
+}[] = [];
+/** The `seq` of the newest background request that arrived. */
+let lastSeq = 0;
+/** For each waiting request that may not overtake pull work, oldest first:
+ *  `lastSeq` when it arrived. No background step goes past the first of
+ *  them, so states that arrive after a removal are stored after it. */
+const marks: number[] = [];
+/** Pull work runs between other requests once it has waited this long, so a
+ *  steady stream of reads cannot hold it back for good. */
+const MAX_BACKGROUND_WAIT_MS = 250;
+/** When the last background step ended. */
+let backgroundRanAt = 0;
 /** Messages in `workQueue` that have not finished. */
 let foreground = 0;
 let backgroundScheduled = false;
@@ -900,8 +915,6 @@ const OVERTAKES_PULL = new Set<RpcType>([
   'getBlob',
   'outboxEntries',
   'outboxWrite',
-  'putLoroSnapshot',
-  'putLoroSnapshots',
   'putResourceWithSnapshot',
   'putResourcesWithSnapshots',
 ]);
@@ -961,29 +974,38 @@ async function run(msg: WorkerRequest, receivedAt: number): Promise<void> {
   }
 }
 
+/** Take the oldest background request, unless it arrived after a request that
+ *  is waiting to go before it. */
+function nextBackground(): BackgroundRequest | undefined {
+  if (!background[0] || background[0].seq > (marks[0] ?? Infinity)) return;
+
+  return background.shift()!.msg;
+}
+
 /** Run the oldest background request. Pulled states that follow each other
  *  are applied as one transaction, so a page that several of them touch (a
- *  parent's member list) is written once. Returns how many requests it took. */
-async function runBackground(): Promise<number> {
-  const first = background.shift();
+ *  parent's member list) is written once. */
+async function runBackground(): Promise<void> {
+  const first = nextBackground();
 
-  if (!first) return 0;
+  if (!first) return;
+  if (first.type === 'applyStateUpdates') await applyStates(first);
+  else await run(first, performance.now());
 
-  if (first.type !== 'applyStateUpdates') {
-    await run(first, performance.now());
+  backgroundRanAt = performance.now();
+}
 
-    return 1;
-  }
-
+async function applyStates(first: ApplyStatesRequest): Promise<void> {
   const msgs: ApplyStatesRequest[] = [first];
   let count = first.subjects.length;
 
   while (
-    background[0]?.type === 'applyStateUpdates' &&
+    background[0]?.msg.type === 'applyStateUpdates' &&
     count < MAX_COALESCED_STATES
   ) {
-    const next = background.shift() as ApplyStatesRequest;
+    const next = nextBackground() as ApplyStatesRequest | undefined;
 
+    if (!next) break;
     msgs.push(next);
     count += next.subjects.length;
   }
@@ -1000,8 +1022,15 @@ async function runBackground(): Promise<number> {
     msgs.forEach(m => respond(m.id, { error }));
     reportTrap(error);
   }
+}
 
-  return msgs.length;
+/** Whether pull work has waited too long: since it arrived, or since the last
+ *  step when there is more of it. */
+function backgroundIsOverdue(): boolean {
+  if (!background[0]) return false;
+  const since = Math.max(background[0].receivedAt, backgroundRanAt);
+
+  return performance.now() - since > MAX_BACKGROUND_WAIT_MS;
 }
 
 /** Take one background step when nothing else is queued. The timer lets
@@ -1027,22 +1056,28 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
     msg.type === 'importEnvelopes' ||
     msg.type === 'indexPendingSearch'
   ) {
-    background.push(msg);
+    background.push({ msg, seq: ++lastSeq, receivedAt: performance.now() });
     scheduleBackground();
 
     return;
   }
 
-  // A request that may not overtake pull work runs after what is queued now.
-  let ahead = overtakesPull(msg) ? 0 : background.length;
+  const mark = overtakesPull(msg) ? undefined : lastSeq;
   const receivedAt = performance.now();
+
+  if (mark !== undefined) marks.push(mark);
 
   foreground++;
   workQueue = workQueue.then(async () => {
-    while (ahead > 0) ahead -= (await runBackground()) || ahead;
+    if (mark !== undefined) {
+      // Requests run in order of arrival, so `marks[0]` is this one's.
+      while (background[0] && background[0].seq <= mark) await runBackground();
+      marks.shift();
+    }
 
     await run(msg, receivedAt);
 
+    if (backgroundIsOverdue()) await runBackground();
     if (--foreground === 0) scheduleBackground();
   });
 };

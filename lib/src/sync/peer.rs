@@ -858,7 +858,7 @@ async fn readable_live_peers(
         return allowed;
     }
     let subj = crate::Subject::from_raw(subject, store.get_base_domain().as_deref());
-    let Ok(resource) = store.get_resource_shallow(&subj) else {
+    let Ok(resource) = store.get_resource(&subj).await else {
         return allowed;
     };
     for (id, generation, agent) in candidates {
@@ -1027,36 +1027,31 @@ pub(crate) fn start_live_sync(store: Db) {
     tokio::spawn(async move {
         let mut rx = store.subscribe_events();
         tracing::info!("[live_sync] push loop started");
-        // Changes whose events the channel dropped, and where the write log
-        // was read last (`WriteLog::written_since`).
-        let mut missed: Vec<String> = Vec::new();
-        let mut cursor = store.write_log().generation();
+        // Changes whose events the channel dropped.
+        let mut missed: Vec<crate::Subject> = Vec::new();
+        let mut lag = crate::db::write_log::LagCursor::new(&store);
 
         loop {
             let event = if let Some(subject) = missed.pop() {
                 // Sent as the current state, like any change without a delta.
                 crate::DbEvent::Changed {
-                    subject: crate::Subject::from_raw(&subject, store.get_base_domain().as_deref()),
+                    subject,
                     delta: None,
                     source_id: None,
                     is_new: false,
                     from_commit: false,
                 }
             } else {
+                if rx.is_empty() {
+                    lag.caught_up(&store);
+                }
                 match rx.recv().await {
                     Ok(e) => e,
                     // The channel holds 64 events and a bulk import sends
                     // hundreds. The dropped ones used to be lost to every
                     // live peer until its next full sync.
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
-                        let complete;
-                        (cursor, missed, complete) = store.write_log().written_since(cursor);
-                        tracing::warn!(
-                            skipped,
-                            resending = missed.len(),
-                            complete,
-                            "[live_sync] fell behind the store's events; resending what was written"
-                        );
+                        missed = lag.missed(&store, skipped, "The live peer push");
                         continue;
                     }
                     Err(_) => {

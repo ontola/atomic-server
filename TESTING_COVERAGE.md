@@ -1945,8 +1945,10 @@ whose schema is unavailable.
   SaaS `vault-refresh.spec.ts` checks stored objects and bytes across reloads.
 - The same file requires a read and a save that arrive during a drive pull to
   be answered after the write in flight (200 pulled states at most), not
-  after the whole pull, while a removal keeps its place behind the pull work
-  that arrived before it. `websockets.test.ts` ("WSClient during a drive
+  after the whole pull, a removal to run after the pull work that arrived
+  before it and before what arrived later (also when a write is already
+  queued), and pull work to progress while reads keep coming.
+  `websockets.test.ts` ("WSClient during a drive
   pull") requires a commit to go over HTTP while `receivingPull` is true, and
   a resource opened while its pulled state was still queued in the worker to
   be merged from the database when the pull ends.
@@ -1958,7 +1960,13 @@ whose schema is unavailable.
 - `commit_monitor::tests::a_listener_that_fell_behind_forwards_what_it_missed_and_what_follows`
   (`cargo test -p atomic-server --lib`) writes 100 commit-less changes before
   the server's event listener runs (the channel holds 64) and requires every
-  one, and a change made afterwards, to be handed to the fan-out. Not
+  one, and a change made afterwards, to be handed to the fan-out.
+  `a_body_edit_reaches_the_vector_index` beside it requires the message the
+  commit hook sends to hold the document text before and after an edit of the
+  body alone. `db::write_log::tests::a_listener_that_keeps_up_does_not_resend_old_writes`
+  covers how far the listener's cursor moves, not that both listeners call
+  it. `db::test::lenses::a_removed_lens_leaves_no_read_right_for_a_peer`
+  requires a peer's read check to use the document, not the stored row. Not
   covered: the same recovery in the Iroh live push loop
   (`sync/peer.rs` `start_live_sync`), and a removal whose event was dropped,
   which is not re-announced.

@@ -89,24 +89,27 @@ and aggregate measurements are published.
 ## Measurements: 2026-12-21, fewer document copies
 
 Base revision `09a7381` against the change that removes whole-document copies
-from the commit path (`Commit::apply_changes`), reads stored rows instead of
-snapshots in the drive walks, compares version vectors from headers in
-`build_projection_tx` and moves resources instead of cloning them in the
-replicated batch. Same harness, `e2e` profile, Rust 1.98.1, a four-core cloud
-container, nothing else running. `BENCH_N=2000` (2,001 resources, 9,769,492
+from the commit path (`Commit::apply_changes`), compares version vectors from
+headers in `build_projection_tx` and moves resources instead of cloning them
+in the replicated batch. Same harness, `e2e` profile, Rust 1.98.1, a four-core
+cloud container, nothing else running. `BENCH_N=2000` (2,001 resources, 9,769,492
 wire bytes in both builds, all validation passed). Runs alternate
 baseline/changed.
 
 | Measure | Samples per build | Baseline median (range) | Changed median (range) | Change |
 | --- | ---: | ---: | ---: | ---: |
-| Cold reconcile on the sender (`reconcileSeconds`) | 5 | 0.415 s (0.412–0.434) | 0.240 s (0.237–0.251) | -42% |
 | Import into a fresh receiver (`receiverSeconds`) | 5 | 2.014 s (1.889–2.338) | 1.916 s (1.801–1.994) | -5%, ranges overlap |
 | 3,000 local commits (`commitSeconds`) | 3 | 9.209 s (9.137–9.752) | 8.664 s (8.560–8.783) | -6% |
 
-The reconcile gain is the drive walk no longer decoding each snapshot. The
-receiver here is empty, so the paths that changed for subjects it already
-holds (the scope check's read, the version comparison) are not exercised;
-its difference is within the run-to-run spread. The fixture's resources are
+The measured build (`bdca175`) also read stored rows instead of snapshots in
+the drive walks, which took the cold reconcile on the sender from 0.415 s to
+0.240 s. That part was reverted, because a row can differ from the document
+(values derived by a lens) and the walk makes read checks: `sync/engine.rs` is
+the baseline's again. The figures above were not measured again after that.
+
+The receiver here is empty, so the path that changed for subjects it already
+holds (the version comparison) is not exercised; its difference is within the
+run-to-run spread. The fixture's resources are
 small (half have a 1 KiB body): a copy of the document is a small part of a
 commit there, and the saving grows with document size, which this fixture
 does not measure. The server's own copies (the commit hook and the commit
