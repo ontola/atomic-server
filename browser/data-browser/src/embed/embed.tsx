@@ -19,6 +19,8 @@
  *   flush(leaving?)   hand every pending edit to the host; resolves when done
  *   startWelcome(id, personalDrive)  the app's first run: build the Welcome
  *                     drive (answered as a `welcomeResult` message)
+ *   startOnboarding() add the practice tasks to the personal drive (answered
+ *                     as an `onboardingInstalled` message)
  *
  * Page mode: `embed.html?path=<route>` starts on one of the web app's own
  * pages (`actionPages.ts`). A `drive` in the route (`/app/my-tasks?drive=…`) is
@@ -108,6 +110,7 @@ import { useNativeChatRoom } from './useNativeChatRoom';
 import { embedTouchCss } from './touchStyle';
 import { EmbedMenu } from './EmbedMenu';
 import { CallPage } from './CallPage';
+import { EditLesson } from './EditLesson';
 
 enableEmbedMode();
 registerEmbedActions();
@@ -227,6 +230,9 @@ declare global {
        * identity it just made; answers with a `welcomeResult` message
        * (`welcomeCall.ts`). */
       startWelcome(id: number, personalDrive: string): void;
+      /** Adds the practice tasks for an account that has none; answers with
+       * an `onboardingInstalled` message (`onboardingCall.ts`). */
+      startOnboarding(): void;
     };
   }
 }
@@ -458,6 +464,7 @@ const showRoute = createRoute({
             }
           />
         </EmbedHeader>
+        {task && <EditLesson key={task} task={task} />}
         <BelowHeader>
           {driveOf === subject && (
             <ResourcePage
@@ -618,6 +625,15 @@ window.atomicEmbed = {
       ),
     );
   },
+  startOnboarding() {
+    void import('./onboardingCall').then(({ onboardingCall }) =>
+      onboardingCall({
+        store,
+        flush: () => flush(),
+        post: m => flutterChannel()?.postMessage(m),
+      }),
+    );
+  },
   openMenu(anchor) {
     window.dispatchEvent(
       new CustomEvent('atomic-embed-menu', { detail: anchor }),
@@ -645,17 +661,23 @@ window.atomicEmbed = {
 
 installTouchGestures();
 
-// Documents, tables and canvases are Loro CRDTs; the module loads lazily.
-enableLoro().catch(e => console.warn('Loro failed to load', e));
+function start() {
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <StoreContext.Provider value={store}>
+        <RouterProvider router={router} />
+      </StoreContext.Provider>
+    </StrictMode>,
+  );
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <StoreContext.Provider value={store}>
-      <RouterProvider router={router} />
-    </StoreContext.Provider>
-  </StrictMode>,
-);
+  // Tells the host the page is up, so it can keep one loaded and hidden and
+  // show a resource in it with `open(subject)` instead of loading a page.
+  flutterChannel()?.postMessage(JSON.stringify({ method: 'ready' }));
+}
 
-// Tells the host the page is up, so it can keep one loaded and hidden and show
-// a resource in it with `open(subject)` instead of loading a page.
-flutterChannel()?.postMessage(JSON.stringify({ method: 'ready' }));
+// Documents, tables and canvases are Loro CRDTs. The module goes first: a
+// document read before it was there opened as an empty editor, on a page that
+// was not loaded ahead. No top-level `await`: its chunk waits for this module.
+void enableLoro()
+  .catch(e => console.warn('Loro failed to load', e))
+  .then(start);

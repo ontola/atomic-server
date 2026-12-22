@@ -232,6 +232,12 @@ The document lesson opens the original welcome document and completes on a
 local body edit. The timer and completion lessons open the board. Lessons
 about features such as sharing open a hint at the relevant control.
 
+The Flutter app has the web page make the same tasks: with the Welcome drive
+(`embed/welcomeCall.ts`), or for an existing account on request
+(`atomicEmbed.startOnboarding()`). `lib/src/host/onboarding.rs` checks off what
+happened in the app; the document lesson is checked off by the page
+(`embed/EditLesson.tsx`). Not automatic there: `save` and `desktop`.
+
 The current timer is the newest row of that table: running while it has no
 end. Every device reads it from the synced table; the Flutter home does so
 through `AssistantApi.taskTimer`, `startTaskTimer` and `pauseTaskTimer`. Starting a task first ends the open interval, so there is at most one.

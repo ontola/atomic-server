@@ -156,7 +156,11 @@ typedef TaskItem = ({
   String driveName,
   String parentName,
   String? emoji,
-  ResourcePicture? picture
+  ResourcePicture? picture,
+
+  /// The practice step this row is for (`profile`, `table`, ...); null for
+  /// any other task.
+  String? onboarding,
 });
 
 /// The person's newest work interval in their Task time table: which task,
@@ -457,6 +461,7 @@ abstract final class AssistantJson {
             parentName: e['parent_name'] as String? ?? '',
             emoji: _emoji(e),
             picture: _picture(e),
+            onboarding: e['onboarding'] as String?,
           ),
       ];
 

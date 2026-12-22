@@ -703,6 +703,57 @@ class WarmResourceWebView with WidgetsBindingObserver, ChangeNotifier {
     return true;
   }
 
+  /// Runs [script] in the spare while nobody sees it, and waits until the page
+  /// posts `{"method": [answer], "ok": true}`; `ok: false` throws its `error`.
+  /// The page's reads and writes go to the store as always. It is the spare
+  /// again afterwards. Waits for a spare that is still loading; [timeout] is
+  /// for the whole.
+  Future<void> runHidden(String script,
+      {required String answer, required Duration timeout}) async {
+    final clock = Stopwatch()..start();
+    Duration left() {
+      final d = timeout - clock.elapsed;
+      return d.isNegative ? Duration.zero : d;
+    }
+
+    while (!isReady) {
+      if (_disposed) throw StateError('The page is gone');
+      if (left() == Duration.zero) {
+        throw TimeoutException('No page to run in', timeout);
+      }
+      ensureSpare();
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    final page = take()!;
+    final done = Completer<void>();
+    page.onMessage = (message) {
+      if (!message.contains('"$answer"')) {
+        unawaited(_answer(page, message));
+        return;
+      }
+      final Object? json;
+      try {
+        json = jsonDecode(message);
+      } catch (_) {
+        return;
+      }
+      if (json is! Map || json['method'] != answer || done.isCompleted) return;
+      if (json['ok'] == true) {
+        done.complete();
+      } else {
+        done.completeError(StateError('${json['error']}'));
+      }
+    };
+    var kept = false;
+    try {
+      await page.runJavaScript(script);
+      await done.future.timeout(left());
+      kept = giveBack(page);
+    } finally {
+      if (!kept) page.release();
+    }
+  }
+
   void _scheduleRewarm() => _later(rewarmDelay);
 
   void _later(Duration delay) {

@@ -100,6 +100,14 @@ abstract class AssistantApi {
   /// Ends the running interval.
   Future<void> pauseTaskTimer() async {}
 
+  /// Whether the person has the practice tasks of the web's getting started
+  /// board. True on a host without them, so they are not offered there.
+  Future<bool> hasOnboardingBoard() async => true;
+
+  /// Marks the practice tasks done that the person has done by now; true when
+  /// that changed any.
+  Future<bool> syncOnboarding() async => false;
+
   /// What other people shared with this person, as the web's Shared with me.
   Future<List<RecentResource>> sharedWithMe() async => const [];
 

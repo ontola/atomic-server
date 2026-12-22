@@ -501,7 +501,7 @@ pub async fn list_recent_resources(
 /// folders a drive points at (default ontology, Comments, AI Chats, Inbox,
 /// Trash), AI chats (the AI sidebar reaches them) and a private
 /// note about an agent. `browser/data-browser/src/hooks/useVisibleDriveChildren.ts`.
-fn hidden_from_children(parent: &Resource) -> std::collections::HashSet<String> {
+pub(super) fn hidden_from_children(parent: &Resource) -> std::collections::HashSet<String> {
     [
         urls::DEFAULT_ONTOLOGY,
         urls::COMMENTS_FOLDER,
@@ -691,7 +691,7 @@ pub async fn list_apps(store: &Db, drive: &str) -> AtomicResult<Vec<Json>> {
 
 /// The class of the drive's own apps: the one with shortname `app` in its
 /// default ontology. `None` for most drives, which have no apps of their own.
-async fn drive_app_class(store: &Db, drive: &str) -> Option<String> {
+pub(super) async fn drive_app_class(store: &Db, drive: &str) -> Option<String> {
     let drive = row_resource(store, &Subject::from(drive)).await?;
     let ontology = drive.get(urls::DEFAULT_ONTOLOGY).ok()?.to_string();
     let ontology = row_resource(store, &Subject::from(ontology.as_str())).await?;

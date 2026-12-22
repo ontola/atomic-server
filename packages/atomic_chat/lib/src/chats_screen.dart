@@ -20,6 +20,7 @@ import 'app_top_bar.dart';
 import 'home_sections.dart';
 import 'home_sections_dialog.dart';
 import 'my_tasks.dart';
+import 'onboarding.dart';
 import 'live_meeting_banner.dart';
 
 import 'models.dart';
@@ -167,6 +168,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
         parentName: '',
         emoji: null,
         picture: null,
+        onboarding: null,
       );
 
   Future<List<TaskItem>> _loadTasks() async {
@@ -182,7 +184,102 @@ class _ChatsScreenState extends State<ChatsScreen> {
     if (!mounted || read != _taskRead) return _visibleTasks();
     _assigned = list;
     if (timed != _timer) setState(() => _timer = timed);
+    if (list.any((t) => t.onboarding != null)) unawaited(_syncPractice());
     return _visibleTasks();
+  }
+
+  bool _syncingPractice = false;
+
+  /// Checks off the practice tasks the person has done by now (made a table,
+  /// say), and reads the list again when that changed it.
+  Future<void> _syncPractice() async {
+    if (_syncingPractice) return;
+    _syncingPractice = true;
+    var changed = false;
+    try {
+      changed = await widget.api.syncOnboarding();
+    } catch (e) {
+      debugPrint('Practice tasks not updated: $e');
+    } finally {
+      _syncingPractice = false;
+    }
+    if (changed && mounted) {
+      setState(() {
+        _tasks = _loadTasks();
+      });
+    }
+  }
+
+  /// The person's personal drive while they have no practice tasks, to offer
+  /// them there; null when they have, or it is not known.
+  String? _practiceDrive;
+  bool _addingPractice = false;
+
+  /// Adds the practice tasks to an account made on this device, once, and
+  /// finds out whether to offer them to any other.
+  Future<void> _checkPractice() async {
+    try {
+      final home = await widget.api.privateDriveSubject();
+      if (home == null || !mounted) return;
+      final has = await widget.api.hasOnboardingBoard();
+      final pending = await PracticeTasks.isPending(home);
+      if (has && pending) await PracticeTasks.clearPending(home);
+      if (!mounted) return;
+      final offer = has ? null : home;
+      if (offer != _practiceDrive) setState(() => _practiceDrive = offer);
+      if (!has && pending && !_practiceTried) {
+        _practiceTried = true;
+        await _addPractice(home);
+      }
+    } catch (e) {
+      // No offer while it is not known whether they are there.
+      debugPrint('Practice tasks not looked up: $e');
+    }
+  }
+
+  /// The automatic install runs once per start; after that it is a tap.
+  bool _practiceTried = false;
+
+  Future<void> _addPractice(String home) async {
+    if (_addingPractice) return;
+    setState(() => _addingPractice = true);
+    try {
+      await PracticeTasks.install(widget.api, home, _shell?.warm);
+      if (!mounted) return;
+      if (_layout.collapsed.contains(HomeSection.tasks)) {
+        _setLayout(_accordion
+            ? _layout.openOnly(HomeSection.tasks)
+            : _layout.toggleCollapsed(HomeSection.tasks));
+      }
+      setState(() {
+        _practiceDrive = null;
+        _tasks = _loadTasks();
+      });
+    } catch (e) {
+      debugPrint('Practice tasks not added: $e');
+      if (mounted) {
+        _retry(tOf(context)('Could not add the practice tasks'),
+            () => _addPractice(home));
+      }
+    } finally {
+      if (mounted) setState(() => _addingPractice = false);
+    }
+  }
+
+  /// "Add practice tasks" below My tasks, as on the web: on the personal
+  /// drive, until they are there. Also while they are being added to a new
+  /// account, which opens on its Welcome drive.
+  Widget? _practiceRow() {
+    final home = _practiceDrive;
+    if (home == null) return null;
+    if (!_addingPractice && driveKey(home) != driveKey(_drive)) return null;
+    final t = tOf(context);
+    return ResourceRow(
+      key: const Key('add-practice-tasks'),
+      icon: Icons.checklist,
+      title: _addingPractice ? t('Adding tasks…') : t('Add practice tasks'),
+      onTap: _addingPractice ? null : () => _addPractice(home),
+    );
   }
 
   Future<List<NotificationItem>> _loadNotifications() async =>
@@ -229,6 +326,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
     // not the first read.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       widget.api.warmSearch().catchError((Object _) {});
+      _checkPractice();
     });
     HomeLayout.load().then((layout) {
       if (mounted) setState(() => _layout = layout);
@@ -700,6 +798,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
       _feedChanged.notifyListeners();
       _publishActivity();
       _tree.currentState?.reload();
+      _checkPractice();
     });
     // A frame must run for the callback to fire.
     WidgetsBinding.instance.scheduleFrame();
@@ -988,9 +1087,54 @@ class _ChatsScreenState extends State<ChatsScreen> {
             title: title,
             onPressed: _timing ? null : () => _toggleTimer(task),
           ),
-          onTap: () => _openTask(task),
+          onTap: () => _openTaskRow(task),
         );
       });
+
+  /// A practice task leads to the part of the app it teaches, any other task
+  /// to what it is about.
+  Future<void> _openTaskRow(TaskItem task) async {
+    final step = task.onboarding;
+    final target =
+        step == null ? PracticeTarget.task : practiceTargetOf(step);
+    final drive = task.drive.isEmpty ? _drive : task.drive;
+    switch (target) {
+      case PracticeTarget.settings when _profile != null:
+        await _settings();
+      case PracticeTarget.create:
+        await _openNew(ResourceView(
+            api: widget.api, drive: drive, path: newResourcePath(drive)));
+      case PracticeTarget.messages:
+        final list = await _conversations.catchError((Object _) => <ConversationRow>[]);
+        if (!mounted) return;
+        final shell = _shell;
+        // The full list only lists; the first one is made with New.
+        if (list.isEmpty && shell != null) {
+          await ShellActions(widget.api, shell).newConversation();
+          if (mounted) _reload();
+        } else {
+          await _openSectionPage(HomeSection.messages);
+        }
+      case PracticeTarget.aiChat:
+        _openChat(null);
+      case PracticeTarget.myTasks:
+        await _openSectionPage(HomeSection.tasks);
+      case PracticeTarget.share:
+        await _openNew(ResourceView(
+            api: widget.api,
+            drive: drive,
+            path: Uri(path: '/app/share', queryParameters: {'subject': drive})
+                .toString()));
+      case PracticeTarget.settings || PracticeTarget.task:
+        _openTask(task);
+    }
+  }
+
+  Future<void> _openNew(Widget page) async {
+    await _push(page);
+    // A page with a path does not reload the home by itself.
+    if (mounted) _reload();
+  }
 
   /// [webPage]: also when its class has a native view, for the task bar.
   void _openTask(TaskItem task, {bool webPage = false}) {
@@ -1270,6 +1414,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
           rows: (list) => [for (final task in list) _taskRow(task)],
           onShowAll: (_) => _openSectionPage(id),
           foldedAction: _foldedTimer(),
+          footer: _practiceRow(),
         );
       case HomeSection.drives:
         return _Section<DriveInfo>(
@@ -1771,6 +1916,9 @@ class _Section<T> extends StatefulWidget {
   /// instead of staying until the new ones are there.
   final String? scope;
 
+  /// A row below the others, also when there are none.
+  final Widget? footer;
+
   /// A control in the heading while the section is folded.
   final Widget? foldedAction;
 
@@ -1794,6 +1942,7 @@ class _Section<T> extends StatefulWidget {
     this.items = _homeItems,
     this.scope,
     this.foldedAction,
+    this.footer,
     this.bodyMax = double.infinity,
     this.badge,
     this.divider = false,
@@ -2146,6 +2295,7 @@ class _SectionState<T> extends State<_Section<T>>
             count: widget.total?.call(list) ?? list.length,
             onTap: () => widget.onShowAll(list),
           ),
+        if (list != null && widget.footer != null) widget.footer!,
       ],
     );
     if (!widget.bodyMax.isFinite) return body;

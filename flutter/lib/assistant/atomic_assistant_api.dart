@@ -88,6 +88,10 @@ class AtomicAssistantApi extends AssistantApi {
   @override
   Future<void> pauseTaskTimer() => AtomicClient.pauseTaskTimer();
   @override
+  Future<bool> hasOnboardingBoard() => AtomicClient.hasOnboardingBoard();
+  @override
+  Future<bool> syncOnboarding() => AtomicClient.syncOnboarding();
+  @override
   Future<List<RecentResource>> sharedWithMe() => AtomicClient.sharedWithMe();
   @override
   Future<List<RecentResource>> ontologies(String drive) =>

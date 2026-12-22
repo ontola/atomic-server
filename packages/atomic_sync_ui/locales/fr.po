@@ -8,6 +8,18 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Could not add the practice tasks"
+msgstr ""
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Adding tasks…"
+msgstr "Ajout des tâches…"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Add practice tasks"
+msgstr ""
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
 msgid "Untitled"
 msgstr "Sans titre"
 

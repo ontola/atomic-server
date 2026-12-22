@@ -46,6 +46,14 @@ Future<String> startTaskTimer({required String subject}) =>
 Future<String> pauseTaskTimer() =>
     RustLib.instance.api.crateApiAssistantPauseTaskTimer();
 
+/// [`AtomicStore::has_onboarding_board`] on the default store.
+Future<bool> hasOnboardingBoard() =>
+    RustLib.instance.api.crateApiAssistantHasOnboardingBoard();
+
+/// [`AtomicStore::sync_onboarding`] on the default store.
+Future<bool> syncOnboarding() =>
+    RustLib.instance.api.crateApiAssistantSyncOnboarding();
+
 /// [`AtomicStore::list_activity`] on the default store.
 Future<List<ActivityEntry>> listActivity(
         {required int limit, required bool includeOwn}) =>

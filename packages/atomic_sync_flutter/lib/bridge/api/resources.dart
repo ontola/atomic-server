@@ -154,6 +154,11 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// when this device does not have it (sync first, or ask the server).
   Future<ResourceData> getResourceData({required String subject});
 
+  /// Whether this person has the practice tasks for a new account already
+  /// (finished or not). An error while that is not known: the personal drive
+  /// is not on this device yet, or there is no agent.
+  Future<bool> hasOnboardingBoard();
+
   /// Import a whole AI chat at once: an AI chat named `name` in the agent's
   /// private drive with every message of `entries_json`, a JSON array of
   /// `{role, parts, c}` (`parts` as `append_chat_entry` takes them, as an array
@@ -483,6 +488,10 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// Work in `drive` from now on, and remember it: the next
   /// [`AtomicStore::open`] of this file starts there.
   Future<void> switchDrive({required String drive});
+
+  /// Checks off the practice tasks whose step happened. Returns whether any
+  /// was, so the caller lists the tasks again.
+  Future<bool> syncOnboarding();
 
   /// Sync this handle's drive with one device, in both directions.
   Future<PeerSyncOutcome> syncWithPeer({required String nodeId});

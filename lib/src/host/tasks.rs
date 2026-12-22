@@ -58,11 +58,7 @@ pub const WORK_PROJECT: &str = "https://atomicdata.dev/work/v1/project";
 
 /// How the `localId` of the Task time table starts: the timer's installation
 /// names it, so renaming the table keeps it.
-const TIME_TABLE_LOCAL_ID: &str = "installation:atomic.task-time.v1:";
-
-/// How the `localId` of a row of the getting started board starts
-/// (`ONBOARDING_BOARD_ID`).
-const ONBOARDING_ROW: &str = "atomic.onboarding.v1:";
+pub(super) const TIME_TABLE_LOCAL_ID: &str = "installation:atomic.task-time.v1:";
 
 /// The web's query page for My tasks: a person's open tasks are more than the
 /// default page.
@@ -141,7 +137,7 @@ fn text_snippet(text: &str, max: usize) -> String {
     format!("{}…", cut.trim_end())
 }
 
-fn text(resource: &Resource, property: &str) -> String {
+pub(super) fn text(resource: &Resource, property: &str) -> String {
     resource
         .get(property)
         .map(|v| v.to_string())
@@ -191,9 +187,7 @@ async fn task_link(store: &Db, task: &Resource, subject: &str) -> TaskLink {
         comment.map(|c| c.about).unwrap_or_default()
     } else if item.is_some() {
         about
-    } else if task.has_class(urls::MESSAGE)
-        || text(task, urls::LOCAL_ID).starts_with(ONBOARDING_ROW)
-    {
+    } else if task.has_class(urls::MESSAGE) || super::onboarding::step_of(task).is_some() {
         or(&about, &parent)
     } else if task.get_subjects(STATUS).is_empty() {
         String::new()
@@ -230,11 +224,13 @@ async fn assigned_subjects(store: &Db, agent: &str) -> AtomicResult<Vec<String>>
 /// The open tasks of `agent` across every drive on this device, in the web's
 /// order: by due date (none last), then the oldest first. Each is
 /// `{subject, title, class_name, class_url, status, due, created_at, open,
-/// drive, drive_name, parent_name, emoji?, icon_file?, image_url?}`:
+/// drive, drive_name, parent_name, onboarding, emoji?, icon_file?,
+/// image_url?}`:
 /// `status` the tag's subject ("" without one), `due` `YYYY-MM-DD` ("" without
 /// one), `open` what a tap shows (the commented resource or the chat of a
 /// comment, the document of a checklist item; see [`task_link`]), `parent_name` the name of its parent when that is not the
-/// drive (the table of a row). Done ones are left out, as on the web.
+/// drive (the table of a row), `onboarding` the step a practice task is about
+/// (null for any other task; see [`super::onboarding`]). Done ones are left out, as on the web.
 pub async fn my_tasks(store: &Db, agent: &str) -> AtomicResult<Vec<Json>> {
     let mut drives = DriveCache::default();
     let mut names: HashMap<String, String> = HashMap::new();
@@ -295,6 +291,7 @@ pub async fn my_tasks(store: &Db, agent: &str) -> AtomicResult<Vec<Json>> {
                 "drive": drive,
                 "drive_name": drive_name,
                 "parent_name": parent_name,
+                "onboarding": super::onboarding::step_of(&resource),
             }),
             &resource,
         );
@@ -404,7 +401,7 @@ async fn workflow_of(store: &Db, task: &Resource) -> AtomicResult<Option<Workflo
 
 /// A full read of a resource this device holds, `None` for any other (never
 /// fetched).
-async fn held(store: &Db, subject: &str) -> AtomicResult<Option<Resource>> {
+pub(super) async fn held(store: &Db, subject: &str) -> AtomicResult<Option<Resource>> {
     let subject = Subject::from(subject);
     if subject.as_str().is_empty() || !store.has_stored_resource(&subject) {
         return Ok(None);
@@ -445,12 +442,12 @@ async fn start_mapped_task(
 /// interval closed and leave two open ones.
 static TIMER: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-fn same(a: &str, b: &str) -> bool {
+pub(super) fn same(a: &str, b: &str) -> bool {
     canonicalize_scheme(a) == canonicalize_scheme(b)
 }
 
 /// Whether only `me` may read, write or append to `resource` (`onlyMe`).
-fn only_me(resource: &Resource, me: &str) -> bool {
+pub(super) fn only_me(resource: &Resource, me: &str) -> bool {
     [urls::READ, urls::WRITE, urls::APPEND]
         .iter()
         .flat_map(|p| resource.get_subjects(p))
@@ -570,13 +567,24 @@ async fn pause_timer_of(
 }
 
 /// Pauses the running timer and returns it as [`task_timer`] does; a paused
-/// one stays as it is (`pauseTaskTimer`).
+/// one stays as it is (`pauseTaskTimer`). Finishes the practice task about
+/// this timer when it was the one timed.
 pub async fn pause_task_timer(
     node: &AtomicNode,
     pusher: &dyn LocalWritePusher,
     now: i64,
 ) -> AtomicResult<Option<Json>> {
-    pause_timer_of(node, pusher, None, now).await
+    let mut timer = pause_timer_of(node, pusher, None, now).await?;
+    if let Some(timer) = timer.as_mut() {
+        let task = timer["task"].as_str().unwrap_or_default();
+        // The timer is paused either way.
+        match super::onboarding::timer_paused(node, pusher, task, now).await {
+            Ok(true) => timer["done"] = json!(true),
+            Ok(false) => {}
+            Err(e) => tracing::warn!("Could not finish the timer practice task: {e}"),
+        }
+    }
+    Ok(timer)
 }
 
 /// Starts a new interval on `subject` after closing the open one, and returns

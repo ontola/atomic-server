@@ -247,6 +247,13 @@ class AtomicClient {
 
   static Future<void> pauseTaskTimer() => assistant.pauseTaskTimer();
 
+  /// Whether the person has the practice tasks of the getting started board.
+  static Future<bool> hasOnboardingBoard() => assistant.hasOnboardingBoard();
+
+  /// Marks the practice tasks done that the person has done; true when that
+  /// changed any.
+  static Future<bool> syncOnboarding() => assistant.syncOnboarding();
+
   /// What other people shared with this person, newest first.
   static Future<List<RecentResource>> sharedWithMe({int limit = 100}) async =>
       AssistantJson.parseRecentResources(

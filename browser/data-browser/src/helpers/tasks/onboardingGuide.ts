@@ -16,6 +16,7 @@ import {
   type UiHintTarget,
 } from '../../hooks/uiHint';
 import { paths } from '../../routes/paths';
+import { isEmbedded } from '../embedMode';
 import { constructOpenURL, constructURL } from '../navigation';
 import { onboardingTaskId } from './onboardingBoard';
 
@@ -74,6 +75,10 @@ export function openTaskGuide(
 
     return true;
   }
+
+  // The controls the lessons point at are the Flutter app's own there: its
+  // page opens the board with the task's instructions above it.
+  if (isEmbedded()) return false;
 
   const hint = lesson(step);
   const board = row.get(core.properties.parent);

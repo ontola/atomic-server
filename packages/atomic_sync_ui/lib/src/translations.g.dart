@@ -5,6 +5,9 @@
 /// without an entry stays English.
 const Map<String, Map<String, String>> kTranslations = {
   'nl': {
+    'Could not add the practice tasks': 'Oefentaken toevoegen is niet gelukt',
+    'Adding tasks…': 'Taken toevoegen…',
+    'Add practice tasks': 'Oefentaken toevoegen',
     'Untitled': 'Naamloos',
     'Mark done': 'Markeer als afgerond',
     'Pause task timer': 'Taaktimer pauzeren',
@@ -215,6 +218,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'User': 'Gebruiker',
   },
   'de': {
+    'Adding tasks…': 'Aufgaben werden hinzugefügt…',
     'Untitled': 'Unbenannt',
     'Mark done': 'Als erledigt markieren',
     'Pause task timer': 'Aufgaben-Timer pausieren',
@@ -279,6 +283,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'User': 'Benutzer',
   },
   'fr': {
+    'Adding tasks…': 'Ajout des tâches…',
     'Untitled': 'Sans titre',
     'Mark done': 'Marquer comme terminé',
     'Pause task timer': 'Mettre en pause le minuteur de la tâche',
@@ -343,6 +348,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'User': 'Utilisateur',
   },
   'es': {
+    'Adding tasks…': 'Añadiendo tareas…',
     'Untitled': 'Sin título',
     'Mark done': 'Marcar como hecho',
     'Pause task timer': 'Pausar el temporizador de la tarea',
@@ -406,6 +412,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'User': 'Usuario',
   },
   'id': {
+    'Adding tasks…': 'Menambahkan tugas…',
     'Untitled': 'Tanpa judul',
     'Mark done': 'Tandai selesai',
     'Pause task timer': 'Jeda pengatur waktu tugas',

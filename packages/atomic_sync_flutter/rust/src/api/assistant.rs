@@ -14,7 +14,7 @@ use super::error::AtomicError;
 use super::resources::AtomicStore;
 use super::simple::state::default_store;
 use super::simple::ws_sync::SyncSession;
-use atomic_lib::host::{chats, lists, notifications, shell, tasks};
+use atomic_lib::host::{chats, lists, notifications, onboarding, shell, tasks};
 use flutter_rust_bridge::frb;
 use std::sync::Arc;
 
@@ -198,6 +198,28 @@ impl AtomicStore {
             .await
             .map_err(AtomicError::from)?,
         )
+    }
+
+    /// Whether this person has the practice tasks for a new account already
+    /// (finished or not). An error while that is not known: the personal drive
+    /// is not on this device yet, or there is no agent.
+    pub async fn has_onboarding_board(&self) -> Result<bool, AtomicError> {
+        Ok(onboarding::has_onboarding_board(&self.db).await?)
+    }
+
+    /// Checks off the practice tasks whose step happened. Returns whether any
+    /// was, so the caller lists the tasks again.
+    pub async fn sync_onboarding(&self) -> Result<bool, AtomicError> {
+        use atomic_lib::Storelike;
+        if self.db.get_default_agent().is_err() {
+            return Ok(false);
+        }
+        Ok(onboarding::sync_onboarding(
+            &self.node(),
+            self.pusher().as_ref(),
+            super::simple::state::now_ms(),
+        )
+        .await?)
     }
 
     /// What changed lately in every drive, newest first, by whom. Read from the
@@ -824,6 +846,16 @@ pub async fn start_task_timer(subject: String) -> Result<String, String> {
 /// [`AtomicStore::pause_task_timer`] on the default store.
 pub async fn pause_task_timer() -> Result<String, String> {
     store()?.pause_task_timer().await.map_err(msg)
+}
+
+/// [`AtomicStore::has_onboarding_board`] on the default store.
+pub async fn has_onboarding_board() -> Result<bool, String> {
+    store()?.has_onboarding_board().await.map_err(msg)
+}
+
+/// [`AtomicStore::sync_onboarding`] on the default store.
+pub async fn sync_onboarding() -> Result<bool, String> {
+    store()?.sync_onboarding().await.map_err(msg)
 }
 
 /// [`AtomicStore::list_activity`] on the default store.

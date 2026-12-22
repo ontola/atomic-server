@@ -11,7 +11,8 @@ TaskItem task(String id,
         {String status = '',
         String due = '',
         String open = '',
-        String parent = 'Sprint'}) =>
+        String parent = 'Sprint',
+        String? onboarding}) =>
     (
       subject: id,
       title: 'Task $id',
@@ -26,6 +27,7 @@ TaskItem task(String id,
       parentName: parent,
       emoji: null,
       picture: null,
+      onboarding: onboarding,
     );
 
 TaskTimer running(String id,

@@ -25,6 +25,7 @@ import {
 import { useUserSetting, userSettingProps } from '@hooks/useUserSetting';
 import { getAccountServiceUrl } from '@helpers/managed/cloudSync';
 import { newWelcomeDrive } from '@helpers/startWelcomeDrive';
+import { showAppAI } from '../../embed/settings';
 import { installTarget } from '@helpers/tasks/installation';
 import {
   findOnboardingBoard,
@@ -349,7 +350,7 @@ function StartButton({ me }: { me: string }) {
         store,
         me,
         'Getting started',
-        practiceTasks(false, enableAI),
+        practiceTasks(false, showAppAI(enableAI)),
       );
       setAvailable(false);
       await store.notifyResourceManuallyCreated(

@@ -61,6 +61,7 @@ pub mod embed;
 pub mod lists;
 pub mod move_resource;
 pub mod notifications;
+pub mod onboarding;
 pub mod own_profile;
 pub mod peer_search;
 pub mod presence;
