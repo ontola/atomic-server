@@ -46,12 +46,15 @@ pub(crate) async fn start_peer_for(store: std::sync::Arc<atomic_lib::Db>) -> Res
                 return Ok(existing.to_string());
             }
             tracing::info!("[start_peer] starting Iroh endpoint...");
-            let (node_id, _router) = atomic_lib::sync::peer::start(store.as_ref().clone())
-                .await
-                .map_err(|e| {
-                    tracing::error!("[start_peer] failed: {e}");
-                    format!("Failed to start Iroh: {e}")
-                })?;
+            let (node_id, _router) = if cfg!(any(target_os = "android", target_os = "ios")) {
+                atomic_lib::sync::peer::start_mobile(store.as_ref().clone()).await
+            } else {
+                atomic_lib::sync::peer::start(store.as_ref().clone()).await
+            }
+            .map_err(|e| {
+                tracing::error!("[start_peer] failed: {e}");
+                format!("Failed to start Iroh: {e}")
+            })?;
             tracing::info!("[start_peer] OK, NodeID: {node_id}");
             Ok(node_id.to_string())
         })
