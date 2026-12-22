@@ -16,6 +16,7 @@ it('ships each shared property and option with consistent embedded definitions',
   for (const id of [
     ...Object.values(taskSchema.properties),
     ...Object.values(taskSchema.tags),
+    ...Object.values(taskSchema.intervals),
   ])
     expect(byId.has(id)).toBe(true);
   expect(
@@ -28,6 +29,11 @@ it('ships each shared property and option with consistent embedded definitions',
       'https://atomicdata.dev/properties/datatype'
     ],
   ).toBe('https://atomicdata.dev/datatypes/markdown');
+  const repeat = byId.get(taskSchema.properties.repeat);
+  expect(repeat?.['https://atomicdata.dev/properties/max']).toBe(1);
+  expect(repeat?.['https://atomicdata.dev/properties/allowsOnly']).toEqual(
+    Object.values(taskSchema.intervals),
+  );
   const assignees = byId.get(taskSchema.properties.assignees);
   expect(assignees?.['https://atomicdata.dev/properties/datatype']).toBe(
     'https://atomicdata.dev/datatypes/resourceArray',

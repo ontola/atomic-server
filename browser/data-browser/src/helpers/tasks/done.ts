@@ -1,7 +1,6 @@
 import { taskDone, frequency } from './routines';
 import { localDateKey } from './myTasks';
-import { taskSchema } from '@tomic/react';
-import type { Resource, Store } from '@tomic/react';
+import { taskSchema, type Resource, type Store } from '@tomic/react';
 import { applyTaskCompletion } from '@tomic/table-page/TablePage/taskCompletion';
 import { loadTaskWorkflow } from './workflow';
 

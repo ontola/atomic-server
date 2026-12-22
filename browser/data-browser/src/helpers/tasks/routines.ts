@@ -1,4 +1,4 @@
-import { isResourceDone } from '@tomic/lib';
+import { isResourceDone, taskSchema } from '@tomic/lib';
 import { localDateKey } from './myTasks';
 
 export const frequencies = [
@@ -11,7 +11,27 @@ export const frequencies = [
 export type Frequency = (typeof frequencies)[number];
 
 export function frequency(value: unknown): Frequency | undefined {
-  return frequencies.find(item => item === value);
+  const tag = Array.isArray(value) ? value[0] : value;
+
+  // Also read the string values saved by the initial prototype.
+  return frequencies.find(
+    item => taskSchema.intervals[item] === tag || item === tag,
+  );
+}
+
+export function frequencyLabel(rule: Frequency) {
+  switch (rule) {
+    case 'daily':
+      return 'Daily';
+    case 'weekly':
+      return 'Weekly';
+    case 'monthly':
+      return 'Monthly';
+    case 'quarterly':
+      return 'Quarterly';
+    case 'yearly':
+      return 'Yearly';
+  }
 }
 
 /** Inclusive end of a shared calendar window. Work in civil dates so

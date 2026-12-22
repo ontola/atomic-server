@@ -19,7 +19,7 @@ import { DESKTOP_DOWNLOAD_URL } from '../Logo';
 import { openExternal } from '../../helpers/openExternal';
 import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
 import { focusItem } from '../../helpers/focusedItem';
-import { taskDone } from '../../helpers/tasks/routines';
+import { frequency, taskDone } from '../../helpers/tasks/routines';
 import { setDone } from '../../helpers/tasks/done';
 import { dueDateKey, isAssignedTo } from '../../helpers/tasks/myTasks';
 import { useOpenComment } from '../../hooks/useOpenComment';
@@ -51,7 +51,7 @@ export function TaskBar({ subject, target, onClose }: Props) {
   const [drive] = useString(task, 'https://atomicdata.dev/properties/drive');
   const [saving, setSaving] = useState(false);
   const today = useToday();
-  const [repeat] = useString(task, taskSchema.properties.repeat);
+  const [repeat] = useValue(task, taskSchema.properties.repeat);
   const done = taskDone(completedAt, status, repeat, today);
   const openComment = useOpenComment();
   const page = canonicalizeScheme(target);
@@ -130,6 +130,7 @@ export function TaskBar({ subject, target, onClose }: Props) {
             canReassign={isAssignedTo(assignees, agent.subject)}
             driveSubject={drive}
             due={dueDateKey(due)}
+            repeat={frequency(repeat)}
           />
         </Controls>
         <Close

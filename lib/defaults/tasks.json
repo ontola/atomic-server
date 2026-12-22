@@ -2,16 +2,26 @@
   {
     "@id": "https://atomicdata.dev/task/v1/repeat",
     "https://atomicdata.dev/properties/isA": [
-      "https://atomicdata.dev/classes/Property"
+      "https://atomicdata.dev/classes/Property",
+      "https://atomicdata.dev/classes/SelectProperty"
     ],
     "https://atomicdata.dev/properties/name": "Repeat",
     "https://atomicdata.dev/properties/shortname": "repeat",
     "https://atomicdata.dev/properties/description": "One shared check per local calendar period: daily, weekly (Monday start), monthly, quarterly or yearly.",
-    "https://atomicdata.dev/properties/datatype": "https://atomicdata.dev/datatypes/string",
+    "https://atomicdata.dev/properties/datatype": "https://atomicdata.dev/datatypes/resourceArray",
     "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/task/v1",
+    "https://atomicdata.dev/properties/classtype": "https://atomicdata.dev/classes/Tag",
+    "https://atomicdata.dev/properties/allowsOnly": [
+      "https://atomicdata.dev/task/v1/daily",
+      "https://atomicdata.dev/task/v1/weekly",
+      "https://atomicdata.dev/task/v1/monthly",
+      "https://atomicdata.dev/task/v1/quarterly",
+      "https://atomicdata.dev/task/v1/yearly"
+    ],
     "https://atomicdata.dev/properties/read": [
       "https://atomicdata.dev/agents/publicAgent"
-    ]
+    ],
+    "https://atomicdata.dev/properties/max": 1
   },
   {
     "@id": "https://atomicdata.dev/task/v1/activity-key",
@@ -220,6 +230,66 @@
     "https://atomicdata.dev/properties/name": "Done",
     "https://atomicdata.dev/properties/shortname": "done",
     "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/task/v1/status",
+    "https://atomicdata.dev/properties/read": [
+      "https://atomicdata.dev/agents/publicAgent"
+    ]
+  },
+  {
+    "@id": "https://atomicdata.dev/task/v1/daily",
+    "https://atomicdata.dev/properties/isA": [
+      "https://atomicdata.dev/classes/Tag"
+    ],
+    "https://atomicdata.dev/properties/name": "Daily",
+    "https://atomicdata.dev/properties/shortname": "daily",
+    "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/task/v1/repeat",
+    "https://atomicdata.dev/properties/read": [
+      "https://atomicdata.dev/agents/publicAgent"
+    ]
+  },
+  {
+    "@id": "https://atomicdata.dev/task/v1/weekly",
+    "https://atomicdata.dev/properties/isA": [
+      "https://atomicdata.dev/classes/Tag"
+    ],
+    "https://atomicdata.dev/properties/name": "Weekly",
+    "https://atomicdata.dev/properties/shortname": "weekly",
+    "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/task/v1/repeat",
+    "https://atomicdata.dev/properties/read": [
+      "https://atomicdata.dev/agents/publicAgent"
+    ]
+  },
+  {
+    "@id": "https://atomicdata.dev/task/v1/monthly",
+    "https://atomicdata.dev/properties/isA": [
+      "https://atomicdata.dev/classes/Tag"
+    ],
+    "https://atomicdata.dev/properties/name": "Monthly",
+    "https://atomicdata.dev/properties/shortname": "monthly",
+    "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/task/v1/repeat",
+    "https://atomicdata.dev/properties/read": [
+      "https://atomicdata.dev/agents/publicAgent"
+    ]
+  },
+  {
+    "@id": "https://atomicdata.dev/task/v1/quarterly",
+    "https://atomicdata.dev/properties/isA": [
+      "https://atomicdata.dev/classes/Tag"
+    ],
+    "https://atomicdata.dev/properties/name": "Quarterly",
+    "https://atomicdata.dev/properties/shortname": "quarterly",
+    "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/task/v1/repeat",
+    "https://atomicdata.dev/properties/read": [
+      "https://atomicdata.dev/agents/publicAgent"
+    ]
+  },
+  {
+    "@id": "https://atomicdata.dev/task/v1/yearly",
+    "https://atomicdata.dev/properties/isA": [
+      "https://atomicdata.dev/classes/Tag"
+    ],
+    "https://atomicdata.dev/properties/name": "Yearly",
+    "https://atomicdata.dev/properties/shortname": "yearly",
+    "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/task/v1/repeat",
     "https://atomicdata.dev/properties/read": [
       "https://atomicdata.dev/agents/publicAgent"
     ]

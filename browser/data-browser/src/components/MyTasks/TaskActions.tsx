@@ -1,5 +1,5 @@
-import { frequency } from '../../helpers/tasks/routines';
-import { useString, taskSchema, useStore, type Resource } from '@tomic/react';
+import type { Frequency } from '../../helpers/tasks/routines';
+import { taskSchema, useStore, type Resource } from '@tomic/react';
 import { LuUserRoundPen } from 'react-icons/lu';
 import { openReassignDialog } from '../Assign/assignDialogState';
 import { setDueDate } from '../../helpers/tasks/commentTask';
@@ -17,6 +17,7 @@ interface TaskActionsProps {
   canReassign?: boolean;
   driveSubject?: string;
   due?: string;
+  repeat?: Frequency;
 }
 
 export function TaskActions({
@@ -29,10 +30,9 @@ export function TaskActions({
   canReassign = true,
   driveSubject,
   due,
+  repeat,
 }: TaskActionsProps) {
   const store = useStore();
-  const [rule] = useString(resource, taskSchema.properties.repeat);
-  const repeat = frequency(rule);
   const { subject } = resource;
 
   return (
@@ -43,7 +43,11 @@ export function TaskActions({
           onRepeat={async next => {
             try {
               if (next)
-                await resource.set(taskSchema.properties.repeat, next, false);
+                await resource.set(
+                  taskSchema.properties.repeat,
+                  [taskSchema.intervals[next]],
+                  false,
+                );
               else resource.remove(taskSchema.properties.repeat);
               await resource.save();
             } catch (error) {

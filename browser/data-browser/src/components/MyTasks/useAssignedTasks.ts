@@ -104,9 +104,7 @@ export function useAssignedTasks(
         !!r &&
         !r.error &&
         !r.loading &&
-        (scope === 'routines'
-          ? !!frequency(r.get(taskSchema.properties.repeat))
-          : isAssignedTo(r.get(taskSchema.properties.assignees), me)),
+        isAssignedTo(r.get(taskSchema.properties.assignees), me),
     );
   const today = useToday();
   const tasks = useTaskSearch(assigned, query).map(row =>
@@ -141,6 +139,7 @@ export function taskFromResource(r: Resource, today: string) {
 
   return {
     subject: r.subject,
+    repeat,
     onboardingStep: onboardingTaskId(r.get(core.properties.localId)),
     due: repeat ? periodEnd(repeat, today) : r.get(props.dueDate),
     status: reset ? undefined : status,

@@ -29,6 +29,13 @@ export const taskSchema = {
     repeat: `${base}repeat`,
     activityKey: `${base}activity-key`,
   },
+  intervals: {
+    daily: `${base}daily`,
+    weekly: `${base}weekly`,
+    monthly: `${base}monthly`,
+    quarterly: `${base}quarterly`,
+    yearly: `${base}yearly`,
+  },
   tags: {
     Todo: `${base}todo`,
     Doing: `${base}doing`,

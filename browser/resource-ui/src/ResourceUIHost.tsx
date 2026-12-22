@@ -43,6 +43,9 @@ export type WorkspaceSection = 'connections' | 'automations';
 
 /** A host's task controls over the current table view's filtered rows. */
 export interface TaskListViewProps {
+  /** A saved Routines tab keeps the same collection, limited to repeating rows. */
+  routinesOnly?: boolean;
+  repeatFilter?: string;
   table: Resource;
   collection: Collection;
   ready: boolean;

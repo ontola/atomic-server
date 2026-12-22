@@ -1,4 +1,8 @@
-import { frequency, periodEnd } from '../../helpers/tasks/routines';
+import {
+  frequency,
+  frequencyLabel,
+  periodEnd,
+} from '../../helpers/tasks/routines';
 import { useRef, useState } from 'react';
 import {
   PanelPage,
@@ -21,6 +25,7 @@ import {
   useResource,
   useStore,
   useString,
+  useValue,
   useTitle,
 } from '@tomic/react';
 import {
@@ -85,7 +90,7 @@ const model = selectStatusModel(taskSchema.properties.status, [
 ]);
 
 export interface TaskFilters {
-  scope?: 'all' | 'routines';
+  scope?: 'all';
   status?: 'done' | 'all';
 }
 
@@ -142,7 +147,6 @@ export function MyTasksList({
       panel={Panel.Tasks}
       search={week ? undefined : search}
       create={
-        filters.scope !== 'routines' &&
         create && (
           <PanelCreate
             ref={trigger}
@@ -157,47 +161,22 @@ export function MyTasksList({
         !week && (
           <Scope role='group' aria-label='Drives'>
             <ScopeButton
-              aria-pressed={!filters.scope}
-              onClick={() =>
-                onChange(
-                  filters.scope === 'routines'
-                    ? {}
-                    : { ...filters, scope: undefined },
-                )
-              }
+              aria-pressed={!all}
+              onClick={() => onChange({ ...filters, scope: undefined })}
             >
               This drive
             </ScopeButton>
             <ScopeButton
               aria-pressed={all}
-              onClick={() =>
-                onChange(
-                  filters.scope === 'routines'
-                    ? { scope: 'all' }
-                    : { ...filters, scope: 'all' },
-                )
-              }
+              onClick={() => onChange({ ...filters, scope: 'all' })}
             >
               All drives
-            </ScopeButton>
-            <ScopeButton
-              aria-pressed={filters.scope === 'routines'}
-              onClick={() => onChange({ scope: 'routines', status: 'all' })}
-            >
-              Drive routines
             </ScopeButton>
           </Scope>
         )
       }
     >
-      {!week && filters.scope === 'routines' && (
-        <p>
-          Shared routines in this drive, including other people’s tasks. One
-          check completes the period for everyone. To add one, open a task’s
-          calendar and choose Repeat.
-        </p>
-      )}
-      {filters.scope !== 'routines' && create && creating && (
+      {create && creating && (
         <div hidden={week}>
           <QuickTask
             me={me}
@@ -218,10 +197,9 @@ export function MyTasksList({
         changeStatus={changeStatus}
         week={week}
         onShowWeek={() => setWeek(true)}
-        routines={filters.scope === 'routines'}
         all={all}
         search={search}
-        onCreate={filters.scope === 'routines' ? undefined : create}
+        onCreate={create}
         placeholder={placeholder}
       />
     </PanelPage>
@@ -238,12 +216,12 @@ interface TaskListProps {
   changeStatus: (status: TaskFilters['status']) => void;
   week?: boolean;
   onShowWeek?: () => void;
-  routines?: boolean;
   all?: boolean;
   search?: Pick<PanelSearch, 'term' | 'clear'>;
   onCreate?: CreateTask;
   placeholder?: string;
   table?: {
+    routinesOnly?: boolean;
     openRow: (subject: string) => void;
     readOnly: boolean;
     createButton?: React.ReactNode;
@@ -262,7 +240,6 @@ export function TaskList({
   changeStatus,
   week,
   onShowWeek,
-  routines = false,
   all = false,
   search,
   onCreate,
@@ -288,7 +265,6 @@ export function TaskList({
   const counting = pending && !tasks.length;
   const pinned =
     !table &&
-    !routines &&
     timer &&
     (!timer.done || completing.has(timer.task)) &&
     (week || (!searching && !showDone))
@@ -411,26 +387,29 @@ export function TaskList({
               title={
                 showDone
                   ? 'No completed tasks'
-                  : routines
-                    ? 'No matching routines'
-                    : table
-                      ? showAll
-                        ? 'No tasks'
-                        : 'No open tasks'
-                      : showAll
-                        ? 'No tasks assigned to you'
-                        : 'No open tasks assigned to you'
+                  : table
+                    ? showAll
+                      ? 'No tasks'
+                      : 'No open tasks'
+                    : showAll
+                      ? 'No tasks assigned to you'
+                      : 'No open tasks assigned to you'
               }
             >
-              {showDone ? (
+              {table?.routinesOnly && !tasks.length ? (
+                <p>
+                  {table.readOnly
+                    ? 'No repeating tasks in this view.'
+                    : 'Add a routine or choose Repeat in a task’s calendar menu.'}
+                </p>
+              ) : showDone ? (
                 <p>Tasks appear here when you mark them done.</p>
               ) : done.length ? (
                 <Button subtle onClick={() => changeStatus('done')}>
                   View completed tasks
                 </Button>
               ) : (
-                !table &&
-                !routines && (
+                !table && (
                   <p>
                     Tasks assigned to you on documents, messages and table rows
                     appear here.
@@ -517,8 +496,8 @@ function MyTaskRow({
   );
   const [driveTitle] = useTitle(drive);
   const [dueValue] = useString(resource, taskSchema.properties.dueDate);
-  const [repeatValue] = useString(resource, taskSchema.properties.repeat);
-  const repeat = frequency(repeatValue);
+  const [rule] = useValue(resource, taskSchema.properties.repeat);
+  const repeat = frequency(rule);
   const due = repeat ? periodEnd(repeat, today) : dueDateKey(dueValue);
   // A row straight in the drive names that drive once.
   const source = table
@@ -565,9 +544,7 @@ function MyTaskRow({
       }
       meta={
         <>
-          {(table || repeat) && (
-            <TaskAssignees resource={resource} label='Assignees' />
-          )}
+          {table && <TaskAssignees resource={resource} label='Assignees' />}
           {comment && <span>Comment</span>}
           {docItem && <span>Document</span>}
 
@@ -583,7 +560,9 @@ function MyTaskRow({
             </SourceLink>
           )}
 
-          {repeat && <span>↻ {repeat}</span>}
+          {repeat && (table || !canWrite) && (
+            <span>{frequencyLabel(repeat)}</span>
+          )}
           {!canWrite && !done && due && <DueDateChip value={due} />}
         </>
       }
@@ -602,6 +581,7 @@ function MyTaskRow({
             canWrite={canWrite}
             driveSubject={driveSubject}
             due={due}
+            repeat={repeat}
           />
         )
       }

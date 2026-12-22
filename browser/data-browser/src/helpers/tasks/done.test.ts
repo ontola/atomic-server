@@ -25,7 +25,7 @@ async function resource(values: Record<string, unknown> = {}) {
 describe('setDone', () => {
   it('refreshes an old routine check and supports undo', async () => {
     const { r, store } = await resource({
-      [taskSchema.properties.repeat]: 'daily',
+      [taskSchema.properties.repeat]: [taskSchema.intervals.daily],
       [status]: [Done],
       [completedAt]: 1,
     });

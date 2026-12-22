@@ -132,6 +132,65 @@ test.describe('Task list', () => {
     await expect(view).toContainText('Publish release');
   });
 
+  test('a table can show just its repeating tasks while My tasks keeps all assignments', async ({
+    page,
+  }) => {
+    await createTableFromDialog(page, {
+      template: /Project tasks/,
+      name: 'Shared chores',
+    });
+    const addView = page.getByRole('button', { name: 'Add view' });
+    await addView.click();
+    await page.getByTestId('menu-item-tasks').click();
+    const list = page.getByTestId('task-list-view');
+    const input = await openTaskInput(list);
+
+    for (const title of ['Water plants', 'Install shelf']) {
+      await input.fill(title);
+      await input.press('Enter');
+      await expect(list).toContainText(title);
+    }
+
+    await list
+      .getByRole('button', { name: 'Set due date for Water plants' })
+      .click();
+    await page.getByTestId('menu-item-repeat').click();
+    await page.getByTestId('menu-item-repeat-weekly').click();
+    await expect(
+      list.getByRole('button', {
+        name: /Change repeat schedule for Water plants/,
+      }),
+    ).toBeVisible();
+    await addView.click();
+    await page.getByTestId('menu-item-routines').click();
+    await expect(
+      list.getByRole('button', { name: 'New routine' }),
+    ).toBeVisible();
+    await expect(list.getByTestId('issue-row')).toHaveCount(1);
+    await expect(list).toContainText('Water plants');
+    await expect(list).not.toContainText('Install shelf');
+    await list.getByRole('button', { name: 'New routine' }).click();
+    const routine = list.getByRole('textbox', { name: 'New routine' });
+    await list
+      .getByRole('combobox', { name: 'Repeat' })
+      .selectOption('quarterly');
+    await routine.fill('Replace filter');
+    await routine.press('Enter');
+    await expect(
+      list.getByTestId('issue-row').filter({ hasText: 'Replace filter' }),
+    ).toContainText('Quarterly');
+    await list
+      .getByRole('button', { name: /Change repeat schedule for Water plants/ })
+      .click();
+    await page.getByTestId('menu-item-repeat-stop').click();
+    await expect(list).not.toContainText('Water plants');
+    await page.getByTestId('tasks-open-page').click();
+    const main = page.getByRole('main');
+    await expect(main).toContainText('Water plants');
+    await expect(main).toContainText('Install shelf');
+    await expect(main).toContainText('Replace filter');
+  });
+
   test('a list stays scoped to its table, even when another table holds personal tasks', async ({
     page,
   }) => {

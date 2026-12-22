@@ -1,10 +1,17 @@
 import {
   frequencies,
+  frequencyLabel,
   type Frequency,
   periodEnd,
 } from '../../helpers/tasks/routines';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { LuCalendarDays, LuCalendarPlus } from 'react-icons/lu';
+import {
+  LuCalendarDays,
+  LuCalendarPlus,
+  LuRepeat2,
+  LuChevronRight,
+  LuChevronLeft,
+} from 'react-icons/lu';
 import { styled } from 'styled-components';
 import type { DropdownTriggerProps } from '@tomic/ui/components/Dropdown/DropdownTrigger';
 import { calendarDateToLocalDate } from '@tomic/ui/helpers/dates/calendarDate';
@@ -79,7 +86,7 @@ function dateTrigger(label: string, icon: React.ReactNode, overdue: boolean) {
   return Trigger;
 }
 
-/** Every option changes the same shared task deadline. */
+/** Edit a shared deadline or the calendar period for a repeating task. */
 export function TaskSchedule({
   title,
   today,
@@ -88,23 +95,27 @@ export function TaskSchedule({
   repeat,
   onRepeat,
 }: Props) {
-  if (repeat) value = periodEnd(repeat, today);
+  const deadline = repeat ? periodEnd(repeat, today) : value;
+  const [choosingRepeat, setChoosingRepeat] = useState(false);
   const [picking, setPicking] = useState(false);
-  const triggerLabel = `Set due date for ${title}`;
+  const triggerLabel = repeat
+    ? `Change repeat schedule for ${title} · ${frequencyLabel(repeat)}`
+    : `Set due date for ${title}`;
+  const DeadlineIcon = repeat ? LuRepeat2 : LuCalendarDays;
   const Trigger = useMemo(
     () =>
       dateTrigger(
         triggerLabel,
-        value ? (
+        deadline ? (
           <>
-            <LuCalendarDays aria-hidden /> Due {formatDueDate(value)}
+            <DeadlineIcon aria-hidden /> Due {formatDueDate(deadline)}
           </>
         ) : (
           <LuCalendarPlus aria-hidden />
         ),
-        !!value && value < today,
+        !!deadline && deadline < today,
       ),
-    [triggerLabel, value, today],
+    [triggerLabel, deadline, DeadlineIcon, today],
   );
 
   if (picking) {
@@ -147,35 +158,66 @@ export function TaskSchedule({
     });
   }
 
-  if (repeat) items.length = 0;
-
-  if (onRepeat) {
+  if (onRepeat && !repeat && !choosingRepeat) {
     items.push({
+      id: 'repeat',
+      label: 'Repeat…',
+      icon: <LuRepeat2 />,
+      suffix: <LuChevronRight aria-hidden />,
+      keepOpen: true,
+      onClick: () => setChoosingRepeat(true),
+    });
+  }
+
+  const choices: DropdownItem[] = [];
+
+  if (onRepeat && (repeat || choosingRepeat)) {
+    if (!repeat) {
+      choices.push({
+        // Keep the focused menu item mounted when switching between menus.
+        id: 'repeat',
+        label: 'Back to dates',
+        icon: <LuChevronLeft />,
+        keepOpen: true,
+        onClick: () => setChoosingRepeat(false),
+      });
+    }
+
+    choices.push({
       id: 'repeat-heading',
       header: true,
       disabled: true,
-      label: 'Repeat · shared by all assignees',
+      label: 'One check for all assignees',
       onClick: () => undefined,
     });
 
     for (const rule of frequencies) {
-      items.push({
+      choices.push({
         id: 'repeat-' + rule,
-        label: rule[0].toUpperCase() + rule.slice(1),
+        label: frequencyLabel(rule),
         suffix: repeat === rule ? '✓' : formatDueDate(periodEnd(rule, today)),
         onClick: () => onRepeat(rule),
       });
     }
 
     if (repeat)
-      items.push({
+      choices.push({
         id: 'repeat-stop',
         label: 'Stop repeating',
         onClick: () => onRepeat(undefined),
       });
   }
 
-  return <DropdownMenu Trigger={Trigger} items={items} searchable={false} />;
+  return (
+    <DropdownMenu
+      Trigger={Trigger}
+      items={choices.length ? choices : items}
+      searchable={false}
+      bindActive={active => {
+        if (!active) setChoosingRepeat(false);
+      }}
+    />
+  );
 }
 
 export function TaskDateInput({
