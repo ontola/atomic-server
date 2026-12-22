@@ -18,6 +18,11 @@ export type ViewOperation =
   | 'pickFile'
   | 'uploadFile'
   | 'readFile'
+  /** Download an HTTPS URL into a File; the host's node fetches it. */
+  | 'importFile'
+  /** A document's rich-text body, as Markdown. */
+  | 'getMarkdown'
+  | 'setMarkdown'
   | 'search'
   | 'subscribe'
   | 'unsubscribe'
@@ -120,6 +125,9 @@ export function isViewRequest(value: unknown): value is ViewRequest {
       'pickFile',
       'uploadFile',
       'readFile',
+      'importFile',
+      'getMarkdown',
+      'setMarkdown',
       'search',
       'subscribe',
       'unsubscribe',

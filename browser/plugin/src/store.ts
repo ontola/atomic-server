@@ -268,6 +268,33 @@ export class ViewStore {
     /** Read a File through this view's normal resource permissions. */
     read: (subject: string): Promise<Blob | undefined> =>
       this.call('readFile', { subject }),
+    /**
+     * Downloads a public `https:` URL into a new File under `parent` (this
+     * view's write root when left out) and resolves to its subject. The
+     * drive's node fetches it, since a view has no network: at most 50 MB,
+     * 45 seconds, public addresses only. `parent` must be somewhere this view
+     * may write. Rejects on a drive without a node.
+     */
+    importFromUrl: (args: {
+      url: string;
+      parent?: string;
+      filename?: string;
+      mimeType?: string;
+    }): Promise<{ subject: string }> => this.call('importFile', { ...args }),
+  };
+
+  /** The rich-text body of a document, as Markdown. */
+  public readonly documents = {
+    /** The body of `subject` as Markdown; `''` when it has none. */
+    getMarkdown: (subject: string): Promise<string> =>
+      this.call('getMarkdown', { subject }),
+    /**
+     * Replaces the body of `subject` with `markdown`, as one edit on top of
+     * the body that is there. Needs the same rights as saving `subject`.
+     */
+    setMarkdown: async (subject: string, markdown: string): Promise<void> => {
+      await this.call('setMarkdown', { subject, markdown });
+    },
   };
 
   /**

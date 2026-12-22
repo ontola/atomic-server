@@ -306,6 +306,20 @@ export const store = {
   files: {
     upload: file => send('uploadFile', { file }),
     read: subject => send('readFile', { subject }),
+    /**
+     * Downloads a public https URL into a new File under `parent` (the app
+     * when left out). The drive's node fetches it; resolves to `{ subject }`.
+     */
+    importFromUrl: ({ url, parent, filename, mimeType }) =>
+      send('importFile', { url, parent, filename, mimeType }),
+  },
+
+  /** The rich-text body of a document, as Markdown. */
+  documents: {
+    getMarkdown: subject => send('getMarkdown', { subject }),
+    setMarkdown: async (subject, markdown) => {
+      await send('setMarkdown', { subject, markdown });
+    },
   },
 
   /** The active table and saved view, as scoped by the host. */

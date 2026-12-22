@@ -3071,6 +3071,20 @@ rest, and refuses more than 100 subjects or a non-array before reading any.
 batch, hands back resources like `getResource`'s, asks nothing for an empty
 list and refuses 101 without asking.
 
+App frame document bodies and file imports (`store.documents.getMarkdown` /
+`setMarkdown`, `store.files.importFromUrl`): `lib/src/document_markdown.rs`
+round-trips every construct both ways (marks, lists, images, pipe tables,
+callouts, hard breaks) and checks that unknown HTML-like tags keep their text.
+`app_endpoints_test.rs` writes a body through `/app-write` as the app, reads
+it back through `/app-document-markdown`, and checks that a body or a file
+import outside the app is refused, the import before any fetch.
+`lib/src/client/helpers.rs` checks the URL guard (HTTPS only, no private,
+loopback, link-local or metadata address, no credentials or custom port).
+`hostStore.test.ts` checks what the host sends and what it refuses before
+sending, and `browser/plugin/src/store.test.ts` the two clients' wire shape.
+Not tested: a real download (the guard allows no local server to fetch from),
+and the frame end to end in a browser.
+
 App frame theme (#1738): `views/PluginView/useCreateThemeVars.test.ts` checks
 the frame stylesheet carries `--t-color-success` and `color-scheme` from the
 built theme's `darkMode`. `FrameBridge.test.ts` checks the theme message

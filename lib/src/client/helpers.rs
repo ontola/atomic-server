@@ -865,6 +865,145 @@ async fn public_html_fetch_rejects_loopback_dns() {
     assert!(fetch_public_html("http://localhost/").await.is_err());
 }
 
+/// A file fetched for someone else: see [`fetch_public_file`].
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Debug)]
+pub struct PublicFile {
+    pub bytes: Vec<u8>,
+    /// The response's `Content-Type`, without parameters. Empty when absent.
+    pub content_type: String,
+    /// Where the bytes came from, after redirects.
+    pub url: url::Url,
+}
+
+/// Downloads a file from a public HTTPS URL that a caller supplied, into
+/// memory, refusing more than `max_bytes`.
+///
+/// HTTPS only, the default port, no credentials in the URL. Every address the
+/// host resolves to must be public (no loopback, private, link-local or
+/// metadata address), and the same holds for each of at most four redirects.
+/// No proxy, so nothing resolves the name a second time. `ATOMIC_ALLOW_PRIVATE_FETCH`
+/// does not lift this guard. The whole transfer has 45 seconds, less than a
+/// view waits for its host.
+#[cfg(not(target_arch = "wasm32"))]
+#[tracing::instrument(skip_all)]
+pub async fn fetch_public_file(url: &str, max_bytes: usize) -> AtomicResult<PublicFile> {
+    let url = url::Url::parse(url).map_err(|_| "Invalid file URL")?;
+    check_public_file_url(&url)?;
+    #[allow(clippy::disallowed_methods)]
+    // Guarded builder: no proxy, public-only DNS and validated redirect destinations.
+    let client = http_client_builder()
+        .no_proxy()
+        .timeout(std::time::Duration::from_secs(45))
+        .dns_resolver(std::sync::Arc::new(ssrf_guard::PublicOnlyResolver {
+            allow_private: false,
+        }))
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() >= 4 {
+                return attempt.error("too many redirects");
+            }
+            match check_public_file_url(attempt.url()) {
+                Ok(()) => attempt.follow(),
+                Err(error) => attempt.error(error.to_string()),
+            }
+        }))
+        .build()
+        .map_err(|_| "Could not initialize the file import")?;
+    let response = client
+        .get(url)
+        .send()
+        .await
+        .map_err(|_| "Could not fetch a file at this URL")?;
+    if !response.status().is_success() {
+        return Err(format!(
+            "The URL did not return a file (HTTP {})",
+            response.status().as_u16()
+        )
+        .into());
+    }
+    let content_type = response
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(';').next())
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase();
+    let final_url = response.url().clone();
+    let bytes = read_body_bounded(response, "the file", max_bytes).await?;
+    crate::metrics::external_fetch();
+    Ok(PublicFile {
+        bytes,
+        content_type,
+        url: final_url,
+    })
+}
+
+/// The URL rule of [`fetch_public_file`], for the first request and for each
+/// redirect. A domain name's addresses are checked when it is resolved.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn check_public_file_url(url: &url::Url) -> AtomicResult<()> {
+    if url.scheme() != "https"
+        || url.host().is_none()
+        || url.port().is_some()
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
+        return Err("Expected a public HTTPS URL without credentials or a custom port".into());
+    }
+    ssrf_guard::preflight(url, false).map_err(|_| "Expected a public HTTPS URL".into())
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[test]
+fn public_file_fetch_rejects_nonpublic_insecure_and_credentialed_urls() {
+    for url in [
+        "file:///etc/passwd",
+        "ftp://example.com/file",
+        "http://example.com/file.png",
+        "https://example.com:8443/file.png",
+        "https://user:secret@example.com/file.png",
+        "https://127.0.0.1/",
+        "https://10.0.0.8/",
+        "https://192.168.1.1/",
+        "https://169.254.169.254/latest/meta-data/",
+        "https://100.64.0.1/",
+        "https://0.0.0.0/",
+        "https://[::1]/",
+        "https://[::ffff:127.0.0.1]/",
+        "https://[fd00::1]/",
+        "https://[fe80::1]/",
+    ] {
+        assert!(
+            check_public_file_url(&url::Url::parse(url).unwrap()).is_err(),
+            "{url} should be refused"
+        );
+    }
+    for url in [
+        "https://example.com/file.png",
+        "https://files.example.com/a/b?signature=abc",
+        "https://93.184.216.34/file",
+    ] {
+        assert!(
+            check_public_file_url(&url::Url::parse(url).unwrap()).is_ok(),
+            "{url} should be allowed"
+        );
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[tokio::test]
+async fn public_file_fetch_rejects_names_that_resolve_to_this_machine() {
+    // The name passes the URL check; the resolver refuses its addresses.
+    assert!(check_public_file_url(&url::Url::parse("https://localhost/").unwrap()).is_ok());
+    assert!(fetch_public_file("https://localhost/x.png", 1024)
+        .await
+        .is_err());
+    assert!(fetch_public_file("http://example.com/x.png", 1024)
+        .await
+        .is_err());
+}
+
 /// Runs the pre-flight part of the SSRF guard on `url` and returns a client
 /// whose resolver and redirect policy enforce the rest.
 #[cfg(not(target_arch = "wasm32"))]

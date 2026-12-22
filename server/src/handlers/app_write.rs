@@ -15,6 +15,11 @@
 //! persists and is attributable; a read is already on their screen. Proxying
 //! reads would also mean a round trip and no cache for every property an app
 //! renders.
+//!
+//! One read is answered here all the same, by [`handle_app_markdown`]: a
+//! document's body as Markdown. The converter lives in `atomic_lib`, next to
+//! the one that writes a body, so the two cannot drift apart; the read is
+//! still bounded by what the person may read.
 
 use std::collections::HashMap;
 
@@ -34,7 +39,7 @@ use crate::{
 pub struct AppWriteBody {
     pub drive: String,
     pub app: String,
-    /// `create`, `save`, `remove` or `destroy`.
+    /// `create`, `save`, `remove`, `destroy`, `setMarkdown` or `importFile`.
     pub op: String,
     pub subject: Option<String>,
     pub parent: Option<String>,
@@ -44,7 +49,17 @@ pub struct AppWriteBody {
     pub prop_vals: HashMap<String, Json>,
     #[serde(default)]
     pub properties: Vec<String>,
+    /// `setMarkdown`: the new body of `subject`.
+    pub markdown: Option<String>,
+    /// `importFile`: the HTTPS URL to download into a File under `parent`.
+    pub url: Option<String>,
+    pub filename: Option<String>,
+    pub mime_type: Option<String>,
 }
+
+/// The most a file imported from a URL may weigh: what an app may upload.
+pub const IMPORT_FILE_MAX_BYTES: usize = 50_000_000;
+const IMPORT_URL_MAX_LENGTH: usize = 4096;
 
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -118,6 +133,38 @@ pub async fn handle_app_write(
             let subject = required(body.subject)?;
             host.destroy(&subject).await.map(|_| subject)
         }
+        // The body of a document, from Markdown. The same rights as `save`.
+        "setMarkdown" => {
+            let subject = required(body.subject)?;
+            let markdown = body
+                .markdown
+                .ok_or_else(|| AtomicServerError::bad_request("That needs markdown"))?;
+            host.set_document_markdown(&subject, &markdown)
+                .await
+                .map(|_| subject)
+        }
+        // A frame has no network, and this node must not fetch whatever a
+        // frame names: see `import_file`.
+        "importFile" => {
+            crate::helpers::enforce_write_rate_limit(&appstate, &req, &host.for_agent)?;
+            let parent = body.parent.unwrap_or_else(|| body.app.clone());
+            let url = body
+                .url
+                .ok_or_else(|| AtomicServerError::bad_request("That needs a url"))?;
+            // Before any fetch: the same check as a `create` under `parent`.
+            match host.may_write(&parent).await {
+                Ok(()) => Ok(import_file(
+                    store,
+                    &context.origin,
+                    &parent,
+                    &url,
+                    body.filename.as_deref(),
+                    body.mime_type.as_deref(),
+                )
+                .await?),
+                Err(refused) => Err(refused),
+            }
+        }
         other => {
             return Err(AtomicServerError::bad_request(format!(
                 "An app cannot {other}",
@@ -132,6 +179,170 @@ pub async fn handle_app_write(
     Ok(HttpResponse::Ok().json(AppWriteResult { subject }))
 }
 
+/// Downloads `url` and stores it as a File under `parent`, like an upload.
+/// The caller has checked that the app and the person may write `parent`.
+///
+/// The fetch is `atomic_lib`'s guarded one: HTTPS only, public addresses only
+/// (also after each redirect), 45 seconds, at most
+/// [`IMPORT_FILE_MAX_BYTES`]. The File is saved the way `/upload` saves one.
+async fn import_file(
+    store: &atomic_lib::Db,
+    origin: &str,
+    parent: &str,
+    url: &str,
+    filename: Option<&str>,
+    mime_type: Option<&str>,
+) -> AtomicServerResult<String> {
+    if url.len() > IMPORT_URL_MAX_LENGTH {
+        return Err(AtomicServerError::bad_request("File URL is too long"));
+    }
+    let fetched = atomic_lib::client::helpers::fetch_public_file(url, IMPORT_FILE_MAX_BYTES)
+        .await
+        .map_err(|e| AtomicServerError::bad_request(e.to_string()))?;
+    if fetched.bytes.is_empty() {
+        return Err(AtomicServerError::bad_request("The URL returned no bytes"));
+    }
+
+    let filename = import_filename(filename, &fetched.url);
+    let mime_type = import_mime_type(mime_type, &fetched.content_type);
+    let mut resource = crate::handlers::upload::store_file(
+        store,
+        origin,
+        parent,
+        &filename,
+        mime_type.as_deref(),
+        &fetched.bytes,
+    )
+    .await?;
+    resource.save(store).await?;
+
+    // As `/upload` answers it: the subject a client of this origin uses.
+    Ok(resource.get_subject().resolve(origin))
+}
+
+/// The name the app gave, else the last segment of the URL's path. Only the
+/// name: no directories, no control characters, at most 255 bytes.
+fn import_filename(given: Option<&str>, url: &url::Url) -> String {
+    let from_url = url
+        .path_segments()
+        .and_then(|mut segments| segments.next_back().map(str::to_string))
+        .map(|segment| {
+            urlencoding::decode(&segment)
+                .map(|s| s.into_owned())
+                .unwrap_or(segment)
+        });
+    let raw = given
+        .map(str::to_string)
+        .filter(|name| !name.trim().is_empty())
+        .or(from_url)
+        .unwrap_or_default();
+    let last = raw.rsplit(['/', '\\']).next().unwrap_or_default();
+    let mut name: String = last.chars().filter(|c| !c.is_control()).collect();
+    name = name.trim().trim_matches('.').to_string();
+    while name.len() > 255 {
+        name.pop();
+    }
+
+    if name.is_empty() {
+        "file".to_string()
+    } else {
+        name
+    }
+}
+
+/// The type the app gave, else what the response said, when either is a
+/// plain `type/subtype`. Otherwise it is guessed from the filename.
+fn import_mime_type(given: Option<&str>, content_type: &str) -> Option<String> {
+    let valid = |value: &str| {
+        let value = value.trim().to_ascii_lowercase();
+        let ok = value.len() <= 127
+            && value.split('/').count() == 2
+            && value.split('/').all(|part| {
+                !part.is_empty()
+                    && part
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || "!#$&^_.+-".contains(c))
+            });
+        ok.then_some(value)
+    };
+
+    given.and_then(valid).or_else(|| {
+        // What a server says when it does not know says nothing.
+        valid(content_type)
+            .filter(|t| t != "application/octet-stream" && t != "binary/octet-stream")
+    })
+}
+
+#[derive(serde::Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct AppMarkdownBody {
+    pub subject: String,
+}
+
+/// `POST /app-document-markdown`: the rich-text body of `subject` as
+/// Markdown, for whoever signed the request and may read it. Empty when the
+/// resource has no body.
+#[tracing::instrument(skip(appstate, raw, req))]
+pub async fn handle_app_markdown(
+    appstate: web::Data<AppState>,
+    raw: web::Bytes,
+    req: actix_web::HttpRequest,
+    context: crate::context::RequestContext,
+) -> AtomicServerResult<HttpResponse> {
+    let body: AppMarkdownBody = crate::helpers::parse_json(&raw)?;
+    let store = &appstate.store;
+    let agent = crate::helpers::authenticate(&req, &appstate, &context, &raw).await?;
+    let mut resource = store.get_resource(&body.subject.as_str().into()).await?;
+    atomic_lib::hierarchy::check_read(store, &resource, &agent).await?;
+
+    let doc = resource.live_doc()?;
+    let markdown = atomic_lib::document_markdown::read_document_markdown(doc.doc());
+
+    Ok(HttpResponse::Ok()
+        .insert_header(("Cache-Control", "no-store"))
+        .json(serde_json::json!({ "markdown": markdown })))
+}
+
 fn required(subject: Option<String>) -> AtomicServerResult<String> {
     subject.ok_or_else(|| AtomicServerError::bad_request("That needs a subject"))
+}
+
+#[cfg(test)]
+mod import_tests {
+    use super::*;
+
+    #[test]
+    fn a_filename_is_only_ever_a_name() {
+        let url = url::Url::parse("https://e.example/a/b/My%20photo.png?sig=1").unwrap();
+        assert_eq!(import_filename(None, &url), "My photo.png");
+        assert_eq!(import_filename(Some("  "), &url), "My photo.png");
+        assert_eq!(import_filename(Some("../../etc/passwd"), &url), "passwd");
+        assert_eq!(
+            import_filename(Some("C:\\x\\report.pdf"), &url),
+            "report.pdf"
+        );
+        assert_eq!(import_filename(Some("a\nb.txt"), &url), "ab.txt");
+        let bare = url::Url::parse("https://e.example/").unwrap();
+        assert_eq!(import_filename(None, &bare), "file");
+        assert_eq!(import_filename(Some(".."), &bare), "file");
+        assert_eq!(import_filename(Some(&"x".repeat(400)), &bare).len(), 255);
+    }
+
+    #[test]
+    fn a_mime_type_is_taken_only_when_it_is_one() {
+        assert_eq!(
+            import_mime_type(Some("Image/PNG"), "text/html").as_deref(),
+            Some("image/png")
+        );
+        assert_eq!(
+            import_mime_type(None, "image/jpeg").as_deref(),
+            Some("image/jpeg")
+        );
+        assert_eq!(
+            import_mime_type(Some("text/html\r\nX-Evil: 1"), "image/jpeg").as_deref(),
+            Some("image/jpeg")
+        );
+        assert_eq!(import_mime_type(None, "application/octet-stream"), None);
+        assert_eq!(import_mime_type(None, ""), None);
+    }
 }

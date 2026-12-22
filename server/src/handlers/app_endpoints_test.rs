@@ -1655,3 +1655,221 @@ async fn a_package_with_neither_module_nor_view_is_refused() {
         err.message
     );
 }
+
+/// `POST` to an app endpoint with a JSON body, signed by the node's agent.
+async fn post_json(
+    service: &impl actix_web::dev::Service<
+        actix_http::Request,
+        Response = ServiceResponse,
+        Error = actix_web::Error,
+    >,
+    fixture: &Fixture,
+    path: &str,
+    body: serde_json::Value,
+) -> ServiceResponse {
+    let body = body.to_string();
+
+    test::call_service(
+        service,
+        signed_v2(
+            path,
+            &fixture.appstate,
+            actix_web::http::Method::POST,
+            &body,
+            &body,
+        )
+        .to_request(),
+    )
+    .await
+}
+
+/// An app writes a document's body from Markdown, as itself and on top of
+/// the body that was there, and reads it back as Markdown.
+#[actix_rt::test]
+async fn an_app_writes_and_reads_a_body_as_markdown() {
+    let (fixture, app) = app_fixture("app_markdown").await;
+    let service = test::init_service(
+        App::new()
+            .app_data(Data::new(fixture.appstate.clone()))
+            .configure(crate::routes::config_routes),
+    )
+    .await;
+
+    let created = post_json(
+        &service,
+        &fixture,
+        "/app-write",
+        serde_json::json!({
+            "drive": fixture.drive, "app": app, "op": "create",
+            "isA": [urls::DOCUMENT_V2],
+            "propVals": { urls::NAME: "Page" },
+        }),
+    )
+    .await;
+    assert_eq!(created.status(), 200, "{}", body_of(created));
+    let created: serde_json::Value = serde_json::from_str(&body_of(created)).unwrap();
+    let subject = created["subject"].as_str().unwrap().to_string();
+
+    let read = |subject: String| {
+        let service = &service;
+        let fixture = &fixture;
+        async move {
+            let response = post_json(
+                service,
+                fixture,
+                "/app-document-markdown",
+                serde_json::json!({ "subject": subject }),
+            )
+            .await;
+            assert_eq!(response.status(), 200);
+            let body: serde_json::Value = serde_json::from_str(&body_of(response)).unwrap();
+            body["markdown"].as_str().unwrap().to_string()
+        }
+    };
+    assert_eq!(read(subject.clone()).await, "", "no body yet");
+
+    for markdown in [
+        "# First\n\nA **bold** start",
+        "# Second\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n\n![x](https://e.example/x.png)",
+    ] {
+        let written = post_json(
+            &service,
+            &fixture,
+            "/app-write",
+            serde_json::json!({
+                "drive": fixture.drive, "app": app, "op": "setMarkdown",
+                "subject": subject, "markdown": markdown,
+            }),
+        )
+        .await;
+        assert_eq!(written.status(), 200, "{}", body_of(written));
+        assert_eq!(read(subject.clone()).await, markdown);
+    }
+
+    let resource = fixture
+        .appstate
+        .store
+        .get_resource(&subject.as_str().into())
+        .await
+        .unwrap();
+    // The other properties survive: the body is written on the same doc.
+    assert_eq!(resource.get(urls::NAME).unwrap().to_string(), "Page");
+    // Every edit of the body is the app's, none the person's or the node's.
+    let app_agent = fixture
+        .appstate
+        .store
+        .get_app_agent_info(&AppAgentKey::new(&fixture.drive, &app))
+        .unwrap()
+        .unwrap()
+        .agent;
+    let history = atomic_lib::envelopes::attribute_history(&fixture.appstate.store, &subject)
+        .await
+        .unwrap();
+    let history = serde_json::to_string(&history).unwrap();
+    assert!(history.contains(&app_agent), "{history}");
+    assert!(
+        !history.contains(
+            &fixture
+                .appstate
+                .store
+                .get_default_agent()
+                .unwrap()
+                .subject
+                .to_string()
+        ),
+        "{history}"
+    );
+}
+
+#[actix_rt::test]
+async fn an_app_cannot_write_a_body_outside_itself() {
+    let (fixture, app) = app_fixture("app_markdown_outside").await;
+    let service = test::init_service(
+        App::new()
+            .app_data(Data::new(fixture.appstate.clone()))
+            .configure(crate::routes::config_routes),
+    )
+    .await;
+    let outside = genesis(
+        &fixture.appstate.store,
+        vec![
+            (
+                urls::PARENT,
+                Value::AtomicUrl(fixture.drive.as_str().into()),
+            ),
+            (urls::NAME, Value::String("Not the app's".into())),
+        ],
+    )
+    .await;
+
+    let response = post_json(
+        &service,
+        &fixture,
+        "/app-write",
+        serde_json::json!({
+            "drive": fixture.drive, "app": app, "op": "setMarkdown",
+            "subject": outside, "markdown": "taken over",
+        }),
+    )
+    .await;
+
+    assert_eq!(response.status(), 400);
+    let body: serde_json::Value = serde_json::from_str(&body_of(response)).unwrap();
+    assert_eq!(body["https://atomicdata.dev/properties/errorCode"], 3);
+}
+
+/// Nothing is fetched for a parent the app may not write, and nothing that
+/// is not a public HTTPS URL is fetched at all.
+#[actix_rt::test]
+async fn a_file_import_checks_the_parent_and_the_url_before_fetching() {
+    let (fixture, app) = app_fixture("app_import_file").await;
+    let service = test::init_service(
+        App::new()
+            .app_data(Data::new(fixture.appstate.clone()))
+            .configure(crate::routes::config_routes),
+    )
+    .await;
+
+    // Would be refused as a URL too; the rights refusal has to come first.
+    let outside = post_json(
+        &service,
+        &fixture,
+        "/app-write",
+        serde_json::json!({
+            "drive": fixture.drive, "app": app, "op": "importFile",
+            "parent": fixture.drive, "url": "http://127.0.0.1/secret",
+        }),
+    )
+    .await;
+    assert_eq!(outside.status(), 400);
+    let body: serde_json::Value = serde_json::from_str(&body_of(outside)).unwrap();
+    assert_eq!(body["https://atomicdata.dev/properties/errorCode"], 3);
+
+    for url in [
+        "http://example.com/a.png",
+        "https://127.0.0.1/a.png",
+        "https://169.254.169.254/latest/meta-data/",
+        "https://localhost/a.png",
+        "https://user:pass@example.com/a.png",
+        "file:///etc/passwd",
+        "not a url",
+    ] {
+        let response = post_json(
+            &service,
+            &fixture,
+            "/app-write",
+            serde_json::json!({
+                "drive": fixture.drive, "app": app, "op": "importFile", "url": url,
+            }),
+        )
+        .await;
+        assert_eq!(response.status(), 400, "{url}");
+        let body = body_of(response);
+        assert!(
+            body.contains("HTTPS URL")
+                || body.contains("Invalid file URL")
+                || body.contains("Could not fetch"),
+            "{url}: {body}"
+        );
+    }
+}

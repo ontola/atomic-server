@@ -201,6 +201,25 @@ impl StoreApplyHost {
         }
     }
 
+    /// Replaces the rich-text body of `subject` with `markdown`, under the
+    /// same rights as `set`. The edit is made on the resource's existing Loro
+    /// doc, so it merges with what others are typing and stays in its history.
+    pub async fn set_document_markdown(&self, subject: &str, markdown: &str) -> Result<(), String> {
+        self.may_write(subject).await?;
+
+        let mut resource = self
+            .store
+            .get_resource(&subject.into())
+            .await
+            .map_err(|e| format!("{subject} could not be read: {e}"))?;
+        let doc = resource.live_doc().map_err(|e| e.to_string())?;
+        atomic_lib::document_markdown::write_document_text(doc.doc(), markdown)
+            .map_err(|e| e.to_string())?;
+
+        self.commit(&mut resource, &format!("could not write {subject}"))
+            .await
+    }
+
     async fn value_for(&self, property: &str, value: Json) -> Result<Value, String> {
         let full = self
             .store
