@@ -416,6 +416,16 @@
     "https://atomicdata.dev/properties/shortname": "mimetype"
   },
   {
+    "@id": "https://atomicdata.dev/properties/textContent",
+    "https://atomicdata.dev/properties/datatype": "https://atomicdata.dev/datatypes/string",
+    "https://atomicdata.dev/properties/description": "The plain text in a file, such as a PDF or a Word document, so that full-text search finds the file by it. Written by the client that uploads the file. The pages of a paged file are separated by a form feed (U+000C). Empty when the file was read and has no text, such as a scan.",
+    "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/properties",
+    "https://atomicdata.dev/properties/isA": [
+      "https://atomicdata.dev/classes/Property"
+    ],
+    "https://atomicdata.dev/properties/shortname": "text-content"
+  },
+  {
     "@id": "https://atomicdata.dev/properties/internalId",
     "https://atomicdata.dev/properties/datatype": "https://atomicdata.dev/datatypes/string",
     "https://atomicdata.dev/properties/description": "An identifier used internally by the system.",
@@ -1183,6 +1193,7 @@
       "https://atomicdata.dev/properties/blob",
       "https://atomicdata.dev/properties/chunks",
       "https://atomicdata.dev/properties/mimetype",
+      "https://atomicdata.dev/properties/textContent",
       "https://atomicdata.dev/properties/internalId"
     ],
     "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/classes",

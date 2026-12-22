@@ -365,6 +365,49 @@ async fn update_replaces_old_title() {
     assert!(subjects(&new).contains(&id), "new title should be indexed");
 }
 
+/// The text a client read from a file (`textContent`) finds the File, until
+/// the text is replaced, and only for who may read it.
+#[tokio::test]
+#[timeout(120000)]
+async fn a_file_is_found_by_its_text() {
+    let (store, drive) = setup_store("file_text").await;
+    let id = store
+        .create_resource(
+            urls::FILE,
+            &drive,
+            "Report",
+            Some(vec![
+                (urls::DOWNLOAD_URL, Value::String("/download/x".into())),
+                (
+                    urls::TEXT_CONTENT,
+                    Value::String("first page\u{c}the heating network".into()),
+                ),
+            ]),
+        )
+        .await
+        .unwrap();
+    let find = |q: &str| subjects(&query(&store, q, &opts_parents(&drive)).unwrap());
+    assert_eq!(find("report heating"), vec![id.clone()]);
+    // A word at a page break is a word of its own.
+    assert_eq!(find("page the"), vec![id.clone()]);
+
+    let readable = |agent| store.resolve_search_hits(vec![id.clone()], agent, 10);
+    assert_eq!(readable(crate::agents::ForAgent::Sudo).await.len(), 1);
+    assert!(readable(crate::agents::ForAgent::Public).await.is_empty());
+
+    let mut file = store.get_resource(&id.as_str().into()).await.unwrap();
+    file.set(
+        urls::TEXT_CONTENT.into(),
+        Value::String("a cooling tower".into()),
+        &store,
+    )
+    .await
+    .unwrap();
+    file.save_locally(&store).await.unwrap();
+    assert!(find("heating").is_empty());
+    assert_eq!(find("cooling"), vec![id]);
+}
+
 #[tokio::test]
 #[timeout(120000)]
 async fn delete_removes_from_index() {
