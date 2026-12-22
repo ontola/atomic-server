@@ -919,6 +919,12 @@ impl AtomicLoroDoc {
             .unwrap_or(false)
     }
 
+    /// Whether this doc ever wrote or removed `property`.
+    pub fn has_touched_property(&self, property: &str) -> bool {
+        let root = self.doc.get_map("properties");
+        root.get_last_editor(property).is_some()
+    }
+
     /// Remove a property from the root map.
     pub fn remove_property(&self, property: &str) -> AtomicResult<()> {
         let root = self.doc.get_map("properties");

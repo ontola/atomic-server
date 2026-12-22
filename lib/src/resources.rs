@@ -329,7 +329,10 @@ impl Resource {
                             propvals.insert(urls::PARENT.into(), v);
                         }
                     }
-                    if !cert.drive.is_empty() && !propvals.contains_key(urls::DRIVE_PROP) {
+                    // Only fills a gap: a stamp that was removed (a move
+                    // below a parent whose drive is unknown) must not come
+                    // back as the drive the resource was created in.
+                    if !cert.drive.is_empty() && !doc.has_touched_property(urls::DRIVE_PROP) {
                         if let Ok(v) = Value::new(&cert.drive, &DataType::AtomicUrl) {
                             propvals.insert(urls::DRIVE_PROP.into(), v);
                         }

@@ -391,6 +391,76 @@ pub async fn check_parent_chain<S: Storelike>(
     Err(format!("The parent chain of {subject} is deeper than {MAX_PARENT_DEPTH} levels").into())
 }
 
+/// What [`drive_of_parent`] found above a resource.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum ParentDrive {
+    Found(String),
+    /// The chain has an ancestor that is not held here, loops, or is longer
+    /// than [`MAX_PARENT_DEPTH`]. `last` is the furthest ancestor the walk
+    /// reached (where a loop closes), `None` when the parent itself is missing.
+    Unknown {
+        last: Option<String>,
+    },
+}
+
+impl ParentDrive {
+    /// The drive, or the furthest known ancestor when there is none. For
+    /// checks that must not fall back to what the resource says of itself.
+    #[cfg(feature = "db")]
+    pub(crate) fn or_last(self) -> Option<String> {
+        match self {
+            ParentDrive::Found(drive) => Some(drive),
+            ParentDrive::Unknown { last } => last,
+        }
+    }
+}
+
+/// The drive of a resource (by `pure_id`) that is about to be written but is
+/// not stored yet, `None` to read the store instead.
+pub(crate) type StagedDrives<'a> = dyn Fn(&str) -> Option<String> + Sync + 'a;
+
+/// The drive a child of `parent` belongs to, found by walking up from
+/// `parent`. The first ancestor with a `drive` stamp decides. Without one, the
+/// drive is the first ancestor that is a Drive or has no parent.
+pub(crate) async fn drive_of_parent(
+    store: &impl Storelike,
+    parent: &crate::Subject,
+    staged: Option<&StagedDrives<'_>>,
+) -> ParentDrive {
+    let mut seen = std::collections::HashSet::new();
+    let mut current = parent.clone();
+    let mut last = None;
+    for _ in 0..MAX_PARENT_DEPTH {
+        let key = store.normalize_subject(&current).pure_id();
+        if let Some(drive) = staged.and_then(|lookup| lookup(&key)) {
+            return ParentDrive::Found(drive);
+        }
+        if !seen.insert(key) {
+            last = Some(current.to_string());
+            break;
+        }
+        let Ok(ancestor) = store.get_resource_shallow(&current).await else {
+            break;
+        };
+        if let Ok(drive) = ancestor.get(urls::DRIVE_PROP) {
+            return ParentDrive::Found(drive.to_string());
+        }
+        let is_drive = ancestor
+            .get(urls::IS_A)
+            .ok()
+            .and_then(|v| v.to_subjects(None).ok())
+            .is_some_and(|classes| classes.iter().any(|c| c == urls::DRIVE));
+        match ancestor.get(urls::PARENT) {
+            Ok(next) if !is_drive => {
+                last = Some(current.to_string());
+                current = crate::Subject::from(next.to_string());
+            }
+            _ => return ParentDrive::Found(current.to_string()),
+        }
+    }
+    ParentDrive::Unknown { last }
+}
+
 /// Whether `resource` is a Commit, going by what it is rather than by the
 /// properties it carries: a commit id (`atomic:commit:` / `did:ad:commit:`),
 /// or a pre-DID commit row (`…/commits/{signature}` with `isA: Commit`).
