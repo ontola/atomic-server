@@ -1,5 +1,15 @@
 {
-  "description": "Shared by atomic_lib (lib/src/lens.rs) and @tomic/lib (browser/lib/src/lens.test.ts). `doc` holds the properties a Loro document really has, `expected` the materialized properties after lenses. `fromDatatype`/`toDatatype` are only used by Rust to type derived values.",
+  "description": "Shared by atomic_lib (lib/src/lens.rs) and @tomic/lib (browser/lib/src/lens.test.ts). `doc` holds the properties a Loro document really has, `expected` the materialized properties after lenses. `fromDatatype`/`toDatatype` are only used by Rust to type derived values. `notDerivable` lists the properties a lens may not have as `from` or `to`.",
+  "notDerivable": [
+    "https://atomicdata.dev/properties/read",
+    "https://atomicdata.dev/properties/write",
+    "https://atomicdata.dev/properties/append",
+    "https://atomicdata.dev/properties/parent",
+    "https://atomicdata.dev/properties/drive",
+    "https://atomicdata.dev/properties/isA",
+    "https://atomicdata.dev/properties/subject",
+    "https://atomicdata.dev/properties/retention"
+  ],
   "cases": [
     {
       "name": "rename: old data appears under the new name",

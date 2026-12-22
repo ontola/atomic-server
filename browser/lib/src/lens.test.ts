@@ -1,11 +1,15 @@
 import { readFileSync } from 'node:fs';
+import { blake3 } from '@noble/hashes/blake3.js';
+import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import { describe, it, expect } from 'vitest';
 import { testStore } from './test-store.js';
 import { core } from './ontologies/core.js';
 import { Datatype } from './datatypes.js';
 import { ensureLens } from './lens-ensure.js';
 import {
+  LENS_IDENTITY_CONTEXT,
   LensIndex,
+  NOT_DERIVABLE,
   isLensId,
   lensId,
   parseTransform,
@@ -20,12 +24,12 @@ interface FixtureCase {
   expected: Record<string, JSONValue>;
 }
 
-const { cases } = JSON.parse(
+const { cases, notDerivable } = JSON.parse(
   readFileSync(
     new URL('../../../lib/tests/fixtures/lenses.json', import.meta.url),
     'utf8',
   ),
-) as { cases: FixtureCase[] };
+) as { cases: FixtureCase[]; notDerivable: string[] };
 
 describe('lenses fixture (shared with atomic_lib)', () => {
   it('has cases', () => {
@@ -112,6 +116,34 @@ describe('lens identity', () => {
     expect(() => lensId(A, B, { op: 'rename', extra: 1 })).toThrow();
     expect(() => lensId(A, B, { op: 'convert' })).toThrow();
     expect(() => lensId(A, B, { op: 'map', values: { a: 1 } })).toThrow();
+  });
+
+  it('refuses rights and hierarchy properties on either side', () => {
+    expect(NOT_DERIVABLE).toEqual(notDerivable);
+
+    for (const prop of notDerivable) {
+      expect(() => lensId(prop, A, { op: 'rename' })).toThrow(prop);
+      expect(() => lensId(A, prop, { op: 'rename' })).toThrow(prop);
+    }
+  });
+
+  it('does not verify a stored lens on such a property', () => {
+    // The hash is right; `activateLens` only applies a lens that verifies.
+    const id = (from: string, to: string) => {
+      const identity = `{"from":"${from}","to":"${to}","transform":{"op":"rename"}}`;
+      const hash = blake3(utf8ToBytes(identity), {
+        context: utf8ToBytes(LENS_IDENTITY_CONTEXT),
+      });
+
+      return `atomic:lens:${bytesToHex(hash)}`;
+    };
+
+    expect(id(A, B)).toBe(lensId(A, B, { op: 'rename' }));
+
+    for (const prop of notDerivable) {
+      expect(verifyLensId(id(prop, A), prop, A, { op: 'rename' })).toBe(false);
+      expect(verifyLensId(id(A, prop), A, prop, { op: 'rename' })).toBe(false);
+    }
   });
 });
 
