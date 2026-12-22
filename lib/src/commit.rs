@@ -411,7 +411,7 @@ impl Commit {
         let genesis_signature = crate::agents::sign_as(agent, &cert.encode()).await?;
         let did = crate::genesis::GenesisCert::subject_for_signature(&genesis_signature);
 
-        // Build the loro snapshot WITH the `genesis` propval — whether or not a
+        // Build the Loro doc WITH the `genesis` propval — whether or not a
         // loro_update was pre-set (e.g. by `save_remote`). The cert rides inline.
         let doc = crate::loro::AtomicLoroDoc::new();
         if let Some(update) = &commit_builder.loro_update {
@@ -430,7 +430,8 @@ impl Commit {
         // signed genesis envelope is matched back to this change by it
         // (`crate::envelopes::attribute_history`).
         doc.commit_with_message(agent.subject.as_str());
-        let loro_update = Some(doc.export_snapshot());
+        // Signed as an update, not a snapshot: see `export_all_updates`.
+        let loro_update = Some(doc.export_all_updates());
 
         let mut commit = Commit {
             subject: temp_subject.into(),
@@ -2007,7 +2008,8 @@ impl CommitBuilder {
             let delta = base_vv
                 .as_ref()
                 .and_then(|vv| resource.export_open_delta(vv));
-            if let Some(update) = delta.or_else(|| resource.export_open_state()) {
+            let all = || resource.export_open_delta(&Default::default());
+            if let Some(update) = delta.or_else(all) {
                 self.loro_update = Some(update);
             }
         }
@@ -2137,8 +2139,8 @@ async fn sign_at(
             // Existing state: ship only what this commit added, so the
             // envelope does not grow with the document.
             Some(vv) => Some(doc.export_updates_since(&vv)),
-            // Genesis / no prior state: the snapshot is the whole history.
-            None => Some(doc.export_snapshot()),
+            // Genesis / no prior state: the whole history.
+            None => Some(doc.export_all_updates()),
         }
     } else {
         commitbuilder.loro_update
@@ -2465,6 +2467,78 @@ mod test {
             .await
             .unwrap();
         (store, agent)
+    }
+
+    /// A creation signs a Loro update. One that signed a snapshot (every
+    /// creation before 2026-12, and any client that has not updated) still
+    /// verifies, applies and gives the same resource.
+    #[tokio::test]
+    async fn a_creation_signs_an_update_and_a_signed_snapshot_still_applies() {
+        let agent = Agent::new(Some("creator")).unwrap();
+        let mut builder = CommitBuilder::new("placeholder".into());
+        builder.set(
+            urls::IS_A.into(),
+            Value::ResourceArray(vec![urls::DRIVE.into()]),
+        );
+        builder.set(urls::NAME.into(), Value::String("Created".into()));
+        builder.set(urls::DESCRIPTION.into(), Value::Markdown("*text*".into()));
+        builder.set(
+            urls::WRITE.into(),
+            Value::ResourceArray(vec![agent.subject.to_string().into()]),
+        );
+        let opts = CommitOpts {
+            validate_signature: true,
+            validate_schema: true,
+            update_index: true,
+            ..CommitOpts::no_validations_no_index()
+        };
+        let new_db = crate::Db::init_temp("creation_update").await.unwrap();
+        let commit = Commit::create_did(builder, &agent, &new_db).await.unwrap();
+        let update = commit.loro_update.clone().unwrap();
+        let span = crate::loro::AtomicLoroDoc::update_span(&update).unwrap();
+        assert!(!span.snapshot, "a creation signs an update");
+
+        // The same creation as an older client signed it.
+        let old_db = crate::Db::init_temp("creation_snapshot").await.unwrap();
+        let mut legacy = commit.clone();
+        let snapshot = crate::loro::AtomicLoroDoc::from_snapshot(&update)
+            .unwrap()
+            .export_snapshot();
+        assert!(
+            crate::loro::AtomicLoroDoc::update_span(&snapshot)
+                .unwrap()
+                .snapshot
+        );
+        legacy.loro_update = Some(snapshot);
+        legacy.signature = None;
+        let signed = legacy
+            .serialize_deterministically_json_ad(&old_db)
+            .await
+            .unwrap();
+        legacy.signature = Some(
+            crate::agents::sign_as(&agent, signed.as_bytes())
+                .await
+                .unwrap(),
+        );
+        assert_ne!(legacy.signature, commit.signature);
+
+        let subject = commit.subject.clone();
+        assert_eq!(legacy.subject, subject, "the id comes from the certificate");
+        new_db.apply_commit(commit, &opts).await.unwrap();
+        old_db.apply_commit(legacy, &opts).await.unwrap();
+        let state = |db: &crate::Db| {
+            let bytes = db.get_loro_snapshot_bytes(&subject.pure_id()).unwrap();
+            let doc = crate::loro::AtomicLoroDoc::from_snapshot(&bytes).unwrap();
+            (doc.get_all_properties(), doc.get_all_datatypes())
+        };
+        let (properties, datatypes) = state(&new_db);
+        assert_eq!(
+            properties[urls::NAME],
+            loro::LoroValue::from("Created"),
+            "{properties:?}"
+        );
+        assert!(properties.contains_key(urls::GENESIS));
+        assert_eq!((properties, datatypes), state(&old_db));
     }
 
     /// Creating a new `did:ad:` resource via genesis commit should succeed and

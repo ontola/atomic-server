@@ -4,7 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
-- `@tomic/lib`: the WebSocket client lists `envelope-refs` in its `HELLO` (`CLIENT_CAPABILITIES`). A server that knows it sends the signed commit of an edit as a short reference in a drive sync, which the local database (WASM) rebuilds and verifies. A signed creation (a Loro snapshot) still arrives whole: the browser's 32-bit Loro compresses a snapshot to other bytes than the server's.
+- `@tomic/lib`: the WebSocket client lists `envelope-refs` in its `HELLO` (`CLIENT_CAPABILITIES`). A server that knows it sends each signed commit in a drive sync as a short reference, which the local database (WASM) rebuilds and verifies. A test drive of 16 large folders made in a browser took 10.1 MB to pull and now takes 3.2 MB.
+- `@tomic/lib`: creating a resource signs its content as a Loro update (`doc.export({ mode: 'update' })`) instead of a snapshot. The server and the browser export an update to the same bytes, so a creation can travel as a reference too; a snapshot compresses differently in the browser's 32-bit Loro. Resources created earlier keep their signed snapshot and still arrive whole. A document restored without its history still signs a snapshot.
 - Installing a packaged plugin no longer adds items to the drive's sidebar and drive page: the Release it runs and that Release's package zip are hidden like its Installation (the Apps panel reaches them). What a plugin creates for you, such as a connected service, still shows.
 - Apps: a service's Connect button no longer reuses a revoked Installation of the plugin that connects services; it installs the plugin again, through the review. When that Installation is paused, Connect says so and opens it to resume.
 - My tasks opens instantly with the tasks it already found, and refreshes them in the background. It used to show placeholder rows and "…" counts on every visit until each drive answered again.

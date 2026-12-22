@@ -1457,7 +1457,7 @@ impl Resource {
                     .unwrap_or_else(|| base_doc.oplog_vv()),
             )
         } else {
-            doc.export_snapshot()
+            doc.export_all_updates()
         };
         if !update.is_empty() {
             self.commit.set_loro_update(update);
@@ -1648,7 +1648,8 @@ impl Resource {
     /// Use this for client-side code that talks to an AtomicServer.
     pub async fn save_remote(&mut self, store: &impl Storelike) -> AtomicResult<String> {
         let agent = store.get_default_agent()?;
-        let snapshot = self.build_state_doc()?.export_snapshot();
+        let doc = self.build_state_doc()?;
+        let snapshot = doc.export_snapshot();
 
         // If this is a genesis commit (new DID resource), use create_did
         if self.subject.as_str() == "did:ad:placeholder" {
@@ -1674,7 +1675,7 @@ impl Resource {
             Ok(subject.to_string())
         } else {
             let mut commitbuilder = self.commit.clone();
-            commitbuilder.set_loro_update(snapshot.clone());
+            commitbuilder.set_loro_update(doc.export_all_updates());
 
             let commit = commitbuilder.sign(&agent, store, self).await?;
             let commit_id = commit

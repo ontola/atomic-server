@@ -2960,8 +2960,10 @@ mod bootstrap_and_sub_tests {
         protocol::decode_sync_push(&frame[1..]).unwrap()
     }
 
-    /// A drive with a large folder (one signed snapshot), and a second folder
-    /// that was renamed twice, every envelope kept.
+    /// A drive with a large folder (one signed creation), a second folder
+    /// that was renamed twice, and a third whose last commit signed a Loro
+    /// snapshot, as creations did before they signed an update. Every
+    /// envelope kept.
     async fn drive_with_history(name: &str) -> (Db, crate::agents::Agent, String, Vec<String>) {
         use base64::Engine;
         use rand::RngCore;
@@ -3000,7 +3002,38 @@ mod bootstrap_and_sub_tests {
             resource.save_locally(&db).await.unwrap();
         }
         assert_eq!(crate::envelopes::envelopes(&db, &edited).len(), 3);
-        (db, alice, drive.clone(), vec![drive, large, edited])
+
+        let legacy = db
+            .create_resource(crate::urls::FOLDER, &drive, "legacy", None)
+            .await
+            .unwrap();
+        let resource = db.get_resource(&legacy.as_str().into()).await.unwrap();
+        let doc =
+            AtomicLoroDoc::from_snapshot(&db.get_loro_snapshot_bytes(&legacy).unwrap()).unwrap();
+        doc.set_property(crate::urls::NAME, &crate::Value::String("old".into()))
+            .unwrap();
+        doc.commit_with_message("c-legacy-snapshot");
+        let mut builder = crate::commit::CommitBuilder::new(legacy.as_str().into());
+        builder.set_loro_update(doc.export_snapshot());
+        let commit = builder.sign(&alice, &db, &resource).await.unwrap();
+        let opts = crate::commit::CommitOpts::no_validations_no_index();
+        db.apply_commit(commit, &opts).await.unwrap();
+        let signed: Vec<bool> = kept(&db, &legacy)
+            .iter()
+            .map(|j| signs_snapshot(j))
+            .collect();
+        assert_eq!(signed, [false, true], "a creation signs an update");
+
+        (db, alice, drive.clone(), vec![drive, large, edited, legacy])
+    }
+
+    /// Whether the commit `json` signed a Loro snapshot rather than an update.
+    fn signs_snapshot(json: &str) -> bool {
+        let value: serde_json::Value = serde_json::from_str(json).unwrap();
+        let update = value[crate::urls::LORO_UPDATE].as_str().unwrap();
+        let update =
+            base64::Engine::decode(&base64::engine::general_purpose::STANDARD, update).unwrap();
+        AtomicLoroDoc::update_span(&update).unwrap().snapshot
     }
 
     /// A cold pull of `drive` as a peer that listed `caps` gets it.
@@ -3065,8 +3098,9 @@ mod bootstrap_and_sub_tests {
     ];
 
     /// A browser lists `envelope-refs` alone: its 32-bit build cannot rebuild
-    /// a snapshot this one signed, so those commits travel whole and only
-    /// the signed updates become references.
+    /// a snapshot this one signed, so such a commit (from before creations
+    /// signed an update) travels whole. Every other one, creations included,
+    /// is a reference.
     #[tokio::test]
     async fn a_signed_snapshot_is_a_reference_only_for_a_64_bit_peer() {
         let (source, alice, drive, subjects) = drive_with_history("envelope_refs_updates").await;
@@ -3081,19 +3115,13 @@ mod bootstrap_and_sub_tests {
                     references += 1;
                 }
                 None => {
-                    let update = value[crate::urls::LORO_UPDATE].as_str().unwrap();
-                    let update =
-                        base64::Engine::decode(&base64::engine::general_purpose::STANDARD, update)
-                            .unwrap();
-                    assert!(AtomicLoroDoc::update_span(&update).unwrap().snapshot);
+                    assert!(signs_snapshot(&envelope.json));
                     whole += 1;
                 }
             }
         }
-        assert!(
-            whole > 0 && references > 0,
-            "{whole} whole, {references} references"
-        );
+        let all: usize = subjects.iter().map(|s| kept(&source, s).len()).sum();
+        assert_eq!((whole, references), (1, all - 1));
         let sink = sink_of("envelope_refs_updates_sink", &pushes, &alice).await;
         for subject in &subjects {
             assert_eq!(kept(&sink, subject), kept(&source, subject), "{subject}");

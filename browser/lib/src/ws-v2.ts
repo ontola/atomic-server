@@ -227,7 +227,8 @@ export const CLIENT_CAPABILITIES: readonly string[] = [
   'drive-schema',
   // The local database (WASM) expands the references; without one the
   // envelopes of a push are not kept at all. Not `envelope-refs-snapshot64`:
-  // 32-bit WASM cannot rebuild a snapshot a 64-bit build signed.
+  // 32-bit WASM cannot rebuild a snapshot a 64-bit build signed. Only
+  // creations from before they signed an update are snapshots.
   'envelope-refs',
 ];
 

@@ -163,7 +163,9 @@ pub const CAP_ENVELOPE_REFS: &str = "envelope-refs";
 /// 64-bit sender acts on it: a snapshot's blocks are LZ4, and `lz4_flex`
 /// compresses to different bytes on a 32-bit target (the browser's WASM), so
 /// neither side can rebuild what the other width signed. Updates are not
-/// compressed and rebuild the same everywhere.
+/// compressed and rebuild the same everywhere, which is why a creation now
+/// signs one (`AtomicLoroDoc::export_all_updates`); this capability is for
+/// the creations signed before that.
 pub const CAP_ENVELOPE_SNAPSHOT_REFS: &str = "envelope-refs-snapshot64";
 
 /// The client capability a responder consults before appending `pace_ms` to a

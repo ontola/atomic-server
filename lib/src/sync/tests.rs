@@ -3242,9 +3242,10 @@ mod peer_sync_tests {
         // the state.
         assert!(loro < text_bytes * 11 / 10, "{loro} B for {text_bytes} B");
 
-        // A 64-bit peer that listed the envelope reference capabilities does
-        // not get the value a third time, base64 in the envelope that signed
-        // it. (A browser still does: these commits signed snapshots.)
+        // A peer that listed `envelope-refs` does not get the value a third
+        // time, base64 in the envelope that signed it. A browser lists no
+        // more than that: a creation signs an update, which every platform
+        // rebuilds.
         let frames = crate::sync::engine::handle_sync_vv_filtered(
             &drive,
             "",
@@ -3253,7 +3254,10 @@ mod peer_sync_tests {
             None,
             &db,
             &ForAgent::from(&agent),
-            crate::sync::engine::WireScheme::from_caps(crate::sync::protocol::CLIENT_CAPABILITIES),
+            crate::sync::engine::WireScheme::from_caps(&[
+                crate::identifiers::CAP_CANONICAL_SCHEME,
+                crate::sync::protocol::CAP_ENVELOPE_REFS,
+            ]),
             false,
         )
         .await;

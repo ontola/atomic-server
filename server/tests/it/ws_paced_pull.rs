@@ -88,7 +88,7 @@ async fn a_get_is_answered_inside_a_large_pull() -> AtomicResult<()> {
     // Read the pull slowly; ask for one resource once the first chunk is in.
     let mut asked: Option<Instant> = None;
     let mut answered: Option<Duration> = None;
-    let mut pushed_after_answer = 0;
+    let (mut pushed, mut pushed_after_answer) = (0, 0);
     let mut pull_bytes = 0;
     loop {
         let frame = tokio::time::timeout(Duration::from_secs(60), next(&mut ws))
@@ -101,6 +101,7 @@ async fn a_get_is_answered_inside_a_large_pull() -> AtomicResult<()> {
         match frame[0] {
             protocol::tag::SYNC_PUSH => {
                 pull_bytes += frame.len();
+                pushed += 1;
                 if answered.is_some() {
                     pushed_after_answer += 1;
                 }
@@ -127,11 +128,12 @@ async fn a_get_is_answered_inside_a_large_pull() -> AtomicResult<()> {
         "pull {pull_bytes} B; GET answered after {answered:?}, \
          {pushed_after_answer} SYNC_PUSH frames still followed"
     );
-    // The whole pull takes the reader about 5 s.
-    assert!(pull_bytes > 8_000_000, "pull was {pull_bytes} B");
+    // The whole pull takes the reader about 3 s. (6 MB: a creation signs a
+    // Loro update, which holds each value once where a snapshot held it twice.)
+    assert!(pull_bytes > 5_000_000, "pull was {pull_bytes} B");
     assert!(
-        pushed_after_answer >= FOLDERS / 2,
-        "the answer waited behind most of the pull ({pushed_after_answer} chunks after it)"
+        pushed_after_answer * 2 >= pushed,
+        "the answer waited behind most of the pull ({pushed_after_answer} of {pushed} chunks after it)"
     );
     assert!(answered < Duration::from_secs(2), "{answered:?}");
     Ok(())

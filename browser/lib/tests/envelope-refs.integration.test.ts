@@ -1,12 +1,12 @@
 /**
  * Envelope references in a drive pull (`envelope-refs`).
  *
- * The server sends the signed commit of an edit without its `loroUpdate`, as a
- * reference into the Loro history of the same push. The local database (WASM,
- * 32-bit) exports those changes again and must get the signed bytes back, or
- * the envelope is dropped and History shows no signer for the edit. A signed
- * creation is a Loro snapshot, which the server cannot rebuild from what a
- * browser signed: it still arrives whole.
+ * The server sends a signed commit without its `loroUpdate`, as a reference
+ * into the Loro history of the same push. The local database (WASM, 32-bit)
+ * exports those changes again and must get the signed bytes back, or the
+ * envelope is dropped and History shows no signer for the change. That holds
+ * for a creation too: it signs a Loro update, which the 64-bit server and the
+ * 32-bit browser export to the same bytes (a snapshot they would not).
  */
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -39,7 +39,7 @@ describe('envelope references in a drive pull', () => {
     await handle?.stop();
   });
 
-  it('the local database rebuilds and keeps a referenced edit', async () => {
+  it('the local database rebuilds and keeps a referenced creation and edit', async () => {
     const keys = await Agent.generateKeyPair();
     const subject = `did:ad:agent:${keys.publicKey}`;
     const secret = Agent.buildSecret(keys.privateKey, subject);
@@ -62,7 +62,7 @@ describe('envelope references in a drive pull', () => {
     const created = await writer.newResource({
       isA: dataBrowser.classes.folder,
       parent: drive.subject,
-      propVals: { [core.properties.name]: 'Never edited' },
+      propVals: { [core.properties.name]: 'Never edited '.repeat(200) },
     });
     await created.save();
 
@@ -110,28 +110,35 @@ describe('envelope references in a drive pull', () => {
     // The envelopes go in once the pull is quiet, a slice at a time.
     for (let i = 0; i < 100 && kept < received.length; i++) await delay(100);
 
-    const [reference] = of(edited.subject);
-    expect(reference, 'the edit arrived as a reference').toContain(
-      '"loroUpdateSpan"',
-    );
-    expect(reference).not.toContain('properties/loroUpdate"');
+    const isReference = (json: string) =>
+      json.includes('"loroUpdateSpan"') &&
+      !json.includes('properties/loroUpdate"');
 
-    const [whole] = of(created.subject);
-    expect(whole, 'a creation signed in a browser arrives whole').toContain(
-      'properties/loroUpdate"',
-    );
-
+    expect(of(edited.subject), 'the edit arrived').toHaveLength(1);
+    expect(of(created.subject), 'the creation arrived').toHaveLength(1);
+    expect(
+      received.filter(e => !isReference(e.json)),
+      'every signed commit, creations included, arrived as a reference',
+    ).toEqual([]);
     expect(kept, 'every envelope verified and was kept').toBe(received.length);
-    const stored = await clientDb.envelopesFor([edited.subject]);
-    const [json] = Object.values(stored).flat();
-    expect(json, 'stored as the full signed commit').toContain(
-      'properties/loroUpdate"',
-    );
-    const update = JSON.parse(json)[
-      'https://atomicdata.dev/properties/loroUpdate'
-    ] as string;
-    expect(Buffer.from(update, 'base64').toString('latin1')).toContain(
-      'After After',
+
+    // Stored as the full signed commit, its update exported here again.
+    const signedUpdate = async (resource: string) => {
+      const stored = await clientDb.envelopesFor([resource]);
+      const [json] = Object.values(stored).flat();
+      expect(json, 'stored as the full signed commit').toContain(
+        'properties/loroUpdate"',
+      );
+      const update = JSON.parse(json)[
+        'https://atomicdata.dev/properties/loroUpdate'
+      ] as string;
+
+      return Buffer.from(update, 'base64').toString('latin1');
+    };
+
+    expect(await signedUpdate(edited.subject)).toContain('After After');
+    expect(await signedUpdate(created.subject)).toContain(
+      'Never edited Never edited',
     );
   }, 120_000);
 });

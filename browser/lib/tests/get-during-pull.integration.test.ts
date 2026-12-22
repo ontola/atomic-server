@@ -5,8 +5,9 @@
  * the server answered each in 16 ms. The server writes a drive's whole pull to
  * the socket at once, and a socket delivers in order, so the answer to a GET
  * sent meanwhile arrives after the last chunk. Here the link is throttled to
- * 1 MB/s and the pull is about 10 MB: over the socket the GET timed out after
- * 10 s. It must answer beside the pull.
+ * 0.5 MB/s and the pull is about 3 MB (10 MB until signed commits travelled
+ * as references, `envelope-refs`): over the socket the GET would wait some
+ * 6 s. It must answer beside the pull.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -21,7 +22,7 @@ import { core } from '../src/ontologies/core.js';
 import { server as serverOnt } from '../src/ontologies/server.js';
 import { dataBrowser } from '../src/ontologies/dataBrowser.js';
 
-const LINK_BYTES_PER_SECOND = 1_000_000;
+const LINK_BYTES_PER_SECOND = 500_000;
 
 /** A TCP proxy that lets `bytesPerSecond` through from the server, per
  *  connection, and counts what the server sent. */

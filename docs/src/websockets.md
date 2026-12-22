@@ -87,8 +87,8 @@ The current list (`protocol::CAPABILITIES`):
 | `sync-probe` | Reads the `probe` and `subjects` keys of a `SYNC (0x30)` JSON tail and answers a stale probe with `SYNC_RESEND (0x38)`. |
 | `drive-schema` | Receives the schema block (`DRIVE_SCHEMA`) of each drive once per connection. |
 | `commit-pace` | Appends the node's write-load hint (`pace_ms`) to the slim `COMMIT_OK` of a client whose `HELLO` lists `commit-pace`, and may refuse a `COMMIT` with `BUSY (12)` when overloaded. See [Write load and pacing](#write-load-and-pacing). |
-| `envelope-refs` | Reads an [envelope reference](#envelope-references) in the `ENVELOPES` section of a `SYNC_PUSH`, for a commit that signed a Loro update. Listed by whoever receives the push: a client in its `HELLO`, an Iroh peer in its `HELLO` or `AUTH_OK`. |
-| `envelope-refs-snapshot64` | With `envelope-refs`: also reads a reference for a commit that signed a Loro snapshot. Listed by 64-bit builds only (not by the browser). |
+| `envelope-refs` | Reads an [envelope reference](#envelope-references) in the `ENVELOPES` section of a `SYNC_PUSH`, for a commit that signed a Loro update: every edit, and every creation since creations sign an update. Listed by whoever receives the push: a client in its `HELLO`, an Iroh peer in its `HELLO` or `AUTH_OK`. |
+| `envelope-refs-snapshot64` | With `envelope-refs`: also reads a reference for an older commit that signed a Loro snapshot. Listed by 64-bit builds only (not by the browser). |
 | `get-many` | Answers `GET_MANY (0x15)`, a list of subjects, with one `GET_MANY_RESULT (0x16)` holding an `UPDATE` or `ERROR` entry per subject, so a client fetches a whole list in one round trip. |
 
 An AtomicServer that exports OpenTelemetry also lists `client-telemetry` on a
@@ -325,17 +325,24 @@ in the same section (a resource cut to a shallow snapshot, an update a
 different Loro version encoded differently), so one frame may mix both forms.
 A peer that did not list the capability gets every envelope whole.
 
-**Snapshots and 32-bit builds.** A Loro update is a list of change blocks and
-exports to the same bytes on every platform. A Loro snapshot compresses its
-blocks with LZ4, and the compressor (`lz4_flex`) gives other bytes on a 32-bit
-target than on a 64-bit one. The browser runs Loro as 32-bit WASM, so a server
-cannot rebuild a snapshot a browser signed, and a browser cannot rebuild one a
-server signed. A `snapshot: true` reference is therefore sent only by a 64-bit
-build to a peer that listed `envelope-refs-snapshot64`, and still only where
-the sender's own rebuild matches. In practice: between servers and native
-apps, a commit either of them signed travels as a reference; a creation signed
-in a browser (a snapshot) travels whole to everyone; a browser receives
-references for signed updates only.
+**Updates and snapshots.** A Loro update is a list of change blocks and
+exports to the same bytes on every platform. Every commit signs one, the
+commit that creates a resource included (see
+[Commits](commits/concepts.md#loro-crdt-updates)), so every peer can rebuild
+it and it travels as a reference to everyone who listed `envelope-refs`, the
+browser too.
+
+Commits that created a resource before December 2026 signed a Loro snapshot
+instead, and those stay as they were signed. A snapshot compresses its blocks
+with LZ4, and the compressor (`lz4_flex`) gives other bytes on a 32-bit target
+than on a 64-bit one. The browser runs Loro as 32-bit WASM, so a server cannot
+rebuild a snapshot a browser signed, and a browser cannot rebuild one a server
+signed. A `snapshot: true` reference is therefore sent only by a 64-bit build
+to a peer that listed `envelope-refs-snapshot64`, and still only where the
+sender's own rebuild matches. In practice, for these older commits: between
+servers and native apps, a creation either of them signed travels as a
+reference; one signed in a browser travels whole to everyone; and a browser
+gets every old creation whole.
 
 Today the references are sent by the server to its WebSocket clients and
 between Iroh peers in both directions; a browser pushing to a server, WebRTC
