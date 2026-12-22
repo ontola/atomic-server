@@ -1,3 +1,6 @@
+import { taskDone, frequency } from './routines';
+import { localDateKey } from './myTasks';
+import { taskSchema } from '@tomic/react';
 import type { Resource, Store } from '@tomic/react';
 import { applyTaskCompletion } from '@tomic/table-page/TablePage/taskCompletion';
 import { loadTaskWorkflow } from './workflow';
@@ -26,6 +29,23 @@ export async function setDone(
     } else if (!done && isDoneColumn) {
       await resource.set(workflow.status, [workflow.todo]);
     }
+  }
+
+  const { repeat, completedAt, status } = taskSchema.properties;
+  const rule = frequency(resource.get(repeat));
+
+  // A previous period's check is still on the resource until the next check.
+  if (
+    done &&
+    rule &&
+    !taskDone(
+      resource.get(completedAt),
+      resource.get(status),
+      rule,
+      localDateKey(new Date()),
+    )
+  ) {
+    await resource.set(completedAt, Date.now(), false);
   }
 
   await applyTaskCompletion(resource, done);

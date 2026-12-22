@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useState } from 'react';
 import { LuChevronRight, LuListChecks, LuX } from 'react-icons/lu';
 import { styled } from 'styled-components';
-import { canonicalizeScheme, isResourceDone } from '@tomic/lib';
+import { canonicalizeScheme } from '@tomic/lib';
 import {
   taskSchema,
   useArray,
@@ -19,6 +19,7 @@ import { DESKTOP_DOWNLOAD_URL } from '../Logo';
 import { openExternal } from '../../helpers/openExternal';
 import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
 import { focusItem } from '../../helpers/focusedItem';
+import { taskDone } from '../../helpers/tasks/routines';
 import { setDone } from '../../helpers/tasks/done';
 import { dueDateKey, isAssignedTo } from '../../helpers/tasks/myTasks';
 import { useOpenComment } from '../../hooks/useOpenComment';
@@ -50,7 +51,8 @@ export function TaskBar({ subject, target, onClose }: Props) {
   const [drive] = useString(task, 'https://atomicdata.dev/properties/drive');
   const [saving, setSaving] = useState(false);
   const today = useToday();
-  const done = isResourceDone(completedAt, status);
+  const [repeat] = useString(task, taskSchema.properties.repeat);
+  const done = taskDone(completedAt, status, repeat, today);
   const openComment = useOpenComment();
   const page = canonicalizeScheme(target);
   const show =

@@ -1,3 +1,5 @@
+import { useToday } from '../../hooks/useToday';
+import { frequency, periodEnd, taskDone } from '../../helpers/tasks/routines';
 import { useState } from 'react';
 import {
   commits,
@@ -102,9 +104,14 @@ export function useAssignedTasks(
         !!r &&
         !r.error &&
         !r.loading &&
-        isAssignedTo(r.get(taskSchema.properties.assignees), me),
+        (scope === 'routines'
+          ? !!frequency(r.get(taskSchema.properties.repeat))
+          : isAssignedTo(r.get(taskSchema.properties.assignees), me)),
     );
-  const tasks = useTaskSearch(assigned, query).map(taskFromResource);
+  const today = useToday();
+  const tasks = useTaskSearch(assigned, query).map(row =>
+    taskFromResource(row, today),
+  );
 
   return {
     tasks,
@@ -125,13 +132,19 @@ async function retryTask(store: Store, drive: string, subject: string) {
   return store.fetchResourceFromServer(subject, { drive });
 }
 
-export function taskFromResource(r: Resource) {
+export function taskFromResource(r: Resource, today: string) {
+  const props = taskSchema.properties;
+  const repeat = frequency(r.get(props.repeat));
+  const status = r.get(props.status);
+  const completedAt = r.get(props.completedAt);
+  const reset = repeat && !taskDone(completedAt, status, repeat, today);
+
   return {
     subject: r.subject,
     onboardingStep: onboardingTaskId(r.get(core.properties.localId)),
-    due: r.get(taskSchema.properties.dueDate),
-    status: r.get(taskSchema.properties.status),
-    completedAt: r.get(taskSchema.properties.completedAt),
+    due: repeat ? periodEnd(repeat, today) : r.get(props.dueDate),
+    status: reset ? undefined : status,
+    completedAt: reset ? undefined : completedAt,
     createdAt: r.get(commits.properties.createdAt) as number | undefined,
   };
 }

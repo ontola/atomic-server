@@ -1,4 +1,5 @@
-import { useStore, type Resource } from '@tomic/react';
+import { frequency } from '../../helpers/tasks/routines';
+import { useString, taskSchema, useStore, type Resource } from '@tomic/react';
 import { LuUserRoundPen } from 'react-icons/lu';
 import { openReassignDialog } from '../Assign/assignDialogState';
 import { setDueDate } from '../../helpers/tasks/commentTask';
@@ -30,12 +31,25 @@ export function TaskActions({
   due,
 }: TaskActionsProps) {
   const store = useStore();
+  const [rule] = useString(resource, taskSchema.properties.repeat);
+  const repeat = frequency(rule);
   const { subject } = resource;
 
   return (
     <>
-      {!done && canWrite && (
+      {(!done || repeat) && canWrite && (
         <TaskSchedule
+          repeat={repeat}
+          onRepeat={async next => {
+            try {
+              if (next)
+                await resource.set(taskSchema.properties.repeat, next, false);
+              else resource.remove(taskSchema.properties.repeat);
+              await resource.save();
+            } catch (error) {
+              store.notifyError(error as Error);
+            }
+          }}
           today={today}
           title={title}
           value={due}

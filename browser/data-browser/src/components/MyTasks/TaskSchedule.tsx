@@ -1,3 +1,8 @@
+import {
+  frequencies,
+  type Frequency,
+  periodEnd,
+} from '../../helpers/tasks/routines';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { LuCalendarDays, LuCalendarPlus } from 'react-icons/lu';
 import { styled } from 'styled-components';
@@ -7,6 +12,8 @@ import { DropdownMenu, type DropdownItem } from '../Dropdown';
 import { formatDueDate, localDateKey } from '../../helpers/tasks/myTasks';
 
 type Props = {
+  repeat?: Frequency;
+  onRepeat?: (next?: Frequency) => void;
   title: string;
   today: string;
   value?: string;
@@ -73,7 +80,15 @@ function dateTrigger(label: string, icon: React.ReactNode, overdue: boolean) {
 }
 
 /** Every option changes the same shared task deadline. */
-export function TaskSchedule({ title, today, value, onChange }: Props) {
+export function TaskSchedule({
+  title,
+  today,
+  value,
+  onChange,
+  repeat,
+  onRepeat,
+}: Props) {
+  if (repeat) value = periodEnd(repeat, today);
   const [picking, setPicking] = useState(false);
   const triggerLabel = `Set due date for ${title}`;
   const Trigger = useMemo(
@@ -130,6 +145,34 @@ export function TaskSchedule({ title, today, value, onChange }: Props) {
       label: 'Remove due date',
       onClick: () => onChange(undefined),
     });
+  }
+
+  if (repeat) items.length = 0;
+
+  if (onRepeat) {
+    items.push({
+      id: 'repeat-heading',
+      header: true,
+      disabled: true,
+      label: 'Repeat · shared by all assignees',
+      onClick: () => undefined,
+    });
+
+    for (const rule of frequencies) {
+      items.push({
+        id: 'repeat-' + rule,
+        label: rule[0].toUpperCase() + rule.slice(1),
+        suffix: repeat === rule ? '✓' : formatDueDate(periodEnd(rule, today)),
+        onClick: () => onRepeat(rule),
+      });
+    }
+
+    if (repeat)
+      items.push({
+        id: 'repeat-stop',
+        label: 'Stop repeating',
+        onClick: () => onRepeat(undefined),
+      });
   }
 
   return <DropdownMenu Trigger={Trigger} items={items} searchable={false} />;

@@ -23,6 +23,17 @@ async function resource(values: Record<string, unknown> = {}) {
 }
 
 describe('setDone', () => {
+  it('refreshes an old routine check and supports undo', async () => {
+    const { r, store } = await resource({
+      [taskSchema.properties.repeat]: 'daily',
+      [status]: [Done],
+      [completedAt]: 1,
+    });
+    await setDone(r, true, store);
+    expect(r.get(completedAt)).toBeGreaterThan(1);
+    await setDone(r, false, store);
+    expect(r.get(completedAt)).toBeUndefined();
+  });
   it('marks a resource without a status done by completed-at alone', async () => {
     const { r, save, store } = await resource();
     await setDone(r, true, store);

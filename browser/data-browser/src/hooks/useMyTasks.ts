@@ -1,3 +1,4 @@
+import { frequency, frequencies } from '../helpers/tasks/routines';
 import { canonicalizeScheme } from '@tomic/lib';
 import {
   asError,
@@ -17,7 +18,7 @@ import { distinctDrives } from '../helpers/driveSubjects';
 import { agentSpellings, isAssignedTo } from '../helpers/tasks/myTasks';
 import { useAllDrives } from './useAllDrives';
 
-export type TaskScope = 'drive' | 'all';
+export type TaskScope = 'drive' | 'all' | 'routines';
 
 export interface TaskDriveFailure {
   drive: string;
@@ -52,7 +53,12 @@ const PARALLEL_QUERIES = 4;
 // `lastSettled` and are only shown until a fresh read replaces them.
 const pendingReads = new WeakMap<Store, Map<string, Promise<string[]>>>();
 
-function assignedSubjects(store: Store, drive: string, value: string) {
+function assignedSubjects(
+  store: Store,
+  drive: string,
+  value: string,
+  property: string,
+) {
   let reads = pendingReads.get(store);
 
   if (!reads) {
@@ -61,11 +67,11 @@ function assignedSubjects(store: Store, drive: string, value: string) {
   }
 
   // The current and legacy agent spellings are distinct index queries.
-  const key = JSON.stringify([drive, value]);
+  const key = JSON.stringify([drive, property, value]);
   const existing = reads.get(key);
   if (existing) return existing;
 
-  const request = readAssignments(store, drive, value).finally(() =>
+  const request = readAssignments(store, drive, value, property).finally(() =>
     reads.delete(key),
   );
   reads.set(key, request);
@@ -92,8 +98,12 @@ function settledFor(store: Store) {
 /** Read the whole local index for synced drives, without a page limit.
  * The collection can also ask the server for drives not yet synced and
  * on desktop. Never send an unhosted drive's query to a server. */
-async function readAssignments(store: Store, drive: string, value: string) {
-  const property = taskSchema.properties.assignees;
+async function readAssignments(
+  store: Store,
+  drive: string,
+  value: string,
+  property: string,
+) {
   const localOnly = store.isUnhostedDrive(drive);
 
   if (localOnly || store.hasCompletedDriveSyncFor(drive)) {
@@ -131,6 +141,7 @@ function watchTasks(
   store: Store,
   me: string,
   drives: string[],
+  routines: boolean,
   publish: (result: TaskSnapshot) => void,
 ) {
   const selected = new Map(
@@ -139,7 +150,10 @@ function watchTasks(
   const driveBySubject = new Map<string, string>();
   // Retry only failed spellings, but show one problem per distinct drive.
   const rejected = new Map<AssignmentRead, Error>();
-  const values = agentSpellings(me);
+  const property = routines
+    ? taskSchema.properties.repeat
+    : taskSchema.properties.assignees;
+  const values = routines ? frequencies : agentSpellings(me);
   let pending = 0;
   let cancelled = false;
 
@@ -181,10 +195,9 @@ function watchTasks(
   const offUpdate = store.on(StoreEvents.ResourceUpdated, resource => {
     if (resource.loading || resource.error || resource.new) return;
     const subject = canonicalizeScheme(resource.subject);
-    const assigned = isAssignedTo(
-      resource.get(taskSchema.properties.assignees),
-      me,
-    );
+    const assigned = routines
+      ? !!frequency(resource.get(property))
+      : isAssignedTo(resource.get(taskSchema.properties.assignees), me);
 
     if (!assigned && !driveBySubject.has(subject)) return;
     const stamp = resource.get(DRIVE);
@@ -214,7 +227,12 @@ function watchTasks(
         if (!job) return;
 
         try {
-          const rows = await assignedSubjects(store, job.drive, job.value);
+          const rows = await assignedSubjects(
+            store,
+            job.drive,
+            job.value,
+            property,
+          );
           if (cancelled) return;
           rejected.delete(job);
 
@@ -254,16 +272,16 @@ export function useMyTasks(scope: TaskScope): MyTasksResult {
   const active = drive ? [drive] : [];
   const selected =
     scope === 'all' ? distinctDrives([...active, ...drives]) : active;
-  const key = JSON.stringify([me, ...selected]);
+  const key = JSON.stringify([me, scope, ...selected]);
   // Not the drive list: it grows while 'all' discovers drives.
   const cacheKey = JSON.stringify([me, scope, drive]);
   const [state, setState] = useState<TaskSnapshot & { key: string }>();
 
   useEffect(() => {
-    const [subject, ...targets]: string[] = JSON.parse(key);
+    const [subject, mode, ...targets]: string[] = JSON.parse(key);
     if (!subject || !targets.length) return;
 
-    return watchTasks(store, subject, targets, result =>
+    return watchTasks(store, subject, targets, mode === 'routines', result =>
       setState({ key, ...result }),
     );
   }, [store, key]);

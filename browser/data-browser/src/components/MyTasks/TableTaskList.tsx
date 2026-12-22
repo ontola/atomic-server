@@ -1,3 +1,4 @@
+import { useToday } from '../../hooks/useToday';
 import { useRef, useState } from 'react';
 import { styled } from 'styled-components';
 import {
@@ -29,10 +30,13 @@ export default function TableTaskList({
   const me = agent?.subject;
   const subjects = useAllMembers(collection);
   const resources = useResources(subjects);
+  const today = useToday();
   const tasks = subjects.flatMap(subject => {
     const row = resources.get(subject);
 
-    return row && !row.error && !row.loading ? [taskFromResource(row)] : [];
+    return row && !row.error && !row.loading
+      ? [taskFromResource(row, today)]
+      : [];
   });
   const failed = subjects.some(subject => resources.get(subject)?.error);
   const pending = !ready || (!failed && tasks.length < collection.totalMembers);
