@@ -15898,3 +15898,7 @@ msgstr "Ia berjalan di server drive ini, setiap {0}."
 #: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
 msgid "{0} keeps working on {1} when you are away. <0/> <1/>"
 msgstr "{0} terus mengerjakan {1} saat Anda tidak ada. <0/> <1/>"
+
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "After a pause, for a new version for instance, it stays off until you turn it on again."
+msgstr "Setelah jeda, misalnya karena versi baru, ini tetap mati sampai Anda menyalakannya lagi."

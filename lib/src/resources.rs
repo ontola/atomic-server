@@ -1483,13 +1483,9 @@ impl Resource {
     }
 
     /// Sign, apply to the store, and adopt the resulting resource state.
-    async fn apply_signed_commit(
-        &mut self,
-        store: &impl Storelike,
-        commit: crate::Commit,
-        agent: &crate::agents::Agent,
-    ) -> AtomicResult<CommitResponse> {
-        let opts = CommitOpts {
+    /// How a commit this node signed itself is applied.
+    fn local_commit_opts(agent: &crate::agents::Agent) -> CommitOpts {
+        CommitOpts {
             validate_schema: true,
             validate_constraints: true,
             validate_signature: false,
@@ -1499,13 +1495,48 @@ impl Resource {
             validate_loro_causality: false,
             update_index: true,
             source_id: None,
-        };
-        let commit_response = store.apply_commit(commit, &opts).await?;
+        }
+    }
+
+    async fn apply_signed_commit(
+        &mut self,
+        store: &impl Storelike,
+        commit: crate::Commit,
+        agent: &crate::agents::Agent,
+    ) -> AtomicResult<CommitResponse> {
+        let commit_response = store
+            .apply_commit(commit, &Self::local_commit_opts(agent))
+            .await?;
         if let Some(new) = &commit_response.resource_new {
             self.adopt_resource_state(new)?;
         }
         self.reset_commit_builder();
         Ok(commit_response)
+    }
+
+    /// [`Self::save_as`] for a compare-and-set: the changes are applied only
+    /// if `holds` accepts the resource as it is stored at that moment. The
+    /// check and the write happen under the subject's lock
+    /// ([`crate::Db::apply_commit_if`]), so no other commit on this resource
+    /// lands between them.
+    #[cfg(feature = "db")]
+    pub async fn save_as_if(
+        &mut self,
+        agent: &crate::agents::Agent,
+        store: &crate::Db,
+        holds: &crate::db::Precondition<'_>,
+    ) -> AtomicResult<()> {
+        let Some(commit) = self.sign_pending(agent, store).await? else {
+            return Ok(());
+        };
+        let response = store
+            .apply_commit_if(commit, &Self::local_commit_opts(agent), holds)
+            .await?;
+        if let Some(new) = &response.resource_new {
+            self.adopt_resource_state(new)?;
+        }
+        self.reset_commit_builder();
+        Ok(())
     }
 
     /// No-op save response when there is nothing to commit.

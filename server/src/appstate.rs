@@ -290,6 +290,10 @@ impl AppState {
             config.opts.commit_hard_limit,
         );
         let captcha = Arc::new(crate::captcha::AltchaVerifier::from_store(&store));
+        #[cfg(feature = "wasm-plugins")]
+        let background = Arc::new(crate::plugins::background::Runner::new(
+            config.opts.background_slices,
+        ));
 
         Ok(AppState {
             store,
@@ -308,7 +312,7 @@ impl AppState {
             #[cfg(feature = "wasm-plugins")]
             leases: Arc::new(crate::plugins::lease::Leases::system()),
             #[cfg(feature = "wasm-plugins")]
-            background: Arc::default(),
+            background,
         })
     }
 

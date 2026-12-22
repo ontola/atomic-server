@@ -637,6 +637,69 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_web_apis_a_bundle_expects_are_there() {
+        let (h, _) = host();
+        let verdict = runtime()
+            .run(
+                r#"export async function run() {
+                     const url = new URL('../b c?x=1&y=a%20b#top', 'HTTPS://User@Example.COM:443/a/d');
+                     url.searchParams.append('z', 'é&');
+                     url.searchParams.delete('x');
+                     const kept = url.href;
+                     url.port = '8443';
+                     url.hash = '';
+                     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('abc'));
+                     let random;
+                     try { random = crypto.randomUUID(); } catch (e) { random = e.message; }
+                     return {
+                       kept, moved: url.href, origin: url.origin, host: url.host, y: url.searchParams.get('y'),
+                       bad: URL.canParse('nope'), relative: URL.parse('/x', 'https://e.example/y')?.href,
+                       query: new URLSearchParams({ a: '1 2', b: 'ü' }).toString(),
+                       pairs: [...new URLSearchParams('?a=1&a=2&b=%F0%9F%99%82')].join('|'),
+                       sha: [...new Uint8Array(digest)].slice(0, 4).map(b => b.toString(16)).join(''),
+                       text: new TextDecoder().decode(new Uint8Array([0xef, 0xbb, 0xbf, 0xc3, 0xa9, 0xff])),
+                       bytes: [...new TextEncoder().encode('é🙂')].length,
+                       clone: structuredClone({ at: new Date(5), list: [1, { two: 2 }] }).list[1].two,
+                       missing: ['queueMicrotask', 'performance', 'console', 'setTimeout'].filter(n => typeof globalThis[n] === 'undefined'),
+                       random,
+                     };
+                   }"#,
+                INPUT,
+                h,
+            )
+            .await
+            .unwrap()
+            .expect("ran");
+        let verdict: serde_json::Value = serde_json::from_str(&verdict).unwrap();
+
+        assert_eq!(
+            verdict["kept"],
+            "https://User@example.com/b%20c?y=a+b&z=%C3%A9%26#top"
+        );
+        assert_eq!(
+            verdict["moved"],
+            "https://User@example.com:8443/b%20c?y=a+b&z=%C3%A9%26"
+        );
+        assert_eq!(verdict["origin"], "https://example.com:8443");
+        assert_eq!(verdict["host"], "example.com:8443");
+        assert_eq!(verdict["y"], "a b");
+        assert_eq!(verdict["bad"], false);
+        assert_eq!(verdict["relative"], "https://e.example/x");
+        assert_eq!(verdict["query"], "a=1+2&b=%C3%BC");
+        assert_eq!(verdict["pairs"], "a,1|a,2|b,🙂");
+        assert_eq!(verdict["sha"], "ba7816bf");
+        assert_eq!(verdict["text"], "é\u{fffd}");
+        assert_eq!(verdict["bytes"], 6);
+        assert_eq!(verdict["clone"], 2);
+        assert_eq!(verdict["missing"], serde_json::json!([]));
+        // A run that must repeat gets no randomness that looks secret.
+        assert!(
+            verdict["random"].as_str().unwrap().contains("frozen clock"),
+            "{verdict}"
+        );
+    }
+
+    #[tokio::test]
     async fn a_plugin_reaches_the_host() {
         let runtime = runtime();
         let (h, fetched) = host();

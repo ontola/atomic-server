@@ -21,11 +21,46 @@ const MODULE: &str = r#"
 const NAME = 'https://atomicdata.dev/properties/name';
 const DESCRIPTION = 'https://atomicdata.dev/properties/description';
 export function view() {}
+// One scripted step: what a test asks the run to try.
+async function act(ctx, step) {
+  switch (step.op) {
+    case 'create':
+      return (await ctx.store.newResource({ parent: step.parent ?? ctx.target, propVals: { [NAME]: 'made in the background' } })).subject;
+    case 'save': {
+      const resource = await ctx.store.getResource(step.subject);
+      for (const [property, value] of Object.entries(step.propVals)) resource.set(property, value);
+      await resource.save();
+      return 'saved';
+    }
+    case 'read': return ctx.store.documents.read(step.subject);
+    case 'setMarkdown':
+      await ctx.store.documents.setMarkdown(step.subject, step.markdown, { ifVersion: step.ifVersion });
+      return 'written';
+    case 'import': return (await ctx.store.files.importFromUrl({ url: step.url, parent: step.parent })).subject;
+    case 'fetch': return net.fetch(step.request).status;
+    case 'http': return ctx.http(step.request).status;
+    case 'get': return store.get(step.subject).subject;
+    // Waits until the test renames the target, or it can no longer be read.
+    case 'gate':
+      for (let i = 0; i < 200; i++) {
+        await sleep(50);
+        try { if ((await ctx.store.getResource(ctx.target)).get(NAME) !== 'Account') break; } catch { break; }
+      }
+      return 'open';
+  }
+}
 export async function run(ctx) {
   const target = await ctx.store.getResource(ctx.target);
   const todo = String(target.get(DESCRIPTION) ?? '');
   if (todo === 'never') return new Promise(() => undefined);
   if (todo === 'throw') throw new Error('The service is down');
+  if (todo.startsWith('[')) {
+    const steps = [];
+    for (const step of JSON.parse(todo)) {
+      try { steps.push(await act(ctx, step)); } catch (error) { steps.push({ code: error.code ?? null, message: String(error.message) }); }
+    }
+    return { continue: false, status: { steps, request: ctx.request ?? null } };
+  }
   const started = Date.now();
   await sleep(30);
   await new Promise(resolve => setTimeout(resolve, 20));
@@ -533,4 +568,485 @@ async fn the_declaration_is_validated() {
     )
     .unwrap();
     assert_eq!(manifest.name, "module");
+}
+
+// ---- What a run may do, checked at every call ----
+
+/// Tells the module what to try: the steps become the target's description.
+async fn script(setup: &Setup, steps: serde_json::Value) {
+    edit(setup, &setup.key.target, |target| {
+        target
+            .set_unsafe(urls::DESCRIPTION.into(), Value::String(steps.to_string()))
+            .unwrap();
+    })
+    .await;
+}
+
+/// A change by this node's own agent, as a person with every right makes it.
+async fn edit(setup: &Setup, subject: &str, change: impl FnOnce(&mut atomic_lib::Resource)) {
+    let db = &setup.fixture.appstate.store;
+    let mut resource = db.get_resource(&subject.into()).await.unwrap();
+    change(&mut resource);
+    resource.save(db).await.unwrap();
+}
+
+/// Runs the script as one slice and answers what each step came to.
+async fn steps(setup: &Setup, steps: serde_json::Value) -> Vec<serde_json::Value> {
+    script(setup, steps).await;
+    let (status, answer) = ask(setup, "start", json!({})).await;
+    assert_eq!(status, 200, "{answer}");
+    slice(setup).await;
+    last_steps(setup).await
+}
+
+async fn last_steps(setup: &Setup) -> Vec<serde_json::Value> {
+    let (_, state) = ask(setup, "state", json!({})).await;
+    assert!(state["lastError"].is_null(), "{state}");
+    state["result"]["steps"].as_array().cloned().unwrap()
+}
+
+/// Another resource in the drive that lists the Installation's agent in
+/// `write`: a table a person shared with the plugin, outside its own data.
+async fn shared_table(setup: &Setup) -> String {
+    let db = &setup.fixture.appstate.store;
+    let table = genesis(
+        db,
+        vec![
+            (
+                urls::PARENT,
+                Value::AtomicUrl(setup.fixture.drive.as_str().into()),
+            ),
+            (urls::NAME, Value::String("Shared".into())),
+        ],
+    )
+    .await;
+    let agent = db
+        .get_app_agent_info(&AppAgentKey::new(&setup.key.drive, &setup.key.app))
+        .unwrap()
+        .unwrap()
+        .agent;
+    edit(setup, &table, |table| {
+        table.push(urls::WRITE, agent.into(), true).unwrap();
+    })
+    .await;
+    table
+}
+
+async fn set_status(setup: &Setup, status: &str) {
+    edit(setup, &setup.key.app, |installation| {
+        installation
+            .set_unsafe(
+                urls::INSTALLATION_STATUS.into(),
+                Value::String(status.into()),
+            )
+            .unwrap();
+    })
+    .await;
+}
+
+fn refused(step: &serde_json::Value, code: &str) -> bool {
+    step["code"] == code
+}
+
+/// A paused or revoked Installation runs no slice, and says why; the same
+/// change while a slice is running refuses its next write.
+#[actix_rt::test]
+async fn a_paused_or_revoked_installation_stops_at_the_next_call() {
+    for status in ["paused", "revoked"] {
+        let setup = setup(&format!("background_{status}"), "once").await;
+        ask(&setup, "enable", json!({})).await;
+        set_status(&setup, status).await;
+        assert!(!slice(&setup).await);
+        assert_eq!(made(&setup).await, 0, "{status}");
+        let (_, state) = ask(&setup, "state", json!({})).await;
+        let why = state["paused"].as_str().unwrap_or_default();
+        assert!(why.contains(status), "{state}");
+        // A revoked identity does not come back; a pause can end.
+        if status == "revoked" {
+            continue;
+        }
+        // Active again is not consent again: the person turns it on anew.
+        set_status(&setup, "active").await;
+        assert_eq!(ask(&setup, "start", json!({})).await.0, 400);
+        assert!(!slice(&setup).await);
+        assert_eq!(made(&setup).await, 0);
+        ask(&setup, "enable", json!({})).await;
+        assert!(!slice(&setup).await);
+        assert_eq!(made(&setup).await, 1);
+    }
+
+    let setup = setup("background_paused_midway", "once").await;
+    ask(&setup, "enable", json!({})).await;
+    script(
+        &setup,
+        json!([{ "op": "create" }, { "op": "gate" }, { "op": "create" }]),
+    )
+    .await;
+    ask(&setup, "start", json!({})).await;
+    tokio::join!(slice(&setup), async {
+        while made(&setup).await == 0 {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        set_status(&setup, "paused").await;
+    });
+    assert_eq!(made(&setup).await, 1);
+    let steps = last_steps(&setup).await;
+    assert!(
+        steps[2]["message"].as_str().unwrap().contains("paused"),
+        "{steps:?}"
+    );
+}
+
+/// The person who turned it on loses their write in the middle of a slice:
+/// the next write is refused, and so is the next slice.
+#[actix_rt::test]
+async fn the_actor_losing_write_midway_stops_the_next_write() {
+    let setup = setup("background_actor_midway", "once").await;
+    let appstate = &setup.fixture.appstate;
+    let colleague = Agent::new(Some("colleague")).unwrap();
+    for subject in [&setup.key.app, &setup.key.target] {
+        share(&setup.fixture, subject, &colleague, urls::WRITE).await;
+    }
+    script(
+        &setup,
+        json!([{ "op": "create" }, { "op": "gate" }, { "op": "create" }]),
+    )
+    .await;
+    background::enable(
+        appstate,
+        &setup.key,
+        &colleague.subject.to_string().into(),
+        None,
+    )
+    .await
+    .unwrap();
+    tokio::join!(slice(&setup), async {
+        while made(&setup).await == 0 {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        // Their write is taken away, and the gate opens.
+        let installation = appstate
+            .store
+            .get_app_agent_info(&AppAgentKey::new(&setup.key.drive, &setup.key.app))
+            .unwrap()
+            .unwrap()
+            .agent;
+        edit(&setup, &setup.key.target, |target| {
+            target
+                .set_unsafe(
+                    urls::WRITE.into(),
+                    Value::ResourceArray(vec![installation.into()]),
+                )
+                .unwrap();
+            target
+                .set_unsafe(urls::NAME.into(), Value::String("Account, open".into()))
+                .unwrap();
+        })
+        .await;
+    });
+    assert_eq!(made(&setup).await, 1);
+    let steps = last_steps(&setup).await;
+    assert_eq!(steps[1], "open", "{steps:?}");
+    assert!(refused(&steps[2], "forbidden"), "{steps:?}");
+
+    assert_eq!(ask(&setup, "start", json!({})).await.0, 200);
+    assert!(!slice(&setup).await);
+    assert_eq!(made(&setup).await, 1);
+    let (_, state) = ask(&setup, "state", json!({})).await;
+    let why = state["paused"].as_str().unwrap_or_default();
+    assert!(why.contains("may no longer write"), "{state}");
+}
+
+/// Through a grant outside its own data a run changes data, never who may
+/// read or write it or where it is; and outside the Installation's
+/// `writeScope` it writes nothing at all.
+#[actix_rt::test]
+async fn a_run_keeps_to_data_and_to_the_write_scope() {
+    let setup = setup("background_scope", "once").await;
+    ask(&setup, "enable", json!({})).await;
+    let table = shared_table(&setup).await;
+    let stranger = Agent::new(Some("stranger")).unwrap().subject.to_string();
+    let done = steps(
+        &setup,
+        json!([
+            { "op": "save", "subject": table, "propVals": { urls::DESCRIPTION: "data" } },
+            { "op": "save", "subject": table, "propVals": { urls::WRITE: [stranger] } },
+            { "op": "save", "subject": table, "propVals": { urls::READ: [urls::PUBLIC_AGENT] } },
+            { "op": "save", "subject": table, "propVals": { urls::PARENT: setup.key.target } },
+        ]),
+    )
+    .await;
+    assert_eq!(done[0], "saved", "{done:?}");
+    for step in &done[1..] {
+        assert!(refused(step, "forbidden"), "{done:?}");
+    }
+    let db = &setup.fixture.appstate.store;
+    let held = db.get_resource(&table.as_str().into()).await.unwrap();
+    assert_eq!(
+        held.get(urls::PARENT).unwrap().to_string(),
+        setup.fixture.drive
+    );
+    assert!(held.get(urls::READ).is_err());
+    assert!(!held
+        .get(urls::WRITE)
+        .unwrap()
+        .to_string()
+        .contains(&stranger));
+
+    // The Installation is held to the target: the table is outside.
+    let target = setup.key.target.clone();
+    edit(&setup, &setup.key.app, |installation| {
+        installation
+            .set_unsafe(
+                urls::WRITE_SCOPE.into(),
+                Value::ResourceArray(vec![target.into()]),
+            )
+            .unwrap();
+    })
+    .await;
+    let done = steps(
+        &setup,
+        json!([
+            { "op": "create" },
+            { "op": "save", "subject": table, "propVals": { urls::DESCRIPTION: "more data" } },
+            { "op": "create", "parent": table },
+        ]),
+    )
+    .await;
+    assert!(done[0].is_string(), "{done:?}");
+    for step in &done[1..] {
+        let message = step["message"].as_str().unwrap_or_default();
+        assert!(message.contains("outside its write scope"), "{done:?}");
+    }
+    let held = db.get_resource(&table.as_str().into()).await.unwrap();
+    assert_eq!(held.get(urls::DESCRIPTION).unwrap().to_string(), "data");
+}
+
+/// A run writes a body and imports a file as the view would, signed by the
+/// Installation's agent. A body is only replaced over the version the run
+/// read: a person's edit in between is a conflict, and stays.
+#[actix_rt::test]
+async fn a_run_writes_bodies_and_imports_files_as_the_installation() {
+    crate::handlers::app_write::TEST_FILES.with(|files| {
+        *files.borrow_mut() = Some(|url| {
+            (url == "https://files.example/a.txt").then(|| (b"some bytes".to_vec(), "text/plain"))
+        })
+    });
+    let setup = setup("background_bodies", "once").await;
+    let db = &setup.fixture.appstate.store;
+    ask(&setup, "enable", json!({})).await;
+    let page = genesis(
+        db,
+        vec![
+            (
+                urls::IS_A,
+                Value::ResourceArray(vec![urls::DOCUMENT_V2.into()]),
+            ),
+            (
+                urls::PARENT,
+                Value::AtomicUrl(setup.key.target.as_str().into()),
+            ),
+            (urls::NAME, Value::String("Page".into())),
+        ],
+    )
+    .await;
+    let done = steps(
+        &setup,
+        json!([
+            { "op": "setMarkdown", "subject": page, "markdown": "# From the service" },
+            { "op": "read", "subject": page },
+            { "op": "import", "url": "https://files.example/a.txt", "parent": page },
+        ]),
+    )
+    .await;
+    assert_eq!(done[0], "written", "{done:?}");
+    assert_eq!(done[1]["markdown"], "# From the service", "{done:?}");
+    let version = done[1]["version"].as_str().unwrap().to_string();
+    let file = done[2].as_str().unwrap_or_else(|| panic!("{done:?}"));
+
+    let installation = db
+        .get_app_agent_info(&AppAgentKey::new(&setup.key.drive, &setup.key.app))
+        .unwrap()
+        .unwrap()
+        .agent;
+    let node = db.get_default_agent().unwrap().subject.to_string();
+    let file = db.get_resource(&file.into()).await.unwrap();
+    assert_eq!(file.get(urls::PARENT).unwrap().to_string(), page);
+    for subject in [page.clone(), file.get_subject().to_string()] {
+        let history = atomic_lib::envelopes::attribute_history(db, &subject)
+            .await
+            .unwrap();
+        let history = serde_json::to_string(&history).unwrap();
+        assert!(history.contains(&installation), "{subject}: {history}");
+    }
+    let last = file.get(urls::LAST_COMMIT).unwrap().to_string();
+    let commit = db.get_resource(&last.as_str().into()).await.unwrap();
+    let signer = commit.get(urls::SIGNER).unwrap().to_string();
+    assert_eq!(signer, installation, "not {node}");
+
+    // A person edits the page; the run still holds the version it read.
+    edit(&setup, &page, |page| {
+        let doc = page.live_doc().unwrap();
+        atomic_lib::document_markdown::write_document_text(doc.doc(), "Typed by a person").unwrap();
+    })
+    .await;
+    let done = steps(
+        &setup,
+        json!([
+            { "op": "setMarkdown", "subject": page, "markdown": "# Again", "ifVersion": version },
+            { "op": "read", "subject": page },
+        ]),
+    )
+    .await;
+    assert!(refused(&done[0], "conflict"), "{done:?}");
+    assert_eq!(done[1]["markdown"], "Typed by a person", "{done:?}");
+    // With the version it has now, the write goes through.
+    let done = steps(
+        &setup,
+        json!([{
+            "op": "setMarkdown", "subject": page, "markdown": "# Again",
+            "ifVersion": done[1]["version"],
+        }, { "op": "read", "subject": page }]),
+    )
+    .await;
+    assert_eq!(done[0], "written", "{done:?}");
+    assert_eq!(done[1]["markdown"], "# Again", "{done:?}");
+}
+
+/// "Run now" is for anyone who may write here. What the run should do is
+/// said only by the person whose rights it works with.
+#[actix_rt::test]
+async fn only_the_actor_gives_a_run_a_request() {
+    let setup = setup("background_request", "[]").await;
+    let appstate = &setup.fixture.appstate;
+    ask(&setup, "enable", json!({})).await;
+    let colleague = Agent::new(Some("colleague")).unwrap();
+    for subject in [&setup.key.app, &setup.key.target] {
+        share(&setup.fixture, subject, &colleague, urls::WRITE).await;
+    }
+    let colleague = colleague.subject.to_string().into();
+
+    let refused = background::start(
+        appstate,
+        &setup.key,
+        &colleague,
+        Some(json!({ "full": true })),
+    )
+    .await
+    .unwrap_err();
+    assert!(refused.contains("Only the person who turned"), "{refused}");
+    background::start(appstate, &setup.key, &colleague, None)
+        .await
+        .unwrap();
+    slice(&setup).await;
+    let (_, state) = ask(&setup, "state", json!({})).await;
+    assert!(state["result"]["request"].is_null(), "{state}");
+
+    let (status, answer) = ask(&setup, "start", json!({ "request": { "full": true } })).await;
+    assert_eq!(status, 200, "{answer}");
+    slice(&setup).await;
+    let (_, state) = ask(&setup, "state", json!({})).await;
+    assert_eq!(
+        state["result"]["request"],
+        json!({ "full": true }),
+        "{state}"
+    );
+}
+
+/// The key grant of a connection leaves this node in a request this node
+/// signed, and no other way: a background run has no `net.fetch`, and no
+/// run of the plugin can name the grant as one of its secrets.
+#[actix_rt::test]
+async fn net_fetch_cannot_carry_a_key_grant() {
+    let mut setup = setup("background_no_fetch", "once").await;
+    let (origin, seen) = stub_proxy(true).await;
+    setup.fixture.appstate.config.opts.integration_proxy = origin.clone();
+    let connection = "c".repeat(43);
+    let (status, state) = ask(
+        &setup,
+        "enable",
+        json!({ "proxy": { "origin": origin, "writes": true, "connections": [{
+            "platform": "pets", "connectionId": connection, "connectionKey": "s1.grant",
+        }]}}),
+    )
+    .await;
+    assert_eq!(status, 200, "{state}");
+    let secret = setup.key.secret(&connection);
+    let request = json!({
+        "method": "GET",
+        "url": format!("{origin}/proxy/{connection}/pets/v1/pets"),
+        "headers": { "x-connection-key": format!("secret:{}", secret.name) },
+    });
+    let done = steps(
+        &setup,
+        json!([{ "op": "fetch", "request": request }, { "op": "http", "request": request }]),
+    )
+    .await;
+    for step in &done {
+        assert!(refused(step, "unsupported"), "{done:?}");
+    }
+
+    // An ordinary run of the same Installation (a preview, a schedule) does
+    // have `net.fetch`: the proxy is not among the origins it may reach, and
+    // the grant is not a secret it can name.
+    let db = &setup.fixture.appstate.store;
+    assert_eq!(
+        db.list_plugin_secrets(&setup.key.drive, &setup.key.app)
+            .unwrap(),
+        []
+    );
+    let core = crate::plugins::host_core::HostCore::for_run(
+        std::sync::Arc::new(db.clone()),
+        &setup.key.drive,
+        &setup.key.app,
+        db.get_default_agent().unwrap().into(),
+        None,
+    )
+    .await
+    .unwrap();
+    let refused = core
+        .fetch(
+            crate::plugins::host_core::FetchRequest {
+                operation: None,
+                method: "GET".into(),
+                url: request["url"].as_str().unwrap().into(),
+                headers: vec![("x-connection-key".into(), format!("secret:{}", secret.name))],
+                body: None,
+            },
+            "read",
+        )
+        .await
+        .unwrap_err();
+    assert!(refused.contains("no secret scoped to"), "{refused}");
+    assert_eq!(*seen.lock().unwrap(), Vec::<String>::new());
+}
+
+/// Background writes spend the write budget of the person they are made for.
+/// When it is spent the slice ends there, without an error, and the run goes
+/// on when there is budget again.
+#[actix_rt::test]
+async fn a_spent_write_budget_ends_the_slice_and_the_run_goes_on() {
+    let mut setup = setup("background_budget", "once").await;
+    // Three writes a minute, for the person and for what runs as them alike:
+    // turning it on is the first.
+    setup.fixture.appstate.write_rate_limiter =
+        std::sync::Arc::new(crate::rate_limit::WriteRateLimiter::new(3, 0));
+    ask(&setup, "enable", json!({})).await;
+    script(
+        &setup,
+        json!([{ "op": "create" }, { "op": "create" }, { "op": "create" }, { "op": "create" }]),
+    )
+    .await;
+    let before = atomic_lib::utils::now();
+    assert!(slice(&setup).await, "the run goes on");
+    assert_eq!(made(&setup).await, 2);
+    let (_, state) = ask(&setup, "state", json!({})).await;
+    assert!(state["lastError"].is_null(), "{state}");
+    assert!(state["paused"].is_null(), "{state}");
+    let steps = state["result"]["steps"].as_array().unwrap();
+    assert!(refused(&steps[2], "rate-limited"), "{state}");
+    assert!(refused(&steps[3], "rate-limited"), "{state}");
+    // Not at once: when the budget has a write again (20 s at 3 a minute).
+    let wait = state["nextRunAt"].as_i64().unwrap() - before;
+    assert!((10_000..=30_000).contains(&wait), "{wait}: {state}");
 }

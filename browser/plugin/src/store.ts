@@ -290,11 +290,29 @@ export class ViewStore {
     getMarkdown: (subject: string): Promise<string> =>
       this.call('getMarkdown', { subject }),
     /**
-     * Replaces the body of `subject` with `markdown`, as one edit on top of
-     * the body that is there. Needs the same rights as saving `subject`.
+     * The same, with the `version` of that body: hand it to `setMarkdown` as
+     * `ifVersion` to write only if nobody edited the body in between.
      */
-    setMarkdown: async (subject: string, markdown: string): Promise<void> => {
-      await this.call('setMarkdown', { subject, markdown });
+    read: (subject: string): Promise<{ markdown: string; version: string }> =>
+      this.call('readMarkdown', { subject }),
+    /**
+     * Replaces the whole body of `subject` with `markdown`. It is one edit
+     * on the document, so the old body stays in its history, but what
+     * someone typed since you read it is no longer in the document. With
+     * `ifVersion` the write is refused instead (a `HostError` with code
+     * `conflict`) when the body is not that version any more: read again
+     * and decide. Needs the same rights as saving `subject`.
+     */
+    setMarkdown: async (
+      subject: string,
+      markdown: string,
+      options: { ifVersion?: string } = {},
+    ): Promise<void> => {
+      await this.call('setMarkdown', {
+        subject,
+        markdown,
+        ifVersion: options.ifVersion,
+      });
     },
   };
 

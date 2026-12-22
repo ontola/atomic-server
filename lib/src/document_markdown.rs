@@ -12,11 +12,10 @@
 //! ~~strike~~, `code`, [links](url) and `<br>`. Every non-blank line outside
 //! a list or code block becomes its own paragraph.
 //!
-//! HTML-ish tags, as Notion-flavoured Markdown has them (`<callout>`,
-//! `<toggle>`, `<page url="…">`, `<unknown …/>`), never cost their text: a
-//! callout becomes a note block, an HTML `<table>` a table, a tag with a
-//! `url`, `href`, `src` or `source` a link (or an image), and the content of
-//! any other tag is kept as ordinary blocks. See [`parse_tag_block`].
+//! A quote that opens with `[!NOTE]` (GitHub's alert syntax) is a note block.
+//! No other HTML is read: a tag (`<details>`, `<span …>`) stays in the body
+//! as the text it is, so nothing in it is lost. A service's own dialect is
+//! for its plugin to turn into Markdown before it writes.
 //!
 //! [`read_document_markdown`] is the way back: the same body as Markdown that
 //! [`write_document_text`] reads again, marks included.
@@ -100,13 +99,11 @@ enum Block {
 const MARK_NAMES: [&str; 5] = ["bold", "italic", "strike", "code", "link"];
 /// Not a mark: a run carrying it is a `hardBreak` node between two texts.
 const HARD_BREAK: &str = "hardBreak";
-/// The attributes of a tag that name where it points.
-const LINK_ATTRS: [&str; 4] = ["url", "href", "src", "source"];
 
 /// How deep blocks and inline markup may nest. Deeper content is kept as
 /// plain text: `>>>>…` a megabyte long must not become a megabyte of stack.
 const MAX_DEPTH: usize = 48;
-/// How far ahead a link, an image or an opening tag is looked for.
+/// How far ahead a link or an image is looked for.
 const LOOKAHEAD: usize = 4096;
 
 thread_local! {
@@ -136,9 +133,9 @@ impl Drop for Nested {
 }
 
 /// Pays for looking `cost` characters ahead (for the `**` that closes a
-/// bold, the `</tag>` that closes a tag). Ordinary text spends a few times
+/// bold). Ordinary text spends a few times
 /// its length. Text built to make every character look ahead to the end
-/// (a megabyte of `<a>`) runs out, and the rest of it is then kept as plain
+/// (a megabyte of `**a`) runs out, and the rest of it is then kept as plain
 /// text instead of costing the server minutes.
 fn spend(cost: usize) -> bool {
     FUEL.with(|fuel| {
@@ -159,15 +156,10 @@ static IMAGE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"!\[([^\]]*)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)"#).unwrap());
 static TABLE_DELIMITER: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?$").unwrap());
-/// An opening (or self-closing) tag at the start of the text.
-static TAG: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^<([A-Za-z][\w-]*)((?:\s[^<>]*?)?)\s*(/?)>").unwrap());
-static ATTRIBUTE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')"#).unwrap());
-static HTML_ROW: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?is)<tr(?:\s[^>]*)?>(.*?)</tr>").unwrap());
-static HTML_CELL: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?is)<(td|th)(?:\s[^>]*)?>(.*?)</(?:td|th)>").unwrap());
+/// A hard break, as [`read_document_markdown`] writes one.
+static BREAK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^<br\s*/?>").unwrap());
+/// The first line of a quote that is a note (GitHub's alert syntax).
+static NOTE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^\s*\[!NOTE\]\s*$").unwrap());
 
 /// Replaces the body of `doc` with `text`. The caller saves the resource.
 pub fn write_document_text(doc: &LoroDoc, text: &str) -> AtomicResult<()> {
@@ -412,12 +404,6 @@ fn parse_blocks(lines: &[&str]) -> Vec<Block> {
             continue;
         }
 
-        if let Some((parsed, next)) = parse_tag_block(lines, i) {
-            blocks.extend(parsed);
-            i = next;
-            continue;
-        }
-
         if let Some((table, next)) = parse_table(lines, i) {
             blocks.push(table);
             i = next;
@@ -447,7 +433,11 @@ fn parse_blocks(lines: &[&str]) -> Vec<Block> {
                 i += 1;
             }
             let refs: Vec<&str> = quoted.iter().map(String::as_str).collect();
-            blocks.push(Block::Blockquote(parse_blocks(&refs)));
+            blocks.push(if NOTE.is_match(refs[0]) {
+                Block::Note(parse_blocks(&refs[1..]))
+            } else {
+                Block::Blockquote(parse_blocks(&refs))
+            });
             continue;
         }
 
@@ -527,63 +517,6 @@ fn parse_dedented(lines: &[&str]) -> Vec<Block> {
     parse_blocks(&refs)
 }
 
-fn attributes(raw: &str) -> Vec<(String, String)> {
-    ATTRIBUTE
-        .captures_iter(raw)
-        .map(|c| {
-            let value = c.get(2).or(c.get(3)).map_or("", |v| v.as_str());
-            (c[1].to_lowercase(), value.to_string())
-        })
-        .collect()
-}
-
-fn attribute<'a>(attrs: &'a [(String, String)], names: &[&str]) -> Option<&'a str> {
-    names.iter().find_map(|name| {
-        attrs
-            .iter()
-            .find(|(key, value)| key == name && !value.is_empty())
-            .map(|(_, value)| value.as_str())
-    })
-}
-
-/// Where the element opened just before `rest` closes: the byte offsets of
-/// its `</name>` and of what follows it. Counts nested elements of the same
-/// name.
-fn find_close(rest: &str, name: &str) -> Option<(usize, usize)> {
-    let lower = rest.to_ascii_lowercase();
-    let open = format!("<{}", name.to_ascii_lowercase());
-    let close = format!("</{}>", name.to_ascii_lowercase());
-    let mut depth = 1;
-    let mut at = 0;
-
-    while let Some(found) = lower[at..].find('<').map(|f| f + at) {
-        let tail = &lower[found..];
-        if tail.starts_with(&close) {
-            depth -= 1;
-            if depth == 0 {
-                return Some((found, found + close.len()));
-            }
-            at = found + close.len();
-        } else if tail.starts_with(&open) {
-            // `<name>` or `<name …>` opens another; `<name …/>` and a longer
-            // name (`<names>`) do not.
-            let after = &tail[open.len()..];
-            let end = after.find(['<', '>']).unwrap_or(after.len());
-            let opens = after[end..].starts_with('>')
-                && !after[..end].ends_with('/')
-                && after.starts_with(|c: char| c == '>' || c.is_whitespace());
-            if opens {
-                depth += 1;
-            }
-            at = found + open.len() + end;
-        } else {
-            at = found + 1;
-        }
-    }
-
-    None
-}
-
 fn linked(runs: Vec<Run>, href: &str) -> Vec<Run> {
     runs.into_iter()
         .map(|mut run| {
@@ -598,169 +531,6 @@ fn plain(text: &str, marks: &Marks) -> Run {
         text: text.to_string(),
         marks: marks.clone(),
     }
-}
-
-/// What an element with no body of its own (`<unknown url="…" alt="…"/>`)
-/// still says: its label, linked when it points somewhere.
-fn tag_label(attrs: &[(String, String)], marks: &Marks) -> Vec<Run> {
-    let label = attribute(attrs, &["alt", "title", "name"]);
-
-    match attribute(attrs, &LINK_ATTRS) {
-        Some(href) => linked(vec![plain(label.unwrap_or(href), marks)], href),
-        None => label.map(|l| vec![plain(l, marks)]).unwrap_or_default(),
-    }
-}
-
-fn is_image_tag(name: &str) -> bool {
-    matches!(name, "img" | "image")
-}
-
-/// A block that is an HTML-ish element: `<name …>` alone on its line up to
-/// its `</name>` line, `<name …>text</name>` on one line, or `<name …/>`.
-/// Answers the blocks it becomes and the line after it.
-///
-/// Nothing in it is dropped. A callout becomes a note block, a `<table>` a
-/// table, an image tag an image. Any other element is transparent: its
-/// content is parsed as ordinary blocks, after a link to where it points, if
-/// it points somewhere. An element that never closes is left as text.
-fn parse_tag_block(lines: &[&str], at: usize) -> Option<(Vec<Block>, usize)> {
-    let line = lines[at].trim();
-    let tag = TAG.captures(line)?;
-    let name = tag[1].to_lowercase();
-    let attrs = attributes(&tag[2]);
-    let after_tag = &line[tag[0].len()..];
-    let href = attribute(&attrs, &LINK_ATTRS);
-    let image = |title: Option<String>| Block::Image {
-        src: href.unwrap_or_default().to_string(),
-        alt: attribute(&attrs, &["alt"]).unwrap_or_default().to_string(),
-        title: title.filter(|t| !t.is_empty()),
-    };
-
-    // `<name …/>`
-    if !tag[3].is_empty() {
-        if !after_tag.is_empty() {
-            return None;
-        }
-        let blocks = if is_image_tag(&name) && href.is_some() {
-            vec![image(
-                attribute(&attrs, &["title", "caption"]).map(String::from),
-            )]
-        } else {
-            let runs = tag_label(&attrs, &Marks::new());
-            if runs.is_empty() {
-                vec![]
-            } else {
-                vec![Block::Paragraph(runs)]
-            }
-        };
-
-        return Some((blocks, at + 1));
-    }
-
-    // `<name …>text</name>`
-    if let Some((end, after)) = find_close(after_tag, &tag[1]) {
-        if !after_tag[after..].trim().is_empty() {
-            // More follows on the line: inline markup, not a block.
-            return None;
-        }
-        let inner = after_tag[..end].trim();
-        let blocks = if is_image_tag(&name) && href.is_some() {
-            vec![image(Some(inner.to_string()))]
-        } else if name == "table" {
-            vec![parse_html_table(&attrs, inner)?]
-        } else if name == "callout" {
-            vec![Block::Note(parse_paragraph(inner))]
-        } else {
-            // Any other element is a line of text: see `parse_inline_tag`.
-            return None;
-        };
-
-        return Some((blocks, at + 1));
-    }
-
-    // `<name …>` alone, closed on a later line.
-    if !after_tag.is_empty() {
-        return None;
-    }
-    let mut depth = 1;
-    let mut inner: Vec<&str> = Vec::new();
-    let mut end = None;
-    let close = format!("</{name}>");
-    for (offset, later) in lines[at + 1..].iter().enumerate() {
-        if !spend(later.len() + 1) {
-            return None;
-        }
-        let trimmed = later.trim();
-        let lower = trimmed.to_ascii_lowercase();
-        let reopens = TAG.captures(trimmed).is_some_and(|t| {
-            t[1].eq_ignore_ascii_case(&name)
-                && t[3].is_empty()
-                && find_close(&trimmed[t[0].len()..], &name).is_none()
-        });
-        if reopens {
-            depth += 1;
-        } else if lower.ends_with(&close) && !TAG.is_match(trimmed) {
-            depth -= 1;
-            if depth == 0 {
-                let before = &later[..later.to_ascii_lowercase().rfind(&close).unwrap_or(0)];
-                if !before.trim().is_empty() {
-                    inner.push(before);
-                }
-                end = Some(at + 1 + offset);
-                break;
-            }
-        }
-        inner.push(later);
-    }
-    let end = end?;
-
-    let blocks = match name.as_str() {
-        "callout" => vec![Block::Note(parse_dedented(&inner))],
-        "table" => match parse_html_table(&attrs, &inner.join("\n")) {
-            Some(table) => vec![table],
-            None => parse_dedented(&inner),
-        },
-        _ => {
-            let mut blocks = Vec::new();
-            let pointer = tag_label(&attrs, &Marks::new());
-            if !pointer.is_empty() {
-                blocks.push(Block::Paragraph(pointer));
-            }
-            blocks.extend(parse_dedented(&inner));
-            blocks
-        }
-    };
-
-    Some((blocks, end + 1))
-}
-
-/// `<table><tr><td>…</td></tr></table>`. `header-row="true"` on the table (as
-/// Notion writes it) or `<th>` cells make a header.
-fn parse_html_table(attrs: &[(String, String)], inner: &str) -> Option<Block> {
-    let header_row = attribute(attrs, &["header-row"]) == Some("true");
-    let header_column = attribute(attrs, &["header-column"]) == Some("true");
-    let rows: Vec<Vec<Cell>> = HTML_ROW
-        .captures_iter(inner)
-        .enumerate()
-        .map(|(row, r)| {
-            HTML_CELL
-                .captures_iter(r.get(1).map_or("", |m| m.as_str()))
-                .enumerate()
-                .map(|(column, c)| {
-                    let text = c[2].split_whitespace().collect::<Vec<_>>().join(" ");
-                    Cell {
-                        header: c[1].eq_ignore_ascii_case("th")
-                            || (header_row && row == 0)
-                            || (header_column && column == 0),
-                        runs: parse_inline(&text, &Marks::new()),
-                    }
-                })
-                .collect()
-        })
-        .filter(|cells: &Vec<Cell>| !cells.is_empty())
-        .collect();
-
-    (!rows.is_empty()).then_some(Block::Table(rows))
 }
 
 /// The cells of a pipe-table row. `\|` is a pipe in a cell, as in GFM.
@@ -995,17 +765,13 @@ fn parse_inline(text: &str, marks: &Marks) -> Vec<Run> {
                 runs.extend(linked(vec![plain(label, marks)], &image[2]));
                 next = Some(i + image[0].chars().count());
             }
-        } else if c == '<'
-            && spend(LOOKAHEAD.min(chars.len() - i))
-            && TAG.is_match(&ahead(i))
-            && spend(8 * (chars.len() - i))
-        {
-            // Its closing tag may be anywhere on the line.
-            let rest = slice(i, chars.len());
-            if let Some((tag_runs, width)) = parse_inline_tag(&rest, marks) {
+        } else if c == '<' {
+            if let Some(found) = BREAK.find(&slice(i, chars.len().min(i + 8))) {
                 flush(&mut runs, &mut literal, marks);
-                runs.extend(tag_runs);
-                next = Some(i + rest[..width].chars().count());
+                let mut m = marks.clone();
+                m.insert(HARD_BREAK, Mark::Plain);
+                runs.push(plain("\n", &m));
+                next = Some(i + found.end());
             }
         }
 
@@ -1023,47 +789,6 @@ fn parse_inline(text: &str, marks: &Marks) -> Vec<Run> {
     runs
 }
 
-/// An HTML-ish element at the start of `rest`, inside a line: the runs it
-/// becomes and how many bytes it took. `<br>` is a hard break; a self-closing
-/// tag is its label; a closed element is its content, linked when the tag
-/// points somewhere and marked for `<b>`, `<i>`, `<s>` and `<code>`. A tag
-/// that never closes (`Vec<String>`) is not an element and stays text.
-fn parse_inline_tag(rest: &str, marks: &Marks) -> Option<(Vec<Run>, usize)> {
-    let tag = TAG.captures(rest)?;
-    let name = tag[1].to_lowercase();
-    let attrs = attributes(&tag[2]);
-    let width = tag[0].len();
-
-    if name == "br" {
-        let mut m = marks.clone();
-        m.insert(HARD_BREAK, Mark::Plain);
-        return Some((vec![plain("\n", &m)], width));
-    }
-    if !tag[3].is_empty() {
-        return Some((tag_label(&attrs, marks), width));
-    }
-
-    let (end, after) = find_close(&rest[width..], &tag[1])?;
-    let mut inner_marks = marks.clone();
-    match name.as_str() {
-        "b" | "strong" => inner_marks.insert("bold", Mark::Plain),
-        "i" | "em" => inner_marks.insert("italic", Mark::Plain),
-        "s" | "del" | "strike" => inner_marks.insert("strike", Mark::Plain),
-        "code" => inner_marks.insert("code", Mark::Plain),
-        _ => None,
-    };
-    let mut runs = parse_inline(&rest[width..width + end], &inner_marks);
-    if let Some(href) = attribute(&attrs, &LINK_ATTRS) {
-        runs = if runs.is_empty() {
-            tag_label(&attrs, marks)
-        } else {
-            linked(runs, href)
-        };
-    }
-
-    Some((runs, width + after))
-}
-
 /// `snake_case` words must not turn into italics.
 fn is_word_char(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
@@ -1073,7 +798,7 @@ fn is_word_char(c: char) -> bool {
 /// the same body. Empty when there is none.
 ///
 /// Kept: headings, paragraphs, code blocks, rules, quotes, lists, images,
-/// tables, note blocks (as `<callout>`), hard breaks (`<br>`) and the bold,
+/// tables, note blocks (as a `> [!NOTE]` quote), hard breaks (`<br>`) and the bold,
 /// italic, strike, code and link marks. Not kept: text alignment and other
 /// attributes, a table without a header row (its first row becomes one),
 /// more than a line of text in a table cell, and what kind of node a mention
@@ -1084,6 +809,48 @@ pub fn read_document_markdown(doc: &LoroDoc) -> String {
     };
 
     blocks_markdown(&rich_children(&root)).join("\n\n")
+}
+
+/// What the body of `doc` is now, as an opaque token: the same for the same
+/// body, another one after any edit to it, and untouched by changes to the
+/// resource's properties. A writer that read the body hands it back
+/// (`ifVersion`) so its write is refused if someone edited in between.
+pub fn body_version(doc: &LoroDoc) -> String {
+    fn feed(value: &LoroValue, hasher: &mut blake3::Hasher) {
+        match value {
+            LoroValue::Map(map) => {
+                let mut entries: Vec<_> = map.iter().collect();
+                entries.sort_by(|a, b| a.0.cmp(b.0));
+                hasher.update(b"{");
+                for (key, value) in entries {
+                    hasher.update(&(key.len() as u64).to_le_bytes());
+                    hasher.update(key.as_bytes());
+                    feed(value, hasher);
+                }
+                hasher.update(b"}");
+            }
+            LoroValue::List(list) => {
+                hasher.update(b"[");
+                list.iter().for_each(|value| feed(value, hasher));
+                hasher.update(b"]");
+            }
+            // A scalar's debug form names its type and its value.
+            other => {
+                let text = format!("{other:?}");
+                hasher.update(&(text.len() as u64).to_le_bytes());
+                hasher.update(text.as_bytes());
+            }
+        }
+    }
+
+    let mut hasher = blake3::Hasher::new();
+    if let Some(root) = doc.try_get_map("doc") {
+        // The tree with its attributes, which Markdown does not all keep,
+        // and the Markdown for the marks, which the tree's plain text lacks.
+        feed(&root.get_deep_value(), &mut hasher);
+        hasher.update(read_document_markdown(doc).as_bytes());
+    }
+    hasher.finalize().to_hex()[..32].to_string()
 }
 
 /// A node of the body, with the marks its text carries.
@@ -1193,12 +960,7 @@ fn block_markdown(node: &Node) -> Option<String> {
             plain_text(children)
         ),
         "horizontalRule" => "---".to_string(),
-        "blockquote" => blocks_markdown(children)
-            .join("\n\n")
-            .lines()
-            .map(|line| format!("> {line}").trim_end().to_string())
-            .collect::<Vec<_>>()
-            .join("\n"),
+        "blockquote" => quote_markdown(&blocks_markdown(children).join("\n\n")),
         "bulletList" | "orderedList" | "taskList" => children
             .iter()
             .enumerate()
@@ -1207,10 +969,10 @@ fn block_markdown(node: &Node) -> Option<String> {
             .join("\n"),
         "image" => image_markdown(attributes)?,
         "table" => table_markdown(children)?,
-        "note-block" => format!(
-            "<callout>\n{}\n</callout>",
+        "note-block" => quote_markdown(&format!(
+            "[!NOTE]\n{}",
             blocks_markdown(children).join("\n\n")
-        ),
+        )),
         "atomic-data-resource" => resource_link(attributes)?,
         // A node this converter has no Markdown for: its content, so the
         // text is not lost.
@@ -1219,6 +981,14 @@ fn block_markdown(node: &Node) -> Option<String> {
         }
         _ => blocks_markdown(children).join("\n\n"),
     })
+}
+
+fn quote_markdown(inner: &str) -> String {
+    inner
+        .lines()
+        .map(|line| format!("> {line}").trim_end().to_string())
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn item_markdown(list: &str, index: usize, item: &Node) -> String {
@@ -1696,65 +1466,34 @@ mod tests {
     }
 
     #[test]
-    fn a_callout_becomes_a_note_block() {
-        let value = body("<callout icon=\"💡\" color=\"blue\">\n\tMind **this**\n\n\t- and this\n</callout>\nafter");
+    fn a_note_is_a_quote_that_says_so() {
+        let value = body("> [!NOTE]\n> Mind **this**\n>\n> - and this\n\nafter");
 
         assert_eq!(names(&value), ["note-block", "paragraph"]);
         assert_eq!(names(&value["children"][0]), ["paragraph", "bulletList"]);
 
-        roundtrips("<callout>\nMind **this**\n\n- and this\n</callout>\n\nafter");
-        assert_eq!(names(&body("<callout>One line</callout>")), ["note-block"]);
+        roundtrips("> [!NOTE]\n> Mind **this**\n>\n> - and this\n\nafter");
+        // Only as the first line of a quote.
+        assert_eq!(names(&body("> a\n> [!NOTE]")), ["blockquote"]);
+        roundtrips("> a\n>\n> \\[!NOTE\\]");
     }
 
     #[test]
-    fn unknown_tags_keep_their_text() {
-        let doc = doc_of(
-            "<toggle>\n\tHidden **text**\n\t<toggle>\n\t\tDeeper\n\t</toggle>\n</toggle>\n<details>\n<summary>Title</summary>\n\tBody\n</details>\n<columns>\n\t<column>\n\t\tLeft\n\t</column>\n\t<column>\n\t\tRight\n\t</column>\n</columns>",
-        );
+    fn tags_stay_text() {
+        let text = "<toggle>\n\nHidden **text**\n\n</toggle>\n\n<page url=\"https://e.example/p\">A page</page> and Vec<String>";
+        let doc = doc_of(text);
+        let value = serde_json::to_value(doc.get_map("doc").get_deep_value()).unwrap();
 
-        assert_eq!(
-            read_document_markdown(&doc),
-            "Hidden **text**\n\nDeeper\n\nTitle\n\nBody\n\nLeft\n\nRight"
-        );
-    }
-
-    #[test]
-    fn tags_that_point_somewhere_become_links() {
-        let doc = doc_of(
-            "<page url=\"https://e.example/p\">A page</page>\n<unknown url=\"https://e.example/u\" alt=\"bookmark\"/>\n<file src=\"https://e.example/f.pdf\"></file>\nSee <mention-page url=\"https://e.example/m\">this</mention-page> and <span color=\"red\">red **text**</span><br>next\n<empty-block/>\n<database url=\"https://e.example/d\">\n\tInside\n</database>",
-        );
-
-        assert_eq!(
-            read_document_markdown(&doc),
-            "[A page](https://e.example/p)\n\n[bookmark](https://e.example/u)\n\n[https://e.example/f.pdf](https://e.example/f.pdf)\n\nSee [this](https://e.example/m) and red **text**<br>next\n\n[https://e.example/d](https://e.example/d)\n\nInside"
-        );
-    }
-
-    #[test]
-    fn an_unclosed_tag_is_text() {
-        let value = body("<toggle>\nnever closed\n\nVec<String> stays");
-
-        assert_eq!(names(&value), ["paragraph", "paragraph", "paragraph"]);
         assert_eq!(value["children"][0]["children"][0], "<toggle>");
-        assert_eq!(value["children"][2]["children"][0], "Vec<String> stays");
-    }
-
-    #[test]
-    fn image_and_table_tags() {
-        let value = body(
-            "<image source=\"https://e.example/i.png\">A caption</image>\n<img src=\"https://e.example/j.png\" alt=\"J\"/>\n<table header-row=\"true\">\n\t<tr>\n\t\t<td>Name</td>\n\t\t<td>Count</td>\n\t</tr>\n\t<tr>\n\t\t<td>a</td>\n\t\t<td>1</td>\n\t</tr>\n</table>",
-        );
-
-        assert_eq!(names(&value), ["image", "image", "table"]);
-        assert_eq!(value["children"][0]["attributes"]["title"], "A caption");
-        assert_eq!(value["children"][1]["attributes"]["alt"], "J");
         assert_eq!(
-            names(&value["children"][2]["children"][0]),
-            ["tableHeader", "tableHeader"]
+            read_document_markdown(&doc),
+            "\\<toggle>\n\nHidden **text**\n\n\\</toggle>\n\n\\<page url=\"https://e.example/p\">A page\\</page> and Vec\\<String>"
         );
+        // And the same body again from what was read.
+        let again = doc_of(&read_document_markdown(&doc));
         assert_eq!(
-            names(&value["children"][2]["children"][1]),
-            ["tableCell", "tableCell"]
+            again.get_map("doc").get_deep_value(),
+            doc.get_map("doc").get_deep_value()
         );
     }
 
@@ -1789,6 +1528,20 @@ mod tests {
     }
 
     #[test]
+    fn a_version_follows_the_body_and_nothing_else() {
+        let doc = doc_of("one *two*");
+        let version = body_version(&doc);
+
+        doc.get_map("properties").insert("name", "x").unwrap();
+        doc.commit();
+        assert_eq!(body_version(&doc), version);
+        assert_eq!(body_version(&doc_of("one *two*")), version);
+        assert_ne!(body_version(&doc_of("one two")), version);
+        assert_ne!(body_version(&doc_of("one **two**")), version);
+        assert_ne!(body_version(&LoroDoc::new()), version);
+    }
+
+    #[test]
     fn replacing_a_body_keeps_the_history() {
         let doc = doc_of("first");
         let before = doc.oplog_vv();
@@ -1808,14 +1561,12 @@ mod tests {
 
         // Each of these would look ahead to the end of the line.
         let started = std::time::Instant::now();
-        for hostile in ["<a>", "[", "**a", "<a1><b2>", "`", "![x]("] {
+        for hostile in ["<br", "[", "**a", "<a1><b2>", "`", "![x]("] {
             let text = hostile.repeat(1_000_000 / hostile.len());
             let doc = doc_of(&format!("{text}\n\nafter"));
             let read = read_document_markdown(&doc);
             assert!(read.ends_with("after"), "{hostile}");
         }
-        let lines = "<toggle>\n".repeat(50_000);
-        assert!(read_document_markdown(&doc_of(&lines)).contains("toggle"));
         assert!(started.elapsed() < std::time::Duration::from_secs(60));
     }
 }

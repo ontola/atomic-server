@@ -15909,3 +15909,7 @@ msgstr "It runs on this drive's server, every {0}."
 #: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
 msgid "{0} keeps working on {1} when you are away. <0/> <1/>"
 msgstr "{0} keeps working on {1} when you are away. <0/> <1/>"
+
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "After a pause, for a new version for instance, it stays off until you turn it on again."
+msgstr "After a pause, for a new version for instance, it stays off until you turn it on again."

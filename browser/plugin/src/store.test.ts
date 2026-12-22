@@ -118,6 +118,22 @@ it.each(['packaged', 'drive app'])(
     });
     expect(await writing).toBeUndefined();
 
+    const read = store.documents.read('did:ad:page');
+    expect(answer({ markdown: '# New', version: 'v1' })).toMatchObject({
+      op: 'readMarkdown',
+      args: { subject: 'did:ad:page' },
+    });
+    expect(await read).toEqual({ markdown: '# New', version: 'v1' });
+
+    const guarded = store.documents.setMarkdown('did:ad:page', '# Newer', {
+      ifVersion: 'v1',
+    });
+    expect(answer({ subject: 'did:ad:page' })).toMatchObject({
+      op: 'setMarkdown',
+      args: { subject: 'did:ad:page', markdown: '# Newer', ifVersion: 'v1' },
+    });
+    await guarded;
+
     const importing = store.files.importFromUrl({
       url: 'https://files.example/a.png',
       parent: 'did:ad:page',

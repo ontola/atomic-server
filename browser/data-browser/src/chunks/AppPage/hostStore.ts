@@ -48,6 +48,8 @@ export interface HostRequest {
   remove?: string[];
   /** `setMarkdown`: the new body of `subject`. */
   markdown?: unknown;
+  /** `setMarkdown`: write only over the body `readMarkdown` gave this for. */
+  ifVersion?: unknown;
   /** `importFile`: what to call the File, and its type, if the app knows. */
   filename?: unknown;
   mimeType?: unknown;
@@ -307,16 +309,23 @@ export async function handleRequest(
     // A document's body as Markdown. The node converts it: the converter
     // that writes a body lives there, and one that reads it back has to
     // agree with it. Bounded like `get`: what this person can read.
-    case 'getMarkdown': {
+    // `readMarkdown` answers the body's version with it, for `ifVersion`.
+    case 'getMarkdown':
+
+    case 'readMarkdown': {
       const subject = required(request.subject, 'subject');
 
       await readForApp(store, subject);
 
-      return await readMarkdown(store, drive, subject);
+      const read = await readMarkdown(store, drive, subject);
+
+      return request.op === 'getMarkdown' ? read.markdown : read;
     }
 
-    // Written as the app, like `save`, and on the node: the body is replaced
-    // as one edit on the document's existing state, not from a copy here.
+    // Written as the app, like `save`, and on the node: the whole body is
+    // replaced, as one edit on the document's existing state, not from a
+    // copy here. With `ifVersion` the node refuses (`conflict`) when the
+    // body changed since that version was read.
     case 'setMarkdown': {
       const subject = required(request.subject, 'subject');
 
@@ -328,6 +337,7 @@ export async function handleRequest(
         op: 'setMarkdown',
         subject,
         markdown: request.markdown,
+        ...optionalText(request.ifVersion, 'ifVersion'),
       });
       await refresh(store, subject);
 
@@ -655,9 +665,16 @@ export async function postSigned<T>(
   });
 
   if (!response.ok) {
-    throw new Error(
-      errorMessageFromResponse(await response.text(), response.status),
+    const message = errorMessageFromResponse(
+      await response.text(),
+      response.status,
     );
+
+    // What an app can act on: read again and retry, or try later.
+    if (response.status === 409) throw new HostError('conflict', message);
+    if (response.status === 429) throw new HostError('rate-limited', message);
+
+    throw new Error(message);
   }
 
   return (await response.json()) as T;
@@ -692,16 +709,18 @@ async function readMarkdown(
   store: Store,
   drive: string,
   subject: string,
-): Promise<string> {
+): Promise<{ markdown: string; version: string }> {
   needsNode(store, drive);
 
-  const { markdown } = await postSigned<{ markdown?: unknown }>(
-    store,
-    '/app-document-markdown',
-    { subject },
-  );
+  const { markdown, version } = await postSigned<{
+    markdown?: unknown;
+    version?: unknown;
+  }>(store, '/app-document-markdown', { subject });
 
-  return typeof markdown === 'string' ? markdown : '';
+  return {
+    markdown: typeof markdown === 'string' ? markdown : '',
+    version: typeof version === 'string' ? version : '',
+  };
 }
 
 /**

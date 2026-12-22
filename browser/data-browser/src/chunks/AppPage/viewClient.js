@@ -318,8 +318,14 @@ export const store = {
   /** The rich-text body of a document, as Markdown. */
   documents: {
     getMarkdown: subject => send('getMarkdown', { subject }),
-    setMarkdown: async (subject, markdown) => {
-      await send('setMarkdown', { subject, markdown });
+    /** `{ markdown, version }`: the version is `setMarkdown`'s `ifVersion`. */
+    read: subject => send('readMarkdown', { subject }),
+    /**
+     * Replaces the whole body. With `ifVersion` it is refused (code
+     * `conflict`) when the body changed since that version was read.
+     */
+    setMarkdown: async (subject, markdown, { ifVersion } = {}) => {
+      await send('setMarkdown', { subject, markdown, ifVersion });
     },
   },
 

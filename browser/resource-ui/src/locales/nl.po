@@ -15909,3 +15909,7 @@ msgstr "Het draait op de server van deze drive, elke {0}."
 #: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
 msgid "{0} keeps working on {1} when you are away. <0/> <1/>"
 msgstr "{0} werkt door aan {1} als je weg bent. <0/> <1/>"
+
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "After a pause, for a new version for instance, it stays off until you turn it on again."
+msgstr "Na een pauze, bijvoorbeeld door een nieuwe versie, blijft het uit tot je het weer aanzet."

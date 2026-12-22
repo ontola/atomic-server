@@ -1244,6 +1244,8 @@ name = "atomic-plugin-runtime"
 version = "0.1.0"
 dependencies = [
  "rquickjs",
+ "sha2 0.10.9",
+ "url",
  "wit-bindgen 0.41.0",
 ]
 

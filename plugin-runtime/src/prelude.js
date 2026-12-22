@@ -67,11 +67,14 @@ globalThis.__atomic = (function () {
   globalThis.__atomicClock = {
     monotonic: () => (real ? NativeDate.now() - started : virtual),
   };
-  // 32 bits for `crypto.getRandomValues`: the system's on a real clock, the
-  // seeded generator otherwise, so a fixture run stays repeatable.
-  globalThis.__atomicEntropy = real
-    ? () => __hostEntropy()
-    : () => Math.floor(Math.random() * 4294967296) >>> 0;
+  // 32 bits for `crypto.getRandomValues`, from the system. Only on a real
+  // clock: a run that must repeat has `Math.random`, seeded, and anything it
+  // took from `crypto` there would be predictable while looking secret.
+  globalThis.__atomicEntropy = () => {
+    if (!real)
+      throw new Error('crypto.getRandomValues and crypto.randomUUID are not available in a run on a frozen clock: the same input must give the same run. Use Math.random for values that need not be secret.');
+    return __hostEntropy();
+  };
 
   // ---- Timers ----
   //
@@ -228,7 +231,10 @@ globalThis.__atomic = (function () {
     },
     documents: {
       async getMarkdown(subject) { return view('getMarkdown', { subject }); },
-      async setMarkdown(subject, markdown) { view('setMarkdown', { subject, markdown }); },
+      async read(subject) { return view('readMarkdown', { subject }); },
+      async setMarkdown(subject, markdown, { ifVersion } = {}) {
+        view('setMarkdown', { subject, markdown, ifVersion });
+      },
     },
     files: {
       async importFromUrl({ url, parent, filename, mimeType }) {

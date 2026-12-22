@@ -22,6 +22,7 @@ export type ViewOperation =
   | 'importFile'
   /** A document's rich-text body, as Markdown. */
   | 'getMarkdown'
+  | 'readMarkdown'
   | 'setMarkdown'
   | 'search'
   | 'subscribe'
@@ -133,6 +134,7 @@ export function isViewRequest(value: unknown): value is ViewRequest {
       'readFile',
       'importFile',
       'getMarkdown',
+      'readMarkdown',
       'setMarkdown',
       'search',
       'subscribe',

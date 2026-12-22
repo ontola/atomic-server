@@ -19,9 +19,11 @@
 //!
 //! Requests to a service go to the integration proxy this server is
 //! configured for (`--integration-proxy`) and nowhere else, signed here by
-//! the Installation's agent. The connection's key grant is a secret of the
-//! Installation that only that origin may be sent; the module never sees it,
-//! nor a URL it could choose. A request that is not a read needs the grant's
+//! the Installation's agent and sent by the one client every plugin's
+//! request leaves through ([`HostCore::fetch`]). The connection's key grant
+//! is kept where no plugin's `net.fetch` can name it, and a background run
+//! has no `net.fetch`; the module never sees the grant, nor a URL it could
+//! choose. A request that is not a read needs the grant's
 //! separate `writes`. What a read is, is not the package's to say: without
 //! `writes` every request carries [`READ_ONLY_HEADER`] and the proxy refuses
 //! what its catalog does not declare as a read. Such a request other than a
@@ -31,20 +33,24 @@
 
 use std::{
     collections::HashSet,
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicU32, AtomicU64, Ordering},
+        Arc, Mutex,
+    },
     time::Duration,
 };
 
 use atomic_lib::{
     agents::ForAgent, db::plugin_secret::PluginSecret, db::plugin_secret::PluginSecretKey,
-    db::trees::Tree, hierarchy::check_write, urls, Db, Resource, Storelike, Value,
+    db::trees::Tree, hierarchy::check_write, sync::protocol::error_code, urls, Db, Resource,
+    Storelike, Value,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as Json};
 
 use super::{
     host_abi::{classify, code, error, HostError, JsAbi},
-    host_core::{HostCore, PluginHost, ResourceGrants, Runtime},
+    host_core::{FetchRequest, HostCore, PluginHost, ResourceGrants, Runtime},
     js_runtime::{self, StoreHost},
     store_host::StoreApplyHost,
 };
@@ -58,10 +64,6 @@ const HARD_STOP: Duration = Duration::from_secs(80);
 /// The shortest interval, whatever a package declares.
 pub const MIN_INTERVAL_SECONDS: u64 = 60;
 const MAX_INTERVAL_SECONDS: u64 = 7 * 24 * 3600;
-/// Slices that run at once on this node, over all Installations. The rest
-/// wait their turn, first come first served, also between two slices of one
-/// long job, so one large sync cannot keep the others out.
-const CONCURRENT_SLICES: usize = 2;
 /// The pause before the next slice of a run that asked to continue.
 const CONTINUE_PAUSE: Duration = Duration::from_secs(1);
 const MAX_BACKOFF_MS: i64 = 6 * 3600 * 1000;
@@ -70,8 +72,6 @@ const MAX_CLAIM_MS: i64 = 10 * 60 * 1000;
 /// How often the loop looks for work.
 const TICK: Duration = Duration::from_secs(10);
 const KEY_PREFIX: &str = "background/v1/";
-const PROXY_TIMEOUT: Duration = Duration::from_secs(30);
-const PROXY_MAX_BODY: usize = 10 * 1024 * 1024;
 const PROXY_METHODS: [&str; 5] = ["GET", "POST", "PUT", "PATCH", "DELETE"];
 /// Sent on every request of a grant without `writes`. The proxy then refuses
 /// anything its catalog does not classify as a read.
@@ -83,8 +83,10 @@ const READ_ONLY_FEATURE: &str = "read-only-requests";
 /// How long an answer about [`READ_ONLY_FEATURE`] is trusted: `(yes, no)`.
 const READ_ONLY_CHECK_MS: (i64, i64) = (5 * 60 * 1000, 60 * 1000);
 const PROXY_RESPONSE_HEADERS: [&str; 4] = ["link", "retry-after", "etag", "content-type"];
-/// Files one slice may import: each is a download by this node.
+/// Files one slice may import, and their bytes together: each is a download
+/// by this node. A slice that reaches either ends there and the next goes on.
 const MAX_IMPORTS_PER_SLICE: u32 = 100;
+const MAX_IMPORT_BYTES_PER_SLICE: u64 = 250_000_000;
 
 // ---------------------------------------------------------------------------
 // The declaration in plugin.json
@@ -211,10 +213,16 @@ impl Key {
         String::from_utf8_lossy(&self.encode()).into_owned()
     }
 
-    /// The name of the secret that holds a connection's key grant.
-    fn secret_name(&self, connection: &str) -> String {
+    /// Where a connection's key grant is kept. Not among the Installation's
+    /// own secrets: those a plugin can name in a `net.fetch` header
+    /// (`secret:<name>`), and their origins are where it may fetch.
+    pub(crate) fn secret(&self, connection: &str) -> PluginSecretKey {
         let hash = blake3::hash(json!([self.target, connection]).to_string().as_bytes());
-        format!("background-{}", &hash.to_hex()[..40])
+        PluginSecretKey::new(
+            &self.drive,
+            &format!("{KEY_PREFIX}{}", self.app),
+            &format!("background-{}", &hash.to_hex()[..40]),
+        )
     }
 }
 
@@ -366,18 +374,20 @@ pub struct Runner {
     wake: tokio::sync::Notify,
 }
 
-impl Default for Runner {
-    fn default() -> Self {
+impl Runner {
+    /// `slices` run at once on this node, over all Installations
+    /// (`--background-slices`). The rest wait their turn, first come first
+    /// served, also between two slices of one long job, so one large sync
+    /// cannot keep the others out.
+    pub fn new(slices: usize) -> Self {
         Self {
             read_only: Mutex::default(),
             active: Mutex::default(),
-            slots: Arc::new(tokio::sync::Semaphore::new(CONCURRENT_SLICES)),
+            slots: Arc::new(tokio::sync::Semaphore::new(slices.max(1))),
             wake: tokio::sync::Notify::new(),
         }
     }
-}
 
-impl Runner {
     fn is_active(&self, key: &Key) -> bool {
         self.active.lock().unwrap().contains(&key.lock_name())
     }
@@ -564,11 +574,7 @@ pub async fn enable(
                     );
                 }
                 db.set_plugin_secret(
-                    &PluginSecretKey::new(
-                        &key.drive,
-                        &key.app,
-                        &key.secret_name(&connection.connection_id),
-                    ),
+                    &key.secret(&connection.connection_id),
                     &PluginSecret::new(
                         connection.connection_key.clone(),
                         vec![configured.clone()],
@@ -618,11 +624,7 @@ fn forget_secrets(db: &Db, key: &Key, old: &ProxyGrant, kept: Option<&ProxyGrant
         if kept.is_some_and(|k| k.connections.contains(connection)) {
             continue;
         }
-        let _ = db.delete_plugin_secret(&PluginSecretKey::new(
-            &key.drive,
-            &key.app,
-            &key.secret_name(&connection.connection_id),
-        ));
+        let _ = db.delete_plugin_secret(&key.secret(&connection.connection_id));
     }
 }
 
@@ -642,14 +644,27 @@ pub async fn disable(appstate: &AppState, key: &Key) -> Result<(), String> {
     save(db, key, &record)
 }
 
-/// "Run now": the next slice is due at once.
-pub async fn start(appstate: &AppState, key: &Key, request: Option<Json>) -> Result<(), String> {
+/// "Run now": the next slice is due at once. Anyone who may write the
+/// Installation and the target may ask for that. A `request` steers a run
+/// that works with the rights of the person who turned it on, so it is taken
+/// from that person only.
+pub async fn start(
+    appstate: &AppState,
+    key: &Key,
+    asked_by: &ForAgent,
+    request: Option<Json>,
+) -> Result<(), String> {
     let db = &appstate.store;
     {
         let _guard = db.lock_plugin(&key.lock_name()).await;
         let mut record = load(db, key)?;
-        if record.grant.is_none() {
+        let Some(grant) = &record.grant else {
             return Err("Background work is not turned on here".into());
+        };
+        if request.is_some() && asked_by.to_string() != grant.actor {
+            return Err(
+                "Only the person who turned background work on can say what a run should do; start it without a request".into(),
+            );
         }
         if let Some(why) = &record.status.paused {
             return Err(why.clone());
@@ -857,10 +872,12 @@ pub async fn run_slice(appstate: &AppState, key: &Key) -> Result<bool, String> {
             if !again {
                 record.status.last_succeeded_at = Some(at);
             }
+            // A spent budget says when there is some again.
+            let wait = verdict["wait"].as_i64().unwrap_or(0);
             if moved {
                 again = record.status.next_run_at.is_some_and(|next| next <= at);
             } else {
-                record.status.next_run_at = Some(if again { at } else { at + interval });
+                record.status.next_run_at = Some(if again { at + wait } else { at + interval });
             }
             record.status.continuing = again;
         }
@@ -879,7 +896,38 @@ pub async fn run_slice(appstate: &AppState, key: &Key) -> Result<bool, String> {
     Ok(again)
 }
 
+/// What a slice may still write and import, shared with the host that runs
+/// it so the outcome can tell a spent budget from a failure.
+#[derive(Default)]
+struct Budget {
+    imports: AtomicU32,
+    import_bytes: AtomicU64,
+    /// Set once the budget is spent: how long until the next slice, in ms.
+    spent: AtomicU64,
+}
+
+/// One slice. `Err` is a failed run; a slice that only ran out of budget
+/// answers `{ continue: true, wait: <ms> }` whatever the module made of it.
 async fn execute(appstate: &AppState, key: &Key, claimed: &Claimed) -> Result<Json, String> {
+    let budget = Arc::new(Budget::default());
+    let outcome = execute_with(appstate, key, claimed, &budget).await;
+    match budget.spent.load(Ordering::Relaxed) {
+        0 => outcome,
+        wait => {
+            let mut verdict = outcome.unwrap_or_else(|_| json!({}));
+            verdict["continue"] = json!(true);
+            verdict["wait"] = json!(wait);
+            Ok(verdict)
+        }
+    }
+}
+
+async fn execute_with(
+    appstate: &AppState,
+    key: &Key,
+    claimed: &Claimed,
+    budget: &Arc<Budget>,
+) -> Result<Json, String> {
     let runtime = js_runtime::embedded_runtime().map_err(|e| e.to_string())?;
     let db = Arc::new(appstate.store.clone());
     let host = BackgroundHost {
@@ -888,7 +936,7 @@ async fn execute(appstate: &AppState, key: &Key, claimed: &Claimed) -> Result<Js
         grant: claimed.grant.clone(),
         origin: appstate.config.get_origin(),
         stop_at: std::time::Instant::now() + HARD_STOP,
-        imports: 0,
+        budget: budget.clone(),
         inner: JsAbi::new(
             StoreHost {
                 db,
@@ -959,7 +1007,16 @@ pub fn tick(appstate: &AppState) -> usize {
                 let again = run_slice(&appstate, &key).await;
                 drop(permit);
                 match again {
-                    Ok(true) => actix_web::rt::time::sleep(CONTINUE_PAUSE).await,
+                    Ok(true) => {
+                        // Until the next slice is due: at once, or when a
+                        // spent budget has some again.
+                        let due = load(&appstate.store, &key)
+                            .ok()
+                            .and_then(|record| record.status.next_run_at)
+                            .map_or(0, |next| (next - now()).max(0) as u64);
+                        actix_web::rt::time::sleep(CONTINUE_PAUSE.max(Duration::from_millis(due)))
+                            .await
+                    }
                     Ok(false) => break,
                     Err(e) => {
                         tracing::warn!(app = %key.app, "background run could not be recorded: {e}");
@@ -1010,7 +1067,7 @@ struct BackgroundHost {
     /// This server's origin: how subjects and download URLs are written out.
     origin: String,
     stop_at: std::time::Instant,
-    imports: u32,
+    budget: Arc<Budget>,
     /// The host ABI every run plugin has (`store.get`, `calls.*`, ...).
     inner: JsAbi,
 }
@@ -1097,8 +1154,37 @@ impl BackgroundHost {
         self.resource_json(&resource)
     }
 
-    /// A write through the functions behind `/app-write`.
+    /// A budget is spent: the call is refused and the next slice starts in
+    /// `wait_ms`. Not a failure of the run. Each budget refuses on its own,
+    /// so a slice that imported its share can still save how far it got.
+    fn spent(&self, wait_ms: u64, why: &str) -> HostError {
+        // The first refusal says how long; later ones repeat it.
+        let _ = self.budget.spent.compare_exchange(
+            0,
+            wait_ms.max(1),
+            Ordering::Relaxed,
+            Ordering::Relaxed,
+        );
+        error(
+            code::RATE_LIMITED,
+            format!("{why}; this slice ends here and the next one goes on"),
+        )
+    }
+
+    /// A write through the functions behind `/app-write`, charged to the
+    /// write budget of the person the run acts for: the bucket their own
+    /// requests spend from (`--write-rate-limit`).
     async fn write(&self, body: app_write::AppWriteBody) -> Result<String, HostError> {
+        if let Err(limited) = self
+            .appstate
+            .write_rate_limiter
+            .check(&self.grant.actor, false)
+        {
+            return Err(self.spent(
+                limited.retry_after_secs * 1000,
+                "the write budget of the person this run works for is spent",
+            ));
+        }
         let mut host = StoreApplyHost::for_installation(
             self.db(),
             &self.key.drive,
@@ -1107,9 +1193,13 @@ impl BackgroundHost {
         )
         .await
         .map_err(classify)?;
-        app_write::perform(self.db(), &self.origin, &mut host, body)
+        app_write::perform(&self.origin, &mut host, body)
             .await
-            .map_err(|e| classify(e.to_string()))
+            .map_err(|e| match e.code() {
+                error_code::CAUSALITY_CONFLICT => error(code::CONFLICT, e.to_string()),
+                error_code::UNAUTHORIZED_WRITE => error(code::FORBIDDEN, e.to_string()),
+                _ => classify(e.to_string()),
+            })
     }
 
     fn body(&self, op: &str) -> app_write::AppWriteBody {
@@ -1179,7 +1269,8 @@ impl BackgroundHost {
                 let subject = self.write(body).await?;
                 Ok(json!({ "subject": subject }))
             }
-            "getMarkdown" => {
+            // `readMarkdown` also answers the body's version, for `ifVersion`.
+            "getMarkdown" | "readMarkdown" => {
                 let subject = text(&args, "subject")?;
                 // Both bounds first; the body is then read for the actor.
                 self.core()
@@ -1187,10 +1278,15 @@ impl BackgroundHost {
                     .get_resource(&subject)
                     .await
                     .map_err(classify)?;
-                app_write::document_markdown(self.db(), &subject, &self.actor())
-                    .await
-                    .map(Json::String)
-                    .map_err(|e| classify(e.to_string()))
+                let (markdown, version) =
+                    app_write::document_markdown(self.db(), &subject, &self.actor())
+                        .await
+                        .map_err(|e| classify(e.to_string()))?;
+                Ok(if op == "getMarkdown" {
+                    Json::String(markdown)
+                } else {
+                    json!({ "markdown": markdown, "version": version })
+                })
             }
             "setMarkdown" => {
                 let mut body = self.body("setMarkdown");
@@ -1201,23 +1297,32 @@ impl BackgroundHost {
                         .ok_or_else(|| invalid("markdown is required"))?
                         .to_string(),
                 );
+                body.if_version = optional(&args, "ifVersion");
                 let subject = self.write(body).await?;
                 Ok(json!({ "subject": subject }))
             }
             "importFile" => {
-                if self.imports >= MAX_IMPORTS_PER_SLICE {
-                    return Err(error(
-                        code::FORBIDDEN,
-                        "this run imported as many files as one slice may; the next one goes on",
-                    ));
+                if self.budget.imports.fetch_add(1, Ordering::Relaxed) >= MAX_IMPORTS_PER_SLICE
+                    || self.budget.import_bytes.load(Ordering::Relaxed)
+                        >= MAX_IMPORT_BYTES_PER_SLICE
+                {
+                    return Err(self.spent(0, "this slice imported as much as one slice may"));
                 }
-                self.imports += 1;
                 let mut body = self.body("importFile");
                 body.url = Some(text(&args, "url")?);
                 body.parent = optional(&args, "parent");
                 body.filename = optional(&args, "filename");
                 body.mime_type = optional(&args, "mimeType");
                 let subject = self.write(body).await?;
+                let size = match self.db().get_resource(&subject.as_str().into()).await {
+                    Ok(file) => file
+                        .get(urls::FILESIZE)
+                        .map_or(0, |v| v.to_int().unwrap_or(0)),
+                    Err(_) => 0,
+                };
+                self.budget
+                    .import_bytes
+                    .fetch_add(size.max(0) as u64, Ordering::Relaxed);
                 Ok(json!({ "subject": subject }))
             }
             "proxyRequest" => self.proxy_request(&args).await,
@@ -1292,6 +1397,43 @@ impl BackgroundHost {
             }
         }
         Ok(Json::Array(subjects))
+    }
+
+    /// One request to the configured integration proxy, through the client
+    /// every plugin's request leaves by, held to that origin
+    /// ([`HostCore::to_origin`]): `(status, kept headers, body)`.
+    async fn send(
+        &self,
+        method: &str,
+        url: url::Url,
+        headers: Vec<(String, String)>,
+        body: Option<String>,
+    ) -> Result<(u16, Json, String), HostError> {
+        let origin = proxy_origin(&self.appstate)
+            .ok_or_else(|| error(code::FORBIDDEN, "this server has no integration proxy"))?;
+        let response = self
+            .core()
+            .await?
+            .to_origin(origin)
+            .fetch(
+                FetchRequest {
+                    operation: None,
+                    method: method.into(),
+                    url: url.into(),
+                    headers,
+                    body,
+                },
+                "write",
+            )
+            .await
+            .map_err(|e| error(code::INTERNAL, format!("The integration proxy: {e}")))?;
+        let kept: serde_json::Map<String, Json> = response
+            .headers
+            .into_iter()
+            .filter(|(name, _)| PROXY_RESPONSE_HEADERS.contains(&name.as_str()))
+            .map(|(name, value)| (name, Json::String(value)))
+            .collect();
+        Ok((response.status, Json::Object(kept), response.body))
     }
 
     fn proxy(&self) -> Result<&ProxyGrant, HostError> {
@@ -1394,14 +1536,14 @@ impl BackgroundHost {
             ));
         }
 
-        let key = PluginSecretKey::new(
-            &self.key.drive,
-            &self.key.app,
-            &self.key.secret_name(&connection.connection_id),
-        );
         let connection_key = self
             .db()
-            .use_plugin_secret(&key, &proxy.origin, now(), |value| value.to_string())
+            .use_plugin_secret(
+                &self.key.secret(&connection.connection_id),
+                &proxy.origin,
+                now(),
+                |value| value.to_string(),
+            )
             .map_err(|e| classify(e.to_string()))?
             .ok_or_else(|| {
                 error(
@@ -1446,9 +1588,7 @@ impl BackgroundHost {
             headers.push(("if-match".into(), if_match));
         }
 
-        let (status, response_headers, text) = send(&method, url, headers, body)
-            .await
-            .map_err(|e| error(code::INTERNAL, e))?;
+        let (status, response_headers, text) = self.send(&method, url, headers, body).await?;
         let parsed = if text.is_empty() {
             Json::Null
         } else {
@@ -1480,7 +1620,7 @@ impl BackgroundHost {
             }
         }
         let supported = match url::Url::parse(&format!("{origin}/catalog/apps")) {
-            Ok(url) => match send("GET", url, Vec::new(), None).await {
+            Ok(url) => match self.send("GET", url, Vec::new(), None).await {
                 Ok((200, _, text)) => serde_json::from_str::<Json>(&text)
                     .ok()
                     .and_then(|index| {
@@ -1510,9 +1650,7 @@ impl BackgroundHost {
         let read = async |file: String| -> Result<Option<String>, HostError> {
             let url = url::Url::parse(&format!("{}/catalog/{file}", proxy.origin))
                 .map_err(|_| invalid("Invalid proxy URL"))?;
-            let (status, _, text) = send("GET", url, Vec::new(), None)
-                .await
-                .map_err(|e| error(code::INTERNAL, e))?;
+            let (status, _, text) = self.send("GET", url, Vec::new(), None).await?;
             match status {
                 404 => Ok(None),
                 200..=299 => Ok(Some(text)),
@@ -1574,59 +1712,6 @@ fn sign_proxy_request(
     ])
 }
 
-/// One request to the configured integration proxy. No redirects: a proxy
-/// that answers with one is not followed anywhere.
-async fn send(
-    method: &str,
-    url: url::Url,
-    headers: Vec<(String, String)>,
-    body: Option<String>,
-) -> Result<(u16, Json, String), String> {
-    #[allow(clippy::disallowed_methods)]
-    // The operator's own integration proxy (--integration-proxy): a fixed
-    // first-party endpoint, never an address a plugin or a person chose.
-    let client = reqwest::Client::builder()
-        .timeout(PROXY_TIMEOUT)
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .map_err(|e| format!("could not build an HTTP client: {e}"))?;
-    let method =
-        reqwest::Method::from_bytes(method.as_bytes()).map_err(|_| "Invalid proxy method")?;
-    let mut request = client.request(method, url);
-    for (name, value) in headers {
-        request = request.header(name, value);
-    }
-    if let Some(body) = body {
-        request = request.body(body);
-    }
-    let response = request.send().await.map_err(|e| {
-        format!(
-            "The integration proxy could not be reached: {}",
-            e.without_url()
-        )
-    })?;
-    let status = response.status().as_u16();
-    let kept: serde_json::Map<String, Json> = response
-        .headers()
-        .iter()
-        .filter(|(name, _)| PROXY_RESPONSE_HEADERS.contains(&name.as_str()))
-        .filter_map(|(name, value)| {
-            Some((name.to_string(), Json::String(value.to_str().ok()?.into())))
-        })
-        .collect();
-    let bytes = super::host_core::read_capped(
-        response.bytes_stream(),
-        PROXY_MAX_BODY,
-        "the integration proxy",
-    )
-    .await?;
-    Ok((
-        status,
-        Json::Object(kept),
-        String::from_utf8_lossy(&bytes).into_owned(),
-    ))
-}
-
 #[async_trait::async_trait]
 impl PluginHost for BackgroundHost {
     async fn abi(&mut self, function: &str, args: &str) -> Result<String, HostError> {
@@ -1650,6 +1735,15 @@ impl PluginHost for BackgroundHost {
             tokio::time::sleep(asked.min(left)).await;
             return Ok("null".into());
         }
+        // The proxy is reached through `ctx.store.proxy`, signed and marked
+        // by this host, and no other way.
+        if function == "net.fetch" {
+            return Err(error(
+                code::UNSUPPORTED,
+                "a background run has no net.fetch; it reaches a service through ctx.store.proxy",
+            ));
+        }
+        self.still_granted()?;
         self.inner.abi(function, args).await
     }
 
@@ -1658,7 +1752,9 @@ impl PluginHost for BackgroundHost {
     }
 
     fn runtime(&self) -> Runtime {
-        Runtime::Background
+        Runtime::Background {
+            memory_mib: self.appstate.config.opts.background_memory_mb,
+        }
     }
 }
 

@@ -60,8 +60,11 @@ pub enum Runtime {
     /// which may compute but is not an interpreter.
     App,
     /// One slice of a background run (`background`): a view's whole bundle,
-    /// working through a large account for up to a minute.
-    Background,
+    /// working through a large account for up to a minute. Its memory is
+    /// the operator's to set (`--background-memory-mb`).
+    Background {
+        memory_mib: u32,
+    },
 }
 
 /// The capabilities that widen a plugin's resource budget.
@@ -166,11 +169,11 @@ pub fn limits(runtime: Runtime, grants: ResourceGrants) -> Limits {
         },
         // A slice is bounded by its deadline long before this fuel is gone;
         // the fuel only stops one that spins. The memory holds a bundle and
-        // the listing of a large account, and no more: both fixed, whatever
-        // the package asks for.
-        Runtime::Background => Limits {
+        // the listing of a large account, and no more: the same whatever the
+        // package asks for.
+        Runtime::Background { memory_mib } => Limits {
             fuel: 200_000_000_000,
-            memory_bytes: 512 * MIB,
+            memory_bytes: memory_mib as usize * MIB,
             yield_interval: Some(JS_YIELD_INTERVAL),
         },
         Runtime::App => Limits {
@@ -424,6 +427,11 @@ pub enum FetchPolicy {
     /// same thing here, which is wrong for a public API and why versioned
     /// manifests exist.
     SecretOrigins,
+    /// One origin the operator configured (the integration proxy), for a
+    /// request this server composed itself: any method, to that origin only,
+    /// at whatever address the operator put it. Nothing in it is a plugin's,
+    /// so no `secret:` handle is read or filled in.
+    FixedOrigin(String),
 }
 
 /// An outgoing request, as both guests describe one.
@@ -556,6 +564,13 @@ impl HostCore {
         })
     }
 
+    /// The same host, for the server's own requests to `origin` and nothing
+    /// else ([`FetchPolicy::FixedOrigin`]).
+    pub fn to_origin(mut self, origin: String) -> Self {
+        self.fetch_policy = FetchPolicy::FixedOrigin(origin);
+        self
+    }
+
     pub fn world(&self) -> World {
         self.world
     }
@@ -670,19 +685,23 @@ impl HostCore {
         effect: &str,
     ) -> Result<FetchResponse, String> {
         let authorized = self.authorize(request, effect)?;
-        let addresses = egress::checked_addresses(&authorized.url).await?;
-        let headers = self.substitute_secrets(&authorized.origin, authorized.headers)?;
-
         #[allow(clippy::disallowed_methods)]
-        // addresses were checked by egress::checked_addresses and are pinned below
-        let client = reqwest::Client::builder()
+        // addresses are checked by egress::checked_addresses and pinned below,
+        // except for the origin the operator configured
+        let mut client = reqwest::Client::builder();
+        let headers = if matches!(self.fetch_policy, FetchPolicy::FixedOrigin(_)) {
+            authorized.headers
+        } else {
+            let addresses = egress::checked_addresses(&authorized.url).await?;
             // Only the checked addresses, and never through a proxy that would
             // resolve again.
-            .no_proxy()
-            .resolve_to_addrs(
+            client = client.no_proxy().resolve_to_addrs(
                 authorized.url.host_str().ok_or("URL has no host")?,
                 &addresses,
-            )
+            );
+            self.substitute_secrets(&authorized.origin, authorized.headers)?
+        };
+        let client = client
             .timeout(std::time::Duration::from_secs(egress::FETCH_TIMEOUT_SECS))
             // Every redirect would need re-checking against the allowlist and
             // the address rules, and credential headers would have to be
@@ -738,8 +757,12 @@ impl HostCore {
             return Err("this plugin has no subject, so it has no secrets".to_string());
         }
 
+        // A body this server composed may hold any text, a page that says
+        // `secret:` included; no handle in it is ever filled in.
+        let composed = matches!(self.fetch_policy, FetchPolicy::FixedOrigin(_));
         if let Some(refusal) =
             egress::refuse_misplaced_handles(&request.url, request.body.as_deref())
+                .filter(|_| !composed)
         {
             return Err(refusal);
         }
@@ -760,6 +783,11 @@ impl HostCore {
                     effect,
                 ) {
                     return Err("preview fetch requires a declared read operation; external writes need an approved intent".into());
+                }
+            }
+            FetchPolicy::FixedOrigin(allowed) => {
+                if &origin != allowed {
+                    return Err(format!("only {allowed} is reached here, not {origin}"));
                 }
             }
             FetchPolicy::SecretOrigins => {

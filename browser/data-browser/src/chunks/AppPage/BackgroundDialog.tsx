@@ -146,6 +146,10 @@ export function BackgroundDialog({
             It stops when you turn it off, when the plugin is removed, or when
             you can no longer edit this.
           </li>
+          <li>
+            After a pause, for a new version for instance, it stays off until
+            you turn it on again.
+          </li>
         </List>
         {failure && <SimpleErrorBlock>{failure}</SimpleErrorBlock>}
       </DialogContent>

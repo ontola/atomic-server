@@ -24,7 +24,7 @@ struct Component;
 const PRELUDE: &str = include_str!("prelude.js");
 
 /// The web platform APIs a bundled module expects (`URL`, `TextEncoder`,
-/// `structuredClone`, ...), after the prelude.
+/// `structuredClone`, ...), after the prelude; see [`native`].
 const WEB: &str = include_str!("web.js");
 
 /// 32 bits from the system's generator, for `crypto.getRandomValues` in a run
@@ -37,6 +37,111 @@ fn entropy() -> u32 {
         .build_hasher()
         .finish();
     (value ^ (value >> 32)) as u32
+}
+
+/// What `web.js` gives its web shape: URLs by the `url` crate (WHATWG, with
+/// its `quirks` module for the parts as JavaScript reads and sets them),
+/// queries by its `form_urlencoded`, SHA-256 by `sha2`, UTF-8 by the standard
+/// library. Bytes cross as arrays of numbers.
+fn native<'js>(ctx: &rquickjs::Ctx<'js>) -> rquickjs::Result<rquickjs::Object<'js>> {
+    use url::{form_urlencoded, quirks, Url};
+
+    /// In the order of `PARTS` in `web.js`.
+    fn parts(url: &Url) -> Vec<String> {
+        vec![
+            quirks::href(url).into(),
+            quirks::origin(url),
+            quirks::protocol(url).into(),
+            quirks::username(url).into(),
+            quirks::password(url).into(),
+            quirks::host(url).into(),
+            quirks::hostname(url).into(),
+            quirks::port(url).into(),
+            quirks::pathname(url).into(),
+            quirks::search(url).into(),
+            quirks::hash(url).into(),
+        ]
+    }
+
+    let object = rquickjs::Object::new(ctx.clone())?;
+    object.set(
+        "urlParse",
+        Function::new(ctx.clone(), |input: String, base: Option<String>| {
+            let base = match base {
+                Some(base) => Some(Url::parse(&base).ok()?),
+                None => None,
+            };
+            Url::options()
+                .base_url(base.as_ref())
+                .parse(&input)
+                .ok()
+                .map(|url| parts(&url))
+        })?,
+    )?;
+    object.set(
+        "urlSet",
+        Function::new(ctx.clone(), |href: String, part: String, value: String| {
+            let mut url = Url::parse(&href).ok()?;
+            let value = value.as_str();
+            match part.as_str() {
+                "href" => quirks::set_href(&mut url, value).ok()?,
+                "protocol" => quirks::set_protocol(&mut url, value).ok()?,
+                "username" => quirks::set_username(&mut url, value).ok()?,
+                "password" => quirks::set_password(&mut url, value).ok()?,
+                "host" => quirks::set_host(&mut url, value).ok()?,
+                "hostname" => quirks::set_hostname(&mut url, value).ok()?,
+                "port" => quirks::set_port(&mut url, value).ok()?,
+                "pathname" => quirks::set_pathname(&mut url, value),
+                "search" => quirks::set_search(&mut url, value),
+                "hash" => quirks::set_hash(&mut url, value),
+                // `origin` is read-only.
+                _ => return None,
+            }
+            Some(parts(&url))
+        })?,
+    )?;
+    object.set(
+        "queryParse",
+        Function::new(ctx.clone(), |query: String| -> Vec<Vec<String>> {
+            form_urlencoded::parse(query.as_bytes())
+                .map(|(name, value)| vec![name.into_owned(), value.into_owned()])
+                .collect()
+        })?,
+    )?;
+    object.set(
+        "querySerialize",
+        Function::new(ctx.clone(), |pairs: Vec<Vec<String>>| {
+            form_urlencoded::Serializer::new(String::new())
+                .extend_pairs(
+                    pairs
+                        .iter()
+                        .filter_map(|pair| Some((pair.first()?, pair.get(1)?))),
+                )
+                .finish()
+        })?,
+    )?;
+    object.set(
+        "sha256",
+        Function::new(ctx.clone(), |bytes: Vec<u8>| -> Vec<u8> {
+            use sha2::Digest;
+            sha2::Sha256::digest(&bytes).to_vec()
+        })?,
+    )?;
+    object.set(
+        "utf8Encode",
+        Function::new(ctx.clone(), |text: String| text.into_bytes())?,
+    )?;
+    object.set(
+        "utf8Decode",
+        Function::new(ctx.clone(), |bytes: Vec<u8>, fatal: bool| {
+            if fatal {
+                String::from_utf8(bytes).ok()
+            } else {
+                Some(String::from_utf8_lossy(&bytes).into_owned())
+            }
+        })?,
+    )?;
+    Ok(object)
 }
 
 impl Guest for Component {
@@ -87,6 +192,10 @@ impl Guest for Component {
                     "__hostEntropy",
                     Function::new(ctx.clone(), entropy).map_err(|e| e.to_string())?,
                 )
+                .map_err(|e| e.to_string())?;
+
+            globals
+                .set("__atomicNative", native(&ctx).map_err(|e| e.to_string())?)
                 .map_err(|e| e.to_string())?;
 
             ctx.eval::<(), _>(PRELUDE)

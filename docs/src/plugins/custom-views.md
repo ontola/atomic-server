@@ -151,7 +151,8 @@ Some things a frame cannot do well on its own: a menu is cut off at the frame's 
 | `store.files.read(subject)` | Reads an Atomic File as a `Blob` when its bytes are available to the signed-in user. |
 | `store.files.importFromUrl({ url, parent?, filename?, mimeType? })` | Has the drive's server download a public `https:` URL into a new File. Resolves to `{ subject }`. See [Documents and files from elsewhere](#documents-and-files-from-elsewhere). |
 | `store.documents.getMarkdown(subject)` | The rich-text body of a document as Markdown, or `''` when it has none. |
-| `store.documents.setMarkdown(subject, markdown)` | Replaces the rich-text body of a document with Markdown. |
+| `store.documents.read(subject)` | `{ markdown, version }`: the body and a version of it, for `ifVersion`. |
+| `store.documents.setMarkdown(subject, markdown, { ifVersion }?)` | Replaces the whole rich-text body of a document with Markdown. With `ifVersion`, only when the body is still the one that was read. |
 | `store.ui.fetchPublicDocument(url)` | Confirms an import in Atomic and returns public HTML as `{text, url}`, with a 2 MiB response limit. Returns `null` on cancellation. |
 | `store.ui.download(blob, name)` | Confirms and saves a browser-generated file of at most 50 MB. |
 | `store.ui.replaceAppRoute({note})` | Updates the `note` launch parameter on the current app page. Pass `null` to remove it. |
@@ -196,6 +197,8 @@ if (store.files?.importFromUrl) {
 
 **`store.documents.getMarkdown(subject)`** resolves to the body as Markdown, for anything the signed-in person can read. **`store.documents.setMarkdown(subject, markdown)`** replaces the body, with the same rights as `save` on that resource, and is signed by the app's agent. It is one edit on top of the existing document, so the history keeps the earlier body and an open editor updates in place. At most 2 MiB of Markdown per call.
 
+`setMarkdown` replaces the whole body: what someone typed since you read it is gone from the page (the history still has it). When that matters, read with **`store.documents.read(subject)`**, which resolves to `{ markdown, version }`, and write with `setMarkdown(subject, markdown, { ifVersion: version })`. The server compares and writes under the resource's lock; when the body changed in between, nothing is written and the call fails with the code `conflict`. Read again and decide what to do with the newer text. The version follows the body only, not the resource's other properties. A write refused by the write rate limit fails with `rate-limited`.
+
 The Data Browser shows the body of a [Document](https://atomicdata.dev/classes/DocumentV2) or a Meeting. `setMarkdown` writes the body of any resource, but a resource of another class does not show it; give the resource the Document class when the body should be visible.
 
 Both directions understand:
@@ -209,9 +212,9 @@ Both directions understand:
 | `**bold**`, `*italic*`, `~~strike~~`, `` `code` ``, `[text](url)`, `<br>` | Marks and hard breaks |
 | `![alt](src "title")` | An image. `src` can be the download URL of an Atomic File. |
 | GFM pipe tables | Tables. The first row is the header row. |
-| `<callout>` ... `</callout>` | A note block |
+| `> [!NOTE]` as the first line of a quote | A note block |
 
-HTML-like tags, as Notion's Markdown has them, never cost their text. `<image source="...">caption</image>` and `<img src="..."/>` become images and `<table><tr><td>` a table. A tag with a `url`, `href`, `src` or `source` (`<page url="...">Title</page>`, `<unknown url="..." alt="bookmark"/>`) becomes a link. The content of any other tag (`<toggle>`, `<details>`, `<columns>`, `<span color="red">`) is kept as ordinary blocks or text, without the tag. A tag that is never closed stays as text.
+This is CommonMark with GFM tables and GitHub's `> [!NOTE]`, and no service's dialect. Any other tag (`<callout>`, `<toggle>`, `<table>`, `<span color="red">`) stays in the body as the text it is, so nothing is lost, and reads back the same. A plugin that gets another dialect from a service turns it into plain Markdown before it calls `setMarkdown`.
 
 Not kept when reading a body back: text alignment, underline and colours, image size and float, a table's column widths, more than one line of text in a table cell, and blank paragraphs. A table without a header row gets its first row as one. A mention of a resource is read as a link to it, and written back as a link. An image inside a heading, a list item or a table cell is written as a link to the image.
 

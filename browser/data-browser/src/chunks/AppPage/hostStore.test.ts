@@ -523,6 +523,52 @@ describe('a document body as Markdown', () => {
     );
   });
 
+  it('reads a body with its version, and writes only over that version', async () => {
+    const store = {
+      ...fakeStore({ 'did:ad:page': APP }),
+      fetchResourceFromServer: vi.fn(async () => undefined),
+    } as unknown as Store;
+    let status = 200;
+
+    vi.mocked(fetch).mockImplementation((async (
+      _url: string,
+      init: RequestInit,
+    ) => {
+      sent.push(JSON.parse(init.body as string));
+
+      return {
+        ok: status === 200,
+        status,
+        json: async () => ({ markdown: 'text', version: 'v1' }),
+        text: async () => 'edited since it was read',
+      } as unknown as Response;
+    }) as never);
+
+    expect(
+      await handleRequest(
+        store,
+        APP,
+        DRIVE,
+        req('readMarkdown', { subject: 'did:ad:page' }),
+      ),
+    ).toEqual({ markdown: 'text', version: 'v1' });
+
+    const write = req('setMarkdown', {
+      subject: 'did:ad:page',
+      markdown: 'new',
+      ifVersion: 'v1',
+    });
+
+    await handleRequest(store, APP, DRIVE, write);
+    expect(sent.at(-1)).toMatchObject({ op: 'setMarkdown', ifVersion: 'v1' });
+
+    // The node says the body moved on: the app gets a code it can act on.
+    status = 409;
+    await expect(handleRequest(store, APP, DRIVE, write)).rejects.toMatchObject(
+      { code: 'conflict' },
+    );
+  });
+
   it('does not read the body of something this person cannot read', async () => {
     const store = {
       ...fakeStore(),

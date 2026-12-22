@@ -1746,6 +1746,59 @@ async fn an_app_writes_and_reads_a_body_as_markdown() {
         assert_eq!(read(subject.clone()).await, markdown);
     }
 
+    // A write that names the version it read replaces that body only. After
+    // someone else's edit it is refused as a conflict, and their text stays.
+    let version = || async {
+        let response = post_json(
+            &service,
+            &fixture,
+            "/app-document-markdown",
+            serde_json::json!({ "subject": subject }),
+        )
+        .await;
+        serde_json::from_str::<serde_json::Value>(&body_of(response)).unwrap()["version"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    let write_if = |markdown: &'static str, version: String| {
+        post_json(
+            &service,
+            &fixture,
+            "/app-write",
+            serde_json::json!({
+                "drive": fixture.drive, "app": app, "op": "setMarkdown",
+                "subject": subject, "markdown": markdown, "ifVersion": version,
+            }),
+        )
+    };
+    let read_version = version().await;
+    let written = write_if("Third", read_version.clone()).await;
+    assert_eq!(written.status(), 200, "{}", body_of(written));
+    assert_ne!(version().await, read_version);
+    let mut edited = fixture
+        .appstate
+        .store
+        .get_resource(&subject.as_str().into())
+        .await
+        .unwrap();
+    edited
+        .set_unsafe(urls::NAME.into(), Value::String("Page".into()))
+        .unwrap();
+    edited.save(&fixture.appstate.store).await.unwrap();
+    let before_edit = version().await;
+    let doc = edited.live_doc().unwrap();
+    atomic_lib::document_markdown::write_document_text(doc.doc(), "Typed by a person").unwrap();
+    edited.save(&fixture.appstate.store).await.unwrap();
+    for stale in [read_version, before_edit] {
+        let refused = write_if("Fourth", stale).await;
+        assert_eq!(refused.status(), 409, "{}", body_of(refused));
+    }
+    assert_eq!(read(subject.clone()).await, "Typed by a person");
+    let written = write_if("Fourth", version().await).await;
+    assert_eq!(written.status(), 200, "{}", body_of(written));
+    assert_eq!(read(subject.clone()).await, "Fourth");
+
     let resource = fixture
         .appstate
         .store
@@ -1939,6 +1992,15 @@ async fn an_imported_image_is_a_file_under_the_row_and_shows_in_the_body() {
     .await;
     let held = store.get_resource(&file.as_str().into()).await.unwrap();
     assert_eq!(held.get(urls::PARENT).unwrap().to_string(), row);
+    // The app chose to import it: the File is the app's in the history too.
+    let commit = held.get(urls::LAST_COMMIT).unwrap().to_string();
+    let commit = store.get_resource(&commit.as_str().into()).await.unwrap();
+    let app_agent = store
+        .get_app_agent_info(&AppAgentKey::new(&fixture.drive, &app))
+        .unwrap()
+        .unwrap()
+        .agent;
+    assert_eq!(commit.get(urls::SIGNER).unwrap().to_string(), app_agent);
     assert_eq!(held.get(urls::FILENAME).unwrap().to_string(), "diagram.png");
     assert_eq!(held.get(urls::MIMETYPE).unwrap().to_string(), "image/png");
     let download = held.get(urls::DOWNLOAD_URL).unwrap().to_string();

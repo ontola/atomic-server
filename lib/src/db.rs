@@ -5417,145 +5417,21 @@ impl Db {
 // Drop is handled by SledStore's own Drop impl which flushes on drop.
 // No explicit Drop needed for Db since Arc<dyn KvStore> handles cleanup.
 
-#[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
-#[cfg_attr(not(target_arch = "wasm32"), async_trait)]
-impl Storelike for Db {
-    fn normalize_subject(&self, subject: &Subject) -> Subject {
-        Subject::from_raw(subject.as_str(), self.get_base_domain().as_deref())
-    }
+/// What a compare-and-set asks of the stored resource; see
+/// [`Db::apply_commit_if`].
+pub type Precondition<'a> = dyn Fn(&mut Resource) -> AtomicResult<()> + Send + Sync + 'a;
 
-    fn sync_policy(&self) -> Arc<dyn crate::sync::policy::SyncPolicy> {
-        // The installed policy (managed) or the permissive default. Reads the
-        // field directly to avoid resolving against the inherent method of the
-        // same name.
-        self.sync_policy
-            .read()
-            .map(|guard| guard.clone())
-            .unwrap_or_else(|_| Arc::new(crate::sync::policy::OpenPolicy))
-    }
-
-    fn get_active_drive(&self) -> Option<String> {
-        self.get_active_drive()
-    }
-
-    fn set_active_drive(&self, drive: &str) -> AtomicResult<()> {
-        self.set_active_drive(drive)
-    }
-
-    fn clear_tombstone(&self, subject: &str) {
-        crate::sync::tombstones::clear_tombstone(self, subject)
-    }
-
-    fn destroyed_at(&self, subject: &str) -> Option<i64> {
-        crate::sync::tombstones::destroyed_at(self, subject)
-    }
-
-    fn clear_default_agent(&self) {
-        self.clear_default_agent()
-    }
-
-    /// Adds Atoms to the store.
-    /// Will replace existing Atoms that share Subject / Property combination.
-    /// Validates datatypes and required props presence.
-    #[instrument(skip_all)]
-    async fn add_atoms(&self, atoms: Vec<Atom>) -> AtomicResult<()> {
-        // Start with a nested HashMap, containing only strings.
-        let mut map: HashMap<Subject, Resource> = HashMap::new();
-        for atom in atoms {
-            match map.get_mut(&atom.subject) {
-                // Resource exists in map
-                Some(resource) => {
-                    resource
-                        .set_string(atom.property.clone(), &atom.value.to_string(), self)
-                        .await
-                        .map_err(|e| format!("Failed adding attom {}. {}", atom, e))?;
-                }
-                // Resource does not exist
-                None => {
-                    let mut resource = Resource::new(atom.subject.to_string());
-                    resource
-                        .set_string(atom.property.clone(), &atom.value.to_string(), self)
-                        .await
-                        .map_err(|e| format!("Failed adding attom {}. {}", atom, e))?;
-                    map.insert(atom.subject, resource);
-                }
-            }
-        }
-        for resource in map.values() {
-            self.add_resource(resource).await?
-        }
-        self.kv.flush()?;
-        Ok(())
-    }
-
-    /// Maps a host (domain/subdomain) to a Drive DID.
-    fn add_drive_mapping(&self, host: &str, drive_did: &Value) -> AtomicResult<()> {
-        self.add_drive_mapping(host, drive_did)
-    }
-
-    /// Removes the drive mapping for a given host.
-    fn remove_drive_mapping(&self, host: &str) -> AtomicResult<()> {
-        self.remove_drive_mapping(host)
-    }
-
-    /// Returns the base domain of the store, e.g. "https://atomicdata.dev".
-    fn get_base_domain(&self) -> Option<String> {
-        self.base_domain.clone()
-    }
-
-    fn set_base_url(&self, _url: &str) {
-        // Since Db is mostly immutable and cloned per-request in multi-tenant mode,
-        // setting base_url on the original instance might not be what's intended
-        // in all cases, but for CLI usage it is.
-        // However, we don't have a Mutex for base_domain in Db.
-        // Let's just say it's not supported for Db yet if it's not a clone.
-        // Actually, for CLI it's usually just initialized once.
-        tracing::warn!(
-            "set_base_url called on Db, but it is not supported to change it after initialization. Use clone_with_url instead."
-        );
-    }
-
-    #[instrument(skip_all)]
-    async fn add_resource_opts(
-        &self,
-        resource: &Resource,
-        check_required_props: bool,
-        update_index: bool,
-        overwrite_existing: bool,
-    ) -> AtomicResult<()> {
-        let _import_guard = if let Some((parent, id)) = crate::import_identity::identity(resource) {
-            let guard = self
-                .subject_locks
-                .lock(&crate::import_identity::lock_key(&parent, &id))
-                .await;
-            if let Some(found) = crate::import_identity::find_existing(self, &parent, &id).await? {
-                if Subject::from(found).pure_id() != resource.get_subject().pure_id() {
-                    return Err("Import identity already exists; preview again instead of creating a duplicate".into());
-                }
-            }
-            Some(guard)
-        } else {
-            None
-        };
-        self.persist_resource_projection(
-            resource,
-            check_required_props,
-            update_index,
-            overwrite_existing,
-            None,
-        )
-        .await
-    }
-
-    /// Apply a single signed Commit to the Db.
-    /// Creates, edits or destroys a resource.
-    /// Allows for control over which validations should be performed.
-    /// Returns the generated Commit, the old Resource and the new Resource.
+impl Db {
+    /// [`Storelike::apply_commit`], refused with the error of `holds` when it
+    /// does not accept the resource as it is stored. It is asked under the
+    /// subject's lock, so the answer still holds when the commit is applied.
+    /// Not asked about a resource that does not exist yet.
     #[tracing::instrument(skip_all)]
-    async fn apply_commit(
+    pub async fn apply_commit_if(
         &self,
         commit: Commit,
         opts: &CommitOpts,
+        holds: &Precondition<'_>,
     ) -> AtomicResult<CommitResponse> {
         // A validator or extender may itself write a resource. Give it a
         // normal store so only this explicit local commit enters the outbox.
@@ -5576,6 +5452,11 @@ impl Storelike for Db {
         // whole span is exclusive per subject. See `subject_lock` for why this is
         // a lock rather than a merge, and for the no-reentrancy invariant.
         let subject_guard = store.subject_locks.lock(&commit.subject.pure_id()).await;
+        // A compare-and-set: against what is stored now, which stays so until
+        // this commit is applied or refused.
+        if let Ok(mut stored) = store.get_resource(&commit.subject).await {
+            holds(&mut stored)?;
+        }
 
         // A signed destroy is durable (tombstone envelope, re-sent by bulk
         // sync). If this exact commit is already stored here and the subject
@@ -6045,6 +5926,149 @@ impl Storelike for Db {
             }
         }
         Ok(commit_response)
+    }
+}
+
+#[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
+#[cfg_attr(not(target_arch = "wasm32"), async_trait)]
+impl Storelike for Db {
+    fn normalize_subject(&self, subject: &Subject) -> Subject {
+        Subject::from_raw(subject.as_str(), self.get_base_domain().as_deref())
+    }
+
+    fn sync_policy(&self) -> Arc<dyn crate::sync::policy::SyncPolicy> {
+        // The installed policy (managed) or the permissive default. Reads the
+        // field directly to avoid resolving against the inherent method of the
+        // same name.
+        self.sync_policy
+            .read()
+            .map(|guard| guard.clone())
+            .unwrap_or_else(|_| Arc::new(crate::sync::policy::OpenPolicy))
+    }
+
+    fn get_active_drive(&self) -> Option<String> {
+        self.get_active_drive()
+    }
+
+    fn set_active_drive(&self, drive: &str) -> AtomicResult<()> {
+        self.set_active_drive(drive)
+    }
+
+    fn clear_tombstone(&self, subject: &str) {
+        crate::sync::tombstones::clear_tombstone(self, subject)
+    }
+
+    fn destroyed_at(&self, subject: &str) -> Option<i64> {
+        crate::sync::tombstones::destroyed_at(self, subject)
+    }
+
+    fn clear_default_agent(&self) {
+        self.clear_default_agent()
+    }
+
+    /// Adds Atoms to the store.
+    /// Will replace existing Atoms that share Subject / Property combination.
+    /// Validates datatypes and required props presence.
+    #[instrument(skip_all)]
+    async fn add_atoms(&self, atoms: Vec<Atom>) -> AtomicResult<()> {
+        // Start with a nested HashMap, containing only strings.
+        let mut map: HashMap<Subject, Resource> = HashMap::new();
+        for atom in atoms {
+            match map.get_mut(&atom.subject) {
+                // Resource exists in map
+                Some(resource) => {
+                    resource
+                        .set_string(atom.property.clone(), &atom.value.to_string(), self)
+                        .await
+                        .map_err(|e| format!("Failed adding attom {}. {}", atom, e))?;
+                }
+                // Resource does not exist
+                None => {
+                    let mut resource = Resource::new(atom.subject.to_string());
+                    resource
+                        .set_string(atom.property.clone(), &atom.value.to_string(), self)
+                        .await
+                        .map_err(|e| format!("Failed adding attom {}. {}", atom, e))?;
+                    map.insert(atom.subject, resource);
+                }
+            }
+        }
+        for resource in map.values() {
+            self.add_resource(resource).await?
+        }
+        self.kv.flush()?;
+        Ok(())
+    }
+
+    /// Maps a host (domain/subdomain) to a Drive DID.
+    fn add_drive_mapping(&self, host: &str, drive_did: &Value) -> AtomicResult<()> {
+        self.add_drive_mapping(host, drive_did)
+    }
+
+    /// Removes the drive mapping for a given host.
+    fn remove_drive_mapping(&self, host: &str) -> AtomicResult<()> {
+        self.remove_drive_mapping(host)
+    }
+
+    /// Returns the base domain of the store, e.g. "https://atomicdata.dev".
+    fn get_base_domain(&self) -> Option<String> {
+        self.base_domain.clone()
+    }
+
+    fn set_base_url(&self, _url: &str) {
+        // Since Db is mostly immutable and cloned per-request in multi-tenant mode,
+        // setting base_url on the original instance might not be what's intended
+        // in all cases, but for CLI usage it is.
+        // However, we don't have a Mutex for base_domain in Db.
+        // Let's just say it's not supported for Db yet if it's not a clone.
+        // Actually, for CLI it's usually just initialized once.
+        tracing::warn!(
+            "set_base_url called on Db, but it is not supported to change it after initialization. Use clone_with_url instead."
+        );
+    }
+
+    #[instrument(skip_all)]
+    async fn add_resource_opts(
+        &self,
+        resource: &Resource,
+        check_required_props: bool,
+        update_index: bool,
+        overwrite_existing: bool,
+    ) -> AtomicResult<()> {
+        let _import_guard = if let Some((parent, id)) = crate::import_identity::identity(resource) {
+            let guard = self
+                .subject_locks
+                .lock(&crate::import_identity::lock_key(&parent, &id))
+                .await;
+            if let Some(found) = crate::import_identity::find_existing(self, &parent, &id).await? {
+                if Subject::from(found).pure_id() != resource.get_subject().pure_id() {
+                    return Err("Import identity already exists; preview again instead of creating a duplicate".into());
+                }
+            }
+            Some(guard)
+        } else {
+            None
+        };
+        self.persist_resource_projection(
+            resource,
+            check_required_props,
+            update_index,
+            overwrite_existing,
+            None,
+        )
+        .await
+    }
+
+    /// Apply a single signed Commit to the Db.
+    /// Creates, edits or destroys a resource.
+    /// Allows for control over which validations should be performed.
+    /// Returns the generated Commit, the old Resource and the new Resource.
+    async fn apply_commit(
+        &self,
+        commit: Commit,
+        opts: &CommitOpts,
+    ) -> AtomicResult<CommitResponse> {
+        self.apply_commit_if(commit, opts, &|_| Ok(())).await
     }
 
     fn get_default_agent(&self) -> AtomicResult<crate::agents::Agent> {

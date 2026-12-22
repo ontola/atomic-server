@@ -189,13 +189,27 @@ pub struct Opts {
     /// as `https://integrations.example.com`. Background requests go there
     /// and nowhere else, whatever a plugin or a person names; turning
     /// background work on is refused when the app uses another proxy. Empty
-    /// turns background proxy access off.
+    /// turns background proxy access off. The default is the proxy the web
+    /// app uses by default; this server sends it nothing until a person
+    /// turns background work on for a plugin that uses it.
     #[clap(
         long,
         env = "ATOMIC_INTEGRATION_PROXY",
         default_value = "https://integrations.atomic.place"
     )]
     pub integration_proxy: String,
+
+    /// How many background runs of plugins work at the same time on this
+    /// server; the others wait their turn. Each may use up to
+    /// `--background-memory-mb`, and holds a file it imports (at most 50 MB)
+    /// while it stores it.
+    #[clap(long, default_value = "1", env = "ATOMIC_BACKGROUND_SLICES")]
+    pub background_slices: usize,
+
+    /// The memory one background run of a plugin may use, in MiB. A run that
+    /// needs more fails and says so; raise it for very large accounts.
+    #[clap(long, default_value = "256", env = "ATOMIC_BACKGROUND_MEMORY_MB")]
+    pub background_memory_mb: u32,
 
     /// Use HTTPS instead of HTTP.
     /// Will get certificates from LetsEncrypt fully automated.

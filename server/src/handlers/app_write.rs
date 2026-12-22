@@ -51,6 +51,9 @@ pub struct AppWriteBody {
     pub properties: Vec<String>,
     /// `setMarkdown`: the new body of `subject`.
     pub markdown: Option<String>,
+    /// `setMarkdown`: only if the body is still this version (a conflict
+    /// otherwise, HTTP 409).
+    pub if_version: Option<String>,
     /// `importFile`: the HTTPS URL to download into a File under `parent`.
     pub url: Option<String>,
     pub filename: Option<String>,
@@ -101,7 +104,7 @@ pub async fn handle_app_write(
     if body.op == "importFile" {
         crate::helpers::enforce_write_rate_limit(&appstate, &req, &host.for_agent)?;
     }
-    let subject = perform(store, &context.origin, &mut host, body).await?;
+    let subject = perform(&context.origin, &mut host, body).await?;
 
     Ok(HttpResponse::Ok().json(AppWriteResult { subject }))
 }
@@ -112,7 +115,6 @@ pub async fn handle_app_write(
 /// module running with nobody's tab open. `host` holds the rights: the
 /// person's, and the app agent's and its scopes.
 pub(crate) async fn perform(
-    store: &atomic_lib::Db,
     origin: &str,
     host: &mut StoreApplyHost,
     body: AppWriteBody,
@@ -160,7 +162,7 @@ pub(crate) async fn perform(
             let markdown = body
                 .markdown
                 .ok_or_else(|| AtomicServerError::bad_request("That needs markdown"))?;
-            host.set_document_markdown(&subject, &markdown)
+            host.set_document_markdown(&subject, &markdown, body.if_version.as_deref())
                 .await
                 .map(|_| subject)
         }
@@ -172,7 +174,7 @@ pub(crate) async fn perform(
             // Before any fetch: the same check as a `create` under `parent`.
             match host.may_write(&parent).await {
                 Ok(()) => Ok(import_file(
-                    store,
+                    host,
                     origin,
                     &parent,
                     &url,
@@ -195,20 +197,20 @@ pub(crate) async fn perform(
     })
 }
 
-/// A document's body as Markdown, for `agent`, who must be able to read it.
-/// Shared by `/app-document-markdown` and a background run.
+/// A document's body as Markdown and the version of that body, for `agent`,
+/// who must be able to read it. Shared by `/app-document-markdown` and a
+/// background run.
 pub(crate) async fn document_markdown(
     store: &atomic_lib::Db,
     subject: &str,
     agent: &atomic_lib::agents::ForAgent,
-) -> AtomicServerResult<String> {
+) -> AtomicServerResult<(String, String)> {
+    use atomic_lib::document_markdown::{body_version, read_document_markdown};
     let mut resource = store.get_resource(&subject.into()).await?;
     atomic_lib::hierarchy::check_read(store, &resource, agent).await?;
 
-    let doc = resource.live_doc()?;
-    Ok(atomic_lib::document_markdown::read_document_markdown(
-        doc.doc(),
-    ))
+    let doc = resource.live_doc()?.doc();
+    Ok((read_document_markdown(doc), body_version(doc)))
 }
 
 /// Downloads `url` and stores it as a File under `parent`, like an upload.
@@ -216,9 +218,10 @@ pub(crate) async fn document_markdown(
 ///
 /// The fetch is `atomic_lib`'s guarded one: HTTPS only, public addresses only
 /// (also after each redirect), 45 seconds, at most
-/// [`IMPORT_FILE_MAX_BYTES`]. The File is saved the way `/upload` saves one.
+/// [`IMPORT_FILE_MAX_BYTES`]. The File is what `/upload` would make of the
+/// bytes, signed by the app like its other writes: the app chose to import it.
 async fn import_file(
-    store: &atomic_lib::Db,
+    host: &StoreApplyHost,
     origin: &str,
     parent: &str,
     url: &str,
@@ -235,6 +238,7 @@ async fn import_file(
         return Err(AtomicServerError::bad_request("The URL returned no bytes"));
     }
 
+    let store = &host.store;
     let filename = import_filename(filename, &fetched.url);
     let mime_type = import_mime_type(mime_type, &fetched.content_type);
     let mut resource = crate::handlers::upload::store_file(
@@ -276,7 +280,9 @@ async fn import_file(
             _ => break,
         }
     }
-    resource.save(store).await?;
+    host.commit(&mut resource, "could not store the file")
+        .await
+        .map_err(AtomicServerError::bad_request)?;
 
     // As `/upload` answers it: the subject a client of this origin uses.
     Ok(resource.get_subject().resolve(origin))
@@ -381,7 +387,8 @@ pub struct AppMarkdownBody {
 }
 
 /// `POST /app-document-markdown`: the rich-text body of `subject` as
-/// Markdown, for whoever signed the request and may read it. Empty when the
+/// Markdown, for whoever signed the request and may read it, with the
+/// `version` a later `setMarkdown` can name as `ifVersion`. Empty when the
 /// resource has no body.
 #[tracing::instrument(skip(appstate, raw, req))]
 pub async fn handle_app_markdown(
@@ -393,11 +400,11 @@ pub async fn handle_app_markdown(
     let body: AppMarkdownBody = crate::helpers::parse_json(&raw)?;
     let store = &appstate.store;
     let agent = crate::helpers::authenticate(&req, &appstate, &context, &raw).await?;
-    let markdown = document_markdown(store, &body.subject, &agent).await?;
+    let (markdown, version) = document_markdown(store, &body.subject, &agent).await?;
 
     Ok(HttpResponse::Ok()
         .insert_header(("Cache-Control", "no-store"))
-        .json(serde_json::json!({ "markdown": markdown })))
+        .json(serde_json::json!({ "markdown": markdown, "version": version })))
 }
 
 fn required(subject: Option<String>) -> AtomicServerResult<String> {

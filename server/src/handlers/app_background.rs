@@ -30,7 +30,8 @@ pub struct AppBackgroundBody {
     pub op: String,
     /// `enable`: the integration-proxy access to hand over.
     pub proxy: Option<EnableProxy>,
-    /// `start`: handed to the run as `ctx.request`.
+    /// `start`: handed to the run as `ctx.request`. Only from the person who
+    /// turned background work on.
     pub request: Option<serde_json::Value>,
     /// `claim`: for how long, in milliseconds.
     pub ttl_ms: Option<i64>,
@@ -83,7 +84,7 @@ pub async fn handle_app_background(
                 .map_err(bad)?;
         }
         "disable" => background::disable(&appstate, &key).await.map_err(bad)?,
-        "start" => background::start(&appstate, &key, body.request)
+        "start" => background::start(&appstate, &key, &agent, body.request)
             .await
             .map_err(bad)?,
         "cancel" => background::cancel(&appstate, &key).await.map_err(bad)?,
