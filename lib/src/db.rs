@@ -2855,7 +2855,8 @@ impl Db {
     pub fn list_drive_mappings(&self) -> AtomicResult<Vec<(String, String)>> {
         let mut out = Vec::new();
 
-        for (key, value) in self.kv.scan_prefix(Tree::DriveMapping, b"").flatten() {
+        for row in self.kv.scan_prefix(Tree::DriveMapping, b"") {
+            let (key, value) = row?;
             let (Ok(host), Ok(did)) = (std::str::from_utf8(&key), std::str::from_utf8(&value))
             else {
                 continue;
@@ -3011,11 +3012,11 @@ impl Db {
     ) -> AtomicResult<Vec<(String, Vec<ReplicationTarget>)>> {
         let mut out = Vec::new();
 
-        for (key, value) in self
+        for row in self
             .kv
             .scan_prefix(Tree::PluginMeta, REPLICATION_PREFIX.as_bytes())
-            .flatten()
         {
+            let (key, value) = row?;
             let Ok(key) = std::str::from_utf8(&key) else {
                 continue;
             };
@@ -4255,13 +4256,7 @@ impl Db {
     pub(crate) fn populate_watched_queries_cache(&self) -> AtomicResult<()> {
         let mut new_map: HashMap<String, DriveFilters> = HashMap::new();
         for entry in self.kv.iter_tree(crate::db::trees::Tree::WatchedQueries) {
-            let (k, _v) = match entry {
-                Ok(pair) => pair,
-                Err(e) => {
-                    tracing::warn!("populate_watched_queries_cache: skipping bad entry: {e}");
-                    continue;
-                }
-            };
+            let (k, _v) = entry?;
             let qf = match query_index::QueryFilter::from_bytes(&k) {
                 Ok(qf) => qf,
                 Err(e) => {

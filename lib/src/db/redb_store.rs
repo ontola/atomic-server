@@ -538,7 +538,11 @@ impl RedbStore {
                 .map(|row| row.map(|(k, v)| (k.value().to_vec(), v.value().to_vec())))
                 .collect()
         };
-        collect().map_err(|e| self.read_error("scan", e))
+        collect().map_err(|e| {
+            // Logged here because some callers cannot report an error.
+            tracing::error!("Could not read {tree} from the database: {e}");
+            self.read_error("scan", e)
+        })
     }
 }
 
@@ -642,19 +646,13 @@ impl KvStore for RedbStore {
         end: Vec<u8>,
         limit: usize,
     ) -> crate::errors::AtomicResult<Vec<KvPair>> {
-        let tx = self
-            .db
-            .begin_read()
-            .map_err(|e| format!("redb read tx: {e}"))?;
-        let table = tx
-            .open_table(table_def(tree))
-            .map_err(|e| format!("redb open table: {e}"))?;
+        let table = self.read_table(tree)?;
         let rows = table
             .range(start.as_slice()..end.as_slice())
-            .map_err(|e| format!("redb range: {e}"))?;
+            .map_err(|e| self.read_error("range", e))?;
         rows.take(limit)
             .map(|row| {
-                let (k, v) = row.map_err(|e| format!("redb range entry: {e}"))?;
+                let (k, v) = row.map_err(|e| self.read_error("range entry", e))?;
                 Ok((k.value().to_vec(), v.value().to_vec()))
             })
             .collect()
@@ -667,35 +665,23 @@ impl KvStore for RedbStore {
         end: Vec<u8>,
         limit: usize,
     ) -> AtomicResult<Vec<(Vec<u8>, u64)>> {
-        let tx = self
-            .db
-            .begin_read()
-            .map_err(|e| format!("redb read tx: {e}"))?;
-        let table = tx
-            .open_table(table_def(tree))
-            .map_err(|e| format!("redb open table: {e}"))?;
+        let table = self.read_table(tree)?;
         let rows = table
             .range(start.as_slice()..end.as_slice())
-            .map_err(|e| format!("redb range: {e}"))?;
+            .map_err(|e| self.read_error("range", e))?;
         rows.take(limit)
             .map(|row| {
-                let (k, v) = row.map_err(|e| format!("redb range entry: {e}"))?;
+                let (k, v) = row.map_err(|e| self.read_error("range entry", e))?;
                 Ok((k.value().to_vec(), v.value().len() as u64))
             })
             .collect()
     }
 
     fn first_entry(&self, tree: Tree) -> AtomicResult<Option<KvPair>> {
-        let tx = self
-            .db
-            .begin_read()
-            .map_err(|e| format!("redb read tx: {e}"))?;
-        let table = tx
-            .open_table(table_def(tree))
-            .map_err(|e| format!("redb open table: {e}"))?;
+        let table = self.read_table(tree)?;
         let first = table
             .first()
-            .map_err(|e| format!("redb first entry: {e}"))?;
+            .map_err(|e| self.read_error("first entry", e))?;
         Ok(first.map(|(key, value)| (key.value().to_vec(), value.value().to_vec())))
     }
 
@@ -1474,7 +1460,9 @@ mod tests {
             let (store, fault) = faulty_store(&path);
             assert_eq!(scan(&store).filter(|row| row.is_ok()).count(), 41);
             *fault.lock().unwrap() = Some(Fault::Read);
-            assert!(scan(&store).any(|row| row.is_err()));
+            // Only the error: a partial list could pass for a complete one.
+            let rows: Vec<_> = scan(&store).collect();
+            assert!(matches!(rows.as_slice(), [Err(_)]));
             store.flush().unwrap_err();
             assert!(store.write_failure().is_some());
             drop(store);
