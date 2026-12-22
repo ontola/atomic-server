@@ -83,6 +83,13 @@ pub trait SyncPolicy: Send + Sync {
     /// has no answer that is safe to inherit by omission.
     fn may_enroll_drive(&self, drive_subject: &str, agent: &crate::agents::ForAgent) -> bool;
 
+    /// The drive whose named readers and writers may also bring new drives here,
+    /// if this policy has one. Needs the store to answer, so
+    /// [`crate::Storelike::may_enroll_drive`] resolves it, not the policy.
+    fn member_drive(&self) -> Option<&str> {
+        None
+    }
+
     /// The display name of whoever manages `drive_subject`, if this node was
     /// told one. Lets members see who runs the drive. `None` when unknown, and
     /// always `None` for a drive this policy does not admit. Purely
@@ -382,6 +389,8 @@ pub struct OwnerPolicy {
     /// Compared via [`crate::identifiers::canonicalize_scheme`] so
     /// `atomic:agent:X` and `did:ad:agent:X` are the same owner.
     owner_agent: String,
+    /// See [`Self::with_member_drive`].
+    member_drive: Option<String>,
     hosted: AllowlistPolicy,
 }
 
@@ -399,8 +408,19 @@ impl OwnerPolicy {
 
         Self {
             owner_agent: crate::identifiers::canonicalize_scheme(&owner_agent.into()),
+            member_drive: None,
             hosted,
         }
+    }
+
+    /// Also let the agents named in the rights of `drive_subject` create drives.
+    ///
+    /// One drive, chosen by the operator, rather than "any hosted drive": a
+    /// member decides who may read the drives they create here, so counting
+    /// those would let every member admit strangers.
+    pub fn with_member_drive(mut self, drive_subject: impl Into<String>) -> Self {
+        self.member_drive = Some(drive_subject.into());
+        self
     }
 
     /// Enroll the drives this node already stores.
@@ -449,11 +469,24 @@ impl SyncPolicy for OwnerPolicy {
         }
     }
 
+    fn member_drive(&self) -> Option<&str> {
+        self.member_drive.as_deref()
+    }
+
     fn enroll_drive(&self, drive_subject: &str) {
         self.hosted.enroll(drive_subject);
     }
 
     fn not_enrolled_message(&self, _drive_subject: &str) -> String {
+        if self.member_drive.is_some() {
+            return "This server only hosts new Drives for its members, and you \
+                 are not one of them.\n\n\
+                 You can still read anything published here, and open any Drive \
+                 you were invited to. To get a workspace here, ask whoever runs \
+                 this server to add you."
+                .to_string();
+        }
+
         "This server does not host new Drives. Its owner runs it for their own \
          data, so you cannot create a workspace here.\n\n\
          You can still read anything they published, and open any Drive you were \

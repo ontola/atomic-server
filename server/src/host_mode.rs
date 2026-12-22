@@ -72,6 +72,9 @@ pub struct HostModeConfig {
     /// The owner's agent DID. Always `Some` in Owner mode — the mode cannot be
     /// reached without one — and `None` in Open mode.
     pub owner_agent: Option<String>,
+    /// A drive whose named readers and writers may create drives here too.
+    /// Only ever `Some` in Owner mode; see [`with_member_drive`].
+    pub member_drive: Option<String>,
 }
 
 impl HostModeConfig {
@@ -237,6 +240,7 @@ pub fn resolve(
             Ok(HostModeConfig {
                 mode: HostMode::Owner,
                 owner_agent: Some(validate_owner_agent(raw)?),
+                member_drive: None,
             })
         }
         // Explicitly Open wins over a set owner agent. Someone running a
@@ -245,18 +249,67 @@ pub fn resolve(
         Some(HostMode::Open) => Ok(HostModeConfig {
             mode: HostMode::Open,
             owner_agent: None,
+            member_drive: None,
         }),
         None => match raw {
             Some(raw) => Ok(HostModeConfig {
                 mode: HostMode::Owner,
                 owner_agent: Some(validate_owner_agent(raw)?),
+                member_drive: None,
             }),
             None => Ok(HostModeConfig {
                 mode: HostMode::Open,
                 owner_agent: None,
+                member_drive: None,
             }),
         },
     }
+}
+
+/// Add `ATOMIC_MEMBER_DRIVE` to a resolved mode: the agents named in that
+/// drive's rights may create drives here, next to the owner.
+///
+/// Refused without an owner, for the reason [`resolve`] refuses owner mode
+/// without one: whoever sets this means to gate the node, and an ungated boot
+/// would hand it to everybody. An explicit Open ignores it, as it does the
+/// owner.
+pub fn with_member_drive(
+    config: HostModeConfig,
+    explicit: Option<HostMode>,
+    member_drive_raw: Option<&str>,
+) -> AtomicServerResult<HostModeConfig> {
+    let Some(raw) = member_drive_raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(config);
+    };
+
+    if explicit == Some(HostMode::Open) {
+        return Ok(config);
+    }
+
+    if !config.is_owner_mode() {
+        return Err("ATOMIC_MEMBER_DRIVE needs ATOMIC_OWNER_AGENT to be set.\n\
+             \n\
+             It lets the people on one Drive create Drives here next to the owner. \
+             Without an owner this server already takes Drives from anyone."
+            .into());
+    }
+
+    let is_url = raw.starts_with("http://") || raw.starts_with("https://");
+    let is_id = raw.starts_with("atomic:") || raw.starts_with("did:ad:");
+    if !(is_url || is_id) || atomic_lib::identifiers::agent_public_key(raw).is_some() {
+        return Err(format!(
+            "ATOMIC_MEMBER_DRIVE must be the address of a Drive, starting with \
+             `atomic:` (or `did:ad:`, `https://`), and not an Agent (got `{raw}`).\n\
+             \n\
+             Where to find it: open the Drive in any Atomic client and copy its address."
+        )
+        .into());
+    }
+
+    Ok(HostModeConfig {
+        member_drive: Some(raw.to_string()),
+        ..config
+    })
 }
 
 /// Check that the value names an agent, and say something useful when it does
@@ -419,11 +472,15 @@ pub async fn install_policy(store: &atomic_lib::Db, host_mode: &HostModeConfig) 
         return;
     }
 
-    let policy = atomic_lib::sync::policy::OwnerPolicy::new(owner_agent);
+    let mut policy = atomic_lib::sync::policy::OwnerPolicy::new(owner_agent);
+    if let Some(member_drive) = &host_mode.member_drive {
+        tracing::info!("Members named in the rights of {member_drive} may create Drives here too.");
+        policy = policy.with_member_drive(member_drive);
+    }
     let existing = store.drive_subjects().await;
 
     tracing::info!(
-        "Host mode: owner ({}). Hosting {} existing Drive(s); new Drives here are the owner's alone.",
+        "Host mode: owner ({}). Hosting {} existing Drive(s); new Drives here are gated.",
         owner_agent,
         existing.len()
     );
@@ -437,6 +494,48 @@ mod tests {
     use super::*;
 
     const OWNER: &str = "did:ad:agent:RqPwpgHv+PK7Pnz/dVab8hmHjYnvTL1YrlVa6L9G9Zg=";
+
+    #[test]
+    fn a_member_drive_needs_an_owner_and_a_drive() {
+        let owned = || resolve(None, Some(OWNER)).unwrap();
+
+        let set = with_member_drive(owned(), None, Some(" atomic:drivekey ")).unwrap();
+        assert_eq!(set.member_drive.as_deref(), Some("atomic:drivekey"));
+        // Blank is unset, like the owner's variable.
+        let blank = with_member_drive(owned(), None, Some("")).unwrap();
+        assert_eq!(blank.member_drive, None);
+
+        let open = resolve(None, None).unwrap();
+        let err = with_member_drive(open.clone(), None, Some("atomic:drivekey"))
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("ATOMIC_OWNER_AGENT"), "{err}");
+        // Open on purpose ignores it, as it ignores a set owner.
+        let ignored = with_member_drive(open, Some(HostMode::Open), Some("atomic:x")).unwrap();
+        assert_eq!(ignored.member_drive, None);
+
+        for wrong in ["my drive", OWNER] {
+            assert!(
+                with_member_drive(owned(), None, Some(wrong)).is_err(),
+                "{wrong}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn the_installed_policy_knows_the_member_drive() {
+        let db = atomic_lib::Db::init_temp("host_mode_member_drive")
+            .await
+            .unwrap();
+        let config = with_member_drive(
+            resolve(None, Some(OWNER)).unwrap(),
+            None,
+            Some("atomic:drivekey"),
+        )
+        .unwrap();
+        install_policy(&db, &config).await;
+        assert_eq!(db.sync_policy().member_drive(), Some("atomic:drivekey"));
+    }
 
     #[test]
     fn a_node_without_a_name_that_listens_beyond_this_machine_is_warned() {

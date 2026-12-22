@@ -644,7 +644,11 @@ where
     match config.host_mode.mode {
         crate::host_mode::HostMode::Owner => {
             message.push_str(&format!(
-                "Only its owner can create new Drives here ({}).\n\n",
+                "Only its owner{} can create new Drives here ({}).\n\n",
+                match &config.host_mode.member_drive {
+                    Some(drive) => format!(" and the members of {drive}"),
+                    None => String::new(),
+                },
                 config
                     .host_mode
                     .owner_agent

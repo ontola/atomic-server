@@ -2207,7 +2207,7 @@ fn may_admit_unknown_drive(
         return false;
     }
     let policy = store.sync_policy();
-    policy.admit_drive_write(drive_subject) || policy.may_enroll_drive(drive_subject, agent)
+    policy.admit_drive_write(drive_subject) || store.may_enroll_drive(drive_subject, agent)
 }
 
 /// Whether a write to a drive this node has **never stored** may proceed.
@@ -2216,8 +2216,9 @@ fn may_admit_unknown_drive(
 /// Closes unified-sync OQ5: `ForAgent::Public` never creates a drive.
 /// An authenticated agent on [`super::policy::OpenPolicy`] still may
 /// (localhost first-sync). [`super::policy::OwnerPolicy`] admits only the
-/// owner and enrolls. An allowlist's bootstrap grace already shows up as
-/// `admit_drive_write == true` and is left alone.
+/// owner, and the members of its member drive if it has one, and enrolls. An
+/// allowlist's bootstrap grace already shows up as `admit_drive_write == true`
+/// and is left alone.
 pub(crate) fn admit_unknown_drive(
     store: &Db,
     drive_subject: &str,
@@ -2230,7 +2231,7 @@ pub(crate) fn admit_unknown_drive(
     if policy.admit_drive_write(drive_subject) {
         return true;
     }
-    if policy.may_enroll_drive(drive_subject, agent) {
+    if store.may_enroll_drive(drive_subject, agent) {
         tracing::info!("enrolling new drive {} for {:?}", drive_subject, agent);
         policy.enroll_drive(drive_subject);
         true
@@ -3686,6 +3687,36 @@ mod bootstrap_and_sub_tests {
             db.sync_policy().admit_drive_write(drive),
             "the owner's new drive must be enrolled so later writes land"
         );
+    }
+
+    #[tokio::test]
+    async fn owner_mode_enrolls_a_members_new_drive_from_sync_push() {
+        let db = Db::init_temp("oq5_owner_member").await.unwrap();
+        let (owner, members) = db.setup("Owner").await.unwrap();
+        let member = db.create_agent(Some("Member")).await.unwrap();
+        let mut home = db.get_resource(&members.as_str().into()).await.unwrap();
+        home.set_unsafe(
+            crate::urls::READ.into(),
+            crate::Value::ResourceArray(vec![member.subject.to_string().into()]),
+        )
+        .unwrap();
+        db.add_resource_opts(&home, false, true, true)
+            .await
+            .unwrap();
+        db.set_sync_policy(Arc::new(
+            OwnerPolicy::new(owner.subject.to_string()).with_member_drive(members.to_string()),
+        ));
+
+        let drive = "did:ad:membersown";
+        import_sync_push(
+            &empty_push(drive),
+            &db,
+            &ForAgent::AgentSubject(member.subject.clone()),
+            false,
+        )
+        .await
+        .expect("a member may bootstrap a drive");
+        assert!(db.sync_policy().admit_drive_write(drive));
     }
 
     #[tokio::test]
