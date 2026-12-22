@@ -32,12 +32,13 @@ export async function run(ctx) {
   const waited = Date.now() - started;
   if (todo.startsWith('proxy')) {
     const read = await ctx.store.proxy.request({ platform: 'pets', path: '/v1/pets', query: { limit: '2' } });
-    const search = await ctx.store.proxy.request({ platform: 'pets', path: '/v1/search', method: 'POST', body: '{"q":"x"}' });
-    let write;
-    try {
-      write = (await ctx.store.proxy.request({ platform: 'pets', path: '/v1/pets', method: 'POST', body: '{"name":"Rex"}' })).status;
-    } catch (error) { write = String(error.message); }
-    return { continue: false, status: { read: read.body, search: search.status, write } };
+    const attempt = async request => {
+      try { return (await ctx.store.proxy.request(request)).status; } catch (error) { return String(error.message); }
+    };
+    const search = await attempt({ platform: 'pets', path: '/v1/search', method: 'POST', body: '{"q":"x"}' });
+    const write = await attempt({ platform: 'pets', path: '/v1/pets', method: 'POST', body: '{"name":"Rex"}' });
+    const remove = await attempt({ platform: 'pets', path: '/v1/pets/1', method: 'DELETE' });
+    return { continue: false, status: { read: read.status, search, write, remove } };
   }
   const made = await ctx.store.query({ property: 'https://atomicdata.dev/properties/parent', value: ctx.target });
   const row = await ctx.store.newResource({ parent: ctx.target, propVals: { [NAME]: 'made in the background' } });
@@ -66,7 +67,6 @@ fn package(version: &str, extra: serde_json::Value, with_wasm: bool) -> Vec<u8> 
             "intervalSeconds": 5,
             "reason": "It keeps the rows up to date.",
             "proxy": {
-                "reads": [{ "method": "POST", "path": "/v1/search" }],
                 "writeReason": "It sends your edits."
             }
         }
@@ -340,6 +340,136 @@ async fn what_stops_a_run() {
             .unwrap_or_default()
             .contains("may no longer write"),
         "{state}"
+    );
+}
+
+/// What stands in for the integration proxy: it records what it is sent, and
+/// holds a request marked read-only to `GET` and `POST /v1/search`, as a
+/// proxy does from its catalog. `enforces` is whether it says so.
+async fn stub_proxy(enforces: bool) -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    use actix_web::{web, HttpRequest, HttpResponse};
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = seen.clone();
+    let server = actix_web::HttpServer::new(move || {
+        let log = log.clone();
+        App::new().default_service(web::to(move |request: HttpRequest| {
+            let log = log.clone();
+            async move {
+                let path = request.path().to_string();
+                if path == "/catalog/apps" {
+                    let features: &[&str] = if enforces {
+                        &["read-only-requests"]
+                    } else {
+                        &[]
+                    };
+                    return HttpResponse::Ok()
+                        .json(json!({ "version": 1, "features": features, "platforms": [] }));
+                }
+                let marked = request.headers().contains_key("x-atomic-read-only");
+                let rest = path.splitn(5, '/').last().unwrap_or_default().to_string();
+                log.lock().unwrap().push(format!(
+                    "{} /{rest}{}",
+                    request.method(),
+                    if marked { " read-only" } else { "" }
+                ));
+                let read = request.method() == "GET"
+                    || (request.method() == "POST" && rest == "v1/search");
+                if enforces && marked && !read {
+                    return HttpResponse::Forbidden().json(json!({ "error": "read_only" }));
+                }
+                HttpResponse::Ok().json(json!({}))
+            }
+        }))
+    })
+    .workers(1)
+    .bind(("127.0.0.1", 0))
+    .unwrap();
+    let origin = format!("http://{}", server.addrs()[0]);
+    actix_rt::spawn(server.run());
+    (origin, seen)
+}
+
+async fn proxy_run(name: &str, enforces: bool, writes: bool) -> (serde_json::Value, Vec<String>) {
+    let mut setup = setup(name, "proxy").await;
+    let (origin, seen) = stub_proxy(enforces).await;
+    setup.fixture.appstate.config.opts.integration_proxy = origin.clone();
+    let (status, state) = ask(
+        &setup,
+        "enable",
+        json!({ "proxy": {
+            "origin": origin,
+            "writes": writes,
+            "connections": [{
+                "platform": "pets",
+                "connectionId": "c".repeat(43),
+                "connectionKey": "s1.grant",
+            }],
+        }}),
+    )
+    .await;
+    assert_eq!(status, 200, "{state}");
+    assert!(!slice(&setup).await);
+    let (_, state) = ask(&setup, "state", json!({})).await;
+    assert!(state["lastError"].is_null(), "{state}");
+    let seen = seen.lock().unwrap().clone();
+    (state["result"].clone(), seen)
+}
+
+/// The package does not say what a read is. Without the person's separate
+/// consent to write, every request is marked read-only and the proxy's
+/// catalog decides; a proxy that does not say it does that is sent `GET`
+/// only, so an older one cannot be used to write.
+#[actix_rt::test]
+async fn without_write_consent_the_proxy_decides_what_a_read_is() {
+    let (result, seen) = proxy_run("background_proxy_reads", true, false).await;
+    assert_eq!(result["read"], 200, "{result}");
+    assert_eq!(result["search"], 200, "{result}");
+    for refused in ["write", "remove"] {
+        assert!(
+            result[refused]
+                .as_str()
+                .unwrap_or_default()
+                .contains("was not allowed"),
+            "{result}"
+        );
+    }
+    // The write was sent and refused there; a DELETE is never sent.
+    assert_eq!(
+        seen,
+        [
+            "GET /v1/pets read-only",
+            "POST /v1/search read-only",
+            "POST /v1/pets read-only"
+        ]
+    );
+
+    let (result, seen) = proxy_run("background_proxy_old", false, false).await;
+    assert_eq!(result["read"], 200, "{result}");
+    for refused in ["search", "write", "remove"] {
+        assert!(
+            result[refused]
+                .as_str()
+                .unwrap_or_default()
+                .contains("was not"),
+            "{result}"
+        );
+    }
+    assert_eq!(seen, ["GET /v1/pets read-only"]);
+
+    // With the consent nothing is marked, also for an older proxy.
+    let (result, seen) = proxy_run("background_proxy_writes", false, true).await;
+    assert_eq!(
+        result,
+        json!({ "read": 200, "search": 200, "write": 200, "remove": 200 })
+    );
+    assert_eq!(
+        seen,
+        [
+            "GET /v1/pets",
+            "POST /v1/search",
+            "POST /v1/pets",
+            "DELETE /v1/pets/1"
+        ]
     );
 }
 

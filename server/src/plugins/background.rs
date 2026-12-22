@@ -22,7 +22,10 @@
 //! the Installation's agent. The connection's key grant is a secret of the
 //! Installation that only that origin may be sent; the module never sees it,
 //! nor a URL it could choose. A request that is not a read needs the grant's
-//! separate `writes`.
+//! separate `writes`. What a read is, is not the package's to say: without
+//! `writes` every request carries [`READ_ONLY_HEADER`] and the proxy refuses
+//! what its catalog does not declare as a read. Such a request other than a
+//! `GET` is only sent to a proxy that has said it does that.
 //!
 //! Without a grant a run plugin stays proposal-only, as before.
 
@@ -70,6 +73,15 @@ const KEY_PREFIX: &str = "background/v1/";
 const PROXY_TIMEOUT: Duration = Duration::from_secs(30);
 const PROXY_MAX_BODY: usize = 10 * 1024 * 1024;
 const PROXY_METHODS: [&str; 5] = ["GET", "POST", "PUT", "PATCH", "DELETE"];
+/// Sent on every request of a grant without `writes`. The proxy then refuses
+/// anything its catalog does not classify as a read.
+const READ_ONLY_HEADER: &str = "x-atomic-read-only";
+/// What a proxy that honours [`READ_ONLY_HEADER`] lists under `features` in
+/// its `/catalog/apps`. An older proxy ignores the header, so without this a
+/// read-only grant sends nothing but `GET`.
+const READ_ONLY_FEATURE: &str = "read-only-requests";
+/// How long an answer about [`READ_ONLY_FEATURE`] is trusted: `(yes, no)`.
+const READ_ONLY_CHECK_MS: (i64, i64) = (5 * 60 * 1000, 60 * 1000);
 const PROXY_RESPONSE_HEADERS: [&str; 4] = ["link", "retry-after", "etag", "content-type"];
 /// Files one slice may import: each is a download by this node.
 const MAX_IMPORTS_PER_SLICE: u32 = 100;
@@ -94,40 +106,9 @@ pub struct Declaration {
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ProxyDeclaration {
-    /// Requests that only read although their method is not `GET`: a search
-    /// or a query sent as `POST`. Declared like an operation's `effect`;
-    /// anything else that is not a `GET` counts as a write at the service.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub reads: Vec<ReadRule>,
     /// Why the package wants to write at the service. Absent: it only reads.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub write_reason: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ReadRule {
-    pub method: String,
-    /// The provider path, `{name}` for one segment: `/v1/items/{id}/query`.
-    pub path: String,
-}
-
-impl ReadRule {
-    fn matches(&self, method: &str, path: &str) -> bool {
-        if !self.method.eq_ignore_ascii_case(method) {
-            return false;
-        }
-        let rule: Vec<&str> = self.path.split('/').collect();
-        let asked: Vec<&str> = path.split('/').collect();
-        rule.len() == asked.len()
-            && rule.iter().zip(&asked).all(|(rule, asked)| {
-                if rule.starts_with('{') && rule.ends_with('}') {
-                    !asked.is_empty() && *asked != "." && *asked != ".."
-                } else {
-                    rule == asked
-                }
-            })
-    }
 }
 
 impl Declaration {
@@ -165,21 +146,6 @@ impl Declaration {
         if let Some(proxy) = &self.proxy {
             if let Some(reason) = &proxy.write_reason {
                 text(reason, "a proxy.writeReason")?;
-            }
-            if proxy.reads.len() > 32 {
-                return Err("plugin.json background.proxy.reads lists at most 32 requests".into());
-            }
-            for rule in &proxy.reads {
-                if !PROXY_METHODS.contains(&rule.method.as_str())
-                    || !rule.path.starts_with('/')
-                    || rule.path.len() > 200
-                    || rule.path.contains(['?', '#'])
-                {
-                    return Err(format!(
-                        "plugin.json background.proxy.reads: {} {} is not a method and a path",
-                        rule.method, rule.path
-                    ));
-                }
             }
         }
         Ok(())
@@ -275,9 +241,6 @@ pub struct Grant {
 pub struct ProxyGrant {
     pub origin: String,
     pub connections: Vec<ProxyConnection>,
-    /// The requests that count as reads, as the approved release declared them.
-    #[serde(default)]
-    pub reads: Vec<ReadRule>,
     /// Whether a run may change data at the service.
     #[serde(default)]
     pub writes: bool,
@@ -395,6 +358,9 @@ pub struct State {
 
 /// What this process is running. Held in [`AppState`].
 pub struct Runner {
+    /// Whether the proxy at an origin holds read-only requests to reads, and
+    /// when it was asked.
+    read_only: Mutex<Option<(String, bool, i64)>>,
     active: Mutex<HashSet<String>>,
     slots: Arc<tokio::sync::Semaphore>,
     wake: tokio::sync::Notify,
@@ -403,6 +369,7 @@ pub struct Runner {
 impl Default for Runner {
     fn default() -> Self {
         Self {
+            read_only: Mutex::default(),
             active: Mutex::default(),
             slots: Arc::new(tokio::sync::Semaphore::new(CONCURRENT_SLICES)),
             wake: tokio::sync::Notify::new(),
@@ -617,7 +584,6 @@ pub async fn enable(
             Some(ProxyGrant {
                 origin: configured,
                 connections,
-                reads: declared.reads.clone(),
                 writes: asked.writes,
             })
         }
@@ -1376,14 +1342,30 @@ impl BackgroundHost {
         if method == "GET" && body.is_some() {
             return Err(invalid("A GET proxy request has no body"));
         }
-        let read = method == "GET" || proxy.reads.iter().any(|rule| rule.matches(&method, &path));
-        if !read && !proxy.writes {
-            return Err(error(
+        // Without `writes` the proxy's catalog decides what still passes: a
+        // `GET`, or a `POST` it declares as a read. A proxy that does not
+        // know the marker would let anything through, so it gets `GET` only.
+        let not_allowed = || {
+            error(
                 code::NEEDS_APPROVAL,
                 format!(
                     "{method} {path} changes data at the service, which background work was not allowed to do here"
                 ),
-            ));
+            )
+        };
+        if !proxy.writes && method != "GET" {
+            if method != "POST" {
+                return Err(not_allowed());
+            }
+            if !self.proxy_holds_to_reads(&proxy.origin).await {
+                return Err(error(
+                    code::NEEDS_APPROVAL,
+                    format!(
+                        "{method} {path} was not sent: the integration proxy at {} does not say it refuses writes for read-only work (it needs a newer version)",
+                        proxy.origin
+                    ),
+                ));
+            }
         }
 
         let prefix = format!(
@@ -1454,6 +1436,9 @@ impl BackgroundHost {
             })?
             .map_err(classify)?;
         headers.push(("x-connection-key".into(), connection_key));
+        if !proxy.writes {
+            headers.push((READ_ONLY_HEADER.into(), "1".into()));
+        }
         if body.is_some() {
             headers.push(("content-type".into(), "application/json".into()));
         }
@@ -1469,7 +1454,50 @@ impl BackgroundHost {
         } else {
             serde_json::from_str(&text).unwrap_or(Json::String(text))
         };
+        if status == 403 && !proxy.writes && parsed["error"] == "read_only" {
+            return Err(not_allowed());
+        }
         Ok(json!({ "status": status, "headers": response_headers, "body": parsed }))
+    }
+
+    /// Whether the proxy says it refuses what is not a read when asked to
+    /// ([`READ_ONLY_FEATURE`]). Anything but a clear yes is a no.
+    async fn proxy_holds_to_reads(&self, origin: &str) -> bool {
+        let cache = &self.appstate.background.read_only;
+        if let Some((_, supported, at)) = cache
+            .lock()
+            .unwrap()
+            .as_ref()
+            .filter(|(cached, _, _)| cached == origin)
+        {
+            let fresh = if *supported {
+                READ_ONLY_CHECK_MS.0
+            } else {
+                READ_ONLY_CHECK_MS.1
+            };
+            if now() - at < fresh {
+                return *supported;
+            }
+        }
+        let supported = match url::Url::parse(&format!("{origin}/catalog/apps")) {
+            Ok(url) => match send("GET", url, Vec::new(), None).await {
+                Ok((200, _, text)) => serde_json::from_str::<Json>(&text)
+                    .ok()
+                    .and_then(|index| {
+                        Some(
+                            index["features"]
+                                .as_array()?
+                                .iter()
+                                .any(|feature| feature == READ_ONLY_FEATURE),
+                        )
+                    })
+                    .unwrap_or(false),
+                _ => false,
+            },
+            Err(_) => false,
+        };
+        *cache.lock().unwrap() = Some((origin.to_string(), supported, now()));
+        supported
     }
 
     /// The public catalog document of a platform: `{ text, selection? }`.
@@ -1637,26 +1665,6 @@ impl PluginHost for BackgroundHost {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_read_rule_matches_one_request_shape() {
-        let rule = ReadRule {
-            method: "POST".into(),
-            path: "/v1/data_sources/{id}/query".into(),
-        };
-        assert!(rule.matches("POST", "/v1/data_sources/abc/query"));
-        assert!(rule.matches("post", "/v1/data_sources/abc/query"));
-        for (method, path) in [
-            ("PATCH", "/v1/data_sources/abc/query"),
-            ("POST", "/v1/data_sources/abc"),
-            ("POST", "/v1/data_sources/abc/query/more"),
-            ("POST", "/v1/data_sources//query"),
-            ("POST", "/v1/data_sources/../query"),
-            ("POST", "/v1/pages/abc/query"),
-        ] {
-            assert!(!rule.matches(method, path), "{method} {path}");
-        }
-    }
 
     #[test]
     fn failures_wait_longer_each_time_up_to_a_limit() {

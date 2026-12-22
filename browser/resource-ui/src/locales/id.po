@@ -15861,41 +15861,39 @@ msgstr "Masukan tidak dapat dikirim dari sini (pemblokir iklan bisa menjadi peny
 msgid "{0} is paused in this drive. Resume it, then connect again."
 msgstr "{0} dijeda di drive ini. Lanjutkan, lalu hubungkan lagi."
 
-#. 0: app
+#. 0: actor
 #: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
 msgid "Let {0} work in the background?"
-msgstr ""
-
-#. 0: every(declared.intervalSeconds)
-#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
-msgid "It runs on this drive's server, {0}, also when nobody has this page open."
-msgstr ""
-
-#. 0: app
-#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
-msgid "It stops when you turn it off here, when {0} is removed, or when you can no longer edit this."
-msgstr ""
-
-#. 0: platform; 1: ' '
-#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
-msgid "Also let it change things in {0} while you are away.{1} <0/>"
-msgstr ""
-
-#. 0: ' '
-#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
-msgid "<0/> wants to keep working on{0} <1/> when you are not here."
-msgstr ""
+msgstr "Izinkan {0} bekerja di latar belakang?"
 
 #: ../data-browser/src/chunks/AppPage/AppFrame.tsx
 msgid "Unknown execution action"
-msgstr ""
+msgstr "Tindakan eksekusi tidak dikenal"
 
-#. 0: platform; 1: ' '; 2: proxySite; 3: app
+#. 0: platform
 #: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
-msgid "The server may read your {0} account for it, through{1} {2}. {3} never sees your password or key."
-msgstr ""
+msgid "Also change things in {0}. <0/>"
+msgstr "Ubah juga hal-hal di {0}. <0/>"
 
-#. 0: app; 1: ' '
+#. 0: platform; 1: proxySite
 #: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
-msgid "It acts with your rights: it can read and change what you and {0}{1} may both change in this drive, and nothing else."
-msgstr ""
+msgid "It reaches {0} through {1} and never sees your password."
+msgstr "Ia menjangkau {0} melalui {1} dan tidak pernah melihat kata sandi Anda."
+
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "It acts with your rights in this drive, and nothing more."
+msgstr "Ia bertindak dengan hak Anda di drive ini, tidak lebih."
+
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "It stops when you turn it off, when the plugin is removed, or when you can no longer edit this."
+msgstr "Ia berhenti saat Anda mematikannya, saat plugin dihapus, atau saat Anda tidak lagi dapat mengedit ini."
+
+#. 0: every
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "It runs on this drive's server, every {0}."
+msgstr "Ia berjalan di server drive ini, setiap {0}."
+
+#. 0: who; 1: what
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "{0} keeps working on {1} when you are away. <0/> <1/>"
+msgstr "{0} terus mengerjakan {1} saat Anda tidak ada. <0/> <1/>"

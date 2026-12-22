@@ -1873,3 +1873,159 @@ async fn a_file_import_checks_the_parent_and_the_url_before_fetching() {
         );
     }
 }
+
+/// What a sync does with an image in a page: the bytes become a File under
+/// the row, the body shows the image through the File's download address,
+/// and the body reads back as it was written, so a second sync has nothing
+/// to import and nothing to send back. Bytes that are already someone
+/// else's File stay theirs.
+#[actix_rt::test]
+async fn an_imported_image_is_a_file_under_the_row_and_shows_in_the_body() {
+    const PNG: &[u8] = &[
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
+        0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f,
+        0x15, 0xc4, 0x89, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0xf8,
+        0xcf, 0xc0, 0xf0, 0x1f, 0x00, 0x05, 0x00, 0x01, 0xff, 0x89, 0x99, 0x3d, 0x1d, 0x00, 0x00,
+        0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+    ];
+    super::app_write::TEST_FILES.with(|files| {
+        *files.borrow_mut() = Some(|url| match url {
+            url if url.starts_with("https://files.example/diagram.png") => {
+                Some((PNG.to_vec(), "image/png"))
+            }
+            "https://files.example/other.bin" => Some((b"other bytes".to_vec(), "")),
+            _ => None,
+        })
+    });
+    let (fixture, app) = app_fixture("app_import_image").await;
+    let store = &fixture.appstate.store;
+    let service = test::init_service(
+        App::new()
+            .app_data(Data::new(fixture.appstate.clone()))
+            .configure(crate::routes::config_routes),
+    )
+    .await;
+    let write = |body: serde_json::Value| {
+        let service = &service;
+        let fixture = &fixture;
+        async move {
+            let response = post_json(service, fixture, "/app-write", body).await;
+            let status = response.status();
+            let text = body_of(response);
+            assert_eq!(status, 200, "{text}");
+            serde_json::from_str::<serde_json::Value>(&text).unwrap()["subject"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        }
+    };
+    let row = write(serde_json::json!({
+        "drive": fixture.drive, "app": app, "op": "create",
+        "isA": [urls::DOCUMENT_V2], "propVals": { urls::NAME: "Write the plan" },
+    }))
+    .await;
+    let import = |url: &'static str, name: &'static str| {
+        write(serde_json::json!({
+            "drive": fixture.drive, "app": app, "op": "importFile",
+            "parent": row, "url": url, "filename": name,
+        }))
+    };
+
+    // Notion's link carries a signature that changes; the bytes do not.
+    let file = import(
+        "https://files.example/diagram.png?X-Amz-Signature=a",
+        "diagram.png",
+    )
+    .await;
+    let held = store.get_resource(&file.as_str().into()).await.unwrap();
+    assert_eq!(held.get(urls::PARENT).unwrap().to_string(), row);
+    assert_eq!(held.get(urls::FILENAME).unwrap().to_string(), "diagram.png");
+    assert_eq!(held.get(urls::MIMETYPE).unwrap().to_string(), "image/png");
+    let download = held.get(urls::DOWNLOAD_URL).unwrap().to_string();
+
+    let markdown = format!("# Plan\n\nSee the diagram:\n\n![Diagram]({download})");
+    write(serde_json::json!({
+        "drive": fixture.drive, "app": app, "op": "setMarkdown",
+        "subject": row, "markdown": markdown,
+    }))
+    .await;
+    let read = || async {
+        let response = post_json(
+            &service,
+            &fixture,
+            "/app-document-markdown",
+            serde_json::json!({ "subject": row }),
+        )
+        .await;
+        serde_json::from_str::<serde_json::Value>(&body_of(response)).unwrap()["markdown"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    assert_eq!(
+        read().await,
+        markdown,
+        "the body gives the image back as written"
+    );
+    // The address in the body serves the bytes, with their type.
+    let path = download.split_once("/download/").unwrap().1;
+    let served = test::call_service(
+        &service,
+        test::TestRequest::get()
+            .uri(&format!("/download/{path}"))
+            .to_request(),
+    )
+    .await;
+    assert_eq!(served.status(), 200);
+    assert_eq!(served.headers().get("content-type").unwrap(), "image/png");
+    assert_eq!(test::read_body(served).await.as_ref(), PNG);
+
+    // The same image again (a later sync, a new signature): the same File,
+    // and nothing about it changes.
+    let again = import(
+        "https://files.example/diagram.png?X-Amz-Signature=b",
+        "renamed.png",
+    )
+    .await;
+    assert_eq!(again, file);
+    let held = store.get_resource(&file.as_str().into()).await.unwrap();
+    assert_eq!(held.get(urls::FILENAME).unwrap().to_string(), "diagram.png");
+
+    // Bytes that are someone else's File, under a parent of theirs.
+    let mut theirs = crate::handlers::upload::store_file(
+        store,
+        "http://localhost:9883",
+        &fixture.drive,
+        "theirs.bin",
+        None,
+        b"other bytes",
+    )
+    .await
+    .unwrap();
+    theirs.save(store).await.unwrap();
+    let theirs = theirs.get_subject().clone();
+    let mine = import("https://files.example/other.bin", "mine.bin").await;
+    let untouched = store.get_resource(&theirs).await.unwrap();
+    assert_eq!(
+        untouched.get(urls::PARENT).unwrap().to_string(),
+        fixture.drive
+    );
+    assert_eq!(
+        untouched.get(urls::FILENAME).unwrap().to_string(),
+        "theirs.bin"
+    );
+    let own = store.get_resource(&mine.as_str().into()).await.unwrap();
+    assert_ne!(own.get_subject(), untouched.get_subject());
+    assert_eq!(own.get(urls::PARENT).unwrap().to_string(), row);
+    assert_eq!(own.get(urls::FILENAME).unwrap().to_string(), "mine.bin");
+    assert_eq!(
+        own.get(urls::DOWNLOAD_URL).unwrap().to_string(),
+        untouched.get(urls::DOWNLOAD_URL).unwrap().to_string(),
+        "one blob, one address"
+    );
+    // And again: its own File, not a third.
+    assert_eq!(
+        import("https://files.example/other.bin", "mine.bin").await,
+        mine
+    );
+}

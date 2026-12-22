@@ -303,13 +303,14 @@ A view-only package can also work with nobody's tab open. Its `ui.js` exports `r
   "intervalSeconds": 300,
   "reason": "It keeps the tables in sync while nobody has the page open.",
   "proxy": {
-    "reads": [{ "method": "POST", "path": "/v1/search" }],
     "writeReason": "It sends your edits to the service."
   }
 }
 ```
 
-The server validates the field when the package is published. A server that does not know it ignores it and shows the view as before. `intervalSeconds` is at least 60 on any node. `proxy` is only for packages that call the integration proxy: `reads` lists requests that only read although their method is not `GET` (`{name}` matches one path segment), and `writeReason` says why it wants to change things at the service.
+The server validates the field when the package is published. A server that does not know it ignores it and shows the view as before. `intervalSeconds` is at least 60 on any node. `proxy` is only for packages that call the integration proxy, and `writeReason` says why it wants to change things at the service.
+
+A package does not say which requests are reads. Until the person also allows changes at the service, the server marks every request of the run with `x-atomic-read-only`, and the integration proxy refuses whatever its catalog does not declare as a read: a `GET`, or a `POST` that is the read of a collection (`listMethod: POST`, a search or a query). An older proxy ignores the header, so the server sends such a `POST` only to a proxy whose `/catalog/apps` lists the feature `read-only-requests`; to any other it sends `GET` and nothing else.
 
 **Nothing runs until a person turns it on**, for one resource (the *target*, an account for instance). A view asks with `store.execution('enable', { platform?, connectionId? })`; the host shows its own dialog with the declared reason, and a separate, unticked choice for changes at the connected service. The person's signed request (`POST /app-background`) is checked for `write` on the Installation and on the target, and stored as a grant that names them, the release they approved, and the proxy access they handed over.
 

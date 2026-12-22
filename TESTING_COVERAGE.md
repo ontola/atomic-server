@@ -472,12 +472,18 @@ generic JS module through `POST /app-background` and the runner: nothing runs
 before a person turns it on, slices continue and failures back off, a new
 release, a lost right and a foreground claim stop a run, a target outside the
 drive is refused and the `background` declaration is validated. Not covered
-here: two nodes competing for the lease, the proxy read/write split against a
-real proxy (only the rule matcher has a unit test), and the host's
-confirmation dialog. The whole path with a real package (a Notion workspace
-behind a mock proxy, a kill mid-sync) is
-`integrations/syncables/e2e/background-sync.e2e.mjs` in atomic-plugins, run by
-hand until its pinned server has background runs.
+here: two nodes competing for the lease. Without consent to write, the same
+file checks against a stub proxy that a `POST` goes out only to a proxy that
+advertises `read-only-requests`, always carries `x-atomic-read-only`, that the
+proxy's `read_only` refusal reaches the plugin as "needs approval", and that
+no `PATCH` leaves the server. `app_endpoints_test.rs` imports an image through
+the test-only fetch hook: the File is under the row, the body shows it by its
+download URL, a second import adds nothing, and bytes equal to someone else's
+File leave that File alone. The whole path with a real package (a Notion
+workspace, a kill mid-sync, the confirmation dialog) is
+`integrations/syncables/e2e/background-sync.e2e.mjs` in atomic-plugins, against
+a mock proxy or (`E2E_PROXY=real`) the integration proxy's own code with
+PostgreSQL, run by hand until its pinned server has background runs.
 
 # Testing coverage map
 

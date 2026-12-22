@@ -15872,41 +15872,39 @@ msgstr "Feedback kon niet vanaf hier worden verzonden (een adblocker kan dat ver
 msgid "{0} is paused in this drive. Resume it, then connect again."
 msgstr "{0} is gepauzeerd in deze drive. Hervat het en verbind dan opnieuw."
 
-#. 0: app
+#. 0: actor
 #: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
 msgid "Let {0} work in the background?"
-msgstr ""
-
-#. 0: every(declared.intervalSeconds)
-#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
-msgid "It runs on this drive's server, {0}, also when nobody has this page open."
-msgstr ""
-
-#. 0: app
-#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
-msgid "It stops when you turn it off here, when {0} is removed, or when you can no longer edit this."
-msgstr ""
-
-#. 0: platform; 1: ' '
-#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
-msgid "Also let it change things in {0} while you are away.{1} <0/>"
-msgstr ""
-
-#. 0: ' '
-#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
-msgid "<0/> wants to keep working on{0} <1/> when you are not here."
-msgstr ""
+msgstr "{0} op de achtergrond laten werken?"
 
 #: ../data-browser/src/chunks/AppPage/AppFrame.tsx
 msgid "Unknown execution action"
-msgstr ""
+msgstr "Onbekende uitvoeringsactie"
 
-#. 0: platform; 1: ' '; 2: proxySite; 3: app
+#. 0: platform
 #: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
-msgid "The server may read your {0} account for it, through{1} {2}. {3} never sees your password or key."
-msgstr ""
+msgid "Also change things in {0}. <0/>"
+msgstr "Ook dingen wijzigen in {0}. <0/>"
 
-#. 0: app; 1: ' '
+#. 0: platform; 1: proxySite
 #: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
-msgid "It acts with your rights: it can read and change what you and {0}{1} may both change in this drive, and nothing else."
-msgstr ""
+msgid "It reaches {0} through {1} and never sees your password."
+msgstr "Het bereikt {0} via {1} en ziet je wachtwoord nooit."
+
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "It acts with your rights in this drive, and nothing more."
+msgstr "Het werkt met jouw rechten in deze drive, en niet meer dan dat."
+
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "It stops when you turn it off, when the plugin is removed, or when you can no longer edit this."
+msgstr "Het stopt als je het uitzet, als de plugin wordt verwijderd, of als je dit niet meer kunt bewerken."
+
+#. 0: every
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "It runs on this drive's server, every {0}."
+msgstr "Het draait op de server van deze drive, elke {0}."
+
+#. 0: who; 1: what
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "{0} keeps working on {1} when you are away. <0/> <1/>"
+msgstr "{0} werkt door aan {1} als je weg bent. <0/> <1/>"

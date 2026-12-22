@@ -246,6 +246,36 @@ async fn import_file(
         &fetched.bytes,
     )
     .await?;
+
+    // A File's subject comes from its bytes, so the same bytes may already be
+    // a File: this app's own from an earlier import, or someone else's under
+    // another parent. Saving over it would move it and rename it. The first
+    // is returned as it is. Beside the second this import gets a File of its
+    // own under `parent`: the same blob and download address, another subject.
+    for attempt in 0..2 {
+        match store.get_resource(resource.get_subject()).await {
+            Ok(existing) if existing.get(atomic_lib::urls::INTERNAL_ID).is_ok() => {
+                if existing
+                    .get(atomic_lib::urls::PARENT)
+                    .is_ok_and(|held| held.to_string() == parent)
+                {
+                    return Ok(existing.get_subject().resolve(origin));
+                }
+                if attempt == 1 {
+                    return Err(AtomicServerError::bad_request(
+                        "A file with these bytes exists and is not this app's to change",
+                    ));
+                }
+                let own = format!(
+                    "{}-{}",
+                    resource.get_subject(),
+                    &blake3::hash(parent.as_bytes()).to_hex()[..16]
+                );
+                resource.set_subject(own);
+            }
+            _ => break,
+        }
+    }
     resource.save(store).await?;
 
     // As `/upload` answers it: the subject a client of this origin uses.

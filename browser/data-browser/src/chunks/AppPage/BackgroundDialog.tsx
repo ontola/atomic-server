@@ -9,6 +9,7 @@ import {
 } from '@tomic/resource-ui/components/Dialog/index';
 import { Button } from '@tomic/ui/components/Button';
 import { SimpleErrorBlock } from '@tomic/resource-ui/components/ErrorLook';
+import { getAppLocale } from '@tomic/resource-ui/helpers/appLocale';
 
 /** What a package says about its background work (`plugin.json`). */
 export interface BackgroundDeclaration {
@@ -33,11 +34,25 @@ interface BackgroundDialogProps {
   onClosed: (allowed: boolean) => void;
 }
 
-const every = (seconds: number): string => {
-  const minutes = Math.max(1, Math.round(seconds / 60));
+/** "5 minutes", in the person's language. */
+const minutes = (seconds: number): string => {
+  const count = Math.max(1, Math.round(seconds / 60));
+  const options = {
+    style: 'unit',
+    unit: 'minute',
+    unitDisplay: 'long',
+  } as const;
 
-  return minutes === 1 ? 'every minute' : `every ${minutes} minutes`;
+  try {
+    return new Intl.NumberFormat(getAppLocale(), options).format(count);
+  } catch {
+    return new Intl.NumberFormat(undefined, options).format(count);
+  }
 };
+
+/** A package's name as a title: `syncables` reads as "Syncables". */
+const cased = (name: string): string =>
+  name.charAt(0).toLocaleUpperCase() + name.slice(1);
 
 /**
  * A plugin asking to keep working while nobody has the page open.
@@ -86,38 +101,24 @@ export function BackgroundDialog({
   };
 
   const writeReason = platform ? declared.proxy?.writeReason : undefined;
+  // What the person connected is the service: that is the name they know,
+  // not the package's.
+  const actor = platform ?? cased(app);
+  const who = <strong>{actor}</strong>;
+  const what = <strong>{target}</strong>;
+  const every = minutes(declared.intervalSeconds);
 
   return (
     <Dialog {...dialogProps} labelledBy={titleId} width='34rem'>
       <DialogTitle>
-        <h1 id={titleId}>Let {app} work in the background?</h1>
+        <h1 id={titleId}>Let {actor} work in the background?</h1>
       </DialogTitle>
       <DialogContent>
         <Lead>
-          <strong>{app}</strong> wants to keep working on{' '}
-          <strong>{target}</strong> when you are not here.
+          {who} keeps working on {what} when you are away.
+          <br />
+          <Muted>{declared.reason}</Muted>
         </Lead>
-        <Reason>{declared.reason}</Reason>
-        <List>
-          <li>
-            It runs on this drive's server, {every(declared.intervalSeconds)},
-            also when nobody has this page open.
-          </li>
-          <li>
-            It acts with your rights: it can read and change what you and {app}{' '}
-            may both change in this drive, and nothing else.
-          </li>
-          {platform && (
-            <li>
-              The server may read your {platform} account for it, through{' '}
-              {proxySite}. {app} never sees your password or key.
-            </li>
-          )}
-          <li>
-            It stops when you turn it off here, when {app} is removed, or when
-            you can no longer edit this.
-          </li>
-        </List>
         {writeReason && (
           <Choice htmlFor={writesId}>
             <input
@@ -128,11 +129,24 @@ export function BackgroundDialog({
               data-testid='background-external-writes'
             />
             <span>
-              Also let it change things in {platform} while you are away.{' '}
-              <Muted>{writeReason}</Muted>
+              Also change things in {platform}. <Muted>{writeReason}</Muted>
             </span>
           </Choice>
         )}
+        <List>
+          <li>It runs on this drive's server, every {every}.</li>
+          <li>It acts with your rights in this drive, and nothing more.</li>
+          {platform && (
+            <li>
+              It reaches {platform} through {proxySite} and never sees your
+              password.
+            </li>
+          )}
+          <li>
+            It stops when you turn it off, when the plugin is removed, or when
+            you can no longer edit this.
+          </li>
+        </List>
         {failure && <SimpleErrorBlock>{failure}</SimpleErrorBlock>}
       </DialogContent>
       <DialogActions>
@@ -152,31 +166,30 @@ export function BackgroundDialog({
 }
 
 const Lead = styled.p`
-  margin: 0 0 ${p => p.theme.size(2)};
-`;
-
-const Reason = styled.p`
-  margin: 0 0 ${p => p.theme.size(3)};
-  color: ${p => p.theme.colors.textLight};
+  margin: 0 0 ${p => p.theme.size(4)};
 `;
 
 const List = styled.ul`
-  margin: 0 0 ${p => p.theme.size(3)};
-  padding-inline-start: 1.2rem;
-  display: flex;
-  flex-direction: column;
-  gap: ${p => p.theme.size(1)};
+  margin: 0 0 ${p => p.theme.size(2)};
+  font-size: 0.9em;
+  color: ${p => p.theme.colors.textLight};
+
+  li {
+    margin-bottom: ${p => p.theme.size(1)};
+  }
 `;
 
 const Choice = styled.label`
   display: flex;
   gap: ${p => p.theme.size(2)};
   align-items: flex-start;
-  margin-bottom: ${p => p.theme.size(2)};
+  margin-bottom: ${p => p.theme.size(4)};
   cursor: pointer;
 
   input {
-    margin-top: 0.25em;
+    flex: none;
+    margin-top: 0.3em;
+    accent-color: ${p => p.theme.colors.main};
   }
 `;
 
