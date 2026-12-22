@@ -1104,6 +1104,7 @@ msgstr "Gagal menyimpan: {0}"
 #: ../data-browser/src/components/ProfileForm.tsx
 #: ../data-browser/src/routes/DataRoute.tsx
 #: ../data-browser/src/views/Canvas/CanvasPage.tsx
+#: ../data-browser/src/views/Installation/StatusButton.tsx
 msgid "Saving…"
 msgstr "Menyimpan…"
 
@@ -2763,7 +2764,7 @@ msgid "Enter valid JSON..."
 msgstr "Masukkan JSON yang valid..."
 
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
-#: ../data-browser/src/views/Installation/InstallationPage.tsx
+#: ../data-browser/src/views/Installation/StatusButton.tsx
 msgid "Install"
 msgstr "Instal"
 
@@ -7569,16 +7570,16 @@ msgstr "Tidak ada yang cocok. Coba pencarian lain."
 msgid "What the assistant can build"
 msgstr "Yang dapat dibuat asisten"
 
-#. 0: currentStatus
+#. 0: shownStatus
 #: ../data-browser/src/views/Installation/InstallationPage.tsx
 msgid "Status: {0}"
 msgstr "Status: {0}"
 
-#: ../data-browser/src/views/Installation/InstallationPage.tsx
+#: ../data-browser/src/views/Installation/StatusButton.tsx
 msgid "Pause"
 msgstr "Jeda"
 
-#: ../data-browser/src/views/Installation/InstallationPage.tsx
+#: ../data-browser/src/views/Installation/StatusButton.tsx
 msgid "Resume"
 msgstr "Lanjutkan"
 

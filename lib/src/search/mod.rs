@@ -1320,7 +1320,12 @@ fn description_text(resource: &Resource) -> String {
         .unwrap_or_default()
 }
 
+/// The text of a document's body, or the text a client read from a File
+/// (`textContent`).
 fn body_text(resource: &Resource) -> String {
+    if let Ok(Value::String(text)) = resource.get(urls::TEXT_CONTENT) {
+        return text.clone();
+    }
     if let Some(doc) = resource.loaded_state_doc() {
         let text = doc.extract_document_plain_text();
         if !text.is_empty() {
