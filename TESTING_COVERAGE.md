@@ -1674,6 +1674,12 @@ hosted sessions retain cookie access. The Sync browser regression uses a provide
 that offers no credentialed CORS and requires the issued bearer after approval.
 Live provider deployment and physical passkey acceptance remain separate checks.
 
+A sign-in mail refused with `bot_check_required`: `accountProviders.test.ts` and
+`AccountSignInPanel.test.tsx` (web), `packages/atomic_sync_ui/test/account_test.dart`
+and `flutter/test/screens/login_screen_test.dart` cover that only this code goes on
+in the browser, with the address, and that the app then continues. The service is
+stubbed; the real portal page and its bot check are not covered here.
+
 ## Cloud Server setup
 
 - October 6 local audit: `atomic_lib`'s

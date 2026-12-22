@@ -79,9 +79,32 @@ async function proveAgent(agent: Agent) {
 }
 
 /**
+ * The service mails no more links to new addresses without a bot check, which
+ * only its own page can show: continue at `emailSignInUrl`. The message is the
+ * service's own text.
+ */
+export class BotCheckRequiredError extends Error {
+  public override name = 'BotCheckRequiredError';
+}
+
+/**
+ * The portal page that sends the sign-in link to `email` by itself, after its
+ * bot check. `/link` is the page that takes `via` and `email`; without a code
+ * it only signs in, so nothing is connected or approved there.
+ */
+export function emailSignInUrl(portalUrl: string, email: string): string {
+  const url = new URL('/link', portalUrl);
+  url.searchParams.set('via', 'email');
+  url.searchParams.set('email', email.trim());
+
+  return url.toString();
+}
+
+/**
  * Email a sign-in link, the same one the portal sends. The link opens on the
  * portal; this page notices the session through the shared cookie. Returns
- * the link itself where the service hands it out (local development).
+ * the link itself where the service hands it out (local development). Throws
+ * a `BotCheckRequiredError` when only the portal can send it.
  */
 export async function sendAccountEmailLink(
   email: string,
@@ -99,11 +122,14 @@ export async function sendAccountEmailLink(
   const body = await res.json().catch(() => null);
 
   if (!res.ok) {
-    throw new Error(
+    const message =
       typeof body?.error === 'string'
         ? body.error
-        : 'Could not send the sign-in link. Try again.',
-    );
+        : 'Could not send the sign-in link. Try again.';
+
+    throw body?.code === 'bot_check_required'
+      ? new BotCheckRequiredError(message)
+      : new Error(message);
   }
 
   return typeof body?.magic_link === 'string' ? body.magic_link : null;
