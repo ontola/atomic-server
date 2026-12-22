@@ -20,6 +20,26 @@ type WasmModule = any;
 let db: WasmModule | null = null;
 let initPromise: Promise<ClientDbInitTimings> | null = null;
 
+/** The longest panic message passed to the page. */
+const MAX_PANIC_LENGTH = 2000;
+
+/** The message of the panic that trapped this worker's WASM, if any. */
+let lastPanic: string | undefined;
+
+/**
+ * The WASM panic hook calls this with the panic's message (`report_panic` in
+ * `wasm/src/lib.rs`) just before the module aborts. Its own console line stays
+ * in this worker, where the page's error reporting never sees it, and the trap
+ * that follows says only `unreachable executed`. So the message is passed to
+ * the page, which names it in the crash it reports.
+ */
+(globalThis as Record<string, unknown>).__atomicWasmPanic = (
+  message: unknown,
+) => {
+  lastPanic = String(message).slice(0, MAX_PANIC_LENGTH);
+  self.postMessage({ type: 'wasm-panic', message: lastPanic });
+};
+
 type Rows = Array<{ jsonAd: string | null; snapshot: Uint8Array | null }>;
 
 export interface VaultExportResult {
@@ -980,6 +1000,15 @@ function reportTrap(error: unknown): void {
     globalThis.reportError?.(error);
 }
 
+/** An error's message, with the panic behind it when it is a WASM trap. */
+function errorMessage(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+
+  return error instanceof WebAssembly.RuntimeError && lastPanic
+    ? `${message} (${lastPanic})`
+    : message;
+}
+
 function respond(
   id: number,
   outcome: { data: unknown } | { error: unknown },
@@ -990,10 +1019,7 @@ function respond(
       ? {
           id,
           type: 'error',
-          message:
-            outcome.error instanceof Error
-              ? outcome.error.message
-              : String(outcome.error),
+          message: errorMessage(outcome.error),
           t,
         }
       : { id, type: 'ok', data: outcome.data, t };

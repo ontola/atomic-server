@@ -493,6 +493,9 @@ pub fn panic_message(panic: &Box<dyn std::any::Any + Send>) -> String {
     }
 }
 
+type BytesTable = redb::ReadOnlyTable<&'static [u8], &'static [u8]>;
+type BytesRange = redb::Range<'static, &'static [u8], &'static [u8]>;
+
 /// Compute the exclusive upper bound for a prefix scan.
 fn prefix_upper_bound(prefix: &[u8]) -> Option<Vec<u8>> {
     let mut end = prefix.to_vec();
@@ -512,16 +515,37 @@ fn prefix_upper_bound(prefix: &[u8]) -> Option<Vec<u8>> {
 
 impl RedbStore {
     /// The table owns a guard keeping its read transaction alive.
-    fn read_table(
-        &self,
-        tree: Tree,
-    ) -> AtomicResult<redb::ReadOnlyTable<&'static [u8], &'static [u8]>> {
+    fn read_table(&self, tree: Tree) -> AtomicResult<BytesTable> {
         let tx = self
             .db
             .begin_read()
             .map_err(|e| self.read_error("read tx", e))?;
         tx.open_table(table_def(tree))
             .map_err(|e| self.read_error("open table", e))
+    }
+
+    /// The rows a scan covers, collected so they outlive the read transaction.
+    /// Stops at the first row that cannot be read: redb repeats that error
+    /// forever, and a list without the row would look complete.
+    fn rows(
+        &self,
+        tree: Tree,
+        scan: impl FnOnce(&BytesTable) -> Result<BytesRange, redb::StorageError>,
+    ) -> AtomicResult<Vec<KvPair>> {
+        let table = self.read_table(tree)?;
+        let collect = || -> Result<Vec<KvPair>, redb::StorageError> {
+            scan(&table)?
+                .map(|row| row.map(|(k, v)| (k.value().to_vec(), v.value().to_vec())))
+                .collect()
+        };
+        collect().map_err(|e| self.read_error("scan", e))
+    }
+}
+
+fn into_kv_iter(rows: AtomicResult<Vec<KvPair>>) -> KvIter {
+    match rows {
+        Ok(rows) => Box::new(rows.into_iter().map(Ok)),
+        Err(e) => Box::new(std::iter::once(Err(e))),
     }
 }
 
@@ -596,69 +620,19 @@ impl KvStore for RedbStore {
     }
 
     fn scan_prefix(&self, tree: Tree, prefix: &[u8]) -> KvIter {
-        let tx = match self.db.begin_read() {
-            Ok(tx) => tx,
-            Err(e) => return Box::new(std::iter::once(Err(format!("redb read tx: {e}").into()))),
-        };
-        let table = match tx.open_table(table_def(tree)) {
-            Ok(t) => t,
-            Err(e) => {
-                return Box::new(std::iter::once(Err(format!("redb open table: {e}").into())))
-            }
-        };
-
-        // Collect results to avoid lifetime issues with the read transaction
-        let results: Vec<KvPair> = if let Some(end) = prefix_upper_bound(prefix) {
-            table
-                .range(prefix..end.as_slice())
-                .map(|iter| {
-                    iter.filter_map(|r| r.ok())
-                        .map(|(k, v)| (k.value().to_vec(), v.value().to_vec()))
-                        .collect()
-                })
-                .unwrap_or_default()
-        } else {
-            table
-                .range(prefix..)
-                .map(|iter| {
-                    iter.filter_map(|r| r.ok())
-                        .map(|(k, v)| (k.value().to_vec(), v.value().to_vec()))
-                        .collect()
-                })
-                .unwrap_or_default()
-        };
-
-        Box::new(results.into_iter().map(Ok))
+        let rows = self.rows(tree, |table| match prefix_upper_bound(prefix) {
+            Some(end) => table.range(prefix..end.as_slice()),
+            None => table.range(prefix..),
+        });
+        into_kv_iter(rows)
     }
 
     fn range(&self, tree: Tree, start: Vec<u8>, end: Vec<u8>, reverse: bool) -> KvIter {
-        let tx = match self.db.begin_read() {
-            Ok(tx) => tx,
-            Err(e) => return Box::new(std::iter::once(Err(format!("redb read tx: {e}").into()))),
-        };
-        let table = match tx.open_table(table_def(tree)) {
-            Ok(t) => t,
-            Err(e) => {
-                return Box::new(std::iter::once(Err(format!("redb open table: {e}").into())))
-            }
-        };
-
-        let results: Vec<KvPair> = table
-            .range(start.as_slice()..end.as_slice())
-            .map(|iter| {
-                iter.filter_map(|r| r.ok())
-                    .map(|(k, v)| (k.value().to_vec(), v.value().to_vec()))
-                    .collect()
-            })
-            .unwrap_or_default();
-
-        if reverse {
-            let mut reversed = results;
-            reversed.reverse();
-            Box::new(reversed.into_iter().map(Ok))
-        } else {
-            Box::new(results.into_iter().map(Ok))
+        let mut rows = self.rows(tree, |table| table.range(start.as_slice()..end.as_slice()));
+        if let (true, Ok(rows)) = (reverse, &mut rows) {
+            rows.reverse();
         }
+        into_kv_iter(rows)
     }
 
     fn range_page(
@@ -726,41 +700,17 @@ impl KvStore for RedbStore {
     }
 
     fn iter_tree(&self, tree: Tree) -> KvIter {
-        let tx = match self.db.begin_read() {
-            Ok(tx) => tx,
-            Err(e) => return Box::new(std::iter::once(Err(format!("redb read tx: {e}").into()))),
-        };
-        let table = match tx.open_table(table_def(tree)) {
-            Ok(t) => t,
-            Err(e) => {
-                return Box::new(std::iter::once(Err(format!("redb open table: {e}").into())))
-            }
-        };
-
-        let results: Vec<KvPair> = table
-            .iter()
-            .map(|iter| {
-                iter.filter_map(|r| r.ok())
-                    .map(|(k, v)| (k.value().to_vec(), v.value().to_vec()))
-                    .collect()
-            })
-            .unwrap_or_default();
-
-        Box::new(results.into_iter().map(Ok))
+        into_kv_iter(self.rows(tree, |table| table.range::<&[u8]>(..)))
     }
 
     fn clear_tree(&self, tree: Tree) -> AtomicResult<()> {
         self.write("clear", true, |tx| {
             // redb doesn't have a clear() — we drain the table
             let mut table = tx.open_table(table_def(tree))?;
-            let keys: Vec<Vec<u8>> = table
-                .iter()
-                .map(|iter| {
-                    iter.filter_map(|r| r.ok())
-                        .map(|(k, _)| k.value().to_vec())
-                        .collect()
-                })
-                .unwrap_or_default();
+            let keys = table
+                .iter()?
+                .map(|row| Ok(row?.0.value().to_vec()))
+                .collect::<Result<Vec<_>, redb::StorageError>>()?;
 
             for key in keys {
                 table.remove(key.as_slice())?;
@@ -1506,6 +1456,30 @@ mod tests {
         assert!(store.write_failure().is_some_and(|f| !f.disk_full));
         drop(store);
         assert_reopens_with_kept_data(&path);
+    }
+
+    /// A scan used to leave out the rows it could not read, and since redb 4.3
+    /// it would never have ended.
+    #[test]
+    fn a_scan_that_meets_a_failed_disk_read_ends_with_the_error() {
+        type Scan = fn(&RedbStore) -> KvIter;
+        let scans: [Scan; 4] = [
+            |s| s.iter_tree(Tree::PluginMeta),
+            |s| s.scan_prefix(Tree::PluginMeta, b""),
+            |s| s.range(Tree::PluginMeta, vec![], vec![0xff], false),
+            |s| s.range(Tree::PluginMeta, vec![], vec![0xff], true),
+        ];
+        for scan in scans {
+            let path = temp_path("scan-fault");
+            let (store, fault) = faulty_store(&path);
+            assert_eq!(scan(&store).filter(|row| row.is_ok()).count(), 41);
+            *fault.lock().unwrap() = Some(Fault::Read);
+            assert!(scan(&store).any(|row| row.is_err()));
+            store.flush().unwrap_err();
+            assert!(store.write_failure().is_some());
+            drop(store);
+            assert_reopens_with_kept_data(&path);
+        }
     }
 
     /// The durable-flush thread used to die on a panic in redb, and the

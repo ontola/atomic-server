@@ -484,6 +484,32 @@ After account confirmation Flutter recovers the identity and opens its drive.
 An account without assisted recovery still needs its secret. Browser pairing
 remains available as a separate sign-in method.
 
+### When only the portal may mail the link (2026-12-22)
+
+The account service checks for bots before it mails a sign-in link. Its own
+page shows the check; the apps cannot. Without one, new addresses share a small
+budget, and once that is used up `POST /api/signup` answers 429 with
+`code: "bot_check_required"`. On that code, and no other, sign-in goes on in the
+browser with the address filled in, and the app continues by itself. Every other
+refusal shows the service's text.
+
+- **Web** (`AccountSignInPanel`, shared-cookie origins): opens the portal's
+  `/link?via=email&email=…` without a code, which only signs in, and keeps
+  polling for the session. A link to that page stays on screen, because the
+  window opens after a request and may be blocked. The identity here is not
+  sent along or replaced: once the session is here, `IdentityReconcileGate`
+  links it to the account and backs it up. If the mailed link opens in the same
+  browser, `from_portal` keeps the held identity too. `AccountSignInViaBrowser`
+  never asked for the mail itself and is unchanged.
+- **Flutter login screen**: `requestEmailSignIn` throws `AtomicBotCheckRequired`
+  and the device-link dialog opens
+  `/link?code=…&via=email&email=…`. It asks for approval of the code, not
+  for an identity (`handback`). A mailed link that opens in the app closes the
+  dialog. An account without a backup still needs its secret, as with the mail.
+- **Flutter AI sign-up**: only shows the text. The mail it asks for carries a
+  proof that links this device's identity; a device link has none, so the
+  account would get another identity.
+
 ### Flutter: the account says where the drives are (2026-12-13)
 
 An account sign-in on Android (Play internal testing) showed one drive and

@@ -15866,3 +15866,15 @@ msgstr "Feedback konnte von hier aus nicht gesendet werden (ein Werbeblocker kan
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 msgid "{0} is paused in this drive. Resume it, then connect again."
 msgstr "{0} ist in diesem Drive pausiert. Setze es fort und verbinde dann erneut."
+
+#: ../data-browser/src/helpers/managed/accountProviders.ts
+msgid "Could not send the sign-in link. Try again."
+msgstr "Der Anmeldelink konnte nicht gesendet werden. Versuche es erneut."
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "Finish signing in on the page that just opened. It checks that you are not a bot and then emails you a link. This page continues by itself."
+msgstr "Schließe die Anmeldung auf der gerade geöffneten Seite ab. Sie prüft, dass du kein Bot bist, und schickt dir dann einen Link per E-Mail. Diese Seite fährt automatisch fort."
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "No new page? Open it here"
+msgstr "Keine neue Seite? Hier öffnen"

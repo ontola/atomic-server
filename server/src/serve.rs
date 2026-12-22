@@ -719,6 +719,9 @@ where
     Ok(())
 }
 
+/// How often to log again that the disk is full, until someone restarts.
+const DISK_FULL_REMINDER: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
 /// Serve until the server stops, or until the store refuses all writes. Then
 /// return an error, so that whoever runs the server restarts it: opening the
 /// file again repairs it, and until then no change is saved and reads can
@@ -738,12 +741,12 @@ async fn run_until_store_fails(
                 break failure;
             }
         };
-        if failure.disk_full {
+        while failure.disk_full {
             tracing::error!(
                 "The disk is full and the database no longer accepts changes ({}). Reading may still work. Free up space, then restart the server.",
                 failure.reason
             );
-            std::future::pending::<()>().await;
+            tokio::time::sleep(DISK_FULL_REMINDER).await;
         }
         failure.reason
     };

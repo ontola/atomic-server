@@ -1281,7 +1281,7 @@ Both matter because `iroh_transport` holds the router and node identity in
 | Paired peer + its relay/direct addresses survive a kill | `lib/tests/identity_durability.rs` |
 | A snapshot opened while a commit lands stays intact (redb race before 4.3; timing-dependent) | `lib/src/db/redb_store.rs` `readers_keep_their_snapshot_during_non_durable_commits` |
 | A failed disk write, disk read or panic inside redb is recorded (`Db::write_failure`), a full disk apart, and a reopen has the durable data; a reader panic or refused operation is not recorded | `lib/src/db/redb_store.rs` tests on a file that fails on demand |
-| The server stops with the reason when its store refuses writes, also with a request in progress, and keeps running on a full disk | `server/src/serve.rs` `store_failure_tests`. Not covered: the whole binary (checked by hand with a file size limit and a full tmpfs), the 30 s forced exit in `bin.rs`, the desktop app's message |
+| The server stops with the reason when its store refuses writes, also with a request in progress, and keeps running on a full disk | `server/src/serve.rs` `store_failure_tests`. Not covered: the whole binary (checked by hand with a file size limit and a full tmpfs), the desktop app's message |
 | Another process or handle cannot open an encrypted store that is open | `lib/src/db/redb_store.rs` `an_encrypted_file_is_locked_against_a_second_handle` |
 | Two whole servers pair via `POST /iroh-sync` and reconcile | `server/tests/it/iroh_pairing.rs` |
 | `/iroh-sync` refuses malformed node ids with a UI-showable error | `server/tests/it/iroh_pairing.rs` |
@@ -1677,6 +1677,12 @@ omit cookies before and after linking, including caller attempts to enable them;
 hosted sessions retain cookie access. The Sync browser regression uses a provider
 that offers no credentialed CORS and requires the issued bearer after approval.
 Live provider deployment and physical passkey acceptance remain separate checks.
+
+A sign-in mail refused with `bot_check_required`: `accountProviders.test.ts` and
+`AccountSignInPanel.test.tsx` (web), `packages/atomic_sync_ui/test/account_test.dart`
+and `flutter/test/screens/login_screen_test.dart` cover that only this code goes on
+in the browser, with the address, and that the app then continues. The service is
+stubbed; the real portal page and its bot check are not covered here.
 
 ## Cloud Server setup
 

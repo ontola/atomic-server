@@ -1,7 +1,11 @@
 // @wc-ignore-file
 import { beforeEach, expect, it, vi } from 'vitest';
 import { Agent } from '@tomic/lib';
-import { sendAccountEmailLink } from './accountProviders';
+import {
+  BotCheckRequiredError,
+  emailSignInUrl,
+  sendAccountEmailLink,
+} from './accountProviders';
 import { managedFetch } from './api';
 
 vi.mock('./api', () => ({ managedFetch: vi.fn(), hasManagedApi: () => true }));
@@ -68,4 +72,29 @@ it('registers with the email alone when the challenge fails', async () => {
   await sendAccountEmailLink('a@example.com', agent);
 
   expect(signups).toEqual([{ email: 'a@example.com' }]);
+});
+
+it('tells a missing bot check from any other refusal, in the service’s words', async () => {
+  const refuse = (body: unknown) =>
+    vi
+      .mocked(managedFetch)
+      .mockResolvedValueOnce(Response.json(body, { status: 429 }));
+
+  refuse({ error: 'Request one there.', code: 'bot_check_required' });
+  const botCheck = await sendAccountEmailLink('a@example.com').catch(e => e);
+  expect(botCheck).toBeInstanceOf(BotCheckRequiredError);
+  expect(botCheck.message).toBe('Request one there.');
+
+  for (const code of [undefined, 'bot_check_failed']) {
+    refuse({ error: 'Wait a minute.', code });
+    const other = await sendAccountEmailLink('a@example.com').catch(e => e);
+    expect(other).not.toBeInstanceOf(BotCheckRequiredError);
+    expect(other.message).toBe('Wait a minute.');
+  }
+});
+
+it('opens the portal page that mails the address by itself', () => {
+  expect(emailSignInUrl('https://portal.example/', ' a+b@example.com ')).toBe(
+    'https://portal.example/link?via=email&email=a%2Bb%40example.com',
+  );
 });
