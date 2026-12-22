@@ -12,6 +12,7 @@
 use crate::{
     datatype::{match_datatype, DataType},
     errors::AtomicResult,
+    hierarchy::RIGHTS_PROPERTIES,
     identifiers::{self, ATOMIC_LENS_PREFIX},
     resources::PropVals,
     urls,
@@ -31,21 +32,25 @@ const LENS_CONTEXT: &str = "atomic lens identity v1";
 const MAX_SAFE_INTEGER: i64 = 9_007_199_254_740_991;
 
 /// Properties that decide rights or where a resource sits in the hierarchy
-/// (what [`crate::hierarchy`] and the sync gates read). They only ever hold
-/// what a signed document says, so a lens may not have one on either side: it
-/// works in both directions, and derives `lensFrom` as well as `lensTo`.
-/// The same list as `NOT_DERIVABLE` in `browser/lib/src/lens.ts`; the shared
-/// fixture holds both to it.
-pub const NOT_DERIVABLE: [&str; 8] = [
-    urls::READ,
-    urls::WRITE,
-    urls::APPEND,
-    urls::PARENT,
-    urls::DRIVE_PROP,
-    urls::IS_A,
-    urls::SUBJECT,
-    urls::RETENTION,
-];
+/// (what [`crate::hierarchy`], the sync gates and signature checks read). They
+/// only ever hold what a signed document says, so a lens may not have one on
+/// either side: it works in both directions, and derives `lensFrom` as well as
+/// `lensTo`. The same list as `NOT_DERIVABLE` in `browser/lib/src/lens.ts`; the
+/// shared fixture holds both to it.
+pub const NOT_DERIVABLE: [&str; RIGHTS_PROPERTIES.len() + 4] = {
+    let [read, write, append, parent, retention] = RIGHTS_PROPERTIES;
+    [
+        read,
+        write,
+        append,
+        parent,
+        retention,
+        urls::DRIVE_PROP,
+        urls::IS_A,
+        urls::SUBJECT,
+        urls::PUBLIC_KEY,
+    ]
+};
 
 /// What a lens does to a value. Each op has a forward direction (`from` to
 /// `to`) and, except for a non-injective `map`, a backward direction.
@@ -796,21 +801,10 @@ mod tests {
                 assert!(err.contains(prop), "{err}");
             }
         }
-        // What the rights check and the commit classifier name is on the list.
-        use crate::hierarchy::{classify_auth_impact, Right};
+        // What the rights check reads is on the list.
+        use crate::hierarchy::Right;
         for right in [Right::Read, Right::Write, Right::Append] {
             assert!(NOT_DERIVABLE.contains(&right.to_string().as_str()));
-        }
-        for prop in [
-            urls::READ,
-            urls::WRITE,
-            urls::APPEND,
-            urls::PARENT,
-            urls::RETENTION,
-        ] {
-            let changed = std::collections::HashSet::from([prop.to_string()]);
-            assert!(classify_auth_impact(&changed, false, false).is_critical());
-            assert!(NOT_DERIVABLE.contains(&prop));
         }
     }
 

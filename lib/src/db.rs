@@ -34,6 +34,7 @@ mod query_index;
 #[cfg(all(feature = "db", not(target_arch = "wasm32")))]
 pub mod recovery;
 pub mod redb_store;
+mod row_rights;
 #[cfg(feature = "db")]
 pub mod snapshot_backend;
 pub mod snapshot_backfill;
@@ -727,9 +728,14 @@ impl Db {
         #[cfg(not(target_arch = "wasm32"))]
         self.migrate_ai_chats().await?;
         self.load_lenses().await;
-        // Needs the lenses: a rewritten row keeps what they still derive.
-        if let Err(e) = self.refresh_rows_after_refused_lenses().await {
-            tracing::error!("Refreshing rows of refused lenses failed: {e}");
+        // The browser runs this in slices between requests
+        // (`ClientDb.refreshRowRightsStep`). Last, as it uses the lenses and
+        // the watched queries.
+        #[cfg(not(target_arch = "wasm32"))]
+        match self.row_rights_refresh_pending() {
+            Ok(true) => self.spawn_row_rights_refresh(),
+            Ok(false) => {}
+            Err(e) => tracing::error!("Could not check the rights properties of rows: {e}"),
         }
         Ok(self)
     }
@@ -762,97 +768,6 @@ impl Db {
                 self.register_lens(&lens).await;
             }
         }
-    }
-
-    /// Once per store: rewrite the rows that hold a rights or hierarchy
-    /// property their document does not.
-    ///
-    /// Lenses could derive those properties before
-    /// [`crate::lens::NOT_DERIVABLE`], and a stored row keeps a derived value
-    /// after its lens stops applying. Only a store
-    /// that holds such a lens, or that removed a lens (its tombstone does not
-    /// say which properties it had), goes through its resources; any other
-    /// store pays two prefix scans.
-    async fn refresh_rows_after_refused_lenses(&self) -> AtomicResult<()> {
-        const DONE_KEY: &[u8] = b"lens-rights-rows-v1";
-        if self.kv.get(Tree::PluginMeta, DONE_KEY)?.is_some() {
-            return Ok(());
-        }
-        let prefix = crate::identifiers::ATOMIC_LENS_PREFIX;
-        let not_derivable = |pv: &PropVals, prop: &str| {
-            pv.get(prop).is_some_and(|v| {
-                let prop = crate::identifiers::canonicalize_scheme(&v.to_string());
-                crate::lens::NOT_DERIVABLE.contains(&prop.as_str())
-            })
-        };
-        let removed_a_lens = crate::sync::tombstones::any_with_prefix(self, prefix);
-        let holds_a_refused_lens = || {
-            self.kv
-                .scan_prefix(Tree::Resources, prefix.as_bytes())
-                .flatten()
-                .filter_map(|(_, row)| decode_propvals(&row).ok())
-                .any(|pv| not_derivable(&pv, urls::LENS_FROM) || not_derivable(&pv, urls::LENS_TO))
-        };
-        if removed_a_lens || holds_a_refused_lens() {
-            let keys: Vec<String> = self
-                .kv
-                .iter_tree(Tree::Resources)
-                .flatten()
-                .filter_map(|(key, _)| String::from_utf8(key.to_vec()).ok())
-                .collect();
-            let (mut refreshed, mut failed) = (0, 0);
-            for key in keys {
-                match self.refresh_row_rights(&key).await {
-                    Ok(true) => refreshed += 1,
-                    Ok(false) => {}
-                    Err(e) => {
-                        tracing::warn!(subject = %key, error = %e, "Could not refresh a row");
-                        failed += 1;
-                    }
-                }
-            }
-            tracing::info!(
-                refreshed,
-                failed,
-                "Checked the rights properties of stored rows"
-            );
-            if failed > 0 {
-                // Not marked done: the next open tries again.
-                return Err(format!("{failed} rows could not be refreshed").into());
-            }
-        }
-        self.kv.insert(Tree::PluginMeta, DONE_KEY, b"1")
-    }
-
-    /// Rewrite the row of `key` from its document when the row holds a
-    /// [`crate::lens::NOT_DERIVABLE`] property the document does not. Returns
-    /// whether it did.
-    async fn refresh_row_rights(&self, key: &str) -> AtomicResult<bool> {
-        let _guard = self.subject_locks.lock(key).await;
-        // Without a document the row is all there is.
-        let Some(snapshot) = self.get_loro_snapshot_bytes(key) else {
-            return Ok(false);
-        };
-        let row = self.get_propvals(key)?;
-        let resource = Storelike::get_resource(self, &key.into()).await?;
-        if !crate::lens::NOT_DERIVABLE
-            .iter()
-            .any(|prop| row.contains_key(*prop) && resource.get(prop).is_err())
-        {
-            return Ok(false);
-        }
-        let mut transaction = Transaction::new();
-        self.build_projection_tx(
-            &resource,
-            false,
-            true,
-            true,
-            Some(snapshot),
-            &mut transaction,
-        )
-        .await?;
-        self.apply_transaction(&mut transaction)?;
-        Ok(true)
     }
 
     /// Make a stored Lens active. Returns the entry when it is. A lens whose

@@ -35,6 +35,18 @@ impl fmt::Display for Right {
     }
 }
 
+/// The properties [`check_rights`] and envelope retention decide on: grants,
+/// the parent they are inherited from, and whether signed history is kept.
+/// [`classify_auth_impact`] labels exactly these, and a lens may not derive
+/// them ([`crate::lens::NOT_DERIVABLE`]).
+pub const RIGHTS_PROPERTIES: [&str; 5] = [
+    urls::READ,
+    urls::WRITE,
+    urls::APPEND,
+    urls::PARENT,
+    urls::RETENTION,
+];
+
 /// The authorization relevance of a single commit: which authority-defining
 /// facts it establishes or mutates. A cross-agent verifier (e.g. a granted
 /// replica reconstructing a drive) must retain and replay these to prove who
@@ -87,14 +99,17 @@ pub fn classify_auth_impact(
     is_genesis: bool,
     is_destroy: bool,
 ) -> AuthImpact {
+    // A property added to the list does not compile until it has a label here.
+    let [read, write, append, parent, retention] =
+        RIGHTS_PROPERTIES.map(|prop| changed_props.contains(prop));
     AuthImpact {
         genesis: is_genesis,
-        read: changed_props.contains(urls::READ),
-        write: changed_props.contains(urls::WRITE),
-        append: changed_props.contains(urls::APPEND),
-        parent: changed_props.contains(urls::PARENT),
+        read,
+        write,
+        append,
+        parent,
         destroy: is_destroy,
-        retention: changed_props.contains(urls::RETENTION),
+        retention,
     }
 }
 

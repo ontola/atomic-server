@@ -31,10 +31,11 @@ export const NOT_DERIVABLE: readonly string[] = [
   'https://atomicdata.dev/properties/write',
   'https://atomicdata.dev/properties/append',
   'https://atomicdata.dev/properties/parent',
+  'https://atomicdata.dev/properties/retention',
   'https://atomicdata.dev/properties/drive',
   'https://atomicdata.dev/properties/isA',
   'https://atomicdata.dev/properties/subject',
-  'https://atomicdata.dev/properties/retention',
+  'https://atomicdata.dev/properties/publicKey',
 ];
 
 const MAX_SAFE_INTEGER = Number.MAX_SAFE_INTEGER;

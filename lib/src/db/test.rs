@@ -17,6 +17,10 @@ struct CountingKv {
     flushes: AtomicUsize,
     applies: AtomicUsize,
     fail_flush: AtomicBool,
+    /// Pages of keys that were read.
+    key_pages: AtomicUsize,
+    /// Reading a page of keys waits while this is set.
+    hold_key_pages: AtomicBool,
 }
 
 impl CountingKv {
@@ -26,6 +30,8 @@ impl CountingKv {
             flushes: AtomicUsize::new(0),
             applies: AtomicUsize::new(0),
             fail_flush: AtomicBool::new(false),
+            key_pages: AtomicUsize::new(0),
+            hold_key_pages: AtomicBool::new(false),
         }
     }
     fn reset(&self) {
@@ -89,6 +95,19 @@ impl super::kv_store::KvStore for CountingKv {
         limit: usize,
     ) -> crate::errors::AtomicResult<Vec<(Vec<u8>, u64)>> {
         self.inner.range_value_sizes(tree, start, end, limit)
+    }
+    fn range_keys(
+        &self,
+        tree: super::trees::Tree,
+        start: Vec<u8>,
+        end: Vec<u8>,
+        limit: usize,
+    ) -> crate::errors::AtomicResult<Vec<Vec<u8>>> {
+        self.key_pages.fetch_add(1, Ordering::SeqCst);
+        while self.hold_key_pages.load(Ordering::SeqCst) {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        self.inner.range_keys(tree, start, end, limit)
     }
     fn iter_tree(&self, tree: super::trees::Tree) -> super::kv_store::KvIter {
         self.inner.iter_tree(tree)
@@ -6069,12 +6088,14 @@ mod lenses {
                 db.persist_replicated_resource(&lens).await.unwrap();
             }
             db.kv
-                .remove(Tree::PluginMeta, b"lens-rights-rows-v1")
+                .remove(Tree::PluginMeta, row_rights::STATE_KEY)
                 .unwrap();
             db.flush().unwrap();
             drop(db);
 
             let db = open().await;
+            let state = row_check_done(&db).await;
+            assert_eq!((state.refreshed, state.failed), (1, 0));
             assert_eq!(rights(&db, &child, &bob).await, (false, false));
             assert_eq!(rights(&db, &folder, &bob).await, (false, false));
             assert_eq!(rights(&db, &child, &carol).await, (true, false));
@@ -6084,6 +6105,213 @@ mod lenses {
             assert_eq!(row.get(urls::PARENT).unwrap().to_string(), drive);
             assert_eq!(indexed(&db, &name, "Hello").await, vec![folder.clone()]);
         }
+    }
+
+    /// Waits for the row check that opening `db` started.
+    async fn row_check_done(db: &Db) -> row_rights::State {
+        loop {
+            match db.row_rights_state().unwrap() {
+                Some(state) if state.done => return state,
+                _ => tokio::time::sleep(std::time::Duration::from_millis(5)).await,
+            }
+        }
+    }
+
+    async fn open_on(kv: &Arc<CountingKv>) -> Db {
+        Db::from_kv(Default::default(), kv.clone(), None)
+            .open()
+            .await
+            .unwrap()
+    }
+
+    /// A store that was not checked yet, with two folders (in key order) whose
+    /// rows hold a `write` their documents do not.
+    async fn unchecked_store() -> (Db, Arc<CountingKv>, [String; 2]) {
+        let kv = Arc::new(CountingKv::new());
+        let db = open_on(&kv).await;
+        let (_agent, drive) = db.setup("Alice").await.unwrap();
+        let mut folders = Vec::new();
+        for name in ["One", "Two"] {
+            let folder = db
+                .create_resource(urls::FOLDER, &drive, name, None)
+                .await
+                .unwrap();
+            derive_write(&db, &folder).await;
+            folders.push(folder);
+        }
+        folders.sort();
+        db.kv
+            .remove(Tree::PluginMeta, row_rights::STATE_KEY)
+            .unwrap();
+        kv.key_pages.store(0, Ordering::SeqCst);
+        (db, kv, folders.try_into().unwrap())
+    }
+
+    /// Leaves the row of `subject` as a lens on `write` did.
+    async fn derive_write(db: &Db, subject: &str) {
+        let stored = db.get_resource(&subject.into()).await.unwrap();
+        let mut row = stored.get_propvals().clone();
+        row.insert(
+            urls::WRITE.into(),
+            Value::ResourceArray(vec![urls::PUBLIC_AGENT.into()]),
+        );
+        project_row(db, &stored, row).await;
+        assert!(row_has_write(db, subject));
+    }
+
+    fn row_has_write(db: &Db, key: &str) -> bool {
+        db.get_propvals(key).unwrap().contains_key(urls::WRITE)
+    }
+
+    fn remove_a_lens(db: &Db) {
+        crate::sync::tombstones::record_tombstone(db, &unchecked_lens_id(urls::WRITE, "x"));
+    }
+
+    #[tokio::test]
+    #[timeout(60000)]
+    async fn a_store_without_such_a_lens_is_marked_checked_and_left_alone() {
+        let (db, kv, [folder, _]) = unchecked_store().await;
+        drop(db);
+        let db = open_on(&kv).await;
+        // Decided while opening, so there is nothing to wait for.
+        let state = db.row_rights_state().unwrap().unwrap();
+        assert!(state.done);
+        assert_eq!(state.scanned, 0);
+        assert_eq!(kv.key_pages.load(Ordering::SeqCst), 0);
+        assert!(row_has_write(&db, &folder));
+    }
+
+    #[tokio::test]
+    #[timeout(60000)]
+    async fn opening_a_store_does_not_wait_for_the_row_check() {
+        let (db, kv, [one, two]) = unchecked_store().await;
+        remove_a_lens(&db);
+        drop(db);
+        // The check cannot read its first page until this is released.
+        kv.hold_key_pages.store(true, Ordering::SeqCst);
+        let db = open_on(&kv).await;
+        assert!(!db.row_rights_state().unwrap().unwrap().done);
+        assert!(row_has_write(&db, &one));
+        kv.hold_key_pages.store(false, Ordering::SeqCst);
+        let state = row_check_done(&db).await;
+        assert_eq!((state.refreshed, state.failed), (2, 0));
+        assert_eq!(state.scanned, db.kv.len(Tree::Resources).unwrap() as u64);
+        assert!(!row_has_write(&db, &one));
+        assert!(!row_has_write(&db, &two));
+    }
+
+    #[tokio::test]
+    #[timeout(60000)]
+    async fn the_row_check_leaves_a_row_without_a_document_alone() {
+        let (db, kv, [bare, other]) = unchecked_store().await;
+        remove_a_lens(&db);
+        db.kv.remove(Tree::LoroSnapshots, bare.as_bytes()).unwrap();
+        drop(db);
+        // Opening gives rows without a snapshot one, once per store.
+        let db = open_on(&kv).await;
+        let state = row_check_done(&db).await;
+        assert_eq!((state.refreshed, state.failed), (1, 0));
+        assert!(row_has_write(&db, &bare));
+        assert!(!row_has_write(&db, &other));
+    }
+
+    #[tokio::test]
+    #[timeout(60000)]
+    async fn a_row_that_always_fails_does_not_repeat_the_row_check() {
+        let (db, kv, [broken, other]) = unchecked_store().await;
+        remove_a_lens(&db);
+        let key = broken.as_bytes();
+        let snapshot = db.kv.get(Tree::LoroSnapshots, key).unwrap().unwrap();
+        db.kv
+            .insert(Tree::LoroSnapshots, key, b"not a document")
+            .unwrap();
+        drop(db);
+
+        let db = open_on(&kv).await;
+        let state = row_check_done(&db).await;
+        assert_eq!((state.refreshed, state.failed), (1, 1));
+        assert_eq!(state.retry, vec![broken.clone()]);
+        assert!(!row_has_write(&db, &other));
+        drop(db);
+
+        kv.key_pages.store(0, Ordering::SeqCst);
+        let db = open_on(&kv).await;
+        assert!(db.refresh_row_rights_step(50).await.unwrap().finished);
+        let state = db.row_rights_state().unwrap().unwrap();
+        assert!(state.done);
+        assert_eq!(state.retry, vec![broken.clone()]);
+        assert_eq!(kv.key_pages.load(Ordering::SeqCst), 0, "no second pass");
+
+        // Only that row is tried again, and it can succeed.
+        db.kv.insert(Tree::LoroSnapshots, key, &snapshot).unwrap();
+        drop(db);
+        let db = open_on(&kv).await;
+        while row_has_write(&db, &broken) {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        assert_eq!(kv.key_pages.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    #[timeout(60000)]
+    async fn an_interrupted_row_check_resumes() {
+        let (db, kv, [one, two]) = unchecked_store().await;
+        remove_a_lens(&db);
+        assert!(db.row_rights_refresh_pending().unwrap());
+        while db.row_rights_state().unwrap().unwrap().cursor != one.as_bytes() {
+            assert!(!db.refresh_row_rights_step(1).await.unwrap().finished);
+        }
+        assert!(!row_has_write(&db, &one));
+        assert!(row_has_write(&db, &two));
+        // Shows whether the rest of the pass comes past this row again.
+        derive_write(&db, &one).await;
+        drop(db);
+
+        let db = open_on(&kv).await;
+        let state = row_check_done(&db).await;
+        assert_eq!((state.refreshed, state.failed), (2, 0));
+        assert_eq!(state.scanned, db.kv.len(Tree::Resources).unwrap() as u64);
+        assert!(row_has_write(&db, &one));
+        assert!(!row_has_write(&db, &two));
+    }
+
+    /// `Subject::from_raw` reads this older spelling as another key.
+    #[tokio::test]
+    #[timeout(60000)]
+    async fn the_row_check_writes_a_row_back_under_its_own_key() {
+        let (db, _kv, [folder, _]) = unchecked_store().await;
+        remove_a_lens(&db);
+        let old_key = "internal:/tenant:/old";
+        let read_as = Subject::from_raw(old_key, None).pure_id();
+        assert_ne!(read_as, old_key);
+        for tree in [Tree::Resources, Tree::LoroSnapshots] {
+            let value = db.kv.get(tree, folder.as_bytes()).unwrap().unwrap();
+            db.kv.insert(tree, old_key.as_bytes(), &value).unwrap();
+        }
+        assert!(row_has_write(&db, old_key));
+        while !db.refresh_row_rights_step(50).await.unwrap().finished {}
+        assert!(!row_has_write(&db, old_key));
+        assert!(db.get_propvals(&read_as).is_err());
+        assert_eq!(db.row_rights_state().unwrap().unwrap().failed, 0);
+    }
+
+    /// Dropping the last handle of a store stops the check, so the file can be
+    /// opened again.
+    #[tokio::test]
+    #[timeout(60000)]
+    async fn the_row_check_lets_go_of_a_dropped_store() {
+        let (db, kv, _) = unchecked_store().await;
+        remove_a_lens(&db);
+        drop(db);
+        kv.hold_key_pages.store(true, Ordering::SeqCst);
+        let db = open_on(&kv).await;
+        drop(db);
+        kv.hold_key_pages.store(false, Ordering::SeqCst);
+        // The test holds one; the check held another.
+        while Arc::strong_count(&kv) > 1 {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        assert_eq!(kv.key_pages.load(Ordering::SeqCst), 1);
     }
 }
 

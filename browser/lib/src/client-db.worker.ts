@@ -723,6 +723,7 @@ async function doInit(
   db = opened.db;
   await migrateIndexKeys(db);
   await migrateMessages(db, unhostedDrives ?? []);
+  scheduleRowRightsRefresh(db);
   const t3 = performance.now();
 
   return {
@@ -812,6 +813,48 @@ async function runChatMigration(
     if (result.finished) return;
 
     await new Promise(resolve => setTimeout(resolve, 0));
+  }
+}
+
+/** Rows compared per slice: small enough that a request waits a few tens of
+ *  milliseconds for one at most. */
+const ROW_RIGHTS_SLICE = 25;
+const ROW_RIGHTS_PAUSE_MS = 50;
+
+/**
+ * Brings stored rows whose rights properties differ from their document back in
+ * line (`lib/src/db/row_rights.rs`): this store decides from them what a WebRTC
+ * peer may read. Most databases have nothing to do. Not part of `init`: every
+ * slice goes through `workQueue`, between the other requests, and the next open
+ * carries on where this one stopped.
+ */
+function scheduleRowRightsRefresh(opened: WasmModule): void {
+  const failed = (e: unknown) => {
+    console.error('[ClientDb] checking stored rows failed:', e);
+    reportTrap(e);
+  };
+
+  const next = () => {
+    workQueue = workQueue.then(async () => {
+      if (db !== opened) return;
+
+      try {
+        const step = JSON.parse(
+          await opened.refreshRowRightsStep(ROW_RIGHTS_SLICE),
+        );
+        dirty = true;
+
+        if (!step.finished) setTimeout(next, ROW_RIGHTS_PAUSE_MS);
+      } catch (e) {
+        failed(e);
+      }
+    });
+  };
+
+  try {
+    if (opened.rowRightsRefreshPending?.()) setTimeout(next, 0);
+  } catch (e) {
+    failed(e);
   }
 }
 
