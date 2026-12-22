@@ -6078,10 +6078,6 @@ msgid "Join drive"
 msgstr "Gabung drive"
 
 #: ../data-browser/src/views/PeerInvitePage.tsx
-msgid "Looking for the inviter’s browser…"
-msgstr "Mencari browser pengundang…"
-
-#: ../data-browser/src/views/PeerInvitePage.tsx
 msgid "Sign in to join"
 msgstr "Masuk untuk bergabung"
 
@@ -6092,10 +6088,6 @@ msgstr "Buka drive"
 #: ../data-browser/src/views/PeerInvitePage.tsx
 msgid "This invitation is invalid or has expired. Ask for a new invitation."
 msgstr "Undangan ini tidak valid atau sudah kedaluwarsa. Minta undangan baru."
-
-#: ../data-browser/src/views/PeerInvitePage.tsx
-msgid "This drive syncs between browsers. The person who invited you needs to keep their browser open while you join."
-msgstr "Drive ini disinkronkan antarbrowser. Orang yang mengundang Anda perlu menjaga browsernya tetap terbuka saat Anda bergabung."
 
 #. 0: status
 #: ../data-browser/src/components/BrowserPeerPanel.tsx
@@ -7614,10 +7606,6 @@ msgstr "Tidak"
 #: ../table-page/src/TablePage/Dashboard/DashboardView.tsx
 msgid "This view has no dashboard yet."
 msgstr "Tampilan ini belum memiliki dasbor."
-
-#: ../data-browser/src/views/PeerInvitePage.tsx
-msgid "This is taking longer than it should. The person who invited you needs to have this drive open in their browser. Try again, or ask them for a new invitation."
-msgstr "Ini memakan waktu lebih lama dari seharusnya. Orang yang mengundang Anda harus membuka drive ini di browsernya. Coba lagi, atau minta undangan baru."
 
 #: ../data-browser/src/chunks/AI/AISidebar.tsx
 #: ../data-browser/src/components/LauncherResourcePreview.tsx
@@ -12090,14 +12078,6 @@ msgstr "Ini menyinkronkan drive Anda yang lain — bukan drive ini."
 msgid "Local storage did not open. Reload the page to try again."
 msgstr "Penyimpanan lokal tidak terbuka. Muat ulang halaman untuk mencoba lagi."
 
-#: ../data-browser/src/components/Share/ShareDialog.tsx
-msgid "This drive is not on a server. People you invite can open it only while one of your devices has it open in a browser."
-msgstr "Drive ini tidak berada di server. Orang yang Anda undang hanya dapat membukanya saat salah satu perangkat Anda membukanya di browser."
-
-#: ../data-browser/src/components/Share/ShareDialog.tsx
-msgid "A Cloud Server keeps this drive online for everyone, so nobody has to keep a browser open."
-msgstr "Cloud Server menjaga drive ini tetap online untuk semua orang, sehingga tidak ada yang harus membiarkan browser tetap terbuka."
-
 #: ../data-browser/src/components/PanelPage/PanelPage.tsx
 msgid "Search messages"
 msgstr "Cari pesan"
@@ -15855,3 +15835,23 @@ msgstr "Masukan tidak dapat dikirim dari sini (pemblokir iklan bisa menjadi peny
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 msgid "{0} is paused in this drive. Resume it, then connect again."
 msgstr "{0} dijeda di drive ini. Lanjutkan, lalu hubungkan lagi."
+
+#: ../data-browser/src/views/PeerInvitePage.tsx
+msgid "This is taking longer than it should. The person who invited you needs to have Atomic open. Try again, or ask them for a new invitation."
+msgstr "Ini memakan waktu lebih lama dari seharusnya. Orang yang mengundang Anda harus membuka Atomic. Coba lagi, atau minta undangan baru."
+
+#: ../data-browser/src/views/PeerInvitePage.tsx
+msgid "Looking for the inviter’s device…"
+msgstr "Mencari perangkat pengundang…"
+
+#: ../data-browser/src/views/PeerInvitePage.tsx
+msgid "This drive lives on the devices of its members. The person who invited you needs to keep Atomic open while you join."
+msgstr "Drive ini berada di perangkat para anggotanya. Orang yang mengundang Anda harus tetap membuka Atomic selama Anda bergabung."
+
+#: ../data-browser/src/components/Share/ShareDialog.tsx
+msgid "This drive is not on a server. People you invite can open it only while one of your devices has Atomic open."
+msgstr "Drive ini tidak berada di server. Orang yang Anda undang hanya dapat membukanya selama Atomic terbuka di salah satu perangkat Anda."
+
+#: ../data-browser/src/components/Share/ShareDialog.tsx
+msgid "A Cloud Server keeps this drive online for everyone, so nobody has to keep a device on."
+msgstr "Cloud Server menjaga drive ini tetap online untuk semua orang, sehingga tidak ada yang perlu membiarkan perangkat menyala."

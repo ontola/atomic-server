@@ -14,10 +14,8 @@ import '../atomic/invite_link.dart';
 import '../atomic/own_ai.dart';
 import '../atomic/own_profile.dart';
 import '../screens/ai_settings_screen.dart';
-import 'package:atomic_sync_flutter/bridge/api/assistant.dart'
-    as ffi_assistant;
-import 'package:atomic_sync_flutter/bridge/api/simple/drive.dart'
-    as ffi_simple;
+import 'package:atomic_sync_flutter/bridge/api/assistant.dart' as ffi_assistant;
+import 'package:atomic_sync_flutter/bridge/api/simple/drive.dart' as ffi_simple;
 import 'fake_ai.dart';
 import 'sentry_feedback.dart';
 
@@ -358,14 +356,20 @@ class AtomicAssistantApi extends AssistantApi {
             drive: args[1] as String,
             write: args[2] as bool,
             maxUsages: args[3] as int?));
+      // Whether people reach this drive through a server, or only through
+      // a device that has it open. The Share dialog says which.
+      case 'driveOnServer':
+        final drive = (jsonDecode(argsJson) as List).first as String;
+        return jsonEncode(await serverOfDrive(drive) != null);
       case 'copyText':
-        await Clipboard.setData(
-            ClipboardData(text: (jsonDecode(argsJson) as List).first as String));
+        await Clipboard.setData(ClipboardData(
+            text: (jsonDecode(argsJson) as List).first as String));
         return 'true';
       default:
         return AtomicClient.embedCall(method, argsJson);
     }
   }
+
   @override
   Future<void> renameResource(String subject, String name) =>
       AtomicClient.setProperty(

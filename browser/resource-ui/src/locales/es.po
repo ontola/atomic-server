@@ -6074,10 +6074,6 @@ msgid "Join drive"
 msgstr "Unirse a la unidad"
 
 #: ../data-browser/src/views/PeerInvitePage.tsx
-msgid "Looking for the inviter’s browser…"
-msgstr "Buscando el navegador de quien te ha invitado…"
-
-#: ../data-browser/src/views/PeerInvitePage.tsx
 msgid "Sign in to join"
 msgstr "Inicia sesión para unirte"
 
@@ -6088,10 +6084,6 @@ msgstr "Abrir unidad"
 #: ../data-browser/src/views/PeerInvitePage.tsx
 msgid "This invitation is invalid or has expired. Ask for a new invitation."
 msgstr "Esta invitación no es válida o ha caducado. Solicita una invitación nueva."
-
-#: ../data-browser/src/views/PeerInvitePage.tsx
-msgid "This drive syncs between browsers. The person who invited you needs to keep their browser open while you join."
-msgstr "Esta unidad se sincroniza entre navegadores. La persona que te ha invitado debe mantener su navegador abierto mientras te unes."
 
 #. 0: status
 #: ../data-browser/src/components/BrowserPeerPanel.tsx
@@ -7610,10 +7602,6 @@ msgstr "No"
 #: ../table-page/src/TablePage/Dashboard/DashboardView.tsx
 msgid "This view has no dashboard yet."
 msgstr "Esta vista aún no tiene panel."
-
-#: ../data-browser/src/views/PeerInvitePage.tsx
-msgid "This is taking longer than it should. The person who invited you needs to have this drive open in their browser. Try again, or ask them for a new invitation."
-msgstr "Esto está tardando más de lo debido. La persona que te ha invitado debe tener esta unidad abierta en su navegador. Vuelve a intentarlo o pídele una invitación nueva."
 
 #: ../data-browser/src/chunks/AI/AISidebar.tsx
 #: ../data-browser/src/components/LauncherResourcePreview.tsx
@@ -12087,14 +12075,6 @@ msgstr "Estos sincronizan tus otras unidades, no esta."
 msgid "Local storage did not open. Reload the page to try again."
 msgstr "El almacenamiento local no se ha abierto. Recarga la página para volver a intentarlo."
 
-#: ../data-browser/src/components/Share/ShareDialog.tsx
-msgid "This drive is not on a server. People you invite can open it only while one of your devices has it open in a browser."
-msgstr "Esta unidad no está en un servidor. Las personas a las que invites solo podrán abrirla mientras uno de tus dispositivos la tenga abierta en un navegador."
-
-#: ../data-browser/src/components/Share/ShareDialog.tsx
-msgid "A Cloud Server keeps this drive online for everyone, so nobody has to keep a browser open."
-msgstr "Un servidor en la nube mantiene esta unidad en línea para todos, así que nadie tiene que mantener un navegador abierto."
-
 #: ../data-browser/src/components/PanelPage/PanelPage.tsx
 msgid "Search messages"
 msgstr "Buscar mensajes"
@@ -15860,3 +15840,23 @@ msgstr "No se pudieron enviar los comentarios desde aquí (un bloqueador de anun
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 msgid "{0} is paused in this drive. Resume it, then connect again."
 msgstr "{0} está en pausa en este drive. Reanúdalo y vuelve a conectar."
+
+#: ../data-browser/src/views/PeerInvitePage.tsx
+msgid "This is taking longer than it should. The person who invited you needs to have Atomic open. Try again, or ask them for a new invitation."
+msgstr "Está tardando más de lo debido. La persona que te invitó debe tener Atomic abierto. Inténtalo de nuevo o pídele una nueva invitación."
+
+#: ../data-browser/src/views/PeerInvitePage.tsx
+msgid "Looking for the inviter’s device…"
+msgstr "Buscando el dispositivo de quien te invitó…"
+
+#: ../data-browser/src/views/PeerInvitePage.tsx
+msgid "This drive lives on the devices of its members. The person who invited you needs to keep Atomic open while you join."
+msgstr "Esta unidad está en los dispositivos de sus miembros. La persona que te invitó debe mantener Atomic abierto mientras te unes."
+
+#: ../data-browser/src/components/Share/ShareDialog.tsx
+msgid "This drive is not on a server. People you invite can open it only while one of your devices has Atomic open."
+msgstr "Esta unidad no está en un servidor. Las personas que invites solo podrán abrirla mientras Atomic esté abierto en uno de tus dispositivos."
+
+#: ../data-browser/src/components/Share/ShareDialog.tsx
+msgid "A Cloud Server keeps this drive online for everyone, so nobody has to keep a device on."
+msgstr "Un Cloud Server mantiene esta unidad en línea para todos, para que nadie tenga que dejar un dispositivo encendido."

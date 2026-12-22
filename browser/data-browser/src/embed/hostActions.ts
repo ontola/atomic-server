@@ -80,8 +80,9 @@ export async function openPractice(
 
 /**
  * An invite link for `target`, made by the app: the page has no server of its
- * own to point a link at, and cannot sign one. Rejects with the reason when
- * `drive` is on no server the invited person can reach.
+ * own to point a link at, and cannot sign one. When `drive` is on no server
+ * the link meets the app itself. Rejects with the reason when there can be no
+ * link.
  */
 export async function createInviteLinkOnHost(
   target: string,
@@ -98,6 +99,19 @@ export async function createInviteLinkOnHost(
   if (typeof link !== 'string') throw new Error('Could not make a link.');
 
   return link;
+}
+
+/**
+ * Whether people reach `drive` through a server, or (false) only through a
+ * device that has it open. True when the app does not know the call: then
+ * nothing is said about it.
+ */
+export async function driveIsOnServer(drive: string): Promise<boolean> {
+  try {
+    return (await host?.call('driveOnServer', [drive])) !== false;
+  } catch {
+    return true;
+  }
 }
 
 /** Puts `text` on the clipboard: through the app, whose web view may refuse. */

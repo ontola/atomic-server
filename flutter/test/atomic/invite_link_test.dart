@@ -33,13 +33,42 @@ void main() {
     ]);
   });
 
-  test('a drive on no server gets no link, and nothing is signed', () async {
-    for (final servers in [
-      <String?>[null, null],
-      ['https://a.example']
-    ]) {
-      await expectLater(link(servers, {}), throwsA(isA<InviteLinkException>()));
+  group('a drive on no server', () {
+    late int listening;
+    Future<String> peerLink({String target = 'atomic:drive', int? max}) =>
+        createInviteLink(
+          target: target,
+          drive: 'did:ad:drive',
+          write: true,
+          maxUsages: max,
+          servers: (_) async => [null, 'https://a.example'],
+          hosts: (_, __) async => false,
+          listen: () async => listening++,
+          sign: (_, args) async {
+            signed.add(jsonDecode(args) as List);
+            return jsonEncode('tok');
+          },
+        );
+
+    setUp(() {
+      listening = 0;
+      signed.clear();
+    });
+
+    test('gets a link that meets this device', () async {
+      expect(await peerLink(), 'https://atomic.place/app/invite?token=tok');
+      expect(signed, [
+        ['atomic:drive', true, null, null]
+      ]);
+      expect(listening, 1);
+    });
+
+    test('signs nothing for a part of it, or with a limit', () async {
+      await expectLater(
+          peerLink(target: 'atomic:doc'), throwsA(isA<InviteLinkException>()));
+      await expectLater(peerLink(max: 1), throwsA(isA<InviteLinkException>()));
       expect(signed, isEmpty);
-    }
+      expect(listening, 0);
+    });
   });
 }

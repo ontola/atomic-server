@@ -31,6 +31,7 @@ use super::{profiles::AgentProfiles, recents::RecentsIndex, LocalWritePusher};
 use crate::{
     agents::ForAgent,
     db::app_agent::{AppAgent, AppAgentKey},
+    invite_token::InviteToken,
     runtime::AtomicNode,
     storelike::Query,
     Db, Resource, Storelike, Subject,
@@ -419,10 +420,22 @@ fn create_invite_token(store: &Db, args: &[Json]) -> Result<String, String> {
         })
         .transpose()?;
     let agent = store.get_default_agent().map_err(err)?;
-    crate::invite_token::InviteToken::new_for_server(
-        str_arg(args, 0)?.to_string(),
-        args.get(1).and_then(Json::as_bool).unwrap_or(false),
-        crate::utils::now() + INVITE_MS,
+    let target = str_arg(args, 0)?;
+    let write = args.get(1).and_then(Json::as_bool).unwrap_or(false);
+    let expires_at = crate::utils::now() + INVITE_MS;
+    // No server: the link meets this device itself.
+    if args.get(2) == Some(&Json::Null) {
+        if max_usages.is_some() {
+            return Err("an invite without a server cannot have a usage limit".into());
+        }
+        return InviteToken::new_for_peers(target, write, expires_at, &agent)
+            .and_then(|token| token.encode())
+            .map_err(err);
+    }
+    InviteToken::new_for_server(
+        target.to_string(),
+        write,
+        expires_at,
         &agent,
         max_usages,
         Some(str_arg(args, 2)?),
@@ -744,7 +757,7 @@ mod tests {
         let h = host(&d);
         let args = json!([d.drive, true, "https://team.example/", 2]);
         let token = ask(&h, "createInviteToken", args).await;
-        let token = crate::invite_token::InviteToken::decode(token.as_str().unwrap()).unwrap();
+        let token = InviteToken::decode(token.as_str().unwrap()).unwrap();
         token.verify(&d.store).await.unwrap();
         assert_eq!(token.target.to_string(), d.drive);
         assert!(token.write);
@@ -753,8 +766,15 @@ mod tests {
             token.redemption_origin().unwrap().as_deref(),
             Some("https://team.example")
         );
+        // No server: an invite that opens at this device, which cannot count.
+        let peer = ask(&h, "createInviteToken", json!([d.drive, true, null, null])).await;
+        let peer = InviteToken::decode(peer.as_str().unwrap()).unwrap();
+        peer.verify(&d.store).await.unwrap();
+        assert_eq!(peer.transport.as_deref(), Some("webrtc"));
+        peer.check_peer_redemption().unwrap();
         for bad in [
             json!([d.drive, true]),
+            json!([d.drive, true, null, 2]),
             json!([d.drive, true, "https://a.example", 0]),
         ] {
             assert!(h.call("createInviteToken", &bad.to_string()).await.is_err());
