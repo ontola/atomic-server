@@ -38,6 +38,23 @@ pub struct CommitResponse {
 }
 
 impl CommitResponse {
+    /// A copy whose resources are [`Resource::clone_shallow`] copies, for a
+    /// listener that reads what a commit did (the server's fan-out).
+    pub fn clone_shallow(&self) -> Self {
+        CommitResponse {
+            commit: self.commit.clone(),
+            commit_resource: self.commit_resource.clone_shallow(),
+            resource_new: self.resource_new.as_ref().map(Resource::clone_shallow),
+            resource_old: self.resource_old.as_ref().map(Resource::clone_shallow),
+            add_atoms: self.add_atoms.clone(),
+            remove_atoms: self.remove_atoms.clone(),
+            changed_props: self.changed_props.clone(),
+            source_id: self.source_id.clone(),
+            broadcast_update: self.broadcast_update.clone(),
+            vv_before: self.vv_before.clone(),
+        }
+    }
+
     /// The delta to push to live subscribers.
     ///
     /// The server may write ops of its own after importing the author's
@@ -842,16 +859,13 @@ impl Commit {
             .into());
         }
 
-        let mut applied = commit
-            .apply_changes(resource_old.clone())
-            .await
-            .map_err(|e| {
-                let message = format!(
-                    "Error applying changes to Resource {}. {}",
-                    commit.subject, e
-                );
-                e.wrap(message)
-            })?;
+        let mut applied = commit.apply_changes(resource_old).await.map_err(|e| {
+            let message = format!(
+                "Error applying changes to Resource {}. {}",
+                commit.subject, e
+            );
+            e.wrap(message)
+        })?;
 
         // Parent chains are finite and bounded. A commit that gives the
         // resource a parent (at genesis or by moving it) is checked against
@@ -1010,7 +1024,16 @@ impl Commit {
                         doc.get_all_properties()
                     })
                     .unwrap_or_default();
-                let merged_doc = applied.resource_new.build_state_doc()?;
+                // Read the open documents where there are ones: building a
+                // state doc exports and imports the whole document.
+                let (merged_built, stored_built);
+                let merged_doc = match applied.resource_new.loaded_state_doc() {
+                    Some(doc) => doc,
+                    None => {
+                        merged_built = applied.resource_new.build_state_doc()?;
+                        &merged_built
+                    }
+                };
                 let merged_state = merged_doc.get_all_properties();
 
                 // Semantic no-op: the client re-set values that already match
@@ -1059,8 +1082,14 @@ impl Commit {
                         .map(|(key, value)| (key.to_string(), value.clone()))
                         .collect::<std::collections::BTreeMap<_, _>>()
                 };
-                let stored_doc = applied.resource_old.build_state_doc()?;
-                let body_changed = body_state(&stored_doc) != body_state(&merged_doc);
+                let stored_doc = match applied.resource_old.loaded_state_doc() {
+                    Some(doc) => doc,
+                    None => {
+                        stored_built = applied.resource_old.build_state_doc()?;
+                        &stored_built
+                    }
+                };
+                let body_changed = body_state(stored_doc) != body_state(merged_doc);
                 // The writes that did not survive the merge, each with what the
                 // commit sent and what the store kept. Empty means nothing was
                 // dropped. Collecting the losers rather than answering
@@ -1243,20 +1272,24 @@ impl Commit {
                 }
             } else {
                 // This should use the _old_ resource, not the new one, as the new one might maliciously give itself write rights.
-                let write_check =
-                    crate::hierarchy::check_write(store, &resource_old, &validate_for.into()).await;
+                let write_check = crate::hierarchy::check_write(
+                    store,
+                    &applied.resource_old,
+                    &validate_for.into(),
+                )
+                .await;
                 match write_check {
                     Ok(_) => {}
                     // A chat log page takes entry changes from anyone with
                     // `append` on it, as long as each is their own.
-                    Err(write_err) if crate::hierarchy::is_chat_log(&resource_old) => {
+                    Err(write_err) if crate::hierarchy::is_chat_log(&applied.resource_old) => {
                         let for_agent: crate::agents::ForAgent = validate_for.into();
                         if commit.destroy.unwrap_or(false) {
                             return Err(write_err);
                         }
                         crate::hierarchy::check_rights(
                             store,
-                            &resource_old,
+                            &applied.resource_old,
                             &for_agent,
                             crate::hierarchy::Right::Append,
                         )
@@ -1294,14 +1327,14 @@ impl Commit {
                 && (if is_new {
                     crate::hierarchy::is_chat_log(&applied.resource_new)
                 } else {
-                    crate::hierarchy::is_chat_log(&resource_old)
+                    crate::hierarchy::is_chat_log(&applied.resource_old)
                 })
             {
                 crate::hierarchy::check_chat_log_entry_times(&applied.entry_changes)?;
             }
 
             if commit.destroy.unwrap_or(false) && !is_new {
-                commit.reject_destroy_older_than_genesis(&resource_old)?;
+                commit.reject_destroy_older_than_genesis(&applied.resource_old)?;
             }
 
             // `drive` is a rights shortcut: `check_rights` consults it *before* it
@@ -1581,8 +1614,16 @@ impl Commit {
     /// Applies the Loro CRDT update and/or destroy to the Resource.
     /// Returns the diff as atoms for index updates, plus the set of changed property URLs.
     #[tracing::instrument(skip_all)]
-    pub async fn apply_changes(&self, mut resource: Resource) -> AtomicResult<CommitApplied> {
-        let resource_unedited = resource.clone();
+    pub async fn apply_changes(&self, resource: Resource) -> AtomicResult<CommitApplied> {
+        // The unedited resource keeps the document it was loaded with. With a
+        // Loro update the edited one gets the merged document below, so it
+        // starts from the property values alone.
+        let resource_unedited = resource;
+        let mut resource = if self.loro_update.is_some() {
+            resource_unedited.clone_shallow()
+        } else {
+            resource_unedited.clone()
+        };
 
         let mut remove_atoms: Vec<Atom> = Vec::new();
         let mut add_atoms: Vec<Atom> = Vec::new();
@@ -1597,7 +1638,7 @@ impl Commit {
         if let Some(loro_update_bytes) = &self.loro_update {
             // Seed from the current resource state when no snapshot exists yet so
             // older resources can still apply snapshot/delta updates correctly.
-            let loro_doc = resource.build_state_doc()?;
+            let loro_doc = resource_unedited.build_state_doc()?;
 
             // Whether the import actually advances the oplog tells idempotent
             // replay (every op already present → VV unchanged) apart from a
