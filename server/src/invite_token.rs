@@ -25,8 +25,14 @@ pub trait InviteTokenExt {
 impl InviteTokenExt for InviteToken {
     /// Key under which the agents that accepted this invite are recorded.
     /// The signature identifies the token: it covers every signed field.
+    /// The key uses the signature's canonical encoding, because the verifier
+    /// accepts several spellings of the same bytes (padding, either alphabet).
+    /// Keyed on the raw string, each spelling would count its own usages.
     fn acceptances_key(&self) -> Vec<u8> {
-        format!("invite-acceptances:{}", self.signature).into_bytes()
+        let canonical = atomic_lib::agents::decode_base64(&self.signature)
+            .map(|bytes| atomic_lib::agents::encode_base64(&bytes))
+            .unwrap_or_else(|_| self.signature.clone());
+        format!("invite-acceptances:{canonical}").into_bytes()
     }
 
     /// Agents that have accepted this invite so far.
@@ -265,6 +271,27 @@ mod test {
         assert!(tampered.verify(&store).await.is_err());
         tampered.max_usages = None;
         assert!(tampered.verify(&store).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn another_spelling_of_the_signature_does_not_add_usages() {
+        let (store, token) = limited_setup("invite_limited_spelling", 1).await;
+        token
+            .record_acceptance(&store, "did:ad:agent:first")
+            .unwrap();
+
+        // The verifier accepts trailing padding and the standard alphabet.
+        let mut respelled = InviteToken::decode(&token.encode().unwrap()).unwrap();
+        respelled.signature = format!(
+            "{}==",
+            respelled.signature.replace('-', "+").replace('_', "/")
+        );
+        respelled.verify(&store).await.unwrap();
+
+        assert_eq!(respelled.usages_left(&store).unwrap(), Some(0));
+        assert!(respelled
+            .check_usages(&store, "did:ad:agent:second")
+            .is_err());
     }
 
     #[tokio::test]
