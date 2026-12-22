@@ -80,8 +80,7 @@ void main() {
       api: api,
       drive: _home,
       profile: hosted ? (_) => const Text('account page') : null,
-      editProfile:
-          hosted ? (push) => push(const Text('edit profile')) : null,
+      editProfile: hosted ? (push) => push(const Text('edit profile')) : null,
       warmPool: (api) => WarmResourceWebView(
           api: api,
           builder: (onMessage) async {
@@ -208,7 +207,7 @@ void main() {
     'create': '/app/new?parentSubject=did%3Aad%3Adrive',
     'table': '/app/new?parentSubject=did%3Aad%3Adrive&create=table',
     'form': '/app/new?parentSubject=did%3Aad%3Adrive&create=form',
-    'invite': '/app/share?subject=did%3Aad%3Adrive',
+    'invite': 'share the drive',
     'ai': 'chat',
     'app': 'chat',
     'message': 'new message',
@@ -226,6 +225,8 @@ void main() {
     } else {
       final view = tester.widget<ResourceView>(find.byType(ResourceView).last);
       switch (place) {
+        case 'share the drive':
+          expect((view.subject, view.task, view.share), (_home, step, true));
         case 'new message':
           expect(view.path, startsWith('/app/new?classSubject='));
         case _home:

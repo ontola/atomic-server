@@ -1,4 +1,5 @@
-import 'package:atomic_sync_ui/atomic_sync_ui.dart' show ErrorText, AtomicSpinner;
+import 'package:atomic_sync_ui/atomic_sync_ui.dart'
+    show ErrorText, AtomicSpinner;
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -148,7 +149,9 @@ class _ChatsScreenState extends State<ChatsScreen> {
         _assigned.firstWhere((t) => t.subject == timer.task,
             orElse: () => _timedOnly(timer)),
       for (final task in _assigned)
-        if (task.subject != timer?.task && !_completing.contains(task.subject))
+        if (driveKey(task.drive) == driveKey(_drive) &&
+            task.subject != timer?.task &&
+            !_completing.contains(task.subject))
           task,
     ];
   }
@@ -398,6 +401,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
 
   /// The lists of the current drive only.
   void _readDriveLists() {
+    _tasks = _timed('tasks', _loadTasks());
     _ontologies = widget.api.ontologies(_drive);
     _apps = widget.api.apps(_drive);
   }
@@ -547,8 +551,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
           _openAll(id, list.length, (i) => _notificationRow(list[i]),
               empty: 'No notifications');
         case HomeSection.tasks:
-          // The panel lists every drive's tasks; so does its page.
-          _openWebPage(id, 'my-tasks', {'scope': 'all'});
+          _openWebPage(id, 'my-tasks');
         case HomeSection.sharedWithMe:
           _openWebPage(id, 'shared-with-me');
         case HomeSection.ontologies:
@@ -841,8 +844,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
     shell.follow.follow(live.leader.agent,
         session: live.leader.sessionId, meeting: live.meeting);
     _visit(
-        openResourceView(
-            api: widget.api, drive: _drive, subject: live.meeting),
+        openResourceView(api: widget.api, drive: _drive, subject: live.meeting),
         drive: _drive,
         subject: live.meeting);
   }
@@ -919,8 +921,8 @@ class _ChatsScreenState extends State<ChatsScreen> {
                 onNew: () => _openChat(null),
                 // Also the store's own ticks: a chat saved after the
                 // home's reload still comes in.
-                changed: Listenable.merge(
-                    [_feedChanged, widget.api.storeChanges]),
+                changed:
+                    Listenable.merge([_feedChanged, widget.api.storeChanges]),
               ));
 
   Future<void> _openPage(HomeSection id, WidgetBuilder page) {
@@ -2755,10 +2757,7 @@ class _ChatsPageState extends State<_ChatsPage> {
                       padding: EdgeInsets.all(16),
                       child: Center(
                           child: SizedBox(
-                              width: 20,
-                              height: 20,
-                              child:
-                                  AtomicSpinner())),
+                              width: 20, height: 20, child: AtomicSpinner())),
                     );
                   }
                   return switch (_entries[i]) {
@@ -2809,10 +2808,7 @@ class _Loading extends StatelessWidget {
       padding: EdgeInsets.fromLTRB(m.hPad, 8, m.hPad, 8),
       child: const Align(
         alignment: Alignment.centerLeft,
-        child: SizedBox(
-            width: 18,
-            height: 18,
-            child: AtomicSpinner()),
+        child: SizedBox(width: 18, height: 18, child: AtomicSpinner()),
       ),
     );
   }

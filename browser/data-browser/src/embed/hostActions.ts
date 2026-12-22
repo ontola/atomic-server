@@ -79,6 +79,34 @@ export async function openPractice(
 }
 
 /**
+ * An invite link for `target`, made by the app: the page has no server of its
+ * own to point a link at, and cannot sign one. Rejects with the reason when
+ * `drive` is on no server the invited person can reach.
+ */
+export async function createInviteLinkOnHost(
+  target: string,
+  drive: string,
+  write: boolean,
+  maxUsages?: number,
+): Promise<string> {
+  const link = await host?.call('createInviteLink', [
+    target,
+    drive,
+    write,
+    maxUsages ?? null,
+  ]);
+  if (typeof link !== 'string') throw new Error('Could not make a link.');
+
+  return link;
+}
+
+/** Puts `text` on the clipboard: through the app, whose web view may refuse. */
+export async function copyText(text: string): Promise<void> {
+  if (host) await host.call('copyText', [text]);
+  else await navigator.clipboard.writeText(text);
+}
+
+/**
  * Per-resource storage of `drive` as this device holds it, measured by the
  * app's own store. Null when there is no app, or it does not know the call
  * (an older app, the desktop mock): then the page asks the drive's server.

@@ -6,9 +6,11 @@ import 'package:atomic_sync_ui/atomic_sync_ui.dart' show AtomicAiUsageTotal;
 import 'package:flutter/foundation.dart' show Listenable, debugPrint;
 import 'package:flutter/material.dart'
     show BuildContext, MaterialPageRoute, Navigator;
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 
 import '../atomic/account_store.dart';
 import '../atomic/atomic_client.dart';
+import '../atomic/invite_link.dart';
 import '../atomic/own_ai.dart';
 import '../atomic/own_profile.dart';
 import '../screens/ai_settings_screen.dart';
@@ -345,8 +347,25 @@ class AtomicAssistantApi extends AssistantApi {
   @override
   String webUrl(String subject) => AtomicClient.resourceWebUrl(subject);
   @override
-  Future<String> embedCall(String method, String argsJson) =>
-      AtomicClient.embedCall(method, argsJson);
+  Future<String> embedCall(String method, String argsJson) async {
+    switch (method) {
+      // What the page cannot do itself: it knows no server to point a link
+      // at, and its web view may refuse the clipboard.
+      case 'createInviteLink':
+        final args = jsonDecode(argsJson) as List;
+        return jsonEncode(await createInviteLink(
+            target: args[0] as String,
+            drive: args[1] as String,
+            write: args[2] as bool,
+            maxUsages: args[3] as int?));
+      case 'copyText':
+        await Clipboard.setData(
+            ClipboardData(text: (jsonDecode(argsJson) as List).first as String));
+        return 'true';
+      default:
+        return AtomicClient.embedCall(method, argsJson);
+    }
+  }
   @override
   Future<void> renameResource(String subject, String name) =>
       AtomicClient.setProperty(

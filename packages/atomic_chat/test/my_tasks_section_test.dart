@@ -12,6 +12,7 @@ TaskItem task(String id,
         String due = '',
         String open = '',
         String parent = 'Sprint',
+        String drive = 'did:ad:drive',
         String? onboarding}) =>
     (
       subject: id,
@@ -22,7 +23,7 @@ TaskItem task(String id,
       due: due,
       createdAt: 0,
       open: open.isEmpty ? id : open,
-      drive: 'did:ad:drive',
+      drive: drive,
       driveName: 'Team',
       parentName: parent,
       emoji: null,
@@ -97,6 +98,16 @@ class TasksApi extends FakeApi {
   }
 }
 
+class _TwoDrives extends TasksApi {
+  _TwoDrives(super.tasks);
+
+  @override
+  Future<List<DriveInfo>> drives() async => const [
+        (subject: 'did:ad:drive', name: 'Home', emoji: null, picture: null),
+        (subject: 'did:ad:other', name: 'Other', emoji: null, picture: null),
+      ];
+}
+
 Widget _shell(FakeApi api) => app(AppShell(
       api: api,
       drive: 'did:ad:drive',
@@ -167,7 +178,25 @@ void main() {
       await tester.tap(find.text('My tasks'));
       await tester.pumpAndSettle();
       expect(_controller(tester).topKind, ShellPage.listOf('tasks'));
-      expect(_path(tester), '/app/my-tasks?scope=all&drive=did%3Aad%3Adrive');
+      expect(_path(tester), '/app/my-tasks?drive=did%3Aad%3Adrive');
+      await _done(tester);
+    });
+
+    testWidgets('only the tasks of the open drive, as on the web',
+        (tester) async {
+      _tablet(tester);
+      await tester.pumpWidget(_shell(_TwoDrives([
+        for (final id in ['x', 'y', 'z']) task(id, drive: 'did:ad:other'),
+        // The same drive in its newer spelling.
+        task('here', drive: 'atomic:drive'),
+      ])));
+      await tester.pumpAndSettle();
+      expect(find.text('Task here'), findsOneWidget);
+      expect(find.text('Task x'), findsNothing);
+      _controller(tester).drive.value = 'did:ad:other';
+      await tester.pumpAndSettle();
+      expect(find.text('Task here'), findsNothing);
+      expect(find.text('Task x'), findsOneWidget);
       await _done(tester);
     });
 

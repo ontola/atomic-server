@@ -20,6 +20,8 @@ export type CrumbHint = {
   /** The task this was opened for: its bar shows above the resource. It can be
    * the resource itself, or what the task is about (a commented document). */
   task?: string;
+  /** Opened to share it: the Share dialog shows over it. */
+  share?: string;
 };
 
 const hints = new Map<string, { title?: string; parent?: string }>();

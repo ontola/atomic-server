@@ -12675,6 +12675,7 @@ msgid "Register with email"
 msgstr "Registrarse con correo"
 
 #: ../data-browser/src/components/Share/PeopleWithAccess.tsx
+#: ../data-browser/src/components/Share/ShareDialog.tsx
 msgid "Invite link"
 msgstr "Enlace de invitación"
 

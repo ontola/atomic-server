@@ -307,7 +307,23 @@ pub async fn my_tasks(store: &Db, agent: &str) -> AtomicResult<Vec<Json>> {
             b.2["subject"].as_str(),
         ))
     });
-    Ok(tasks.into_iter().map(|t| t.2).collect())
+    let mut tasks: Vec<Json> = tasks.into_iter().map(|t| t.2).collect();
+    order_practice_tasks(&mut tasks);
+    Ok(tasks)
+}
+
+/// `orderPracticeTasks`: older boards started with two demos (the timer and
+/// checking off). They go last among the undated practice tasks, in the places
+/// those have; every other task stays where it is.
+fn order_practice_tasks(tasks: &mut [Json]) {
+    let slots: Vec<usize> = (0..tasks.len())
+        .filter(|i| tasks[*i]["due"] == "" && tasks[*i]["onboarding"].is_string())
+        .collect();
+    let mut practice: Vec<Json> = slots.iter().map(|i| tasks[*i].clone()).collect();
+    practice.sort_by_key(|t| matches!(t["onboarding"].as_str(), Some("timer" | "finish")));
+    for (slot, task) in slots.into_iter().zip(practice) {
+        tasks[slot] = task;
+    }
 }
 
 /// Marks `subject` done or open again and saves it (`setDone`). A resource
@@ -715,6 +731,24 @@ mod tests {
     fn a_message_without_a_name_gets_the_start_of_its_text() {
         assert_eq!(text_snippet("  **Fix** the\n `door` ", 80), "Fix the door");
         assert_eq!(text_snippet("abcdefghij", 5), "abcd…");
+    }
+
+    #[test]
+    fn the_demos_of_an_older_board_go_after_its_other_practice_tasks() {
+        let row = |title: &str, due: &str, step: Option<&str>| json!({ "title": title, "due": due, "onboarding": step });
+        let mut list = vec![
+            row("Dated demo", "2030-01-02", Some("timer")),
+            row("Timer", "", Some("timer")),
+            row("Mine", "", None),
+            row("Finish", "", Some("finish")),
+            row("Name", "", Some("profile")),
+            row("Create", "", Some("create")),
+        ];
+        order_practice_tasks(&mut list);
+        assert_eq!(
+            titles(&list),
+            vec!["Dated demo", "Name", "Mine", "Create", "Timer", "Finish"]
+        );
     }
 
     #[tokio::test]

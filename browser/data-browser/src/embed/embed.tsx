@@ -72,6 +72,7 @@ import {
   type CrumbHint,
 } from '../components/BreadCrumbs';
 import { CalculatedPageHeight } from '@tomic/ui/globalCssVars';
+import { openShareDialog } from '../components/Share/shareDialogState';
 import { TaskBar } from '../components/MyTasks/TaskBar';
 import { constructURL } from '../helpers/navigation';
 import { paths } from '../routes/paths';
@@ -324,10 +325,12 @@ const EmbedHeader = styled.header`
   }
 `;
 
-/** The search of the show page: the resource, and the task it was opened for. */
-const shown = (subject: string, task?: string) => ({
+/** The search of the show page: the resource, the task it was opened for, and
+ * whether that is to share it. */
+const shown = (subject: string, task?: string, share?: boolean) => ({
   subject,
   ...(task && Client.isValidSubject(task) ? { task } : {}),
+  ...(share ? { share: 'true' } : {}),
 });
 
 /** Gives the page (whose `main` scrolls) the height left under the header. */
@@ -344,11 +347,16 @@ const showRoute = createRoute({
   ): {
     subject: string;
     task?: string;
+    share?: string;
     menu?: string;
     x?: number;
     y?: number;
   } => ({
-    ...shown((search.subject as string) ?? '', search.task as string),
+    ...shown(
+      (search.subject as string) ?? '',
+      search.task as string,
+      !!search.share,
+    ),
     // Only the menu of the subject over a native screen (`showMenu`).
     ...(search.menu === undefined
       ? {}
@@ -360,9 +368,10 @@ const showRoute = createRoute({
   }),
   component: function Show() {
     // The app's route tree types this path without the menu's keys.
-    const { subject, task, menu, x, y } = showRoute.useSearch() as {
+    const { subject, task, share, menu, x, y } = showRoute.useSearch() as {
       subject: string;
       task?: string;
+      share?: string;
       menu?: string;
       x?: number;
       y?: number;
@@ -419,6 +428,18 @@ const showRoute = createRoute({
         live = false;
       };
     }, [subject]);
+
+    useEffect(() => {
+      if (!share || driveOf !== subject) return;
+
+      openShareDialog(subject);
+      // Once: coming back to this entry is not asking to share again.
+      void router.navigate({
+        to: '/app/show',
+        search: shown(subject, task),
+        replace: true,
+      });
+    }, [share, subject, task, driveOf]);
 
     // The header is the page's from its first frame (the app covers only
     // what is under it until the resource shows): the app is told once it is
@@ -517,6 +538,7 @@ const actionRoutes = actionPages.map(([path, source]) =>
 // The titles the app knows of the first resource (`hint`, as `open` gets
 // them), so its header is right from the first frame.
 let startTask: string | undefined;
+let startShare = false;
 
 try {
   const params = new URLSearchParams(location.search);
@@ -527,6 +549,7 @@ try {
     const known = JSON.parse(hint) as CrumbHint;
     setCrumbHint(first, known);
     startTask = known.task;
+    startShare = !!known.share;
   }
 } catch {
   // A hint that does not parse only costs the first frame's titles.
@@ -538,7 +561,7 @@ const history = createMemoryHistory({
     startParams.get('path') ??
       constructURL(
         paths.show,
-        shown(startParams.get('subject') ?? '', startTask),
+        shown(startParams.get('subject') ?? '', startTask, startShare),
       ),
   ],
 });
@@ -557,7 +580,7 @@ window.atomicEmbed = {
     setCrumbHint(subject, hint);
     void router.navigate({
       to: '/app/show',
-      search: shown(subject, hint?.task),
+      search: shown(subject, hint?.task, !!hint?.share),
     });
   },
   open(subject, hint) {
@@ -568,7 +591,7 @@ window.atomicEmbed = {
     goToFirstEntry(history);
     void router.navigate({
       to: '/app/show',
-      search: shown(subject, hint?.task),
+      search: shown(subject, hint?.task, !!hint?.share),
       replace: true,
     });
   },

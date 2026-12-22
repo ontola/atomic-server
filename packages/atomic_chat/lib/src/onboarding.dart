@@ -48,13 +48,11 @@ PracticeTarget practiceTargetOf(String step) => switch (step) {
 
 /// The web's New page for [drive]; a `create` in the route starts making that
 /// (`NewRoute`).
-String practiceNewPath(String step, String drive) => Uri(
-        path: '/app/new',
-        queryParameters: {
-          if (drive.isNotEmpty) 'parentSubject': drive,
-          if (step == 'table' || step == 'form') 'create': step,
-        })
-    .toString();
+String practiceNewPath(String step, String drive) =>
+    Uri(path: '/app/new', queryParameters: {
+      if (drive.isNotEmpty) 'parentSubject': drive,
+      if (step == 'table' || step == 'form') 'create': step,
+    }).toString();
 
 /// Opens what the practice step [step] teaches, from the home and from the
 /// web's own task pages alike. [push] shows a page and completes when it is
@@ -80,8 +78,8 @@ Future<void>? openPracticeStep(
     case PracticeTarget.drive:
       return drive.isEmpty
           ? null
-          : push(ResourceView(
-              api: api, drive: drive, subject: drive, task: task));
+          : push(
+              ResourceView(api: api, drive: drive, subject: drive, task: task));
     case PracticeTarget.create:
       return web(practiceNewPath(step, drive));
     case PracticeTarget.messages:
@@ -89,8 +87,10 @@ Future<void>? openPracticeStep(
     case PracticeTarget.aiChat:
       return push(ChatScreen(api: api, subject: null, title: ''));
     case PracticeTarget.share:
-      return web(Uri(path: '/app/share', queryParameters: {'subject': drive})
-          .toString());
+      return drive.isEmpty
+          ? null
+          : push(ResourceView(
+              api: api, drive: drive, subject: drive, task: task, share: true));
     case PracticeTarget.task:
       return null;
   }

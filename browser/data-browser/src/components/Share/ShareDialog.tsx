@@ -45,6 +45,7 @@ import {
   getManagedAccount,
 } from '../../helpers/managed/session';
 import { useIsLinkedToAccount } from '@hooks/useIsLinkedToAccount';
+import { isEmbedded } from '../../helpers/embedMode';
 import { openSaveWorkDialog } from '../SaveWork/saveWorkDialogState';
 import { sendShareInvites } from '../../helpers/managed/shareInvites';
 import { EmailInviteInput, parseRecipients } from './EmailInviteInput';
@@ -565,7 +566,10 @@ function InviteLinkField({
             $muted={!link}
             title={link}
           >
-            {link ?? inviteLinkPrefix(store.getServerUrl())}
+            {link ??
+              (isEmbedded()
+                ? 'Invite link'
+                : inviteLinkPrefix(store.getServerUrl()))}
           </LinkText>
           <RoleSwitch
             value={role}

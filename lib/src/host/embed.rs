@@ -406,6 +406,31 @@ fn warn_unkept_local_edit(method: &str, outbox: Option<&Json>) {
     }
 }
 
+/// How long an invite made in the page works: 30 days, as on the web.
+const INVITE_MS: i64 = 30 * 24 * 60 * 60 * 1000;
+
+fn create_invite_token(store: &Db, args: &[Json]) -> Result<String, String> {
+    let max_usages = args.get(3).filter(|v| !v.is_null());
+    let max_usages = max_usages
+        .map(|v| {
+            v.as_i64()
+                .filter(|n| *n >= 1)
+                .ok_or("the usage limit of an invite is a whole number of at least 1")
+        })
+        .transpose()?;
+    let agent = store.get_default_agent().map_err(err)?;
+    crate::invite_token::InviteToken::new_for_server(
+        str_arg(args, 0)?.to_string(),
+        args.get(1).and_then(Json::as_bool).unwrap_or(false),
+        crate::utils::now() + INVITE_MS,
+        &agent,
+        max_usages,
+        Some(str_arg(args, 2)?),
+    )
+    .and_then(|token| token.encode())
+    .map_err(err)
+}
+
 /// The page hands over a commit as its `Client.postCommit` body: signed, but
 /// without an `@id` (a commit's id is derived from its signature, and the
 /// signed bytes never carry it). The local store reads a commit as a resource,
@@ -592,6 +617,10 @@ impl EmbedHost {
             },
             "sign" => json!(sign_commit(store, str_arg(&args, 0)?)?),
             "signBytes" => json!(sign_genesis_cert(store, str_arg(&args, 0)?)?),
+            // `[target, write, server origin, max usages?]`: an invite this
+            // agent signs for a server that hosts the target. That server
+            // checks that the agent may share it.
+            "createInviteToken" => json!(create_invite_token(store, &args)?),
             "applyCommit" => {
                 let commit = with_commit_id(str_arg(&args, 0)?)?;
                 let response = self.node.apply_local_json(&commit).await.map_err(err)?;
@@ -707,6 +736,29 @@ mod tests {
             ask(&host(&d), "opened", json!(["x", d.drive])).await,
             json!(false)
         );
+    }
+
+    #[tokio::test]
+    async fn an_invite_made_in_the_page_is_one_the_server_verifies() {
+        let d = Device::new().await;
+        let h = host(&d);
+        let args = json!([d.drive, true, "https://team.example/", 2]);
+        let token = ask(&h, "createInviteToken", args).await;
+        let token = crate::invite_token::InviteToken::decode(token.as_str().unwrap()).unwrap();
+        token.verify(&d.store).await.unwrap();
+        assert_eq!(token.target.to_string(), d.drive);
+        assert!(token.write);
+        assert_eq!(token.max_usages, Some(2));
+        assert_eq!(
+            token.redemption_origin().unwrap().as_deref(),
+            Some("https://team.example")
+        );
+        for bad in [
+            json!([d.drive, true]),
+            json!([d.drive, true, "https://a.example", 0]),
+        ] {
+            assert!(h.call("createInviteToken", &bad.to_string()).await.is_err());
+        }
     }
 
     #[tokio::test]

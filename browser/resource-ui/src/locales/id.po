@@ -12673,6 +12673,7 @@ msgid "Register with email"
 msgstr "Daftar dengan email"
 
 #: ../data-browser/src/components/Share/PeopleWithAccess.tsx
+#: ../data-browser/src/components/Share/ShareDialog.tsx
 msgid "Invite link"
 msgstr "Tautan undangan"
 

@@ -59,6 +59,9 @@ class ResourceView extends StatefulWidget {
   /// that task's bar above the resource.
   final String? task;
 
+  /// Opened to share it: the page's Share dialog shows over it.
+  final bool share;
+
   /// Where the bundled page comes from. A test swaps it for one that fails
   /// fast instead of starting a real server.
   static Future<EmbedServer> Function() serverFactory = EmbedServer.instance;
@@ -107,6 +110,7 @@ class ResourceView extends StatefulWidget {
     this.path,
     this.webPage = false,
     this.task,
+    this.share = false,
     this.call,
     this.menuAnchor,
   });
@@ -217,6 +221,7 @@ class _ResourceViewState extends State<ResourceView>
   /// and the drive it was tapped in; and the task it is opened for.
   Map<String, String> get _crumbHint => {
         if (widget.task case final task?) 'task': task,
+        if (widget.share) 'share': 'true',
         if (widget.title.isNotEmpty) 'title': widget.title,
         if (widget.drive.isNotEmpty && widget.subject != widget.drive) ...{
           'parent': widget.drive,
