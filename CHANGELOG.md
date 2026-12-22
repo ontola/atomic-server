@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Fixed a rare race in the local database (redb): a read that started at the moment a write was saved could have its pages freed and reused while it was still reading. That could return wrong data or fail the read, and in the worst case stop writes until a restart. Opening a read now waits for a write that is being published. Files on disk keep the same format.
 - Search finds a file by the text in it when the app that uploaded it stored that text on the File, in the new `textContent` property (for example the text of a PDF). Like any search result, it only shows to who may read the file. The web app does not write this property yet. (#477)
 - A newly published plugin's zip is now stored under its Release instead of loose in the drive root, so it no longer shows in the sidebar or on the drive page, however long the list is. Zips from plugins published earlier stay where they are.
 - Installations: Pause, Resume and Install show "Saving…" until the server has confirmed the change, and the status badge keeps the old status until then. The new status used to show at once, so a reload in the second before the server had it showed the old status again for several seconds (the change was not lost: it is sent after the reload).
