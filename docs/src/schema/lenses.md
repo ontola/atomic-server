@@ -41,7 +41,7 @@ The input is the [JCS](https://www.rfc-editor.org/rfc/rfc8785) serialization of 
 }
 ```
 
-`from` and `to` are written in their `atomic:` form first (`did:ad:` becomes `atomic:`); HTTP(S) property URLs are used as they are. They must differ. The transform is hashed in its canonical form (see [Transforms](#transforms)). The `parent` is not hashed.
+`from` and `to` are written in their `atomic:` form first (`did:ad:` becomes `atomic:`); HTTP(S) property URLs are used as they are. They must differ, and neither may be a [rights or hierarchy property](#properties-a-lens-cannot-use). The transform is hashed in its canonical form (see [Transforms](#transforms)). The `parent` is not hashed.
 
 BLAKE3 in derive-key mode, with this context string:
 
@@ -74,6 +74,12 @@ A server accepts a Lens the way it accepts a content-addressed Property:
 - The signer needs `append` rights on the `parent`.
 - A second genesis for the same ID merges, under the same rights.
 - `parent`, `lensFrom`, `lensTo` and `lensTransform` cannot change later.
+
+### Properties a Lens cannot use
+
+A Lens cannot have one of these as `lensFrom` or `lensTo`: `read`, `write`, `append`, `parent`, `retention`, `drive`, `isA`, `subject` and `publicKey` (all under `https://atomicdata.dev/properties/`). They decide who may do what, whose signature counts and where a resource sits, so they only hold what a signed document says. Both sides are refused because a Lens works in both directions.
+
+Such a Lens has no valid ID. A server refuses the commit that creates it, and one that is stored already is never applied.
 
 ## Transforms
 

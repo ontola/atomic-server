@@ -34,6 +34,7 @@ mod query_index;
 #[cfg(all(feature = "db", not(target_arch = "wasm32")))]
 pub mod recovery;
 pub mod redb_store;
+mod row_rights;
 #[cfg(feature = "db")]
 pub mod snapshot_backend;
 pub mod snapshot_backfill;
@@ -727,6 +728,15 @@ impl Db {
         #[cfg(not(target_arch = "wasm32"))]
         self.migrate_ai_chats().await?;
         self.load_lenses().await;
+        // The browser runs this in slices between requests
+        // (`ClientDb.refreshRowRightsStep`). Last, as it uses the lenses and
+        // the watched queries.
+        #[cfg(not(target_arch = "wasm32"))]
+        match self.row_rights_refresh_pending() {
+            Ok(true) => self.spawn_row_rights_refresh(),
+            Ok(false) => {}
+            Err(e) => tracing::error!("Could not check the rights properties of rows: {e}"),
+        }
         Ok(self)
     }
 
@@ -1031,21 +1041,14 @@ impl Db {
             let mut transaction = Transaction::new();
             let mut batched = Vec::new();
             let mut events = Vec::new();
-            for (i, (resource, snapshot)) in entries.iter().enumerate() {
+            for (i, (resource, snapshot)) in entries.into_iter().enumerate() {
                 let key = self.normalize_subject(resource.get_subject()).pure_id();
                 if last.get(&key) != Some(&i) {
                     continue;
                 }
                 let before = transaction.len();
                 let changed = self
-                    .build_projection_tx(
-                        resource,
-                        false,
-                        true,
-                        true,
-                        snapshot.clone(),
-                        &mut transaction,
-                    )
+                    .build_projection_tx(&resource, false, true, true, snapshot, &mut transaction)
                     .await?;
                 if defer_search {
                     let mut added = transaction.split_off(before);
@@ -1057,7 +1060,7 @@ impl Db {
                     events.extend(
                         drive_events::PendingEvent::new_for_drive(
                             self,
-                            resource,
+                            &resource,
                             false,
                             changed,
                             admitted_drive,
@@ -1065,7 +1068,7 @@ impl Db {
                         .await,
                     );
                 }
-                batched.push(resource.clone());
+                batched.push(resource);
             }
             if !batched.is_empty() {
                 self.apply_transaction_with_source(&mut transaction, None, events, false)?;
@@ -1227,20 +1230,11 @@ impl Db {
         let changed = match (&existing, incoming) {
             (None, _) => Some(differing),
             (Some(_), Some(incoming)) => {
-                let stored = self.get_loro_snapshot_bytes(&subject_str);
-                let same = match &stored {
-                    None => false,
-                    Some(stored) if *stored == incoming => true,
-                    Some(stored) => {
-                        match (
-                            crate::loro::AtomicLoroDoc::from_snapshot(stored),
-                            crate::loro::AtomicLoroDoc::from_snapshot(&incoming),
-                        ) {
-                            (Ok(old), Ok(new)) => old.oplog_vv() == new.oplog_vv(),
-                            _ => false,
-                        }
-                    }
-                };
+                // Both versions come from a header: the stored one from its
+                // `VersionVectors` row, the incoming one from the snapshot's.
+                let stored = version_vectors::read(&*self.kv, subject_str.as_bytes());
+                let same = stored.is_some()
+                    && stored == crate::loro::AtomicLoroDoc::vv_map_from_snapshot(&incoming).ok();
                 (!same).then_some(differing)
             }
             (Some(_), None) => (!differing.is_empty()).then_some(differing),

@@ -82,6 +82,19 @@ pub trait KvStore: Send + Sync {
             .collect())
     }
 
+    /// Keys in `[start, end)`, at most `limit`, without copying or decoding
+    /// the values where the backend can avoid it.
+    fn range_keys(
+        &self,
+        tree: Tree,
+        start: Vec<u8>,
+        end: Vec<u8>,
+        limit: usize,
+    ) -> AtomicResult<Vec<Vec<u8>>> {
+        let rows = self.range_value_sizes(tree, start, end, limit)?;
+        Ok(rows.into_iter().map(|(key, _)| key).collect())
+    }
+
     /// Iterate over all entries in a tree, ordered by key.
     fn iter_tree(&self, tree: Tree) -> KvIter;
 

@@ -7,6 +7,9 @@ const db = vi.hoisted(() => ({
   migrateMessagesStep: vi.fn(),
   aiChatMigrationPending: vi.fn(),
   migrateAiChatsStep: vi.fn(),
+  rowRightsRefreshPending: vi.fn(),
+  refreshRowRightsStep: vi.fn(),
+  getLoroSnapshot: vi.fn(),
 }));
 vi.mock('./client-db-open.js', () => ({
   openClientDb: async () => ({ db }),
@@ -199,4 +202,46 @@ it('moves the messages of AI chats after the group chats, with the same drives',
     ['messages', 0, 0, false],
     ['messages', 40, 40, true],
   ]);
+});
+
+it('checks stored rows in slices after init, with other requests in between', async () => {
+  const order: string[] = [];
+  const steps = [{ finished: false }, { finished: false }, { finished: true }];
+  db.rowRightsRefreshPending.mockReturnValue(true);
+  db.refreshRowRightsStep.mockImplementation(async () => {
+    order.push('slice');
+
+    return JSON.stringify(steps.shift());
+  });
+  db.getLoroSnapshot.mockImplementation(() => {
+    order.push('read');
+
+    return null;
+  });
+
+  const worker = {
+    onmessage: null as unknown as (event: unknown) => void,
+    postMessage: vi.fn((value: Record<string, unknown>) => {
+      if (value.id === 1) order.push('init');
+    }),
+  };
+  vi.stubGlobal('self', worker);
+  await import('./client-db.worker.js');
+
+  worker.onmessage({
+    data: {
+      id: 1,
+      type: 'init',
+      wasmUrl: 'data:text/javascript,export default async function() {}',
+    },
+  });
+  await vi.waitFor(() => expect(order).toContain('slice'));
+  // A read that arrives after the first slice.
+  worker.onmessage({
+    data: { id: 2, type: 'getLoroSnapshot', subject: 'did:ad:a' },
+  });
+  await vi.waitFor(() => expect(steps).toEqual([]));
+  await new Promise(resolve => setTimeout(resolve, 100));
+
+  expect(order).toEqual(['init', 'slice', 'read', 'slice', 'slice']);
 });

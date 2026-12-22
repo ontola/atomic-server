@@ -1943,6 +1943,33 @@ whose schema is unavailable.
 - `client-db.worker.test.ts` requires vault cursor commits to flush before the
   worker acknowledges backup completion, and propagates flush failures. The
   SaaS `vault-refresh.spec.ts` checks stored objects and bytes across reloads.
+- The same file requires a read and a save that arrive during a drive pull to
+  be answered after the write in flight (200 pulled states at most), not
+  after the whole pull, a removal to run after the pull work that arrived
+  before it and before what arrived later (also when a write is already
+  queued), and pull work to progress while reads keep coming.
+  `websockets.test.ts` ("WSClient during a drive
+  pull") requires a commit to go over HTTP while `receivingPull` is true, and
+  a resource opened while its pulled state was still queued in the worker to
+  be merged from the database when the pull ends.
+  `tests/get-during-pull.integration.test.ts` saves against a real server
+  behind a 1 MB/s link while a 10 MB pull streams and requires the
+  acknowledgement within 3 s. Not covered: the ordering rule for each worker
+  request type against real WASM (the unit test mocks the database), and
+  how long one write of 200 states takes on a phone.
+- `commit_monitor::tests::a_listener_that_fell_behind_forwards_what_it_missed_and_what_follows`
+  (`cargo test -p atomic-server --lib`) writes 100 commit-less changes before
+  the server's event listener runs (the channel holds 64) and requires every
+  one, and a change made afterwards, to be handed to the fan-out.
+  `a_body_edit_reaches_the_vector_index` beside it requires the message the
+  commit hook sends to hold the document text before and after an edit of the
+  body alone. `db::write_log::tests::a_listener_that_keeps_up_does_not_resend_old_writes`
+  covers how far the listener's cursor moves, not that both listeners call
+  it. `db::test::lenses::a_stale_row_leaves_no_read_right_for_a_peer`
+  requires a peer's read check to use the document, not the stored row. Not
+  covered: the same recovery in the Iroh live push loop
+  (`sync/peer.rs` `start_live_sync`), and a removal whose event was dropped,
+  which is not re-announced.
 - `db::compaction::tests::startup_compaction_shrinks_a_bloated_store_and_keeps_every_resource`
   (`cargo test -p atomic_lib --features db-redb --lib`) churns a real redb
   file through `Db::init_redb_file_with_policy` — overwrites that double in
@@ -3854,6 +3881,19 @@ re-materializing a loaded resource when a Lens arrives.
 row in the same engine `SYNC_PUSH`, checking activation, backfill and the value
 index under a timeout. It exercises releasing the batch's subject guards before
 lens activation reacquires a target's guard.
+
+Lenses cannot derive rights or hierarchy properties. The list is in the shared
+fixture (`notDerivable`), and both sides check it against their own. Store
+level: the commit is refused, a Lens stored without a commit stays inactive
+(checked through `check_read` and `check_write`, on the resource and on a
+child), and opening a store refreshes rows such a lens left behind. That row
+check (`lib/src/db/row_rights.rs`): opening does not wait for it, a store
+without such a lens never runs it, it resumes after an interruption, a failing
+row is retried alone, a row without a document stays as it is, an old key keeps
+its row, and it lets go of a dropped store. The browser worker's slices between
+requests are tested against a mocked `ClientDb`
+(`client-db.worker.migration.test.ts`). Not covered: the check in a real
+browser, and in the Flutter web build, which does not run it.
 
 Not covered: lens application over a real Iroh or WebSocket connection, a
 browser reload with lenses loaded through
