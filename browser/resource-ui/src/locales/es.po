@@ -15862,3 +15862,15 @@ msgstr "No se pudieron enviar los comentarios desde aquí (un bloqueador de anun
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 msgid "{0} is paused in this drive. Resume it, then connect again."
 msgstr "{0} está en pausa en este drive. Reanúdalo y vuelve a conectar."
+
+#: ../data-browser/src/helpers/managed/accountProviders.ts
+msgid "Could not send the sign-in link. Try again."
+msgstr "No se pudo enviar el enlace para iniciar sesión. Inténtalo de nuevo."
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "Finish signing in on the page that just opened. It checks that you are not a bot and then emails you a link. This page continues by itself."
+msgstr "Termina de iniciar sesión en la página que se acaba de abrir. Comprueba que no eres un bot y después te envía un enlace por correo. Esta página continúa sola."
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "No new page? Open it here"
+msgstr "¿No se abrió la página? Ábrela aquí"

@@ -15868,3 +15868,15 @@ msgstr "Feedback kon niet vanaf hier worden verzonden (een adblocker kan dat ver
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 msgid "{0} is paused in this drive. Resume it, then connect again."
 msgstr "{0} is gepauzeerd in deze drive. Hervat het en verbind dan opnieuw."
+
+#: ../data-browser/src/helpers/managed/accountProviders.ts
+msgid "Could not send the sign-in link. Try again."
+msgstr "De inloglink kon niet worden verstuurd. Probeer het opnieuw."
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "Finish signing in on the page that just opened. It checks that you are not a bot and then emails you a link. This page continues by itself."
+msgstr "Log verder in op de pagina die net is geopend. Die controleert of je geen bot bent en mailt je daarna een link. Deze pagina gaat vanzelf verder."
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "No new page? Open it here"
+msgstr "Geen nieuwe pagina? Open die hier"

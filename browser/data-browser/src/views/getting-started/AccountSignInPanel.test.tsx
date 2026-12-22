@@ -24,6 +24,7 @@ const state = vi.hoisted(() => ({
   requested: [] as (string | undefined)[],
   redeem: vi.fn(async (..._args: unknown[]) => true),
   account: null as null | { email: string; fresh_sign_in?: boolean },
+  sendLink: vi.fn(async (..._args: unknown[]): Promise<string | null> => null),
 }));
 
 vi.mock('../../helpers/managed/session', async original => ({
@@ -36,7 +37,7 @@ vi.mock('../../helpers/managed/accountProviders', async original => ({
   ...(await original<
     typeof import('../../helpers/managed/accountProviders')
   >()),
-  sendAccountEmailLink: async () => null,
+  sendAccountEmailLink: state.sendLink,
   getAccountProviders: async () => state.providers,
 }));
 vi.mock('../../helpers/managed/deviceLink', async original => ({
@@ -60,6 +61,8 @@ vi.mock('../../helpers/openExternal', () => ({
   openExternal: state.openExternal,
 }));
 
+import { Agent } from '@tomic/lib';
+import { BotCheckRequiredError } from '../../helpers/managed/accountProviders';
 import {
   AccountSignInPanel,
   AccountSignInViaBrowser,
@@ -70,6 +73,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
   state.account = null;
+  state.sendLink.mockReset().mockResolvedValue(null);
+  state.openExternal.mockClear();
 });
 
 const PORTAL = 'https://portal.example';
@@ -203,13 +208,14 @@ it('replaces the form with the confirmation once the email link is sent', async 
   );
 });
 
-async function sendMailLink(onSignedIn: () => void) {
+async function sendMailLink(onSignedIn: () => void, agent?: Agent) {
   vi.useFakeTimers();
   await show(
     <AccountSignInPanel
       portalUrl={PORTAL}
       onSignedIn={onSignedIn}
       initialEmail='me@example.com'
+      agent={agent}
     />,
   );
   await act(async () => {
@@ -247,4 +253,69 @@ it('continues on any session when the service does not report freshness', async 
   state.account = { email: 'me@example.com' };
   await nextPoll();
   expect(onSignedIn).toHaveBeenCalledOnce();
+});
+
+const PORTAL_EMAIL_PAGE = `${PORTAL}/link?via=email&email=me%40example.com`;
+
+it('continues on the portal when only that can do the bot check', async () => {
+  const onSignedIn = vi.fn();
+  state.sendLink.mockRejectedValue(new BotCheckRequiredError('Go there.'));
+  await sendMailLink(onSignedIn);
+
+  expect(state.openExternal).toHaveBeenCalledExactlyOnceWith(PORTAL_EMAIL_PAGE);
+  expect(screen.queryByRole('alert')).toBeNull();
+  // A blocked pop-up leaves the link.
+  expect(
+    screen.getByRole('link', { name: /open it here/i }).getAttribute('href'),
+  ).toBe(PORTAL_EMAIL_PAGE);
+
+  await nextPoll();
+  expect(onSignedIn).not.toHaveBeenCalled();
+
+  state.account = { email: 'me@example.com', fresh_sign_in: true };
+  await nextPoll();
+  await nextPoll();
+  expect(onSignedIn).toHaveBeenCalledOnce();
+});
+
+it('goes back from the bot check to the form with the address', async () => {
+  state.sendLink.mockRejectedValue(new BotCheckRequiredError('Go there.'));
+  await sendMailLink(vi.fn());
+
+  await act(async () => {
+    screen.getByRole('button', { name: 'Back' }).click();
+  });
+
+  expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe(
+    'me@example.com',
+  );
+});
+
+it('shows any other refusal as it is', async () => {
+  state.sendLink.mockRejectedValue(new Error('Wait a minute.'));
+  await sendMailLink(vi.fn());
+
+  expect(screen.getByRole('alert').textContent).toBe('Wait a minute.');
+  expect(state.openExternal).not.toHaveBeenCalled();
+  expect(screen.getByRole('textbox')).toBeTruthy();
+});
+
+it('keeps the guest identity here while the portal does the bot check', async () => {
+  const keys = await Agent.generateKeyPair();
+  const guest = Agent.fromSecret(
+    Agent.buildSecret(keys.privateKey, `did:ad:agent:${keys.publicKey}`),
+    'js',
+  );
+  const onSignedIn = vi.fn();
+  state.sendLink.mockRejectedValue(new BotCheckRequiredError('Go there.'));
+  await sendMailLink(onSignedIn, guest);
+
+  // Offered to the service first, and never carried in the portal's address.
+  expect(state.sendLink).toHaveBeenCalledWith('me@example.com', guest);
+  expect(state.openExternal).toHaveBeenCalledExactlyOnceWith(PORTAL_EMAIL_PAGE);
+
+  state.account = { email: 'me@example.com', fresh_sign_in: true };
+  await nextPoll();
+  // Only the session is reported: no identity comes back to replace it with.
+  expect(onSignedIn).toHaveBeenCalledExactlyOnceWith();
 });

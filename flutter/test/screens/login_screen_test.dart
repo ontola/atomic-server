@@ -85,6 +85,117 @@ void main() {
     expect(loggedIn, isTrue);
   });
 
+  group('an email the portal only mails after a bot check', () {
+    /// The login screen with [address] submitted, the portal refusing the
+    /// mail with [code]. `approved` lets the device link through.
+    Future<
+        ({
+          List<Uri> opened,
+          List<http.Request> requests,
+          GlobalKey<LoginScreenState> key,
+          void Function() approve,
+        })> submit(WidgetTester tester, String? code) async {
+      final old = AccountStore.sessionStore;
+      addTearDown(() => AccountStore.store = old);
+      AccountStore.store = shared.MemoryAccountSessionStore();
+      final opened = <Uri>[];
+      final requests = <http.Request>[];
+      final key = GlobalKey<LoginScreenState>();
+      var approved = false;
+      Future<http.Response> portal(http.Request request) async {
+        requests.add(request);
+        return switch (request.url.path) {
+          '/api/signup' => http.Response(
+              jsonEncode({'error': 'Not from here.', 'code': code}), 429),
+          '/api/device-link' => http.Response(
+              jsonEncode({
+                'device_code': 'dc',
+                'user_code': 'ABCD-1234',
+                'expires_in': 600,
+                'interval': 1,
+              }),
+              200),
+          '/api/device-link/dc' => http.Response(
+              approved
+                  ? '{"state":"approved","token":"bearer"}'
+                  : '{"state":"pending"}',
+              200),
+          '/api/me' => http.Response('{"email":"e"}', 200),
+          _ => http.Response('', 204),
+        };
+      }
+
+      await tester.pumpWidget(MaterialApp(
+        theme: ThemeData(extensions: const [AppColors.light]),
+        home: LoginScreen(
+          key: key,
+          onLoggedIn: () {},
+          activate: (_, __, ___) async => true,
+          accountClient: () => shared.AtomicAccountClient(
+              'https://atomic.place',
+              client: MockClient(portal)),
+          openBrowser: (url) async => opened.add(url),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sign in'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), ' new@example.test ');
+      await tester.tap(find.text('Sign in with email'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      return (
+        opened: opened,
+        requests: requests,
+        key: key,
+        approve: () => approved = true,
+      );
+    }
+
+    testWidgets('goes on in the browser with the address, then by itself',
+        (tester) async {
+      final app = await submit(tester, 'bot_check_required');
+      expect(app.opened.single.toString(),
+          'https://atomic.place/link?code=ABCD-1234&via=email&email=new%40example.test');
+      expect(find.text('ABCD-1234'), findsOneWidget);
+      expect(find.textContaining('new@example.test a link'), findsOneWidget);
+      expect(find.text('Not from here.'), findsNothing);
+
+      // The browser did not open: the button opens the same page.
+      await tester.tap(find.text('Open in your browser'));
+      expect(app.opened.last, app.opened.first);
+
+      app.approve();
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 1));
+      // Linked, and on to the account's identity.
+      expect(find.text('ABCD-1234'), findsNothing);
+      expect(app.requests.map((r) => r.url.path),
+          contains('/api/recovery-secret'));
+    });
+
+    testWidgets('the mailed link opening in the app ends the wait',
+        (tester) async {
+      final app = await submit(tester, 'bot_check_required');
+      expect(find.text('ABCD-1234'), findsOneWidget);
+      await AccountStore.sessionStore
+          .save('{"origin":"https://atomic.place","cookie":"confirmed"}');
+      unawaited(app.key.currentState!.finishEmailSignIn());
+      await tester.pumpAndSettle();
+      expect(find.text('ABCD-1234'), findsNothing);
+      expect(app.requests.last.url.path, '/api/recovery-secret');
+      expect(await AccountStore.read(), contains('confirmed'));
+    });
+
+    testWidgets('any other refusal is only shown', (tester) async {
+      final app = await submit(tester, null);
+      expect(find.text('Not from here.'), findsOneWidget);
+      expect(app.opened, isEmpty);
+      expect(app.requests, hasLength(1));
+    });
+  });
+
   group('signing in with the account connects where it hosts the drives', () {
     Future<List<String>> signIn(WidgetTester tester,
         {required String? hosted}) async {
