@@ -131,6 +131,42 @@ fn load_or_create_secret_key(store: &Db) -> iroh::SecretKey {
     key
 }
 
+// The endpoint is process-wide. Remember background startup even before
+// the auto-connect task subscribes. Hosts without a lifecycle stay active.
+static AUTO_CONNECT: LazyLock<tokio::sync::watch::Sender<bool>> =
+    LazyLock::new(|| tokio::sync::watch::channel(true).0);
+
+/// Pause proactive dials only. Incoming connections, explicit sync and
+/// established streams must still work while the app is in the background.
+pub fn set_auto_connect_enabled(enabled: bool) {
+    AUTO_CONNECT.send_replace(enabled);
+}
+
+async fn wait_for_auto_connect(enabled: &mut tokio::sync::watch::Receiver<bool>) {
+    // The static sender outlives the task.
+    let _ = enabled.wait_for(|active| *active).await;
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn auto_connect_respects_background_start_and_resume() {
+    let (tx, _) = tokio::sync::watch::channel(true);
+    tx.send_replace(false);
+    let mut rx = tx.subscribe();
+    for _ in 0..2 {
+        let wait = wait_for_auto_connect(&mut rx);
+        tokio::pin!(wait);
+        tokio::select! {
+            biased;
+            _ = &mut wait => panic!("dialled in background"),
+            _ = tokio::task::yield_now() => {}
+        }
+        tx.send_replace(true);
+        wait.await;
+        tx.send_replace(false);
+    }
+}
+
 /// Start the Iroh peer node. Returns the NodeID and a Router that must be kept alive.
 ///
 /// The NodeID is persistent — derived from a secret key stored in the DB.
@@ -200,7 +236,9 @@ pub async fn start(store: Db) -> anyhow::Result<(NodeId, Router)> {
         // Brief delay so relay can register our NodeID
         tokio::time::sleep(std::time::Duration::from_secs(1)).await;
 
+        let mut enabled = AUTO_CONNECT.subscribe();
         loop {
+            wait_for_auto_connect(&mut enabled).await;
             let drive = match auto_store.get_active_drive() {
                 Some(d) => d,
                 None => {
@@ -238,6 +276,11 @@ pub async fn start(store: Db) -> anyhow::Result<(NodeId, Router)> {
                     }
                 }
 
+                // The app may have gone away during the previous dial
+                // or while waiting for the other side to dial first.
+                if !*enabled.borrow() {
+                    break;
+                }
                 all_connected = false;
                 tracing::info!(
                     "[auto_connect] connecting to {}",
@@ -255,12 +298,11 @@ pub async fn start(store: Db) -> anyhow::Result<(NodeId, Router)> {
                 }
             }
 
-            if all_connected {
-                // All peers connected — wait and check periodically for disconnects or new peers
-                tokio::time::sleep(std::time::Duration::from_secs(30)).await;
-            } else {
-                // Some peers failed — retry sooner
-                tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+            // Wake on a lifecycle change even during the longer idle wait.
+            let delay = if all_connected { 30 } else { 5 };
+            tokio::select! {
+                _ = enabled.changed() => {}
+                _ = tokio::time::sleep(std::time::Duration::from_secs(delay)) => {}
             }
         }
     });
