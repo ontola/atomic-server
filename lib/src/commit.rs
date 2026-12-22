@@ -133,8 +133,10 @@ pub struct CommitApplied {
 /// genesis, whenever `parent` changed and whenever a commit touches `drive`
 /// itself (the stamp is not the writer's to choose): `drive` is a rights
 /// shortcut and the scope of the query index and of sync, so it must follow
-/// the resource when it moves to another drive. Returns whether it decided
-/// the stamp.
+/// the resource when it moves to another drive. Any other commit fills in a
+/// missing `drive`, so a stamp that was removed because an ancestor was
+/// unknown comes back with the first edit after that ancestor arrived.
+/// Returns whether it decided the stamp.
 ///
 /// Without a parent on this node it leaves the value as it is and returns
 /// `false`. The same goes for a genesis whose parent is here but whose drive
@@ -148,7 +150,8 @@ async fn derive_drive(
 ) -> AtomicResult<bool> {
     let parent_changed = applied.changed_props.iter().any(|p| p == urls::PARENT);
     let drive_changed = applied.changed_props.iter().any(|p| p == urls::DRIVE_PROP);
-    if !(is_new || parent_changed || drive_changed) {
+    let missing = applied.resource_new.get_drive().is_none();
+    if !(is_new || parent_changed || drive_changed || missing) {
         return Ok(false);
     }
     let Ok(parent_val) = applied.resource_new.get(urls::PARENT) else {
@@ -1413,27 +1416,28 @@ impl Commit {
             // it grants nothing here, and refusing it would break a genesis that
             // races ahead of its drive.
             let drive_changed = applied.changed_props.contains(urls::DRIVE_PROP);
-            if is_new || parent_changed || drive_changed {
-                let derived = derive_drive(store, &mut applied, is_new).await?;
-                if !derived && !commit.destroy.unwrap_or(false) {
-                    if let Ok(stamp) = applied.resource_new.get(urls::DRIVE_PROP) {
-                        let drive_subject = crate::Subject::from(stamp.to_string());
-                        if &drive_subject != applied.resource_new.get_subject() {
-                            if let Ok(drive) = store.get_resource(&drive_subject).await {
-                                crate::hierarchy::check_rights(
-                                    store,
-                                    &drive,
-                                    &validate_for.into(),
-                                    crate::hierarchy::Right::Append,
-                                )
-                                .await
-                                .map_err(|e| {
-                                    AtomicError::unauthorized(format!(
-                                        "This resource names {drive_subject} as its drive, \
+            let derived = derive_drive(store, &mut applied, is_new).await?;
+            if !derived
+                && (is_new || parent_changed || drive_changed)
+                && !commit.destroy.unwrap_or(false)
+            {
+                if let Ok(stamp) = applied.resource_new.get(urls::DRIVE_PROP) {
+                    let drive_subject = crate::Subject::from(stamp.to_string());
+                    if &drive_subject != applied.resource_new.get_subject() {
+                        if let Ok(drive) = store.get_resource(&drive_subject).await {
+                            crate::hierarchy::check_rights(
+                                store,
+                                &drive,
+                                &validate_for.into(),
+                                crate::hierarchy::Right::Append,
+                            )
+                            .await
+                            .map_err(|e| {
+                                AtomicError::unauthorized(format!(
+                                    "This resource names {drive_subject} as its drive, \
                                          but the signer may not append to it: {e}"
-                                    ))
-                                })?;
-                            }
+                                ))
+                            })?;
                         }
                     }
                 }
@@ -6298,6 +6302,56 @@ mod derive_drive_tests {
                 "Edited elsewhere"
             );
         }
+    }
+
+    /// Any edit gives a resource its missing `drive` once the chain is known,
+    /// also on a managed node, which admits a commit by its drive.
+    #[tokio::test]
+    async fn an_ordinary_edit_fills_in_a_missing_drive() {
+        for validate_rights in [false, true] {
+            let id = format!("derive_drive_repair_{validate_rights}");
+            let (db, agent, drive) = device(&id).await;
+            let folder = "https://localhost/repair-below-missing";
+            unstamped_folder(&db, folder, MISSING).await;
+            grant_write(&db, folder, &agent).await;
+            let subject = create(&db, &agent, child_builder(&drive, None)).await;
+            set_and_apply(&db, &agent, &subject, urls::PARENT, folder, validate_rights).await;
+            assert_eq!(drive_of(&db, &subject).await, None);
+
+            let edit = |value: &'static str| {
+                let property = urls::DESTINATION;
+                set_and_apply(&db, &agent, &subject, property, value, validate_rights)
+            };
+            edit("https://localhost/one").await;
+            assert_eq!(drive_of(&db, &subject).await, None, "still unknown");
+
+            unstamped_folder(&db, MISSING, &drive).await;
+            let policy = crate::sync::policy::AllowlistPolicy::new();
+            policy.set_grace(std::time::Duration::ZERO);
+            policy.enroll(drive.clone());
+            db.set_sync_policy(std::sync::Arc::new(policy));
+            edit("https://localhost/two").await;
+            assert_eq!(drive_of(&db, &subject).await.as_ref(), Some(&drive));
+            assert!(indexed_under(&db, &subject, &drive).await);
+        }
+    }
+
+    /// A Drive is its own drive: an edit does not file it under its parent's.
+    #[tokio::test]
+    async fn an_edit_leaves_a_nested_drive_its_own() {
+        let (db, agent, drive) = device("derive_drive_nested").await;
+        let nested = "https://localhost/nested-drive";
+        let mut resource = Resource::new(nested.into());
+        resource.set_class(urls::DRIVE).unwrap();
+        resource
+            .set_unsafe(urls::PARENT.into(), Value::AtomicUrl(drive.into()))
+            .unwrap();
+        db.add_resource_opts(&resource, false, true, true)
+            .await
+            .unwrap();
+        let value = "https://localhost/one";
+        set_and_apply(&db, &agent, nested, urls::DESTINATION, value, true).await;
+        assert_eq!(drive_of(&db, nested).await, None);
     }
 
     /// Folders that refer to each other as parent have no drive.
