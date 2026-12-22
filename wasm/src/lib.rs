@@ -29,9 +29,38 @@ use wasm_bindgen::prelude::*;
 mod shell;
 
 /// Initialize panic hook for better error messages in the browser console.
+///
+/// A panic aborts the module (`unreachable executed`), and the page only sees
+/// that trap, not why. `console_error_panic_hook` writes the message to the
+/// console of the thread that panicked, which for `ClientDb` is its worker:
+/// error reporting on the page never sees it. So the message is also handed
+/// to [`PANIC_CALLBACK`] when the host has set one; the `ClientDb` worker
+/// forwards it to the page, which names it in the crash it reports.
 #[wasm_bindgen(start)]
 pub fn init() {
-    console_error_panic_hook::set_once();
+    static SET: std::sync::Once = std::sync::Once::new();
+    SET.call_once(|| {
+        std::panic::set_hook(Box::new(|info| {
+            console_error_panic_hook::hook(info);
+            report_panic(&info.to_string());
+        }));
+    });
+}
+
+/// The global function (`globalThis[PANIC_CALLBACK](message)`) a panic's
+/// message is passed to. See `browser/lib/src/client-db.worker.ts`.
+pub const PANIC_CALLBACK: &str = "__atomicWasmPanic";
+
+/// Hand a panic's message to the host's [`PANIC_CALLBACK`], if it set one.
+/// Never panics itself: this runs inside the panic hook.
+pub fn report_panic(message: &str) {
+    let Ok(callback) = js_sys::Reflect::get(&js_sys::global(), &JsValue::from_str(PANIC_CALLBACK))
+    else {
+        return;
+    };
+    if let Some(callback) = callback.dyn_ref::<js_sys::Function>() {
+        let _ = callback.call1(&JsValue::NULL, &JsValue::from_str(message));
+    }
 }
 
 /// Marker spliced into the `ClientDb.open` error message when the existing OPFS
