@@ -7,6 +7,7 @@ import 'copyable_error.dart';
 import 'device_stats.dart';
 import 'error_snack.dart';
 import 'server_settings_section.dart';
+import 'account/secret_sign_in.dart';
 import 'settings_backend.dart';
 import 'strings.dart';
 import 'sync_widgets.dart';
@@ -113,7 +114,6 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
   AtomicSettingsBackend get _backend => widget.backend;
   Translate get t => tOf(context);
 
-  final _secretField = TextEditingController();
   bool _loading = true;
   String? _error;
   AtomicIdentity? _agent;
@@ -167,7 +167,6 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
   void dispose() {
     _watch?.cancel();
     _driveChanges.dispose();
-    _secretField.dispose();
     super.dispose();
   }
 
@@ -360,24 +359,14 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
     }
   }
 
-  Future<void> _signInWithSecret() async {
-    String note;
-    var failed = false;
-    try {
-      note = await _backend.signInWithSecret!(_secretField.text.trim());
-      _secretField.clear();
-    } catch (e) {
-      note = '$e';
-      failed = true;
-    }
-    if (!mounted) return;
+  void _signedInWithSecret(String note) {
     setState(() {
       _signInNote = note;
-      _signInFailed = failed;
-      _signInOpen = failed;
+      _signInFailed = false;
+      _signInOpen = false;
       _revealed = null;
     });
-    if (!failed) await _load();
+    unawaited(_load());
   }
 
   Future<void> _signInWithAccount() async {
@@ -706,21 +695,11 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
             if (_signInOpen && _backend.signInWithSecret != null)
               Padding(
                 padding: const EdgeInsets.all(SyncGap.l),
-                child: Column(children: [
-                  TextField(
-                    key: const ValueKey('user-signin-secret'),
-                    controller: _secretField,
-                    obscureText: true,
-                    decoration: InputDecoration(
-                        labelText: t('Secret key'), helperText: t('What you made on this device is added to it.')),
-                  ),
-                  const SizedBox(height: SyncGap.m),
-                  SyncActionButton(
-                    kind: SyncButtonKind.primary,
-                    label: t('Sign in'),
-                    onPressed: _signInWithSecret,
-                  ),
-                ]),
+                child: AtomicSecretSignIn(
+                  signIn: _backend.signInWithSecret!,
+                  onSignedIn: _signedInWithSecret,
+                  helperText: t('What you made on this device is added to it.'),
+                ),
               ),
           ]),
           if (_signInNote != null)
