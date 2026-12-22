@@ -103,6 +103,7 @@ pub mod tag {
 /// - `commit-pace`: appends a write-load hint to the slim `COMMIT_OK` of a
 ///   client whose `HELLO` lists `commit-pace` (see [`encode_commit_ok_paced`])
 ///   and may refuse commits with `error_code::BUSY` when overloaded.
+/// - `envelope-refs`, `envelope-refs-snapshot64`: see [`CAP_ENVELOPE_REFS`].
 pub const CAPABILITIES: &[&str] = &[
     "keepalive",
     "commit-ok-slim",
@@ -112,6 +113,9 @@ pub const CAPABILITIES: &[&str] = &[
     "sparse-sync",
     "commit-pace",
     CAP_DRIVE_SCHEMA,
+    CAP_ENVELOPE_REFS,
+    #[cfg(target_pointer_width = "64")]
+    CAP_ENVELOPE_SNAPSHOT_REFS,
 ];
 
 /// Server capability: answers a hash-first `SYNC` probe (`probe: true`) with
@@ -134,12 +138,39 @@ pub const CAP_SPARSE_SYNC: &str = "sparse-sync";
 /// - `commit-pace`: the client decodes the `pace_ms` suffix of a slim
 ///   `COMMIT_OK` (needs `commit-ok-slim` too) and understands
 ///   `error_code::BUSY`.
+/// - `envelope-refs`, `envelope-refs-snapshot64`: see [`CAP_ENVELOPE_REFS`].
 pub const CLIENT_CAPABILITIES: &[&str] = &[
     "commit-ok-slim",
     "canonical-scheme",
     "commit-pace",
     CAP_DRIVE_SCHEMA,
+    CAP_ENVELOPE_REFS,
+    #[cfg(target_pointer_width = "64")]
+    CAP_ENVELOPE_SNAPSHOT_REFS,
 ];
+
+/// Capability of whoever receives a `SYNC_PUSH`: an envelope in its
+/// [`sync_push_flags::ENVELOPES`] section may be a reference, the commit
+/// JSON-AD with `loroUpdateSpan` (`{"snapshot": bool, "peers": [[peer,
+/// start, end], ...]}`) in place of `loroUpdate`. The receiver exports that
+/// span from the Loro history the same push carries and verifies the result
+/// (`crate::envelopes::import_envelope`). A sender uses a reference only
+/// where its own export gives back the signed bytes.
+///
+/// The name carries Loro's minor version: another Loro may encode a span to
+/// other bytes, and the receiver would drop that envelope. Change the suffix
+/// with the `loro` dependency (lib/Cargo.toml, browser/lib/package.json).
+pub const CAP_ENVELOPE_REFS: &str = "envelope-refs/loro-1.18";
+
+/// With [`CAP_ENVELOPE_REFS`]: also a commit that signed a Loro *snapshot*
+/// may arrive as a reference. Listed by 64-bit builds only, and only a
+/// 64-bit sender acts on it: a snapshot's blocks are LZ4, and `lz4_flex`
+/// compresses to different bytes on a 32-bit target (the browser's WASM), so
+/// neither side can rebuild what the other width signed. Updates are not
+/// compressed and rebuild the same everywhere, which is why a creation now
+/// signs one (`AtomicLoroDoc::export_all_updates`); this capability is for
+/// the creations signed before that.
+pub const CAP_ENVELOPE_SNAPSHOT_REFS: &str = "envelope-refs-snapshot64/loro-1.18";
 
 /// The client capability a responder consults before appending `pace_ms` to a
 /// slim `COMMIT_OK`.
@@ -1737,6 +1768,21 @@ pub fn decode_sync_push(mut data: &[u8]) -> Option<DecodedSyncPush> {
 
 #[cfg(test)]
 mod tests {
+    /// The envelope-reference capabilities name the Loro minor version this
+    /// crate builds with; bumping `loro` must bump them.
+    #[test]
+    fn envelope_ref_capabilities_name_the_loro_minor() {
+        let manifest = include_str!("../../Cargo.toml");
+        let minor = manifest
+            .lines()
+            .find_map(|l| l.trim().strip_prefix("loro = \"~"))
+            .and_then(|v| v.rsplit_once('.').map(|(minor, _)| minor.to_string()))
+            .expect("loro dependency in lib/Cargo.toml");
+        let suffix = format!("/loro-{minor}");
+        assert!(CAP_ENVELOPE_REFS.ends_with(&suffix), "{CAP_ENVELOPE_REFS} vs {suffix}");
+        assert!(CAP_ENVELOPE_SNAPSHOT_REFS.ends_with(&suffix));
+    }
+
     use super::*;
 
     #[test]

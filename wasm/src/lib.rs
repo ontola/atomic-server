@@ -959,6 +959,7 @@ impl ClientDb {
         let items: Vec<serde_json::Value> =
             serde_json::from_str(envelopes_json).map_err(to_js_err)?;
         let mut kept = 0u32;
+        let mut doc = atomic_lib::envelopes::ReferenceDoc::default();
         for item in items {
             let (Some(subject), Some(json)) = (
                 item.get("subject").and_then(|v| v.as_str()),
@@ -966,7 +967,7 @@ impl ClientDb {
             ) else {
                 continue;
             };
-            if atomic_lib::envelopes::import_envelope(self.db(), subject, json)
+            if atomic_lib::envelopes::import_envelope_with(self.db(), subject, json, &mut doc)
                 .await
                 .is_ok()
             {

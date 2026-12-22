@@ -100,6 +100,7 @@ pub async fn web_socket_handler(
             peer_ip: crate::helpers::peer_ip(&req),
             index_status_subscribed: std::collections::HashSet::new(),
             sync_frames: Arc::default(),
+            paced: PacedFrames::default(),
         },
         &req,
         stream,
@@ -165,6 +166,9 @@ pub struct WebSocketConnection {
     /// connection's reconcile frames still run one at a time, in the order
     /// they arrived. The lock queues its waiters first come, first served.
     sync_frames: Arc<tokio::sync::Mutex<atomic_lib::sync::schema::SchemaSent>>,
+    /// Reconcile answers not yet handed to the socket writer. See
+    /// [`PacedFrames`].
+    paced: PacedFrames,
 }
 
 #[derive(Message)]
@@ -582,8 +586,12 @@ impl WebSocketConnection {
                 ctx.spawn(run_frame(tag, sync_frames, work).into_actor(self).map(
                     move |out, actor, ctx| {
                         timer.finish(Outcome::of_frames(&out.frames), &out.frames);
-                        for response in out.frames {
-                            ctx.binary(response);
+                        if takes_sync_turn(tag) {
+                            actor.send_paced(out.frames, timer, ctx);
+                        } else {
+                            for response in out.frames {
+                                ctx.binary(response);
+                            }
                         }
                         if let Some(subject) = out.subscribe {
                             actor
@@ -690,8 +698,16 @@ impl WebSocketConnection {
             // expects it back; no answer within its deadline means the socket
             // is dead and it reconnects. Peer (QUIC) streams never echo it —
             // see `protocol::tag::KEEPALIVE`.
+            // The echo also tells a client that everything answered before
+            // it has arrived (`replicate` drains its blob requests with it),
+            // so it waits behind reconcile answers still being paced out.
             ws_v2::tag::KEEPALIVE => {
-                ctx.binary(atomic_lib::sync::protocol::encode_keepalive());
+                let echo = atomic_lib::sync::protocol::encode_keepalive();
+                if self.paced.is_empty() {
+                    ctx.binary(echo);
+                } else {
+                    self.send_paced(vec![echo], FrameTimer::default(), ctx);
+                }
             }
 
             // A browser or Rust client introducing itself: display name plus
@@ -939,6 +955,136 @@ struct RbsrItemsRequest {
     hi: Option<String>,
 }
 
+impl WebSocketConnection {
+    /// Write reconcile answers in order, a turn of the socket writer at a
+    /// time, so that answers to other frames (a `GET`, a query) can go out in
+    /// between. A drive pull is many megabytes; written at once, everything
+    /// sent after it waited until the whole pull had reached the client.
+    fn send_paced(
+        &mut self,
+        frames: Vec<Vec<u8>>,
+        timer: FrameTimer,
+        ctx: &mut ws::WebsocketContext<Self>,
+    ) {
+        self.paced.push(frames, timer);
+        if !self.paced.waiting {
+            self.release_paced(ctx);
+        }
+    }
+
+    fn release_paced(&mut self, ctx: &mut ws::WebsocketContext<Self>) {
+        let turn = self.paced.take_turn();
+        for frame in turn.frames {
+            ctx.binary(frame);
+        }
+        for timer in turn.done {
+            timer.sent();
+        }
+        self.paced.waiting = turn.more;
+        if turn.more {
+            ctx.spawn(
+                WriterTurns(PACED_WAIT_TURNS)
+                    .into_actor(self)
+                    .map(|(), actor, ctx| actor.release_paced(ctx)),
+            );
+        }
+    }
+}
+
+/// How many bytes of queued reconcile answers one writer turn takes. At
+/// least one frame always goes, however large.
+const PACED_TURN_BYTES: usize = 64 * 1024;
+
+/// Writer turns to wait between two releases. The first poll of the waiting
+/// future is in the same turn as the release that spawned it, so 2 lets one
+/// whole turn pass in which only other answers are written.
+const PACED_WAIT_TURNS: u8 = 2;
+
+/// Reconcile (`SYNC`, `SYNC_PUSH`) answers waiting for the socket writer,
+/// oldest first, each batch with the timer of the frame that produced it.
+///
+/// The frames are moved in and out, never copied, so a pull is in memory once,
+/// as it was when it was written at once.
+#[derive(Default)]
+struct PacedFrames {
+    queue: std::collections::VecDeque<(Vec<u8>, Option<FrameTimer>)>,
+    /// A release is scheduled; new frames join the queue behind it.
+    waiting: bool,
+}
+
+/// What one writer turn sends.
+struct PacedTurn {
+    frames: Vec<Vec<u8>>,
+    /// Timers whose last frame is in `frames`.
+    done: Vec<FrameTimer>,
+    /// Frames remain for a later turn.
+    more: bool,
+}
+
+impl PacedFrames {
+    fn is_empty(&self) -> bool {
+        self.queue.is_empty()
+    }
+
+    /// Queue `frames`; `timer` is told when the last of them is written.
+    fn push(&mut self, frames: Vec<Vec<u8>>, timer: FrameTimer) {
+        let last = frames.len().saturating_sub(1);
+        let mut timer = Some(timer);
+        for (i, frame) in frames.into_iter().enumerate() {
+            let done = if i == last { timer.take() } else { None };
+            self.queue.push_back((frame, done));
+        }
+    }
+
+    /// The next frames, up to [`PACED_TURN_BYTES`] and at least one.
+    fn take_turn(&mut self) -> PacedTurn {
+        let mut turn = PacedTurn {
+            frames: Vec::new(),
+            done: Vec::new(),
+            more: false,
+        };
+        let mut bytes = 0;
+        while let Some((frame, _)) = self.queue.front() {
+            if !turn.frames.is_empty() && bytes + frame.len() > PACED_TURN_BYTES {
+                break;
+            }
+            let (frame, timer) = self.queue.pop_front().expect("front was Some");
+            bytes += frame.len();
+            turn.frames.push(frame);
+            turn.done.extend(timer);
+        }
+        turn.more = !self.queue.is_empty();
+        turn
+    }
+}
+
+/// Ready after it was polled `n` times without being ready, waking its task
+/// each time.
+///
+/// A WebSocket actor runs only when actix-web-actors polls the response body
+/// for its next chunk, and the HTTP dispatcher does that only while its write
+/// buffer has room (`h1_write_buffer_size`, or a large chunk it writes
+/// directly has gone out). So each poll of this future is a turn of the
+/// writer: a frame released after it went into a socket that had taken the
+/// frame before it, and whatever was answered meanwhile went first.
+struct WriterTurns(u8);
+
+impl std::future::Future for WriterTurns {
+    type Output = ();
+
+    fn poll(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<()> {
+        if self.0 == 0 {
+            return std::task::Poll::Ready(());
+        }
+        self.0 -= 1;
+        cx.waker().wake_by_ref();
+        std::task::Poll::Pending
+    }
+}
+
 // ---- Outgoing message handlers (Actor → WebSocket) ----
 
 impl Handler<SendFrame> for WebSocketConnection {
@@ -1048,6 +1194,46 @@ mod tests {
         assert!(runs_off_worker(ws_v2::tag::SYNC));
         assert!(runs_off_worker(ws_v2::tag::SYNC_PUSH));
         assert!(!runs_off_worker(ws_v2::tag::SUB));
+    }
+
+    /// A drive pull goes out a turn at a time, in order, each frame moved
+    /// rather than copied; a batch's timer is done with its last frame.
+    #[test]
+    fn paced_frames_keep_their_order_a_turn_at_a_time() {
+        let mut paced = PacedFrames::default();
+        let big = vec![0x33; PACED_TURN_BYTES + 1];
+        paced.push(
+            vec![vec![0x32], big.clone(), vec![0x33; 10]],
+            FrameTimer::default(),
+        );
+        paced.push(vec![vec![0x31]], FrameTimer::default());
+
+        // The diff alone would fit, but the big chunk does not fit beside it.
+        let first = paced.take_turn();
+        assert_eq!(first.frames, vec![vec![0x32]]);
+        assert!(first.done.is_empty() && first.more);
+        // An oversized frame still goes, alone.
+        let second = paced.take_turn();
+        assert_eq!(second.frames, vec![big]);
+        assert!(second.done.is_empty() && second.more);
+        // Small frames share a turn, across batches; both timers are done.
+        let third = paced.take_turn();
+        assert_eq!(third.frames, vec![vec![0x33; 10], vec![0x31]]);
+        assert_eq!(third.done.len(), 2);
+        assert!(!third.more);
+        assert!(paced.is_empty());
+    }
+
+    /// The release after a turn waits for the writer's next turns.
+    #[test]
+    fn writer_turns_is_ready_on_the_turn_after_the_next() {
+        use std::future::Future;
+        let waker = std::task::Waker::noop();
+        let mut cx = std::task::Context::from_waker(waker);
+        let mut turns = std::pin::pin!(WriterTurns(PACED_WAIT_TURNS));
+        assert!(turns.as_mut().poll(&mut cx).is_pending());
+        assert!(turns.as_mut().poll(&mut cx).is_pending());
+        assert!(turns.as_mut().poll(&mut cx).is_ready());
     }
 
     /// atomicdata.dev, 20 Dec 2026: every GET took the connection's sync turn

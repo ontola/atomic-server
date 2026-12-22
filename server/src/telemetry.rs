@@ -241,6 +241,7 @@ impl FrameTimer {
             ws.work_ms = tracing::field::Empty,
             ws.response_frames = tracing::field::Empty,
             ws.response_bytes = tracing::field::Empty,
+            ws.sent_ms = tracing::field::Empty,
             otel.status_code = tracing::field::Empty,
         );
         FrameTimer(Some(Arc::new(FrameTimerInner {
@@ -305,6 +306,21 @@ impl FrameTimer {
             span.record("otel.status_code", "ERROR");
         }
         crate::metrics::ws_frame(inner.kind.as_str(), outcome.as_str(), total_ms, queue_ms);
+    }
+}
+
+impl FrameTimer {
+    /// The last answer frame was handed to the socket writer: `ws.sent_ms`,
+    /// from receipt. Only for answers written in turns (a drive pull), where
+    /// this is later than [`finish`](Self::finish), whose `work_ms` stays the
+    /// time to compute the answer.
+    pub fn sent(&self) {
+        if let Some(inner) = &self.0 {
+            inner.span.record(
+                "ws.sent_ms",
+                inner.received.elapsed().as_secs_f64() * 1000.0,
+            );
+        }
     }
 }
 

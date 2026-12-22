@@ -435,11 +435,13 @@ export class WSClient {
   >();
 
   /**
-   * Whether the server is streaming a drive pull to this socket now. The
-   * server writes a whole pull at once, and the socket delivers in order, so
-   * the answer to a GET sent meanwhile arrives after the last chunk: 11 MB at
-   * 1 MB/s timed a GET out that the server had answered in milliseconds. A
-   * read that should not wait for that asks over HTTP instead.
+   * Whether the server is streaming a drive pull to this socket now. A
+   * server before 22 Dec 2026 writes a whole pull at once, and the socket
+   * delivers in order, so the answer to a GET sent meanwhile arrives after
+   * the last chunk: 11 MB at 1 MB/s timed a GET out that the server had
+   * answered in milliseconds. A newer server writes the pull in turns, but a
+   * proxy that buffers the socket still holds the answer behind what it
+   * buffered. A read that should not wait for that asks over HTTP instead.
    */
   public get receivingPull(): boolean {
     const now = nowMs();
