@@ -1577,7 +1577,8 @@ impl Db {
     /// idle (`RedbStore::flush` returns early unless something was written)
     /// and blocks on fsync when not, hence a dedicated OS thread rather than
     /// a tokio task. It holds only a `Weak` to the store and exits once the
-    /// last `Db` clone is dropped.
+    /// last `Db` clone is dropped, or once the store refuses writes for good
+    /// ([`Self::write_failure`], which the host watches).
     #[cfg(not(target_arch = "wasm32"))]
     pub fn spawn_durable_flush(&self, interval: std::time::Duration) {
         let kv: std::sync::Weak<dyn KvStore> = Arc::downgrade(&self.kv);
@@ -1588,6 +1589,9 @@ impl Db {
                 let Some(kv) = kv.upgrade() else { break };
                 if let Err(e) = kv.flush() {
                     tracing::warn!("periodic durable flush failed: {e}");
+                }
+                if kv.write_failure().is_some() {
+                    break;
                 }
             })
             .expect("spawn durable-flush thread");
@@ -3529,6 +3533,12 @@ impl Db {
     /// Flushes the current state to disk.
     pub fn flush(&self) -> AtomicResult<()> {
         self.kv.flush()
+    }
+
+    /// Why this store refuses all further writes until it is opened again, if
+    /// it does. A host that keeps running then only looks healthy.
+    pub fn write_failure(&self) -> Option<kv_store::WriteFailure> {
+        self.kv.write_failure()
     }
 
     /// Removes the DB and all content from disk.

@@ -27,7 +27,7 @@
 use crate::errors::AtomicResult;
 
 use super::{
-    kv_store::{KeyReader, KvIter, KvPair, KvStore, ValueReader},
+    kv_store::{KeyReader, KvIter, KvPair, KvStore, ValueReader, WriteFailure},
     trees::{Method, Operation, Tree},
     write_log::{logged_subject, WriteLog},
 };
@@ -547,6 +547,10 @@ impl KvStore for CompressedKv {
 
     fn flush(&self) -> AtomicResult<()> {
         self.inner.flush()
+    }
+
+    fn write_failure(&self) -> Option<WriteFailure> {
+        self.inner.write_failure()
     }
 
     fn begin_batch(&self) {

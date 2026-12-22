@@ -17,6 +17,15 @@ pub type KvIter = Box<dyn Iterator<Item = AtomicResult<KvPair>> + Send>;
 pub type ValueReader<'a> = Box<dyn Fn(&[u8]) -> AtomicResult<Option<Vec<u8>>> + 'a>;
 pub type KeyReader<'a> = Box<dyn Fn(&[u8]) -> AtomicResult<bool> + 'a>;
 
+/// Why a store refuses every write until it is opened again.
+#[derive(Clone, Debug)]
+pub struct WriteFailure {
+    pub reason: String,
+    /// The disk (or the quota on it) is full: opening the store again only
+    /// helps once there is space.
+    pub disk_full: bool,
+}
+
 /// A storage backend for the Db.
 /// All methods operate on named trees (namespaces).
 ///
@@ -119,6 +128,12 @@ pub trait KvStore: Send + Sync {
 
     /// Flush all pending writes to durable storage. No-op for in-memory backends.
     fn flush(&self) -> AtomicResult<()>;
+
+    /// Set once the store refuses all further writes, and may fail reads, until
+    /// it is opened again. A single failed write or read does not set it.
+    fn write_failure(&self) -> Option<WriteFailure> {
+        None
+    }
 
     /// Start buffering writes. All `insert`, `remove`, and `apply_batch` calls
     /// will be accumulated until `commit_batch()` is called.

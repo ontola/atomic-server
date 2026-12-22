@@ -26,13 +26,14 @@
 //! shrink to uphold this, so a later grow exposes zeroes, not stale plaintext.
 
 use std::io;
+use std::ops::Bound;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use chacha20poly1305::{
     aead::{Aead, KeyInit, Payload},
     XChaCha20Poly1305, XNonce,
 };
-use redb::StorageBackend;
+use redb::{BackendError, StorageBackend};
 
 pub(crate) const MAGIC: &[u8; 8] = b"ATOMENC1";
 const VERSION: u32 = 1;
@@ -406,6 +407,38 @@ impl<B: StorageBackend> StorageBackend for EncryptedBackend<B> {
     fn close(&self) -> io::Result<()> {
         self.persist_logical_len_if_dirty()?;
         self.inner.close()
+    }
+
+    // redb locks the file through the backend. A lock method left out here
+    // answers `Unsupported`, and redb then opens a file another process is
+    // writing. The ranges are far beyond the data and only meet other redb
+    // handles, so they need no translation to physical offsets.
+    fn try_lock_range(&self, start: Bound<u64>, end: Bound<u64>) -> Result<bool, BackendError> {
+        self.inner.try_lock_range(start, end)
+    }
+
+    fn try_lock_shared_range(
+        &self,
+        start: Bound<u64>,
+        end: Bound<u64>,
+    ) -> Result<bool, BackendError> {
+        self.inner.try_lock_shared_range(start, end)
+    }
+
+    fn lock_range(&self, start: Bound<u64>, end: Bound<u64>) -> Result<(), BackendError> {
+        self.inner.lock_range(start, end)
+    }
+
+    fn lock_shared_range(&self, start: Bound<u64>, end: Bound<u64>) -> Result<(), BackendError> {
+        self.inner.lock_shared_range(start, end)
+    }
+
+    fn unlock_range(&self, start: Bound<u64>, end: Bound<u64>) -> Result<(), BackendError> {
+        self.inner.unlock_range(start, end)
+    }
+
+    fn query_lock_range(&self, start: Bound<u64>, end: Bound<u64>) -> Result<bool, BackendError> {
+        self.inner.query_lock_range(start, end)
     }
 }
 
