@@ -247,7 +247,7 @@ fn package_file_subject(package: &str) -> Subject {
 /// Records a published release as a `Release` resource under `drive`, so an
 /// Installation's `release` can point at a URL (and another server can fetch
 /// it) instead of a bare id. A wasip2 release's zip gets a `File` resource
-/// under the same drive, reused when the same bytes were uploaded before.
+/// under the Release, reused when the same bytes were uploaded before.
 /// Idempotent: a release that is already recorded keeps its drive and its
 /// publisher, and a later publisher of the same release is granted read on it
 /// and on its package File. Returns the resource's subject.
@@ -276,7 +276,9 @@ pub async fn record_release(
         return Ok(subject);
     }
     let package_file = match &release.package {
-        Some(package) => Some(ensure_package_file(db, package, drive, publisher, origin).await?),
+        Some(package) => {
+            Some(ensure_package_file(db, package, &subject.to_string(), publisher, origin).await?)
+        }
         None => None,
     };
     let mut resource = Resource::new(subject.to_string());
@@ -316,13 +318,15 @@ async fn grant_read(db: &Db, mut resource: Resource, agent: &str) -> AtomicResul
     Ok(())
 }
 
-/// The `File` resource for a stored package blob, created when missing. An
-/// existing File may sit in another drive (the same bytes were uploaded
-/// there); the publisher is then granted read on it.
+/// The `File` resource for a stored package blob, created when missing, with
+/// the Release as its parent: it is part of the release, so it inherits the
+/// release's rights and does not show among the drive's own files. An
+/// existing File may sit elsewhere (the same bytes were uploaded there); it
+/// stays where it is and the publisher is granted read on it.
 async fn ensure_package_file(
     db: &Db,
     package: &str,
-    drive: &str,
+    release: &str,
     publisher: Option<&str>,
     origin: &str,
 ) -> AtomicResult<String> {
@@ -341,7 +345,7 @@ async fn ensure_package_file(
         urls::IS_A.into(),
         Value::ResourceArray(vec![urls::FILE.into()]),
     )?;
-    file.set_unsafe(urls::PARENT.into(), Value::AtomicUrl(drive.into()))?;
+    file.set_unsafe(urls::PARENT.into(), Value::AtomicUrl(release.into()))?;
     file.set_unsafe(urls::INTERNAL_ID.into(), Value::String(package.into()))?;
     file.set_unsafe(
         urls::BLOB.into(),
