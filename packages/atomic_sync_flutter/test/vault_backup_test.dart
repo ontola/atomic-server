@@ -384,6 +384,19 @@ class FakeVaultNode implements VaultNode {
   @override
   Future<void> setChoice(String drive, VaultChoice choice) async =>
       choices[drive] = choice;
+  final confirmed = <(String, String)>{};
+  @override
+  Future<bool> accountConfirmed(String agent, String session) async =>
+      confirmed.contains((agent, session));
+  @override
+  Future<void> setAccountConfirmed(
+    String agent,
+    String session,
+    bool yes,
+  ) async =>
+      yes
+          ? confirmed.add((agent, session))
+          : confirmed.removeWhere((c) => c.$1 == agent);
   @override
   Future<String> newKey() async => 'wrapped-here';
   @override
@@ -595,16 +608,67 @@ void main() {
     expect((await service().backUpNow()).state, VaultBackupState.backedUp);
   });
 
+  for (final (name, answer) in [
+    ('may not be checked again yet', () => http.Response('{}', 429)),
+    ('service is down', () => http.Response('', 503)),
+    ('service does not answer', () => throw TimeoutException('slow')),
+  ]) {
+    test('another identity stays another when the account $name', () async {
+      portal.recoveryAgent = 'did:ad:agent:other';
+      portal.enroll(home);
+      final backup = service();
+      final known = await backup.backUpNow();
+      expect(known.state, VaultBackupState.otherIdentity);
+
+      portal.broken['recovery-secret'] = answer;
+      expect((await backup.backUpNow()).state, VaultBackupState.failed);
+      // Nor after a restart.
+      expect((await service().backUpNow()).state, VaultBackupState.failed);
+      await expectLater(
+        service().restore(home),
+        throwsA(isA<VaultBackupException>()),
+      );
+      expect(portal.calls.where((c) => !c.startsWith('GET')), isEmpty);
+      expect(node.opens, 0);
+    });
+  }
+
+  test('a "no" and a new sign-in both undo an earlier "yes"', () async {
+    expect((await service().backUpNow()).state, VaultBackupState.backedUp);
+    Future<VaultBackupState> unanswered() async {
+      portal.broken['recovery-secret'] = () => http.Response('{}', 429);
+      final status = await service().backUpNow();
+      portal.broken.clear();
+      return status.state;
+    }
+
+    expect(await unanswered(), VaultBackupState.backedUp);
+    portal.recoveryAgent = 'did:ad:agent:other';
+    expect((await service().backUpNow()).state, VaultBackupState.otherIdentity);
+    expect(await unanswered(), VaultBackupState.failed);
+
+    portal.recoveryAgent = me;
+    expect((await service().backUpNow()).state, VaultBackupState.backedUp);
+    final (agent, before) = node.confirmed.single;
+    node.confirmed
+      ..clear()
+      ..add((agent, '$before of another account'));
+    expect(await unanswered(), VaultBackupState.failed);
+  });
+
   test(
-    'a vault stands in when the account may not be checked again yet',
+    'the last answer stands in when the account may not be checked again yet',
     () async {
+      portal.enroll(home);
       portal.broken['recovery-secret'] = () => http.Response('{}', 429);
       final refused = await service().backUpNow();
       expect(refused.state, VaultBackupState.failed);
       expect(refused.message, contains('too often'));
       expect(portal.calls.where((c) => !c.startsWith('GET')), isEmpty);
 
-      portal.enroll(home);
+      portal.broken.clear();
+      expect((await service().backUpNow()).state, VaultBackupState.backedUp);
+      portal.broken['recovery-secret'] = () => http.Response('{}', 429);
       final backup = service();
       expect((await backup.backUpNow()).state, VaultBackupState.backedUp);
       int checks() =>

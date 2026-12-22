@@ -32,7 +32,14 @@ Cloud Vault as the web app does, and can restore them. Format and crypto are
   nor one switched off, and enrolling turns it on again. A drive this device
   backed up that is gone from the list stays off until the person asks.
 - **Proof of identity.** As the web app, plus: an account that names no identity
-  but already has a vault of this one counts.
+  but already has a vault of this one counts. That vault is the account's own
+  claim: the portal does not check a signature when it is enrolled. It allows
+  backing up to and restoring from that account, nothing else. It does not link
+  the agent, and the account cannot read the contents, but it does see the
+  drive's address, name, emoji and sizes. When the portal does not answer, the
+  last answer counts for an hour, and only if that named this identity, in this
+  sign-in (kept in the store, as a hash of the session). Otherwise nothing is
+  sent and it is tried again.
 - **The portal's answers are checked.** An upload goes only to the object key it
   was sealed for, over https, without redirects or account credentials.
 

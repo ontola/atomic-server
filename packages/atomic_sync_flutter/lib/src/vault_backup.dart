@@ -129,6 +129,11 @@ abstract interface class VaultNode {
   Future<List<OwnVaultDrive>> ownDrives();
   Future<void> setChoice(String drive, VaultChoice choice);
 
+  /// Whether the account behind [session] last said that it belongs to
+  /// [agent]. Kept over restarts.
+  Future<bool> accountConfirmed(String agent, String session);
+  Future<void> setAccountConfirmed(String agent, String session, bool yes);
+
   /// A new drive key, wrapped for the agent.
   Future<String> newKey();
   Future<AtomicVault> open(
@@ -158,6 +163,16 @@ class _BridgeVaultNode implements VaultNode {
   @override
   Future<void> setChoice(String drive, VaultChoice choice) =>
       _node.handle.setVaultChoice(drive: drive, choice: choice);
+  @override
+  Future<bool> accountConfirmed(String agent, String session) =>
+      _node.handle.vaultAccountConfirmed(agent: agent, session: session);
+  @override
+  Future<void> setAccountConfirmed(String agent, String session, bool yes) =>
+      _node.handle.setVaultAccountConfirmed(
+        agent: agent,
+        session: session,
+        confirmed: yes,
+      );
   @override
   Future<String> newKey() => _node.handle.newVaultKey();
   @override
@@ -275,7 +290,7 @@ class VaultBackup with WidgetsBindingObserver {
   /// A session the portal refused, and one whose identity was checked.
   String? _refusedSession, _checkedFor;
 
-  /// Until when a vault stands in for a check the portal did not answer.
+  /// Until when an earlier answer stands in for one the portal did not give.
   DateTime _checkAgain = DateTime(0);
   String? _assumedFor;
   final Map<String, _Open> _open = {};
@@ -499,7 +514,8 @@ class VaultBackup with WidgetsBindingObserver {
 
   /// Whether the account belongs to the signed-in identity. An account that
   /// names no identity at all proves nothing, unless it already keeps a vault
-  /// of this one.
+  /// of this one. That is the account's own claim, not a proof by the agent: it
+  /// decides where sealed backups go, never who can read them.
   Future<bool> _identityFits(_Run run) async {
     final key = '${run.agent}\n${run.session}';
     if (_checkedFor == key) return true;
@@ -512,16 +528,25 @@ class VaultBackup with WidgetsBindingObserver {
       agents = await run.client.accountAgents();
     } on AtomicVaultException catch (e) {
       // The portal limits how often it is asked this, for all of the person's
-      // apps together. A vault of this identity in the account will do for now.
-      if (e.failure != AtomicVaultFailure.unreachable || !await keepsOurs()) {
+      // apps together. Its last answer will do for now, if that was a yes: a
+      // vault alone could be an old one in an account of somebody else.
+      if (e.failure != AtomicVaultFailure.unreachable ||
+          !await _native(
+            () => _node.accountConfirmed(run.agent, run.session),
+          ) ||
+          !await keepsOurs()) {
         rethrow;
       }
       _assumedFor = key;
       _checkAgain = DateTime.now().add(const Duration(hours: 1));
       return true;
     }
-    final fits =
-        agents.isEmpty ? await keepsOurs() : agents.any(_node.isSignedInAs);
+    final named = agents.any(_node.isSignedInAs);
+    await _check(run);
+    await _native(
+      () => _node.setAccountConfirmed(run.agent, run.session, named),
+    );
+    final fits = named || agents.isEmpty && await keepsOurs();
     if (fits) _checkedFor = key;
     return fits;
   }

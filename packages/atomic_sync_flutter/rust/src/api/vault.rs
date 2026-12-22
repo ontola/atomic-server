@@ -153,6 +153,27 @@ impl AtomicStore {
         Ok(host::set_backup_choice(&self.db, &drive, choice.into())?)
     }
 
+    /// Whether the account behind `session` last said it belongs to `agent`.
+    pub async fn vault_account_confirmed(
+        &self,
+        agent: String,
+        session: String,
+    ) -> Result<bool, AtomicError> {
+        Ok(host::account_confirmed(&self.db, &agent, &session)?)
+    }
+
+    /// Remember, over restarts, what the account behind `session` said.
+    pub async fn set_vault_account_confirmed(
+        &self,
+        agent: String,
+        session: String,
+        confirmed: bool,
+    ) -> Result<(), AtomicError> {
+        Ok(host::set_account_confirmed(
+            &self.db, &agent, &session, confirmed,
+        )?)
+    }
+
     /// Whether `agent` is the signed-in agent, however it is written.
     #[frb(sync)]
     pub fn is_signed_in_as(&self, agent: String) -> bool {

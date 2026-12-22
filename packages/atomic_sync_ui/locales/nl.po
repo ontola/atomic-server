@@ -184,6 +184,15 @@ msgstr "Open in je browser"
 msgid "Cancel"
 msgstr "Annuleren"
 
+#: ../lib/src/account/secret_sign_in.dart
+#: ../lib/src/user_panel.dart
+msgid "Secret key"
+msgstr "Geheime sleutel"
+
+#: ../lib/src/account/secret_sign_in.dart
+msgid "Sign in"
+msgstr "Inloggen"
+
 #: ../lib/src/atomic_spinner.dart
 #: ../lib/src/user_panel.dart
 msgid "Loading"
@@ -578,10 +587,6 @@ msgid "Could not switch drive"
 msgstr "Kon niet wisselen van drive"
 
 #: ../lib/src/user_panel.dart
-msgid "Secret key"
-msgstr "Geheime sleutel"
-
-#: ../lib/src/user_panel.dart
 msgid "Could not copy the secret key"
 msgstr "Kon de geheime sleutel niet kopiëren"
 
@@ -692,10 +697,6 @@ msgstr "Inloggen met een geheime sleutel"
 #: ../lib/src/user_panel.dart
 msgid "What you made on this device is added to it."
 msgstr "Je werk op dit apparaat wordt toegevoegd."
-
-#: ../lib/src/user_panel.dart
-msgid "Sign in"
-msgstr "Inloggen"
 
 #: ../lib/src/user_panel.dart
 msgid "No drive"

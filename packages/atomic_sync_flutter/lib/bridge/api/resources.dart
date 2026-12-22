@@ -449,6 +449,12 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// again, as the web app does. Synced like any other edit.
   Future<void> setTaskDone({required String subject, required bool done});
 
+  /// Remember, over restarts, what the account behind `session` said.
+  Future<void> setVaultAccountConfirmed(
+      {required String agent,
+      required String session,
+      required bool confirmed});
+
   /// Remember whether `drive` is to be backed up from this device.
   Future<void> setVaultChoice(
       {required String drive, required VaultChoice choice});
@@ -492,6 +498,10 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// Sync this handle's drive with every paired and every connected device,
   /// at once, each bounded in time. Starts the peer when needed.
   Future<PeersSyncOutcome> syncWithPeers();
+
+  /// Whether the account behind `session` last said it belongs to `agent`.
+  Future<bool> vaultAccountConfirmed(
+      {required String agent, required String session});
 
   /// Wait until `subject` changes or is destroyed, or `timeout_ms` passes.
   /// Call it in a loop (re-reading the resource on `Changed`) to watch a

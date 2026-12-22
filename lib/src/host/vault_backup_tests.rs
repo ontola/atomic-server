@@ -529,3 +529,23 @@ async fn downloaded_objects_must_belong_to_the_vault() {
     let elsewhere = checkpoint_key(&"f".repeat(64), 1);
     assert!(vault.add_downloaded(&elsewhere, vec![1]).is_err());
 }
+
+#[tokio::test]
+async fn an_account_stays_confirmed_until_it_says_otherwise() {
+    let Device { store, .. } = Device::new().await;
+    let set = |agent: &str, session: &str, yes: bool| {
+        set_account_confirmed(&store, agent, session, yes).unwrap()
+    };
+    let confirmed = |agent: &str, session: &str| account_confirmed(&store, agent, session).unwrap();
+    let (me, legacy, other) = ("atomic:agent:me", "did:ad:agent:me", "atomic:agent:other");
+
+    assert!(!confirmed(me, "one"));
+    set(me, "one", true);
+    assert!(confirmed(me, "one") && confirmed(legacy, "one"));
+    assert!(!confirmed(other, "one"), "each agent has its own answer");
+    assert!(!confirmed(me, "two"), "another sign-in is asked again");
+
+    // A "no" of any account forgets the "yes".
+    set(legacy, "two", false);
+    assert!(!confirmed(me, "one"));
+}

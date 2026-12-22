@@ -162,6 +162,39 @@ pub fn set_backup_choice(store: &Db, drive: &str, choice: BackupChoice) -> Atomi
     store.flush()
 }
 
+// ── Whose account ───────────────────────────────────────────────────────────
+
+fn account_key(agent: &str) -> Vec<u8> {
+    let agent = identifiers::canonicalize_scheme(agent);
+    format!("vault-account:{agent}").into_bytes()
+}
+
+/// Whether the account behind `session` last said that it belongs to `agent`.
+/// Kept over restarts, for when the account service does not answer.
+pub fn account_confirmed(store: &Db, agent: &str, session: &str) -> AtomicResult<bool> {
+    let kept = store.kv.get(Tree::PluginMeta, &account_key(agent))?;
+    Ok(kept.is_some_and(|hash| hash.as_slice() == blake3::hash(session.as_bytes()).as_bytes()))
+}
+
+/// Remember what the account behind `session` said about `agent`. Only a hash
+/// of the session is kept, so another account, or a new sign-in, starts
+/// unconfirmed. A "no" forgets every earlier "yes" of this agent.
+pub fn set_account_confirmed(
+    store: &Db,
+    agent: &str,
+    session: &str,
+    confirmed: bool,
+) -> AtomicResult<()> {
+    let key = account_key(agent);
+    if confirmed {
+        let hash = blake3::hash(session.as_bytes());
+        store.kv.insert(Tree::PluginMeta, &key, hash.as_bytes())?;
+    } else {
+        store.kv.remove(Tree::PluginMeta, &key)?;
+    }
+    store.flush()
+}
+
 // ── The key ─────────────────────────────────────────────────────────────────
 
 /// Make a drive key and return it wrapped for the signed-in agent. The host
