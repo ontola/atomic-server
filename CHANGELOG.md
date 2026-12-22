@@ -9,6 +9,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 - Flutter apps get comments on any resource (with a place in a PDF), file uploads, list edits with undo, and new documents from Markdown or another document through `atomic_sync`. The new `atomic_embed` package shows the web editor for one resource in a Flutter app, and lets a meeting call go through LiveKit with a token from the app's atomic.place account.
 - A mention in a comment or chat now shows up as a notification.
+- The meeting call in Flutter apps (`atomic_embed`) is easier to use with a keyboard or screen reader: the small call window is a named button, its buttons are 48 dp to touch, and their names are translated.
 
 - Cloud Vault recovers listed drives whose local data is missing and preserves newer items when a snapshot restore is incomplete.
 

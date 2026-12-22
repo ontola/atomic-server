@@ -5,6 +5,10 @@
 /// without an entry stays English.
 const Map<String, Map<String, String>> kTranslations = {
   'nl': {
+    'Expand call': 'Gesprek vergroten',
+    'Minimize call': 'Gesprek verkleinen',
+    'Full screen': 'Volledig scherm',
+    'Leave call': 'Gesprek verlaten',
     'Account': 'Account',
     'You are signed out.': 'Je bent uitgelogd.',
     'Could not open the browser.': 'Kon de browser niet openen.',
@@ -192,6 +196,10 @@ const Map<String, Map<String, String>> kTranslations = {
     'User': 'Gebruiker',
   },
   'de': {
+    'Expand call': 'Anruf vergrößern',
+    'Minimize call': 'Anruf verkleinern',
+    'Full screen': 'Vollbild',
+    'Leave call': 'Anruf verlassen',
     'Account': 'Konto',
     'and': 'und',
     'Add a device': 'Gerät hinzufügen',
@@ -235,6 +243,10 @@ const Map<String, Map<String, String>> kTranslations = {
     'User': 'Benutzer',
   },
   'fr': {
+    'Expand call': 'Agrandir l’appel',
+    'Minimize call': 'Réduire l’appel',
+    'Full screen': 'Plein écran',
+    'Leave call': 'Quitter l’appel',
     'Account': 'Compte',
     'and': 'et',
     'Add a device': 'Ajouter un appareil',
@@ -278,6 +290,10 @@ const Map<String, Map<String, String>> kTranslations = {
     'User': 'Utilisateur',
   },
   'es': {
+    'Expand call': 'Ampliar la llamada',
+    'Minimize call': 'Minimizar la llamada',
+    'Full screen': 'Pantalla completa',
+    'Leave call': 'Salir de la llamada',
     'Account': 'Cuenta',
     'and': 'y',
     'Add a device': 'Añadir un dispositivo',
@@ -321,6 +337,10 @@ const Map<String, Map<String, String>> kTranslations = {
     'User': 'Usuario',
   },
   'id': {
+    'Expand call': 'Perbesar panggilan',
+    'Minimize call': 'Perkecil panggilan',
+    'Full screen': 'Layar penuh',
+    'Leave call': 'Tinggalkan panggilan',
     'Account': 'Akun',
     'and': 'dan',
     'Add a device': 'Tambahkan perangkat',
