@@ -125,8 +125,8 @@ void main() {
       ..restoreSession('{"origin":"https://provider.example","token":"old"}');
     await expectLater(
         client.account(),
-        throwsA(isA<StateError>().having(
-            (e) => e.message, 'message', 'Sign in again to continue')));
+        throwsA(isA<StateError>()
+            .having((e) => e.message, 'message', 'Sign in again to continue')));
     client.close();
   });
   test('expired links and malformed replies never produce a linked session',
@@ -241,8 +241,8 @@ void main() {
     test('a 401 says the link is spent and leaves the client signed out',
         () async {
       final client = AtomicAccountClient('https://provider.example',
-          client: MockClient((_) async =>
-              http.Response(jsonEncode({'error': 'Invalid or expired token'}), 401)));
+          client: MockClient((_) async => http.Response(
+              jsonEncode({'error': 'Invalid or expired token'}), 401)));
       await expectLater(
           client.loginWithLinkToken('old'),
           throwsA(isA<StateError>().having((e) => e.message, 'message',
@@ -303,6 +303,36 @@ void main() {
           client.signUpWithAgent('nope', 'did:ad:agent:x', fakeSign),
           throwsA(isA<StateError>().having(
               (e) => e.message, 'message', 'Enter a single valid email.')));
+    });
+
+    test('a missing bot check has its own type, with the portal text',
+        () async {
+      AtomicAccountClient refusing(Map<String, String> body) =>
+          AtomicAccountClient('https://provider.example',
+              client: portal(429, body, []));
+      final needsCheck = isA<AtomicBotCheckRequired>()
+          .having((e) => e.message, 'message', 'Request one there.');
+      final body = {
+        'error': 'Request one there.',
+        'code': 'bot_check_required',
+      };
+      await expectLater(
+          refusing(body).signUpWithAgent('a@b.c', 'did:ad:agent:x', fakeSign),
+          throwsA(needsCheck));
+      await expectLater(
+          refusing(body).requestEmailSignIn('a@b.c'), throwsA(needsCheck));
+
+      for (final other in [
+        {'error': 'Wait a minute.'},
+        {'error': 'Wait a minute.', 'code': 'bot_check_failed'},
+      ]) {
+        await expectLater(
+            refusing(other).requestEmailSignIn('a@b.c'),
+            throwsA(allOf(
+                isA<StateError>()
+                    .having((e) => e.message, 'message', 'Wait a minute.'),
+                isNot(isA<AtomicBotCheckRequired>()))));
+      }
     });
   });
 

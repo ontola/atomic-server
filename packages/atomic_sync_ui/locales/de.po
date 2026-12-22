@@ -159,6 +159,10 @@ msgid "Connect to {host}"
 msgstr ""
 
 #: ../lib/src/account/link_dialog.dart
+msgid "Finish signing in with your browser. It checks that you are not a bot, then emails {email} a link. Approve this code there:"
+msgstr "Schließe die Anmeldung in deinem Browser ab. Dort wird geprüft, dass du kein Bot bist, danach erhält {email} einen Link. Genehmige dort diesen Code:"
+
+#: ../lib/src/account/link_dialog.dart
 msgid "On any device, go to"
 msgstr ""
 
