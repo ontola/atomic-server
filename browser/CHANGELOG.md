@@ -4,6 +4,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Signing an app in to your account no longer says "This account has no backup yet" when the account service refused to answer, for example after too many requests. It shows the real reason, and so does the sign-in screen.
 - The page that signs an app in to your account opens when another tab of the site is using the local database. It used to stop at "This browser could not open local storage".
 - Search finds AI chats by any saved message, not only chats opened in this session: it reads the most recent chat pages, and "Search older AI chats" reads further back. The result shows the matching message and opens the chat at it. Press ⌘F or Ctrl+F in an AI chat to step through matching messages. (replaces the rest of #2977)
 - On a server with a home drive (atomicdata.dev), opening or reloading any page other than `/`, such as `/ontology/core`, now shows that drive in the sidebar and breadcrumb. Before, the sidebar was empty and the drive had no name until you opened `/`.

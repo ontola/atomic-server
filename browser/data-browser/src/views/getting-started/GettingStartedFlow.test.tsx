@@ -612,6 +612,16 @@ it('points to the device that holds the identity when the account has no backup'
   expect(state.navigate).not.toHaveBeenCalled();
 });
 
+it('says why when it could not look for a backup', async () => {
+  state.account = { email: 'new@example.com' };
+  state.agent = undefined as never;
+  state.recovery.mockRejectedValue(new Error('Too many requests'));
+  await show('?step=signin');
+
+  expect(await screen.findByText(/Too many requests/)).toBeTruthy();
+  expect(screen.queryByText(/has no identity on this device/)).toBeNull();
+});
+
 it('goes into the app when the account has no backup but this browser holds an identity', async () => {
   state.account = { email: 'new@example.com' };
   await show('?step=signin');

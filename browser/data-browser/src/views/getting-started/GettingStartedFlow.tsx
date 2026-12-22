@@ -1047,9 +1047,14 @@ export function GettingStartedFlow({
         // device may hold a cached copy of the ciphertext, in which case a
         // passkey alone gets the user back in — no email, no network. Only
         // when there's nothing to unlock does the portal session matter.
+        let unknown: unknown;
         const [account, secret] = await Promise.all([
           getManagedAccountOrNull(),
-          getUnlockableRecoverySecret(),
+          getUnlockableRecoverySecret().catch(err => {
+            unknown = err;
+
+            return null;
+          }),
         ]);
 
         if (cancelled) return;
@@ -1097,6 +1102,18 @@ export function GettingStartedFlow({
         ) {
           const drive = store.getDrive();
           navigate(returnPath ?? (drive ? constructOpenURL(drive) : '/'));
+
+          return;
+        }
+
+        // Could not look is not the same as nothing there.
+        if (account?.email && unknown) {
+          setRestore({ phase: 'no-session' });
+          setError(
+            unknown instanceof Error
+              ? unknown
+              : new Error('Could not load encrypted recovery backup.'),
+          );
 
           return;
         }
