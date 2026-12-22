@@ -4312,6 +4312,18 @@ msgid "Unmute microphone"
 msgstr "Unmute microphone"
 
 #: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "<0/> Recording"
+msgstr "<0/> Recording"
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "Stop recording"
+msgstr "Stop recording"
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "Record this call"
+msgstr "Record this call"
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
 msgid "Turn camera off"
 msgstr "Turn camera off"
 
@@ -15869,3 +15881,15 @@ msgstr "Feedback could not be sent from here (an ad blocker can cause this). You
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 msgid "{0} is paused in this drive. Resume it, then connect again."
 msgstr "{0} is paused in this drive. Resume it, then connect again."
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "Via the LiveKit server"
+msgstr "Via the LiveKit server"
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "Peer-to-peer, without a server"
+msgstr "Peer-to-peer, without a server"
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "The recording could not be started or stopped."
+msgstr "The recording could not be started or stopped."

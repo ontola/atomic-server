@@ -567,7 +567,9 @@ async fn e2e_a_file_uploaded_during_a_live_link_arrives_with_its_bytes() {
     .unwrap();
     d.save_locally(&pair.db_a).await.unwrap();
 
-    let arrived = wait_until(std::time::Duration::from_secs(5), || async {
+    // Three separate live updates, each waited for on its own.
+    let timeout = std::time::Duration::from_secs(5);
+    let bytes_arrived = wait_until(timeout, || async {
         crate::host::files::file_blob(&pair.db_b, &file)
             .await
             .ok()
@@ -575,18 +577,18 @@ async fn e2e_a_file_uploaded_during_a_live_link_arrives_with_its_bytes() {
             .is_some()
     })
     .await;
-    let linked = pair
-        .db_b
-        .get_resource(&doc.as_str().into())
-        .await
-        .ok()
-        .and_then(|r| r.get(FILE_LINK).ok().map(|v| v.to_string()));
-    assert_eq!(linked.as_deref(), Some(file.as_str()), "the link arrives");
-    assert!(
-        pair.db_b.get_resource(&file.as_str().into()).await.is_ok(),
-        "the File arrives"
-    );
-    assert!(arrived, "the bytes arrive");
+    assert!(bytes_arrived, "the bytes arrive");
+    let file_arrived = wait_until(timeout, || async {
+        pair.db_b.get_resource(&file.as_str().into()).await.is_ok()
+    })
+    .await;
+    assert!(file_arrived, "the File arrives");
+    let link_arrived = wait_until(timeout, || async {
+        let doc = pair.db_b.get_resource(&doc.as_str().into()).await;
+        doc.is_ok_and(|d| d.get(FILE_LINK).is_ok_and(|v| v.to_string() == file))
+    })
+    .await;
+    assert!(link_arrived, "the document's link to the File arrives");
 }
 
 /// Engine pull still works when live is unavailable (documents mobile fallback path).

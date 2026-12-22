@@ -793,9 +793,10 @@ mod tests {
             let (full, shallow) = reads(chat.clone()).await;
             // Starting the next page (once here) costs a few reads more.
             assert!(full <= one_page.0 + 4, "{full} full reads");
-            // The page query reads a few pages beyond the newest one.
+            // The page query reads a few pages beyond the newest one. Starting
+            // a page looks up its drive twice: to sign it and to apply it.
             assert!(
-                shallow <= one_page.1 + 2 * PAGE_SLACK,
+                shallow <= one_page.1 + 2 * PAGE_SLACK + 2,
                 "{shallow} shallow reads"
             );
         }

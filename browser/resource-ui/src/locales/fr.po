@@ -4306,6 +4306,18 @@ msgid "Unmute microphone"
 msgstr "Activer le microphone"
 
 #: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "<0/> Recording"
+msgstr "<0/> Enregistrement en cours"
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "Stop recording"
+msgstr "Arrêter l’enregistrement"
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "Record this call"
+msgstr "Enregistrer cet appel"
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
 msgid "Turn camera off"
 msgstr "Désactiver la caméra"
 
@@ -15863,3 +15875,15 @@ msgstr "Les commentaires n’ont pas pu être envoyés d’ici (un bloqueur de p
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 msgid "{0} is paused in this drive. Resume it, then connect again."
 msgstr "{0} est en pause dans ce drive. Reprenez-le, puis connectez-vous à nouveau."
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "Via the LiveKit server"
+msgstr "Via le serveur LiveKit"
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "Peer-to-peer, without a server"
+msgstr "De pair à pair, sans serveur"
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "The recording could not be started or stopped."
+msgstr "L’enregistrement n’a pas pu être démarré ou arrêté."
