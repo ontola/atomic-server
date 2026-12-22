@@ -20,6 +20,7 @@ import 'live_meeting_banner.dart';
 import 'meeting_lead.dart';
 import 'models.dart';
 import 'native_views.dart';
+import 'onboarding.dart';
 import 'page_swipe.dart';
 import 'presence_facepile.dart';
 import 'resource_chrome.dart';
@@ -993,6 +994,10 @@ class _ResourceViewState extends State<ResourceView>
       await _answerAskAssistant(id, request['args']);
       return;
     }
+    if (method == 'openPractice') {
+      await _answerOpenPractice(id, request['args']);
+      return;
+    }
     if (method == 'joinCall') {
       await _answerJoinCall(id, request['args']);
       return;
@@ -1217,6 +1222,36 @@ class _ResourceViewState extends State<ResourceView>
           '${jsonEncode(jsonEncode(handled))})');
     } catch (e) {
       debugPrint('[embed] reply to askAssistant not delivered: $e');
+    }
+  }
+
+  /// A practice task was tapped in the page (`openPractice(step, task,
+  /// drive)`): what it teaches is the app's own. False when it has no place
+  /// for it, and the page shows the task itself.
+  Future<void> _answerOpenPractice(int id, Object? args) async {
+    var handled = false;
+    if (mounted && args is List && args.length >= 3) {
+      final left = openPracticeStep(
+        widget.api,
+        ShellScope.maybeOf(context),
+        step: '${args[0]}',
+        task: '${args[1]}',
+        drive: '${args[2]}'.isEmpty ? widget.drive : '${args[2]}',
+        push: (page) =>
+            Navigator.of(context).push(SlideBackRoute<void>(builder: (_) => page)),
+      );
+      if (left != null) {
+        handled = true;
+        // The list under it shows what was done there.
+        unawaited(left.then((_) => widget.api.syncOnboarding()).then<void>((_) {},
+            onError: (Object e) => debugPrint('[embed] practice step: $e')));
+      }
+    }
+    try {
+      await _page?.runJavaScript('window.__atomicReply($id,true,'
+          '${jsonEncode(jsonEncode(handled))})');
+    } catch (e) {
+      debugPrint('[embed] reply to openPractice not delivered: $e');
     }
   }
 

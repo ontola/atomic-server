@@ -22,8 +22,15 @@ class EditProfileScreen extends StatefulWidget {
   /// picture cannot be changed.
   final Future<shared.ProfilePicture?> Function()? pickPicture;
 
+  /// Starts typing in the name field, with the present name selected.
+  final bool editName;
+
   const EditProfileScreen(
-      {super.key, required this.agent, required this.save, this.pickPicture});
+      {super.key,
+      required this.agent,
+      required this.save,
+      this.pickPicture,
+      this.editName = false});
 
   @override
   State<EditProfileScreen> createState() => _EditProfileScreenState();
@@ -71,6 +78,10 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   @override
   void initState() {
     super.initState();
+    if (widget.editName) {
+      _name.selection =
+          TextSelection(baseOffset: 0, extentOffset: _name.text.length);
+    }
     _name.addListener(() => setState(() {}));
   }
 
@@ -167,6 +178,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
           TextField(
             key: const Key('profile-name'),
             controller: _name,
+            autofocus: widget.editName,
             textCapitalization: TextCapitalization.words,
             textInputAction: TextInputAction.next,
             decoration: const InputDecoration(

@@ -71,13 +71,17 @@ void main() {
         if (pending) 'onboarding_pending_$_home': true,
       });
 
-  Future<void> pump(WidgetTester tester, _Api api) async {
+  Future<void> pump(WidgetTester tester, _Api api,
+      {bool hosted = false}) async {
     tester.view.devicePixelRatio = 2;
     tester.view.physicalSize = const Size(400, 800) * 2;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(app(AppShell(
       api: api,
       drive: _home,
+      profile: hosted ? (_) => const Text('account page') : null,
+      editProfile:
+          hosted ? (push) => push(const Text('edit profile')) : null,
       warmPool: (api) => WarmResourceWebView(
           api: api,
           builder: (onMessage) async {
@@ -196,68 +200,81 @@ void main() {
     await close(tester);
   });
 
-  test('each step has its place', () {
-    expect({
-      for (final s in [
-        'profile',
-        'save',
-        'table',
-        'form',
-        'create',
-        'message',
-        'ai',
-        'app',
-        'timer',
-        'finish',
-        'desktop',
-        'invite',
-        'edit',
-        'name'
-      ])
-        s: practiceTargetOf(s)
-    }, {
-      'profile': PracticeTarget.settings,
-      'save': PracticeTarget.settings,
-      'table': PracticeTarget.create,
-      'form': PracticeTarget.create,
-      'create': PracticeTarget.create,
-      'message': PracticeTarget.messages,
-      'ai': PracticeTarget.aiChat,
-      'app': PracticeTarget.aiChat,
-      'timer': PracticeTarget.myTasks,
-      'finish': PracticeTarget.myTasks,
-      'desktop': PracticeTarget.myTasks,
-      'invite': PracticeTarget.share,
-      'edit': PracticeTarget.task,
-      'name': PracticeTarget.task,
-    });
-  });
+  /// Where the web's steps lead; null is the task itself, on its board.
+  const places = {
+    'profile': 'edit profile',
+    'save': 'account page',
+    'name': 'did:ad:drive',
+    'create': '/app/new?parentSubject=did%3Aad%3Adrive',
+    'table': '/app/new?parentSubject=did%3Aad%3Adrive&create=table',
+    'form': '/app/new?parentSubject=did%3Aad%3Adrive&create=form',
+    'invite': '/app/share?subject=did%3Aad%3Adrive',
+    'ai': 'chat',
+    'app': 'chat',
+    'message': 'new message',
+    'edit': null,
+    'timer': null,
+    'finish': null,
+    'desktop': null,
+  };
 
-  for (final (step, path) in [
-    ('table', '/app/new?parentSubject=did%3Aad%3Adrive'),
-    ('invite', '/app/share?subject=did%3Aad%3Adrive'),
-    ('timer', '/app/my-tasks?scope=all&drive=did%3Aad%3Adrive'),
-    ('message', null),
-    ('ai', null),
-    // No settings page in this shell: the task's own page.
-    ('profile', ''),
-  ]) {
-    testWidgets('tapping the $step step', (tester) async {
+  void expectPlace(WidgetTester tester, String step, String place) {
+    if (place == 'edit profile' || place == 'account page') {
+      expect(find.text(place), findsOneWidget);
+    } else if (place == 'chat') {
+      expect(find.byType(ChatScreen), findsOneWidget);
+    } else {
+      final view = tester.widget<ResourceView>(find.byType(ResourceView).last);
+      switch (place) {
+        case 'new message':
+          expect(view.path, startsWith('/app/new?classSubject='));
+        case _home:
+          expect((view.subject, view.task), (_home, step));
+        default:
+          expect(view.path, place);
+      }
+    }
+  }
+
+  Future<void> pumpHosted(WidgetTester tester, String step) =>
+      pump(tester, _Api(board: true, tasks: [task(step, onboarding: step)]),
+          hosted: true);
+
+  for (final MapEntry(key: step, value: place) in places.entries) {
+    testWidgets('tapping the $step step in the home', (tester) async {
       prefs();
-      await pump(
-          tester, _Api(board: true, tasks: [task(step, onboarding: step)]));
+      await pumpHosted(tester, step);
       await tester.tap(find.text('Task $step'));
       await settle(tester);
-      if (step == 'ai') {
-        expect(find.byType(ChatScreen), findsOneWidget);
-      } else if (step == 'message') {
-        expect(find.byType(ChatScreen), findsNothing);
-        expect(find.text('Task message').hitTestable(), findsNothing);
-      } else {
+      if (place == null) {
         final view =
             tester.widget<ResourceView>(find.byType(ResourceView).last);
-        expect(view.path ?? '', path);
-        if (step == 'profile') expect(view.task, 'profile');
+        expect((view.path ?? '', view.task), ('', step));
+      } else {
+        expectPlace(tester, step, place);
+      }
+      await close(tester);
+    });
+
+    testWidgets('tapping the $step step in a web page', (tester) async {
+      prefs();
+      await pumpHosted(tester, 'timer');
+      await tester.tap(find.text('Task timer'));
+      await settle(tester);
+      final page = pages.first;
+      page.handler!(jsonEncode({
+        'token': 't',
+        'id': 7,
+        'method': 'openPractice',
+        'args': [step, step, _home],
+      }));
+      await settle(tester);
+      expect(page.scripts,
+          contains('window.__atomicReply(7,true,"${place != null}")'));
+      if (place == null) {
+        expect(find.byType(ResourceView), findsOneWidget);
+      } else {
+        expectPlace(tester, step, place);
       }
       await close(tester);
     });

@@ -1095,44 +1095,16 @@ class _ChatsScreenState extends State<ChatsScreen> {
   /// to what it is about.
   Future<void> _openTaskRow(TaskItem task) async {
     final step = task.onboarding;
-    final target =
-        step == null ? PracticeTarget.task : practiceTargetOf(step);
-    final drive = task.drive.isEmpty ? _drive : task.drive;
-    switch (target) {
-      case PracticeTarget.settings when _profile != null:
-        await _settings();
-      case PracticeTarget.create:
-        await _openNew(ResourceView(
-            api: widget.api, drive: drive, path: newResourcePath(drive)));
-      case PracticeTarget.messages:
-        final list = await _conversations.catchError((Object _) => <ConversationRow>[]);
-        if (!mounted) return;
-        final shell = _shell;
-        // The full list only lists; the first one is made with New.
-        if (list.isEmpty && shell != null) {
-          await ShellActions(widget.api, shell).newConversation();
-          if (mounted) _reload();
-        } else {
-          await _openSectionPage(HomeSection.messages);
-        }
-      case PracticeTarget.aiChat:
-        _openChat(null);
-      case PracticeTarget.myTasks:
-        await _openSectionPage(HomeSection.tasks);
-      case PracticeTarget.share:
-        await _openNew(ResourceView(
-            api: widget.api,
-            drive: drive,
-            path: Uri(path: '/app/share', queryParameters: {'subject': drive})
-                .toString()));
-      case PracticeTarget.settings || PracticeTarget.task:
-        _openTask(task);
-    }
-  }
-
-  Future<void> _openNew(Widget page) async {
-    await _push(page);
-    // A page with a path does not reload the home by itself.
+    final left = step == null
+        ? null
+        : openPracticeStep(widget.api, _shell,
+            step: step,
+            task: task.subject,
+            drive: task.drive.isEmpty ? _drive : task.drive,
+            push: (page) async => _push(page));
+    if (left == null) return _openTask(task);
+    await left;
+    // What was done there may finish the task.
     if (mounted) _reload();
   }
 

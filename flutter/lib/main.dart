@@ -545,6 +545,7 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
                         ),
                   profile: (_) =>
                       SyncScreen(onSignedInAsOther: _signedInAsOther),
+                  editProfile: editOwnProfile,
                   home: ChatsScreen(
                     api: const AtomicAssistantApi(),
                     drive: AtomicClient.getActiveDrive() ?? '',

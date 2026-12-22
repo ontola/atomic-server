@@ -935,6 +935,7 @@ class WarmResourceWebView with WidgetsBindingObserver, ChangeNotifier {
       // call: false hides the page's call button, and no chat: false makes
       // "Fix it" fall back to the page's own handling.)
       if (method == 'openNative' ||
+          method == 'openPractice' ||
           method == 'joinCall' ||
           method == 'askAssistant') {
         await page.runJavaScript(

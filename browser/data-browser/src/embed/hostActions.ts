@@ -59,6 +59,26 @@ export async function askAssistant(
 }
 
 /**
+ * Asks the app to open the part of it a practice task teaches (`step` of the
+ * getting started board): the profile, a new table, the messages. Resolves
+ * false when it has no place for that step, does not know the call or there
+ * is no app: then the page shows the task itself.
+ */
+export async function openPractice(
+  step: string,
+  task: string,
+  drive: string,
+): Promise<boolean> {
+  if (!host) return false;
+
+  try {
+    return (await host.call('openPractice', [step, task, drive])) === true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Per-resource storage of `drive` as this device holds it, measured by the
  * app's own store. Null when there is no app, or it does not know the call
  * (an older app, the desktop mock): then the page asks the drive's server.
