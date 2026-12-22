@@ -264,6 +264,25 @@ async fn main_wrapped() -> errors::AtomicServerResult<()> {
             println!("Successfully created {}", pathstr);
             Ok(())
         }
-        None => serve::serve(config).await,
+        None => serve::serve_with_hook(config, |appstate| exit_if_stuck(&appstate.store)).await,
     }
+}
+
+/// `serve` returns by itself when the store no longer accepts writes. If
+/// something blocks that (a thread stuck in the store, say), end the process
+/// anyway after 30 seconds, so that systemd or Docker restarts it.
+fn exit_if_stuck(store: &atomic_lib::Db) {
+    // Weak: this thread must not keep the store open after a normal stop.
+    let kv = std::sync::Arc::downgrade(&store.kv);
+    std::thread::spawn(move || {
+        while let Some(kv) = kv.upgrade() {
+            if kv.write_failure().is_some_and(|failure| !failure.disk_full) {
+                std::thread::sleep(std::time::Duration::from_secs(30));
+                eprintln!("The server did not stop within 30 seconds, exiting");
+                std::process::exit(1);
+            }
+            drop(kv);
+            std::thread::sleep(std::time::Duration::from_secs(5));
+        }
+    });
 }

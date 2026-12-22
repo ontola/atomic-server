@@ -6,7 +6,7 @@
 //! keep it out) trims the file to what it believes is free when dropped,
 //! while the first handle later writes its own, longer, layout into the
 //! header. After the next kill the header describes more file than there is
-//! and redb's open *panics* (`raw_file_len >= header.layout().len()`).
+//! and redb cannot open it (4.1 panicked, 4.6 returns `Corrupted`).
 //!
 //! This module holds the pieces a host needs to come back from that: a
 //! process-wide guard so one process never opens a file twice, a look at the
@@ -19,6 +19,7 @@ use std::sync::Mutex;
 
 use redb::{Database, ReadableDatabase, ReadableTable, TableHandle};
 
+pub use super::redb_store::panic_message;
 use crate::errors::AtomicResult;
 
 /// What a damaged store's open error says. `is_damaged_store_error` looks
@@ -220,18 +221,8 @@ fn is_damage(e: &redb::DatabaseError) -> bool {
     }
 }
 
-pub fn panic_message(panic: &Box<dyn std::any::Any + Send>) -> String {
-    if let Some(s) = panic.downcast_ref::<&str>() {
-        (*s).to_string()
-    } else if let Some(s) = panic.downcast_ref::<String>() {
-        s.clone()
-    } else {
-        "unknown panic".to_string()
-    }
-}
-
-/// The redb file header, read without redb (which panics on the damage this
-/// is for).
+/// The redb file header, read without redb (which cannot open a file with the
+/// damage this is for).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FileCheck {
     pub file_len: u64,
