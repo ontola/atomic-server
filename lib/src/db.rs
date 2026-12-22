@@ -34,6 +34,7 @@ mod query_index;
 #[cfg(all(feature = "db", not(target_arch = "wasm32")))]
 pub mod recovery;
 pub mod redb_store;
+mod row_rights;
 #[cfg(feature = "db")]
 pub mod snapshot_backend;
 pub mod snapshot_backfill;
@@ -727,6 +728,15 @@ impl Db {
         #[cfg(not(target_arch = "wasm32"))]
         self.migrate_ai_chats().await?;
         self.load_lenses().await;
+        // The browser runs this in slices between requests
+        // (`ClientDb.refreshRowRightsStep`). Last, as it uses the lenses and
+        // the watched queries.
+        #[cfg(not(target_arch = "wasm32"))]
+        match self.row_rights_refresh_pending() {
+            Ok(true) => self.spawn_row_rights_refresh(),
+            Ok(false) => {}
+            Err(e) => tracing::error!("Could not check the rights properties of rows: {e}"),
+        }
         Ok(self)
     }
 

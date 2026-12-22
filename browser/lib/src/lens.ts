@@ -20,6 +20,24 @@ import { canonicalizeScheme, isLensSubject, lensSubject } from './subject.js';
 /** Domain separation: a lens ID can never equal a property ID or a blob hash. */
 export const LENS_IDENTITY_CONTEXT = 'atomic lens identity v1';
 
+/**
+ * Properties that decide rights or where a resource sits in the hierarchy.
+ * They only ever hold what a signed document says, so a lens may not have one
+ * on either side: it works in both directions. The same list as
+ * `NOT_DERIVABLE` in `lib/src/lens.rs`; the shared fixture holds both to it.
+ */
+export const NOT_DERIVABLE: readonly string[] = [
+  'https://atomicdata.dev/properties/read',
+  'https://atomicdata.dev/properties/write',
+  'https://atomicdata.dev/properties/append',
+  'https://atomicdata.dev/properties/parent',
+  'https://atomicdata.dev/properties/retention',
+  'https://atomicdata.dev/properties/drive',
+  'https://atomicdata.dev/properties/isA',
+  'https://atomicdata.dev/properties/subject',
+  'https://atomicdata.dev/properties/publicKey',
+];
+
 const MAX_SAFE_INTEGER = Number.MAX_SAFE_INTEGER;
 
 export type Transform =
@@ -300,6 +318,16 @@ export function lensId(from: string, to: string, transform: unknown): string {
 
   if (canonicalFrom === canonicalTo) {
     throw new Error('A lens cannot map a property onto itself');
+  }
+
+  const refused = [canonicalFrom, canonicalTo].find(p =>
+    NOT_DERIVABLE.includes(p),
+  );
+
+  if (refused !== undefined) {
+    throw new Error(
+      `A lens cannot read or write ${refused}: it decides rights or hierarchy, and lenses cannot derive such properties`,
+    );
   }
 
   const hash = blake3(

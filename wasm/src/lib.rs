@@ -865,6 +865,26 @@ impl ClientDb {
         serde_json::to_string(&step).map_err(to_js_err)
     }
 
+    /// Whether stored rows still have to be compared with their documents
+    /// (`Db::row_rights_refresh_pending`). Call once per open; the worker then
+    /// runs `refreshRowRightsStep` between requests until it is done.
+    #[wasm_bindgen(js_name = "rowRightsRefreshPending")]
+    pub fn row_rights_refresh_pending(&self) -> Result<bool, JsError> {
+        self.db().row_rights_refresh_pending().map_err(to_js_err)
+    }
+
+    /// Compare up to `limit` more rows. Returns `{ "scanned": n, "refreshed": n,
+    /// "failed": n, "finished": bool }` as JSON.
+    #[wasm_bindgen(js_name = "refreshRowRightsStep")]
+    pub async fn refresh_row_rights_step(&self, limit: u32) -> Result<String, JsError> {
+        let step = self
+            .db()
+            .refresh_row_rights_step(limit as usize)
+            .await
+            .map_err(to_js_err)?;
+        serde_json::to_string(&step).map_err(to_js_err)
+    }
+
     /// Whether old chat `Message` resources may still have to be moved into
     /// chat log pages (`Db::message_migration_pending`).
     #[wasm_bindgen(js_name = "messageMigrationPending")]

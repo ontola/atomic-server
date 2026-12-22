@@ -1965,7 +1965,7 @@ whose schema is unavailable.
   commit hook sends to hold the document text before and after an edit of the
   body alone. `db::write_log::tests::a_listener_that_keeps_up_does_not_resend_old_writes`
   covers how far the listener's cursor moves, not that both listeners call
-  it. `db::test::lenses::a_removed_lens_leaves_no_read_right_for_a_peer`
+  it. `db::test::lenses::a_stale_row_leaves_no_read_right_for_a_peer`
   requires a peer's read check to use the document, not the stored row. Not
   covered: the same recovery in the Iroh live push loop
   (`sync/peer.rs` `start_live_sync`), and a removal whose event was dropped,
@@ -3881,6 +3881,19 @@ re-materializing a loaded resource when a Lens arrives.
 row in the same engine `SYNC_PUSH`, checking activation, backfill and the value
 index under a timeout. It exercises releasing the batch's subject guards before
 lens activation reacquires a target's guard.
+
+Lenses cannot derive rights or hierarchy properties. The list is in the shared
+fixture (`notDerivable`), and both sides check it against their own. Store
+level: the commit is refused, a Lens stored without a commit stays inactive
+(checked through `check_read` and `check_write`, on the resource and on a
+child), and opening a store refreshes rows such a lens left behind. That row
+check (`lib/src/db/row_rights.rs`): opening does not wait for it, a store
+without such a lens never runs it, it resumes after an interruption, a failing
+row is retried alone, a row without a document stays as it is, an old key keeps
+its row, and it lets go of a dropped store. The browser worker's slices between
+requests are tested against a mocked `ClientDb`
+(`client-db.worker.migration.test.ts`). Not covered: the check in a real
+browser, and in the Flutter web build, which does not run it.
 
 Not covered: lens application over a real Iroh or WebSocket connection, a
 browser reload with lenses loaded through

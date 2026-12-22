@@ -17,6 +17,10 @@ struct CountingKv {
     flushes: AtomicUsize,
     applies: AtomicUsize,
     fail_flush: AtomicBool,
+    /// Pages of keys that were read.
+    key_pages: AtomicUsize,
+    /// Reading a page of keys waits while this is set.
+    hold_key_pages: AtomicBool,
 }
 
 impl CountingKv {
@@ -26,6 +30,8 @@ impl CountingKv {
             flushes: AtomicUsize::new(0),
             applies: AtomicUsize::new(0),
             fail_flush: AtomicBool::new(false),
+            key_pages: AtomicUsize::new(0),
+            hold_key_pages: AtomicBool::new(false),
         }
     }
     fn reset(&self) {
@@ -89,6 +95,19 @@ impl super::kv_store::KvStore for CountingKv {
         limit: usize,
     ) -> crate::errors::AtomicResult<Vec<(Vec<u8>, u64)>> {
         self.inner.range_value_sizes(tree, start, end, limit)
+    }
+    fn range_keys(
+        &self,
+        tree: super::trees::Tree,
+        start: Vec<u8>,
+        end: Vec<u8>,
+        limit: usize,
+    ) -> crate::errors::AtomicResult<Vec<Vec<u8>>> {
+        self.key_pages.fetch_add(1, Ordering::SeqCst);
+        while self.hold_key_pages.load(Ordering::SeqCst) {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        self.inner.range_keys(tree, start, end, limit)
     }
     fn iter_tree(&self, tree: super::trees::Tree) -> super::kv_store::KvIter {
         self.inner.iter_tree(tree)
@@ -5767,54 +5786,55 @@ mod lenses {
         assert_eq!(read.get(&name).unwrap().to_string(), "Synced");
     }
 
-    /// A lens can derive any property, `read` too. The stored row keeps such a
-    /// value after the lens is gone, the document never held it: what a peer
-    /// may read is decided on the document.
+    /// Rows an older build derived rights into are only refreshed when the
+    /// store opens, so what a peer may read is decided on the document.
     #[tokio::test]
-    #[timeout(120000)]
-    async fn a_removed_lens_leaves_no_read_right_for_a_peer() {
+    #[timeout(60000)]
+    async fn a_stale_row_leaves_no_read_right_for_a_peer() {
         use crate::agents::ForAgent;
         let db = Db::init_temp("lens_rights").await.unwrap();
-        let (agent, drive) = db.setup("Alice").await.unwrap();
-        let viewers = make_property(&db, &agent, PARENT, "viewers").await;
-        let props = vec![(
-            viewers.as_str(),
-            Value::ResourceArray(vec![urls::PUBLIC_AGENT.into()]),
-        )];
+        let (_agent, drive) = db.setup("Alice").await.unwrap();
         let private = db
-            .create_resource(urls::FOLDER, &drive, "Private", Some(props))
+            .create_resource(urls::FOLDER, &drive, "Private", None)
             .await
             .unwrap();
-        let served = async || {
-            crate::sync::engine::collect_readable_snapshots(
-                &db,
-                &ForAgent::Public,
-                std::slice::from_ref(&private),
-            )
-            .await
-            .len()
-        };
-        assert_eq!(served().await, 0);
-
-        lens_commit(&db, &agent, PARENT, urls::READ, &viewers)
-            .await
-            .unwrap();
-        assert_eq!(served().await, 1, "the lens derives `read`");
-
-        let lens = lens_id(urls::READ, &viewers, &serde_json::json!({"op": "rename"})).unwrap();
-        let stored = db.get_resource(&lens.as_str().into()).await.unwrap();
-        let mut b = CommitBuilder::new(lens.as_str().into());
-        b.destroy(true);
-        let commit = b.sign(&agent, &db, &stored).await.unwrap();
-        db.apply_commit(commit, &opts()).await.unwrap();
-        assert!(db.lenses().is_empty());
+        let stored = db.get_resource(&private.as_str().into()).await.unwrap();
+        let mut row = stored.get_propvals().clone();
+        row.insert(
+            urls::READ.into(),
+            Value::ResourceArray(vec![urls::PUBLIC_AGENT.into()]),
+        );
+        project_row(&db, &stored, row).await;
         assert!(db
-            .get_resource(&private.as_str().into())
-            .await
+            .get_resource_shallow(&private.as_str().into())
             .unwrap()
             .get(urls::READ)
-            .is_err());
-        assert_eq!(served().await, 0, "the row still holds the derived `read`");
+            .is_ok());
+
+        let served = crate::sync::engine::collect_readable_snapshots(
+            &db,
+            &ForAgent::Public,
+            std::slice::from_ref(&private),
+        )
+        .await;
+        assert_eq!(served.len(), 0);
+    }
+
+    /// Store `row` for `stored` and leave its document alone.
+    async fn project_row(db: &Db, stored: &Resource, row: PropVals) {
+        let subject = stored.get_subject().clone();
+        let mut transaction = Transaction::new();
+        db.build_projection_tx(
+            &Resource::from_propvals(row, subject.clone()),
+            false,
+            true,
+            true,
+            db.get_loro_snapshot_bytes(subject.as_str()),
+            &mut transaction,
+        )
+        .await
+        .unwrap();
+        db.apply_transaction(&mut transaction).unwrap();
     }
 
     #[tokio::test]
@@ -5884,6 +5904,414 @@ mod lenses {
             "{err}"
         );
         let _ = DataType::String;
+    }
+
+    /// The hash of a `rename` lens, for ends that [`lens_id`] refuses: what an
+    /// older store can hold.
+    fn unchecked_lens_id(from: &str, to: &str) -> String {
+        let identity = serde_json::json!({"from": from, "to": to, "transform": {"op": "rename"}});
+        let mut hasher = blake3::Hasher::new_derive_key("atomic lens identity v1");
+        hasher.update(serde_jcs::to_string(&identity).unwrap().as_bytes());
+        format!("atomic:lens:{}", hasher.finalize().to_hex())
+    }
+
+    fn unchecked_lens(from: &str, to: &str) -> Resource {
+        let mut lens = Resource::new(unchecked_lens_id(from, to));
+        for (prop, value) in [
+            (urls::IS_A, Value::from(vec![urls::LENS.to_string()])),
+            (urls::PARENT, Value::AtomicUrl(PARENT.into())),
+            (urls::LENS_FROM, Value::AtomicUrl(from.into())),
+            (urls::LENS_TO, Value::AtomicUrl(to.into())),
+            (
+                urls::LENS_TRANSFORM,
+                Value::Json(serde_json::json!({"op": "rename"})),
+            ),
+        ] {
+            lens.set_unsafe(prop.into(), value).unwrap();
+        }
+        lens
+    }
+
+    /// Whether `agent` may read and may write `subject`.
+    async fn rights(db: &Db, subject: &str, agent: &crate::agents::ForAgent) -> (bool, bool) {
+        let resource = db.get_resource(&subject.into()).await.unwrap();
+        (
+            crate::hierarchy::check_read(db, &resource, agent)
+                .await
+                .is_ok(),
+            crate::hierarchy::check_write(db, &resource, agent)
+                .await
+                .is_ok(),
+        )
+    }
+
+    #[tokio::test]
+    #[timeout(120000)]
+    async fn a_lens_commit_on_a_rights_or_hierarchy_property_is_refused() {
+        let db = Db::init_temp("lens_refused").await.unwrap();
+        let agent = db.get_default_agent().unwrap();
+        let people = make_property(&db, &agent, PARENT, "people").await;
+        for prop in crate::lens::NOT_DERIVABLE {
+            for (from, to) in [(prop, people.as_str()), (people.as_str(), prop)] {
+                let id = unchecked_lens_id(from, to);
+                let mut b = CommitBuilder::new(id.as_str().into());
+                b.is_genesis = true;
+                for (key, value) in unchecked_lens(from, to).get_propvals() {
+                    b.set(key.clone(), value.clone());
+                }
+                let commit = b
+                    .sign(&agent, &db, &Resource::new(id.clone()))
+                    .await
+                    .unwrap();
+                let result = db.apply_commit(commit, &opts()).await;
+                let err = result.map(|_| ()).unwrap_err();
+                assert!(
+                    err.to_string().contains("lenses cannot derive"),
+                    "{prop}: {err}"
+                );
+                assert!(!db.has_stored_resource(&id.as_str().into()));
+            }
+        }
+        assert!(db.lenses().is_empty());
+    }
+
+    /// A Lens can also arrive without a commit, or be stored already.
+    #[tokio::test]
+    #[timeout(120000)]
+    async fn a_stored_lens_on_a_rights_property_is_not_active() {
+        use crate::agents::{Agent, ForAgent};
+        let db = Db::init_temp("lens_stored_refused").await.unwrap();
+        let (agent, drive) = db.setup("Alice").await.unwrap();
+        let bob = ForAgent::from(Agent::new(Some("bob")).unwrap());
+        let people = make_property(&db, &agent, PARENT, "people").await;
+        let value = Value::ResourceArray(vec![bob.to_string().as_str().into()]);
+        let folder = db
+            .create_resource(
+                urls::FOLDER,
+                &drive,
+                "Folder",
+                Some(vec![(people.as_str(), value)]),
+            )
+            .await
+            .unwrap();
+        let child = db
+            .create_resource(urls::FOLDER, &folder, "Child", None)
+            .await
+            .unwrap();
+        assert_eq!(rights(&db, &folder, &bob).await, (false, false));
+        assert_eq!(rights(&db, &child, &bob).await, (false, false));
+
+        for right in [urls::READ, urls::WRITE] {
+            let lens = unchecked_lens(right, &people);
+            db.persist_replicated_resource(&lens).await.unwrap();
+            assert!(db.has_stored_resource(lens.get_subject()));
+            assert!(db.lenses().is_empty(), "{right}");
+            assert_eq!(rights(&db, &folder, &bob).await, (false, false));
+            assert_eq!(rights(&db, &child, &bob).await, (false, false));
+        }
+        db.load_lenses().await;
+        assert!(db.lenses().is_empty());
+    }
+
+    /// Opening a store brings rows back in line with their documents when a
+    /// lens may have derived a rights property into them: the lens is still
+    /// stored, or it was removed.
+    #[tokio::test]
+    #[timeout(120000)]
+    async fn opening_a_store_refreshes_rows_after_a_refused_lens() {
+        use crate::agents::{Agent, ForAgent};
+        for removed in [false, true] {
+            let dir = format!(".temp/db/lens_rows_{removed}");
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(format!("{dir}/uploads")).unwrap();
+            let uploads = format!("{dir}/uploads");
+            // redb's lock outlives a dropped handle for a moment.
+            let open = || async {
+                let mut tries = 0;
+                loop {
+                    match Db::init_redb_file(
+                        std::path::Path::new(&dir),
+                        Some("https://localhost".into()),
+                        std::path::Path::new(&uploads),
+                    )
+                    .await
+                    {
+                        Err(_) if tries < 50 => {
+                            tries += 1;
+                            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                        }
+                        result => break result.unwrap(),
+                    }
+                }
+            };
+            let db = open().await;
+            let (agent, drive) = db.setup("Alice").await.unwrap();
+            let bob = ForAgent::from(Agent::new(Some("bob")).unwrap());
+            let carol = ForAgent::from(Agent::new(Some("carol")).unwrap());
+            let grant = |to: &ForAgent| Value::ResourceArray(vec![to.to_string().as_str().into()]);
+            let title = make_property(&db, &agent, PARENT, "title").await;
+            let name = make_property(&db, &agent, PARENT, "name").await;
+            let people = make_property(&db, &agent, PARENT, "people").await;
+            lens_commit(&db, &agent, PARENT, &title, &name)
+                .await
+                .unwrap();
+            // Carol's right is in the document; `name` comes from a lens that
+            // still applies.
+            let folder = db
+                .create_resource(
+                    urls::FOLDER,
+                    &drive,
+                    "Folder",
+                    Some(vec![
+                        (urls::READ, grant(&carol)),
+                        (title.as_str(), Value::String("Hello".into())),
+                    ]),
+                )
+                .await
+                .unwrap();
+            let child = db
+                .create_resource(urls::FOLDER, &folder, "Child", None)
+                .await
+                .unwrap();
+
+            // The row as an older build left it.
+            let stored = db.get_resource(&folder.as_str().into()).await.unwrap();
+            let mut row = stored.get_propvals().clone();
+            row.insert(urls::WRITE.into(), grant(&bob));
+            project_row(&db, &stored, row).await;
+            assert_eq!(rights(&db, &child, &bob).await, (true, true));
+
+            let lens = unchecked_lens(urls::WRITE, &people);
+            if removed {
+                crate::sync::tombstones::record_tombstone(&db, lens.get_subject().as_str());
+            } else {
+                db.persist_replicated_resource(&lens).await.unwrap();
+            }
+            db.kv
+                .remove(Tree::PluginMeta, row_rights::STATE_KEY)
+                .unwrap();
+            db.flush().unwrap();
+            drop(db);
+
+            let db = open().await;
+            let state = row_check_done(&db).await;
+            assert_eq!((state.refreshed, state.failed), (1, 0));
+            assert_eq!(rights(&db, &child, &bob).await, (false, false));
+            assert_eq!(rights(&db, &folder, &bob).await, (false, false));
+            assert_eq!(rights(&db, &child, &carol).await, (true, false));
+            let row = db.get_resource_shallow(&folder.as_str().into()).unwrap();
+            assert!(row.get(urls::WRITE).is_err());
+            assert_eq!(row.get(&name).unwrap().to_string(), "Hello");
+            assert_eq!(row.get(urls::PARENT).unwrap().to_string(), drive);
+            assert_eq!(indexed(&db, &name, "Hello").await, vec![folder.clone()]);
+        }
+    }
+
+    /// Waits for the row check that opening `db` started.
+    async fn row_check_done(db: &Db) -> row_rights::State {
+        loop {
+            match db.row_rights_state().unwrap() {
+                Some(state) if state.done => return state,
+                _ => tokio::time::sleep(std::time::Duration::from_millis(5)).await,
+            }
+        }
+    }
+
+    async fn open_on(kv: &Arc<CountingKv>) -> Db {
+        Db::from_kv(Default::default(), kv.clone(), None)
+            .open()
+            .await
+            .unwrap()
+    }
+
+    /// A store that was not checked yet, with two folders (in key order) whose
+    /// rows hold a `write` their documents do not.
+    async fn unchecked_store() -> (Db, Arc<CountingKv>, [String; 2]) {
+        let kv = Arc::new(CountingKv::new());
+        let db = open_on(&kv).await;
+        let (_agent, drive) = db.setup("Alice").await.unwrap();
+        let mut folders = Vec::new();
+        for name in ["One", "Two"] {
+            let folder = db
+                .create_resource(urls::FOLDER, &drive, name, None)
+                .await
+                .unwrap();
+            derive_write(&db, &folder).await;
+            folders.push(folder);
+        }
+        folders.sort();
+        db.kv
+            .remove(Tree::PluginMeta, row_rights::STATE_KEY)
+            .unwrap();
+        kv.key_pages.store(0, Ordering::SeqCst);
+        (db, kv, folders.try_into().unwrap())
+    }
+
+    /// Leaves the row of `subject` as a lens on `write` did.
+    async fn derive_write(db: &Db, subject: &str) {
+        let stored = db.get_resource(&subject.into()).await.unwrap();
+        let mut row = stored.get_propvals().clone();
+        row.insert(
+            urls::WRITE.into(),
+            Value::ResourceArray(vec![urls::PUBLIC_AGENT.into()]),
+        );
+        project_row(db, &stored, row).await;
+        assert!(row_has_write(db, subject));
+    }
+
+    fn row_has_write(db: &Db, key: &str) -> bool {
+        db.get_propvals(key).unwrap().contains_key(urls::WRITE)
+    }
+
+    fn remove_a_lens(db: &Db) {
+        crate::sync::tombstones::record_tombstone(db, &unchecked_lens_id(urls::WRITE, "x"));
+    }
+
+    #[tokio::test]
+    #[timeout(60000)]
+    async fn a_store_without_such_a_lens_is_marked_checked_and_left_alone() {
+        let (db, kv, [folder, _]) = unchecked_store().await;
+        drop(db);
+        let db = open_on(&kv).await;
+        // Decided while opening, so there is nothing to wait for.
+        let state = db.row_rights_state().unwrap().unwrap();
+        assert!(state.done);
+        assert_eq!(state.scanned, 0);
+        assert_eq!(kv.key_pages.load(Ordering::SeqCst), 0);
+        assert!(row_has_write(&db, &folder));
+    }
+
+    #[tokio::test]
+    #[timeout(60000)]
+    async fn opening_a_store_does_not_wait_for_the_row_check() {
+        let (db, kv, [one, two]) = unchecked_store().await;
+        remove_a_lens(&db);
+        drop(db);
+        // The check cannot read its first page until this is released.
+        kv.hold_key_pages.store(true, Ordering::SeqCst);
+        let db = open_on(&kv).await;
+        assert!(!db.row_rights_state().unwrap().unwrap().done);
+        assert!(row_has_write(&db, &one));
+        kv.hold_key_pages.store(false, Ordering::SeqCst);
+        let state = row_check_done(&db).await;
+        assert_eq!((state.refreshed, state.failed), (2, 0));
+        assert_eq!(state.scanned, db.kv.len(Tree::Resources).unwrap() as u64);
+        assert!(!row_has_write(&db, &one));
+        assert!(!row_has_write(&db, &two));
+    }
+
+    #[tokio::test]
+    #[timeout(60000)]
+    async fn the_row_check_leaves_a_row_without_a_document_alone() {
+        let (db, kv, [bare, other]) = unchecked_store().await;
+        remove_a_lens(&db);
+        db.kv.remove(Tree::LoroSnapshots, bare.as_bytes()).unwrap();
+        drop(db);
+        // Opening gives rows without a snapshot one, once per store.
+        let db = open_on(&kv).await;
+        let state = row_check_done(&db).await;
+        assert_eq!((state.refreshed, state.failed), (1, 0));
+        assert!(row_has_write(&db, &bare));
+        assert!(!row_has_write(&db, &other));
+    }
+
+    #[tokio::test]
+    #[timeout(60000)]
+    async fn a_row_that_always_fails_does_not_repeat_the_row_check() {
+        let (db, kv, [broken, other]) = unchecked_store().await;
+        remove_a_lens(&db);
+        let key = broken.as_bytes();
+        let snapshot = db.kv.get(Tree::LoroSnapshots, key).unwrap().unwrap();
+        db.kv
+            .insert(Tree::LoroSnapshots, key, b"not a document")
+            .unwrap();
+        drop(db);
+
+        let db = open_on(&kv).await;
+        let state = row_check_done(&db).await;
+        assert_eq!((state.refreshed, state.failed), (1, 1));
+        assert_eq!(state.retry, vec![broken.clone()]);
+        assert!(!row_has_write(&db, &other));
+        drop(db);
+
+        kv.key_pages.store(0, Ordering::SeqCst);
+        let db = open_on(&kv).await;
+        assert!(db.refresh_row_rights_step(50).await.unwrap().finished);
+        let state = db.row_rights_state().unwrap().unwrap();
+        assert!(state.done);
+        assert_eq!(state.retry, vec![broken.clone()]);
+        assert_eq!(kv.key_pages.load(Ordering::SeqCst), 0, "no second pass");
+
+        // Only that row is tried again, and it can succeed.
+        db.kv.insert(Tree::LoroSnapshots, key, &snapshot).unwrap();
+        drop(db);
+        let db = open_on(&kv).await;
+        while row_has_write(&db, &broken) {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        assert_eq!(kv.key_pages.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    #[timeout(60000)]
+    async fn an_interrupted_row_check_resumes() {
+        let (db, kv, [one, two]) = unchecked_store().await;
+        remove_a_lens(&db);
+        assert!(db.row_rights_refresh_pending().unwrap());
+        while db.row_rights_state().unwrap().unwrap().cursor != one.as_bytes() {
+            assert!(!db.refresh_row_rights_step(1).await.unwrap().finished);
+        }
+        assert!(!row_has_write(&db, &one));
+        assert!(row_has_write(&db, &two));
+        // Shows whether the rest of the pass comes past this row again.
+        derive_write(&db, &one).await;
+        drop(db);
+
+        let db = open_on(&kv).await;
+        let state = row_check_done(&db).await;
+        assert_eq!((state.refreshed, state.failed), (2, 0));
+        assert_eq!(state.scanned, db.kv.len(Tree::Resources).unwrap() as u64);
+        assert!(row_has_write(&db, &one));
+        assert!(!row_has_write(&db, &two));
+    }
+
+    /// `Subject::from_raw` reads this older spelling as another key.
+    #[tokio::test]
+    #[timeout(60000)]
+    async fn the_row_check_writes_a_row_back_under_its_own_key() {
+        let (db, _kv, [folder, _]) = unchecked_store().await;
+        remove_a_lens(&db);
+        let old_key = "internal:/tenant:/old";
+        let read_as = Subject::from_raw(old_key, None).pure_id();
+        assert_ne!(read_as, old_key);
+        for tree in [Tree::Resources, Tree::LoroSnapshots] {
+            let value = db.kv.get(tree, folder.as_bytes()).unwrap().unwrap();
+            db.kv.insert(tree, old_key.as_bytes(), &value).unwrap();
+        }
+        assert!(row_has_write(&db, old_key));
+        while !db.refresh_row_rights_step(50).await.unwrap().finished {}
+        assert!(!row_has_write(&db, old_key));
+        assert!(db.get_propvals(&read_as).is_err());
+        assert_eq!(db.row_rights_state().unwrap().unwrap().failed, 0);
+    }
+
+    /// Dropping the last handle of a store stops the check, so the file can be
+    /// opened again.
+    #[tokio::test]
+    #[timeout(60000)]
+    async fn the_row_check_lets_go_of_a_dropped_store() {
+        let (db, kv, _) = unchecked_store().await;
+        remove_a_lens(&db);
+        drop(db);
+        kv.hold_key_pages.store(true, Ordering::SeqCst);
+        let db = open_on(&kv).await;
+        drop(db);
+        kv.hold_key_pages.store(false, Ordering::SeqCst);
+        // The test holds one; the check held another.
+        while Arc::strong_count(&kv) > 1 {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        assert_eq!(kv.key_pages.load(Ordering::SeqCst), 1);
     }
 }
 
