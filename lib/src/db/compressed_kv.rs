@@ -450,6 +450,14 @@ impl KvStore for CompressedKv {
         self.decoded(tree, self.inner.range(tree, start, end, reverse))
     }
 
+    fn scan_prefix_lazy(&self, tree: Tree, prefix: &[u8]) -> KvIter {
+        self.decoded(tree, self.inner.scan_prefix_lazy(tree, prefix))
+    }
+
+    fn range_lazy(&self, tree: Tree, start: Vec<u8>, end: Vec<u8>, reverse: bool) -> KvIter {
+        self.decoded(tree, self.inner.range_lazy(tree, start, end, reverse))
+    }
+
     fn range_page(
         &self,
         tree: Tree,

@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Large lists show "1000+" when the server stopped counting them (`totalMembersIsLowerBound`), in the usage cards and the page count of a collection page ("1 / 34+"), and next still pages on past the counted items. `@tomic/lib`: `Collection.totalMembersIsLowerBound`, `formatMemberCount` and `lowerBoundTotal` (a list grows past the count as it loads pages, and ends at the last member).
+
 - When this device has a drive or item that the server does not have, a change to it no longer shows the same error toast after every edit and page load. It is said once, in plain words: the change is kept on this device, and the Sync page offers to connect the device that has it or to discard the change. `@tomic/lib`: new persisted `OutboxEntry.serverLacks`.
 
 ## [v0.42.1] - 2026-12-23

@@ -49,6 +49,8 @@ pub fn chat_migration_drive_set(drives: Vec<String>) -> std::collections::HashSe
 // `PropVal` is half of `QueryFilter`'s public surface: without it a caller
 // outside this crate can read `filters` but cannot build one.
 pub use query_index::{drive_prefix_from_subject, query_id, PropVal, QueryFilter};
+#[cfg(test)]
+mod collection_perf_test;
 #[cfg(feature = "db-sled")]
 pub mod sled_store;
 #[cfg(test)]
@@ -4699,9 +4701,20 @@ impl Db {
         // Position among the rows that passed the drive scope, for paging.
         let mut matched = 0;
 
-        let atoms = self.get_index_iterator_for_query(q);
+        // Counting stops at `count_limit` once the page is full; see
+        // `Query::count_limit`.
+        let mut count = query_index::CountLimit::new(q);
 
-        for atom_res in atoms {
+        let mut atoms = self.get_index_iterator_for_query(q).peekable();
+
+        loop {
+            if count.done(total_count, subjects.len()) {
+                count.stop_before(atoms.peek().is_some());
+                break;
+            }
+            let Some(atom_res) = atoms.next() else {
+                break;
+            };
             let atom = atom_res?;
             if !q.include_external && !self.hosts_subject(&atom.subject) {
                 continue;
@@ -4725,7 +4738,11 @@ impl Db {
             let in_page =
                 q.offset <= index && (q.limit.is_none() || subjects.len() < q.limit.unwrap());
             if !in_page {
-                if self.query_member_counts(&subject, q, &rights_cache).await {
+                if count.reached(total_count) {
+                    // Before a deep page, with the limit already counted: this
+                    // row needs no rights check, but now the count is short.
+                    count.skip();
+                } else if self.query_member_counts(&subject, q, &rights_cache).await {
                     total_count += 1;
                 }
                 continue;
@@ -4759,11 +4776,14 @@ impl Db {
             }
         }
 
+        let (total_count, count_is_lower_bound) = count.result(total_count);
+
         Ok(QueryResult {
             subjects,
             resources,
             aggregates: Vec::new(),
             count: total_count,
+            count_is_lower_bound,
         })
     }
 
@@ -4808,6 +4828,7 @@ impl Db {
             aggregation: None,
             expression_filters: Vec::new(),
             exclude_trashed: q.exclude_trashed,
+            count_limit: None,
         };
 
         let subjects = if requires_query_index(&scan) {
@@ -4930,6 +4951,7 @@ impl Db {
             resources,
             aggregates: Vec::new(),
             count,
+            count_is_lower_bound: false,
         })
     }
 
@@ -5100,7 +5122,9 @@ impl Db {
         if q.expression_filters.is_empty() && requires_query_index(q) {
             let q_filter = QueryFilter::try_from_query(q)?;
             if q_filter.is_watched(self) {
-                return Ok(query_sorted_indexed_page(self, q, &q_filter).await?.0);
+                return Ok(query_sorted_indexed_page(self, q, &q_filter)
+                    .await?
+                    .subjects);
             }
         }
         Ok(self.query(q).await?.subjects)
@@ -5108,8 +5132,7 @@ impl Db {
 
     async fn query_complex(&self, q: &Query) -> AtomicResult<QueryResult> {
         let q_filter = QueryFilter::try_from_query(q)?;
-        let (mut subjects, mut resources, mut total_count) =
-            query_sorted_indexed(self, q, &q_filter).await?;
+        let mut result = query_sorted_indexed(self, q, &q_filter).await?;
 
         // Rebuild whenever the filter is not watched, whatever the index
         // currently holds.
@@ -5204,15 +5227,10 @@ impl Db {
             self.apply_transaction(&mut transaction)?;
 
             // Query through the new indexes.
-            (subjects, resources, total_count) = query_sorted_indexed(self, q, &q_filter).await?;
+            result = query_sorted_indexed(self, q, &q_filter).await?;
         }
 
-        Ok(QueryResult {
-            subjects,
-            resources,
-            aggregates: Vec::new(),
-            count: total_count,
-        })
+        Ok(result)
     }
 
     #[instrument(skip_all)]

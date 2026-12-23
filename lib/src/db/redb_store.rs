@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use redb::{
     backends::InMemoryBackend, Database, ReadableDatabase, ReadableTable, ReadableTableMetadata,
@@ -81,7 +81,7 @@ pub struct RedbStore {
     /// Set by every `Durability::None` commit, cleared by `flush`. Lets the
     /// durable-flush tick skip the fsync (and the sentinel write) when nothing
     /// changed, which is most ticks on an idle node or a phone in a pocket.
-    dirty: AtomicBool,
+    dirty: Arc<AtomicBool>,
     /// Serializes `flush`, so a second caller waits for the first one's
     /// durable commit instead of seeing a cleared `dirty` and returning early.
     flush_lock: std::sync::Mutex<()>,
@@ -296,7 +296,7 @@ impl RedbStore {
         RedbStore {
             db: OpenDatabase(Some(db)),
             batch_buffer: std::sync::Mutex::new(None),
-            dirty: AtomicBool::new(false),
+            dirty: Arc::new(AtomicBool::new(false)),
             flush_lock: std::sync::Mutex::new(()),
             write_lock: std::sync::Mutex::new(()),
             write_failure: OnceLock::new(),
@@ -544,6 +544,51 @@ impl RedbStore {
             self.read_error("scan", e)
         })
     }
+
+    /// Rows in `bounds`, read from one read transaction as the iterator is
+    /// consumed. Like [Self::rows], this sees committed data only (not a
+    /// pending batch) and ends with an error at the first row that cannot be
+    /// read.
+    fn lazy_rows(
+        &self,
+        tree: Tree,
+        bounds: impl std::ops::RangeBounds<Vec<u8>>,
+        reverse: bool,
+    ) -> KvIter {
+        let start = bounds.start_bound().map(Vec::as_slice);
+        let end = bounds.end_bound().map(Vec::as_slice);
+        // The range owns its transaction, so it outlives the table.
+        let range = self.read_table(tree).and_then(|table| {
+            table
+                .range::<&[u8]>((start, end))
+                .map_err(|e| self.read_error("range", e))
+        });
+        let mut range = match range {
+            Ok(range) => range,
+            Err(e) => return Box::new(std::iter::once(Err(e))),
+        };
+        let dirty = self.dirty.clone();
+        let mut failed = false;
+        Box::new(std::iter::from_fn(move || {
+            if failed {
+                return None;
+            }
+            let row = if reverse {
+                range.next_back()
+            } else {
+                range.next()
+            }?;
+            Some(match row {
+                Ok((k, v)) => Ok((k.value().to_vec(), v.value().to_vec())),
+                Err(e) => {
+                    failed = true;
+                    // The same as `read_error`: the next flush finds out.
+                    dirty.store(true, Ordering::SeqCst);
+                    Err(format!("redb scan: {e}").into())
+                }
+            })
+        }))
+    }
 }
 
 fn into_kv_iter(rows: AtomicResult<Vec<KvPair>>) -> KvIter {
@@ -637,6 +682,17 @@ impl KvStore for RedbStore {
             rows.reverse();
         }
         into_kv_iter(rows)
+    }
+
+    fn scan_prefix_lazy(&self, tree: Tree, prefix: &[u8]) -> KvIter {
+        match prefix_upper_bound(prefix) {
+            Some(end) => self.range_lazy(tree, prefix.to_vec(), end, false),
+            None => self.lazy_rows(tree, prefix.to_vec().., false),
+        }
+    }
+
+    fn range_lazy(&self, tree: Tree, start: Vec<u8>, end: Vec<u8>, reverse: bool) -> KvIter {
+        self.lazy_rows(tree, start..end, reverse)
     }
 
     fn range_page(
@@ -811,7 +867,6 @@ impl RedbStore {
 mod tests {
     use super::*;
     use redb::TableHandle;
-    use std::sync::Arc;
 
     fn temp_path(name: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!(
@@ -1390,6 +1445,27 @@ mod tests {
         assert!(store.write_failure().is_none());
         drop(store);
         std::fs::remove_dir_all(path.parent().unwrap()).ok();
+    }
+
+    #[test]
+    fn a_lazy_scan_ends_with_one_error_when_a_row_cannot_be_read() {
+        for reverse in [false, true] {
+            let path = temp_path("lazy-read-fault");
+            let (store, fault) = faulty_store(&path);
+            let mut rows = store.range_lazy(Tree::PluginMeta, vec![], vec![255], reverse);
+            rows.next().unwrap().unwrap();
+            *fault.lock().unwrap() = Some(Fault::Read);
+            // redb repeats a read error forever, so an unbounded scan would hang.
+            let rest: Vec<_> = rows.by_ref().take(100).collect();
+            assert_eq!(rest.iter().filter(|row| row.is_err()).count(), 1);
+            assert!(rest.last().unwrap().is_err());
+            assert!(rows.next().is_none());
+            assert!(store.dirty.load(Ordering::SeqCst));
+            *fault.lock().unwrap() = None;
+            drop(rows);
+            drop(store);
+            std::fs::remove_dir_all(path.parent().unwrap()).ok();
+        }
     }
 
     #[test]

@@ -40,6 +40,7 @@ fn query_for(table: &str, aggregation: Aggregation, limit: Option<usize>) -> Que
             table.to_string(),
         ))),
         aggregation: Some(aggregation),
+        count_limit: None,
     }
 }
 

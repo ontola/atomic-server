@@ -773,6 +773,7 @@ impl ClientDb {
             // `Subject::from` drops the base domain, leaving a localized drive
             // as an `External` subject that matches no stored drive prefix.
             drive: drive.map(|d| Subject::from_raw(&d, base_domain.as_deref())),
+            count_limit: None,
         };
 
         let result = self.node.query(&q).await.map_err(to_js_err)?;

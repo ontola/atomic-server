@@ -846,6 +846,14 @@ pub struct Query {
     /// Costs one shallow read per member of the returned page; trashed members
     /// do not count towards `count`, like members the agent cannot read.
     pub exclude_trashed: bool,
+    /// Stop counting once this many members are counted and the page is
+    /// full. `count` is the number of members the agent may read, which costs
+    /// a rights check per member, so without a limit a page of a collection
+    /// with 200 000 members checks all of them. When the limit cuts the count
+    /// short, [QueryResult::count_is_lower_bound] is set and `count` is the
+    /// limit. `None` (the default) counts every member. Collections use
+    /// [crate::collections::COLLECTION_COUNT_LIMIT].
+    pub count_limit: Option<usize>,
 }
 
 impl Query {
@@ -867,6 +875,7 @@ impl Query {
             drive: None,
             aggregation: None,
             exclude_trashed: false,
+            count_limit: None,
         }
     }
 
@@ -916,6 +925,9 @@ pub struct QueryResult {
     pub resources: Vec<Resource>,
     /// The amount of hits that were found, including the ones that were out of bounds or not authorized.
     pub count: usize,
+    /// `count` stopped at [Query::count_limit]: there are at least `count`
+    /// members, possibly more.
+    pub count_is_lower_bound: bool,
     /// One outcome per requested aggregate, in the order they were asked for.
     /// Empty unless the query carried an [crate::aggregate::Aggregation].
     pub aggregates: Vec<crate::aggregate::AggregateOutcome>,

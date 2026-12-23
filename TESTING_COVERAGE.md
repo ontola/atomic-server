@@ -814,6 +814,22 @@ the `include_trashed` HTTP query param on `/search` and collections (no server
 integration test), the Flutter `delete_canvas` move-to-trash (the bridge crate
 has no trash test), and concurrent first-use creating two Trash folders.
 
+## Collection page cost
+
+`lib/src/db/collection_perf_test.rs` (`cargo test -p atomic_lib --features
+db-redb --lib -- collection_perf_test`) pins what a page of a large collection
+reads, by `get_resource_shallow` counts rather than wall clock: a first page
+of 2000 commits (anonymous agent) counts up to `COLLECTION_COUNT_LIMIT` (1000)
+and stops, on the unsorted and the sorted (`createdAt` desc) path, reporting
+`totalMembersIsLowerBound`; a page past the limit (page 40 of 30) still lists
+its members; a collection of 300 or of exactly 1000 stays exact without the
+flag; commits about a resource moved out of a public folder never count.
+`bench_commits_collection` (ignored, `COMMITS=200000 ... --release --
+--ignored --nocapture`) prints timings. `browser/lib/src/collection-lower-bound.test.ts`
+covers the client: the flag, "1000+", and a list that grows past the count
+page by page and ends at the last member. Not covered: no HTTP-level test, no
+e2e of the "1000+" display.
+
 ## Pre-commit lint gate
 
 `node --test scripts/pre-commit.test.mjs` exercises real Git commits with Oxlint

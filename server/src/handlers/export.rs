@@ -190,6 +190,7 @@ impl<'a> CSVExporter<'a> {
             ),
             aggregation: None,
             expression_filters: Vec::new(),
+            count_limit: None,
         };
 
         let results = self.store.query(&query).await?;
