@@ -4,22 +4,38 @@ import type { VaultEnrollment } from './vault';
 /** Where a drive lives, which picks the colour of its dot. */
 export type DriveHostingKind = 'server' | 'local' | 'remote' | 'problem';
 
-/**
- * Service receipts describe copies, not this device's current connection.
- *
- * A Cloud Server already includes the encrypted backup, so a hosted drive just
- * says "Cloud server". Without one, the drive is Local or named after the
- * server that hosts it (`host`, from `driveServerLabel`; "Remote" when it is
- * not known), followed by the state of its Cloud Vault backup when there is
- * one. Each label has a hint, one sentence on what it means, for the tag's
- * tooltip.
- */
+/** A server placement and an encrypted backup have independent receipts. */
 export function driveHostingState(
   local: boolean,
   server?: Pick<ManagedEnrollmentSummary, 'status' | 'resource_count'>,
   vault?: Pick<VaultEnrollment, 'status' | 'last_backup_at'>,
   host?: string,
 ): { kind: DriveHostingKind; labels: string[]; hints: string[] } {
+  const state = drivePlacement(local, server, host);
+  const { labels, hints } = state;
+
+  if (vault?.status === /* @wc-ignore */ 'active') {
+    labels.push(
+      typeof vault.last_backup_at === 'number' ? 'Vault' : 'Vault setup',
+    );
+    hints.push(
+      typeof vault.last_backup_at === 'number'
+        ? 'Cloud Vault keeps an encrypted backup of this drive on atomic.place.'
+        : 'Cloud Vault is on for this drive, but has not made its first backup yet.',
+    );
+  } else if (vault && vault.status !== /* @wc-ignore */ 'disabled') {
+    labels.push('Vault paused');
+    hints.push('Cloud Vault backups of this drive are paused.');
+  }
+
+  return state;
+}
+
+function drivePlacement(
+  local: boolean,
+  server?: Pick<ManagedEnrollmentSummary, 'status' | 'resource_count'>,
+  host?: string,
+) {
   const only = (kind: DriveHostingKind, label: string, hint: string) => ({
     kind,
     labels: [label],
@@ -38,7 +54,7 @@ export function driveHostingState(
         ? only(
             'server',
             'Cloud server',
-            'A readable copy of this drive is hosted on atomic.place, so it stays online when your devices are not. It includes an encrypted backup.',
+            'A readable copy of this drive is hosted on atomic.place, so it stays online when your devices are not.',
           )
         : setup();
     case /* @wc-ignore */ 'Pending':
@@ -66,27 +82,22 @@ export function driveHostingState(
       );
   }
 
-  // A server's name is not translated: it is the host, shown as-is.
-  const labels = [local ? 'Local' : (host ?? 'Remote')];
-  const hints = [
-    local
-      ? 'No server hosts this drive. It stays on your devices, and syncs between the ones you pair.'
-      : host
-        ? `${host} hosts this drive, and this app connects to it.`
-        : 'Another server hosts this drive, and this app connects to it.',
-  ];
-
-  if (vault?.status === /* @wc-ignore */ 'active') {
-    labels.push(vault.last_backup_at ? 'Vault' : 'Vault setup');
-    hints.push(
-      vault.last_backup_at
-        ? 'Cloud Vault keeps an encrypted backup of this drive on atomic.place.'
-        : 'Cloud Vault is on for this drive, but has not made its first backup yet.',
+  if (local)
+    return only(
+      'local',
+      'Local',
+      'This drive stays on your devices. You can pair devices to sync it.',
     );
-  } else if (vault && vault.status !== /* @wc-ignore */ 'disabled') {
-    labels.push('Vault paused');
-    hints.push('Cloud Vault backups of this drive are paused.');
-  }
 
-  return { kind: local ? 'local' : 'remote', labels, hints };
+  return host
+    ? only(
+        'remote',
+        host,
+        `${host} hosts this drive, and this app connects to it.`,
+      )
+    : only(
+        'remote',
+        'Host unknown',
+        'No server has been confirmed for this drive.',
+      );
 }

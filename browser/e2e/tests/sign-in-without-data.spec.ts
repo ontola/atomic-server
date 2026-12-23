@@ -12,6 +12,11 @@ import {
 } from './test-utils';
 
 test.beforeEach(async ({ page }) => {
+  // These throwaway identities have no published home. Make that lookup
+  // deterministic even when the real relay is unreachable.
+  await page.route('https://dns.iroh.link/pkarr/**', route =>
+    route.fulfill({ status: 404 }),
+  );
   await installCommitWatcher(page);
 });
 
@@ -285,9 +290,10 @@ test('Sync does not claim an unreadable drive is cached or on another device', a
       }, missing),
     )
     .toBe(true);
-  await expect
-    .soft(page.getByText('Cached locally · works offline', { exact: true }))
-    .toBeHidden();
+  await expect(
+    page.getByText('Local copy not confirmed', { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText(/Drive cached locally/)).toBeHidden();
   await expect
     .soft(page.getByText('Your data is on another device', { exact: true }))
     .toBeHidden();

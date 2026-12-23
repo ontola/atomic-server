@@ -21,7 +21,8 @@ function setup(overrides: Partial<DiscoveryDeps> = {}) {
   const store = {
     getServerUrl: vi.fn(() => 'https://app.example'),
     setServerUrl: vi.fn(),
-    unregisterUnhostedDrive: vi.fn(),
+    isUnhostedDrive: vi.fn(() => false),
+    setDriveServer: vi.fn(),
     waitForServerConnected: vi.fn(async () => true),
   };
   const persist = vi.fn();
@@ -66,7 +67,10 @@ describe('discoverHomeServer', () => {
     expect(await discoverHomeServer(store, DRIVE, persist, deps)).toBe(true);
     expect(store.setServerUrl).toHaveBeenCalledWith('https://b.example');
     expect(persist).toHaveBeenCalledWith('https://b.example');
-    expect(store.unregisterUnhostedDrive).toHaveBeenCalledWith(DRIVE);
+    expect(store.setDriveServer).toHaveBeenCalledWith(
+      DRIVE,
+      'https://b.example',
+    );
   });
 
   it('keeps the announced order when several answer', async () => {
@@ -74,6 +78,21 @@ describe('discoverHomeServer', () => {
 
     await discoverHomeServer(store, DRIVE, persist, deps);
     expect(store.setServerUrl).toHaveBeenCalledWith('https://a.example');
+  });
+
+  it('keeps a local choice before discovery and while it is running', async () => {
+    const resolveOrigins = vi.fn(async () => ['https://public.example']);
+    const { store, persist, deps } = setup({ resolveOrigins });
+    store.isUnhostedDrive.mockReturnValue(true);
+    expect(await discoverHomeServer(store, DRIVE, persist, deps)).toBe(false);
+    expect(resolveOrigins).not.toHaveBeenCalled();
+
+    store.isUnhostedDrive.mockReturnValueOnce(false);
+    expect(await discoverHomeServer(store, DRIVE, persist, deps)).toBe(false);
+    expect(resolveOrigins).toHaveBeenCalledOnce();
+    expect(store.setDriveServer).not.toHaveBeenCalled();
+    expect(store.setServerUrl).not.toHaveBeenCalled();
+    expect(persist).not.toHaveBeenCalled();
   });
 
   it('never overrides an explicitly chosen server', async () => {
@@ -235,7 +254,8 @@ describe('discoverHomeServerForApp', () => {
     const store = {
       getServerUrl: () => 'https://app.example',
       setServerUrl: vi.fn(),
-      unregisterUnhostedDrive: vi.fn(),
+      isUnhostedDrive: vi.fn(() => false),
+      setDriveServer: vi.fn(),
       waitForServerConnected: vi.fn(async () => true),
     };
 

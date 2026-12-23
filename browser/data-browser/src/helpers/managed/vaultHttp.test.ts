@@ -6,6 +6,7 @@ import {
 import { expect, it, vi } from 'vitest';
 import {
   backupDrive,
+  enrollVault,
   compactVaultBackup,
   restoreDrive,
   type VaultCapableDb,
@@ -281,4 +282,27 @@ it('refreshes a stale listing before fetching recovery bytes', async () => {
       );
     },
   );
+});
+
+it('sends explicit consent only for manual enrollment', async () => {
+  const requests: Record<string, unknown>[] = [];
+  await acrossHttp(
+    (_req, body) => {
+      requests.push(JSON.parse(body.toString()));
+
+      return [200, { enrollment: {} }];
+    },
+    async () => {
+      await enrollVault('atomic:drive', 'atomic:agent');
+      await enrollVault(
+        'atomic:drive',
+        'atomic:agent',
+        undefined,
+        undefined,
+        true,
+      );
+    },
+  );
+  expect(requests[0]).not.toHaveProperty('explicit');
+  expect(requests[1]).toHaveProperty('explicit', true);
 });

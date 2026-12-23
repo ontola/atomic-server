@@ -563,7 +563,7 @@ async function driveIsOnTheServer(page: Page) {
 }
 
 test(
-  'The sidebar says "Only on this device" exactly when the drive is not synced',
+  'The sidebar warns when a local drive has no confirmed backup',
   signInJourney,
   async ({ workspacePage: page }) => {
     const starter = sidebarResourceLink(page, 'Start here');
@@ -577,18 +577,21 @@ test(
     await driveIsOnTheServer(page);
     await expect(note).toHaveCount(0);
 
-    // The same drive marked unhosted (what a node-less origin does, kept in
-    // localStorage): after a reload the note is there, and it leads to the
-    // sync settings for this drive.
-    const drive = await page.evaluate(() => {
+    // The template adds practice tasks after the drive is created. Wait for
+    // the final row, then use the same local transition as the Sync page.
+    await expect
+      .poll(() => lesson(page, 'finish'), { timeout: 30_000 })
+      .toBeDefined();
+    await waitForSynced(page);
+    const drive = await page.evaluate(async () => {
       const subject = window.store.getDrive()!;
-      window.store.registerUnhostedDrive(subject);
+      await window.store.makeDriveLocal(subject);
 
       return subject;
     });
     await page.reload();
     await expect(note).toBeVisible({ timeout: 30_000 });
-    await expect(note).toContainText('Only on this device');
+    await expect(note).toContainText('No confirmed backup');
     await note.click();
     await expect(page).toHaveURL(/section=sync/);
     expect(new URL(page.url()).searchParams.get('drive')).toBe(drive);

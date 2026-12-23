@@ -1010,11 +1010,9 @@ export function GettingStartedFlow({
           undefined,
         );
 
-        // Every account gets a backup, not only the ones onboarding made
-        // here: this is the one moment an existing account is known to be on
-        // a device that holds its data. Not awaited — the first pass seals
-        // the whole drive, and sign-in should not wait on an upload.
-        if (restored?.status !== 'partial')
+        // A sign-in link may point to someone else's drive. Only enroll the
+        // personal drive here. Existing enrollments resume via the watcher.
+        if (!nextDrive && restored?.status !== 'partial' && current())
           void ensureVaultBackup(store, target!);
 
         await listBroughtAlong();

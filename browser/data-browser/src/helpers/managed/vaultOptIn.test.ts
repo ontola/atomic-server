@@ -36,3 +36,23 @@ it('keeps a deliberate opt-out everywhere', () => {
   state.cookie = false;
   expect(isVaultOptedOut(drive)).toBe(true);
 });
+
+it('matches aliases and scopes the choice to the agent', () => {
+  setVaultOptOut(drive, true, 'did:ad:agent:one');
+  expect(isVaultOptedOut('atomic:drive1', 'atomic:agent:one')).toBe(true);
+  expect(isVaultOptedOut(drive, 'atomic:agent:two')).toBe(false);
+  state.cookie = false;
+  setVaultOptOut('atomic:drive1', false, 'atomic:agent:one');
+  expect(isVaultOptedOut(drive, 'did:ad:agent:one')).toBe(false);
+  expect(isVaultOptedOut(drive, 'atomic:agent:two')).toBe(true);
+});
+
+it('keeps older opt-outs without granting consent to another account', () => {
+  localStorage.setItem(
+    'atomic.vault.optOut',
+    JSON.stringify([drive, 'in:did:ad:drive2']),
+  );
+  expect(isVaultOptedOut('atomic:drive1', 'atomic:agent:one')).toBe(true);
+  state.cookie = false;
+  expect(isVaultOptedOut('atomic:drive2', 'atomic:agent:one')).toBe(true);
+});

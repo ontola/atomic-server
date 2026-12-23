@@ -4,6 +4,9 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Switching servers leaves pending edits queued for their original destination. Tabs share local drive choices, and connecting a drive checks the receiving server’s documents and attachments first.
+- The drive menu and Sync settings distinguish local storage, server hosting, paired devices and confirmed Cloud Vault uploads. Backup scheduling follows the drive that changed, even when another drive is open.
+
 - Switching drives updates the sidebar and open lists from the same selection. Collection queries in React now respect the option to include trashed items.
 - Opening an older document stops before editing it if a referenced block could not load. Editing controls follow the current agent’s write access.
 - Re-created documents keep their own commit history. Sync counts a scheduled, saving and queued edit to the same resource once.

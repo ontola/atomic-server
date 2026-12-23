@@ -9,7 +9,7 @@ describe('drive hosting states', () => {
     });
     expect(driveHostingState(false)).toMatchObject({
       kind: 'remote',
-      labels: ['Remote'],
+      labels: ['Host unknown'],
     });
   });
   it('names the server that hosts a drive instead of Remote', () => {
@@ -53,14 +53,32 @@ describe('drive hosting states', () => {
       ).toEqual(['Cloud server setup']);
     },
   );
-  it('shows just Cloud server for a hosted drive, without its vault', () => {
+  it('shows the backup independently of the hosted copy', () => {
     expect(
       driveHostingState(
         false,
         { status: 'Active', resource_count: 5 },
         { status: 'active', last_backup_at: 123 },
       ),
-    ).toMatchObject({ kind: 'server', labels: ['Cloud server'] });
+    ).toMatchObject({ kind: 'server', labels: ['Cloud server', 'Vault'] });
+  });
+  it('does not infer an encrypted backup from hosting', () => {
+    const server = { status: 'Active', resource_count: 7 };
+    expect(driveHostingState(false, server).hints.join(' ')).not.toContain(
+      'backup',
+    );
+    expect(
+      driveHostingState(false, server, {
+        status: 'active',
+        last_backup_at: null,
+      }).labels,
+    ).toEqual(['Cloud server', 'Vault setup']);
+    expect(
+      driveHostingState(false, server, {
+        status: 'suspended',
+        last_backup_at: 4,
+      }).labels,
+    ).toEqual(['Cloud server', 'Vault paused']);
   });
   it('shows the vault next to a drive without a server', () => {
     expect(
@@ -74,7 +92,7 @@ describe('drive hosting states', () => {
         status: 'active',
         last_backup_at: 1,
       }).labels,
-    ).toEqual(['Remote', 'Vault']);
+    ).toEqual(['Host unknown', 'Vault']);
     expect(
       driveHostingState(true, undefined, {
         status: 'suspended',

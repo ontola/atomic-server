@@ -66,12 +66,10 @@ The same concept has been called a server, a sync hub, a connection and a node
 
 Rules of thumb:
 
-- **A data-loss warning is shown only when literally true.** "Only on this
-  device" appears only when the drive is unhosted **and** has no active Cloud
-  Vault backup **and** no paired device (a saved WebRTC peer link for this drive; Iroh peers
-  are not counted, the known-peer list records no drives). If any of
-  those is there, say nothing, or say what is there. Never scare people with a
-  warning the data does not deserve.
+- **Say what is confirmed for this drive.** Show a warning when no backup
+  is confirmed. A missing backup or a disconnected peer alone cannot prove
+  how many copies exist. An account can see another member's Cloud Vault
+  without owning a recovery point itself.
 
 - **Name what the person wants, not the mechanism.** "Where your data is",
   not "Sync hub URL". The address is the answer, not the concept.
@@ -424,6 +422,28 @@ shows the exact drive address. The private drive always stays listed. Switch
 away from the active drive before removing it. The host queues signed edits
 to the private drive and legacy agent lists and clears this device’s opened
 entry. The drive, resources and backups stay intact.
+
+### Where a drive lives
+
+| Configuration | What is stored | Evidence the app uses |
+| --- | --- | --- |
+| Cloud Server on atomic.place | The managed server can read and serve the drive. The browser may cache part of it. | Per-drive enrollment and data reported by the provider |
+| Self-hosted Atomic Server | A server chosen for this drive can read and serve it. | A verified drive host or an explicit route, independent of the current selection |
+| Cloud Vault | The client encrypts a copy for cloud storage. Locally edited documents still need to be uploaded. | Enrollment and the last confirmed upload for the drive, with the owner shown separately |
+| Local storage | This device stores the drive. Optional peer links can sync it with other devices. | Local database availability and drive-specific peer activity |
+
+Vault and peer sync can coexist with either kind of hosting. A successful
+upload confirms that data reached Vault. A restore test is still needed to
+prove that an entire workspace can be recovered.
+
+The browser keeps the original drive and server with each queued edit.
+Switching servers pauses delivery to the previous destination. Older rows
+without a destination wait for a known host. Local choices are shared
+between tabs. Moving a drive to a server preserves that choice until the
+receiving server confirms the versions and returns matching attachment
+bytes. Disconnecting checks the downloaded copy and the pending work of
+that drive. A server that refuses the drive cannot supply an inventory.
+The client can verify only its own root and pending rows in that case.
 
 ### Native drive destinations
 

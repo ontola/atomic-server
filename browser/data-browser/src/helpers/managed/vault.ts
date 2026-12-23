@@ -620,7 +620,9 @@ const backupProblemListeners = new Set<(driveSubject: string) => void>();
 export function getVaultBackupProblem(
   driveSubject: string | null | undefined,
 ): VaultBackupProblem | undefined {
-  return driveSubject ? backupProblems.get(driveSubject) : undefined;
+  return driveSubject
+    ? backupProblems.get(canonicalizeScheme(driveSubject))
+    : undefined;
 }
 
 /** Called with the drive whose problem appeared or went away. */
@@ -639,12 +641,13 @@ export function setVaultBackupProblem(
   driveSubject: string,
   problem: VaultBackupProblem | undefined,
 ): void {
-  const before = backupProblems.get(driveSubject);
+  const key = canonicalizeScheme(driveSubject);
+  const before = backupProblems.get(key);
 
   if (!problem && !before) return;
 
-  if (problem) backupProblems.set(driveSubject, problem);
-  else backupProblems.delete(driveSubject);
+  if (problem) backupProblems.set(key, problem);
+  else backupProblems.delete(key);
 
   for (const listener of [...backupProblemListeners]) listener(driveSubject);
 }
@@ -819,6 +822,7 @@ export async function enrollVault(
   agentSubject: string,
   metadata?: { name?: string; emoji?: string },
   signal?: AbortSignal,
+  explicit?: true,
 ): Promise<VaultEnrollment> {
   const created = await api<{ enrollment: VaultEnrollment }>(
     '/cloud-vault/enroll',
@@ -830,6 +834,7 @@ export async function enrollVault(
         agent_subject: agentSubject,
         drive_name: metadata?.name,
         drive_emoji: metadata?.emoji,
+        explicit,
       }),
     },
   );
@@ -889,12 +894,13 @@ export type VaultDriveSummary =
       backed_up_by: string | null;
     };
 
-/**
- * Whether a drive summary describes a backup that counts: enabled and not
- * suspended. The one answer for the sidebar warning and the Vault panel.
- */
+/** Enrollment alone is not evidence that any backup has arrived. */
 export function isBackedUp(summary: VaultDriveSummary): boolean {
-  return summary.enabled && !summary.suspended;
+  return (
+    summary.enabled &&
+    !summary.suspended &&
+    typeof summary.last_backup_at === 'number'
+  );
 }
 
 /**
@@ -2632,7 +2638,10 @@ export async function setUpVaultForDrive({
   agentSecret,
   metadata,
   signal,
+  explicit,
 }: {
+  /** Only a click on "Turn on" can re-enable a previously deleted vault. */
+  explicit?: true;
   signal?: AbortSignal;
   metadata?: { name?: string; emoji?: string };
   keys: VaultKeyOps;
@@ -2646,6 +2655,7 @@ export async function setUpVaultForDrive({
     agentSubject,
     metadata,
     signal,
+    explicit,
   );
   const existing = await getVaultKeyEnvelopeRecord(
     enrollment.drive_pseudonym,

@@ -3,6 +3,7 @@ import {
   decodeGenesisCert,
   identifierBody,
   resolveDriveOrigins,
+  type Store,
   verifyGenesisCert,
 } from '@tomic/lib';
 import { serverURLStorage } from './serverURLStorage';
@@ -73,11 +74,17 @@ export async function serverServesGenesis(
   }
 }
 
-type DiscoveryStore = {
+/** Discovery may remember a host, but only an explicit transfer may turn sync back on. */
+export type DriveConnectionStore = Pick<
+  Store,
+  | 'isUnhostedDrive'
+  | 'setDriveServer'
+  | 'setServerUrl'
+  | 'waitForServerConnected'
+>;
+
+type DiscoveryStore = DriveConnectionStore & {
   getServerUrl(): string | undefined;
-  setServerUrl(url: string): void;
-  unregisterUnhostedDrive(drive: string): void;
-  waitForServerConnected(timeoutMs: number): Promise<boolean>;
 };
 
 /** The parts that touch the network or the device, replaceable in a test. */
@@ -174,7 +181,9 @@ export async function discoverHomeServer(
   deps: DiscoveryDeps,
   deadlineMs = DISCOVERY_DEADLINE_MS,
 ): Promise<boolean> {
-  if (deps.wasExplicitlyChosen() || deps.hasEmbeddedNode()) return false;
+  const keepLocal = () =>
+    store.isUnhostedDrive(drive) || deps.wasExplicitlyChosen();
+  if (keepLocal() || deps.hasEmbeddedNode()) return false;
 
   let expired = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -197,9 +206,9 @@ export async function discoverHomeServer(
     ]);
 
     // Re-check: the person may have chosen a server while we were asking.
-    if (!origin || expired || deps.wasExplicitlyChosen()) return false;
+    if (!origin || expired || keepLocal()) return false;
 
-    store.unregisterUnhostedDrive(drive);
+    store.setDriveServer(drive, origin);
     store.setServerUrl(origin);
     persistServer(origin);
     await store.waitForServerConnected(3_000);
