@@ -372,7 +372,7 @@ async fn query_sorted_indexed_inner(
                 || trash.is_some()
             {
                 match store
-                    .resolve_query_member(&subject, q, &rights_cache, trash.as_ref())
+                    .resolve_query_member(&subject, None, q, &rights_cache, trash.as_ref())
                     .await
                 {
                     Some(body) => {
@@ -390,7 +390,10 @@ async fn query_sorted_indexed_inner(
             } else {
                 subjects.push(subject);
             }
-        } else if !store.query_member_counts(&subject, q, &rights_cache).await {
+        } else if !store
+            .query_member_counts(&subject, None, q, &rights_cache)
+            .await
+        {
             // Outside the page, but only members the agent may read count.
             should_count = false;
         }
