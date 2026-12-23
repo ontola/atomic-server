@@ -236,6 +236,9 @@ pub fn validate_plugin_zip(
     let bytes = super::package_archive::read_file(file, size)?;
     let manifest = PluginManifest::from_reader(bytes.as_slice())?;
     let view_classes = read_view_classes(&bytes)?;
+    // Background work is the view's own module, run on the server: it needs
+    // one, and its declaration must be one this node understands.
+    let background = super::background::Declaration::from_plugin_json(&bytes)?;
 
     let mut has_ui_js = false;
 
@@ -274,6 +277,12 @@ pub fn validate_plugin_zip(
     if has_ui_js && !manifest.has_permission(PermissionType::CustomView) {
         return Err(AtomicError::from(
             "Plugin contains ui.js but does not have the 'custom-view' permission.",
+        ));
+    }
+
+    if background.is_some() && (has_wasm || !has_ui_js) {
+        return Err(AtomicError::from(
+            "background is only for view-only packages: it runs the run() export of ui.js.",
         ));
     }
 

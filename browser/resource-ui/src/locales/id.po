@@ -4102,6 +4102,8 @@ msgstr "Drive virtual"
 msgid "Turn off"
 msgstr "Nonaktifkan"
 
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
 #: ../data-browser/src/components/Notifications/MessageNotifier.tsx
 #: ../data-browser/src/components/Settings/VirtualDriveSettings.tsx
 msgid "Turn on"
@@ -9683,6 +9685,7 @@ msgstr "Anda melewatkan pesan saat tidak di sini"
 msgid "You missed {0} messages while you were away"
 msgstr "Anda melewatkan {0} pesan saat tidak di sini"
 
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
 #: ../data-browser/src/components/CloudVaultWatcher.tsx
 #: ../data-browser/src/components/LocalNetworkNotice.tsx
 #: ../data-browser/src/components/Notifications/MessageNotifier.tsx
@@ -15876,6 +15879,47 @@ msgstr "Masukan tidak dapat dikirim dari sini (pemblokir iklan bisa menjadi peny
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 msgid "{0} is paused in this drive. Resume it, then connect again."
 msgstr "{0} dijeda di drive ini. Lanjutkan, lalu hubungkan lagi."
+
+#. 0: actor
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "Let {0} work in the background?"
+msgstr "Izinkan {0} bekerja di latar belakang?"
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "Unknown execution action"
+msgstr "Tindakan eksekusi tidak dikenal"
+
+#. 0: platform
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "Also change things in {0}. <0/>"
+msgstr "Ubah juga hal-hal di {0}. <0/>"
+
+#. 0: platform; 1: proxySite
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "It reaches {0} through {1} and never sees your password."
+msgstr "Ia menjangkau {0} melalui {1} dan tidak pernah melihat kata sandi Anda."
+
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "It acts with your rights in this drive, and nothing more."
+msgstr "Ia bertindak dengan hak Anda di drive ini, tidak lebih."
+
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "It stops when you turn it off, when the plugin is removed, or when you can no longer edit this."
+msgstr "Ia berhenti saat Anda mematikannya, saat plugin dihapus, atau saat Anda tidak lagi dapat mengedit ini."
+
+#. 0: every
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "It runs on this drive's server, every {0}."
+msgstr "Ia berjalan di server drive ini, setiap {0}."
+
+#. 0: who; 1: what
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "{0} keeps working on {1} when you are away. <0/> <1/>"
+msgstr "{0} terus mengerjakan {1} saat Anda tidak ada. <0/> <1/>"
+
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "After a pause, for a new version for instance, it stays off until you turn it on again."
+msgstr "Setelah jeda, misalnya karena versi baru, ini tetap mati sampai Anda menyalakannya lagi."
 
 #: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
 msgid "Via the LiveKit server"

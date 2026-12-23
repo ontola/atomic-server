@@ -467,6 +467,31 @@ unhosted rejection without a server call, missing server resources, network
 failure and successful server visibility. The provider setup browser flows
 (`app-setup.spec.ts`) moved to atomic-plugins with the providers.
 
+Plugin background runs: `server/src/handlers/app_background_test.rs` runs a
+generic JS module through `POST /app-background` and the runner: nothing runs
+before a person turns it on, slices continue and failures back off, a new
+release, a lost right and a foreground claim stop a run, a target outside the
+drive is refused and the `background` declaration is validated. A scripted
+module checks the rights during a slice: a paused or revoked Installation and
+an actor who lost write stop the next call, a write outside the scope or on a
+plugin's own records is `forbidden`, bodies and imported Files are signed by
+the Installation's agent, only the actor gives a run a `request`, `net.fetch`
+is `unsupported` (so it cannot carry the key grant), and a spent write budget
+ends the slice with the run continuing later and no failure recorded. Not
+covered here: two nodes competing for the lease, and the per-slice byte cap
+for imports with real downloads. Without consent to write, the same
+file checks against a stub proxy that a `POST` goes out only to a proxy that
+advertises `read-only-requests`, always carries `x-atomic-read-only`, that the
+proxy's `read_only` refusal reaches the plugin as "needs approval", and that
+no `PATCH` leaves the server. `app_endpoints_test.rs` imports an image through
+the test-only fetch hook: the File is under the row, the body shows it by its
+download URL, a second import adds nothing, and bytes equal to someone else's
+File leave that File alone. The whole path with a real package (a Notion
+workspace, a kill mid-sync, the confirmation dialog) is
+`integrations/syncables/e2e/background-sync.e2e.mjs` in atomic-plugins, against
+a mock proxy or (`E2E_PROXY=real`) the integration proxy's own code with
+PostgreSQL, run by hand until its pinned server has background runs.
+
 # Testing coverage map
 
 First saved-view drafts: `useTableView.debounce.test.tsx` holds initial view
@@ -3103,6 +3128,22 @@ rest, and refuses more than 100 subjects or a non-array before reading any.
 `viewProtocol.test.ts` checks the generated client makes one request for the
 batch, hands back resources like `getResource`'s, asks nothing for an empty
 list and refuses 101 without asking.
+
+App frame document bodies and file imports (`store.documents.getMarkdown` /
+`setMarkdown`, `store.files.importFromUrl`): `lib/src/document_markdown.rs`
+round-trips every construct both ways (marks, lists, images, pipe tables,
+`> [!NOTE]` note blocks, hard breaks), checks that other tags stay text, and
+that `body_version` follows the body and nothing else.
+`app_endpoints_test.rs` writes a body through `/app-write` as the app, reads
+it back through `/app-document-markdown`, checks that `ifVersion` writes only
+over the version that was read (`409` otherwise), and that a body or a file
+import outside the app is refused, the import before any fetch.
+`lib/src/client/helpers.rs` checks the URL guard (HTTPS only, no private,
+loopback, link-local or metadata address, no credentials or custom port).
+`hostStore.test.ts` checks what the host sends and what it refuses before
+sending, and `browser/plugin/src/store.test.ts` the two clients' wire shape.
+Not tested: a real download (the guard allows no local server to fetch from),
+and the frame end to end in a browser.
 
 App frame theme (#1738): `views/PluginView/useCreateThemeVars.test.ts` checks
 the frame stylesheet carries `--t-color-success` and `color-scheme` from the

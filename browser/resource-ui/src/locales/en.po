@@ -4104,6 +4104,8 @@ msgstr "Virtual drive"
 msgid "Turn off"
 msgstr "Turn off"
 
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
 #: ../data-browser/src/components/Notifications/MessageNotifier.tsx
 #: ../data-browser/src/components/Settings/VirtualDriveSettings.tsx
 msgid "Turn on"
@@ -9686,6 +9688,7 @@ msgstr "You missed a message while you were away"
 msgid "You missed {0} messages while you were away"
 msgstr "You missed {0} messages while you were away"
 
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
 #: ../data-browser/src/components/CloudVaultWatcher.tsx
 #: ../data-browser/src/components/LocalNetworkNotice.tsx
 #: ../data-browser/src/components/Notifications/MessageNotifier.tsx
@@ -15887,6 +15890,47 @@ msgstr "Feedback could not be sent from here (an ad blocker can cause this). You
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 msgid "{0} is paused in this drive. Resume it, then connect again."
 msgstr "{0} is paused in this drive. Resume it, then connect again."
+
+#. 0: actor
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "Let {0} work in the background?"
+msgstr "Let {0} work in the background?"
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "Unknown execution action"
+msgstr "Unknown execution action"
+
+#. 0: platform
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "Also change things in {0}. <0/>"
+msgstr "Also change things in {0}. <0/>"
+
+#. 0: platform; 1: proxySite
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "It reaches {0} through {1} and never sees your password."
+msgstr "It reaches {0} through {1} and never sees your password."
+
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "It acts with your rights in this drive, and nothing more."
+msgstr "It acts with your rights in this drive, and nothing more."
+
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "It stops when you turn it off, when the plugin is removed, or when you can no longer edit this."
+msgstr "It stops when you turn it off, when the plugin is removed, or when you can no longer edit this."
+
+#. 0: every
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "It runs on this drive's server, every {0}."
+msgstr "It runs on this drive's server, every {0}."
+
+#. 0: who; 1: what
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "{0} keeps working on {1} when you are away. <0/> <1/>"
+msgstr "{0} keeps working on {1} when you are away. <0/> <1/>"
+
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "After a pause, for a new version for instance, it stays off until you turn it on again."
+msgstr "After a pause, for a new version for instance, it stays off until you turn it on again."
 
 #: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
 msgid "Via the LiveKit server"

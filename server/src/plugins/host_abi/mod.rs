@@ -98,18 +98,25 @@ pub mod code {
     pub const UNSUPPORTED: &str = "unsupported";
     pub const DEPTH_EXCEEDED: &str = "depth-exceeded";
     pub const NEEDS_APPROVAL: &str = "needs-approval";
+    /// A compare-and-set whose resource changed since the caller read it.
+    pub const CONFLICT: &str = "conflict";
+    /// A budget is spent (writes a minute, imports a slice): nothing is
+    /// wrong, and the same call succeeds later.
+    pub const RATE_LIMITED: &str = "rate-limited";
     pub const TRAP: &str = "trap";
     pub const INTERNAL: &str = "internal";
 
     /// Every code the ABI defines. An app that returns any other code is
     /// reported as `internal`.
-    pub const ALL: [&str; 8] = [
+    pub const ALL: [&str; 10] = [
         NOT_FOUND,
         FORBIDDEN,
         INVALID_ARGUMENT,
         UNSUPPORTED,
         DEPTH_EXCEEDED,
         NEEDS_APPROVAL,
+        CONFLICT,
+        RATE_LIMITED,
         TRAP,
         INTERNAL,
     ];

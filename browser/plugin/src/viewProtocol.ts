@@ -18,6 +18,12 @@ export type ViewOperation =
   | 'pickFile'
   | 'uploadFile'
   | 'readFile'
+  /** Download an HTTPS URL into a File; the host's node fetches it. */
+  | 'importFile'
+  /** A document's rich-text body, as Markdown. */
+  | 'getMarkdown'
+  | 'readMarkdown'
+  | 'setMarkdown'
   | 'search'
   | 'subscribe'
   | 'unsubscribe'
@@ -39,6 +45,12 @@ export type ViewOperation =
   | 'proxyDocument'
   /** The services the integration proxy offers (`/catalog/apps`). */
   | 'proxyPlatforms'
+  /**
+   * Background work of this plugin for one resource, on the drive's node:
+   * read its state, turn it on or off, run it now. Turning it on is asked of
+   * the person in host UI.
+   */
+  | 'execution'
   /** A function another app in the drive exports (`POST /host/call`). */
   | 'call'
   /**
@@ -120,6 +132,10 @@ export function isViewRequest(value: unknown): value is ViewRequest {
       'pickFile',
       'uploadFile',
       'readFile',
+      'importFile',
+      'getMarkdown',
+      'readMarkdown',
+      'setMarkdown',
       'search',
       'subscribe',
       'unsubscribe',
@@ -129,6 +145,7 @@ export function isViewRequest(value: unknown): value is ViewRequest {
       'proxyConnect',
       'proxyDocument',
       'proxyPlatforms',
+      'execution',
       'call',
       'confirm',
       'toast',
