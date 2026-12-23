@@ -846,6 +846,9 @@ impl ClientDb {
         defer_search: bool,
         skipped: Option<js_sys::Array>,
     ) -> Result<u32, JsError> {
+        if subjects.len() != states.length() as usize {
+            return Err(JsError::new("Expected one state per subject"));
+        }
         let items: Vec<(String, Vec<u8>)> = subjects
             .into_iter()
             .enumerate()
