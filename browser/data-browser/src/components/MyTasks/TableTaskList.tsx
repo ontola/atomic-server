@@ -1,7 +1,10 @@
+import { useToday } from '@tomic/ui/hooks/useToday';
 import { useRef, useState } from 'react';
 import { styled } from 'styled-components';
 import {
+  frequency,
   taskSchema,
+  type Frequency,
   useCurrentAgent,
   useResources,
   useStore,
@@ -17,6 +20,8 @@ import { taskFromResource } from './useAssignedTasks';
  * Membership here is independent of the current agent's personal assignments. */
 export default function TableTaskList({
   collection,
+  routinesOnly,
+  repeatFilter,
   ready,
   readOnly,
   openRow,
@@ -29,25 +34,39 @@ export default function TableTaskList({
   const me = agent?.subject;
   const subjects = useAllMembers(collection);
   const resources = useResources(subjects);
-  const tasks = subjects.flatMap(subject => {
+  const today = useToday();
+  const rows = subjects.flatMap(subject => {
     const row = resources.get(subject);
 
-    return row && !row.error && !row.loading ? [taskFromResource(row)] : [];
+    return row && !row.error && !row.loading
+      ? [taskFromResource(row, today)]
+      : [];
   });
+  // Count loaded rows before filtering out one-off tasks.
+  const tasks = routinesOnly ? rows.filter(row => row.repeat) : rows;
   const failed = subjects.some(subject => resources.get(subject)?.error);
-  const pending = !ready || (!failed && tasks.length < collection.totalMembers);
-  const [status, setStatus] = useState<TaskFilters['status']>();
+  const pending = !ready || (!failed && rows.length < collection.totalMembers);
+  const [status, setStatus] = useState<TaskFilters['status']>(
+    routinesOnly ? 'all' : undefined,
+  );
   const [searchStatus, setSearchStatus] =
     useState<TaskFilters['status']>('all');
   const [creating, setCreating] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
 
-  const create = async (name: string, due?: string | null) => {
+  const create = async (
+    name: string,
+    due?: string | null,
+    repeat?: Frequency,
+  ) => {
     if (!me || readOnly) return false;
 
     try {
       await createRow(name, {
         [taskSchema.properties.assignees]: [me],
+        ...(repeat
+          ? { [taskSchema.properties.repeat]: [taskSchema.intervals[repeat]] }
+          : {}),
         ...(due === undefined ? {} : { [taskSchema.properties.dueDate]: due }),
       });
       if (quickFilterQuery) clearQuickFilter();
@@ -62,13 +81,16 @@ export default function TableTaskList({
   };
 
   const canCreate = me && !readOnly;
+  const label = routinesOnly ? 'New routine' : 'New task';
 
   return (
     <List data-testid='task-list-view'>
       {canCreate && creating && (
         <QuickTask
           me={me}
-          placeholder='New task'
+          routinesOnly={routinesOnly}
+          repeatFilter={frequency(repeatFilter)}
+          placeholder={label}
           onCreate={create}
           onClose={() => {
             setCreating(false);
@@ -84,9 +106,10 @@ export default function TableTaskList({
         status={quickFilterQuery ? searchStatus : status}
         changeStatus={quickFilterQuery ? setSearchStatus : setStatus}
         search={{ term: quickFilterQuery, clear: clearQuickFilter }}
-        onCreate={canCreate ? create : undefined}
+        onCreate={canCreate && !routinesOnly ? create : undefined}
         table={{
           readOnly,
+          routinesOnly,
           openRow,
           createButton: canCreate && (
             <Create>
@@ -95,7 +118,7 @@ export default function TableTaskList({
                 aria-expanded={creating}
                 onClick={() => setCreating(!creating)}
               >
-                New task
+                {label}
               </PanelCreate>
             </Create>
           ),

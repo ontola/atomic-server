@@ -10002,7 +10002,9 @@ msgstr "Sudah masuk di perangkat lain? Gunakan kode"
 msgid "Could not save the repeat: {0}"
 msgstr "Tidak dapat menyimpan pengulangan: {0}"
 
+#: ../data-browser/src/components/MyTasks/QuickTask.tsx
 #: ../table-page/src/TablePage/Calendar/RepeatField.tsx
+#: ../table-page/src/TablePage/NewColumnButton.tsx
 msgid "Repeat"
 msgstr "Ulangi"
 
@@ -10016,18 +10018,22 @@ msgstr "Kustom"
 msgid "Does not repeat"
 msgstr "Tidak berulang"
 
+#: ../data-browser/src/helpers/tasks/routines.ts
 #: ../table-page/src/TablePage/Calendar/RepeatField.tsx
 msgid "Daily"
 msgstr "Harian"
 
+#: ../data-browser/src/helpers/tasks/routines.ts
 #: ../table-page/src/TablePage/Calendar/RepeatField.tsx
 msgid "Weekly"
 msgstr "Mingguan"
 
+#: ../data-browser/src/helpers/tasks/routines.ts
 #: ../table-page/src/TablePage/Calendar/RepeatField.tsx
 msgid "Monthly"
 msgstr "Bulanan"
 
+#: ../data-browser/src/helpers/tasks/routines.ts
 #: ../table-page/src/TablePage/Calendar/RepeatField.tsx
 msgid "Yearly"
 msgstr "Tahunan"
@@ -13984,7 +13990,6 @@ msgstr "Cloud Vault tidak menjawab tepat waktu."
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/MyTasks/QuickTask.tsx
 #: ../data-browser/src/components/MyTasks/TableTaskList.tsx
-#: ../data-browser/src/components/MyTasks/TableTaskList.tsx
 #: ../data-browser/src/components/MyTasks/TaskGroupCreate.tsx
 #: ../data-browser/src/components/MyTasks/TaskGroupCreate.tsx
 #: ../data-browser/src/hooks/useNewTask.ts
@@ -14382,7 +14387,7 @@ msgstr "Ditugaskan kepada"
 
 #. 0: formatDueDate(value)
 #. 0: formatDueDate(value)
-#. 0: formatDueDate(value)
+#. 0: formatDueDate(deadline)
 #: ../data-browser/src/components/DueDateChip.tsx
 #: ../data-browser/src/components/DueDateChip.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
@@ -15894,3 +15899,45 @@ msgstr "Selesaikan proses masuk di halaman yang baru saja terbuka. Halaman itu m
 #: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
 msgid "No new page? Open it here"
 msgstr "Tidak ada halaman baru? Buka di sini"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Stop repeating"
+msgstr "Hentikan pengulangan"
+
+#: ../table-page/src/TablePage/tableViewKinds.ts
+msgid "Routines"
+msgstr "Rutinitas"
+
+#: ../data-browser/src/components/MyTasks/QuickTask.tsx
+#: ../data-browser/src/components/MyTasks/TableTaskList.tsx
+msgid "New routine"
+msgstr "Rutinitas baru"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "No repeating tasks in this view."
+msgstr "Tidak ada tugas berulang di tampilan ini."
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Add a routine or choose Repeat in a task’s calendar menu."
+msgstr "Tambahkan rutinitas atau pilih Ulangi di menu kalender tugas."
+
+#. 0: title; 1: frequencyLabel(repeat)
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Change repeat schedule for {0} · {1}"
+msgstr "Ubah jadwal pengulangan untuk {0} · {1}"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Repeat…"
+msgstr "Ulangi…"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Back to dates"
+msgstr "Kembali ke tanggal"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "One check for all assignees"
+msgstr "Centang sekali untuk semua penerima tugas"
+
+#: ../data-browser/src/helpers/tasks/routines.ts
+msgid "Quarterly"
+msgstr "Setiap tiga bulan"

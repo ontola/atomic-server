@@ -1,6 +1,5 @@
 import { useMemo } from 'react';
 import {
-  isResourceDone,
   taskSchema,
   unknownSubject,
   useArray,
@@ -8,11 +7,11 @@ import {
   useCurrentAgent,
   useResource,
   useStore,
-  useNumber,
   useString,
 } from '@tomic/react';
 import { FaEllipsis, FaUserCheck, FaUserPlus } from 'react-icons/fa6';
 import { styled } from 'styled-components';
+import { useTaskDone } from '@tomic/resource-ui/hooks/useTaskDone';
 import { buildDefaultTrigger } from '@tomic/ui/components/Dropdown/DefaultTrigger';
 import { parseEntryId } from '@tomic/resource-ui/helpers/chatLog';
 import { includesAgent } from '@tomic/resource-ui/helpers/agentChoices';
@@ -108,14 +107,9 @@ export function CommentTaskLine({
   const resource = useResource(task);
   const canWrite = useCanWrite(resource);
   const [assignees] = useArray(resource, taskSchema.properties.assignees);
-  const [status] = useArray(resource, taskSchema.properties.status);
-  const [completedAt] = useNumber(resource, taskSchema.properties.completedAt);
   const [dueValue] = useString(resource, taskSchema.properties.dueDate);
   const due = dueDateKey(dueValue);
-  const done = isResourceDone(
-    completedAt,
-    status.length > 0 ? status : undefined,
-  );
+  const done = useTaskDone(resource);
 
   if (assignees.length === 0) return null;
 

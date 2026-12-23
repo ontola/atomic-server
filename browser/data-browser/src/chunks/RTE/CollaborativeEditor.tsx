@@ -177,6 +177,7 @@ export default function CollaborativeEditor({
             const done = isResourceDone(
               taskResource.get(taskSchema.properties.completedAt),
               taskResource.get(taskSchema.properties.status),
+              taskResource.get(taskSchema.properties.repeat),
             );
 
             if (done !== checked) await setDone(taskResource, checked, store);

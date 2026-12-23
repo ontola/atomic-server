@@ -63,6 +63,14 @@ describe('collection view discovery', () => {
       expect(
         offered([shared, assignees]).filter(kind => kind === 'tasks'),
       ).toHaveLength(1);
+      const repeat = { ...status, subject: taskSchema.properties.repeat };
+      expect(offered([shared, assignees])).toContain('routines');
+      expect(offered([repeat, assignees])).toContain('routines');
+      expect(offered([status, assignees])).not.toContain('routines');
+      expect(offered([repeat])).not.toContain('routines');
+      expect(offeredViewKinds(source, [shared, assignees])).not.toContain(
+        'routines',
+      );
       expect(offered([status, assignees])).not.toContain('tasks');
       expect(offered([shared])).not.toContain('tasks');
       expect(offeredViewKinds(source, [shared, assignees])).not.toContain(

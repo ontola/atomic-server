@@ -682,6 +682,7 @@ export function isEmbeddedVocabulary(subject: string): boolean {
 const embeddedVocabulary = new Set<string>([
   ...Object.values(taskSchema.properties),
   ...Object.values(taskSchema.tags),
+  ...Object.values(taskSchema.intervals),
   ...sharedVocabularyProperties,
   ...sharedVocabularyClasses,
   // These classes ship in lib/defaults/plugins.json on every host. Their

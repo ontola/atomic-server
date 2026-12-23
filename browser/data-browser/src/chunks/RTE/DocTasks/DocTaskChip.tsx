@@ -1,12 +1,10 @@
 import { useEffect, useRef } from 'react';
 import type { Editor } from '@tiptap/react';
 import {
-  isResourceDone,
   taskSchema,
   unknownSubject,
   useArray,
   useCanWrite,
-  useNumber,
   useResource,
   useStore,
   useString,
@@ -14,6 +12,7 @@ import {
 } from '@tomic/react';
 import { FaUser, FaUserXmark } from 'react-icons/fa6';
 import { styled } from 'styled-components';
+import { useTaskDone } from '@tomic/resource-ui/hooks/useTaskDone';
 import { Chip, DueDateChip, Remove } from '../../../components/DueDateChip';
 import { openAssignDialog } from '../../../components/Assign/assignDialogState';
 import { dueDateKey } from '../../../helpers/tasks/myTasks';
@@ -49,13 +48,8 @@ export function DocTaskChip({
   const canWrite = useCanWrite(resource);
   const [assignees] = useArray(resource, taskSchema.properties.assignees);
   const [dueValue] = useString(resource, taskSchema.properties.dueDate);
-  const [completedAt] = useNumber(resource, taskSchema.properties.completedAt);
-  const [status] = useArray(resource, taskSchema.properties.status);
   const due = dueDateKey(dueValue);
-  const done = isResourceDone(
-    completedAt,
-    status.length > 0 ? status : undefined,
-  );
+  const done = useTaskDone(resource);
   const ready = !resource.loading && !resource.error;
   const seen = useRef<boolean | undefined>(undefined);
 
