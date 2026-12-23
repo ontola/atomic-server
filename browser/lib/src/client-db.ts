@@ -2044,6 +2044,18 @@ export class ClientDbWorker {
     });
   }
 
+  // A queued follower can win the lock while a ping or RPC is in flight.
+  // Its worker starts immediately, but the role stays 'follower' until OPFS
+  // opens. Stealing our own lock here would terminate that worker.
+  private canReclaimLeaderLock(): boolean {
+    return (
+      this.role === 'follower' &&
+      !this.worker &&
+      !this.destroyed &&
+      !this.opts.followerOnly
+    );
+  }
+
   /**
    * A request to the leader has gone unanswered. Ping it: a live leader
    * answers from its main thread within milliseconds, even while busy. If
@@ -2052,8 +2064,7 @@ export class ClientDbWorker {
    * fails the rest with a retryable error, through `resumeAfterLeaderChange`.
    */
   private async reclaimFromSilentLeader(): Promise<void> {
-    if (this.opts.followerOnly) return;
-    if (this.probingLeader || this.role !== 'follower' || !this.bc) return;
+    if (this.probingLeader || !this.bc || !this.canReclaimLeaderLock()) return;
 
     this.probingLeader = true;
 
@@ -2063,8 +2074,7 @@ export class ClientDbWorker {
       await new Promise(resolve => setTimeout(resolve, LEADER_PROBE_WAIT_MS));
 
       if (
-        this.destroyed ||
-        this.role !== 'follower' ||
+        !this.canReclaimLeaderLock() ||
         this.lastLeaderAnnounceAt >= pingedAt
       ) {
         return;
@@ -2117,7 +2127,7 @@ export class ClientDbWorker {
           // The leader answers pings from its main thread even when its worker
           // is hung, so the probe never reclaims it. Take the lock now, or the
           // next call waits the full timeout again.
-          if (this.role === 'follower' && !this.destroyed) {
+          if (this.canReclaimLeaderLock()) {
             this.requestLeaderLock(this.baseUrl, true);
           }
 
