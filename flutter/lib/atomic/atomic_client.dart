@@ -803,10 +803,13 @@ class AtomicClient {
     // Not under a known-server lookup that is opening its own session.
     final running = _knownServerLookup;
     if (running != null) await running.catchError((Object _) => null);
-    final chosen = await (serverChosen ?? AtomicSession.serverChosen)();
-    if (chosen) return null;
-    final current = await (activeServer ?? AtomicSession.activeServer)();
+    final isChosen = serverChosen ?? AtomicSession.serverChosen;
+    if (await isChosen()) return null;
     final hosted = await (hostedServer ?? AccountStore.hostedServer)(drive);
+    // The person may switch while the account or the server is slow to answer,
+    // so what is in use is read after each wait.
+    final chosen = await isChosen();
+    final current = await (activeServer ?? AtomicSession.activeServer)();
     if (!shouldAdoptHostedServer(
         current: current, chosen: chosen, hosted: hosted)) {
       return null;
@@ -817,7 +820,7 @@ class AtomicClient {
       await (connect ?? (origin) => _connect(origin, chosen: true))(hosted!);
     } catch (e) {
       debugPrint('[home] the account\'s server $hosted: $e');
-      if (current != null) {
+      if (current != null && !await isChosen()) {
         await (reconnect ??
                 (origin) => openWsSync(origin, chosen: false))(current)
             .catchError((Object e) {
@@ -826,6 +829,7 @@ class AtomicClient {
       }
       return null;
     }
+    if (await isChosen()) return null;
     await (remember ??
         (o) => AtomicSession.setActiveServer(o, chosen: false))(hosted);
     notifyStoreChanged();
