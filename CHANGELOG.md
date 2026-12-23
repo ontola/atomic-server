@@ -7,6 +7,9 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Export to CSV works on a drive no server hosts, such as a Cloud Vault drive on atomic.place: the file is made on the device, by the same exporter the server's `/export` uses (now `atomic_lib::export`). It used to open an error page. Exporting a Table with an `atomic:` subject from a server failed too, with "Wrong requested subject in auth token": `/export` now checks the session cookie or signature against the request URL, as `/history-attribution` does. (#1978)
+- The assistant's search works on a drive no server hosts: it falls back to a word search of the device's own database, and its tool description says so, instead of asking a server for a vector search it cannot answer. The context an agent with RAG adds to the first message comes from there too. (#3136)
+
 - Signing in no longer hangs in a browser that never shows the passkey prompt, such as one built into another app. After a few seconds you can cancel, after a minute it stops by itself, and you get the other ways to sign in, like your recovery code or secret.
 
 - Large lists, such as all commits on atomicdata.dev (~20 s before), now load in a fraction of a second (a first page of 200 000 commits: 30 ms instead of 3.9 s in a benchmark): the server stops counting at 1000 items once the page is full, so above 1000 items the count shows 1000+. A collection then carries the new `totalMembersIsLowerBound` property (absent when the count is exact), and pages past the first 1000 items still open. Each commit's resource is now checked once instead of once per commit.

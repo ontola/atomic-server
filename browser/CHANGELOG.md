@@ -4,6 +4,9 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Export to CSV works on a drive no server hosts (a Cloud Vault drive): Download saves a file made on the device instead of opening an error page. `@tomic/lib`: `store.exportCsv(subject)` makes a Table's CSV in the local database (`ClientDb.exportCsv`), and `store.exportsCsvLocally(subject)` says when the export dialog uses it. (#1978)
+- `@tomic/lib`: `store.semanticSearch` on a drive no server hosts searches the local text index and returns the matching text as the chunk, with no `/vector_search` request; a question that has no single resource holding all its words is ranked by how many of them a resource holds. `store.semanticSearchIsLocal(parents)` tells when; the assistant's `semantic_search` tool then describes itself as a word search. (#3136)
+
 - Signing in no longer hangs in a browser that never shows the passkey prompt, such as one built into another app. After a few seconds you can cancel, after a minute it stops by itself, and you get the other ways to sign in, like your recovery code or secret.
 
 - Large lists show "1000+" when the server stopped counting them (`totalMembersIsLowerBound`), in the usage cards and the page count of a collection page ("1 / 34+"), and next still pages on past the counted items. `@tomic/lib`: `Collection.totalMembersIsLowerBound`, `formatMemberCount` and `lowerBoundTotal` (a list grows past the count as it loads pages, and ends at the last member).

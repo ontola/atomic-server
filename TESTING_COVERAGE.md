@@ -1342,9 +1342,11 @@ Both matter because `iroh_transport` holds the router and node identity in
 | Tokenizer + prefix-Levenshtein | protocol | `lib/src/search/tokenize.rs`, `fuzzy.rs` |
 | Query latency vs N (1k / 10k / 50k) | protocol | `lib/benches/search_bench.rs` (`--features db-redb`) |
 | `Store.search` offline hits `ClientDb.search` | JS | `browser/lib/src/store.test.ts` |
+| `Store.semanticSearch` on an unhosted drive: local word matches with their text as the chunk, no `/vector_search` request; a question ranked by how many of its words a resource holds; a hosted drive still asks `/vector_search` (#3136) | JS | `browser/lib/src/store.unhosted-search-export.test.ts` |
+| CSV export of a Table: column order from the class, rows, formula-safe quoting, RFC 3339 timestamps (matching `chrono` in `server/src/handlers/export.rs`); on an unhosted drive `Store.exportCsv` runs it in the real WASM database with no request (#1978) | protocol + JS | `lib/src/export.rs`, `browser/lib/src/store.unhosted-search-export.test.ts`, `browser/lib/tests/export-csv.integration.test.ts`; signed-in `/export` by session cookie and by signed URL, anonymous refused: `server/tests/it/export_csv.rs` |
 | Search-result excerpts: document preference, exact/prefix before fuzzy, Unicode source offsets, token boundaries, bounded context including long matches | JS | `browser/data-browser/src/helpers/searchResultHint.test.ts` |
 
-Not covered: table `contains`; Playwright search overlay on the KV path and assertion for the search-result excerpt; the Flutter bridge `search` end to end only through `assistant/tests.rs` (one prefix query; the logic in `lib/src/host/lists.rs`). Hosted `/search` is `atomic_lib::search` (Tantivy and MiniSearch are gone). Offline E2E polls `ClientDb.search`. Filters (`isA`, tags) are covered by `lib/src/search/tests.rs` and `server/tests/it/file_search_repro.rs`.
+Not covered: the export dialog's Blob download and the assistant's `semantic_search` tool on an unhosted drive in Playwright; table `contains`; Playwright search overlay on the KV path and assertion for the search-result excerpt; the Flutter bridge `search` end to end only through `assistant/tests.rs` (one prefix query; the logic in `lib/src/host/lists.rs`). Hosted `/search` is `atomic_lib::search` (Tantivy and MiniSearch are gone). Offline E2E polls `ClientDb.search`. Filters (`isA`, tags) are covered by `lib/src/search/tests.rs` and `server/tests/it/file_search_repro.rs`.
 
 ### Flow — the thin layer
 

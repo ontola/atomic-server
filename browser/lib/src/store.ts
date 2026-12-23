@@ -92,6 +92,7 @@ import {
   type SemanticSearchOpts,
   buildSearchSubject,
   buildSemanticSearchSubject,
+  matchingText,
 } from './search.js';
 import { stringToSlug } from './stringToSlug.js';
 import { bytesToHex, hexToBytes, type JSONValue } from './value.js';
@@ -5090,10 +5091,98 @@ export class Store {
     return subjects.filter(subject => !this.isDestroyed(subject));
   }
 
+  /**
+   * Whether `exportCsv` makes the file on this device. A drive no server
+   * hosts has its rows only here; any other Table goes through the server's
+   * `/export`, which holds every row even when this device has not synced
+   * them all.
+   */
+  public exportsCsvLocally(subject: string): boolean {
+    return this.noServer || this.isUnhostedSubject(subject);
+  }
+
+  /**
+   * A Table and its rows as CSV, made by the local database with the same
+   * exporter as the server's `/export` (`atomic_lib::export`).
+   */
+  public async exportCsv(
+    subject: string,
+    { displayRefsAsName = true }: { displayRefsAsName?: boolean } = {},
+  ): Promise<{ filename: string; csv: string }> {
+    const db = (await this.waitForClientDb()) ? this.clientDb : undefined;
+
+    if (!db || (!db.isReady && !(await db.waitForReady()))) {
+      throw new Error('The local database is not available to export from');
+    }
+
+    const { name, csv } = await db.exportCsv(subject, displayRefsAsName);
+
+    return { filename: csvFilename(name), csv };
+  }
+
+  /**
+   * Whether `semanticSearch` over `parents` runs on this device. The vector
+   * index lives on the server, which does not hold an unhosted drive, so
+   * there it falls back to the local text index: it matches words, not
+   * meaning.
+   */
+  public semanticSearchIsLocal(parents?: string | string[]): boolean {
+    if (this.noServer) return true;
+
+    const scoped = [parents ?? []].flat();
+
+    return scoped.length > 0 && scoped.every(p => this.isUnhostedSubject(p));
+  }
+
   public async semanticSearch(
     query: string,
     opts: SemanticSearchOpts = {},
   ): Promise<{ subject: string; chunk: string }[]> {
+    if (this.semanticSearchIsLocal(opts.parents)) {
+      const text = opts.text_query ?? query;
+      const limit = opts.limit ?? 30;
+      const search = (words: string) =>
+        this.search(words, {
+          parents: opts.parents,
+          limit,
+          localOnly: true,
+          filters: opts.isA ? { [core.properties.isA]: opts.isA } : undefined,
+        });
+      let subjects = await search(text);
+
+      // The local index wants every word in one resource, which a question
+      // ("what did I note about boiling?") rarely has. Then rank resources by
+      // how many of its words they hold.
+      const words = [
+        ...new Set(
+          text
+            .toLowerCase()
+            .split(/[^\p{L}\p{N}]+/u)
+            .filter(word => word.length > 2),
+        ),
+      ].slice(0, 8);
+
+      if (subjects.length === 0 && words.length > 1) {
+        const counts = new Map<string, number>();
+
+        for (const hits of await Promise.all(words.map(search))) {
+          for (const hit of hits) counts.set(hit, (counts.get(hit) ?? 0) + 1);
+        }
+
+        subjects = [...counts]
+          .sort((a, b) => b[1] - a[1])
+          .map(([subject]) => subject)
+          .slice(0, limit);
+      }
+
+      return Promise.all(
+        subjects.map(async subject => ({
+          subject,
+          chunk: matchingText(await this.getResource(subject), text),
+        })),
+      );
+    }
+
     const vectorSearchSubject = buildSemanticSearchSubject(
       this.serverUrl,
       query,
@@ -9879,4 +9968,16 @@ function captureResourceSnapshot(resource: Resource): ResourceSnapshot {
     loading: resource.loading,
     error: resource.error,
   });
+}
+
+/** A Table's name as a CSV filename: `Lab results` → `Lab-results.csv`,
+ *  without the characters file systems refuse (what the server's `/export`
+ *  does with `sanitize_filename`). */
+export function csvFilename(name: string): string {
+  const safe = name
+    .replace(/[/\\?<>:*|"\p{Cc}]/gu, '')
+    .replace(/[. ]+$/, '')
+    .replace(/ /g, '-');
+
+  return `${safe || 'table'}.csv`;
 }
