@@ -317,7 +317,9 @@ describe('the outbox in the client database', () => {
       } else {
         expect(await outcome).toBeInstanceOf(Error);
         expect(posted).toHaveLength(0);
-        expect(store.outbox.hasPending(resource.subject)).toBe(false);
+        expect(store.outbox.hasPending(resource.subject)).toBe(
+          state === 'offline',
+        );
       }
 
       expect(db.putCalls).toHaveLength(0);

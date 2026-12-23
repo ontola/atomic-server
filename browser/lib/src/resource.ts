@@ -4157,22 +4157,19 @@ export class Resource<C extends OptionalClass = any> {
       this.store.getClientDb()?.unsupportedEnvironment
     ) {
       const destination = this.store.serverForSubject(this.subject);
-      await this.store.waitForServerConnected(5_000);
+      await this.store.waitForServerConnected(3_000);
 
       if (
         agent !== this.store.getAgent() ||
-        destination !== this.store.serverForSubject(this.subject)
+        destination !== this.store.serverForSubject(this.subject) ||
+        this.store.isUnhostedSubject(this.subject)
       ) {
         throw new RequestCancelledError(
           'Save destination changed while connecting',
         );
       }
-
-      if (!this.store.canCommitSubject(this.subject)) {
-        throw new Error(
-          'Connect to the server to save changes on this device.',
-        );
-      }
+      // A timeout still follows the offline path. It keeps the draft for
+      // retry and rejects the save if it cannot persist a local copy.
     }
 
     try {
