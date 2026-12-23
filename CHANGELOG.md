@@ -12,6 +12,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 This release also contains everything under v0.42.0 below, which was never published. That includes the fix for invites to a folder of a drive you cannot read ([#2992](https://github.com/ontola/atomic-server/issues/2992)).
 
 - Fixed a rare race in the local database (redb): a read that started at the moment a write was saved could have its pages freed and reused while it was still reading. That could return wrong data or fail the read, and in the worst case stop writes until a restart. Opening a read now waits for a write that is being published. Files on disk keep the same format.
+- An invite names its issuer by key: a legacy agent URL is verified against the key in the URL, never against the resource found there.
 - Tasks can store a shared repeat interval, from daily to yearly. A check counts for the current period, also in the phone app's My tasks, where the task comes back when the next period starts. See the [browser changelog](browser/CHANGELOG.md) for the table and My tasks controls.
 
 - When the local database crashes (a WASM panic, shown as "unreachable executed"), the error it reports now says where the panic happened and why (`ClientDb worker crashed: RuntimeError: unreachable executed (panicked at …)`), in the crash error, in the requests it fails (also those of other tabs) and in the console. The panic message used to stay in the database worker, where error reporting does not see it.
