@@ -5,12 +5,12 @@ import {
   frequency,
   taskSchema,
   type Frequency,
+  useAllMembers,
   useCurrentAgent,
   useResources,
   useStore,
 } from '@tomic/react';
 import type { TaskListViewProps } from '@tomic/resource-ui/ResourceUIHost';
-import { useAllMembers } from '@tomic/table-page/TablePage/helpers/useAllMembers';
 import { PanelCreate } from '../PanelPage/PanelPage';
 import { QuickTask } from './QuickTask';
 import { TaskList, type TaskFilters } from './MyTasksList';
