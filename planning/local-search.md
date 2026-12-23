@@ -69,8 +69,14 @@ Fuzzy:
 3. Longer tokens: trigram candidates, then
    `min_prefix_levenshtein(q, term) ≤ 1`.
 
-Not in this engine: distance 2, stemming, phrase positions, Lucene query
-language. Table `contains` still planned via this index.
+Query syntax (`lib/src/search/syntax.rs`): `"words in a row"`, `-word`,
+`-"some words"` and `OR` between alternatives. Quoted and left-out words match
+as spelled, without typos or prefixes. The index stores no word positions:
+words in a row are checked in the stored text of the hits, best first, until
+there are enough. An unclosed quote is ignored, so typing one is harmless.
+
+Not in this engine: distance 2, stemming, phrase positions, brackets, Lucene
+query language. Table `contains` still planned via this index.
 
 ## Upgrade
 

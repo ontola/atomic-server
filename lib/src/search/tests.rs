@@ -967,7 +967,16 @@ async fn bench_short_query_scoped_to_one_drive() {
     super::index_resources(&store, &resources, 500).unwrap();
     println!("indexed {} docs in {:?}", resources.len(), t.elapsed());
 
-    for (label, q) in [("1-char", "b"), ("3-char", "bud"), ("full", "budget")] {
+    for (label, q) in [
+        ("1-char", "b"),
+        ("3-char", "bud"),
+        ("full", "budget"),
+        ("two words", "budget item"),
+        ("quoted", "\"budget item\""),
+        ("quoted, rare", "\"item budget\""),
+        ("left out", "budget -item"),
+        ("either", "budget OR board"),
+    ] {
         let opts = SearchOpts {
             parents: Some(vec![drives[0].clone()]),
             limit: Some(30),
@@ -1320,4 +1329,85 @@ async fn class_picker_finds_row_classes_and_lists_them_in_parent_order() {
 
     let hits = subjects(&query(&store, "", &opts(&["https://atomicdata.dev", &other])).unwrap());
     assert!(hits[0].starts_with("https://atomicdata.dev/"), "{hits:?}");
+}
+
+#[tokio::test]
+#[timeout(120000)]
+async fn quotes_exclusions_and_alternatives() {
+    let (store, drive) = setup_store("syntax").await;
+    let with_text = |name: &'static str, text: &'static str| {
+        let extra = vec![(urls::DESCRIPTION, Value::Markdown(text.into()))];
+        note_with(&store, &drive, name, extra)
+    };
+    let network = with_text("Plan", "The heating network, in the village").await;
+    let reversed = with_text("Plan two", "A network for heating").await;
+    let budget = with_text("Budgets", "Costs of the village").await;
+    let find = |q: &str| {
+        let mut found = subjects(&query(&store, q, &opts_parents(&drive)).unwrap());
+        found.sort();
+        found
+    };
+    let set = |ids: &[&String]| {
+        let mut ids: Vec<String> = ids.iter().map(|s| s.to_string()).collect();
+        ids.sort();
+        ids
+    };
+
+    assert_eq!(find("heating network"), set(&[&network, &reversed]));
+    assert_eq!(find("\"heating network\""), set(&[&network]));
+    // Across punctuation, not across fields.
+    assert_eq!(find("\"network in the\""), set(&[&network]));
+    assert!(find("\"plan the\"").is_empty());
+    // Quoted is as spelled: no typos, no longer words.
+    assert_eq!(find("budget"), set(&[&budget]));
+    assert!(find("\"budget\"").is_empty());
+
+    assert_eq!(find("village -heating"), set(&[&budget]));
+    assert_eq!(find("plan -\"heating network\""), set(&[&reversed]));
+    // Leaving out is exact too: `-budget` keeps `budgets`.
+    assert_eq!(find("village -budget"), set(&[&network, &budget]));
+
+    assert_eq!(find("budgets OR two"), set(&[&budget, &reversed]));
+    // One alternative fails on its quotes, the other still counts.
+    assert_eq!(
+        find("\"network heating\" OR village"),
+        set(&[&network, &budget])
+    );
+    assert_eq!(find("plan OR heating").len(), 2, "each document once");
+
+    // Only something to leave out: nothing to look for, unless a filter lists.
+    assert!(find("-heating").is_empty());
+    let folders = |q: &str| {
+        let opts = opts_filter(&drive, urls::IS_A, urls::FOLDER);
+        let found = subjects(&query(&store, q, &opts).unwrap());
+        [&network, &reversed, &budget].map(|id| found.contains(id))
+    };
+    assert_eq!(folders("-heating"), [false, false, true]);
+    assert_eq!(folders("-\"heating network\""), [false, true, true]);
+}
+
+#[tokio::test]
+#[timeout(120000)]
+async fn quoted_words_are_found_in_a_documents_body() {
+    let (store, drive) = setup_store("syntax_body").await;
+    let id = note(&store, &drive, "Letter").await;
+    let doc = crate::loro::AtomicLoroDoc::from_snapshot(
+        &store.get_loro_snapshot(&id.as_str().into()).unwrap(),
+    )
+    .unwrap();
+    doc.doc()
+        .get_text("documentContent")
+        .insert(0, "xylophone lessons for all")
+        .unwrap();
+    doc.doc().commit();
+    crate::sync::ws_apply::apply_state_update(&store, &id, &doc.export_snapshot())
+        .await
+        .unwrap();
+    let find = |q: &str| subjects(&query(&store, q, &opts_parents(&drive)).unwrap());
+    assert_eq!(find("xylophone lessons"), vec![id.clone()]);
+    assert_eq!(find("\"xylophone lessons\""), vec![id.clone()]);
+    assert!(find("\"lessons xylophone\"").is_empty());
+
+    super::rebuild_search_index(&store).unwrap();
+    assert_eq!(find("xylophone"), vec![id], "a rebuild keeps the body");
 }

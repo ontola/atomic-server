@@ -3,6 +3,12 @@
 AtomicServer has a very powerful full-text search feature and Atomic React makes it super easy to use.
 The `useServerSearch` hook takes a search query and optionally additional filters and returns a list of results.
 
+All words in the query must match. Someone who searches can also type:
+
+- `"heating network"` for these words, spelled like this and in a row
+- `-draft` or `-"old version"` to leave something out
+- `budget OR costs` when one of them is enough
+
 Here we build a component that renders a search input and shows a list of results as you type.
 
 ```jsx
