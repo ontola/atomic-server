@@ -6,6 +6,8 @@ import 'package:atomic_sync_flutter/atomic_sync_flutter.dart';
 import 'package:atomic_sync_flutter/bridge/api/error.dart' as bridge;
 import 'package:atomic_sync_flutter/bridge/api/node.dart' as bridge;
 import 'package:atomic_sync_flutter/bridge/api/resources.dart' as bridge;
+import 'package:atomic_sync_flutter/bridge/api/simple/ws_sync.dart'
+    show ServerPick;
 import 'package:atomic_sync_flutter/src/identity.dart' show driveAfterSignIn;
 import 'package:atomic_sync_flutter/testing.dart';
 import 'package:http/http.dart' as http;
@@ -22,6 +24,16 @@ Store _store() {
 
 class _DriveHandle extends Fake implements bridge.AtomicStore {
   String active = 'home';
+  final List<ServerPick> picks = [];
+
+  /// The server is connected, but does not serve the active drive.
+  @override
+  Future<void> openWsSync(
+      {required String serverOrigin, required ServerPick pick}) async {
+    picks.add(pick);
+    throw const bridge.AtomicError(
+        kind: bridge.ErrorKind.notFound, message: 'not on this server');
+  }
 
   @override
   String drive() => active;
@@ -158,6 +170,19 @@ void main() {
       await sync.disconnect();
       expect(sync.status.connected, isFalse);
       expect(sync.status.origin, 'https://s.example');
+    });
+
+    test('only connect is a choice, and a server without the drive is said',
+        () async {
+      final handle = _DriveHandle();
+      final sync = BridgeServerSync(handle, _store());
+      await expectLater(
+          sync.connect('https://s.example'),
+          throwsA(isA<StoreException>()
+              .having((e) => e.kind, 'kind', StoreErrorKind.notFound)));
+      // Reached, so not offline: the drive has to come from elsewhere.
+      expect(await sync.resume('https://s.example'), ResumeStatus.needsSync);
+      expect(handle.picks, [ServerPick.person, ServerPick.found]);
     });
 
     test('creating or switching a drive moves the store', () async {

@@ -5,14 +5,23 @@
 
 import '../../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+import 'ws_sync.dart';
 
 // These functions are ignored because they are not marked as `pub`: `db_event_to_json`, `dial_all`, `drive_key`, `drive_resource_exists`, `drives_to_fetch`, `failure_summary`, `fetch_drive_from_peer`, `fetch_other_drive`, `follow_listed_drives_if_missing`, `follow_listed_drives`, `listed_drives`, `live_and_paired_ids`, `log_check_once`, `look_for_missing_again`, `pkarr_peers`, `resume_session_on`, `retry_missing_soon`, `same_drive`, `short_id`, `should_look_for_missing`, `sync_connectivity_inner`, `sync_now_report`, `sync_one`, `sync_peers`, `unique_drives`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `PkarrOutcome`, `SyncConnectivityReport`
 
 /// Open a WebSocket sync session to an Atomic Server. Authenticates, SUBs the active drive,
 /// and applies incoming UPDATE / QUERY_UPDATE / COMMIT frames to the local DB.
-Future<void> openWsSync({required String serverUrl}) =>
-    RustLib.instance.api.crateApiSimpleSyncOpenWsSync(serverUrl: serverUrl);
+/// `pick` says who named the server. An error can also mean that the session is
+/// open but the server does not serve the active drive.
+Future<void> openWsSync(
+        {required String serverUrl, required ServerPick pick}) =>
+    RustLib.instance.api
+        .crateApiSimpleSyncOpenWsSync(serverUrl: serverUrl, pick: pick);
+
+/// The person removed this server: edits stop waiting for it.
+Future<void> forgetServer({required String serverUrl}) =>
+    RustLib.instance.api.crateApiSimpleSyncForgetServer(serverUrl: serverUrl);
 
 /// Close the WebSocket sync session.
 Future<void> closeWsSync() =>
@@ -64,9 +73,12 @@ bool genesisAnswerVerifies({required String body, required String drive}) =>
 
 /// Connect to the server that hosts the active drive: fetches the drive and
 /// follows its commits over WS, then, in the background, follows the drives the
-/// personal drive lists. Call it only for an origin whose genesis verified.
-Future<void> connectHomeServer({required String origin}) =>
-    RustLib.instance.api.crateApiSimpleSyncConnectHomeServer(origin: origin);
+/// personal drive lists. Call it only for an origin whose genesis verified, or
+/// that the person's account named ([`ServerPick::Account`]).
+Future<void> connectHomeServer(
+        {required String origin, required ServerPick pick}) =>
+    RustLib.instance.api
+        .crateApiSimpleSyncConnectHomeServer(origin: origin, pick: pick);
 
 /// Block until a local DB event arrives. Returns JSON, or None on timeout.
 Future<String?> pollDbEvent({required int timeoutMs}) =>

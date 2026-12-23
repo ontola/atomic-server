@@ -13,10 +13,14 @@ class _Servers extends AtomicServerBackend {
   final Map<String, ServerInfo> infos;
   final List<String> discovered;
 
+  /// The switch connects, and this is what it then throws.
+  String? switchFailure;
+  String? active;
+
   @override
   Future<List<String>> knownServers() async => servers;
   @override
-  Future<String?> activeServer() async => null;
+  Future<String?> activeServer() async => active;
   @override
   Future<ServerInfo> serverInfo(String url) async =>
       infos[url] ?? ServerInfo.unknown;
@@ -31,7 +35,11 @@ class _Servers extends AtomicServerBackend {
   @override
   Future<DriveUsage?> driveUsage(String url) async => null;
   @override
-  Future<void> switchTo(String url) async {}
+  Future<void> switchTo(String url) async {
+    active = url;
+    if (switchFailure case final why?) throw why;
+  }
+
   @override
   Future<void> add(String url) async {}
   @override
@@ -258,5 +266,19 @@ void main() {
             )));
     expect(find.textContaining('dns error'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a switch to a server without the drive says so on that server',
+      (tester) async {
+    final servers = _Servers()..switchFailure = 'this server does not have it';
+    await _pump(tester, [], backend: _Backend([], servers: servers));
+    expect(find.text('Sync drive here'), findsNothing);
+
+    await tester.tap(find.text('Switch to this'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('this server does not have it'), findsOneWidget);
+    // It is the server in use now, and this is how the drive gets there.
+    expect(find.text('Sync drive here'), findsOneWidget);
+    expect(find.text('Switch to this'), findsNothing);
   });
 }

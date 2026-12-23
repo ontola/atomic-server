@@ -449,7 +449,8 @@ mod tests {
         assert_eq!(a.known_peers()[0].last_synced, None);
         assert!(b.known_peers().is_empty(), "another store has its own list");
         let drive = a.drive().unwrap();
-        assert!(!sync::live_and_paired_ids(&a.db, &drive).contains(&id));
+        // A pairing that does not say which drives is unknown, so it is tried.
+        assert!(sync::live_and_paired_ids(&a.db, &drive).contains(&id));
         atomic_lib::sync::peer::add_known_peer_for_drive(&a.db, &id, "", &drive);
         assert!(sync::live_and_paired_ids(&a.db, &drive).contains(&id));
         assert!(!sync::live_and_paired_ids(&b.db, &drive).contains(&id));
@@ -476,14 +477,24 @@ mod tests {
         let shared = "a1".repeat(32);
         let other_a = "a2".repeat(32);
         let only_b = "b1".repeat(32);
-        store.add_known_peer("c1".repeat(32), "Legacy".into());
+        let legacy = "c1".repeat(32);
+        store.add_known_peer(legacy.clone(), "Legacy".into());
         add_known_peer_for_drive(&store.db, &shared, "", a);
         add_known_peer_for_drive(&store.db, &shared, "", b);
         add_known_peer_for_drive(&store.db, &other_a, "", "did:ad:scope-a");
         add_known_peer_for_drive(&store.db, &only_b, "", b);
-        assert_eq!(sync::live_and_paired_ids(&store.db, a), [shared.clone(), other_a]);
-        assert_eq!(sync::live_and_paired_ids(&store.db, b), [shared, only_b]);
-        assert!(sync::live_and_paired_ids(&store.db, "atomic:unknown").is_empty());
+        assert_eq!(
+            sync::live_and_paired_ids(&store.db, a),
+            [legacy.clone(), shared.clone(), other_a]
+        );
+        assert_eq!(
+            sync::live_and_paired_ids(&store.db, b),
+            [legacy.clone(), shared, only_b]
+        );
+        assert_eq!(
+            sync::live_and_paired_ids(&store.db, "atomic:unknown"),
+            [legacy]
+        );
         std::fs::remove_dir_all(dir).ok();
     }
 

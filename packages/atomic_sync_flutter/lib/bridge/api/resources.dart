@@ -8,8 +8,9 @@ import 'assistant.dart';
 import 'error.dart';
 import 'node.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+import 'simple/ws_sync.dart';
 
-// These functions are ignored because they are not marked as `pub`: `atomic_to_sub_resource`, `atomic_to_value`, `build`, `edit`, `global`, `list_to_propvals`, `new_default`, `node`, `parse`, `pin_drive`, `propvals_to_list`, `pusher`, `scalar`, `sub_resource_to_value`, `value_to_atomic`
+// These functions are ignored because they are not marked as `pub`: `atomic_to_sub_resource`, `atomic_to_value`, `build`, `edit`, `forget_agent`, `global`, `list_to_propvals`, `new_default`, `node`, `parse`, `pin_drive`, `propvals_to_list`, `pusher`, `scalar`, `sub_resource_to_value`, `switch_agent`, `value_to_atomic`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// [`AtomicStore::get_resource_data`] on the default store.
@@ -336,8 +337,12 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// `server_origin`: sign in as this handle's agent, subscribe to its
   /// drive (fetching it when missing), apply what the server sends, and send
   /// what waits in the store's outbox. Replaces the session this handle had.
-  /// Writes through this handle go out over it from now on.
-  Future<void> openWsSync({required String serverOrigin});
+  /// Writes through this handle go out over it from now on. `pick` says who
+  /// named the server, which decides whether it may replace the one the
+  /// drive has. [`ErrorKind::NotFound`] means that the session is open but
+  /// this server does not serve the drive.
+  Future<void> openWsSync(
+      {required String serverOrigin, required ServerPick pick});
 
   /// Comment `text` (markdown; mentions as `[@id="<subject>" label="<name>"]`)
   /// on `about` as this device's agent, as the web app's comment panel does.
@@ -531,8 +536,8 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// Sync this handle's drive with one device, in both directions.
   Future<PeerSyncOutcome> syncWithPeer({required String nodeId});
 
-  /// Sync this handle's drive with every paired and every connected device,
-  /// at once, each bounded in time. Starts the peer when needed.
+  /// Sync this handle's drive with its paired and connected replicas.
+  /// Each attempt is bounded in time. Starts the peer when needed.
   Future<PeersSyncOutcome> syncWithPeers();
 
   /// Take back this handle's last [`AtomicStore::edit_list`] on `subject`
