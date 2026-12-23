@@ -690,7 +690,6 @@ export class Resource<C extends OptionalClass = any> {
       }
 
       this.rebuildCacheFromLoro();
-      this.#cacheDirty = false;
       // Initialize the export cursor:
       //   - If the outbox holds a dirty bit for this subject, the
       //     ops in the loaded snapshot weren't all server-acked yet
@@ -892,7 +891,6 @@ export class Resource<C extends OptionalClass = any> {
           const doc = this._loroDoc;
           loroCall('import', doc, () => doc.import(bytes), bytes.length);
           this.rebuildCacheFromLoro();
-          this.#cacheDirty = false;
           this.initLoroSaveCursorIfFresh();
         } catch (e) {
           console.warn(
@@ -939,7 +937,6 @@ export class Resource<C extends OptionalClass = any> {
 
     if (this.#cacheDirty && this._loroDoc) {
       this.rebuildCacheFromLoro();
-      this.#cacheDirty = false;
     }
   }
 
@@ -1014,6 +1011,7 @@ export class Resource<C extends OptionalClass = any> {
     }
 
     this.#cache = nextCache;
+    this.#cacheDirty = false;
   }
 
   /**
@@ -1034,7 +1032,6 @@ export class Resource<C extends OptionalClass = any> {
     }
 
     this.rebuildCacheFromLoro();
-    this.#cacheDirty = false;
 
     return true;
   }
@@ -2161,7 +2158,6 @@ export class Resource<C extends OptionalClass = any> {
 
         // Rebuild the read cache from the merged Loro doc
         this.rebuildCacheFromLoro();
-        this.#cacheDirty = false;
         this.initLoroSaveCursorIfFresh();
       } else {
         // No local Loro doc — just take the incoming state. `resourceB` is
@@ -2442,6 +2438,8 @@ export class Resource<C extends OptionalClass = any> {
    *  Use this when external code (e.g. Loro editor plugins) modifies the
    *  resource's LoroDoc directly without going through `set()`. */
   public markDirty(): void {
+    // Direct edits bypass set(). A LocalChange listener can read immediately.
+    this.#cacheDirty = true;
     this._dirty = true;
     this.armStagedCommitToken();
     this.eventManager.emit(ResourceEvents.LocalChange, '', undefined);
@@ -3621,40 +3619,29 @@ export class Resource<C extends OptionalClass = any> {
 
   /** Undo last local operation. Returns true if something was undone. */
   public undo(): boolean {
-    if (!this._loroUndoManager) return false;
-    if (!this._loroUndoManager.canUndo()) return false;
+    if (!this._loroUndoManager?.canUndo()) return false;
     this._loroUndoManager.undo();
-    this.commitLoroEdit();
-    this.rebuildCacheFromLoro();
-    this.#cacheDirty = false;
-    this._dirty = true;
-    // Reset saved version so next save exports the whole history
-    this._loroVersionAtLastSave = undefined;
-    // Undo can change any number of properties; emit a wildcard
-    // `LocalChange` so consumers (canvas page, useValue hooks, etc.) know
-    // to re-read the cache. Without this the Loro state is correct but
-    // React UI keeps painting the pre-undo strokes — the symptom is
-    // "tapping undo shows Saving… but nothing visually changes".
-    this.eventManager.emit(ResourceEvents.LocalChange, '', undefined);
+    this.finishHistoryEdit();
 
     return true;
   }
 
   /** Redo last undone operation. Returns true if something was redone. */
   public redo(): boolean {
-    if (!this._loroUndoManager) return false;
-    if (!this._loroUndoManager.canRedo()) return false;
+    if (!this._loroUndoManager?.canRedo()) return false;
     this._loroUndoManager.redo();
-    this.commitLoroEdit();
-    this.rebuildCacheFromLoro();
-    this.#cacheDirty = false;
-    this._dirty = true;
-    // Reset saved version so next save exports the whole history
-    this._loroVersionAtLastSave = undefined;
-    // See `undo()` — wildcard `LocalChange` so React consumers reload.
-    this.eventManager.emit(ResourceEvents.LocalChange, '', undefined);
+    this.finishHistoryEdit();
 
     return true;
+  }
+
+  private finishHistoryEdit(): void {
+    this.commitLoroEdit();
+    this.rebuildCacheFromLoro();
+    this._dirty = true;
+    // Export the whole history on save. Any property may have changed.
+    this._loroVersionAtLastSave = undefined;
+    this.eventManager.emit(ResourceEvents.LocalChange, '', undefined);
   }
 
   /** Whether undo is available. */
@@ -3708,7 +3695,6 @@ export class Resource<C extends OptionalClass = any> {
     // written to Loro yet (e.g. write/read permissions during creation).
     this.getLoroDoc();
     this.rebuildCacheFromLoro();
-    this.#cacheDirty = false;
 
     // Genesis detection uses the lastCommit stamp (server-acked). Under
     // sign-at-drain there's at most one signed-but-unposted commit
@@ -4911,7 +4897,6 @@ export class Resource<C extends OptionalClass = any> {
       );
       this.absorbImportedOpsIntoSaveCursor(status.success);
       this.rebuildCacheFromLoro();
-      this.#cacheDirty = false;
       this.initLoroSaveCursorIfFresh();
 
       // Mirror what `markDirty` / `undo` / `redo` already do: when the
