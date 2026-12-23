@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // @wc-ignore-file
-import { beforeEach, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const state = vi.hoisted(() => ({ cookie: true }));
 
@@ -8,7 +8,13 @@ vi.mock('./providerCookie', () => ({
   canHoldProviderCookie: () => state.cookie,
 }));
 
-import { isVaultOptedOut, setVaultOptOut } from './vaultAutoBackup';
+import { Agent, JSCryptoProvider, Store } from '@tomic/lib';
+import {
+  ensureVaultBackup,
+  isVaultOptedOut,
+  setVaultOptOut,
+  type VaultAutoBackupDeps,
+} from './vaultAutoBackup';
 
 const drive = 'did:ad:drive1';
 
@@ -55,4 +61,131 @@ it('keeps older opt-outs without granting consent to another account', () => {
   expect(isVaultOptedOut('atomic:drive1', 'atomic:agent:one')).toBe(true);
   state.cookie = false;
   expect(isVaultOptedOut('atomic:drive2', 'atomic:agent:one')).toBe(true);
+});
+
+describe('an opted-out drive the service backs up again', () => {
+  const me = async () => {
+    const store = new Store({
+      serverUrl: 'https://example.com',
+      connect: false,
+    });
+    const pair = await Agent.generateKeyPair();
+    const subject = `did:ad:agent:${pair.publicKey}`;
+    store.setAgent(new Agent(new JSCryptoProvider(pair.privateKey), subject));
+
+    return { store, subject };
+  };
+
+  const service = (
+    status: string | undefined,
+    overrides: Partial<VaultAutoBackupDeps> = {},
+  ) => {
+    const enrollment = {
+      id: '1',
+      drive_subject: 'atomic:drive1',
+      drive_pseudonym: 'p',
+      status: status ?? '',
+      used_bytes: 0,
+      quota_bytes: 1,
+      last_backup_at: null,
+    };
+
+    return {
+      hasAccount: async () => true,
+      loadKeys: async () => ({ proofMessage: new Uint8Array([1]) }) as never,
+      laneId: async () => 'lane',
+      db: async () => ({}) as never,
+      setUpVaultForDrive: vi.fn(async () => ({
+        enrollment,
+        driveKey: new Uint8Array(32),
+        keyEpoch: 1,
+      })),
+      runVaultBackup: vi.fn(async () => ({ status: 'nothing-to-do' })),
+      listVaultDrives: vi.fn(async () => (status ? [enrollment] : [])),
+      optedOut: isVaultOptedOut,
+      ...overrides,
+    } as unknown as VaultAutoBackupDeps;
+  };
+
+  const stored = () =>
+    JSON.parse(localStorage.getItem('atomic.vault.optOut') ?? '[]') as string[];
+
+  it('honours an older opt-in on a self-hosted node and rewrites it for this agent', async () => {
+    state.cookie = false;
+    localStorage.setItem('atomic.vault.optOut', '["in:did:ad:drive1"]');
+    const { store, subject } = await me();
+    const deps = service('active');
+
+    await ensureVaultBackup(store, drive, deps);
+
+    expect(deps.runVaultBackup).toHaveBeenCalledOnce();
+    expect(isVaultOptedOut(drive, subject)).toBe(false);
+    expect(isVaultOptedOut(drive, 'atomic:agent:other')).toBe(true);
+    expect(stored().some(key => key.includes(subject.slice(-20)))).toBe(true);
+    // Only a click on "Turn on" is explicit.
+    expect(
+      vi.mocked(deps.setUpVaultForDrive).mock.calls[0][0].explicit,
+    ).toBeUndefined();
+  });
+
+  it('resumes after backup was turned off here and on again in the portal', async () => {
+    const { store, subject } = await me();
+    setVaultOptOut(drive, true, subject);
+
+    const off = service(undefined);
+    expect((await ensureVaultBackup(store, drive, off)).status).toBe('skipped');
+    expect(off.runVaultBackup).not.toHaveBeenCalled();
+
+    const on = service('active');
+    await ensureVaultBackup(store, drive, on);
+    expect(on.runVaultBackup).toHaveBeenCalledOnce();
+    expect(isVaultOptedOut(drive, subject)).toBe(false);
+  });
+
+  it.each([
+    ['the enrollment is not active', 'suspended', {}],
+    ['the account is someone else’s', 'active', { identityMatches: false }],
+    ['nobody is signed in', 'active', { hasAccount: false }],
+  ])('stays off when %s', async (_, status, answers) => {
+    const { store, subject } = await me();
+    setVaultOptOut(drive, true, subject);
+    const deps = service(
+      status,
+      Object.fromEntries(
+        Object.entries(answers).map(([k, v]) => [k, async () => v]),
+      ),
+    );
+
+    await ensureVaultBackup(store, drive, deps);
+    expect(deps.runVaultBackup).not.toHaveBeenCalled();
+    expect(isVaultOptedOut(drive, subject)).toBe(true);
+  });
+
+  it('does not ask, or start, without any choice on this device', async () => {
+    state.cookie = false;
+    const { store } = await me();
+    const deps = service('active');
+
+    await ensureVaultBackup(store, drive, deps);
+    expect(deps.listVaultDrives).not.toHaveBeenCalled();
+    expect(deps.runVaultBackup).not.toHaveBeenCalled();
+  });
+
+  it('stays off when it is turned off while the service answers', async () => {
+    state.cookie = false;
+    localStorage.setItem('atomic.vault.optOut', '["in:did:ad:drive1"]');
+    const { store, subject } = await me();
+    const deps = service('active');
+    const list = deps.listVaultDrives;
+
+    deps.listVaultDrives = async () => {
+      setVaultOptOut(drive, true, subject);
+
+      return list();
+    };
+
+    await ensureVaultBackup(store, drive, deps);
+    expect(deps.runVaultBackup).not.toHaveBeenCalled();
+    expect(isVaultOptedOut(drive, subject)).toBe(true);
+  });
 });

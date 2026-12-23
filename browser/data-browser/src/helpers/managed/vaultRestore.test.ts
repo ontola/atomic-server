@@ -522,20 +522,62 @@ describe('restoreDriveToSnapshot', () => {
     expect(s.trashed).toEqual([]);
   });
 
+  /** `outside` is what the scoped read leaves out of the snapshot. */
+  function leaveOut(s: ReturnType<typeof scenario>, outside: string[]) {
+    const all = [...s.state.keys()];
+    let imported: string[] = [];
+    s.scratch.allSubjects.mockReset();
+    s.scratch.allSubjects.mockImplementation(() => ['builtin', ...imported]);
+    s.scratch.free.mockImplementation(() => {
+      imported = [];
+    });
+    s.scratch.vaultImport.mockImplementation(async (...args: unknown[]) => {
+      imported = args[5] ? all.filter(id => !outside.includes(id)) : all;
+
+      return {
+        packsRead: 1,
+        objectsUnreadable: 0,
+        resourcesRestored: imported.length,
+        tombstonesApplied: 0,
+        objectsSkipped: 0,
+        outOfScope: args[5] ? outside.length : 0,
+      };
+    });
+  }
+
   it('refuses a checkpoint from another drive before writing to the live database', async () => {
     mockVault();
     const s = scenario();
-    s.scratch.vaultImport.mockResolvedValue({
-      packsRead: 1,
-      objectsUnreadable: 0,
-      resourcesRestored: 0,
-      tombstonesApplied: 0,
-      objectsSkipped: 0,
-      outOfScope: 1,
-    });
+    leaveOut(s, [...s.state.keys()]);
     await expect(run(s, ['drive', 'added'])).rejects.toThrow(/snapshot/i);
     expect(s.store.trash).not.toHaveBeenCalled();
     expect(s.db.vaultImport).not.toHaveBeenCalled();
+  });
+
+  it('rolls back past a document with an old drive stamp, and leaves that document alone', async () => {
+    mockVault();
+    const s = scenario();
+    leaveOut(s, ['same']);
+    vi.mocked(s.db.vaultImport).mockResolvedValue({
+      packsRead: 1,
+      resourcesRestored: 1,
+      changedSubjects: ['gone'],
+      tombstonesApplied: 0,
+      objectsSkipped: 0,
+      objectsUnreadable: 0,
+      outOfScope: 1,
+    });
+    const before = s.resources.same.get(NAME);
+
+    await run(
+      s,
+      ['drive', 'note', 'folder', 'same', 'added', 'trash'],
+      ['drive', 'note', 'folder', 'same', 'added', 'trash', 'gone'],
+    );
+
+    expect(s.resources.note.get(NAME)).toBe('Note');
+    expect(s.trashed).toEqual(['added']);
+    expect(s.resources.same.get(NAME)).toBe(before);
   });
 
   it('refuses a snapshot without its drive root before changing the drive', async () => {

@@ -197,10 +197,46 @@ export function isVaultOptedOut(driveSubject: string, agent?: string): boolean {
 
   if (drives.has(key)) return true;
   if (drives.has(`in:${key}`)) return false;
-  // A legacy opt-in has no identity attached. Do not share that consent.
+  // An opt-in from v0.41.5 or v0.41.6 (`in:<drive>`) names no identity, so it
+  // counts only once `resumeVaultBackup` finds the enrollment it made.
   if (drives.has(canonicalizeScheme(driveSubject))) return true;
 
   return !canHoldProviderCookie(getManagedApiBase()) && !isHostedDistribution();
+}
+
+/**
+ * Whether an opted-out drive is backed up again, because its account has an
+ * active enrollment for it. Turning backup off here also ends the enrollment,
+ * so an active one was turned on later, in the portal or on another device; or
+ * the choice to turn it on was stored by an older version, without the agent.
+ * Records the choice for this agent. A device that never made a choice still
+ * waits for a click.
+ */
+async function resumeVaultBackup(
+  driveSubject: string,
+  agent: string,
+  deps: VaultAutoBackupDeps,
+): Promise<boolean> {
+  const drives = readOptOuts();
+  const drive = canonicalizeScheme(driveSubject);
+  const key = vaultKey(drive, agent);
+
+  if (
+    ![drive, `in:${drive}`, key].some(choice => drives.has(choice)) ||
+    !(await deps.hasAccount()) ||
+    (deps.identityMatches && !(await deps.identityMatches(agent))) ||
+    !(await deps.listVaultDrives()).some(
+      ({ drive_subject, status }) =>
+        status === 'active' && canonicalizeScheme(drive_subject) === drive,
+    ) ||
+    // Turned off while the service was answering.
+    readOptOuts().has(key) !== drives.has(key)
+  )
+    return false;
+
+  setVaultOptOut(driveSubject, false, agent);
+
+  return true;
 }
 
 const defaultDeps: VaultAutoBackupDeps = {
@@ -409,7 +445,16 @@ async function ensureVaultBackupOnce(
 
   if (!agent?.subject) return { status: 'skipped', reason: 'not signed in' };
 
-  if (deps.optedOut(driveSubject, agent.subject)) {
+  // Not after every edit: the periodic pass is soon enough to ask the service.
+  if (
+    deps.optedOut(driveSubject, agent.subject) &&
+    !(
+      pull &&
+      (await resumeVaultBackup(driveSubject, agent.subject, deps).catch(
+        () => false,
+      ))
+    )
+  ) {
     return { status: 'skipped', reason: 'backup switched off for this drive' };
   }
 

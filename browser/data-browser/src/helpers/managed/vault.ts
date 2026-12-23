@@ -2535,7 +2535,15 @@ export async function readVaultSnapshot({
   devicePubkey: string;
   openScratchDb: () => Promise<ScratchVaultDb>;
   onProgress?: (done: number, total: number) => void;
-}): Promise<{ state: Map<string, Uint8Array>; sealed: SealedObject[] }> {
+}): Promise<{
+  state: Map<string, Uint8Array>;
+  /**
+   * What the snapshot holds but its own data places in another drive, such as
+   * a document whose `drive` was never updated after a move. Not in `state`.
+   */
+  leftOut: Set<string>;
+  sealed: SealedObject[];
+}> {
   const vaultState = await getVaultState(drivePseudonym);
   const checkpoint = vaultState.checkpoints.find(c => c.id === snapshotId);
 
@@ -2571,43 +2579,51 @@ export async function readVaultSnapshot({
     objectKey: o.object_key,
     sealed: bodies[i],
   }));
-  const scratch = await openScratchDb();
 
-  try {
-    // A fresh store already holds the built-in vocabulary; only what the
-    // checkpoint adds is the drive.
-    const builtIn = new Set(await scratch.allSubjects());
-    const summary = await scratch.vaultImport(
-      driveKey,
-      keyEpoch,
-      drivePseudonym,
-      devicePubkey,
-      sealed,
-      driveSubject,
-    );
+  const read = async (scope?: string) => {
+    const scratch = await openScratchDb();
 
-    if (
-      summary.packsRead !== 1 ||
-      summary.objectsUnreadable > 0 ||
-      summary.outOfScope
-    ) {
-      throw new Error('This snapshot could not be opened.');
+    try {
+      // A fresh store already holds the built-in vocabulary; only what the
+      // checkpoint adds is the drive.
+      const builtIn = new Set(await scratch.allSubjects());
+      const summary = await scratch.vaultImport(
+        driveKey,
+        keyEpoch,
+        drivePseudonym,
+        devicePubkey,
+        sealed,
+        scope,
+      );
+
+      if (summary.packsRead !== 1 || summary.objectsUnreadable > 0) {
+        throw new Error('This snapshot could not be opened.');
+      }
+
+      const state = new Map<string, Uint8Array>();
+
+      for (const subject of await scratch.allSubjects()) {
+        if (builtIn.has(subject)) continue;
+
+        const bytes = await scratch.getLoroSnapshot(subject);
+
+        if (bytes) state.set(subject, bytes);
+      }
+
+      return { state, outOfScope: summary.outOfScope };
+    } finally {
+      scratch.free?.();
     }
+  };
 
-    const state = new Map<string, Uint8Array>();
+  const { state, outOfScope } = await read(driveSubject);
+  // The import only counts what it leaves out. Read again without the scope to
+  // learn which those are, so a rollback does not take them for new items.
+  const leftOut = outOfScope
+    ? [...(await read()).state.keys()].filter(subject => !state.has(subject))
+    : [];
 
-    for (const subject of await scratch.allSubjects()) {
-      if (builtIn.has(subject)) continue;
-
-      const bytes = await scratch.getLoroSnapshot(subject);
-
-      if (bytes) state.set(subject, bytes);
-    }
-
-    return { state, sealed };
-  } finally {
-    scratch.free?.();
-  }
+  return { state, leftOut: new Set(leftOut), sealed };
 }
 
 /**

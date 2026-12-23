@@ -216,7 +216,7 @@ export async function restoreDriveToSnapshot({
   await enableLoro();
 
   drive = pureId(drive);
-  const { state, sealed } = await readVaultSnapshot({
+  const { state, leftOut, sealed } = await readVaultSnapshot({
     driveSubject: drive,
     drivePseudonym,
     snapshotId,
@@ -240,9 +240,12 @@ export async function restoreDriveToSnapshot({
     throw new Error('This snapshot does not contain the selected drive.');
   }
 
+  // The snapshot had these, so they are not new, but its copy of them belongs
+  // to another drive: leave them as they are.
+  const untouched = new Set([...leftOut].map(pureId));
   const current = (await listDriveSubjects(drive))
     .map(pureId)
-    .filter(id => !isAgentSubject(id));
+    .filter(id => !isAgentSubject(id) && !untouched.has(id));
   const currentSet = new Set(current);
   const wanted = [...snapshots.keys()];
   const wantedSet = new Set(wanted);
@@ -270,11 +273,7 @@ export async function restoreDriveToSnapshot({
 
     await mergeImportedIntoStore(store, imported);
 
-    if (
-      imported.packsRead !== 1 ||
-      imported.objectsUnreadable > 0 ||
-      imported.outOfScope
-    ) {
+    if (imported.packsRead !== 1 || imported.objectsUnreadable > 0) {
       throw new Error('Some snapshot items are still missing after import.');
     }
 
