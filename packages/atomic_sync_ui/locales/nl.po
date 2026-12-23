@@ -151,8 +151,27 @@ msgid "That code expired. Start again."
 msgstr "Deze code is verlopen. Begin opnieuw."
 
 #: ../lib/src/account/link_dialog.dart
+msgid "This is not a whole secret key. Copy it again and paste it here."
+msgstr "Dit is geen hele geheime sleutel. Kopieer hem opnieuw en plak hem hier."
+
+#: ../lib/src/account/link_dialog.dart
+#: ../lib/src/user_panel.dart
+msgid "Secret key"
+msgstr "Geheime sleutel"
+
+#: ../lib/src/account/link_dialog.dart
+#: ../lib/src/user_panel.dart
+msgid "Sign in"
+msgstr "Inloggen"
+
+#: ../lib/src/account/link_dialog.dart
 msgid "Too many attempts. Wait a minute, then try again."
 msgstr "Te veel pogingen. Wacht een minuut en probeer het opnieuw."
+
+#: ../lib/src/account/link_dialog.dart
+#: ../lib/src/user_panel.dart
+msgid "Sign in with a secret key"
+msgstr "Inloggen met een geheime sleutel"
 
 #: ../lib/src/account/link_dialog.dart
 msgid "Connect to {host}"
@@ -582,10 +601,6 @@ msgid "Could not switch drive"
 msgstr "Kon niet wisselen van drive"
 
 #: ../lib/src/user_panel.dart
-msgid "Secret key"
-msgstr "Geheime sleutel"
-
-#: ../lib/src/user_panel.dart
 msgid "Could not copy the secret key"
 msgstr "Kon de geheime sleutel niet kopiëren"
 
@@ -690,16 +705,8 @@ msgid "Linked to {provider}"
 msgstr "Gekoppeld aan {provider}"
 
 #: ../lib/src/user_panel.dart
-msgid "Sign in with a secret key"
-msgstr "Inloggen met een geheime sleutel"
-
-#: ../lib/src/user_panel.dart
 msgid "What you made on this device is added to it."
 msgstr "Je werk op dit apparaat wordt toegevoegd."
-
-#: ../lib/src/user_panel.dart
-msgid "Sign in"
-msgstr "Inloggen"
 
 #: ../lib/src/user_panel.dart
 msgid "No drive"

@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Flutter apps that sign in with `signInWithAccountProvider` (`atomic_sync_ui`) now also offer "Sign in with a secret key" in that dialog, so signing in works without the browser or when the account service is unreachable. An app with its own field passes `offerSecret: false`. `parsePastedSecret` checks a pasted key first.
+
 ## [v0.42.1] - 2026-12-23
 
 This release also contains everything under v0.42.0 below, which was never published. That includes the fix for invites to a folder of a drive you cannot read ([#2992](https://github.com/ontola/atomic-server/issues/2992)).
