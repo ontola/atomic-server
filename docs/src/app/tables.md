@@ -26,7 +26,7 @@ Classes and columns created this way are added to the default ontology of the dr
 - **Rearrange and resize** columns by dragging.
 - **Sort** by clicking a column header, and an arrow shows the sort order.
 - **Filter** with the filter button, or search with *Find rows…*.
-- **Summaries** per group, such as *Per Status*, show below the table.
+- **Summaries** per group, such as *Per Status*, show below the table. A row that lists several values, such as two tags, counts in the group of each, so the groups can add up to more than the total. The bars of a dashboard chart work the same way.
 - **Navigate with the keyboard**, like in a spreadsheet.
 - **Copy and paste** many cells at once, also between tables and from other spreadsheet apps.
 - **Export to CSV** with the export button.

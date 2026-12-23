@@ -35,6 +35,7 @@ import {
 import { useGetSelectedCells } from './hooks/useGetSelectedCells.js';
 import { useClearCommands } from './hooks/useClearCommands.js';
 import { usePasteCommand } from './hooks/usePasteCommand.js';
+import { useEmbeddedInput } from './hooks/useEmbeddedInput.js';
 import { DndWrapper } from './DndWrapper.js';
 import { VisuallyHidden } from '@tomic/ui/components/VisuallyHidden';
 import { useTableHost } from '../../host.js';
@@ -293,7 +294,11 @@ function FancyTableInner<T>({
   useAvailableHeight(tableRef, headerRef);
 
   const triggerCopyCommand = useCopyCommand(columns, onCopyCommand);
-  const triggerPasteCommand = usePasteCommand(columns, onPasteCommand);
+  const { triggerPaste, pasteData } = usePasteCommand(
+    columns,
+    readOnly || cursorMode === CursorMode.Edit ? undefined : onPasteCommand,
+  );
+  useEmbeddedInput(tableRef, pasteData, triggerCopyCommand);
 
   const tableCommands = useMemo(
     () => ({
@@ -548,11 +553,7 @@ function FancyTableInner<T>({
         tabIndex={0}
         onKeyDownCapture={handleEscapeCapture}
         onKeyDown={handleKeyDown}
-        onPaste={
-          readOnly || cursorMode === CursorMode.Edit
-            ? undefined
-            : triggerPasteCommand
-        }
+        onPaste={triggerPaste}
         totalContentHeight={itemCount * rowHeight!}
         columnSizes={columnSizes ?? []}
         ref={tableRef}

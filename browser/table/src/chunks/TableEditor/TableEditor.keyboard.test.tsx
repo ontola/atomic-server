@@ -201,6 +201,7 @@ function draftGrid(
 function renderGrid(
   cellProps: Omit<TestCellProps, 'rowIndex' | 'columnIndex'> = {},
   columns = ['name'],
+  container?: HTMLElement,
 ) {
   const onSelectedCellChange = vi.fn();
   const onClearCells = vi.fn();
@@ -233,6 +234,7 @@ function renderGrid(
         )}
       </FancyTable>
     </ThemeProvider>,
+    { container },
   );
 
   return { onSelectedCellChange, onClearCells, onPasteCommand };
@@ -372,6 +374,76 @@ describe('grid navigation and selection', () => {
     expect(onPasteCommand).toHaveBeenCalledExactlyOnceWith([
       { index: [0, 'name'], data: 'June' },
     ]);
+  });
+});
+
+describe('embedded in a rich text editor', () => {
+  // The browser targets the editor's own selection, not the focused cell.
+  function embed() {
+    const editor = document.createElement('div');
+    editor.setAttribute('contenteditable', 'true');
+    editor.innerHTML = '<p>Intro</p>';
+    const text = editor.querySelector('p')!;
+    const container = document.createElement('div');
+    container.setAttribute('contenteditable', 'false');
+    editor.append(container);
+    document.body.append(editor);
+    const editorEvent = vi.fn();
+
+    for (const type of ['copy', 'cut', 'paste', 'beforeinput']) {
+      editor.addEventListener(type, editorEvent);
+    }
+
+    return {
+      text,
+      editor,
+      editorEvent,
+      ...renderGrid({}, ['name'], container),
+    };
+  }
+
+  const clipboardData = {
+    getData: () => '<table><tr><td>June</td></tr></table>',
+  };
+
+  it('keeps clipboard and input of a focused cell from the editor (#2097)', () => {
+    const { text, editor, editorEvent, onPasteCommand } = embed();
+    selectCell(0);
+
+    // `false`: the default is prevented, or the browser edits the document.
+    expect(fireEvent.paste(text, { clipboardData })).toBe(false);
+    expect(fireEvent.paste(getCell(0), { clipboardData })).toBe(false);
+    expect(onPasteCommand).toHaveBeenCalledTimes(2);
+    expect(onPasteCommand).toHaveBeenCalledWith([
+      { index: [0, 'name'], data: 'June' },
+    ]);
+    expect(fireEvent.cut(text)).toBe(false);
+    expect(fireEvent.copy(text)).toBe(false);
+    // What the browser does for a Delete the grid handled itself.
+    expect(
+      fireEvent(
+        text,
+        new InputEvent('beforeinput', {
+          bubbles: true,
+          cancelable: true,
+          inputType: 'deleteContentForward',
+        }),
+      ),
+    ).toBe(false);
+    expect(editorEvent).not.toHaveBeenCalled();
+    editor.remove();
+  });
+
+  it('leaves the editor its own clipboard events', () => {
+    const { text, editor, editorEvent, onPasteCommand } = embed();
+    selectCell(0);
+    editor.tabIndex = 0;
+    editor.focus();
+
+    expect(fireEvent.paste(text, { clipboardData })).toBe(true);
+    expect(onPasteCommand).not.toHaveBeenCalled();
+    expect(editorEvent).toHaveBeenCalledTimes(1);
+    editor.remove();
   });
 });
 

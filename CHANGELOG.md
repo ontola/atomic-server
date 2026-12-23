@@ -7,6 +7,16 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Reloading or closing the page right after typing no longer silently drops your last edit. It is saved straight away, and the browser asks first when the edit is not stored yet. (#2013)
+- Closing and reopening the Comments panel keeps your unsent comment. (#2009)
+- Pasting, cutting, deleting or typing in a selected cell of a table inside a document no longer changes the document or replaces the table. (#2097)
+- Pasting rows into a table fills Select columns when a cell holds the name of an existing option. (#2107)
+- A computed duration whose end is before its start shows as negative (for example `-1:00:00`) instead of `0:00:00`, so the rows match the total. (#2024)
+- Charts and breakdowns by a column with several values count a row under each of its values, not only the first. The groups can therefore add up to more than the number of rows. (#2026)
+- Small results in computed columns no longer show as `0.00`: `0.003518` now shows as `0.00352`, in the row and in its totals. (#2030)
+- "One at a time" in the Timer view also stops a running entry that a filter hides. (#2090)
+- Totals of a live duration include running timers and count along with the clock, instead of dropping when a timer starts. (#2091)
+
 ## [v0.42.1] - 2026-12-23
 
 This release also contains everything under v0.42.0 below, which was never published. That includes the fix for invites to a folder of a drive you cannot read ([#2992](https://github.com/ontola/atomic-server/issues/2992)).
