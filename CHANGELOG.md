@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Export to CSV works on a drive no server hosts, such as a Cloud Vault drive on atomic.place: the file is made on the device, by the same exporter the server's `/export` uses (now `atomic_lib::export`). It used to open an error page. (#1978)
+- The assistant's search works on a drive no server hosts: it falls back to a word search of the device's own database, and its tool description says so, instead of asking a server for a vector search it cannot answer. The context an agent with RAG adds to the first message comes from there too. (#3136)
 - Tasks can store a shared repeat interval, from daily to yearly. A check counts for the current period, also in the phone app's My tasks, where the task comes back when the next period starts. See the [browser changelog](browser/CHANGELOG.md) for the table and My tasks controls.
 
 - When the local database crashes (a WASM panic, shown as "unreachable executed"), the error it reports now says where the panic happened and why (`ClientDb worker crashed: RuntimeError: unreachable executed (panicked at …)`), in the crash error, in the requests it fails (also those of other tabs) and in the console. The panic message used to stay in the database worker, where error reporting does not see it.

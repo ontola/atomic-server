@@ -820,6 +820,37 @@ impl ClientDb {
             .unwrap_or_else(|| "http://localhost".to_string())
     }
 
+    /// A Table and its rows as CSV, from this database: the same exporter as
+    /// the server's `/export`, for a drive no server hosts. Returns
+    /// `{ name, csv }`, `name` being the Table's name.
+    #[wasm_bindgen(js_name = "exportCsv")]
+    pub async fn export_csv(
+        &self,
+        subject: &str,
+        display_refs_as_name: bool,
+    ) -> Result<JsValue, JsError> {
+        let subject = Subject::from_raw(subject, self.db().get_base_domain().as_deref());
+        let exporter = atomic_lib::export::CsvExporter {
+            store: self.db(),
+            agent: &atomic_lib::agents::ForAgent::Sudo,
+            display_refs_as_name,
+        };
+        let export = exporter
+            .resource_to_csv(&subject)
+            .await
+            .map_err(to_js_err)?;
+        #[derive(serde::Serialize)]
+        struct CsvExport {
+            name: String,
+            csv: String,
+        }
+        let result = CsvExport {
+            name: export.name,
+            csv: export.csv,
+        };
+        serde_wasm_bindgen::to_value(&result).map_err(|e| JsError::new(&e.to_string()))
+    }
+
     /// Who signed this resource's history, from the envelopes this client
     /// kept (`atomic_lib::envelopes::attribute_history`). JSON string with
     /// `attributions[]` (signer, createdAt, signature, verified, tokens,

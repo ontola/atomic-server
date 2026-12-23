@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Export to CSV works on a drive no server hosts (a Cloud Vault drive): Download saves a file made on the device instead of opening an error page. `@tomic/lib`: `store.exportCsv(subject)` makes a Table's CSV in the local database (`ClientDb.exportCsv`), and `store.exportsCsvLocally(subject)` says when the export dialog uses it. (#1978)
+- `@tomic/lib`: `store.semanticSearch` on a drive no server hosts searches the local text index and returns the matching text as the chunk, with no `/vector_search` request; a question that has no single resource holding all its words is ranked by how many of them a resource holds. `store.semanticSearchIsLocal(parents)` tells when; the assistant's `semantic_search` tool then describes itself as a word search. (#3136)
 - Set Repeat from a task’s calendar or add the Repeat column to a task table. Add a Routines view to see recurring rows together, or start with the Household chores template. One check completes the period for everyone assigned.
 - `@tomic/lib`: `isResourceDone` takes a task's `repeat` value as an optional third argument, so a repeating task is only done in the period it was checked in. `frequency`, `frequencies`, `periodEnd` and `localDateKey` are exported too.
 
