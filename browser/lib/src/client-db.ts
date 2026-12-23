@@ -474,6 +474,8 @@ export class ClientDbWorker {
   /** Set while a worker that trapped is being replaced; see `onWorkerTrap`. */
   private respawning: Promise<void> | null = null;
   private workerRestarts = 0;
+  /** The panic message the current worker's WASM reported before trapping. */
+  private workerPanic: string | undefined;
   private bc: BroadcastChannel | null = null;
   private role: Role = 'initializing';
   private tabId = randomUUID();
@@ -947,7 +949,13 @@ export class ClientDbWorker {
     trapped.onerror = null;
     trapped.terminate();
     this.worker = null;
-    const error = new Error(`ClientDb worker crashed: ${reason}`);
+    // The panic behind the trap, so the error that reaches the callers (and
+    // the followers, and Sentry) says where the WASM panicked.
+    const panic = this.workerPanic;
+    this.workerPanic = undefined;
+    const error = new Error(
+      `ClientDb worker crashed: ${reason}${panic ? ` (${panic})` : ''}`,
+    );
 
     for (const [id, pending] of this.pending) {
       if (pending.onLeaderChanged) continue;
@@ -994,7 +1002,23 @@ export class ClientDbWorker {
     this.worker = new Worker(this.workerUrl, { type: 'module' });
     endSpawn();
 
+    this.workerPanic = undefined;
+
     this.worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
+      if ((event.data as { type: string }).type === 'wasm-panic') {
+        // Sent by the worker's panic hook just before its WASM traps. The
+        // trap itself says only `unreachable executed`.
+        this.workerPanic = String(
+          (event.data as unknown as { message: unknown }).message,
+        );
+        console.error(
+          '[ClientDb] the local database worker panicked:',
+          this.workerPanic,
+        );
+
+        return;
+      }
+
       if ((event.data as { type: string }).type === 'migration-progress') {
         const { done, total, finished, phase } =
           event.data as unknown as IndexMigrationProgress;

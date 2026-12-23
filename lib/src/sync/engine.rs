@@ -3426,8 +3426,9 @@ mod bootstrap_and_sub_tests {
         );
     }
 
-    /// Drive and unstamped child (`parent` set, no `drive`) built the way
-    /// `save_as_genesis` leaves them. Asserts the child snapshot has no
+    /// Drive and unstamped child (`parent` set, no `drive`), as an older
+    /// client sends it. The child's bytes are those of its signed genesis
+    /// commit: this store stamps the copy it keeps. Asserts they have no
     /// `drive` property before anything is imported.
     async fn genesis_drive_and_child(
         id: &str,
@@ -3455,11 +3456,11 @@ mod bootstrap_and_sub_tests {
             )
             .unwrap();
         child.set_name("Child without a drive stamp").unwrap();
-        child.save_as_genesis(&source).await.unwrap();
+        let genesis = child.save_as_genesis(&source).await.unwrap().commit;
         let note = child.get_subject().to_string();
 
         let root_bytes = source.get_loro_snapshot(root.get_subject()).unwrap();
-        let child_bytes = source.get_loro_snapshot(child.get_subject()).unwrap();
+        let child_bytes = genesis.loro_update.unwrap();
         let mut decoded = crate::Resource::new(note.clone());
         decoded
             .apply_state_doc(AtomicLoroDoc::from_snapshot(&child_bytes).unwrap())
@@ -3485,7 +3486,7 @@ mod bootstrap_and_sub_tests {
                 crate::Value::AtomicUrl(a.clone().into()),
             )
             .unwrap();
-        child.save_as_genesis(&source).await.unwrap();
+        let genesis = child.save_as_genesis(&source).await.unwrap().commit;
         let b = child.get_subject().to_string();
         // On the source, `a` is filed below its own child, bypassing commits.
         let mut looped = source.get_resource(&a.as_str().into()).await.unwrap();
@@ -3508,7 +3509,7 @@ mod bootstrap_and_sub_tests {
             .await
             .unwrap();
         let a_bytes = source.get_loro_snapshot(looped.get_subject()).unwrap();
-        let b_bytes = source.get_loro_snapshot(child.get_subject()).unwrap();
+        let b_bytes = genesis.loro_update.unwrap();
 
         let sink = Db::init_temp("push_parent_loop_sink").await.unwrap();
         let entries: [(&str, &[u8]); 3] = [(&drive, &root_bytes), (&a, &a_bytes), (&b, &b_bytes)];
@@ -3600,9 +3601,9 @@ mod bootstrap_and_sub_tests {
             )
             .unwrap();
         grandchild.set_name("Grandchild").unwrap();
-        grandchild.save_as_genesis(&source).await.unwrap();
+        let genesis = grandchild.save_as_genesis(&source).await.unwrap().commit;
         let grand = grandchild.get_subject().to_string();
-        let grand_bytes = source.get_loro_snapshot(grandchild.get_subject()).unwrap();
+        let grand_bytes = genesis.loro_update.unwrap();
         let mut decoded = crate::Resource::new(grand.clone());
         decoded
             .apply_state_doc(AtomicLoroDoc::from_snapshot(&grand_bytes).unwrap())

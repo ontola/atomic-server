@@ -31,3 +31,18 @@ it('does not assign other people or write arbitrary filter values to new tasks',
     ]),
   ).toEqual({ [status]: [Todo] });
 });
+
+it('keeps household rows status-free and only inherits known exact intervals', () => {
+  const table = new Resource('https://example.com/table');
+  const property = taskSchema.properties.repeat;
+  const value = taskSchema.intervals.monthly;
+  expect(taskListPresets(table, [{ property, value }], false)).toEqual({
+    [property]: [value],
+  });
+  expect(
+    taskListPresets(table, [{ property, value: 'unknown' }], false),
+  ).toEqual({});
+  expect(
+    taskListPresets(table, [{ property, value, operator: 'contains' }], false),
+  ).toEqual({});
+});

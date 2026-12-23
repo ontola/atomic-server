@@ -2,7 +2,12 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { useStore } from '@tomic/react';
 import { styled } from 'styled-components';
 import { adoptDriveOf } from './embedStore';
-import { leaveCall } from './hostActions';
+import {
+  hasActionsHost,
+  leaveCall,
+  livekitToken,
+  reportCallTransport,
+} from './hostActions';
 
 const ConferenceRoom = lazy(
   () => import('../chunks/Conference/ConferenceRoom'),
@@ -34,12 +39,15 @@ export function CallPage({ meeting }: { meeting: string }): React.JSX.Element {
   }, [store, meeting]);
 
   return (
-    <Page data-testid='call-page'>
+    <Page data-testid='call-page' $compact={compact}>
       {ready && (
         <Suspense fallback={null}>
           <ConferenceRoom
             subject={meeting}
             onLeave={leaveCall}
+            onTransport={reportCallTransport}
+            // The app holds the account: LiveKit grants come from it.
+            livekitToken={hasActionsHost() ? livekitToken : undefined}
             compact={compact}
           />
         </Suspense>
@@ -68,11 +76,20 @@ function useCompact(): boolean {
   return compact;
 }
 
-const Page = styled.div`
+const Page = styled.div<{ $compact: boolean }>`
   box-sizing: border-box;
   min-height: 100dvh;
   padding: ${p => p.theme.size(2)};
   background: ${p => p.theme.colors.bgBody};
+
+  /* In the tile the video fills it, edge to edge. */
+  ${p =>
+    p.$compact &&
+    `
+    height: 100dvh;
+    padding: 0;
+    background: #000;
+  `}
 
   /* The room fills the app's tile instead of the panel it was made for. */
   & > div {

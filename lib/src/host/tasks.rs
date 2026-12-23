@@ -14,6 +14,7 @@ use super::{
     LocalWritePusher,
 };
 use crate::{
+    aggregate::{civil_from_days, days_from_civil},
     errors::AtomicResult,
     identifiers::{canonicalize_scheme, to_legacy_scheme},
     runtime::AtomicNode,
@@ -31,6 +32,9 @@ pub const STATUS: &str = "https://atomicdata.dev/task/v1/status";
 pub const DUE_DATE: &str = "https://atomicdata.dev/task/v1/due-date";
 /// When it was marked done (ms).
 pub const COMPLETED_AT: &str = "https://atomicdata.dev/task/v1/completed-at";
+/// How often it repeats: one of the `intervals` tags. One check completes the
+/// current calendar period.
+pub const REPEAT: &str = "https://atomicdata.dev/task/v1/repeat";
 pub const TODO: &str = "https://atomicdata.dev/task/v1/todo";
 pub const DOING: &str = "https://atomicdata.dev/task/v1/doing";
 pub const BLOCKED: &str = "https://atomicdata.dev/task/v1/blocked";
@@ -66,15 +70,85 @@ pub fn is_assigned_to(resource: &Resource, agent: &str) -> bool {
         .any(|a| canonicalize_scheme(a) == me)
 }
 
+/// The time, and the zone whose calendar the periods of a repeating task
+/// follow. The host passes it in: this crate has no timezone data.
+#[derive(Clone, Copy)]
+pub struct Clock {
+    /// Now, in ms since the epoch.
+    pub now: i64,
+    /// Days since the epoch of the local calendar day an instant (ms) is in.
+    pub local_day: fn(i64) -> i64,
+}
+
+/// How often a task repeats (`frequency`).
+#[derive(Clone, Copy)]
+enum Frequency {
+    Daily,
+    Weekly,
+    /// A number of whole months, counted from January.
+    Months(i64),
+}
+
+fn frequency(resource: &Resource) -> Option<Frequency> {
+    let repeat = resource.get_subjects(REPEAT);
+    Some(
+        match repeat
+            .first()?
+            .strip_prefix("https://atomicdata.dev/task/v1/")?
+        {
+            "daily" => Frequency::Daily,
+            "weekly" => Frequency::Weekly,
+            "monthly" => Frequency::Months(1),
+            "quarterly" => Frequency::Months(3),
+            "yearly" => Frequency::Months(12),
+            _ => return None,
+        },
+    )
+}
+
+/// The last day of the calendar period `day` is in (`periodEnd`), both in days
+/// since the epoch. Weeks start on Monday.
+fn period_end(repeat: Frequency, day: i64) -> i64 {
+    match repeat {
+        Frequency::Daily => day,
+        // Day 0 was a Thursday.
+        Frequency::Weekly => day + 6 - (day + 3).rem_euclid(7),
+        Frequency::Months(n) => {
+            let (year, month, _) = civil_from_days(day);
+            let next = (i64::from(month) - 1) / n * n + n;
+            days_from_civil(year + next / 12, next % 12 + 1, 1) - 1
+        }
+    }
+}
+
 /// Whether a resource is done (`isResourceDone`): its task status decides
 /// when it has one, so a reopened task is open even with a stale
-/// `completed-at`; without a status it is done once it has `completed-at`.
-pub fn is_done(resource: &Resource) -> bool {
+/// `completed-at`; without a status it is done once it has `completed-at`. A
+/// repeating task is only done in the period it was checked in.
+pub fn is_done(resource: &Resource, clock: Clock) -> bool {
     let statuses = resource.get_subjects(STATUS);
-    if !statuses.is_empty() {
-        return statuses.iter().any(|s| s == DONE);
+    if !statuses.is_empty() && !statuses.iter().any(|s| s == DONE) {
+        return false;
     }
-    resource.get(COMPLETED_AT).is_ok()
+    if statuses.is_empty() || frequency(resource).is_some() {
+        return checked(resource, clock);
+    }
+    true
+}
+
+/// Whether `completed-at` counts today: it is there, and in the current period
+/// of a repeating task.
+fn checked(resource: &Resource, clock: Clock) -> bool {
+    let Ok(stamp) = resource.get(COMPLETED_AT) else {
+        return false;
+    };
+    let Some(repeat) = frequency(resource) else {
+        return true;
+    };
+    stamp.to_int().is_ok_and(|at| {
+        period_end(repeat, (clock.local_day)(at))
+            == period_end(repeat, (clock.local_day)(clock.now))
+    })
 }
 
 /// A due date as `YYYY-MM-DD`, "" when it is not a date (`dueDateKey`).
@@ -142,14 +216,15 @@ async fn assigned_subjects(store: &Db, agent: &str) -> AtomicResult<Vec<String>>
 }
 
 /// The open tasks of `agent` across every drive on this device, in the web's
-/// order: by due date (none last), then the oldest first. Each is
+/// order: by due date (none last), then the oldest first. A repeating task is
+/// due at the end of its period, and has no status until it is checked. Each is
 /// `{subject, title, class_name, class_url, status, due, created_at, open,
 /// drive, drive_name, parent_name, emoji?, icon_file?, image_url?}`:
 /// `status` the tag's subject ("" without one), `due` `YYYY-MM-DD` ("" without
 /// one), `open` what a tap shows (a message opens its chat or the resource it
 /// comments on), `parent_name` the name of its parent when that is not the
 /// drive (the table of a row). Done ones are left out, as on the web.
-pub async fn my_tasks(store: &Db, agent: &str) -> AtomicResult<Vec<Json>> {
+pub async fn my_tasks(store: &Db, agent: &str, clock: Clock) -> AtomicResult<Vec<Json>> {
     let mut drives = DriveCache::default();
     let mut names: HashMap<String, String> = HashMap::new();
     let mut tasks: Vec<(String, i64, Json)> = Vec::new();
@@ -158,7 +233,7 @@ pub async fn my_tasks(store: &Db, agent: &str) -> AtomicResult<Vec<Json>> {
             continue;
         };
         // The index can lag a change that unassigned it.
-        if !is_assigned_to(&resource, agent) || is_done(&resource) {
+        if !is_assigned_to(&resource, agent) || is_done(&resource, clock) {
             continue;
         }
         let mut name = name_of(&resource);
@@ -197,7 +272,15 @@ pub async fn my_tasks(store: &Db, agent: &str) -> AtomicResult<Vec<Json>> {
         } else {
             name_of_subject(&parent)
         };
-        let due = due_key(&resource);
+        let repeat = frequency(&resource);
+        let due = match repeat {
+            Some(repeat) => {
+                let end = period_end(repeat, (clock.local_day)(clock.now));
+                let (year, month, day) = civil_from_days(end);
+                format!("{year:04}-{month:02}-{day:02}")
+            }
+            None => due_key(&resource),
+        };
         let created_at = resource
             .get(urls::CREATED_AT)
             .ok()
@@ -207,6 +290,7 @@ pub async fn my_tasks(store: &Db, agent: &str) -> AtomicResult<Vec<Json>> {
             .get_subjects(STATUS)
             .into_iter()
             .next()
+            .filter(|_| repeat.is_none())
             .unwrap_or_default();
         let row = with_icon(
             store,
@@ -242,14 +326,14 @@ pub async fn my_tasks(store: &Db, agent: &str) -> AtomicResult<Vec<Json>> {
 
 /// Marks `subject` done or open again and saves it (`setDone`). A resource
 /// with a task status gets Done, or Todo when reopened; `completed-at` is
-/// stamped (once) when done and cleared when reopened. One without a status
-/// is done by `completed-at` alone. Returns whether anything was written.
+/// stamped (once, or once per period of a repeating task) when done and cleared
+/// when reopened. One without a status is done by `completed-at` alone. Returns whether anything was written.
 pub async fn set_done(
     node: &AtomicNode,
     pusher: &dyn LocalWritePusher,
     subject: &str,
     done: bool,
-    now: i64,
+    clock: Clock,
 ) -> AtomicResult<bool> {
     let store = node.db();
     let mut resource = store.get_resource(&Subject::from(subject)).await?;
@@ -261,11 +345,10 @@ pub async fn set_done(
         resource.set_unsafe(STATUS.into(), Value::ResourceArray(vec![tag.into()]))?;
         changed = true;
     }
-    let stamped = resource.get(COMPLETED_AT).is_ok();
-    if done && !stamped {
-        resource.set_unsafe(COMPLETED_AT.into(), Value::Timestamp(now))?;
+    if done && !checked(&resource, clock) {
+        resource.set_unsafe(COMPLETED_AT.into(), Value::Timestamp(clock.now))?;
         changed = true;
-    } else if !done && stamped {
+    } else if !done && resource.get(COMPLETED_AT).is_ok() {
         resource.remove_propval(COMPLETED_AT)?;
         changed = true;
     }
@@ -308,6 +391,93 @@ mod tests {
             .create_resource(urls::DOCUMENT_V2, parent, name, Some(props))
             .await
             .unwrap()
+    }
+
+    /// A clock in UTC.
+    fn at(now: i64) -> Clock {
+        Clock {
+            now,
+            local_day: |ms| ms.div_euclid(DAY),
+        }
+    }
+
+    const DAY: i64 = 86_400_000;
+
+    fn day(y: i64, m: i64, d: i64) -> i64 {
+        days_from_civil(y, m, d)
+    }
+
+    #[test]
+    fn periods_end_as_on_the_web() {
+        let ends = |repeat, from: i64, to: i64| assert_eq!(period_end(repeat, from), to);
+        ends(Frequency::Daily, day(2026, 3, 23), day(2026, 3, 23));
+        // Monday to Sunday.
+        ends(Frequency::Weekly, day(2026, 3, 23), day(2026, 3, 29));
+        ends(Frequency::Weekly, day(2026, 3, 29), day(2026, 3, 29));
+        ends(Frequency::Months(1), day(2024, 2, 1), day(2024, 2, 29));
+        ends(Frequency::Months(3), day(2026, 3, 31), day(2026, 3, 31));
+        ends(Frequency::Months(3), day(2026, 4, 1), day(2026, 6, 30));
+        ends(Frequency::Months(3), day(2026, 12, 1), day(2026, 12, 31));
+        ends(Frequency::Months(12), day(2026, 1, 1), day(2026, 12, 31));
+    }
+
+    #[tokio::test]
+    async fn a_repeating_task_opens_again_and_can_be_checked_every_period() {
+        let d = Device::new().await;
+        let me = me(&d);
+        for (name, status) in [("Row", Some(DOING)), ("Chore", None)] {
+            let subject = task(&d, &d.drive, name, &[&me], status, None).await;
+            let mut r = d
+                .store
+                .get_resource(&Subject::from(subject.as_str()))
+                .await
+                .unwrap();
+            r.set_unsafe(
+                REPEAT.into(),
+                Value::ResourceArray(vec!["https://atomicdata.dev/task/v1/weekly".into()]),
+            )
+            .unwrap();
+            d.node.save_locally(&mut r).await.unwrap();
+
+            let sunday = at(day(2026, 12, 27) * DAY);
+            let monday = at(day(2026, 12, 28) * DAY);
+            for clock in [sunday, monday] {
+                let list = my_tasks(&d.store, &me, clock).await.unwrap();
+                assert_eq!(titles(&list), vec![name]);
+                assert_eq!(list[0]["status"], "");
+                assert!(set_done(&d.node, &NoPush, &subject, true, clock)
+                    .await
+                    .unwrap());
+                assert!(my_tasks(&d.store, &me, clock).await.unwrap().is_empty());
+                // A second check in the same period writes nothing.
+                assert!(!set_done(&d.node, &NoPush, &subject, true, clock)
+                    .await
+                    .unwrap());
+            }
+            let list = my_tasks(&d.store, &me, at(day(2027, 1, 4) * DAY))
+                .await
+                .unwrap();
+            assert_eq!(list[0]["due"], "2027-01-10");
+            let r = d
+                .store
+                .get_resource(&Subject::from(subject.as_str()))
+                .await
+                .unwrap();
+            assert_eq!(r.get(COMPLETED_AT).unwrap().to_int().unwrap(), monday.now);
+            // Out of the way for the next one.
+            assert!(
+                set_done(&d.node, &NoPush, &subject, true, at(day(2027, 1, 4) * DAY))
+                    .await
+                    .unwrap()
+            );
+            let mut r = d
+                .store
+                .get_resource(&Subject::from(subject.as_str()))
+                .await
+                .unwrap();
+            r.remove_propval(ASSIGNEES).unwrap();
+            d.node.save_locally(&mut r).await.unwrap();
+        }
     }
 
     fn titles(list: &[Json]) -> Vec<&str> {
@@ -355,7 +525,7 @@ mod tests {
         task(&d, &table, "Theirs", &[other], Some(TODO), None).await;
         task(&d, &table, "Finished", &[&me], Some(DONE), None).await;
 
-        let list = my_tasks(&d.store, &me).await.unwrap();
+        let list = my_tasks(&d.store, &me, at(0)).await.unwrap();
         assert_eq!(titles(&list), vec!["Soon", "Later", "Undated"], "{list:?}");
         let undated_row = &list[2];
         assert_eq!(undated_row["subject"], undated);
@@ -382,7 +552,7 @@ mod tests {
         };
         assert_ne!(other_spelling, me);
         task(&d, &d.drive, "Spelled", &[&other_spelling], None, None).await;
-        let list = my_tasks(&d.store, &me).await.unwrap();
+        let list = my_tasks(&d.store, &me, at(0)).await.unwrap();
         assert_eq!(titles(&list), vec!["Spelled"]);
     }
 
@@ -412,7 +582,7 @@ mod tests {
             .await
             .unwrap();
 
-        let list = my_tasks(&d.store, &me).await.unwrap();
+        let list = my_tasks(&d.store, &me, at(0)).await.unwrap();
         assert_eq!(titles(&list), vec!["Please check the numbers"]);
         assert_eq!(list[0]["open"], doc);
         assert_eq!(list[0]["parent_name"], "Plan");
@@ -425,10 +595,10 @@ mod tests {
         let with_status = task(&d, &d.drive, "Row", &[&me], Some(DOING), None).await;
         let without = task(&d, &d.drive, "Doc", &[&me], None, None).await;
 
-        assert!(set_done(&d.node, &NoPush, &with_status, true, 5_000)
+        assert!(set_done(&d.node, &NoPush, &with_status, true, at(5_000))
             .await
             .unwrap());
-        assert!(set_done(&d.node, &NoPush, &without, true, 6_000)
+        assert!(set_done(&d.node, &NoPush, &without, true, at(6_000))
             .await
             .unwrap());
         let read = |s: String| {
@@ -446,21 +616,24 @@ mod tests {
         let doc = read(without.clone()).await;
         assert!(doc.get(STATUS).is_err());
         assert_eq!(doc.get(COMPLETED_AT).unwrap().to_int().unwrap(), 6_000);
-        assert!(my_tasks(&d.store, &me).await.unwrap().is_empty());
+        assert!(my_tasks(&d.store, &me, at(0)).await.unwrap().is_empty());
 
         // Again: nothing to write, the first stamp stays.
-        assert!(!set_done(&d.node, &NoPush, &with_status, true, 9_000)
+        assert!(!set_done(&d.node, &NoPush, &with_status, true, at(9_000))
             .await
             .unwrap());
 
         // Reopened: Todo, and the stamp is gone.
-        assert!(set_done(&d.node, &NoPush, &with_status, false, 10_000)
+        assert!(set_done(&d.node, &NoPush, &with_status, false, at(10_000))
             .await
             .unwrap());
         let row = read(with_status.clone()).await;
         assert_eq!(row.get_subjects(STATUS), vec![TODO]);
         assert!(row.get(COMPLETED_AT).is_err());
-        assert_eq!(titles(&my_tasks(&d.store, &me).await.unwrap()), vec!["Row"]);
+        assert_eq!(
+            titles(&my_tasks(&d.store, &me, at(0)).await.unwrap()),
+            vec!["Row"]
+        );
     }
 
     #[tokio::test]
@@ -477,7 +650,7 @@ mod tests {
             .unwrap();
         d.node.save_locally(&mut r).await.unwrap();
         assert_eq!(
-            titles(&my_tasks(&d.store, &me).await.unwrap()),
+            titles(&my_tasks(&d.store, &me, at(0)).await.unwrap()),
             vec!["Reopened"]
         );
     }
@@ -512,7 +685,7 @@ mod tests {
         r.set_unsafe(COMPLETED_AT.into(), Value::Timestamp(5_000))
             .unwrap();
         d.node.save_locally(&mut r).await.unwrap();
-        assert!(my_tasks(&d.store, &me).await.unwrap().is_empty());
+        assert!(my_tasks(&d.store, &me, at(0)).await.unwrap().is_empty());
 
         // Reopened on the web: back to the mapped Todo, the stamp removed.
         r.set_unsafe(
@@ -523,7 +696,7 @@ mod tests {
         r.remove_propval(COMPLETED_AT).unwrap();
         d.node.save_locally(&mut r).await.unwrap();
         assert_eq!(
-            titles(&my_tasks(&d.store, &me).await.unwrap()),
+            titles(&my_tasks(&d.store, &me, at(0)).await.unwrap()),
             vec!["Ship it"]
         );
     }
