@@ -2,9 +2,11 @@
 """Signing for the TestFlight build in CI, through the App Store Connect API.
 
 The only secret is an App Store Connect API key (Admin role). The Apple
-Distribution certificate is created once and then reused: its private key is kept
-in SIGNING_STATE (the workflow caches that directory), encrypted with a key derived
-from the API key. Each run still gets its own App Store profile, which `cleanup`
+Distribution certificate is created once and then reused. Nothing is stored between
+runs: the certificate's private key is derived from the API key, so every run gets
+the same one and finds its certificate at Apple by public key. (It used to live in the
+actions cache, where GitHub evicted it within hours; a certificate without its key
+blocks every later run.) Each run still gets its own App Store profile, which `cleanup`
 deletes. The certificate is never revoked per run: every revoke makes Apple mail
 the account owner, and Apple allows only a few Distribution certificates.
 Builds already uploaded to TestFlight stay valid: Apple re-signs them.
@@ -13,9 +15,8 @@ Builds already uploaded to TestFlight stay valid: Apple re-signs them.
     python3 testflight.py cleanup DIR   # deletes this run's profile
 
 Reads APP_STORE_CONNECT_KEY_ID, APP_STORE_CONNECT_ISSUER_ID and
-APP_STORE_CONNECT_PRIVATE_KEY (the .p8 contents) from the environment, and
-SIGNING_STATE (a directory that persists between runs; default ~/.atomic-ios-signing).
-Needs the `cryptography` package.
+APP_STORE_CONNECT_PRIVATE_KEY (the .p8 contents) from the environment.
+Needs the packages in testflight-requirements.txt.
 """
 
 import base64
@@ -27,14 +28,15 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from Crypto.Hash import SHAKE256
+from Crypto.PublicKey import RSA
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import ec, rsa
+from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from cryptography.hazmat.primitives.serialization import pkcs12
 from cryptography.x509.oid import NameOID
 
@@ -83,62 +85,52 @@ def bundle_id() -> str:
         "identifier": BUNDLE_ID, "name": "Atomic Place", "platform": "IOS"}}})["data"]["id"]
 
 
-def state_dir() -> Path:
-    return Path(os.environ.get("SIGNING_STATE", Path.home() / ".atomic-ios-signing"))
+def signing_key():
+    """The certificate's RSA key, derived from the API key: the same one on every run.
+
+    Whoever holds the API key can create certificates anyway, so this gives away nothing
+    extra. A new API key or another pycryptodome version (it picks the primes) means a new
+    key and so a new certificate; that is why testflight-requirements.txt pins it.
+    """
+    api_key = serialization.load_pem_private_key(
+        os.environ["APP_STORE_CONNECT_PRIVATE_KEY"].encode(), None)
+    secret = api_key.private_numbers().private_value.to_bytes(32, "big")
+    stream = SHAKE256.new(b"atomic-place-ios-signing-key-v1" + secret)
+    return serialization.load_der_private_key(
+        RSA.generate(2048, randfunc=stream.read).export_key("DER"), None)
 
 
-def state_cipher() -> AESGCM:
-    secret = os.environ["APP_STORE_CONNECT_PRIVATE_KEY"].encode()
-    return AESGCM(HKDF(algorithm=hashes.SHA256(), length=32, salt=None,
-                       info=b"atomic-place-ios-signing").derive(secret))
+def public_bytes(key) -> bytes:
+    return key.public_bytes(serialization.Encoding.DER,
+                            serialization.PublicFormat.SubjectPublicKeyInfo)
 
 
-def save_state(key, certificate_id: str) -> None:
-    state = state_dir()
-    state.mkdir(parents=True, exist_ok=True)
-    pem = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
-                            serialization.NoEncryption())
-    nonce = secrets.token_bytes(12)
-    (state / "key.enc").write_bytes(nonce + state_cipher().encrypt(nonce, pem, None))
-    (state / "certificate-id").write_text(certificate_id)
+def distribution_certificates() -> list:
+    return call("GET", "/certificates?filter[certificateType]=DISTRIBUTION&limit=200")["data"]
 
 
-def reusable_certificate():
-    """The stored key and its certificate from Apple, or (None, None) when unusable."""
-    state = state_dir()
-    try:
-        blob = (state / "key.enc").read_bytes()
-        certificate_id = (state / "certificate-id").read_text().strip()
-        key = serialization.load_pem_private_key(
-            state_cipher().decrypt(blob[:12], blob[12:], None), None)
-    except Exception:
-        return None, None
-    request = urllib.request.Request(
-        API + f"/certificates/{certificate_id}",
-        headers={"Authorization": "Bearer " + token()})
-    try:
-        with urllib.request.urlopen(request, timeout=60) as response:
-            data = json.loads(response.read())["data"]
-    except urllib.error.HTTPError as error:
-        if error.code == 404:
-            return None, None
-        sys.exit(f"App Store Connect GET /certificates/{certificate_id}: {error.code} {error.read().decode()}")
-    expires = data["attributes"].get("expirationDate", "")
-    if expires and expires < time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(time.time() + 86400)):
-        return None, None
-    return key, data
+def reusable_certificate(key):
+    """Apple's certificate for `key` that is valid for at least another day, or None."""
+    tomorrow = datetime.now(timezone.utc) + timedelta(days=1)
+    for entry in distribution_certificates():
+        cert = x509.load_der_x509_certificate(
+            base64.b64decode(entry["attributes"]["certificateContent"]))
+        if (public_bytes(cert.public_key()) == public_bytes(key.public_key())
+                and cert.not_valid_after_utc > tomorrow):
+            return entry
+    return None
 
 
 def explain_certificate_limit() -> None:
     """Lists the Distribution certificates, so whoever fixes the 409 knows which one to revoke."""
     try:
-        certificates = call("GET", "/certificates?filter[certificateType]=DISTRIBUTION")["data"]
+        certificates = distribution_certificates()
     except SystemExit:
         return
-    print("No stored key for a usable certificate, and Apple refused a new one. "
-          "Revoke the certificate CI made (its key is lost) at "
+    print("None of Apple's certificates belongs to CI's signing key, and Apple refused a new one. "
+          "Revoke a certificate that an older CI key made at "
           "https://developer.apple.com/account/resources/certificates/list; "
-          "the next run creates and stores a new one. Distribution certificates:", file=sys.stderr)
+          "the next run creates a new one. Distribution certificates:", file=sys.stderr)
     for certificate in certificates:
         attributes = certificate["attributes"]
         print(f"  {certificate['id']}  {attributes.get('name')}  "
@@ -149,9 +141,9 @@ def prepare(out: Path) -> None:
     out.mkdir(parents=True, exist_ok=True)
     bundle = bundle_id()
 
-    key, created = reusable_certificate()
+    key = signing_key()
+    created = reusable_certificate(key)
     if created is None:
-        key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
         csr = (x509.CertificateSigningRequestBuilder()
                .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Atomic Place CI")]))
                .sign(key, hashes.SHA256()))
@@ -162,7 +154,6 @@ def prepare(out: Path) -> None:
         except SystemExit:
             explain_certificate_limit()
             raise
-        save_state(key, created["id"])
         print(f"Created Distribution certificate {created['id']}")
     else:
         print(f"Reusing Distribution certificate {created['id']}")
