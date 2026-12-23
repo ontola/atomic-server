@@ -196,7 +196,9 @@ class PrecompileBinaries {
               name: 'Precompiled binaries ${hash.substring(0, 8)}',
               targetCommitish: null,
               isDraft: false,
-              isPrerelease: false,
+              // Else GitHub makes this the latest release, where the desktop
+              // updater and the download links look for the app.
+              isPrerelease: true,
               body: 'Precompiled binaries for crate $packageName, '
                   'crate hash $hash.',
             ));
