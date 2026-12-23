@@ -8,10 +8,11 @@ use atomic_lib::sync::peer;
 
 /// Open a WebSocket sync session to an Atomic Server. Authenticates, SUBs the active drive,
 /// and applies incoming UPDATE / QUERY_UPDATE / COMMIT frames to the local DB.
-/// `pick` says who named the server. An error can also mean that the session is
-/// open but the server does not serve the active drive.
-pub async fn open_ws_sync(server_url: String, pick: ServerPick) -> Result<(), String> {
-    ws_sync::open_ws_sync(&server_url, pick).await
+/// `chosen`: the person, or their account, named this server for the active
+/// drive, so it may replace the server that drive has. An error can also mean
+/// that the session is open but the server does not serve the active drive.
+pub async fn open_ws_sync(server_url: String, chosen: bool) -> Result<(), String> {
+    ws_sync::open_ws_sync(&server_url, chosen).await
 }
 
 /// The person removed this server: edits stop waiting for it.
@@ -168,7 +169,7 @@ pub(crate) async fn resume_session_on(
         // connect, a minute or more, on a spinner.
         match tokio::time::timeout(
             RESUME_WS_TIMEOUT,
-            ws_sync::open_ws_sync(origin, ServerPick::Found),
+            ws_sync::open_ws_sync(origin, false),
         )
         .await
         {
@@ -539,12 +540,12 @@ pub fn genesis_answer_verifies(body: String, drive: String) -> bool {
 /// Connect to the server that hosts the active drive: fetches the drive and
 /// follows its commits over WS, then, in the background, follows the drives the
 /// personal drive lists. Call it only for an origin whose genesis verified, or
-/// that the person's account named ([`ServerPick::Account`]).
-pub async fn connect_home_server(origin: String, pick: ServerPick) -> Result<(), String> {
+/// that the person's account named (`chosen`).
+pub async fn connect_home_server(origin: String, chosen: bool) -> Result<(), String> {
     let store = db()?;
     tokio::time::timeout(
         HOME_SERVER_CONNECT_TIMEOUT,
-        ws_sync::open_ws_sync(&origin, pick),
+        ws_sync::open_ws_sync(&origin, chosen),
     )
     .await
     .map_err(|_| {

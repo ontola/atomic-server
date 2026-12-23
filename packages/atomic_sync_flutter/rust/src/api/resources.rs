@@ -12,7 +12,7 @@
 
 use super::error::{AtomicError, ErrorKind};
 use super::simple::state::OpenStore;
-use super::simple::ws_sync::{ServerPick, SyncSession};
+use super::simple::ws_sync::SyncSession;
 use atomic_lib::host::{
     self, chat_rooms::ChatRooms, conversations::Conversations, lists, profiles::AgentProfiles,
     recents::RecentsIndex,
@@ -780,19 +780,19 @@ impl AtomicStore {
     /// `server_origin`: sign in as this handle's agent, subscribe to its
     /// drive (fetching it when missing), apply what the server sends, and send
     /// what waits in the store's outbox. Replaces the session this handle had.
-    /// Writes through this handle go out over it from now on. `pick` says who
-    /// named the server, which decides whether it may replace the one the
-    /// drive has. [`ErrorKind::NotFound`] means that the session is open but
+    /// Writes through this handle go out over it from now on. `chosen`:
+    /// the person, or their account, named this server for this drive, so it
+    /// may replace the one the drive has. [`ErrorKind::NotFound`] means that the session is open but
     /// this server does not serve the drive.
     pub async fn open_ws_sync(
         &self,
         server_origin: String,
-        pick: ServerPick,
+        chosen: bool,
     ) -> Result<(), AtomicError> {
         let drive = self.drive();
         let served = self
             .sync
-            .open(&self.db, drive.clone(), &server_origin, pick)
+            .open(&self.db, drive.clone(), &server_origin, chosen)
             .await;
         self.sync.note_undelivered(&self.db).await;
         let served = served.map_err(AtomicError::network)?;

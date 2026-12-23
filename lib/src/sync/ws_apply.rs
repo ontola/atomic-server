@@ -172,8 +172,7 @@ pub(crate) fn import_with_parked(
         let parked: Vec<_> = store
             .kv
             .scan_prefix(tree, &parked_prefix(key))
-            .filter_map(Result::ok)
-            .collect();
+            .collect::<AtomicResult<_>>()?;
         // The doc can include earlier entries of a batch that might still
         // fail, or the incoming update itself might supply the parked ops.
         // Only the stored snapshot's version vector proves they are safe

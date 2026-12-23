@@ -719,7 +719,6 @@ impl crate::sync::outbox::CommitTransport for LivePeerCommitTransport {
 
     async fn post_commit(
         &mut self,
-        _request_id: u16,
         commit_json: &str,
     ) -> Result<String, crate::sync::outbox::CommitRefused> {
         use crate::sync::outbox::CommitRefused;

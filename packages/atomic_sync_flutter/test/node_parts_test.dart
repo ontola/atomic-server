@@ -6,8 +6,6 @@ import 'package:atomic_sync_flutter/atomic_sync_flutter.dart';
 import 'package:atomic_sync_flutter/bridge/api/error.dart' as bridge;
 import 'package:atomic_sync_flutter/bridge/api/node.dart' as bridge;
 import 'package:atomic_sync_flutter/bridge/api/resources.dart' as bridge;
-import 'package:atomic_sync_flutter/bridge/api/simple/ws_sync.dart'
-    show ServerPick;
 import 'package:atomic_sync_flutter/src/identity.dart' show driveAfterSignIn;
 import 'package:atomic_sync_flutter/testing.dart';
 import 'package:http/http.dart' as http;
@@ -24,13 +22,13 @@ Store _store() {
 
 class _DriveHandle extends Fake implements bridge.AtomicStore {
   String active = 'home';
-  final List<ServerPick> picks = [];
+  final List<bool> chosen = [];
 
   /// The server is connected, but does not serve the active drive.
   @override
   Future<void> openWsSync(
-      {required String serverOrigin, required ServerPick pick}) async {
-    picks.add(pick);
+      {required String serverOrigin, required bool chosen}) async {
+    this.chosen.add(chosen);
     throw const bridge.AtomicError(
         kind: bridge.ErrorKind.notFound, message: 'not on this server');
   }
@@ -182,7 +180,7 @@ void main() {
               .having((e) => e.kind, 'kind', StoreErrorKind.notFound)));
       // Reached, so not offline: the drive has to come from elsewhere.
       expect(await sync.resume('https://s.example'), ResumeStatus.needsSync);
-      expect(handle.picks, [ServerPick.person, ServerPick.found]);
+      expect(handle.chosen, [true, false]);
     });
 
     test('creating or switching a drive moves the store', () async {
@@ -202,7 +200,8 @@ void main() {
       await sub.cancel();
     });
 
-    test('only the final native drive is published on a failed switch', () async {
+    test('only the final native drive is published on a failed switch',
+        () async {
       final handle = _DriveHandle();
       final store = _store()..drive = handle.drive();
       final drives = BridgeDrives(handle, store);
@@ -215,7 +214,8 @@ void main() {
           identity.signIn('alice'), throwsA(isA<StoreException>()));
       expect(store.drive, 'private');
       await drives.switchTo('work');
-      await expectLater(drives.switchTo('home'), throwsA(isA<StoreException>()));
+      await expectLater(
+          drives.switchTo('home'), throwsA(isA<StoreException>()));
       await Future<void>.delayed(Duration.zero);
       expect(changes, ['home', 'private', 'work']);
       expect(store.newResource().parent, handle.drive());

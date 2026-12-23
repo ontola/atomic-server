@@ -231,9 +231,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SearchHit dco_decode_search_hit(dynamic raw);
 
   @protected
-  ServerPick dco_decode_server_pick(dynamic raw);
-
-  @protected
   SetupResult dco_decode_setup_result(dynamic raw);
 
   @protected
@@ -475,9 +472,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SearchHit sse_decode_search_hit(SseDeserializer deserializer);
-
-  @protected
-  ServerPick sse_decode_server_pick(SseDeserializer deserializer);
 
   @protected
   SetupResult sse_decode_setup_result(SseDeserializer deserializer);
@@ -737,9 +731,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_search_hit(SearchHit self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_server_pick(ServerPick self, SseSerializer serializer);
 
   @protected
   void sse_encode_setup_result(SetupResult self, SseSerializer serializer);

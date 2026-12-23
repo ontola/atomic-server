@@ -495,10 +495,11 @@ server can deliver pending writes to a paired device with read access for that
 drive. Pairing alone does not establish a complete backup.
 
 The server is remembered per account and drive, with how it was named
-(`Outbox::may_serve`, `ServerPick`). Who may replace it:
+(`Outbox::may_serve`: `chosen` or found). Who may replace it:
 
-- The person ("Switch to this", `node.connect`): for every drive the picked
-  server serves.
+- The person ("Switch to this", `node.connect`): for the active drive. The
+  other drives stay where they are, also when the picked server has a copy of
+  them. A server with a new address takes one switch per drive.
 - The account, when it says where it hosts the active drive: for that drive.
 - "Sync drive here": for the drive it has uploaded completely.
 - A server the app only found (discovery, a saved guess, a reconnect) is
@@ -508,9 +509,14 @@ A switch that fails is returned to the caller and shown in the Devices list.
 A drive the picked server lacks keeps its server; the connection stays open so
 that "Sync drive here" can put it there.
 
+When a drive changes server, edits the old server refused are tried again on
+the new one, and the drive is compared once with the new server
+(`compare_moved`), so edits the old server had accepted get there too. Deletes
+the old server had accepted are not passed on.
+
 Someone can share one document of a drive the guest cannot read. The server
 that serves the document is then recorded, as found, for the drive the document
-names. A document cannot do this for a drive this device holds: that drive is
+names, if that drive has no server yet. A document cannot do this for a drive this device holds: that drive is
 confirmed by its own fetch.
 
 Edits that wait are named in the sync status: refused by the server, waiting

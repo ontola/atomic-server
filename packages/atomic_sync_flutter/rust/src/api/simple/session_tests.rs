@@ -5,7 +5,6 @@
 
 use crate::api::resources::{AtomicStore, AtomicValue, Datatype, PropValue};
 use crate::api::simple::tests::shared_drive;
-use crate::api::simple::ServerPick;
 use atomic_lib::{
     sync::outbox::{CommitRefused, CommitTransport},
     urls,
@@ -27,7 +26,7 @@ impl CommitTransport for Recorder {
         self.origin
     }
 
-    async fn post_commit(&mut self, _request_id: u16, commit_json: &str) -> Result<String, CommitRefused> {
+    async fn post_commit(&mut self, commit_json: &str) -> Result<String, CommitRefused> {
         if self.busy {
             return Err(CommitRefused {
                 code: atomic_lib::sync::protocol::error_code::BUSY,
@@ -103,7 +102,7 @@ async fn sign_out_cancels_an_unanswered_upgrade() {
     store.setup("Alice".into()).await.unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let origin = format!("http://{}", listener.local_addr().unwrap());
-    let opening = store.open_ws_sync(origin, ServerPick::Person);
+    let opening = store.open_ws_sync(origin, true);
     tokio::pin!(opening);
     let (mut stalled, _) = tokio::select! {
         accepted = listener.accept() => accepted.unwrap(),
@@ -379,7 +378,7 @@ async fn an_account_or_a_choice_moves_a_drive_and_a_guess_does_not() {
     let empty = Hub::holding("empty", &device, &[]).await;
 
     device
-        .open_ws_sync(guess.origin.clone(), ServerPick::Found)
+        .open_ws_sync(guess.origin.clone(), false)
         .await
         .unwrap();
     assert_eq!(
@@ -388,7 +387,7 @@ async fn an_account_or_a_choice_moves_a_drive_and_a_guess_does_not() {
     );
 
     device
-        .open_ws_sync(account.origin.clone(), ServerPick::Account)
+        .open_ws_sync(account.origin.clone(), true)
         .await
         .unwrap();
     let edit = device
@@ -401,7 +400,7 @@ async fn an_account_or_a_choice_moves_a_drive_and_a_guess_does_not() {
     // The guess again, as on a start with an old setting: the drive stays,
     // the caller hears it, and the edit waits for its own server.
     let refused = device
-        .open_ws_sync(guess.origin.clone(), ServerPick::Found)
+        .open_ws_sync(guess.origin.clone(), false)
         .await
         .unwrap_err();
     assert_eq!(refused.kind, crate::api::error::ErrorKind::NotFound);
@@ -416,7 +415,7 @@ async fn an_account_or_a_choice_moves_a_drive_and_a_guess_does_not() {
     // The person switches to a server that does not have it: said, not hidden,
     // and the drive keeps its server.
     let missing = device
-        .open_ws_sync(empty.origin.clone(), ServerPick::Person)
+        .open_ws_sync(empty.origin.clone(), true)
         .await
         .unwrap_err();
     assert_eq!(missing.kind, crate::api::error::ErrorKind::NotFound);
@@ -433,7 +432,7 @@ async fn an_account_or_a_choice_moves_a_drive_and_a_guess_does_not() {
 
     // The person switches to one that does (a new address, or back).
     device
-        .open_ws_sync(guess.origin.clone(), ServerPick::Person)
+        .open_ws_sync(guess.origin.clone(), true)
         .await
         .unwrap();
     assert!(guess.receives(&waits).await);
@@ -466,7 +465,7 @@ async fn an_invitation_to_one_document_delivers_the_guests_edits() {
     let hub = Hub::holding("invite-hub", &alice, &[&drive, &doc]).await;
 
     // Bob's own drive is on this device alone; only the invitation is there.
-    bob.open_ws_sync(hub.origin.clone(), ServerPick::Found)
+    bob.open_ws_sync(hub.origin.clone(), false)
         .await
         .unwrap_err();
     bob.sync.follow_drive(&bob.db, &doc).await.unwrap();
@@ -497,7 +496,7 @@ async fn an_invitation_to_one_document_delivers_the_guests_edits() {
                 .unwrap();
         }
         let _ = bob
-            .open_ws_sync(hub.origin.clone(), ServerPick::Found)
+            .open_ws_sync(hub.origin.clone(), false)
             .await;
         let later = bob
             .create_resource_with_values(folder(name, &doc))
@@ -548,11 +547,137 @@ async fn a_document_cannot_claim_a_drive_of_the_guest() {
         .unwrap();
     let hub = Hub::holding("mallory-hub", &mallory, &[&bait]).await;
 
-    bob.open_ws_sync(hub.origin.clone(), ServerPick::Found)
+    bob.open_ws_sync(hub.origin.clone(), false)
         .await
         .unwrap_err();
     assert!(bob.sync.follow_drive(&bob.db, &bait).await.is_err());
     assert_eq!(server_of(&bob, &drive), None);
     assert!(!bob.push_pending().await);
     assert!(!hub.has(&private).await);
+}
+
+/// Drive 2 was moved to another server; its old one still has a copy. Going
+/// back there for drive 1 must not take drive 2 along.
+#[tokio::test]
+async fn switching_for_one_drive_leaves_the_others_where_they_are() {
+    let device = open(&temp_dir("one-drive")).await;
+    let first = device.setup("Alice".into()).await.unwrap().drive;
+    let second = device.db.create_drive("Second").await.unwrap();
+    let old = Hub::holding("both", &device, &[&first, &second]).await;
+    let new = Hub::holding("second", &device, &[&second]).await;
+
+    device
+        .open_ws_sync(old.origin.clone(), true)
+        .await
+        .unwrap();
+    device.sync.follow_drive(&device.db, &second).await.unwrap();
+    assert_eq!(server_of(&device, &second).as_ref(), Some(&old.origin));
+    // What "Sync drive here" records.
+    atomic_lib::sync::outbox::Outbox::confirm_server(&device.db, &second, &new.origin, true)
+        .await
+        .unwrap();
+
+    device
+        .open_ws_sync(old.origin.clone(), true)
+        .await
+        .unwrap();
+    assert!(device.sync.follow_drive(&device.db, &second).await.is_err());
+    assert_eq!(server_of(&device, &first).as_ref(), Some(&old.origin));
+    assert_eq!(server_of(&device, &second).as_ref(), Some(&new.origin));
+}
+
+/// The old server accepted this edit, so it is in no queue any more. The new
+/// one has an older copy of the drive.
+#[tokio::test]
+async fn a_new_server_gets_what_the_old_one_had_accepted() {
+    let device = open(&temp_dir("accepted")).await;
+    let drive = device.setup("Alice".into()).await.unwrap().drive;
+    let old = Hub::holding("accepted-old", &device, &[&drive]).await;
+    let new = Hub::holding("accepted-new", &device, &[&drive]).await;
+    device
+        .open_ws_sync(old.origin.clone(), false)
+        .await
+        .unwrap();
+    let edit = device
+        .create_resource_with_values(folder("Accepted", &drive))
+        .await
+        .unwrap();
+    assert!(old.receives(&edit).await);
+    assert!(device.push_pending().await, "nothing is waiting");
+
+    device
+        .open_ws_sync(new.origin.clone(), true)
+        .await
+        .unwrap();
+    assert!(new.receives(&edit).await);
+}
+
+/// A server that has something else under the drive's id does not serve it.
+#[tokio::test]
+async fn an_answer_that_is_not_the_drive_does_not_record_a_server() {
+    let device = open(&temp_dir("other-answer")).await;
+    let drive = device.setup("Alice".into()).await.unwrap().drive;
+    let hub = Hub::holding("other-answer-hub", &device, &[]).await;
+    let mut other = atomic_lib::Resource::new(drive.clone());
+    for (property, value) in [
+        (urls::NAME, atomic_lib::Value::String("Not a drive".into())),
+        (
+            urls::READ,
+            atomic_lib::Value::ResourceArray(vec![urls::PUBLIC_AGENT.into()]),
+        ),
+    ] {
+        other.set_unsafe(property.into(), value).unwrap();
+    }
+    hub.store
+        .db
+        .add_resource_opts(&other, false, true, true)
+        .await
+        .unwrap();
+
+    let refused = device
+        .open_ws_sync(hub.origin.clone(), true)
+        .await
+        .unwrap_err();
+    assert!(refused.message.contains("something else"), "{refused}");
+    assert_eq!(server_of(&device, &drive), None);
+}
+
+/// The guest does not hold the drive, so nothing confirms that a second server
+/// with the same document keeps it.
+#[tokio::test]
+async fn a_followed_document_does_not_move_a_drive_the_guest_lacks() {
+    let alice = open(&temp_dir("two-hosts")).await;
+    let drive = alice.setup("Alice".into()).await.unwrap().drive;
+    let doc = alice
+        .create_resource_with_values(folder("Shared", &drive))
+        .await
+        .unwrap();
+    let mut shared = alice.db.get_resource(&doc.as_str().into()).await.unwrap();
+    let everyone = vec![urls::PUBLIC_AGENT.into()];
+    shared
+        .set_unsafe(
+            urls::READ.into(),
+            atomic_lib::Value::ResourceArray(everyone),
+        )
+        .unwrap();
+    alice
+        .db
+        .add_resource_opts(&shared, false, true, true)
+        .await
+        .unwrap();
+    let first = Hub::holding("doc-first", &alice, &[&drive, &doc]).await;
+    let second = Hub::holding("doc-second", &alice, &[&drive, &doc]).await;
+
+    let bob = open(&temp_dir("two-hosts-guest")).await;
+    bob.setup("Bob".into()).await.unwrap();
+    let _ = bob
+        .open_ws_sync(first.origin.clone(), false)
+        .await;
+    bob.sync.follow_drive(&bob.db, &doc).await.unwrap();
+    assert_eq!(server_of(&bob, &drive).as_ref(), Some(&first.origin));
+    let _ = bob
+        .open_ws_sync(second.origin.clone(), false)
+        .await;
+    assert!(bob.sync.follow_drive(&bob.db, &doc).await.is_err());
+    assert_eq!(server_of(&bob, &drive).as_ref(), Some(&first.origin));
 }
