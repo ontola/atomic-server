@@ -12,6 +12,17 @@ fn temp_dir(name: &str) -> std::path::PathBuf {
     dir
 }
 
+/// Waits until a dropped store in `dir` has closed. Its flush thread can hold
+/// it a little longer, for as long as the flush it is in the middle of takes.
+fn wait_until_closed(dir: &std::path::Path) {
+    let path = dir.join("atomic.redb");
+    let started = std::time::Instant::now();
+    while let Err(e) = atomic_lib::db::recovery::OpenFileGuard::acquire(&path) {
+        assert!(started.elapsed().as_secs() < 30, "{e}");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
 /// Android runs `main` again in the same process when it recreates the
 /// activity. The second `open_db` must keep the open store: a second
 /// handle on the file is what damaged stores.
@@ -50,8 +61,7 @@ async fn a_store_shorter_than_its_header_is_kept_and_replaced() {
             .unwrap();
         store.flush().unwrap();
     }
-    // Let the store close (its flush thread holds only a weak reference).
-    std::thread::sleep(std::time::Duration::from_millis(300));
+    wait_until_closed(&dir);
     let path = dir.join("atomic.redb");
     let check = atomic_lib::db::recovery::inspect(&path).unwrap().unwrap();
     std::fs::OpenOptions::new()
@@ -124,7 +134,7 @@ async fn an_encrypted_store_is_ciphertext_on_disk_and_needs_its_key() {
         assert_eq!(recovery, None);
         write_marker(&store);
     }
-    std::thread::sleep(std::time::Duration::from_millis(300));
+    wait_until_closed(&dir);
     let on_disk = std::fs::read(&path).unwrap();
     assert!(on_disk.starts_with(b"ATOMENC1"));
     assert!(
@@ -146,7 +156,7 @@ async fn an_encrypted_store_is_ciphertext_on_disk_and_needs_its_key() {
             .unwrap();
         assert_eq!(got.as_deref(), Some(SECRET_MARKER));
     }
-    std::thread::sleep(std::time::Duration::from_millis(300));
+    wait_until_closed(&dir);
     let before_failures = std::fs::read(&path).unwrap();
 
     // Wrong key: an error that says so, and the file is not set aside.
@@ -191,7 +201,7 @@ async fn an_existing_plaintext_store_stays_plaintext() {
         let (store, _) = open_native_store(&dir, None).await.unwrap();
         write_marker(&store);
     }
-    std::thread::sleep(std::time::Duration::from_millis(300));
+    wait_until_closed(&dir);
     let (store, recovery) = open_native_store(&dir, Some(&KEY)).await.unwrap();
     assert_eq!(recovery, None);
     assert_eq!(
@@ -203,7 +213,7 @@ async fn an_existing_plaintext_store_stays_plaintext() {
         Some(SECRET_MARKER)
     );
     drop(store);
-    std::thread::sleep(std::time::Duration::from_millis(300));
+    wait_until_closed(&dir);
     let on_disk = std::fs::read(dir.join("atomic.redb")).unwrap();
     assert!(!on_disk.starts_with(b"ATOMENC1"));
     assert!(contains(&on_disk, SECRET_MARKER));
