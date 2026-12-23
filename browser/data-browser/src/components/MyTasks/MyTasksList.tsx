@@ -50,7 +50,7 @@ import { useTaskLink } from './useTaskLink';
 import { DueDateChip } from '../DueDateChip';
 import { TaskAssignees } from '@tomic/table-page/TablePage/TaskAssignees';
 import { TaskGroupCreate } from './TaskGroupCreate';
-import { QuickTask, type CreateTask } from './QuickTask';
+import { QuickTask, type CreateTask, useQuickTaskSchedule } from './QuickTask';
 import { TaskActions } from './TaskActions';
 import { StartOnboardingButton } from '../SideBar/GettingStartedPanel';
 import { TaskTimeWeek } from './TaskTimeWeek';
@@ -107,6 +107,8 @@ export function MyTasksList({
   const all = filters.scope === 'all';
   const [week, setWeek] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const { defaultDue } = useQuickTaskSchedule(me);
   const trigger = useRef<HTMLButtonElement>(null);
   const currentDrive = useResource(drive);
   const [driveTitle] = useTitle(currentDrive);
@@ -128,13 +130,29 @@ export function MyTasksList({
     canCreate && drive && newTask
       ? async (name: string, due?: string | null) => {
           if (!(await newTask(name, due))) return false;
-          search.change('');
+          // The user can already be typing the next title while this saves.
+          if (search.input.current?.value === search.value) search.change('');
           if (filters.status === 'done')
             onChange({ ...filters, status: undefined });
 
           return true;
         }
       : undefined;
+
+  const addFromSearch = async () => {
+    const title = search.value.trim();
+
+    if (!create || !title || adding) return;
+
+    setAdding(true);
+
+    try {
+      await create(title, defaultDue);
+    } finally {
+      setAdding(false);
+    }
+  };
+
   const placeholder = all
     ? `New task in ${driveDisplayName(driveTitle, drive)}`
     : 'New task';
@@ -143,12 +161,15 @@ export function MyTasksList({
     <PanelPage
       panel={Panel.Tasks}
       search={week ? undefined : search}
+      onSearchSubmit={create ? addFromSearch : undefined}
       create={
         create && (
           <PanelCreate
             ref={trigger}
-            aria-expanded={creating}
-            onClick={() => setCreating(!creating)}
+            aria-expanded={search.term ? undefined : creating}
+            disabled={adding}
+            loading={adding ? 'New task' : undefined}
+            onClick={search.term ? addFromSearch : () => setCreating(!creating)}
           >
             New task
           </PanelCreate>

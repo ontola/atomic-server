@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- In My Tasks, type a title in the search bar and press Enter or click New task to add it. With an empty search, New task still opens the form.
+
 - My Tasks looks up the parent of a task on its own drive. If that fails, the task keeps its status and shows a single message with a Retry button.
 
 - My Tasks and the sidebar show tasks from available drives first, with any loading errors and the Retry button below the list.
