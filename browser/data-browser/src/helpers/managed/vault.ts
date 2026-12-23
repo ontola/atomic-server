@@ -2518,6 +2518,7 @@ export type ScratchVaultDb = {
  * in the live one, because importing only merges and the newer edits would stay.
  */
 export async function readVaultSnapshot({
+  driveSubject,
   drivePseudonym,
   snapshotId,
   driveKey,
@@ -2526,6 +2527,7 @@ export async function readVaultSnapshot({
   openScratchDb,
   onProgress,
 }: {
+  driveSubject: string;
   drivePseudonym: string;
   snapshotId: string;
   driveKey: Uint8Array;
@@ -2581,9 +2583,14 @@ export async function readVaultSnapshot({
       drivePseudonym,
       devicePubkey,
       sealed,
+      driveSubject,
     );
 
-    if (summary.packsRead !== 1 || summary.objectsUnreadable > 0) {
+    if (
+      summary.packsRead !== 1 ||
+      summary.objectsUnreadable > 0 ||
+      summary.outOfScope
+    ) {
       throw new Error('This snapshot could not be opened.');
     }
 

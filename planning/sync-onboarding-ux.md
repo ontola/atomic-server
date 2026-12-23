@@ -166,9 +166,17 @@ Shared, and authoritative over all of the above:
 | Rust integration | `/server`, `/drive-usage` | `server/src/tests.rs` |
 | Dart unit | URL rules, pairing code parsing, signing parity with Rust | `flutter/test/atomic/` |
 | Browser e2e | two servers, sync between them | `browser/e2e/` |
+| Browser e2e | two tabs and two drives, one disconnected, with version checks on the server | `browser/e2e/tests/client-db-locks.spec.ts` |
+| Browser e2e | a second upload, recovery in a fresh browser context and snapshot confirmation | `browser/e2e/tests/vault-backup-restore.spec.ts` with the local portal and S3-compatible storage |
+| Native e2e | live profile updates on paired devices | `lib/src/sync/iroh_e2e.rs` |
 
-**How the suite missed the flow it exists for.** Nine of the ten Iroh e2e
-tests are built on `setup_pair`, which loads *one agent's secret into both
+A profile can travel with a checkpoint because the drive grants access to
+that identity. It has no parent in the drive tree. A snapshot rollback only
+reverts the drive and its contents. Live changes to your own profile follow
+your personal drive even when a different drive is selected.
+
+**How the original suite missed the flow it existed for.** Nine of the first ten Iroh e2e
+tests were built on `setup_pair`, which loads *one agent's secret into both
 devices*. The tenth used two agents and asserted that nothing crossed. So the
 fixture itself encoded "peers are one person's devices" — the assumption the
 identity gate was made of — and the entire two-account half of the space,
@@ -432,9 +440,16 @@ entry. The drive, resources and backups stay intact.
 | Cloud Vault | The client encrypts a copy for cloud storage. Locally edited documents still need to be uploaded. | Enrollment and the last confirmed upload for the drive, with the owner shown separately |
 | Local storage | This device stores the drive. Optional peer links can sync it with other devices. | Local database availability and drive-specific peer activity |
 
-Vault and peer sync can coexist with either kind of hosting. A successful
-upload confirms that data reached Vault. A restore test is still needed to
-prove that an entire workspace can be recovered.
+Vault and peer sync can coexist with either kind of hosting. An upload
+confirms that data reached Vault. On a fresh browser, sign-in restores the
+latest available history. Choosing an older snapshot rolls that drive back
+and moves newer items to Trash. The recovery test exercises both operations
+against a local account service and S3-compatible storage.
+
+A list on a local drive waits for the local index, even while a different
+drive has a server connection. On a self-hosted site without browser storage
+support, the server must acknowledge the save. Changing account or server
+while connecting cancels that attempt.
 
 The browser keeps the original drive and server with each queued edit.
 Switching servers pauses delivery to the previous destination. Older rows

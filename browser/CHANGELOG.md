@@ -4,6 +4,11 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- In browsers without Web Locks or OPFS, saves to a server wait briefly for the connection and stop if the account or destination changes.
+- When the tab managing local storage closes, the next tab keeps its database lock during a slow startup.
+- Local drives wait for their own index on startup and keep list queries on this device even when another drive has a server connection.
+- Restoring a Cloud Vault snapshot checks that it belongs to the selected drive. Profiles included in the backup no longer count as missing documents or get rolled back with the drive.
+
 - Switching servers leaves pending edits queued for their original destination. If a document arrives before its attachment, reconnecting retries the upload. Tabs share local drive choices, and connecting a drive checks the receiving server’s documents and attachments first.
 - The drive menu and Sync settings distinguish local storage, server hosting, paired devices and confirmed Cloud Vault uploads. Backup scheduling follows the drive that changed, even when another drive is open.
 
