@@ -1,4 +1,9 @@
-import type { Resource, Store } from '@tomic/react';
+import {
+  isResourceDone,
+  taskSchema,
+  type Resource,
+  type Store,
+} from '@tomic/react';
 import { applyTaskCompletion } from '@tomic/table-page/TablePage/taskCompletion';
 import { loadTaskWorkflow } from './workflow';
 
@@ -30,4 +35,24 @@ export async function setDone(
 
   await applyTaskCompletion(resource, done);
   await resource.save();
+}
+
+/**
+ * Makes a repeating task an ordinary one, and saves. It stays as done or open
+ * as it is now: when it is open, the check of an earlier period is cleared.
+ */
+export async function stopRepeating(
+  resource: Resource,
+  store: Store,
+): Promise<void> {
+  const { completedAt, status, repeat } = taskSchema.properties;
+  const done = isResourceDone(
+    resource.get(completedAt),
+    resource.get(status),
+    resource.get(repeat),
+  );
+  resource.remove(repeat);
+
+  if (done) await resource.save();
+  else await setDone(resource, false, store);
 }

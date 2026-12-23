@@ -119,6 +119,10 @@ fn handle_replicate_request<'a>(
             _ => return Err("Replication must be requested by a signed-in agent.".into()),
         };
 
+        // The target comes from a caller, and is stored and dialled again on
+        // every restart: it must be a public server before it is kept.
+        atomic_lib::client::ensure_public_url(&ws_url).await?;
+
         store.add_replication_target(
             &request.drive,
             &ReplicationTarget {
@@ -200,6 +204,11 @@ pub async fn reconcile_replication_targets(store: &Db) {
             let export_as =
                 atomic_lib::agents::ForAgent::AgentSubject(target.authorized_by.as_str().into());
 
+            if let Err(e) = atomic_lib::client::ensure_public_url(&target.url).await {
+                tracing::warn!("[replicate] {drive} to {} skipped: {e}", target.url);
+                continue;
+            }
+
             match run_replication(store, &drive, &target.url, &export_as).await {
                 Ok(outcome) if outcome.in_sync => tracing::info!(
                     "[replicate] {drive} is in sync with {} ({} pushed)",
@@ -254,6 +263,26 @@ mod tests {
         );
         assert_eq!(to_ws_url("wss://a.com/ws").unwrap(), "wss://a.com/ws");
         assert!(to_ws_url("a.com").is_err());
+    }
+
+    #[tokio::test]
+    async fn refuses_a_target_that_is_not_public_and_keeps_nothing() {
+        let store = Db::init_temp("replicate_private_target").await.unwrap();
+        let (agent, drive) = store.setup("Alice").await.unwrap();
+        let owner = ForAgent::AgentSubject(agent.subject.clone());
+
+        for target in [
+            "http://127.0.0.1:9",
+            "http://169.254.169.254",
+            "ws://[::1]:9/ws",
+        ] {
+            let error = call(&store, body(&drive, target), &owner)
+                .await
+                .err()
+                .expect("a private target is refused");
+            assert!(error.to_string().contains("not a public one"), "{error}");
+        }
+        assert!(store.get_all_replication_targets().unwrap().is_empty());
     }
 
     #[test]

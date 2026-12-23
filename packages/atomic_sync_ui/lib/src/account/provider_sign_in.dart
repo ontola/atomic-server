@@ -16,6 +16,9 @@ String accountProviderName(Uri provider, [String? label]) =>
 /// when the backup cannot be opened here. If the identity cannot be had, the
 /// session is cleared again: a half-done sign-in must not look linked.
 ///
+/// With [email] the browser opens by itself at the provider's page that mails
+/// that address a sign-in link, for when only that page may send it.
+///
 /// [client] is closed when done; pass one only in tests.
 Future<AtomicRecoveredIdentity?> signInWithAccountProvider(
   BuildContext context, {
@@ -23,6 +26,7 @@ Future<AtomicRecoveredIdentity?> signInWithAccountProvider(
   required AtomicAccountSessionStore store,
   required Future<void> Function(Uri url) openUrl,
   String deviceName = 'App',
+  String? email,
   AtomicAccountClient? client,
 }) async {
   final c = client ?? AtomicAccountClient(provider.toString());
@@ -34,7 +38,9 @@ Future<AtomicRecoveredIdentity?> signInWithAccountProvider(
         client: c,
         deviceName: deviceName,
         save: store.save,
-        handback: true,
+        // A new address has no identity to hand back yet.
+        handback: email == null,
+        email: email,
         openInBrowser: openUrl,
       ),
     );

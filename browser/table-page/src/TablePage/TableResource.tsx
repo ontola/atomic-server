@@ -370,7 +370,8 @@ export const TableResource: React.FC<TableResourceProps> = ({
   // A dashboard or an app shows no rows of its own, so there's nothing to narrow.
   const showsRows = appView === undefined && viewKind !== 'dashboard';
   const ActiveTaskList =
-    viewKind === 'tasks' && hasTaskColumns(allColumns)
+    (viewKind === 'tasks' || viewKind === 'routines') &&
+    hasTaskColumns(allColumns)
       ? TaskListView
       : undefined;
 
@@ -1963,6 +1964,14 @@ export const TableResource: React.FC<TableResourceProps> = ({
           ) : ActiveTaskList ? (
             <ActiveTaskList
               key={activeView}
+              routinesOnly={viewKind === 'routines'}
+              repeatFilter={
+                queryFilters.find(
+                  f =>
+                    f.property === taskSchema.properties.repeat &&
+                    (!f.operator || f.operator === 'eq'),
+                )?.value
+              }
               table={resource}
               collection={rowCollection}
               ready={ready && !quickFilter.loading}
@@ -1972,7 +1981,13 @@ export const TableResource: React.FC<TableResourceProps> = ({
               openRow={openRow}
               createRow={(name, extra) =>
                 createNamedRow({
-                  ...taskListPresets(resource, queryFilters),
+                  ...taskListPresets(
+                    resource,
+                    queryFilters,
+                    allColumns.some(
+                      c => c.subject === taskSchema.properties.status,
+                    ),
+                  ),
                   ...extra,
                   [core.properties.name]: name,
                 })

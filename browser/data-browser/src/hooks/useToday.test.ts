@@ -2,7 +2,7 @@
 // @wc-ignore-file
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { useToday } from './useToday';
+import { useToday } from '@tomic/ui/hooks/useToday';
 
 afterEach(() => {
   cleanup();
