@@ -582,6 +582,8 @@ impl RedbStore {
                 Ok((k, v)) => Ok((k.value().to_vec(), v.value().to_vec())),
                 Err(e) => {
                     failed = true;
+                    // Logged here because some callers cannot report an error.
+                    tracing::error!("Could not read {tree} from the database: {e}");
                     // The same as `read_error`: the next flush finds out.
                     dirty.store(true, Ordering::SeqCst);
                     Err(format!("redb scan: {e}").into())
