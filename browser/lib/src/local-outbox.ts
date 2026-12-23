@@ -63,7 +63,16 @@ export function isOutboxDatabase(db: unknown): db is OutboxDatabase {
   );
 }
 
+/** Captured before a resource can be evicted or deleted. A route is a
+ * delivery constraint, never permission to contact an arbitrary stored URL. */
+export interface OutboxDestination {
+  drive: string;
+  server: string;
+}
+
 export interface OutboxEntry {
+  /** null means a persisted row with an unknown historical route. */
+  destination?: OutboxDestination | null;
   subject: string;
   /** When this subject first became dirty since the last successful drain.
    *  Used for ordering and stale-entry detection. */
@@ -538,6 +547,7 @@ function parseStoredEntries(raw: string | null): PersistedEntry[] {
 }
 
 interface PersistedEntry {
+  destination?: OutboxDestination | null;
   subject: string;
   enqueuedAt: number;
   signedGenesis?: unknown;
@@ -595,7 +605,20 @@ export class LocalOutbox {
   private databaseExpected = false;
   private databaseOpenError: Error | undefined;
 
-  constructor(onChange?: () => void) {
+  private createEntry(subject: string): OutboxEntry {
+    return {
+      subject,
+      enqueuedAt: Date.now(),
+      destination: this.destination?.(subject),
+    };
+  }
+
+  constructor(
+    onChange?: () => void,
+    private readonly destination?: (
+      subject: string,
+    ) => OutboxDestination | undefined,
+  ) {
     if (onChange) this.onChange = onChange;
     // One-shot: split the old shared queue into per-agent namespaces before
     // hydrating, so a later `rebind` finds each agent's migrated entries.
@@ -720,9 +743,13 @@ export class LocalOutbox {
 
       if (!stored) continue;
       written.set(stored.subject, raw);
-      if (touched.has(stored.subject)) continue;
-
       const live = this.entries.get(stored.subject);
+
+      // Prefer a new edit or delete from this session, but retain the
+      // destination of work that was already queued before startup.
+      if (live && stored.destination !== undefined)
+        live.destination = stored.destination;
+      if (touched.has(stored.subject)) continue;
 
       if (live) {
         live.enqueuedAt = Math.min(live.enqueuedAt, stored.enqueuedAt);
@@ -861,7 +888,7 @@ export class LocalOutbox {
       (!!existing || opts.dirty || opts.baseVersion !== undefined);
     const staged: OutboxEntry | undefined = willExist
       ? {
-          ...(existing ?? { subject, enqueuedAt: Date.now() }),
+          ...(existing ?? this.createEntry(subject)),
           baseVersion: opts.replaceBaseVersion
             ? opts.baseVersion
             : (existing?.baseVersion ?? opts.baseVersion),
@@ -892,7 +919,11 @@ export class LocalOutbox {
       !this.entries.has(subject) &&
       opts.baseVersion !== undefined
     ) {
-      this.entries.set(subject, { subject, enqueuedAt: staged.enqueuedAt });
+      this.entries.set(subject, {
+        subject,
+        enqueuedAt: staged.enqueuedAt,
+        destination: staged.destination,
+      });
     }
 
     if (opts.replaceBaseVersion) {
@@ -936,10 +967,7 @@ export class LocalOutbox {
       return;
     }
 
-    this.entries.set(subject, {
-      subject,
-      enqueuedAt: Date.now(),
-    });
+    this.entries.set(subject, this.createEntry(subject));
     this.changed(subject);
   }
 
@@ -1002,10 +1030,8 @@ export class LocalOutbox {
    *  dirty so the drain picks it up. Called by `store.newResource` for
    *  DID-derived subjects (the signature *is* the subject). */
   setGenesisCommit(subject: string, commit: Commit): void {
-    const entry: OutboxEntry = this.entries.get(subject) ?? {
-      subject,
-      enqueuedAt: Date.now(),
-    };
+    const entry: OutboxEntry =
+      this.entries.get(subject) ?? this.createEntry(subject);
     entry.signedGenesis = commit;
     this.entries.set(subject, entry);
     this.changed(subject);
@@ -1033,10 +1059,8 @@ export class LocalOutbox {
    *  delta left to replay for a subject that is going away. Re-arms a
    *  blocked entry: the delete is a fresh user intent worth attempting. */
   setDestroyCommit(subject: string, commit: Commit): void {
-    const entry: OutboxEntry = this.entries.get(subject) ?? {
-      subject,
-      enqueuedAt: Date.now(),
-    };
+    const entry: OutboxEntry =
+      this.entries.get(subject) ?? this.createEntry(subject);
     entry.signedDestroy = commit;
     entry.baseVersion = undefined;
 
@@ -1080,10 +1104,8 @@ export class LocalOutbox {
    *  successful drain happened in between), so we must not overwrite it
    *  with a newer version. */
   setBaseVersion(subject: string, baseVersion: string): void {
-    const entry: OutboxEntry = this.entries.get(subject) ?? {
-      subject,
-      enqueuedAt: Date.now(),
-    };
+    const entry: OutboxEntry =
+      this.entries.get(subject) ?? this.createEntry(subject);
 
     if (entry.baseVersion === undefined) {
       entry.baseVersion = baseVersion;
@@ -1103,6 +1125,27 @@ export class LocalOutbox {
 
   pending(): readonly OutboxEntry[] {
     return [...this.entries.values()];
+  }
+
+  /** Keep siblings with the first queued write, including before a drive
+   * has completed its first reconcile on this device. */
+  pendingServer(drive: string): string | undefined {
+    for (const entry of this.entries.values()) {
+      if (entry.destination?.drive === drive) return entry.destination.server;
+    }
+  }
+
+  /** A drive-wide reconcile must respect the routes of pending children too. */
+  hasConflictingRoute(drive: string, server: string): boolean {
+    for (const entry of this.entries.values()) {
+      if (
+        entry.destination?.drive === drive &&
+        entry.destination.server !== server
+      )
+        return true;
+    }
+
+    return false;
   }
 
   get size(): number {
@@ -1323,7 +1366,13 @@ export class LocalOutbox {
   ): Promise<void> {
     {
       const live = this.entries.get(entry.subject);
-      if (!live) return;
+      if (!live || live !== entry) return;
+      const generation = this.bindGeneration;
+      const destroy = live.signedDestroy;
+      const stillCurrent = () =>
+        this.bindGeneration === generation &&
+        this.entries.get(entry.subject) === live &&
+        live.signedDestroy === destroy;
 
       // Blocked: an unrecoverable failure (e.g. 401) parked this entry. It
       // waits for a fresh `markDirty` to re-arm — never retried on its own.
@@ -1342,20 +1391,23 @@ export class LocalOutbox {
 
       try {
         await ctx.drainSubject(live.subject);
+        // The successful save still holds this object after the queue
+        // removes it. Clear its error without touching a replacement row.
+        if (
+          generation !== this.bindGeneration ||
+          live.signedDestroy !== destroy
+        )
+          return;
         live.lastAttemptFailure = undefined;
         live.lastAttemptError = undefined;
         live.lastAttemptCode = undefined;
-        // Success — clear the failure counter. The entry itself is usually
-        // already removed by `drainSubject`; this handles the genesis-acked-
-        // but-still-dirty leftover case.
-        const stillLive = this.entries.get(entry.subject);
-
-        if (stillLive) {
-          stillLive.failures = 0;
-          stillLive.rebasedAfterConflict = undefined;
-          stillLive.pendingDepsRefusals = undefined;
-        }
+        live.failures = 0;
+        live.rebasedAfterConflict = undefined;
+        live.pendingDepsRefusals = undefined;
       } catch (e) {
+        // A late refusal cannot discard the next identity's write or a
+        // deletion that replaced the edit while the POST was in flight.
+        if (!stillCurrent()) return;
         // "Busy, come back in N ms": the server did not look at the commit.
         // Wait, keep every edit queued, and do not count a failure or
         // report it. The node is overloaded, so also slow the other
@@ -1730,6 +1782,7 @@ function toPersisted(e: OutboxEntry): PersistedEntry {
   return {
     subject: e.subject,
     enqueuedAt: e.enqueuedAt,
+    destination: e.destination ?? undefined,
     signedGenesis: e.signedGenesis
       ? commitToJsonADObject(e.signedGenesis)
       : undefined,
@@ -1786,9 +1839,15 @@ function parseEntry(p: unknown): OutboxEntry | undefined {
   const enqueuedAt =
     typeof obj.enqueuedAt === 'number' ? obj.enqueuedAt : Date.now();
 
+  const route = obj.destination as Partial<OutboxDestination> | undefined;
+
   return {
     subject: obj.subject,
     enqueuedAt,
+    destination:
+      typeof route?.drive === 'string' && typeof route.server === 'string'
+        ? { drive: route.drive, server: route.server }
+        : null,
     signedGenesis,
     signedDestroy,
     baseVersion:

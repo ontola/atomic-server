@@ -152,6 +152,27 @@ describe('LocalOutbox.drain', () => {
     warning.mockRestore();
   });
 
+  it('keeps new work when an old account gets a late terminal refusal', async ({
+    expect,
+  }) => {
+    const outbox = new LocalOutbox();
+    outbox.rebind('atomic:agent:first');
+    outbox.markDirty(SUBJECT);
+    const onTerminalDrop = vi.fn();
+    await outbox.drain({
+      sort: entries => [...entries],
+      drainSubject: async () => {
+        outbox.rebind('atomic:agent:next');
+        outbox.markDirty(SUBJECT);
+        throw new Error('Rejected by the old server');
+      },
+      isTerminalError: () => true,
+      onTerminalDrop,
+    });
+    expect(outbox.hasPending(SUBJECT)).toBe(true);
+    expect(onTerminalDrop).not.toHaveBeenCalled();
+  });
+
   it('drops entries on terminal error + calls onTerminalDrop', async ({
     expect,
   }) => {

@@ -233,6 +233,25 @@ describe('makeDriveLocal with a partial local copy', () => {
     { subject: DOC, vv: { a: 5, b: 2 } },
   ];
 
+  it('ignores a pending write and a live reconcile on another drive', async ({
+    expect,
+  }) => {
+    const { store } = await testStore();
+    const other = 'atomic:other';
+    store.outbox.markDirty(other);
+    store.startDriveSync(other);
+    const db = localCopy({ [HOME]: { a: 3 }, [DOC]: { a: 5, b: 2 } });
+    store.setClientDb(db as unknown as ClientDbWorker);
+    const server = serverWith(inventory);
+    vi.spyOn(store, 'getDefaultWebSocket').mockReturnValue(
+      server as unknown as WSClient,
+    );
+    await store.makeDriveLocal(HOME);
+    expect(store.isUnhostedDrive(HOME)).toBe(true);
+    expect(store.outbox.getEntry(other)).toBeDefined();
+    expect(store.activeDriveSync(other)).toBeDefined();
+  });
+
   it('downloads what this device lacks, then moves the drive', async ({
     expect,
   }) => {

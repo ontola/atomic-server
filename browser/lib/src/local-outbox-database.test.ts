@@ -279,6 +279,38 @@ describe('LocalOutbox in the client database', () => {
     ]);
   });
 
+  it('keeps the original drive and server for a delete during database startup', async () => {
+    const db = new FakeDatabase();
+    const subject = 'atomic:note';
+    const initial = { drive: 'atomic:first', server: 'https://own.example' };
+    const first = new LocalOutbox(undefined, () => initial);
+    first.rebind(AGENT);
+    await first.attachDatabase(AGENT, db);
+    first.markDirty(subject);
+    await first.flush();
+
+    const opened = db.reopen();
+    let release!: () => void;
+    opened.gate = new Promise(resolve => {
+      release = resolve;
+    });
+    const second = new LocalOutbox(undefined, () => ({
+      drive: subject,
+      server: 'https://new.example',
+    }));
+    second.rebind(AGENT);
+    const ready = second.attachDatabase(AGENT, opened);
+    second.setDestroyCommit(subject, fakeCommit(subject, { destroy: true }));
+    release();
+    await ready;
+    await second.flush();
+    const reloaded = await reload(opened.reopen());
+    expect(reloaded.getEntry(subject)).toMatchObject({
+      destination: initial,
+      signedDestroy: { destroy: true },
+    });
+  });
+
   it('lets edits made while the rows load win over the stored rows', async () => {
     const db = new FakeDatabase();
     const first = await reload(db);

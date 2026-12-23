@@ -31,6 +31,10 @@ describe('Unhosted drives', () => {
     vi.spyOn(store, 'getDefaultWebSocket').mockReturnValue(ws as never);
     vi.spyOn(store, 'getClientDb').mockReturnValue({
       flush: vi.fn(async () => {}),
+      getResourceWithSnapshot: async () => ({
+        jsonAd: '{}',
+        snapshot: new Uint8Array([1]),
+      }),
       getVersionVectorsForDrive: vi.fn(async () => ({ [drive]: { peer: 1 } })),
     } as never);
     vi.spyOn(store, 'subscribeWebSocket').mockImplementation(() => {});

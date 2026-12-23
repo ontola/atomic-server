@@ -28,6 +28,14 @@ export class SaveStatusCoordinator {
     else this.scheduledByResource.delete(target);
   }
 
+  hasActiveSaveIn(matches: (subject: string) => boolean): boolean {
+    for (const resource of this.scheduledByResource.keys()) {
+      if (matches(resource.subject)) return true;
+    }
+
+    return false;
+  }
+
   get hasActiveSaves(): boolean {
     return this.scheduledByResource.size > 0;
   }

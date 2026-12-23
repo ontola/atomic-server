@@ -2493,6 +2493,7 @@ describe('WSClient.fetchBlobs', () => {
     const { client, socket, store } = await connectedClient();
     const stored: string[] = [];
     vi.spyOn(store, 'getClientDb').mockReturnValue({
+      blake3Hash: async () => new Uint8Array(32).fill(3),
       putBlob: async (hash: Uint8Array) => {
         stored.push(Buffer.from(hash).toString('hex'));
       },
@@ -2505,6 +2506,22 @@ describe('WSClient.fetchBlobs', () => {
     await done;
 
     expect(stored).toEqual(['03'.repeat(32)]);
+  });
+
+  it('rejects mismatched attachment bytes without overwriting a good local copy', async ({
+    expect,
+  }) => {
+    const { client, socket, store } = await connectedClient();
+    const putBlob = vi.fn();
+    vi.spyOn(store, 'getClientDb').mockReturnValue({
+      putBlob,
+      blake3Hash: async () => new Uint8Array(32),
+    } as unknown as ClientDbWorker);
+    const hash = new Uint8Array(32).fill(3);
+    const done = client.fetchBlobs([hash], 5000, true);
+    socket.receive(encodeBlobResponse(hash, new Uint8Array([1, 2])));
+    await expect(done).rejects.toThrow('attachment');
+    expect(putBlob).not.toHaveBeenCalled();
   });
 
   it('gives up on a blob the server does not send', async ({ expect }) => {

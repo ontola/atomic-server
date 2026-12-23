@@ -178,21 +178,17 @@ describe('store read policy', () => {
     expect(socket.fetch).not.toHaveBeenCalled();
   });
 
-  it('drops queued writes of a drive that became unhosted', async ({
+  it('keeps queued writes dormant until an unhosted drive has a verified local copy', async ({
     expect,
   }) => {
     await enableLoro();
     const { store } = await testStore();
     const subject = 'atomic:late-note';
     store.outbox.markDirty(subject);
-    vi.spyOn(store, 'isUnhostedSubject').mockReturnValue(true);
+    store.registerUnhostedDrive(subject);
     const post = vi.spyOn(globalThis, 'fetch');
-
-    await (
-      store as unknown as { drainOutboxSubject: (s: string) => Promise<void> }
-    ).drainOutboxSubject(subject);
-
-    expect(store.outbox.getEntry(subject)).toBeUndefined();
+    await store.syncDirtyResources();
+    expect(store.outbox.getEntry(subject)).toBeDefined();
     expect(post).not.toHaveBeenCalled();
   });
 
