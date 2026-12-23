@@ -586,6 +586,32 @@ async fn switching_for_one_drive_leaves_the_others_where_they_are() {
     assert_eq!(server_of(&device, &second).as_ref(), Some(&new.origin));
 }
 
+/// The old server accepted this edit, so it is in no queue any more. The new
+/// one has an older copy of the drive.
+#[tokio::test]
+async fn a_new_server_gets_what_the_old_one_had_accepted() {
+    let device = open(&temp_dir("accepted")).await;
+    let drive = device.setup("Alice".into()).await.unwrap().drive;
+    let old = Hub::holding("accepted-old", &device, &[&drive]).await;
+    let new = Hub::holding("accepted-new", &device, &[&drive]).await;
+    device
+        .open_ws_sync(old.origin.clone(), false)
+        .await
+        .unwrap();
+    let edit = device
+        .create_resource_with_values(folder("Accepted", &drive))
+        .await
+        .unwrap();
+    assert!(old.receives(&edit).await);
+    assert!(device.push_pending().await, "nothing is waiting");
+
+    device
+        .open_ws_sync(new.origin.clone(), true)
+        .await
+        .unwrap();
+    assert!(new.receives(&edit).await);
+}
+
 /// A server that has something else under the drive's id does not serve it.
 #[tokio::test]
 async fn an_answer_that_is_not_the_drive_does_not_record_a_server() {

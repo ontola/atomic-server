@@ -32,6 +32,10 @@ struct Link {
     live: Option<Live>,
     /// What this session follows. What it may send is `Outbox::drives_on`.
     drives: BTreeSet<String>,
+    /// Drives that came from another server and still have to be compared.
+    moved: BTreeSet<String>,
+    /// Wakes [`SyncSession::compare_moved`].
+    has_moved: Arc<tokio::sync::Notify>,
 }
 
 #[derive(Default)]
@@ -300,7 +304,12 @@ impl SyncSession {
                 Self::sendable(&account, &client, &link, &denied, &asked)
             });
             let outgoing = async {
-                tokio::join!(forward_presence(client.clone(), events, &link), deliver, replay);
+                tokio::join!(
+                    forward_presence(client.clone(), events, &link),
+                    deliver,
+                    replay,
+                    Self::compare_moved(&account, &agent, &url, &link),
+                );
             };
             tokio::select! {
                 _ = reader.join_next() => {},
@@ -363,10 +372,38 @@ impl SyncSession {
         drive: &str,
         chosen: bool,
     ) -> Result<(), String> {
-        Self::confirm_drive(store, client, denied, drive, chosen).await?;
+        Self::confirm_drive(store, client, link, denied, drive, chosen).await?;
         Self::subscribe(client, drive).await.map_err(err)?;
         link.lock().unwrap().drives.insert(drive.to_owned());
         Ok(())
+    }
+
+    /// Offer a drive that moved here to this server once. What its old server
+    /// had accepted is in no queue any more, and a catch-up only downloads.
+    /// Stays on the link when the connection drops halfway.
+    async fn compare_moved(
+        store: &atomic_lib::Db,
+        agent: &atomic_lib::agents::Agent,
+        url: &str,
+        link: &Mutex<Link>,
+    ) {
+        use atomic_lib::sync::replicate::{replicate_drive_to_remote, ReplicateAuth};
+
+        let has_moved = link.lock().unwrap().has_moved.clone();
+        loop {
+            let next = link.lock().unwrap().moved.first().cloned();
+            let Some(drive) = next else {
+                has_moved.notified().await;
+                continue;
+            };
+            let export_as = atomic_lib::agents::ForAgent::AgentSubject(agent.subject.clone());
+            let auth = ReplicateAuth::Agent(Box::new(agent.clone()));
+            match replicate_drive_to_remote(store, &drive, url, &export_as, auth).await {
+                Ok(outcome) => tracing::info!("[ws_sync] compared {drive}: {outcome:?}"),
+                Err(e) => tracing::warn!("[ws_sync] comparing {drive} failed: {e}"),
+            }
+            link.lock().unwrap().moved.remove(&drive);
+        }
     }
 
     /// The drives whose edits go to this server, looked up for every send. An
@@ -402,6 +439,7 @@ impl SyncSession {
     async fn confirm_drive(
         store: &atomic_lib::Db,
         client: &WsClient,
+        link: &Mutex<Link>,
         denied: &Mutex<DeniedDrives>,
         drive: &str,
         chosen: bool,
@@ -464,7 +502,7 @@ impl SyncSession {
                 return Ok(());
             }
             if store.has_resource_locally(&owner) {
-                return Box::pin(Self::confirm_drive(store, client, denied, &owner, chosen))
+                return Box::pin(Self::confirm_drive(store, client, link, denied, &owner, chosen))
                     .await;
             }
         }
@@ -475,6 +513,11 @@ impl SyncSession {
                 .map_err(err)?
         {
             return Err(elsewhere(&owner));
+        }
+        if moves {
+            let mut link = link.lock().unwrap();
+            link.moved.insert(owner);
+            link.has_moved.notify_one();
         }
         Ok(())
     }
