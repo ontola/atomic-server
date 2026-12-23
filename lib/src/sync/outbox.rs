@@ -279,11 +279,12 @@ impl Outbox {
         outboxes
     }
 
-    /// Whether any signer on this device has a queued entry.
+    /// Whether any signer on this device has a queued entry. A queue that
+    /// cannot be read may still hold edits, so it counts as pending.
     pub fn any_pending(db: &Db) -> bool {
         Self::all_signers(db)
             .iter()
-            .any(|outbox| outbox.has_entries().unwrap_or(false))
+            .any(|outbox| outbox.has_entries().unwrap_or(true))
     }
 
     fn route_key(db: &Db, drive: &str) -> AtomicResult<String> {
@@ -342,6 +343,7 @@ impl Outbox {
         let mut next = None;
         for outbox in Self::all_signers(db) {
             for entry in outbox.iter_entries()? {
+                let entry = entry?;
                 let Some(at) = entry.ready_at() else { continue };
                 let Some(drive) = entry.drive_in(db, &drives) else {
                     continue;
@@ -439,38 +441,29 @@ impl Outbox {
     }
 
     /// Only decodable Rust entries participate in scheduling and delivery.
-    /// The browser also stores opaque rows under this prefix.
-    fn iter_entries(&self) -> AtomicResult<impl Iterator<Item = OutboxEntry>> {
+    /// The browser also stores opaque rows under this prefix. A row the
+    /// database cannot read is an error, never an empty queue.
+    fn iter_entries(
+        &self,
+    ) -> AtomicResult<impl Iterator<Item = AtomicResult<OutboxEntry>> + use<>> {
         let prefix = self.agent_prefix()?;
         Ok(self
             .db
             .kv
-            .scan_prefix(Tree::Outbox, &prefix)
-            .filter_map(Result::ok)
-            .filter_map(|(_, value)| serde_json::from_slice(&value).ok()))
+            .scan_prefix_lazy(Tree::Outbox, &prefix)
+            .filter_map(|row| match row {
+                Ok((_, value)) => serde_json::from_slice(&value).ok().map(Ok),
+                Err(e) => Some(Err(e)),
+            }))
     }
 
     fn has_entries(&self) -> AtomicResult<bool> {
-        // redb materializes scan_prefix before yielding its first row. Bound
-        // the common case to one row, using the agent's trailing NUL delimiter.
-        let prefix = self.agent_prefix()?;
-        let mut end = prefix.clone();
-        *end.last_mut().unwrap() = 1;
-        if let Ok(rows) = self.db.kv.range_page(Tree::Outbox, prefix, end, 1) {
-            let Some((_, value)) = rows.first() else {
-                return Ok(false);
-            };
-            if serde_json::from_slice::<OutboxEntry>(value).is_ok() {
-                return Ok(true);
-            }
-        }
-        // An opaque or unreadable first row can precede a valid one.
-        Ok(self.iter_entries()?.next().is_some())
+        Ok(self.iter_entries()?.next().transpose()?.is_some())
     }
 
     /// Every entry of this signer, oldest first.
     pub fn entries(&self) -> AtomicResult<Vec<OutboxEntry>> {
-        let mut entries: Vec<_> = self.iter_entries()?.collect();
+        let mut entries = self.iter_entries()?.collect::<AtomicResult<Vec<_>>>()?;
         entries.sort_by_key(|e| e.enqueued_at);
         Ok(entries)
     }
@@ -478,7 +471,7 @@ impl Outbox {
     /// Subjects with an entry, blocked ones included. A bulk reconcile must
     /// not push these: the drain is their only writer.
     pub fn pending_subjects(&self) -> AtomicResult<HashSet<String>> {
-        Ok(self.iter_entries()?.map(|e| e.subject).collect())
+        self.iter_entries()?.map(|e| Ok(e?.subject)).collect()
     }
 
     pub fn has_pending(&self, subject: &str) -> bool {
@@ -638,6 +631,7 @@ impl Outbox {
         let mut candidates = Vec::new();
         let mut parents = HashMap::new();
         for entry in queue.iter_entries()? {
+            let entry = entry?;
             if entry.ready_at().is_none_or(|at| at > now) {
                 continue;
             }
@@ -666,7 +660,7 @@ impl Outbox {
                 SubjectOutcome::Dropped => report.dropped += 1,
             }
         }
-        report.remaining = queue.iter_entries()?.count();
+        report.remaining = queue.pending_subjects()?.len();
         Ok(report)
     }
 
@@ -1520,6 +1514,7 @@ mod tests {
         let mut parents = HashMap::new();
         let mut decoded = 0;
         for entry in outbox.iter_entries().unwrap() {
+            let entry = entry.unwrap();
             decoded += 1;
             assert_eq!(outbox.tier(&entry.subject, &mut parents), (2, 1));
         }

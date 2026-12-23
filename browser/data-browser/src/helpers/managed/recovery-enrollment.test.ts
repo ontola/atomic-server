@@ -4,6 +4,7 @@ import { webcrypto } from 'node:crypto';
 import { accountPasskey } from './accountPasskey';
 import { managedFetch } from './api';
 import { getManagedAccount } from './session';
+import { cancelPasskeyPrompt, WEBAUTHN_TIMEOUT_MS } from '../passkeyPrompt';
 import {
   addPasskeyWrapper,
   unifyAccountPasskey,
@@ -11,6 +12,7 @@ import {
   decryptEnvelopeV2,
   decryptEnvelopeWithPasskey,
   revealSecretFromBackup,
+  tryAutoUnlock,
   type RecoverySecret,
 } from './recovery';
 
@@ -232,3 +234,48 @@ it('reports a wrong code before attempting account passkey registration', async 
   ).rejects.toThrow('Wrong recovery code');
   expect(accountPasskey).not.toHaveBeenCalled();
 }, 60000);
+
+/** A second passkey under another RP, so unlocking has two prompts to try. */
+function addPasskeyOfAnotherRp() {
+  const old = stored.wrappers.find(w => w.wrapper_type === 'webauthn-prf')!;
+  stored.wrappers.push({
+    ...old,
+    credential_id: btoa('other'),
+    kdf_params: { account_passkey: true, rp_id: 'other.example' },
+  });
+}
+
+it.each([
+  ['the person cancels', () => cancelPasskeyPrompt()],
+  ['the deadline passes', () => vi.advanceTimersByTime(WEBAUTHN_TIMEOUT_MS)],
+])(
+  'starts no second prompt once %s, and offers the other ways in',
+  async (_, end) => {
+    addPasskeyOfAnotherRp();
+    get.mockImplementation(() => new Promise(() => {}));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+    try {
+      const attempt = tryAutoUnlock(stored, 'test@example.com', {
+        assisted: false,
+      });
+      expect(get).toHaveBeenCalledTimes(1);
+      end();
+
+      expect(await attempt).toEqual({
+        methods: ['passkey', 'code', 'secret'],
+        reason: expect.stringContaining('never showed the passkey prompt'),
+      });
+      expect(get).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
+it('still tries the next passkey when the browser refuses the first', async () => {
+  addPasskeyOfAnotherRp();
+  get.mockRejectedValueOnce(new DOMException('No', 'NotAllowedError'));
+  expect(await decryptEnvelopeWithPasskey(stored)).toBe('test-agent-secret');
+  expect(get).toHaveBeenCalledTimes(2);
+});

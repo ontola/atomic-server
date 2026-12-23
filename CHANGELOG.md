@@ -15,6 +15,25 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Bulk sync defers full-text indexing until the search worker runs. An interrupted index rebuild resumes on the next open.
 - The desktop filesystem reads the latest file after a successful flush and preserves edits made during the write.
 
+- Signing in no longer hangs in a browser that never shows the passkey prompt, such as one built into another app. After a few seconds you can cancel, after a minute it stops by itself, and you get the other ways to sign in, like your recovery code or secret.
+
+- Large lists, such as all commits on atomicdata.dev (~20 s before), now load in a fraction of a second (a first page of 200 000 commits: 30 ms instead of 3.9 s in a benchmark): the server stops counting at 1000 items once the page is full, so above 1000 items the count shows 1000+. A collection then carries the new `totalMembersIsLowerBound` property (absent when the count is exact), and pages past the first 1000 items still open. Each commit's resource is now checked once instead of once per commit.
+
+- When this device has a drive or item that the server does not have, a change to it no longer shows the same error toast after every edit and page load. It is said once, in plain words: the change is kept on this device, and the Sync page offers to connect the device that has it or to discard the change.
+
+- A server with an owner can let its members create Drives too: set `ATOMIC_MEMBER_DRIVE` to the Drive you share with them, and everyone named in its rights may create Drives on the server. Strangers are still refused, also when that Drive is public. Off by default.
+
+- A resource moved to another drive no longer turns up in searches and lists of its old drive (resources moved before this update keep the old entry until the index is rebuilt). When a resource moves below a folder whose drive this server does not know yet, its `drive` is now removed instead of set to that folder, so its edits are accepted from other devices once the missing folder arrives. The first edit after that sets the right `drive` again. Live updates from a peer look for the drive through the whole parent chain, as the other checks already did.
+
+- Updated redb to 4.6.0, which fixes the read and write race of v0.42.1 in the database library itself.
+- When the database can no longer save changes (after a disk error or a crash inside the database), the server now logs the reason and stops with an error, so that systemd or Docker restarts it, which repairs the database file. It used to keep running while every save failed. When the disk is full it keeps running, because a restart would not help: every 10 minutes it logs that you need to free up space and restart. The database now reports a part it cannot read as an error, instead of leaving those items out of a list. In the desktop app, features that need the local node show the reason.
+
+## [v0.42.1] - 2026-12-23
+
+This release also contains everything under v0.42.0 below, which was never published. That includes the fix for invites to a folder of a drive you cannot read ([#2992](https://github.com/ontola/atomic-server/issues/2992)).
+
+- Fixed a rare race in the local database (redb): a read that started at the moment a write was saved could have its pages freed and reused while it was still reading. That could return wrong data or fail the read, and in the worst case stop writes until a restart. Opening a read now waits for a write that is being published. Files on disk keep the same format.
+- An invite names its issuer by key: a legacy agent URL is verified against the key in the URL, never against the resource found there.
 - Tasks can store a shared repeat interval, from daily to yearly. A check counts for the current period, also in the phone app's My tasks, where the task comes back when the next period starts. See the [browser changelog](browser/CHANGELOG.md) for the table and My tasks controls.
 
 - When the local database crashes (a WASM panic, shown as "unreachable executed"), the error it reports now says where the panic happened and why (`ClientDb worker crashed: RuntimeError: unreachable executed (panicked at …)`), in the crash error, in the requests it fails (also those of other tabs) and in the console. The panic message used to stay in the database worker, where error reporting does not see it.
@@ -44,6 +63,45 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - A slow page of data, such as the list of every commit on atomicdata.dev, no longer holds up the other reads on the same connection. Before, opening `/collections` there showed "Could not reach the server" for most rows and an empty sidebar, because every request waited behind that list and gave up after 10 seconds.
 - Starting the app shows one loader: the orbiting mark with one line under it, on the onboarding's background, in light or dark as your system or the app's setting says. Checking local storage and loading your account no longer show their own cards or spinners. The welcome screen is the mark, the wordmark, a one-line tagline and two buttons, and a storage problem shows the same layout without a card.
 - Apps: each integration-proxy service card has a **Connect** button. It installs the catalog plugin that connects services (or reuses the drive's Installation) and adds a resource for the service to the drive root, which the plugin's view takes over. Services are listed only when the catalog has such a plugin (an entry with `service-class`), and the cards no longer link to the OpenAPI document.
+
+Merged pull requests:
+
+- Batch: #3127 (recurring tasks and Routines view) #3130
+- Batch: #3121 (stricter replication and invite checks), #2853 (Flutter comments, files, embed) #3124
+- Batch: #3116 (sign-in bot check fallback), #3118 (WASM panic message) #3119
+- Batch: #3106 (file text search), #3111 (plugin zip per release), #3112 (installation status saving) #3114
+- Batch: #3100 (smaller drive pulls) #3109
+- Batch: #3107 (lenses and rights properties) #3108
+- Batch: #3103 (sync: fan-out after Lagged, commits beside a pull) #3104
+- Batch: #3099 (iOS link, Hetzner runners), #3101 (reads beside a drive pull) #3102
+- Batch: #3091, #3092 (plugin listing, Connect), #3096 (My tasks from memory) #3098
+- Batch: #3088 (feedback only when Sentry can send) #3095
+- Batch: #3093 (fewer telemetry traces), #3090 (iOS signing state) #3094
+- Batch: #3086 (measure slow responses: WebSocket spans, latency histograms) #3087
+- Serve the Syncables core terms on atomicdata.dev #3085
+- Batch: #3083 (WebSocket reads skip the sync lock) #3084
+- Batch: #3075 (app grants stay data-only), #3074 (Connect on service cards) #3082
+- Batch: #3078 (WS reads off the async pool), #3079 (onboarding screens redesign) #3081
+- Release v0.42.0 #3076
+- TrekMeester batch 20 Dec a: #3069 #3073
+- TrekMeester batch 19 Dec e: #3067, #3071 #3072
+- TrekMeester batch 19 Dec c: #3063, #2897, #2896, #2976, #3064 #3066
+- Rename "private drive" to "personal drive" and drop its padlock #3062
+- Batch: #3059 (outbox parks definite refusals), #3060 (deploy keeps one sled backup) #3061
+- Batch: #3056 (faster search typing), #3057 (findByLocalId local reads) #3058
+- Batch: Joep's tasks stack #3038 to #3054, plus #3048 #3055
+- Batch: #3041 (outbox PENDING_DEPS loop), #3047 (CI workspace manifests), #3050 (findByLocalId on unhosted drives) #3049
+- Batch: tasks stack #3020 to #3037, plus #3006 #3040
+- Batch: #3034 (security dependency bumps) #3036
+- Rename deploy_staging.yml to deploy_develop.yml, drop staging from docs #3035
+- TrekMeester batch 17 Dec (i): #3014 #3026
+- TrekMeester batch 17 Dec (j): #3024, #3029 #3030
+- Deploy develop straight to atomicdata.dev, drop staging.atomicdata.dev #3024
+- TrekMeester batch 17 Dec (h): #3019, #2954, #2956 #3023
+- Name the hosting server instead of 'Remote' in the drive list #3018
+- TrekMeester batch 17 Dec (d): #3005 #3011
+- Tag releases from a /release comment (works from the phone) #3013
+- Follow the engineering guidelines: .debug app ID, record CI and batch-review deviations #3010
 
 ## [v0.42.0] - 2026-12-20
 

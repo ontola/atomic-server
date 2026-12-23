@@ -136,7 +136,7 @@ jobs:
             echo
             echo "Before merging, check that the \`Tauri desktop apps\` run on \`$branch\` (dispatched by this workflow) built all three platforms."
             echo
-            echo "After merging, the Tag release workflow asks the owner to approve the \`release\` environment, then tags the merge commit once its develop pipeline is green."
+            echo "After merging, the Tag release workflow comments on this PR. The owner replies \`/release\` there, and the merge commit is tagged once its develop pipeline is green."
           } > body.md
 
           gh api "repos/${GITHUB_REPOSITORY}/pulls" \

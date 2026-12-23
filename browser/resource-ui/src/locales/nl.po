@@ -15991,3 +15991,11 @@ msgstr "Voor deze schijf is geen server bevestigd."
 #: ../data-browser/src/views/Canvas/history-helpers.ts
 msgid "QuotaExceededError"
 msgstr "QuotaExceededError"
+#. 0: ' '
+#: ../data-browser/src/components/PasskeyWaiting.tsx
+msgid "No passkey prompt showing?{0} <0>Cancel</0>"
+msgstr "Zie je geen passkeyprompt?{0} <0>Annuleren</0>"
+
+#: ../data-browser/src/helpers/passkeyPrompt.ts
+msgid "Your browser never showed the passkey prompt. Try another way."
+msgstr "Je browser heeft de passkeyprompt nooit getoond. Probeer een andere manier."

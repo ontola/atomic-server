@@ -22,8 +22,19 @@ Collections have various filters (`subject`, `property`, `value`) that can help 
 - [`current_page`](https://atomicdata.dev/properties/collection/currentPage): The number of the current page.
 - [`page_size`](https://atomicdata.dev/properties/collection/pageSize): How many items (members) are visible per page.
 - [`total_pages`](https://atomicdata.dev/properties/collection/totalPages): How many pages there are for the current collection.
-- [`total_members`](https://atomicdata.dev/properties/collection/totalMembers): How many items (members) are visible per page.
+- [`total_members`](https://atomicdata.dev/properties/collection/totalMembers): How many items (members) the requesting agent may read, in all pages together.
+- [`total_members_is_lower_bound`](https://atomicdata.dev/properties/collection/totalMembersIsLowerBound): Present (and `true`) when the server stopped counting. `total_members` is then a lower bound: there are at least that many members. Absent means `total_members` is exact.
 <!-- - `scope`: The parent resource in which to limit the query (see Atomic Hierarchy) -->
+
+## Counting large collections
+
+`total_members` counts only the members the requesting agent may read, so each member costs a rights check.
+AtomicServer stops counting at 1000 readable members, once the requested page is full, and then sets `total_members_is_lower_bound`.
+Below 1000 the count is exact and the property is absent, so clients that don't know it keep working.
+
+When the count is a lower bound, `total_pages` is a lower bound too: it covers the counted members and, after a full page, the page after it, so a client can keep paging.
+A page past the counted ones still returns its members (deep pages cost more, since the server reads every row before them).
+Clients should show such a count as "1000+".
 
 ## Persisting Properties vs Query Parameters
 

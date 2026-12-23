@@ -814,6 +814,22 @@ the `include_trashed` HTTP query param on `/search` and collections (no server
 integration test), the Flutter `delete_canvas` move-to-trash (the bridge crate
 has no trash test), and concurrent first-use creating two Trash folders.
 
+## Collection page cost
+
+`lib/src/db/collection_perf_test.rs` (`cargo test -p atomic_lib --features
+db-redb --lib -- collection_perf_test`) pins what a page of a large collection
+reads, by `get_resource_shallow` counts rather than wall clock: a first page
+of 2000 commits (anonymous agent) counts up to `COLLECTION_COUNT_LIMIT` (1000)
+and stops, on the unsorted and the sorted (`createdAt` desc) path, reporting
+`totalMembersIsLowerBound`; a page past the limit (page 40 of 30) still lists
+its members; a collection of 300 or of exactly 1000 stays exact without the
+flag; commits about a resource moved out of a public folder never count.
+`bench_commits_collection` (ignored, `COMMITS=200000 ... --release --
+--ignored --nocapture`) prints timings. `browser/lib/src/collection-lower-bound.test.ts`
+covers the client: the flag, "1000+", and a list that grows past the count
+page by page and ends at the last member. Not covered: no HTTP-level test, no
+e2e of the "1000+" display.
+
 ## Pre-commit lint gate
 
 `node --test scripts/pre-commit.test.mjs` exercises real Git commits with Oxlint
@@ -1280,6 +1296,10 @@ Both matter because `iroh_transport` holds the router and node identity in
 | Drive reconciles across a real OS process boundary | `lib/tests/cross_process_sync.rs` |
 | Iroh NodeID survives an unclean kill (`abort()`, no flush) | `lib/tests/identity_durability.rs` |
 | Paired peer + its relay/direct addresses survive a kill | `lib/tests/identity_durability.rs` |
+| A snapshot opened while a commit lands stays intact (redb race before 4.3; timing-dependent) | `lib/src/db/redb_store.rs` `readers_keep_their_snapshot_during_non_durable_commits` |
+| A failed disk write, disk read or panic inside redb is recorded (`Db::write_failure`), a full disk apart, and a reopen has the durable data; a reader panic or refused operation is not recorded | `lib/src/db/redb_store.rs` tests on a file that fails on demand |
+| The server stops with the reason when its store refuses writes, also with a request in progress, and keeps running on a full disk | `server/src/serve.rs` `store_failure_tests`. Not covered: the whole binary (checked by hand with a file size limit and a full tmpfs), the desktop app's message |
+| Another process or handle cannot open an encrypted store that is open | `lib/src/db/redb_store.rs` `an_encrypted_file_is_locked_against_a_second_handle` |
 | Two whole servers pair via `POST /iroh-sync` and reconcile | `server/tests/it/iroh_pairing.rs` |
 | `/iroh-sync` refuses malformed node ids with a UI-showable error | `server/tests/it/iroh_pairing.rs` |
 
@@ -2798,6 +2818,7 @@ Paired SaaS `portal/e2e/recovery-passkey.spec.ts` uses Chromium virtual PRF auth
 - Existing-drive migration to browser-only storage and fresh-account email onboarding through a peer invitation remain unverified.
 
 - `browser/data-browser/src/helpers/passkeySupport.test.ts` checks secure-context and credential API availability. `browser/e2e/tests/passkey-unavailable.spec.ts` removes WebAuthn from the browser and verifies that account settings explain the limitation, hide passkey setup, and preserve recovery-code access. Native credential-provider failures with the API present remain outside this check.
+- A browser that takes the passkey call and never answers (GeckoView inside another app): `helpers/passkeyPrompt.test.ts` checks the own deadline and cancel for `get` and `create`, `recovery-enrollment.test.ts` that giving up starts no prompt for the next RP, and `SendIdentityRoute.test.tsx` and `GettingStartedFlow.test.tsx` the Cancel button and the unlock form after it. All use a stubbed `navigator.credentials`; no real GeckoView app is covered.
 
 
 
@@ -3473,6 +3494,7 @@ indistinguishable from an idempotent replay. This lost a real user's
 | Idempotent replay of an already-applied commit is still accepted | `lib/src/commit.rs::idempotent_commit_replay_is_accepted` |
 | Drain reacts to the pending-deps rejection by clearing the cursor and re-sending a self-contained snapshot | `browser/lib/src/store.test.ts` ("recovers from a server pending-deps rejection…") |
 | A pending-deps refusal that repeats after the cursor was cleared is bounded: one retry, one recovery (refetch, replace the doc with the server's, re-apply the properties written by ops the server lacks), then park and report once. A shallow doc whose cut the server lacks is parked, not resent forever (Sentry ATOMIC-SERVER-R) | `browser/lib/src/local-outbox.test.ts` ("a repeated pending-deps refusal"), `browser/lib/src/store.pending-deps.test.ts` (server simulated by a Loro doc). Not covered: a real server, and the durable (OPFS) checkpoint of the recovered doc |
+| A resource (or its parent) that the server does not have, seen as `PENDING_DEPS` followed by a 404, or as a missing parent, is announced and reported once per drive across edits and reloads (`OutboxEntry.serverLacks`), stays queued with the 404 as its error, and is sent after a drive resync delivers it; another refusal is announced (Sentry ATOMIC-BROWSER-8K) | `browser/lib/src/store.pending-deps.test.ts` ("a resource the server does not have", 404 at the fetch layer), `store.blocked-toast.test.ts` ("when the server lacks the parent"), `local-outbox.test.ts` ("an entry the server said it does not have"), `local-outbox-database.test.ts`. Not covered: a real server, and the toast in the app |
 | Any definite server refusal parks after `BLOCK_AFTER_FAILURES` with one `onBlocked`, also one this client has no code for (an HTTP 500 the server wrote, a WS `ERROR` with `UNKNOWN`, an HTTP 4xx; Sentry ATOMIC-SERVER-Z, "Import identity already exists"). No answer (fetch `TypeError`, a POST with no response, COMMIT timeout, a closed or unopened socket, a ClientDb timeout or crash), a proxy's 500 page, 502/504, 429, `BUSY` and `AUTH_REQUIRED` retry without end; `Client.postCommit` and the WS `ERROR` handler set `AtomicError.refusal` | `browser/lib/src/local-outbox.test.ts` ("an unknown server refusal"), `client-commit-pace.test.ts` ("marks server refusals"), `websockets.test.ts` ("an ERROR settles only the commit…"). Not covered: a real server (no integration test posts a refused commit through the store), and `commitTransport` (embed, native) errors, which carry no mark and so retry as before |
 | `clone()` / `merge(replaceLoroDocs)` carries the cursor VALUE, not the current doc version | `browser/lib/src/resource.test.ts` ("clone preserves the save cursor value…") |
 | Imports/echoes don't advance the cursor past unsigned local edits | `browser/lib/src/resource.test.ts` ("importLoroUpdate does not advance…") |

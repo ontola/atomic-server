@@ -375,10 +375,7 @@ pub async fn resolve_live_update(store: &Db, subject: &str, state_bytes: &[u8]) 
                 Ok(existing) => LiveUpdate::Park(ParkedUpdate {
                     key,
                     update: state_bytes.to_vec(),
-                    drive_subject: existing
-                        .get(crate::urls::DRIVE_PROP)
-                        .map(|v| v.to_string())
-                        .unwrap_or_else(|_| existing.get_subject().to_string()),
+                    drive_subject: stored_drive(store, &existing).await,
                 }),
                 Err(_) => LiveUpdate::Nothing,
             }
@@ -391,6 +388,34 @@ pub async fn resolve_live_update(store: &Db, subject: &str, state_bytes: &[u8]) 
 /// `drive_subject` has passed.
 pub fn park_resolved(store: &Db, parked: ParkedUpdate) -> AtomicResult<()> {
     park_update(store, &parked.key, &parked.update)
+}
+
+/// The drive a stored resource is judged by: its own `drive` (a Drive is its
+/// own), else that of its parent.
+async fn stored_drive(store: &Db, resource: &crate::Resource) -> String {
+    match resource.get_drive() {
+        Some(drive) => drive.to_string(),
+        None => parent_drive(store, resource).await,
+    }
+}
+
+/// The drive of `resource` going by its parent alone. When the chain ends at a
+/// missing ancestor, the furthest known one stands in: naming a drive that is
+/// not held here would let the open policy admit anyone. Only a resource
+/// without a parent on this node is its own root.
+async fn parent_drive(store: &Db, resource: &crate::Resource) -> String {
+    let own = resource.get_subject().to_string();
+    let Ok(parent) = resource.get(crate::urls::PARENT) else {
+        return own;
+    };
+    let parent = crate::Subject::from(parent.to_string());
+    let walked = crate::hierarchy::drive_of_parent(store, &parent, None).await;
+    match walked.or_last() {
+        Some(drive) => drive,
+        // An agent resolves without a stored row.
+        None if store.get_resource(&parent).await.is_ok() => parent.to_string(),
+        None => own,
+    }
 }
 
 async fn resolve(store: &Db, subject: &str, state_bytes: &[u8]) -> Resolution {
@@ -453,15 +478,13 @@ async fn resolve_on(
     // rather than trusting a directly asserted DRIVE_PROP on the payload.
     // Admission/ACL checks still apply to the resolved drive; without a locally
     // resolving parent, the subject itself is treated as the drive root.
-    let drive_subject = existing.as_ref().map(|existing| {
+    let drive_subject = match &existing {
         // Existing subject: its already-stored drive is authoritative,
         // captured BEFORE the incoming delta is merged. Never re-derived
         // from post-merge state.
-        existing
-            .get(crate::urls::DRIVE_PROP)
-            .map(|v| v.to_string())
-            .unwrap_or_else(|_| existing.get_subject().to_string())
-    });
+        Some(existing) => Some(stored_drive(store, existing).await),
+        None => None,
+    };
 
     let mut resource = existing.unwrap_or_else(|| crate::Resource::new(subject.to_string()));
     if resource
@@ -481,17 +504,7 @@ async fn resolve_on(
             // an attacker gains nothing by pointing at a drive they do not
             // control. No parent (or no local parent) makes this a drive root,
             // so it falls back to its own subject.
-            let mut resolved = resource.get_subject().to_string();
-            if let Ok(parent_val) = resource.get(crate::urls::PARENT) {
-                let parent_subject = crate::Subject::from(parent_val.to_string());
-                if let Ok(parent_res) = store.get_resource(&parent_subject).await {
-                    resolved = parent_res
-                        .get(crate::urls::DRIVE_PROP)
-                        .map(|v| v.to_string())
-                        .unwrap_or_else(|_| parent_subject.to_string());
-                }
-            }
-            resolved
+            parent_drive(store, &resource).await
         }
     };
 
@@ -611,12 +624,7 @@ async fn apply_destroy_unchecked(store: &Db, subject: &str) -> AtomicResult<()> 
 pub async fn resolve_destroy_drive(store: &Db, subject: &str) -> Option<String> {
     let subj = crate::Subject::from_raw(subject, store.get_base_domain().as_deref());
     let resource = store.get_resource(&subj).await.ok()?;
-    Some(
-        resource
-            .get(crate::urls::DRIVE_PROP)
-            .map(|v| v.to_string())
-            .unwrap_or_else(|_| resource.get_subject().to_string()),
-    )
+    Some(stored_drive(store, &resource).await)
 }
 
 #[cfg(test)]
@@ -1069,5 +1077,148 @@ mod pending_deps_tests {
             resolve_live_update(&db, &subject, &orphan).await,
             LiveUpdate::Nothing
         ));
+    }
+}
+
+/// Which drive a resource without a `drive` stamp is judged by.
+#[cfg(test)]
+mod unstamped_drive_tests {
+    use super::*;
+    use crate::loro::AtomicLoroDoc;
+    use crate::{urls, Resource, Value};
+
+    const MISSING: &str = "https://elsewhere.example/not-on-this-node";
+
+    /// Stores a folder without a `drive` stamp.
+    async fn folder(db: &Db, subject: &str, parent: &str) {
+        let mut folder = Resource::new(subject.into());
+        folder.set_class(urls::FOLDER).unwrap();
+        folder
+            .set_unsafe(urls::PARENT.into(), Value::AtomicUrl(parent.into()))
+            .unwrap();
+        db.add_resource_opts(&folder, false, true, true)
+            .await
+            .unwrap();
+    }
+
+    /// The bytes of a new child that claims a drive of its own choosing.
+    fn new_child(parent: &str) -> Vec<u8> {
+        let doc = AtomicLoroDoc::new();
+        for (property, value) in [
+            (urls::PARENT, parent),
+            (urls::DRIVE_PROP, "https://attacker.example/drive"),
+        ] {
+            doc.set_property(property, &Value::AtomicUrl(value.into()))
+                .unwrap();
+        }
+        doc.export_snapshot()
+    }
+
+    fn assert_same(db: &Db, a: &str, b: &str) {
+        let id = |s: &str| db.normalize_subject(&s.into()).pure_id();
+        assert_eq!(id(a), id(b));
+    }
+
+    /// The owner is admitted for `drive`, any other agent is not.
+    #[cfg(feature = "iroh")]
+    async fn assert_only_owner(db: &Db, drive: &str) {
+        let owner = db.get_default_agent().unwrap();
+        let stranger = crate::agents::Agent::new(Some("Stranger")).unwrap();
+        for (agent, expected) in [(owner, true), (stranger, false)] {
+            let admitted = crate::sync::peer::admitted_for_drive_for_test(
+                db,
+                &crate::agents::ForAgent::from(agent),
+                drive,
+                false,
+                &mut Default::default(),
+            )
+            .await;
+            assert_eq!(admitted, expected, "admission for {drive}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_new_child_is_judged_by_the_parent_chain() {
+        let db = Db::init_temp("unstamped_new_child").await.unwrap();
+        let (_alice, drive) = db.setup("Alice").await.unwrap();
+        let (outer, inner) = ("https://localhost/outer", "https://localhost/inner");
+        folder(&db, outer, &drive).await;
+        folder(&db, inner, outer).await;
+        let child = "https://localhost/new-child";
+        let resolved = resolve_update(&db, child, &new_child(inner)).await.unwrap();
+        assert_same(&db, &resolved.drive_subject, &drive);
+        #[cfg(feature = "iroh")]
+        assert_only_owner(&db, &resolved.drive_subject).await;
+    }
+
+    /// Judged by its own subject it would be an unknown drive, which the open
+    /// policy admits for any signed-in agent.
+    #[tokio::test]
+    async fn a_new_child_below_a_missing_ancestor_is_judged_by_the_last_known_one() {
+        let db = Db::init_temp("unstamped_new_child_missing").await.unwrap();
+        let (alice, _drive) = db.setup("Alice").await.unwrap();
+        let (outer, inner) = ("https://localhost/outer", "https://localhost/inner");
+        folder(&db, outer, MISSING).await;
+        folder(&db, inner, outer).await;
+        let mut granted = db.get_resource(&outer.into()).await.unwrap();
+        granted
+            .set_unsafe(
+                urls::WRITE.into(),
+                Value::ResourceArray(vec![alice.subject.to_string().into()]),
+            )
+            .unwrap();
+        db.add_resource_opts(&granted, false, true, true)
+            .await
+            .unwrap();
+        let child = "https://localhost/new-child";
+        let resolved = resolve_update(&db, child, &new_child(inner)).await.unwrap();
+        assert_same(&db, &resolved.drive_subject, outer);
+        #[cfg(feature = "iroh")]
+        assert_only_owner(&db, &resolved.drive_subject).await;
+    }
+
+    /// An update, a parked update and a destroy of a stored resource without a
+    /// stamp are all judged by its parent chain, also when the update carries
+    /// another parent and drive.
+    #[tokio::test]
+    async fn a_stored_unstamped_resource_is_judged_by_its_parent_chain() {
+        let db = Db::init_temp("unstamped_stored").await.unwrap();
+        let (_alice, drive) = db.setup("Alice").await.unwrap();
+        let (outer, note) = ("https://localhost/outer", "https://localhost/note");
+        folder(&db, outer, &drive).await;
+        folder(&db, note, outer).await;
+
+        let stored = db.get_resource(&note.into()).await.unwrap();
+        let doc =
+            AtomicLoroDoc::from_snapshot(&stored.build_state_doc().unwrap().export_snapshot())
+                .unwrap();
+        for property in [urls::PARENT, urls::DRIVE_PROP] {
+            doc.set_property(
+                property,
+                &Value::AtomicUrl("https://attacker.example/drive".into()),
+            )
+            .unwrap();
+        }
+        doc.commit_with_message("base");
+        let after_base = doc.oplog_vv();
+        doc.set_property(urls::NAME, &Value::String("Later".into()))
+            .unwrap();
+        doc.commit_with_message("orphan");
+
+        let resolved = resolve_update(&db, note, &doc.export_snapshot()).await;
+        let destroy = resolve_destroy_drive(&db, note).await.unwrap();
+        let orphan = doc.export_updates_since(&after_base);
+        let LiveUpdate::Park(parked) = resolve_live_update(&db, note, &orphan).await else {
+            panic!("the orphan delta only parks");
+        };
+        for judged in [
+            resolved.unwrap().drive_subject,
+            destroy,
+            parked.drive_subject,
+        ] {
+            assert_same(&db, &judged, &drive);
+            #[cfg(feature = "iroh")]
+            assert_only_owner(&db, &judged).await;
+        }
     }
 }

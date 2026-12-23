@@ -1,4 +1,4 @@
-import { useCollection, type Resource } from '@tomic/react';
+import { formatMemberCount, useCollection, type Resource } from '@tomic/react';
 import { UsageCard } from './UsageCard.js';
 
 interface ReferenceUsageProps {
@@ -23,6 +23,11 @@ export function ReferenceUsage({
     { property, value: resource.subject },
     { pageSize: 10 },
   );
+  // `1000+` when the server stopped counting.
+  const formattedReferenceCount = formatMemberCount(
+    collection.totalMembers,
+    collection.totalMembersIsLowerBound,
+  );
 
   return (
     <UsageCard
@@ -30,7 +35,7 @@ export function ReferenceUsage({
       collection={collection}
       title={
         <span>
-          <strong>{collection.totalMembers}</strong> resources reference{' '}
+          <strong>{formattedReferenceCount}</strong> resources reference{' '}
           {resource.title}
         </span>
       }

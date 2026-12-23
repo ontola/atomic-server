@@ -27,7 +27,7 @@
 use crate::errors::AtomicResult;
 
 use super::{
-    kv_store::{KeyReader, KvIter, KvPair, KvStore, ValueReader},
+    kv_store::{KeyReader, KvIter, KvPair, KvStore, ValueReader, WriteFailure},
     trees::{Method, Operation, Tree},
     write_log::{logged_subject, WriteLog},
 };
@@ -450,6 +450,14 @@ impl KvStore for CompressedKv {
         self.decoded(tree, self.inner.range(tree, start, end, reverse))
     }
 
+    fn scan_prefix_lazy(&self, tree: Tree, prefix: &[u8]) -> KvIter {
+        self.decoded(tree, self.inner.scan_prefix_lazy(tree, prefix))
+    }
+
+    fn range_lazy(&self, tree: Tree, start: Vec<u8>, end: Vec<u8>, reverse: bool) -> KvIter {
+        self.decoded(tree, self.inner.range_lazy(tree, start, end, reverse))
+    }
+
     fn range_page(
         &self,
         tree: Tree,
@@ -547,6 +555,10 @@ impl KvStore for CompressedKv {
 
     fn flush(&self) -> AtomicResult<()> {
         self.inner.flush()
+    }
+
+    fn write_failure(&self) -> Option<WriteFailure> {
+        self.inner.write_failure()
     }
 
     fn begin_batch(&self) {

@@ -1,4 +1,9 @@
-import { Resource, properties, useCollection } from '@tomic/react';
+import {
+  Resource,
+  formatMemberCount,
+  properties,
+  useCollection,
+} from '@tomic/react';
 
 import { UsageCard } from './UsageCard.js';
 
@@ -21,12 +26,18 @@ export function ChildrenUsage({ resource }: ChildrenUsageProps): JSX.Element {
     return <></>;
   }
 
+  // `1000+` when the server stopped counting.
+  const total = formatMemberCount(
+    collection.totalMembers,
+    collection.totalMembersIsLowerBound,
+  );
+
   return (
     <UsageCard
       collection={collection}
       title={
         <span>
-          This resource has <strong>{collection.totalMembers}</strong> children
+          This resource has <strong>{total}</strong> children
         </span>
       }
     />

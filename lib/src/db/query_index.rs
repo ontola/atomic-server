@@ -2,8 +2,11 @@
 //! It relies on lexicographic ordering of keys, which Sled utilizes using `scan_prefix` queries.
 
 use crate::{
-    atoms::IndexAtom, errors::AtomicResult, storelike::Query, utils::truncate_string, Atom, Db,
-    Resource, Storelike, Subject, Value,
+    atoms::IndexAtom,
+    errors::AtomicResult,
+    storelike::{Query, QueryResult},
+    utils::truncate_string,
+    Atom, Db, Resource, Storelike, Subject, Value,
 };
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -17,6 +20,65 @@ pub type IndexIterator = Box<dyn Iterator<Item = AtomicResult<IndexAtom>> + Send
 // `db` module) so `Query` can reference it. Re-exported here for the index code
 // and existing `query_index::PropVal` consumers.
 pub use crate::storelike::{FilterOperator, PropVal};
+
+/// Where a query stops counting: [Query::count_limit].
+///
+/// `count` is the number of members the agent may read, so every member
+/// outside the page costs a load and a rights walk. On the `commits`
+/// collection of a long-running server (atomicdata.dev) that was several
+/// hundred thousand of them for each page, about 20 s. With a limit the query
+/// stops once it has counted that many *and* filled its page, and reports the
+/// limit as a lower bound. Members on the page are always checked, and only
+/// members that passed a rights check are counted, so the count never
+/// exceeds what the agent may read.
+pub(crate) struct CountLimit {
+    limit: Option<usize>,
+    page_size: Option<usize>,
+    cut: bool,
+}
+
+impl CountLimit {
+    pub(crate) fn new(q: &Query) -> Self {
+        Self {
+            limit: q.count_limit,
+            page_size: q.limit,
+            cut: false,
+        }
+    }
+
+    /// One member past the limit is counted: a row outside the page needs no
+    /// rights check. Counting one past it means an exact count of `limit` is
+    /// not reported as a lower bound when unreadable rows follow, which would
+    /// tell the reader that such rows exist.
+    pub(crate) fn reached(&self, counted: usize) -> bool {
+        self.limit.is_some_and(|limit| counted > limit)
+    }
+
+    /// Past the limit and the page is full: nothing left to read.
+    pub(crate) fn done(&self, counted: usize, page_len: usize) -> bool {
+        self.reached(counted) && self.page_size.is_some_and(|size| page_len >= size)
+    }
+
+    /// A row was passed over without counting it (see [Self::reached]).
+    pub(crate) fn skip(&mut self) {
+        self.cut = true;
+    }
+
+    /// The query stops at [Self::done]; `more` says whether rows were left.
+    pub(crate) fn stop_before(&mut self, more: bool) {
+        self.cut |= more;
+    }
+
+    /// The count to report, and whether it is a lower bound. More than the
+    /// limit reports the limit itself, also when a deep page counted its own
+    /// members on top of it.
+    pub(crate) fn result(&self, counted: usize) -> (usize, bool) {
+        match self.limit {
+            Some(limit) if self.cut || counted > limit => (limit, true),
+            _ => (counted, false),
+        }
+    }
+}
 
 /// A subset of a full [Query].
 /// Represents a sorted filter on the Store.
@@ -280,7 +342,7 @@ pub async fn query_sorted_indexed(
     store: &Db,
     q: &Query,
     q_filter: &QueryFilter,
-) -> AtomicResult<(Vec<Subject>, Vec<Resource>, usize)> {
+) -> AtomicResult<QueryResult> {
     query_sorted_indexed_inner(store, q, q_filter, false).await
 }
 
@@ -293,7 +355,7 @@ pub async fn query_sorted_indexed_page(
     store: &Db,
     q: &Query,
     q_filter: &QueryFilter,
-) -> AtomicResult<(Vec<Subject>, Vec<Resource>, usize)> {
+) -> AtomicResult<QueryResult> {
     query_sorted_indexed_inner(store, q, q_filter, true).await
 }
 
@@ -302,7 +364,7 @@ async fn query_sorted_indexed_inner(
     q: &Query,
     q_filter: &QueryFilter,
     stop_when_full: bool,
-) -> AtomicResult<(Vec<Subject>, Vec<Resource>, usize)> {
+) -> AtomicResult<QueryResult> {
     let id = query_id(q_filter)?;
 
     // Range bounds. A bare id prefix sorts before every member key with that
@@ -321,7 +383,7 @@ async fn query_sorted_indexed_inner(
 
     let iter = store
         .kv
-        .range(Tree::QueryMembers, start_key, end_key, q.sort_desc);
+        .range_lazy(Tree::QueryMembers, start_key, end_key, q.sort_desc);
 
     let mut subjects: Vec<Subject> = vec![];
     let mut resources: Vec<Resource> = vec![];
@@ -336,10 +398,21 @@ async fn query_sorted_indexed_inner(
 
     let limit = q.limit.unwrap_or(usize::MAX);
 
-    for kv in iter {
+    // Counting stops at `count_limit` once the page is full.
+    let mut count_limit = CountLimit::new(q);
+    let mut iter = iter.peekable();
+
+    loop {
         if stop_when_full && subjects.len() >= limit {
             break;
         }
+        if count_limit.done(count, subjects.len()) {
+            count_limit.stop_before(iter.peek().is_some());
+            break;
+        }
+        let Some(kv) = iter.next() else {
+            break;
+        };
         let kv = kv?;
         let (k, _v) = &kv;
         let (_id, _sort, subject_str) = parse_members_key(k)?;
@@ -390,6 +463,11 @@ async fn query_sorted_indexed_inner(
             } else {
                 subjects.push(subject);
             }
+        } else if count_limit.reached(count) {
+            // Before a deep page, with the limit already counted: this row
+            // needs no rights check, but now the count is short.
+            count_limit.skip();
+            should_count = false;
         } else if !store.query_member_counts(&subject, q, &rights_cache).await {
             // Outside the page, but only members the agent may read count.
             should_count = false;
@@ -404,7 +482,14 @@ async fn query_sorted_indexed_inner(
         // https://github.com/atomicdata-dev/atomic-server/issues/290
     }
 
-    Ok((subjects, resources, count))
+    let (count, count_is_lower_bound) = count_limit.result(count);
+    Ok(QueryResult {
+        subjects,
+        resources,
+        count,
+        count_is_lower_bound,
+        aggregates: Vec::new(),
+    })
 }
 
 /// Compares two values for ordering operators. Numeric when both parse as
@@ -643,6 +728,40 @@ pub fn refile_sort_order_entries(
         let pure = subject.pure_id();
         update_indexed_member(q_filter, pure.as_str(), &old_key, true, transaction)?;
         update_indexed_member(q_filter, pure.as_str(), &new_key, false, transaction)?;
+    }
+
+    Ok(())
+}
+
+/// A watched query is scoped to a drive, but a commit that moves a resource to
+/// another drive names only `parent` and `drive`: a query on, say, `isA` sees no
+/// changed atom. Take the resource out of every watched query it was in and
+/// file it again under the drive it has now.
+pub fn refile_drive_entries(
+    store: &Db,
+    old: &Resource,
+    new: &Resource,
+    transaction: &mut Transaction,
+) -> AtomicResult<()> {
+    let pure_drive = |resource: &Resource| resource.get_drive().map(|drive| drive.pure_id());
+    if pure_drive(old) == pure_drive(new) {
+        return Ok(());
+    }
+
+    for (resource, delete) in [(old, true), (new, false)] {
+        for atom in resource.to_atoms() {
+            for mut index_atom in atom.to_indexable_atoms() {
+                index_atom.subject = index_atom.subject.pure_id().into();
+                check_if_atom_matches_watched_query_filters(
+                    store,
+                    &index_atom,
+                    &atom,
+                    delete,
+                    resource,
+                    transaction,
+                )?;
+            }
+        }
     }
 
     Ok(())

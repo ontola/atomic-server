@@ -15985,3 +15985,11 @@ msgstr "No se ha confirmado ningún servidor para esta unidad."
 #: ../data-browser/src/views/Canvas/history-helpers.ts
 msgid "QuotaExceededError"
 msgstr "QuotaExceededError"
+#. 0: ' '
+#: ../data-browser/src/components/PasskeyWaiting.tsx
+msgid "No passkey prompt showing?{0} <0>Cancel</0>"
+msgstr "¿No aparece la solicitud de clave de acceso?{0} <0>Cancelar</0>"
+
+#: ../data-browser/src/helpers/passkeyPrompt.ts
+msgid "Your browser never showed the passkey prompt. Try another way."
+msgstr "Tu navegador no ha mostrado la solicitud de clave de acceso. Prueba de otra forma."

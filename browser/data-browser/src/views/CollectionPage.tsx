@@ -3,12 +3,14 @@ import { styled } from 'styled-components';
 import { useHotkeys } from 'react-hotkeys-hook';
 import {
   useArray,
+  useBoolean,
   useNumber,
   useResource,
   useResources,
   useString,
   useStore,
   properties,
+  formatMemberCount,
 } from '@tomic/react';
 import {
   FaArrowLeft,
@@ -37,6 +39,7 @@ import { useLocalStorage } from '../hooks/useLocalStorage';
 import { useQueryTitle } from '@tomic/resource-ui/hooks/useQueryTitle';
 
 import type { JSX } from 'react';
+import { canGoToPage } from './collectionPaging';
 
 function Collection({ resource }: ResourcePageProps): JSX.Element {
   const queryTitle = useQueryTitle(resource);
@@ -58,6 +61,12 @@ function Collection({ resource }: ResourcePageProps): JSX.Element {
   const [totalPages = 1] = useNumber(
     resource,
     properties.collection.totalPages,
+  );
+  // The server stopped counting: at least this many pages. Its `totalPages`
+  // reaches one past a full page then, so "next" keeps going.
+  const [pagesAreLowerBound] = useBoolean(
+    resource,
+    properties.collection.totalMembersIsLowerBound,
   );
   const [, setSubject] = useCurrentSubject();
   const params = new URL(resource.subject).searchParams;
@@ -85,7 +94,7 @@ function Collection({ resource }: ResourcePageProps): JSX.Element {
   });
 
   function goToPage(page: number) {
-    if (page < 0 || page >= totalPages) return;
+    if (!canGoToPage(page, currentPage, totalPages)) return;
     const url = new URL(resource.subject);
     url.searchParams.set('current_page', String(page));
     setSubject(url.href);
@@ -117,7 +126,7 @@ function Collection({ resource }: ResourcePageProps): JSX.Element {
         <FaArrowLeft />
       </Button>
       <span>
-        {currentPage + 1} / {totalPages}
+        {currentPage + 1} / {formatMemberCount(totalPages, pagesAreLowerBound)}
       </span>
       <Button
         subtle

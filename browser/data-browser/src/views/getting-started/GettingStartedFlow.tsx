@@ -16,6 +16,7 @@ import {
   normalizeSecret,
   type Store,
 } from '@tomic/lib';
+import { PasskeyWaiting } from '../../components/PasskeyWaiting';
 import { UnlockBackupForm } from '../../components/UnlockBackupForm';
 import { isAgentSecret, sameAgentKey } from '../../helpers/verifyAgentSecret';
 import { parseReturnPath } from '../../helpers/returnPath';
@@ -1373,6 +1374,7 @@ export function GettingStartedFlow({
                 {loading ? 'Waiting for your passkey…' : 'Sign in'}
               </PillButton>
             </ButtonStack>
+            <PasskeyWaiting key='waiting' />
             {/* Below the buttons on purpose: what this node offers comes
                 first, and this is the consolation for someone it cannot
                 help. Plain links, no icon — an aside, not a third choice
@@ -1520,6 +1522,8 @@ export function GettingStartedFlow({
             ) : (
               unlockForm
             )}
+            {/* The account panel above shows its own. */}
+            {loading ? <PasskeyWaiting key='waiting' /> : null}
             {restoreUnlock.hasPasskey && !restoreUnlock.hasCode ? (
               <PasskeyOnlyHint key='passkey-only' />
             ) : null}

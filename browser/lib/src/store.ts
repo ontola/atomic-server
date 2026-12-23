@@ -63,6 +63,7 @@ import {
   asError,
   RequestCancelledError,
   ErrorType,
+  isNotFound,
   isTransportError,
   isUnreachableLoopbackSubject,
   UNHOSTED_NOT_FOUND_MESSAGE,
@@ -663,6 +664,31 @@ function isProxyWorthyError(error?: Error): boolean {
   return (
     isTransportError(error) ||
     (error instanceof AtomicError && error.type === ErrorType.Server)
+  );
+}
+
+/** Record whether the server has what this entry needs. A change is news, so
+ *  the entry may be announced again. */
+function setServerLacks(entry: OutboxEntry, lacks: boolean): void {
+  if (!!entry.serverLacks === lacks) return;
+
+  entry.serverLacks = lacks || undefined;
+  entry.blockedNotified = undefined;
+}
+
+/**
+ * Whether a drain error is one a server gives when it does not have the
+ * resource or its parent. `PENDING_DEPS` alone does not prove that: only an
+ * entry already marked `serverLacks` may be judged by this.
+ */
+function isServerLacksFailure(e: unknown): boolean {
+  const error = asError(e);
+  const code = error instanceof AtomicError ? error.code : undefined;
+
+  return (
+    isNotFound(error) ||
+    isMissingParentRefusal(error.message, code) ||
+    isPendingDepsRefusal(error.message, code)
   );
 }
 
@@ -2307,6 +2333,15 @@ export class Store {
             entry.lastAttemptCode,
           ),
         onRepeatedFailure: (entry, e) => {
+          // Reported and announced before; an edit only repeats the refusal.
+          if (
+            entry.serverLacks &&
+            entry.blockedNotified &&
+            isServerLacksFailure(e)
+          ) {
+            return;
+          }
+
           const error = asError(e);
           const report = () =>
             this.eventManager.emit(StoreEvents.CommitRepeatedlyFailing, {
@@ -2336,13 +2371,26 @@ export class Store {
 
           report();
         },
-        onBlocked: entry => {
+        onBlocked: (entry, e) => {
+          if (
+            isMissingParentRefusal(
+              entry.lastAttemptError ?? '',
+              entry.lastAttemptCode,
+            )
+          ) {
+            setServerLacks(entry, true);
+          } else if (!isServerLacksFailure(e)) {
+            // Refused for another reason now, which is news.
+            setServerLacks(entry, false);
+          }
+
           const announced = this.notifyBlockedSync(
             entry.subject,
             entry.lastAttemptError ?? '',
             entry.blockedNotified === true,
             entry.lastAttemptCode,
             entry.enqueuedAt,
+            entry.serverLacks,
           );
 
           // Remembered across reloads (persisted with the entry), so a write
@@ -2364,7 +2412,7 @@ export class Store {
             entry.lastAttemptError ?? '',
             entry.lastAttemptCode,
           )
-            ? this.recoverPendingDeps(entry.subject)
+            ? this.recoverPendingDeps(entry)
             : this.rebaseConflictedEdit(
                 entry.subject,
                 entry.lastAttemptError ?? '',
@@ -2472,16 +2520,37 @@ export class Store {
    * before the shallow cut, or touch a container outside the `properties`
    * map, such as a rich-text body) the edit is parked and the person told,
    * rather than sent partly and the rest of the local doc thrown away.
+   *
+   * A 404 means the server does not have the resource at all. The entry is
+   * parked with that answer as its error, so the Sync page can offer to
+   * connect the device that has it or discard the changes.
    */
   private async recoverPendingDeps(
-    subject: string,
+    entry: OutboxEntry,
   ): Promise<'rebased' | 'settled' | 'skip' | 'park'> {
     if (isLoroPoisoned()) return 'skip';
+
+    const { subject } = entry;
 
     const resource = this.resources.get(subject);
     if (!resource?.getLoroDoc() || resource.error) return 'park';
 
-    const serverSnapshot = await this.fetchServerLoroSnapshot(subject);
+    let serverSnapshot: Uint8Array | undefined;
+
+    try {
+      serverSnapshot = await this.fetchServerLoroSnapshot(subject);
+    } catch (e) {
+      const error = asError(e);
+      if (!isNotFound(error)) throw e;
+
+      setServerLacks(entry, true);
+      entry.lastAttemptError = error.message;
+      entry.lastAttemptCode = undefined;
+
+      return 'park';
+    }
+
+    setServerLacks(entry, false);
 
     if (isLoroPoisoned()) return 'skip';
 
@@ -2857,6 +2926,7 @@ export class Store {
         this.setDriveServer(destination.drive, destination.server);
       }
 
+      setServerLacks(entry, false);
       // Publish the acknowledgement before ResourceSaved listeners decide
       // whether this new resource can be subscribed on the server.
       this.outbox.clearGenesis(subject);
@@ -3035,6 +3105,7 @@ export class Store {
     try {
       created = await this.postCommit(commit, endpoint);
       assertCurrent();
+      setServerLacks(entry, false);
       this.saveAcceptances.set(resource.__internalObject, { boundary });
     } catch (e) {
       // Pending-deps rejection: the delta we just sent starts past ops the
@@ -6808,7 +6879,8 @@ export class Store {
   /** Drives whose "not enrolled" refusal was already reported this session. */
   private _notifiedRefusedDrives = new Set<string>();
 
-  /** Drives whose "server lacks the parent" refusal was already reported. */
+  /** Drives reported as missing on the server, or (as `item:<drive>`) as
+   *  having an item the server does not have. */
   private _notifiedMissingParentDrives = new Set<string>();
   /** Resources already reported as refused for lack of rights, once each. */
   private _notifiedNoRightSubjects = new Set<string>();
@@ -6979,6 +7051,7 @@ export class Store {
     alreadyAnnounced = false,
     code?: number,
     enqueuedAt?: number,
+    serverLacks = false,
   ): boolean {
     // A write queued more than an hour ago is not what the person is doing
     // now; say when it was made so they do not blame their current edit.
@@ -7026,15 +7099,42 @@ export class Store {
       return false;
     }
 
-    if (isMissingParentRefusal(message, code)) {
+    const missingParent = isMissingParentRefusal(message, code);
+
+    if (serverLacks || missingParent) {
       // Every write under a workspace the server does not hold is refused the
       // same way, and each one used to toast on every page load. Say it once
-      // per workspace, in terms of the workspace, and say what to do.
-      const drive = this.driveOf(this.normalizeSubject(subject)) ?? subject;
+      // per workspace, in terms of the workspace, and say what to do. Returns
+      // true also when a sibling said it, so this entry stays quiet after a
+      // reload.
+      const item = this.normalizeSubject(subject);
+      const drive = this.driveOf(item);
+      const driveMissing = missingParent || drive === item;
+      const key = driveMissing ? drive : `item:${drive}`;
+      const announced = this._notifiedMissingParentDrives;
+      const known = announced.has(drive) || announced.has(key);
+      announced.add(key);
 
-      if (this._notifiedMissingParentDrives.has(drive)) return false;
+      if (alreadyAnnounced || known) return true;
 
-      this._notifiedMissingParentDrives.add(drive);
+      if (!driveMissing) {
+        const local = this.resources.get(item);
+        const name =
+          local && local.title !== local.subject
+            ? `"${local.title}"`
+            : `${subject.slice(0, 40)}…`;
+
+        this.notifyError(
+          new Error(
+            `Changes to ${name} could not be sent: the server does not have ` +
+              `this item. They are kept on this device. You can discard them ` +
+              `on the Sync page.`,
+          ),
+        );
+
+        return true;
+      }
+
       this.notifyError(
         new Error(
           `Some changes could not be sent: the server does not have the ` +
@@ -7045,7 +7145,7 @@ export class Store {
         ),
       );
 
-      return false;
+      return true;
     }
 
     if (refusalCode(message, code) === ErrorCode.UNAUTHORIZED_WRITE) {

@@ -1112,6 +1112,90 @@ describe('LocalOutbox blocking', () => {
     });
   });
 
+  describe('an entry the server said it does not have (`serverLacks`)', () => {
+    const AGENT = 'did:ad:agent:lacks=';
+
+    const queued = (serverLacks?: boolean) => {
+      const outbox = new LocalOutbox();
+      outbox.rebind(AGENT);
+      outbox.markDirty(SUBJECT);
+      Object.assign(outbox.getEntry(SUBJECT)!, {
+        blocked: true,
+        blockedNotified: true,
+        serverLacks,
+      });
+
+      return outbox;
+    };
+
+    const reopened = () => {
+      const outbox = new LocalOutbox();
+      outbox.rebind(AGENT);
+
+      return outbox.getEntry(SUBJECT);
+    };
+
+    it('survives a reload', async ({ expect }) => {
+      await queued(true).flush();
+      expect(reopened()).toMatchObject({
+        serverLacks: true,
+        blockedNotified: true,
+      });
+
+      await queued().flush();
+      expect(reopened()?.serverLacks).toBeUndefined();
+    });
+
+    it('stays announced after an edit, which other refusals do not', ({
+      expect,
+    }) => {
+      const lacks = queued(true);
+      lacks.markDirty(SUBJECT);
+      expect(lacks.getEntry(SUBJECT)).toMatchObject({
+        blocked: false,
+        serverLacks: true,
+        blockedNotified: true,
+      });
+
+      const other = queued();
+      other.markDirty(SUBJECT);
+      expect(other.getEntry(SUBJECT)?.blocked).toBe(false);
+      expect(other.getEntry(SUBJECT)?.blockedNotified).toBeUndefined();
+    });
+
+    it('is not forgotten by a drain pass that sent nothing', async ({
+      expect,
+    }) => {
+      // `drainSubject` also returns when the resource is still loading, as on
+      // a page load.
+      const outbox = queued(true);
+      outbox.markDirty(SUBJECT);
+      await outbox.drain(blockingCtx(async () => undefined));
+      expect(outbox.getEntry(SUBJECT)).toMatchObject({
+        serverLacks: true,
+        blockedNotified: true,
+      });
+    });
+
+    it('is re-armed once by a finished resync, for a full new attempt', ({
+      expect,
+    }) => {
+      const outbox = queued(true);
+      const entry = outbox.getEntry(SUBJECT)!;
+      entry.lastAttemptError = `DID Resource ${SUBJECT} not found locally`;
+      entry.rebasedAfterConflict = true;
+      entry.pendingDepsRefusals = 2;
+
+      expect(outbox.rearmParentBlocked(() => true)).toBe(1);
+      expect(entry.blocked).toBe(false);
+      expect(entry.rebasedAfterConflict).toBeUndefined();
+      expect(entry.pendingDepsRefusals).toBeUndefined();
+
+      entry.blocked = true;
+      expect(outbox.rearmParentBlocked(() => true)).toBe(0);
+    });
+  });
+
   it('markDirty re-arms a blocked entry for another attempt', async ({
     expect,
   }) => {
