@@ -168,7 +168,7 @@ impl AtomicNode {
         &self,
         transport: &mut T,
     ) -> AtomicResult<DrainReport> {
-        Outbox::drain_all(&self.db, transport).await
+        Outbox::drain_drives(&self.db, transport, self.db.get_active_drive()).await
     }
 
     /// Ingest a signed JSON-AD commit under `policy`.
