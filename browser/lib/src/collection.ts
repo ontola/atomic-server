@@ -1076,18 +1076,15 @@ export class Collection {
   // A local drive or one bound to a different server can only use its
   // local index here. An explicit remote authority can answer directly.
   private get localOnly(): boolean {
-    const drive = this.queryDrive;
+    const { store, queryDrive: drive } = this;
     const { property, value } = this.params;
+    const parent = property === core.properties.parent && value;
+    if (parent && store.isUnhostedSubject(parent)) return true;
+    if (!drive) return false;
 
-    return (
-      (!!drive &&
-        (this.store.isForeignOriginSubject(this.server)
-          ? this.store.isUnhostedDrive(drive)
-          : !this.store.isLiveSyncedDrive(drive))) ||
-      (property === core.properties.parent &&
-        typeof value === 'string' &&
-        this.store.isUnhostedSubject(value))
-    );
+    return store.isForeignOriginSubject(this.server)
+      ? store.routeOf(drive).at === 'local'
+      : !store.isLiveSyncedDrive(drive);
   }
 
   private async fetchPageUntimed(page: number): Promise<void> {
