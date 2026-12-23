@@ -1527,12 +1527,9 @@ async fn test_collection_update_value(
     );
 }
 
-/// sled holds its directory lock until its background threads have let go of
-/// the handle, which is a moment after `drop`. Opening the same directory right
-/// away fails with "could not acquire lock" on a slow host (develop run 5385,
-/// `test_migration_v2_to_v3`), so wait for the lock, bounded, and let any other
-/// error through at once.
-#[cfg(feature = "db-sled")]
+/// The background flush can still hold redb's open-file guard just after
+/// dropping a store. sled also holds its directory lock until its background
+/// threads let go. Retry only these transient lock errors during restart tests.
 async fn open_when_unlocked<T, F, Fut>(mut open: F) -> T
 where
     F: FnMut() -> Fut,
@@ -1544,7 +1541,8 @@ where
         match open().await {
             Ok(opened) => return opened,
             Err(error)
-                if error.to_string().contains("could not acquire lock")
+                if (error.to_string().contains("could not acquire lock")
+                    || error.to_string().contains("already open"))
                     && std::time::Instant::now() < deadline =>
             {
                 tokio::time::sleep(std::time::Duration::from_millis(100)).await;
@@ -1552,6 +1550,13 @@ where
             Err(error) => panic!("{error}"),
         }
     }
+}
+
+pub(crate) async fn open_test_store(dir: impl AsRef<std::path::Path>) -> Db {
+    let path = dir.as_ref();
+    let uploads = path.join("uploads");
+    open_when_unlocked(|| Db::init_redb_file(path, Some("https://localhost".into()), &uploads))
+        .await
 }
 
 #[cfg(feature = "db-sled")]
@@ -6174,27 +6179,7 @@ mod lenses {
             let dir = format!(".temp/db/lens_rows_{removed}");
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(format!("{dir}/uploads")).unwrap();
-            let uploads = format!("{dir}/uploads");
-            // redb's lock outlives a dropped handle for a moment.
-            let open = || async {
-                let mut tries = 0;
-                loop {
-                    match Db::init_redb_file(
-                        std::path::Path::new(&dir),
-                        Some("https://localhost".into()),
-                        std::path::Path::new(&uploads),
-                    )
-                    .await
-                    {
-                        Err(_) if tries < 50 => {
-                            tries += 1;
-                            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-                        }
-                        result => break result.unwrap(),
-                    }
-                }
-            };
-            let db = open().await;
+            let db = open_test_store(&dir).await;
             let (agent, drive) = db.setup("Alice").await.unwrap();
             let bob = ForAgent::from(Agent::new(Some("bob")).unwrap());
             let carol = ForAgent::from(Agent::new(Some("carol")).unwrap());
@@ -6243,7 +6228,7 @@ mod lenses {
             db.flush().unwrap();
             drop(db);
 
-            let db = open().await;
+            let db = open_test_store(&dir).await;
             let state = row_check_done(&db).await;
             assert_eq!((state.refreshed, state.failed), (1, 0));
             assert_eq!(rights(&db, &child, &bob).await, (false, false));
@@ -6545,15 +6530,7 @@ async fn drive_events_survive_a_restart_exactly_once() {
     let dir = ".temp/db/drive_events_restart";
     let _ = std::fs::remove_dir_all(dir);
     std::fs::create_dir_all(format!("{dir}/uploads")).unwrap();
-    let uploads = format!("{dir}/uploads");
-    let open = || {
-        Db::init_redb_file(
-            std::path::Path::new(dir),
-            Some("https://localhost".into()),
-            std::path::Path::new(&uploads),
-        )
-    };
-    let store = open().await.unwrap();
+    let store = open_test_store(dir).await;
     let agent = store.create_agent(None).await.unwrap();
     store.set_default_agent(agent);
     store.populate().await.unwrap();
@@ -6600,7 +6577,7 @@ async fn drive_events_survive_a_restart_exactly_once() {
     let agent = store.get_default_agent().unwrap();
     drop(store);
 
-    let store = open().await.unwrap();
+    let store = open_test_store(dir).await;
     store.set_default_agent(agent);
     let c = genesis_child(&store, &drive).await;
     let checkpoint = store.event_checkpoint(drive.as_str(), "app");
@@ -6624,27 +6601,7 @@ async fn a_trigger_misses_no_edge_across_a_reopen() {
     let dir = ".temp/db/trigger_edges_reopen";
     let _ = std::fs::remove_dir_all(dir);
     std::fs::create_dir_all(format!("{dir}/uploads")).unwrap();
-    let uploads = format!("{dir}/uploads");
-    // redb's lock outlives a dropped handle for a moment.
-    let open = || async {
-        let mut tries = 0;
-        loop {
-            match Db::init_redb_file(
-                std::path::Path::new(dir),
-                Some("https://localhost".into()),
-                std::path::Path::new(&uploads),
-            )
-            .await
-            {
-                Err(_) if tries < 50 => {
-                    tries += 1;
-                    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-                }
-                result => break result,
-            }
-        }
-    };
-    let store = open().await.unwrap();
+    let store = open_test_store(dir).await;
     let agent = store.create_agent(None).await.unwrap();
     store.set_default_agent(agent.clone());
     store.populate().await.unwrap();
@@ -6671,7 +6628,7 @@ async fn a_trigger_misses_no_edge_across_a_reopen() {
     let b = genesis_child(&store, &drive).await;
     drop(store);
 
-    let store = open().await.unwrap();
+    let store = open_test_store(dir).await;
     store.set_default_agent(agent.clone());
     let first = store.next_trigger_event(&key, &trigger).unwrap().unwrap();
     assert_eq!(
@@ -6684,7 +6641,7 @@ async fn a_trigger_misses_no_edge_across_a_reopen() {
     let c = genesis_child(&store, &drive).await;
     drop(store);
 
-    let store = open().await.unwrap();
+    let store = open_test_store(dir).await;
     let mut seen = Vec::new();
     while let Some(event) = store.next_trigger_event(&key, &trigger).unwrap() {
         seen.push(event.subject.clone());

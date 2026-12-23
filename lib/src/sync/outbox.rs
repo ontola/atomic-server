@@ -668,6 +668,7 @@ fn agent_prefix(agent: &str) -> Vec<u8> {
 /// Subjects with a queued edit. One can belong to another account or an
 /// app agent, so read the shared key format, including blocked entries and
 /// opaque values.
+#[cfg(feature = "ws")]
 pub(crate) fn queued_subjects(db: &Db) -> AtomicResult<HashSet<Vec<u8>>> {
     let mut subjects = HashSet::new();
     for row in db.kv.scan_prefix(Tree::Outbox, &[]) {
@@ -909,9 +910,7 @@ mod tests {
         ));
         let uploads = dir.join("uploads");
         std::fs::create_dir_all(&uploads).unwrap();
-        let device = Db::init_redb_file(&dir, Some("https://localhost".into()), &uploads)
-            .await
-            .unwrap();
+        let device = crate::db::test::open_test_store(&dir).await;
         let agent = device.create_agent(None).await.unwrap();
         device.set_default_agent(agent.clone());
         device.populate().await.unwrap();
@@ -933,9 +932,7 @@ mod tests {
         node.apply_local_commit(genesis, &opts).await.unwrap();
         drop(node);
 
-        let reopened = Db::init_redb_file(&dir, Some("https://localhost".into()), &uploads)
-            .await
-            .unwrap();
+        let reopened = crate::db::test::open_test_store(&dir).await;
         reopened.set_default_agent(agent);
         assert!(reopened.get_resource(&subject).await.is_ok());
         let entries = Outbox::new(reopened).entries().unwrap();
