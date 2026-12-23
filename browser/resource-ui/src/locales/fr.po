@@ -15954,145 +15954,145 @@ msgstr "Tous les trimestres"
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Skipped"
-msgstr ""
+msgstr "Ignorée"
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 msgid "View skipped tasks"
-msgstr ""
+msgstr "Afficher les tâches ignorées"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Check-ins and goal"
-msgstr ""
+msgstr "Suivi et objectif"
 
 #. 0: title
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Check-ins for {0}"
-msgstr ""
+msgstr "Suivi de {0}"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Could not save your changes. Please try again."
-msgstr ""
+msgstr "Impossible d’enregistrer vos modifications. Veuillez réessayer."
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Check-ins"
-msgstr ""
+msgstr "Suivi"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Each person"
-msgstr ""
+msgstr "Par personne"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Shared"
-msgstr ""
+msgstr "En commun"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Edit goal"
-msgstr ""
+msgstr "Modifier l’objectif"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "No longer repeating"
-msgstr ""
+msgstr "Répétition arrêtée"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Individual progress"
-msgstr ""
+msgstr "Progression individuelle"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "No check-ins yet"
-msgstr ""
+msgstr "Aucune entrée pour le moment"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Show more"
-msgstr ""
+msgstr "Afficher plus"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Anyone who can read this task can see its check-ins."
-msgstr ""
+msgstr "Toute personne qui peut lire cette tâche peut consulter son suivi."
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "L, km"
-msgstr ""
+msgstr "L, km"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Target <0/>"
-msgstr ""
+msgstr "Objectif <0/>"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Unit (optional) <0/>"
-msgstr ""
+msgstr "Unité (facultative) <0/>"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Save goal"
-msgstr ""
+msgstr "Enregistrer l’objectif"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Count progress <0><0>Together</0> <1>Separately for each person</1></0>"
-msgstr ""
+msgstr "Suivre la progression <0><0>Ensemble</0> <1>Séparément pour chaque personne</1></0>"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Leave the unit empty to count one per check-in. Changing the goal starts a new period and keeps past entries."
-msgstr ""
+msgstr "Laissez l’unité vide pour compter une unité par entrée. Modifier l’objectif lance une nouvelle période et conserve les entrées précédentes."
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Log an earlier time"
-msgstr ""
+msgstr "Saisir une heure antérieure"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Use current time"
-msgstr ""
+msgstr "Utiliser l’heure actuelle"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "When"
-msgstr ""
+msgstr "Quand"
 
 #. 0: plan.unit
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Amount ({0})"
-msgstr ""
+msgstr "Quantité ({0})"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Skip"
-msgstr ""
+msgstr "Ignorer"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "<0/> Check in"
-msgstr ""
+msgstr "<0/> Enregistrer"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Partial"
-msgstr ""
+msgstr "En partie"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "No check-in"
-msgstr ""
+msgstr "Aucune entrée"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Unknown person"
-msgstr ""
+msgstr "Personne inconnue"
 
 #. 0: stamp(item.recordedAt)
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Recorded {0}"
-msgstr ""
+msgstr "Enregistré le {0}"
 
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "Repeat interval"
-msgstr ""
+msgstr "Fréquence de répétition"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Skip for all"
-msgstr ""
+msgstr "Ignorer pour tout le monde"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Still to do"
-msgstr ""
+msgstr "À faire"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "· Skipped"
-msgstr ""
+msgstr "· Ignorée"
 
 #: ../data-browser/src/components/MyTasks/QuickTask.tsx
 #: ../data-browser/src/components/MyTasks/QuickTask.tsx

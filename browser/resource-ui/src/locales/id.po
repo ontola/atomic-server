@@ -15949,145 +15949,145 @@ msgstr "Setiap tiga bulan"
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Skipped"
-msgstr ""
+msgstr "Dilewati"
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 msgid "View skipped tasks"
-msgstr ""
+msgstr "Lihat tugas yang dilewati"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Check-ins and goal"
-msgstr ""
+msgstr "Catatan dan target"
 
 #. 0: title
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Check-ins for {0}"
-msgstr ""
+msgstr "Catatan untuk {0}"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Could not save your changes. Please try again."
-msgstr ""
+msgstr "Perubahan tidak dapat disimpan. Coba lagi."
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Check-ins"
-msgstr ""
+msgstr "Catatan"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Each person"
-msgstr ""
+msgstr "Per orang"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Shared"
-msgstr ""
+msgstr "Bersama"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Edit goal"
-msgstr ""
+msgstr "Ubah target"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "No longer repeating"
-msgstr ""
+msgstr "Tidak berulang lagi"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Individual progress"
-msgstr ""
+msgstr "Progres per orang"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "No check-ins yet"
-msgstr ""
+msgstr "Belum ada catatan"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Show more"
-msgstr ""
+msgstr "Tampilkan lebih banyak"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Anyone who can read this task can see its check-ins."
-msgstr ""
+msgstr "Siapa pun yang dapat membaca tugas ini juga dapat melihat catatannya."
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "L, km"
-msgstr ""
+msgstr "L, km"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Target <0/>"
-msgstr ""
+msgstr "Target <0/>"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Unit (optional) <0/>"
-msgstr ""
+msgstr "Satuan (opsional) <0/>"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Save goal"
-msgstr ""
+msgstr "Simpan target"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Count progress <0><0>Together</0> <1>Separately for each person</1></0>"
-msgstr ""
+msgstr "Hitung progres <0><0>Bersama</0> <1>Terpisah untuk setiap orang</1></0>"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Leave the unit empty to count one per check-in. Changing the goal starts a new period and keeps past entries."
-msgstr ""
+msgstr "Kosongkan satuan agar setiap catatan dihitung satu kali. Mengubah target akan memulai periode baru dan menyimpan catatan sebelumnya."
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Log an earlier time"
-msgstr ""
+msgstr "Catat waktu sebelumnya"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Use current time"
-msgstr ""
+msgstr "Gunakan waktu saat ini"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "When"
-msgstr ""
+msgstr "Kapan"
 
 #. 0: plan.unit
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Amount ({0})"
-msgstr ""
+msgstr "Jumlah ({0})"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Skip"
-msgstr ""
+msgstr "Lewati"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "<0/> Check in"
-msgstr ""
+msgstr "<0/> Catat"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Partial"
-msgstr ""
+msgstr "Sebagian"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "No check-in"
-msgstr ""
+msgstr "Tidak ada catatan"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Unknown person"
-msgstr ""
+msgstr "Orang tidak dikenal"
 
 #. 0: stamp(item.recordedAt)
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Recorded {0}"
-msgstr ""
+msgstr "Dicatat pada {0}"
 
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "Repeat interval"
-msgstr ""
+msgstr "Interval pengulangan"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Skip for all"
-msgstr ""
+msgstr "Lewati untuk semua orang"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Still to do"
-msgstr ""
+msgstr "Belum dikerjakan"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "· Skipped"
-msgstr ""
+msgstr "· Dilewati"
 
 #: ../data-browser/src/components/MyTasks/QuickTask.tsx
 #: ../data-browser/src/components/MyTasks/QuickTask.tsx
