@@ -3,7 +3,6 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
 
 use redb::{
     backends::InMemoryBackend, Database, ReadableDatabase, ReadableTable, ReadableTableMetadata,
@@ -40,20 +39,11 @@ const STALE_TABLES: [&str; 6] = [
     "search_trigrams_v1",
 ];
 
-fn create_all_tables(tx: &redb::WriteTransaction) {
-    for tree in Tree::ALL {
-        let _ = tx.open_table(table_def(tree));
-    }
-    for name in STALE_TABLES {
-        let _ = tx.delete_table(TableDefinition::<&[u8], &[u8]>::new(name));
-    }
-}
-
 /// A KvStore backed by redb.
 /// Supports InMemoryBackend (default) or OPFS backend (WASM persistent).
 /// Thread-safe via redb's internal locking (MVCC).
 pub struct RedbStore {
-    db: Arc<Database>,
+    db: Database,
     /// When Some, operations are buffered instead of committed immediately.
     /// Reads consult the buffer first (read-your-writes within a batch).
     /// Call `commit_batch()` to flush all buffered ops in a single transaction.
@@ -69,7 +59,7 @@ pub struct RedbStore {
     /// has it (see `recovery::OpenFileGuard`). Declared last so it is
     /// released after the database closes.
     #[cfg(not(target_arch = "wasm32"))]
-    _open_guard: Option<super::recovery::OpenFileGuard>,
+    open_guard: Option<super::recovery::OpenFileGuard>,
 }
 
 /// Keep the final value of each key for both read-your-writes and commit.
@@ -120,6 +110,33 @@ pub fn compact_file(path: &std::path::Path) -> AtomicResult<(u64, u64, bool)> {
 }
 
 impl RedbStore {
+    /// Every backend uses the same tables and starts with an empty write buffer.
+    fn initialize(db: Database) -> AtomicResult<Self> {
+        let mut tx = db
+            .begin_write()
+            .map_err(|e| format!("Failed to begin write tx: {e}"))?;
+        // Persist allocator state so a crash does not force a full repair
+        // on the next file open (44s on a 3.6 GiB store).
+        tx.set_quick_repair(true);
+        for tree in Tree::ALL {
+            let _ = tx.open_table(table_def(tree));
+        }
+        for name in STALE_TABLES {
+            let _ = tx.delete_table(TableDefinition::<&[u8], &[u8]>::new(name));
+        }
+        tx.commit()
+            .map_err(|e| format!("Failed to commit initial tables: {e}"))?;
+
+        Ok(Self {
+            db,
+            batch_buffer: std::sync::Mutex::new(None),
+            dirty: AtomicBool::new(false),
+            flush_lock: std::sync::Mutex::new(()),
+            #[cfg(not(target_arch = "wasm32"))]
+            open_guard: None,
+        })
+    }
+
     /// Create a RedbStore backed by a file on disk. No startup compaction;
     /// see `new_file_with_policy` for the path `Db::init_redb_file` takes.
     #[cfg(not(target_arch = "wasm32"))]
@@ -187,14 +204,7 @@ impl RedbStore {
         Self,
         Result<super::compaction::CompactionRecord, super::compaction::Skip>,
     )> {
-        // `Database::create` with defaults uses a 1 GiB cache and the
-        // slow full-scan repair path on any unclean shutdown. On a
-        // multi-GB store that's 40+ seconds added to every boot
-        // (see redb issue #1055). The Builder lets us drop the cache
-        // to fit-for-purpose; per-transaction `set_quick_repair(true)`
-        // below persists the allocator state on every commit so the
-        // next open is "almost instant" (redb transactions.rs:1246-1258
-        // describes the mechanism).
+        // The builder lets small devices use less than redb's default 1 GiB cache.
         let open_guard = super::recovery::OpenFileGuard::acquire(path)?;
         let t = std::time::Instant::now();
         // A damaged file makes redb panic; this says so in an error instead.
@@ -216,38 +226,11 @@ impl RedbStore {
             super::compaction::run_startup_policy(&mut db, path, open_duration, policy)
         };
 
-        // Create all tables upfront
         let t = std::time::Instant::now();
-        {
-            let mut tx = db
-                .begin_write()
-                .map_err(|e| format!("Failed to begin write tx: {e}"))?;
-            // 2-phase commit persists redb's allocator state alongside
-            // each transaction. Without it, an unclean shutdown (SIGKILL,
-            // crash, power loss) forces a full file scan + repair on next
-            // open — measured at 44s on a 3.6 GiB store, all of it spent
-            // in `Database::create` before the actor system even starts.
-            // With 2PC the next open loads the allocator state and skips
-            // the repair entirely. Trade-off: each write pays one extra
-            // fsync; on a server doing a handful of commits/sec that's
-            // imperceptible, and the boot-time win is dramatic.
-            tx.set_quick_repair(true);
-            create_all_tables(&tx);
-            tx.commit()
-                .map_err(|e| format!("Failed to commit initial tables: {e}"))?;
-        }
+        let mut store = Self::initialize(db)?;
+        store.open_guard = Some(open_guard);
         tracing::info!("RedbStore::new_file: table-create tx in {:?}", t.elapsed());
-
-        Ok((
-            RedbStore {
-                db: Arc::new(db),
-                batch_buffer: std::sync::Mutex::new(None),
-                dirty: AtomicBool::new(false),
-                flush_lock: std::sync::Mutex::new(()),
-                _open_guard: Some(open_guard),
-            },
-            compaction,
-        ))
+        Ok((store, compaction))
     }
 
     /// Create a new in-memory RedbStore.
@@ -257,25 +240,7 @@ impl RedbStore {
             .create_with_backend(backend)
             .map_err(|e| format!("Failed to create redb: {e}"))?;
 
-        // Create all tables upfront so reads don't fail on missing tables
-        {
-            let mut tx = db
-                .begin_write()
-                .map_err(|e| format!("Failed to begin write tx: {e}"))?;
-            tx.set_quick_repair(true);
-            create_all_tables(&tx);
-            tx.commit()
-                .map_err(|e| format!("Failed to commit initial tables: {e}"))?;
-        }
-
-        Ok(RedbStore {
-            db: Arc::new(db),
-            batch_buffer: std::sync::Mutex::new(None),
-            dirty: AtomicBool::new(false),
-            flush_lock: std::sync::Mutex::new(()),
-            #[cfg(not(target_arch = "wasm32"))]
-            _open_guard: None,
-        })
+        Self::initialize(db)
     }
 
     /// Create a RedbStore held in memory, seeded from `bytes` (a previous
@@ -300,27 +265,7 @@ impl RedbStore {
         }
         .map_err(|e| format!("Failed to create redb from snapshot: {e}"))?;
 
-        {
-            let mut tx = db
-                .begin_write()
-                .map_err(|e| format!("Failed to begin write tx: {e}"))?;
-            tx.set_quick_repair(true);
-            create_all_tables(&tx);
-            tx.commit()
-                .map_err(|e| format!("Failed to commit initial tables: {e}"))?;
-        }
-
-        Ok((
-            RedbStore {
-                db: Arc::new(db),
-                batch_buffer: std::sync::Mutex::new(None),
-                dirty: AtomicBool::new(false),
-                flush_lock: std::sync::Mutex::new(()),
-                #[cfg(not(target_arch = "wasm32"))]
-                _open_guard: None,
-            },
-            handle,
-        ))
+        Ok((Self::initialize(db)?, handle))
     }
 
     /// Create a RedbStore backed by OPFS for persistent storage in WASM Workers.
@@ -349,23 +294,7 @@ impl RedbStore {
                 .map_err(|e| format!("Failed to create redb with OPFS: {e}"))?,
         };
 
-        // Create all tables upfront
-        {
-            let mut tx = db
-                .begin_write()
-                .map_err(|e| format!("Failed to begin write tx: {e}"))?;
-            tx.set_quick_repair(true);
-            create_all_tables(&tx);
-            tx.commit()
-                .map_err(|e| format!("Failed to commit initial tables: {e}"))?;
-        }
-
-        Ok(RedbStore {
-            db: Arc::new(db),
-            batch_buffer: std::sync::Mutex::new(None),
-            dirty: AtomicBool::new(false),
-            flush_lock: std::sync::Mutex::new(()),
-        })
+        Self::initialize(db)
     }
 
     fn write_batch(&self, operations: &[Operation], durable: bool) -> AtomicResult<()> {
@@ -430,19 +359,10 @@ impl RedbStore {
 
 /// Compute the exclusive upper bound for a prefix scan.
 fn prefix_upper_bound(prefix: &[u8]) -> Option<Vec<u8>> {
-    let mut end = prefix.to_vec();
-
-    while let Some(last) = end.last_mut() {
-        if *last < 0xff {
-            *last += 1;
-
-            return Some(end);
-        }
-
-        end.pop();
-    }
-
-    None
+    let last = prefix.iter().rposition(|&byte| byte != u8::MAX)?;
+    let mut end = prefix[..=last].to_vec();
+    end[last] += 1;
+    Some(end)
 }
 
 impl RedbStore {
@@ -455,9 +375,54 @@ impl RedbStore {
             .db
             .begin_read()
             .map_err(|e| format!("redb read tx: {e}"))?;
-        Ok(tx
-            .open_table(table_def(tree))
-            .map_err(|e| format!("redb open table: {e}"))?)
+        tx.open_table(table_def(tree))
+            .map_err(|e| format!("redb open table: {e}").into())
+    }
+
+    /// Keep scans independent of the read transaction after returning.
+    /// Scans historically skip unreadable rows, while bounded pages below
+    /// must report errors so a partial listing cannot pass as complete.
+    fn scan(&self, tree: Tree, start: &[u8], end: Option<&[u8]>, reverse: bool) -> KvIter {
+        let table = match self.read_table(tree) {
+            Ok(table) => table,
+            Err(error) => return Box::new(std::iter::once(Err(error))),
+        };
+        let rows = match end {
+            Some(end) => table.range(start..end),
+            None => table.range(start..),
+        };
+        let Ok(rows) = rows else {
+            return Box::new(std::iter::empty());
+        };
+        let pairs: Vec<_> = rows
+            .filter_map(Result::ok)
+            .map(|(key, value)| (key.value().to_vec(), value.value().to_vec()))
+            .collect();
+        let iter = pairs.into_iter().map(Ok);
+        if reverse {
+            Box::new(iter.rev())
+        } else {
+            Box::new(iter)
+        }
+    }
+
+    fn read_page<T>(
+        &self,
+        tree: Tree,
+        start: &[u8],
+        end: &[u8],
+        limit: usize,
+        project: impl Fn(&[u8]) -> T,
+    ) -> AtomicResult<Vec<(Vec<u8>, T)>> {
+        self.read_table(tree)?
+            .range(start..end)
+            .map_err(|e| format!("redb range: {e}"))?
+            .take(limit)
+            .map(|row| {
+                let (key, value) = row.map_err(|e| format!("redb range entry: {e}"))?;
+                Ok((key.value().to_vec(), project(value.value())))
+            })
+            .collect()
     }
 }
 
@@ -532,69 +497,11 @@ impl KvStore for RedbStore {
     }
 
     fn scan_prefix(&self, tree: Tree, prefix: &[u8]) -> KvIter {
-        let tx = match self.db.begin_read() {
-            Ok(tx) => tx,
-            Err(e) => return Box::new(std::iter::once(Err(format!("redb read tx: {e}").into()))),
-        };
-        let table = match tx.open_table(table_def(tree)) {
-            Ok(t) => t,
-            Err(e) => {
-                return Box::new(std::iter::once(Err(format!("redb open table: {e}").into())))
-            }
-        };
-
-        // Collect results to avoid lifetime issues with the read transaction
-        let results: Vec<KvPair> = if let Some(end) = prefix_upper_bound(prefix) {
-            table
-                .range(prefix..end.as_slice())
-                .map(|iter| {
-                    iter.filter_map(|r| r.ok())
-                        .map(|(k, v)| (k.value().to_vec(), v.value().to_vec()))
-                        .collect()
-                })
-                .unwrap_or_default()
-        } else {
-            table
-                .range(prefix..)
-                .map(|iter| {
-                    iter.filter_map(|r| r.ok())
-                        .map(|(k, v)| (k.value().to_vec(), v.value().to_vec()))
-                        .collect()
-                })
-                .unwrap_or_default()
-        };
-
-        Box::new(results.into_iter().map(Ok))
+        self.scan(tree, prefix, prefix_upper_bound(prefix).as_deref(), false)
     }
 
     fn range(&self, tree: Tree, start: Vec<u8>, end: Vec<u8>, reverse: bool) -> KvIter {
-        let tx = match self.db.begin_read() {
-            Ok(tx) => tx,
-            Err(e) => return Box::new(std::iter::once(Err(format!("redb read tx: {e}").into()))),
-        };
-        let table = match tx.open_table(table_def(tree)) {
-            Ok(t) => t,
-            Err(e) => {
-                return Box::new(std::iter::once(Err(format!("redb open table: {e}").into())))
-            }
-        };
-
-        let results: Vec<KvPair> = table
-            .range(start.as_slice()..end.as_slice())
-            .map(|iter| {
-                iter.filter_map(|r| r.ok())
-                    .map(|(k, v)| (k.value().to_vec(), v.value().to_vec()))
-                    .collect()
-            })
-            .unwrap_or_default();
-
-        if reverse {
-            let mut reversed = results;
-            reversed.reverse();
-            Box::new(reversed.into_iter().map(Ok))
-        } else {
-            Box::new(results.into_iter().map(Ok))
-        }
+        self.scan(tree, &start, Some(&end), reverse)
     }
 
     fn range_page(
@@ -603,23 +510,8 @@ impl KvStore for RedbStore {
         start: Vec<u8>,
         end: Vec<u8>,
         limit: usize,
-    ) -> crate::errors::AtomicResult<Vec<KvPair>> {
-        let tx = self
-            .db
-            .begin_read()
-            .map_err(|e| format!("redb read tx: {e}"))?;
-        let table = tx
-            .open_table(table_def(tree))
-            .map_err(|e| format!("redb open table: {e}"))?;
-        let rows = table
-            .range(start.as_slice()..end.as_slice())
-            .map_err(|e| format!("redb range: {e}"))?;
-        rows.take(limit)
-            .map(|row| {
-                let (k, v) = row.map_err(|e| format!("redb range entry: {e}"))?;
-                Ok((k.value().to_vec(), v.value().to_vec()))
-            })
-            .collect()
+    ) -> AtomicResult<Vec<KvPair>> {
+        self.read_page(tree, &start, &end, limit, <[u8]>::to_vec)
     }
 
     fn range_value_sizes(
@@ -629,32 +521,11 @@ impl KvStore for RedbStore {
         end: Vec<u8>,
         limit: usize,
     ) -> AtomicResult<Vec<(Vec<u8>, u64)>> {
-        let tx = self
-            .db
-            .begin_read()
-            .map_err(|e| format!("redb read tx: {e}"))?;
-        let table = tx
-            .open_table(table_def(tree))
-            .map_err(|e| format!("redb open table: {e}"))?;
-        let rows = table
-            .range(start.as_slice()..end.as_slice())
-            .map_err(|e| format!("redb range: {e}"))?;
-        rows.take(limit)
-            .map(|row| {
-                let (k, v) = row.map_err(|e| format!("redb range entry: {e}"))?;
-                Ok((k.value().to_vec(), v.value().len() as u64))
-            })
-            .collect()
+        self.read_page(tree, &start, &end, limit, |value| value.len() as u64)
     }
 
     fn first_entry(&self, tree: Tree) -> AtomicResult<Option<KvPair>> {
-        let tx = self
-            .db
-            .begin_read()
-            .map_err(|e| format!("redb read tx: {e}"))?;
-        let table = tx
-            .open_table(table_def(tree))
-            .map_err(|e| format!("redb open table: {e}"))?;
+        let table = self.read_table(tree)?;
         let first = table
             .first()
             .map_err(|e| format!("redb first entry: {e}"))?;
@@ -662,27 +533,7 @@ impl KvStore for RedbStore {
     }
 
     fn iter_tree(&self, tree: Tree) -> KvIter {
-        let tx = match self.db.begin_read() {
-            Ok(tx) => tx,
-            Err(e) => return Box::new(std::iter::once(Err(format!("redb read tx: {e}").into()))),
-        };
-        let table = match tx.open_table(table_def(tree)) {
-            Ok(t) => t,
-            Err(e) => {
-                return Box::new(std::iter::once(Err(format!("redb open table: {e}").into())))
-            }
-        };
-
-        let results: Vec<KvPair> = table
-            .iter()
-            .map(|iter| {
-                iter.filter_map(|r| r.ok())
-                    .map(|(k, v)| (k.value().to_vec(), v.value().to_vec()))
-                    .collect()
-            })
-            .unwrap_or_default();
-
-        Box::new(results.into_iter().map(Ok))
+        self.scan(tree, &[], None, false)
     }
 
     fn clear_tree(&self, tree: Tree) -> AtomicResult<()> {
@@ -750,14 +601,10 @@ impl KvStore for RedbStore {
     }
 
     fn len(&self, tree: Tree) -> AtomicResult<usize> {
-        let tx = self
-            .db
-            .begin_read()
-            .map_err(|e| format!("redb read tx: {e}"))?;
-        let table = tx
-            .open_table(table_def(tree))
-            .map_err(|e| format!("redb open table: {e}"))?;
-        Ok(table.len().map_err(|e| format!("redb len: {e}"))? as usize)
+        Ok(self
+            .read_table(tree)?
+            .len()
+            .map_err(|e| format!("redb len: {e}"))? as usize)
     }
 
     fn begin_batch(&self) {
@@ -845,6 +692,7 @@ impl RedbStore {
 mod tests {
     use super::*;
     use redb::TableHandle;
+    use std::sync::Arc;
 
     fn temp_path(name: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!(
@@ -857,6 +705,55 @@ mod tests {
         ));
         std::fs::create_dir_all(&dir).unwrap();
         dir.join("atomic.redb")
+    }
+
+    #[test]
+    fn scans_and_pages_preserve_binary_key_boundaries() {
+        let store = RedbStore::new_memory().unwrap();
+        let tree = Tree::PluginMeta;
+        let keys: &[&[u8]] = &[
+            b"",
+            b"a",
+            b"a\xff",
+            b"a\xff\x00",
+            b"b",
+            b"\xff",
+            b"\xff\xff",
+        ];
+        for key in keys.iter().rev() {
+            let value = [b"v:".as_slice(), key].concat();
+            store.insert(tree, key, &value).unwrap();
+        }
+        let read_keys = |rows: KvIter| rows.map(|row| row.unwrap().0).collect::<Vec<_>>();
+        assert_eq!(store.len(tree).unwrap(), keys.len());
+        assert_eq!(
+            store.first_entry(tree).unwrap(),
+            Some((vec![], b"v:".to_vec()))
+        );
+        assert_eq!(read_keys(store.iter_tree(tree)), keys);
+        assert_eq!(read_keys(store.scan_prefix(tree, b"")), keys);
+        assert_eq!(read_keys(store.scan_prefix(tree, b"a\xff")), &keys[2..4]);
+        assert_eq!(read_keys(store.scan_prefix(tree, b"\xff")), &keys[5..]);
+        assert!(store.scan_prefix(tree, b"z").next().is_none());
+
+        // The start is included and the end excluded in both directions.
+        let range = |reverse| read_keys(store.range(tree, b"a".to_vec(), b"b".to_vec(), reverse));
+        assert_eq!(range(false), &keys[1..4]);
+        assert_eq!(range(true), [keys[3], keys[2], keys[1]]);
+        let page = store
+            .range_page(tree, b"a".to_vec(), b"b".to_vec(), 2)
+            .unwrap();
+        let sizes = store
+            .range_value_sizes(tree, b"a".to_vec(), b"b".to_vec(), 2)
+            .unwrap();
+        assert_eq!(
+            page,
+            [
+                (b"a".to_vec(), b"v:a".to_vec()),
+                (b"a\xff".to_vec(), b"v:a\xff".to_vec())
+            ]
+        );
+        assert_eq!(sizes, [(b"a".to_vec(), 3), (b"a\xff".to_vec(), 4)]);
     }
 
     #[test]
