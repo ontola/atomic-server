@@ -14,6 +14,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - Connecting a drive to a server waits until the server has every document and attachment, also for large files on a slow connection. Tabs share local drive choices.
 - A drive that its server refuses can be made local again when it has a queued delete.
 - With a drive open in two tabs, an older read of the local database no longer undoes an update that the other tab just stored. It could make “Sync this drive with this server” fail to turn off with “could not download 1 item(s)”.
+- A drive opened in another tab right after it was made no longer sometimes says “This drive could not sync”. A server update that arrives before the document it belongs to has loaded now waits for it.
 - `@tomic/lib`: `OutboxEntry.destination` is now `drive` and `queuedFor` (older stored rows are still read). New: `Store.routeOf`, `Store.heldRoute`, `Store.isDrainOwned`, `Client.hasBlob` and `Client.putBlob`. `WSClient.fetchBlobs` no longer takes `verifyOnly`, and keeps a file that arrives after the timeout.
 - Cloud Vault resumes automatic backups on a device when backup was turned on again in the portal, and keeps the choice made in v0.41.5 and v0.41.6 on self-hosted sites. One document that was moved from another drive no longer stops a rollback to a snapshot; it stays as it is.
 - The drive menu and Sync settings distinguish local storage, server hosting, paired devices and confirmed Cloud Vault uploads. Backup scheduling follows the drive that changed, even when another drive is open.

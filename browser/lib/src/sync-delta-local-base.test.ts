@@ -324,4 +324,35 @@ describe('a sync delta for a resource with no local Loro history', () => {
 
     expect(asked).toEqual([SUBJECT]);
   });
+
+  it('lets a drive sync wait for the repair instead of failing it', async ({
+    expect,
+  }) => {
+    // The delta is the first this page hears of the resource.
+    const { json, local, delta } = history();
+    const { store, asked, writes } = storeWith(json, local);
+
+    await store.applyDriveUpdate(SUBJECT, delta);
+
+    const resource = store.resources.get(SUBJECT)!;
+    expect(resource.get(RENDERS)).toEqual([OWN, TXN]);
+    expect(asked).toEqual([]);
+    expect(writes).toHaveLength(1);
+  });
+
+  it('fails a drive sync whose update cannot be repaired', async ({
+    expect,
+  }) => {
+    const { json, delta } = history();
+    const { store } = storeWith(json, new Uint8Array());
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    store.fetchResourceFromServer = (async () => {
+      throw new Error('The server did not answer');
+    }) as never;
+
+    await expect(store.applyDriveUpdate(SUBJECT, delta)).rejects.toThrow(
+      'Incomplete sync update',
+    );
+    warn.mockRestore();
+  });
 });

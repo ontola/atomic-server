@@ -1014,7 +1014,7 @@ export class Store {
   /** Subjects with a gap-recovery fetch in flight. A delta that cannot apply
    *  triggers one full-state fetch; this stops a burst of unappliable deltas
    *  for the same subject from firing one fetch each. */
-  private _gapRecoveries: Set<string> = new Set();
+  private _gapRecoveries: Map<string, Promise<boolean>> = new Map();
 
   /** The updates that could not apply, per subject under recovery, to be
    *  replayed once a base is in place. */
@@ -3916,7 +3916,6 @@ export class Store {
 
     if (this._gapRecoveries.has(subject)) return;
 
-    this._gapRecoveries.add(subject);
     this.getResolved(subject)?.setRecovering(true);
     console.info(
       `[Store] incomplete Loro import for ${subject.slice(0, 60)} ` +
@@ -3935,22 +3934,21 @@ export class Store {
       gone()
         ? undefined
         : this.fetchResourceFromServer(subject, { forceOverride: true });
-    const repair: Promise<unknown> = this.clientDb
-      ? this.replayOnLocalBase(subject).then(done =>
-          done ? undefined : fromServer(),
-        )
-      : Promise.resolve(fromServer());
+    const askServer = async () => !(await fromServer())?.error;
+    const repair = this.clientDb
+      ? this.replayOnLocalBase(subject).then(done => done || askServer())
+      : askServer();
 
-    repair
+    const settled = repair
       .catch(error => {
-        if (error instanceof RetiredSocketError) return;
+        if (error instanceof RetiredSocketError) return false;
 
         if (gone()) {
           console.info(
             `[Store] ${subject.slice(0, 60)} was deleted while its missing state was being recovered.`,
           );
 
-          return;
+          return true;
         }
 
         console.warn(
@@ -3961,6 +3959,8 @@ export class Store {
         if (!this.resources.get(subject)?.get(core.properties.isA)) {
           this.failResource(subject, asError(error));
         }
+
+        return false;
       })
       .finally(() => {
         this._gapRecoveries.delete(subject);
@@ -3972,6 +3972,7 @@ export class Store {
           this.notify(resource);
         }
       });
+    this._gapRecoveries.set(subject, settled);
   }
 
   /**
@@ -4162,7 +4163,9 @@ export class Store {
   }
 
   /** Wait for the same write that applyIncoming started, including a reused
-   * in-flight write. A later successful flush cannot recover a failed put. */
+   * in-flight write. A later successful flush cannot recover a failed put.
+   * An update that arrives before the state it builds on is repaired from the
+   * local database or the server; only a repair that fails fails the sync. */
   public async applyDriveUpdate(
     subject: string,
     loroBytes: Uint8Array,
@@ -4172,7 +4175,10 @@ export class Store {
       loroBytes,
       source: 'ws-sync-push',
     });
-    if (outcome === 'invalid')
+    if (
+      outcome === 'invalid' &&
+      !(await this._gapRecoveries.get(this.normalizeSubject(subject)))
+    )
       throw new Error(`Incomplete sync update for ${subject}`);
     const write = this.lastPersisted.get(this.resolveSubject(subject));
     if (write?.db === this.clientDb) await write?.done;
