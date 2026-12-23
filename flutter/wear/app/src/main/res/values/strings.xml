@@ -2,6 +2,7 @@
     <string name="app_name">Atomic tasks</string>
     <string name="open">%1$d open</string>
     <string name="more">All tasks</string>
+    <string name="tile_description">Browse and complete your atomic.place tasks.</string>
     <string name="done">All caught up</string>
     <string name="connect">Open %1$s on your phone and sign in.</string>
     <string name="retry">Refresh</string>

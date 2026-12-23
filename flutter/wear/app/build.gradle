@@ -10,8 +10,8 @@ android {
         applicationId 'io.ontola.atomic'
         minSdk 30
         targetSdk 36
-        versionCode 3
-        versionName '0.3'
+        versionCode 4
+        versionName '0.4'
         resValue 'string', 'phone_app_name', 'atomic.place'
     }
     buildTypes {
