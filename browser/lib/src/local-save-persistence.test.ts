@@ -163,6 +163,46 @@ describe('required local save persistence', () => {
     expect(doc.hasUnsavedChanges()).toBe(false);
   });
 
+  it.each(['unhosted', 'offline'])(
+    'reports an edit as unstored until its %s write has finished (#2013)',
+    async kind => {
+      const { store } = await testStore();
+      store.setServerConnected(false);
+      const doc = await store.newResource({
+        isA: server.classes.drive,
+        noParent: true,
+      });
+      if (kind === 'unhosted') store.registerUnhostedDrive(doc.subject);
+      const write = mockLocalPersistence(store);
+      await doc.save();
+      expect(store.hasUnstoredEdits()).toBe(false);
+
+      // Edited, but no save is on its way: a form not submitted, for example.
+      await doc.set(core.properties.name, 'Typed', false);
+      expect(store.hasUnstoredEdits()).toBe(false);
+
+      let finishWrite!: () => void;
+      write.mockClear();
+      write.mockImplementationOnce(
+        () => new Promise<void>(resolve => (finishWrite = resolve)),
+      );
+      store.createSaveScheduler(doc).schedule(60_000);
+      expect(store.hasUnstoredEdits()).toBe(true);
+
+      const flushed = store.flushScheduledSaves();
+      await vi.waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+      expect(store.hasUnstoredEdits()).toBe(true);
+      finishWrite();
+      await flushed;
+      expect(store.hasUnstoredEdits()).toBe(false);
+
+      // Stored on this device, though still queued for the server.
+      store.createSaveScheduler(doc).schedule(60_000);
+      expect(store.hasUnstoredEdits()).toBe(false);
+      await store.flushScheduledSaves();
+    },
+  );
+
   it.each(['logUnhostedCommitSettled', 'publishPeerCommit'] as const)(
     'retains remaining envelopes when %s throws after the write',
     async callback => {

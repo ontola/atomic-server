@@ -1,7 +1,8 @@
 //! A query can ask the store for statistics over **every** row it matches, so a
 //! client gets "sum of Amount: 615" without fetching the rows to add them up.
 //! The numbers must summarize exactly the filtered set — never the page, never
-//! more than the filter allows — and a breakdown must add back up to the total.
+//! more than the filter allows — and a breakdown must add back up to the total,
+//! except by a list, where a row counts under each value it holds.
 //! Run: cargo test -p atomic_lib --features db-redb --test query_aggregates
 #![cfg(feature = "db-redb")]
 
@@ -18,6 +19,8 @@ const AMOUNT: &str = urls::FILESIZE;
 /// Stands in for a "category" select column: an AtomicUrl the rows share.
 const CATEGORY: &str = urls::PARENT;
 const SPENT_AT: &str = urls::CREATED_AT;
+/// Stands in for a relation column that allows several values.
+const WORDS: &str = urls::RECOMMENDS;
 
 /// A query over the children of `table`, with the given aggregation.
 fn query_for(table: &str, aggregation: Aggregation, limit: Option<usize>) -> Query {
@@ -275,6 +278,90 @@ async fn a_breakdown_splits_the_total_per_group() {
     // breakdown trustworthy.
     let summed_groups: f64 = outcome.groups.iter().filter_map(|g| g.value).sum();
     assert_eq!(summed_groups, outcome.value.unwrap());
+}
+
+#[tokio::test]
+async fn a_breakdown_by_a_list_counts_a_row_under_every_value() {
+    let store = Db::init_temp("aggregates_list_breakdown").await.unwrap();
+    let (_agent, drive) = store.setup("Alice").await.unwrap();
+
+    let table = store
+        .create_resource(urls::FOLDER, &drive, "Phrases", None)
+        .await
+        .unwrap();
+    let mut words = Vec::new();
+    for word in ["koffie", "graag"] {
+        words.push(
+            store
+                .create_resource(urls::FOLDER, &drive, word, None)
+                .await
+                .unwrap(),
+        );
+    }
+    let (koffie, graag) = (&words[0], &words[1]);
+
+    // The second row lists the same word twice, which is still one row.
+    for (amount, linked) in [(10, vec![koffie, graag]), (4, vec![graag, graag])] {
+        let linked: Vec<Subject> = linked.iter().map(|w| w.to_string().into()).collect();
+        store
+            .create_resource(
+                urls::FOLDER,
+                &table,
+                &format!("Phrase {amount}"),
+                Some(vec![
+                    (AMOUNT, Value::Integer(amount)),
+                    (WORDS, linked.into()),
+                ]),
+            )
+            .await
+            .unwrap();
+    }
+
+    let result = store
+        .query(&query_for(
+            &table,
+            Aggregation {
+                aggregates: vec![
+                    Aggregate {
+                        id: None,
+                        expression: None,
+                        property: None,
+                        function: AggregateFunction::Count,
+                    },
+                    sum_of(AMOUNT),
+                ],
+                group_by: Some(AggregateGrouping {
+                    property: WORDS.into(),
+                    granularity: GroupGranularity::Exact,
+                    tz_offset_minutes: 0,
+                    limit: None,
+                }),
+                now_ms: None,
+                tz_offset_minutes: 0,
+            },
+            None,
+        ))
+        .await
+        .unwrap();
+
+    let groups = |index: usize| -> Vec<(String, Option<f64>)> {
+        result.aggregates[index]
+            .groups
+            .iter()
+            .map(|g| (g.key.clone(), g.value))
+            .collect()
+    };
+
+    assert_eq!(result.aggregates[0].value, Some(2.0));
+    assert_eq!(
+        groups(0),
+        vec![(graag.clone(), Some(2.0)), (koffie.clone(), Some(1.0))]
+    );
+    assert_eq!(result.aggregates[1].value, Some(14.0));
+    assert_eq!(
+        groups(1),
+        vec![(graag.clone(), Some(14.0)), (koffie.clone(), Some(10.0))]
+    );
 }
 
 #[tokio::test]

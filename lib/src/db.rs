@@ -4997,9 +4997,11 @@ impl Db {
                 continue;
             };
 
-            let group = aggregation.group_by.as_ref().map(|grouping| {
-                crate::aggregate::group_key(&resource, grouping).unwrap_or_default()
-            });
+            let groups = aggregation
+                .group_by
+                .as_ref()
+                .map(|grouping| crate::aggregate::group_keys(&resource, grouping))
+                .unwrap_or_default();
 
             // A computed value stands in for a stored one: `Some(None)` means
             // "this row has nothing to contribute", which is exactly how a
@@ -5058,7 +5060,7 @@ impl Db {
 
                 accumulate(&mut totals[index]);
 
-                if let Some(group) = &group {
+                for group in &groups {
                     accumulate(per_group[index].entry(group.clone()).or_default());
                 }
             }

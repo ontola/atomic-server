@@ -4,6 +4,17 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Reloading or closing the page right after typing no longer silently drops your last edit. It is saved straight away, and the browser asks first when the edit is not stored yet. (#2013)
+- Closing and reopening the Comments panel keeps your unsent comment. (#2009)
+- Pasting, cutting, deleting or typing in a selected cell of a table inside a document no longer changes the document or replaces the table. (#2097)
+- Pasting rows into a table fills Select columns when a cell holds the name of an existing option. (#2107)
+- A computed duration whose end is before its start shows as negative (for example `-1:00:00`) instead of `0:00:00`, so the rows match the total. (#2024)
+- Charts and breakdowns by a column with several values count a row under each of its values, not only the first. The groups can therefore add up to more than the number of rows. (#2026)
+- Small results in computed columns no longer show as `0.00`: `0.003518` now shows as `0.00352`, in the row and in its totals. (#2030)
+- "One at a time" in the Timer view also stops a running entry that a filter hides. (#2090)
+- Totals of a live duration include running timers and count along with the clock, instead of dropping when a timer starts. (#2091)
+- `@tomic/lib`: `store.hasUnstoredEdits()` and `resource.hasUnstoredChanges()` tell whether an edit exists only in this page's memory.
+
 - Table edits no longer wait for the server. Closing a cell editor (Enter, Escape or moving to another cell) saves the edit right away instead of after the 200 ms typing pause, and new rows, pasted and cleared cells are done once they are stored on this device; the server receives them in the background, parents before children. If the server refuses one, the save status shows it. Without durable local storage the app still waits for the server. (replaces the local-first save part of #2857)
 - `resource.save({ localFirst: true })` resolves once the edit and its outbox entry are stored together in the durable local database (receipt boundary `local-checkpoint`) and lets the outbox deliver it in the background; without durable storage it is an ordinary save. `store.createSaveScheduler` takes a `localFirst` option. A local checkpoint that overlaps the outbox's own checkpoint of the same resource now lands in order, and one cancelled by an acknowledgement no longer leaves a stale queue row that a reload would replay. (replaces part of #2857)
 

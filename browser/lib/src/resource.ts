@@ -364,6 +364,9 @@ export class Resource<C extends OptionalClass = any> {
    *  {@link toClientDbRow}. */
   private _loroDocSwapped = false;
 
+  /** Loro version of the last completed {@link persistToClientDb} write. */
+  private _storedVersion?: VersionVector;
+
   /**
    * The id of the most recently applied commit (`did:ad:commit:{sig}`).
    * Stamp for genesis detection and echo-dedup; not a fetchable resource.
@@ -2456,6 +2459,21 @@ export class Resource<C extends OptionalClass = any> {
    */
   public hasUnsavedChanges(): boolean {
     return this._dirty || this._pendingLocalCommits.length > 0;
+  }
+
+  /** Whether an unsaved user edit exists only in this page: the server has not
+   *  acknowledged it and it is not in the local database either. */
+  public hasUnstoredChanges(): boolean {
+    if (!this.hasUnsavedChanges()) return false;
+    if (!this._loroDoc || !this._storedVersion) return true;
+
+    // Only this page's own ops: someone else's edit is not ours to lose.
+    const own = this._loroDoc.peerIdStr;
+
+    return (
+      this._loroDoc.oplogVersion().toJSON().get(own) !==
+      this._storedVersion.toJSON().get(own)
+    );
   }
 
   /** Whether replacing this resource's Loro doc would discard local work the
@@ -4706,6 +4724,8 @@ export class Resource<C extends OptionalClass = any> {
 
     if (!row) return false;
 
+    const version = this._loroDoc?.oplogVersion();
+
     // Await the OPFS write — when `save()` resolves the edit MUST survive a
     // reload. A non-awaited write left a reload reading OPFS before the
     // write landed and silently losing the edit.
@@ -4719,6 +4739,7 @@ export class Resource<C extends OptionalClass = any> {
         exact: true,
         outbox: withOutbox,
       });
+      this._storedVersion = version;
       closePersist();
 
       return !!withOutbox;
