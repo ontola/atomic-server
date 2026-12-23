@@ -473,9 +473,11 @@ client can verify only its own root and pending edits in that case, and drops
 queued deletes, which are already applied here.
 
 Turning Cloud Vault off on a device also ends the enrollment. An active
-enrollment later means that somebody turned it on again, so the device
-resumes automatic backups. A self-hosted app without any choice stored on the
-device still waits for a click on "Turn on".
+enrollment later does not lift that choice: until atomic-saas#378 is live,
+another device can create one without a click. It only confirms a choice to
+turn backup on that v0.41.5 or v0.41.6 stored without the account. A
+self-hosted app without any choice stored on the device waits for a click on
+"Turn on".
 
 ### Native drive destinations
 

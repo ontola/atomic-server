@@ -63,7 +63,7 @@ it('keeps older opt-outs without granting consent to another account', () => {
   expect(isVaultOptedOut('atomic:drive2', 'atomic:agent:one')).toBe(true);
 });
 
-describe('an opted-out drive the service backs up again', () => {
+describe('an opted-out drive with an enrollment', () => {
   const me = async () => {
     const store = new Store({
       serverUrl: 'https://example.com',
@@ -128,27 +128,36 @@ describe('an opted-out drive the service backs up again', () => {
     ).toBeUndefined();
   });
 
-  it('resumes after backup was turned off here and on again in the portal', async () => {
+  it.each([
+    ['this account', []],
+    ['the whole drive, by an older version', [drive]],
+    ['this account, after an older opt-in', ['in:did:ad:drive1']],
+  ])('keeps an opt-out of %s until a click here', async (_, older) => {
+    localStorage.setItem('atomic.vault.optOut', JSON.stringify(older));
     const { store, subject } = await me();
-    setVaultOptOut(drive, true, subject);
+    if (older[0] !== drive) setVaultOptOut(drive, true, subject);
+    const deps = service('active');
 
-    const off = service(undefined);
-    expect((await ensureVaultBackup(store, drive, off)).status).toBe('skipped');
-    expect(off.runVaultBackup).not.toHaveBeenCalled();
+    expect((await ensureVaultBackup(store, drive, deps)).status).toBe(
+      'skipped',
+    );
+    expect(deps.listVaultDrives).not.toHaveBeenCalled();
+    expect(isVaultOptedOut(drive, subject)).toBe(true);
 
-    const on = service('active');
-    await ensureVaultBackup(store, drive, on);
-    expect(on.runVaultBackup).toHaveBeenCalledOnce();
-    expect(isVaultOptedOut(drive, subject)).toBe(false);
+    // What "Turn on" records.
+    setVaultOptOut(drive, false, subject);
+    await ensureVaultBackup(store, drive, deps);
+    expect(deps.runVaultBackup).toHaveBeenCalledOnce();
   });
 
   it.each([
     ['the enrollment is not active', 'suspended', {}],
     ['the account is someone else’s', 'active', { identityMatches: false }],
     ['nobody is signed in', 'active', { hasAccount: false }],
-  ])('stays off when %s', async (_, status, answers) => {
+  ])('does not confirm an older opt-in when %s', async (_, status, answers) => {
+    state.cookie = false;
+    localStorage.setItem('atomic.vault.optOut', '["in:did:ad:drive1"]');
     const { store, subject } = await me();
-    setVaultOptOut(drive, true, subject);
     const deps = service(
       status,
       Object.fromEntries(

@@ -205,24 +205,33 @@ export function isVaultOptedOut(driveSubject: string, agent?: string): boolean {
 }
 
 /**
- * Whether an opted-out drive is backed up again, because its account has an
- * active enrollment for it. Turning backup off here also ends the enrollment,
- * so an active one was turned on later, in the portal or on another device; or
- * the choice to turn it on was stored by an older version, without the agent.
- * Records the choice for this agent. A device that never made a choice still
- * waits for a click.
+ * Confirms a choice to turn backup on that an older version stored without the
+ * agent (`in:<drive>`): it is this account's if the account has an active
+ * enrollment for the drive. Records it for this agent.
+ *
+ * Never lifts an opt-out. Until atomic-saas#378 is live, another device can
+ * create an enrollment without a click, so an active one does not show that
+ * the person turned backup on again.
  */
 async function resumeVaultBackup(
   driveSubject: string,
   agent: string,
   deps: VaultAutoBackupDeps,
 ): Promise<boolean> {
-  const drives = readOptOuts();
   const drive = canonicalizeScheme(driveSubject);
-  const key = vaultKey(drive, agent);
+
+  const olderOptIn = () => {
+    const drives = readOptOuts();
+
+    return (
+      drives.has(`in:${drive}`) &&
+      !drives.has(drive) &&
+      !drives.has(vaultKey(drive, agent))
+    );
+  };
 
   if (
-    ![drive, `in:${drive}`, key].some(choice => drives.has(choice)) ||
+    !olderOptIn() ||
     !(await deps.hasAccount()) ||
     (deps.identityMatches && !(await deps.identityMatches(agent))) ||
     !(await deps.listVaultDrives()).some(
@@ -230,7 +239,7 @@ async function resumeVaultBackup(
         status === 'active' && canonicalizeScheme(drive_subject) === drive,
     ) ||
     // Turned off while the service was answering.
-    readOptOuts().has(key) !== drives.has(key)
+    !olderOptIn()
   )
     return false;
 
