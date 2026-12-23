@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useState } from 'react';
 import { LuChevronRight, LuListChecks, LuX } from 'react-icons/lu';
 import { styled } from 'styled-components';
-import { canonicalizeScheme, isResourceDone } from '@tomic/lib';
+import { canonicalizeScheme, frequency } from '@tomic/lib';
 import {
   taskSchema,
   useArray,
@@ -13,6 +13,7 @@ import {
   useValue,
 } from '@tomic/react';
 import { TaskCheckbox } from '@tomic/table-page/TablePage/Issues/IssueRow';
+import { useTaskDone } from '@tomic/resource-ui/hooks/useTaskDone';
 import { AtomicLink } from '@tomic/resource-ui/components/AtomicLink';
 import { Button } from '@tomic/ui/components/Button';
 import { DESKTOP_DOWNLOAD_URL } from '../Logo';
@@ -22,7 +23,7 @@ import { focusItem } from '../../helpers/focusedItem';
 import { setDone } from '../../helpers/tasks/done';
 import { dueDateKey, isAssignedTo } from '../../helpers/tasks/myTasks';
 import { useOpenComment } from '../../hooks/useOpenComment';
-import { useToday } from '../../hooks/useToday';
+import { useToday } from '@tomic/ui/hooks/useToday';
 import { paths } from '../../routes/paths';
 import { TaskActions } from './TaskActions';
 import { useTaskLink } from './useTaskLink';
@@ -43,14 +44,13 @@ export function TaskBar({ subject, target, onClose }: Props) {
     useTaskLink(task);
   const canWrite = useCanWrite(task);
   const [assignees] = useArray(task, taskSchema.properties.assignees);
-  const [completedAt] = useValue(task, taskSchema.properties.completedAt);
-  const [status] = useValue(task, taskSchema.properties.status);
   const [due] = useString(task, taskSchema.properties.dueDate);
   const [body] = useString(task, taskSchema.properties.body);
   const [drive] = useString(task, 'https://atomicdata.dev/properties/drive');
   const [saving, setSaving] = useState(false);
   const today = useToday();
-  const done = isResourceDone(completedAt, status);
+  const [repeat] = useValue(task, taskSchema.properties.repeat);
+  const done = useTaskDone(task);
   const openComment = useOpenComment();
   const page = canonicalizeScheme(target);
   const show =
@@ -128,6 +128,7 @@ export function TaskBar({ subject, target, onClose }: Props) {
             canReassign={isAssignedTo(assignees, agent.subject)}
             driveSubject={drive}
             due={dueDateKey(due)}
+            repeat={frequency(repeat)}
           />
         </Controls>
         <Close

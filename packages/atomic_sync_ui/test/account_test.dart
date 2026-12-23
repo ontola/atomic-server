@@ -125,8 +125,8 @@ void main() {
       ..restoreSession('{"origin":"https://provider.example","token":"old"}');
     await expectLater(
         client.account(),
-        throwsA(isA<StateError>().having(
-            (e) => e.message, 'message', 'Sign in again to continue')));
+        throwsA(isA<StateError>()
+            .having((e) => e.message, 'message', 'Sign in again to continue')));
     client.close();
   });
   test('expired links and malformed replies never produce a linked session',
@@ -241,8 +241,8 @@ void main() {
     test('a 401 says the link is spent and leaves the client signed out',
         () async {
       final client = AtomicAccountClient('https://provider.example',
-          client: MockClient((_) async =>
-              http.Response(jsonEncode({'error': 'Invalid or expired token'}), 401)));
+          client: MockClient((_) async => http.Response(
+              jsonEncode({'error': 'Invalid or expired token'}), 401)));
       await expectLater(
           client.loginWithLinkToken('old'),
           throwsA(isA<StateError>().having((e) => e.message, 'message',
@@ -255,6 +255,52 @@ void main() {
           client: MockClient((_) async => http.Response('{}', 200)));
       await expectLater(client.loginWithLinkToken('t'), throwsStateError);
       expect(client.linked, isFalse);
+      });
+  });
+
+  group('livekit token', () {
+    AtomicAccountClient signedIn(MockClient http) =>
+        AtomicAccountClient('https://provider.example', client: http)
+          ..restoreSession(
+              jsonEncode({'origin': 'https://provider.example', 'token': 't1'}));
+    final room = 'ab' * 32;
+
+    test('posts the room and name with the bearer token', () async {
+      final seen = <http.Request>[];
+      final client = signedIn(MockClient((r) async {
+        seen.add(r);
+        return http.Response(
+            jsonEncode({'url': 'wss://lk', 'token': 'jwt', 'identity': 'u_1'}),
+            200);
+      }));
+      final grant = await client.livekitToken(room, name: 'did:ad:agent:x');
+      expect(grant?.url, 'wss://lk');
+      expect(grant?.token, 'jwt');
+      expect(seen.single.method, 'POST');
+      expect(seen.single.url.path, '/api/meetings/livekit-token');
+      expect(seen.single.headers['Authorization'], 'Bearer t1');
+      expect(jsonDecode(seen.single.body),
+          {'room': room, 'name': 'did:ad:agent:x'});
+    });
+
+    test('no LiveKit on the portal, or no valid session, is null', () async {
+      for (final status in [401, 404, 503]) {
+        final client = signedIn(
+            MockClient((r) async => http.Response('{"error":"x"}', status)));
+        expect(await client.livekitToken(room), isNull, reason: '$status');
+      }
+    });
+
+    test('other errors throw', () async {
+      final client =
+          signedIn(MockClient((r) async => http.Response('{}', 500)));
+      await expectLater(client.livekitToken(room), throwsStateError);
+    });
+
+    test('signed out throws without a request', () async {
+      final client = AtomicAccountClient('https://provider.example',
+          client: MockClient((r) async => fail('no request')));
+      await expectLater(client.livekitToken(room), throwsStateError);
     });
   });
 
@@ -303,6 +349,36 @@ void main() {
           client.signUpWithAgent('nope', 'did:ad:agent:x', fakeSign),
           throwsA(isA<StateError>().having(
               (e) => e.message, 'message', 'Enter a single valid email.')));
+    });
+
+    test('a missing bot check has its own type, with the portal text',
+        () async {
+      AtomicAccountClient refusing(Map<String, String> body) =>
+          AtomicAccountClient('https://provider.example',
+              client: portal(429, body, []));
+      final needsCheck = isA<AtomicBotCheckRequired>()
+          .having((e) => e.message, 'message', 'Request one there.');
+      final body = {
+        'error': 'Request one there.',
+        'code': 'bot_check_required',
+      };
+      await expectLater(
+          refusing(body).signUpWithAgent('a@b.c', 'did:ad:agent:x', fakeSign),
+          throwsA(needsCheck));
+      await expectLater(
+          refusing(body).requestEmailSignIn('a@b.c'), throwsA(needsCheck));
+
+      for (final other in [
+        {'error': 'Wait a minute.'},
+        {'error': 'Wait a minute.', 'code': 'bot_check_failed'},
+      ]) {
+        await expectLater(
+            refusing(other).requestEmailSignIn('a@b.c'),
+            throwsA(allOf(
+                isA<StateError>()
+                    .having((e) => e.message, 'message', 'Wait a minute.'),
+                isNot(isA<AtomicBotCheckRequired>()))));
+      }
     });
   });
 

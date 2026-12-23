@@ -1,10 +1,10 @@
 name: Atomic Flutter package
 on:
   pull_request:
-    paths: ['packages/atomic_sync_ui/**', 'packages/atomic_chat/**', 'packages/atomic_sync/**', 'packages/atomic_sync_flutter/**', 'flutter/**', 'lib/**', 'tools/flutter-i18n.mjs', 'tools/prepare-dart-publish.mjs', '.github/workflows/atomic-flutter.yml']
+    paths: ['packages/atomic_sync_ui/**', 'packages/atomic_chat/**', 'packages/atomic_embed/**', 'packages/atomic_sync/**', 'packages/atomic_sync_flutter/**', 'flutter/**', 'lib/**', 'tools/flutter-i18n.mjs', 'tools/prepare-dart-publish.mjs', '.github/workflows/atomic-flutter.yml']
   push:
     branches: [develop]
-    paths: ['packages/atomic_sync_ui/**', 'packages/atomic_chat/**', 'packages/atomic_sync/**', 'packages/atomic_sync_flutter/**', 'flutter/**', 'lib/**', 'tools/flutter-i18n.mjs', 'tools/prepare-dart-publish.mjs', '.github/workflows/atomic-flutter.yml']
+    paths: ['packages/atomic_sync_ui/**', 'packages/atomic_chat/**', 'packages/atomic_embed/**', 'packages/atomic_sync/**', 'packages/atomic_sync_flutter/**', 'flutter/**', 'lib/**', 'tools/flutter-i18n.mjs', 'tools/prepare-dart-publish.mjs', '.github/workflows/atomic-flutter.yml']
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        package: [atomic_sync_ui, atomic_chat, atomic_sync, atomic_sync_flutter]
+        package: [atomic_sync_ui, atomic_chat, atomic_embed, atomic_sync, atomic_sync_flutter]
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2

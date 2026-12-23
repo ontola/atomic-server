@@ -702,7 +702,7 @@ test('HTTP runtime width is opt-in and reaches native service and JS integration
   }
 });
 
-test('the vault and shell wasm tests run in Node on their own target volume', async () => {
+test('the vault, shell and panic wasm tests run in Node on their own target volume', async () => {
   const pipeline = new AtomicServer(source());
   resetCalls();
   await pipeline.wasmTest();
@@ -716,6 +716,8 @@ test('the vault and shell wasm tests run in Node on their own target volume', as
     'vault',
     '--test',
     'shell',
+    '--test',
+    'panic',
   ]);
   assert.ok(
     calls.some(

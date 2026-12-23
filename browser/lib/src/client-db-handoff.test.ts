@@ -243,6 +243,43 @@ it('replaces a worker whose WASM trapped instead of waiting on it', async () => 
   ]);
 });
 
+it('names the panic behind a WASM trap in the crash it reports', async () => {
+  const client = await openTab();
+  workers[0].heldType = 'getResourceWithSnapshot';
+  let error: unknown;
+  void client.getResourceWithSnapshot('did:ad:a').catch(value => {
+    error = value;
+  });
+  await vi.advanceTimersByTimeAsync(10);
+  const panic = 'panicked at lib/src/db.rs:1:2:\nalready borrowed';
+  // The worker's panic hook posts this just before the module aborts.
+  workers[0].onmessage?.({ data: { type: 'wasm-panic', message: panic } });
+  workers[0].onerror?.({ message: 'RuntimeError: unreachable executed' });
+  await vi.advanceTimersByTimeAsync(0);
+
+  expect(error).toEqual(
+    expect.objectContaining({
+      message: `ClientDb worker crashed: RuntimeError: unreachable executed (${panic})`,
+    }),
+  );
+
+  // The replacement worker's own crash does not reuse it.
+  await vi.advanceTimersByTimeAsync(100);
+  workers[1].heldType = 'getResourceWithSnapshot';
+  let second: unknown;
+  void client.getResourceWithSnapshot('did:ad:b').catch(value => {
+    second = value;
+  });
+  await vi.advanceTimersByTimeAsync(10);
+  workers[1].onerror?.({ message: 'RuntimeError: unreachable executed' });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(second).toEqual(
+    expect.objectContaining({
+      message: 'ClientDb worker crashed: RuntimeError: unreachable executed',
+    }),
+  );
+});
+
 it('does not duplicate a write when the same leader announces itself again', async () => {
   await openTab();
   const uploader = await openTab();

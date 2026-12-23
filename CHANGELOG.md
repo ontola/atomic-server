@@ -7,11 +7,21 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
-## [v0.42.1] - 2026-12-22
+## [v0.42.1] - 2026-12-23
 
+This release also contains everything under v0.42.0 below, which was never published. That includes the fix for invites to a folder of a drive you cannot read ([#2992](https://github.com/ontola/atomic-server/issues/2992)).
+
+- Fixed a rare race in the local database (redb): a read that started at the moment a write was saved could have its pages freed and reused while it was still reading. That could return wrong data or fail the read, and in the worst case stop writes until a restart. Opening a read now waits for a write that is being published. Files on disk keep the same format.
+- Tasks can store a shared repeat interval, from daily to yearly. A check counts for the current period, also in the phone app's My tasks, where the task comes back when the next period starts. See the [browser changelog](browser/CHANGELOG.md) for the table and My tasks controls.
+
+- When the local database crashes (a WASM panic, shown as "unreachable executed"), the error it reports now says where the panic happened and why (`ClientDb worker crashed: RuntimeError: unreachable executed (panicked at …)`), in the crash error, in the requests it fails (also those of other tabs) and in the console. The panic message used to stay in the database worker, where error reporting does not see it.
+- Replication targets must be public servers: a drive can no longer be replicated to a private or LAN address, and a saved target like that is skipped on restart with a warning. Set `ATOMIC_ALLOW_PRIVATE_FETCH=1` to keep replicating to your own network (it also lets `/import` reach private hosts). An invite link also counts its usages once however its signature is spelled.
+- Flutter apps get comments on any resource (with a place in a PDF), file uploads, list edits with undo, and new documents from Markdown or another document through `atomic_sync`. The new `atomic_embed` package shows the web editor for one resource in a Flutter app, and lets a meeting call go through LiveKit with a token from the app's atomic.place account.
+- A mention in a comment or chat now shows up as a notification.
 - Search finds a file by the text in it when the app that uploaded it stored that text on the File, in the new `textContent` property (for example the text of a PDF). Like any search result, it only shows to who may read the file. The web app does not write this property yet. (#477)
 - A newly published plugin's zip is now stored under its Release instead of loose in the drive root, so it no longer shows in the sidebar or on the drive page, however long the list is. Zips from plugins published earlier stay where they are.
 - Installations: Pause, Resume and Install show "Saving…" until the server has confirmed the change, and the status badge keeps the old status until then. The new status used to show at once, so a reload in the second before the server had it showed the old status again for several seconds (the change was not lost: it is sent after the reload).
+- Signing in with email no longer ends in an error when the account service wants a bot check first, which the app cannot show. The service's sign-in page opens in your browser with your address filled in, and the app continues by itself once you are signed in. In the web app and on the sign-in screen of the mobile app.
 - Changes that reach the server without a commit (a device's bulk sync, a peer sync, a replicated drive) keep reaching the other open clients. The task that announces them ended for good the first time it fell behind the store's 64-event channel, which a single 100-resource sync chunk can cause; from then on such changes were stored but shown nowhere until the server restarted. It now carries on, and sends the current state of what was written since it last kept up. The Iroh live link does the same instead of dropping those changes until the next full sync. A removal dropped this way is still only seen at the next reconcile.
 - Saving while a drive syncs in no longer takes 10 seconds. The commit went over the same connection as the incoming sync, its acknowledgement arrived behind all of it, and after the 10 s timeout the commit was posted a second time. While a sync is coming in, commits now go over HTTP at once. In the local database, reads and saves no longer wait until a whole pull (up to 2000 resources per write) is stored: pulled resources are written 200 at a time, when nothing else is waiting. A resource opened while its pulled state was still queued is refreshed when the pull ends.
 - The server copies and decodes fewer whole documents. Applying a commit made three copies of the resource's Loro document and now makes one; the copy handed to the commit monitor is no longer exported and imported; storing a synced resource compares versions without decoding both documents. No change to the wire format.
@@ -34,6 +44,9 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 Merged pull requests:
 
+- Batch: #3127 (recurring tasks and Routines view) #3130
+- Batch: #3121 (stricter replication and invite checks), #2853 (Flutter comments, files, embed) #3124
+- Batch: #3116 (sign-in bot check fallback), #3118 (WASM panic message) #3119
 - Batch: #3106 (file text search), #3111 (plugin zip per release), #3112 (installation status saving) #3114
 - Batch: #3100 (smaller drive pulls) #3109
 - Batch: #3107 (lenses and rights properties) #3108

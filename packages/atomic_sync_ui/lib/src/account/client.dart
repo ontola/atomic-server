@@ -5,6 +5,13 @@ import 'package:cryptography/cryptography.dart';
 import 'package:http/http.dart' as http;
 import 'identity_handback.dart';
 
+/// The portal mails no more sign-in links to new addresses without a bot
+/// check, which only its own page can show. A [StateError] with the portal's
+/// text, so it reads as any other refusal where it is only shown.
+class AtomicBotCheckRequired extends StateError {
+  AtomicBotCheckRequired(super.message);
+}
+
 /// Explicit, provider-neutral account linking. Constructing this client never
 /// makes a network request. Credentials stay bound to one HTTPS origin.
 class AtomicAccountClient {
@@ -144,11 +151,12 @@ class AtomicAccountClient {
   }
 
   /// Request the portal's normal email link without starting device pairing.
+  /// Throws [AtomicBotCheckRequired] when only the portal's page can send it.
   Future<void> requestEmailSignIn(String email) async {
     final response = await _request('POST', 'signup',
         authenticated: false, body: {'email': email.trim()});
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw StateError(_errorOf(response) ?? 'Could not send the email');
+      throw _signupRefusal(response, 'Could not send the email');
     }
   }
 
@@ -181,12 +189,20 @@ class AtomicAccountClient {
       },
     });
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw StateError(_errorOf(response) ?? 'Could not create the account');
+      throw _signupRefusal(response, 'Could not create the account');
     }
     final json = _decode(response.body);
     return json is Map && json['magic_link'] is String
         ? json['magic_link'] as String
         : null;
+  }
+
+  StateError _signupRefusal(http.Response response, String fallback) {
+    final message = _errorOf(response) ?? fallback;
+    final json = _decode(response.body);
+    return json is Map && json['code'] == 'bot_check_required'
+        ? AtomicBotCheckRequired(message)
+        : StateError(message);
   }
 
   String? _errorOf(http.Response response) {
@@ -431,6 +447,27 @@ class AtomicAccountClient {
     final response = await _request('GET', 'ai/status');
     if (response.statusCode == 404 || response.statusCode == 401) return null;
     return _object(response);
+  }
+
+  /// A LiveKit access token for a video call in [room] (64 lowercase hex
+  /// characters: the sha256 of the meeting's subject, as the web app derives
+  /// it), with [name] as what the others see. Free for every signed-in
+  /// account. Null when this portal runs no LiveKit (404, 503) or the session
+  /// is not valid (401): the call then goes peer-to-peer. Throws on other
+  /// errors and when the portal cannot be reached.
+  Future<({String url, String token})?> livekitToken(String room,
+      {String name = ''}) async {
+    final response = await _request('POST', 'meetings/livekit-token',
+        body: {'room': room, 'name': name},
+        timeout: const Duration(seconds: 8));
+    if (const {401, 404, 503}.contains(response.statusCode)) return null;
+    final data = _object(response);
+    final url = data['url'];
+    final token = data['token'];
+    if (url is! String || token is! String || url.isEmpty || token.isEmpty) {
+      throw const FormatException('Invalid account response');
+    }
+    return (url: url, token: token);
   }
 
   /// The account's AI credits, from the same `ai/status` the web Sync page
@@ -717,6 +754,11 @@ class AtomicDeviceLink {
   bool get wantsIdentity => _handback != null;
   Uri get approvalUrl =>
       origin.replace(path: '/link', queryParameters: {'code': userCode});
+
+  /// [approvalUrl], where the portal first mails [email] a sign-in link by
+  /// itself when nobody is signed in there.
+  Uri emailApprovalUrl(String email) => approvalUrl.replace(
+      queryParameters: {'code': userCode, 'via': 'email', 'email': email});
 
   /// The web app page that sends the identity to this app. [appOrigin] is
   /// [AtomicAccountClient.appOrigin] of the portal.
