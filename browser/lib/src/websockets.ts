@@ -2065,7 +2065,6 @@ export class WSClient {
     if (
       !resource ||
       resource.loading ||
-      resource.new ||
       isNotFound(resource.error) ||
       isUnauthorized(resource.error) ||
       this.awaitingDriveGenesis(subject)
@@ -2294,7 +2293,10 @@ export class WSClient {
   /** A local save can finish before its genesis is acknowledged by the server.
    * ResourceSaved retries subscription after that acknowledgement arrives. */
   private awaitingDriveGenesis(drive: string): boolean {
-    return !!this.store.outbox.getEntry(drive)?.signedGenesis;
+    return !!(
+      this.hydratedResource(drive)?.hasPendingGenesis ||
+      this.store.outbox.getEntry(drive)?.signedGenesis
+    );
   }
 
   private canAutomaticallySyncDrive(drive: string): boolean {

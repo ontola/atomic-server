@@ -3919,6 +3919,11 @@ export class Resource<C extends OptionalClass = any> {
    * internally by `store.newResource`, not by callers — there is no
    * public "mark this as genesis" step.
    */
+  /** @internal A first commit still held by this resource, before the outbox takes it. */
+  public get hasPendingGenesis(): boolean {
+    return this.new || !!this._pendingGenesis;
+  }
+
   /** @internal — set by `store.newResource` to hand off the
    *  DID-derivation genesis commit. Held until the first `save()`. */
   public stashGenesis(commit: Commit): void {

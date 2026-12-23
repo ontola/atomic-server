@@ -1757,6 +1757,31 @@ describe('WSClient drive subscription', () => {
       return { client, socket, store, subjects, internal };
     }
 
+    it('holds a new drive subscription through signing and the connection handshake', async ({
+      expect,
+    }) => {
+      const { client, store, subjects, internal } = await setup();
+      vi.mocked(store.getDrive).mockReturnValue(PRIVATE);
+      const drive = store.resources.get(store.normalizeSubject(PRIVATE))!;
+      drive.new = true;
+      internal.subscribeToDrive();
+      expect(subjects(Tag.SUB)).toEqual([]);
+
+      // Signing clears new before save moves the genesis into the outbox.
+      drive.new = false;
+      drive.stashGenesis(signedCommit());
+      internal.reSubscribeAll();
+      expect(subjects(Tag.SUB)).toEqual([]);
+
+      // As on a reload, the stored copy no longer has a stashed genesis.
+      const saved = new Resource(PRIVATE);
+      saved.new = false;
+      store.resources.set(store.normalizeSubject(PRIVATE), saved);
+      await store.notifyResourceSaved(saved);
+      expect(subjects(Tag.SUB)).toEqual([PRIVATE]);
+      client.close();
+    });
+
     it('sends the held SUB after ResourceSaved once the genesis is cleared', async () => {
       const { client, socket, store } = await setup();
       const resource = store.resources.get(store.normalizeSubject(PRIVATE))!;
