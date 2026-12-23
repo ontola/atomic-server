@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Hardened authentication on Iroh peer-to-peer links. An identity proof on a peer connection is now held to the node it names on both sides of the link and throughout the session, matching the handshake. No change to the wire format or to normal device sync.
+
 ## [v0.42.1] - 2026-12-23
 
 This release also contains everything under v0.42.0 below, which was never published. That includes the fix for invites to a folder of a drive you cannot read ([#2992](https://github.com/ontola/atomic-server/issues/2992)).

@@ -1832,51 +1832,41 @@ fn register_live_peer(
                 continue;
             }
 
-            // On a connection that dialed INTO us, an AUTH frame is handled
-            // with the same node binding the handshake uses (`handle_stream`):
-            // the proof must name this node (`drive#nodeId`), or come from an
-            // already paired peer. The generic fallback below runs AUTH as
-            // `AuthBinding::Unbound, AuthChallenge::None`, which is the right
-            // behaviour on the dial side (`initiated_by_us`), where the
-            // best-effort auth-back is informational and writes are gated on
-            // our own ownership, but too loose for an inbound link. Keep the
-            // two sides consistent with the handshake.
-            if !initiated_by_us && buf[0] == super::protocol::tag::AUTH {
+            // An AUTH frame on a live peer link changes who the link is, so it
+            // is held to the same node binding the handshake uses, the dial
+            // side and the accept side alike (`handle_peer_auth_frame`). The
+            // generic fallback below runs AUTH as `AuthChallenge::None`, which
+            // ignores the node binding and so must never reach an AUTH frame.
+            if buf[0] == super::protocol::tag::AUTH {
                 let my_node_key = normalize_node_id(get_node_id().unwrap_or_default());
-                let payload = &buf[1..];
-                let requested = auth_requested_subject(payload);
-                let proof = requested
-                    .as_deref()
-                    .map(super::protocol::split_challenge_fragment);
-                let reply = if !matches!(proof, Some((_, Some(_))))
-                    && !is_paired_peer(&store, &read_peer_id)
-                {
-                    vec![super::protocol::encode_error(
-                        0,
-                        super::protocol::error_code::AUTH_FAILED,
-                        "Auth failed: a live-mode AUTH proof must name this node (requestedSubject `drive#nodeId`)",
-                    )]
-                } else {
-                    super::engine::handle_auth_frame(
-                        payload,
-                        &store,
-                        &mut agent,
-                        super::engine::AuthBinding::Unbound,
-                        super::engine::AuthChallenge::Issued(&my_node_key),
-                    )
-                    .await
-                };
-                let refused = !reply.iter().any(|r| r.first() == Some(&super::protocol::tag::AUTH_OK));
+                let agent_before_auth = agent.clone();
+                let reply = handle_peer_auth_frame(
+                    &buf[1..],
+                    &store,
+                    &mut agent,
+                    &my_node_key,
+                    &read_peer_id,
+                    initiated_by_us,
+                )
+                .await;
+                let refused = !reply
+                    .iter()
+                    .any(|r| r.first() == Some(&super::protocol::tag::AUTH_OK));
                 for r in &reply {
                     let _ = tx_for_read.send(frame_with_len(r)).await;
                 }
                 if refused {
                     tracing::warn!(
-                        "[live] refusing unbound AUTH from {}",
+                        "[live] refusing AUTH from {}",
                         &read_peer_id[..read_peer_id.len().min(12)]
                     );
                     break;
                 }
+                invalidate_drive_cache_on_identity_change(
+                    &agent,
+                    &agent_before_auth,
+                    &mut drive_cache,
+                );
                 if let Some(entry) = live_peers().get_mut(&read_peer_id) {
                     if entry.generation == generation {
                         entry.agent = agent.clone();
@@ -3108,6 +3098,75 @@ pub fn auth_subject_for(drive: &str, responder_node_id: &str) -> String {
     format!("{drive}#{}", normalize_node_id(responder_node_id))
 }
 
+/// True when `subject` names an Iroh node rather than a drive. It covers every
+/// spelling a node id reaches the wire in: `did:ad:node:<hex>`, `iroh:<hex>`,
+/// and the bare 64-char hex an auth-back is signed over. A fragment-less peer
+/// proof that names a node is treated as not an identity proof to us, because
+/// an auth-back has exactly that shape.
+fn subject_names_a_node(subject: &str) -> bool {
+    let s = subject.trim();
+    let is_hex = |h: &str| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit());
+    crate::identifiers::node_id(s).is_some()
+        || s.strip_prefix("iroh:").is_some_and(is_hex)
+        || is_hex(s)
+}
+
+/// One AUTH policy for every peer (Iroh) link: the handshake and the live
+/// loop, the side that dialed and the side that was dialed. A peer link
+/// carries no origin binding, so a proof is pinned by the node id in its
+/// `requestedSubject`. The shapes honoured:
+///
+///  - `drive#thisNode`: the ordinary node-bound proof, held to this node's id
+///    by [`engine::AuthChallenge::Issued`].
+///  - on the side that dialed, a fragment-less proof that names this node's
+///    own id: the responder's best-effort auth-back, which it signs for the
+///    node it is answering (us).
+///  - from a peer already paired with, a fragment-less proof that names a
+///    drive (never a node id): the shape a pre-binding dialer uses.
+///
+/// Every other shape is refused, so a proof that names some other node — one
+/// this node itself signed for the peer included — does not decide who the
+/// link is.
+async fn handle_peer_auth_frame(
+    payload: &[u8],
+    store: &Db,
+    agent: &mut ForAgent,
+    my_node_key: &str,
+    remote_key: &str,
+    initiated_by_us: bool,
+) -> Vec<Vec<u8>> {
+    let requested = auth_requested_subject(payload);
+    let parsed = requested
+        .as_deref()
+        .map(super::protocol::split_challenge_fragment);
+    let honoured = match parsed {
+        // A fragment is present; `handle_auth_frame` holds it to this node's id.
+        Some((_, Some(_))) => true,
+        Some((base, None)) => {
+            (initiated_by_us && normalize_node_id(base) == my_node_key)
+                || (!initiated_by_us
+                    && !subject_names_a_node(base)
+                    && is_paired_peer(store, remote_key))
+        }
+        None => false,
+    };
+    if !honoured {
+        return vec![super::protocol::encode_error(
+            0,
+            super::protocol::error_code::AUTH_FAILED,
+            "Auth failed: the AUTH proof must name this node (requestedSubject `drive#nodeId`)",
+        )];
+    }
+    super::engine::handle_auth_frame(
+        payload,
+        store,
+        agent,
+        super::engine::AuthBinding::Unbound,
+        super::engine::AuthChallenge::Issued(my_node_key),
+    )
+    .await
+}
+
 /// Accept a handshake and hand the stream to live sync when the exchange ends.
 /// The peer statistics count entries in acknowledged pushes.
 async fn handle_stream(
@@ -3250,28 +3309,19 @@ async fn handle_stream(
                 continue;
             }
             Request::Raw(tag::AUTH, payload) => {
-                // Older dialers omit the node binding. Only already paired
-                // devices can use that format.
+                // One policy for every peer-link AUTH (`handle_peer_auth_frame`).
+                // The accept side never dialed, so `initiated_by_us` is false.
                 let requested = auth_requested_subject(payload);
                 let proof = requested.as_deref().map(protocol::split_challenge_fragment);
-                let reply = if !matches!(proof, Some((_, Some(_))))
-                    && !is_paired_peer(&store, &remote_key)
-                {
-                    vec![protocol::encode_error(
-                        0,
-                        protocol::error_code::AUTH_FAILED,
-                        "Auth failed: the AUTH proof must name this node (requestedSubject `drive#nodeId`); upgrade the dialing peer",
-                    )]
-                } else {
-                    engine::handle_auth_frame(
-                        payload,
-                        &store,
-                        &mut agent,
-                        engine::AuthBinding::Unbound,
-                        engine::AuthChallenge::Issued(&my_node_key),
-                    )
-                    .await
-                };
+                let reply = handle_peer_auth_frame(
+                    payload,
+                    &store,
+                    &mut agent,
+                    &my_node_key,
+                    &remote_key,
+                    false,
+                )
+                .await;
                 if !reply.iter().any(|r| r.first() == Some(&tag::AUTH_OK)) {
                     tracing::warn!(
                         "[accept] closing: AUTH from {} failed",
@@ -4589,12 +4639,17 @@ mod accept_gate_tests {
         device.commit_with_message("rename");
         let delta = device.export_updates_since(&synced);
         let _ = send
-            .write_all(&frame_with_len(&protocol::encode_update(0, 0, &child, None, &delta)))
+            .write_all(&frame_with_len(&protocol::encode_update(
+                0, 0, &child, None, &delta,
+            )))
             .await;
         tokio::time::sleep(std::time::Duration::from_millis(500)).await;
 
         let name = db
-            .get_resource(&crate::Subject::from_raw(&child, db.get_base_domain().as_deref()))
+            .get_resource(&crate::Subject::from_raw(
+                &child,
+                db.get_base_domain().as_deref(),
+            ))
             .await
             .unwrap()
             .get(crate::urls::NAME)
@@ -4718,6 +4773,143 @@ mod accept_gate_tests {
         assert!(
             db.get_resource(&subject).await.is_ok(),
             "Mallory's destroy must not be applied"
+        );
+    }
+
+    /// `subject_names_a_node` recognises a node id in every spelling it reaches
+    /// the wire in, and treats a drive subject as not a node.
+    #[test]
+    fn subject_names_a_node_spots_every_spelling() {
+        let hex = "ab".repeat(32);
+        assert!(subject_names_a_node(&hex), "bare 64-char hex");
+        assert!(subject_names_a_node(&format!("did:ad:node:{hex}")));
+        assert!(subject_names_a_node(&format!("iroh:{hex}")));
+        assert!(!subject_names_a_node("https://example.com/my-drive"));
+        assert!(!subject_names_a_node("did:ad:somedrivegenesissignature"));
+    }
+
+    /// On a link this node dialed, an AUTH proof that names some other node is
+    /// refused and leaves the link's identity unchanged. This node signs its
+    /// dial proof for `drive#responderNode`; the same frame sent back names the
+    /// responder's node, not this one, so it does not decide who the link is.
+    #[tokio::test]
+    async fn dial_side_live_auth_rejects_a_proof_for_another_node() {
+        let db = Db::init_temp("gate_dial_other_node").await.unwrap();
+        let (alice, drive) = db.setup("Alice").await.unwrap();
+        let my_node = normalize_node_id(&"11".repeat(32));
+        let responder_node = normalize_node_id(&"22".repeat(32));
+
+        let proof =
+            protocol::encode_auth(&alice, &auth_subject_for(&drive, &responder_node)).unwrap();
+
+        let mut agent = ForAgent::Public;
+        let reply = handle_peer_auth_frame(
+            &proof[1..],
+            &db,
+            &mut agent,
+            &my_node,
+            &responder_node,
+            true,
+        )
+        .await;
+
+        assert_eq!(reply.first().and_then(|r| r.first()), Some(&tag::ERROR));
+        assert!(
+            matches!(agent, ForAgent::Public),
+            "a proof bound to another node must not change the link's identity"
+        );
+    }
+
+    /// The responder's genuine auth-back — signed by its agent for this node's
+    /// own id, with no fragment — is honoured on the dial side and names the
+    /// peer.
+    #[tokio::test]
+    async fn dial_side_live_auth_accepts_the_auth_back() {
+        let db = Db::init_temp("gate_dial_authback").await.unwrap();
+        db.setup("Alice").await.unwrap();
+        let my_node = normalize_node_id(&"33".repeat(32));
+        let responder = crate::agents::Agent::new(Some("Responder")).unwrap();
+
+        // The accept side signs its auth-back for the node it is answering (us).
+        let auth_back = protocol::encode_auth(&responder, &my_node).unwrap();
+
+        let mut agent = ForAgent::Public;
+        let reply = handle_peer_auth_frame(
+            &auth_back[1..],
+            &db,
+            &mut agent,
+            &my_node,
+            &normalize_node_id(&"44".repeat(32)),
+            true,
+        )
+        .await;
+
+        assert_eq!(reply.first().and_then(|r| r.first()), Some(&tag::AUTH_OK));
+        assert!(
+            !matches!(agent, ForAgent::Public),
+            "the auth-back identifies the peer"
+        );
+    }
+
+    /// On a link this node accepted, a fragment-less proof that names a node is
+    /// refused even from a paired peer. This node's own auth-back has that exact
+    /// shape (signed for the peer's node id), so a paired peer that sends it back
+    /// does not become this node.
+    #[tokio::test]
+    async fn accept_side_live_auth_refuses_a_node_named_proof_from_a_paired_peer() {
+        let db = Db::init_temp("gate_paired_node_named").await.unwrap();
+        let (alice, _drive) = db.setup("Alice").await.unwrap();
+        let peer_node = normalize_node_id(&"55".repeat(32));
+        add_known_peer(&db, &peer_node, "Paired");
+
+        // Exactly the auth-back the accept side emits for this peer.
+        let auth_back = protocol::encode_auth(&alice, &peer_node).unwrap();
+
+        let mut agent = ForAgent::Public;
+        let reply = handle_peer_auth_frame(
+            &auth_back[1..],
+            &db,
+            &mut agent,
+            &normalize_node_id(&"66".repeat(32)),
+            &peer_node,
+            false,
+        )
+        .await;
+
+        assert_eq!(reply.first().and_then(|r| r.first()), Some(&tag::ERROR));
+        assert!(
+            matches!(agent, ForAgent::Public),
+            "a node-named proof must not change the link's identity, even from a paired peer"
+        );
+    }
+
+    /// The exception the refusal above narrows stays open for its real case: a
+    /// paired peer's fragment-less proof that names a drive (a pre-binding
+    /// dialer) still authenticates.
+    #[tokio::test]
+    async fn accept_side_live_auth_accepts_a_drive_named_proof_from_a_paired_peer() {
+        let db = Db::init_temp("gate_paired_drive_named").await.unwrap();
+        let (alice, drive) = db.setup("Alice").await.unwrap();
+        let peer_node = normalize_node_id(&"77".repeat(32));
+        add_known_peer(&db, &peer_node, "Paired");
+
+        let proof = protocol::encode_auth(&alice, &drive).unwrap();
+
+        let mut agent = ForAgent::Public;
+        let reply = handle_peer_auth_frame(
+            &proof[1..],
+            &db,
+            &mut agent,
+            &normalize_node_id(&"88".repeat(32)),
+            &peer_node,
+            false,
+        )
+        .await;
+
+        assert_eq!(
+            reply.first().and_then(|r| r.first()),
+            Some(&tag::AUTH_OK),
+            "a paired pre-binding dialer still authenticates"
         );
     }
 }
