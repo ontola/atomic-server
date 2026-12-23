@@ -297,6 +297,26 @@ describe('a write that replaces the stored document', () => {
     return row;
   };
 
+  it('keeps the replacement when export fails before submission', async () => {
+    await enableLoro();
+    const resource = new Resource(SUBJECT);
+    resource.setStore(new Store());
+    await resource.set(core.properties.name, 'Original', false);
+    resource.importLoroUpdate(await independent('Replacement'), true);
+    const doc = resource.getLoroDoc()!;
+    const fail = vi.spyOn(doc, 'export').mockImplementationOnce(() => {
+      throw new Error('export interrupted');
+    });
+
+    try {
+      expect(() => loroRow(resource)).toThrow();
+    } finally {
+      fail.mockRestore();
+    }
+
+    expect(loroRow(resource).replace).toBe(true);
+  });
+
   it('is asked for once, after the open copy was swapped for another document', async () => {
     await enableLoro();
     const store = new Store();

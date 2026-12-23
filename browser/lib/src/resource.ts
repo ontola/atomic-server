@@ -3107,15 +3107,18 @@ export class Resource<C extends OptionalClass = any> {
 
     this.sealPendingEdits();
     const lastCommit = this.#cache[properties.commit.lastCommit];
-    // Said once: the write that follows stores this document, and every later
-    // one descends from it. If that write fails, the retry merges instead,
-    // which keeps too much rather than too little.
+    const snapshot = loroCall('export', doc, () =>
+      doc.export({ mode: 'snapshot' }),
+    );
+    // A failed export is safe to retry. Once submitted, a failed flush may
+    // have stored the new document and a second writer may have edited it.
+    // Send subsequent snapshots as merges to preserve those edits.
     const replace = this._loroDocSwapped;
     this._loroDocSwapped = false;
 
     return {
       kind: 'loro',
-      snapshot: loroCall('export', doc, () => doc.export({ mode: 'snapshot' })),
+      snapshot,
       lastCommit: typeof lastCommit === 'string' ? lastCommit : undefined,
       ...(replace ? { replace } : {}),
     };

@@ -1198,9 +1198,10 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
     };
   }, [status.drive, status.serverUrl, managedInfo, managedAccount]);
 
-  useEffect(() => store.on(StoreEvents.CommitLogChanged, next =>
-    setCommitLog(next),
-  ), [store]);
+  useEffect(
+    () => store.on(StoreEvents.CommitLogChanged, next => setCommitLog(next)),
+    [store],
+  );
 
   const nodes = deriveNodeStatuses(status);
 
