@@ -309,7 +309,7 @@ describe('LocalOutbox in the client database', () => {
   it('keeps the original drive and server for a delete during database startup', async () => {
     const db = new FakeDatabase();
     const subject = 'atomic:note';
-    const initial = { drive: 'atomic:first', server: 'https://own.example' };
+    const initial = { drive: 'atomic:first', queuedFor: 'https://own.example' };
     const first = new LocalOutbox(undefined, () => initial);
     first.rebind(AGENT);
     await first.attachDatabase(AGENT, db);
@@ -323,7 +323,7 @@ describe('LocalOutbox in the client database', () => {
     });
     const second = new LocalOutbox(undefined, () => ({
       drive: subject,
-      server: 'https://new.example',
+      queuedFor: 'https://new.example',
     }));
     second.rebind(AGENT);
     const ready = second.attachDatabase(AGENT, opened);
@@ -333,7 +333,7 @@ describe('LocalOutbox in the client database', () => {
     await second.flush();
     const reloaded = await reload(opened.reopen());
     expect(reloaded.getEntry(subject)).toMatchObject({
-      destination: initial,
+      ...initial,
       signedDestroy: { destroy: true },
     });
   });

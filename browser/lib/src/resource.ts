@@ -4253,7 +4253,11 @@ export class Resource<C extends OptionalClass = any> {
         // A drive the node does not host is being moved to this device by the
         // app (or the person is told, by name, if it cannot): the edit is
         // queued, not a failure to throw at the caller.
-        if (this.store.isRefusalHandledByApp(entry.lastAttemptFailure.cause)) {
+        // Neither is a file that still has to follow its accepted document.
+        if (
+          entry.fileOwed ||
+          this.store.isRefusalHandledByApp(entry.lastAttemptFailure.cause)
+        ) {
           throw new SaveQueuedError();
         }
 

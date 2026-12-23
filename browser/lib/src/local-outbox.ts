@@ -63,16 +63,19 @@ export function isOutboxDatabase(db: unknown): db is OutboxDatabase {
   );
 }
 
-/** Captured before a resource can be evicted or deleted. A route is a
- * delivery constraint, never permission to contact an arbitrary stored URL. */
-export interface OutboxDestination {
-  drive: string;
-  server: string;
+/** Where an edit belongs, captured before its resource can be evicted or
+ * deleted. The drive decides which server gets it, at send time. */
+export interface OutboxOrigin {
+  /** Absent on a row from an older build whose drive was not found yet. */
+  drive?: string;
+  /** The drive's server when the edit was queued. Only a stand-in for a drive
+   *  whose server is not known (never confirmed yet, or that memory was lost
+   *  with localStorage). Without it such an edit would go to whichever server
+   *  is selected next, or nowhere. */
+  queuedFor?: string;
 }
 
-export interface OutboxEntry {
-  /** null means a persisted row with an unknown historical route. */
-  destination?: OutboxDestination | null;
+export interface OutboxEntry extends OutboxOrigin {
   subject: string;
   /** When this subject first became dirty since the last successful drain.
    *  Used for ordering and stale-entry detection. */
@@ -146,6 +149,9 @@ export interface OutboxEntry {
    *  after that it is parked. In memory only; cleared by a successful drain
    *  and, with the block, by a fresh edit. */
   pendingDepsRefusals?: number;
+  /** Set when the server accepted the document of the last attempt but not its
+   *  file: only the upload is still owed. In memory only. */
+  fileOwed?: boolean;
   /** Epoch ms before which this entry must not be sent: the server refused
    *  it as BUSY (or rate limited it) and said when to come back. Not a
    *  failure: it is never counted in `failures` and never persisted. */
@@ -552,8 +558,7 @@ function parseStoredEntries(raw: string | null): PersistedEntry[] {
   }
 }
 
-interface PersistedEntry {
-  destination?: OutboxDestination | null;
+interface PersistedEntry extends OutboxOrigin {
   subject: string;
   enqueuedAt: number;
   signedGenesis?: unknown;
@@ -616,15 +621,13 @@ export class LocalOutbox {
     return {
       subject,
       enqueuedAt: Date.now(),
-      destination: this.destination?.(subject),
+      ...this.origin?.(subject),
     };
   }
 
   constructor(
     onChange?: () => void,
-    private readonly destination?: (
-      subject: string,
-    ) => OutboxDestination | undefined,
+    private readonly origin?: (subject: string) => OutboxOrigin,
   ) {
     if (onChange) this.onChange = onChange;
     // One-shot: split the old shared queue into per-agent namespaces before
@@ -752,10 +755,13 @@ export class LocalOutbox {
       written.set(stored.subject, raw);
       const live = this.entries.get(stored.subject);
 
-      // Prefer a new edit or delete from this session, but retain the
-      // destination of work that was already queued before startup.
-      if (live && stored.destination !== undefined)
-        live.destination = stored.destination;
+      // Prefer a new edit or delete from this session, but keep where the
+      // work queued before startup belongs.
+      if (live && stored.drive) {
+        live.drive = stored.drive;
+        live.queuedFor = stored.queuedFor;
+      }
+
       // An edit made before the rows were read (a page-load write) queued a
       // bare entry: it must not forget what was already announced.
       if (live && stored.serverLacks) {
@@ -936,7 +942,8 @@ export class LocalOutbox {
       this.entries.set(subject, {
         subject,
         enqueuedAt: staged.enqueuedAt,
-        destination: staged.destination,
+        drive: staged.drive,
+        queuedFor: staged.queuedFor,
       });
     }
 
@@ -1147,25 +1154,42 @@ export class LocalOutbox {
     return [...this.entries.values()];
   }
 
-  /** Keep siblings with the first queued write, including before a drive
-   * has completed its first reconcile on this device. */
-  pendingServer(drive: string): string | undefined {
+  /** The server the edits of a drive without a known server were made for. */
+  queuedServer(drive: string): string | undefined {
     for (const entry of this.entries.values()) {
-      if (entry.destination?.drive === drive) return entry.destination.server;
+      if (entry.drive === drive && entry.queuedFor) return entry.queuedFor;
     }
   }
 
-  /** A drive-wide reconcile must respect the routes of pending children too. */
-  hasConflictingRoute(drive: string, server: string): boolean {
-    for (const entry of this.entries.values()) {
-      if (
-        entry.destination?.drive === drive &&
-        entry.destination.server !== server
-      )
-        return true;
-    }
+  /** Fill in the drive of a row an older build stored without one. */
+  setDrive(subject: string, drive: string): void {
+    const entry = this.entries.get(subject);
+    if (!entry || entry.drive) return;
 
-    return false;
+    entry.drive = drive;
+    this.changed(subject);
+  }
+
+  /** The entries `moved` accepts go to `queuedFor` now. Everything recorded
+   *  about their attempts is what the previous server said. */
+  reroute(moved: (entry: OutboxEntry) => boolean, queuedFor: string): void {
+    for (const [subject, entry] of this.entries) {
+      if (!moved(entry)) continue;
+
+      const { enqueuedAt, drive, signedGenesis, signedDestroy, baseVersion } =
+        entry;
+      // A new object, so a late answer from the previous server is ignored.
+      this.entries.set(subject, {
+        subject,
+        enqueuedAt,
+        drive,
+        queuedFor,
+        signedGenesis,
+        signedDestroy,
+        baseVersion,
+      });
+      this.changed(subject);
+    }
   }
 
   get size(): number {
@@ -1802,7 +1826,8 @@ function toPersisted(e: OutboxEntry): PersistedEntry {
   return {
     subject: e.subject,
     enqueuedAt: e.enqueuedAt,
-    destination: e.destination ?? undefined,
+    drive: e.drive,
+    queuedFor: e.queuedFor,
     signedGenesis: e.signedGenesis
       ? commitToJsonADObject(e.signedGenesis)
       : undefined,
@@ -1860,15 +1885,16 @@ function parseEntry(p: unknown): OutboxEntry | undefined {
   const enqueuedAt =
     typeof obj.enqueuedAt === 'number' ? obj.enqueuedAt : Date.now();
 
-  const route = obj.destination as Partial<OutboxDestination> | undefined;
+  // Preview builds stored `destination: { drive, server }` on every row.
+  const previous = obj.destination as Record<string, unknown> | undefined;
+  const drive = obj.drive ?? previous?.drive;
+  const queuedFor = obj.queuedFor ?? previous?.server;
 
   return {
     subject: obj.subject,
     enqueuedAt,
-    destination:
-      typeof route?.drive === 'string' && typeof route.server === 'string'
-        ? { drive: route.drive, server: route.server }
-        : null,
+    drive: typeof drive === 'string' ? drive : undefined,
+    queuedFor: typeof queuedFor === 'string' ? queuedFor : undefined,
     signedGenesis,
     signedDestroy,
     baseVersion:

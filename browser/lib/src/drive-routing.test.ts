@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { core } from './ontologies/core.js';
-import { Resource } from './resource.js';
-import { Store } from './store.js';
+import { Resource, SaveQueuedError } from './resource.js';
+import { Store, StoreEvents } from './store.js';
 import { mockLocalPersistence, testStore } from './test-store.js';
 import { UNHOSTED_DRIVES_KEY } from './unhosted-drives-storage.js';
 
@@ -33,7 +33,7 @@ describe('routing in a store with several drives', () => {
     await doc.set(core.properties.name, 'two', false);
     await doc.save();
     const entry = store.outbox.getEntry(doc.subject);
-    expect(entry?.destination).toEqual({ drive: drive.subject, server: own });
+    expect(entry).toMatchObject({ drive: drive.subject, queuedFor: own });
     store.setDrive(B);
     store.setServerUrl(cloud, { connect: false });
     store.setServerConnected(true);
@@ -71,7 +71,7 @@ describe('routing in a store with several drives', () => {
             store.outbox.setBaseVersion(file.subject, 'newer-checkpoint');
           }
         });
-      await expect(file.save()).rejects.toThrow('PUT failed');
+      await expect(file.save()).rejects.toThrow(SaveQueuedError);
       expect(store.outbox.hasPending(file.subject)).toBe(true);
       expect(posted).toHaveLength(1);
       // Let the retry backoff expire without another edit.
@@ -166,7 +166,7 @@ describe('routing in a store with several drives', () => {
     store.setServerUrl(cloud, { connect: false });
     expect(store.getKnownDriveServer(A)).toBeUndefined();
     store.outbox.markDirty(A);
-    expect(store.outbox.getEntry(A)?.destination?.server).toBe(own);
+    expect(store.outbox.getEntry(A)?.queuedFor).toBe(own);
     store.outbox.discard(A);
     expect(store.isLiveSyncedDrive(A)).toBe(false);
     expect(store.isLiveSyncedSubject(doc.subject)).toBe(false);
@@ -186,9 +186,9 @@ describe('routing in a store with several drives', () => {
       connect: false,
     });
     expect(restored.getKnownDriveServer('did:ad:drive-a')).toBe(own);
-    expect(restored.outbox.getEntry(A)?.destination).toEqual({
+    expect(restored.outbox.getEntry(A)).toMatchObject({
       drive: A,
-      server: own,
+      queuedFor: own,
     });
     expect(restored.isLiveSyncedDrive(A)).toBe(false);
     expect(restored.isLiveSyncedDrive(B)).toBe(true);
@@ -322,4 +322,309 @@ describe('routing in a store with several drives', () => {
     );
     expect(store.isUnhostedDrive(A)).toBe(true);
   });
+
+  it('sends queued edits to the new server when a drive moves, forgetting what the old one said', async () => {
+    const { store, posted, postCommitSpy } = await testStore({
+      serverUrl: own,
+    });
+    mockLocalPersistence(store);
+    const drive = await store.createDrive('Moves');
+    const doc = await store.newResource({ parent: drive.subject });
+    await doc.save();
+    store.setServerConnected(false);
+    await doc.set(core.properties.name, 'offline', false);
+    await doc.save();
+    Object.assign(store.outbox.getEntry(doc.subject)!, {
+      blocked: true,
+      blockedNotified: true,
+      serverLacks: true,
+      failures: 8,
+      lastAttemptAt: Date.now(),
+      lastAttemptError: `Drive ${drive.subject} is not enrolled for sync on this node.`,
+    });
+    expect(store.isDriveRefusedByServer(drive.subject)).toBe(true);
+
+    store.setDriveServer(drive.subject, cloud);
+    store.setServerUrl(cloud, { connect: false });
+    store.setServerConnected(true);
+
+    const entry = store.outbox.getEntry(doc.subject)!;
+    expect(entry.blocked || entry.blockedNotified || entry.serverLacks).toBe(
+      undefined,
+    );
+    expect(store.isDriveRefusedByServer(drive.subject)).toBe(false);
+    expect(store.isLiveSyncedDrive(drive.subject)).toBe(true);
+    posted.length = 0;
+    await store.syncDirtyResources();
+    expect(posted.map(c => c.subject)).toEqual([doc.subject]);
+    expect(postCommitSpy.mock.calls.at(-1)?.[1]).toBe(cloud + '/commit');
+  });
+
+  it('ignores a late refusal of the server a drive just left', async () => {
+    const { store, postCommitSpy } = await testStore({ serverUrl: own });
+    store.setDriveServer(A, own);
+    const doc = new Resource('atomic:note');
+    doc.setStore(store);
+    await doc.set('https://atomicdata.dev/properties/drive', A, false);
+    store.addResource(doc);
+    store.outbox.setDestroyCommit(doc.subject, {
+      subject: doc.subject,
+      destroy: true,
+    } as never);
+    postCommitSpy.mockImplementationOnce(async () => {
+      store.setDriveServer(A, cloud);
+      throw new Error('Unauthorized');
+    });
+    await store.syncDirtyResources();
+    const entry = store.outbox.getEntry(doc.subject);
+    expect(entry?.signedDestroy).toBeDefined();
+    expect(entry?.lastAttemptError).toBeUndefined();
+    expect(entry?.queuedFor).toBe(cloud);
+  });
+
+  it('finds the drive of older edits in the local database, and names the ones it cannot', async () => {
+    const { store, agentDID } = await testStore({ serverUrl: own });
+    localStorage.setItem(
+      'atomic.outbox.' + agentDID,
+      JSON.stringify(
+        ['atomic:note', 'atomic:gone', '_new:draft'].map(subject => ({
+          subject,
+          enqueuedAt: 123,
+        })),
+      ),
+    );
+    const rows: Record<string, object> = {
+      'atomic:note': { [core.properties.parent]: 'atomic:folder' },
+      'atomic:folder': { 'https://atomicdata.dev/properties/drive': A },
+    };
+    const restored = new Store({
+      agent: store.getAgent(),
+      serverUrl: own,
+      connect: false,
+    });
+    restored.setServerConnected(true);
+    restored.setClientDb({
+      isReady: true,
+      isInitialized: true,
+      waitForInit: async () => true,
+      waitForReady: async () => true,
+      outboxEntries: async () => [],
+      outboxWrite: async () => {},
+      getResourceWithSnapshot: async (id: string) => ({
+        jsonAd: rows[id] ? JSON.stringify(rows[id]) : null,
+        snapshot: null,
+      }),
+    } as never);
+    await vi.waitFor(() =>
+      expect(restored.outbox.getEntry('atomic:note')?.drive).toBe(A),
+    );
+    // Dropped without a server: nothing can ever be posted for a draft id.
+    await restored.syncDirtyResources();
+    expect(restored.outbox.hasPending('_new:draft')).toBe(false);
+    expect(restored.heldRoute('atomic:note')).toEqual({ at: 'unknown' });
+    expect(restored.heldRoute('atomic:gone')).toEqual({ at: 'unknown' });
+    restored.setDriveServer(A, own);
+    expect(restored.heldRoute('atomic:note')).toBeUndefined();
+    expect(restored.heldRoute('atomic:gone')).toEqual({ at: 'unknown' });
+    restored.setServerConnected(false);
+  });
+
+  it('reads the rows a preview build stored with a destination', async () => {
+    const { store, agentDID } = await testStore({ serverUrl: own });
+    localStorage.setItem(
+      'atomic.outbox.' + agentDID,
+      JSON.stringify([
+        {
+          subject: 'atomic:note',
+          enqueuedAt: 1,
+          destination: { drive: A, server: own },
+        },
+      ]),
+    );
+    const restored = new Store({
+      agent: store.getAgent(),
+      serverUrl: cloud,
+      connect: false,
+    });
+    expect(restored.heldRoute('atomic:note')).toEqual({
+      at: 'server',
+      url: own,
+    });
+    restored.setDriveServer(A, cloud);
+    expect(restored.heldRoute('atomic:note')).toBeUndefined();
+  });
+
+  it('does not count the kept edits of a local drive as waiting', async () => {
+    const { store } = await testStore({ serverUrl: own });
+    store.setServerConnected(false);
+    store.outbox.markDirty(A);
+    expect(store.getSyncStatus().pendingDirtyCount).toBe(1);
+    store.registerUnhostedDrive(A);
+    expect(store.getSyncStatus().pendingDirtyCount).toBe(0);
+    expect(store.outbox.hasPending(A)).toBe(true);
+  });
+});
+
+describe('turning on server sync', () => {
+  const HASH = '07'.repeat(32);
+  const file = 'atomic:file';
+
+  /** A local drive with one attachment, and a server that has the documents. */
+  async function localDriveWithFile() {
+    const { store } = await testStore({ serverUrl: own });
+    store.registerUnhostedDrive(A);
+    const local = { [A]: { p: 1 }, [file]: { p: 1 } };
+    const row = (id: string) => ({
+      jsonAd: JSON.stringify(
+        id === file
+          ? { 'https://atomicdata.dev/properties/blob': 'atomic:blob:' + HASH }
+          : {},
+      ),
+      snapshot: new Uint8Array([1]),
+    });
+    const db = {
+      flush: async () => {},
+      getVersionVectorsForDrive: async () => local,
+      getResourcesWithSnapshots: async (ids: string[]) => ids.map(row),
+      getResourceWithSnapshot: async (id: string) => row(id),
+      getBlob: async () => new Uint8Array([1, 2]),
+    };
+    store['clientDb'] = db as never;
+    vi.spyOn(store, 'getDefaultWebSocket').mockReturnValue({
+      readyState: WebSocket.OPEN,
+      resyncDrive: async () => {},
+      fetch: async () => ({}),
+      subscribeToDrive: vi.fn(),
+      fetchBlobs: async () => {
+        throw new Error(
+          'The receiving server could not confirm an attachment.',
+        );
+      },
+      driveInventory: async () =>
+        Object.entries(local).map(([subject, vv]) => ({ subject, vv })),
+    } as never);
+
+    return store;
+  }
+
+  const answer = (status: number) => new Response(null, { status });
+
+  it('keeps looking for a file that has not arrived, then uploads it itself', async () => {
+    const store = await localDriveWithFile();
+    vi.useFakeTimers();
+
+    try {
+      const calls: string[] = [];
+      store.injectFetch(async (url, init) => {
+        calls.push(`${init?.method} ${url}`);
+        if (init?.method === 'HEAD') return answer(404);
+        // Longer than any one wait for a file used to be.
+        await new Promise(resolve => setTimeout(resolve, 70_000));
+
+        return answer(204);
+      });
+      const done = store.syncDriveToServerAndVerify(A);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(store.isUnhostedDrive(A)).toBe(true);
+      await vi.advanceTimersByTimeAsync(80_000);
+      await done;
+      expect(calls).toEqual([
+        `HEAD ${own}/download/files/${HASH}`,
+        `HEAD ${own}/download/files/${HASH}`,
+        `PUT ${own}/blob/${HASH}`,
+      ]);
+      expect(store.isUnhostedDrive(A)).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('stops at once when the server refuses the file', async () => {
+    const store = await localDriveWithFile();
+    vi.useFakeTimers();
+
+    try {
+      store.injectFetch(async (_url, init) =>
+        answer(init?.method === 'HEAD' ? 404 : 413),
+      );
+      const failure = store.syncDriveToServerAndVerify(A).catch(e => e);
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(String(await failure)).toContain('413');
+      expect(store.isUnhostedDrive(A)).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('copies edits that still wait for the previous server, and keeps them queued there on failure', async () => {
+    const store = await localDriveWithFile();
+    store.injectFetch(async () => answer(200));
+    store.unregisterUnhostedDrive(A);
+    store.setDriveServer(A, cloud);
+    const queued = store.driveOfSubject(A);
+    store.outbox.markDirty(A);
+    expect(store.outbox.getEntry(A)?.queuedFor).toBe(cloud);
+    expect(store.isDrainOwned(A)).toBe(true);
+    const ws = store.getDefaultWebSocket()!;
+    const during: boolean[] = [];
+
+    ws.resyncDrive = async () => {
+      during.push(store.isDrainOwned(A));
+      throw new Error('interrupted');
+    };
+
+    await expect(store.syncDriveToServerAndVerify(A)).rejects.toThrow(
+      'interrupted',
+    );
+    expect(during).toEqual([false]);
+    expect(store.isDrainOwned(A)).toBe(true);
+    expect(store.getKnownDriveServer(A)).toBe(cloud);
+    ws.resyncDrive = async () => {};
+    await store.syncDriveToServerAndVerify(A);
+    expect(store.getKnownDriveServer(queued)).toBe(own);
+    expect(store.heldRoute(A)).toBeUndefined();
+    store.setServerConnected(false);
+  });
+});
+
+describe('a file the server does not take', () => {
+  it.each([
+    [413, true],
+    [401, true],
+    [502, false],
+  ])(
+    'HTTP %i: the save is queued and the outbox stops retrying = %s',
+    async (status, stops) => {
+      const { store, posted } = await testStore({ serverUrl: own });
+      const drive = await store.createDrive('Self-hosted');
+      const doc = await store.newResource({ parent: drive.subject });
+      await doc.save();
+      posted.length = 0;
+      vi.spyOn(store, 'getClientDb').mockReturnValue({
+        getBlob: async () => new Uint8Array([1]),
+        putLoroSnapshot: async () => {},
+      } as never);
+      store.injectFetch(async () => new Response('no', { status }));
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      store.on(StoreEvents.Error, () => {});
+      await doc.set(
+        'https://atomicdata.dev/properties/blob',
+        'atomic:blob:' + '01'.repeat(32),
+        false,
+      );
+      await expect(doc.save()).rejects.toBeInstanceOf(SaveQueuedError);
+      expect(posted).toHaveLength(1);
+      let now = Date.now();
+      vi.spyOn(Date, 'now').mockImplementation(() => now);
+
+      for (let i = 0; i < 8; i++) {
+        now += 60_000;
+        await store.syncDirtyResources();
+      }
+
+      expect(!!store.outbox.getEntry(doc.subject)?.blocked).toBe(stops);
+      expect(posted).toHaveLength(1);
+      store.setServerConnected(false);
+    },
+  );
 });

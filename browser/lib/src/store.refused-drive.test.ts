@@ -65,6 +65,30 @@ describe('a drive the server refuses as not enrolled', () => {
     expect(store.getSyncStatus().lastDriveSyncError).toBeUndefined();
   });
 
+  it('drops a refused delete, which is already carried out here', async ({
+    expect,
+  }) => {
+    const store = storeWithLocalCopy();
+    const gone = 'atomic:gone';
+    vi.spyOn(
+      store.getClientDb()!,
+      'getResourceWithSnapshot',
+    ).mockImplementation(async subject =>
+      subject === gone
+        ? { jsonAd: null, snapshot: null }
+        : { jsonAd: '{}', snapshot: new Uint8Array([1]) },
+    );
+    store.outbox.markDirty(DRIVE);
+    store.outbox.setDestroyCommit(gone, { subject: gone } as never);
+    Object.assign(store.outbox.getEntry(gone)!, {
+      drive: store.normalizeSubject(DRIVE),
+    });
+    store.failDriveSync(DRIVE, REFUSAL);
+    await store.makeDriveLocal(DRIVE);
+    expect(store.isUnhostedDrive(DRIVE)).toBe(true);
+    expect(store.outbox.size).toBe(0);
+  });
+
   it('retains the queue when the server refuses a drive missing locally', async ({
     expect,
   }) => {

@@ -77,6 +77,7 @@ import {
   debugFrameInfo,
 } from './ws-v2.js';
 import { BLOB } from './urls.js';
+import { withDeadline } from './withDeadline.js';
 import { bytesToHex, hexToBytes } from './value.js';
 import {
   livenessAction,
@@ -416,7 +417,7 @@ export class WSClient {
   private lateGets = new Map<number, string>();
   /** Callers of {@link fetchBlobs} waiting for a hash (hex) to arrive. A
    *  `BLOB_RESPONSE` carries no request id, so they are matched by hash. */
-  private blobWaiters = new Map<string, Set<(bytes?: Uint8Array) => void>>();
+  private blobWaiters = new Map<string, Set<(bytes: Uint8Array) => void>>();
   /** The nonce the server sent in its `CHALLENGE` (0x42) on this socket.
    *  `authenticate` signs `{origin}#{nonce}` so the proof is good here
    *  only. Reset with every new socket. */
@@ -1224,74 +1225,48 @@ export class WSClient {
    * and been stored, or `timeoutMs` passed without it. Never rejects: the
    * caller reads the local database to see what came. A server that lacks a
    * blob answers with an uncorrelated "Blob not found", so a missing one shows
-   * up as a timeout. A few at a time, since each answer carries a whole file.
+   * up as a timeout. A file that arrives later is stored all the same. A few
+   * at a time, since each answer carries a whole file.
    */
   public async fetchBlobs(
     hashes: Uint8Array[],
     timeoutMs = BLOB_FETCH_TIMEOUT,
-    verifyOnly = false,
   ): Promise<void> {
-    const db = this.store.getClientDb();
-
     for (let i = 0; i < hashes.length; i += BLOB_FETCH_CONCURRENCY) {
-      if (this.readyState !== WebSocket.OPEN) {
-        if (verifyOnly)
-          throw new Error('Disconnected while checking attachments.');
-
-        return;
-      }
+      if (this.readyState !== WebSocket.OPEN) return;
 
       await Promise.all(
-        hashes.slice(i, i + BLOB_FETCH_CONCURRENCY).map(async hash => {
-          const bytes = await this.requestBlob(hash, timeoutMs);
-
-          if (
-            !bytes ||
-            !db ||
-            db !== this.store.getClientDb() ||
-            bytesToHex(await db.blake3Hash(bytes)) !== bytesToHex(hash)
-          ) {
-            if (verifyOnly)
-              throw new Error(
-                'The receiving server could not confirm an attachment.',
-              );
-
-            return;
-          }
-
-          if (!verifyOnly && db === this.store.getClientDb()) {
-            await db
-              .putBlob(hash, bytes)
-              .catch((e: unknown) =>
-                console.warn('[WS] storing a received blob failed:', e),
-              );
-          }
-        }),
+        hashes
+          .slice(i, i + BLOB_FETCH_CONCURRENCY)
+          .map(hash =>
+            withDeadline(this.fetchBlob(hash), timeoutMs, undefined),
+          ),
       );
     }
   }
 
-  private requestBlob(
-    hash: Uint8Array,
-    timeoutMs: number,
-  ): Promise<Uint8Array | undefined> {
-    return new Promise(resolve => {
-      const key = bytesToHex(hash);
+  /** Resolves once the bytes are in the database that is open now. */
+  private async fetchBlob(hash: Uint8Array): Promise<void> {
+    const db = this.store.getClientDb();
+    const key = bytesToHex(hash);
+
+    const bytes = await new Promise<Uint8Array>(resolve => {
       const waiters = this.blobWaiters.get(key) ?? new Set();
-
-      const done = (bytes?: Uint8Array) => {
-        clearTimeout(timer);
-        waiters.delete(done);
-        if (!waiters.size && this.blobWaiters.get(key) === waiters)
-          this.blobWaiters.delete(key);
-        resolve(bytes);
-      };
-
-      const timer = setTimeout(done, timeoutMs);
-      waiters.add(done);
-      this.blobWaiters.set(key, waiters);
+      this.blobWaiters.set(key, waiters.add(resolve));
       this.sendBinary(encodeBlobRequest(hash));
     });
+
+    try {
+      if (
+        db &&
+        db === this.store.getClientDb() &&
+        bytesToHex(await db.blake3Hash(bytes)) === key &&
+        db === this.store.getClientDb()
+      )
+        await db.putBlob(hash, bytes);
+    } catch (e) {
+      console.warn('[WS] storing a received blob failed:', e);
+    }
   }
 
   /**
@@ -1913,7 +1888,8 @@ export class WSClient {
           const key = bytesToHex(resp.hash);
           const waiters = this.blobWaiters.get(key);
 
-          // Timed-out or unsolicited bytes have no receiving database.
+          this.blobWaiters.delete(key);
+          // Bytes nobody asked for have no receiving database.
           if (waiters) for (const receive of waiters) receive(resp.bytes);
         }
 
@@ -2894,8 +2870,8 @@ export class WSClient {
       // version vector we send; this closes the other half, where the
       // server names them in `pull`.
       if (
-        this.store.outbox.hasPending(subject) ||
-        this.store.outbox.hasPending(remoteSubject)
+        this.store.isDrainOwned(subject) ||
+        this.store.isDrainOwned(remoteSubject)
       )
         continue;
 

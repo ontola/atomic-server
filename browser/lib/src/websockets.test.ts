@@ -2543,10 +2543,26 @@ describe('WSClient.fetchBlobs', () => {
       blake3Hash: async () => new Uint8Array(32),
     } as unknown as ClientDbWorker);
     const hash = new Uint8Array(32).fill(3);
-    const done = client.fetchBlobs([hash], 5000, true);
+    const done = client.fetchBlobs([hash], 5000);
     socket.receive(encodeBlobResponse(hash, new Uint8Array([1, 2])));
-    await expect(done).rejects.toThrow('attachment');
+    await done;
     expect(putBlob).not.toHaveBeenCalled();
+  });
+
+  it('stores a slow file that arrives after the wait ended', async ({
+    expect,
+  }) => {
+    const { client, socket, store } = await connectedClient();
+    const hash = new Uint8Array(32).fill(3);
+    const putBlob = vi.fn(async () => {});
+    vi.spyOn(store, 'getClientDb').mockReturnValue({
+      putBlob,
+      blake3Hash: async () => hash,
+    } as unknown as ClientDbWorker);
+    await client.fetchBlobs([hash], 10);
+    expect(putBlob).not.toHaveBeenCalled();
+    socket.receive(encodeBlobResponse(hash, new Uint8Array([1, 2])));
+    await vi.waitFor(() => expect(putBlob).toHaveBeenCalledOnce());
   });
 
   it('gives up on a blob the server does not send', async ({ expect }) => {
