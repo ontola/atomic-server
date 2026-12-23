@@ -138,6 +138,21 @@ export function MyTasksList({
           return true;
         }
       : undefined;
+
+  const addFromSearch = async () => {
+    const title = search.value.trim();
+
+    if (!create || !title || adding) return;
+
+    setAdding(true);
+
+    try {
+      await create(title, defaultDue);
+    } finally {
+      setAdding(false);
+    }
+  };
+
   const placeholder = all
     ? `New task in ${driveDisplayName(driveTitle, drive)}`
     : 'New task';
@@ -146,6 +161,7 @@ export function MyTasksList({
     <PanelPage
       panel={Panel.Tasks}
       search={week ? undefined : search}
+      onSearchSubmit={create ? addFromSearch : undefined}
       create={
         create && (
           <PanelCreate
@@ -153,23 +169,7 @@ export function MyTasksList({
             aria-expanded={search.term ? undefined : creating}
             disabled={adding}
             loading={adding ? 'New task' : undefined}
-            onClick={async () => {
-              const title = search.value.trim();
-
-              if (!title) {
-                setCreating(!creating);
-
-                return;
-              }
-
-              setAdding(true);
-
-              try {
-                await create(title, defaultDue);
-              } finally {
-                setAdding(false);
-              }
-            }}
+            onClick={search.term ? addFromSearch : () => setCreating(!creating)}
           >
             New task
           </PanelCreate>

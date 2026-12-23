@@ -495,6 +495,33 @@ test.describe('My tasks', () => {
     ).toHaveCount(1);
   });
 
+  test('Enter in task search adds the title once and keeps focus for the next task', async ({
+    page,
+  }) => {
+    await openMyTasks(page);
+    const main = page.getByRole('main');
+    const search = main.getByRole('searchbox', { name: 'Search tasks' });
+    const field = main.getByRole('textbox', { name: 'New task' });
+
+    await search.fill('   ');
+    await search.press('Enter');
+    await expect(search).toHaveValue('   ');
+    await expect(field).toBeHidden();
+
+    const title = 'Call the Dentist';
+    await search.fill(`  ${title}  `);
+    await search.dispatchEvent('keydown', { key: 'Enter', isComposing: true });
+    await search.dispatchEvent('keydown', { key: 'Enter', repeat: true });
+    await expect(search).toHaveValue(`  ${title}  `);
+    await search.press('Enter');
+    await expect(search).toHaveValue('');
+    await expect(search).toBeFocused();
+    await expect(field).toBeHidden();
+    await expect(
+      main.getByRole('checkbox', { name: `Done ${title}`, exact: true }),
+    ).toHaveCount(1);
+  });
+
   test('search finds completed tasks, narrows by status and links to the source table', async ({
     page,
   }) => {

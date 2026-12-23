@@ -7,7 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
-- In My Tasks, click New task to add the text in the search bar immediately. An empty search still opens the task form.
+- In My Tasks, type a title in the search bar and press Enter or click New task to add it. With an empty search, New task still opens the form.
 
 - My Tasks looks up the parent of a task on its own drive. If that fails, the task keeps its status and shows a single message with a Retry button.
 
