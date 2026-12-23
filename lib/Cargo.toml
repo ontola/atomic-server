@@ -13,6 +13,7 @@ version = "0.42.1"
 
 [dependencies]
 web-time = "1"
+quick_cache = { version = "0.6", optional = true }
 # Argon2id KDF for envelope-v2 recovery wrappers (planning/BACKUP_SECURITY.md
 # in atomic-saas) — deriving a KEK from a recovery code/password. Pure Rust,
 # no OS RNG dependency in the low-level `hash_password_into` API used here,
@@ -130,7 +131,7 @@ rustls-native-certs = "0.8"
 config = ["directories", "toml"]
 ## Core Db on redb (a file natively, memory in tests, OPFS in WASM).
 ## Does NOT pull in sled — works in WASM.
-db = ["rmp-serde", "redb", "chacha20poly1305", "x25519-dalek", "x-wing", "miniz_oxide"]
+db = ["dep:quick_cache", "rmp-serde", "redb", "chacha20poly1305", "x25519-dalek", "x-wing", "miniz_oxide"]
 ## Kept so existing dependents keep building; `db` now includes redb.
 db-redb = ["db"]
 ## Full Db with sled backend and migrations. Implies `db`.

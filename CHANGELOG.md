@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Reading recently written or frequently queried resources reuses verified Loro snapshots. Each database caches up to 8 MiB of snapshot data.
+
 - Commits on redb reuse open index tables within each transaction. Single-filter queries scoped to a drive reuse the rows read for the drive check.
 
 ## [v0.42.1] - 2026-12-23

@@ -145,29 +145,63 @@ fn rebuild_snapshot(base: &[u8], delta: &[u8]) -> AtomicResult<Vec<u8>> {
     Ok(doc.export_snapshot())
 }
 
+// A rebuild depends only on the exact update bytes, never on a subject or
+// its version vector alone. Reading both inputs even on a hit also means a
+// deleted or damaged genesis row cannot be hidden by a cached snapshot.
+type Inputs = (Vec<u8>, Vec<u8>);
+type Snapshots = quick_cache::sync::Cache<Inputs, Vec<u8>, SnapshotBytes>;
+
+#[derive(Clone)]
+struct SnapshotBytes;
+
+impl quick_cache::Weighter<Inputs, Vec<u8>> for SnapshotBytes {
+    fn weight(&self, (base, delta): &Inputs, snapshot: &Vec<u8>) -> u64 {
+        (base.capacity()
+            + delta.capacity()
+            + snapshot.capacity()
+            + std::mem::size_of::<(Inputs, Vec<u8>)>()) as u64
+    }
+}
+
+fn remember(cache: &Snapshots, inputs: Inputs, snapshot: Vec<u8>) {
+    // A large document should not evict an entire collection.
+    if quick_cache::Weighter::weight(&SnapshotBytes, &inputs, &snapshot) <= 64 * 1024 {
+        cache.insert(inputs, snapshot);
+    }
+}
+
 /// `snapshot` as a delta on `base`, when that is clearly smaller and
 /// rebuilds the same document.
-fn encode_snapshot_delta(base: &[u8], snapshot: &[u8]) -> Option<Vec<u8>> {
+fn encode_snapshot_delta(cache: &Snapshots, base: Vec<u8>, snapshot: &[u8]) -> Option<Vec<u8>> {
     let full = crate::loro::AtomicLoroDoc::from_snapshot(snapshot).ok()?;
     let base_doc = crate::loro::AtomicLoroDoc::new();
-    base_doc.import_update(base).ok()?;
+    base_doc.import_update(&base).ok()?;
     let delta = full.export_updates_since(&base_doc.oplog_vv());
     let packed = miniz_oxide::deflate::compress_to_vec(&delta, LEVEL);
     if packed.len() * 2 >= snapshot.len() {
         return None;
     }
-    let rebuilt =
-        crate::loro::AtomicLoroDoc::from_snapshot(&rebuild_snapshot(base, &delta).ok()?).ok()?;
+    // Reuse the already imported base. Keep the export/import check before
+    // accepting the delta, and retain its verified result for point reads.
+    base_doc.import_update(&delta).ok()?;
+    let bytes = base_doc.export_snapshot();
+    let rebuilt = crate::loro::AtomicLoroDoc::from_snapshot(&bytes).ok()?;
     if rebuilt.oplog_vv() != full.oplog_vv() {
         return None;
     }
+    remember(cache, (base, delta), bytes);
     let mut out = Vec::with_capacity(packed.len() + 2);
     out.extend_from_slice(&[MARKER, CODEC_SNAPSHOT_DELTA]);
     out.extend_from_slice(&packed);
     Some(out)
 }
 
-fn decode_snapshot(inner: &dyn KvStore, key: &[u8], value: Vec<u8>) -> AtomicResult<Vec<u8>> {
+fn decode_snapshot(
+    cache: Option<&Snapshots>,
+    inner: &dyn KvStore,
+    key: &[u8],
+    value: Vec<u8>,
+) -> AtomicResult<Vec<u8>> {
     let of_commit = value.get(..2) == Some(&[MARKER, CODEC_SNAPSHOT_DELTA_OF][..]);
     if !of_commit && value.get(..2) != Some(&[MARKER, CODEC_SNAPSHOT_DELTA][..]) {
         return decode(value);
@@ -199,7 +233,18 @@ fn decode_snapshot(inner: &dyn KvStore, key: &[u8], value: Vec<u8>) -> AtomicRes
             String::from_utf8_lossy(key)
         )
     })?;
-    rebuild_snapshot(&base, &delta)
+    let Some(cache) = cache else {
+        return rebuild_snapshot(&base, &delta);
+    };
+    let inputs = (base, delta);
+    if let Some(bytes) = cache.get(&inputs) {
+        return Ok(bytes);
+    }
+    let bytes = rebuild_snapshot(&inputs.0, &inputs.1)?;
+    if bytes.len() <= 64 * 1024 {
+        remember(cache, inputs, bytes.clone());
+    }
+    Ok(bytes)
 }
 
 fn decode_value(
@@ -209,7 +254,8 @@ fn decode_value(
     value: Vec<u8>,
 ) -> AtomicResult<Vec<u8>> {
     if tree == Tree::LoroSnapshots {
-        decode_snapshot(inner, key, value)
+        // Scans should not displace recently accessed documents.
+        decode_snapshot(None, inner, key, value)
     } else {
         decode(value)
     }
@@ -240,6 +286,7 @@ fn version_vector_op(key: &[u8], snapshot: Option<&[u8]>) -> Operation {
 }
 
 pub struct CompressedKv {
+    snapshots: Snapshots,
     inner: Arc<dyn KvStore>,
     log: Arc<WriteLog>,
     /// Subjects written since `begin_batch`; logged once `commit_batch`
@@ -258,6 +305,7 @@ impl CompressedKv {
             inner,
             log,
             batched: Mutex::new(None),
+            snapshots: Snapshots::with_weighter(2048, 8 * 1024 * 1024, SnapshotBytes),
         }
     }
 
@@ -337,7 +385,9 @@ impl CompressedKv {
                     .and_then(base_from_row)
                     .or_else(|| base_from_store(self.inner.as_ref(), key))
             });
-            if let Some(delta) = base.and_then(|base| encode_snapshot_delta(&base, val)) {
+            if let Some(delta) =
+                base.and_then(|base| encode_snapshot_delta(&self.snapshots, base, val))
+            {
                 return delta;
             }
             // A resource named by a genesis certificate: the genesis commit
@@ -362,7 +412,7 @@ impl CompressedKv {
                     Some((signature, base))
                 });
                 if let Some((signature, base)) = found {
-                    if let Some(delta) = encode_snapshot_delta(&base, val) {
+                    if let Some(delta) = encode_snapshot_delta(&self.snapshots, base, val) {
                         let mut out = vec![MARKER, CODEC_SNAPSHOT_DELTA_OF, signature.len() as u8];
                         out.extend_from_slice(signature);
                         out.extend_from_slice(&delta[2..]);
@@ -379,6 +429,12 @@ impl KvStore for CompressedKv {
     fn get(&self, tree: Tree, key: &[u8]) -> AtomicResult<Option<Vec<u8>>> {
         let found = self.inner.get(tree, key)?;
         match found {
+            Some(value) if tree == Tree::LoroSnapshots => Ok(Some(decode_snapshot(
+                Some(&self.snapshots),
+                self.inner.as_ref(),
+                key,
+                value,
+            )?)),
             Some(value) if is_compressed_tree(tree) => {
                 Ok(Some(decode_value(self.inner.as_ref(), tree, key, value)?))
             }
@@ -515,6 +571,7 @@ impl KvStore for CompressedKv {
     fn clear_tree(&self, tree: Tree) -> AtomicResult<()> {
         self.inner.clear_tree(tree)?;
         if tree == Tree::LoroSnapshots {
+            self.snapshots.clear();
             self.inner.clear_tree(Tree::VersionVectors)?;
         }
         if matches!(tree, Tree::Resources | Tree::LoroSnapshots) {
@@ -614,6 +671,57 @@ mod tests {
         store.commit_batch().unwrap();
         assert!(store.key_reader(Tree::Resources)(b"r").unwrap());
         assert_eq!(store.value_reader(Tree::SearchDocs)(b"d").unwrap(), None);
+    }
+
+    #[test]
+    fn snapshot_cache_tracks_both_inputs_and_requires_the_genesis() {
+        use crate::{loro::AtomicLoroDoc, urls, Value};
+
+        let inner = crate::db::redb_store::RedbStore::new_memory().unwrap();
+        let store = CompressedKv::new(Arc::new(inner));
+        let key = b"atomic:profile";
+        let genesis = genesis_commit_key(key).unwrap();
+        let doc = AtomicLoroDoc::new();
+        doc.set_property(urls::NAME, &Value::String("original".repeat(100)))
+            .unwrap();
+        let base = doc.export_all_updates();
+        let row = super::super::encoding::encode_propvals(
+            &[(urls::LORO_UPDATE.to_string(), Value::LoroDoc(base))].into(),
+        )
+        .unwrap();
+        store.insert(Tree::Resources, &genesis, &row).unwrap();
+        for name in ["first", "second"] {
+            doc.set_property(urls::NAME, &Value::String(name.into()))
+                .unwrap();
+            store
+                .insert(Tree::LoroSnapshots, key, &doc.export_snapshot())
+                .unwrap();
+            assert!(!store.snapshots.is_empty());
+            let read = || {
+                let bytes = store.get(Tree::LoroSnapshots, key).unwrap().unwrap();
+                let result = AtomicLoroDoc::from_snapshot(&bytes).unwrap();
+                assert_eq!(result.oplog_vv(), doc.oplog_vv());
+                assert_eq!(
+                    result.get_string_property(urls::NAME).as_deref(),
+                    Some(name)
+                );
+            };
+            read();
+            store.snapshots.clear();
+            read();
+            assert!(!store.snapshots.is_empty());
+        }
+        store.remove(Tree::Resources, &genesis).unwrap();
+        assert!(store.get(Tree::LoroSnapshots, key).is_err());
+    }
+
+    #[test]
+    fn oversized_snapshots_bypass_the_cache() {
+        let store = CompressedKv::new(Arc::new(
+            crate::db::redb_store::RedbStore::new_memory().unwrap(),
+        ));
+        remember(&store.snapshots, (vec![1], vec![2]), vec![0; 65536]);
+        assert!(store.snapshots.is_empty());
     }
 
     #[test]
