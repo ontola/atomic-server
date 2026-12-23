@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- A server with an owner can let its members create Drives too: set `ATOMIC_MEMBER_DRIVE` to the Drive you share with them, and everyone named in its rights may create Drives on the server. Strangers are still refused, also when that Drive is public. Off by default.
+
 - A resource moved to another drive no longer turns up in searches and lists of its old drive (resources moved before this update keep the old entry until the index is rebuilt). When a resource moves below a folder whose drive this server does not know yet, its `drive` is now removed instead of set to that folder, so its edits are accepted from other devices once the missing folder arrives. The first edit after that sets the right `drive` again. Live updates from a peer look for the drive through the whole parent chain, as the other checks already did.
 
 - Updated redb to 4.6.0, which fixes the read and write race of v0.42.1 in the database library itself.

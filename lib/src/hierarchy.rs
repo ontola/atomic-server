@@ -682,6 +682,18 @@ fn check_top_level_drive_creation(
     )))
 }
 
+/// The one spelling of `agent` that rights are compared in.
+///
+/// A store migrated from the pre-DID era holds its grants as
+/// `internal:/agents/{pubkey}`, while the agent signing in is
+/// `did:ad:agent:{pubkey}`. Same key, same identity, two spellings, and rights
+/// are compared as strings, so without the translation the owner of a resource
+/// silently loses every explicit right to it.
+pub(crate) fn normalize_agent(store: &impl Storelike, agent: &str) -> crate::Subject {
+    let migrated = crate::agents::migrate_legacy_agent_subject(agent);
+    store.normalize_subject(&migrated.as_str().into())
+}
+
 /// Same key as `a` and `b`, in whatever spelling either arrives in.
 pub(crate) fn same_agent_key(a: &str, b: &str) -> bool {
     let strip = |s: &str| crate::identifiers::agent_public_key(s).map(|k| k.to_string());
@@ -765,11 +777,7 @@ fn check_rights_impl<'a, S: Storelike>(
         // Translated on this side too, so both operands of every comparison
         // below are in the same (DID) form regardless of which spelling the
         // caller arrived with. Idempotent for an already-DID agent.
-        let normalized_for_agent = store.normalize_subject(
-            &crate::agents::migrate_legacy_agent_subject(&for_agent)
-                .as_str()
-                .into(),
-        );
+        let normalized_for_agent = normalize_agent(store, &for_agent);
         if resource.get_subject() == &normalized_for_agent {
             return Ok("Agents can always edit themselves or their children.".into());
         }
@@ -876,17 +884,7 @@ fn check_rights_impl<'a, S: Storelike>(
                             ));
                         }
                         agent => {
-                            // A store migrated from the pre-DID era holds its
-                            // grants as `internal:/agents/{pubkey}`, while the
-                            // agent signing in is `did:ad:agent:{pubkey}`.
-                            // Same key, same identity, two spellings — and
-                            // this is a string comparison, so without the
-                            // translation the owner of a resource silently
-                            // loses every explicit right to it.
-                            let migrated = crate::agents::migrate_legacy_agent_subject(agent);
-                            let normalized_agent =
-                                store.normalize_subject(&migrated.as_str().into());
-                            if normalized_agent == normalized_for_agent {
+                            if normalize_agent(store, agent) == normalized_for_agent {
                                 return Ok(format!(
                                     "Right has been explicitly set in {}",
                                     resource.get_subject()

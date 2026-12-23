@@ -205,6 +205,14 @@ pub trait Storelike: Sized + Send + Sync {
         std::sync::Arc::new(crate::sync::policy::OpenPolicy)
     }
 
+    /// Whether `agent` may bring a drive this store has never hosted into
+    /// existence here: what the policy says about the agent, plus the members
+    /// of the policy's [`member_drive`](crate::sync::policy::SyncPolicy::member_drive)
+    /// for a store that can look them up.
+    fn may_enroll_drive(&self, drive_subject: &str, agent: &crate::agents::ForAgent) -> bool {
+        self.sync_policy().may_enroll_drive(drive_subject, agent)
+    }
+
     /// Get the active drive subject, if one is set.
     fn get_active_drive(&self) -> Option<String> {
         None

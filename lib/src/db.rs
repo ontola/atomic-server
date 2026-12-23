@@ -1321,6 +1321,23 @@ impl Db {
             .unwrap_or_else(|_| Arc::new(crate::sync::policy::OpenPolicy))
     }
 
+    /// Whether `drive_subject` names `agent` itself in its `read`, `write` or
+    /// `append` rights. Granting the public a right names nobody.
+    fn is_named_on(&self, drive_subject: &str, agent: &crate::agents::ForAgent) -> bool {
+        let crate::agents::ForAgent::AgentSubject(agent) = agent else {
+            return false;
+        };
+        let agent = crate::hierarchy::normalize_agent(self, agent.as_str());
+        let Ok((_, propvals)) = self.get_propvals_canonical(drive_subject) else {
+            return false;
+        };
+        [urls::READ, urls::WRITE, urls::APPEND]
+            .iter()
+            .filter_map(|right| propvals.get(*right)?.to_subjects(None).ok())
+            .flatten()
+            .any(|named| crate::hierarchy::normalize_agent(self, &named) == agent)
+    }
+
     /// Record that the server asked a peer for `hash` while importing a
     /// `SYNC_PUSH` for `drive` (already admission-checked at that point).
     /// Consulted by the `BLOB_RESPONSE` handler (planning/unified-sync.md
@@ -5441,6 +5458,14 @@ impl Storelike for Db {
             .read()
             .map(|guard| guard.clone())
             .unwrap_or_else(|_| Arc::new(crate::sync::policy::OpenPolicy))
+    }
+
+    fn may_enroll_drive(&self, drive_subject: &str, agent: &crate::agents::ForAgent) -> bool {
+        let policy = self.sync_policy();
+        policy.may_enroll_drive(drive_subject, agent)
+            || policy
+                .member_drive()
+                .is_some_and(|members| self.is_named_on(members, agent))
     }
 
     fn get_active_drive(&self) -> Option<String> {

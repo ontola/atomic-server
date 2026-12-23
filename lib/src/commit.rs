@@ -1488,7 +1488,7 @@ impl Commit {
 
                             let policy = store.sync_policy();
 
-                            if is_new && policy.may_enroll_drive(&drive_subject, &writer) {
+                            if is_new && store.may_enroll_drive(&drive_subject, &writer) {
                                 tracing::info!(
                                     "Enrolling new drive {} for {}",
                                     drive_subject,
@@ -5889,6 +5889,81 @@ mod owner_mode_tests {
         // The person reading this clicked a button; the message has to be about
         // them, not about enrollment bookkeeping.
         assert!(err.contains("does not host new Drives"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn members_of_the_member_drive_can_create_drives() {
+        let db = crate::Db::init_temp("owner_gate_members").await.unwrap();
+        let (owner, _) = db.setup("Owner").await.unwrap();
+        let reader = db.create_agent(Some("Reader")).await.unwrap();
+        let writer = db.create_agent(Some("Writer")).await.unwrap();
+        let migrated = db.create_agent(Some("Migrated")).await.unwrap();
+        let appender = db.create_agent(Some("Appender")).await.unwrap();
+        let stranger = db.create_agent(Some("Stranger")).await.unwrap();
+
+        let commit = new_drive_commit(&db, &owner).await;
+        let members = commit.subject.clone();
+        db.apply_commit(commit, &signed_opts(&owner)).await.unwrap();
+        // The drive is public as well, which must not make everyone a member.
+        let set_rights = |read: Vec<String>, write: Vec<String>, append: Vec<String>| {
+            let (db, members) = (db.clone(), members.clone());
+            async move {
+                let mut drive = db.get_resource(&members).await.unwrap();
+                for (right, agents) in [
+                    (crate::urls::READ, read),
+                    (crate::urls::WRITE, write),
+                    (crate::urls::APPEND, append),
+                ] {
+                    let agents = agents.into_iter().map(Into::into).collect();
+                    drive
+                        .set_unsafe(right.into(), Value::ResourceArray(agents))
+                        .unwrap();
+                }
+                db.add_resource_opts(&drive, false, true, true)
+                    .await
+                    .unwrap();
+            }
+        };
+        let public = crate::urls::PUBLIC_AGENT.to_string();
+        // Named by its other spelling: one agent, whichever scheme.
+        let reader_did = reader.subject.to_string().replace("atomic:", "did:ad:");
+        // And as a store from before DIDs still has it.
+        let migrated_legacy = format!("internal:/agents/{}", migrated.public_key);
+        set_rights(
+            vec![public.clone(), reader_did, migrated_legacy],
+            vec![owner.subject.to_string(), writer.subject.to_string()],
+            vec![appender.subject.to_string()],
+        )
+        .await;
+
+        db.set_sync_policy(Arc::new(
+            OwnerPolicy::new(owner.subject.to_string()).with_member_drive(members.to_string()),
+        ));
+
+        for member in [&reader, &writer, &migrated, &appender] {
+            let commit = new_drive_commit(&db, member).await;
+            let drive = commit.subject.to_string();
+            db.apply_commit(commit, &signed_opts(member))
+                .await
+                .expect("a member may create a drive");
+            assert!(db.sync_policy().admit_drive_write(&drive));
+        }
+
+        let commit = new_drive_commit(&db, &stranger).await;
+        let err = db
+            .apply_commit(commit, &signed_opts(&stranger))
+            .await
+            .expect_err("reading a public member drive is not membership")
+            .to_string();
+        assert!(err.contains("for its members"), "{err}");
+        assert!(!db.may_enroll_drive("atomic:new", &crate::agents::ForAgent::Public));
+
+        // Membership is read when it matters, so leaving counts at once.
+        set_rights(vec![public], vec![owner.subject.to_string()], vec![]).await;
+        let commit = new_drive_commit(&db, &reader).await;
+        db.apply_commit(commit, &signed_opts(&reader))
+            .await
+            .expect_err("a former member may not create another drive");
     }
 
     #[tokio::test]
