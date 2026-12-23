@@ -23,6 +23,22 @@ export type CreateTask = (
   repeatOn?: string,
 ) => Promise<boolean>;
 
+/** Both entry points use the agent's relative preset. A custom date stays
+ * with the draft where it was picked. */
+export function useQuickTaskSchedule(me: string) {
+  const today = useToday();
+  const [preset, setPreset] = useLocalStorage(
+    `quickTask.defaultDue.${me}`,
+    'default',
+  );
+  const choices = dateChoices(today);
+  const choice = choices.find(option => option.id === preset);
+  const selected = choice?.id ?? (preset === 'none' ? 'none' : 'default');
+  const defaultDue = selected === 'none' ? null : choice?.date;
+
+  return { today, choices, selected, defaultDue, setPreset };
+}
+
 export function QuickTask({
   me,
   placeholder,
@@ -44,19 +60,11 @@ export function QuickTask({
   const rule = repeatFilter ?? repeat;
   const [repeatOn, setRepeatOn] = useState<string>();
   const [title, setTitle] = useState('');
-  const today = useToday();
-  // Remember the relative choice, so "Today" still means today after midnight.
-  // A specific calendar date only applies to this draft.
-  const [preset, setPreset] = useLocalStorage(
-    `quickTask.defaultDue.${me}`,
-    'default',
-  );
+  const { today, choices, selected, defaultDue, setPreset } =
+    useQuickTaskSchedule(me);
   const [custom, setCustom] = useState<string>();
   const [picking, setPicking] = useState(false);
-  const choices = dateChoices(today);
-  const choice = choices.find(option => option.id === preset);
-  const selected = choice?.id ?? (preset === 'none' ? 'none' : 'default');
-  const due = custom ?? (selected === 'none' ? null : choice?.date);
+  const due = custom ?? defaultDue;
   const [saving, setSaving] = useState(false);
 
   return (
@@ -176,7 +184,7 @@ export function QuickTask({
           </>
         ) : picking ? (
           <TaskDateInput
-            value={custom ?? choice?.date}
+            value={due ?? undefined}
             onChange={date => {
               setCustom(date);
               input.current?.focus();

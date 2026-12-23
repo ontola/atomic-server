@@ -464,6 +464,37 @@ test.describe('My tasks', () => {
     await expect(done).not.toBeChecked();
   });
 
+  test('New task adds the search text directly and only toggles the form for an empty search', async ({
+    page,
+  }) => {
+    await openMyTasks(page);
+    const main = page.getByRole('main');
+    const search = main.getByRole('searchbox', { name: 'Search tasks' });
+    const create = main.getByRole('button', { name: 'New task', exact: true });
+    const field = main.getByRole('textbox', { name: 'New task' });
+    await search.fill('   ');
+    await create.click();
+    await expect(field).toBeFocused();
+    await main
+      .getByRole('combobox', { name: 'Default due date' })
+      .selectOption('today');
+    await create.click();
+    await expect(field).toBeHidden();
+
+    await main.getByRole('button', { name: 'All drives' }).click();
+    const title = 'Water the Plants';
+    await search.fill(`  ${title}  `);
+    await create.click();
+    await expect(search).toHaveValue('');
+    await expect(field).toBeHidden();
+    await expect(
+      main.getByTestId('my-tasks-today').getByRole('checkbox', {
+        name: `Done ${title}`,
+        exact: true,
+      }),
+    ).toHaveCount(1);
+  });
+
   test('search finds completed tasks, narrows by status and links to the source table', async ({
     page,
   }) => {
