@@ -308,6 +308,24 @@ const pulled = (name: string, count: number) => ({
   states: Array.from({ length: count }, () => new Uint8Array([1])),
 });
 
+it('rejects mismatched arrays before adjacent requests can shift each other', async () => {
+  const send = await startWorker();
+  const pull = db as unknown as Record<string, ReturnType<typeof vi.fn>>;
+  pull.applyStateUpdates = vi.fn(async () => 1);
+  const valid = pulled('b', 1);
+  const result = await Promise.all([
+    send({ ...pulled('a', 1), states: [] }),
+    send(valid),
+    send({ ...pulled('c', 1), subjects: [] }),
+  ]);
+  expect(result.map(r => r.type)).toEqual(['error', 'ok', 'error']);
+  expect(pull.applyStateUpdates).toHaveBeenCalledTimes(1);
+  expect(pull.applyStateUpdates.mock.calls[0].slice(0, 2)).toEqual([
+    valid.subjects,
+    valid.states,
+  ]);
+});
+
 it('returns per-request counts for coalesced updates that were skipped', async () => {
   const send = await startWorker();
   const pull = db as unknown as Record<string, ReturnType<typeof vi.fn>>;

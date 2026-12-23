@@ -156,8 +156,8 @@ pub(crate) struct Imported {
 /// The causality guard for sync imports (the `/commit` path has its own):
 /// import `update` into `doc` and report whether it changed anything and
 /// whether ops were left pending. When it changed the doc, the deltas parked
-/// for `key` are imported too, since their base may have just arrived. A
-/// parked delta the doc already holds is removed.
+/// for `key` are imported too, since their base may have just arrived.
+/// Retire deltas only when the stored snapshot already covers their ops.
 pub(crate) fn import_with_parked(
     store: &Db,
     key: &str,
@@ -174,16 +174,27 @@ pub(crate) fn import_with_parked(
             .scan_prefix(tree, &parked_prefix(key))
             .filter_map(Result::ok)
             .collect();
+        // The doc can include earlier entries of a batch that might still
+        // fail, or the incoming update itself might supply the parked ops.
+        // Only the stored snapshot's version vector proves they are safe
+        // to forget. Read its header at most once, only on duplicate replay.
+        let stored = std::cell::OnceCell::new();
         for (parked_key, bytes) in parked {
             let before = doc.oplog_vv();
-            match doc.import_update_status(&bytes) {
-                Ok(false) if doc.oplog_vv() == before => {
-                    let _ = store.kv.remove(tree, &parked_key);
-                }
-                Ok(_) => {}
-                Err(_) => {
-                    let _ = store.kv.remove(tree, &parked_key);
-                }
+            if !matches!(doc.import_update_status(&bytes), Ok(false)) || doc.oplog_vv() != before {
+                continue;
+            }
+            let persisted = stored.get_or_init(|| {
+                let snapshot = store.get_loro_snapshot_bytes(key)?;
+                crate::loro::AtomicLoroDoc::update_range(&snapshot)
+                    .ok()
+                    .map(|(_, end)| end)
+            });
+            if persisted.as_ref().is_some_and(|vv| {
+                crate::loro::AtomicLoroDoc::update_range(&bytes)
+                    .is_ok_and(|(_, end)| vv.includes_vv(&end))
+            }) {
+                let _ = store.kv.remove(tree, &parked_key);
             }
         }
     }
@@ -969,6 +980,43 @@ mod pending_deps_tests {
             Some("Renamed"),
             "the update that arrived first must not have been dropped"
         );
+    }
+
+    #[tokio::test]
+    async fn staged_replay_keeps_parked_ops_until_the_snapshot_is_stored() {
+        let (db, subject, base, orphan) = fixture("ws_apply_staged_replay").await;
+        apply_state_update(&db, &subject, &orphan).await.unwrap();
+
+        // Resolve two entries of a batch, then abandon it before persistence.
+        // The second entry sees the orphan in the first entry's snapshot.
+        let Resolution::Update(first) = resolve(&db, &subject, &base).await else {
+            panic!("the base must resolve");
+        };
+        let next = AtomicLoroDoc::from_snapshot(&first.snapshot).unwrap();
+        let version = next.oplog_vv();
+        next.set_property(crate::urls::DESCRIPTION, &Value::String("later".into()))
+            .unwrap();
+        next.commit();
+        let edit = next.export_updates_since(&version);
+        assert!(matches!(
+            resolve_on(&db, &subject, &edit, Some(&first.snapshot)).await,
+            Resolution::Update(_)
+        ));
+
+        // Retrying only the base must still recover the previously parked edit.
+        apply_state_update(&db, &subject, &base).await.unwrap();
+        assert_eq!(
+            stored(&db, &subject, crate::urls::NAME).await.as_deref(),
+            Some("Renamed")
+        );
+        // After persistence a later replay can safely retire the parked row.
+        apply_state_update(&db, &subject, &edit).await.unwrap();
+        let key = crate::Subject::from_raw(&subject, db.get_base_domain().as_deref()).pure_id();
+        assert!(db
+            .kv
+            .scan_prefix(crate::db::trees::Tree::PluginMeta, &parked_prefix(&key))
+            .next()
+            .is_none());
     }
 
     /// The live-sync path (Iroh): a delta that only parks resolves to a

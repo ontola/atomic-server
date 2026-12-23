@@ -1151,6 +1151,17 @@ function scheduleBackground(): void {
 self.onmessage = (event: MessageEvent<WorkerRequest>) => {
   const msg = event.data;
 
+  // Validate each pair of arrays before combining requests. An unmatched
+  // subject would otherwise receive the next caller's document.
+  if (
+    msg.type === 'applyStateUpdates' &&
+    msg.subjects.length !== msg.states.length
+  ) {
+    respond(msg.id, { error: 'Expected one state per subject' });
+
+    return;
+  }
+
   if (
     msg.type === 'applyStateUpdates' ||
     msg.type === 'importEnvelopes' ||
