@@ -321,3 +321,37 @@ async fn private_members_never_count() {
     assert_eq!(sudo.total_items, COLLECTION_COUNT_LIMIT);
     assert!(sudo.total_items_is_lower_bound);
 }
+
+/// Exactly the limit readable, with unreadable members after them, is an
+/// exact count: a lower-bound flag would tell the reader that rows it may
+/// not read exist.
+#[tokio::test]
+async fn an_exact_count_at_the_limit_is_not_a_lower_bound_when_private_rows_follow() {
+    let targets = 3;
+    let commits = COLLECTION_COUNT_LIMIT * targets / (targets - 1);
+    let store = commits_fixture("commits_page_exact_private", targets, commits).await;
+    let private_parent = Resource::new("https://localhost/private-things".to_string());
+    store
+        .add_resource_opts(&private_parent, false, true, true)
+        .await
+        .unwrap();
+    let mut target = store
+        .get_resource_shallow(&"https://localhost/things/0".into())
+        .unwrap();
+    target
+        .set_unsafe(
+            urls::PARENT.into(),
+            Value::AtomicUrl("https://localhost/private-things".into()),
+        )
+        .unwrap();
+    store
+        .add_resource_opts(&target, false, true, true)
+        .await
+        .unwrap();
+
+    for builder in [commits_page(&store, 30, 0), newest_commits(&store, 0)] {
+        let (exact, _) = page(&store, builder, &ForAgent::Public).await;
+        assert_eq!(exact.total_items, COLLECTION_COUNT_LIMIT);
+        assert!(!exact.total_items_is_lower_bound);
+    }
+}

@@ -46,12 +46,15 @@ impl CountLimit {
         }
     }
 
-    /// The limit is counted: a row outside the page needs no rights check.
+    /// One member past the limit is counted: a row outside the page needs no
+    /// rights check. Counting one past it means an exact count of `limit` is
+    /// not reported as a lower bound when unreadable rows follow, which would
+    /// tell the reader that such rows exist.
     pub(crate) fn reached(&self, counted: usize) -> bool {
-        self.limit.is_some_and(|limit| counted >= limit)
+        self.limit.is_some_and(|limit| counted > limit)
     }
 
-    /// The limit is counted and the page is full: nothing left to read.
+    /// Past the limit and the page is full: nothing left to read.
     pub(crate) fn done(&self, counted: usize, page_len: usize) -> bool {
         self.reached(counted) && self.page_size.is_some_and(|size| page_len >= size)
     }
@@ -66,12 +69,12 @@ impl CountLimit {
         self.cut |= more;
     }
 
-    /// The count to report, and whether it is a lower bound. A cut count
-    /// reports the limit itself, also when a deep page counted its own
+    /// The count to report, and whether it is a lower bound. More than the
+    /// limit reports the limit itself, also when a deep page counted its own
     /// members on top of it.
     pub(crate) fn result(&self, counted: usize) -> (usize, bool) {
         match self.limit {
-            Some(limit) if self.cut => (limit.min(counted), true),
+            Some(limit) if self.cut || counted > limit => (limit, true),
             _ => (counted, false),
         }
     }

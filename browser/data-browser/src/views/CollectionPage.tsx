@@ -39,6 +39,7 @@ import { useLocalStorage } from '../hooks/useLocalStorage';
 import { useQueryTitle } from '@tomic/resource-ui/hooks/useQueryTitle';
 
 import type { JSX } from 'react';
+import { canGoToPage } from './collectionPaging';
 
 function Collection({ resource }: ResourcePageProps): JSX.Element {
   const queryTitle = useQueryTitle(resource);
@@ -93,7 +94,7 @@ function Collection({ resource }: ResourcePageProps): JSX.Element {
   });
 
   function goToPage(page: number) {
-    if (page < 0 || page >= totalPages) return;
+    if (!canGoToPage(page, currentPage, totalPages)) return;
     const url = new URL(resource.subject);
     url.searchParams.set('current_page', String(page));
     setSubject(url.href);
