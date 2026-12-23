@@ -7,8 +7,14 @@
  * tab coexists without hard-failing. It also holds a forwarded call while the
  * leader tab closes and checks takeover in both Chromium and Firefox.
  */
+import { canonicalizeScheme } from '@tomic/lib';
 import { test, expect, type Page } from './fixtures';
-import { before, FRONTEND_URL } from './test-utils';
+import {
+  before,
+  FRONTEND_URL,
+  waitForDriveSettled,
+  waitForSynced,
+} from './test-utils';
 
 /** Poll until the tab's ClientDb is ready and reported no init error. */
 async function expectClientDbReady(page: Page): Promise<void> {
@@ -28,8 +34,26 @@ async function expectClientDbReady(page: Page): Promise<void> {
     .toEqual({ ready: true, error: null });
 }
 
+// A follower can use the leader's DB before its own editor has loaded.
+async function waitForEditor(page: Page) {
+  await page.waitForFunction(() => {
+    const drive = window.store.getDrive();
+
+    return !!drive && !!window.store.resources.get(drive)?.getLoroDoc();
+  });
+}
+
 test.describe('ClientDb Web Locks leadership', () => {
   test.beforeEach(before);
+  test.afterEach(async ({ context, browserName }, testInfo) => {
+    // Navigating to about:blank during teardown can cancel Firefox's WASM
+    // download and emit a socket warning. Close the ready tabs directly.
+    if (browserName === 'firefox' && testInfo.status === 'passed') {
+      const tabs = context.pages();
+      await Promise.all(tabs.map(waitForEditor));
+      await Promise.all(tabs.map(tab => tab.close()));
+    }
+  });
 
   test('a second tab coexists under the shared origin lock', async ({
     page,
@@ -43,6 +67,91 @@ test.describe('ClientDb Web Locks leadership', () => {
     const page2 = await context.newPage();
     await page2.goto(FRONTEND_URL);
     await expectClientDbReady(page2);
+  });
+
+  test('making one drive local updates an open tab and keeps the other drive syncing', async ({
+    page,
+    context,
+  }) => {
+    test.slow();
+    await expectClientDbReady(page);
+    const { hosted, local } = await page.evaluate(async () => {
+      const store = window.store;
+      const first = store.getDrive()!;
+      const second = await store.createDrive('Keep on this device', {
+        personal: false,
+      });
+
+      return { hosted: first, local: second.subject };
+    });
+    await waitForSynced(page);
+
+    const settings = `${FRONTEND_URL}/app/settings?section=sync&drive=${encodeURIComponent(local)}`;
+    const other = await context.newPage();
+    await other.goto(settings);
+    await other.waitForFunction(
+      drive => window.store?.getDrive() === drive,
+      local,
+    );
+    await waitForDriveSettled(other);
+    await expect(
+      other.getByText('Server sync is configured for this drive.'),
+    ).toBeVisible();
+
+    // Read the node directly. Both tabs use the same local database, so a
+    // change visible to the other tab alone says nothing about server sync.
+    const serverVersion = async (drive: string) => {
+      const items = await page.evaluate(
+        subject =>
+          window.store.getDefaultWebSocket()!.driveInventory(subject, ''),
+        drive,
+      );
+      const root = items.find(
+        item => canonicalizeScheme(item.subject) === canonicalizeScheme(drive),
+      );
+      if (!root) throw new Error(`Missing drive on server: ${drive}`);
+
+      return root.vv;
+    };
+
+    const hostedBefore = await serverVersion(hosted);
+    const localBefore = await serverVersion(local);
+    await page.evaluate(drive => window.store.makeDriveLocal(drive), local);
+    const localSummary = 'You can sync this drive with another browser.';
+    await expect(other.getByText(localSummary)).toBeVisible();
+
+    // Save from the tab that did not initiate the change, before it closes.
+    await other.evaluate(
+      async drives => {
+        for (const drive of drives) {
+          const resource = await window.store.getResource(drive);
+          await resource.set(
+            'https://atomicdata.dev/properties/description',
+            'Edited in the second tab',
+          );
+          await resource.save();
+        }
+      },
+      [local, hosted],
+    );
+    await waitForSynced(other);
+    await expect.poll(() => serverVersion(hosted)).not.toEqual(hostedBefore);
+
+    // A fresh tab must recover both the policy and the edit without sessionStorage.
+    await other.close();
+    const reopened = await context.newPage();
+    await reopened.goto(settings);
+    await expect(reopened.getByText(localSummary)).toBeVisible();
+    expect(
+      await reopened.evaluate(
+        async drive =>
+          (await window.store.getResource(drive)).get(
+            'https://atomicdata.dev/properties/description',
+          ),
+        local,
+      ),
+    ).toBe('Edited in the second tab');
+    expect(await serverVersion(local)).toEqual(localBefore);
   });
 
   test('a pending follower call completes after the leader tab closes', async ({

@@ -178,6 +178,11 @@ for (const placement of ['enrolled', 'shared', 'shared, disconnected']) {
         else await waitForServerConnected(page);
 
         await tasks.click();
+        // The quick-add form can mount before the first assignment query
+        // settles. A refresh during Enter can replace the draft input.
+        await expect(
+          main.getByText('No open tasks assigned to you', { exact: true }),
+        ).toBeVisible();
         const input = await openTaskInput(main);
         await input.fill(title);
         await input.press('Enter');
