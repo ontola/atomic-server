@@ -648,6 +648,40 @@ pub fn refile_sort_order_entries(
     Ok(())
 }
 
+/// A watched query is scoped to a drive, but a commit that moves a resource to
+/// another drive names only `parent` and `drive`: a query on, say, `isA` sees no
+/// changed atom. Take the resource out of every watched query it was in and
+/// file it again under the drive it has now.
+pub fn refile_drive_entries(
+    store: &Db,
+    old: &Resource,
+    new: &Resource,
+    transaction: &mut Transaction,
+) -> AtomicResult<()> {
+    let pure_drive = |resource: &Resource| resource.get_drive().map(|drive| drive.pure_id());
+    if pure_drive(old) == pure_drive(new) {
+        return Ok(());
+    }
+
+    for (resource, delete) in [(old, true), (new, false)] {
+        for atom in resource.to_atoms() {
+            for mut index_atom in atom.to_indexable_atoms() {
+                index_atom.subject = index_atom.subject.pure_id().into();
+                check_if_atom_matches_watched_query_filters(
+                    store,
+                    &index_atom,
+                    &atom,
+                    delete,
+                    resource,
+                    transaction,
+                )?;
+            }
+        }
+    }
+
+    Ok(())
+}
+
 /// Adds or removes a single item (IndexAtom) to the [Tree::QueryMembers] cache.
 /// `sort_key` is a typed key from [encode_sort_value] / [sort_key_for].
 #[tracing::instrument(skip_all)]

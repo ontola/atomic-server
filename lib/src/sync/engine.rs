@@ -2011,7 +2011,7 @@ pub async fn handle_sync_vv_reconcile(
                 }
             }
             remove.push(key);
-        } else if held_in_another_drive(store, &subject, drive) {
+        } else if held_in_another_drive(store, &subject, drive).await {
             // The import would refuse a resource stamped with another drive.
             tracing::debug!(
                 "SYNC: drive {} — not asking for {}: kept in another drive here",
@@ -2290,13 +2290,11 @@ pub(crate) fn admit_unknown_drive(
     }
 }
 
-/// Every staged resource has already been scoped to this drive. Walking
-/// stops as soon as it reaches one, including on an unstamped parent chain.
 /// Whether `subject` is stored here with a drive other than `drive`, so
 /// `import_sync_push` would skip it. Uses the same rule as the import: the
 /// explicit drive stamp, else the drive of the parent chain. A resource without
 /// either (or one only re-parented) is left to be pulled.
-fn held_in_another_drive(store: &Db, subject: &str, drive: &str) -> bool {
+async fn held_in_another_drive(store: &Db, subject: &str, drive: &str) -> bool {
     let base = store.get_base_domain();
     let normalize = |s: &str| crate::Subject::from_raw(s, base.as_deref()).pure_id();
     let Ok(resource) =
@@ -2307,49 +2305,34 @@ fn held_in_another_drive(store: &Db, subject: &str, drive: &str) -> bool {
     let stored = if let Ok(d) = resource.get(crate::urls::DRIVE_PROP) {
         d.to_string()
     } else if let Ok(parent) = resource.get(crate::urls::PARENT) {
-        let none = std::collections::HashMap::new();
-        staged_parent_drive(
-            store,
-            &crate::Subject::from(parent.to_string()),
-            &normalize(drive),
-            &none,
-        )
-        .unwrap_or_else(|| resource.get_subject().to_string())
+        let parent = crate::Subject::from(parent.to_string());
+        crate::hierarchy::drive_of_parent(store, &parent, None)
+            .await
+            .or_last()
+            .unwrap_or_else(|| resource.get_subject().to_string())
     } else {
         resource.get_subject().to_string()
     };
     normalize(&stored) != normalize(drive)
 }
 
-fn staged_parent_drive(
+/// The drive of `parent`, or its furthest known ancestor when the drive is
+/// unknown; `None` when `parent` itself is not here. Every staged resource has
+/// already been scoped to the admitted drive, so the walk ends at one.
+async fn staged_parent_drive(
     store: &Db,
     parent: &crate::Subject,
     admitted_drive: &str,
     by_subject: &std::collections::HashMap<&str, usize>,
 ) -> Option<String> {
-    let mut current = parent.clone();
-    let mut last = None;
-    let mut seen = std::collections::HashSet::new();
-    loop {
-        let key = store.normalize_subject(&current).pure_id();
-        if by_subject.contains_key(key.as_str()) {
-            return Some(admitted_drive.to_owned());
-        }
-        if !seen.insert(key) {
-            return Some(current.to_string());
-        }
-        let Ok(resource) = store.get_resource_shallow(&current) else {
-            return last;
-        };
-        if let Ok(drive) = resource.get(crate::urls::DRIVE_PROP) {
-            return Some(drive.to_string());
-        }
-        last = Some(resource.get_subject().to_string());
-        let Ok(parent) = resource.get(crate::urls::PARENT) else {
-            return last;
-        };
-        current = crate::Subject::from(parent.to_string());
-    }
+    let staged = |key: &str| {
+        by_subject
+            .contains_key(key)
+            .then(|| admitted_drive.to_owned())
+    };
+    crate::hierarchy::drive_of_parent(store, parent, Some(&staged))
+        .await
+        .or_last()
 }
 
 /// Merge and materialize once. A delayed entry keeps this result until its
@@ -2557,6 +2540,7 @@ pub async fn import_sync_push(
                 } else if let Ok(parent) = existing.get(crate::urls::PARENT) {
                     let parent_subject = crate::Subject::from(parent.to_string());
                     staged_parent_drive(store, &parent_subject, &admitted_drive, &staged_by_subject)
+                        .await
                         .unwrap_or_else(|| existing.get_subject().to_string())
                 } else {
                     existing.get_subject().to_string()
@@ -2620,7 +2604,9 @@ pub async fn import_sync_push(
                         &parent_subject,
                         &admitted_drive,
                         &staged_by_subject,
-                    ) {
+                    )
+                    .await
+                    {
                         claimed = drive;
                     } else if !strict {
                         // The parent is not here yet, but this frame still has an

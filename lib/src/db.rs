@@ -5876,6 +5876,7 @@ impl Storelike for Db {
                 if let Some(old) = &commit_response.resource_old {
                     if !removal_queued {
                         query_index::refile_sort_order_entries(store, old, new, &mut transaction)?;
+                        query_index::refile_drive_entries(store, old, new, &mut transaction)?;
                     }
                 }
                 crate::search::index_resource(store, new, &mut transaction)?;
