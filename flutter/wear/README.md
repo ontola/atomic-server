@@ -1,8 +1,9 @@
 # Atomic tasks for Wear OS
 
-Launch **Atomic tasks** from the app list. The only screen is a scrollable
-list of your open tasks. Tap the checkbox to the left of a title to mark it
-done. Touching a title or scrolling leaves the task unchanged.
+Add the **Atomic tasks** tile to see the first two open tasks with a swipe
+from your watch face. Tap the square to the left of a title to check off
+that task. Tap the count to refresh, or **All tasks** to open the scrollable
+watch list. Touching a title or scrolling leaves the task unchanged.
 
 ## Try it on a paired phone and watch
 
@@ -26,8 +27,9 @@ Keep existing app data if Android reports a signing conflict.
 
 1. Open **atomic.place (debug)** on the phone and sign in. Use a test task
    assigned to yourself. For the first test leave the phone app open.
-2. Launch **Atomic tasks (debug)** from the watch app list. On a Dutch watch
-   the debug build appears as **Atomic-taken (debug)**.
+2. On a Galaxy Watch, swipe left to **Add tiles** and choose **Atomic tasks
+   (debug)**. On a Dutch watch the debug build appears as **Atomic-taken
+   (debug)**. The app list also opens the full task list directly.
 3. Tap the checkbox beside your task. Check the updated list on both
    devices. A routine can stay open until it reaches its goal.
 4. Disconnect the phone or sign out and refresh. Reconnect and refresh
@@ -43,6 +45,8 @@ background worker or offline write queue.
 The phone uses the local Atomic store and normal sync, including the same
 routine check-in path as My Tasks.
 The list sends pages of 24 titles and due dates with opaque one-use actions.
+The tile requests a refresh after four minutes. If a list has expired,
+refresh and check the title before tapping again.
 Each action expires after five minutes, at midnight or on a session change.
 The phone checks the account, requesting device and current open task before
 writing. A failed response is never automatically retried.

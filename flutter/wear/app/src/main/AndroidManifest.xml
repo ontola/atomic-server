@@ -9,5 +9,13 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <service android:name=".TaskTile" android:exported="true"
+            android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER"
+            android:label="@string/app_name" android:icon="@drawable/tasks">
+            <intent-filter>
+                <action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER"/>
+            </intent-filter>
+            <meta-data android:name="androidx.wear.tiles.PREVIEW" android:resource="@drawable/tile_preview"/>
+        </service>
     </application>
 </manifest>

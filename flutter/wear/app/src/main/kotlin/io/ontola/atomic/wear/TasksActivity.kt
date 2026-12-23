@@ -20,6 +20,7 @@ import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.wear.tiles.TileService
 import java.util.concurrent.Executors
 
 class TasksActivity : Activity() {
@@ -72,7 +73,10 @@ class TasksActivity : Activity() {
                 if (ticket != generation || isDestroyed) return@postDelayed
                 list.removeAllViews()
                 result.fold({ snapshot ->
-                    if (completing) list.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                    if (completing) {
+                        list.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                        TileService.getUpdater(applicationContext).requestUpdate(TaskTile::class.java)
+                    }
                     showTasks(snapshot)
                 }, { error ->
                     label(when {

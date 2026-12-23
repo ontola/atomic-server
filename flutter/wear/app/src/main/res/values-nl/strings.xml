@@ -1,6 +1,7 @@
 <resources>
     <string name="app_name">Atomic-taken</string>
     <string name="open">%1$d open</string>
+    <string name="more">Alle taken</string>
     <string name="done">Alles klaar</string>
     <string name="connect">Open %1$s op je telefoon en log in.</string>
     <string name="retry">Vernieuwen</string>

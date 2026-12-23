@@ -7,7 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
-- Open My Tasks on Wear OS and tap the checkbox beside a task to mark it done through the paired Android app.
+- Check off tasks on Wear OS from the Atomic tasks tile or the full watch list, using the paired Android app.
 
 - In My Tasks, type a title in the search bar and press Enter or click New task to add it. With an empty search, New task still opens the form.
 
