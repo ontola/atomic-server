@@ -400,4 +400,24 @@ describe('publishZipRelease', () => {
       ),
     ).rejects.toThrow('Body is not a zip archive');
   });
+
+  it('says the server does not have the drive, instead of its raw JSON', async () => {
+    const { store } = await testStore();
+    const publish = (description: string) =>
+      publishZipRelease(store, 'did:ad:drive123', new Blob([]), {}, (async () =>
+        Response.json(
+          { [core.properties.description]: description, errorCode: 0 },
+          { status: 404 },
+        )) as unknown as typeof fetch);
+
+    await expect(
+      publish(
+        'Resource not found. DID Resource atomic:drive123 not found locally',
+      ),
+    ).rejects.toThrow(/^The server .+ does not have this drive/);
+    // Any other 404 keeps the server's own description.
+    await expect(publish('No such endpoint')).rejects.toThrow(
+      /^No such endpoint$/,
+    );
+  });
 });

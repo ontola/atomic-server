@@ -16,6 +16,12 @@ import {
   type PublishedRelease,
   type ReleaseReference,
 } from './plugin-install.js';
+import {
+  newDeviceAgent,
+  readViewPackage,
+  storeDeviceRelease,
+  type ViewPackage,
+} from './device-package.js';
 import { server } from './ontologies/server.js';
 
 /**
@@ -163,9 +169,17 @@ export interface PublishedCatalogPackage {
   pkg: CatalogPackage;
   release: ReleaseReference;
   review: InstallationReview;
+  /**
+   * The package itself, for a drive no server hosts. Nothing is stored yet:
+   * `release.url` is empty until installing writes the Release into the drive.
+   */
+  device?: ViewPackage;
 }
 
-type PublishStore = Pick<Store, 'getAgent' | 'getServerUrl'>;
+type PublishStore = Pick<
+  Store,
+  'getAgent' | 'getServerUrl' | 'isUnhostedDrive'
+>;
 
 /**
  * Downloads and verifies a catalog package, then publishes it to the node as
@@ -180,6 +194,9 @@ type PublishStore = Pick<Store, 'getAgent' | 'getServerUrl'>;
  * Only view-only packages (`plugin.json` and `ui.js`, no `plugin.wasm`) are
  * accepted for now. A catalog pins a URL and a hash but has no publisher
  * signature yet, so it is not trusted with code that runs on the server.
+ *
+ * In a drive no server hosts there is nowhere to publish: the package is only
+ * read here, and installing it stores it in the drive.
  */
 export async function publishCatalogPackage(
   store: PublishStore,
@@ -187,6 +204,24 @@ export async function publishCatalogPackage(
 ): Promise<PublishedCatalogPackage> {
   const { drive, pkg } = options;
   const bytes = await fetchCatalogPackage(pkg, options.transport);
+
+  if (store.isUnhostedDrive(drive)) {
+    const device = await readViewPackage(bytes);
+
+    return {
+      pkg,
+      // The hash the bytes were just checked against.
+      release: { url: '', id: pkg.integrity },
+      review: readInstallationReview({
+        runtime: 'wasip2/1',
+        version: pkg.version,
+        manifest: device.manifest,
+        id: pkg.integrity,
+      }),
+      device,
+    };
+  }
+
   const { id, subject, release } = await publishZipRelease(
     store,
     drive,
@@ -223,7 +258,7 @@ export async function installCatalogPackage(
   },
 ): Promise<string> {
   const { drive, published, grants, config } = options;
-  const { pkg, release, review } = published;
+  const { pkg, review } = published;
 
   // The server compares these with the package's manifest.
   if (!review.name || !review.namespace) {
@@ -232,7 +267,8 @@ export async function installCatalogPackage(
 
   const subject = await installRelease(store, {
     drive,
-    release,
+    release: await releaseInDrive(store, drive, published),
+    agent: published.device && (await newDeviceAgent()),
     name: review.name,
     namespace: review.namespace,
     description: review.description ?? pkg.description,
@@ -250,6 +286,24 @@ export async function installCatalogPackage(
   return subject;
 }
 
+/** The Release to pin, stored in the drive first when no server holds it. */
+async function releaseInDrive(
+  store: Store,
+  drive: string,
+  { pkg, release, device }: PublishedCatalogPackage,
+): Promise<ReleaseReference> {
+  if (!device) return release;
+
+  const url = await storeDeviceRelease(store, {
+    drive,
+    id: release.id,
+    version: pkg.version,
+    pkg: device,
+  });
+
+  return { url, id: release.id };
+}
+
 /**
  * Moves an Installation to a newer published catalog package, in place: it
  * keeps its subject, its config and the agent it signs as.
@@ -264,7 +318,7 @@ export async function updateCatalogPackage(
   },
 ): Promise<void> {
   const { drive, subject, published, grants } = options;
-  const { pkg, release } = published;
+  const { pkg } = published;
   const resource = await store.getResource(subject);
 
   if (!resource.hasClasses(server.classes.installation)) {
@@ -275,7 +329,7 @@ export async function updateCatalogPackage(
 
   // One commit: the new Release, its grants and where it came from.
   await setInstallationRelease(resource, {
-    release,
+    release: await releaseInDrive(store, drive, published),
     grants,
     version: pkg.version,
   });

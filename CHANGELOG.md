@@ -19,6 +19,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - The totals under a table are filled in every view of a drive that no server hosts. They showed a dash after switching to another view.
 - The totals, dashboards, choices in a form and the buttons on an empty drive are in the language of the app. An assignee without a name shows as You or Someone, and computed numbers follow your language's decimal sign.
 - Reloading a table in a drive that no server hosts no longer hides columns. No data was lost.
+- Apps: **Connect** and installing a packaged app now work in drives that are not on a server, which includes every drive that only has a Cloud Vault backup. The app is stored in the drive itself, so it also comes back when the drive is restored. Before, Connect there ended in a raw "DID Resource … not found locally" error. A package with server code still needs a drive on a server, and says so.
+- Apps you made or installed in a drive that is not on a server now open in the web app. They stayed blank, because the page's Content-Security-Policy blocked their code.
 
 ## [v0.42.1] - 2026-12-23
 

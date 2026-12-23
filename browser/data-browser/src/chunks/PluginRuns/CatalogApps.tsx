@@ -5,7 +5,6 @@ import {
   catalogAppState,
   installCatalogApp,
   installCatalogPackage,
-  readConnectionSubjects,
   readInstalledCatalogApps,
   updateCatalogApp,
   updateCatalogPackage,
@@ -25,6 +24,7 @@ import {
   useDialog,
 } from '@tomic/resource-ui/components/Dialog/index';
 import { FaShareNodes } from 'react-icons/fa6';
+import { driveSubjectsWith } from '@helpers/driveData';
 import { defaultPluginCatalogUrl } from '@helpers/pluginCatalogUrl';
 import { paths } from '../../routes/paths';
 import { constructOpenURL } from '../../helpers/navigation';
@@ -117,7 +117,7 @@ export function CatalogApps({
   const refresh = useCallback(
     () =>
       readInstalledCatalogApps(store, drive, property =>
-        readConnectionSubjects(store, drive, property),
+        driveSubjectsWith(store, drive, property),
       ).then(setInstalled),
     [store, drive],
   );

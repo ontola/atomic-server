@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { core, signRequest } from '@tomic/react';
+import { core, server, signRequest } from '@tomic/react';
 import type { Store } from '@tomic/react';
 import {
   handleRequest,
@@ -181,6 +181,106 @@ describe('writing as the app', () => {
     expect(sent).toEqual([]);
     expect(set).toHaveBeenCalledWith('p', 'v');
     expect(save).toHaveBeenCalled();
+  });
+
+  describe('a packaged plugin in a drive no server hosts', () => {
+    const PERSON = 'did:ad:agent:cGVyc29u';
+    const AGENT = 'did:ad:agent:cGx1Z2lu';
+    const PLATFORM = 'did:ad:platform';
+
+    const deviceStore = (agent = AGENT, isInstallation = true) => {
+      const resources: Record<string, Record<string, unknown>> = {
+        [APP]: {
+          [core.properties.parent]: DRIVE,
+          [server.properties.pluginAgent]: agent,
+        },
+        [PLATFORM]: {
+          [core.properties.parent]: DRIVE,
+          [core.properties.write]: [AGENT],
+        },
+        [DRIVE]: { [core.properties.write]: [PERSON] },
+      };
+      const set = vi.fn();
+      const resource = (subject: string) => ({
+        subject,
+        error: undefined,
+        title: subject,
+        get: (property: string) => resources[subject]?.[property],
+        hasClasses: () => isInstallation && subject === APP,
+        canWrite: async () => [true],
+        getPropVals: () => ({}),
+        set,
+        save: vi.fn(),
+      });
+      const store = {
+        ...fakeStore({}),
+        getAgent: () => ({ subject: PERSON }),
+        isUnhostedDrive: () => true,
+        isUnhostedSubject: () => true,
+        getResource: async (subject: string) => resource(subject),
+        newResource: async () => resource('did:ad:new'),
+      } as unknown as Store;
+
+      return { store, set };
+    };
+
+    const save = (store: Store, subject: string, propVals: object) =>
+      handleRequest(store, APP, DRIVE, req('save', { subject, propVals }));
+
+    it('writes data where a person let it, and nowhere else', async () => {
+      const { store, set } = deviceStore();
+      await save(store, PLATFORM, { p: 'v' });
+      expect(set).toHaveBeenCalledWith('p', 'v');
+      await expect(save(store, DRIVE, { p: 'v' })).rejects.toThrow(
+        'may only write its own data',
+      );
+      expect(sent).toEqual([]);
+    });
+
+    it('changes no rights or place there', async () => {
+      const { store, set } = deviceStore();
+      for (const property of [
+        core.properties.write,
+        core.properties.read,
+        core.properties.parent,
+      ])
+        await expect(
+          save(store, PLATFORM, { [property]: APP }),
+        ).rejects.toThrow('outside its own data');
+      await expect(
+        handleRequest(
+          store,
+          APP,
+          DRIVE,
+          req('create', {
+            parent: PLATFORM,
+            propVals: { [core.properties.write]: [AGENT] },
+          }),
+        ),
+      ).rejects.toThrow('outside its own data');
+      expect(set).not.toHaveBeenCalled();
+      // Sending the same parent back is no move.
+      await save(store, PLATFORM, { [core.properties.parent]: DRIVE });
+    });
+
+    it('cannot name the person as an agent, on itself or anything else', async () => {
+      const { store } = deviceStore();
+      await expect(
+        save(store, APP, { [server.properties.pluginAgent]: PERSON }),
+      ).rejects.toThrow("Installation's agent");
+
+      // Nor does it work when it is already there, or on a plain drive app.
+      for (const spoofed of [
+        deviceStore(PERSON).store,
+        deviceStore(AGENT, false).store,
+      ])
+        await expect(save(spoofed, PLATFORM, { p: 'v' })).rejects.toThrow(
+          'may only write its own data',
+        );
+      await expect(
+        save(deviceStore(PERSON).store, DRIVE, { p: 'v' }),
+      ).rejects.toThrow('may only write its own data');
+    });
   });
 
   it('sends removed properties as their own write, since save only sets', async () => {

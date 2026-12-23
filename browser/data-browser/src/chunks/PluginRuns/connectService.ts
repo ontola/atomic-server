@@ -1,11 +1,11 @@
 // @wc-ignore-file
 import {
   core,
-  readConnectionSubjects,
   readInstalledCatalogApps,
   server,
   type Store,
 } from '@tomic/react';
+import { driveSubjectsWith } from '@helpers/driveData';
 import { appAgentOf } from '@chunks/AppPage/appAgent';
 import type { ProxyPlatform } from './proxyCatalog';
 
@@ -28,7 +28,7 @@ export async function readConnectedServices(
   serviceClass: string,
 ): Promise<Map<string, string>> {
   const found = new Map<string, string>();
-  const subjects = await readConnectionSubjects(
+  const subjects = await driveSubjectsWith(
     store,
     drive,
     core.properties.isA,
@@ -63,7 +63,7 @@ export async function findInstallation(
   catalogId: string,
 ): Promise<{ active: string } | { paused: string } | undefined> {
   const installed = await readInstalledCatalogApps(store, drive, property =>
-    readConnectionSubjects(store, drive, property),
+    driveSubjectsWith(store, drive, property),
   );
   let paused: string | undefined;
 
@@ -71,9 +71,9 @@ export async function findInstallation(
     if (kind !== 'plugin' || id !== catalogId) continue;
 
     // From the server: a local copy can lag behind a pause or revoke.
-    const resource = await store.fetchResourceFromServer(subject, {
-      noWebSocket: true,
-    });
+    const resource = store.isUnhostedDrive(drive)
+      ? await store.getResource(subject)
+      : await store.fetchResourceFromServer(subject, { noWebSocket: true });
     const status = resource.get(server.properties.installationStatus);
 
     if (status === 'active') return { active: subject };
