@@ -301,14 +301,20 @@ pub async fn revert<B: Backend>(cx: Cx<'_, B>, subject: &str, version: &str) -> 
     // Who may read and write stays as it is now: a revert must not hand
     // access back to someone it was taken from, nor take it from anyone. Nor
     // does it erase what people checked off since.
-    let kept: Vec<(&str, Option<crate::Value>)> = KEPT
+    let mut kept: Vec<(&str, Option<crate::Value>)> = KEPT
         .iter()
+        .chain(&ROUTINE_KEPT)
         .map(|p| (*p, resource.get(p).ok().cloned()))
         .collect();
     let live = resource.live_doc()?;
     let old = live.fork_at(&target).map_err(|_| {
         format!("{subject} has no version {version}. List its versions with: {p}log {subject}")
     })?;
+    // While a task repeats, its status follows from the check-ins.
+    let properties = old.doc().get_map("properties");
+    if properties.get(crate::urls::TASK_REPEAT).is_none() {
+        kept.retain(|(property, _)| !ROUTINE_KEPT.contains(property));
+    }
     keep_current(&old, &kept)?;
     let wanted = old.doc().get_deep_value();
     if live.doc().get_deep_value() == wanted {
@@ -346,6 +352,9 @@ const KEPT: [&str; 4] = [
     crate::urls::APPEND,
     crate::urls::ROUTINE_LOG,
 ];
+
+/// Left alone too when the task repeats in that version.
+const ROUTINE_KEPT: [&str; 2] = [crate::urls::TASK_STATUS, crate::urls::TASK_COMPLETED_AT];
 
 /// Sets the properties in `doc` to their `kept` values (absent stays absent).
 fn keep_current(doc: &AtomicLoroDoc, kept: &[(&str, Option<crate::Value>)]) -> AtomicResult<()> {

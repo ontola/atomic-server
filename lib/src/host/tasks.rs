@@ -29,13 +29,13 @@ use std::collections::{HashMap, HashSet};
 /// The Agents responsible for a resource.
 pub const ASSIGNEES: &str = "https://atomicdata.dev/task/v1/assignees";
 /// The task's status: one of the four tags below.
-pub const STATUS: &str = "https://atomicdata.dev/task/v1/status";
+pub const STATUS: &str = crate::urls::TASK_STATUS;
 /// When it is due, a `date` (`YYYY-MM-DD`).
 pub const DUE_DATE: &str = "https://atomicdata.dev/task/v1/due-date";
 /// When it was marked done (ms).
-pub const COMPLETED_AT: &str = "https://atomicdata.dev/task/v1/completed-at";
+pub const COMPLETED_AT: &str = crate::urls::TASK_COMPLETED_AT;
 /// How often it repeats, as one of the interval tags.
-pub const REPEAT: &str = "https://atomicdata.dev/task/v1/repeat";
+pub const REPEAT: &str = crate::urls::TASK_REPEAT;
 pub const REPEAT_ON: &str = "https://atomicdata.dev/task/v1/repeat-on";
 pub const TODO: &str = "https://atomicdata.dev/task/v1/todo";
 pub const DOING: &str = "https://atomicdata.dev/task/v1/doing";

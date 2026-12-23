@@ -380,5 +380,9 @@ pub const IMPORT_RESOLUTION: &str = "https://atomicdata.dev/properties/importRes
 
 pub const IMPORT_REFERENCE_REVIEW: &str = "https://atomicdata.dev/properties/importReferenceReview";
 
+/// Whether a task is done, when it was, and how often it repeats.
+pub const TASK_STATUS: &str = "https://atomicdata.dev/task/v1/status";
+pub const TASK_COMPLETED_AT: &str = "https://atomicdata.dev/task/v1/completed-at";
+pub const TASK_REPEAT: &str = "https://atomicdata.dev/task/v1/repeat";
 /// Who checked in or skipped a period of a repeating task.
 pub const ROUTINE_LOG: &str = "https://atomicdata.dev/task/v1/routine-log";
