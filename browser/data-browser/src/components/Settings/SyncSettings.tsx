@@ -306,6 +306,12 @@ export function ServerCard({
     isSelectedServer && !!status.drive && store.isUnhostedDrive(status.drive);
   const isActive =
     isSelectedServer && !!status.drive && store.isLiveSyncedDrive(status.drive);
+  const route =
+    isSelectedServer && status.drive ? store.routeOf(status.drive) : undefined;
+  // In use, but the drive waits for another server, perhaps a dead one. The
+  // person can still give the drive to this one.
+  const driveElsewhere =
+    route?.at === 'server' && !sameOrigin(route.url, server);
   // A managed node that does not host this drive refuses every push. Syncing
   // can never finish, so say why instead of "Connecting…", and let the person
   // turn sync off even though the server will not answer.
@@ -452,7 +458,7 @@ export function ServerCard({
                 : { tone: 'unknown', label: 'Not connected' }
       }
       controls={
-        isSelectedServer ? (
+        isSelectedServer && !driveElsewhere ? (
           status.serverConnected ? (
             // Without a working local store (embedded node or ready OPFS
             // cache), the server is the only data source — disconnecting
@@ -1731,14 +1737,13 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
    * `store.setServerUrl`, which reopens the WebSocket — the connection card
    * then reflects the new server's status. */
   function switchToServer(server: string) {
-    if (server === baseURL) {
-      return;
-    }
-
     try {
-      setServer(server);
+      if (server !== baseURL) setServer(server);
       if (status.drive && !store.isUnhostedDrive(status.drive))
         store.setDriveServer(status.drive, server);
+      // The open connection has not synced this drive yet.
+      if (server === baseURL)
+        store.reconnect().catch(e => store.notifyError(e));
     } catch (e) {
       store.notifyError(e as Error);
     }
