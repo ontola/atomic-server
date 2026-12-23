@@ -259,8 +259,8 @@ impl WebRtcPeerLink {
         let ForAgent::AgentSubject(invitee) = session.verify_auth(&self.db, payload).await? else {
             return Err("An invite needs a signed-in peer".into());
         };
-        let target = InviteToken::decode(&token)?.target.pure_id();
-        if crate::identifiers::canonicalize_scheme(&target) != self.drive {
+        let target = InviteToken::decode(&token)?.target;
+        if crate::identifiers::canonicalize_scheme(target.as_str()) != self.drive {
             return Err("This invite is for another drive".into());
         }
         super::invite_grant::redeem_here(&token, &self.db, &invitee.to_string()).await?;
@@ -819,6 +819,32 @@ mod tests {
             auth["https://atomicdata.dev/properties/auth/signature"] = "AAAA".into();
         };
         assert!(s.dial(Some(&good), stolen_name).await.is_err());
+        for right in [crate::urls::READ, crate::urls::WRITE] {
+            assert!(!s.rights(right).await.contains(&s.bob.subject.to_string()));
+        }
+    }
+
+    #[tokio::test]
+    async fn an_invite_is_worth_nothing_once_its_maker_may_no_longer_edit() {
+        let s = invited().await;
+        let token = s.token(&s.alice, &s.drive);
+        let mut drive = s
+            .alice_db
+            .get_resource(&s.drive.as_str().into())
+            .await
+            .unwrap();
+        let carol = Agent::new(None).unwrap().subject.to_string();
+        drive
+            .set(crate::urls::WRITE.into(), vec![carol].into(), &s.alice_db)
+            .await
+            .unwrap();
+        drive.save_locally(&s.alice_db).await.unwrap();
+        // She can still read it, so only the invite is what fails.
+        let alice = s.alice.subject.to_string();
+        assert!(s.rights(crate::urls::READ).await.contains(&alice));
+
+        let err = s.dial(Some(&token), |_| {}).await.err().unwrap();
+        assert!(err.to_string().contains("can no longer share"), "{err}");
         for right in [crate::urls::READ, crate::urls::WRITE] {
             assert!(!s.rights(right).await.contains(&s.bob.subject.to_string()));
         }

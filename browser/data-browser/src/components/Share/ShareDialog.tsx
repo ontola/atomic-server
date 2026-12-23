@@ -588,7 +588,7 @@ function InviteLinkField({
           {busy ? 'Preparing invite…' : 'Copy invite link'}
         </Button>
       </LinkRow>
-      {canLimit && (
+      {canLimit ? (
         <UsageLimitField
           limit={limit}
           onChange={next => {
@@ -597,6 +597,10 @@ function InviteLinkField({
           }}
           disabled={busy}
         />
+      ) : (
+        <SeatsNote>
+          Anyone with this link can join. It expires after 30 days.
+        </SeatsNote>
       )}
       {err && <ErrorLook>{err.message}</ErrorLook>}
     </>

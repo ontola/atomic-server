@@ -11,7 +11,6 @@ import {
   core,
   dataBrowser,
   StoreEvents,
-  taskSchema,
   unknownSubject,
   useCurrentAgent,
   useNumber,
@@ -19,14 +18,13 @@ import {
   useString,
   useStore,
   useTitle,
-  useValue,
   workSchema,
   type Resource,
 } from '@tomic/react';
 import { LuLink, LuPause, LuPlay } from 'react-icons/lu';
 import { styled } from 'styled-components';
 import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
-import { isResourceDone } from '@tomic/lib';
+import { useTaskDone } from '@tomic/resource-ui/hooks/useTaskDone';
 import {
   findTimeLog,
   formatElapsed,
@@ -189,7 +187,7 @@ function useIntervalState(latest?: string) {
   const [startedAt] = useNumber(row, startProp);
   const [endedAt] = useNumber(row, endProp);
   const resource = useResource(task ?? unknownSubject);
-  const done = useCompleted(resource);
+  const done = useTaskDone(resource);
 
   if (!latest || row.error || !task || !table || startedAt === undefined)
     return undefined;
@@ -204,13 +202,6 @@ function useIntervalState(latest?: string) {
     paused: endedAt !== undefined,
     done,
   };
-}
-
-function useCompleted(resource: Resource) {
-  const [completedAt] = useValue(resource, taskSchema.properties.completedAt);
-  const [status] = useValue(resource, taskSchema.properties.status);
-
-  return isResourceDone(completedAt, status);
 }
 
 type TaskTimerButtonProps = { me: string } & (
@@ -399,7 +390,7 @@ const ClockButton = styled(Button)`
 export function KanbanTaskTimerControl({ resource }: { resource: Resource }) {
   const [agent] = useCurrentAgent();
   const [title] = useTitle(resource);
-  const done = useCompleted(resource);
+  const done = useTaskDone(resource);
   if (!agent?.subject || done) return null;
 
   return (

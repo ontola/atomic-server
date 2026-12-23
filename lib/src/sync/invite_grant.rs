@@ -41,7 +41,10 @@ pub(crate) async fn redeem_here(
     if store.get_resource(&token.target.clone()).await.is_err() {
         return Err("This device does not have the shared drive.".into());
     }
-    if token.check_signer_may_write(store).await.is_err() {
+    // The node's own agent may edit anything on its device, so its rights are
+    // looked up without that: only what the drive itself grants counts.
+    let shared = store.with_own_agent(None);
+    if token.check_signer_may_write(&shared).await.is_err() {
         return Err("The person who made this invite can no longer share this.".into());
     }
 

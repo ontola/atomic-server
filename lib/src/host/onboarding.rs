@@ -8,7 +8,8 @@ use super::{
     lists::{drive_app_class, hidden_from_children, private_drive_list},
     rows::AI_CHAT,
     tasks::{
-        held, is_assigned_to, only_me, same, set_done, text, COMPLETED_AT, TIME_TABLE_LOCAL_ID,
+        held, is_assigned_to, only_me, same, set_done, text, Clock, COMPLETED_AT,
+        TIME_TABLE_LOCAL_ID,
     },
     LocalWritePusher,
 };
@@ -154,7 +155,7 @@ async fn open_steps(store: &Db, board: &Board, me: &str) -> AtomicResult<Vec<(St
 pub async fn sync_onboarding(
     node: &AtomicNode,
     pusher: &dyn LocalWritePusher,
-    now: i64,
+    clock: Clock,
 ) -> AtomicResult<bool> {
     let store = node.db();
     let me = store.get_default_agent()?.subject.to_string();
@@ -175,7 +176,7 @@ pub async fn sync_onboarding(
     let mut changed = false;
     for (step, row) in open {
         if happened(store, &board, &made, &me, &step).await? {
-            changed |= set_done(node, pusher, &row, true, now).await?;
+            changed |= set_done(node, pusher, &row, true, clock).await?;
         }
     }
     Ok(changed)
@@ -186,7 +187,7 @@ pub(super) async fn timer_paused(
     node: &AtomicNode,
     pusher: &dyn LocalWritePusher,
     task: &str,
-    now: i64,
+    clock: Clock,
 ) -> AtomicResult<bool> {
     let store = node.db();
     let is_timer = held(store, task)
@@ -204,7 +205,7 @@ pub(super) async fn timer_paused(
         .iter()
         .find(|(step, row)| step == "timer" && same(row, task))
     {
-        Some((_, row)) => set_done(node, pusher, row, true, now).await,
+        Some((_, row)) => set_done(node, pusher, row, true, clock).await,
         None => Ok(false),
     }
 }
@@ -275,7 +276,7 @@ mod tests {
     use super::*;
     use crate::host::{
         tasks::{is_done, my_tasks, pause_task_timer, start_task_timer, ASSIGNEES, STATUS, TODO},
-        test_support::Device,
+        test_support::{at, Device},
         NoPush,
     };
     use crate::Value;
@@ -322,11 +323,11 @@ mod tests {
     }
 
     async fn done(d: &Device, subject: &str) -> bool {
-        is_done(&d.store.get_resource(&subject.into()).await.unwrap())
+        is_done(&d.store.get_resource(&subject.into()).await.unwrap(), at(0))
     }
 
     async fn sync(d: &Device) -> bool {
-        sync_onboarding(&d.node, &NoPush, 5_000).await.unwrap()
+        sync_onboarding(&d.node, &NoPush, at(5_000)).await.unwrap()
     }
 
     #[tokio::test]
@@ -337,7 +338,7 @@ mod tests {
         assert!(has_onboarding_board(&d.store).await.unwrap());
 
         row(&d, &board, "profile").await;
-        let list = my_tasks(&d.store, &me(&d)).await.unwrap();
+        let list = my_tasks(&d.store, &me(&d), at(0)).await.unwrap();
         assert_eq!(list[0]["onboarding"], "profile");
         assert_eq!(list[0]["open"], board);
         let plain = make(&d, urls::DOCUMENT_V2, &d.drive, "Plain").await;
@@ -348,7 +349,7 @@ mod tests {
             Value::ResourceArray(vec![me(&d).into()]),
         )
         .await;
-        let list = my_tasks(&d.store, &me(&d)).await.unwrap();
+        let list = my_tasks(&d.store, &me(&d), at(0)).await.unwrap();
         let plain = list.iter().find(|t| t["title"] == "Plain").unwrap();
         assert!(plain["onboarding"].is_null());
     }
@@ -456,9 +457,11 @@ mod tests {
         let timer = row(&d, &board, "timer").await;
         let form = row(&d, &board, "form").await;
 
-        for (task, at) in [(&form, 1_000), (&timer, 3_000)] {
-            start_task_timer(&d.node, &NoPush, task, at).await.unwrap();
-            let paused = pause_task_timer(&d.node, &NoPush, at + 1_000)
+        for (task, start) in [(&form, 1_000), (&timer, 3_000)] {
+            start_task_timer(&d.node, &NoPush, task, at(start))
+                .await
+                .unwrap();
+            let paused = pause_task_timer(&d.node, &NoPush, at(start + 1_000))
                 .await
                 .unwrap()
                 .unwrap();

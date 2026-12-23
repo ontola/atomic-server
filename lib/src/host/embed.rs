@@ -410,7 +410,7 @@ fn warn_unkept_local_edit(method: &str, outbox: Option<&Json>) {
 /// How long an invite made in the page works: 30 days, as on the web.
 const INVITE_MS: i64 = 30 * 24 * 60 * 60 * 1000;
 
-fn create_invite_token(store: &Db, args: &[Json]) -> Result<String, String> {
+async fn create_invite_token(store: &Db, args: &[Json]) -> Result<String, String> {
     let max_usages = args.get(3).filter(|v| !v.is_null());
     let max_usages = max_usages
         .map(|v| {
@@ -428,6 +428,17 @@ fn create_invite_token(store: &Db, args: &[Json]) -> Result<String, String> {
         if max_usages.is_some() {
             return Err("an invite without a server cannot have a usage limit".into());
         }
+        // Only a whole drive is synced between devices, and an invite from
+        // someone who may not edit it is refused when it is used.
+        let drive = store.get_resource(&target.into()).await.map_err(err)?;
+        if !drive.has_class(crate::urls::DRIVE) {
+            return Err("only a whole drive can be shared without a server".into());
+        }
+        // Without this node's own agent, who may edit anything on its device:
+        // what the drive itself grants is what counts.
+        crate::hierarchy::check_write(&store.with_own_agent(None), &drive, &(&agent).into())
+            .await
+            .map_err(err)?;
         return InviteToken::new_for_peers(target, write, expires_at, &agent)
             .and_then(|token| token.encode())
             .map_err(err);
@@ -633,7 +644,7 @@ impl EmbedHost {
             // `[target, write, server origin, max usages?]`: an invite this
             // agent signs for a server that hosts the target. That server
             // checks that the agent may share it.
-            "createInviteToken" => json!(create_invite_token(store, &args)?),
+            "createInviteToken" => json!(create_invite_token(store, &args).await?),
             "applyCommit" => {
                 let commit = with_commit_id(str_arg(&args, 0)?)?;
                 let response = self.node.apply_local_json(&commit).await.map_err(err)?;
@@ -772,13 +783,36 @@ mod tests {
         peer.verify(&d.store).await.unwrap();
         assert_eq!(peer.transport.as_deref(), Some("webrtc"));
         peer.check_peer_redemption().unwrap();
+        let folder = d
+            .store
+            .create_resource(crate::urls::FOLDER, &d.drive, "Notes", None)
+            .await
+            .unwrap();
         for bad in [
             json!([d.drive, true]),
             json!([d.drive, true, null, 2]),
             json!([d.drive, true, "https://a.example", 0]),
+            json!([folder, true, null, null]),
         ] {
             assert!(h.call("createInviteToken", &bad.to_string()).await.is_err());
         }
+
+        // Someone else's drive on this device: this agent may not share it.
+        let mut drive = d
+            .store
+            .get_resource(&d.drive.as_str().into())
+            .await
+            .unwrap();
+        let other = crate::agents::Agent::new(None).unwrap().subject.to_string();
+        drive
+            .set_unsafe(crate::urls::WRITE.into(), vec![other].into())
+            .unwrap();
+        drive.save_locally(&d.store).await.unwrap();
+        let args = json!([d.drive, true, null, null]);
+        assert!(h
+            .call("createInviteToken", &args.to_string())
+            .await
+            .is_err());
     }
 
     #[tokio::test]

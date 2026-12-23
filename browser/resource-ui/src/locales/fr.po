@@ -4302,6 +4302,18 @@ msgid "Unmute microphone"
 msgstr "Activer le microphone"
 
 #: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "<0/> Recording"
+msgstr "<0/> Enregistrement en cours"
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "Stop recording"
+msgstr "Arrêter l’enregistrement"
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "Record this call"
+msgstr "Enregistrer cet appel"
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
 msgid "Turn camera off"
 msgstr "Désactiver la caméra"
 
@@ -9971,7 +9983,9 @@ msgstr "Connecté sur un autre appareil ? Utilisez un code"
 msgid "Could not save the repeat: {0}"
 msgstr "Impossible d’enregistrer la récurrence : {0}"
 
+#: ../data-browser/src/components/MyTasks/QuickTask.tsx
 #: ../table-page/src/TablePage/Calendar/RepeatField.tsx
+#: ../table-page/src/TablePage/NewColumnButton.tsx
 msgid "Repeat"
 msgstr "Répéter"
 
@@ -9985,18 +9999,22 @@ msgstr "Personnalisé"
 msgid "Does not repeat"
 msgstr "Ne se répète pas"
 
+#: ../data-browser/src/helpers/tasks/routines.ts
 #: ../table-page/src/TablePage/Calendar/RepeatField.tsx
 msgid "Daily"
 msgstr "Chaque jour"
 
+#: ../data-browser/src/helpers/tasks/routines.ts
 #: ../table-page/src/TablePage/Calendar/RepeatField.tsx
 msgid "Weekly"
 msgstr "Chaque semaine"
 
+#: ../data-browser/src/helpers/tasks/routines.ts
 #: ../table-page/src/TablePage/Calendar/RepeatField.tsx
 msgid "Monthly"
 msgstr "Chaque mois"
 
+#: ../data-browser/src/helpers/tasks/routines.ts
 #: ../table-page/src/TablePage/Calendar/RepeatField.tsx
 msgid "Yearly"
 msgstr "Chaque année"
@@ -13954,7 +13972,6 @@ msgstr "Le Coffre cloud n'a pas répondu à temps."
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/MyTasks/QuickTask.tsx
 #: ../data-browser/src/components/MyTasks/TableTaskList.tsx
-#: ../data-browser/src/components/MyTasks/TableTaskList.tsx
 #: ../data-browser/src/components/MyTasks/TaskGroupCreate.tsx
 #: ../data-browser/src/components/MyTasks/TaskGroupCreate.tsx
 #: ../data-browser/src/hooks/useNewTask.ts
@@ -14352,7 +14369,7 @@ msgstr "Attribué à"
 
 #. 0: formatDueDate(value)
 #. 0: formatDueDate(value)
-#. 0: formatDueDate(value)
+#. 0: formatDueDate(deadline)
 #: ../data-browser/src/components/DueDateChip.tsx
 #: ../data-browser/src/components/DueDateChip.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
@@ -15860,3 +15877,73 @@ msgstr "Ce lecteur n’est pas sur un serveur. Les personnes que vous invitez ne
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 msgid "A Cloud Server keeps this drive online for everyone, so nobody has to keep a device on."
 msgstr "Un Cloud Server garde ce lecteur en ligne pour tout le monde, pour que personne n’ait à laisser un appareil allumé."
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "Via the LiveKit server"
+msgstr "Via le serveur LiveKit"
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "Peer-to-peer, without a server"
+msgstr "De pair à pair, sans serveur"
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "The recording could not be started or stopped."
+msgstr "L’enregistrement n’a pas pu être démarré ou arrêté."
+
+#: ../data-browser/src/helpers/managed/accountProviders.ts
+msgid "Could not send the sign-in link. Try again."
+msgstr "Impossible d’envoyer le lien de connexion. Réessayez."
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "Finish signing in on the page that just opened. It checks that you are not a bot and then emails you a link. This page continues by itself."
+msgstr "Terminez la connexion sur la page qui vient de s’ouvrir. Elle vérifie que vous n’êtes pas un robot, puis vous envoie un lien par e-mail. Cette page continuera automatiquement."
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "No new page? Open it here"
+msgstr "Pas de nouvelle page ? Ouvrez-la ici"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Stop repeating"
+msgstr "Arrêter la répétition"
+
+#: ../table-page/src/TablePage/tableViewKinds.ts
+msgid "Routines"
+msgstr "Routines"
+
+#: ../data-browser/src/components/MyTasks/QuickTask.tsx
+#: ../data-browser/src/components/MyTasks/TableTaskList.tsx
+msgid "New routine"
+msgstr "Nouvelle routine"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "No repeating tasks in this view."
+msgstr "Aucune tâche récurrente dans cette vue."
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Add a routine or choose Repeat in a task’s calendar menu."
+msgstr "Ajoutez une routine ou choisissez Répéter dans le menu du calendrier d’une tâche."
+
+#. 0: title; 1: frequencyLabel(repeat)
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Change repeat schedule for {0} · {1}"
+msgstr "Modifier la répétition de {0} · {1}"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Repeat…"
+msgstr "Répéter…"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Back to dates"
+msgstr "Retour aux dates"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "One check for all assignees"
+msgstr "Une seule case à cocher pour tous"
+
+#: ../data-browser/src/helpers/tasks/routines.ts
+msgid "Quarterly"
+msgstr "Tous les trimestres"
+
+#: ../data-browser/src/components/Share/ShareDialog.tsx
+msgid "Anyone with this link can join. It expires after 30 days."
+msgstr "Toute personne disposant de ce lien peut rejoindre. Il expire après 30 jours."

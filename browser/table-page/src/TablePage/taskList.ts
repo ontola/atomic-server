@@ -7,15 +7,16 @@ import {
 import { isCalendarDate } from '@tomic/ui/helpers/dates/isCalendarDate';
 import { readRowDefaults } from './rowDefaults.js';
 
-const { status, assignees, dueDate } = taskSchema.properties;
+const { status, assignees, dueDate, repeat } = taskSchema.properties;
 
 /** Match the shared properties, regardless of tab, column title or visibility. */
 export function hasTaskColumns(
   columns: readonly { subject: string }[],
 ): boolean {
   return (
-    columns.some(column => column.subject === status) &&
-    columns.some(column => column.subject === assignees)
+    columns.some(
+      column => column.subject === status || column.subject === repeat,
+    ) && columns.some(column => column.subject === assignees)
   );
 }
 
@@ -27,20 +28,29 @@ export function hasTaskColumns(
 export function taskListPresets(
   table: Resource,
   filters: readonly PropVal[],
+  hasStatus = true,
 ): Record<string, JSONValue> {
   const presets: Record<string, JSONValue> = {};
 
-  if (!readRowDefaults(table)[status]) presets[status] = [taskSchema.tags.Todo];
+  if (hasStatus && !readRowDefaults(table)[status])
+    presets[status] = [taskSchema.tags.Todo];
 
   for (const { property, operator, value } of filters) {
     if (!value || (operator && operator !== 'eq')) continue;
 
     if (
+      hasStatus &&
       property === status &&
       Object.values(taskSchema.tags).some(tag => tag === value)
     ) {
       presets[status] = [value];
     }
+
+    if (
+      property === repeat &&
+      Object.values(taskSchema.intervals).some(tag => tag === value)
+    )
+      presets[repeat] = [value];
 
     if (property === dueDate && isCalendarDate(value)) presets[dueDate] = value;
   }

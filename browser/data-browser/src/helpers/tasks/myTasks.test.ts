@@ -6,7 +6,6 @@ import {
   dueGroup,
   groupTasks,
   isAssignedTo,
-  localDateKey,
   textSnippet,
 } from './myTasks';
 
@@ -38,12 +37,6 @@ describe('dueGroup', () => {
     const sunday = new Date(2026, 11, 13, 9);
     expect(dueGroup('2026-12-13', sunday)).toBe('today');
     expect(dueGroup('2026-12-14', sunday)).toBe('later');
-  });
-});
-
-describe('localDateKey', () => {
-  it('pads month and day', () => {
-    expect(localDateKey(new Date(2026, 0, 5))).toBe('2026-01-05');
   });
 });
 
