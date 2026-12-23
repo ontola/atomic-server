@@ -7003,7 +7003,7 @@ export class Store {
     return [...this.resources.values()].some(
       resource =>
         resource.hasUnstoredChanges() &&
-        this.getSaveState(resource).scheduledCount > 0,
+        (resource.isSaving || this.getSaveState(resource).scheduledCount > 0),
     );
   }
 

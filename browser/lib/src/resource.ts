@@ -2441,7 +2441,9 @@ export class Resource<C extends OptionalClass = any> {
   /** Whether an unsaved user edit exists only in this page: the server has not
    *  acknowledged it and it is not in the local database either. */
   public hasUnstoredChanges(): boolean {
-    if (!this.hasUnsavedChanges()) return false;
+    // A running save has signed the edit, and so cleared it as unsaved, before
+    // it is stored anywhere.
+    if (!this.hasUnsavedChanges() && !this.isSaving) return false;
     if (!this._loroDoc || !this._storedVersion) return true;
 
     // Only this page's own ops: someone else's edit is not ours to lose.

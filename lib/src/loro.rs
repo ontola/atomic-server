@@ -103,6 +103,16 @@ pub struct GenesisChange {
     pub message: Option<String>,
 }
 
+impl From<&loro::ChangeMeta> for GenesisChange {
+    fn from(change: &loro::ChangeMeta) -> Self {
+        Self {
+            timestamp: normalize_change_timestamp_ms(change.timestamp),
+            lamport: change.lamport.into(),
+            message: change.message.as_ref().map(|m| m.to_string()),
+        }
+    }
+}
+
 /// Coerce a Loro change timestamp to Unix **milliseconds**. Loro's own
 /// auto-recording uses seconds, but we stamp commits with millisecond
 /// precision (Loro orders changes by lamport, not timestamp, so a finer
@@ -386,27 +396,41 @@ impl AtomicLoroDoc {
             return None;
         }
 
+        // A peer's changes go up in Lamport, so the founding change is the
+        // first one of some peer. Asking for those spares every read a walk
+        // over all edits (#1874). The walk remains for a shallow doc, which
+        // lacks them, and for a doc with two roots.
+        if !self.is_shallow() {
+            let mut firsts: Vec<_> = self
+                .doc
+                .oplog_vv()
+                .keys()
+                .map(|peer| self.doc.get_change(loro::ID::new(*peer, 0)))
+                .collect::<Option<_>>()
+                .unwrap_or_default();
+            firsts.sort_unstable_by_key(|change| change.lamport);
+            let sole = match firsts.as_slice() {
+                [first] => Some(first),
+                [first, second, ..] if first.lamport < second.lamport => Some(first),
+                _ => None,
+            };
+            if let Some(first) = sole {
+                return Some(GenesisChange::from(first));
+            }
+        }
+
         let mut genesis: Option<GenesisChange> = None;
 
         let _ = self
             .doc
             .travel_change_ancestors(&frontier_ids, &mut |change| {
                 // Select by Lamport (causal order); the founding change is the
-                // minimum. timestamp is kept only for `createdAt`, normalised to
-                // ms.
-                let timestamp = normalize_change_timestamp_ms(change.timestamp);
-                let lamport = change.lamport as u64;
-                let is_earlier = match &genesis {
-                    None => true,
-                    Some(g) => lamport < g.lamport,
-                };
-
-                if is_earlier {
-                    genesis = Some(GenesisChange {
-                        timestamp,
-                        lamport,
-                        message: change.message.map(|m| m.to_string()),
-                    });
+                // minimum.
+                if genesis
+                    .as_ref()
+                    .is_none_or(|g| u64::from(change.lamport) < g.lamport)
+                {
+                    genesis = Some(GenesisChange::from(&change));
                 }
 
                 ControlFlow::Continue(())
@@ -513,20 +537,36 @@ impl AtomicLoroDoc {
         if frontier_ids.is_empty() {
             return None;
         }
+        // While each change is the only head of what is left, taking it off
+        // the full version gives the version below it. `frontiers_to_vv`
+        // walks the whole history instead, which made every save slower with
+        // each earlier one (#1874), so it is only for concurrent heads.
+        let mut below = self.doc.oplog_vv();
+        let mut head = self.doc.oplog_frontiers().as_single();
         let mut found: Option<loro::ID> = None;
         let _ = self
             .doc
             .travel_change_ancestors(&frontier_ids, &mut |change| {
+                let last = loro::ID::new(
+                    change.id.peer,
+                    change.id.counter + change.len.saturating_sub(1) as i32,
+                );
+                let is_head = head == Some(last);
                 if change.message.as_ref().is_some_and(|m| !m.is_empty()) {
-                    found = Some(loro::ID::new(
-                        change.id.peer,
-                        change.id.counter + change.len.saturating_sub(1) as i32,
-                    ));
+                    found = Some(last);
+                    if !is_head {
+                        head = None;
+                    }
                     return ControlFlow::Break(());
                 }
+                below.set_end(change.id);
+                head = change.deps.as_single().filter(|_| is_head);
                 ControlFlow::Continue(())
             });
         let id = found?;
+        if head.is_some() {
+            return Some(below);
+        }
         self.doc.frontiers_to_vv(&loro::Frontiers::from_id(id))
     }
 
@@ -1777,6 +1817,31 @@ mod test {
             "genesis (lowest lamport) wins over the later, smaller-timestamp edit",
         );
         assert_eq!(genesis.timestamp, 1_700_000_000_000);
+    }
+
+    #[test]
+    fn genesis_change_is_found_among_many_peers_and_in_a_shallow_doc() {
+        let edit = |doc: &AtomicLoroDoc, n: i64, message: &str| {
+            doc.use_fresh_peer().unwrap();
+            doc.set_property("https://example.com/n", &Value::Integer(n))
+                .unwrap();
+            doc.commit_with_message(message);
+        };
+        let doc = AtomicLoroDoc::new();
+        edit(&doc, 0, "alice");
+        for n in 1..20 {
+            edit(&doc, n, "c-1");
+        }
+        let genesis = doc.genesis_change().unwrap();
+        assert_eq!(
+            (genesis.lamport, genesis.message.as_deref()),
+            (0, Some("alice"))
+        );
+
+        // Its history is gone: the oldest change it still has.
+        let shallow = AtomicLoroDoc::from_snapshot(&doc.export_shallow_snapshot()).unwrap();
+        let oldest = shallow.genesis_change().unwrap();
+        assert_eq!(oldest.message.as_deref(), Some("c-1"));
     }
 
     #[test]
@@ -3697,6 +3762,46 @@ mod test {
         let text = super::extract_text_from_prosemirror_json(&json);
         assert!(text.contains("Line one"));
         assert!(text.contains("Line two"));
+    }
+
+    /// The shortcut in `tokened_base_vv` gives what walking the history gives.
+    #[test]
+    fn tokened_base_is_the_version_of_the_newest_tokened_change() {
+        let write = |doc: &AtomicLoroDoc, n: i64, token: Option<&str>| {
+            doc.set_property("https://example.com/n", &Value::Integer(n))
+                .unwrap();
+            match token {
+                Some(token) => doc.commit_with_message(token),
+                None => doc.commit(),
+            }
+        };
+        let doc = AtomicLoroDoc::new();
+        assert_eq!(doc.tokened_base_vv(), None);
+        write(&doc, 0, None);
+        assert_eq!(doc.tokened_base_vv(), None, "no change is tokened");
+
+        doc.use_fresh_peer().unwrap();
+        write(&doc, 1, Some("c-1"));
+        assert_eq!(doc.tokened_base_vv(), Some(doc.oplog_vv()));
+
+        // Bookkeeping on top, by the same peer and by another one.
+        let signed = doc.oplog_vv();
+        write(&doc, 2, None);
+        doc.use_fresh_peer().unwrap();
+        write(&doc, 3, None);
+        assert_eq!(doc.tokened_base_vv(), Some(signed.clone()));
+
+        // A concurrent branch: only what the tokened change builds on.
+        let other = AtomicLoroDoc::from_snapshot(&doc.export_snapshot()).unwrap();
+        write(&doc, 4, None);
+        for n in 5..8 {
+            write(&other, n, Some("c-2"));
+        }
+        let branch = other.oplog_vv();
+        doc.import_update(&other.export_snapshot()).unwrap();
+        assert_eq!(doc.tokened_base_vv(), Some(branch.clone()));
+        write(&doc, 9, None);
+        assert_eq!(doc.tokened_base_vv(), Some(branch));
     }
 
     #[test]

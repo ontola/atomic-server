@@ -125,6 +125,7 @@ msgstr "KI-Agenten"
 #: ../data-browser/src/components/MoveResourceDialog.tsx
 #: ../data-browser/src/components/MyTasks/TaskGroupCreate.tsx
 #: ../data-browser/src/components/ParentPicker/ParentPickerDialog.tsx
+#: ../data-browser/src/components/RecoveryCheck.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
@@ -2436,10 +2437,6 @@ msgstr "Kopiere das Geheimnis oder speichere die Sicherungsdatei, um fortzufahre
 #: ../data-browser/src/components/NewIdentitySection.tsx
 msgid "Verify your secret"
 msgstr "Geheimnis überprüfen"
-
-#: ../data-browser/src/components/NewIdentitySection.tsx
-msgid "Paste your secret here"
-msgstr "Geheimnis hier einfügen"
 
 #: ../data-browser/src/components/NewIdentitySection.tsx
 msgid "Enter your Agent Secret"
@@ -5372,10 +5369,12 @@ msgid "Set up email recovery"
 msgstr "Wiederherstellung per E-Mail einrichten"
 
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
+#: ../data-browser/src/components/RecoveryCheck.tsx
 msgid "That does not look like an agent secret."
 msgstr "Das sieht nicht wie ein Agentengeheimnis aus."
 
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
+#: ../data-browser/src/components/RecoveryCheck.tsx
 msgid "That secret belongs to a different account than the one signed in here."
 msgstr "Dieses Geheimnis gehört zu einem anderen als dem hier angemeldeten Konto."
 
@@ -15949,3 +15948,16 @@ msgstr "Einmal für alle abhaken"
 #: ../data-browser/src/helpers/tasks/routines.ts
 msgid "Quarterly"
 msgstr "Vierteljährlich"
+
+#. 0: new Date(checkedAt).toLocaleDateString()
+#: ../data-browser/src/components/RecoveryCheck.tsx
+msgid "Your saved secret opens this account. Last checked in this browser on {0}."
+msgstr "Dein gespeichertes Geheimnis öffnet dieses Konto. Zuletzt in diesem Browser geprüft am {0}."
+
+#: ../data-browser/src/components/RecoveryCheck.tsx
+msgid "Check that the secret you saved opens this account. Get it from where you keep it. It is only compared in this browser, not stored or sent."
+msgstr "Prüfe, ob das Geheimnis, das du gespeichert hast, dieses Konto öffnet. Hole es dort, wo du es aufbewahrst. Es wird nur in diesem Browser verglichen, nicht gespeichert oder gesendet."
+
+#: ../data-browser/src/components/RecoveryCheck.tsx
+msgid "Check recovery"
+msgstr "Wiederherstellung prüfen"

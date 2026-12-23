@@ -13,6 +13,10 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - Small results in computed columns no longer show as `0.00`: `0.003518` now shows as `0.00352`, in the row and in its totals. (#2030)
 - "One at a time" in the Timer view also stops a running entry that a filter hides. (#2090)
 - Totals of a live duration include running timers and count along with the clock, instead of dropping when a timer starts. (#2091)
+- The browser also asks before you leave while a pasted text or new row is still being saved, and while an edit is being signed. Those edits could be lost without a question. (#2013)
+- Starting a timer with "One at a time" is faster in a table with many rows. (#2090)
+- The "Verify your secret" step after signup now says so when you paste another account's secret or something that is not a secret, and lets you try again. It used to do nothing. (#2562)
+- Settings > Security has "Check recovery": paste the secret you saved to test that it opens this account. It is only compared in your browser, and the date of the last successful check is shown. (#2562)
 - `@tomic/lib`: `store.hasUnstoredEdits()` and `resource.hasUnstoredChanges()` tell whether an edit exists only in this page's memory.
 
 ## [v0.42.1] - 2026-12-23

@@ -29,14 +29,10 @@ import { Button } from '@tomic/ui/components/Button';
 import { Column, Row } from '@tomic/ui/components/Row';
 import { CodeBlock } from '@tomic/resource-ui/components/CodeBlock';
 import { SecretCodeBlock } from './SecretCodeBlock';
+import { UnlockBackupForm } from './UnlockBackupForm';
 import toast from 'react-hot-toast';
 import { FaDownload } from 'react-icons/fa6';
 import { styled } from 'styled-components';
-import {
-  InputStyled,
-  InputWrapper,
-} from '@tomic/ui/components/forms/InputStyles';
-import Field from '@tomic/resource-ui/components/forms/Field';
 import { PRODUCT_NAME } from '../helpers/managed';
 import { ProfileForm } from './ProfileForm';
 import {
@@ -482,20 +478,31 @@ export function NewIdentitySection({
 
   // ─── Step: Verify Secret ──────────────────────────────────────────────────
 
-  async function handleVerify(trimmedInput: string) {
-    if (!trimmedInput || !identity) return;
+  async function handleVerify(input: string) {
+    if (!identity) return;
 
     setLoading(true);
     setError(undefined);
 
     try {
       // Only the key made in this signup proves it was saved; a valid key of
-      // another agent would silently sign in as that agent instead.
-      const agent = await agentFromOwnSecret(
-        trimmedInput,
-        identity.agentSubject,
+      // another agent would silently sign in as that agent instead. Checked
+      // before anything is stored, set or opened.
+      await agentFromOwnSecret(input, identity.agentSubject);
+    } catch (e) {
+      setError(
+        e instanceof OtherAgentSecretError
+          ? e.message
+          : 'The secret is invalid. Make sure you copied it correctly.',
       );
-      await saveAgentToIDB(trimmedInput);
+      setLoading(false);
+
+      return;
+    }
+
+    try {
+      const agent = await Agent.fromSecret(identity.secret);
+      await saveAgentToIDB(identity.secret);
       setAgent(agent);
 
       const home = await fetchPrivateDriveSubject(store, agent);
@@ -507,12 +514,7 @@ export function NewIdentitySection({
 
       onDone();
     } catch (e) {
-      if (e instanceof OtherAgentSecretError) {
-        setError(e.message);
-      } else {
-        console.error('Failed to verify secret:', e);
-        setError('The secret is invalid. Make sure you copied it correctly.');
-      }
+      setError(e instanceof Error ? e.message : String(e));
     } finally {
       setLoading(false);
     }
@@ -605,7 +607,8 @@ export function NewIdentitySection({
       {step === 'verify' && identity && (
         <VerifyStep
           key='verify'
-          secret={identity.secret}
+          busy={loading}
+          error={error}
           onVerify={handleVerify}
         />
       )}
@@ -780,14 +783,14 @@ export function SecretStep({
 }
 
 function VerifyStep({
-  secret,
+  busy,
+  error,
   onVerify,
 }: {
-  secret: string;
+  busy: boolean;
+  error: string | undefined;
   onVerify: (input: string) => void;
 }) {
-  const [input, setInput] = useState('');
-
   return (
     <Column gap='1rem'>
       <h3 key='title'>Verify your secret</h3>
@@ -795,27 +798,15 @@ function VerifyStep({
         You have been signed out to verify that you saved your secret. Enter it
         below to sign in.
       </p>
-      <Field key='field' label='Enter your Agent Secret' fieldId='agent-secret'>
-        <InputWrapper>
-          <InputStyled
-            id='agent-secret'
-            value={input}
-            onChange={e => {
-              const val = e.target.value;
-              setInput(val);
-
-              if (val.trim() === secret) {
-                onVerify(val.trim());
-              }
-            }}
-            type='password'
-            placeholder='Paste your secret here'
-            autoComplete='off'
-            spellCheck='false'
-            autoFocus
-          />
-        </InputWrapper>
-      </Field>
+      <UnlockBackupForm
+        key='form'
+        methods={['secret']}
+        autoFocus
+        inputLabel='Enter your Agent Secret'
+        busy={busy}
+        error={error}
+        onUnlock={(_method, input = '') => onVerify(input)}
+      />
     </Column>
   );
 }

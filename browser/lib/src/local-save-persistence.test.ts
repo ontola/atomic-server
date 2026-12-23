@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { CommitBuilder } from './commit.js';
 import { core } from './ontologies/core.js';
 import { server } from './ontologies/server.js';
 import { LoroLoader } from './loro-loader.js';
@@ -202,6 +203,63 @@ describe('required local save persistence', () => {
       await store.flushScheduledSaves();
     },
   );
+
+  it('reports a direct save as unstored while it runs (#2013)', async () => {
+    const { store } = await testStore();
+    store.setServerConnected(false);
+    const doc = await store.newResource({
+      isA: server.classes.drive,
+      noParent: true,
+    });
+    store.registerUnhostedDrive(doc.subject);
+    const write = mockLocalPersistence(store);
+    await doc.save();
+
+    let finishWrite!: () => void;
+    write.mockClear();
+    write.mockImplementationOnce(
+      () => new Promise<void>(resolve => (finishWrite = resolve)),
+    );
+    await doc.set(core.properties.name, 'Pasted', false);
+    const saved = doc.save();
+    await vi.waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+    expect(store.hasUnstoredEdits()).toBe(true);
+    finishWrite();
+    await saved;
+    expect(store.hasUnstoredEdits()).toBe(false);
+  });
+
+  it('reports an edit as unstored while it is being signed (#2013)', async () => {
+    const { store } = await testStore();
+    store.setServerConnected(false);
+    const doc = await store.newResource({
+      isA: server.classes.drive,
+      noParent: true,
+    });
+    store.registerUnhostedDrive(doc.subject);
+    mockLocalPersistence(store);
+    await doc.save();
+
+    const sign = CommitBuilder.prototype.sign;
+    let finishSigning!: () => void;
+    const gate = new Promise<void>(resolve => (finishSigning = resolve));
+    const signing = vi
+      .spyOn(CommitBuilder.prototype, 'sign')
+      .mockImplementationOnce(async function (this: CommitBuilder, agent) {
+        await gate;
+
+        return sign.call(this, agent);
+      });
+
+    await doc.set(core.properties.name, 'Typed', false);
+    const saved = doc.save();
+    await vi.waitFor(() => expect(signing).toHaveBeenCalledTimes(1));
+    expect(store.hasUnstoredEdits()).toBe(true);
+    finishSigning();
+    await saved;
+    expect(store.hasUnstoredEdits()).toBe(false);
+    signing.mockRestore();
+  });
 
   it.each(['logUnhostedCommitSettled', 'publishPeerCommit'] as const)(
     'retains remaining envelopes when %s throws after the write',

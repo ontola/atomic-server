@@ -6,6 +6,7 @@ import { Button } from '@tomic/ui/components/Button';
 import { Column, Row } from '@tomic/ui/components/Row';
 import { WarningBlock } from '@tomic/ui/components/WarningBlock';
 import { AccountRecoveryCard } from '../AccountRecoveryCard';
+import { RecoveryCheck } from '../RecoveryCheck';
 import { ConnectedAppsCard } from '../ConnectedAppsCard';
 import { AgentProfileHeader } from '../AgentProfileHeader';
 import { DeviceLockCard } from '../DeviceLockCard';
@@ -239,7 +240,7 @@ export function AccountSettings() {
             label='Account recovery'
             initialState
             {...(addPasskey && { open: true })}
-            childSearchKeywords='recovery passkey backup agent secret new device'
+            childSearchKeywords='check recovery passkey backup agent secret new device'
           >
             {addPasskey && (
               <p
@@ -251,6 +252,7 @@ export function AccountSettings() {
               </p>
             )}
             <AccountRecoveryCard agentSubject={effectiveAgent.subject} />
+            <RecoveryCheck agent={effectiveAgent} />
           </SettingsSection>
           {!privateDriveLoading && (privateDrive ?? drive) && (
             <SettingsSection
