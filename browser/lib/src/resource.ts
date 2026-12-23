@@ -131,7 +131,9 @@ export const unknownSubject = 'unknown-subject';
  * Outcome of {@link Resource.save}:
  *  - `'persisted'` — the server acknowledged the commit (or an unhosted
  *                    resource was durably saved to the local database, or,
- *                    in a Store with `inMemory`, kept in memory).
+ *                    in a Store with `inMemory`, kept in memory, or, for a
+ *                    `localFirst` save, the edit and its outbox entry are in
+ *                    the local database and delivery runs in the background).
  *  - `'offline'`   — server unreachable; saved locally, drain retries
  *                    on reconnect.
  *  - `'queued'`    — waiting for an unsaved parent; no persistence claim.
@@ -141,12 +143,27 @@ export const unknownSubject = 'unknown-subject';
  */
 export type SaveResult = 'persisted' | 'offline' | 'queued' | 'noop';
 
+export interface SaveOptions {
+  /** Spaced to the server's commit pace like the outbox's own drains. */
+  background?: boolean;
+  /**
+   * Resolve once the edit and its outbox entry are stored together in the
+   * durable local database (receipt boundary `local-checkpoint`), and let the
+   * outbox deliver it in the background, in its usual parent-before-child
+   * order. A server refusal then shows in the save state instead of
+   * rejecting this call. Without durable local storage (memory stores, a
+   * database that is not attached yet) this is an ordinary save.
+   */
+  localFirst?: boolean;
+}
+
 /** The boundary reached by this save call. Server acceptance does not attest
  * to durable server storage. A receipt is not a reusable replica proof. */
 export type SaveReceipt =
   | {
       status: 'persisted';
       boundary:
+        | 'local-checkpoint'
         | 'server-accepted'
         | 'host-accepted'
         | 'local-write'
@@ -4085,38 +4102,52 @@ export class Resource<C extends OptionalClass = any> {
    * Background saves (`ScheduledSave`, debounced hooks) pass `background` and
    * are spaced to the pace like the outbox's own drains.
    */
-  public async save(opts: { background?: boolean } = {}): Promise<SaveResult> {
+  public async save(opts: SaveOptions = {}): Promise<SaveResult> {
     return (await this.saveWithReceipt(opts)).status;
   }
 
   /** Save using the normal queue and report the boundary reached. */
-  public async saveWithReceipt(
-    opts: { background?: boolean } = {},
-  ): Promise<SaveReceipt> {
+  public async saveWithReceipt(opts: SaveOptions = {}): Promise<SaveReceipt> {
     const release = opts.background
       ? undefined
       : this.store.outbox.holdExplicit(this.subject);
 
     try {
-      return await this.saveSerialized();
+      return await this.saveSerialized(!!opts.localFirst);
     } finally {
       release?.();
     }
   }
 
-  private async saveSerialized(): Promise<SaveReceipt> {
+  /** Whether a local-first save can stop at the local checkpoint: the
+   *  outbox lives in the attached, durable client database. */
+  private canCheckpointLocally(): boolean {
+    if (this.store.requireOnlineWrites) return false;
+    const db = this.store.getClientDb();
+
+    return (
+      db?.supportsDurablePersistence === true &&
+      db.openState !== 'unavailable' &&
+      this.store.outbox.isStoredIn(db)
+    );
+  }
+
+  private async saveSerialized(localFirst: boolean): Promise<SaveReceipt> {
     // Two saves running at once each sign their own commit from the same
     // state. For a draft that is two genesis certificates, so two subjects
     // for one resource: the second rename evicts the first, and every alias
     // that pointed at it dangles. Queue behind the running save instead; the
     // second pass finds nothing left to sign and reports `noop`.
     if (this._inflightSave) {
+      // A local-first save behind a strict one waits for its delivery too;
+      // local-first saves themselves end at the local write, so a run of
+      // them never waits for the server.
       await this._inflightSave.catch(() => undefined);
 
-      return this.saveSerialized();
+      return this.saveSerialized(localFirst);
     }
 
-    this._inflightSave = this.saveOnce();
+    this._inflightSave = this.saveOnce(localFirst);
 
     try {
       return await this._inflightSave;
@@ -4125,7 +4156,7 @@ export class Resource<C extends OptionalClass = any> {
     }
   }
 
-  private async saveOnce(): Promise<SaveReceipt> {
+  private async saveOnce(localFirst: boolean): Promise<SaveReceipt> {
     const hasChanges = this.hasUnsavedChanges();
 
     if (
@@ -4143,7 +4174,7 @@ export class Resource<C extends OptionalClass = any> {
     const closeSave = perfSpan('resource.save');
 
     try {
-      return await this._saveInner(hasChanges);
+      return await this._saveInner(hasChanges, localFirst);
     } catch (error) {
       // Unhosted saves and failed offline fallbacks also need an observable
       // error: neither may appear idle or safely queued after a failed write.
@@ -4161,7 +4192,10 @@ export class Resource<C extends OptionalClass = any> {
     }
   }
 
-  private async _saveInner(hasChanges: boolean): Promise<SaveReceipt> {
+  private async _saveInner(
+    hasChanges: boolean,
+    localFirst = false,
+  ): Promise<SaveReceipt> {
     const agent = this.store.getAgent();
 
     if (!agent) {
@@ -4250,6 +4284,16 @@ export class Resource<C extends OptionalClass = any> {
 
           throw e;
         }
+      }
+
+      if (
+        localFirst &&
+        this.store.canCommitSubject(this.subject) &&
+        this.canCheckpointLocally()
+      ) {
+        const receipt = await this.checkpointForDelivery(hasChanges);
+        if (receipt) return receipt;
+        // Not durable after all: wait for the server like a strict save.
       }
 
       if (!this.store.canCommitSubject(this.subject)) {
@@ -4454,7 +4498,10 @@ export class Resource<C extends OptionalClass = any> {
    *    both or neither. The entry changes in memory only after that write,
    *    so `pendingDirtyCount > 0` still means the edit is durable.
    */
-  private async saveOffline(markDirty = false): Promise<boolean> {
+  private async saveOffline(
+    markDirty = false,
+    deliveringOnline = false,
+  ): Promise<boolean> {
     // Server sets createdAt on apply; we need it locally for sort.
     if (this.get(commits.properties.createdAt) === undefined) {
       this.setCreatedAtValue(Date.now());
@@ -4502,10 +4549,60 @@ export class Resource<C extends OptionalClass = any> {
 
     this.commitError = undefined;
     this.loading = false;
-    this.applyToStore('offline-replay');
-    this.store.notifyResourceSaved(this);
+    this.applyToStore(deliveringOnline ? 'local-pre-push' : 'offline-replay');
+    // Online, the drain announces the save once the server has it: hosted
+    // listeners (file uploads, for one) need the remote resource to exist.
+    if (!deliveringOnline) this.store.notifyResourceSaved(this);
 
     return checkpointed;
+  }
+
+  /**
+   * The local half of a `localFirst` save while online: the same atomic
+   * snapshot + outbox write as an offline save, after which marking the
+   * entry dirty schedules the outbox drain. Returns no receipt when the
+   * write did not reach the durable database; the caller then waits for
+   * delivery like a strict save.
+   *
+   * A drain acknowledgement can settle the outbox entry while this write is
+   * in flight, which cancels it ("Save queue changed during persistence").
+   * When the acknowledgement covered this edit there is nothing left to
+   * store; otherwise the write is repeated once against the current entry.
+   */
+  private async checkpointForDelivery(
+    hasChanges: boolean,
+  ): Promise<SaveReceipt | undefined> {
+    const identity = this.store.getAgent()?.subject;
+
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return (await this.saveOffline(hasChanges, true))
+          ? { status: 'persisted', boundary: 'local-checkpoint' }
+          : undefined;
+      } catch (e) {
+        if (
+          !(e instanceof RequestCancelledError) ||
+          this.store.getAgent()?.subject !== identity
+        ) {
+          throw e;
+        }
+
+        if (
+          !this.store.outbox.hasPending(this.subject) &&
+          !this.hasOpsPastSaveCursor()
+        ) {
+          // Delivered while the checkpoint was written.
+          this.commitError = undefined;
+
+          return {
+            status: 'persisted',
+            boundary: this.store.getSaveAcceptance(this)?.boundary ?? 'none',
+          };
+        }
+
+        if (attempt > 0) throw e;
+      }
+    }
   }
 
   /** @internal Checkpoint the pending save before the outbox sends it. */

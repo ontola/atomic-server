@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Table edits no longer wait for the server. Closing a cell editor (Enter, Escape or moving to another cell) saves the edit right away instead of after the 200 ms typing pause, and new rows, pasted and cleared cells are done once they are stored on this device; the server receives them in the background, parents before children. If the server refuses one, the save status shows it. Without durable local storage the app still waits for the server. (replaces the local-first save part of #2857)
+
 - Signing in no longer hangs in a browser that never shows the passkey prompt, such as one built into another app. After a few seconds you can cancel, after a minute it stops by itself, and you get the other ways to sign in, like your recovery code or secret. When you are signing in on another device, the code that device shows then works too, if your account can open the backup.
 
 - In My Tasks, type a title in the search bar and press Enter or click New task to add it. With an empty search, New task still opens the form.

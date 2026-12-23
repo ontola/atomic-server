@@ -1069,7 +1069,7 @@ export const TableResource: React.FC<TableResourceProps> = ({
       const row = store.getResourceLoading(subject);
 
       if (isDraftReadyToSave(row, store)) {
-        void row.save().catch(() => undefined);
+        void row.save({ localFirst: true }).catch(() => undefined);
       }
     }
 
@@ -1171,7 +1171,7 @@ export const TableResource: React.FC<TableResourceProps> = ({
 
         // Table classes only `recommend` their columns, so an empty row is
         // valid to persist right away.
-        await row.save();
+        await row.save({ localFirst: true });
         store.notifyResourceManuallyCreated(row);
         incrementMemberCount();
         // No refresh here: `notifyResourceManuallyCreated` already put the row

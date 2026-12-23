@@ -4,6 +4,9 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Table edits no longer wait for the server. Closing a cell editor (Enter, Escape or moving to another cell) saves the edit right away instead of after the 200 ms typing pause, and new rows, pasted and cleared cells are done once they are stored on this device; the server receives them in the background, parents before children. If the server refuses one, the save status shows it. Without durable local storage the app still waits for the server. (replaces the local-first save part of #2857)
+- `resource.save({ localFirst: true })` resolves once the edit and its outbox entry are stored together in the durable local database (receipt boundary `local-checkpoint`) and lets the outbox deliver it in the background; without durable storage it is an ordinary save. `store.createSaveScheduler` takes a `localFirst` option. A local checkpoint that overlaps the outbox's own checkpoint of the same resource now lands in order, and one cancelled by an acknowledgement no longer leaves a stale queue row that a reload would replay. (replaces part of #2857)
+
 - Signing in no longer hangs in a browser that never shows the passkey prompt, such as one built into another app. After a few seconds you can cancel, after a minute it stops by itself, and you get the other ways to sign in, like your recovery code or secret. When you are signing in on another device, the code that device shows then works too, if your account can open the backup.
 
 - In My Tasks, type a title in the search bar and press Enter or click New task to add it. With an empty search, New task still opens the form.
