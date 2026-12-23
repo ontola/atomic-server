@@ -317,7 +317,8 @@ impl Outbox {
     }
 
     /// Make `origin`, which was seen to serve `drive`, the server of that
-    /// drive. `false` when it may not be ([`Self::may_serve`]).
+    /// drive. `false` when it may not be ([`Self::may_serve`]). A server the
+    /// drive did not have before is offered the edits the last one refused.
     pub async fn confirm_server(
         db: &Db,
         drive: &str,
@@ -325,16 +326,43 @@ impl Outbox {
         chosen: bool,
     ) -> AtomicResult<bool> {
         let key = Self::route_prefix(db)? + &pure(drive);
-        let _guard = db.subject_locks.lock(&key).await;
+        let guard = db.subject_locks.lock(&key).await;
         if !Self::may_serve(db, drive, origin, chosen)? {
             return Ok(false);
         }
-        let chosen = chosen || Self::route(db, drive)?.is_some_and(|(_, chosen)| chosen);
+        let before = Self::route(db, drive)?;
+        let chosen = chosen || before.as_ref().is_some_and(|(_, chosen)| *chosen);
         let value = format!("{}{origin}", if chosen { "" } else { FOUND });
         db.kv
             .insert(Tree::PluginMeta, key.as_bytes(), value.as_bytes())?;
         db.flush()?;
+        drop(guard);
+        if before.is_none_or(|(server, _)| server != origin) {
+            Self::retry_refused(db, &pure(drive)).await?;
+        }
         Ok(true)
+    }
+
+    /// Forget the refusals of the edits of `drive`. Each entry is read again
+    /// under its subject's lock, because an edit or a drain may be changing it.
+    /// Call it after the new server is stored: a drain that still talks to the
+    /// old one then records nothing any more.
+    async fn retry_refused(db: &Db, drive: &str) -> AtomicResult<()> {
+        for queue in Self::all_signers(db) {
+            for entry in queue.entries()? {
+                if entry.failures == 0 || entry.owner(db).await.as_deref() != Some(drive) {
+                    continue;
+                }
+                let _guard = db.subject_locks.lock(&entry.subject).await;
+                if let Some(mut current) = queue.get(&entry.subject)? {
+                    current.blocked = false;
+                    current.failures = 0;
+                    current.last_error = None;
+                    queue.put(&current)?;
+                }
+            }
+        }
+        Ok(())
     }
 
     /// The drives of this account whose server is `origin`.
@@ -1638,6 +1666,17 @@ mod tests {
         }
     }
 
+    /// A [`Recording`] that names its server.
+    struct At(&'static str, Recording);
+    impl CommitTransport for At {
+        fn server_origin(&self) -> Option<&str> {
+            Some(self.0)
+        }
+        async fn post_commit(&mut self, id: u16, json: &str) -> Result<String, CommitRefused> {
+            self.1.post_commit(id, json).await
+        }
+    }
+
     #[tokio::test]
     async fn delivery_is_drive_scoped_for_new_legacy_and_deleted_resources() {
         use crate::host::{create::create_resource_of_class, NoPush};
@@ -1727,6 +1766,57 @@ mod tests {
         Outbox::forget_server(&db, b).unwrap();
         assert_eq!(server(&db), None);
         assert!(confirm(a, false).await);
+    }
+
+    #[tokio::test]
+    async fn another_server_gets_the_edits_the_old_one_refused() {
+        let db = Db::init_temp("outbox_refused_then_moved").await.unwrap();
+        let (_, drive) = db.setup("Alice").await.unwrap();
+        let other = db.create_drive("Second").await.unwrap();
+        let bob = db.with_own_agent(Some(Agent::new(Some("Bob")).unwrap()));
+        let (a, b) = ("https://a.test", "https://b.test");
+        for (db, drive) in [(&db, &drive), (&db, &other), (&bob, &drive)] {
+            Outbox::confirm_server(db, drive, a, true).await.unwrap();
+        }
+        let parked = |subject: &str, drive: &str| OutboxEntry {
+            subject: subject.into(),
+            drive: Some(pure(drive)),
+            enqueued_at: 0,
+            generation: 1,
+            base_version: None,
+            envelope_json: Some("{}".into()),
+            destroy: true,
+            failures: BLOCK_AFTER_FAILURES,
+            last_attempt_at: Some(crate::utils::now()),
+            last_error: Some("No write right".into()),
+            blocked: true,
+        };
+        let (mine, elsewhere) = (
+            parked("did:ad:mine", &drive),
+            parked("did:ad:other", &other),
+        );
+        let queue = Outbox::new(db.clone());
+        let bobs = Outbox::new(bob.clone());
+        queue.put(&mine).unwrap();
+        queue.put(&elsewhere).unwrap();
+        bobs.put(&mine).unwrap();
+
+        // Confirming the same server is no reason to try again.
+        Outbox::confirm_server(&db, &drive, a, true).await.unwrap();
+        assert_eq!(queue.get(&mine.subject).unwrap().unwrap(), mine);
+
+        Outbox::confirm_server(&db, &drive, b, true).await.unwrap();
+        let entry = queue.get(&mine.subject).unwrap().unwrap();
+        assert!(!entry.blocked);
+        assert_eq!((entry.failures, entry.last_error), (0, None));
+        assert_eq!(queue.get(&elsewhere.subject).unwrap().unwrap(), elsewhere);
+        assert_eq!(bobs.get(&mine.subject).unwrap().unwrap(), mine);
+        let mut server = At(b, Recording::default());
+        Outbox::drain_drives(&db, &mut server, [&drive])
+            .await
+            .unwrap();
+        assert_eq!(server.1 .0.len(), 1, "sent at once, without a new edit");
+        assert!(!queue.has_pending(&mine.subject));
     }
 
     #[tokio::test]
