@@ -4,6 +4,11 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- The browser also asks before you leave while a pasted text or new row is still being saved, and while an edit is being signed. Those edits could be lost without a question. (#2013)
+- Starting a timer with "One at a time" is faster in a table with many rows. (#2090)
+- The "Verify your secret" step after signup now says so when you paste another account's secret or something that is not a secret, and lets you try again. It used to do nothing. (#2562)
+- Settings > Security has "Check recovery": paste the secret you saved to test that it opens this account. It is only compared in your browser, and the date of the last successful check is shown. (#2562)
+
 - The Flutter app now opens the full My tasks page with the drives on your device. New tasks go to the drive selected on Home, even after you view a task from another drive.
 
 - Reloading or closing the page right after typing no longer silently drops your last edit. It is saved straight away, and the browser asks first when the edit is not stored yet. (#2013)

@@ -126,6 +126,7 @@ msgstr "Agen AI"
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 #: ../data-browser/src/components/MyTasks/TaskGroupCreate.tsx
 #: ../data-browser/src/components/ParentPicker/ParentPickerDialog.tsx
+#: ../data-browser/src/components/RecoveryCheck.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
@@ -2441,10 +2442,6 @@ msgstr "Salin kunci rahasia atau simpan file cadangan untuk melanjutkan"
 #: ../data-browser/src/components/NewIdentitySection.tsx
 msgid "Verify your secret"
 msgstr "Verifikasi kunci rahasia Anda"
-
-#: ../data-browser/src/components/NewIdentitySection.tsx
-msgid "Paste your secret here"
-msgstr "Tempel kunci rahasia Anda di sini"
 
 #: ../data-browser/src/components/NewIdentitySection.tsx
 msgid "Enter your Agent Secret"
@@ -5383,10 +5380,12 @@ msgid "Set up email recovery"
 msgstr "Siapkan pemulihan melalui email"
 
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
+#: ../data-browser/src/components/RecoveryCheck.tsx
 msgid "That does not look like an agent secret."
 msgstr "Itu sepertinya bukan kunci rahasia agen."
 
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
+#: ../data-browser/src/components/RecoveryCheck.tsx
 msgid "That secret belongs to a different account than the one signed in here."
 msgstr "Kunci rahasia itu milik akun yang berbeda dari akun yang masuk di sini."
 
@@ -16200,3 +16199,16 @@ msgstr "Ketik kode yang ditampilkan {0} atau kode pemulihan Anda, atau tempel ku
 #: ../data-browser/src/routes/SendIdentityRoute.tsx
 msgid "Code or secret"
 msgstr "Kode atau kunci rahasia"
+
+#. 0: new Date(checkedAt).toLocaleDateString()
+#: ../data-browser/src/components/RecoveryCheck.tsx
+msgid "Your saved secret opens this account. Last checked in this browser on {0}."
+msgstr "Kunci rahasia yang kamu simpan membuka akun ini. Terakhir diperiksa di browser ini pada {0}."
+
+#: ../data-browser/src/components/RecoveryCheck.tsx
+msgid "Check that the secret you saved opens this account. Get it from where you keep it. It is only compared in this browser, not stored or sent."
+msgstr "Periksa apakah kunci rahasia yang kamu simpan membuka akun ini. Ambil dari tempat kamu menyimpannya. Kunci hanya dibandingkan di browser ini, tidak disimpan atau dikirim."
+
+#: ../data-browser/src/components/RecoveryCheck.tsx
+msgid "Check recovery"
+msgstr "Periksa pemulihan"

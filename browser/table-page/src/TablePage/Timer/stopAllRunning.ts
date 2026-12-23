@@ -39,28 +39,31 @@ export async function stopAllRunning(
   endProp: string,
   except?: string,
 ): Promise<void> {
-  const members = await allTableRows(store, tableSubject);
+  const members = (await allTableRows(store, tableSubject)).filter(
+    subject => subject !== except,
+  );
   const stamp = Date.now();
 
-  for (const subject of members) {
-    if (subject === except) {
-      continue;
-    }
+  // Awaited: a row the view hides may not be loaded, and reads as empty until
+  // it is. In batches: one by one, a long log delays the new entry noticeably.
+  for (let i = 0; i < members.length; i += 100) {
+    const rows = await Promise.all(
+      members.slice(i, i + 100).map(subject => store.getResource(subject)),
+    );
 
-    // Awaited: a row the view hides may not be loaded, and reads as empty until
-    // it is.
-    const row = await store.getResource(subject);
-    const values = {
-      [startProp]: row.get(startProp) as JSONValue | undefined,
-      [endProp]: row.get(endProp) as JSONValue | undefined,
-    };
+    for (const row of rows) {
+      const values = {
+        [startProp]: row.get(startProp) as JSONValue | undefined,
+        [endProp]: row.get(endProp) as JSONValue | undefined,
+      };
 
-    if (
-      readInstant(values, startProp) !== undefined &&
-      readInstant(values, endProp) === undefined
-    ) {
-      await row.set(endProp, stamp, false);
-      await row.save();
+      if (
+        readInstant(values, startProp) !== undefined &&
+        readInstant(values, endProp) === undefined
+      ) {
+        await row.set(endProp, stamp, false);
+        await row.save();
+      }
     }
   }
 }
