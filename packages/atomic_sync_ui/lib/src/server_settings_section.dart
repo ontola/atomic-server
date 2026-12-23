@@ -249,8 +249,15 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
       await _loadActiveDetails();
     } catch (e) {
       // The server stays selected: it is the one the session now points at, and
-      // saying so beats silently snapping back to the old one.
-      if (mounted) setState(() => _error = t('Could not connect: {why}', {'why': '$e'}));
+      // saying so beats silently snapping back to the old one. It can also be
+      // connected and only lack the drive, which "Sync drive here" on its card
+      // solves.
+      final active = await widget.backend.servers!.activeServer();
+      if (!mounted) return;
+      setState(() {
+        _active = active;
+        _error = t('Could not connect: {why}', {'why': '$e'});
+      });
     } finally {
       if (mounted) setState(() => _busy = false);
     }

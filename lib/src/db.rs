@@ -1839,6 +1839,24 @@ impl Db {
         format!("{name}:{id}").into_bytes()
     }
 
+    /// For a node that has one fixed agent, such as a server: take over the
+    /// active drive and history an older version stored without an agent.
+    /// The node syncs drives its own agent does not own, so
+    /// [`Self::owns_legacy_drive`] would hide them and the node would stop
+    /// reconnecting on its own.
+    pub fn adopt_legacy_drives(&self) -> AtomicResult<()> {
+        for name in ["active_drive", "opened_drives"] {
+            let key = self.drive_preference_key(name);
+            if self.kv.get(trees::Tree::PluginMeta, &key)?.is_some() {
+                continue;
+            }
+            if let Some(value) = self.kv.get(trees::Tree::PluginMeta, name.as_bytes())? {
+                self.kv.insert(trees::Tree::PluginMeta, &key, &value)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Older installations stored history without an agent. Recover only
     /// drives whose root explicitly names this agent as a writer. This also
     /// recovers an unlisted Welcome drive without exposing another user's.
@@ -7354,6 +7372,26 @@ mod private_drive_tests {
         assert_eq!(bob.get_active_drive(), Some(other));
         assert_eq!(db.get_active_drive(), Some(home));
         assert_eq!(db.list_drives().await.unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_server_node_keeps_its_active_drive_after_an_upgrade() {
+        // The node replicates a drive that its own agent does not own.
+        let db = Db::init_temp("legacy_drive_of_a_node").await.unwrap();
+        let (_, drive) = db.setup("Owner").await.unwrap();
+        let meta = trees::Tree::PluginMeta;
+        db.kv
+            .insert(meta, b"active_drive", drive.as_bytes())
+            .unwrap();
+        let node = db.with_own_agent(Some(crate::agents::Agent::new(Some("Node")).unwrap()));
+        assert_eq!(node.get_active_drive(), None);
+        node.adopt_legacy_drives().unwrap();
+        assert_eq!(node.get_active_drive().as_deref(), Some(drive.as_str()));
+
+        // Only once: a later start keeps what the node uses by then.
+        node.set_active_drive("did:ad:later").unwrap();
+        node.adopt_legacy_drives().unwrap();
+        assert_eq!(node.get_active_drive().as_deref(), Some("did:ad:later"));
     }
 
     #[tokio::test]

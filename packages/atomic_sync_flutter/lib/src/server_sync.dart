@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import '../bridge/api/error.dart' as bridge;
 import '../bridge/api/resources.dart' as bridge;
 import '../bridge/api/simple/sync.dart' as free;
+import '../bridge/api/simple/ws_sync.dart' show ServerPick;
 import 'bridge_store_backend.dart' show storeExceptionFromBridge;
 
 /// Whether the node is connected to an Atomic Server.
@@ -65,9 +66,15 @@ abstract interface class ServerSync {
   Stream<SyncStatus> watchStatus();
 
   /// Opens the session at [origin] (for example `https://example.com`, no
-  /// path), replacing the one that is open. Throws a `StoreException` when
-  /// the server cannot be reached or refuses the agent. Once connected, the
-  /// node restores subscriptions and sends pending edits after a disconnect.
+  /// path), replacing the one that is open. This is the person's choice: the
+  /// edits of every drive this server serves go here from now on, also when
+  /// they went to another server before.
+  ///
+  /// Throws a `StoreException` when the server cannot be reached or refuses
+  /// the agent. With `StoreErrorKind.notFound` the session is open, but this
+  /// server does not serve the node's drive, so its edits wait on disk. Once
+  /// connected, the node restores subscriptions and sends pending edits after
+  /// a disconnect.
   Future<void> connect(String origin);
 
   /// Stops the session, including any pending connect or retry. Writes wait
@@ -78,6 +85,7 @@ abstract interface class ServerSync {
   /// waiting at most [timeout] (a server that does not answer must not hold
   /// up a cold start), and says whether the node's drive is on this device.
   /// Never throws for an unreachable server: that is [ResumeStatus.offline].
+  /// Never moves a drive that was [connect]ed to another server.
   Future<ResumeStatus> resume(String? origin,
       {Duration timeout = const Duration(seconds: 10)});
 
@@ -137,9 +145,11 @@ class BridgeServerSync implements ServerSync {
       }).distinct();
 
   @override
-  Future<void> connect(String origin) async {
+  Future<void> connect(String origin) => _open(origin, ServerPick.person);
+
+  Future<void> _open(String origin, ServerPick pick) async {
     try {
-      await _handle.openWsSync(serverOrigin: origin);
+      await _handle.openWsSync(serverOrigin: origin, pick: pick);
     } on bridge.AtomicError catch (e) {
       throw storeExceptionFromBridge(e);
     }
@@ -155,11 +165,12 @@ class BridgeServerSync implements ServerSync {
     var reached = true;
     if (trimmed.isNotEmpty) {
       try {
-        await connect(trimmed).timeout(timeout);
+        await _open(trimmed, ServerPick.found).timeout(timeout);
       } on TimeoutException {
         reached = false;
-      } on StoreException {
-        reached = false;
+      } on StoreException catch (e) {
+        // Not found: the server answered, it only lacks the drive.
+        reached = e.kind == StoreErrorKind.notFound;
       }
     }
     final drive = _store.drive;
@@ -186,8 +197,8 @@ class BridgeServerSync implements ServerSync {
       _discovery.verifiedOrigins(drive);
 
   @override
-  Future<String?> discover(String drive) =>
-      _discovery.discover(drive, connect: connect);
+  Future<String?> discover(String drive) => _discovery.discover(drive,
+      connect: (origin) => _open(origin, ServerPick.found));
 
   @override
   List<String> get log => _discovery.log;

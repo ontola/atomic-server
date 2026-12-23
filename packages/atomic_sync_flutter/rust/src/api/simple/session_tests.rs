@@ -5,8 +5,14 @@
 
 use crate::api::resources::{AtomicStore, AtomicValue, Datatype, PropValue};
 use crate::api::simple::tests::shared_drive;
-use atomic_lib::{sync::outbox::{CommitRefused, CommitTransport}, urls};
+use crate::api::simple::ServerPick;
+use atomic_lib::{
+    sync::outbox::{CommitRefused, CommitTransport},
+    urls,
+};
+use atomic_lib::Storelike;
 use std::sync::{Arc, Mutex};
+use tokio_tungstenite::tungstenite;
 
 /// A hub that records successful deliveries or asks the client to retry.
 #[derive(Clone, Default)]
@@ -97,7 +103,7 @@ async fn sign_out_cancels_an_unanswered_upgrade() {
     store.setup("Alice".into()).await.unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let origin = format!("http://{}", listener.local_addr().unwrap());
-    let opening = store.open_ws_sync(origin);
+    let opening = store.open_ws_sync(origin, ServerPick::Person);
     tokio::pin!(opening);
     let (mut stalled, _) = tokio::select! {
         accepted = listener.accept() => accepted.unwrap(),
@@ -173,7 +179,7 @@ async fn a_write_goes_out_over_its_own_handles_session() {
     let before_retry = hub_b.commits().len();
     let (keep_open, requests) = tokio::sync::mpsc::channel(1);
     let deliver = super::ws_sync::SyncSession::deliver(&b.db, hub_b.clone(), requests, || {
-        [sb.drive.clone()].into()
+        std::future::ready([sb.drive.clone()].into())
     });
     let observe = async {
         while b.node().outbox().has_pending(&held) {
@@ -205,7 +211,9 @@ async fn delivery_uses_the_servers_confirmed_drives_across_local_switches() {
     let hub = Recorder::default();
     let deliver = |drives: std::collections::BTreeSet<String>| {
         let (_, requests) = tokio::sync::mpsc::channel(1);
-        super::ws_sync::SyncSession::deliver(&store.db, hub.clone(), requests, move || drives.clone())
+        super::ws_sync::SyncSession::deliver(&store.db, hub.clone(), requests, move || {
+            std::future::ready(drives.clone())
+        })
     };
     deliver(Default::default()).await;
     assert!(hub.commits().is_empty(), "a socket alone grants no drive");
@@ -231,7 +239,7 @@ async fn a_peer_or_second_hub_cannot_acknowledge_a_servers_queued_writes() {
     let note = store.create_resource_with_values(folder("Pending", &drive)).await.unwrap();
     let a = "https://a.example";
     let b = "https://b.example";
-    assert!(Outbox::confirm_server(&store.db, &drive, a, false).await.unwrap());
+    assert!(Outbox::confirm_server(&store.db, &drive, a, true).await.unwrap());
     assert!(!Outbox::confirm_server(&store.db, &drive, b, false).await.unwrap());
     for origin in [None, Some(b)] {
         let mut other = Recorder { origin, ..Recorder::default() };
@@ -279,4 +287,271 @@ async fn the_free_functions_are_the_default_handle() {
     assert!(default.node().outbox().has_pending(&subject));
     assert!(!default.push_pending().await);
     assert!(!super::ws_sync::drain_outbox(&default.db).await);
+}
+
+/// A real server session on a localhost WebSocket: `atomic_lib`'s engine over
+/// `store`, without the HTTP server around it.
+struct Hub {
+    store: AtomicStore,
+    origin: String,
+}
+
+struct HubSocket(tokio_tungstenite::WebSocketStream<tokio::net::TcpStream>);
+
+impl atomic_lib::sync::transport::AtomicTransport for HubSocket {
+    async fn send(&mut self, frame: Vec<u8>) -> atomic_lib::errors::AtomicResult<()> {
+        let sent =
+            futures::SinkExt::send(&mut self.0, tungstenite::Message::Binary(frame.into())).await;
+        sent.map_err(|e| e.to_string().into())
+    }
+
+    async fn recv(&mut self) -> atomic_lib::errors::AtomicResult<Option<Vec<u8>>> {
+        while let Some(Ok(message)) = futures::StreamExt::next(&mut self.0).await {
+            if let tungstenite::Message::Binary(frame) = message {
+                return Ok(Some(frame.to_vec()));
+            }
+        }
+        Ok(None)
+    }
+}
+
+impl Hub {
+    /// A hub that holds `subjects` of `from`, and who its agent is.
+    async fn holding(name: &str, from: &AtomicStore, subjects: &[&str]) -> Hub {
+        let store = open(&temp_dir(name)).await;
+        store.setup(name.into()).await.unwrap();
+        let agent = from.agent_subject().unwrap();
+        for subject in std::iter::once(&agent.as_str()).chain(subjects) {
+            let resource = from.db.get_resource(&(*subject).into()).await.unwrap();
+            store
+                .db
+                .add_resource_opts(&resource, false, true, true)
+                .await
+                .unwrap();
+        }
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        let db = store.db.clone();
+        tokio::spawn(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                let db = db.as_ref().clone();
+                tokio::spawn(async move {
+                    // A plain HTTP request gets no answer.
+                    let Ok(stream) = tokio_tungstenite::accept_async(stream).await else { return };
+                    let mut socket = HubSocket(stream);
+                    let _ = atomic_lib::sync::session::SyncSession::new(db)
+                        .serve(&mut socket)
+                        .await;
+                });
+            }
+        });
+        Hub { store, origin }
+    }
+
+    async fn has(&self, subject: &str) -> bool {
+        self.store.db.has_resource_locally(subject)
+    }
+
+    /// Whether `subject` arrives within five seconds.
+    async fn receives(&self, subject: &str) -> bool {
+        for _ in 0..200 {
+            if self.has(subject).await {
+                return true;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+        false
+    }
+}
+
+fn server_of(store: &AtomicStore, drive: &str) -> Option<String> {
+    atomic_lib::sync::outbox::Outbox::drive_server(&store.db, drive).unwrap()
+}
+
+/// What signing in does: the app starts on a server it guessed, and the
+/// account then says where the drive really is.
+#[tokio::test]
+async fn an_account_or_a_choice_moves_a_drive_and_a_guess_does_not() {
+    let device = open(&temp_dir("moves")).await;
+    let drive = device.setup("Alice".into()).await.unwrap().drive;
+    let guess = Hub::holding("guess", &device, &[&drive]).await;
+    let account = Hub::holding("account", &device, &[&drive]).await;
+    let empty = Hub::holding("empty", &device, &[]).await;
+
+    device
+        .open_ws_sync(guess.origin.clone(), ServerPick::Found)
+        .await
+        .unwrap();
+    assert_eq!(
+        server_of(&device, &drive).as_deref(),
+        Some(guess.origin.as_str())
+    );
+
+    device
+        .open_ws_sync(account.origin.clone(), ServerPick::Account)
+        .await
+        .unwrap();
+    let edit = device
+        .create_resource_with_values(folder("For the account", &drive))
+        .await
+        .unwrap();
+    assert!(account.receives(&edit).await);
+    assert!(!guess.has(&edit).await);
+
+    // The guess again, as on a start with an old setting: the drive stays,
+    // the caller hears it, and the edit waits for its own server.
+    let refused = device
+        .open_ws_sync(guess.origin.clone(), ServerPick::Found)
+        .await
+        .unwrap_err();
+    assert_eq!(refused.kind, crate::api::error::ErrorKind::NotFound);
+    assert!(refused.message.contains(&account.origin), "{refused}");
+    let waits = device
+        .create_resource_with_values(folder("Waits", &drive))
+        .await
+        .unwrap();
+    assert!(!device.push_pending().await);
+    assert!(!guess.has(&waits).await);
+
+    // The person switches to a server that does not have it: said, not hidden,
+    // and the drive keeps its server.
+    let missing = device
+        .open_ws_sync(empty.origin.clone(), ServerPick::Person)
+        .await
+        .unwrap_err();
+    assert_eq!(missing.kind, crate::api::error::ErrorKind::NotFound);
+    assert!(
+        device.is_syncing(),
+        "connected, so the drive can be put there"
+    );
+    assert!(!empty.has(&waits).await);
+    assert_eq!(
+        server_of(&device, &drive).as_deref(),
+        Some(account.origin.as_str())
+    );
+
+    // The person switches to one that does (a new address, or back).
+    device
+        .open_ws_sync(guess.origin.clone(), ServerPick::Person)
+        .await
+        .unwrap();
+    assert!(guess.receives(&waits).await);
+    assert!(!account.has(&waits).await);
+}
+
+#[tokio::test]
+async fn an_invitation_to_one_document_delivers_the_guests_edits() {
+    let alice = open(&temp_dir("host")).await;
+    let drive = alice.setup("Alice".into()).await.unwrap().drive;
+    let doc = alice
+        .create_resource_with_values(folder("Shared", &drive))
+        .await
+        .unwrap();
+    let (bob_dir, lookup) = (temp_dir("guest"), |s: &str| atomic_lib::Subject::from(s));
+    let bob = open(&bob_dir).await;
+    let made = bob.setup("Bob".into()).await.unwrap();
+    let mut shared = alice.db.get_resource(&lookup(&doc)).await.unwrap();
+    for right in [urls::READ, urls::WRITE] {
+        let guests = vec![made.agent_subject.clone().into()];
+        shared
+            .set_unsafe(right.into(), atomic_lib::Value::ResourceArray(guests))
+            .unwrap();
+    }
+    alice
+        .db
+        .add_resource_opts(&shared, false, true, true)
+        .await
+        .unwrap();
+    let hub = Hub::holding("invite-hub", &alice, &[&drive, &doc]).await;
+
+    // Bob's own drive is on this device alone; only the invitation is there.
+    bob.open_ws_sync(hub.origin.clone(), ServerPick::Found)
+        .await
+        .unwrap_err();
+    bob.sync.follow_drive(&bob.db, &doc).await.unwrap();
+    assert!(
+        !bob.db.has_resource_locally(&drive),
+        "the guest may not read the drive"
+    );
+    let answer = bob
+        .create_resource_with_values(folder("From Bob", &doc))
+        .await
+        .unwrap();
+    assert!(hub.receives(&answer).await);
+    assert_eq!(
+        server_of(&bob, &made.drive),
+        None,
+        "his own drive stays his"
+    );
+
+    // Also in a new session, which nobody told about the invitation, and also
+    // when an older version never recorded where the document lives.
+    for (name, forget) in [("After a restart", false), ("After an upgrade", true)] {
+        bob.close_ws_sync().await;
+        if forget {
+            atomic_lib::sync::outbox::Outbox::forget_server(&bob.db, &hub.origin).unwrap();
+            let renamed = vec![folder(name, &doc).swap_remove(1)];
+            bob.save_resource_changes(doc.clone(), renamed, vec![])
+                .await
+                .unwrap();
+        }
+        let _ = bob
+            .open_ws_sync(hub.origin.clone(), ServerPick::Found)
+            .await;
+        let later = bob
+            .create_resource_with_values(folder(name, &doc))
+            .await
+            .unwrap();
+        assert!(hub.receives(&later).await, "{name}");
+    }
+}
+
+/// A document says itself which drive it is in. That must not lead the edits
+/// of a drive this device holds to whoever serves the document.
+#[tokio::test]
+async fn a_document_cannot_claim_a_drive_of_the_guest() {
+    let bob = open(&temp_dir("claimed")).await;
+    let drive = bob.setup("Bob".into()).await.unwrap().drive;
+    let private = bob
+        .create_resource_with_values(folder("Private", &drive))
+        .await
+        .unwrap();
+    let mallory = open(&temp_dir("mallory")).await;
+    let hers = mallory.setup("Mallory".into()).await.unwrap().drive;
+    let bait = mallory
+        .create_resource_with_values(folder("Bait", &hers))
+        .await
+        .unwrap();
+    let mut resource = mallory
+        .db
+        .get_resource(&bait.as_str().into())
+        .await
+        .unwrap();
+    let everyone = vec![urls::PUBLIC_AGENT.into()];
+    resource
+        .set_unsafe(
+            urls::READ.into(),
+            atomic_lib::Value::ResourceArray(everyone),
+        )
+        .unwrap();
+    resource
+        .set_unsafe(
+            urls::DRIVE_PROP.into(),
+            atomic_lib::Value::AtomicUrl(drive.as_str().into()),
+        )
+        .unwrap();
+    mallory
+        .db
+        .add_resource_opts(&resource, false, true, true)
+        .await
+        .unwrap();
+    let hub = Hub::holding("mallory-hub", &mallory, &[&bait]).await;
+
+    bob.open_ws_sync(hub.origin.clone(), ServerPick::Found)
+        .await
+        .unwrap_err();
+    assert!(bob.sync.follow_drive(&bob.db, &bait).await.is_err());
+    assert_eq!(server_of(&bob, &drive), None);
+    assert!(!bob.push_pending().await);
+    assert!(!hub.has(&private).await);
 }

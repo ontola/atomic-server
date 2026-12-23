@@ -8,8 +8,19 @@ use atomic_lib::sync::peer;
 
 /// Open a WebSocket sync session to an Atomic Server. Authenticates, SUBs the active drive,
 /// and applies incoming UPDATE / QUERY_UPDATE / COMMIT frames to the local DB.
-pub async fn open_ws_sync(server_url: String) -> Result<(), String> {
-    ws_sync::open_ws_sync(&server_url).await
+/// `pick` says who named the server. An error can also mean that the session is
+/// open but the server does not serve the active drive.
+pub async fn open_ws_sync(server_url: String, pick: ServerPick) -> Result<(), String> {
+    ws_sync::open_ws_sync(&server_url, pick).await
+}
+
+/// The person removed this server: edits stop waiting for it.
+pub fn forget_server(server_url: String) -> Result<(), String> {
+    atomic_lib::sync::outbox::Outbox::forget_server(
+        db()?.as_ref(),
+        &ws_sync::canonical_origin(&server_url),
+    )
+    .map_err(err)
 }
 
 /// Close the WebSocket sync session.
@@ -77,7 +88,11 @@ pub async fn sync_drive_to_server(server_url: String) -> Result<i32, String> {
         .await.map_err(err)?;
     if store.get_default_agent().is_ok_and(|current| current.subject == agent.subject) {
         let session = &state::default_store()?.sync;
-        if session.is_open() && session.origin().as_deref() == Some(origin.as_str()) {
+        if session.is_open()
+            && session
+                .origin()
+                .is_some_and(|o| ws_sync::canonical_origin(&o) == origin)
+        {
             if let Err(e) = session.follow_drive(store.as_ref(), &drive).await {
                 tracing::warn!("[sync_drive_to_server] follow failed: {e}");
             }
@@ -151,7 +166,12 @@ pub(crate) async fn resume_session_on(
         // Bounded: a server that does not answer (offline, a captive portal)
         // held sign-in and every cold start until the OS gave up on the TCP
         // connect, a minute or more, on a spinner.
-        match tokio::time::timeout(RESUME_WS_TIMEOUT, ws_sync::open_ws_sync(origin)).await {
+        match tokio::time::timeout(
+            RESUME_WS_TIMEOUT,
+            ws_sync::open_ws_sync(origin, ServerPick::Found),
+        )
+        .await
+        {
             Ok(Ok(())) => {}
             Ok(Err(e)) => tracing::warn!("[resume] WS sync failed: {e}"),
             Err(_) => tracing::warn!(
@@ -163,6 +183,10 @@ pub(crate) async fn resume_session_on(
         tracing::info!(
             "[resume] skipping WS hub at {origin} (localhost is not reachable from devices)"
         );
+    }
+
+    if let Ok(default) = state::default_store() {
+        default.sync.note_undelivered(store).await;
     }
 
     // Fast on purpose. If a reachable server already has the drive, the WS
@@ -305,7 +329,7 @@ pub(crate) async fn sync_connectivity_inner(
         tokio::spawn(follow_listed_drives(drive.clone()));
     }
 
-    let live_ids = peer::live_peer_ids_for_drive(&drive);
+    let live_ids = peer::live_peer_ids_for_drive(store, &drive);
     let live = live_ids.len() as u32;
     let live_names: Vec<_> = peer::get_known_peers(store)
         .into_iter()
@@ -514,33 +538,37 @@ pub fn genesis_answer_verifies(body: String, drive: String) -> bool {
 
 /// Connect to the server that hosts the active drive: fetches the drive and
 /// follows its commits over WS, then, in the background, follows the drives the
-/// personal drive lists. Call it only for an origin whose genesis verified.
-pub async fn connect_home_server(origin: String) -> Result<(), String> {
+/// personal drive lists. Call it only for an origin whose genesis verified, or
+/// that the person's account named ([`ServerPick::Account`]).
+pub async fn connect_home_server(origin: String, pick: ServerPick) -> Result<(), String> {
     let store = db()?;
-    tokio::time::timeout(HOME_SERVER_CONNECT_TIMEOUT, ws_sync::open_ws_sync(&origin))
-        .await
-        .map_err(|_| {
-            format!(
-                "{origin} did not answer in {}s",
-                HOME_SERVER_CONNECT_TIMEOUT.as_secs()
-            )
-        })??;
-    let Some(drive) = store.get_active_drive() else {
+    tokio::time::timeout(
+        HOME_SERVER_CONNECT_TIMEOUT,
+        ws_sync::open_ws_sync(&origin, pick),
+    )
+    .await
+    .map_err(|_| {
+        format!(
+            "{origin} did not answer in {}s",
+            HOME_SERVER_CONNECT_TIMEOUT.as_secs()
+        )
+    })??;
+    if store.get_active_drive().is_none() {
         return Err("No active drive".into());
-    };
-    if !state::default_store()?.sync.follows(&drive) || !drive_resource_exists(store.as_ref()).await {
+    }
+    if !drive_resource_exists(store.as_ref()).await {
         return Err(format!("{origin} did not send the drive"));
     }
-    tokio::spawn(follow_listed_drives(drive));
     Ok(())
 }
 
-/// Automatic sync is bidirectional. Only offer the requested drive to a
-/// device that follows it live or was explicitly paired for that drive.
+/// Automatic sync is bidirectional. Only offer the requested drive to the
+/// person's own devices, a device that was paired for it, and one paired
+/// before pairings said for which drives.
 pub(crate) fn live_and_paired_ids(store: &Db, drive: &str) -> Vec<String> {
-    let mut ids = peer::live_peer_ids_for_drive(drive);
+    let mut ids = peer::live_peer_ids_for_drive(store, drive);
     for paired in peer::get_known_peers(store) {
-        if paired.syncs_drive(drive) {
+        if paired.syncs_drive(store, drive) {
             let id = peer::normalize_node_id(&paired.node_id);
             if !id.is_empty() && !ids.contains(&id) {
                 ids.push(id);

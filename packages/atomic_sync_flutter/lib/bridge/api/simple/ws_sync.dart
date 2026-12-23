@@ -6,8 +6,9 @@
 import '../../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `before_sign_in`, `catch_up_drive`, `catch_up`, `check`, `clear_denied`, `clear`, `client`, `close`, `connect`, `connection`, `deliver`, `denied_lock`, `deny`, `drain_outbox`, `drain`, `drive_belongs_to_origin`, `ensure_drive_materialized`, `fetch_resource_state`, `follow_and_catch_up`, `follow_drive`, `forward_presence`, `host_of`, `is_access_denied`, `is_denied_anywhere`, `is_drive_denied`, `is_open`, `key`, `open`, `origin`, `post_commit`, `run`, `set_origin`, `subscribe`
+// These functions are ignored because they are not marked as `pub`: `before_sign_in`, `canonical_origin`, `catch_up_drive`, `catch_up`, `check`, `clear_denied`, `clear`, `client`, `close`, `confirm_drive`, `connect`, `connection`, `deliver`, `denied_lock`, `deny`, `drain_outbox`, `drain`, `drive_belongs_to_origin`, `fetch_resource_state`, `follow_and_catch_up`, `follow_drive`, `follow`, `follows`, `forward_presence`, `host_of`, `is_access_denied`, `is_denied_anywhere`, `is_drive_denied`, `is_open`, `key`, `leave_account`, `note_undelivered`, `note_undelivered`, `open`, `origin`, `post_commit`, `run`, `sendable`, `set_origin`, `subscribe`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Connection`, `DeniedDrives`, `Link`, `Live`, `SyncSession`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `eq`, `fmt`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `drain_outbox`
 // These functions are ignored (category: IgnoreBecauseOwnerTyShouldIgnore): `default`, `default`, `default`, `default`
 
@@ -19,10 +20,29 @@ Future<String> serverOriginToWsUrl({required String origin}) =>
 Future<void> closeWsSync() =>
     RustLib.instance.api.crateApiSimpleWsSyncCloseWsSync();
 
-Future<void> openWsSync({required String serverOrigin}) => RustLib.instance.api
-    .crateApiSimpleWsSyncOpenWsSync(serverOrigin: serverOrigin);
+Future<void> openWsSync(
+        {required String serverOrigin, required ServerPick pick}) =>
+    RustLib.instance.api
+        .crateApiSimpleWsSyncOpenWsSync(serverOrigin: serverOrigin, pick: pick);
 
 /// Post a commit JSON-AD over the default store's session (an error if closed).
 Future<String> postCommitOverWs({required String commitJson}) =>
     RustLib.instance.api
         .crateApiSimpleWsSyncPostCommitOverWs(commitJson: commitJson);
+
+/// Who named the server of a session. Decides whether it may replace the
+/// server a drive already has (`Outbox::may_serve`).
+enum ServerPick {
+  /// The app: the saved server on a start, the public directory, a known
+  /// server that answered. Replaces nothing that was chosen.
+  found,
+
+  /// The person's account hosts the drive in use there. Replaces the server
+  /// of that drive only: the account may host the others elsewhere.
+  account,
+
+  /// The person switched to it. Replaces the server of every drive it
+  /// serves, so a server that got a new address takes all its drives along.
+  person,
+  ;
+}

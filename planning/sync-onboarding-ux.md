@@ -486,12 +486,40 @@ drive. A failed lookup shows “Status unavailable”. An enrollment for a
 different drive cannot select this drive's server.
 
 The native outbox records the owning drive at write time, including before
-a delete. A WebSocket connection must first fetch the drive from its server.
-The first confirmed server is remembered per account and drive. A successful
-explicit transfer of the entire drive can change it. Other server sessions
-and peer acknowledgements cannot clear writes owed to that server. A drive
-without a server can deliver pending writes to a paired device with read
-access for that drive. Pairing alone does not establish a complete backup.
+a delete. Which server that drive has is looked up when sending. A WebSocket
+connection must first fetch the drive from its server. Other servers and peer
+acknowledgements cannot clear writes owed to that server. A drive without a
+server can deliver pending writes to a paired device with read access for that
+drive. Pairing alone does not establish a complete backup.
+
+The server is remembered per account and drive, with how it was named
+(`Outbox::may_serve`, `ServerPick`). Who may replace it:
+
+- The person ("Switch to this", `node.connect`): for every drive the picked
+  server serves.
+- The account, when it says where it hosts the active drive: for that drive.
+- "Sync drive here": for the drive it has uploaded completely.
+- A server the app only found (discovery, a saved guess, a reconnect) is
+  recorded as found. It may replace another found server, never a chosen one.
+
+A switch that fails is returned to the caller and shown in the Devices list.
+A drive the picked server lacks keeps its server; the connection stays open so
+that "Sync drive here" can put it there.
+
+Someone can share one document of a drive the guest cannot read. The server
+that serves the document is then recorded, as found, for the drive the document
+names. A document cannot do this for a drive this device holds: that drive is
+confirmed by its own fetch.
+
+Edits that wait are named in the sync status: refused by the server, waiting
+for a server that is not connected, without a server, or without a known drive
+(an old queued delete). A new drive has no server until "Sync drive here"
+uploads it; the status says so.
+
+Between devices, one that proved this account's own agent gets every drive of
+the account. A device of someone else gets the drives followed on its link, and
+of those only what its agent may read. A pairing from before the drive list
+counts as unknown, so automatic sync still tries it.
 
 ### Drive list loading
 

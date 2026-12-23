@@ -10,9 +10,9 @@
 //! free functions are the same calls on the process-wide default store that
 //! `open_db` and `load_agent` set.
 
-use super::error::AtomicError;
+use super::error::{AtomicError, ErrorKind};
 use super::simple::state::OpenStore;
-use super::simple::ws_sync::SyncSession;
+use super::simple::ws_sync::{ServerPick, SyncSession};
 use atomic_lib::host::{
     self, chat_rooms::ChatRooms, conversations::Conversations, lists, profiles::AgentProfiles,
     recents::RecentsIndex,
@@ -710,6 +710,7 @@ impl AtomicStore {
     pub(crate) fn forget_agent(&self) {
         self.sync.leave_account();
         self.db.clear_default_agent();
+        atomic_lib::host::activity_status::set_undelivered(None);
         *self.drive.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 
@@ -779,14 +780,26 @@ impl AtomicStore {
     /// `server_origin`: sign in as this handle's agent, subscribe to its
     /// drive (fetching it when missing), apply what the server sends, and send
     /// what waits in the store's outbox. Replaces the session this handle had.
-    /// Writes through this handle go out over it from now on.
-    pub async fn open_ws_sync(&self, server_origin: String) -> Result<(), AtomicError> {
+    /// Writes through this handle go out over it from now on. `pick` says who
+    /// named the server, which decides whether it may replace the one the
+    /// drive has. [`ErrorKind::NotFound`] means that the session is open but
+    /// this server does not serve the drive.
+    pub async fn open_ws_sync(
+        &self,
+        server_origin: String,
+        pick: ServerPick,
+    ) -> Result<(), AtomicError> {
         let drive = self.drive();
-        let have_drive = self
+        let served = self
             .sync
-            .open(&self.db, drive.clone(), &server_origin)
-            .await
-            .map_err(AtomicError::network)?;
+            .open(&self.db, drive.clone(), &server_origin, pick)
+            .await;
+        self.sync.note_undelivered(&self.db).await;
+        let served = served.map_err(AtomicError::network)?;
+        // The other drives can be here even when this one is not.
+        let have_drive = drive
+            .as_deref()
+            .is_some_and(|d| self.db.has_resource_locally(d));
         if have_drive {
             if let (true, Some(drive)) = (self.default, drive) {
                 // The person's other drives may be on the server; the
@@ -795,7 +808,15 @@ impl AtomicStore {
             }
             super::assistant::follow_conversations_in_background(self);
         }
-        Ok(())
+        served.map_err(|why| {
+            AtomicError::new(
+                ErrorKind::NotFound,
+                format!(
+                    "{server_origin} does not keep this workspace ({why}). \
+                     Use \u{201c}Sync drive here\u{201d} to put it there."
+                ),
+            )
+        })
     }
 
     /// Close this handle's session. Writes wait in the outbox for the next
@@ -998,7 +1019,6 @@ pub async fn wait_for_store_event(timeout_ms: u32) -> Result<StoreEvent, AtomicE
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::api::error::ErrorKind;
     use crate::api::simple::tests::shared_drive;
     use atomic_lib::urls;
 

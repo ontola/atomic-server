@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:atomic_sync_ui/atomic_sync_ui.dart' as shared;
 import 'account_store.dart';
 import 'atomic_client.dart';
+import 'package:atomic_sync_flutter/bridge/api/simple/ws_sync.dart'
+    show ServerPick;
 import 'own_profile.dart';
 import 'profile_picture_picker.dart';
 import 'atomic_auth.dart';
@@ -216,7 +218,7 @@ class AppServerBackend extends shared.AtomicServerBackend {
     await AtomicClient.closeWsSync();
     // Picked by the person: never replaced by the account's answer.
     await AtomicSession.setActiveServer(url, chosen: true);
-    await AtomicClient.openWsSync(url);
+    await AtomicClient.openWsSync(url, ServerPick.person);
   }
 
   @override
@@ -226,6 +228,7 @@ class AppServerBackend extends shared.AtomicServerBackend {
     if (shared.sameOrigin(url, await AtomicSession.activeServer())) {
       await AtomicClient.closeWsSync();
     }
+    await AtomicClient.forgetServer(url);
     await AtomicSession.removeKnownServer(url);
   }
 

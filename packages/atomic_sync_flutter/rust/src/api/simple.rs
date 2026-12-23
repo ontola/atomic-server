@@ -47,4 +47,5 @@ pub use files::*;
 pub use drive::*;
 pub use resource::*;
 pub use sync::*;
+pub use ws_sync::ServerPick;
 pub use peers::*;

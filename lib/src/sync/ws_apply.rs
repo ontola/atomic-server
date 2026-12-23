@@ -390,6 +390,24 @@ pub fn park_resolved(store: &Db, parked: ParkedUpdate) -> AtomicResult<()> {
     park_update(store, &parked.key, &parked.update)
 }
 
+/// Which drive owns `resource`, for sending an edit to the right place. An
+/// agent has no parent: only the local identity's personal drive carries its
+/// own profile, even when another workspace is active.
+pub(super) async fn owning_drive(store: &Db, resource: &crate::Resource) -> String {
+    match own_profile_drive(store, &resource.get_subject().pure_id()) {
+        Some(drive) => drive,
+        None => stored_drive(store, resource).await,
+    }
+}
+
+pub(super) fn own_profile_drive(store: &Db, subject: &str) -> Option<String> {
+    let agent = store.get_default_agent().ok()?;
+    if agent.subject.pure_id() != subject {
+        return None;
+    }
+    crate::genesis::GenesisCert::private_drive_subject(agent.private_key.as_deref()?).ok()
+}
+
 /// The drive a stored resource is judged by: its own `drive` (a Drive is its
 /// own), else that of its parent.
 async fn stored_drive(store: &Db, resource: &crate::Resource) -> String {

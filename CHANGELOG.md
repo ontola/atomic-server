@@ -9,7 +9,12 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 - Profile changes reach paired devices on the personal drive even while another drive is open.
 
-- Atomic Lib and Flutter keep queued edits and deletions with their drive and account. A connection can deliver changes only for its confirmed drives. New drives are private to their creator by default. Existing access rules stay unchanged.
+- Flutter app and SDK: every edit and deletion you make offline stays with its drive and your account, and is only sent to the server that keeps that drive. New drives are private to their creator by default. Existing access rules stay unchanged.
+- Flutter app and SDK: when you switch to another server, your edits go there from then on. The same happens when your atomic.place account says where your drive is kept. A server the app only found by itself never replaces one you picked. If the server you switch to does not have your drive, the Devices list says so.
+- Flutter app: when edits cannot be sent, the sync status says why: the server refused them, their server is not connected, or no server keeps that drive yet.
+- Edits you make in a single document someone shared with you are delivered again.
+- Two of your own devices keep all your drives up to date with each other, not only the drive they were connected for. Someone else's device still only gets what it may read. Devices paired with an older version keep syncing by themselves.
+- A server that works with its own agent keeps its active drive after an upgrade.
 
 - Sync keeps all edits when a batch contains several updates to the same resource, including an edit that arrives before its base. Subscribing to a resource and its drive delivers each change once.
 - Bulk sync defers full-text indexing until the search worker runs. An interrupted index rebuild resumes on the next open.

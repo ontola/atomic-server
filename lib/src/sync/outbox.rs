@@ -19,9 +19,9 @@
 //! identity on the same device never drains the first one's writes. An outbox
 //! is the queue of one signer: the device's default agent ([`Outbox::new`]) or
 //! an app's own agent ([`Outbox::for_signer`]), which signs its commits at
-//! drain time. [`Outbox::drain_all`] drains the default agent's queue and then
-//! every app agent's for the active drive. Connections with a confirmed set
-//! of drives use [`Outbox::drain_drives`] and retain other writes on disk.
+//! drain time. [`Outbox::drain_drives`] drains the default agent's queue and
+//! then every app agent's, for the drives the caller names. Every other write
+//! stays on disk, and [`Outbox::undelivered`] says why it waits.
 
 use crate::agents::Agent;
 use crate::commit::{CommitBuilder, CommitResponse};
@@ -31,7 +31,7 @@ use crate::loro::AtomicLoroDoc;
 use crate::sync::protocol::error_code;
 use crate::{Db, Storelike};
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// Consecutive failures a blocking-classified refusal must reach before the
 /// entry is parked. A `401` under sign-at-drain is often transient: a child
@@ -51,6 +51,9 @@ pub fn backoff_ms(failures: u32) -> i64 {
     let shift = (failures - 1).min(20);
     (BACKOFF_BASE_MS << shift).min(BACKOFF_MAX_MS)
 }
+
+/// Marks a recorded server the app found by itself ([`Outbox::may_serve`]).
+const FOUND: &str = "found:";
 
 /// One dirty subject.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -93,44 +96,30 @@ pub struct OutboxEntry {
     pub blocked: bool,
 }
 
-/// Profile edits have no parent. Only the local identity's personal drive
-/// carries them, even when another workspace is active.
-pub(super) fn own_profile_drive(db: &Db, subject: &str) -> Option<String> {
-    if !crate::identifiers::is_agent_id(subject) {
-        return None;
-    }
-    let agent = db.get_default_agent().ok()?;
-    if agent.subject.pure_id() != subject {
-        return None;
-    }
-    let drive =
-        crate::genesis::GenesisCert::private_drive_subject(agent.private_key.as_deref()?).ok()?;
-    Some(pure(&drive))
+/// Whether `drive` is a Drive this device holds.
+fn holds_drive(db: &Db, drive: &str) -> bool {
+    db.get_resource_shallow(&drive.into())
+        .is_ok_and(|r| r.has_class(crate::urls::DRIVE))
 }
 
 impl OutboxEntry {
-    /// Recover pre-upgrade rows from local state only. Never assign an
-    /// unresolvable legacy delete or orphan to whichever drive is open.
-    fn drive_in(&self, db: &Db, drives: &HashSet<String>) -> Option<String> {
-        let drive = self.drive.as_deref().map(pure).or_else(|| {
-            if self.destroy {
-                // A subject with this id might already have been recreated.
-                return None;
-            }
-            if let Some(personal) = own_profile_drive(db, &self.subject) {
-                return Some(personal);
-            }
-            let mut subject = self.subject.as_str().into();
-            for _ in 0..crate::hierarchy::MAX_PARENT_DEPTH {
-                let resource = db.get_resource_shallow(&subject).ok()?;
-                if let Some(drive) = resource.get_drive() {
-                    return Some(drive.pure_id());
-                }
-                subject = resource.get(crate::urls::PARENT).ok()?.to_string().into();
-            }
-            None
-        })?;
-        drives.contains(&drive).then_some(drive)
+    /// The drive this edit belongs to: the one recorded when it was written,
+    /// else the one the local store finds above the resource. `None` when
+    /// that is no drive at all (an orphan, or a delete queued by a version
+    /// that recorded none): never whichever drive happens to be open.
+    async fn owner(&self, db: &Db) -> Option<String> {
+        if self.drive.is_some() || self.destroy {
+            return self.drive.as_deref().map(pure);
+        }
+        let resource = db
+            .get_resource_shallow(&self.subject.as_str().into())
+            .ok()?;
+        let drive = pure(&super::ws_apply::owning_drive(db, &resource).await);
+        let known = resource.get_drive().is_some()
+            || super::ws_apply::own_profile_drive(db, &self.subject).is_some()
+            || holds_drive(db, &drive)
+            || Outbox::drive_server(db, &drive).ok()?.is_some();
+        known.then_some(drive)
     }
 
     fn ready_at(&self) -> Option<i64> {
@@ -287,70 +276,178 @@ impl Outbox {
             .any(|outbox| outbox.has_entries().unwrap_or(true))
     }
 
-    fn route_key(db: &Db, drive: &str) -> AtomicResult<String> {
+    /// Where the server of each drive of this account is recorded.
+    fn route_prefix(db: &Db) -> AtomicResult<String> {
         let agent = db.get_default_agent()?.subject.pure_id();
-        Ok(format!("outbox-server:{agent}\0{}", pure(drive)))
+        Ok(format!("outbox-server:{agent}\0"))
     }
 
-    /// The confirmed server for this account and drive, including while
-    /// offline. A peer can still receive live updates of an enrolled drive,
-    /// but its ACK does not replace the server's.
+    /// The server of `drive`, and whether it was chosen rather than found.
+    fn route(db: &Db, drive: &str) -> AtomicResult<Option<(String, bool)>> {
+        let key = Self::route_prefix(db)? + &pure(drive);
+        let Some(value) = db.kv.get(Tree::PluginMeta, key.as_bytes())? else {
+            return Ok(None);
+        };
+        let value = String::from_utf8(value).map_err(|_| "Invalid outbox server")?;
+        Ok(Some(match value.strip_prefix(FOUND) {
+            Some(origin) => (origin.to_string(), false),
+            None => (value, true),
+        }))
+    }
+
+    /// The server this account's edits to `drive` go to, also while offline.
+    /// Looked up for every send. A peer can still receive live updates of the
+    /// drive, but its ACK does not replace the server's.
     pub fn drive_server(db: &Db, drive: &str) -> AtomicResult<Option<String>> {
-        let key = Self::route_key(db, drive)?;
-        let bytes = db.kv.get(Tree::PluginMeta, key.as_bytes())?;
-        bytes
-            .map(|value| String::from_utf8(value).map_err(|_| "Invalid outbox server".into()))
-            .transpose()
+        Ok(Self::route(db, drive)?.map(|(origin, _)| origin))
     }
 
-    /// Remember a verified destination. Discovery may fill in a first
-    /// destination, but only an explicit, successful handoff can replace it.
+    /// Whether `origin` may become the server of `drive`.
+    ///
+    /// Who may replace a drive's server: the person (switching to a server, or
+    /// moving the whole drive to it) and the person's account, which knows
+    /// where it hosts the drive. Those are `chosen`. A server the app merely
+    /// found (a saved guess, the public directory, a drive that happens to be
+    /// on the connected server) fills in a missing one or corrects an earlier
+    /// find, and never replaces a chosen one.
+    pub fn may_serve(db: &Db, drive: &str, origin: &str, chosen: bool) -> AtomicResult<bool> {
+        Ok(chosen
+            || Self::route(db, drive)?
+                .is_none_or(|(current, was_chosen)| current == origin || !was_chosen))
+    }
+
+    /// Make `origin`, which was seen to serve `drive`, the server of that
+    /// drive. `false` when it may not be ([`Self::may_serve`]).
     pub async fn confirm_server(
         db: &Db,
         drive: &str,
         origin: &str,
-        replace: bool,
+        chosen: bool,
     ) -> AtomicResult<bool> {
-        let key = Self::route_key(db, drive)?;
+        let key = Self::route_prefix(db)? + &pure(drive);
         let _guard = db.subject_locks.lock(&key).await;
-        if let Some(current) = db.kv.get(Tree::PluginMeta, key.as_bytes())? {
-            if current == origin.as_bytes() {
-                return Ok(true);
-            }
-            if !replace {
-                return Ok(false);
-            }
+        if !Self::may_serve(db, drive, origin, chosen)? {
+            return Ok(false);
         }
+        let chosen = chosen || Self::route(db, drive)?.is_some_and(|(_, chosen)| chosen);
+        let value = format!("{}{origin}", if chosen { "" } else { FOUND });
         db.kv
-            .insert(Tree::PluginMeta, key.as_bytes(), origin.as_bytes())?;
+            .insert(Tree::PluginMeta, key.as_bytes(), value.as_bytes())?;
         db.flush()?;
         Ok(true)
     }
 
-    /// Wake a connected sender when the first deferred entry becomes eligible.
-    /// A parked entry needs a fresh edit, so it never starts a timer.
-    pub fn retry_delay(db: &Db) -> AtomicResult<Option<std::time::Duration>> {
-        Self::retry_delay_for_drives(db, db.get_active_drive(), None)
+    /// The drives of this account whose server is `origin`.
+    pub fn drives_on(db: &Db, origin: &str) -> AtomicResult<BTreeSet<String>> {
+        let prefix = Self::route_prefix(db)?;
+        let mut drives = BTreeSet::new();
+        for row in db.kv.scan_prefix(Tree::PluginMeta, prefix.as_bytes()) {
+            let (key, value) = row?;
+            if value.strip_prefix(FOUND.as_bytes()).unwrap_or(&value) == origin.as_bytes() {
+                drives.insert(String::from_utf8_lossy(&key[prefix.len()..]).into_owned());
+            }
+        }
+        Ok(drives)
     }
 
-    /// Only schedule retries for writes this connection can send.
-    pub fn retry_delay_for_drives(
+    /// The person removed `origin`: nothing waits for it any longer.
+    pub fn forget_server(db: &Db, origin: &str) -> AtomicResult<()> {
+        let prefix = Self::route_prefix(db)?;
+        for drive in Self::drives_on(db, origin)? {
+            db.kv
+                .remove(Tree::PluginMeta, format!("{prefix}{drive}").as_bytes())?;
+        }
+        db.flush()
+    }
+
+    /// Every queued entry on this device with the drive it belongs to.
+    async fn owned_entries(db: &Db) -> AtomicResult<Vec<(OutboxEntry, Option<String>)>> {
+        let mut entries = Vec::new();
+        for outbox in Self::all_signers(db) {
+            for entry in outbox.entries()? {
+                let owner = entry.owner(db).await;
+                entries.push((entry, owner));
+            }
+        }
+        Ok(entries)
+    }
+
+    /// The drives with queued edits.
+    pub async fn pending_drives(db: &Db) -> AtomicResult<BTreeSet<String>> {
+        let entries = Self::owned_entries(db).await?;
+        Ok(entries.into_iter().filter_map(|(_, drive)| drive).collect())
+    }
+
+    /// What to ask a server about to find the drive of an edit that has no
+    /// server yet: the drive, or the resource itself where that is all this
+    /// account may read (an invitation to one document).
+    pub async fn without_server(db: &Db) -> AtomicResult<BTreeSet<String>> {
+        let mut roots = BTreeSet::new();
+        for (entry, drive) in Self::owned_entries(db).await? {
+            match drive {
+                Some(drive) if Self::drive_server(db, &drive)?.is_some() => {}
+                Some(drive) if holds_drive(db, &drive) => drop(roots.insert(drive)),
+                _ if entry.destroy => {}
+                _ => drop(roots.insert(entry.subject)),
+            }
+        }
+        Ok(roots)
+    }
+
+    /// Why queued edits do not go out, in words for the person, while the
+    /// server in use is `origin`. `None` when everything can be sent as soon
+    /// as there is a connection.
+    pub async fn undelivered(db: &Db, origin: Option<&str>) -> AtomicResult<Option<String>> {
+        let mut reasons: BTreeMap<String, usize> = BTreeMap::new();
+        for (entry, drive) in Self::owned_entries(db).await? {
+            let server = match &drive {
+                Some(drive) => Self::drive_server(db, drive)?,
+                None => None,
+            };
+            let reason = match (drive, server, origin) {
+                _ if entry.blocked => format!(
+                    "refused: {}",
+                    entry.last_error.as_deref().unwrap_or("no reason given")
+                ),
+                (None, ..) => {
+                    "not sent: this device does not know which workspace they belong to".into()
+                }
+                (_, Some(server), _) if Some(server.as_str()) != origin => {
+                    format!("waiting for {server}. Switch to that server to send them")
+                }
+                (_, None, Some(origin)) => format!(
+                    "only on this device: {origin} does not have their workspace. \
+                     Open it and use \u{201c}Sync drive here\u{201d} to send them"
+                ),
+                _ => continue,
+            };
+            *reasons.entry(reason).or_default() += 1;
+        }
+        Ok(reasons
+            .into_iter()
+            .max_by_key(|(_, count)| *count)
+            .map(|(reason, count)| match count {
+                1 => format!("1 change is {reason}."),
+                _ => format!("{count} changes are {reason}."),
+            }))
+    }
+
+    /// When a connection to `origin` that serves `drives` should try again:
+    /// the moment the first deferred entry it can send becomes eligible. A
+    /// parked entry needs a fresh edit, so it never starts a timer.
+    pub async fn retry_delay(
         db: &Db,
         drives: impl IntoIterator<Item = impl AsRef<str>>,
         origin: Option<&str>,
     ) -> AtomicResult<Option<std::time::Duration>> {
-        let drives = drives.into_iter().map(|d| pure(d.as_ref())).collect();
-        let mut next = None;
-        for outbox in Self::all_signers(db) {
-            for entry in outbox.iter_entries()? {
-                let entry = entry?;
-                let Some(at) = entry.ready_at() else { continue };
-                let Some(drive) = entry.drive_in(db, &drives) else {
-                    continue;
-                };
-                if Self::drive_server(db, &drive)?.as_deref() == origin {
-                    next = Some(next.map_or(at, |old: i64| old.min(at)));
-                }
+        let drives: HashSet<String> = drives.into_iter().map(|d| pure(d.as_ref())).collect();
+        let mut next: Option<i64> = None;
+        for (entry, drive) in Self::owned_entries(db).await? {
+            let (Some(at), Some(drive)) = (entry.ready_at(), drive) else {
+                continue;
+            };
+            if drives.contains(&drive) && Self::drive_server(db, &drive)?.as_deref() == origin {
+                next = Some(next.map_or(at, |old| old.min(at)));
             }
         }
         Ok(next.map(|at| {
@@ -361,39 +458,61 @@ impl Outbox {
         }))
     }
 
-    /// Drain all signers for the current drive, fixed at the start of the
-    /// pass. Long-lived connections should use [Self::drain_drives] instead.
-    pub async fn drain_all<T: CommitTransport>(
-        db: &Db,
-        transport: &mut T,
-    ) -> AtomicResult<DrainReport> {
-        Self::drain_drives(db, transport, db.get_active_drive()).await
-    }
-
-    /// Deliver only writes of the drives served by this destination. An
-    /// empty set sends nothing. Other drives remain pending and untouched.
+    /// Deliver the queued writes of `drives` for every signer on this device,
+    /// the node's agent first. Attempts each entry that is neither blocked nor
+    /// backing off, in dependency order, one subject at a time. An empty set
+    /// sends nothing; writes of other drives stay untouched.
+    ///
+    /// Never returns `Err` for a refused commit; those become entry state.
+    /// `Err` means the store or the transport itself failed and the pass
+    /// stopped.
     pub async fn drain_drives<T: CommitTransport>(
         db: &Db,
         transport: &mut T,
         drives: impl IntoIterator<Item = impl AsRef<str>>,
     ) -> AtomicResult<DrainReport> {
-        let drives = drives.into_iter().map(|d| pure(d.as_ref())).collect();
-        let mut total = DrainReport::default();
+        let drives: HashSet<String> = drives.into_iter().map(|d| pure(d.as_ref())).collect();
+        // A sign-in change during a POST must not move its acknowledgement
+        // (or the next signature) to another account's queue.
         let db = db.with_own_agent(Some(db.get_default_agent()?));
-        for outbox in Self::all_signers(&db) {
-            // An app agent's queue is only drained when it has entries; the
-            // default agent's pass always runs (as `drain` always did).
-            if outbox.signer.is_some() && !outbox.has_entries()? {
-                continue;
+        let now = crate::utils::now();
+        let mut report = DrainReport::default();
+        for queue in Self::all_signers(&db) {
+            let mut candidates = Vec::new();
+            let mut parents = HashMap::new();
+            // Most queues are empty or waiting. Do not build a list for them.
+            for entry in queue.iter_entries()? {
+                let entry = entry?;
+                if entry.ready_at().is_none_or(|at| at > now) {
+                    continue;
+                }
+                let Some(drive) = entry.owner(&db).await.filter(|d| drives.contains(d)) else {
+                    continue;
+                };
+                let tier = queue.tier(&entry.subject, &mut parents);
+                candidates.push((tier, entry, drive));
             }
-            let report = outbox.drain_scoped(transport, &drives).await?;
-            total.sent += report.sent;
-            total.deferred += report.deferred;
-            total.blocked += report.blocked;
-            total.dropped += report.dropped;
-            total.remaining += report.remaining;
+            drop(parents);
+            candidates.sort_by_key(|(tier, entry, _)| (*tier, entry.enqueued_at));
+
+            let mut request_id: u16 = 1;
+            for (_, entry, drive) in candidates {
+                if !transport.permits(&db, &drive, &entry).await {
+                    continue;
+                }
+                match queue
+                    .drain_subject(entry, &drive, transport, &mut request_id)
+                    .await?
+                {
+                    SubjectOutcome::Sent(n) => report.sent += n,
+                    SubjectOutcome::Deferred => report.deferred += 1,
+                    SubjectOutcome::Blocked => report.blocked += 1,
+                    SubjectOutcome::Dropped => report.dropped += 1,
+                }
+            }
+            report.remaining += queue.pending_subjects()?.len();
         }
-        Ok(total)
+        Ok(report)
     }
 
     fn agent_prefix(&self) -> AtomicResult<Vec<u8>> {
@@ -540,10 +659,15 @@ impl Outbox {
             .resource_new
             .as_ref()
             .or(response.resource_old.as_ref());
-        entry.drive = resource
-            .and_then(|r| r.get_drive())
-            .map(|d| d.pure_id())
-            .or(if is_destroy { entry.drive } else { None });
+        let recorded = entry.drive.take();
+        entry.drive = match resource {
+            Some(resource) if is_destroy || resource.get_drive().is_some() => Some(pure(
+                &super::ws_apply::owning_drive(&self.db, resource).await,
+            )),
+            None if is_destroy => recorded,
+            // Found when it is sent: an ancestor may still arrive.
+            _ => None,
+        };
         if is_genesis || is_destroy {
             let json = crate::client::commit_to_wire_json(commit, &self.db).await?;
             entry.envelope_json = Some(json);
@@ -600,68 +724,6 @@ impl Outbox {
             return (1, 0);
         }
         (2, depth)
-    }
-
-    /// Attempt entries of the active drive neither blocked nor backing off, in
-    /// dependency order, one subject at a time. Never returns `Err` for a
-    /// refused commit; those become entry state. `Err` means the store or
-    /// the transport itself failed and the pass stopped.
-    pub async fn drain<T: CommitTransport>(&self, transport: &mut T) -> AtomicResult<DrainReport> {
-        let drives = self
-            .db
-            .get_active_drive()
-            .into_iter()
-            .map(|d| pure(&d))
-            .collect();
-        self.drain_scoped(transport, &drives).await
-    }
-
-    async fn drain_scoped<T: CommitTransport>(
-        &self,
-        transport: &mut T,
-        drives: &HashSet<String>,
-    ) -> AtomicResult<DrainReport> {
-        // A sign-in change during a POST must not move its acknowledgement
-        // (or the next signature) to another account's queue.
-        let queue = Self::for_signer(
-            self.db.with_own_agent(Some(self.db.get_default_agent()?)),
-            self.signer()?,
-        );
-        let now = crate::utils::now();
-        let mut candidates = Vec::new();
-        let mut parents = HashMap::new();
-        for entry in queue.iter_entries()? {
-            let entry = entry?;
-            if entry.ready_at().is_none_or(|at| at > now) {
-                continue;
-            }
-            let Some(drive) = entry.drive_in(&queue.db, drives) else {
-                continue;
-            };
-            let tier = queue.tier(&entry.subject, &mut parents);
-            candidates.push((tier, entry, drive));
-        }
-        drop(parents);
-        candidates.sort_by_key(|(tier, entry, _)| (*tier, entry.enqueued_at));
-
-        let mut report = DrainReport::default();
-        let mut request_id: u16 = 1;
-        for (_, entry, drive) in candidates {
-            if !transport.permits(&queue.db, &drive, &entry).await {
-                continue;
-            }
-            match queue
-                .drain_subject(entry, &drive, transport, &mut request_id)
-                .await?
-            {
-                SubjectOutcome::Sent(n) => report.sent += n,
-                SubjectOutcome::Deferred => report.deferred += 1,
-                SubjectOutcome::Blocked => report.blocked += 1,
-                SubjectOutcome::Dropped => report.dropped += 1,
-            }
-        }
-        report.remaining = queue.pending_subjects()?.len();
-        Ok(report)
     }
 
     async fn drain_subject<T: CommitTransport>(
@@ -967,6 +1029,18 @@ mod tests {
     use crate::sync::transport::ChannelTransport;
     use crate::{commit::CommitOpts, runtime::AtomicNode, urls, Commit, Resource, Value};
 
+    /// Drain and schedule for the active drive, over a transport that names
+    /// no server.
+    async fn drain<T: CommitTransport>(db: &Db, transport: &mut T) -> AtomicResult<DrainReport> {
+        Outbox::drain_drives(db, transport, db.get_active_drive()).await
+    }
+
+    async fn retry_delay(db: &Db) -> Option<std::time::Duration> {
+        Outbox::retry_delay(db, db.get_active_drive(), None)
+            .await
+            .unwrap()
+    }
+
     /// A hub that already holds the device's agent and drive, as it does
     /// once the drive was synced there once.
     async fn hub_for(device: &Db, drive: &str) -> Db {
@@ -1055,7 +1129,7 @@ mod tests {
         assert!(outbox.has_pending(&subject));
 
         let mut transport = serve(hub.clone());
-        let report = outbox.drain(&mut transport).await.unwrap();
+        let report = drain(&device, &mut transport).await.unwrap();
         assert_eq!(report.sent, 2, "genesis then one delta: {report:?}");
         assert_eq!(report.remaining, 0, "{report:?}");
         assert!(!outbox.has_pending(&subject));
@@ -1181,7 +1255,7 @@ mod tests {
             destroy,
             bob,
         };
-        queue.drain(&mut transport).await.unwrap();
+        drain(&device, &mut transport).await.unwrap();
         assert_eq!(other.get(&subject).unwrap(), Some(original));
         let pending = Outbox::for_signer(device, alice)
             .get(&subject)
@@ -1272,7 +1346,7 @@ mod tests {
             code: error_code::PENDING_DEPS,
             message: "depends on ops the server does not have".into(),
         });
-        outbox.drain(&mut transport).await.unwrap();
+        drain(&device, &mut transport).await.unwrap();
         let entry = outbox.get(&subject).unwrap().unwrap();
         assert!(entry.base_version.is_none(), "{entry:?}");
         assert!(!entry.blocked);
@@ -1303,7 +1377,7 @@ mod tests {
             code: error_code::DESTROY_SETTLED,
             message: "has no such resource to destroy".into(),
         });
-        let report = outbox.drain(&mut transport).await.unwrap();
+        let report = drain(&device, &mut transport).await.unwrap();
         assert_eq!(report.remaining, 0, "{report:?}");
         assert!(!outbox.has_pending(&subject));
     }
@@ -1330,7 +1404,7 @@ mod tests {
             code: error_code::UNAUTHORIZED_WRITE,
             message: "No write right".into(),
         });
-        let report = outbox.drain(&mut transport).await.unwrap();
+        let report = drain(&device, &mut transport).await.unwrap();
         assert_eq!(report.deferred, 1, "{report:?}");
         let entry = outbox.get(&subject).unwrap().unwrap();
         assert_eq!(entry.failures, 1);
@@ -1338,23 +1412,23 @@ mod tests {
         assert_eq!(entry.last_error.as_deref(), Some("No write right"));
 
         // Within the backoff window the entry is not attempted again.
-        let report = outbox.drain(&mut transport).await.unwrap();
+        let report = drain(&device, &mut transport).await.unwrap();
         assert_eq!(report.deferred, 0, "{report:?}");
         assert_eq!(outbox.get(&subject).unwrap().unwrap().failures, 1);
-        assert!(Outbox::retry_delay(&device).unwrap().is_some());
+        assert!(retry_delay(&device).await.is_some());
 
         // Past enough failures a blocking refusal parks the entry.
         for _ in 1..BLOCK_AFTER_FAILURES {
             let mut e = outbox.get(&subject).unwrap().unwrap();
             e.last_attempt_at = Some(0);
             outbox.put(&e).unwrap();
-            outbox.drain(&mut transport).await.unwrap();
+            drain(&device, &mut transport).await.unwrap();
         }
         let entry = outbox.get(&subject).unwrap().unwrap();
         assert!(entry.blocked, "{entry:?}");
         assert_eq!(entry.failures, BLOCK_AFTER_FAILURES);
         assert!(outbox.has_pending(&subject), "parked entries stay visible");
-        assert_eq!(Outbox::retry_delay(&device).unwrap(), None);
+        assert_eq!(retry_delay(&device).await, None);
 
         // A fresh local edit re-arms it.
         outbox.mark_dirty(&edit).await.unwrap();
@@ -1374,7 +1448,7 @@ mod tests {
             code: error_code::GENESIS_COLLISION,
             message: "is_genesis: true, but the resource already exists".into(),
         });
-        let report = outbox.drain(&mut transport).await.unwrap();
+        let report = drain(&device, &mut transport).await.unwrap();
         assert_eq!(report.dropped, 1, "{report:?}");
         assert!(!outbox.has_pending(&subject));
     }
@@ -1395,7 +1469,7 @@ mod tests {
             message: "wording is irrelevant".into(),
         };
         assert!(refused.is_terminal() && !refused.is_blocking());
-        let report = outbox.drain(&mut Refusing(refused)).await.unwrap();
+        let report = drain(&device, &mut Refusing(refused)).await.unwrap();
         assert_eq!(report.dropped, 1, "{report:?}");
         assert!(!outbox.has_pending(&subject));
     }
@@ -1455,7 +1529,7 @@ mod tests {
         )
         .unwrap();
         assert!(!Outbox::any_pending(&device));
-        assert_eq!(Outbox::retry_delay(&device).unwrap(), None);
+        assert_eq!(retry_delay(&device).await, None);
 
         for (subject, time) in [("did:ad:c", 2), ("did:ad:d", 1)] {
             let entry = serde_json::from_value(serde_json::json!({
@@ -1465,13 +1539,13 @@ mod tests {
             outbox.put(&entry).unwrap();
         }
         assert!(Outbox::any_pending(&device));
-        assert_eq!(Outbox::retry_delay(&device).unwrap(), None);
+        assert_eq!(retry_delay(&device).await, None);
         assert_eq!(outbox.pending_subjects().unwrap().len(), 2);
         let entries = outbox.entries().unwrap();
         assert_eq!(entries[0].subject, "did:ad:d");
         assert_eq!(entries[1].subject, "did:ad:c");
         let mut transport = Recording::default();
-        let report = outbox.drain(&mut transport).await.unwrap();
+        let report = drain(&device, &mut transport).await.unwrap();
         assert_eq!(report.remaining, 2);
         assert!(transport.0.is_empty());
     }
@@ -1602,10 +1676,10 @@ mod tests {
 
         db.set_active_drive(&a).unwrap();
         let mut hub_a = Recording::default();
-        let report = Outbox::drain_all(&db, &mut hub_a).await.unwrap();
+        let report = drain(&db, &mut hub_a).await.unwrap();
         assert_eq!(report.remaining, 2);
         assert!(report.sent > 0);
-        assert_eq!(Outbox::retry_delay(&db).unwrap(), None);
+        assert_eq!(retry_delay(&db).await, None);
         assert!(hub_a.0.iter().all(|json| json.contains(&first)));
         assert_eq!(queue.get(&second).unwrap().unwrap(), legacy);
 
@@ -1621,6 +1695,117 @@ mod tests {
         assert!(hub_b.0.iter().any(|json| json.contains(&gone)));
         assert!(hub_b.0.iter().any(|json| json.contains(&second)));
         assert!(hub_b.0.iter().all(|json| !json.contains(&first)));
+    }
+
+    #[tokio::test]
+    async fn a_found_server_never_replaces_a_chosen_one() {
+        let db = Db::init_temp("outbox_who_replaces").await.unwrap();
+        let (_, drive) = db.setup("Alice").await.unwrap();
+        let (a, b, c) = ("https://a.test", "https://b.test", "https://c.test");
+        let server = |db: &Db| Outbox::drive_server(db, &drive).unwrap();
+        let confirm = async |origin: &str, chosen| {
+            Outbox::confirm_server(&db, &drive, origin, chosen)
+                .await
+                .unwrap()
+        };
+
+        assert!(confirm(a, false).await);
+        assert!(confirm(b, false).await, "a find corrects an earlier find");
+        assert!(confirm(c, true).await, "a choice replaces a find");
+        assert!(!confirm(a, false).await);
+        assert_eq!(server(&db).as_deref(), Some(c));
+        assert!(confirm(c, false).await, "finding it again is no conflict");
+        assert!(!confirm(a, false).await, "and does not undo the choice");
+        assert!(confirm(b, true).await, "a new choice replaces the old one");
+        assert_eq!(
+            Outbox::drives_on(&db, b).unwrap(),
+            BTreeSet::from([pure(&drive)])
+        );
+        assert!(Outbox::drives_on(&db, c).unwrap().is_empty());
+
+        let bob = db.with_own_agent(Some(Agent::new(Some("Bob")).unwrap()));
+        assert_eq!(server(&bob), None, "another account chose nothing");
+
+        Outbox::forget_server(&db, b).unwrap();
+        assert_eq!(server(&db), None);
+        assert!(confirm(a, false).await);
+    }
+
+    #[tokio::test]
+    async fn the_person_hears_why_an_edit_waits() {
+        let db = Db::init_temp("outbox_undelivered").await.unwrap();
+        let (_, drive) = db.setup("Alice").await.unwrap();
+        let node = AtomicNode::from_db(db.clone());
+        let queue = node.outbox();
+        let (a, b) = ("https://a.test", "https://b.test");
+        let why = async |origin| {
+            Outbox::undelivered(&db, origin)
+                .await
+                .unwrap()
+                .unwrap_or_default()
+        };
+        crate::host::create::create_resource_of_class(
+            &node,
+            &crate::host::NoPush,
+            &drive,
+            urls::FOLDER,
+            "note",
+        )
+        .await
+        .unwrap();
+
+        // On this device alone, by choice: nothing to report.
+        assert_eq!(why(None).await, "");
+        assert!(why(Some(a)).await.contains("only on this device"));
+        // Its server is offline: normal, it goes out later.
+        Outbox::confirm_server(&db, &drive, a, true).await.unwrap();
+        assert_eq!(why(Some(a)).await, "");
+        // The app uses another server, or none at all.
+        assert!(why(Some(b)).await.contains("waiting for https://a.test"));
+        assert!(why(None).await.contains("waiting for https://a.test"));
+
+        // A refusal that retrying cannot fix.
+        for mut entry in queue.entries().unwrap() {
+            entry.blocked = true;
+            entry.last_error = Some("No write right".into());
+            queue.put(&entry).unwrap();
+        }
+        assert!(why(Some(a)).await.contains("refused: No write right"));
+        for entry in queue.entries().unwrap() {
+            queue.clear(&entry.subject).unwrap();
+        }
+        assert_eq!(why(Some(b)).await, "");
+
+        // A delete queued by a version that recorded no drive, and an edit of
+        // a resource that has no parent left.
+        let mut orphan = Resource::new("did:ad:orphan".into());
+        orphan
+            .set_unsafe(urls::NAME.into(), Value::String("orphan".into()))
+            .unwrap();
+        db.add_resource_opts(&orphan, false, false, true)
+            .await
+            .unwrap();
+        for (subject, destroy) in [("did:ad:gone", true), ("did:ad:orphan", false)] {
+            let entry = OutboxEntry {
+                subject: subject.into(),
+                drive: None,
+                enqueued_at: 0,
+                generation: 1,
+                base_version: None,
+                envelope_json: destroy.then(|| "{}".into()),
+                destroy,
+                failures: 0,
+                last_attempt_at: None,
+                last_error: None,
+                blocked: false,
+            };
+            queue.put(&entry).unwrap();
+            assert!(why(Some(a)).await.contains("which workspace"), "{subject}");
+            let mut hub = Recording::default();
+            Outbox::drain_drives(&db, &mut hub, [&drive]).await.unwrap();
+            assert!(hub.0.is_empty(), "never sent along with another drive");
+            queue.clear(subject).unwrap();
+        }
     }
 
     #[tokio::test]
@@ -1677,7 +1862,7 @@ mod tests {
         // drain_all reaches the app's queue and signs as the app.
         assert_eq!(device.app_agent_keys().len(), 1);
         let mut transport = Recording::default();
-        let report = Outbox::drain_all(&device, &mut transport).await.unwrap();
+        let report = drain(&device, &mut transport).await.unwrap();
         assert_eq!(report.sent, 1, "{report:?}");
         assert_eq!(report.remaining, 0, "{report:?}");
         assert_eq!(transport.0.len(), 1);

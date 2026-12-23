@@ -84,12 +84,17 @@ async fn setup_peer(change: DuringFirstPost, name: &str) -> (ControlledPeer, Ato
     (peer, AtomicLoroDoc::from_snapshot(&base).unwrap())
 }
 
+async fn drain(peer: &mut ControlledPeer) {
+    let node = peer.node.clone();
+    node.drain_outbox(peer).await.unwrap();
+}
+
 #[tokio::test]
 async fn acknowledging_an_edit_preserves_a_later_delete() {
     let (mut peer, _) = setup_peer(DuringFirstPost::Delete, "outbox_edit_delete_ack").await;
     let outbox = peer.node.outbox();
-    outbox.drain(&mut peer).await.unwrap();
-    outbox.drain(&mut peer).await.unwrap();
+    drain(&mut peer).await;
+    drain(&mut peer).await;
 
     let destroy_flags: Vec<_> = peer
         .received
@@ -109,7 +114,7 @@ async fn acknowledging_an_edit_keeps_a_second_edit_deliverable() {
     let (mut peer, replica) = setup_peer(DuringFirstPost::Rename, "outbox_edit_edit_ack").await;
     let outbox = peer.node.outbox();
     for (count, name) in [(1, "edited"), (2, "second edit")] {
-        outbox.drain(&mut peer).await.unwrap();
+        drain(&mut peer).await;
         assert_eq!(peer.received.len(), count);
         let update = peer
             .received
