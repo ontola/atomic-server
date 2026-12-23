@@ -1,13 +1,10 @@
 <resources>
     <string name="app_name">Atomic tasks</string>
     <string name="open">%1$d open</string>
-    <string name="count">Tasks</string>
     <string name="done">All caught up</string>
     <string name="connect">Open Atomic on your phone</string>
     <string name="retry">Refresh</string>
     <string name="fetching">Loading tasks…</string>
-    <string name="saving">Saving…</string>
-    <string name="more">All tasks</string>
     <string name="stale">List changed. Refresh first.</string>
     <string name="noTitle">Untitled task</string>
     <string name="mark">Complete %1$s</string>

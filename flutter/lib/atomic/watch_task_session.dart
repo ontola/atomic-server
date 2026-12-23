@@ -54,7 +54,6 @@ class WatchTaskSession {
       return {'state': 'stale'};
     }
     if (offset == null &&
-        action != 'count' &&
         (entry == null || entry.node != node || entry.owner != owner)) {
       return {'state': 'stale'};
     }
@@ -69,8 +68,7 @@ class WatchTaskSession {
           !_pending.add(item.subject)) {
         return {'state': 'stale'};
       }
-      // Invalidate every button for this occurrence, including the tile's
-      // second copy. A second check can count twice toward a routine goal.
+      // An older copy of this list must not advance a routine twice.
       _actions.removeWhere((_, value) => value.item.subject == item.subject);
       try {
         await complete(item.subject);
@@ -85,7 +83,6 @@ class WatchTaskSession {
         return {'state': 'signedOut'};
       }
     }
-    if (action == 'count') return {'state': 'ok', 'count': tasks.length};
 
     final rows = <Map<String, String>>[];
     // A check returns the same page, unless its last item just disappeared.

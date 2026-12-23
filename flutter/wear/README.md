@@ -1,9 +1,8 @@
 # Atomic tasks for Wear OS
 
-The watch shows the first item from My Tasks on a tile. Tap the task to
-check it off, or choose **All tasks** to browse the list. Add **Atomic tasks**
-to a short-text slot on an existing watch face for the open count. An icon
-slot offers the same shortcut without a count. Tapping either opens the list.
+Launch **Atomic tasks** from the app list. The only screen is a scrollable
+list of your open tasks. Tap the checkbox to the left of a title to mark it
+done. Touching a title or scrolling leaves the task unchanged.
 
 ## Try it on a paired phone and watch
 
@@ -27,11 +26,9 @@ Keep existing app data if Android reports a signing conflict.
 
 1. Open **atomic.place (debug)** on the phone and sign in. Use a test task
    assigned to yourself. For the first test leave the phone app open.
-2. On the watch, add **Atomic tasks** in the tile picker. Choose the same
-   provider in a compatible watch face slot.
-3. Check off the task on the tile. The new count and next task come from
-   the phone. Open the shortcut to verify that the task is gone. For a
-   routine with multiple required check-ins, it can remain until its goal.
+2. Launch **Atomic tasks** from the watch app list.
+3. Tap the checkbox beside your task. Check the updated list on both
+   devices. A routine can stay open until it reaches its goal.
 4. Disconnect the phone or sign out and refresh. Reconnect and refresh
    before trying another change if the result was uncertain.
 
@@ -40,16 +37,14 @@ Keep existing app data if Android reports a signing conflict.
 The Android app opts in with `ATOMIC_WEAR`. It registers a Google Play services
 Wearable Data Layer RPC handler while the signed-in Flutter engine is alive.
 The watch needs that process to answer. There is no independent watch login,
-background worker or offline write queue. The app can show a previously
-rendered tile until Wear OS refreshes it.
+background worker or offline write queue.
 
 The phone uses the local Atomic store and normal sync, including the same
-routine check-in path as My Tasks. The shortcut requests only the count.
+routine check-in path as My Tasks.
 The list sends pages of 24 titles and due dates with opaque one-use actions.
 Each action expires after five minutes, at midnight or on a session change.
 The phone checks the account, requesting device and current open task before
-writing. A failed response is never automatically retried. The shortcut
-requests periodic updates every 30 minutes and when the watch changes a task.
+writing. A failed response is never automatically retried.
 
 ## Tests
 
@@ -58,6 +53,6 @@ flutter test test/watch_task_session_test.dart
 ./android/gradlew -p wear :app:testDebugUnitTest :app:lintDebug
 ```
 
-For round screenshots from the AndroidX renderer, pass
+For round screenshots from the Android view tests, pass
 `-PwearScreenshots=/absolute/existing/directory` to the Gradle test command.
 Use a directory outside the repository. The tests use example tasks.

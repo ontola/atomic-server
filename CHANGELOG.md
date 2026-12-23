@@ -7,7 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
-- An optional Wear OS tile lets you check off tasks through the Android app. A shortcut on your current watch face shows how many are open and opens the list.
+- Open My Tasks on Wear OS and tap the checkbox beside a task to mark it done through the paired Android app.
 
 - My Tasks looks up the parent of a task on its own drive. If that fails, the task keeps its status and shows a single message with a Retry button.
 

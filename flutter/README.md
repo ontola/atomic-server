@@ -50,7 +50,7 @@ To update the Android device IDs, edit `dev.sh` (`ANDROID1_ID` = tablet, `ANDROI
 
 ### Building the Android app
 
-For the opt-in task tile and watch face shortcut, see [Wear OS](wear/README.md).
+For the optional task list on your watch, see [Wear OS](wear/README.md).
 
 The Rust library is built by cargokit (`packages/atomic_sync_flutter/cargokit`) during the Gradle build, with the toolchain pinned in the repo's `rust-toolchain.toml` (cargokit used to use rustup's `stable`: std 1.95 has no `File::try_lock` on Android, so redb's file lock silently did nothing). rustup installs that toolchain and the Android targets itself on first use; to do it up front:
 

@@ -36,11 +36,7 @@ void main() {
     );
   });
 
-  test(
-      'the complication only gets a count, and a list contains no resource or account IDs',
-      () async {
-    expect(
-        await session.request('watch', 'count'), {'state': 'ok', 'count': 1});
+  test('the list exposes no resource or account IDs', () async {
     final list = jsonEncode(await session.request('watch', 'list'));
     expect(list, contains(item.title));
     expect(list, isNot(contains(item.subject)));
