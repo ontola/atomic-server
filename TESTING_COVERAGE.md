@@ -926,7 +926,7 @@ rate limited (429) enrollment lookup and a drive not readable yet on the first r
 open and closes it only for a drive the node hosts, so a phone can reach the browser.
 `Settings/SyncSettings.serverCard.test.tsx` renders the server card: no sync checkbox, "Not hosted here"
 badge or refusal text for an unhosted drive on a managed node, which says it lives on the devices and shows the hosting hint;
-a self-hosted server keeps them. `syncProblem.test.ts`, `driveSyncStatus.test.ts` and `syncPresentation.test.ts`
+a self-hosted server keeps them, and shows Switch for a drive that waits for another server. `syncProblem.test.ts`, `driveSyncStatus.test.ts` and `syncPresentation.test.ts`
 cover the problem block, the predicate and the summary line. `managed-sync-presentation.spec.ts`
 (Playwright) checks the same page against a real server. `browser/lib/src/store.refused-drive.test.ts` covers that a refusal is not thrown from `save()`, toasted or sent to Sentry
 while the app decides, and that the person is told once, by drive name, only when the app leaves the drive alone.
@@ -4268,9 +4268,10 @@ Meeting transcripts (December 2026, `planning/meetings.md`): `views/Meeting/meet
 
 Queued edits and drive routes (#3134): `browser/lib/src/drive-routing.test.ts`
 covers edits that follow a drive to another server, rows of older builds with
-and without a drive, a drive without a known server, attachments while turning
+and without a drive (profiles included), a drive without a known server, a move
+during an offline save (`local-outbox-database.test.ts`), attachments while turning
 on server sync (slow, missing, refused) and `SaveQueuedError` for a file that
 did not arrive. `store.refused-drive.test.ts` covers a queued delete on a
 refused drive, `syncProblem.test.ts` what the Sync page says. `vaultOptIn.test.ts`
-covers resuming automatic backups, `vaultRestore.test.ts` a document with an old
+covers confirming an older opt-in and keeping an opt-out, `vaultRestore.test.ts` a document with an old
 `drive` stamp. Not covered: a move between two real servers.
