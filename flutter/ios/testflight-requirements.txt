@@ -1,0 +1,4 @@
+cryptography>=43
+# Exact: its RSA.generate picks the primes, so another version can derive another
+# signing key, and CI would need a new Distribution certificate.
+pycryptodome==3.23.0
