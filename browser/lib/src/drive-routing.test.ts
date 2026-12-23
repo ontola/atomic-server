@@ -16,6 +16,21 @@ afterEach(() => {
   localStorage.clear();
 });
 
+/** A local database that holds `rows` and an empty queue. */
+const localDatabase = (rows: Record<string, object>) =>
+  ({
+    isReady: true,
+    isInitialized: true,
+    waitForInit: async () => true,
+    waitForReady: async () => true,
+    outboxEntries: async () => [],
+    outboxWrite: async () => {},
+    getResourceWithSnapshot: async (id: string) => ({
+      jsonAd: rows[id] ? JSON.stringify(rows[id]) : null,
+      snapshot: null,
+    }),
+  }) as never;
+
 describe('routing in a store with several drives', () => {
   it('holds an offline edit across a server switch and sends it once on return', async () => {
     const { store, posted, postCommitSpy } = await testStore({
@@ -403,18 +418,7 @@ describe('routing in a store with several drives', () => {
       connect: false,
     });
     restored.setServerConnected(true);
-    restored.setClientDb({
-      isReady: true,
-      isInitialized: true,
-      waitForInit: async () => true,
-      waitForReady: async () => true,
-      outboxEntries: async () => [],
-      outboxWrite: async () => {},
-      getResourceWithSnapshot: async (id: string) => ({
-        jsonAd: rows[id] ? JSON.stringify(rows[id]) : null,
-        snapshot: null,
-      }),
-    } as never);
+    restored.setClientDb(localDatabase(rows));
     await vi.waitFor(() =>
       expect(restored.outbox.getEntry('atomic:note')?.drive).toBe(A),
     );
@@ -428,6 +432,92 @@ describe('routing in a store with several drives', () => {
     expect(restored.heldRoute('atomic:gone')).toEqual({ at: 'unknown' });
     restored.setServerConnected(false);
   });
+
+  it('sends an older profile edit to the server of the personal drive', async () => {
+    const { store, agentDID } = await testStore({ serverUrl: own });
+    const profile = store.normalizeSubject(agentDID);
+    const picture = 'atomic:picture';
+    localStorage.setItem(
+      'atomic.outbox.' + agentDID,
+      JSON.stringify(
+        [profile, picture, 'atomic:agent:other'].map(subject => ({
+          subject,
+          enqueuedAt: 123,
+        })),
+      ),
+    );
+    const restored = new Store({
+      agent: store.getAgent(),
+      serverUrl: cloud,
+      connect: false,
+    });
+    const personal = store.normalizeSubject(await store.privateDriveSubject());
+    restored.setServerConnected(true);
+    restored.setClientDb(
+      localDatabase({
+        [profile]: {},
+        [picture]: { [core.properties.parent]: profile },
+        'atomic:agent:other': {},
+      }),
+    );
+    await vi.waitFor(() =>
+      expect(restored.outbox.getEntry('atomic:agent:other')?.drive).toBe(
+        'atomic:agent:other',
+      ),
+    );
+    expect(restored.driveOfSubject(profile)).toBe(personal);
+    // The server in use may belong to another account: not a destination.
+    expect(restored.heldRoute(profile)).toEqual({ at: 'unknown' });
+
+    restored.setDriveServer(personal, own);
+    const elsewhere = { at: 'server', url: own };
+    expect(restored.heldRoute(profile)).toEqual(elsewhere);
+    expect(restored.heldRoute(picture)).toEqual(elsewhere);
+    expect(restored.heldRoute('atomic:agent:other')).toEqual({ at: 'unknown' });
+    restored.setServerUrl(own, { connect: false });
+    expect(restored.heldRoute(profile)).toBeUndefined();
+    restored.setServerConnected(false);
+  });
+
+  it.each(['edit', 'delete'])(
+    'gives an older queued change a server at the next %s',
+    async change => {
+      const { store, agentDID } = await testStore({ serverUrl: own });
+      const known = 'atomic:known';
+      const local = 'atomic:local';
+      const subjects = [agentDID, known, local];
+      localStorage.setItem(
+        'atomic.outbox.' + agentDID,
+        JSON.stringify(
+          subjects.map(subject => ({ subject, drive: subject, enqueuedAt: 1 })),
+        ),
+      );
+      const restored = new Store({
+        agent: store.getAgent(),
+        serverUrl: own,
+        connect: false,
+      });
+      restored.setDriveServer(known, cloud);
+      restored.registerUnhostedDrive(local);
+      expect(restored.heldRoute(agentDID)).toEqual({ at: 'unknown' });
+
+      for (const subject of subjects)
+        if (change === 'edit') restored.outbox.markDirty(subject);
+        else
+          restored.outbox.setDestroyCommit(subject, {
+            subject,
+            destroy: true,
+          } as never);
+
+      expect(restored.heldRoute(agentDID)).toBeUndefined();
+      const queuedFor = (subject: string) =>
+        restored.outbox.getEntry(subject)?.queuedFor;
+      expect(queuedFor(agentDID)).toBe(own);
+      expect(queuedFor(known)).toBe(cloud);
+      expect(queuedFor(local)).toBeUndefined();
+      expect(restored.heldRoute(local)).toEqual({ at: 'local' });
+    },
+  );
 
   it('reads the rows a preview build stored with a destination', async () => {
     const { store, agentDID } = await testStore({ serverUrl: own });

@@ -1100,12 +1100,12 @@ export class Store {
     subject => {
       const drive = this.driveOfSubject(subject);
       const route = this.routeOf(drive);
-      const queuedFor = route.at === 'server' ? route.url : this.serverUrl;
+      if (route.at === 'local' || !this.hasServer || this.commitTransport)
+        return { drive };
 
       return {
         drive,
-        queuedFor:
-          this.hasServer && !this.commitTransport ? queuedFor : undefined,
+        queuedFor: route.at === 'server' ? route.url : this.serverUrl,
       };
     },
   );
@@ -1464,14 +1464,30 @@ export class Store {
    *  documents, so an edit does not wait until somebody opens that document. */
   private async findDrivesOfOldEntries(db: ClientDbWorker): Promise<void> {
     const property = 'https://atomicdata.dev/properties/drive';
+    const agent = this.agent;
+    const own = agent?.subject && agentKeyOf(agent.subject);
 
     for (const { subject, drive } of this.outbox.pending()) {
       if (drive || subject.startsWith('_new:')) continue;
+      if (this.agent !== agent) return;
 
       let current = subject;
 
       try {
         for (let depth = 0; depth < 64; depth++) {
+          // A profile has no parent: it goes where the personal drive lives.
+          // The server in use now may be another account's.
+          if (agent && isAgentSubject(current) && agentKeyOf(current) === own) {
+            const personal = await withDeadline(
+              this.resolvePrivateDriveSubject(agent),
+              LEGACY_FETCH_DEADLINE_MS,
+              undefined,
+            );
+            if (personal && this.agent === agent)
+              this.outbox.setDrive(subject, this.normalizeSubject(personal));
+            break;
+          }
+
           const { jsonAd } = await db.getResourceWithSnapshot(current);
           if (!jsonAd) break;
           const values = JSON.parse(jsonAd);

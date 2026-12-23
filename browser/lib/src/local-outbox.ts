@@ -625,6 +625,12 @@ export class LocalOutbox {
     };
   }
 
+  /** An older build queued this entry without a server. A new change to the
+   *  same document is routed now, and takes the older one along. */
+  private fillServer(entry: OutboxEntry): void {
+    entry.queuedFor ??= this.origin?.(entry.subject).queuedFor;
+  }
+
   constructor(
     onChange?: () => void,
     private readonly origin?: (subject: string) => OutboxOrigin,
@@ -983,6 +989,7 @@ export class LocalOutbox {
 
       // An edit cannot make the server have the resource: not news again.
       if (!existing.serverLacks) existing.blockedNotified = undefined;
+      this.fillServer(existing);
 
       this.changed(subject);
 
@@ -1097,6 +1104,7 @@ export class LocalOutbox {
     }
 
     entry.blockedNotified = undefined;
+    this.fillServer(entry);
 
     this.entries.set(subject, entry);
     this.changed(subject);
