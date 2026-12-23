@@ -97,7 +97,10 @@ import {
 } from '../../components/Cloud/ServiceRow';
 import { CloudServerDetails } from '../../components/Cloud/CloudServerDetails';
 import { SyncProblemBanner } from '../../components/SyncProblemBanner';
-import { describeSyncProblem } from '../../helpers/syncProblem';
+import {
+  describeChangesElsewhere,
+  describeSyncProblem,
+} from '../../helpers/syncProblem';
 import {
   isErrorReportingEnabled,
   reportSyncProblem,
@@ -1405,10 +1408,22 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
       ? serverLabel(accountPortalUrl)
       : undefined;
 
+  // Turned on is not yet backed up, and a paused backup still exists.
+  const backedUp =
+    vault.status.state === 'on'
+      ? vault.status.details.confirmed_objects > 0
+      : vault.status.state === 'other'
+        ? vault.status.lastBackupAt !== null
+        : vault.status.state === 'off'
+          ? false
+          : undefined;
+
   function summaryLine(): string {
     return syncSummary({
       missing: driveMissing,
       local: localPresent === true,
+      onlyHere: unhostedDrive && !hasPairedDevice && !browserPeers,
+      backedUp,
       serverSync: showServerConn,
       hosting: cloudEnrolled,
       managed: managedInfo.managed,
@@ -2021,10 +2036,23 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
     }),
     entries: store.outbox.pending(),
     serverName: serverLabel(status.serverUrl ?? ''),
-    driveOf: (subject: string) => store.driveOfSubject(subject),
+    heldRoute: (subject: string) => store.heldRoute(subject),
+    driveOf: (subject: string) => {
+      const drive = store.driveOfSubject(subject);
+
+      // Itself, for a document this device cannot read.
+      return drive === subject && !store.resources.has(subject)
+        ? store.outbox.getEntry(subject)?.drive
+        : drive;
+    },
+    driveTitle: (drive: string) => {
+      const resource = store.resources.get(drive);
+
+      return resource?.isReady() ? resource.title : undefined;
+    },
   };
   const syncProblem = unhostedDrive
-    ? null
+    ? describeChangesElsewhere(syncProblemInput)
     : describeSyncProblem(syncProblemInput);
   const syncProblemKey = syncProblem?.key;
   const syncProblemOurs = syncProblem?.cause === 'ours';
@@ -2078,6 +2106,10 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
     if (syncRetrying) return;
 
     setSyncRetrying(true);
+
+    // The person says these changes belong on the server in use.
+    if (syncProblemKey === 'no-server' && status.drive)
+      store.setDriveServer(status.drive, status.serverUrl);
 
     // A parked change is only sent again after a fresh signal. Reconnecting
     // repeats the drive handshake, which also retries a refused sync.
@@ -2258,6 +2290,7 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
               store.outbox.discard(subject);
             }
           }}
+          onSwitchServer={switchToServer}
         />
       )}
 
@@ -2366,7 +2399,7 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
 
         {(pairedPeers.length > 0 || serverPeers.length > 0) && (
           <ConnNote>
-            Device connections do not confirm a complete copy of this drive.
+            A connected device may not have everything in this drive.
           </ConnNote>
         )}
 

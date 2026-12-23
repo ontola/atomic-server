@@ -451,14 +451,31 @@ drive has a server connection. On a self-hosted site without browser storage
 support, the server must acknowledge the save. Changing account or server
 while connecting cancels that attempt.
 
-The browser keeps the original drive and server with each queued edit.
-Switching servers pauses delivery to the previous destination. Older rows
-without a destination wait for a known host. Local choices are shared
-between tabs. Moving a drive to a server preserves that choice until the
-receiving server confirms the versions and returns matching attachment
-bytes. Disconnecting checks the downloaded copy and the pending work of
-that drive. A server that refuses the drive cannot supply an inventory.
-The client can verify only its own root and pending rows in that case.
+A queued edit belongs to one drive, and the drive decides where it goes.
+`Store.routeOf` looks that up when the edit is sent: nowhere (a local drive),
+a server, or not known yet. When a trusted source gives the drive another
+server, its waiting edits follow and what the previous server refused is
+forgotten. An edit also records the server its drive had when it was made.
+That is used only while the drive has no known server, so choosing another
+server cannot redirect the edit. Edits from older builds without a drive get
+it from the stored documents when the local database attaches. What cannot be
+sent shows on the Sync page with the reason: another server, no known server,
+or no drive.
+
+Local choices are shared between tabs. Moving a drive to a server keeps it
+local until that server confirms every version and has every attachment. The
+app asks the server for each file by hash and uploads what it still lacks,
+without a time limit per file. A slow or missing file means "not confirmed
+yet"; a refused file, such as one that is too large, ends the attempt with
+that reason. Disconnecting checks the downloaded copy and the pending work of
+that drive. A server that refuses the drive cannot supply an inventory. The
+client can verify only its own root and pending edits in that case, and drops
+queued deletes, which are already applied here.
+
+Turning Cloud Vault off on a device also ends the enrollment. An active
+enrollment later means that somebody turned it on again, so the device
+resumes automatic backups. A self-hosted app without any choice stored on the
+device still waits for a click on "Turn on".
 
 ### Native drive destinations
 

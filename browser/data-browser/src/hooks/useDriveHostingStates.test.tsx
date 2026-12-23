@@ -75,7 +75,7 @@ it('does not lend the current host to another drive when switching', async () =>
     rerender();
     expect(label('atomic:private')).toBe('self.example');
     expect(label('atomic:cloud')).toBe('Cloud server');
-    expect(label('atomic:other')).toBe('Host unknown');
+    expect(label('atomic:other')).toBe('Server not found yet');
     expect(label('atomic:local')).toBe('Local');
     expect(label('https://old.example/drive')).toBe('old.example');
   }
@@ -106,7 +106,7 @@ it('keeps Vault information when only hosting is unavailable', async () => {
   const { result } = renderHook(useDriveHostingStates);
   await waitFor(() =>
     expect(result.current.state('atomic:home')).toMatchObject({
-      label: 'Host unknown · Vault · Cloud server unknown',
+      label: 'Server not found yet · Vault · Cloud server unknown',
       known: false,
     }),
   );

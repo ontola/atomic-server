@@ -97,7 +97,7 @@ function drivePlacement(
       )
     : only(
         'remote',
-        'Host unknown',
-        'No server has been confirmed for this drive.',
+        'Server not found yet',
+        'This app has not found the server of this drive yet. Open the drive to look for it.',
       );
 }

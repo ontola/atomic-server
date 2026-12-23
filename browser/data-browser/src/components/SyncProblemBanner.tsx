@@ -7,6 +7,7 @@ import { focusConnectDevice } from './ConnectDevice';
 import { cardSurface, CARD_SUB_FONT } from './cardSurface';
 import { compactButtons } from './Cloud/ServiceRow';
 import { paths } from '../routes/paths';
+import { serverLabel } from '../helpers/serverUrl';
 import type { SyncProblem } from '../helpers/syncProblem';
 
 /** The sidebar's warning icon links here. */
@@ -36,6 +37,7 @@ export function SyncProblemBanner({
   retrying,
   onTryAgain,
   onDiscard,
+  onSwitchServer,
 }: {
   problem: SyncProblem;
   /** Error reporting is on, so "we have been notified" is true. */
@@ -45,6 +47,7 @@ export function SyncProblemBanner({
   onTryAgain: () => void;
   /** Drop the changes named by `problem.subjects`. */
   onDiscard: () => void;
+  onSwitchServer: (server: string) => void;
 }): JSX.Element {
   const ref = useRef<HTMLDivElement>(null);
 
@@ -100,6 +103,15 @@ export function SyncProblemBanner({
                       disabled={retrying}
                     >
                       {retrying ? 'Trying again…' : 'Try again'}
+                    </Button>
+                  );
+                case 'switch-server':
+                  return (
+                    <Button
+                      key={action}
+                      onClick={() => onSwitchServer(problem.server!)}
+                    >
+                      Connect to {serverLabel(problem.server!)}
                     </Button>
                   );
                 case 'connect-device':

@@ -15937,10 +15937,6 @@ msgid "Connect a server to sync this drive. You can also pair another device."
 msgstr "Verbind met een server om deze schijf te synchroniseren. Je kunt ook een ander apparaat koppelen."
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Device connections do not confirm a complete copy of this drive."
-msgstr "Een verbinding zegt niet of het apparaat een volledige kopie van deze schijf heeft."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "No other devices connected."
 msgstr "Geen andere apparaten verbonden."
 
@@ -15980,17 +15976,10 @@ msgstr "Op atomic.place staat een leesbare kopie van deze schijf. Zo blijft de s
 msgid "This drive stays on your devices. You can pair devices to sync it."
 msgstr "Deze schijf blijft op je apparaten. Je kunt apparaten koppelen om de schijf te synchroniseren."
 
-#: ../data-browser/src/helpers/managed/driveHostingState.ts
-msgid "Host unknown"
-msgstr "Server onbekend"
-
-#: ../data-browser/src/helpers/managed/driveHostingState.ts
-msgid "No server has been confirmed for this drive."
-msgstr "Voor deze schijf is geen server bevestigd."
-
 #: ../data-browser/src/views/Canvas/history-helpers.ts
 msgid "QuotaExceededError"
 msgstr "QuotaExceededError"
+
 #. 0: ' '
 #: ../data-browser/src/components/PasskeyWaiting.tsx
 msgid "No passkey prompt showing?{0} <0>Cancel</0>"
@@ -15999,3 +15988,73 @@ msgstr "Zie je geen passkeyprompt?{0} <0>Annuleren</0>"
 #: ../data-browser/src/helpers/passkeyPrompt.ts
 msgid "Your browser never showed the passkey prompt. Try another way."
 msgstr "Je browser heeft de passkeyprompt nooit getoond. Probeer een andere manier."
+
+#. 0: serverLabel(problem.server!)
+#: ../data-browser/src/components/SyncProblemBanner.tsx
+msgid "Connect to {0}"
+msgstr "Verbinden met {0}"
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "This drive is only on this device."
+msgstr "Deze schijf staat alleen op dit apparaat."
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "There is no backup."
+msgstr "Er is geen back-up."
+
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "A file is too large for this server"
+msgstr "Een bestand is te groot voor deze server"
+
+#. 0: serverName
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "{0} does not accept a file of this size. The file stays on this device. Remove it or add a smaller version."
+msgstr "{0} accepteert geen bestand van deze grootte. Het bestand blijft op dit apparaat. Verwijder het of voeg een kleinere versie toe."
+
+#. 0: host
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "Some changes are waiting for {0}"
+msgstr "Sommige wijzigingen wachten op {0}"
+
+#. 0: host; 1: input.serverName; 2: host
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "This drive syncs with {0}, but the app is connected to {1}. The changes stay on this device until you connect to {2}."
+msgstr "Deze schijf synchroniseert met {0}, maar de app is verbonden met {1}. De wijzigingen blijven op dit apparaat tot je verbinding maakt met {2}."
+
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "Some older changes have not been sent"
+msgstr "Sommige oudere wijzigingen zijn niet verstuurd"
+
+#. 0: input.serverName
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "This device does not know which server they belong to. If this drive is on {0}, press Try again to send them there."
+msgstr "Dit apparaat weet niet bij welke server ze horen. Staat deze schijf op {0}? Klik dan op Opnieuw proberen om ze daarheen te sturen."
+
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "Some older changes cannot be sent"
+msgstr "Sommige oudere wijzigingen kunnen niet worden verstuurd"
+
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "This device no longer knows which drive they belong to. If something you deleted comes back, delete it again. Then discard these changes."
+msgstr "Dit apparaat weet niet meer bij welke schijf ze horen. Komt iets terug dat je had verwijderd? Verwijder het dan opnieuw. Gooi daarna deze wijzigingen weg."
+
+#. 0: name
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "Some changes in {0} are waiting"
+msgstr "Sommige wijzigingen in {0} wachten"
+
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "They cannot go to the server you are connected to, so they stay on this device. Open that drive and return to this page to see which server they need."
+msgstr "Ze kunnen niet naar de server waarmee je nu verbonden bent en blijven daarom op dit apparaat. Open die schijf en ga terug naar deze pagina om te zien welke server ze nodig hebben."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "A connected device may not have everything in this drive."
+msgstr "Een verbonden apparaat heeft misschien niet alles van deze schijf."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Server not found yet"
+msgstr "Server nog niet gevonden"
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "This app has not found the server of this drive yet. Open the drive to look for it."
+msgstr "De app heeft de server van deze schijf nog niet gevonden. Open de schijf om ernaar te zoeken."

@@ -24,6 +24,23 @@ describe('drive-specific sync presentation', () => {
     // contains it. Keep this independent of the replacement wording.
     expect(summary).not.toMatch(/device that has it|lives on this device/i);
   });
+  it('says plainly when there is no backup, and only then', () => {
+    const local = { ...base, onlyHere: true, backedUp: false };
+    expect(syncSummary(local)).toContain(
+      'This drive is only on this device. There is no backup.',
+    );
+    // A paired device has it too.
+    const paired = syncSummary({ ...local, onlyHere: false });
+    expect(paired).toContain('There is no backup.');
+    expect(paired).not.toContain('only on this device');
+    // Not known yet, or a server has it: no claim either way.
+    expect(syncSummary({ ...local, backedUp: undefined })).not.toMatch(
+      /no backup|only on this device/,
+    );
+    expect(
+      syncSummary({ ...local, serverSync: true, onlyHere: false }),
+    ).not.toContain('no backup');
+  });
   it('does not describe a vault-enabled local drive as unprotected', () => {
     expect(syncSummary({ ...base, vaultOn: true })).toContain(
       'Cloud Vault is on',

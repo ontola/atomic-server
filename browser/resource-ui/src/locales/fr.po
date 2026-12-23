@@ -15931,10 +15931,6 @@ msgid "Connect a server to sync this drive. You can also pair another device."
 msgstr "Connectez un serveur pour synchroniser ce lecteur. Vous pouvez aussi associer un autre appareil."
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Device connections do not confirm a complete copy of this drive."
-msgstr "La connexion à d’autres appareils ne garantit pas qu’ils disposent d’une copie complète de ce lecteur."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "No other devices connected."
 msgstr "Aucun autre appareil connecté."
 
@@ -15974,17 +15970,10 @@ msgstr "Une copie lisible de ce lecteur est hébergée sur atomic.place et reste
 msgid "This drive stays on your devices. You can pair devices to sync it."
 msgstr "Ce lecteur reste sur vos appareils. Vous pouvez les associer pour le synchroniser."
 
-#: ../data-browser/src/helpers/managed/driveHostingState.ts
-msgid "Host unknown"
-msgstr "Hôte inconnu"
-
-#: ../data-browser/src/helpers/managed/driveHostingState.ts
-msgid "No server has been confirmed for this drive."
-msgstr "Aucun serveur n’a été confirmé pour ce lecteur."
-
 #: ../data-browser/src/views/Canvas/history-helpers.ts
 msgid "QuotaExceededError"
 msgstr "QuotaExceededError"
+
 #. 0: ' '
 #: ../data-browser/src/components/PasskeyWaiting.tsx
 msgid "No passkey prompt showing?{0} <0>Cancel</0>"
@@ -15993,3 +15982,73 @@ msgstr "Aucune demande de clé d’accès ne s’affiche ?{0} <0>Annuler</0>"
 #: ../data-browser/src/helpers/passkeyPrompt.ts
 msgid "Your browser never showed the passkey prompt. Try another way."
 msgstr "Votre navigateur n’a jamais affiché la demande de clé d’accès. Essayez une autre méthode."
+
+#. 0: serverLabel(problem.server!)
+#: ../data-browser/src/components/SyncProblemBanner.tsx
+msgid "Connect to {0}"
+msgstr "Se connecter à {0}"
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "This drive is only on this device."
+msgstr "Ce lecteur se trouve uniquement sur cet appareil."
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "There is no backup."
+msgstr "Il n’y a pas de sauvegarde."
+
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "A file is too large for this server"
+msgstr "Un fichier est trop volumineux pour ce serveur"
+
+#. 0: serverName
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "{0} does not accept a file of this size. The file stays on this device. Remove it or add a smaller version."
+msgstr "{0} n’accepte pas un fichier de cette taille. Le fichier reste sur cet appareil. Supprimez-le ou ajoutez une version plus petite."
+
+#. 0: host
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "Some changes are waiting for {0}"
+msgstr "Des modifications attendent {0}"
+
+#. 0: host; 1: input.serverName; 2: host
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "This drive syncs with {0}, but the app is connected to {1}. The changes stay on this device until you connect to {2}."
+msgstr "Ce lecteur se synchronise avec {0}, mais l’application est connectée à {1}. Les modifications restent sur cet appareil jusqu’à ce que vous vous connectiez à {2}."
+
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "Some older changes have not been sent"
+msgstr "D’anciennes modifications n’ont pas été envoyées"
+
+#. 0: input.serverName
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "This device does not know which server they belong to. If this drive is on {0}, press Try again to send them there."
+msgstr "Cet appareil ne sait pas à quel serveur elles appartiennent. Si ce lecteur se trouve sur {0}, appuyez sur Réessayer pour les y envoyer."
+
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "Some older changes cannot be sent"
+msgstr "D’anciennes modifications ne peuvent pas être envoyées"
+
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "This device no longer knows which drive they belong to. If something you deleted comes back, delete it again. Then discard these changes."
+msgstr "Cet appareil ne sait plus à quel lecteur elles appartiennent. Si un élément supprimé réapparaît, supprimez-le de nouveau. Abandonnez ensuite ces modifications."
+
+#. 0: name
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "Some changes in {0} are waiting"
+msgstr "Des modifications dans {0} sont en attente"
+
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "They cannot go to the server you are connected to, so they stay on this device. Open that drive and return to this page to see which server they need."
+msgstr "Elles ne peuvent pas être envoyées au serveur auquel vous êtes connecté et restent donc sur cet appareil. Ouvrez ce lecteur et revenez sur cette page pour voir de quel serveur elles ont besoin."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "A connected device may not have everything in this drive."
+msgstr "Un appareil connecté n’a peut-être pas tout le contenu de ce lecteur."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Server not found yet"
+msgstr "Serveur pas encore trouvé"
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "This app has not found the server of this drive yet. Open the drive to look for it."
+msgstr "L’application n’a pas encore trouvé le serveur de ce lecteur. Ouvrez le lecteur pour le rechercher."

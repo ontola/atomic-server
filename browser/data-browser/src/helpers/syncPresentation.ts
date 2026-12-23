@@ -1,6 +1,10 @@
 export function syncSummary(input: {
   missing: boolean;
   local: boolean;
+  /** No server hosts it and no paired device has it. */
+  onlyHere?: boolean;
+  /** An encrypted backup exists, by whoever. Absent while that is unknown. */
+  backedUp?: boolean;
   serverSync: boolean;
   hosting: boolean | null;
   managed: boolean;
@@ -11,7 +15,14 @@ export function syncSummary(input: {
     return 'This workspace could not be read on this device. Try opening it again.';
   const lines: string[] = [];
 
-  if (input.local) lines.push('This drive is available in local storage.');
+  if (input.local)
+    lines.push(
+      input.onlyHere && input.backedUp === false
+        ? 'This drive is only on this device.'
+        : 'This drive is available in local storage.',
+    );
+  if (!input.serverSync && input.backedUp === false)
+    lines.push('There is no backup.');
 
   if (input.serverSync) {
     if (input.managed && input.hosting === false)

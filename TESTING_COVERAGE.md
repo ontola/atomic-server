@@ -4220,3 +4220,12 @@ Cross-client save coverage still has these distinct limits:
 The audit behind this coverage was performed on `b9e16447a`; it is coverage history, not a claim that every remaining scenario has now run.
 
 Meeting transcripts (December 2026, `planning/meetings.md`): `views/Meeting/meetingTranscript.test.ts` checks that lines go into one `MeetingTranscript` child resource (saved empty before the first line so its genesis commit holds none, the oldest reused after, a deleted one skipped) and never the meeting's own document, and that only valid transcript entries are read. `meetingCapture.test.ts` covers splitting both inputs on their own pauses, the 20 s cap, releasing devices on every failure path and the silent/stalled/too-quiet level hints; `meetingListener.test.ts` the bounded queue, retries without paying twice and the recording edges; `generateMinutes.test.ts` excerpts, consent and error codes. Playwright `meeting-listener.spec.ts` runs the real browser audio pipeline on synthetic tones: two inputs, labels, minutes review, the recording banner for a second tab, the transcript absent from the meeting document and chat, no line in the transcript's sent genesis commit, Delete transcript destroying the resource, the extra confirmation on a public meeting, the phone mic path and ending a silent recording. Not covered: real microphones, a second agent recording into the same transcript at once, and rights set on the transcript apart from the meeting.
+
+Queued edits and drive routes (#3134): `browser/lib/src/drive-routing.test.ts`
+covers edits that follow a drive to another server, rows of older builds with
+and without a drive, a drive without a known server, attachments while turning
+on server sync (slow, missing, refused) and `SaveQueuedError` for a file that
+did not arrive. `store.refused-drive.test.ts` covers a queued delete on a
+refused drive, `syncProblem.test.ts` what the Sync page says. `vaultOptIn.test.ts`
+covers resuming automatic backups, `vaultRestore.test.ts` a document with an old
+`drive` stamp. Not covered: a move between two real servers.

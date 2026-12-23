@@ -9,7 +9,7 @@ describe('drive hosting states', () => {
     });
     expect(driveHostingState(false)).toMatchObject({
       kind: 'remote',
-      labels: ['Host unknown'],
+      labels: ['Server not found yet'],
     });
   });
   it('names the server that hosts a drive instead of Remote', () => {
@@ -92,7 +92,7 @@ describe('drive hosting states', () => {
         status: 'active',
         last_backup_at: 1,
       }).labels,
-    ).toEqual(['Host unknown', 'Vault']);
+    ).toEqual(['Server not found yet', 'Vault']);
     expect(
       driveHostingState(true, undefined, {
         status: 'suspended',

@@ -15931,10 +15931,6 @@ msgid "Connect a server to sync this drive. You can also pair another device."
 msgstr "Conecta un servidor para sincronizar esta unidad. También puedes vincular otro dispositivo."
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Device connections do not confirm a complete copy of this drive."
-msgstr "La conexión con otros dispositivos no garantiza que tengan una copia completa de esta unidad."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "No other devices connected."
 msgstr "No hay otros dispositivos conectados."
 
@@ -15974,17 +15970,10 @@ msgstr "atomic.place aloja una copia legible de esta unidad, que sigue disponibl
 msgid "This drive stays on your devices. You can pair devices to sync it."
 msgstr "Esta unidad permanece en tus dispositivos. Puedes vincularlos para sincronizarla."
 
-#: ../data-browser/src/helpers/managed/driveHostingState.ts
-msgid "Host unknown"
-msgstr "Servidor desconocido"
-
-#: ../data-browser/src/helpers/managed/driveHostingState.ts
-msgid "No server has been confirmed for this drive."
-msgstr "No se ha confirmado ningún servidor para esta unidad."
-
 #: ../data-browser/src/views/Canvas/history-helpers.ts
 msgid "QuotaExceededError"
 msgstr "QuotaExceededError"
+
 #. 0: ' '
 #: ../data-browser/src/components/PasskeyWaiting.tsx
 msgid "No passkey prompt showing?{0} <0>Cancel</0>"
@@ -15993,3 +15982,73 @@ msgstr "¿No aparece la solicitud de clave de acceso?{0} <0>Cancelar</0>"
 #: ../data-browser/src/helpers/passkeyPrompt.ts
 msgid "Your browser never showed the passkey prompt. Try another way."
 msgstr "Tu navegador no ha mostrado la solicitud de clave de acceso. Prueba de otra forma."
+
+#. 0: serverLabel(problem.server!)
+#: ../data-browser/src/components/SyncProblemBanner.tsx
+msgid "Connect to {0}"
+msgstr "Conectar con {0}"
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "This drive is only on this device."
+msgstr "Esta unidad está solo en este dispositivo."
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "There is no backup."
+msgstr "No hay copia de seguridad."
+
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "A file is too large for this server"
+msgstr "Un archivo es demasiado grande para este servidor"
+
+#. 0: serverName
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "{0} does not accept a file of this size. The file stays on this device. Remove it or add a smaller version."
+msgstr "{0} no acepta un archivo de este tamaño. El archivo se queda en este dispositivo. Elimínalo o añade una versión más pequeña."
+
+#. 0: host
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "Some changes are waiting for {0}"
+msgstr "Algunos cambios esperan a {0}"
+
+#. 0: host; 1: input.serverName; 2: host
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "This drive syncs with {0}, but the app is connected to {1}. The changes stay on this device until you connect to {2}."
+msgstr "Esta unidad se sincroniza con {0}, pero la aplicación está conectada a {1}. Los cambios se quedan en este dispositivo hasta que te conectes a {2}."
+
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "Some older changes have not been sent"
+msgstr "Algunos cambios antiguos no se han enviado"
+
+#. 0: input.serverName
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "This device does not know which server they belong to. If this drive is on {0}, press Try again to send them there."
+msgstr "Este dispositivo no sabe a qué servidor pertenecen. Si esta unidad está en {0}, pulsa Volver a intentarlo para enviarlos allí."
+
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "Some older changes cannot be sent"
+msgstr "Algunos cambios antiguos no se pueden enviar"
+
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "This device no longer knows which drive they belong to. If something you deleted comes back, delete it again. Then discard these changes."
+msgstr "Este dispositivo ya no sabe a qué unidad pertenecen. Si reaparece algo que eliminaste, elimínalo de nuevo. Después, descarta estos cambios."
+
+#. 0: name
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "Some changes in {0} are waiting"
+msgstr "Algunos cambios en {0} están esperando"
+
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "They cannot go to the server you are connected to, so they stay on this device. Open that drive and return to this page to see which server they need."
+msgstr "No pueden enviarse al servidor al que estás conectado, así que se quedan en este dispositivo. Abre esa unidad y vuelve a esta página para ver qué servidor necesitan."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "A connected device may not have everything in this drive."
+msgstr "Puede que un dispositivo conectado no tenga todo lo de esta unidad."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Server not found yet"
+msgstr "Servidor aún no encontrado"
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "This app has not found the server of this drive yet. Open the drive to look for it."
+msgstr "La aplicación aún no ha encontrado el servidor de esta unidad. Abre la unidad para buscarlo."
