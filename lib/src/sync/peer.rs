@@ -1866,7 +1866,9 @@ fn register_live_peer(
                     )
                     .await
                 };
-                let refused = !reply.iter().any(|r| r.first() == Some(&super::protocol::tag::AUTH_OK));
+                let refused = !reply
+                    .iter()
+                    .any(|r| r.first() == Some(&super::protocol::tag::AUTH_OK));
                 for r in &reply {
                     let _ = tx_for_read.send(frame_with_len(r)).await;
                 }
@@ -4589,12 +4591,17 @@ mod accept_gate_tests {
         device.commit_with_message("rename");
         let delta = device.export_updates_since(&synced);
         let _ = send
-            .write_all(&frame_with_len(&protocol::encode_update(0, 0, &child, None, &delta)))
+            .write_all(&frame_with_len(&protocol::encode_update(
+                0, 0, &child, None, &delta,
+            )))
             .await;
         tokio::time::sleep(std::time::Duration::from_millis(500)).await;
 
         let name = db
-            .get_resource(&crate::Subject::from_raw(&child, db.get_base_domain().as_deref()))
+            .get_resource(&crate::Subject::from_raw(
+                &child,
+                db.get_base_domain().as_deref(),
+            ))
             .await
             .unwrap()
             .get(crate::urls::NAME)
