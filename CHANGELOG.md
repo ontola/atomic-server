@@ -53,7 +53,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## [v0.42.2] - 2026-12-23
 
-- Hardened authentication on Iroh peer-to-peer links ([#3152](https://github.com/ontola/atomic-server/pull/3152)). The wire format and normal device sync do not change. We recommend updating.
+- Hardened authentication on Iroh peer-to-peer links ([#3152](https://github.com/ontola/atomic-server/pull/3152)). The wire format does not change. Devices on v0.40 or older must update before they can sync directly with other devices again. We recommend updating everywhere.
 - The precompiled Flutter library is built again on release, and precompiled releases no longer become the latest release on GitHub ([#3145](https://github.com/ontola/atomic-server/pull/3145)).
 
 ## [v0.42.1] - 2026-12-23
