@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- An invite names its issuer by key: a legacy agent URL is verified against the key in the URL, never against the resource found there.
 - Tasks can store a shared repeat interval, from daily to yearly. A check counts for the current period, also in the phone app's My tasks, where the task comes back when the next period starts. See the [browser changelog](browser/CHANGELOG.md) for the table and My tasks controls.
 
 - When the local database crashes (a WASM panic, shown as "unreachable executed"), the error it reports now says where the panic happened and why (`ClientDb worker crashed: RuntimeError: unreachable executed (panicked at …)`), in the crash error, in the requests it fails (also those of other tabs) and in the console. The panic message used to stay in the database worker, where error reporting does not see it.
