@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- When this device has a drive or item that the server does not have, a change to it no longer shows the same error toast after every edit and page load. It is said once, in plain words: the change is kept on this device, and the Sync page offers to connect the device that has it or to discard the change.
+
 - A server with an owner can let its members create Drives too: set `ATOMIC_MEMBER_DRIVE` to the Drive you share with them, and everyone named in its rights may create Drives on the server. Strangers are still refused, also when that Drive is public. Off by default.
 
 - A resource moved to another drive no longer turns up in searches and lists of its old drive (resources moved before this update keep the old entry until the index is rebuilt). When a resource moves below a folder whose drive this server does not know yet, its `drive` is now removed instead of set to that folder, so its edits are accepted from other devices once the missing folder arrives. The first edit after that sets the right `drive` again. Live updates from a peer look for the drive through the whole parent chain, as the other checks already did.
