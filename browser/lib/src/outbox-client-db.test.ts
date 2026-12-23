@@ -282,6 +282,49 @@ describe('the outbox in the client database', () => {
     reloaded.store.setServerConnected(false);
   });
 
+  it.each(['connected', 'offline', 'server changed', 'agent changed'])(
+    'waits for the server without browser storage support (%s)',
+    async state => {
+      const agent = await newAgent();
+      const db = new FakeClientDb();
+      db.isOpen = false;
+      db.isReady = false;
+      db.unsupportedEnvironment = true;
+      db.waitForInit = db.whenOpen = async () => false;
+      const { store, posted } = await tab(agent, db, false);
+      const resource = await store.newResource({
+        isA: server.classes.drive,
+        noParent: true,
+      });
+
+      vi.useFakeTimers();
+      const outcome = resource.saveWithReceipt().catch(error => error);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(posted).toHaveLength(0);
+      if (state === 'server changed')
+        store.setServerUrl('https://other.example.com', { connect: false });
+      if (state === 'agent changed') store.setAgent(undefined);
+      if (state === 'offline') await vi.advanceTimersByTimeAsync(5_000);
+      else store.setServerConnected(true);
+      await vi.advanceTimersByTimeAsync(1);
+
+      if (state === 'connected') {
+        expect(await outcome).toEqual({
+          status: 'persisted',
+          boundary: 'server-accepted',
+        });
+        expect(posted).toHaveLength(1);
+      } else {
+        expect(await outcome).toBeInstanceOf(Error);
+        expect(posted).toHaveLength(0);
+        expect(store.outbox.hasPending(resource.subject)).toBe(false);
+      }
+
+      expect(db.putCalls).toHaveLength(0);
+      store.setServerConnected(false);
+    },
+  );
+
   it('settles a checkpoint on permanent open failure and never sends it', async () => {
     const agent = await newAgent();
     vi.useFakeTimers();

@@ -4150,6 +4150,31 @@ export class Resource<C extends OptionalClass = any> {
       return this.saveUnhosted(agent, hasChanges);
     }
 
+    // Without Web Locks or OPFS there is nowhere to checkpoint an offline
+    // save. Let the server handshake finish before enqueuing a new write.
+    if (
+      !this.store.canCommit &&
+      this.store.getClientDb()?.unsupportedEnvironment
+    ) {
+      const destination = this.store.serverForSubject(this.subject);
+      await this.store.waitForServerConnected(5_000);
+
+      if (
+        agent !== this.store.getAgent() ||
+        destination !== this.store.serverForSubject(this.subject)
+      ) {
+        throw new RequestCancelledError(
+          'Save destination changed while connecting',
+        );
+      }
+
+      if (!this.store.canCommitSubject(this.subject)) {
+        throw new Error(
+          'Connect to the server to save changes on this device.',
+        );
+      }
+    }
+
     try {
       // A genesis signed at creation time by `store.newResource` is held
       // on the resource (`_pendingGenesis`) — NOT the outbox — so an
