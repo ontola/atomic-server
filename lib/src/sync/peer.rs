@@ -914,7 +914,11 @@ async fn readable_live_peers(
     let Ok(resource) = store.get_resource(&subj).await else {
         return allowed;
     };
-    let Some(drive) = resource.get_drive().map(|d| d.pure_id()) else {
+    let Some(drive) = resource
+        .get_drive()
+        .map(|d| d.pure_id())
+        .or_else(|| super::outbox::own_profile_drive(store, &subj.pure_id()))
+    else {
         return allowed;
     };
     let candidates: Vec<_> = live_peers()
@@ -4789,6 +4793,32 @@ mod live_push_read_filter_tests {
         assert!(report.sent > 0);
         assert_eq!(report.remaining, 1);
         assert!(node.outbox().has_pending(&second));
+    }
+
+    #[tokio::test]
+    async fn live_profile_edits_only_reach_the_personal_drive_link() {
+        let db = Db::init_temp("live_profile_scope").await.unwrap();
+        let (alice, home) = db.setup("Alice").await.unwrap();
+        let other = db.create_drive("Other").await.unwrap();
+        let reader = ForAgent::AgentSubject(alice.subject.clone());
+        let personal = "3333aaaa00000000000000000000000000000000000000000000000000000004";
+        let workspace = "3333aaaa00000000000000000000000000000000000000000000000000000005";
+        let (g_home, mut link_home) = register_as(personal, reader.clone(), Some(&home));
+        let (g_other, mut link_other) = register_as(workspace, reader, Some(&other));
+
+        let allowed = readable_live_peers(&db, &alice.subject.pure_id()).await;
+        send_live_update_wire_msg_except(
+            &|wire| own_agent_update_frame(&db, wire).unwrap(),
+            None,
+            &allowed,
+        );
+        remove_live_peer(personal, g_home);
+        remove_live_peer(workspace, g_other);
+        assert_eq!(
+            link_home.try_recv().unwrap()[4],
+            crate::sync::protocol::tag::UPDATE
+        );
+        assert!(link_other.try_recv().is_err());
     }
 
     #[tokio::test]

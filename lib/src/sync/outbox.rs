@@ -93,6 +93,21 @@ pub struct OutboxEntry {
     pub blocked: bool,
 }
 
+/// Profile edits have no parent. Only the local identity's personal drive
+/// carries them, even when another workspace is active.
+pub(super) fn own_profile_drive(db: &Db, subject: &str) -> Option<String> {
+    if !crate::identifiers::is_agent_id(subject) {
+        return None;
+    }
+    let agent = db.get_default_agent().ok()?;
+    if agent.subject.pure_id() != subject {
+        return None;
+    }
+    let drive =
+        crate::genesis::GenesisCert::private_drive_subject(agent.private_key.as_deref()?).ok()?;
+    Some(pure(&drive))
+}
+
 impl OutboxEntry {
     /// Recover pre-upgrade rows from local state only. Never assign an
     /// unresolvable legacy delete or orphan to whichever drive is open.
@@ -102,13 +117,8 @@ impl OutboxEntry {
                 // A subject with this id might already have been recreated.
                 return None;
             }
-            if crate::identifiers::is_agent_id(&self.subject) {
-                // Profile edits have no parent. Only the signing identity's
-                // own personal drive carries them, never another workspace.
-                let agent = db.get_default_agent().ok()?;
-                if agent.subject.pure_id() == self.subject {
-                    return Some(pure(&db.private_drive_subject().ok()?));
-                }
+            if let Some(personal) = own_profile_drive(db, &self.subject) {
+                return Some(personal);
             }
             let mut subject = self.subject.as_str().into();
             for _ in 0..crate::hierarchy::MAX_PARENT_DEPTH {
