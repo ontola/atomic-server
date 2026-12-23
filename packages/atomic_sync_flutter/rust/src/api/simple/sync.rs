@@ -50,7 +50,7 @@ pub async fn sync_drive_to_server(server_url: String) -> Result<i32, String> {
         // Export as the owner: the drive's own agent, whose key this device
         // holds. Anything they can read is theirs to take with them.
         &atomic_lib::agents::ForAgent::AgentSubject(agent.subject.clone()),
-        ReplicateAuth::Agent(Box::new(agent)),
+        ReplicateAuth::Agent(Box::new(agent.clone())),
     )
     .await
     .map_err(|e: atomic_lib::AtomicError| {
@@ -67,6 +67,21 @@ pub async fn sync_drive_to_server(server_url: String) -> Result<i32, String> {
              allow this account to write there."
                 .into(),
         );
+    }
+
+    // Only the explicit, verified whole-drive transfer changes an existing
+    // outbox destination. Pin the account that authorised this transfer.
+    let origin = atomic_lib::client::ws::http_origin_of_ws_url(&ws_url);
+    let account = store.with_own_agent(Some(agent.clone()));
+    atomic_lib::sync::outbox::Outbox::confirm_server(&account, &drive, &origin, true)
+        .await.map_err(err)?;
+    if store.get_default_agent().is_ok_and(|current| current.subject == agent.subject) {
+        let session = &state::default_store()?.sync;
+        if session.is_open() && session.origin().as_deref() == Some(origin.as_str()) {
+            if let Err(e) = session.follow_drive(store.as_ref(), &drive).await {
+                tracing::warn!("[sync_drive_to_server] follow failed: {e}");
+            }
+        }
     }
 
     tracing::info!(
@@ -263,11 +278,7 @@ pub(crate) async fn sync_connectivity_inner(
     // the known peers are dialled at once: one after the other, a few gone
     // devices at 22 s each held the "Looking for your devices" screen for
     // minutes.
-    let peers = peer::get_known_peers(store);
-    let known_ids: Vec<_> = peers.iter()
-        .filter(|p| !p.node_id.is_empty())
-        .map(|p| p.node_id.clone())
-        .collect();
+    let known_ids = live_and_paired_ids(store, &drive);
     let (known, announced) = tokio::join!(
         sync_peers(store, &drive, &known_ids),
         pkarr_peers(store, &drive),
@@ -294,9 +305,9 @@ pub(crate) async fn sync_connectivity_inner(
         tokio::spawn(follow_listed_drives(drive.clone()));
     }
 
-    let live_ids: std::collections::HashSet<_> = peer::live_peer_ids().into_iter().collect();
+    let live_ids = peer::live_peer_ids_for_drive(&drive);
     let live = live_ids.len() as u32;
-    let live_names: Vec<_> = peers
+    let live_names: Vec<_> = peer::get_known_peers(store)
         .into_iter()
         .filter(|p| live_ids.contains(&peer::normalize_node_id(&p.node_id)))
         .map(|p| if p.name.is_empty() {
@@ -426,18 +437,10 @@ pub(crate) async fn pkarr_peers(store: &atomic_lib::Db, drive: &str) -> PkarrOut
         let my_node_id = peer::get_node_id()
             .ok_or("Peer not started")?
             .to_string();
-        // Only other devices: a drive on this device alone names none,
-        // which is nothing to report.
-        let mut others = Vec::new();
-        for search in peer_search::search_drives(store) {
-            let record = directory::resolve_record(&search, directory::DEFAULT_TTL, true).await?;
-            for id in directory::others(&record, Some(&my_node_id)) {
-                if !others.contains(&id) {
-                    others.push(id);
-                }
-            }
-        }
-        Ok::<_, String>(others)
+        // The background search also looks up the personal drive. Its peers
+        // are candidates for that drive only.
+        let record = directory::resolve_record(drive, directory::DEFAULT_TTL, true).await?;
+        Ok::<_, String>(directory::others(&record, Some(&my_node_id)))
     })
     .await;
     let node_ids = match lookup {
@@ -525,19 +528,23 @@ pub async fn connect_home_server(origin: String) -> Result<(), String> {
     let Some(drive) = store.get_active_drive() else {
         return Err("No active drive".into());
     };
-    if !drive_resource_exists(store.as_ref()).await {
+    if !state::default_store()?.sync.follows(&drive) || !drive_resource_exists(store.as_ref()).await {
         return Err(format!("{origin} did not send the drive"));
     }
     tokio::spawn(follow_listed_drives(drive));
     Ok(())
 }
 
-/// Live devices first, then paired devices from the calling store.
-pub(crate) fn live_and_paired_ids(store: &Db) -> Vec<String> {
-    let mut ids = peer::live_peer_ids();
-    for peer in peer::get_known_peers(store) {
-        if !peer.node_id.is_empty() && !ids.contains(&peer.node_id) {
-            ids.push(peer.node_id);
+/// Automatic sync is bidirectional. Only offer the requested drive to a
+/// device that follows it live or was explicitly paired for that drive.
+pub(crate) fn live_and_paired_ids(store: &Db, drive: &str) -> Vec<String> {
+    let mut ids = peer::live_peer_ids_for_drive(drive);
+    for paired in peer::get_known_peers(store) {
+        if paired.syncs_drive(drive) {
+            let id = peer::normalize_node_id(&paired.node_id);
+            if !id.is_empty() && !ids.contains(&id) {
+                ids.push(id);
+            }
         }
     }
     ids
@@ -752,14 +759,10 @@ pub(crate) async fn follow_listed_drives_if_missing(store: atomic_lib::Db) {
         .map(|d| d.subject)
         .filter(|d| !same_drive(d, &home) && !store.has_resource_locally(d))
         .collect();
-    // Taken once: a redial drops the live link for a moment, and a device
-    // found by the peer search is not in the known list, so asking again per
-    // drive would find no one.
-    let peers = live_and_paired_ids(&store);
     let mut unreachable: Vec<String> = Vec::new();
     let mut followed = 0;
     for drive in &wanted {
-        for node_id in &peers {
+        for node_id in &live_and_paired_ids(&store, drive) {
             if unreachable.contains(node_id) {
                 continue;
             }
@@ -888,10 +891,7 @@ async fn fetch_other_drive(
     }
 
     // 2. Paired devices, then 3. pkarr's nodes for this drive.
-    let mut candidates = live_and_paired_ids(store);
-    if let Ok(dead) = dead_peers.lock() {
-        candidates.retain(|id| !dead.contains(id));
-    }
+    let mut candidates = live_and_paired_ids(store, &drive);
     let own = peer::get_node_id().map(|n| n.to_string());
     // In the background nothing asks the directory (the connected server and
     // the paired devices above still work).
@@ -914,6 +914,9 @@ async fn fetch_other_drive(
         }
         Ok(Err(e)) => tracing::info!("[home] {drive}: pkarr: {e}"),
         Err(_) => tracing::info!("[home] {drive}: pkarr timed out"),
+    }
+    if let Ok(dead) = dead_peers.lock() {
+        candidates.retain(|id| !dead.contains(id));
     }
     for node_id in candidates.into_iter().take(6) {
         let attempt = fetch_drive_from_peer(&node_id, &drive, store).await;

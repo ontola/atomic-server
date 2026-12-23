@@ -188,6 +188,7 @@ class AppSettingsBackend extends shared.AtomicSettingsBackend {
   shared.AtomicServerBackend get servers => AppServerBackend();
   @override
   Future<void> Function() get signOut => () async {
+        await AtomicClient.clearAgent();
         await AccountStore.clear();
         await AtomicSession.clear();
       };

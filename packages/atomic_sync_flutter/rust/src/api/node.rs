@@ -173,13 +173,13 @@ impl AtomicStore {
         sync::sync_one(&self.db, &drive, &node_id).await.map_err(AtomicError::network)
     }
 
-    /// Sync this handle's drive with every paired and every connected device,
-    /// at once, each bounded in time. Starts the peer when needed.
+    /// Sync this handle's drive with its paired and connected replicas.
+    /// Each attempt is bounded in time. Starts the peer when needed.
     pub async fn sync_with_peers(&self) -> Result<PeersSyncOutcome, AtomicError> {
         let drive = self.drive().ok_or_else(|| AtomicError::invalid("No drive to sync"))?;
         self.start_peer().await?;
         atomic_lib::sync::dial_gate::reset_unreachable_peers();
-        let ids = sync::live_and_paired_ids(&self.db);
+        let ids = sync::live_and_paired_ids(&self.db, &drive);
         Ok(sync::sync_peers(&self.db, &drive, &ids).await)
     }
 
@@ -233,8 +233,7 @@ impl AtomicStore {
     /// Stop signing: the agent is forgotten by this handle (the data stays in
     /// the store; keep the secret to sign in again). Closes the server session.
     pub async fn sign_out(&self) {
-        self.sync.close();
-        self.db.clear_default_agent();
+        self.forget_agent();
     }
 
     /// The profile of the signing agent: what the store holds, else what the
@@ -378,9 +377,9 @@ impl AtomicStore {
         {
             nodes = super::simple::directory::others(&record, Some(&mine));
         }
-        for peer in atomic_lib::sync::peer::get_known_peers(&self.db) {
-            if peer.drives.iter().any(|d| d == &target) && !nodes.contains(&peer.node_id) {
-                nodes.push(peer.node_id);
+        for id in sync::live_and_paired_ids(&self.db, &target) {
+            if !nodes.contains(&id) {
+                nodes.push(id);
             }
         }
 
@@ -449,8 +448,11 @@ mod tests {
         assert_eq!(a.known_peers()[0].name, "Laptop");
         assert_eq!(a.known_peers()[0].last_synced, None);
         assert!(b.known_peers().is_empty(), "another store has its own list");
-        assert!(sync::live_and_paired_ids(&a.db).contains(&id));
-        assert!(!sync::live_and_paired_ids(&b.db).contains(&id));
+        let drive = a.drive().unwrap();
+        assert!(!sync::live_and_paired_ids(&a.db, &drive).contains(&id));
+        atomic_lib::sync::peer::add_known_peer_for_drive(&a.db, &id, "", &drive);
+        assert!(sync::live_and_paired_ids(&a.db, &drive).contains(&id));
+        assert!(!sync::live_and_paired_ids(&b.db, &drive).contains(&id));
         a.add_known_peer(id.clone(), "Desk".into());
         assert_eq!(a.known_peers().len(), 1);
         assert_eq!(a.known_peers()[0].name, "Desk");
@@ -462,6 +464,27 @@ mod tests {
         assert_eq!(a.device_name(), "Kitchen tablet");
         std::fs::remove_dir_all(dir_a).ok();
         std::fs::remove_dir_all(dir_b).ok();
+    }
+
+    #[tokio::test]
+    async fn scoped_peer_candidates_preserve_all_replicas_and_exclude_other_drives() {
+        use atomic_lib::sync::peer::add_known_peer_for_drive;
+
+        let (store, dir) = open_with_agent("scoped-peers").await;
+        let a = "atomic:scope-a";
+        let b = "atomic:scope-b";
+        let shared = "a1".repeat(32);
+        let other_a = "a2".repeat(32);
+        let only_b = "b1".repeat(32);
+        store.add_known_peer("c1".repeat(32), "Legacy".into());
+        add_known_peer_for_drive(&store.db, &shared, "", a);
+        add_known_peer_for_drive(&store.db, &shared, "", b);
+        add_known_peer_for_drive(&store.db, &other_a, "", "did:ad:scope-a");
+        add_known_peer_for_drive(&store.db, &only_b, "", b);
+        assert_eq!(sync::live_and_paired_ids(&store.db, a), [shared.clone(), other_a]);
+        assert_eq!(sync::live_and_paired_ids(&store.db, b), [shared, only_b]);
+        assert!(sync::live_and_paired_ids(&store.db, "atomic:unknown").is_empty());
+        std::fs::remove_dir_all(dir).ok();
     }
 
     #[test]

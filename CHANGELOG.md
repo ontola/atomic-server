@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Atomic Lib and Flutter keep queued edits and deletions with their drive and account. A connection can deliver changes only for its confirmed drives. New drives are private to their creator by default. Existing access rules stay unchanged.
+
 - Sync keeps all edits when a batch contains several updates to the same resource, including an edit that arrives before its base. Subscribing to a resource and its drive delivers each change once.
 - Bulk sync defers full-text indexing until the search worker runs. An interrupted index rebuild resumes on the next open.
 - The desktop filesystem reads the latest file after a successful flush and preserves edits made during the write.

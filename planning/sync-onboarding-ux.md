@@ -425,6 +425,22 @@ away from the active drive before removing it. The host queues signed edits
 to the private drive and legacy agent lists and clears this device’s opened
 entry. The drive, resources and backups stay intact.
 
+### Native drive destinations
+
+Flutter keeps the active drive and recent drives per identity in the local
+database. New drives start with read and write access for their owner.
+The sync screen looks up Cloud Vault and Cloud Server independently for that
+drive. A failed lookup shows “Status unavailable”. An enrollment for a
+different drive cannot select this drive's server.
+
+The native outbox records the owning drive at write time, including before
+a delete. A WebSocket connection must first fetch the drive from its server.
+The first confirmed server is remembered per account and drive. A successful
+explicit transfer of the entire drive can change it. Other server sessions
+and peer acknowledgements cannot clear writes owed to that server. A drive
+without a server can deliver pending writes to a paired device with read
+access for that drive. Pairing alone does not establish a complete backup.
+
 ### Drive list loading
 
 The picker and drive settings show “Loading drives…” while reading the list

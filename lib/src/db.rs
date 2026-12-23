@@ -1805,29 +1805,61 @@ impl Db {
 
     // ── High-level SDK helpers ──────────────────────────────────────────────────
 
-    /// Get the active drive subject, if one is set.
-    pub fn get_active_drive(&self) -> Option<String> {
-        self.kv
-            .get(trees::Tree::PluginMeta, b"active_drive")
-            .ok()
-            .flatten()
-            .and_then(|v| String::from_utf8(v).ok())
+    // Handles on one database may have different identities. Never let a
+    // device-wide preference pick another account's active drive or names.
+    fn drive_preference_key(&self, name: &str) -> Vec<u8> {
+        let agent = self.default_agent.lock().unwrap();
+        let id = agent
+            .as_ref()
+            .map(|a| a.subject.pure_id())
+            .unwrap_or_default();
+        format!("{name}:{id}").into_bytes()
     }
 
-    /// Every drive that has been the active one on this device, oldest first.
-    fn opened_drives(&self) -> Vec<String> {
-        self.kv
-            .get(trees::Tree::PluginMeta, b"opened_drives")
+    /// Older installations stored history without an agent. Recover only
+    /// drives whose root explicitly names this agent as a writer. This also
+    /// recovers an unlisted Welcome drive without exposing another user's.
+    fn owns_legacy_drive(&self, drive: &str) -> bool {
+        let Ok(agent) = self.get_default_agent() else {
+            return false;
+        };
+        self.get_resource_shallow(&drive.into())
             .ok()
-            .flatten()
-            .and_then(|v| serde_json::from_slice(&v).ok())
-            .unwrap_or_default()
+            .and_then(|r| r.get(urls::WRITE).ok()?.to_subjects(None).ok())
+            .is_some_and(|writers| {
+                writers.iter().any(|id| {
+                    crate::Subject::from(id.as_str()).pure_id() == agent.subject.pure_id()
+                })
+            })
+    }
+
+    /// The active drive of this handle's account, if one is set.
+    pub fn get_active_drive(&self) -> Option<String> {
+        let read = |key: &[u8]| {
+            let bytes = self.kv.get(trees::Tree::PluginMeta, key).ok()??;
+            String::from_utf8(bytes).ok()
+        };
+        read(&self.drive_preference_key("active_drive"))
+            .or_else(|| read(b"active_drive").filter(|d| self.owns_legacy_drive(d)))
+    }
+
+    /// Drives opened by this account on this device, oldest first.
+    pub(crate) fn opened_drives(&self) -> Vec<String> {
+        let read = |key: &[u8]| {
+            let bytes = self.kv.get(trees::Tree::PluginMeta, key).ok()??;
+            serde_json::from_slice::<Vec<String>>(&bytes).ok()
+        };
+        read(&self.drive_preference_key("opened_drives")).unwrap_or_else(|| {
+            let mut legacy = read(b"opened_drives").unwrap_or_default();
+            legacy.retain(|d| self.owns_legacy_drive(d));
+            legacy
+        })
     }
 
     fn save_opened_drives(&self, opened: &[String]) -> AtomicResult<()> {
         self.kv.insert(
             trees::Tree::PluginMeta,
-            b"opened_drives",
+            &self.drive_preference_key("opened_drives"),
             &serde_json::to_vec(opened)?,
         )?;
         Ok(())
@@ -1848,8 +1880,11 @@ impl Db {
 
     /// Set the active drive subject. Persisted in the database.
     pub fn set_active_drive(&self, drive: &str) -> AtomicResult<()> {
-        self.kv
-            .insert(trees::Tree::PluginMeta, b"active_drive", drive.as_bytes())?;
+        self.kv.insert(
+            trees::Tree::PluginMeta,
+            &self.drive_preference_key("active_drive"),
+            drive.as_bytes(),
+        )?;
         // Remember every drive that was ever opened: one made by a client
         // (the Welcome drive) is on no `drives` list, and would drop out of
         // `list_drives` as soon as another drive became the active one.
@@ -1895,7 +1930,7 @@ impl Db {
         self.default_agent.lock().unwrap().take();
     }
 
-    /// Create a new drive owned by the current agent.
+    /// Create a private drive owned by the current agent.
     /// Signs a genesis commit to produce a `did:ad:` subject.
     /// Sets it as the active drive. Returns the drive DID.
     pub async fn create_drive(&self, name: &str) -> AtomicResult<String> {
@@ -1913,7 +1948,7 @@ impl Db {
         );
         builder.set(
             urls::READ.into(),
-            Value::ResourceArray(vec![urls::PUBLIC_AGENT.into()]),
+            Value::ResourceArray(vec![agent.subject.to_string().into()]),
         );
 
         let commit = crate::commit::Commit::create_did(builder, &agent, self).await?;
@@ -7228,6 +7263,48 @@ mod private_drive_tests {
         let expected = store.private_drive_subject().unwrap();
         assert_eq!(drive, expected);
         assert_eq!(store.ensure_private_drive().await.unwrap(), expected);
+    }
+
+    #[tokio::test]
+    async fn drive_history_and_private_defaults_belong_to_an_account() {
+        let db = Db::init_temp("private_drive_history").await.unwrap();
+        let (alice, home) = db.setup("Alice").await.unwrap();
+        let extra = db.create_drive("Private").await.unwrap();
+        let root = db.get_resource_shallow(&extra.as_str().into()).unwrap();
+        let readers = root.get(urls::READ).unwrap().to_subjects(None).unwrap();
+        assert_eq!(readers, vec![alice.subject.to_string()]);
+
+        // Simulate a database upgraded from device-wide preferences.
+        let meta = trees::Tree::PluginMeta;
+        db.kv
+            .insert(meta, b"active_drive", extra.as_bytes())
+            .unwrap();
+        db.kv
+            .insert(
+                meta,
+                b"opened_drives",
+                &serde_json::to_vec(&[&extra]).unwrap(),
+            )
+            .unwrap();
+        db.kv
+            .remove(meta, &db.drive_preference_key("active_drive"))
+            .unwrap();
+        db.kv
+            .remove(meta, &db.drive_preference_key("opened_drives"))
+            .unwrap();
+        assert_eq!(db.get_active_drive(), Some(extra.clone()));
+        assert_eq!(db.opened_drives(), vec![extra.clone()]);
+        let bob = db.with_own_agent(Some(crate::agents::Agent::new(Some("Bob")).unwrap()));
+        assert_eq!(bob.get_active_drive(), None);
+        assert!(bob.opened_drives().is_empty());
+        let (_, other) = bob.setup("Bob").await.unwrap();
+        let listed = bob.list_drives().await.unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].subject, other);
+        db.set_active_drive(&home).unwrap();
+        assert_eq!(bob.get_active_drive(), Some(other));
+        assert_eq!(db.get_active_drive(), Some(home));
+        assert_eq!(db.list_drives().await.unwrap().len(), 2);
     }
 
     #[tokio::test]

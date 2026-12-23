@@ -114,6 +114,8 @@ class AtomicClient {
   static Future<String> loadAgent(String secret) =>
       ffi.loadAgent(secret: secret);
 
+  static Future<void> clearAgent() => ffi.clearAgent();
+
   static Future<AgentInfo?> getActiveAgent() => ffi.getActiveAgent();
 
   /// The active agent's profile as JSON `{subject, name, description, emoji?,

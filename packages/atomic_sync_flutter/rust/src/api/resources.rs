@@ -439,7 +439,7 @@ impl AtomicStore {
     /// sign with that agent from now on, working in the new drive. Returns
     /// the agent's secret (to keep) and the drive's subject.
     pub async fn setup(&self, name: String) -> Result<StoreSetup, AtomicError> {
-        self.sync.close();
+        self.forget_agent();
         let (agent, drive) = self.db.setup(&name).await?;
         self.pin_drive(&drive);
         // Other devices find this one in the new drive's record.
@@ -706,16 +706,33 @@ impl AtomicStore {
 
     // ── Agent ──
 
+    #[flutter_rust_bridge::frb(ignore)]
+    pub(crate) fn forget_agent(&self) {
+        self.sync.leave_account();
+        self.db.clear_default_agent();
+        *self.drive.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+
+    #[flutter_rust_bridge::frb(ignore)]
+    async fn switch_agent(&self, secret: &str) -> Result<atomic_lib::db::AgentLoadResult, AtomicError> {
+        self.sync.before_sign_in(secret)?;
+        let previous = self.agent_subject();
+        let loaded = self.db.load_agent_from_secret(secret).await?;
+        if previous.as_deref() != Some(&loaded.agent.subject.to_string()) {
+            *self.drive.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        }
+        if let Some(drive) = &loaded.agent.initial_drive {
+            self.pin_drive(&drive.to_string());
+        }
+        Ok(loaded)
+    }
+
     /// Sign as the agent of `secret` from now on (this handle only). When
     /// the secret names a drive, this handle works in it. `needs_sync` says
     /// that drive is not in the store yet: fetch it from a server
     /// ([`AtomicStore::open_ws_sync`]) or a paired device first.
     pub async fn load_agent(&self, secret: String) -> Result<StoreAgentLoad, AtomicError> {
-        self.sync.before_sign_in(&secret)?;
-        let loaded = self.db.load_agent_from_secret(&secret).await?;
-        if let Some(drive) = &loaded.agent.initial_drive {
-            self.pin_drive(&drive.to_string());
-        }
+        let loaded = self.switch_agent(&secret).await?;
         Ok(StoreAgentLoad {
             agent_subject: loaded.agent.subject.to_string(),
             needs_sync: loaded.drive_needs_sync,
@@ -733,11 +750,7 @@ impl AtomicStore {
     /// decides where it is archived.
     pub async fn sign_in(&self, secret: String) -> Result<StoreSignIn, AtomicError> {
         let previous = self.db.get_default_agent().ok();
-        self.sync.before_sign_in(&secret)?;
-        let loaded = self.db.load_agent_from_secret(&secret).await?;
-        if let Some(drive) = &loaded.agent.initial_drive {
-            self.pin_drive(&drive.to_string());
-        }
+        let loaded = self.switch_agent(&secret).await?;
         let mut brought_along = Vec::new();
         let mut previous_secret = None;
         if let Some(previous) =

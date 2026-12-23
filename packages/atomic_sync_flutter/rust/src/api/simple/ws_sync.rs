@@ -16,10 +16,8 @@ use atomic_lib::{
 
 use super::state::{default_store, err};
 
-static COMMIT_REQUEST_ID: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(1);
-
-/// Only an authenticated socket can take requests. Each drain numbers
-/// acknowledgements from one, so one worker serializes all sends per socket.
+/// Only an authenticated socket can take requests. One worker serializes
+/// outbox sends on the socket.
 struct Live {
     client: Arc<WsClient>,
     push: mpsc::Sender<oneshot::Sender<bool>>,
@@ -31,6 +29,8 @@ struct Live {
 #[flutter_rust_bridge::frb(ignore)]
 struct Link {
     live: Option<Live>,
+    /// Only drives confirmed by this server for this account. Never derive
+    /// delivery from the active drive, local cache or the personal list.
     drives: BTreeSet<String>,
 }
 
@@ -102,6 +102,13 @@ impl SyncSession {
         self.client().is_ok()
     }
 
+    pub(crate) fn follows(&self, drive: &str) -> bool {
+        let connection = self.connection();
+        let link = connection.link.lock().unwrap();
+        link.live.as_ref().is_some_and(|live| !live.client.is_closed())
+            && link.drives.iter().any(|id| super::sync::same_drive(id, drive))
+    }
+
     fn client(&self) -> Result<Arc<WsClient>, String> {
         self.connection().link.lock().unwrap().live.as_ref()
             .map(|live| live.client.clone())
@@ -120,9 +127,14 @@ impl SyncSession {
         if active || self.is_open() {
             atomic_lib::agents::Agent::from_secret(secret)?;
         }
+        self.leave_account();
+        Ok(())
+    }
+
+    pub(crate) fn leave_account(&self) {
         self.close();
         self.clear_denied();
-        Ok(())
+        *self.origin.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 
     #[cfg(test)]
@@ -176,9 +188,6 @@ impl SyncSession {
     ) {
         let mut first = Some(ready);
         let mut delay = Duration::from_secs(1);
-        if let Some(drive) = &home {
-            link.lock().unwrap().drives.insert(drive.clone());
-        }
         loop {
             let retry = first.is_none();
             if retry {
@@ -196,8 +205,15 @@ impl SyncSession {
                     .await
                     .map_err(|_| AtomicError::from("WebSocket setup timed out"))??;
                 let have_drive = match &home {
-                    Some(drive) if !retry => Self::ensure_drive_materialized(&store, &client, &denied, drive)
-                        .await.is_ok(),
+                    Some(drive) if !drives.contains(drive) => {
+                        if Self::confirm_drive(&store, &client, &denied, drive).await.is_ok() {
+                            Self::subscribe(&client, drive).await?;
+                            link.lock().unwrap().drives.insert(drive.clone());
+                            true
+                        } else {
+                            false
+                        }
+                    }
                     _ => false,
                 };
                 Ok::<_, AtomicError>((client, have_drive))
@@ -246,9 +262,12 @@ impl SyncSession {
                     }
                 }
             };
-            let deliver = Self::deliver(&store, client.clone(), requests);
+            let account = store.with_own_agent(Some(agent.clone()));
+            let deliver = Self::deliver(&account, client.clone(), requests, || {
+                link.lock().unwrap().drives.clone()
+            });
             let outgoing = async {
-                tokio::join!(forward_presence(client.clone(), events), deliver, replay);
+                tokio::join!(forward_presence(client.clone(), events, &link), deliver, replay);
             };
             tokio::select! {
                 _ = reader.join_next() => {},
@@ -301,20 +320,26 @@ impl SyncSession {
         Ok(())
     }
 
-    /// Fetch the drive from the server when the agent secret references a
-    /// drive that is not yet in the local DB (second device, same account).
-    async fn ensure_drive_materialized(
+    /// A locally cached drive may be local-only or live on a different hub.
+    /// Require a successful GET on this authenticated socket before offering
+    /// it any commits, even when the local root already exists.
+    async fn confirm_drive(
         store: &atomic_lib::Db,
         client: &WsClient,
         denied: &Mutex<DeniedDrives>,
         drive: &str,
     ) -> Result<(), String> {
         let subject = atomic_lib::Subject::from_raw(drive, store.get_base_domain().as_deref());
-        if store.has_stored_resource(&subject) {
-            return Ok(());
+        if !drive_belongs_to_origin(drive, client.origin()) {
+            return Err(format!("{drive} is hosted elsewhere"));
         }
-        let agent = store.get_default_agent().map_err(err)?.subject.to_string();
+        let identity = store.get_default_agent().map_err(err)?;
+        let agent = identity.subject.to_string();
+        let account = store.with_own_agent(Some(identity));
         let origin = client.origin();
+        if Outbox::drive_server(&account, drive).map_err(err)?.is_some_and(|host| host != origin) {
+            return Err(format!("{drive} is linked to a different server"));
+        }
         if let Some(why) = denied.lock().unwrap().check(&agent, drive, origin, Instant::now()) {
             return Err(why);
         }
@@ -327,12 +352,22 @@ impl SyncSession {
                 return Err(e);
             }
         };
+        if !store.get_default_agent().is_ok_and(|a| a.subject.to_string() == agent) {
+            return Err("Account changed while fetching drive".into());
+        }
         if bytes.is_empty() {
             return Err("Drive not found on server".into());
         }
-        ws_apply::apply_state_update(store, drive, &bytes)
-            .await
-            .map_err(err)
+        if !store.has_stored_resource(&subject) {
+            ws_apply::apply_state_update(store, drive, &bytes).await.map_err(err)?;
+        }
+        if !store.get_resource_shallow(&subject).is_ok_and(|r| r.has_class(atomic_lib::urls::DRIVE)) {
+            return Err(format!("{drive} is not a drive"));
+        }
+        if !Outbox::confirm_server(&account, drive, origin, false).await.map_err(err)? {
+            return Err(format!("{drive} is linked to a different server"));
+        }
+        Ok(())
     }
 
     fn denied_lock(&self) -> std::sync::MutexGuard<'_, DeniedDrives> {
@@ -351,18 +386,22 @@ impl SyncSession {
     }
 
     async fn fetch_resource_state(client: &WsClient, subject: &str) -> Result<Vec<u8>, String> {
-        let request_id = COMMIT_REQUEST_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let request_id = client.next_request_id();
         let frame = protocol::encode_get(request_id, subject);
         let mut rx = client.subscribe();
         tokio::time::timeout(Duration::from_secs(15), async {
             client.send_binary(frame).await.map_err(err)?;
             while let Ok(msg) = rx.recv().await {
                 match msg {
+                    // A subscription push is not an answer to our GET.
                     WsMessage::Update {
+                        request_id: rid,
                         subject: s,
                         loro_bytes,
+                        is_push: false,
+                        is_snapshot: true,
                         ..
-                    } if s == subject => {
+                    } if rid == request_id && super::sync::same_drive(&s, subject) => {
                         return Ok(loro_bytes);
                     }
                     WsMessage::Error {
@@ -387,7 +426,8 @@ impl SyncSession {
         {
             let recorder = self.connection().recorder.clone();
             if let Some(recorder) = recorder {
-                return Self::drain(store, recorder).await;
+                let drives = store.get_active_drive().into_iter().collect();
+                return Self::drain(store, recorder, &drives).await;
             }
         }
         let push = {
@@ -407,14 +447,16 @@ impl SyncSession {
         store: &atomic_lib::Db,
         transport: impl CommitTransport + Clone,
         mut requests: mpsc::Receiver<oneshot::Sender<bool>>,
+        confirmed: impl Fn() -> BTreeSet<String>,
     ) {
         let mut reply: Option<oneshot::Sender<bool>> = None;
         loop {
-            let empty = Self::drain(store, transport.clone()).await;
+            let drives = confirmed();
+            let empty = Self::drain(store, transport.clone(), &drives).await;
             if let Some(reply) = reply.take() {
                 let _ = reply.send(empty);
             }
-            let retry = if empty { None } else { Outbox::retry_delay(store).ok().flatten() };
+            let retry = if empty { None } else { Outbox::retry_delay_for_drives(store, &drives, transport.server_origin()).ok().flatten() };
             reply = match retry {
                 Some(delay) => tokio::time::timeout(delay, requests.recv()).await.unwrap_or_default(),
                 None => requests.recv().await,
@@ -425,8 +467,12 @@ impl SyncSession {
         }
     }
 
-    async fn drain(store: &atomic_lib::Db, mut transport: impl CommitTransport) -> bool {
-        match Outbox::drain_all(store, &mut transport).await {
+    async fn drain(
+        store: &atomic_lib::Db,
+        mut transport: impl CommitTransport,
+        drives: &BTreeSet<String>,
+    ) -> bool {
+        match Outbox::drain_drives(store, &mut transport, drives).await {
             Ok(report) => {
                 if report.remaining > 0 {
                     tracing::info!(?report, "[ws_sync] outbox still has pending entries");
@@ -449,15 +495,10 @@ impl SyncSession {
         drive: &str,
     ) -> Result<(), String> {
         let client = self.client()?;
-        // A drive lives on the host in its URL; this session is one server.
-        if let Some(origin) = self.origin() {
-            if !drive_belongs_to_origin(drive, &origin) {
-                return Err(format!("{drive} is hosted elsewhere, not on {origin}"));
-            }
+        if self.follows(drive) {
+            return Ok(());
         }
-        // Fetch before subscribing: a refusal then costs one request, not a
-        // SUB and a GET that both fail.
-        Self::ensure_drive_materialized(store, &client, &self.denied, drive).await?;
+        Self::confirm_drive(store, &client, &self.denied, drive).await?;
         Self::subscribe(&client, drive).await.map_err(err)?;
         {
             let connection = self.connection();
@@ -465,7 +506,13 @@ impl SyncSession {
             if client.is_closed() || !link.live.as_ref().is_some_and(|live| Arc::ptr_eq(&live.client, &client)) {
                 return Err("Session changed while following drive".into());
             }
-            link.drives.insert(drive.to_owned());
+            if link.drives.insert(drive.to_owned()) {
+                // A drive can become eligible while the worker is sleeping.
+                // A queued request already wakes it with the latest set.
+                if let Some(live) = &link.live {
+                    let _ = live.push.try_send(oneshot::channel().0);
+                }
+            }
         }
         atomic_lib::host::presence::heartbeat(store);
         Ok(())
@@ -504,7 +551,7 @@ impl SyncSession {
         let client = self
             .client()
             .map_err(|_| "WS session not open — call open_ws_sync first".to_string())?;
-        let request_id = COMMIT_REQUEST_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let request_id = client.next_request_id();
         WsClient::post_commit(&client, request_id, commit_json)
             .await
             .map_err(err)
@@ -547,11 +594,15 @@ pub async fn post_commit_over_ws(commit_json: &str) -> Result<String, String> {
 async fn forward_presence(
     client: Arc<WsClient>,
     mut events: tokio::sync::broadcast::Receiver<atomic_lib::db::EphemeralEvent>,
+    link: &Mutex<Link>,
 ) {
     use tokio::sync::broadcast::error::RecvError;
     loop {
         match events.recv().await {
             Ok(event) if event.kind == protocol::ephemeral_kind::PRESENCE && event.from_peer != "ws" => {
+                if !link.lock().unwrap().drives.iter().any(|d| super::sync::same_drive(d, &event.drive)) {
+                    continue;
+                }
                 if let Err(e) = client.send_presence_update(&event.drive, &event.payload).await {
                     tracing::debug!("[ws_sync] presence send failed: {e}");
                 }

@@ -13,9 +13,14 @@ use std::sync::{Arc, Mutex};
 pub(super) struct Recorder {
     seen: Arc<Mutex<Vec<String>>>,
     busy: bool,
+    origin: Option<&'static str>,
 }
 
 impl CommitTransport for Recorder {
+    fn server_origin(&self) -> Option<&str> {
+        self.origin
+    }
+
     async fn post_commit(&mut self, _request_id: u16, commit_json: &str) -> Result<String, CommitRefused> {
         if self.busy {
             return Err(CommitRefused {
@@ -108,6 +113,8 @@ async fn sign_out_cancels_an_unanswered_upgrade() {
     .expect("sign-out must release the socket without waiting for the server");
     assert!(!store.is_syncing());
     assert!(store.agent_subject().is_none());
+    assert!(store.drive().is_none());
+    assert!(store.sync.origin().is_none());
     std::fs::remove_dir_all(dir).ok();
 }
 
@@ -165,7 +172,9 @@ async fn a_write_goes_out_over_its_own_handles_session() {
     // explicit push should be needed to wake delivery when it becomes due.
     let before_retry = hub_b.commits().len();
     let (keep_open, requests) = tokio::sync::mpsc::channel(1);
-    let deliver = super::ws_sync::SyncSession::deliver(&b.db, hub_b.clone(), requests);
+    let deliver = super::ws_sync::SyncSession::deliver(&b.db, hub_b.clone(), requests, || {
+        [sb.drive.clone()].into()
+    });
     let observe = async {
         while b.node().outbox().has_pending(&held) {
             tokio::time::sleep(std::time::Duration::from_millis(25)).await;
@@ -182,6 +191,59 @@ async fn a_write_goes_out_over_its_own_handles_session() {
         .await
         .unwrap();
     assert_eq!(hub_b.commits().len(), sent_by_b);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[tokio::test]
+async fn delivery_uses_the_servers_confirmed_drives_across_local_switches() {
+    let dir = temp_dir("routes");
+    let store = open(&dir).await;
+    let a = store.setup("Alice".into()).await.unwrap().drive;
+    let b = store.db.create_drive("Second").await.unwrap();
+    let first = store.create_resource_with_values(folder("Offline A", &a)).await.unwrap();
+    let second = store.create_resource_with_values(folder("Offline B", &b)).await.unwrap();
+    let hub = Recorder::default();
+    let deliver = |drives: std::collections::BTreeSet<String>| {
+        let (_, requests) = tokio::sync::mpsc::channel(1);
+        super::ws_sync::SyncSession::deliver(&store.db, hub.clone(), requests, move || drives.clone())
+    };
+    deliver(Default::default()).await;
+    assert!(hub.commits().is_empty(), "a socket alone grants no drive");
+    store.set_drive(b.clone());
+    deliver([a.clone()].into()).await;
+    assert!(!store.node().outbox().has_pending(&first));
+    assert!(store.node().outbox().has_pending(&second));
+    assert!(hub.commits().iter().all(|json| json.contains(&first)));
+    store.set_drive(a);
+    deliver([b].into()).await;
+    assert!(!store.node().outbox().has_pending(&second));
+    assert!(hub.commits().iter().any(|json| json.contains(&second)));
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[tokio::test]
+async fn a_peer_or_second_hub_cannot_acknowledge_a_servers_queued_writes() {
+    use atomic_lib::sync::outbox::Outbox;
+
+    let dir = temp_dir("server-route");
+    let store = open(&dir).await;
+    let drive = store.setup("Alice".into()).await.unwrap().drive;
+    let note = store.create_resource_with_values(folder("Pending", &drive)).await.unwrap();
+    let a = "https://a.example";
+    let b = "https://b.example";
+    assert!(Outbox::confirm_server(&store.db, &drive, a, false).await.unwrap());
+    assert!(!Outbox::confirm_server(&store.db, &drive, b, false).await.unwrap());
+    for origin in [None, Some(b)] {
+        let mut other = Recorder { origin, ..Recorder::default() };
+        Outbox::drain_drives(&store.db, &mut other, [&drive]).await.unwrap();
+        assert!(other.commits().is_empty());
+        assert!(store.node().outbox().has_pending(&note));
+    }
+    assert!(Outbox::confirm_server(&store.db, &drive, b, true).await.unwrap());
+    let mut server = Recorder { origin: Some(b), ..Recorder::default() };
+    Outbox::drain_drives(&store.db, &mut server, [&drive]).await.unwrap();
+    assert!(!server.commits().is_empty());
+    assert!(!store.node().outbox().has_pending(&note));
     std::fs::remove_dir_all(dir).ok();
 }
 

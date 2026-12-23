@@ -55,8 +55,9 @@ pub(crate) async fn push_write(
     if !serves_peers {
         return;
     }
-    // A busy hub or a parked entry can leave a backlog on a healthy socket.
-    if !empty && !session.is_open() {
+    // A healthy socket can serve a different drive. The outbox protects
+    // writes owed to a particular server from being settled by a peer.
+    if !empty {
         peer::drain_outbox_to_any_live_peer(store).await;
     }
     // Discovery and reconnect already run in the background. A new live

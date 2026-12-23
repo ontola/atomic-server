@@ -431,6 +431,28 @@ void main() {
     expect(find.text('Link your account'), findsNothing);
   });
 
+  testWidgets('a failed vault lookup preserves the matching server status',
+      (tester) async {
+    await tester.pumpWidget(_app(SyncScreen(
+      backend: _Backend(servers: _Servers(managed: true)),
+      loadCredits: () async => null,
+      loadAccount: (_) => AccountSummary.forDrive(
+        address: 'joep@example.org',
+        portal: Uri.parse('https://portal.example'),
+        drive: 'atomic:one?drive=https://node.example',
+        vaults: Future.error(StateError('offline')),
+        servers: Future.value([
+          {'drive_subject': 'atomic:two', 'status': 'Active'},
+          {'drive_subject': 'did:ad:one', 'status': 'Pending'},
+        ]),
+      ),
+    )));
+    await tester.pumpAndSettle();
+    expect(find.text('Status unavailable'), findsOneWidget);
+    expect(find.text('Pending'), findsOneWidget);
+    expect(find.text('Off for Private'), findsNothing);
+  });
+
   testWidgets('a managed server offers to link the account', (tester) async {
     String? linked;
     await tester.pumpWidget(_app(SyncScreen(

@@ -54,6 +54,7 @@ pub enum WsMessage {
     /// push, or response to a `GET`). Carries the Loro bytes and, when the
     /// server sets `HAS_COMMIT_ID`, the commit id that produced them.
     Update {
+        request_id: u16,
         subject: String,
         loro_bytes: Vec<u8>,
         commit_id: Option<String>,
@@ -139,6 +140,7 @@ pub enum WsMessage {
 /// # }
 /// ```
 pub struct WsClient {
+    next_request: std::sync::atomic::AtomicU16,
     /// Send frames (text or binary) to the writer task
     tx: mpsc::Sender<Message>,
     /// Only the socket reader keeps subscriptions alive.
@@ -166,7 +168,7 @@ const CHALLENGE_WAIT: std::time::Duration = std::time::Duration::from_millis(300
 /// `ws://host:port/ws` → `http://host:port`; `wss://` → `https://`. Falls
 /// back to the input when it does not parse, so a bad URL still fails at
 /// connect time with a useful error rather than here.
-fn http_origin_of_ws_url(url: &str) -> String {
+pub fn http_origin_of_ws_url(url: &str) -> String {
     let Ok(parsed) = url::Url::parse(url) else {
         return url.to_string();
     };
@@ -270,6 +272,7 @@ impl WsClient {
         });
 
         let client = Self {
+            next_request: std::sync::atomic::AtomicU16::new(1),
             tx,
             broadcast_tx,
             origin,
@@ -338,6 +341,20 @@ impl WsClient {
     /// The `http(s)://host[:port]` this client signs AUTH proofs for.
     pub fn origin(&self) -> &str {
         &self.origin
+    }
+
+    /// Keep GETs, direct posts and all signer queues on one sequence for
+    /// the lifetime of the socket. A late reply must not match the first
+    /// request of the next drain pass. Zero is reserved for push frames.
+    pub fn next_request_id(&self) -> u16 {
+        loop {
+            let id = self
+                .next_request
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            if id != 0 {
+                return id;
+            }
+        }
     }
 
     /// Capability names the server advertised on `AUTH_OK` (see
@@ -584,14 +601,19 @@ impl WsClient {
 /// (closed socket, timeout) come back as an `UNKNOWN`-coded refusal so the
 /// entry is retried later rather than dropped or parked.
 impl crate::sync::outbox::CommitTransport for std::sync::Arc<WsClient> {
+    fn server_origin(&self) -> Option<&str> {
+        Some(self.origin())
+    }
+
     async fn post_commit(
         &mut self,
-        request_id: u16,
+        _request_id: u16,
         commit_json: &str,
     ) -> Result<String, crate::sync::outbox::CommitRefused> {
         use crate::sync::outbox::CommitRefused;
         use crate::sync::protocol::error_code;
 
+        let request_id = self.next_request_id();
         let mut rx = self.subscribe();
         self.send_binary(protocol::encode_commit(request_id, commit_json))
             .await
@@ -769,6 +791,7 @@ fn decode_update_frame(payload: &[u8]) -> Option<WsMessage> {
     use protocol::flags;
     let decoded = protocol::decode_update(payload)?;
     Some(WsMessage::Update {
+        request_id: decoded.request_id,
         subject: decoded.subject,
         loro_bytes: decoded.loro_bytes,
         commit_id: decoded.commit_id,
@@ -794,6 +817,41 @@ mod tests {
                 .unwrap()
         });
         (client.unwrap(), peer)
+    }
+
+    #[tokio::test]
+    async fn a_late_reply_cannot_acknowledge_the_next_drain() {
+        use crate::sync::outbox::CommitTransport;
+        let (client, mut peer) = pair().await;
+        let mut transport = std::sync::Arc::new(client);
+        let mut rx = transport.subscribe();
+        peer.next().await.unwrap().unwrap(); // HELLO
+        let get = transport.next_request_id();
+        let reply = protocol::encode_update(protocol::flags::SNAPSHOT, get, "atomic:a", None, &[1]);
+        peer.send(Message::Binary(reply.into())).await.unwrap();
+        assert!(matches!(rx.recv().await.unwrap(), WsMessage::Update {
+            request_id, is_push: false, is_snapshot: true, ..
+        } if request_id == get));
+
+        let mut previous = get;
+        for _ in 0..2 {
+            // Each newly started drain gives the transport a local id of 1.
+            let (ack, id) = tokio::join!(
+                CommitTransport::post_commit(&mut transport, 1, "{}"),
+                async {
+                    let frame = peer.next().await.unwrap().unwrap().into_data();
+                    let id = protocol::decode_commit(&frame[1..]).unwrap().request_id;
+                    assert_ne!(id, previous);
+                    for (rid, commit) in [(previous, "late"), (id, "current")] {
+                        let reply = protocol::encode_commit_ok_slim(rid, commit);
+                        peer.send(Message::Binary(reply.into())).await.unwrap();
+                    }
+                    id
+                }
+            );
+            assert_eq!(ack.unwrap(), "current");
+            previous = id;
+        }
     }
 
     #[tokio::test]
