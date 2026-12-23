@@ -15952,3 +15952,12 @@ msgstr "Eén keer afvinken voor iedereen"
 #: ../data-browser/src/helpers/tasks/routines.ts
 msgid "Quarterly"
 msgstr "Elk kwartaal"
+
+#. 0: ' '
+#: ../data-browser/src/components/PasskeyWaiting.tsx
+msgid "No passkey prompt showing?{0} <0>Cancel</0>"
+msgstr "Zie je geen passkeyprompt?{0} <0>Annuleren</0>"
+
+#: ../data-browser/src/helpers/passkeyPrompt.ts
+msgid "Your browser never showed the passkey prompt. Try another way."
+msgstr "Je browser heeft de passkeyprompt nooit getoond. Probeer een andere manier."

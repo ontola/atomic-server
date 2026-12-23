@@ -1,4 +1,5 @@
 // @wc-ignore-file
+import { promptForPasskey } from '../passkeyPrompt';
 import { hasManagedApi, managedFetch } from './api';
 import { getManagedAccount, noteManagedSessionChanged } from './session';
 
@@ -81,16 +82,16 @@ export async function accountPasskey(
   let credential: PublicKeyCredential | null;
 
   if (existing) {
-    credential = (await navigator.credentials.get({
+    credential = await promptForPasskey('get', {
       publicKey: {
         ...common,
         allowCredentials: publicKey.allowCredentials.map(
           (c: { id: string; type: string }) => ({ ...c, id: decode(c.id) }),
         ),
       },
-    } as CredentialRequestOptions)) as PublicKeyCredential | null;
+    } as CredentialRequestOptions);
   } else {
-    credential = (await navigator.credentials.create({
+    credential = await promptForPasskey('create', {
       publicKey: {
         ...common,
         user: { ...publicKey.user, id: decode(publicKey.user.id) },
@@ -103,7 +104,7 @@ export async function accountPasskey(
           requireResidentKey: true,
         },
       },
-    } as CredentialCreationOptions)) as PublicKeyCredential | null;
+    } as CredentialCreationOptions);
   }
 
   if (!credential) throw new Error('Passkey setup was cancelled.');
@@ -148,7 +149,7 @@ export async function signInWithAccountPasskey(email = ''): Promise<boolean> {
   let credential: PublicKeyCredential | null;
 
   try {
-    credential = (await navigator.credentials.get({
+    credential = await promptForPasskey('get', {
       publicKey: {
         ...publicKey,
         challenge: decode(publicKey.challenge),
@@ -156,7 +157,7 @@ export async function signInWithAccountPasskey(email = ''): Promise<boolean> {
           (c: { id: string; type: string }) => ({ ...c, id: decode(c.id) }),
         ),
       },
-    } as CredentialRequestOptions)) as PublicKeyCredential | null;
+    } as CredentialRequestOptions);
   } catch (error) {
     if (error instanceof DOMException && error.name === 'NotAllowedError') {
       return false;
