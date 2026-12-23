@@ -16,18 +16,6 @@ msgid "Untitled"
 msgstr "Naamloos"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
-msgid "Todo"
-msgstr "Te doen"
-
-#: ../../atomic_chat/lib/src/chats_screen.dart
-msgid "Doing"
-msgstr "Bezig"
-
-#: ../../atomic_chat/lib/src/chats_screen.dart
-msgid "Blocked"
-msgstr "Geblokkeerd"
-
-#: ../../atomic_chat/lib/src/chats_screen.dart
 msgid "Mark done"
 msgstr "Markeer als afgerond"
 
@@ -724,3 +712,12 @@ msgstr "{n} andere drives staan nog niet op dit apparaat"
 #: ../lib/src/user_panel.dart
 msgid "User"
 msgstr "Gebruiker"
+
+#~ msgid "Todo"
+#~ msgstr "Te doen"
+
+#~ msgid "Doing"
+#~ msgstr "Bezig"
+
+#~ msgid "Blocked"
+#~ msgstr "Geblokkeerd"

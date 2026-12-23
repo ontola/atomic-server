@@ -16,18 +16,6 @@ msgid "Untitled"
 msgstr "Tanpa judul"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
-msgid "Todo"
-msgstr ""
-
-#: ../../atomic_chat/lib/src/chats_screen.dart
-msgid "Doing"
-msgstr ""
-
-#: ../../atomic_chat/lib/src/chats_screen.dart
-msgid "Blocked"
-msgstr ""
-
-#: ../../atomic_chat/lib/src/chats_screen.dart
 msgid "Mark done"
 msgstr "Tandai selesai"
 
@@ -724,3 +712,12 @@ msgstr ""
 #: ../lib/src/user_panel.dart
 msgid "User"
 msgstr "Pengguna"
+
+#~ msgid "Todo"
+#~ msgstr ""
+
+#~ msgid "Doing"
+#~ msgstr ""
+
+#~ msgid "Blocked"
+#~ msgstr ""

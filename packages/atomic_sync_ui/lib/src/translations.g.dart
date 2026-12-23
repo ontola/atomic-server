@@ -7,9 +7,6 @@ const Map<String, Map<String, String>> kTranslations = {
   'nl': {
     'Nothing assigned to you': 'Niets aan jou toegewezen',
     'Untitled': 'Naamloos',
-    'Todo': 'Te doen',
-    'Doing': 'Bezig',
-    'Blocked': 'Geblokkeerd',
     'Mark done': 'Markeer als afgerond',
     'Try again': 'Opnieuw proberen',
     'Overdue': 'Te laat',

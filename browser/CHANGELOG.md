@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- The Flutter app now opens the full My tasks page with the drives on your device. New tasks go to the drive selected on Home, even after you view a task from another drive.
+
 - Reloading or closing the page right after typing no longer silently drops your last edit. It is saved straight away, and the browser asks first when the edit is not stored yet. (#2013)
 - Closing and reopening the Comments panel keeps your unsent comment. (#2009)
 - Pasting, cutting, deleting or typing in a selected cell of a table inside a document no longer changes the document or replaces the table. (#2097)
