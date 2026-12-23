@@ -7,7 +7,10 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
-- Hardened authentication on Iroh peer-to-peer links. An identity proof on a peer connection is now held to the node it names on both sides of the link and throughout the session, matching the handshake. No change to the wire format or to normal device sync.
+## [v0.42.2] - 2026-12-23
+
+- Hardened authentication on Iroh peer-to-peer links ([#3152](https://github.com/ontola/atomic-server/pull/3152)). The wire format and normal device sync do not change. We recommend updating.
+- The precompiled Flutter library is built again on release, and precompiled releases no longer become the latest release on GitHub ([#3145](https://github.com/ontola/atomic-server/pull/3145)).
 
 ## [v0.42.1] - 2026-12-23
 
