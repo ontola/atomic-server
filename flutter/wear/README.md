@@ -26,7 +26,8 @@ Keep existing app data if Android reports a signing conflict.
 
 1. Open **atomic.place (debug)** on the phone and sign in. Use a test task
    assigned to yourself. For the first test leave the phone app open.
-2. Launch **Atomic tasks** from the watch app list.
+2. Launch **Atomic tasks (debug)** from the watch app list. On a Dutch watch
+   the debug build appears as **Atomic-taken (debug)**.
 3. Tap the checkbox beside your task. Check the updated list on both
    devices. A routine can stay open until it reaches its goal.
 4. Disconnect the phone or sign out and refresh. Reconnect and refresh
