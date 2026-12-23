@@ -26,7 +26,7 @@ impl CommitTransport for Recorder {
         self.origin
     }
 
-    async fn post_commit(&mut self, _request_id: u16, commit_json: &str) -> Result<String, CommitRefused> {
+    async fn post_commit(&mut self, commit_json: &str) -> Result<String, CommitRefused> {
         if self.busy {
             return Err(CommitRefused {
                 code: atomic_lib::sync::protocol::error_code::BUSY,

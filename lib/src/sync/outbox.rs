@@ -195,11 +195,10 @@ pub trait CommitTransport: Send {
         std::future::ready(true)
     }
 
-    /// Deliver `commit_json` under `request_id`; `Ok` carries the commit id
-    /// the hub stored it under.
+    /// Deliver `commit_json`; `Ok` carries the commit id the hub stored it
+    /// under.
     fn post_commit(
         &mut self,
-        request_id: u16,
         commit_json: &str,
     ) -> impl std::future::Future<Output = Result<String, CommitRefused>> + Send;
 }
@@ -388,13 +387,20 @@ impl Outbox {
         db.flush()
     }
 
-    /// Every queued entry on this device with the drive it belongs to.
-    async fn owned_entries(db: &Db) -> AtomicResult<Vec<(OutboxEntry, Option<String>)>> {
+    /// Every queued entry on this device, with the drive it belongs to and the
+    /// server of that drive.
+    async fn routed_entries(
+        db: &Db,
+    ) -> AtomicResult<Vec<(OutboxEntry, Option<String>, Option<String>)>> {
         let mut entries = Vec::new();
         for outbox in Self::all_signers(db) {
             for entry in outbox.entries()? {
-                let owner = entry.owner(db).await;
-                entries.push((entry, owner));
+                let drive = entry.owner(db).await;
+                let server = match &drive {
+                    Some(drive) => Self::drive_server(db, drive)?,
+                    None => None,
+                };
+                entries.push((entry, drive, server));
             }
         }
         Ok(entries)
@@ -402,24 +408,21 @@ impl Outbox {
 
     /// The drives with queued edits.
     pub async fn pending_drives(db: &Db) -> AtomicResult<BTreeSet<String>> {
-        let entries = Self::owned_entries(db).await?;
-        Ok(entries.into_iter().filter_map(|(_, drive)| drive).collect())
+        let entries = Self::routed_entries(db).await?;
+        Ok(entries.into_iter().filter_map(|(_, d, _)| d).collect())
     }
 
     /// What to ask a server about to find the drive of an edit that has no
     /// server yet: the drive, or the resource itself where that is all this
     /// account may read (an invitation to one document).
     pub async fn without_server(db: &Db) -> AtomicResult<BTreeSet<String>> {
-        let mut roots = BTreeSet::new();
-        for (entry, drive) in Self::owned_entries(db).await? {
-            match drive {
-                Some(drive) if Self::drive_server(db, &drive)?.is_some() => {}
-                Some(drive) if holds_drive(db, &drive) => drop(roots.insert(drive)),
-                _ if entry.destroy => {}
-                _ => drop(roots.insert(entry.subject)),
-            }
-        }
-        Ok(roots)
+        let entries = Self::routed_entries(db).await?;
+        let roots = entries.into_iter().filter_map(|entry| match entry {
+            (_, _, Some(_)) => None,
+            (_, Some(drive), _) if holds_drive(db, &drive) => Some(drive),
+            (entry, ..) => (!entry.destroy).then_some(entry.subject),
+        });
+        Ok(roots.collect())
     }
 
     /// Why queued edits do not go out, in words for the person, while the
@@ -427,11 +430,7 @@ impl Outbox {
     /// as there is a connection.
     pub async fn undelivered(db: &Db, origin: Option<&str>) -> AtomicResult<Option<String>> {
         let mut reasons: BTreeMap<String, usize> = BTreeMap::new();
-        for (entry, drive) in Self::owned_entries(db).await? {
-            let server = match &drive {
-                Some(drive) => Self::drive_server(db, drive)?,
-                None => None,
-            };
+        for (entry, drive, server) in Self::routed_entries(db).await? {
             let reason = match (drive, server, origin) {
                 _ if entry.blocked => format!(
                     "refused: {}",
@@ -468,11 +467,11 @@ impl Outbox {
     ) -> AtomicResult<Option<std::time::Duration>> {
         let drives: HashSet<String> = drives.into_iter().map(|d| pure(d.as_ref())).collect();
         let mut next: Option<i64> = None;
-        for (entry, drive) in Self::owned_entries(db).await? {
+        for (entry, drive, server) in Self::routed_entries(db).await? {
             let (Some(at), Some(drive)) = (entry.ready_at(), drive) else {
                 continue;
             };
-            if drives.contains(&drive) && Self::drive_server(db, &drive)?.as_deref() == origin {
+            if drives.contains(&drive) && server.as_deref() == origin {
                 next = Some(next.map_or(at, |old| old.min(at)));
             }
         }
@@ -521,15 +520,11 @@ impl Outbox {
             drop(parents);
             candidates.sort_by_key(|(tier, entry, _)| (*tier, entry.enqueued_at));
 
-            let mut request_id: u16 = 1;
             for (_, entry, drive) in candidates {
                 if !transport.permits(&db, &drive, &entry).await {
                     continue;
                 }
-                match queue
-                    .drain_subject(entry, &drive, transport, &mut request_id)
-                    .await?
-                {
+                match queue.drain_subject(entry, &drive, transport).await? {
                     SubjectOutcome::Sent(n) => report.sent += n,
                     SubjectOutcome::Deferred => report.deferred += 1,
                     SubjectOutcome::Blocked => report.blocked += 1,
@@ -757,7 +752,6 @@ impl Outbox {
         mut entry: OutboxEntry,
         drive: &str,
         transport: &mut T,
-        request_id: &mut u16,
     ) -> AtomicResult<SubjectOutcome> {
         let subject = entry.subject.clone();
         let mut sent = 0;
@@ -783,7 +777,7 @@ impl Outbox {
             };
 
             drop(guard);
-            let result = transport.post_commit(next_id(request_id), &json).await;
+            let result = transport.post_commit(&json).await;
             guard = self.db.subject_locks.lock(&subject).await;
             // A transfer can complete while a previous recipient is replying.
             if Self::drive_server(&self.db, drive)?.as_deref() != transport.server_origin() {
@@ -903,12 +897,6 @@ enum SubjectOutcome {
     Dropped,
 }
 
-fn next_id(request_id: &mut u16) -> u16 {
-    let id = *request_id;
-    *request_id = request_id.wrapping_add(1).max(1);
-    id
-}
-
 fn pure(subject: &str) -> String {
     crate::Subject::from_raw(subject, None).pure_id()
 }
@@ -994,14 +982,11 @@ pub mod raw {
 /// read until the matching `COMMIT_OK` or `ERROR`. Other frames the
 /// responder may send in between (an `UPDATE` echo) are skipped.
 impl CommitTransport for crate::sync::transport::ChannelTransport {
-    async fn post_commit(
-        &mut self,
-        request_id: u16,
-        commit_json: &str,
-    ) -> Result<String, CommitRefused> {
+    async fn post_commit(&mut self, commit_json: &str) -> Result<String, CommitRefused> {
         use crate::sync::protocol::{self, tag};
         use crate::sync::transport::AtomicTransport;
 
+        let request_id = self.next_request_id();
         self.send(protocol::encode_commit(request_id, commit_json))
             .await
             .map_err(|e| CommitRefused {
@@ -1249,7 +1234,7 @@ mod tests {
             bob: Agent,
         }
         impl CommitTransport for DuringPost {
-            async fn post_commit(&mut self, _: u16, _: &str) -> Result<String, CommitRefused> {
+            async fn post_commit(&mut self, _: &str) -> Result<String, CommitRefused> {
                 self.node
                     .apply_local_commit(
                         self.destroy.clone(),
@@ -1292,7 +1277,7 @@ mod tests {
 
     struct Refusing(CommitRefused);
     impl CommitTransport for Refusing {
-        async fn post_commit(&mut self, _: u16, _: &str) -> Result<String, CommitRefused> {
+        async fn post_commit(&mut self, _: &str) -> Result<String, CommitRefused> {
             Err(self.0.clone())
         }
     }
@@ -1660,7 +1645,7 @@ mod tests {
     #[derive(Default)]
     struct Recording(Vec<String>);
     impl CommitTransport for Recording {
-        async fn post_commit(&mut self, _: u16, json: &str) -> Result<String, CommitRefused> {
+        async fn post_commit(&mut self, json: &str) -> Result<String, CommitRefused> {
             self.0.push(json.to_string());
             Ok("did:ad:commit:recorded".into())
         }
@@ -1672,8 +1657,8 @@ mod tests {
         fn server_origin(&self) -> Option<&str> {
             Some(self.0)
         }
-        async fn post_commit(&mut self, id: u16, json: &str) -> Result<String, CommitRefused> {
-            self.1.post_commit(id, json).await
+        async fn post_commit(&mut self, json: &str) -> Result<String, CommitRefused> {
+            self.1.post_commit(json).await
         }
     }
 

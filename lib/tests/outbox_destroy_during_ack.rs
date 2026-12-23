@@ -22,7 +22,7 @@ struct ControlledPeer {
 }
 
 impl CommitTransport for ControlledPeer {
-    async fn post_commit(&mut self, _: u16, json: &str) -> Result<String, CommitRefused> {
+    async fn post_commit(&mut self, json: &str) -> Result<String, CommitRefused> {
         let commit = Commit::from_json_ad(json).unwrap();
         let signature = commit.signature.as_ref().unwrap();
         let id = atomic_lib::identifiers::commit_subject(signature);
