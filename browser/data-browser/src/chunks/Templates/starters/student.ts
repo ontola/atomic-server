@@ -235,6 +235,7 @@ const courseColumn = (): StarterColumn => ({
   type: 'select',
   options: [
     { key: 'biology', name: 'Biology' },
+    // @wc-context: course
     { key: 'history', name: 'History' },
     { key: 'french', name: 'French' },
   ],

@@ -6,7 +6,7 @@ import { buildFormDefinitionClientSide } from '../../FormBuilder/buildFormDefini
 // @ts-expect-error A starter's app is plain JS.
 import { view as checkin } from './apps/checkin.js';
 import { openStarterApp } from './apps/openStarterApp.testing';
-import { buildOnDatabase } from './dataDrive.testing';
+import { buildOnDatabase } from './buildStarter.testing';
 import { eventStarter } from './event';
 
 vi.mock('loro-crdt/web', () => import('loro-crdt/nodejs'));

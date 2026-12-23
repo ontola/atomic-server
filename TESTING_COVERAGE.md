@@ -3016,8 +3016,13 @@ over the host's `getData`, in English and Dutch. It also covers waiting for an a
 key on a hosted drive (the delivery itself is mocked), refusing without a server, and
 the document markup, including `- [ ]` / `- [x]` task lists.
 `tableTemplates.test.ts` checks the keys, options and sample rows of every table
-template. Vitest does not run the translation plugin, so the words themselves are
-only checked by `pnpm check:translations`.
+template. Each starter has its own test in `Templates/starters/`: the dashboards of
+Team and Freelancer show the right numbers on the real local database, and the
+Flashcards, Week menu and Check-in apps are operated through the frame's own client.
+Vitest does not run the translation plugin; `starters/dutch.test.ts` looks every line
+up in the Dutch catalog instead, builds the starter with that, and fails on a line the
+extractor skipped or a word left in English. The other languages are only checked by
+`pnpm check:translations`. The starters' apps are not opened in a browser by any test.
 `sharedVocabulary.test.ts` checks the limits a template puts on its row class (one
 answer per select, a rating from 1 to 5) and `NewTableDialog.test.tsx` that renaming
 the table keeps the template's row name.
@@ -3026,13 +3031,20 @@ the table keeps the template's row name.
 
 A column's minimum and maximum are tested per way in: `TableCell.test.tsx` (typing in a
 cell), `rowActions.test.ts` (row actions) and `InputNumber.test.tsx` (the form input).
+`InputResourceArray.test.tsx` checks that a choice in the form replaces the old one in
+a select that takes one, with the search field replaced by plain buttons.
 Pasting uses the same check but has no test of its own. `tableFiltering.test.ts` runs the
 "is false" filter of a checkbox through the real formula engine, for a row that never
 held a value. That the store returns those rows is not covered end to end.
+`if_chooses_by_a_checkbox_or_a_comparison` (`lib/src/expression.rs`) covers `if` on a
+checkbox that is on, off or never ticked.
+
+## Starting a drive
+
 `drive-template-onboarding.spec.ts` creates a drive from a name alone on a phone
 (no gallery, preview or blank-drive choice; the feedback footer cannot cover the
-button), checks the empty drive offers Document, Table, Canvas and the Student,
-Team and Personal starters (not the welcome template), and that a starter fills
+button), checks the empty drive offers Document, Table, Canvas and the five
+starters (not the welcome template), and that the Student starter fills
 the drive it was chosen in, the block then disappears, and its document shows a
 task list. `template-recovery.spec.ts` covers drive creation on a managed build
 with an unenrolled home, and reporting a failed create.

@@ -6,6 +6,12 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
+"Project-Id-Version: \n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: \n"
+"PO-Revision-Date: \n"
+"Last-Translator: \n"
+"Language-Team: \n"
 
 #: ../data-browser/src/chunks/AI/AISidebar.tsx
 msgid "Failed to save AI chat message"
@@ -190,6 +196,7 @@ msgstr "Descripción del agente"
 
 #: ../data-browser/src/chunks/AI/AgentConfig.tsx
 #: ../data-browser/src/chunks/AI/SkillsConfigTab.tsx
+#: ../data-browser/src/chunks/Templates/starters/student.ts
 #: ../data-browser/src/views/OntologyPage/OntologyDescription.tsx
 #: ../table-page/src/TablePage/tableTemplates.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
@@ -330,7 +337,6 @@ msgid "Agents"
 msgstr "Agentes"
 
 #: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
-#: ../data-browser/src/chunks/Templates/TemplateChat.tsx
 #: ../data-browser/src/views/Meeting/meetingTranscript.ts
 #: ../table-page/src/TablePage/TaskAssignees.tsx
 msgid "You"
@@ -2925,6 +2931,7 @@ msgstr "Introduce una fecha y una hora válidas"
 msgid "Enter a valid date"
 msgstr "Introduce una fecha válida"
 
+#: ../data-browser/src/chunks/Templates/starters/household.ts
 #: ../table-page/src/TablePage/Calendar/useCalendarDateProp.ts
 #: ../table-page/src/TablePage/NewColumnButton.tsx
 #: ../table-page/src/TablePage/tableTemplates.ts
@@ -3280,6 +3287,7 @@ msgstr "Ordenar por {0}"
 msgid "Edit unavailable"
 msgstr "Edición no disponible"
 
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
 #: ../table-page/src/TablePage/Kanban/useKanbanGroupBy.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
@@ -3377,6 +3385,7 @@ msgstr "Hoy"
 msgid "Next month"
 msgstr "Mes siguiente"
 
+#: ../data-browser/src/chunks/Templates/starters/household.ts
 #: ../table-page/src/TablePage/Calendar/CalendarDay.tsx
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Add item"
@@ -4063,6 +4072,7 @@ msgstr "Reunión"
 msgid "Open chat"
 msgstr "Abrir chat"
 
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
 #: ../data-browser/src/components/Presence/FollowSessionPanelContainer.tsx
 #: ../table-page/src/TablePage/tableTemplates.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
@@ -4596,6 +4606,7 @@ msgstr "Cambiar tu foto"
 msgid "Add your name"
 msgstr "Añadir tu nombre"
 
+#: ../data-browser/src/chunks/Templates/starters/event.ts
 #: ../data-browser/src/components/AgentProfileHeader.tsx
 msgid "Your name"
 msgstr "Tu nombre"
@@ -4693,6 +4704,7 @@ msgstr "Una a la vez"
 msgid "Stop the running entry when another starts"
 msgstr "Detener la entrada en curso cuando se inicia otra"
 
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
 #: ../table-page/src/TablePage/DerivedColumnDialog.tsx
 #: ../table-page/src/TablePage/Timer/timerProperties.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
@@ -4718,6 +4730,7 @@ msgstr "Mostrar esta propiedad"
 msgid "Always used by the {0} view"
 msgstr "La vista {0} siempre la usa"
 
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
 #: ../table-page/src/TablePage/Timer/useTimerColumns.tsx
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Timer"
@@ -5127,6 +5140,8 @@ msgstr "Esa tabla aún no tiene una clase de fila"
 msgid "Dashboard"
 msgstr "Panel"
 
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+#: ../data-browser/src/chunks/Templates/starters/team.ts
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewDashboardDialog.tsx
 msgid "Overview"
 msgstr "Vista general"
@@ -6202,8 +6217,6 @@ msgid "Start blank"
 msgstr "Empezar en blanco"
 
 #. 0: item.title
-#. 0: item.title
-#: ../data-browser/src/routes/NewResource/NewRoute.tsx
 #: ../data-browser/src/routes/NewResource/NewRoute.tsx
 msgid "Use {0} template"
 msgstr "Usar la plantilla {0}"
@@ -6212,14 +6225,9 @@ msgstr "Usar la plantilla {0}"
 #: ../data-browser/src/chunks/PluginRuns/PluginRunHistory.tsx
 #: ../data-browser/src/components/AppSetup/AppSetupForm.tsx
 #: ../data-browser/src/components/Drives/DriveLoading.tsx
-#: ../data-browser/src/routes/NewResource/NewRoute.tsx
 #: ../data-browser/src/routes/SendIdentityRoute.tsx
 msgid "Loading…"
 msgstr "Cargando…"
-
-#: ../data-browser/src/routes/NewResource/NewRoute.tsx
-msgid "Website template"
-msgstr "Plantilla de sitio web"
 
 #: ../data-browser/src/routes/NewResource/NewRoute.tsx
 msgid "Start with a template"
@@ -6244,6 +6252,7 @@ msgid "No matches. Try another search or ask AI to build it."
 msgstr "No hay coincidencias. Prueba otra búsqueda o pídele a la IA que lo cree."
 
 #: ../data-browser/src/routes/NewResource/NewRoute.tsx
+#: ../data-browser/src/views/Drive/EmptyDriveStart.tsx
 msgid "Ask AI"
 msgstr "Preguntar a la IA"
 
@@ -6255,14 +6264,6 @@ msgstr "<0/> Cargando"
 #: ../data-browser/src/hooks/useCreateDrive.ts
 msgid "My drive"
 msgstr "Mi unidad"
-
-#: ../data-browser/src/chunks/Templates/TemplateChat.tsx
-msgid "Atomic"
-msgstr "Atomic"
-
-#: ../data-browser/src/chunks/Templates/TemplateChat.tsx
-msgid "Loading chat…"
-msgstr "Cargando chat…"
 
 #: ../data-browser/src/components/AI/AISettings.tsx
 msgid "Loading AI settings…"
@@ -7637,6 +7638,7 @@ msgid "Revoke installation"
 msgstr "Revocar instalación"
 
 #: ../data-browser/src/chunks/FormBuilder/Summary/SummaryTab.tsx
+#: ../data-browser/src/chunks/Templates/starters/event.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "No"
 msgstr "No"
@@ -8239,7 +8241,6 @@ msgid "Copy invite link"
 msgstr "Copiar enlace de invitación"
 
 #: ../data-browser/src/components/Share/ShareDialog.tsx
-#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Owner"
 msgstr "Propietario"
 
@@ -9158,6 +9159,8 @@ msgid "Form access"
 msgstr "Acceso al formulario"
 
 #: ../data-browser/src/chunks/FormBuilder/SettingsTab.tsx
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+#: ../data-browser/src/chunks/Templates/starters/team.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Schedule"
@@ -9548,6 +9551,7 @@ msgid "{0} answered"
 msgstr "{0} respuestas"
 
 #: ../data-browser/src/chunks/FormBuilder/Summary/SummaryTab.tsx
+#: ../data-browser/src/chunks/Templates/starters/event.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Yes"
 msgstr "Sí"
@@ -12559,15 +12563,7 @@ msgstr "Los scripts se ejecutan en un servidor y este dispositivo no tiene ningu
 msgid "It was deleted on this device."
 msgstr "Se ha eliminado en este dispositivo."
 
-#: ../data-browser/src/chunks/Templates/TemplateChat.tsx
-msgid "Nothing is created until you add it."
-msgstr "No se crea nada hasta que lo añades."
-
-#: ../data-browser/src/chunks/Templates/TemplateChat.tsx
-msgid "Add to this drive"
-msgstr "Añadir a esta unidad"
-
-#: ../data-browser/src/chunks/Templates/TemplateChat.tsx
+#: ../data-browser/src/views/Drive/EmptyDriveStart.tsx
 msgid "Or describe what you need"
 msgstr "O describe lo que necesitas"
 
@@ -12677,6 +12673,7 @@ msgstr "Editar columna"
 msgid "Add view"
 msgstr "Añadir vista"
 
+#: ../data-browser/src/chunks/Templates/starters/event.ts
 #: ../data-browser/src/components/SideBar/accountRowName.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Guest"
@@ -13080,6 +13077,7 @@ msgstr "Completa los ajustes obligatorios"
 msgid "App Description"
 msgstr "Descripción de la app"
 
+#: ../data-browser/src/chunks/Templates/starters/event.ts
 #: ../data-browser/src/views/Installation/InstallationPage.tsx
 msgid "To do"
 msgstr "Pendiente"
@@ -13127,12 +13125,16 @@ msgid "Enter a whole number."
 msgstr "Introduce un número entero."
 
 #. 0: def.minimum
+#. 0: minimum
 #: ../data-browser/src/views/Installation/configFormLogic.ts
+#: src/helpers/withConstraint.ts
 msgid "Must be at least {0}."
 msgstr "Debe ser al menos {0}."
 
 #. 0: def.maximum
+#. 0: maximum
 #: ../data-browser/src/views/Installation/configFormLogic.ts
+#: src/helpers/withConstraint.ts
 msgid "Must be at most {0}."
 msgstr "Debe ser como máximo {0}."
 
@@ -13165,6 +13167,11 @@ msgstr "Te damos la bienvenida a Atomic"
 msgid "The drive a new person starts in."
 msgstr "La unidad con la que empieza una persona nueva."
 
+#: ../data-browser/src/chunks/Templates/starters/event.ts
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+#: ../data-browser/src/chunks/Templates/starters/team.ts
 #: ../data-browser/src/chunks/Templates/welcome.ts
 msgid "Start here"
 msgstr "Empieza aquí"
@@ -13186,6 +13193,7 @@ msgstr "Selecciona texto en este documento para ponerlo en **negrita**, converti
 msgid "Everything is stored on this device and only you can read it. You can edit or delete anything here, including this document."
 msgstr "Todo se guarda en este dispositivo y solo tú puedes leerlo. Puedes editar o eliminar cualquier cosa aquí, también este documento."
 
+#: ../data-browser/src/chunks/Templates/starters/team.ts
 #: ../data-browser/src/chunks/Templates/welcome.ts
 msgid "Tasks"
 msgstr "Tareas"
@@ -14028,6 +14036,7 @@ msgid "Cloud Vault did not answer in time."
 msgstr "La Bóveda en la nube no respondió a tiempo."
 
 #: ../data-browser/src/actions/appMenuItems.tsx
+#: ../data-browser/src/chunks/Templates/starters/team.ts
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/MyTasks/QuickTask.tsx
@@ -14436,6 +14445,7 @@ msgstr "Asignado a"
 msgid "<0/> Due {0}"
 msgstr "<0/> Vence {0}"
 
+#: ../data-browser/src/chunks/Templates/starters/student.ts
 #: ../data-browser/src/components/DueDateChip.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 #: ../table-page/src/TablePage/tableTemplates.ts
@@ -14914,17 +14924,21 @@ msgstr "Todavía no hay mensajes."
 msgid "No ontologies in this drive."
 msgstr "No hay ontologías en esta unidad."
 
+#: ../data-browser/src/chunks/Templates/starters/team.ts
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
 #: ../data-browser/src/helpers/tasks/taskTimer.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Task"
 msgstr "Tarea"
 
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+#: ../data-browser/src/chunks/Templates/starters/student.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Board"
 msgstr "Tablero"
 
+#: ../data-browser/src/chunks/Templates/starters/team.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Assigned to me"
 msgstr "Asignadas a mí"
@@ -15242,6 +15256,8 @@ msgstr "Por hacer"
 msgid "Doing"
 msgstr "En curso"
 
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+#: ../data-browser/src/chunks/Templates/starters/team.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 #: src/helpers/sharedTermLabel.ts
 msgid "Blocked"
@@ -16008,10 +16024,6 @@ msgid "Issue Tracker"
 msgstr "Gestor de incidencias"
 
 #: ../table-page/src/TablePage/tableTemplates.ts
-msgid "Status, Assignees and Priority, on a kanban board or in a table."
-msgstr "Estado, responsables y prioridad, en un tablero kanban o en una tabla."
-
-#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Priority"
 msgstr "Prioridad"
 
@@ -16131,28 +16143,35 @@ msgstr "Registro de horas"
 msgid "A start/stop timer, grouped by project."
 msgstr "Un temporizador para iniciar y parar, agrupado por proyecto."
 
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Time entry"
 msgstr "Entrada de tiempo"
 
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 #: src/helpers/sharedTermLabel.ts
 msgid "Project"
 msgstr "Proyecto"
 
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 #: src/helpers/sharedTermLabel.ts
 msgid "Billable"
 msgstr "Facturable"
 
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "All entries"
 msgstr "Todas las entradas"
 
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Kick-off meeting"
 msgstr "Reunión de inicio"
 
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "First sketches"
 msgstr "Primeros bocetos"
@@ -16161,6 +16180,7 @@ msgstr "Primeros bocetos"
 msgid "Inbox and planning"
 msgstr "Correo y planificación"
 
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Expenses"
 msgstr "Gastos"
@@ -16169,6 +16189,7 @@ msgstr "Gastos"
 msgid "Receipts attached, summed and broken down per month."
 msgstr "Con recibos adjuntos, sumados y desglosados por mes."
 
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Expense"
 msgstr "Gasto"
@@ -16201,10 +16222,12 @@ msgstr "Recibo"
 msgid "All expenses"
 msgstr "Todos los gastos"
 
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "By category"
 msgstr "Por categoría"
 
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Train to a client"
 msgstr "Tren para visitar a un cliente"
@@ -16217,10 +16240,12 @@ msgstr "Comida con el equipo"
 msgid "Four people"
 msgstr "Cuatro personas"
 
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Design software, one month"
 msgstr "Programa de diseño, un mes"
 
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Hotel, one night"
 msgstr "Hotel, una noche"
@@ -16255,6 +16280,7 @@ msgstr "Contacto potencial"
 msgid "Contacted"
 msgstr "Contactado"
 
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Proposal"
 msgstr "Propuesta"
@@ -16283,6 +16309,7 @@ msgstr "Todas las oportunidades"
 msgid "Days since contact"
 msgstr "Días desde el contacto"
 
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "New website"
 msgstr "Nuevo sitio web"
@@ -16295,14 +16322,17 @@ msgstr "Quiere empezar antes del verano."
 msgid "Maintenance contract"
 msgstr "Contrato de mantenimiento"
 
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Staff training"
 msgstr "Formación del personal"
 
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Photo shoot"
 msgstr "Sesión de fotos"
 
+#: ../data-browser/src/chunks/Templates/starters/student.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Reading list"
 msgstr "Lista de lectura"
@@ -16379,10 +16409,12 @@ msgstr "Lista de la compra"
 msgid "Quick add, tick off what you bought."
 msgstr "Añade rápido y marca lo que has comprado."
 
+#: ../data-browser/src/chunks/Templates/starters/household.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Item"
 msgstr "Artículo"
 
+#: ../data-browser/src/chunks/Templates/starters/household.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Quantity"
 msgstr "Cantidad"
@@ -16395,34 +16427,44 @@ msgstr "Precio"
 msgid "Per item"
 msgstr "Por unidad"
 
+#: ../data-browser/src/chunks/Templates/starters/household.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Bought"
 msgstr "Comprado"
 
+#: ../data-browser/src/chunks/Templates/starters/household.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "List"
 msgstr "Lista"
 
+#: ../data-browser/src/chunks/Templates/starters/household.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Got it"
 msgstr "Ya lo tengo"
 
+#: ../data-browser/src/chunks/Templates/starters/household.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "What do you need?"
 msgstr "¿Qué necesitas?"
 
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+#: ../data-browser/src/chunks/Templates/starters/household.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Tomatoes"
 msgstr "Tomates"
 
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+#: ../data-browser/src/chunks/Templates/starters/household.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Bread"
 msgstr "Pan"
 
+#: ../data-browser/src/chunks/Templates/starters/household.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Coffee"
 msgstr "Café"
 
+#: ../data-browser/src/chunks/Templates/starters/household.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Milk"
 msgstr "Leche"
@@ -16491,6 +16533,7 @@ msgstr "Repeticiones totales"
 msgid "Log set"
 msgstr "Registrar serie"
 
+#: ../data-browser/src/chunks/Templates/starters/household.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Calendar"
 msgstr "Calendario"
@@ -16607,6 +16650,7 @@ msgstr "Lista de invitados"
 msgid "Who is coming, plus-ones included, totalled per answer."
 msgstr "Quién viene, con acompañantes, sumado por respuesta."
 
+#: ../data-browser/src/chunks/Templates/starters/event.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Maybe"
 msgstr "Quizás"
@@ -16615,27 +16659,34 @@ msgstr "Quizás"
 msgid "Plus ones"
 msgstr "Acompañantes"
 
+#: ../data-browser/src/chunks/Templates/starters/event.ts
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 #: src/helpers/sharedTermLabel.ts
 msgid "Email"
 msgstr "Correo electrónico"
 
+#: ../data-browser/src/chunks/Templates/starters/event.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Dietary needs"
 msgstr "Necesidades alimentarias"
 
+#: ../data-browser/src/chunks/Templates/starters/event.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Guests"
 msgstr "Invitados"
 
+#: ../data-browser/src/chunks/Templates/starters/event.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "By answer"
 msgstr "Por respuesta"
 
+#: ../data-browser/src/chunks/Templates/starters/event.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Vegetarian"
 msgstr "Vegetariano"
 
+#: ../data-browser/src/chunks/Templates/starters/event.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "No nuts"
 msgstr "Sin frutos secos"
@@ -16652,18 +16703,22 @@ msgstr "Completado el"
 msgid "Person"
 msgstr "Persona"
 
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 #: src/helpers/sharedTermLabel.ts
 msgctxt "moment"
 msgid "Start"
 msgstr "Inicio"
 
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 #: src/helpers/sharedTermLabel.ts
 msgctxt "moment"
 msgid "End"
 msgstr "Fin"
 
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 #: src/helpers/sharedTermLabel.ts
@@ -16680,3 +16735,843 @@ msgstr "Leyendo"
 msgctxt "workout"
 msgid "Set"
 msgstr "Serie"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Open and closed issues in a list, on a kanban board or in a table."
+msgstr "Incidencias abiertas y cerradas en una lista, en un tablero kanban o en una tabla."
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Issues"
+msgstr "Incidencias"
+
+#: ../data-browser/src/chunks/Templates/starters/event.ts
+msgctxt "occasion"
+msgid "Event"
+msgstr "Evento"
+
+#: ../data-browser/src/chunks/Templates/starters/event.ts
+msgid "A guest list, an RSVP form and a check-in at the door."
+msgstr "Una lista de invitados, un formulario de confirmación y un registro de llegada en la puerta."
+
+#: ../data-browser/src/chunks/Templates/starters/event.ts
+msgid "Know who is coming, and who has arrived. The guests are examples: delete them before you start."
+msgstr "Sabrás quién viene y quién ha llegado. Los invitados son ejemplos: bórralos antes de empezar."
+
+#: ../data-browser/src/chunks/Templates/starters/event.ts
+msgid "# Before the event"
+msgstr "# Antes del evento"
+
+#: ../data-browser/src/chunks/Templates/starters/event.ts
+msgid "- [ ] Publish {{rsvp}} and send the link to your guests"
+msgstr "- [ ] Publica {{rsvp}} y envía el enlace a tus invitados"
+
+#: ../data-browser/src/chunks/Templates/starters/event.ts
+msgid "- [ ] See the answers come in as rows of {{guests}}"
+msgstr "- [ ] Mira cómo llegan las respuestas como filas de {{guests}}"
+
+#: ../data-browser/src/chunks/Templates/starters/event.ts
+msgid "- [ ] Plan what has to be done in {{tasks}}"
+msgstr "- [ ] Planifica en {{tasks}} lo que hay que hacer"
+
+#: ../data-browser/src/chunks/Templates/starters/event.ts
+msgid "# At the door"
+msgstr "# En la puerta"
+
+#: ../data-browser/src/chunks/Templates/starters/event.ts
+msgid "- [ ] Open {{checkin}} on a phone or tablet and tap a guest who arrives"
+msgstr "- [ ] Abre {{checkin}} en un móvil o una tableta y toca a cada invitado que llegue"
+
+#: ../data-browser/src/chunks/Templates/starters/event.ts
+msgid "Every answer to the form is a new guest. Did you add someone yourself? Then fill in their answer in {{guests}}, so they are not listed twice."
+msgstr "Cada respuesta al formulario es un invitado nuevo. ¿Has añadido a alguien tú? Entonces escribe su respuesta en {{guests}}, para que no aparezca dos veces."
+
+#: ../data-browser/src/chunks/Templates/starters/event.ts
+msgid "Check-in"
+msgstr "Registro de llegada"
+
+#: ../data-browser/src/chunks/Templates/starters/event.ts
+msgid "Find a guest by name and check them in."
+msgstr "Busca a un invitado por su nombre y registra su llegada."
+
+#: ../data-browser/src/chunks/Templates/starters/event.ts
+msgid "Number of people"
+msgstr "Número de personas"
+
+#: ../data-browser/src/chunks/Templates/starters/event.ts
+msgid "The guest included"
+msgstr "Incluido el invitado"
+
+#: ../data-browser/src/chunks/Templates/starters/event.ts
+msgid "Checked in"
+msgstr "Ha llegado"
+
+#: ../data-browser/src/chunks/Templates/starters/event.ts
+msgid "All guests"
+msgstr "Todos los invitados"
+
+#: ../data-browser/src/chunks/Templates/starters/event.ts
+msgid "Let us know if you are coming."
+msgstr "Dinos si vienes."
+
+#: ../data-browser/src/chunks/Templates/starters/event.ts
+msgid "Your answer"
+msgstr "Tu respuesta"
+
+#: ../data-browser/src/chunks/Templates/starters/event.ts
+msgid "Are you coming?"
+msgstr "¿Vienes?"
+
+#: ../data-browser/src/chunks/Templates/starters/event.ts
+msgid "For how many people do you answer?"
+msgstr "¿Para cuántas personas respondes?"
+
+#: ../data-browser/src/chunks/Templates/starters/event.ts
+msgid "Yourself included."
+msgstr "Contándote a ti."
+
+#: ../data-browser/src/chunks/Templates/starters/event.ts
+msgid "Is there anything you do not eat?"
+msgstr "¿Hay algo que no comas?"
+
+#: ../data-browser/src/chunks/Templates/starters/event.ts
+msgid "Your email address"
+msgstr "Tu correo electrónico"
+
+#: ../data-browser/src/chunks/Templates/starters/event.ts
+msgid "Book the venue"
+msgstr "Reservar el local"
+
+#: ../data-browser/src/chunks/Templates/starters/event.ts
+msgid "Send the invitations"
+msgstr "Enviar las invitaciones"
+
+#: ../data-browser/src/chunks/Templates/starters/event.ts
+msgid "Order food and drinks"
+msgstr "Encargar la comida y las bebidas"
+
+#: ../data-browser/src/chunks/Templates/starters/event.ts
+msgid "Check the dietary needs in the guest list."
+msgstr "Consulta las necesidades alimentarias en la lista de invitados."
+
+#: ../data-browser/src/chunks/Templates/starters/event.ts
+msgid "Ask someone to stand at the door"
+msgstr "Pedir a alguien que esté en la puerta"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "Freelancer"
+msgstr "Autónomo"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "Clients, projects, hours and expenses, with your revenue."
+msgstr "Clientes, proyectos, horas y gastos, con tus ingresos."
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "Keep track of your hours and see what they are worth. The rows are examples: change or delete them."
+msgstr "Registra tus horas y mira cuánto valen. Las filas son ejemplos: cámbialas o bórralas."
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "# Set up"
+msgstr "# Preparación"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "- [ ] Add a client to {{clients}}"
+msgstr "- [ ] Añade un cliente a {{clients}}"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "- [ ] Add a project to {{projects}}, with its client and hourly rate"
+msgstr "- [ ] Añade un proyecto a {{projects}}, con su cliente y su tarifa por hora"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "- [ ] Start the timer in {{hours}} and choose the project"
+msgstr "- [ ] Inicia el temporizador en {{hours}} y elige el proyecto"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "# How it adds up"
+msgstr "# Cómo se calcula"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "- The amount of a time entry is its hours times the **hourly rate** of its project."
+msgstr "- El importe de una entrada de tiempo son sus horas por la **tarifa por hora** de su proyecto."
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "- Entries that are not **billable** count as hours, not as revenue."
+msgstr "- Las entradas que no son **facturables** cuentan como horas, no como ingresos."
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "- {{overview}} shows your hours, revenue and expenses."
+msgstr "- {{overview}} muestra tus horas, ingresos y gastos."
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "Hours, last 7 days"
+msgstr "Horas, últimos 7 días"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "Revenue, last 30 days"
+msgstr "Ingresos, últimos 30 días"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "Expenses, last 30 days"
+msgstr "Gastos, últimos 30 días"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "New expense"
+msgstr "Nuevo gasto"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "Add expense"
+msgstr "Añadir gasto"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "Revenue per project"
+msgstr "Ingresos por proyecto"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "Hours per month"
+msgstr "Horas por mes"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "Projects"
+msgstr "Proyectos"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "Clients"
+msgstr "Clientes"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "Client"
+msgstr "Cliente"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "Contact person"
+msgstr "Persona de contacto"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "All clients"
+msgstr "Todos los clientes"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "Prefers to call in the afternoon."
+msgstr "Prefiere llamar por la tarde."
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "Hourly rate"
+msgstr "Tarifa por hora"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgctxt "project"
+msgid "Active"
+msgstr "En curso"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgctxt "project"
+msgid "Finished"
+msgstr "Terminado"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "All projects"
+msgstr "Todos los proyectos"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "Monthly newsletter"
+msgstr "Boletín mensual"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "Hours"
+msgstr "Horas"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "Per project"
+msgstr "Por proyecto"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "Amount, last 30 days"
+msgstr "Importe, últimos 30 días"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "Write the articles"
+msgstr "Escribir los artículos"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "Edit the photos"
+msgstr "Editar las fotos"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "Photos at the bakery"
+msgstr "Fotos en la panadería"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "Newsletter of last month"
+msgstr "Boletín del mes pasado"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "Second screen"
+msgstr "Segunda pantalla"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Pasta with tomato sauce"
+msgstr "Pasta con salsa de tomate"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Vegetable curry"
+msgstr "Curri de verduras"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Mushroom omelette"
+msgstr "Tortilla de champiñones"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Lentil soup"
+msgstr "Sopa de lentejas"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Pancakes"
+msgstr "Tortitas"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Household"
+msgstr "Hogar"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Chores, a week menu, groceries and plants."
+msgstr "Tareas, un menú semanal, la compra y las plantas."
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Run your home together. The examples show how it works; change or delete them as you like."
+msgstr "Llevad la casa entre todos. Los ejemplos muestran cómo funciona; cámbialos o bórralos como quieras."
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "# Try this"
+msgstr "# Prueba esto"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "- [ ] Choose what you eat this week in {{week-menu}}"
+msgstr "- [ ] Elige qué vais a comer esta semana en {{week-menu}}"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "- [ ] Put the ingredients on {{groceries}} with one button"
+msgstr "- [ ] Pasa los ingredientes a {{groceries}} con un solo botón"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "- [ ] Decide who does what in {{chores}}"
+msgstr "- [ ] Decidid quién hace qué en {{chores}}"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "- [ ] Press Watered in {{plants}} after you water one"
+msgstr "- [ ] Pulsa «Regada» en {{plants}} después de regar una planta"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "# Good to know"
+msgstr "# Conviene saber"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "- Your own dishes go in {{recipes}}. Write one ingredient per line, such as “400 g rice”."
+msgstr "- Tus propios platos van en {{recipes}}. Escribe un ingrediente por línea, como «400 g arroz»."
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "- Share this drive with the people you live with, so everyone sees the same lists."
+msgstr "- Comparte esta unidad con las personas con las que vives, así todos veis las mismas listas."
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Chores"
+msgstr "Tareas del hogar"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Week menu"
+msgstr "Menú semanal"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Plan a recipe per day and put the ingredients on the list."
+msgstr "Planifica una receta por día y pasa los ingredientes a la lista."
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Groceries"
+msgstr "Lista de la compra"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Unit"
+msgstr "Medida"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Such as g or ml. Empty for pieces."
+msgstr "Por ejemplo, g o ml. Vacío si son piezas."
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Onions"
+msgstr "Cebollas"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Dish soap"
+msgstr "Lavavajillas"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Recipes"
+msgstr "Recetas"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Recipe"
+msgstr "Receta"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgctxt "recipe"
+msgid "Servings"
+msgstr "Raciones"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Cooking time"
+msgstr "Tiempo de preparación"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "In minutes"
+msgstr "En minutos"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Ingredients"
+msgstr "Ingredientes"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "One per line, such as “400 g rice”"
+msgstr "Uno por línea, como «400 g arroz»"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Method"
+msgstr "Preparación"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "All recipes"
+msgstr "Todas las recetas"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Spaghetti"
+msgstr "Espaguetis"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Parmesan"
+msgstr "Parmesano"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Fry the onions, add the tomatoes and let the sauce simmer while the pasta cooks."
+msgstr "Sofríe las cebollas, añade los tomates y deja la salsa a fuego lento mientras se cuece la pasta."
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Rice"
+msgstr "Arroz"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Cauliflower"
+msgstr "Coliflor"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Coconut milk"
+msgstr "Leche de coco"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Curry paste"
+msgstr "Pasta de curri"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Fry the onions with the curry paste, add the rest and simmer for 20 minutes. Serve with rice."
+msgstr "Sofríe las cebollas con la pasta de curri, añade el resto y cocina a fuego lento 20 minutos. Sirve con arroz."
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Eggs"
+msgstr "Huevos"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Mushrooms"
+msgstr "Champiñones"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Fry the mushrooms until brown, pour the beaten eggs over them and cook gently."
+msgstr "Dora los champiñones, vierte encima los huevos batidos y cuaja a fuego suave."
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Red lentils"
+msgstr "Lentejas rojas"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Carrots"
+msgstr "Zanahorias"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Cut everything up, cover it with stock and cook until the lentils are soft."
+msgstr "Córtalo todo, cúbrelo con caldo y cuécelo hasta que las lentejas estén tiernas."
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Flour"
+msgstr "Harina"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Whisk everything into a smooth batter and bake thin pancakes in a hot pan."
+msgstr "Bátelo todo hasta obtener una masa lisa y haz tortitas finas en una sartén caliente."
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Meals"
+msgstr "Comidas"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Meal"
+msgstr "Comida"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "All meals"
+msgstr "Todas las comidas"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Plants"
+msgstr "Plantas"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "Student"
+msgstr "Estudiante"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "Assignments, reading, lecture notes and flashcards."
+msgstr "Trabajos, lecturas, apuntes y tarjetas de estudio."
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "Everything for your courses in one place. The examples show how it works; change or delete them as you like."
+msgstr "Todo para tus asignaturas en un solo lugar. Los ejemplos muestran cómo funciona; cámbialos o bórralos como quieras."
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "- [ ] Practise a few cards in {{flashcards}}"
+msgstr "- [ ] Practica algunas tarjetas en {{flashcards}}"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "- [ ] Add your next deadline to {{assignments}}"
+msgstr "- [ ] Añade tu próxima entrega a {{assignments}}"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "- [ ] Take notes in {{notes}} during your next lecture"
+msgstr "- [ ] Toma apuntes en {{notes}} durante tu próxima clase"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "- [ ] Add a book to {{books}}"
+msgstr "- [ ] Añade un libro a {{books}}"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "- Assignments with your name on them are also in **My tasks** in the sidebar."
+msgstr "- Los trabajos asignados a ti también están en **Mis tareas**, en la barra lateral."
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "- Your own cards go in {{cards}}: the question is the name, and the app decides when you see it again."
+msgstr "- Tus propias tarjetas van en {{cards}}: la pregunta es el nombre, y la aplicación decide cuándo la vuelves a ver."
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "- The courses are examples. Rename them in the Course column."
+msgstr "- Las asignaturas son ejemplos. Cámbiales el nombre en la columna Asignatura."
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "Assignments"
+msgstr "Trabajos"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "Assignment"
+msgstr "Trabajo"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "All assignments"
+msgstr "Todos los trabajos"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "Choose a topic for the history essay"
+msgstr "Elegir un tema para el ensayo de historia"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "Learn the vocabulary of chapter 3"
+msgstr "Aprender el vocabulario del capítulo 3"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "Hand in the lab report on osmosis"
+msgstr "Entregar el informe de laboratorio sobre la ósmosis"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "Include the graph and compare it with the expected result."
+msgstr "Incluye el gráfico y compáralo con el resultado esperado."
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "Write the first version of the essay"
+msgstr "Escribir la primera versión del ensayo"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "About 1500 words, with at least three sources."
+msgstr "Unas 1500 palabras, con al menos tres fuentes."
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "Prepare the presentation with your group"
+msgstr "Preparar la presentación con tu grupo"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "Lecture notes"
+msgstr "Apuntes de clase"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "# Biology: how cells get their energy"
+msgstr "# Biología: cómo obtienen energía las células"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "- **Mitochondria** turn sugar and oxygen into energy the cell can use."
+msgstr "- Las **mitocondrias** convierten el azúcar y el oxígeno en energía que la célula puede usar."
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "- Cells that work hard, such as muscle cells, have more of them."
+msgstr "- Las células que trabajan mucho, como las musculares, tienen más."
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "- **Question for next time:** what happens when there is not enough oxygen?"
+msgstr "- **Pregunta para la próxima vez:** ¿qué pasa cuando no hay suficiente oxígeno?"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "# After the lecture"
+msgstr "# Después de la clase"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "- [ ] Turn the key points into cards in {{cards}}"
+msgstr "- [ ] Convierte los puntos clave en tarjetas en {{cards}}"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "- [ ] Look up what you did not understand"
+msgstr "- [ ] Busca lo que no hayas entendido"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "# Next lecture"
+msgstr "# Próxima clase"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "Write the date and the topic in the heading, so you can find it again later."
+msgstr "Escribe la fecha y el tema en el título para volver a encontrarlo más tarde."
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "Flashcards"
+msgstr "Tarjetas de estudio"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "Practise the cards that are due today."
+msgstr "Practica las tarjetas que tocan hoy."
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "Cards"
+msgstr "Tarjetas"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "Card"
+msgstr "Tarjeta"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "Answer"
+msgstr "Respuesta"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "Next review"
+msgstr "Próximo repaso"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "Interval"
+msgstr "Intervalo"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "Days until the card comes back"
+msgstr "Días hasta que la tarjeta vuelve a salir"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "All cards"
+msgstr "Todas las tarjetas"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "By course"
+msgstr "Por asignatura"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "What do mitochondria do?"
+msgstr "¿Qué hacen las mitocondrias?"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "They turn sugar and oxygen into energy the cell can use."
+msgstr "Convierten el azúcar y el oxígeno en energía que la célula puede usar."
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "When did the French Revolution begin?"
+msgstr "¿Cuándo empezó la Revolución francesa?"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "In 1789, with the storming of the Bastille on 14 July."
+msgstr "En 1789, con la toma de la Bastilla el 14 de julio."
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "How do you say “library” in French?"
+msgstr "¿Cómo se dice «biblioteca» en francés?"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "What is osmosis?"
+msgstr "¿Qué es la ósmosis?"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "Water moving through a membrane to the side with the most dissolved particles."
+msgstr "El paso del agua por una membrana hacia el lado con más partículas disueltas."
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "When did the Berlin Wall fall?"
+msgstr "¿Cuándo cayó el Muro de Berlín?"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "On 9 November 1989."
+msgstr "El 9 de noviembre de 1989."
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "How do you say “tomorrow” in French?"
+msgstr "¿Cómo se dice «mañana» en francés?"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "Course"
+msgstr "Asignatura"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "Biology"
+msgstr "Biología"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "French"
+msgstr "Francés"
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "Team"
+msgstr "Equipo"
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "Tasks, a handbook, chat and meetings."
+msgstr "Tareas, un manual, chat y reuniones."
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "Everything your team works on, in one place."
+msgstr "Todo en lo que trabaja tu equipo, en un solo lugar."
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "- [ ] Share this drive with your team"
+msgstr "- [ ] Comparte esta unidad con tu equipo"
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "- [ ] Add your first task to {{tasks}} and choose who does it"
+msgstr "- [ ] Añade tu primera tarea a {{tasks}} y elige quién la hace"
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "- [ ] Write down how you work in {{handbook}}"
+msgstr "- [ ] Escribe cómo trabajáis en {{handbook}}"
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "- [ ] Say hello in {{chat}}"
+msgstr "- [ ] Saluda en {{chat}}"
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "- [ ] Use {{weekly}} for your next meeting"
+msgstr "- [ ] Usa {{weekly}} para vuestra próxima reunión"
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "What is assigned to you is also in **My tasks** in the sidebar."
+msgstr "Lo que tienes asignado también está en **Mis tareas**, en la barra lateral."
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "Add task"
+msgstr "Añadir tarea"
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "Tasks per status"
+msgstr "Tareas por estado"
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "Estimated hours per status"
+msgstr "Horas estimadas por estado"
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "Agree on the goals for this quarter"
+msgstr "Acordar los objetivos de este trimestre"
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "Prepare the demo for the client"
+msgstr "Preparar la demo para el cliente"
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "Show the new planning screen first."
+msgstr "Enseña primero la nueva pantalla de planificación."
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "Send the invoice for last month"
+msgstr "Enviar la factura del mes pasado"
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "Waiting for the order number."
+msgstr "A la espera del número de pedido."
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "Write the job posting"
+msgstr "Escribir la oferta de empleo"
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "Choose a day for the team outing"
+msgstr "Elegir un día para la salida del equipo"
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "Handbook"
+msgstr "Manual"
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "How we work together. Change it whenever something changes."
+msgstr "Cómo trabajamos juntos. Cámbialo cuando algo cambie."
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "# Working together"
+msgstr "# Trabajar juntos"
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "- We ask questions in {{chat}}, so everyone can read the answer."
+msgstr "- Hacemos las preguntas en {{chat}}, para que todos puedan leer la respuesta."
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "- Every task in {{tasks}} has one person who sees it through."
+msgstr "- Cada tarea de {{tasks}} tiene una persona que se encarga de terminarla."
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "- Stuck? Set the task to **Blocked** and say what you need."
+msgstr "- ¿Te has atascado? Pon la tarea en **Bloqueada** y di qué necesitas."
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "# Decisions"
+msgstr "# Decisiones"
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "Write down what you decided, why, and when."
+msgstr "Escribe qué habéis decidido, por qué y cuándo."
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "- Working hours:"
+msgstr "- Horario de trabajo:"
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "- Who to call when something is down:"
+msgstr "- A quién llamar cuando algo no funciona:"
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "Team chat"
+msgstr "Chat del equipo"
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "Weekly meeting"
+msgstr "Reunión semanal"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgctxt "course"
+msgid "History"
+msgstr "Historia"
+

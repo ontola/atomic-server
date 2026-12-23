@@ -18,54 +18,21 @@ import { parseDerivedColumnSpecs } from '@tomic/table-page/TablePage/derivedColu
 import type { TableFilter } from '@tomic/table-page/TablePage/tableFiltering';
 import { compileViewPredicates } from '@tomic/table-page/TablePage/viewQuery';
 import { resolve } from 'node:path';
-import type {
-  ClientDbQueryOpts,
-  ClientDbQueryResult,
-} from '../../../../../lib/src/client-db';
 import { NodeClientDb } from '../../../../../lib/src/client-db.node';
 import { bootstrap } from '../../../bootstrap';
 import { instantiateTemplate } from '../instantiate';
 import { planTemplate, type TemplateDefinition } from '../model';
 
-/** The one for Node leaves out the filters and totals of a query. */
-class LocalDb extends NodeClientDb {
-  override async query(opts: ClientDbQueryOpts = {}) {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { db } = this as any;
+type ClientDb = NonNullable<Parameters<Store['setClientDb']>[0]>;
 
-    return (await db.query(
-      opts.property,
-      opts.value,
-      opts.sortBy,
-      opts.sortDesc,
-      opts.limit,
-      opts.offset,
-      opts.includeResources,
-      opts.drive,
-      opts.filters,
-      opts.aggregation,
-      opts.expressionFilters,
-      opts.includeTrashed,
-    )) as ClientDbQueryResult;
-  }
-}
-
-/**
- * Makes a starter on a device-only drive whose store has the real local
- * database, so queries and totals are answered as they are in the browser.
- */
-export async function buildOnDatabase(starter: TemplateDefinition) {
-  const db = new LocalDb({
-    wasmPath: resolve(__dirname, '../../../../public/wasm/atomic_wasm_bg.wasm'),
-  });
-  await db.init('https://example.com');
+/** A real store with a device-only drive; in memory unless given a database. */
+export async function deviceDrive(db?: ClientDb) {
   const store = new Store({
     serverUrl: 'https://example.com',
     connect: false,
+    inMemory: !db,
   });
-  store.setClientDb(
-    db as unknown as NonNullable<Parameters<Store['setClientDb']>[0]>,
-  );
+  if (db) store.setClientDb(db);
   bootstrap(store);
   store.injectFetch(async input => {
     throw new Error(`Unexpected request: ${input}`);
@@ -79,13 +46,35 @@ export async function buildOnDatabase(starter: TemplateDefinition) {
   );
   const drive = (await store.createDrive('Test drive', { unhosted: true }))
     .subject;
-  await store.setDrive(drive);
+
+  return { store, drive };
+}
+
+/** Fills a device-only drive with a starter. */
+export async function buildStarter(starter: TemplateDefinition, db?: ClientDb) {
+  const { store, drive } = await deviceDrive(db);
+  if (db) await store.setDrive(drive);
   const made = await instantiateTemplate(store, planTemplate(starter), {
     drive,
     parent: drive,
   });
 
   return { store, drive, ...made };
+}
+
+export type BuiltStarter = Awaited<ReturnType<typeof buildStarter>>;
+
+/**
+ * The same on the real local database, so queries and totals are answered as
+ * they are in the browser. Slower, so only for tests that ask for those.
+ */
+export async function buildOnDatabase(starter: TemplateDefinition) {
+  const db = new NodeClientDb({
+    wasmPath: resolve(__dirname, '../../../../public/wasm/atomic_wasm_bg.wasm'),
+  });
+  await db.init('https://example.com');
+
+  return buildStarter(starter, db as unknown as ClientDb);
 }
 
 /** The number a dashboard block shows, or its bars by bucket. */

@@ -1,10 +1,5 @@
 import { expect, test as baseTest, type Page } from './fixtures';
-import {
-  before,
-  makeDrivePublic,
-  openNewResourcePage,
-  waitForSynced,
-} from './test-utils';
+import { before, makeDrivePublic, waitForSynced } from './test-utils';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -108,8 +103,10 @@ async function appServerUrl(page: Page): Promise<string> {
 }
 
 async function applyWebsiteTemplate(page: Page) {
+  // The address the docs and the CLI give; the page has no card for it.
+  await page.goto(new URL('/app/new?template=website', page.url()).href);
   const dialog = page.locator('dialog[open][data-top-level="true"]');
-  await expect(dialog).toBeVisible();
+  await expect(dialog).toBeVisible({ timeout: 30_000 });
   await dialog.getByRole('button', { name: 'Apply template' }).click();
   await expect(dialog).toBeHidden({ timeout: TEMPLATE_IMPORT_TIMEOUT });
   await expect(
@@ -365,10 +362,6 @@ test.describe('Test create-template package', () => {
     await makeDrivePublic(page);
 
     // Apply the template in data browser
-    await openNewResourcePage(page);
-
-    await page.getByTestId('template-button').click();
-
     await applyWebsiteTemplate(page);
 
     await waitForSynced(page);
@@ -411,11 +404,6 @@ test.describe('Test create-template package', () => {
     await makeDrivePublic(page);
 
     // Apply the template in data browser
-    await openNewResourcePage(page);
-
-    const button = page.getByTestId('template-button');
-    await button.click();
-
     await applyWebsiteTemplate(page);
 
     await waitForSynced(page);

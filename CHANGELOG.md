@@ -7,14 +7,15 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
-- The Issue Tracker template opens on its issue list, with the board as the next tab. A CRM deal's owner is now a person (the shared Assignees column) instead of text, so the deals you own also show in My tasks.
-- An empty drive has an **Ask AI** button that opens the assistant with a first question, when AI is on. It replaces the separate template chat.
-- A table column's minimum and maximum are enforced when you type in a cell, paste, or use a row action ([#1984](https://github.com/ontola/atomic-server/issues/1984)). The Rating of the Reading list goes from 1 to 5 ([#1976](https://github.com/ontola/atomic-server/issues/1976)), and amounts in new template tables cannot go below 0.
-- A select column of a new template table holds one answer, so choosing Yes for a guest replaces Invited ([#1980](https://github.com/ontola/atomic-server/issues/1980)). Tables you already have are unchanged.
-- Filtering a checkbox column on false also finds the rows where nobody ever ticked it ([#1990](https://github.com/ontola/atomic-server/issues/1990)).
+- The starters for an empty drive are new. **Student** has assignments that show up in My tasks and flashcards to practise with, **Household** (instead of Personal) a week menu that puts ingredients on the groceries, **Freelancer** projects with a rate, hours and revenue on a dashboard, **Team** a chat room, a meeting and a dashboard, and **Event** an RSVP form with a check-in for at the door. They come with sample rows, in the language of the app.
+- An empty drive has an **Ask AI** button that opens the assistant, when AI is on. It replaces the separate template chat.
+- Table templates are in the language of the app too, and Status, Due date, Todo and the other shared columns and options show in your language everywhere. The Issue Tracker opens on its issue list, and the owner of a CRM deal is a person, so your deals show in My tasks. Job applications and Inventory are gone; tables made from them stay as they are.
+- A select in a new template table holds one answer: a new choice replaces the old one, in the table and in the form ([#1980](https://github.com/ontola/atomic-server/issues/1980)). Tables you already have are unchanged.
+- A column's minimum and maximum are enforced when you type, paste, fill in the form or use a row action ([#1984](https://github.com/ontola/atomic-server/issues/1984), [#1976](https://github.com/ontola/atomic-server/issues/1976)).
+- Filtering a checkbox column on false also finds rows where nobody ever ticked it ([#1990](https://github.com/ontola/atomic-server/issues/1990)), and `if(checkbox, a, b)` works in a formula.
 - Renaming a table while you create it from a template keeps the template's word for one row ([#1974](https://github.com/ontola/atomic-server/issues/1974)).
-- The words of table templates (names, columns, options, views) are in the language of the app when you make the table. The columns and options of the shared vocabularies (Status, Due date, Todo, Weekly, Amount) show in your language everywhere. The Job applications and Inventory templates are gone; tables made from them stay as they are.
-- A starter for an empty drive can now also hold apps, dashboards, forms, chat rooms and meetings, tables that link to each other, and its own sample rows. The starters themselves have sample rows now.
+- The Website template is no longer on the new-resource page; use the website builder. The content for `npm create @tomic/template` is at `/app/new?template=website`.
+- Reloading a table in a drive that no server hosts no longer hides columns. No data was lost.
 
 ## [v0.42.1] - 2026-12-23
 

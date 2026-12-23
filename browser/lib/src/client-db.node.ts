@@ -256,6 +256,10 @@ export class NodeClientDb {
       opts.offset ?? null,
       opts.includeResources ?? null,
       opts.drive ?? null,
+      opts.filters,
+      opts.aggregation,
+      opts.expressionFilters,
+      opts.includeTrashed,
     );
 
     return r as ClientDbQueryResult;

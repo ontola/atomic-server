@@ -1,8 +1,7 @@
 // @wc-ignore-file
-import { Agent, core, JSCryptoProvider, Store } from '@tomic/react';
+import { core } from '@tomic/react';
 import type { Resource } from '@tomic/react';
 import { vi } from 'vitest';
-import { bootstrap } from '../../../../bootstrap';
 import { viewSession } from '@helpers/extensions/viewSession';
 import { ALL_MEMBERS_CAP, parseViewQuery } from '@helpers/extensions/viewQuery';
 import {
@@ -11,38 +10,7 @@ import {
   isWithinApp,
 } from '../../../AppPage/hostStore';
 import type { HostRequest } from '../../../AppPage/hostStore';
-import { instantiateTemplate } from '../../instantiate';
-import { planTemplate, type TemplateDefinition } from '../../model';
-
-/** Builds a starter in a real store that keeps everything in memory. */
-export async function buildStarter(starter: TemplateDefinition) {
-  const store = new Store({
-    serverUrl: 'https://example.com',
-    connect: false,
-    inMemory: true,
-  });
-  bootstrap(store);
-  store.injectFetch(async input => {
-    throw new Error(`Unexpected request: ${input}`);
-  });
-  const keys = await Agent.generateKeyPair();
-  store.setAgent(
-    new Agent(
-      new JSCryptoProvider(keys.privateKey),
-      `did:ad:agent:${keys.publicKey}`,
-    ),
-  );
-  const drive = (await store.createDrive('Test drive', { unhosted: true }))
-    .subject;
-  const made = await instantiateTemplate(store, planTemplate(starter), {
-    drive,
-    parent: drive,
-  });
-
-  return { store, drive, ...made };
-}
-
-export type BuiltStarter = Awaited<ReturnType<typeof buildStarter>>;
+import type { BuiltStarter } from '../buildStarter.testing';
 
 /** The rows of a table of the starter, as stored now. */
 export const rowsIn = ({ store, tables }: BuiltStarter, key: string) =>

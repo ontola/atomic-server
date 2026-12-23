@@ -1,17 +1,16 @@
 // @vitest-environment jsdom
 import { core } from '@tomic/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { buildStarter, type BuiltStarter } from '../buildStarter.testing';
 import type { StarterRow, TemplateDefinition } from '../../model';
 import { studentStarter } from '../student';
 // @ts-expect-error A starter's app is plain JS.
 import { view } from './flashcards.js';
 import {
-  buildStarter,
   openStarterApp,
   refusing,
   rowsIn,
   valuesOf,
-  type BuiltStarter,
 } from './openStarterApp.testing';
 
 vi.mock('loro-crdt/web', () => import('loro-crdt/nodejs'));

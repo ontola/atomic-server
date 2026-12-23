@@ -2,7 +2,8 @@
 import { core, dataBrowser, taskSchema } from '@tomic/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { TemplateDefinition } from '../model';
-import { buildStarter, rowsIn, valuesOf } from './apps/openStarterApp.testing';
+import { rowsIn, valuesOf } from './apps/openStarterApp.testing';
+import { buildStarter } from './buildStarter.testing';
 import { householdStarter } from './household';
 import { studentStarter } from './student';
 

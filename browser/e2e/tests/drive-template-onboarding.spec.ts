@@ -33,7 +33,7 @@ test('a new drive is made without asking and opens empty, with ways to start', a
     await expect(start.getByRole('button', { name: label })).toBeVisible();
   }
 
-  for (const title of ['Student', 'Team', 'Personal']) {
+  for (const title of ['Student', 'Household', 'Freelancer', 'Team', 'Event']) {
     await expect(start.getByText(new RegExp(`\\s${title}$`))).toBeVisible();
   }
 
@@ -87,13 +87,14 @@ test('a starter fills the empty drive it is chosen in, with checklists', async (
   }, drive);
   // It went into this drive, not a new one.
   expect(result.drive).toBe(drive);
-  expect(result.names).toContain('Assignments');
-  expect(result.names).toContain('Lecture notes');
+  expect(result.names).toEqual(
+    expect.arrayContaining(['Assignments', 'Lecture notes', 'Flashcards']),
+  );
 
   await page.getByRole('link', { name: 'Lecture notes' }).first().click();
   await expect(
     page.locator('ul[data-type="taskList"] input[type="checkbox"]'),
-  ).toHaveCount(3, { timeout: 30000 });
+  ).toHaveCount(2, { timeout: 30000 });
 });
 
 test('the drive switcher makes a drive straight away, without a dialog', async ({

@@ -61,9 +61,10 @@ test('creation catalog searches and filters templates and selects one with the k
       exact: true,
     }),
   ).toBeVisible();
+  // Its content is for developers, who come by `?template=website`.
   await expect(
     page.getByRole('button', { name: 'Use Website template', exact: true }),
-  ).toBeVisible();
+  ).toHaveCount(0);
   await page.screenshot({
     path: test.info().outputPath('new-resource-desktop.png'),
     fullPage: true,
@@ -217,9 +218,11 @@ test('website template also installs inside the selected folder', async ({
     return folder.subject;
   });
   await page.goto(
-    new URL(`/app/new?parent=${encodeURIComponent(parent)}`, page.url()).href,
+    new URL(
+      `/app/new?template=website&parent=${encodeURIComponent(parent)}`,
+      page.url(),
+    ).href,
   );
-  await page.getByRole('button', { name: 'Use Website template' }).click();
   await page
     .getByRole('button', { name: 'Apply template', exact: true })
     .click();

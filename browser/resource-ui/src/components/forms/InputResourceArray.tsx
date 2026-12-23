@@ -1,6 +1,10 @@
 import { resourceTheme } from '../../theme.js';
 import React, { useCallback, useMemo, useState, type JSX } from 'react';
-import { useArray, validateDatatype } from '@tomic/react';
+import {
+  useArray,
+  useEffectiveConstraint,
+  validateDatatype,
+} from '@tomic/react';
 import { Button } from '@tomic/ui/components/Button';
 import { InputProps } from './ResourceField.js';
 import { ErrMessage } from '@tomic/ui/components/forms/InputStyles';
@@ -52,6 +56,11 @@ export default function InputResourceArray({
     commitDebounce: commitDebounceInterval,
   });
 
+  const { maxItems } = useEffectiveConstraint(
+    resource.getClasses(),
+    property.subject,
+  );
+
   const { error, setError, setTouched } = useValidation(
     required ? (array.length > 0 ? undefined : 'Required') : undefined,
   );
@@ -81,10 +90,16 @@ export default function InputResourceArray({
 
   const handleSetSubject = useCallback(
     (index: number, value: string | undefined) => {
-      const newArray = [...array];
+      let newArray = [...array];
 
       if (value) {
         newArray[index] = value;
+
+        // At the limit a new choice takes the place of the oldest one, as in a
+        // table cell. Saving would refuse one more.
+        if (maxItems !== undefined && index === array.length) {
+          newArray = newArray.slice(-maxItems);
+        }
 
         try {
           validateDatatype(newArray, property.datatype);
@@ -101,7 +116,7 @@ export default function InputResourceArray({
         setError(newArray.length === 0 ? 'Required' : undefined);
       }
     },
-    [property.datatype, setArray, setError, required, array],
+    [property.datatype, setArray, setError, required, array, maxItems],
   );
 
   const handleSetSubjectMemos = useMemo(() => {

@@ -1,14 +1,12 @@
 // @vitest-environment jsdom
 import {
-  Agent,
   canvas,
   core,
   dataBrowser,
   forms,
   getEffectiveConstraint,
-  JSCryptoProvider,
-  Store,
   type Resource,
+  type Store,
 } from '@tomic/react';
 import {
   parseDerivedColumnSpecs,
@@ -19,7 +17,6 @@ import { useRealFormulaEngine } from '@tomic/table-page/TablePage/formulaEngine.
 import { readTableColumns } from '@tomic/table-page/TablePage/tableOps';
 import { starterTemplates } from './catalog';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { bootstrap } from '../../bootstrap';
 import { handleRequest } from '../AppPage/hostStore';
 import { handOverAppKey } from '../AppPage/appAgent';
 import { subscribeAppKeyHandover } from '../AppPage/appKeyHandover';
@@ -28,6 +25,7 @@ import { view as projectHoursView } from './fixtures/projectHours.js';
 import { testStarter } from './fixtures/testStarter';
 import { instantiateTemplate, textToBlocks } from './instantiate';
 import { planTemplate } from './model';
+import { buildStarter, deviceDrive } from './starters/buildStarter.testing';
 
 vi.mock('loro-crdt/web', () => import('loro-crdt/nodejs'));
 vi.mock('../AppPage/appAgent', async importOriginal => ({
@@ -48,41 +46,10 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** A real store that keeps everything in memory, with a device-only drive. */
-async function deviceDrive() {
-  const store = new Store({
-    serverUrl: 'https://example.com',
-    connect: false,
-    inMemory: true,
-  });
-  bootstrap(store);
-  store.injectFetch(async input => {
-    throw new Error(`Unexpected request: ${input}`);
-  });
-  const keys = await Agent.generateKeyPair();
-  store.setAgent(
-    new Agent(
-      new JSCryptoProvider(keys.privateKey),
-      `did:ad:agent:${keys.publicKey}`,
-    ),
-  );
-  const drive = await store.createDrive('Test drive', { unhosted: true });
-
-  return { store, drive: drive.subject };
-}
-
 const childrenOf = (store: Store, parent: string): Resource[] =>
   [...store.resources.values()].filter(r => r.get(PARENT) === parent);
 
-async function build() {
-  const { store, drive } = await deviceDrive();
-  const made = await instantiateTemplate(store, planTemplate(testStarter()), {
-    drive,
-    parent: drive,
-  });
-
-  return { store, drive, ...made };
-}
+const build = () => buildStarter(testStarter());
 
 describe('instantiateTemplate', () => {
   it('makes every part with its own builder', async () => {
@@ -194,11 +161,7 @@ describe('instantiateTemplate', () => {
 
   it('builds every starter without a warning', async () => {
     for (const starter of starterTemplates()) {
-      const { store, drive } = await deviceDrive();
-      const made = await instantiateTemplate(store, planTemplate(starter), {
-        drive,
-        parent: drive,
-      });
+      const made = await buildStarter(starter);
       expect(made.warnings, starter.id).toEqual([]);
     }
   });

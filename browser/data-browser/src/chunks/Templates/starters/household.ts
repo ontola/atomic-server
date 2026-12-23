@@ -255,4 +255,6 @@ export const householdStarter = (): TemplateDefinition => {
 
 /** One ingredient per line, as a list. */
 const ingredients = (...lines: Array<[amount: string, name: string]>) =>
-  lines.map(([amount, name]) => `- ${amount} ${name}`).join('\n');
+  lines
+    .map(([amount, name]) => /* @wc-ignore */ `- ${amount} ${name}`)
+    .join('\n');

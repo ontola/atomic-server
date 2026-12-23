@@ -1,6 +1,5 @@
 import { ai, canvas, core, dataBrowser, forms } from '@tomic/lib';
 import { tableTemplates } from '@tomic/table-page/TablePage/tableTemplates';
-import { templates } from '../../components/Template/template';
 
 // Keep the English title searchable alongside the label in the current locale.
 export const BASIC_CREATIONS = [
@@ -112,7 +111,6 @@ export function matchesCreationSearch(
 /** In the current language, so asked for while rendering. */
 export const creationTableTemplates = () =>
   tableTemplates().filter(t => t.spec);
-export const CREATION_PAGE_TEMPLATES = templates;
 
 /**
  * Offer assistant-filled alternatives to the blank starters above.
