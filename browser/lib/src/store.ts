@@ -279,6 +279,9 @@ export type CommitTransport = (commit: Commit) => Promise<Commit>;
  *  them. */
 const LEGACY_FETCH_DEADLINE_MS = 5_000;
 
+/** How long a drive sync waits for the repair of one update. */
+const REPAIR_DEADLINE_MS = 30_000;
+
 /** Subjects per `GET_MANY` when `makeDriveLocal` fills in a drive. */
 const DRIVE_DOWNLOAD_BATCH = 64;
 
@@ -4193,7 +4196,13 @@ export class Store {
     });
     if (
       outcome === 'invalid' &&
-      !(await this._gapRecoveries.get(this.normalizeSubject(subject)))
+      !(await withDeadline(
+        Promise.resolve(
+          this._gapRecoveries.get(this.normalizeSubject(subject)),
+        ),
+        REPAIR_DEADLINE_MS,
+        false,
+      ))
     )
       throw new Error(`Incomplete sync update for ${subject}`);
     const write = this.lastPersisted.get(this.resolveSubject(subject));

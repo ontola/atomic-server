@@ -340,6 +340,27 @@ describe('a sync delta for a resource with no local Loro history', () => {
     expect(writes).toHaveLength(1);
   });
 
+  it('stops waiting for a repair the server never answers', async ({
+    expect,
+  }) => {
+    const { json, delta } = history();
+    const { store } = storeWith(json, new Uint8Array());
+    store.fetchResourceFromServer = (() => new Promise(() => {})) as never;
+    vi.useFakeTimers();
+
+    try {
+      const outcome = store
+        .applyDriveUpdate(SUBJECT, delta)
+        .catch((error: Error) => error);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(await outcome).toMatchObject({
+        message: `Incomplete sync update for ${SUBJECT}`,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('fails a drive sync whose update cannot be repaired', async ({
     expect,
   }) => {
