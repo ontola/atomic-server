@@ -265,6 +265,7 @@ it.each([
       expect(await attempt).toEqual({
         methods: ['passkey', 'code', 'secret'],
         reason: expect.stringContaining('never showed the passkey prompt'),
+        passkeyEnded: true,
       });
       expect(get).toHaveBeenCalledTimes(1);
     } finally {
@@ -272,6 +273,16 @@ it.each([
     }
   },
 );
+
+it('does not call a prompt that the person dismissed ended', async () => {
+  get.mockRejectedValueOnce(new DOMException('No', 'NotAllowedError'));
+  const outcome = await tryAutoUnlock(stored, 'test@example.com', {
+    assisted: false,
+  });
+
+  expect(outcome).toHaveProperty('methods', ['passkey', 'code', 'secret']);
+  expect(outcome).not.toHaveProperty('passkeyEnded', true);
+});
 
 it('still tries the next passkey when the browser refuses the first', async () => {
   addPasskeyOfAnotherRp();

@@ -15961,3 +15961,12 @@ msgstr "Zie je geen passkeyprompt?{0} <0>Annuleren</0>"
 #: ../data-browser/src/helpers/passkeyPrompt.ts
 msgid "Your browser never showed the passkey prompt. Try another way."
 msgstr "Je browser heeft de passkeyprompt nooit getoond. Probeer een andere manier."
+
+#. 0: phase.link.deviceName
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "Type the code that {0} shows or your recovery code, or paste your secret."
+msgstr "Typ de code die {0} toont of je herstelcode, of plak je geheime sleutel."
+
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "Code or secret"
+msgstr "Code of geheime sleutel"

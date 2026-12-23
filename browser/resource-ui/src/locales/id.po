@@ -15950,3 +15950,12 @@ msgstr "Permintaan kunci sandi tidak muncul?{0} <0>Batal</0>"
 #: ../data-browser/src/helpers/passkeyPrompt.ts
 msgid "Your browser never showed the passkey prompt. Try another way."
 msgstr "Browser Anda tidak pernah menampilkan permintaan kunci sandi. Coba cara lain."
+
+#. 0: phase.link.deviceName
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "Type the code that {0} shows or your recovery code, or paste your secret."
+msgstr "Ketik kode yang ditampilkan {0} atau kode pemulihan Anda, atau tempel kunci rahasia Anda."
+
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "Code or secret"
+msgstr "Kode atau kunci rahasia"

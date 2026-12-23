@@ -15955,3 +15955,12 @@ msgstr "¿No aparece la solicitud de clave de acceso?{0} <0>Cancelar</0>"
 #: ../data-browser/src/helpers/passkeyPrompt.ts
 msgid "Your browser never showed the passkey prompt. Try another way."
 msgstr "Tu navegador no ha mostrado la solicitud de clave de acceso. Prueba de otra forma."
+
+#. 0: phase.link.deviceName
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "Type the code that {0} shows or your recovery code, or paste your secret."
+msgstr "Escribe el código que muestra {0} o tu código de recuperación, o pega tu secreto."
+
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "Code or secret"
+msgstr "Código o secreto"
