@@ -464,7 +464,11 @@ export function KanbanView({
             doneLane &&
             (currentColumnId === doneLane || targetTag === doneLane)
           )
-            await applyTaskCompletion(resource, targetTag === doneLane);
+            await applyTaskCompletion(
+              resource,
+              targetTag === doneLane,
+              store.getAgent()?.subject,
+            );
         }
 
         await resource.save();

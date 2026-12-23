@@ -103,3 +103,40 @@ test('a task page shows its title once and keeps the task bar actions', async ({
     tasks.getByRole('checkbox', { name: `Reopen ${title}`, exact: true }),
   ).toBeChecked();
 });
+
+test('a direct task link keeps the schedule and readable history without the task query', async ({
+  page,
+}) => {
+  const tasks = await openTasks(page);
+  const title = 'Water the herbs';
+  const input = await openTaskInput(tasks);
+  await input.fill(title);
+  await input.press('Enter');
+  await tasks.getByRole('link', { name: title, exact: true }).click();
+  const details = page.getByTestId('task-details');
+  await details
+    .getByRole('button', { name: `Set due date for ${title}` })
+    .click();
+  await page.getByTestId('menu-item-repeat').click();
+  await page.getByTestId('menu-item-repeat-weekly').click();
+  await page.getByTestId('menu-item-repeat-on-5').click();
+  await expect(details.getByText('Weekly', { exact: true })).toBeVisible();
+  await completeFromBar(page, title);
+
+  const direct = new URL(page.url());
+  direct.searchParams.delete('task');
+  await page.goto(direct.toString());
+  await expect(editableTitle(page)).toHaveText(title);
+  await expect(page.getByTestId('task-bar')).toHaveCount(1);
+  await expect(
+    details.getByRole('checkbox', { name: `Reopen ${title}` }),
+  ).toBeChecked();
+  await expect(details.getByText('Completed', { exact: true })).toBeVisible();
+  await expect(
+    details.getByRole('button', { name: `Check-ins for ${title}` }),
+  ).toBeVisible();
+  await details.getByText('Details', { exact: true }).click();
+  await expect(details.getByText('Estimate', { exact: true })).toBeVisible();
+  await expect(details).not.toContainText('"kind":"plan"');
+  await expect(details.locator('a[href*="routine-log"]')).toHaveCount(0);
+});

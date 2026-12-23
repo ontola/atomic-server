@@ -22,7 +22,7 @@ import { openAssignDialog } from '../../components/Assign/assignDialogState';
 import { assignEntry, setDueDate } from '../../helpers/tasks/commentTask';
 import { dueDateKey } from '../../helpers/tasks/myTasks';
 import { DueDateChip } from '../../components/DueDateChip';
-import { setDone } from '../../helpers/tasks/done';
+import { useTaskCompletion } from '../../components/MyTasks/useTaskCompletion';
 import { ResourceInline } from '../ResourceInline';
 
 const MoreTrigger = buildDefaultTrigger(<FaEllipsis />, 'More actions');
@@ -110,16 +110,13 @@ export function CommentTaskLine({
   const [dueValue] = useString(resource, taskSchema.properties.dueDate);
   const due = dueDateKey(dueValue);
   const done = useTaskDone(resource);
+  const { toggle, saving, notice } = useTaskCompletion(
+    resource,
+    done,
+    canWrite,
+  );
 
   if (assignees.length === 0) return null;
-
-  const toggle = async (checked: boolean) => {
-    try {
-      await setDone(resource, checked, store);
-    } catch (error) {
-      store.notifyError(error as Error);
-    }
-  };
 
   const changeDue = async (next: string | undefined) => {
     try {
@@ -133,7 +130,7 @@ export function CommentTaskLine({
     <TaskLine data-testid='comment-task' data-done={done || undefined}>
       <Checkbox
         checked={done}
-        disabled={!canWrite}
+        disabled={!canWrite || saving}
         aria-label='Done'
         title={done ? 'Done. Press to reopen.' : 'Mark done'}
         onChange={checked => void toggle(checked)}
@@ -153,6 +150,7 @@ export function CommentTaskLine({
           subtleWhenEmpty
         />
       </Due>
+      {notice}
     </TaskLine>
   );
 }

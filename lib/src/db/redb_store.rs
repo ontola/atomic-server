@@ -1383,7 +1383,7 @@ mod tests {
             .set_cache_size(1 << 20)
             .create_with_backend(FaultyFile(UnlockedFile(file), fault.clone()))
             .unwrap();
-        (RedbStore::from_database(db), fault)
+        (RedbStore::initialize(db).unwrap(), fault)
     }
 
     fn assert_reopens_with_kept_data(path: &std::path::Path) {

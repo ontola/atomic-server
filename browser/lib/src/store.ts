@@ -92,6 +92,7 @@ import {
   type SemanticSearchOpts,
   buildSearchSubject,
   buildSemanticSearchSubject,
+  matchingText,
 } from './search.js';
 import { stringToSlug } from './stringToSlug.js';
 import { bytesToHex, hexToBytes, type JSONValue } from './value.js';
@@ -291,6 +292,8 @@ type CreateResourceOptions = {
   propVals?: Record<string, JSONValue>;
   /** Known datatypes for propVals that should not fetch Property metadata. */
   propDatatypes?: Record<string, Datatype>;
+  /** `propVals` are copied from another resource, see `isEdit` in {@link Resource.set}. */
+  isCopy?: boolean;
   /** Set to true if the resource should have a DID as subject. Defaults to `true` for `did:ad` agents, otherwise `false`. */
   did?: boolean;
   /** When set, the resource is minted from this cert (deterministic DID)
@@ -4309,6 +4312,7 @@ export class Store {
     isA,
     propVals,
     propDatatypes,
+    isCopy = false,
     noParent,
     did,
     genesisCert,
@@ -4449,7 +4453,13 @@ export class Store {
     if (propVals) {
       for (const [key, value] of Object.entries(propVals)) {
         const datatype = propDatatypes?.[key];
-        await resource.set(key, value, datatype === undefined, datatype);
+        await resource.set(
+          key,
+          value,
+          datatype === undefined,
+          datatype,
+          !isCopy,
+        );
       }
     }
 
@@ -5095,10 +5105,98 @@ export class Store {
     return subjects.filter(subject => !this.isDestroyed(subject));
   }
 
+  /**
+   * Whether `exportCsv` makes the file on this device. A drive no server
+   * hosts has its rows only here; any other Table goes through the server's
+   * `/export`, which holds every row even when this device has not synced
+   * them all.
+   */
+  public exportsCsvLocally(subject: string): boolean {
+    return this.noServer || this.isUnhostedSubject(subject);
+  }
+
+  /**
+   * A Table and its rows as CSV, made by the local database with the same
+   * exporter as the server's `/export` (`atomic_lib::export`).
+   */
+  public async exportCsv(
+    subject: string,
+    { displayRefsAsName = true }: { displayRefsAsName?: boolean } = {},
+  ): Promise<{ filename: string; csv: string }> {
+    const db = (await this.waitForClientDb()) ? this.clientDb : undefined;
+
+    if (!db || (!db.isReady && !(await db.waitForReady()))) {
+      throw new Error('The local database is not available to export from');
+    }
+
+    const { name, csv } = await db.exportCsv(subject, displayRefsAsName);
+
+    return { filename: csvFilename(name), csv };
+  }
+
+  /**
+   * Whether `semanticSearch` over `parents` runs on this device. The vector
+   * index lives on the server, which does not hold an unhosted drive, so
+   * there it falls back to the local text index: it matches words, not
+   * meaning.
+   */
+  public semanticSearchIsLocal(parents?: string | string[]): boolean {
+    if (this.noServer) return true;
+
+    const scoped = [parents ?? []].flat();
+
+    return scoped.length > 0 && scoped.every(p => this.isUnhostedSubject(p));
+  }
+
   public async semanticSearch(
     query: string,
     opts: SemanticSearchOpts = {},
   ): Promise<{ subject: string; chunk: string }[]> {
+    if (this.semanticSearchIsLocal(opts.parents)) {
+      const text = opts.text_query ?? query;
+      const limit = opts.limit ?? 30;
+      const search = (words: string) =>
+        this.search(words, {
+          parents: opts.parents,
+          limit,
+          localOnly: true,
+          filters: opts.isA ? { [core.properties.isA]: opts.isA } : undefined,
+        });
+      let subjects = await search(text);
+
+      // The local index wants every word in one resource, which a question
+      // ("what did I note about boiling?") rarely has. Then rank resources by
+      // how many of its words they hold.
+      const words = [
+        ...new Set(
+          text
+            .toLowerCase()
+            .split(/[^\p{L}\p{N}]+/u)
+            .filter(word => word.length > 2),
+        ),
+      ].slice(0, 8);
+
+      if (subjects.length === 0 && words.length > 1) {
+        const counts = new Map<string, number>();
+
+        for (const hits of await Promise.all(words.map(search))) {
+          for (const hit of hits) counts.set(hit, (counts.get(hit) ?? 0) + 1);
+        }
+
+        subjects = [...counts]
+          .sort((a, b) => b[1] - a[1])
+          .map(([subject]) => subject)
+          .slice(0, limit);
+      }
+
+      return Promise.all(
+        subjects.map(async subject => ({
+          subject,
+          chunk: matchingText(await this.getResource(subject), text),
+        })),
+      );
+    }
+
     const vectorSearchSubject = buildSemanticSearchSubject(
       this.serverUrl,
       query,
@@ -5390,8 +5488,10 @@ export class Store {
     // Two authorities should never queue behind a busy worker. The installed
     // host already has its vocabulary. Foreign HTTP profiles can show a cached
     // copy while their origin answers, even during legacy sign-in.
+    const localOnly = !!opts.drive && this.isUnhostedDrive(opts.drive);
     const vocabulary = isEmbeddedVocabulary(subject);
     const foreign =
+      !localOnly &&
       !vocabulary &&
       !this.noServer &&
       /^https?:\/\//.test(subject) &&
@@ -5399,7 +5499,7 @@ export class Store {
         new URL(subject).origin !== new URL(this.serverUrl).origin) &&
       !this.isUnhostedSubject(subject);
 
-    if (foreign || (vocabulary && this._serverConnected)) {
+    if (foreign || (!localOnly && vocabulary && this._serverConnected)) {
       if (foreign) void this.reads.local(subject).catch(() => undefined);
 
       try {
@@ -5424,7 +5524,11 @@ export class Store {
         : local;
 
     // An unhosted subject must never leave the device.
-    if (!this.canFetch(subject) || this.isUnhostedSubject(subject)) {
+    if (
+      localOnly ||
+      !this.canFetch(subject) ||
+      this.isUnhostedSubject(subject)
+    ) {
       if (!(await checkLocalBeforeFailure())) {
         this.failResource(subject, this.missingLocalResource(subject));
       }
@@ -5693,6 +5797,7 @@ export class Store {
     // the server" is a read from it.
     if (
       !this.canFetch(normalizedSubject) ||
+      (!!opts.drive && this.isUnhostedDrive(opts.drive)) ||
       this.isUnhostedSubject(normalizedSubject)
     ) {
       const local = this.resources.get(normalizedSubject);
@@ -6272,6 +6377,7 @@ export class Store {
       // carries a stale `incomplete` propval would get re-fetched from a
       // server it can never reach, on every render that omits
       // `allowIncomplete` — a guaranteed, silent failure.
+      !(opts.drive && this.isUnhostedDrive(opts.drive)) &&
       !this.isUnhostedSubject(resolved)
     ) {
       // In many cases, a user will always need a complete resource.
@@ -9770,6 +9876,8 @@ export interface Property {
 }
 
 export interface FetchOpts {
+  /** Drive that owns this read, even before the resource is cached. */
+  drive?: string;
   /**
    * If this is true, incomplete resources will not be automatically fetched.
    * Incomplete resources are faster to process server-side, but they need to be
@@ -9897,4 +10005,16 @@ function captureResourceSnapshot(resource: Resource): ResourceSnapshot {
     loading: resource.loading,
     error: resource.error,
   });
+}
+
+/** A Table's name as a CSV filename: `Lab results` → `Lab-results.csv`,
+ *  without the characters file systems refuse (what the server's `/export`
+ *  does with `sanitize_filename`). */
+export function csvFilename(name: string): string {
+  const safe = name
+    .replace(/[/\\?<>:*|"\p{Cc}]/gu, '')
+    .replace(/[. ]+$/, '')
+    .replace(/ /g, '-');
+
+  return `${safe || 'table'}.csv`;
 }

@@ -1,3 +1,4 @@
+import type { Resource } from './resource.js';
 import { Store } from './store.js';
 
 export interface SearchOpts {
@@ -150,3 +151,39 @@ export function removeCachedSearchResults(store: Store) {
     store.evictResource(resource.subject, false);
   }
 }
+
+const CHUNK_LENGTH = 500;
+
+/**
+ * The text of `resource` that a local word search matched, to stand in for
+ * the chunk a vector search returns: the first text value holding one of the
+ * query's words, cut to about {@link CHUNK_LENGTH} characters around it.
+ * Without such a value (the match was in a document body, say), the title.
+ */
+export function matchingText(resource: Resource, query: string): string {
+  const words = query
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(word => word.length > 1);
+  const texts = Object.values(resource.getPropVals()).filter(
+    (value): value is string =>
+      typeof value === 'string' && !isSubjectLike(value),
+  );
+
+  for (const text of texts) {
+    const lower = text.toLowerCase();
+    const at = Math.min(
+      ...words.map(word => lower.indexOf(word)).filter(index => index >= 0),
+    );
+
+    if (Number.isFinite(at)) {
+      const start = Math.max(0, at - CHUNK_LENGTH / 2);
+
+      return text.slice(start, start + CHUNK_LENGTH);
+    }
+  }
+
+  return resource.title;
+}
+
+const isSubjectLike = (value: string) => /^[a-z][a-z0-9+.-]*:\S+$/i.test(value);

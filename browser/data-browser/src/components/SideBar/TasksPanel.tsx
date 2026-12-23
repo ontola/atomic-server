@@ -6,16 +6,11 @@ import { useUserSetting, userSettingProps } from '../../hooks/useUserSetting';
 import { Panel } from './usePanelList';
 import { panelURL } from './panelNavigation';
 import { SideBarPanel } from './SideBarPanel';
-import {
-  useCanWrite,
-  useCurrentAgent,
-  useResource,
-  useStore,
-} from '@tomic/react';
+import { useCanWrite, useCurrentAgent, useResource } from '@tomic/react';
 import { Checkbox } from '@tomic/ui/components/forms/Checkbox';
 import { LoaderBlock } from '@tomic/ui/components/Loader';
 import { styled } from 'styled-components';
-import { setDone } from '../../helpers/tasks/done';
+import { useTaskCompletion } from '../MyTasks/useTaskCompletion';
 import { groupTasks, type TaskLike } from '../../helpers/tasks/myTasks';
 import { TaskTimerButton, useTaskTimer } from '../MyTasks/TaskTimerControl';
 import { useAssignedTasks } from '../MyTasks/useAssignedTasks';
@@ -74,7 +69,6 @@ function TaskList({
   onItemClick,
   includePrivate,
 }: TasksPanelProps & { me: string }) {
-  const store = useStore();
   const { tasks, pending, loadNotice } = useAssignedTasks(
     me,
     includePrivate ? 'all' : 'drive',
@@ -101,7 +95,7 @@ function TaskList({
   const upcoming = groups.flatMap(group => group.tasks).slice(0, 3);
   const rows = pinned ? [pinned, ...upcoming] : upcoming;
 
-  const complete = (task: TaskLike) => {
+  const animate = (task: TaskLike) => {
     const { subject } = task;
     const finish = () =>
       setChecking(previous => {
@@ -114,12 +108,8 @@ function TaskList({
 
     setChecking(previous => new Map(previous).set(subject, task));
     window.setTimeout(finish, 320);
-    void setDone(store.getResourceLoading(subject), true, store).catch(
-      error => {
-        finish();
-        store.notifyError(error as Error);
-      },
-    );
+
+    return finish;
   };
 
   if (pending && !rows.length && !loadNotice)
@@ -127,7 +117,6 @@ function TaskList({
 
   return (
     <>
-      {loadNotice && <DriveLoadNotice {...loadNotice} compact />}
       {!loadNotice && !rows.length && (
         <Notice role='status'>No open tasks assigned to you</Notice>
       )}
@@ -138,10 +127,11 @@ function TaskList({
           task={task}
           paused={task.subject === current ? timer?.paused : undefined}
           checking={checking.has(task.subject)}
-          onCheck={() => complete(task)}
+          onCheck={() => animate(task)}
           onItemClick={onItemClick}
         />
       ))}
+      {loadNotice && <DriveLoadNotice {...loadNotice} compact />}
     </>
   );
 }
@@ -159,11 +149,18 @@ function Task({
   task: TaskLike;
   paused?: boolean;
   checking: boolean;
-  onCheck: () => void;
+  onCheck: () => () => void;
 }) {
   const resource = useResource(task.subject);
   const canWrite = useCanWrite(resource);
   const { title, path, onGuideClick } = useTaskLink(resource);
+  const { toggle, saving, notice } = useTaskCompletion(
+    resource,
+    false,
+    canWrite,
+    task.drive,
+    onCheck,
+  );
 
   return (
     <TaskRow
@@ -174,8 +171,8 @@ function Task({
         <Checkbox
           aria-label={`Done ${title}`}
           checked={checking}
-          disabled={!canWrite || checking}
-          onChange={onCheck}
+          disabled={!canWrite || checking || saving}
+          onChange={value => void toggle(value)}
         />
       </Checkbox.Label>
       <TaskLink
@@ -191,11 +188,13 @@ function Task({
         {title}
       </TaskLink>
       <TaskTimerButton me={me} resource={resource} title={title} />
+      {notice}
     </TaskRow>
   );
 }
 
 const TaskRow = styled(SideBarMenuRow)`
+  flex-wrap: wrap;
   padding-block: 0;
 
   label {

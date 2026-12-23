@@ -467,6 +467,31 @@ unhosted rejection without a server call, missing server resources, network
 failure and successful server visibility. The provider setup browser flows
 (`app-setup.spec.ts`) moved to atomic-plugins with the providers.
 
+Plugin background runs: `server/src/handlers/app_background_test.rs` runs a
+generic JS module through `POST /app-background` and the runner: nothing runs
+before a person turns it on, slices continue and failures back off, a new
+release, a lost right and a foreground claim stop a run, a target outside the
+drive is refused and the `background` declaration is validated. A scripted
+module checks the rights during a slice: a paused or revoked Installation and
+an actor who lost write stop the next call, a write outside the scope or on a
+plugin's own records is `forbidden`, bodies and imported Files are signed by
+the Installation's agent, only the actor gives a run a `request`, `net.fetch`
+is `unsupported` (so it cannot carry the key grant), and a spent write budget
+ends the slice with the run continuing later and no failure recorded. Not
+covered here: two nodes competing for the lease, and the per-slice byte cap
+for imports with real downloads. Without consent to write, the same
+file checks against a stub proxy that a `POST` goes out only to a proxy that
+advertises `read-only-requests`, always carries `x-atomic-read-only`, that the
+proxy's `read_only` refusal reaches the plugin as "needs approval", and that
+no `PATCH` leaves the server. `app_endpoints_test.rs` imports an image through
+the test-only fetch hook: the File is under the row, the body shows it by its
+download URL, a second import adds nothing, and bytes equal to someone else's
+File leave that File alone. The whole path with a real package (a Notion
+workspace, a kill mid-sync, the confirmation dialog) is
+`integrations/syncables/e2e/background-sync.e2e.mjs` in atomic-plugins, against
+a mock proxy or (`E2E_PROXY=real`) the integration proxy's own code with
+PostgreSQL, run by hand until its pinned server has background runs.
+
 # Testing coverage map
 
 First saved-view drafts: `useTableView.debounce.test.tsx` holds initial view
@@ -1342,9 +1367,11 @@ Both matter because `iroh_transport` holds the router and node identity in
 | Tokenizer + prefix-Levenshtein | protocol | `lib/src/search/tokenize.rs`, `fuzzy.rs` |
 | Query latency vs N (1k / 10k / 50k) | protocol | `lib/benches/search_bench.rs` (`--features db-redb`) |
 | `Store.search` offline hits `ClientDb.search` | JS | `browser/lib/src/store.test.ts` |
+| `Store.semanticSearch` on an unhosted drive: local word matches with their text as the chunk, no `/vector_search` request; a question ranked by how many of its words a resource holds; a hosted drive still asks `/vector_search` (#3136) | JS | `browser/lib/src/store.unhosted-search-export.test.ts` |
+| CSV export of a Table: column order from the class, rows, formula-safe quoting, RFC 3339 timestamps (matching `chrono` in `server/src/handlers/export.rs`); on an unhosted drive `Store.exportCsv` runs it in the real WASM database with no request (#1978) | protocol + JS | `lib/src/export.rs`, `browser/lib/src/store.unhosted-search-export.test.ts`, `browser/lib/tests/export-csv.integration.test.ts`; signed-in `/export` by session cookie and by signed URL, anonymous refused: `server/tests/it/export_csv.rs` |
 | Search-result excerpts: document preference, exact/prefix before fuzzy, Unicode source offsets, token boundaries, bounded context including long matches | JS | `browser/data-browser/src/helpers/searchResultHint.test.ts` |
 
-Not covered: table `contains`; Playwright search overlay on the KV path and assertion for the search-result excerpt; the Flutter bridge `search` end to end only through `assistant/tests.rs` (one prefix query; the logic in `lib/src/host/lists.rs`). Hosted `/search` is `atomic_lib::search` (Tantivy and MiniSearch are gone). Offline E2E polls `ClientDb.search`. Filters (`isA`, tags) are covered by `lib/src/search/tests.rs` and `server/tests/it/file_search_repro.rs`.
+Not covered: the export dialog's Blob download and the assistant's `semantic_search` tool on an unhosted drive in Playwright; table `contains`; Playwright search overlay on the KV path and assertion for the search-result excerpt; the Flutter bridge `search` end to end only through `assistant/tests.rs` (one prefix query; the logic in `lib/src/host/lists.rs`). Hosted `/search` is `atomic_lib::search` (Tantivy and MiniSearch are gone). Offline E2E polls `ClientDb.search`. Filters (`isA`, tags) are covered by `lib/src/search/tests.rs` and `server/tests/it/file_search_repro.rs`.
 
 ### Flow — the thin layer
 
@@ -3101,6 +3128,22 @@ rest, and refuses more than 100 subjects or a non-array before reading any.
 `viewProtocol.test.ts` checks the generated client makes one request for the
 batch, hands back resources like `getResource`'s, asks nothing for an empty
 list and refuses 101 without asking.
+
+App frame document bodies and file imports (`store.documents.getMarkdown` /
+`setMarkdown`, `store.files.importFromUrl`): `lib/src/document_markdown.rs`
+round-trips every construct both ways (marks, lists, images, pipe tables,
+`> [!NOTE]` note blocks, hard breaks), checks that other tags stay text, and
+that `body_version` follows the body and nothing else.
+`app_endpoints_test.rs` writes a body through `/app-write` as the app, reads
+it back through `/app-document-markdown`, checks that `ifVersion` writes only
+over the version that was read (`409` otherwise), and that a body or a file
+import outside the app is refused, the import before any fetch.
+`lib/src/client/helpers.rs` checks the URL guard (HTTPS only, no private,
+loopback, link-local or metadata address, no credentials or custom port).
+`hostStore.test.ts` checks what the host sends and what it refuses before
+sending, and `browser/plugin/src/store.test.ts` the two clients' wire shape.
+Not tested: a real download (the guard allows no local server to fetch from),
+and the frame end to end in a browser.
 
 App frame theme (#1738): `views/PluginView/useCreateThemeVars.test.ts` checks
 the frame stylesheet carries `--t-color-success` and `color-scheme` from the

@@ -116,7 +116,23 @@ it('uses a repeat interval on the Routines tab without changing personal date pr
     'Follow up',
     null,
     'quarterly',
+    undefined,
   );
   routines.unmount();
   expect(open().preset().value).toBe('today');
+});
+it('creates a weekly routine with a weekday and clears the day for the next task', async () => {
+  const routines = open('alice', true);
+  const weekday = screen.getByRole('combobox', {
+    name: 'Day of week',
+  }) as HTMLSelectElement;
+  fireEvent.change(weekday, { target: { value: '2026-12-28' } });
+  await routines.submit();
+  expect(routines.create).toHaveBeenCalledWith(
+    'Follow up',
+    null,
+    'weekly',
+    '2026-12-28',
+  );
+  expect(weekday.value).toBe('');
 });

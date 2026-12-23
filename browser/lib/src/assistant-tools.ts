@@ -186,7 +186,8 @@ export async function textSearch(
   );
 }
 
-/** Hybrid semantic / text search. Needs a server with embeddings enabled. */
+/** Hybrid semantic / text search on a server with embeddings enabled. On a
+ *  drive no server hosts, a word search of the local database instead. */
 export async function semanticSearch(
   store: Store,
   query: string,

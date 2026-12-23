@@ -41,6 +41,8 @@ export const SHOWN_ELSEWHERE_PROPS: readonly string[] = [
   dataBrowser.properties.tags,
   // Used to group verified edits in task history.
   taskSchema.properties.activityKey,
+  // Task history is rendered as check-ins. Raw edits could corrupt the log.
+  taskSchema.properties.routineLog,
   // Page decorations (icon and cover banner)
   dataBrowser.properties.emoji,
   dataBrowser.properties.coverImage,

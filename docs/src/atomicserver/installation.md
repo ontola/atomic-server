@@ -761,6 +761,24 @@ Options:
 
           [env: ATOMIC_SERVER_URL=]
 
+      --integration-proxy <INTEGRATION_PROXY>
+          The integration proxy this server calls for plugins that work in the background (a sync that runs with nobody's tab open). An origin, such as `https://integrations.example.com`. Background requests go there and nowhere else, whatever a plugin or a person names; turning background work on is refused when the app uses another proxy. Empty turns background proxy access off. The default is the proxy the web app uses by default; this server sends it nothing until a person turns background work on for a plugin that uses it
+
+          [env: ATOMIC_INTEGRATION_PROXY=]
+          [default: https://integrations.atomic.place]
+
+      --background-slices <BACKGROUND_SLICES>
+          How many background runs of plugins work at the same time on this server; the others wait their turn. Each may use up to `--background-memory-mb`, and holds a file it imports (at most 50 MB) while it stores it
+
+          [env: ATOMIC_BACKGROUND_SLICES=]
+          [default: 1]
+
+      --background-memory-mb <BACKGROUND_MEMORY_MB>
+          The memory one background run of a plugin may use, in MiB. A run that needs more fails and says so; raise it for very large accounts
+
+          [env: ATOMIC_BACKGROUND_MEMORY_MB=]
+          [default: 256]
+
       --log-level <LOG_LEVEL>
           How much logs you want. Also influences what is sent to your trace service, if you've set one (e.g. OpenTelemetry)
 
