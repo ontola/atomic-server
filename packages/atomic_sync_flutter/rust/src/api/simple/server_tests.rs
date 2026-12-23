@@ -255,14 +255,15 @@ async fn a_resource_round_trips_with_a_real_server_over_iroh_and_websocket() {
     // here. Only what this agent may read is returned.
     let elsewhere = client.new_public_drive(&agent, "Not followed").await.unwrap();
     let mut far = client.new_resource(&elsewhere).unwrap();
-    far.set_name("Quokka report").unwrap();
+    far.set_name("Numbat report").unwrap();
     let far = far.save_remote(client.store()).await.unwrap().to_string();
     let search = |drive: Option<String>, is_a: Option<String>| {
-        handle.search_server("quokka".into(), drive, 20, is_a)
+        handle.search_server("numbat".into(), drive, 20, is_a)
     };
-    assert!(handle.search_resources("quokka".into(), None, 20, None).await.unwrap().is_empty());
+    let held = handle.search_resources("numbat".into(), None, 20, None).await.unwrap();
+    assert!(held.is_empty(), "{far} is not here yet, but found {held:?}");
     assert!(eventually(15, || async {
-        search(None, None).await.unwrap().iter().any(|h| h.subject == far && h.title == "Quokka report")
+        search(None, None).await.unwrap().iter().any(|h| h.subject == far && h.title == "Numbat report")
     }).await, "the server's hit did not reach the device");
     assert!(handle.get_resource_data(far.clone()).await.is_ok());
     let hits = search(Some(elsewhere.clone()), None).await.unwrap();
