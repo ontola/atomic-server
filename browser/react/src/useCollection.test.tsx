@@ -4,11 +4,12 @@ import {
   Store,
   collections,
   core,
+  enableLoro,
   type ClientDbWorker,
   type QueryFilter,
 } from '@tomic/lib';
 import { createElement, type ReactNode } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { StoreContext } from './hooks.js';
 import { useCollection } from './useCollection.js';
 import { useChildren } from './useChildren.js';
@@ -23,6 +24,10 @@ const query: QueryFilter = {
 };
 
 describe('useCollection', () => {
+  // Reading a server page materializes its Loro snapshot. Initialize WASM
+  // before the UI assertions so their timeout measures the server switch.
+  beforeAll(enableLoro);
+
   it('keeps a settled offline folder live when a child is created and moved', async () => {
     const store = new Store({
       connect: false,
@@ -38,6 +43,7 @@ describe('useCollection', () => {
       isReady: true,
       waitForReady: async () => true,
       query: localQuery,
+      putResourceWithSnapshot: vi.fn().mockResolvedValue(undefined),
     } as unknown as ClientDbWorker);
     const wrapper = ({ children }: { children: ReactNode }) =>
       createElement(StoreContext.Provider, { value: store }, children);

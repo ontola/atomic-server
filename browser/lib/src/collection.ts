@@ -55,7 +55,7 @@ function filterIndexLeakage(subjects: string[]): string[] {
  * rows, the answer arrived 98 seconds later, and the page sat empty: the row
  * was on the server and in the local index all along.
  *
- * So the wait is bounded and the server answers when it runs out — which is
+ * For hosted drives the wait is bounded and the server answers when it runs out, which is
  * what a client with no local database does anyway, and the server is
  * authoritative. Three seconds is what {@link Collection.fetchPage} already
  * gives the socket a few lines down.
@@ -1050,6 +1050,31 @@ export class Collection {
     if (parts) parts[part] += ms;
   }
 
+  // The builder can run before a drive is selected. Use the same fallback
+  // for routing and the local index, except on a foreign parent's origin.
+  private get queryDrive(): string | undefined {
+    return (
+      this.params.drive ??
+      (this.store.isForeignOriginSubject(this.server)
+        ? undefined
+        : this.store.getDrive())
+    );
+  }
+
+  // The socket may be connected for another drive. A local drive's index
+  // is authoritative even before its members are in the in-memory store.
+  private get localOnly(): boolean {
+    const drive = this.queryDrive;
+    const { property, value } = this.params;
+
+    return (
+      (!!drive && this.store.isUnhostedDrive(drive)) ||
+      (property === core.properties.parent &&
+        typeof value === 'string' &&
+        this.store.isUnhostedSubject(value))
+    );
+  }
+
   private async fetchPageUntimed(page: number): Promise<void> {
     // No-op when there's nothing to filter by. Without this, callers who
     // pass an undefined `value` (e.g. `useChildren(undefined)` for tables
@@ -1061,13 +1086,19 @@ export class Collection {
       return;
     }
 
+    if (this.localOnly) {
+      if ((await this.fetchPageFromLocalDb(page)) === 'no-db') {
+        this.setEmptyPage(page);
+      }
+
+      return;
+    }
+
     // A foreign HTTP authority has not replicated its complete index into
     // this client's OPFS. Neither an empty nor a partially cached local set
     // answers its query, and its HTTP availability is independent of our
     // home server's WebSocket handshake.
-    if (
-      new URL(this.server).origin !== new URL(this.store.getServerUrl()).origin
-    ) {
+    if (this.store.isForeignOriginSubject(this.server)) {
       await this.fetchPageFromServer(page);
 
       return;
@@ -1084,8 +1115,7 @@ export class Collection {
       this.params.property === core.properties.parent &&
       this.params.drive &&
       canonicalizeScheme(this.params.drive) ===
-        canonicalizeScheme(this.params.value) &&
-      !this.store.isUnhostedSubject(this.params.value)
+        canonicalizeScheme(this.params.value)
     ) {
       try {
         await this.fetchPageFromServer(page, { noWebSocket: true });
@@ -1113,11 +1143,6 @@ export class Collection {
       }
     }
 
-    // The worker may still be attaching after agent-key initialization.
-    // An expected database is different from an app that opted out of OPFS;
-    // share the resource loader's bounded attachment wait before going remote.
-    const hasClientDb = await this.store.waitForClientDb();
-
     // OPFS-first: try the local WASM DB before reaching for the
     // network. After the initial drive-sync, the WASM DB is the
     // source of truth for `parent=` queries — an authoritative empty
@@ -1132,7 +1157,7 @@ export class Collection {
     // user's WS log as 30+ duplicate frames after refresh. Reversed
     // here. The cold-load case pays at most one extra OPFS wait
     // before the server fetch fires.
-    if (hasClientDb && (await this.fetchPageFromLocalDb(page)) === 'ok') {
+    if ((await this.fetchPageFromLocalDb(page)) === 'ok') {
       // Only a drive synced into this client has its whole membership here.
       // Anything else holds what this client happened to fetch or create: a
       // guest in a chatroom shared from someone else's drive had their own
@@ -1148,9 +1173,8 @@ export class Collection {
       // empty page instead cost a `/query` per table row for its comments.
       if (
         this.store.serverConnected &&
-        !this.store.hasCompletedDriveSyncFor(
-          this.params.drive ?? this.store.getDrive(),
-        ) &&
+        !this.localOnly &&
+        !this.store.hasCompletedDriveSyncFor(this.queryDrive) &&
         !this.store.collectionPagesAnsweredByServer.has(this.buildSubject(page))
       ) {
         await this.completeFromServer(page);
@@ -1159,14 +1183,8 @@ export class Collection {
       return;
     }
 
-    // Unhosted parents (e.g. the demo drive's folders/tables) have no
-    // server-side members by definition — a `/query` can only return
-    // empty while leaking local subjects. The local DB result above is
-    // authoritative; when it couldn't answer, empty is the truth.
-    if (
-      typeof this.params.value === 'string' &&
-      this.store.isUnhostedSubject(this.params.value)
-    ) {
+    // The drive may have been disconnected during the read.
+    if (this.localOnly) {
       this.setEmptyPage(page);
 
       return;
@@ -1331,16 +1349,29 @@ export class Collection {
     }
   }
 
-  /** Until the local database is ready or the server connected, whichever
-   *  comes first. */
-  private async untilReadyOrConnected(clientDb: {
-    waitForReady(): Promise<boolean>;
-  }): Promise<void> {
+  private async waitForLocalIndex(ready: Promise<boolean>): Promise<void> {
+    if (
+      !this.localOnly &&
+      (await withDeadline(ready, LOCAL_DB_READY_GRACE_MS, false))
+    )
+      return;
+
+    // Recheck after the grace period. A disconnected drive always needs
+    // its local index, even with a working socket for other drives.
+    if (this.localOnly) {
+      await ready;
+
+      return;
+    }
+
+    if (this.store.serverConnected) return;
+
+    // Offline at the deadline. Use whichever source becomes ready first.
     let off: (() => void) | undefined;
 
     try {
       await Promise.race([
-        clientDb.waitForReady(),
+        ready,
         new Promise<void>(resolve => {
           off = this.store.onceServerConnected(resolve);
         }),
@@ -1358,41 +1389,15 @@ export class Collection {
       return 'no-db';
     }
 
-    // Wait for WASM DB to be ready (important on initial page load), but only
-    // for so long: see {@link LOCAL_DB_READY_GRACE_MS}. Running out is not an
-    // error, it just means this query is answered by the server, which the
-    // `'no-db'` below already arranges.
+    // On cold start the worker may still be attaching after agent-key initialization.
+    if (!(await this.store.waitForClientDb())) return 'no-db';
+
     const clientDb = this.store.getClientDb();
+    if (!clientDb) return 'no-db';
 
-    if (clientDb && !clientDb.isReady) {
-      let ranOut: ReturnType<typeof setTimeout> | undefined;
-
-      try {
-        await Promise.race([
-          clientDb.waitForReady(),
-          new Promise<void>(resolve => {
-            ranOut = setTimeout(resolve, LOCAL_DB_READY_GRACE_MS);
-          }),
-        ]);
-      } finally {
-        clearTimeout(ranOut);
-      }
-
-      // Running out of patience only helps because the server can answer
-      // instead. With no server to ask, this database is the only source this
-      // query has, so it is worth every second it takes — an offline page that
-      // asked nobody would render as if the drive were empty.
-      // Waiting for the database ends when the server connects, though: a
-      // socket still connecting when the grace ran out kept a list waiting
-      // 52 s for a slow database open while the server would have answered in
-      // 91 ms (production, 21 Dec 2026).
-      if (!clientDb.isReady && !this.store.serverConnected) {
-        await this.untilReadyOrConnected(clientDb);
-      }
-    }
-
-    if (!clientDb || !clientDb.isReady) {
-      return 'no-db';
+    if (!clientDb.isReady) {
+      await this.waitForLocalIndex(clientDb.waitForReady());
+      if (!clientDb.isReady) return 'no-db';
     }
 
     // Query without sort: we fetch all matching subjects with their JSON-AD
@@ -1404,14 +1409,7 @@ export class Collection {
     const hasExtraFilters =
       !!this.params.filters && this.params.filters.length > 0;
 
-    // Resolve the drive scope at query time, not at construction time.
-    // `CollectionBuilder` snapshots `store.getDrive()` in its constructor, and
-    // a Collection built during cold start — before `setDrive` ran, or while
-    // an async drive adoption (deep link) is still resolving — would keep
-    // `drive: undefined` for the rest of its life even once the drive is
-    // known. Falling back to the store's current drive here is the same value
-    // the builder would have captured a moment later.
-    const drive = this.params.drive ?? this.store.getDrive();
+    const drive = this.queryDrive;
 
     // Extra AND constraints route through the indexed path
     // (`query_complex`), which REQUIRES a drive scope: the query index is
@@ -1427,19 +1425,19 @@ export class Collection {
     // only part of the members (a chat of thousands of messages, say). The
     // server has them all, so let it answer instead of a partial list, and do
     // not queue a query behind the sync's writes first.
-    if (
+    const needsServer = () =>
       this.store.serverConnected &&
       this.store.isDriveSyncPulling(drive) &&
-      !this.store.hasCompletedDriveSyncFor(drive)
-    ) {
-      return 'no-db';
-    }
+      !this.localOnly &&
+      !this.store.hasCompletedDriveSyncFor(drive);
+    if (needsServer()) return 'no-db';
 
     // Whether this drive's sync had finished when the question was asked, not
     // when the answer came back. A query posted while the sync was still
     // landing can be answered after it finished, and its empty result predates
     // the rows the sync wrote: believing that one hid the whole table.
-    const syncedWhenAsked = this.store.hasCompletedDriveSyncFor(drive);
+    const syncedWhenAsked =
+      this.localOnly || this.store.hasCompletedDriveSyncFor(drive);
 
     const query = this.store.queryLocalDb({
       property: this.params.property,
@@ -1467,11 +1465,7 @@ export class Collection {
     // deadline (a worker busy with a drive sync's writes) is no answer. An
     // unhosted parent has no server to ask, so it waits as long as it takes.
     const result =
-      this.store.serverConnected &&
-      !(
-        typeof this.params.value === 'string' &&
-        this.store.isUnhostedSubject(this.params.value)
-      )
+      this.store.serverConnected && !this.localOnly
         ? await withDeadline(query, this.store.localReadDeadlineMs(), null)
         : await query;
 
@@ -1487,13 +1481,7 @@ export class Collection {
     }
 
     // The sync may have started pulling while the query ran.
-    if (
-      this.store.serverConnected &&
-      this.store.isDriveSyncPulling(drive) &&
-      !this.store.hasCompletedDriveSyncFor(drive)
-    ) {
-      return 'no-db';
-    }
+    if (needsServer()) return 'no-db';
 
     // Hydrate + sort + setPage must not optimistic-add via ResourceUpdated.
     // Set the flag only around this slice — not the `queryLocalDb` wait
@@ -1817,7 +1805,7 @@ export class Collection {
   private retryAfterDriveSync(): void {
     if (this.pages.has(0) || this._syncRetry) return;
 
-    const drive = this.params.drive ?? this.store.getDrive();
+    const drive = this.queryDrive;
 
     if (!drive) return;
 
@@ -1847,6 +1835,9 @@ export class Collection {
     const start = nowMs();
 
     try {
+      // The drive can be disconnected while waiting for a socket or database.
+      if (this.localOnly) return;
+
       return await this.fetchPageFromServerUntimed(page, options);
     } finally {
       const ms = nowMs() - start;
