@@ -102,7 +102,12 @@ directly. Until then:
   `plugin-catalog-url`); `catalog.json` as an export; Store renamed Apps;
   Listing page with a public URL, share and QR. Done so far: catalog entries
   can name a view-only package (`plugin-package`) that installs as a Release
-  and Installation, and unlisted entries. Check with Michiel first that
+  and Installation, and unlisted entries. In a drive no server hosts, a
+  view-only package is stored in the drive as a `Release` with its source
+  (`browser/lib/src/device-package.ts`) and its Installation names an agent
+  nobody holds the key of; the host page enforces the grant. Open there: what
+  moving such a drive to a server does with that Release and agent, updates
+  from an uploaded zip, and one Release copy per install. Check with Michiel first that
   `catalog.json` may become an export of Listing resources with the same
   fields; the catalog tooling is his.
 - [ ] **2. Discovery in context.** "Open with", empty-state suggestions, Cmd+K

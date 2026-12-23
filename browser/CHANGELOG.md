@@ -4,6 +4,9 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Apps: **Connect** and installing a packaged app now work in drives that are not on a server, which includes every drive that only has a Cloud Vault backup. The app is stored in the drive itself, so it also comes back when the drive is restored. Before, Connect there ended in a raw "DID Resource … not found locally" error. A package with server code still needs a drive on a server, and says so.
+- Apps you made or installed in a drive that is not on a server now open in the web app. They stayed blank, because the page's Content-Security-Policy blocked their code.
+- `@tomic/lib`: `publishCatalogPackage`, `installCatalogPackage` and `updateCatalogPackage` handle a drive no server hosts (`Store.isUnhostedDrive`): they store the view-only package as a `Release` in the drive. New exports: `deviceReleaseSource` and `deviceViewClasses`.
 - Set Repeat from a task’s calendar or add the Repeat column to a task table. Add a Routines view to see recurring rows together, or start with the Household chores template. One check completes the period for everyone assigned.
 - `@tomic/lib`: `isResourceDone` takes a task's `repeat` value as an optional third argument, so a repeating task is only done in the period it was checked in. `frequency`, `frequencies`, `periodEnd` and `localDateKey` are exported too.
 

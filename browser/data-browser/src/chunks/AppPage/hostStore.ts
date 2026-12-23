@@ -1,3 +1,4 @@
+import { sameAgentKey } from '@helpers/verifyAgentSecret';
 import { canViewAccess, type ViewPolicy } from '@helpers/extensions/viewPolicy';
 import { server, type NativeAppWrite, type Store } from '@tomic/react';
 import { HostError, toHostErrorCode } from '@tomic/plugin';
@@ -127,18 +128,29 @@ export async function isWithinApp(
  * The policy for writes a person granted the app outside its subtree. A
  * packaged plugin's Installation names its agent itself (`pluginAgent`), and
  * gets the packaged-view check `legacyViewAdapter` uses; a drive app's agent
- * comes from `/app-agent`. An unhosted drive's apps write as the person, so
- * a grant to an app agent means nothing there.
+ * comes from `/app-agent`. In an unhosted drive only an Installation has an
+ * agent, and its writes are signed by the person: this check, and
+ * `refuseRightsOnDevice`, are what bounds it there.
  */
 async function grantPolicy(
   store: Store,
   drive: string,
   app: string,
 ): Promise<ViewPolicy | undefined> {
-  if (!store.noServer && store.isUnhostedDrive(drive)) return undefined;
-  const pluginAgent = (await store.getResource(app)).get(
-    server.properties.pluginAgent,
-  );
+  const onDevice = !store.noServer && store.isUnhostedDrive(drive);
+  const installation = await store.getResource(app);
+  const pluginAgent = installation.get(server.properties.pluginAgent);
+  const person = store.getAgent()?.subject;
+
+  // Naming the person here would hand the app everything they may write.
+  if (
+    onDevice &&
+    (!installation.hasClasses(server.classes.installation) ||
+      typeof pluginAgent !== 'string' ||
+      !person ||
+      sameAgentKey(pluginAgent, person))
+  )
+    return undefined;
 
   if (typeof pluginAgent === 'string' && pluginAgent)
     return { kind: 'packaged', root: app, classes: [], agent: pluginAgent };
@@ -554,8 +566,10 @@ async function writeAsApp(
 
   // An unhosted drive has no node to hold the app's key
   // or take its writes. The person's own agent signs them here; the callers
-  // above have already confined the write to the app's subtree.
+  // above have already confined the write to what the app may write.
   if (store.isUnhostedDrive(drive)) {
+    await refuseRightsOnDevice(store, app, request);
+
     return await writeOnDevice(store, request);
   }
 
@@ -585,6 +599,57 @@ async function writeAsApp(
   }
 
   return (await response.json()) as { subject: string };
+}
+
+const RIGHTS: string[] = [
+  core.properties.write,
+  core.properties.read,
+  core.properties.parent,
+];
+
+/**
+ * The server's rule for app writes (`atomic_lib::app_rights`), for a drive
+ * with no server to apply it: outside its own data an app changes data, never
+ * who may reach it or where it lives. The person signs these writes, so
+ * nothing after this would refuse one. Here an app may also never name an
+ * Installation's agent, which decides what that Installation may write.
+ */
+async function refuseRightsOnDevice(
+  store: Store,
+  app: string,
+  request: NativeAppWrite,
+): Promise<void> {
+  const values: Record<string, unknown> = request.propVals ?? {};
+  const touched = [...Object.keys(values), ...(request.properties ?? [])];
+
+  if (touched.includes(server.properties.pluginAgent)) {
+    throw new Error("An app may not change an Installation's agent.");
+  }
+
+  const place = request.op === 'create' ? request.parent : request.subject;
+  if (!place) return;
+
+  const moved = values[core.properties.parent];
+  const current =
+    request.op === 'create'
+      ? place
+      : (await store.getResource(place)).get(core.properties.parent);
+  // A view that sends the same parent back moves nothing.
+  const changed = touched.filter(
+    property =>
+      RIGHTS.includes(property) &&
+      !(property === core.properties.parent && moved === current),
+  );
+
+  if (changed.length === 0) return;
+
+  const own =
+    (await isWithinApp(store, place, app)) &&
+    (typeof moved !== 'string' || (await isWithinApp(store, moved, app)));
+
+  if (!own) {
+    throw new Error(`An app may not change ${changed[0]} outside its own data`);
+  }
 }
 
 /** `writeAsApp` for an unhosted drive: the store saves it into the device's database. */

@@ -16,7 +16,7 @@ import {
 import { AddMarketplaceDialog } from '../chunks/PluginRuns/AddMarketplaceDialog';
 import { useMarketplaceUrls } from '@helpers/pluginCatalogUrl';
 import { useIntegrationVisibility } from '@hooks/useIntegrationVisibility';
-import { driveHasServer } from '@helpers/driveData';
+import { driveHasServer, driveSubjectsWith } from '@helpers/driveData';
 import { parseListings, type Listing } from '@helpers/pluginListings';
 import { isOriginWithoutNode } from '@helpers/originNode';
 import { createRoute, redirect } from '@tanstack/react-router';
@@ -179,7 +179,11 @@ function IntegrationStore(): React.JSX.Element {
   useEffect(() => {
     let active = true;
 
-    if (!drive || !driveHasServer(store, drive)) {
+    if (
+      !drive ||
+      (!store.isUnhostedDrive(drive) &&
+        isOriginWithoutNode(store.getServerUrl()))
+    ) {
       setInstallations([]);
 
       return;
@@ -187,7 +191,7 @@ function IntegrationStore(): React.JSX.Element {
 
     // Installations are the installed form for both runtimes; connections
     // above are the drafts and the legacy plugin-script installs.
-    void readConnectionSubjects(
+    void driveSubjectsWith(
       store,
       drive,
       core.properties.isA,

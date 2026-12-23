@@ -321,6 +321,7 @@ export {
   type CatalogApp,
   type InstalledCatalogApp,
 } from './catalog-app.js';
+export { deviceReleaseSource, deviceViewClasses } from './device-package.js';
 export {
   catalogPackageProperties,
   fetchCatalogPackage,

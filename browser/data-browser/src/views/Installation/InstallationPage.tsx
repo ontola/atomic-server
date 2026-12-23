@@ -113,10 +113,15 @@ export const InstallationPage: React.FC<
   // locally first, and a reload before the confirmation would show the old.
   const [savingFrom, setSavingFrom] = useState<InstallationStatus>();
   const [pending, setPending] = useState<PendingInstallation>();
+  // An uploaded zip is published to a server, and this drive may have none.
+  const canUpload = !store.isUnhostedSubject(resource.subject);
   const [publishing, setPublishing] = useState(false);
   const zipInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
+    // In an unhosted drive there is no server to have computed any.
+    if (store.isUnhostedSubject(resource.subject)) return;
+
     // Loro snapshots omit the server-computed manifest metadata, including
     // the config schema. Load it even when the installation is already cached.
     store
@@ -269,7 +274,7 @@ export const InstallationPage: React.FC<
                 saving={savingFrom !== undefined}
                 onChange={changeStatus}
               />
-              {currentStatus !== 'revoked' && (
+              {currentStatus !== 'revoked' && canUpload && (
                 <label>
                   <Button as='div' subtle disabled={changing || publishing}>
                     <FaArrowUp aria-hidden />

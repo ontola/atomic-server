@@ -11,6 +11,7 @@
  */
 import { signRequest } from './authentication.js';
 import { Datatype } from './datatypes.js';
+import { errorMessageFromResponse } from './error.js';
 import { core } from './ontologies/core.js';
 import { server, type Server } from './ontologies/server.js';
 import type { Store } from './store.js';
@@ -233,6 +234,11 @@ export interface InstallReleaseOptions {
   grants: string[];
   /** Committing `active` (the default) is what installs. */
   status?: InstallationStatus;
+  /**
+   * The agent the plugin acts as, in a drive no server hosts. A server gives
+   * the Installation its own when it activates it.
+   */
+  agent?: string;
 }
 
 /**
@@ -254,6 +260,7 @@ export async function installRelease(
     config,
     grants,
     status = 'active',
+    agent,
   } = options;
   const propVals: Record<string, JSONValue> = {
     [core.properties.name]: name,
@@ -267,6 +274,7 @@ export async function installRelease(
     [server.properties.installationStatus]: status,
     [server.properties.grants]: grants,
   };
+  if (agent) propVals[server.properties.pluginAgent] = agent;
   if (namespace) propVals[server.properties.namespace] = namespace;
   if (description) propVals[core.properties.description] = description;
   if (version) propVals[server.properties.version] = version;
@@ -289,6 +297,7 @@ export async function installRelease(
       [server.properties.namespace]: Datatype.STRING,
       [server.properties.version]: Datatype.STRING,
       [server.properties.config]: Datatype.JSON,
+      [server.properties.pluginAgent]: Datatype.ATOMIC_URL,
     },
   });
   await installation.save();
@@ -405,7 +414,23 @@ export async function publishZipRelease(
     },
     body: bytes,
   });
-  if (!response.ok) throw new Error(await response.text());
+
+  if (!response.ok) {
+    const message = errorMessageFromResponse(
+      await response.text(),
+      response.status,
+    );
+
+    // A 404 that names the drive: this server does not hold it. Matched on the
+    // last part, as the server may spell the prefix differently.
+    if (response.status === 404 && message.includes(drive.split(':').pop()!)) {
+      throw new Error(
+        `The server ${url.host} does not have this drive, so plugins cannot be installed in it.`,
+      );
+    }
+
+    throw new Error(message);
+  }
 
   return response.json() as Promise<{
     id: string;

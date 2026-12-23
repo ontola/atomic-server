@@ -546,6 +546,16 @@ covers PKCE, signed redemption and delegation, one-time handoff consumption,
 and frame-bound capabilities. `hostStore.test.ts` checks that the host relays
 requests only to the configured proxy origin and proxy routes.
 
+Packaged apps in a drive no server hosts: `device-package.test.ts` (lib) covers
+reading the zip, storing the Release and the view's classes; `hostStore.test.ts`
+the grant and rights bounds the page enforces there, since the person signs the
+app's writes; `appFrameDocument.test.ts` the frame file's CSP hashes and that it
+takes no code outside a sandbox. `service-connect.spec.ts` installs and connects
+in such a drive, reloads, connects a second service and checks that no plugin,
+app or commit request reaches the server. `syncables-connect.spec.ts` does the
+same with the real Syncables package, but only when `SYNCABLES_ZIP` is set, so
+not in CI. Not covered: a Cloud Vault restore of an installed app.
+
 The generic snapshot mapper and shared integration proxy mock are tested in
 the [Atomic Plugins repository](https://github.com/ontola/atomic-plugins/tree/main/integrations/localthought).
 The mapper tests cover import proposals and stable identities. The mock tests

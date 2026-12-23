@@ -1,4 +1,4 @@
-import { Client, type Store } from '@tomic/lib';
+import { Client, readConnectionSubjects, type Store } from '@tomic/lib';
 import { isOriginWithoutNode } from './originNode';
 import { getLocalServerOrigin } from './tauri';
 import { getManagedEnrollments } from './managed/enrollmentApi';
@@ -155,4 +155,24 @@ export function driveHasServer(
   return (
     !store.isUnhostedDrive(drive) && !isOriginWithoutNode(store.getServerUrl())
   );
+}
+
+/**
+ * The drive's resources with `property` (equal to `value`, if given). An
+ * unhosted drive is read from this device, as no server can answer for it.
+ */
+export async function driveSubjectsWith(
+  store: Store,
+  drive: string,
+  property: string,
+  value?: string,
+): Promise<string[]> {
+  if (!store.isUnhostedDrive(drive)) {
+    return readConnectionSubjects(store, drive, property, value);
+  }
+
+  // Not a Collection: that asks the server when there is no value to match.
+  const found = await store.queryLocalDb({ property, value, drive });
+
+  return found?.subjects ?? [];
 }

@@ -1,5 +1,6 @@
 import {
   errorMessageFromResponse,
+  server,
   signRequest,
   type Store,
 } from '@tomic/react';
@@ -35,7 +36,8 @@ export async function handOverAppKey(
  *
  * Apps made with `createApp` have one, and so does an active packaged
  * plugin's Installation (its app agent, made when the Installation is
- * activated). Anything else has none, and this says so rather than guessing.
+ * activated). In an unhosted drive the Installation names it itself. Anything
+ * else has none, and this says so rather than guessing.
  */
 export async function appAgentOf(
   store: Store,
@@ -45,6 +47,9 @@ export async function appAgentOf(
 
   if (store.noServer) {
     info = await noServerHost(store).appAgent(options.drive, options.app);
+  } else if (store.isUnhostedDrive(options.drive)) {
+    const app = await store.getResource(options.app);
+    info = { agent: app.get(server.properties.pluginAgent) };
   } else {
     const agent = store.getAgent();
 
