@@ -22,6 +22,7 @@ const ROW = 'did:ad:row';
 
 function setup(clientDb: Partial<ClientDbWorker>) {
   const store = new Store({ serverUrl: HOME, connect: false });
+  clientDb.putLoroSnapshot = vi.fn().mockResolvedValue(undefined);
   store.setClientDb(clientDb as unknown as ClientDbWorker);
   const requests: URL[] = [];
   store.injectFetch(async input => {
@@ -139,6 +140,41 @@ describe('a collection query and a local database that is not ready yet', () => 
 
     expect(requests).toEqual([]);
     expect(query).toHaveBeenCalledOnce();
+  });
+
+  it('sends the drive selected before build to the server on cold start', async () => {
+    const { store, requests } = setup({ isReady: true });
+    store.setDrive('');
+    const builder = new CollectionBuilder(store)
+      .setProperty(core.properties.isA)
+      .setValue('atomic:task')
+      .setPreferServer(true);
+    store.setDrive(DRIVE);
+    await builder.buildAndFetch();
+
+    expect(requests.map(url => url.searchParams.get('drive'))).toEqual([DRIVE]);
+  });
+
+  it('keeps queries for another server off the current connection until it switches', async () => {
+    const query = vi.fn(async () => ({ subjects: [ROW], count: 1 }));
+    const { store, requests } = setup({ isReady: true, query });
+    const remote = 'https://other.example.org';
+    const drive = 'atomic:other-server';
+    store.setDriveServer(drive, remote);
+    const builder = new CollectionBuilder(store)
+      .setDrive(drive)
+      .setProperty(core.properties.parent)
+      .setValue(TABLE)
+      .setPreferServer(true);
+
+    expect((await builder.buildAndFetch()).totalMembers).toBe(1);
+    expect(requests).toEqual([]);
+    expect(query).toHaveBeenCalledOnce();
+
+    store.setServerUrl(remote, { connect: false });
+    store.setServerConnected(true);
+    await builder.buildAndFetch();
+    expect(requests.map(url => url.origin)).toEqual([remote]);
   });
 
   it('still asks the remote parent’s server when a local drive is selected', async () => {

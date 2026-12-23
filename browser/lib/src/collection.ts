@@ -1061,14 +1061,17 @@ export class Collection {
     );
   }
 
-  // The socket may be connected for another drive. A local drive's index
-  // is authoritative even before its members are in the in-memory store.
+  // A local drive or one bound to a different server can only use its
+  // local index here. An explicit remote authority can answer directly.
   private get localOnly(): boolean {
     const drive = this.queryDrive;
     const { property, value } = this.params;
 
     return (
-      (!!drive && this.store.isUnhostedDrive(drive)) ||
+      (!!drive &&
+        (this.store.isForeignOriginSubject(this.server)
+          ? this.store.isUnhostedDrive(drive)
+          : !this.store.isLiveSyncedDrive(drive))) ||
       (property === core.properties.parent &&
         typeof value === 'string' &&
         this.store.isUnhostedSubject(value))
