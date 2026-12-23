@@ -1,0 +1,19 @@
+<resources>
+    <string name="app_name">Atomic-taken</string>
+    <string name="open">%1$d open</string>
+    <string name="count">Taken</string>
+    <string name="done">Alles klaar</string>
+    <string name="connect">Open Atomic op je telefoon</string>
+    <string name="retry">Vernieuwen</string>
+    <string name="fetching">Taken laden…</string>
+    <string name="saving">Opslaan…</string>
+    <string name="more">Alle taken</string>
+    <string name="stale">Lijst gewijzigd. Vernieuw eerst.</string>
+    <string name="noTitle">Naamloze taak</string>
+    <string name="mark">%1$s afvinken</string>
+    <string name="unknown">Controleer eerst je telefoon</string>
+    <string name="previous">Vorige pagina</string>
+    <string name="next">Volgende pagina</string>
+    <string name="today">Vandaag</string>
+    <string name="tomorrow">Morgen</string>
+</resources>
