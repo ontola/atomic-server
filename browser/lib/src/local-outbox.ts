@@ -932,7 +932,9 @@ export class LocalOutbox {
     if (
       generation !== this.bindGeneration ||
       db !== this.database ||
-      (existing && this.entries.get(subject) !== existing) ||
+      // `reroute` replaces the entry; that is still the same queued edit.
+      (existing &&
+        this.entries.get(subject)?.enqueuedAt !== existing.enqueuedAt) ||
       this.entries.get(subject)?.signedDestroy !== staged?.signedDestroy
     ) {
       throw new RequestCancelledError('Save queue changed during persistence');

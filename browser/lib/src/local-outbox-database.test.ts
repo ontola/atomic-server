@@ -445,6 +445,33 @@ describe('LocalOutbox in the client database', () => {
     expect(outbox.getEntry('did:ad:note')?.baseVersion).toBe('AAEC');
   });
 
+  it('keeps an offline save whose drive moves while it is being written', async () => {
+    const db = new FakeDatabase();
+    const outbox = await reload(db);
+    outbox.markDirty('atomic:note');
+
+    await outbox.recordOfflineSave(
+      'atomic:note',
+      { baseVersion: 'AAEC', dirty: true },
+      async write => {
+        outbox.reroute(() => true, 'https://new.example');
+        await tick();
+        // The row built before the move lands last.
+        await db.outboxWrite(write!, true);
+
+        return true;
+      },
+    );
+    await outbox.flush();
+
+    // Without the base version a reload would not send this edit.
+    const reopened = await reload(db.reopen());
+    expect(reopened.getEntry('atomic:note')).toMatchObject({
+      queuedFor: 'https://new.example',
+      baseVersion: 'AAEC',
+    });
+  });
+
   it('passes no row without a database, and queues through localStorage', async () => {
     const outbox = new LocalOutbox();
     outbox.rebind(AGENT);
