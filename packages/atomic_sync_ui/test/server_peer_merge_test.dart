@@ -270,13 +270,23 @@ void main() {
 
   testWidgets('a switch to a server without the drive says so on that server',
       (tester) async {
-    final servers = _Servers()..switchFailure = 'this server does not have it';
+    final servers = _Servers(infos: {
+      'https://node1.example.org': const ServerInfo(version: '1.0'),
+    })
+      ..switchFailure = 'this server does not have it';
     await _pump(tester, [], backend: _Backend([], servers: servers));
     expect(find.text('Sync drive here'), findsNothing);
 
     await tester.tap(find.text('Switch to this'));
     await tester.pumpAndSettle();
     expect(find.textContaining('this server does not have it'), findsOneWidget);
+    // Above the cards, so it is in view when the list is long.
+    expect(
+        tester.getTopLeft(find.textContaining('does not have it')).dy,
+        lessThan(
+            tester.getTopLeft(find.text('https://node1.example.org')).dy));
+    // It answers, so it is not called unreachable.
+    expect(find.text('atomic-server 1.0'), findsOneWidget);
     // It is the server in use now, and this is how the drive gets there.
     expect(find.text('Sync drive here'), findsOneWidget);
     expect(find.text('Switch to this'), findsNothing);

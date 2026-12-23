@@ -409,15 +409,13 @@ impl Outbox {
                     "refused: {}",
                     entry.last_error.as_deref().unwrap_or("no reason given")
                 ),
-                (None, ..) => {
-                    "not sent: this device does not know which workspace they belong to".into()
-                }
+                (None, ..) => "not sent: this device does not know for which drive".into(),
                 (_, Some(server), _) if Some(server.as_str()) != origin => {
-                    format!("waiting for {server}. Switch to that server to send them")
+                    format!("waiting for {server}. Switch to that server to send your changes")
                 }
                 (_, None, Some(origin)) => format!(
-                    "only on this device: {origin} does not have their workspace. \
-                     Open it and use \u{201c}Sync drive here\u{201d} to send them"
+                    "only on this device: {origin} does not have that drive. \
+                     Open the drive and use \u{201c}Sync drive here\u{201d}"
                 ),
                 _ => continue,
             };
@@ -1800,7 +1798,7 @@ mod tests {
                 blocked: false,
             };
             queue.put(&entry).unwrap();
-            assert!(why(Some(a)).await.contains("which workspace"), "{subject}");
+            assert!(why(Some(a)).await.contains("for which drive"), "{subject}");
             let mut hub = Recording::default();
             Outbox::drain_drives(&db, &mut hub, [&drive]).await.unwrap();
             assert!(hub.0.is_empty(), "never sent along with another drive");

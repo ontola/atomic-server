@@ -420,6 +420,7 @@ async fn an_account_or_a_choice_moves_a_drive_and_a_guess_does_not() {
         .await
         .unwrap_err();
     assert_eq!(missing.kind, crate::api::error::ErrorKind::NotFound);
+    assert!(missing.message.contains("does not have this drive. Use"), "{missing}");
     assert!(
         device.is_syncing(),
         "connected, so the drive can be put there"

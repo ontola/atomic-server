@@ -16,6 +16,7 @@ import 'package:atomic_app/atomic/account_store.dart';
 import 'package:atomic_app/screens/sync_screen.dart';
 import 'package:atomic_app/theme.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -807,6 +808,25 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       await tester.pump();
       expect(find.text('Sync timed out'), findsOneWidget);
+
+      // Why edits wait says what to do at its end: it wraps, never cut off.
+      const why = '3 changes are waiting for https://home.example.org. '
+          'Switch to that server to send your changes.';
+      tester.view.physicalSize = const Size(390, 1400);
+      state = const BackgroundState(lastError: why);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+      expect(
+          tester
+              .renderObject<RenderParagraph>(find.descendant(
+                  of: find.text(why), matching: find.byType(RichText)))
+              .didExceedMaxLines,
+          isFalse);
+      expect(tester.getSize(find.text(why)).height, greaterThan(30));
+
+      // The activity is shared with the tests after this one.
+      state = BackgroundState.idle;
+      await tester.pump(const Duration(seconds: 1));
     });
 
     testWidgets('the device id copies on tap', (tester) async {

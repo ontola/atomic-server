@@ -45,6 +45,8 @@ class _BackgroundActivityRow extends StatelessWidget {
           key: const Key('background-activity-row'),
           label: 'Background activity',
           value: activity.summary,
+          // The reason ends with what to do: never cut off.
+          stacked: activity.problem,
           // A failure's text is copied with a tap.
           copy: activity.problem ? activity.lastError : null,
           copyLabel: 'Error',

@@ -809,10 +809,16 @@ impl AtomicStore {
             super::assistant::follow_conversations_in_background(self);
         }
         served.map_err(|why| {
+            // "Not found" adds nothing here but the drive's id.
+            let why = if why.contains("not found") {
+                String::new()
+            } else {
+                format!(" ({why})")
+            };
             AtomicError::new(
                 ErrorKind::NotFound,
                 format!(
-                    "{server_origin} does not keep this workspace ({why}). \
+                    "{server_origin} does not have this drive{why}. \
                      Use \u{201c}Sync drive here\u{201d} to put it there."
                 ),
             )
