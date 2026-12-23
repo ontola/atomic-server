@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Commits on redb reuse open index tables within each transaction. Single-filter queries scoped to a drive reuse the rows read for the drive check.
+
 - Flutter apps that sign in with `signInWithAccountProvider` (`atomic_sync_ui`) now also offer "Sign in with a secret key" in that dialog, so signing in works without the browser or when the account service is unreachable. An app with its own field passes `offerSecret: false`. `parsePastedSecret` checks a pasted key first.
 
 - On the phone, open My tasks from Home to search, create, schedule and check off tasks across drives. The compact checklist remains on Home.

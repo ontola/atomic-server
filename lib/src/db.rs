@@ -4500,11 +4500,12 @@ impl Db {
     pub(crate) async fn resolve_query_member(
         &self,
         subject: &Subject,
+        scoped_row: Option<Resource>,
         q: &Query,
         rights_cache: &std::sync::Mutex<RightsCache>,
         trash: Option<&std::sync::Mutex<crate::trash::TrashLookup<'_>>>,
     ) -> Option<Option<Resource>> {
-        let mut resource = match self.get_resource_shallow(subject) {
+        let mut resource = match scoped_row.map_or_else(|| self.get_resource_shallow(subject), Ok) {
             Ok(resource) => resource,
             Err(_) => {
                 // No materialized row — take the slow, complete path.
@@ -4623,13 +4624,14 @@ impl Db {
     pub(crate) async fn query_member_counts(
         &self,
         subject: &Subject,
+        scoped_row: Option<Resource>,
         q: &Query,
         rights_cache: &std::sync::Mutex<RightsCache>,
     ) -> bool {
         if q.for_agent == ForAgent::Sudo {
             return true;
         }
-        let Ok(resource) = self.get_resource_shallow(subject) else {
+        let Ok(resource) = scoped_row.map_or_else(|| self.get_resource_shallow(subject), Ok) else {
             return false;
         };
 
@@ -4671,24 +4673,6 @@ impl Db {
         )
     }
 
-    /// Whether `subject` belongs to the DID drive `root`, by the same rule
-    /// the indexed path uses (`filter_accepts_resource_drive`): a DID row's
-    /// `drive` stamp must name the root. A non-DID row, or one without a
-    /// stamp, is not excluded: a missing stamp is no proof of a leak, and read
-    /// rights still apply. The drive root itself is a member of its drive.
-    fn subject_in_drive(&self, subject: &Subject, root: &Subject) -> bool {
-        if !crate::identifiers::is_atomic_identifier(subject.as_str()) {
-            return true;
-        }
-        let Ok(resource) = self.get_resource_shallow(subject) else {
-            return true;
-        };
-        match resource.get_drive() {
-            Some(stamp) => stamp.pure_id() == root.pure_id(),
-            None => true,
-        }
-    }
-
     async fn query_basic(&self, q: &Query) -> AtomicResult<QueryResult> {
         let mut subjects: Vec<Subject> = vec![];
         let mut resources: Vec<Resource> = vec![];
@@ -4697,7 +4681,7 @@ impl Db {
         let rights_cache = std::sync::Mutex::new(RightsCache::default());
         let trash = crate::trash::filter_for_query(self, q).map(std::sync::Mutex::new);
         let base_domain = self.get_base_domain();
-        let drive_root = self.basic_query_drive_root(q);
+        let drive_root = self.basic_query_drive_root(q).map(|root| root.pure_id());
         // Position among the rows that passed the drive scope, for paging.
         let mut matched = 0;
 
@@ -4724,11 +4708,23 @@ impl Db {
                 continue;
             }
             let subject = Subject::from_raw(&identity, base_domain.as_deref());
-            if let Some(root) = &drive_root {
-                if !self.subject_in_drive(&subject, root) {
+            // Reuse the drive check's row for rights, counts and nested bodies.
+            // As on the indexed path, only a conflicting stamp excludes a DID.
+            let scoped_row = if let Some(root) = &drive_root {
+                let row = crate::identifiers::is_atomic_identifier(subject.as_str())
+                    .then(|| self.get_resource_shallow(&subject).ok())
+                    .flatten();
+                if row
+                    .as_ref()
+                    .and_then(Resource::get_drive)
+                    .is_some_and(|stamp| stamp.pure_id() != *root)
+                {
                     continue;
                 }
-            }
+                row
+            } else {
+                None
+            };
             let index = matched;
             matched += 1;
 
@@ -4742,7 +4738,10 @@ impl Db {
                     // Before a deep page, with the limit already counted: this
                     // row needs no rights check, but now the count is short.
                     count.skip();
-                } else if self.query_member_counts(&subject, q, &rights_cache).await {
+                } else if self
+                    .query_member_counts(&subject, scoped_row, q, &rights_cache)
+                    .await
+                {
                     total_count += 1;
                 }
                 continue;
@@ -4760,7 +4759,7 @@ impl Db {
                 }
 
                 if let Some(body) = self
-                    .resolve_query_member(&subject, q, &rights_cache, trash.as_ref())
+                    .resolve_query_member(&subject, scoped_row, q, &rights_cache, trash.as_ref())
                     .await
                 {
                     // Members the agent can't resolve (auth-filtered,
