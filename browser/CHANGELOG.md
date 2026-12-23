@@ -4,6 +4,10 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Opening an older document stops before editing it if a referenced block could not load. Editing controls follow the current agent’s write access.
+- Re-created documents keep their own commit history. Sync counts a scheduled, saving and queued edit to the same resource once.
+- Large local collections share page loads and bulk queries. Live lists update only changed rows, search results release old queries, and canvas undo history uses less storage.
+
 - Set Repeat from a task’s calendar or add the Repeat column to a task table. Add a Routines view to see recurring rows together, or start with the Household chores template. One check completes the period for everyone assigned.
 - `@tomic/lib`: `isResourceDone` takes a task's `repeat` value as an optional third argument, so a repeating task is only done in the period it was checked in. `frequency`, `frequencies`, `periodEnd` and `localDateKey` are exported too.
 

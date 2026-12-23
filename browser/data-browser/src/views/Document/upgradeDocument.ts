@@ -39,65 +39,87 @@ function markdownParseToContent(parsed: unknown): JSONContent[] {
   return [];
 }
 
-async function v1ElementsToTiptapDoc(
-  resource: Resource,
-  store: Store,
-): Promise<{ doc: JSONContent; ownedParagraphs: Resource[] }> {
+async function v1ElementsToTiptapDoc(resource: Resource, store: Store) {
+  // A retired read rejects. Other failed reads fulfil with an error Resource.
+  // Neither is a complete input from which we can replace the V1 document.
+  const subjects: string[] = [...(resource.props.elements ?? [])];
+  const elements = await Promise.all(subjects.map(id => store.getResource(id)));
   const { MarkdownManager } = await import('@tiptap/markdown');
   const { getCollaborativeEditorSchema } =
     await import('@tomic/resource-ui/chunks/RTE/getCollaborativeEditorSchema');
 
   const { extensions } = getCollaborativeEditorSchema(store);
   const mdManager = new MarkdownManager({ extensions });
-
-  const elements = (
-    await Promise.allSettled(
-      (resource.props.elements ?? []).map((element: string) =>
-        store.getResource(element),
-      ),
-    )
-  )
-    .filter(
-      (result): result is PromiseFulfilledResult<Resource> =>
-        result.status === 'fulfilled',
-    )
-    .map(result => result.value);
-
   const tiptapContent: JSONContent[] = [];
-  const ownedParagraphs: Resource[] = [];
+  const paragraphs = new Map<Resource, string>();
 
   for (const element of elements) {
-    if (element.hasClasses(dataBrowser.classes.paragraph)) {
-      const description = element.get(core.properties.description);
-
-      if (element.props.parent === resource.subject) {
-        ownedParagraphs.push(element);
-      }
-
-      if (!description || typeof description !== 'string') {
-        continue;
-      }
-
-      const parsed = mdManager.parse(description);
-      const content = markdownParseToContent(parsed);
-
-      if (content.length === 0) {
-        continue;
-      }
-
-      tiptapContent.push(...content);
-    } else {
-      tiptapContent.push(resourceEmbedNode(element.subject));
+    if (element.error || !element.isReady()) {
+      throw element.error ?? new Error(`Incomplete element ${element.subject}`);
     }
+
+    if (!element.hasClasses(dataBrowser.classes.paragraph)) {
+      tiptapContent.push(resourceEmbedNode(element.subject));
+      continue;
+    }
+
+    const description = element.get(core.properties.description);
+
+    if (typeof description !== 'string') {
+      throw new Error(`Unreadable paragraph ${element.subject}`);
+    }
+
+    paragraphs.set(element, description);
+    if (!description.trim()) continue;
+    const content = markdownParseToContent(mdManager.parse(description));
+
+    if (!content.length) {
+      throw new Error(`Could not convert paragraph ${element.subject}`);
+    }
+
+    tiptapContent.push(...content);
   }
 
-  return { doc: wrapTiptapContent(tiptapContent), ownedParagraphs };
+  // The headless editor starts asynchronously. Validate the exact input again
+  // immediately before dispatch, while we can still leave V1 untouched.
+  const unchanged = (element: Resource) =>
+    element.isReady() &&
+    !element.error &&
+    element.hasClasses(dataBrowser.classes.paragraph) ===
+      paragraphs.has(element) &&
+    (!paragraphs.has(element) ||
+      element.get(core.properties.description) === paragraphs.get(element));
+
+  const beforeWrite = () => {
+    const current = resource.props.elements ?? [];
+
+    if (
+      !resource.hasClasses(dataBrowser.classes.document) ||
+      current.length !== subjects.length ||
+      subjects.some((subject, i) => subject !== current[i]) ||
+      !elements.every(unchanged)
+    ) {
+      throw new Error('Document changed during conversion');
+    }
+  };
+
+  const ownedParagraphs = [...paragraphs.keys()].filter(
+    element => element.props.parent === resource.subject,
+  );
+
+  return {
+    doc: wrapTiptapContent(tiptapContent),
+    ownedParagraphs,
+    beforeWrite,
+    unchanged,
+  };
 }
 
 async function writeTiptapJsonToLoro(
   resource: Resource,
   store: Store,
   patchedJson: JSONContent,
+  beforeWrite?: () => void,
 ): Promise<void> {
   await enableLoro();
 
@@ -115,6 +137,7 @@ async function writeTiptapJsonToLoro(
     loroDoc,
     subject: resource.subject,
     patchedJson,
+    beforeWrite,
   });
 
   resource.markDirty();
@@ -210,9 +233,10 @@ async function migrateLeftoverYjs(
 }
 
 async function migrateV1(resource: Resource, store: Store): Promise<boolean> {
-  const { doc, ownedParagraphs } = await v1ElementsToTiptapDoc(resource, store);
+  const { doc, ownedParagraphs, beforeWrite, unchanged } =
+    await v1ElementsToTiptapDoc(resource, store);
 
-  await writeTiptapJsonToLoro(resource, store, doc);
+  await writeTiptapJsonToLoro(resource, store, doc, beforeWrite);
 
   resource.remove(dataBrowser.properties.elements);
   await resource.set(core.properties.isA, [dataBrowser.classes.documentV2]);
@@ -228,7 +252,9 @@ async function migrateV1(resource: Resource, store: Store): Promise<boolean> {
   await resource.save();
 
   for (const paragraph of ownedParagraphs) {
-    await paragraph.destroy();
+    if (paragraph.props.parent === resource.subject && unchanged(paragraph)) {
+      await paragraph.destroy();
+    }
   }
 
   return true;
