@@ -123,6 +123,7 @@ msgstr "AI Agents"
 #: ../data-browser/src/components/ConnectAppForm.tsx
 #: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
 #: ../data-browser/src/components/MoveResourceDialog.tsx
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 #: ../data-browser/src/components/MyTasks/TaskGroupCreate.tsx
 #: ../data-browser/src/components/ParentPicker/ParentPickerDialog.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
@@ -190,6 +191,7 @@ msgstr "Agent description"
 
 #: ../data-browser/src/chunks/AI/AgentConfig.tsx
 #: ../data-browser/src/chunks/AI/SkillsConfigTab.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/views/OntologyPage/OntologyDescription.tsx
 msgid "Description"
 msgstr "Description"
@@ -903,6 +905,7 @@ msgstr "Create account and accept"
 msgid "I already have an account"
 msgstr "I already have an account"
 
+#: ../data-browser/src/components/MyTasks/useTaskCompletion.tsx
 #: ../data-browser/src/views/ErrorPage.tsx
 #: ../data-browser/src/views/ErrorPage.tsx
 #: ../data-browser/src/views/File/ConvertToDocumentButton.tsx
@@ -1509,6 +1512,9 @@ msgstr "Set"
 
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/components/MetaSetter.tsx
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/routes/History/VersionDetails.tsx
 msgid "History"
 msgstr "History"
@@ -3326,6 +3332,8 @@ msgid "Choose date and time"
 msgstr "Choose date and time"
 
 #: ../data-browser/src/components/MyTasks/QuickTask.tsx
+#: ../data-browser/src/components/MyTasks/QuickTask.tsx
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 #: ../ui/src/components/forms/DatePicker.tsx
 msgid "Choose date"
@@ -4081,6 +4089,8 @@ msgstr "Virtual drive"
 msgid "Turn off"
 msgstr "Turn off"
 
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
 #: ../data-browser/src/components/Notifications/MessageNotifier.tsx
 #: ../data-browser/src/components/Settings/VirtualDriveSettings.tsx
 msgid "Turn on"
@@ -5730,6 +5740,7 @@ msgid "Are you sure you want to delete"
 msgstr "Are you sure you want to delete"
 
 #: ../table-page/src/TablePage/TableExportDialog.tsx
+#: ../table-page/src/TablePage/TableExportDialog.tsx
 #: ../data-browser/src/views/File/DownloadButton.tsx
 #: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
 msgid "Download"
@@ -6724,6 +6735,7 @@ msgstr "Revoke permission"
 
 #: ../data-browser/src/chunks/PluginRuns/ActionActivity.tsx
 #: ../data-browser/src/chunks/PluginRuns/ActionConsumers.tsx
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Completed"
 msgstr "Completed"
 
@@ -7901,6 +7913,7 @@ msgstr "<0/> Copy link"
 #: ../data-browser/src/chunks/FormBuilder/ConditionsEditor.tsx
 #: ../data-browser/src/components/LauncherResourcePreview.tsx
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 #: ../data-browser/src/views/ChatRoom/CommentTask.tsx
 #: ../data-browser/src/views/Installation/InstallationPage.tsx
@@ -9634,6 +9647,7 @@ msgstr "You missed a message while you were away"
 msgid "You missed {0} messages while you were away"
 msgstr "You missed {0} messages while you were away"
 
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
 #: ../data-browser/src/components/CloudVaultWatcher.tsx
 #: ../data-browser/src/components/LocalNetworkNotice.tsx
 #: ../data-browser/src/components/Notifications/MessageNotifier.tsx
@@ -13175,6 +13189,7 @@ msgid "The model finished without writing an answer."
 msgstr "The model finished without writing an answer."
 
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 msgid "Details"
 msgstr "Details"
 
@@ -13920,6 +13935,7 @@ msgstr "Cloud Vault did not answer in time."
 #: ../data-browser/src/actions/appMenuItems.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/MyTasks/QuickTask.tsx
 #: ../data-browser/src/components/MyTasks/TableTaskList.tsx
 #: ../data-browser/src/components/MyTasks/TaskGroupCreate.tsx
@@ -14136,6 +14152,8 @@ msgid "Running a script"
 msgstr "Running a script"
 
 #: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 #: ../data-browser/src/components/NavBar.tsx
 msgid "Undo"
 msgstr "Undo"
@@ -14301,7 +14319,7 @@ msgstr "Assigned to"
 
 #. 0: formatDueDate(value)
 #. 0: formatDueDate(value)
-#. 0: formatDueDate(deadline)
+#. 0: dueLabel
 #: ../data-browser/src/components/DueDateChip.tsx
 #: ../data-browser/src/components/DueDateChip.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
@@ -14309,6 +14327,7 @@ msgid "<0/> Due {0}"
 msgstr "<0/> Due {0}"
 
 #: ../data-browser/src/components/DueDateChip.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "Due date"
 msgstr "Due date"
@@ -14786,6 +14805,7 @@ msgstr "No ontologies in this drive."
 
 #: ../data-browser/src/chunks/Templates/welcome.ts
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/helpers/tasks/taskTimer.ts
 msgid "Task"
 msgstr "Task"
@@ -14910,6 +14930,7 @@ msgid "Reassign {0}"
 msgstr "Reassign {0}"
 
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 msgid "<0/> My tasks"
 msgstr "<0/> My tasks"
 
@@ -15264,6 +15285,9 @@ msgstr "No open tasks"
 #: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
 #: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 msgid "Assignees"
 msgstr "Assignees"
 
@@ -15785,6 +15809,47 @@ msgstr "Feedback could not be sent from here (an ad blocker can cause this). You
 msgid "{0} is paused in this drive. Resume it, then connect again."
 msgstr "{0} is paused in this drive. Resume it, then connect again."
 
+#. 0: actor
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "Let {0} work in the background?"
+msgstr "Let {0} work in the background?"
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "Unknown execution action"
+msgstr "Unknown execution action"
+
+#. 0: platform
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "Also change things in {0}. <0/>"
+msgstr "Also change things in {0}. <0/>"
+
+#. 0: platform; 1: proxySite
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "It reaches {0} through {1} and never sees your password."
+msgstr "It reaches {0} through {1} and never sees your password."
+
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "It acts with your rights in this drive, and nothing more."
+msgstr "It acts with your rights in this drive, and nothing more."
+
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "It stops when you turn it off, when the plugin is removed, or when you can no longer edit this."
+msgstr "It stops when you turn it off, when the plugin is removed, or when you can no longer edit this."
+
+#. 0: every
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "It runs on this drive's server, every {0}."
+msgstr "It runs on this drive's server, every {0}."
+
+#. 0: who; 1: what
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "{0} keeps working on {1} when you are away. <0/> <1/>"
+msgstr "{0} keeps working on {1} when you are away. <0/> <1/>"
+
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "After a pause, for a new version for instance, it stays off until you turn it on again."
+msgstr "After a pause, for a new version for instance, it stays off until you turn it on again."
+
 #: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
 msgid "Via the LiveKit server"
 msgstr "Via the LiveKit server"
@@ -15842,10 +15907,6 @@ msgstr "Repeat…"
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "Back to dates"
 msgstr "Back to dates"
-
-#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
-msgid "One check for all assignees"
-msgstr "One check for all assignees"
 
 #: ../data-browser/src/helpers/tasks/routines.ts
 msgid "Quarterly"
@@ -16058,3 +16119,183 @@ msgstr "Server not found yet"
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "This app has not found the server of this drive yet. Open the drive to look for it."
 msgstr "This app has not found the server of this drive yet. Open the drive to look for it."
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
+msgid "Skipped"
+msgstr "Skipped"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "View skipped tasks"
+msgstr "View skipped tasks"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Check-ins and goal"
+msgstr "Check-ins and goal"
+
+#. 0: title
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Check-ins for {0}"
+msgstr "Check-ins for {0}"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Could not save your changes. Please try again."
+msgstr "Could not save your changes. Please try again."
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Check-ins"
+msgstr "Check-ins"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Each person"
+msgstr "Each person"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Shared"
+msgstr "Shared"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Edit goal"
+msgstr "Edit goal"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "No longer repeating"
+msgstr "No longer repeating"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Individual progress"
+msgstr "Individual progress"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
+msgid "No check-ins yet"
+msgstr "No check-ins yet"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Show more"
+msgstr "Show more"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Anyone who can read this task can see its check-ins."
+msgstr "Anyone who can read this task can see its check-ins."
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "L, km"
+msgstr "L, km"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Target <0/>"
+msgstr "Target <0/>"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Unit (optional) <0/>"
+msgstr "Unit (optional) <0/>"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Save goal"
+msgstr "Save goal"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Count progress <0><0>Together</0> <1>Separately for each person</1></0>"
+msgstr "Count progress <0><0>Together</0> <1>Separately for each person</1></0>"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Leave the unit empty to count one per check-in. Changing the goal starts a new period and keeps past entries."
+msgstr "Leave the unit empty to count one per check-in. Changing the goal starts a new period and keeps past entries."
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Log an earlier time"
+msgstr "Log an earlier time"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Use current time"
+msgstr "Use current time"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "When"
+msgstr "When"
+
+#. 0: plan.unit
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Amount ({0})"
+msgstr "Amount ({0})"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Skip"
+msgstr "Skip"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "<0/> Check in"
+msgstr "<0/> Check in"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Partial"
+msgstr "Partial"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "No check-in"
+msgstr "No check-in"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Unknown person"
+msgstr "Unknown person"
+
+#. 0: stamp(item.recordedAt)
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Recorded {0}"
+msgstr "Recorded {0}"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Repeat interval"
+msgstr "Repeat interval"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Skip for all"
+msgstr "Skip for all"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
+msgid "Still to do"
+msgstr "Still to do"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "· Skipped"
+msgstr "· Skipped"
+
+#: ../data-browser/src/components/MyTasks/QuickTask.tsx
+#: ../data-browser/src/components/MyTasks/QuickTask.tsx
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Any day"
+msgstr "Any day"
+
+#: ../data-browser/src/components/MyTasks/QuickTask.tsx
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Day of week"
+msgstr "Day of week"
+
+#: ../data-browser/src/components/MyTasks/QuickTask.tsx
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "First due date"
+msgstr "First due date"
+
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
+msgid "<0/> Add description"
+msgstr "<0/> Add description"
+
+#: ../data-browser/src/helpers/tasks/workflow.ts
+msgid "Couldn’t open the list or page for this task."
+msgstr "Couldn’t open the list or page for this task."
+
+#: ../data-browser/src/helpers/tasks/done.ts
+msgid "Sign in before recording a check-in."
+msgstr "Sign in before recording a check-in."
+
+#: ../data-browser/src/helpers/tasks/done.ts
+msgid "The active schedule or account changed. Please try again."
+msgstr "The active schedule or account changed. Please try again."

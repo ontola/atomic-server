@@ -1,4 +1,4 @@
-import { frequency, periodEnd } from '@tomic/lib';
+import { frequency, routineDue } from '@tomic/lib';
 import { frequencyLabel } from '../../helpers/tasks/routines';
 import { useRef, useState } from 'react';
 import {
@@ -20,7 +20,6 @@ import {
   unknownSubject,
   useCanWrite,
   useResource,
-  useStore,
   useString,
   useValue,
   useTitle,
@@ -40,7 +39,8 @@ import {
   type DueGroup,
   type TaskLike,
 } from '../../helpers/tasks/myTasks';
-import { setDone } from '../../helpers/tasks/done';
+import { TASK_DRIVE } from '../../helpers/tasks/workflow';
+import { useTaskCompletion } from './useTaskCompletion';
 import { driveDisplayName } from '../../helpers/driveDisplayName';
 
 import { useAssignedTasks } from './useAssignedTasks';
@@ -50,15 +50,17 @@ import { useTaskLink } from './useTaskLink';
 import { DueDateChip } from '../DueDateChip';
 import { TaskAssignees } from '@tomic/table-page/TablePage/TaskAssignees';
 import { TaskGroupCreate } from './TaskGroupCreate';
-import { QuickTask, type CreateTask } from './QuickTask';
+import { QuickTask, type CreateTask, useQuickTaskSchedule } from './QuickTask';
 import { TaskActions } from './TaskActions';
 import { StartOnboardingButton } from '../SideBar/GettingStartedPanel';
 import { TaskTimeWeek } from './TaskTimeWeek';
 import { useTaskTimer } from './TaskTimerControl';
 import { useToday } from '@tomic/ui/hooks/useToday';
 
-function groupTitle(group: DueGroup | 'done'): string {
+function groupTitle(group: DueGroup | 'done' | 'skipped'): string {
   switch (group) {
+    case 'skipped':
+      return 'Skipped';
     case 'done':
       return 'Completed tasks';
     case 'overdue':
@@ -75,8 +77,6 @@ function groupTitle(group: DueGroup | 'done'): string {
 }
 
 const { Todo, Doing, Blocked, Done } = taskSchema.tags;
-/** The drive a stored row belongs to, stamped by the store. */
-const DRIVE = 'https://atomicdata.dev/properties/drive';
 
 /** Open and closed as the shared task vocabulary has them. */
 const model = selectStatusModel(taskSchema.properties.status, [
@@ -107,6 +107,8 @@ export function MyTasksList({
   const all = filters.scope === 'all';
   const [week, setWeek] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const { defaultDue } = useQuickTaskSchedule(me);
   const trigger = useRef<HTMLButtonElement>(null);
   const currentDrive = useResource(drive);
   const [driveTitle] = useTitle(currentDrive);
@@ -128,13 +130,29 @@ export function MyTasksList({
     canCreate && drive && newTask
       ? async (name: string, due?: string | null) => {
           if (!(await newTask(name, due))) return false;
-          search.change('');
+          // The user can already be typing the next title while this saves.
+          if (search.input.current?.value === search.value) search.change('');
           if (filters.status === 'done')
             onChange({ ...filters, status: undefined });
 
           return true;
         }
       : undefined;
+
+  const addFromSearch = async () => {
+    const title = search.value.trim();
+
+    if (!create || !title || adding) return;
+
+    setAdding(true);
+
+    try {
+      await create(title, defaultDue);
+    } finally {
+      setAdding(false);
+    }
+  };
+
   const placeholder = all
     ? `New task in ${driveDisplayName(driveTitle, drive)}`
     : 'New task';
@@ -143,12 +161,15 @@ export function MyTasksList({
     <PanelPage
       panel={Panel.Tasks}
       search={week ? undefined : search}
+      onSearchSubmit={create ? addFromSearch : undefined}
       create={
         create && (
           <PanelCreate
             ref={trigger}
-            aria-expanded={creating}
-            onClick={() => setCreating(!creating)}
+            aria-expanded={search.term ? undefined : creating}
+            disabled={adding}
+            loading={adding ? 'New task' : undefined}
+            onClick={search.term ? addFromSearch : () => setCreating(!creating)}
           >
             New task
           </PanelCreate>
@@ -243,7 +264,6 @@ export function TaskList({
   placeholder,
   table,
 }: TaskListProps) {
-  const store = useStore();
   const today = useToday();
   const timer = useTaskTimer();
   const searching = !!search?.term;
@@ -258,7 +278,8 @@ export function TaskList({
       ? tasks.map(task => completing.get(task.subject) ?? task)
       : tasks;
   const { open, done } = groupTasks(visible, calendarDateToLocalDate(today)!);
-  const openCount = tasks.length - done.length;
+  const skipped = visible.filter(task => task.skipped);
+  const openCount = tasks.length - done.length - skipped.length;
   const counting = pending && !tasks.length;
   const pinned =
     !table &&
@@ -269,6 +290,7 @@ export function TaskList({
       : undefined;
   const groups = [
     ...(!showDone ? open : []),
+    ...(showAll ? [{ group: 'skipped' as const, tasks: skipped }] : []),
     ...(showDone || showAll ? [{ group: 'done' as const, tasks: done }] : []),
   ]
     .map(group => ({
@@ -278,7 +300,7 @@ export function TaskList({
     .filter(group => group.tasks.length);
   const empty = !pinned && groups.length === 0;
 
-  const toggle = async (subject: string, toClosed: boolean) => {
+  const animate = (subject: string, toClosed: boolean) => {
     const task = toClosed
       ? tasks.find(item => item.subject === subject)
       : completing.get(subject);
@@ -302,12 +324,7 @@ export function TaskList({
       window.setTimeout(finish, TASK_COMPLETION_MS);
     }
 
-    try {
-      await setDone(store.getResourceLoading(subject), toClosed, store);
-    } catch (error) {
-      finish();
-      store.notifyError(error as Error);
-    }
+    return finish;
   };
 
   return (
@@ -353,11 +370,12 @@ export function TaskList({
               key={subject}
               me={me}
               subject={subject}
+              assignedDrive={tasks.find(t => t.subject === subject)?.drive}
               done={false}
               completing={completing.has(pinned)}
               today={today}
               showDrive={all}
-              onToggleClosed={toggle}
+              onAnimate={animate}
             />
           )}
         </PanelList>
@@ -373,10 +391,6 @@ export function TaskList({
       ) : (
         <>
           {pending && empty && <PanelLoading />}
-          {loadNotice && <DriveLoadNotice {...loadNotice} />}
-          {failed && table && (
-            <Notice role='status'>Couldn’t load some rows.</Notice>
-          )}
           {!pending && !failed && empty && (
             <PanelEmpty
               search={search}
@@ -401,6 +415,10 @@ export function TaskList({
                 </p>
               ) : showDone ? (
                 <p>Tasks appear here when you mark them done.</p>
+              ) : skipped.length && !showDone ? (
+                <Button subtle onClick={() => changeStatus('all')}>
+                  View skipped tasks
+                </Button>
               ) : done.length ? (
                 <Button subtle onClick={() => changeStatus('done')}>
                   View completed tasks
@@ -423,7 +441,7 @@ export function TaskList({
                     <GroupTitle>
                       {groupTitle(group)} <Badge>{inGroup.length}</Badge>
                     </GroupTitle>
-                    {group !== 'done' && onCreate && (
+                    {group !== 'done' && group !== 'skipped' && onCreate && (
                       <TaskGroupCreate
                         group={group}
                         today={today}
@@ -440,18 +458,23 @@ export function TaskList({
                       me={me}
                       table={table}
                       subject={task.subject}
+                      assignedDrive={task.drive}
                       done={group === 'done'}
                       completing={
                         group !== 'done' && completing.has(task.subject)
                       }
                       today={today}
                       showDrive={all}
-                      onToggleClosed={toggle}
+                      onAnimate={animate}
                     />
                   )}
                 </PanelList>
               </section>
             ))}
+          {loadNotice && <DriveLoadNotice {...loadNotice} />}
+          {failed && table && (
+            <Notice role='status'>Couldn’t load some rows.</Notice>
+          )}
           {!table && !all && !searching && !showDone && !pending && !failed && (
             <div>
               <StartOnboardingButton />
@@ -471,7 +494,8 @@ function MyTaskRow({
   completing,
   today,
   showDrive,
-  onToggleClosed,
+  onAnimate,
+  assignedDrive,
 }: {
   me?: string;
   table?: TaskListProps['table'];
@@ -480,22 +504,35 @@ function MyTaskRow({
   completing: boolean;
   today: string;
   showDrive: boolean;
-  onToggleClosed: (subject: string, closed: boolean) => Promise<void>;
+  onAnimate: (subject: string, closed: boolean) => () => void;
+  assignedDrive?: string;
 }): React.JSX.Element {
   const resource = useResource(subject);
   const canWrite = useCanWrite(resource) && !table?.readOnly;
   const { title, linkTo, parent, comment, docItem, path, onGuideClick } =
     useTaskLink(resource);
   // Stamped on every row the drive holds; the parent chain is not loaded.
-  const [driveSubject] = useString(resource, DRIVE);
+  const [stamp] = useString(resource, TASK_DRIVE);
+  const driveSubject = stamp || assignedDrive;
+  const { toggle, saving, notice } = useTaskCompletion(
+    resource,
+    done,
+    canWrite,
+    driveSubject,
+    value => onAnimate(subject, value),
+  );
   const drive = useResource(
     showDrive && driveSubject ? driveSubject : unknownSubject,
+    { drive: driveSubject },
   );
   const [driveTitle] = useTitle(drive);
   const [dueValue] = useString(resource, taskSchema.properties.dueDate);
   const [rule] = useValue(resource, taskSchema.properties.repeat);
   const repeat = frequency(rule);
-  const due = repeat ? periodEnd(repeat, today) : dueDateKey(dueValue);
+  const [repeatOn] = useString(resource, taskSchema.properties.repeatOn);
+  const due = repeat
+    ? routineDue(repeat, today, repeatOn)
+    : dueDateKey(dueValue);
   // A row straight in the drive names that drive once.
   const source = table
     ? undefined
@@ -504,10 +541,14 @@ function MyTaskRow({
       : parent !== driveSubject
         ? parent
         : undefined;
-  const [sourceTitle] = useTitle(useResource(source ?? unknownSubject));
+  const sourceResource = useResource(source ?? unknownSubject, {
+    drive: source === parent ? driveSubject : undefined,
+  });
+  const [sourceTitle] = useTitle(sourceResource);
+  const showSource = source && !sourceResource.error;
   const driveName =
     showDrive && driveSubject
-      ? driveDisplayName(driveTitle, driveSubject)
+      ? driveDisplayName(drive.error ? undefined : driveTitle, driveSubject)
       : undefined;
 
   return (
@@ -515,8 +556,8 @@ function MyTaskRow({
       subject={subject}
       model={model}
       numberProp={undefined}
-      readOnly={!canWrite}
-      onToggleClosed={onToggleClosed}
+      readOnly={!canWrite || saving}
+      onToggleClosed={(_, value) => toggle(value)}
       taskDone={done}
       completing={completing}
       title={title}
@@ -545,12 +586,12 @@ function MyTaskRow({
           {comment && <span>Comment</span>}
           {docItem && <span>Document</span>}
 
-          {source && (
+          {showSource && (
             <SourceLink subject={source} clean>
               {sourceTitle}
             </SourceLink>
           )}
-          {source && driveName && <span aria-hidden>·</span>}
+          {showSource && driveName && <span aria-hidden>·</span>}
           {driveName && driveSubject && (
             <SourceLink subject={driveSubject} clean>
               {driveName}
@@ -561,6 +602,7 @@ function MyTaskRow({
             <span>{frequencyLabel(repeat)}</span>
           )}
           {!canWrite && !done && due && <DueDateChip value={due} />}
+          {notice}
         </>
       }
       actions={

@@ -36,6 +36,11 @@ it('ships each shared property and option with consistent embedded definitions',
       'https://atomicdata.dev/properties/datatype'
     ],
   ).toBe('https://atomicdata.dev/datatypes/markdown');
+  expect(
+    byId.get(taskSchema.properties.routineLog)?.[
+      'https://atomicdata.dev/properties/datatype'
+    ],
+  ).toBe('https://atomicdata.dev/datatypes/json');
   const repeat = byId.get(taskSchema.properties.repeat);
   expect(repeat?.['https://atomicdata.dev/properties/max']).toBe(1);
   expect(repeat?.['https://atomicdata.dev/properties/allowsOnly']).toEqual(

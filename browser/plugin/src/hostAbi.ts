@@ -13,6 +13,8 @@ export const HOST_ERROR_CODES = [
   'unsupported',
   'depth-exceeded',
   'needs-approval',
+  'conflict',
+  'rate-limited',
   'trap',
   'internal',
 ] as const;

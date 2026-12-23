@@ -762,11 +762,12 @@ function useMemoizedOpts(
 ): FetchOpts {
   return useMemo(
     () => ({
+      drive: opts.drive,
       allowIncomplete: opts.allowIncomplete,
       noWebSocket: opts.noWebSocket,
       newResource: opts.newResource,
     }),
-    [opts.allowIncomplete, opts.noWebSocket, opts.newResource],
+    [opts.drive, opts.allowIncomplete, opts.noWebSocket, opts.newResource],
   );
 }
 

@@ -5,7 +5,8 @@ import {
   core,
   dataBrowser,
   forks,
-  isResourceDone,
+  localDateKey,
+  taskIsDone,
   server,
   taskSchema,
   type Resource,
@@ -127,10 +128,10 @@ const assigneesOf = (ctx: ActionContext): string[] => {
 };
 
 const isDoneCtx = (ctx: ActionContext): boolean =>
-  isResourceDone(
-    ctx.resource.get(taskSchema.properties.completedAt),
-    ctx.resource.get(taskSchema.properties.status),
-    ctx.resource.get(taskSchema.properties.repeat),
+  taskIsDone(
+    ctx.resource,
+    localDateKey(new Date()),
+    ctx.store.getAgent()?.subject,
   );
 
 /**

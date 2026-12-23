@@ -319,6 +319,8 @@ fn configure_wasm_plugin_routes(app: &mut actix_web::web::ServiceConfig) {
             "/plugin-resume" => handlers::plugin_schedule::handle_resume,
             "/plugin-auto-apply" => handlers::plugin_schedule::handle_set_auto_apply,
             "/app-write" => handlers::app_write::handle_app_write,
+            "/app-document-markdown" => handlers::app_write::handle_app_markdown,
+            "/app-background" => handlers::app_background::handle_app_background,
         );
         app.service(
             web::resource("/plugin-trigger")

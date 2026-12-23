@@ -135,6 +135,12 @@ function asInitError(e: unknown): Error {
   return asError(e);
 }
 
+/** `ClientDb.exportCsv`: the CSV, and the Table's name to name the file. */
+export interface ClientDbCsvExport {
+  name: string;
+  csv: string;
+}
+
 export interface ClientDbQueryResult {
   subjects: string[];
   resources: string[];
@@ -1492,6 +1498,15 @@ export class ClientDbWorker {
     } catch {
       return null;
     }
+  }
+
+  /** A Table and its rows as CSV, made from this database by the same
+   *  exporter as the server's `/export` (`atomic_lib::export`). */
+  exportCsv(
+    subject: string,
+    displayRefsAsName: boolean,
+  ): Promise<ClientDbCsvExport> {
+    return this.call('exportCsv', { subject, displayRefsAsName });
   }
 
   putBlob(hash: Uint8Array, data: Uint8Array): Promise<void> {

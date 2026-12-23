@@ -228,7 +228,7 @@ pub(crate) fn civil_from_days(days: i64) -> (i64, u32, u32) {
 }
 
 /// `YYYY-MM-DD` → days since the epoch. Anything else is not a date.
-fn days_from_iso_date(date: &str) -> Option<i64> {
+pub(crate) fn days_from_iso_date(date: &str) -> Option<i64> {
     let mut parts = date.split('-');
     let year: i64 = parts.next()?.parse().ok()?;
     let month: i64 = parts.next()?.parse().ok()?;
