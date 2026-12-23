@@ -16191,3 +16191,12 @@ msgstr "Masuk sebelum menambahkan catatan."
 #: ../data-browser/src/helpers/tasks/done.ts
 msgid "The active schedule or account changed. Please try again."
 msgstr "Jadwal atau akun telah berubah. Coba lagi."
+
+#. 0: phase.link.deviceName
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "Type the code that {0} shows or your recovery code, or paste your secret."
+msgstr "Ketik kode yang ditampilkan {0} atau kode pemulihan Anda, atau tempel kunci rahasia Anda."
+
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "Code or secret"
+msgstr "Kode atau kunci rahasia"

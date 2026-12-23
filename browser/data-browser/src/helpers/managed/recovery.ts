@@ -1408,14 +1408,21 @@ export function backupOwnerMismatch(
  * `assisted: false` leaves the account-alone way out, for a caller that needs
  * the person to show they are here: the passkey still asks on this gesture,
  * and anything else is theirs to type.
+ *
+ * `passkeyEnded` says that the passkey prompt was given up on
+ * ({@link PasskeyPromptEndedError}), as opposed to answered or refused.
  */
 export async function tryAutoUnlock(
   recovery: RecoverySecret,
   accountEmail: string | undefined,
   { assisted = true }: { assisted?: boolean } = {},
-): Promise<{ secret: string } | { methods: UnlockMethod[]; reason?: string }> {
+): Promise<
+  | { secret: string }
+  | { methods: UnlockMethod[]; reason?: string; passkeyEnded?: true }
+> {
   const methods = unlockMethods(recovery, accountEmail);
   let reason: string | undefined;
+  let passkeyEnded: true | undefined;
 
   for (const method of methods) {
     if (method === 'assisted' && !assisted) continue;
@@ -1429,11 +1436,14 @@ export async function tryAutoUnlock(
     } catch (err) {
       // Fall through to the next way, remembering the first reason.
       reason ??= err instanceof Error && err.message ? err.message : undefined;
+
+      if (err instanceof PasskeyPromptEndedError) passkeyEnded = true;
     }
   }
 
   return {
     methods: [...methods.filter(m => m !== 'assisted'), 'secret'],
+    passkeyEnded,
     reason:
       reason ??
       (recovery.format_version >= 2

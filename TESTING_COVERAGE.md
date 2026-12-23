@@ -2845,7 +2845,7 @@ Paired SaaS `portal/e2e/recovery-passkey.spec.ts` uses Chromium virtual PRF auth
 - Existing-drive migration to browser-only storage and fresh-account email onboarding through a peer invitation remain unverified.
 
 - `browser/data-browser/src/helpers/passkeySupport.test.ts` checks secure-context and credential API availability. `browser/e2e/tests/passkey-unavailable.spec.ts` removes WebAuthn from the browser and verifies that account settings explain the limitation, hide passkey setup, and preserve recovery-code access. Native credential-provider failures with the API present remain outside this check.
-- A browser that takes the passkey call and never answers (GeckoView inside another app): `helpers/passkeyPrompt.test.ts` checks the own deadline and cancel for `get` and `create`, `recovery-enrollment.test.ts` that giving up starts no prompt for the next RP, and `SendIdentityRoute.test.tsx` and `GettingStartedFlow.test.tsx` the Cancel button and the unlock form after it. All use a stubbed `navigator.credentials`; no real GeckoView app is covered.
+- A browser that takes the passkey call and never answers (GeckoView inside another app): `helpers/passkeyPrompt.test.ts` checks the own deadline and cancel for `get` and `create`, `recovery-enrollment.test.ts` that giving up starts no prompt for the next RP, and `SendIdentityRoute.test.tsx` and `GettingStartedFlow.test.tsx` the Cancel button and the unlock form after it. `SendIdentityRoute.test.tsx` also checks that the requesting device's code is accepted only after such an ended prompt, never after a dismissed one. All use a stubbed `navigator.credentials`; no real GeckoView app is covered.
 
 
 

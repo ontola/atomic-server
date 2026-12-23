@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Signing in no longer hangs in a browser that never shows the passkey prompt, such as one built into another app. After a few seconds you can cancel, after a minute it stops by itself, and you get the other ways to sign in, like your recovery code or secret. When you are signing in on another device, the code that device shows then works too, if your account can open the backup.
+
 - In My Tasks, type a title in the search bar and press Enter or click New task to add it. With an empty search, New task still opens the form.
 - My Tasks looks up the parent of a task on its own drive. If that fails, the task keeps its status and shows a single message with a Retry button.
 - My Tasks and the sidebar show tasks from available drives first, with any loading errors and the Retry button below the list.
@@ -15,8 +17,6 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 - Export to CSV works on a drive no server hosts (a Cloud Vault drive): Download saves a file made on the device instead of opening an error page. `@tomic/lib`: `store.exportCsv(subject)` makes a Table's CSV in the local database (`ClientDb.exportCsv`), and `store.exportsCsvLocally(subject)` says when the export dialog uses it. (#1978)
 - `@tomic/lib`: `store.semanticSearch` on a drive no server hosts searches the local text index and returns the matching text as the chunk, with no `/vector_search` request; a question that has no single resource holding all its words is ranked by how many of them a resource holds. `store.semanticSearchIsLocal(parents)` tells when; the assistant's `semantic_search` tool then describes itself as a word search. (#3136)
-
-- Signing in no longer hangs in a browser that never shows the passkey prompt, such as one built into another app. After a few seconds you can cancel, after a minute it stops by itself, and you get the other ways to sign in, like your recovery code or secret.
 
 - Large lists show "1000+" when the server stopped counting them (`totalMembersIsLowerBound`), in the usage cards and the page count of a collection page ("1 / 34+"), and next still pages on past the counted items. `@tomic/lib`: `Collection.totalMembersIsLowerBound`, `formatMemberCount` and `lowerBoundTotal` (a list grows past the count as it loads pages, and ends at the last member).
 

@@ -16202,3 +16202,12 @@ msgstr "Log in voordat je iets registreert."
 #: ../data-browser/src/helpers/tasks/done.ts
 msgid "The active schedule or account changed. Please try again."
 msgstr "Het schema of het account is gewijzigd. Probeer het opnieuw."
+
+#. 0: phase.link.deviceName
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "Type the code that {0} shows or your recovery code, or paste your secret."
+msgstr "Typ de code die {0} toont of je herstelcode, of plak je geheime sleutel."
+
+#: ../data-browser/src/routes/SendIdentityRoute.tsx
+msgid "Code or secret"
+msgstr "Code of geheime sleutel"
