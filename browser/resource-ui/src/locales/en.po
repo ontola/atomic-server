@@ -15952,3 +15952,12 @@ msgstr "One check for all assignees"
 #: ../data-browser/src/helpers/tasks/routines.ts
 msgid "Quarterly"
 msgstr "Quarterly"
+
+#. 0: ' '
+#: ../data-browser/src/components/PasskeyWaiting.tsx
+msgid "No passkey prompt showing?{0} <0>Cancel</0>"
+msgstr "No passkey prompt showing?{0} <0>Cancel</0>"
+
+#: ../data-browser/src/helpers/passkeyPrompt.ts
+msgid "Your browser never showed the passkey prompt. Try another way."
+msgstr "Your browser never showed the passkey prompt. Try another way."

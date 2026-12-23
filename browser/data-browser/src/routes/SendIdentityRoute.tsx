@@ -26,6 +26,7 @@ import {
   unlockForSend,
   type LinkDescription,
 } from '../helpers/managed/sendIdentity';
+import { PasskeyWaiting } from '../components/PasskeyWaiting';
 import { UnlockBackupForm } from '../components/UnlockBackupForm';
 import { ExternalLink } from '../components/ExternalLink';
 import { fetchManagedInfo } from '../helpers/managedServer';
@@ -381,6 +382,7 @@ function SendIdentityPage() {
                 Use another account
               </PillButton>
             </ButtonStack>
+            <PasskeyWaiting />
           </>
         ) : null}
 
@@ -409,6 +411,7 @@ function SendIdentityPage() {
                 void unlockStep(phase, method, input)
               }
             />
+            <PasskeyWaiting />
           </>
         ) : null}
 

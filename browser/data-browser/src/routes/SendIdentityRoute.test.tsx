@@ -2,6 +2,7 @@
 // @wc-ignore-file
 import type { PropsWithChildren } from 'react';
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -10,6 +11,7 @@ import {
 } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { LinkedSessionError } from '../helpers/managed/sendIdentity';
+import { promptForPasskey } from '../helpers/passkeyPrompt';
 import { buildTheme, ThemeProvider } from '../../../resource-ui/test/providers';
 
 const CODE = 'K3F9-2XQP';
@@ -78,7 +80,9 @@ vi.mock('../components/UnlockBackupForm', () => ({
     onUnlock,
     inputLabel,
     error,
+    reason,
   }: {
+    reason?: string;
     error?: string;
     onUnlock: (method: string, input?: string) => void;
     inputLabel?: string;
@@ -86,6 +90,7 @@ vi.mock('../components/UnlockBackupForm', () => ({
     <>
       <span>{inputLabel}</span>
       <span>{error}</span>
+      <span>{reason}</span>
       <button onClick={() => onUnlock('code', 'k3f9 2xqp')}>type code</button>
       <button onClick={() => onUnlock('code', 'AAAA-BBBB')}>type wrong</button>
     </>
@@ -101,7 +106,11 @@ const link = (requestedOrigin: string | null) => ({
   requestedOrigin,
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 beforeEach(() => {
   for (const mock of [
@@ -249,4 +258,42 @@ it('shows no browser link for any other failure', async () => {
 
   await screen.findByRole('alert');
   expect(screen.queryByRole('link')).toBeNull();
+});
+
+it('offers a way out of a passkey prompt that never shows, to the other ways in', async () => {
+  vi.stubGlobal('navigator', {
+    credentials: { get: () => new Promise(() => {}) },
+  });
+  describeLink.mockResolvedValue(link(null));
+  tryAutoUnlock.mockImplementation(async () => {
+    try {
+      await promptForPasskey('get', {});
+    } catch (error) {
+      return {
+        methods: ['passkey', 'code', 'secret'],
+        reason: (error as Error).message,
+      };
+    }
+  });
+  const send = await open();
+  vi.useFakeTimers();
+  await act(async () => fireEvent.click(send));
+
+  await act(() => vi.advanceTimersByTimeAsync(4_999));
+  expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+  await act(() => vi.advanceTimersByTimeAsync(1));
+  expect(document.body.textContent).toContain('No passkey prompt showing?');
+
+  await act(async () =>
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' })),
+  );
+
+  expect(document.body.textContent).toContain(
+    'Your browser never showed the passkey prompt.',
+  );
+  expect(screen.getByText('type code')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+  // Giving up on the passkey hands nothing over by itself.
+  expect(sendIdentity).not.toHaveBeenCalled();
+  expect(unlockBackup).not.toHaveBeenCalled();
 });

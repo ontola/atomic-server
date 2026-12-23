@@ -7,6 +7,11 @@ import {
 } from '../verifyAgentSecret';
 import { base64ToBytes, randomBytes } from '@tomic/resource-ui/helpers/bytes';
 import { hasPasskeyApi } from '../passkeySupport';
+import {
+  PasskeyPromptEndedError,
+  promptForPasskey,
+  WEBAUTHN_TIMEOUT_MS,
+} from '../passkeyPrompt';
 import { accountPasskey } from './accountPasskey';
 import { getManagedAccount } from './session';
 import { isRunningInTauri } from '../tauri';
@@ -295,9 +300,6 @@ type PrfExtensionOutputs = {
   prf?: { enabled?: boolean; results?: { first?: ArrayBuffer } };
 };
 
-/** How long to wait for the user's authenticator before giving up. */
-const WEBAUTHN_TIMEOUT_MS = 60_000;
-
 /**
  * The Relying Party the recovery passkey belongs to.
  *
@@ -423,7 +425,7 @@ async function evaluatePrf(
   salt: Uint8Array,
   rpId = passkeyRpId(),
 ): Promise<ArrayBuffer> {
-  const assertion = (await navigator.credentials.get({
+  const assertion = await promptForPasskey('get', {
     publicKey: {
       challenge: randomBytes(32),
       // Must name the same RP the credential was created under, for the same
@@ -439,7 +441,7 @@ async function evaluatePrf(
       timeout: WEBAUTHN_TIMEOUT_MS,
       extensions: { prf: { eval: { first: salt } } },
     },
-  } as CredentialRequestOptions)) as PublicKeyCredential | null;
+  } as CredentialRequestOptions);
 
   if (!assertion) {
     throw new PrfUnsupportedError('No passkey was provided.');
@@ -522,7 +524,7 @@ async function wrapDekWithPasskey(
   const account = await accountPasskey(prfSalt, createNew);
   const credential =
     account?.credential ??
-    ((await navigator.credentials.create({
+    (await promptForPasskey('create', {
       publicKey: {
         challenge: randomBytes(32),
         rp: { name: PRODUCT_NAME, id: passkeyRpId() },
@@ -545,7 +547,7 @@ async function wrapDekWithPasskey(
         timeout: WEBAUTHN_TIMEOUT_MS,
         extensions: { prf: { eval: { first: prfSalt } } },
       },
-    } as CredentialCreationOptions)) as PublicKeyCredential | null);
+    } as CredentialCreationOptions));
 
   if (!credential) {
     throw new PrfUnsupportedError('Passkey creation was cancelled.');
@@ -1200,6 +1202,9 @@ async function unlockPasskeyWrapper(recovery: RecoverySecret) {
     try {
       return await unlockPasskeyGroup(rpId, wrappers);
     } catch (error) {
+      // Given up on: another prompt would keep the person waiting again.
+      if (error instanceof PasskeyPromptEndedError) throw error;
+
       lastError = error;
     }
   }
@@ -1211,7 +1216,7 @@ async function unlockPasskeyGroup(
   rpId: string | undefined,
   wrappers: RecoveryWrapper[],
 ) {
-  const assertion = (await navigator.credentials.get({
+  const assertion = await promptForPasskey('get', {
     publicKey: {
       challenge: randomBytes(32),
       rpId,
@@ -1235,7 +1240,7 @@ async function unlockPasskeyGroup(
         },
       },
     },
-  } as CredentialRequestOptions)) as PublicKeyCredential | null;
+  } as CredentialRequestOptions);
   const wrapper =
     assertion &&
     wrappers.find(
