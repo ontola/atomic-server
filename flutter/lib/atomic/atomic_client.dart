@@ -43,8 +43,6 @@ import 'package:atomic_sync_flutter/bridge/api/simple/presence.dart'
 import 'package:atomic_sync_flutter/bridge/api/simple/resource.dart' as ffi;
 import 'package:atomic_sync_flutter/bridge/api/simple/store.dart' as ffi;
 import 'package:atomic_sync_flutter/bridge/api/simple/sync.dart' as ffi;
-import 'package:atomic_sync_flutter/bridge/api/simple/ws_sync.dart'
-    show ServerPick;
 import 'package:atomic_sync_flutter/bridge/api/simple/types.dart'
     show AgentInfo, VersionMetadata;
 
@@ -557,7 +555,7 @@ class AtomicClient {
     discoveryLog.clear();
     try {
       return await discovery.discover(drive,
-          connect: connect ?? (origin) => _connect(origin, ServerPick.found),
+          connect: connect ?? (origin) => _connect(origin, chosen: false),
           maxOrigins: maxOrigins);
     } finally {
       discoveryLog.addAll(discovery.log);
@@ -586,8 +584,8 @@ class AtomicClient {
       ffi.resolveDriveOrigins(drive: drive);
   static bool _verifies(String body, String drive) =>
       ffi.genesisAnswerVerifies(body: body, drive: drive);
-  static Future<void> _connect(String origin, ServerPick pick) =>
-      ffi.connectHomeServer(origin: origin, pick: pick);
+  static Future<void> _connect(String origin, {required bool chosen}) =>
+      ffi.connectHomeServer(origin: origin, chosen: chosen);
 
   /// One call from the embedded renderer's page to the store: a method and its
   /// arguments as JSON, answered as JSON (see `planning/flutter-resource-webview.md`).
@@ -673,11 +671,11 @@ class AtomicClient {
   static const defaultServerUrl = '';
 
   /// Connect to Atomic Server over WebSocket; SUB active drive; apply remote updates.
-  /// [pick] says who named the server: only the person or their account may
-  /// replace the server a drive already has. Throws when there is no
+  /// [chosen]: the person, or their account, named this server for the active
+  /// drive, so it may replace the server that drive has. Throws when there is no
   /// connection, and when the server does not keep the active drive.
-  static Future<void> openWsSync(String serverUrl, ServerPick pick) =>
-      ffi.openWsSync(serverUrl: serverUrl, pick: pick);
+  static Future<void> openWsSync(String serverUrl, {required bool chosen}) =>
+      ffi.openWsSync(serverUrl: serverUrl, chosen: chosen);
 
   /// The person removed [serverUrl]: edits stop waiting for it.
   static Future<void> forgetServer(String serverUrl) =>
@@ -816,13 +814,12 @@ class AtomicClient {
     try {
       // The account knows where it hosts this drive, so this may replace an
       // earlier guess in the store too.
-      await (connect ??
-          (origin) => _connect(origin, ServerPick.account))(hosted!);
+      await (connect ?? (origin) => _connect(origin, chosen: true))(hosted!);
     } catch (e) {
       debugPrint('[home] the account\'s server $hosted: $e');
       if (current != null) {
         await (reconnect ??
-                (origin) => openWsSync(origin, ServerPick.found))(current)
+                (origin) => openWsSync(origin, chosen: false))(current)
             .catchError((Object e) {
           debugPrint('[home] reconnecting to $current failed: $e');
         });

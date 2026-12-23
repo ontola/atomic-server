@@ -5,7 +5,6 @@
 
 use crate::api::resources::{AtomicStore, AtomicValue, Datatype, PropValue};
 use crate::api::simple::tests::shared_drive;
-use crate::api::simple::ServerPick;
 use atomic_lib::{
     sync::outbox::{CommitRefused, CommitTransport},
     urls,
@@ -103,7 +102,7 @@ async fn sign_out_cancels_an_unanswered_upgrade() {
     store.setup("Alice".into()).await.unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let origin = format!("http://{}", listener.local_addr().unwrap());
-    let opening = store.open_ws_sync(origin, ServerPick::Person);
+    let opening = store.open_ws_sync(origin, true);
     tokio::pin!(opening);
     let (mut stalled, _) = tokio::select! {
         accepted = listener.accept() => accepted.unwrap(),
@@ -379,7 +378,7 @@ async fn an_account_or_a_choice_moves_a_drive_and_a_guess_does_not() {
     let empty = Hub::holding("empty", &device, &[]).await;
 
     device
-        .open_ws_sync(guess.origin.clone(), ServerPick::Found)
+        .open_ws_sync(guess.origin.clone(), false)
         .await
         .unwrap();
     assert_eq!(
@@ -388,7 +387,7 @@ async fn an_account_or_a_choice_moves_a_drive_and_a_guess_does_not() {
     );
 
     device
-        .open_ws_sync(account.origin.clone(), ServerPick::Account)
+        .open_ws_sync(account.origin.clone(), true)
         .await
         .unwrap();
     let edit = device
@@ -401,7 +400,7 @@ async fn an_account_or_a_choice_moves_a_drive_and_a_guess_does_not() {
     // The guess again, as on a start with an old setting: the drive stays,
     // the caller hears it, and the edit waits for its own server.
     let refused = device
-        .open_ws_sync(guess.origin.clone(), ServerPick::Found)
+        .open_ws_sync(guess.origin.clone(), false)
         .await
         .unwrap_err();
     assert_eq!(refused.kind, crate::api::error::ErrorKind::NotFound);
@@ -416,7 +415,7 @@ async fn an_account_or_a_choice_moves_a_drive_and_a_guess_does_not() {
     // The person switches to a server that does not have it: said, not hidden,
     // and the drive keeps its server.
     let missing = device
-        .open_ws_sync(empty.origin.clone(), ServerPick::Person)
+        .open_ws_sync(empty.origin.clone(), true)
         .await
         .unwrap_err();
     assert_eq!(missing.kind, crate::api::error::ErrorKind::NotFound);
@@ -433,7 +432,7 @@ async fn an_account_or_a_choice_moves_a_drive_and_a_guess_does_not() {
 
     // The person switches to one that does (a new address, or back).
     device
-        .open_ws_sync(guess.origin.clone(), ServerPick::Person)
+        .open_ws_sync(guess.origin.clone(), true)
         .await
         .unwrap();
     assert!(guess.receives(&waits).await);
@@ -466,7 +465,7 @@ async fn an_invitation_to_one_document_delivers_the_guests_edits() {
     let hub = Hub::holding("invite-hub", &alice, &[&drive, &doc]).await;
 
     // Bob's own drive is on this device alone; only the invitation is there.
-    bob.open_ws_sync(hub.origin.clone(), ServerPick::Found)
+    bob.open_ws_sync(hub.origin.clone(), false)
         .await
         .unwrap_err();
     bob.sync.follow_drive(&bob.db, &doc).await.unwrap();
@@ -497,7 +496,7 @@ async fn an_invitation_to_one_document_delivers_the_guests_edits() {
                 .unwrap();
         }
         let _ = bob
-            .open_ws_sync(hub.origin.clone(), ServerPick::Found)
+            .open_ws_sync(hub.origin.clone(), false)
             .await;
         let later = bob
             .create_resource_with_values(folder(name, &doc))
@@ -548,11 +547,41 @@ async fn a_document_cannot_claim_a_drive_of_the_guest() {
         .unwrap();
     let hub = Hub::holding("mallory-hub", &mallory, &[&bait]).await;
 
-    bob.open_ws_sync(hub.origin.clone(), ServerPick::Found)
+    bob.open_ws_sync(hub.origin.clone(), false)
         .await
         .unwrap_err();
     assert!(bob.sync.follow_drive(&bob.db, &bait).await.is_err());
     assert_eq!(server_of(&bob, &drive), None);
     assert!(!bob.push_pending().await);
     assert!(!hub.has(&private).await);
+}
+
+/// Drive 2 was moved to another server; its old one still has a copy. Going
+/// back there for drive 1 must not take drive 2 along.
+#[tokio::test]
+async fn switching_for_one_drive_leaves_the_others_where_they_are() {
+    let device = open(&temp_dir("one-drive")).await;
+    let first = device.setup("Alice".into()).await.unwrap().drive;
+    let second = device.db.create_drive("Second").await.unwrap();
+    let old = Hub::holding("both", &device, &[&first, &second]).await;
+    let new = Hub::holding("second", &device, &[&second]).await;
+
+    device
+        .open_ws_sync(old.origin.clone(), true)
+        .await
+        .unwrap();
+    device.sync.follow_drive(&device.db, &second).await.unwrap();
+    assert_eq!(server_of(&device, &second).as_ref(), Some(&old.origin));
+    // What "Sync drive here" records.
+    atomic_lib::sync::outbox::Outbox::confirm_server(&device.db, &second, &new.origin, true)
+        .await
+        .unwrap();
+
+    device
+        .open_ws_sync(old.origin.clone(), true)
+        .await
+        .unwrap();
+    assert!(device.sync.follow_drive(&device.db, &second).await.is_err());
+    assert_eq!(server_of(&device, &first).as_ref(), Some(&old.origin));
+    assert_eq!(server_of(&device, &second).as_ref(), Some(&new.origin));
 }

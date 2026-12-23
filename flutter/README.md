@@ -145,7 +145,7 @@ final handle = await AtomicStore.open(
 final store = Store(backend: BridgeStoreBackend(handle), drive: handle.drive());
 await handle.openWsSync(
     serverOrigin: 'https://example.com',
-    pick: ServerPick.person); // its own session; pick: who named the server
+    chosen: true); // its own session; chosen: may replace the drive's server
 ```
 
 - A file is opened once per process (Android recreates the activity in the

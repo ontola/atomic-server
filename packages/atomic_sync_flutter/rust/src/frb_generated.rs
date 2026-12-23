@@ -2635,7 +2635,7 @@ fn wire__crate__api__resources__AtomicStore_open_ws_sync_impl(
                 flutter_rust_bridge::for_generated::RustAutoOpaqueInner<AtomicStore>,
             >>::sse_decode(&mut deserializer);
             let api_server_origin = <String>::sse_decode(&mut deserializer);
-            let api_pick = <crate::api::simple::ws_sync::ServerPick>::sse_decode(&mut deserializer);
+            let api_chosen = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| async move {
                 transform_result_sse::<_, crate::api::error::AtomicError>(
@@ -2660,7 +2660,7 @@ fn wire__crate__api__resources__AtomicStore_open_ws_sync_impl(
                         let output_ok = crate::api::resources::AtomicStore::open_ws_sync(
                             &*api_that_guard,
                             api_server_origin,
-                            api_pick,
+                            api_chosen,
                         )
                         .await?;
                         Ok(output_ok)
@@ -5607,13 +5607,13 @@ fn wire__crate__api__simple__sync__connect_home_server_impl(
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_origin = <String>::sse_decode(&mut deserializer);
-            let api_pick = <crate::api::simple::ws_sync::ServerPick>::sse_decode(&mut deserializer);
+            let api_chosen = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| async move {
                 transform_result_sse::<_, String>(
                     (move || async move {
                         let output_ok =
-                            crate::api::simple::sync::connect_home_server(api_origin, api_pick)
+                            crate::api::simple::sync::connect_home_server(api_origin, api_chosen)
                                 .await?;
                         Ok(output_ok)
                     })()
@@ -7488,13 +7488,13 @@ fn wire__crate__api__simple__sync__open_ws_sync_impl(
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_server_url = <String>::sse_decode(&mut deserializer);
-            let api_pick = <crate::api::simple::ws_sync::ServerPick>::sse_decode(&mut deserializer);
+            let api_chosen = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| async move {
                 transform_result_sse::<_, String>(
                     (move || async move {
                         let output_ok =
-                            crate::api::simple::sync::open_ws_sync(api_server_url, api_pick)
+                            crate::api::simple::sync::open_ws_sync(api_server_url, api_chosen)
                                 .await?;
                         Ok(output_ok)
                     })()
@@ -7527,14 +7527,16 @@ fn wire__crate__api__simple__ws_sync__open_ws_sync_impl(
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_server_origin = <String>::sse_decode(&mut deserializer);
-            let api_pick = <crate::api::simple::ws_sync::ServerPick>::sse_decode(&mut deserializer);
+            let api_chosen = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| async move {
                 transform_result_sse::<_, String>(
                     (move || async move {
-                        let output_ok =
-                            crate::api::simple::ws_sync::open_ws_sync(&api_server_origin, api_pick)
-                                .await?;
+                        let output_ok = crate::api::simple::ws_sync::open_ws_sync(
+                            &api_server_origin,
+                            api_chosen,
+                        )
+                        .await?;
                         Ok(output_ok)
                     })()
                     .await,
@@ -10383,19 +10385,6 @@ impl SseDecode for crate::api::resources::SearchHit {
     }
 }
 
-impl SseDecode for crate::api::simple::ws_sync::ServerPick {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut inner = <i32>::sse_decode(deserializer);
-        return match inner {
-            0 => crate::api::simple::ws_sync::ServerPick::Found,
-            1 => crate::api::simple::ws_sync::ServerPick::Account,
-            2 => crate::api::simple::ws_sync::ServerPick::Person,
-            _ => unreachable!("Invalid variant for ServerPick: {}", inner),
-        };
-    }
-}
-
 impl SseDecode for crate::api::simple::types::SetupResult {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -11933,28 +11922,6 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::resources::SearchHit>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::simple::ws_sync::ServerPick {
-    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-        match self {
-            Self::Found => 0.into_dart(),
-            Self::Account => 1.into_dart(),
-            Self::Person => 2.into_dart(),
-            _ => unreachable!(),
-        }
-    }
-}
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
-    for crate::api::simple::ws_sync::ServerPick
-{
-}
-impl flutter_rust_bridge::IntoIntoDart<crate::api::simple::ws_sync::ServerPick>
-    for crate::api::simple::ws_sync::ServerPick
-{
-    fn into_into_dart(self) -> crate::api::simple::ws_sync::ServerPick {
-        self
-    }
-}
-// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::simple::types::SetupResult {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -12671,23 +12638,6 @@ impl SseEncode for crate::api::resources::SearchHit {
         <String>::sse_encode(self.class_name, serializer);
         <String>::sse_encode(self.drive, serializer);
         <f64>::sse_encode(self.score, serializer);
-    }
-}
-
-impl SseEncode for crate::api::simple::ws_sync::ServerPick {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <i32>::sse_encode(
-            match self {
-                crate::api::simple::ws_sync::ServerPick::Found => 0,
-                crate::api::simple::ws_sync::ServerPick::Account => 1,
-                crate::api::simple::ws_sync::ServerPick::Person => 2,
-                _ => {
-                    unimplemented!("");
-                }
-            },
-            serializer,
-        );
     }
 }
 

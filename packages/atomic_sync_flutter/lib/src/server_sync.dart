@@ -6,7 +6,6 @@ import 'package:http/http.dart' as http;
 import '../bridge/api/error.dart' as bridge;
 import '../bridge/api/resources.dart' as bridge;
 import '../bridge/api/simple/sync.dart' as free;
-import '../bridge/api/simple/ws_sync.dart' show ServerPick;
 import 'bridge_store_backend.dart' show storeExceptionFromBridge;
 
 /// Whether the node is connected to an Atomic Server.
@@ -145,11 +144,11 @@ class BridgeServerSync implements ServerSync {
       }).distinct();
 
   @override
-  Future<void> connect(String origin) => _open(origin, ServerPick.person);
+  Future<void> connect(String origin) => _open(origin, chosen: true);
 
-  Future<void> _open(String origin, ServerPick pick) async {
+  Future<void> _open(String origin, {required bool chosen}) async {
     try {
-      await _handle.openWsSync(serverOrigin: origin, pick: pick);
+      await _handle.openWsSync(serverOrigin: origin, chosen: chosen);
     } on bridge.AtomicError catch (e) {
       throw storeExceptionFromBridge(e);
     }
@@ -165,7 +164,7 @@ class BridgeServerSync implements ServerSync {
     var reached = true;
     if (trimmed.isNotEmpty) {
       try {
-        await _open(trimmed, ServerPick.found).timeout(timeout);
+        await _open(trimmed, chosen: false).timeout(timeout);
       } on TimeoutException {
         reached = false;
       } on StoreException catch (e) {
@@ -198,7 +197,7 @@ class BridgeServerSync implements ServerSync {
 
   @override
   Future<String?> discover(String drive) => _discovery.discover(drive,
-      connect: (origin) => _open(origin, ServerPick.found));
+      connect: (origin) => _open(origin, chosen: false));
 
   @override
   List<String> get log => _discovery.log;

@@ -24,21 +24,6 @@ struct Live {
     push: mpsc::Sender<oneshot::Sender<bool>>,
 }
 
-/// Who named the server of a session. Decides whether it may replace the
-/// server a drive already has (`Outbox::may_serve`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ServerPick {
-    /// The app: the saved server on a start, the public directory, a known
-    /// server that answered. Replaces nothing that was chosen.
-    Found,
-    /// The person's account hosts the drive in use there. Replaces the server
-    /// of that drive only: the account may host the others elsewhere.
-    Account,
-    /// The person switched to it. Replaces the server of every drive it
-    /// serves, so a server that got a new address takes all its drives along.
-    Person,
-}
-
 /// Each open gets a separate link. The subscriptions survive a reconnect,
 /// but never a replacement of the account or server.
 #[derive(Default)]
@@ -47,8 +32,6 @@ struct Link {
     live: Option<Live>,
     /// What this session follows. What it may send is `Outbox::drives_on`.
     drives: BTreeSet<String>,
-    /// The person switched to this server ([`ServerPick::Person`]).
-    chosen: bool,
 }
 
 #[derive(Default)]
@@ -192,13 +175,13 @@ impl SyncSession {
     /// and fetch it when missing, apply what the server sends to `store`, and
     /// send what waits in the outbox. Replaces a session that is open. `Err`
     /// when there is no session; the inner `Err` says why a session that is
-    /// open does not serve `drive`.
+    /// open does not serve `drive`. For `chosen` see [`Outbox::may_serve`].
     pub(crate) async fn open(
         &self,
         store: &Arc<atomic_lib::Db>,
         drive: Option<String>,
         server_origin: &str,
-        pick: ServerPick,
+        chosen: bool,
     ) -> Result<Result<(), String>, String> {
         let url = server_origin_to_ws_url(server_origin)?;
         let (ready, opened) = oneshot::channel();
@@ -209,13 +192,12 @@ impl SyncSession {
             store.set_base_url(server_origin.trim_end_matches('/'));
             self.set_origin(server_origin);
             let link = connection.link.clone();
-            link.lock().unwrap().chosen = pick == ServerPick::Person;
             connection.worker.spawn(Self::run(
                 link.clone(),
                 store.clone(),
                 agent,
                 url,
-                drive.map(|d| (d, pick)),
+                drive.map(|d| (d, chosen)),
                 self.denied.clone(),
                 ready,
             ));
@@ -236,7 +218,7 @@ impl SyncSession {
         store: Arc<atomic_lib::Db>,
         agent: atomic_lib::agents::Agent,
         url: String,
-        home: Option<(String, ServerPick)>,
+        home: Option<(String, bool)>,
         denied: Arc<Mutex<DeniedDrives>>,
         ready: oneshot::Sender<Result<Result<(), String>, String>>,
     ) {
@@ -259,11 +241,10 @@ impl SyncSession {
                     .await
                     .map_err(|_| AtomicError::from("WebSocket setup timed out"))??;
                 let served = match &home {
-                    Some((drive, pick)) if !drives.contains(drive) => {
-                        // A reconnect repeats a choice that did not land, but
-                        // it is no new choice.
-                        let pick = if retry { ServerPick::Found } else { *pick };
-                        Self::follow(&store, &client, &link, &denied, drive, pick).await
+                    Some((drive, chosen)) if !drives.contains(drive) => {
+                        // A reconnect is no new choice.
+                        let chosen = *chosen && !retry;
+                        Self::follow(&store, &client, &link, &denied, drive, chosen).await
                     }
                     _ => Ok(()),
                 };
@@ -380,9 +361,9 @@ impl SyncSession {
         link: &Mutex<Link>,
         denied: &Mutex<DeniedDrives>,
         drive: &str,
-        pick: ServerPick,
+        chosen: bool,
     ) -> Result<(), String> {
-        Self::confirm_drive(store, client, denied, drive, pick).await?;
+        Self::confirm_drive(store, client, denied, drive, chosen).await?;
         Self::subscribe(client, drive).await.map_err(err)?;
         link.lock().unwrap().drives.insert(drive.to_owned());
         Ok(())
@@ -400,9 +381,7 @@ impl SyncSession {
     ) -> BTreeSet<String> {
         for root in Outbox::without_server(store).await.unwrap_or_default() {
             if asked.lock().unwrap().insert(root.clone()) {
-                if let Err(e) =
-                    Self::follow(store, client, link, denied, &root, ServerPick::Found).await
-                {
+                if let Err(e) = Self::follow(store, client, link, denied, &root, false).await {
                     tracing::debug!("[ws_sync] {root} is not on this server: {e}");
                 }
             }
@@ -425,7 +404,7 @@ impl SyncSession {
         client: &WsClient,
         denied: &Mutex<DeniedDrives>,
         drive: &str,
-        pick: ServerPick,
+        chosen: bool,
     ) -> Result<(), String> {
         let subject = atomic_lib::Subject::from_raw(drive, store.get_base_domain().as_deref());
         if !drive_belongs_to_origin(drive, client.origin()) {
@@ -435,7 +414,6 @@ impl SyncSession {
         let agent = identity.subject.to_string();
         let account = store.with_own_agent(Some(identity));
         let origin = client.origin();
-        let chosen = pick != ServerPick::Found;
         let elsewhere = |drive: &str| match Outbox::drive_server(&account, drive) {
             Ok(Some(host)) => format!("it is kept on {host}"),
             _ => "it is kept on another server".to_string(),
@@ -483,7 +461,7 @@ impl SyncSession {
                     return Ok(());
                 }
                 if store.has_resource_locally(&owner) {
-                    return Box::pin(Self::confirm_drive(store, client, denied, &owner, pick))
+                    return Box::pin(Self::confirm_drive(store, client, denied, &owner, chosen))
                         .await;
                 }
                 (owner, false)
@@ -639,12 +617,8 @@ impl SyncSession {
             return Ok(());
         }
         let link = self.connection().link.clone();
-        let pick = if link.lock().unwrap().chosen {
-            ServerPick::Person
-        } else {
-            ServerPick::Found
-        };
-        Self::follow(store, &client, &link, &self.denied, drive, pick).await?;
+        // The person chose this server for the drive in use, not for this one.
+        Self::follow(store, &client, &link, &self.denied, drive, false).await?;
         match &link.lock().unwrap().live {
             // A drive can become eligible while the worker is sleeping. A
             // queued request already wakes it with the latest set.
@@ -707,9 +681,9 @@ pub async fn close_ws_sync() {
     }
 }
 
-pub async fn open_ws_sync(server_origin: &str, pick: ServerPick) -> Result<(), String> {
+pub async fn open_ws_sync(server_origin: &str, chosen: bool) -> Result<(), String> {
     default_store()?
-        .open_ws_sync(server_origin.to_string(), pick)
+        .open_ws_sync(server_origin.to_string(), chosen)
         .await
         .map_err(|e| e.message)
 }

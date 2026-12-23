@@ -271,7 +271,7 @@ abstract class RustLibApi extends BaseApi {
   Future<void> crateApiResourcesAtomicStoreOpenWsSync(
       {required AtomicStore that,
       required String serverOrigin,
-      required ServerPick pick});
+      required bool chosen});
 
   Future<String> crateApiResourcesAtomicStorePostComment(
       {required AtomicStore that,
@@ -470,7 +470,7 @@ abstract class RustLibApi extends BaseApi {
   Future<void> crateApiSimpleWsSyncCloseWsSync();
 
   Future<void> crateApiSimpleSyncConnectHomeServer(
-      {required String origin, required ServerPick pick});
+      {required String origin, required bool chosen});
 
   AgentInfo crateApiSimpleAgentCreateAgent({required String name});
 
@@ -599,10 +599,10 @@ abstract class RustLibApi extends BaseApi {
       {required String drive, required String binding, String? expectedPeer});
 
   Future<void> crateApiSimpleSyncOpenWsSync(
-      {required String serverUrl, required ServerPick pick});
+      {required String serverUrl, required bool chosen});
 
   Future<void> crateApiSimpleWsSyncOpenWsSync(
-      {required String serverOrigin, required ServerPick pick});
+      {required String serverOrigin, required bool chosen});
 
   Future<void> crateApiSimplePeersPeerAnnounce({required String driveSubject});
 
@@ -2081,14 +2081,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   Future<void> crateApiResourcesAtomicStoreOpenWsSync(
       {required AtomicStore that,
       required String serverOrigin,
-      required ServerPick pick}) {
+      required bool chosen}) {
     return handler.executeNormal(NormalTask(
       callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAtomicStore(
             that, serializer);
         sse_encode_String(serverOrigin, serializer);
-        sse_encode_server_pick(pick, serializer);
+        sse_encode_bool(chosen, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
             funcId: 45, port: port_);
       },
@@ -2097,7 +2097,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         decodeErrorData: sse_decode_atomic_error,
       ),
       constMeta: kCrateApiResourcesAtomicStoreOpenWsSyncConstMeta,
-      argValues: [that, serverOrigin, pick],
+      argValues: [that, serverOrigin, chosen],
       apiImpl: this,
     ));
   }
@@ -2105,7 +2105,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiResourcesAtomicStoreOpenWsSyncConstMeta =>
       const TaskConstMeta(
         debugName: "AtomicStore_open_ws_sync",
-        argNames: ["that", "serverOrigin", "pick"],
+        argNames: ["that", "serverOrigin", "chosen"],
       );
 
   @override
@@ -3616,12 +3616,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   @override
   Future<void> crateApiSimpleSyncConnectHomeServer(
-      {required String origin, required ServerPick pick}) {
+      {required String origin, required bool chosen}) {
     return handler.executeNormal(NormalTask(
       callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(origin, serializer);
-        sse_encode_server_pick(pick, serializer);
+        sse_encode_bool(chosen, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
             funcId: 98, port: port_);
       },
@@ -3630,7 +3630,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         decodeErrorData: sse_decode_String,
       ),
       constMeta: kCrateApiSimpleSyncConnectHomeServerConstMeta,
-      argValues: [origin, pick],
+      argValues: [origin, chosen],
       apiImpl: this,
     ));
   }
@@ -3638,7 +3638,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiSimpleSyncConnectHomeServerConstMeta =>
       const TaskConstMeta(
         debugName: "connect_home_server",
-        argNames: ["origin", "pick"],
+        argNames: ["origin", "chosen"],
       );
 
   @override
@@ -4952,12 +4952,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   @override
   Future<void> crateApiSimpleSyncOpenWsSync(
-      {required String serverUrl, required ServerPick pick}) {
+      {required String serverUrl, required bool chosen}) {
     return handler.executeNormal(NormalTask(
       callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(serverUrl, serializer);
-        sse_encode_server_pick(pick, serializer);
+        sse_encode_bool(chosen, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
             funcId: 151, port: port_);
       },
@@ -4966,7 +4966,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         decodeErrorData: sse_decode_String,
       ),
       constMeta: kCrateApiSimpleSyncOpenWsSyncConstMeta,
-      argValues: [serverUrl, pick],
+      argValues: [serverUrl, chosen],
       apiImpl: this,
     ));
   }
@@ -4974,17 +4974,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiSimpleSyncOpenWsSyncConstMeta =>
       const TaskConstMeta(
         debugName: "open_ws_sync",
-        argNames: ["serverUrl", "pick"],
+        argNames: ["serverUrl", "chosen"],
       );
 
   @override
   Future<void> crateApiSimpleWsSyncOpenWsSync(
-      {required String serverOrigin, required ServerPick pick}) {
+      {required String serverOrigin, required bool chosen}) {
     return handler.executeNormal(NormalTask(
       callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(serverOrigin, serializer);
-        sse_encode_server_pick(pick, serializer);
+        sse_encode_bool(chosen, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
             funcId: 152, port: port_);
       },
@@ -4993,7 +4993,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         decodeErrorData: sse_decode_String,
       ),
       constMeta: kCrateApiSimpleWsSyncOpenWsSyncConstMeta,
-      argValues: [serverOrigin, pick],
+      argValues: [serverOrigin, chosen],
       apiImpl: this,
     ));
   }
@@ -5001,7 +5001,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiSimpleWsSyncOpenWsSyncConstMeta =>
       const TaskConstMeta(
         debugName: "open_ws_sync",
-        argNames: ["serverOrigin", "pick"],
+        argNames: ["serverOrigin", "chosen"],
       );
 
   @override
@@ -7033,12 +7033,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  ServerPick dco_decode_server_pick(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return ServerPick.values[raw as int];
-  }
-
-  @protected
   SetupResult dco_decode_setup_result(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -7804,13 +7798,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  ServerPick sse_decode_server_pick(SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var inner = sse_decode_i_32(deserializer);
-    return ServerPick.values[inner];
-  }
-
-  @protected
   SetupResult sse_decode_setup_result(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_agentSecret = sse_decode_String(deserializer);
@@ -8464,12 +8451,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  void sse_encode_server_pick(ServerPick self, SseSerializer serializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_i_32(self.index, serializer);
-  }
-
-  @protected
   void sse_encode_setup_result(SetupResult self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.agentSecret, serializer);
@@ -8956,14 +8937,14 @@ class AtomicStoreImpl extends RustOpaque implements AtomicStore {
   /// `server_origin`: sign in as this handle's agent, subscribe to its
   /// drive (fetching it when missing), apply what the server sends, and send
   /// what waits in the store's outbox. Replaces the session this handle had.
-  /// Writes through this handle go out over it from now on. `pick` says who
-  /// named the server, which decides whether it may replace the one the
-  /// drive has. [`ErrorKind::NotFound`] means that the session is open but
+  /// Writes through this handle go out over it from now on. `chosen`:
+  /// the person, or their account, named this server for this drive, so it
+  /// may replace the one the drive has. [`ErrorKind::NotFound`] means that the session is open but
   /// this server does not serve the drive.
   Future<void> openWsSync(
-          {required String serverOrigin, required ServerPick pick}) =>
+          {required String serverOrigin, required bool chosen}) =>
       RustLib.instance.api.crateApiResourcesAtomicStoreOpenWsSync(
-          that: this, serverOrigin: serverOrigin, pick: pick);
+          that: this, serverOrigin: serverOrigin, chosen: chosen);
 
   /// Comment `text` (markdown; mentions as `[@id="<subject>" label="<name>"]`)
   /// on `about` as this device's agent, as the web app's comment panel does.

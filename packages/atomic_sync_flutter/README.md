@@ -260,8 +260,8 @@ applies the server's changes to the local store (so `watch` and `watchChildren`
 see them) and sends the waiting local writes of the drives this server keeps, in
 order. Later writes go out as they are made. Writes always succeed locally first; offline,
 they wait on disk until the next `connect`. `disconnect()` stops the session.
-`connect` is the person's choice: a drive this server serves is sent here from
-now on, also when it went to another server before. It throws a
+`connect` is the person's choice: `node.drive` is sent here from now on, also
+when it went to another server before. Other drives keep their server. It throws a
 `StoreException` when the server cannot be reached or refuses the agent. With
 `StoreErrorKind.notFound` the session is open, but this server does not serve
 the node's drive, so its edits keep waiting. A dropped session reconnects by
