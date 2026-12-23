@@ -1,7 +1,6 @@
 import {
   core,
   dataBrowser,
-  isResourceDone,
   server,
   taskSchema,
   useArray,
@@ -16,6 +15,7 @@ import type { IconType } from 'react-icons';
 import { FaAtom } from 'react-icons/fa6';
 import { styled } from 'styled-components';
 import { getIconForClass } from '../helpers/iconMap.js';
+import { useTaskDone } from '../hooks/useTaskDone.js';
 import { AvatarImg } from './AvatarImg.js';
 import { TaskStateIcon } from './TaskStateIcon.js';
 
@@ -101,9 +101,9 @@ function RowGlyph({
   shortname?: string;
   className?: string;
 }) {
-  const { status, completedAt } = taskSchema.properties;
+  const { status } = taskSchema.properties;
   const [value] = useValue(resource, status);
-  const [completed] = useValue(resource, completedAt);
+  const done = useTaskDone(resource);
   const [required] = useArray(rowClass, core.properties.requires);
   const [recommended] = useArray(rowClass, core.properties.recommends);
 
@@ -113,12 +113,7 @@ function RowGlyph({
     required.includes(status) ||
     recommended.includes(status)
   ) {
-    return (
-      <TaskStateIcon
-        done={isResourceDone(completed, value)}
-        className={className}
-      />
-    );
+    return <TaskStateIcon done={done} className={className} />;
   }
 
   return <FaAtom className={className} />;

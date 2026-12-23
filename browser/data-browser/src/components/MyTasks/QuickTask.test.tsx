@@ -24,13 +24,14 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function open(me = 'alice') {
+function open(me = 'alice', routinesOnly = false) {
   const create = vi.fn().mockResolvedValue(true);
   const component = render(
     <StyleSheetManager shouldForwardProp={isPropValid}>
       <ThemeProvider theme={buildTheme(false, '#1b50d8')}>
         <QuickTask
           me={me}
+          routinesOnly={routinesOnly}
           onCreate={create}
           onClose={vi.fn()}
           placeholder='New task'
@@ -39,11 +40,11 @@ function open(me = 'alice') {
     </StyleSheetManager>,
   );
   const field = screen.getByRole('textbox', {
-    name: 'New task',
+    name: routinesOnly ? 'New routine' : 'New task',
   }) as HTMLInputElement;
   const preset = () =>
     screen.getByRole('combobox', {
-      name: 'Default due date',
+      name: routinesOnly ? 'Repeat' : 'Default due date',
     }) as HTMLSelectElement;
   const choose = (value: string) =>
     fireEvent.change(preset(), { target: { value } });
@@ -101,4 +102,21 @@ it('keeps a custom date on a failed save and returns to the preset on success', 
   expect(preset().value).toBe('today');
   await submit();
   expect(create).toHaveBeenLastCalledWith('Follow up', '2026-12-27');
+});
+
+it('uses a repeat interval on the Routines tab without changing personal date preferences', async () => {
+  const tasks = open();
+  tasks.choose('today');
+  tasks.unmount();
+  const routines = open('alice', true);
+  expect(routines.preset().value).toBe('weekly');
+  routines.choose('quarterly');
+  await routines.submit();
+  expect(routines.create).toHaveBeenCalledExactlyOnceWith(
+    'Follow up',
+    null,
+    'quarterly',
+  );
+  routines.unmount();
+  expect(open().preset().value).toBe('today');
 });

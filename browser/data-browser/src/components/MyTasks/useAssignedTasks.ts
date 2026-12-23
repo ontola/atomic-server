@@ -1,7 +1,11 @@
+import { useToday } from '@tomic/ui/hooks/useToday';
 import { useState } from 'react';
 import {
   commits,
   core,
+  frequency,
+  isResourceDone,
+  periodEnd,
   taskSchema,
   useResources,
   useStore,
@@ -104,7 +108,10 @@ export function useAssignedTasks(
         !r.loading &&
         isAssignedTo(r.get(taskSchema.properties.assignees), me),
     );
-  const tasks = useTaskSearch(assigned, query).map(taskFromResource);
+  const today = useToday();
+  const tasks = useTaskSearch(assigned, query).map(row =>
+    taskFromResource(row, today),
+  );
 
   return {
     tasks,
@@ -125,13 +132,21 @@ async function retryTask(store: Store, drive: string, subject: string) {
   return store.fetchResourceFromServer(subject, { drive });
 }
 
-export function taskFromResource(r: Resource) {
+export function taskFromResource(r: Resource, today: string) {
+  const props = taskSchema.properties;
+  const rule = r.get(props.repeat);
+  const repeat = frequency(rule);
+  const status = r.get(props.status);
+  const completedAt = r.get(props.completedAt);
+  const reset = repeat && !isResourceDone(completedAt, status, rule, today);
+
   return {
     subject: r.subject,
+    repeat,
     onboardingStep: onboardingTaskId(r.get(core.properties.localId)),
-    due: r.get(taskSchema.properties.dueDate),
-    status: r.get(taskSchema.properties.status),
-    completedAt: r.get(taskSchema.properties.completedAt),
+    due: repeat ? periodEnd(repeat, today) : r.get(props.dueDate),
+    status: reset ? undefined : status,
+    completedAt: reset ? undefined : completedAt,
     createdAt: r.get(commits.properties.createdAt) as number | undefined,
   };
 }

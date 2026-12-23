@@ -132,6 +132,95 @@ test.describe('Task list', () => {
     await expect(view).toContainText('Publish release');
   });
 
+  test('a repeating task opens again next period and a table can show just its repeating tasks while My tasks keeps all assignments', async ({
+    page,
+  }) => {
+    await createTableFromDialog(page, {
+      template: /Project tasks/,
+      name: 'Shared chores',
+    });
+    const addView = page.getByRole('button', { name: 'Add view' });
+    await addView.click();
+    await page.getByTestId('menu-item-tasks').click();
+    const list = page.getByTestId('task-list-view');
+    const input = await openTaskInput(list);
+
+    for (const title of ['Water plants', 'Install shelf']) {
+      await input.fill(title);
+      await input.press('Enter');
+      await expect(list).toContainText(title);
+    }
+
+    await list
+      .getByRole('button', { name: 'Set due date for Water plants' })
+      .click();
+    await page.getByTestId('menu-item-repeat').click();
+    await page.getByTestId('menu-item-repeat-weekly').click();
+    await expect(
+      list.getByRole('button', {
+        name: /Change repeat schedule for Water plants/,
+      }),
+    ).toBeVisible();
+    await addView.click();
+    await page.getByTestId('menu-item-routines').click();
+    await expect(
+      list.getByRole('button', { name: 'New routine' }),
+    ).toBeVisible();
+    await expect(list.getByTestId('issue-row')).toHaveCount(1);
+    await expect(list).toContainText('Water plants');
+    await expect(list).not.toContainText('Install shelf');
+    await list.getByRole('button', { name: 'New routine' }).click();
+    const routine = list.getByRole('textbox', { name: 'New routine' });
+    await list
+      .getByRole('combobox', { name: 'Repeat' })
+      .selectOption('quarterly');
+    await routine.fill('Replace filter');
+    await routine.press('Enter');
+    await expect(
+      list.getByTestId('issue-row').filter({ hasText: 'Replace filter' }),
+    ).toContainText('Quarterly');
+    // A check only counts for its own week. The next week the chore is open
+    // again everywhere, also for the timer.
+    const plants = list
+      .getByTestId('issue-row')
+      .filter({ hasText: 'Water plants' });
+    await plants.getByRole('checkbox', { name: 'Done Water plants' }).click();
+    await expect(
+      plants.getByRole('checkbox', { name: 'Reopen Water plants' }),
+    ).toBeChecked();
+    await waitForSynced(page);
+    await page.evaluate(async property => {
+      const row = [...window.store.resources.values()].find(
+        r => r.title === 'Water plants',
+      )!;
+      const checked = row.get(property) as number;
+      await row.set(property, checked - 8 * 24 * 60 * 60 * 1000, false);
+      await row.save();
+    }, 'https://atomicdata.dev/task/v1/completed-at');
+    const open = plants.getByRole('checkbox', { name: 'Done Water plants' });
+    await expect(open).not.toBeChecked();
+    await plants.getByRole('button', { name: 'Start task timer' }).click();
+    await waitForSynced(page);
+    await expect(
+      plants.getByRole('button', { name: 'Pause task timer' }),
+    ).toBeVisible();
+
+    // Without its repeat, last week's check does not mark it done.
+    await list
+      .getByRole('button', { name: /Change repeat schedule for Water plants/ })
+      .click();
+    await page.getByTestId('menu-item-repeat-stop').click();
+    await expect(list).not.toContainText('Water plants');
+    await waitForSynced(page);
+    await page.getByTestId('tasks-open-page').click();
+    const main = page.getByRole('main');
+    await expect(
+      main.getByRole('checkbox', { name: 'Done Water plants' }),
+    ).not.toBeChecked();
+    await expect(main).toContainText('Install shelf');
+    await expect(main).toContainText('Replace filter');
+  });
+
   test('a list stays scoped to its table, even when another table holds personal tasks', async ({
     page,
   }) => {

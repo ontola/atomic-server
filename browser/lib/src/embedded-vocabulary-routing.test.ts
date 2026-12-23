@@ -21,6 +21,11 @@ function attachDatabase(
 
 it('counts the task vocabulary as embedded and a drive resource as not', () => {
   expect(isEmbeddedVocabulary(TODO)).toBe(true);
+
+  for (const tag of Object.values(taskSchema.intervals)) {
+    expect(isEmbeddedVocabulary(tag)).toBe(true);
+  }
+
   expect(isEmbeddedVocabulary(taskSchema.properties.status)).toBe(true);
   expect(isEmbeddedVocabulary('https://atomicdata.dev/task/v1')).toBe(true);
   expect(isEmbeddedVocabulary(server.classes.installation)).toBe(true);

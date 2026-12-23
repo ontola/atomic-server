@@ -51,7 +51,7 @@ import { isUnauthorized, RequestCancelledError } from './error.js';
 import { commits } from './ontologies/commits.js';
 import { core } from './ontologies/core.js';
 import { server } from './ontologies/server.js';
-import { taskSchema } from './task-schema.js';
+import { frequency, isResourceDone, taskSchema } from './task-schema.js';
 
 import {
   getKnownClassDefBySubject,
@@ -3679,6 +3679,7 @@ export class Resource<C extends OptionalClass = any> {
   /** Removes a property value combination from the resource */
   public remove(propertyUrl: string): void {
     propertyUrl = canonicalPropKey(propertyUrl);
+    this.reopenBeforeRepeatEnds(propertyUrl, undefined);
     this.removeUnsafe(propertyUrl);
     this._dirty = true;
     this.eventManager.emit(ResourceEvents.LocalChange, propertyUrl, undefined);
@@ -4688,6 +4689,8 @@ export class Resource<C extends OptionalClass = any> {
       }
     }
 
+    this.reopenBeforeRepeatEnds(prop, value);
+
     // Write to Loro only — cache is rebuilt lazily on next get()
     this.loroSetProperty(prop, value as JSONValue);
     this.stampCompletedAt(prop, value);
@@ -4714,25 +4717,47 @@ export class Resource<C extends OptionalClass = any> {
 
   /**
    * Keeps `task/v1/completed-at` in step with a local status edit: Done stamps
-   * it (once), any other status or none clears it. Informational only: the
-   * status decides whether a task is done ({@link isResourceDone}).
+   * it (once, or once per period of a repeating task), any other status or
+   * none clears it ({@link isResourceDone}).
    */
   private stampCompletedAt(prop: string, status: unknown): void {
     if (prop !== taskSchema.properties.status) return;
 
-    const completedAt = taskSchema.properties.completedAt;
-    const done = [status].flat().includes(taskSchema.tags.Done);
-    const stamped = this.get(completedAt) !== undefined;
+    const { completedAt, repeat } = taskSchema.properties;
+    const stamp = this.get(completedAt);
 
-    if (done && !stamped) {
-      const now = Date.now();
-      this.loroSetProperty(completedAt, now);
-      this.#cacheDirty = true;
-      this._dirty = true;
-      this.eventManager.emit(ResourceEvents.LocalChange, completedAt, now);
-    } else if (!done && stamped) {
+    if ([status].flat().includes(taskSchema.tags.Done)) {
+      if (!isResourceDone(stamp, undefined, this.get(repeat)))
+        this.writeLocal(completedAt, Date.now());
+    } else if (stamp !== undefined) {
       this.remove(completedAt);
     }
+  }
+
+  /**
+   * A repeating task that is open again still holds the check of an earlier
+   * period. Without its `repeat` that check would mark it done, so a local edit
+   * that ends the repetition clears it first.
+   */
+  private reopenBeforeRepeatEnds(prop: string, next: unknown): void {
+    const { repeat, status, completedAt } = taskSchema.properties;
+    if (prop !== repeat || frequency(next)) return;
+
+    const rule = this.get(repeat);
+    const state = this.get(status);
+    const stamp = this.get(completedAt);
+    if (!frequency(rule) || isResourceDone(stamp, state, rule)) return;
+
+    if ([state].flat().includes(taskSchema.tags.Done))
+      this.writeLocal(status, [taskSchema.tags.Todo]);
+    if (stamp !== undefined) this.remove(completedAt);
+  }
+
+  private writeLocal(prop: string, value: JSONValue): void {
+    this.loroSetProperty(prop, value);
+    this.#cacheDirty = true;
+    this._dirty = true;
+    this.eventManager.emit(ResourceEvents.LocalChange, prop, value);
   }
 
   public removeUnsafe(prop: string): void {

@@ -387,9 +387,13 @@ export function offeredViewKinds(
   supportsTaskList = false,
 ): ViewKind[] {
   // The host supplies its task controls directly, independent of the catalog.
+  const taskKinds = ['tasks', 'routines'] as const;
   const tasks = supportsTaskList && hasTaskColumns(columns);
   // Native fallback for offline hosts and old deployments.
-  if (!catalog) return VIEW_KINDS.filter(kind => kind !== 'tasks' || tasks);
+  if (!catalog)
+    return VIEW_KINDS.filter(
+      kind => tasks || !taskKinds.some(taskKind => kind === taskKind),
+    );
   const choices = catalog.map(manifest => ({
     manifest,
     ...resolveView(manifest, columns, manifest.id === savedKind ? saved : {}),
@@ -397,7 +401,7 @@ export function offeredViewKinds(
 
   return [
     'table',
-    ...(tasks ? ['tasks' as const] : []),
+    ...(tasks ? taskKinds : []),
     ...choices
       .filter(c => c.status === 'compatible')
       .map(c => c.manifest.id as ViewKind),
