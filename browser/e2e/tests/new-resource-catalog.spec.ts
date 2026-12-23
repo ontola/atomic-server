@@ -251,6 +251,9 @@ test('search selection follows arrows, resets on edits, and clear restores the c
   await expect(search).toBeFocused();
   await search.fill('list');
   const selected = page.locator('[data-creation-result][data-selected="true"]');
+  // The tracker's description has the word too, and comes first in the catalog.
+  await expect(selected).toContainText('Issue Tracker');
+  await search.press('ArrowDown');
   await expect(selected).toContainText('Reading list');
   await expect(selected).toHaveCSS('outline-style', 'solid');
   await expect(selected).toHaveCSS('outline-width', '2px');

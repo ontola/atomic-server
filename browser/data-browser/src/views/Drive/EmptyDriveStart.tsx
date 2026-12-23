@@ -1,5 +1,6 @@
 import { useState, type JSX } from 'react';
 import { useStore } from '@tomic/react';
+import { styled } from 'styled-components';
 import { Button } from '@tomic/ui/components/Button';
 import { Card } from '@tomic/ui/components/Card';
 import { ErrorBlock } from '@tomic/resource-ui/components/ErrorLook';
@@ -68,17 +69,16 @@ export function EmptyDriveStart({
       <section>
         <SectionTitle>Or fill this drive with a starter</SectionTitle>
         {error && <ErrorBlock error={error} />}
-        <Column>
+        <Column gap='0.5rem'>
           {starterTemplates().map(template => (
             <Card key={template.id}>
-              <Column>
-                <strong>
-                  {template.icon} {template.title}
-                </strong>
-                <span>{template.description}</span>
-                <small>
-                  {template.parts.map(part => part.name).join(', ')}
-                </small>
+              <Starter>
+                <StarterText>
+                  <strong>
+                    {template.icon} {template.title}
+                  </strong>
+                  <span>{template.description}</span>
+                </StarterText>
                 <Button
                   subtle
                   disabled={!!busy}
@@ -86,7 +86,7 @@ export function EmptyDriveStart({
                 >
                   {busy === template.id ? 'Adding…' : 'Use this starter'}
                 </Button>
-              </Column>
+              </Starter>
             </Card>
           ))}
         </Column>
@@ -109,3 +109,19 @@ export function EmptyDriveStart({
     </Column>
   );
 }
+
+/** Text beside the button, so all starters fit on one screen; under each
+ *  other where there is no room for that. */
+const Starter = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1rem;
+`;
+
+const StarterText = styled.div`
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 16rem;
+  min-width: 0;
+`;

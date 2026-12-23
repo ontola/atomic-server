@@ -16,7 +16,7 @@ test.describe('issues view', () => {
   test.beforeEach(before);
 
   test('an issue can be opened, closed and reopened', async ({ page }) => {
-    // Named "Bugs", which the new-table dialog singularizes to "Bug".
+    // Renaming the table keeps the template's word for one row, "Issue".
     await createTableFromDialog(page, {
       template: /Issue Tracker/,
       name: 'Bugs',
@@ -30,8 +30,8 @@ test.describe('issues view', () => {
     await expect(openFilter).toHaveAttribute('aria-pressed', 'true');
 
     const title = 'Login button does nothing';
-    await view.getByRole('button', { name: 'New bug' }).click();
-    const input = view.getByRole('textbox', { name: 'New bug title' });
+    await view.getByRole('button', { name: 'New issue' }).click();
+    const input = view.getByRole('textbox', { name: 'New issue title' });
     await input.fill(title);
     await input.press('Enter');
 

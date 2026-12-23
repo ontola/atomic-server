@@ -6,12 +6,6 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Project-Id-Version: \n"
-"Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: \n"
-"PO-Revision-Date: \n"
-"Last-Translator: \n"
-"Language-Team: \n"
 
 #: ../data-browser/src/chunks/AI/AISidebar.tsx
 msgid "Failed to save AI chat message"
@@ -184,9 +178,10 @@ msgstr "Nom de l'agent"
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
 #: ../data-browser/src/chunks/AI/SkillsConfigTab.tsx
 #: ../data-browser/src/chunks/FormBuilder/PageSettingsPanel.tsx
-#: ../table-page/src/TablePage/DerivedColumnDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewDashboardDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.tsx
+#: ../table-page/src/TablePage/DerivedColumnDialog.tsx
+#: src/helpers/sharedTermLabel.ts
 msgid "Name"
 msgstr "Nom"
 
@@ -1100,6 +1095,7 @@ msgstr "Espace"
 
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/BasicInstanceHandlers.ts
 #: ../data-browser/src/routes/NewResource/creationCatalog.ts
+#: ../data-browser/src/views/Drive/DriveHome.tsx
 msgid "Canvas"
 msgstr "Toile"
 
@@ -1244,6 +1240,7 @@ msgstr "Désinstaller"
 
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/BasicInstanceHandlers.ts
 #: ../data-browser/src/routes/NewResource/creationCatalog.ts
+#: ../data-browser/src/views/Drive/DriveHome.tsx
 msgid "Folder"
 msgstr "Dossier"
 
@@ -1255,6 +1252,7 @@ msgstr "Salon de discussion"
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/BasicInstanceHandlers.ts
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/BasicInstanceHandlers.ts
 #: ../data-browser/src/routes/NewResource/creationCatalog.ts
+#: ../data-browser/src/views/Drive/DriveHome.tsx
 msgid "Document"
 msgstr "Document"
 
@@ -1974,6 +1972,7 @@ msgstr "Appuyez sur Entrée pour modifier la cellule. Tab et Maj+Tab changent de
 #: ../data-browser/src/chunks/FormBuilder/FieldOptions/LinkOptionsDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.tsx
 #: ../data-browser/src/routes/NewResource/creationCatalog.ts
+#: ../data-browser/src/views/Drive/DriveHome.tsx
 #: ../data-browser/src/views/OntologyPage/Class/NewClassInstanceButton.tsx
 #: ../table-page/src/DashboardPage/BlockConfigDialog.tsx
 msgid "Table"
@@ -4065,6 +4064,7 @@ msgstr "Fin de la réunion"
 
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/BasicInstanceHandlers.ts
 #: ../data-browser/src/routes/NewResource/creationCatalog.ts
+#: ../data-browser/src/views/Drive/DriveHome.tsx
 msgid "Meeting"
 msgstr "Réunion"
 
@@ -4805,17 +4805,10 @@ msgstr "Par valeur exacte"
 msgid "{0} — part of this view"
 msgstr "{0} — fait partie de cette vue"
 
-#. 0: group.count.toLocaleString()
 #. 0: rowCount
-#: ../table-page/src/TablePage/TableSummaryBar.tsx
 #: ../table-page/src/TablePage/TableTotalsFooter.tsx
 msgid "{0} rows"
 msgstr "{0} lignes"
-
-#. 0: AGGREGATE_FUNCTION_LABELS[configured.function]; 1: label
-#: ../table-page/src/TablePage/TableTotalsFooter.tsx
-msgid "{0} of {1} — click to change"
-msgstr "{0} sur {1} — cliquez pour modifier"
 
 #: ../table-page/src/TablePage/TableTotalsFooter.tsx
 msgid "Change breakdown…"
@@ -5327,9 +5320,11 @@ msgstr "{0} ressources"
 #. 0: formatBytes(usedBytes); 1: formatBytes(quotaBytes)
 #. 0: progress.done; 1: progress.total
 #. 0: formatBytes(usedBytes); 1: formatBytes(quotaBytes)
+#. 0: label; 1: column
 #: ../data-browser/src/components/Cloud/UsageMeter.tsx
 #: ../data-browser/src/components/DatabaseUpgradeNotice.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
+#: ../table-page/src/TablePage/tableAggregates.ts
 msgid "{0} of {1}"
 msgstr "{0} sur {1}"
 
@@ -11156,10 +11151,12 @@ msgid "Failed to save column: {0}"
 msgstr "Échec de l’enregistrement de la colonne : {0}"
 
 #: ../data-browser/src/views/OntologyPage/Class/ClassConstraintEditor.tsx
+#: ../table-page/src/TablePage/tableAggregates.ts
 msgid "Minimum"
 msgstr "Minimum"
 
 #: ../data-browser/src/views/OntologyPage/Class/ClassConstraintEditor.tsx
+#: ../table-page/src/TablePage/tableAggregates.ts
 msgid "Maximum"
 msgstr "Maximum"
 
@@ -15288,6 +15285,7 @@ msgid "Choose New in the sidebar and add something of your choice to your welcom
 msgstr "Choisissez « Nouveau » dans la barre latérale et ajoutez ce que vous voulez à votre lecteur de bienvenue."
 
 #: ../data-browser/src/routes/NewResource/creationCatalog.ts
+#: ../data-browser/src/views/Drive/DriveHome.tsx
 msgid "Chat room"
 msgstr "Salon de discussion"
 
@@ -17575,3 +17573,45 @@ msgctxt "course"
 msgid "History"
 msgstr "Histoire"
 
+#: ../table-page/src/TablePage/TableSummaryBar.tsx
+msgid "# row"
+msgid_plural "# rows"
+msgstr[0] "# ligne"
+msgstr[1] "# lignes"
+
+#. 0: aggregateLabel(configured.function, label)
+#: ../table-page/src/TablePage/TableTotalsFooter.tsx
+msgid "{0} — click to change"
+msgstr "{0}. Cliquez pour modifier"
+
+#: ../table-page/src/TablePage/tableAggregates.ts
+msgid "Sum"
+msgstr "Somme"
+
+#: ../table-page/src/TablePage/tableAggregates.ts
+msgid "Average"
+msgstr "Moyenne"
+
+#: ../table-page/src/TablePage/tableAggregates.ts
+msgid "Count"
+msgstr "Nombre"
+
+#: ../table-page/src/TablePage/tableAggregates.ts
+msgid "(none)"
+msgstr "(aucun)"
+
+#: ../table-page/src/TablePage/tableFiltering.ts
+msgid "contains"
+msgstr "contient"
+
+#: ../data-browser/src/views/ChatRoom/ChatRoomView.tsx
+msgid "type a message"
+msgstr "écrivez un message"
+
+#: src/helpers/sharedTermLabel.ts
+msgid "Created at"
+msgstr "Créé le"
+
+#: src/helpers/sharedTermLabel.ts
+msgid "Created by"
+msgstr "Créé par"

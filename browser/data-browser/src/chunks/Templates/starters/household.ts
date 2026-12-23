@@ -46,7 +46,7 @@ export const householdStarter = (): TemplateDefinition => {
         name: 'Week menu',
         description:
           'Plan a recipe per day and put the ingredients on the list.',
-        emoji: '🍽️',
+        emoji: '🍲',
         source: weekMenu,
         tables: ['meals', 'recipes', 'groceries'],
       },

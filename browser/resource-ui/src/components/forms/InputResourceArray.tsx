@@ -359,6 +359,7 @@ const DragWrapper = styled(Row)<{ active: boolean }>`
 
 const StyledButton = styled(Button)`
   align-self: flex-start;
+  flex-shrink: 0;
 `;
 
 const AddButton = styled(Button)`

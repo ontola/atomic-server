@@ -1,5 +1,10 @@
 import { expect, test as baseTest, type Page } from './fixtures';
-import { before, makeDrivePublic, waitForSynced } from './test-utils';
+import {
+  before,
+  makeDrivePublic,
+  waitForClientDbReady,
+  waitForSynced,
+} from './test-utils';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -104,7 +109,11 @@ async function appServerUrl(page: Page): Promise<string> {
 
 async function applyWebsiteTemplate(page: Page) {
   // The address the docs and the CLI give; the page has no card for it.
+  // A page load drops writes that are still under way, and the local database
+  // has to open again before the import can use it.
+  await waitForSynced(page);
   await page.goto(new URL('/app/new?template=website', page.url()).href);
+  await waitForClientDbReady(page);
   const dialog = page.locator('dialog[open][data-top-level="true"]');
   await expect(dialog).toBeVisible({ timeout: 30_000 });
   await dialog.getByRole('button', { name: 'Apply template' }).click();

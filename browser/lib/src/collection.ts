@@ -1132,8 +1132,15 @@ export class Collection {
       // tables without rows; the server now backfills those snapshots and
       // walks `parent`, so sync brings them. Asking the server about every
       // empty page instead cost a `/query` per table row for its comments.
+      //
+      // An unhosted drive is never asked about: its server answer is empty,
+      // and used to replace the totals this device had worked out.
       if (
         this.store.serverConnected &&
+        !(
+          typeof this.params.value === 'string' &&
+          this.store.isUnhostedSubject(this.params.value)
+        ) &&
         !this.store.hasCompletedDriveSyncFor(
           this.params.drive ?? this.store.getDrive(),
         ) &&

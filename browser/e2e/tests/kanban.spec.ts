@@ -123,7 +123,7 @@ async function addCard(
   page: Page,
   col: Locator,
   title: string,
-  rowName = 'Bug',
+  rowName = 'Issue',
 ) {
   await col
     .getByRole('button', { name: `Add ${rowName}` })
@@ -209,7 +209,7 @@ test.describe('kanban', () => {
     const doing = column(page, 'Reading');
     const done = column(page, 'Finished');
     const title = 'Verify source';
-    await addCard(page, doing, title, 'Task');
+    await addCard(page, doing, title, 'Book');
     const subject = await assignToMe(page, cardIn(doing, title));
     const completedAt = () =>
       page.evaluate(
@@ -402,7 +402,7 @@ test.describe('kanban', () => {
     await page.getByRole('tab', { name: 'All tasks' }).click();
     const breakdown = page.getByTestId('table-breakdown');
     await expect(breakdown).toBeVisible({ timeout: 30_000 });
-    await expect(breakdown.getByText('1 rows')).toHaveCount(2, {
+    await expect(breakdown.getByText('1 row', { exact: true })).toHaveCount(2, {
       timeout: 30_000,
     });
     await expect(breakdown).not.toContainText('0 rows');

@@ -136,7 +136,7 @@ export function operatorLabelForColumn(
   datatype: Datatype,
 ): string {
   if (operator === 'eq' && datatype === Datatype.RESOURCEARRAY) {
-    return 'contains';
+    return /* @wc-include */ 'contains';
   }
 
   return operatorLabel(operator);

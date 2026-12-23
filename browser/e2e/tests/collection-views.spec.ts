@@ -77,7 +77,7 @@ test.describe('catalog collection views', () => {
       name: 'Sandboxed tracker',
     });
     const frame = page.frameLocator(frameSelector);
-    await expect(frame.getByTestId('issues-view')).toBeVisible({
+    await expect(frame.getByRole('button', { name: /^New / })).toBeVisible({
       timeout: 30_000,
     });
 
@@ -214,7 +214,8 @@ test.describe('catalog collection views', () => {
   }) => {
     const origin = new URL(catalog).origin;
     await page.route(
-      url => url.origin === origin && url.pathname.endsWith('/kanban.js'),
+      url =>
+        url.origin === origin && /\/issues(-v\d+)?\.js$/.test(url.pathname),
       route =>
         route.fulfill({
           contentType: 'text/javascript',
@@ -295,7 +296,7 @@ test.describe('catalog collection views', () => {
       await dialog.getByTestId('breakdown-save').click();
     });
     const breakdown = page.getByTestId('table-breakdown');
-    await expect(breakdown).toContainText('1 rows');
+    await expect(breakdown).toContainText('1 row');
     await expect(breakdown).toHaveText(/0:00:\d{2}/);
     await expect(page.getByRole('grid')).toHaveCount(0);
 
@@ -305,7 +306,7 @@ test.describe('catalog collection views', () => {
       timeout: 30_000,
     });
     await expect(footer).toHaveText(/Sum.*0:00:\d{2}/);
-    await expect(breakdown).toContainText('1 rows');
+    await expect(breakdown).toContainText('1 row');
   });
 
   test('Calendar creates a row in the selected table', async ({ page }) => {
@@ -314,7 +315,7 @@ test.describe('catalog collection views', () => {
       name: 'Sandboxed schedule',
     });
     const frame = page.frameLocator(frameSelector);
-    await expect(frame.getByTestId('issues-view')).toBeVisible({
+    await expect(frame.getByRole('button', { name: /^New / })).toBeVisible({
       timeout: 30_000,
     });
     await waitForSynced(page);

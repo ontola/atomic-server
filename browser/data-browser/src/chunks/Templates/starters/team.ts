@@ -42,6 +42,7 @@ export const teamStarter = (): TemplateDefinition => ({
           title: 'Assigned to me',
           table: 'tasks',
           view: 'mine',
+          width: 4,
           measure: { function: 'count' },
         },
         {
@@ -49,6 +50,7 @@ export const teamStarter = (): TemplateDefinition => ({
           title: 'Blocked',
           table: 'tasks',
           view: 'blocked',
+          width: 4,
           measure: { function: 'count' },
         },
         {

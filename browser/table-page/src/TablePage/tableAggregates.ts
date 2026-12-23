@@ -41,14 +41,31 @@ export {
   type GroupGranularity,
 } from '@tomic/table';
 
-/** How each function reads in the UI: "Sum of Amount", "Rows". */
-export const AGGREGATE_FUNCTION_LABELS: Record<AggregateFunction, string> = {
-  sum: 'Sum',
-  avg: 'Average',
-  min: 'Minimum',
-  max: 'Maximum',
-  count: 'Count',
-};
+/** The name of a function. In a function, so it follows the app language. */
+export function aggregateFunctionLabel(fn: AggregateFunction): string {
+  switch (fn) {
+    case 'sum':
+      return 'Sum';
+    case 'avg':
+      return 'Average';
+    case 'min':
+      return 'Minimum';
+    case 'max':
+      return 'Maximum';
+    case 'count':
+      return 'Count';
+  }
+}
+
+/** How a statistic reads in the UI: "Sum of Amount", "Count". */
+export function aggregateLabel(
+  fn: AggregateFunction,
+  column: string | undefined,
+): string {
+  const label = aggregateFunctionLabel(fn);
+
+  return column ? /* @wc-include */ `${label} of ${column}` : label;
+}
 
 /** Properties worth summing or averaging. */
 export function isNumericProperty(property: Property): boolean {
@@ -301,7 +318,7 @@ export function formatGroupKey(
   granularity: GroupGranularity,
 ): string {
   if (key === '') {
-    return '(none)';
+    return /* @wc-include */ '(none)';
   }
 
   // Day and month keys are civil dates, already in the viewer's zone.

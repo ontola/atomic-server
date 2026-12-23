@@ -95,6 +95,25 @@ test('a starter fills the empty drive it is chosen in, with checklists', async (
   await expect(
     page.locator('ul[data-type="taskList"] input[type="checkbox"]'),
   ).toHaveCount(2, { timeout: 30000 });
+
+  // The app in it finds its table, and an answer is still there after a reload.
+  await page.getByRole('link', { name: 'Flashcards' }).first().click();
+  const app = page.frameLocator('iframe[title="App"]');
+  await expect(app.getByText('4 cards to review')).toBeVisible({
+    timeout: 60000,
+  });
+  await app.getByRole('button', { name: 'Show answer' }).click();
+  const written = page.waitForResponse(
+    response => response.url().endsWith('/app-write') && response.ok(),
+  );
+  await app.getByRole('button', { name: /^Good/ }).click();
+  await expect(app.getByText('3 cards to review')).toBeVisible();
+  await expect(app.getByRole('alert')).toBeHidden();
+  await written;
+  await page.reload();
+  await expect(app.getByText('3 cards to review')).toBeVisible({
+    timeout: 60000,
+  });
 });
 
 test('the drive switcher makes a drive straight away, without a dialog', async ({

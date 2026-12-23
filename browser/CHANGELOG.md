@@ -13,6 +13,9 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - Renaming a table while you create it from a template keeps the template's word for one row ([#1974](https://github.com/ontola/atomic-server/issues/1974)).
 - The Website template is no longer on the new-resource page; use the website builder. The content for `npm create @tomic/template` is at `/app/new?template=website`.
 - `@tomic/lib`: `createAppShell` makes an app without a table and `setAppTables` names the tables it works with, for an app that is made together with several tables. Its view finds them as `(await store.getData()).tables[key]`.
+- Table columns start as wide as their kind of value and heading need, instead of all equally wide, so more of them fit on the screen. Widths you set yourself stay.
+- The totals under a table are filled in every view of a drive that no server hosts. They showed a dash after switching to another view.
+- The totals, dashboards, choices in a form and the buttons on an empty drive are in the language of the app. An assignee without a name shows as You or Someone, and computed numbers follow your language's decimal sign.
 - Reloading a table in a drive that no server hosts no longer loses columns. When the connection to a server opened while the page was still reading from this device, `Store` asked that server too, and its "not found" replaced what had just loaded. A local read slower than its deadline had the same result. No data was lost.
 
 ## [v0.42.1] - 2026-12-23

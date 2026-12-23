@@ -1,7 +1,10 @@
 import {
+  commits,
   contactSchema,
+  core,
   moneySchema,
   pipelineSchema,
+  server,
   taskSchema,
   workSchema,
 } from '@tomic/react';
@@ -14,6 +17,13 @@ import {
  */
 export function sharedTermLabel(subject: string): string | undefined {
   switch (subject) {
+    // Has no name of its own, and heads the first column of every table.
+    case core.properties.name:
+      return 'Name';
+    case commits.properties.createdAt:
+      return 'Created at';
+    case server.properties.createdBy:
+      return 'Created by';
     case taskSchema.properties.status:
       return 'Status';
     case taskSchema.properties.body:

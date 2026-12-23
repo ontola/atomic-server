@@ -11,6 +11,17 @@ const HOURS = '(coalesce(end, now()) - start) / 3600000.0';
 /** Nothing for hours that are not billable, or on a project without a rate. */
 const WORTH = 'hours * coalesce(project.rate, 0.0) * coalesce(billable, 0.0)';
 
+/** What an entry is worth comes before its details. */
+const ENTRY_ORDER = [
+  'name',
+  'project',
+  'start',
+  'hours',
+  'worth',
+  'end',
+  'billable',
+];
+
 /** Clients, projects with a rate, hours, expenses, and what it adds up to. */
 export const freelancerStarter = (): TemplateDefinition => ({
   id: 'freelancer',
@@ -64,6 +75,8 @@ export const freelancerStarter = (): TemplateDefinition => ({
           kind: 'create',
           title: 'New expense',
           table: 'expenses',
+          // Beside the three numbers, so the row is full.
+          width: 3,
           button: {
             label: 'Add expense',
             field: 'name',
@@ -267,6 +280,7 @@ export const freelancerStarter = (): TemplateDefinition => ({
             kind: 'table',
             sortByColumn: 'start',
             sortDesc: true,
+            columnOrder: ENTRY_ORDER,
             derivedColumns: [
               { key: 'hours', name: 'Hours', formula: HOURS },
               {
@@ -290,6 +304,7 @@ export const freelancerStarter = (): TemplateDefinition => ({
             kind: 'table',
             sortByColumn: 'start',
             sortDesc: true,
+            columnOrder: ENTRY_ORDER,
             derivedColumns: [
               { key: 'hours', name: 'Hours', formula: HOURS },
               {

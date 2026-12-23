@@ -27,6 +27,8 @@ const TEXT = {
       'Add a row to the cards table: the question is its name, the answer goes in the Answer column.',
     open: 'Open the cards table',
     failed: reason => `Your answer was not saved. ${reason}`,
+    // The server names the missing right in words nobody has to know.
+    readOnly: 'You can only view this, not change it.',
     loadFailed: reason => `Your cards could not be loaded. ${reason}`,
     missing: names => `This app cannot find: ${names}.`,
   },
@@ -48,6 +50,7 @@ const TEXT = {
       'Voeg een rij toe aan de tabel met kaarten: de vraag is de naam, het antwoord komt in de kolom Antwoord.',
     open: 'Open de tabel met kaarten',
     failed: reason => `Je antwoord is niet opgeslagen. ${reason}`,
+    readOnly: 'Je kunt dit alleen bekijken, niet wijzigen.',
     loadFailed: reason => `Je kaarten konden niet worden geladen. ${reason}`,
     missing: names => `Deze app kan dit niet vinden: ${names}.`,
   },
@@ -132,6 +135,10 @@ async function rowsOf(store, { table, rowClass }) {
 
   return rows.filter(row => !row.error && row.hasClasses(rowClass));
 }
+
+/** Why a change was refused, in words for the person who made it. */
+const reasonOf = (error, t) =>
+  /unauthorized/i.test(error.message) ? t.readOnly : error.message;
 
 export async function view({ root, store }) {
   const { locale = 'en' } = await store.ui.environment().catch(() => ({}));
@@ -230,7 +237,7 @@ export async function view({ root, store }) {
 
         if (failure) {
           // Show what is stored, so a lost answer does not look like a saved one.
-          error.textContent = t.failed(failure.message);
+          error.textContent = t.failed(reasonOf(failure, t));
           failure = undefined;
           await refresh(true);
         } else if (stale) await refresh();
@@ -372,9 +379,8 @@ export async function view({ root, store }) {
   }
 
   try {
-    const { tables, ...own } = (await store.getData()) ?? {};
-    source = tables?.cards ?? own;
-    if (!source.table) throw new Error(t.missing('cards'));
+    source = (await store.getData())?.tables?.cards;
+    if (!source) throw new Error(t.missing('cards'));
     col = await columnsOf(store, source.rowClass);
     const missing = COLUMNS.filter(key => !col[key]);
     if (missing.length) throw new Error(t.missing(missing.join(', ')));

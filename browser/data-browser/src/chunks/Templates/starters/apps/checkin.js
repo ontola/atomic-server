@@ -42,7 +42,7 @@ const TEXT = {
 };
 
 const CSS = `
-.ci{max-width:44rem;margin:0 auto;padding:var(--t-size-4) 2px;display:flex;flex-direction:column;gap:var(--t-size-4);
+.ci{max-width:44rem;margin:0 auto;padding:var(--t-size-4);display:flex;flex-direction:column;gap:var(--t-size-4);
   font-family:var(--t-font-family);color:var(--t-color-text)}
 .ci :focus-visible{outline:2px solid var(--t-color-main);outline-offset:2px}
 .ci-count{display:flex;align-items:baseline;gap:var(--t-size-2)}

@@ -3022,7 +3022,8 @@ Flashcards, Week menu and Check-in apps are operated through the frame's own cli
 Vitest does not run the translation plugin; `starters/dutch.test.ts` looks every line
 up in the Dutch catalog instead, builds the starter with that, and fails on a line the
 extractor skipped or a word left in English. The other languages are only checked by
-`pnpm check:translations`. The starters' apps are not opened in a browser by any test.
+`pnpm check:translations`. Of the starters' apps only Flashcards is opened in a browser
+(`drive-template-onboarding.spec.ts`).
 `sharedVocabulary.test.ts` checks the limits a template puts on its row class (one
 answer per select, a rating from 1 to 5) and `NewTableDialog.test.tsx` that renaming
 the table keeps the template's row name.
@@ -3046,7 +3047,8 @@ checkbox that is on, off or never ticked.
 button), checks the empty drive offers Document, Table, Canvas and the five
 starters (not the welcome template), and that the Student starter fills
 the drive it was chosen in, the block then disappears, and its document shows a
-task list. `template-recovery.spec.ts` covers drive creation on a managed build
+task list, and that an answer in its Flashcards app is written and survives a reload.
+`template-recovery.spec.ts` covers drive creation on a managed build
 with an unenrolled home, and reporting a failed create.
 Existing `table-templates.spec.ts` exercises the same table adapter.
 The scripted demo (`/app/demo`, `demo-chat.spec.ts`, `integration-demo.spec.ts`,

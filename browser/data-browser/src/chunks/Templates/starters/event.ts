@@ -63,12 +63,12 @@ export const eventStarter = (): TemplateDefinition => ({
             description: 'The guest included',
             min: 1,
           },
-          { key: 'dietary-needs', name: 'Dietary needs', type: 'text' },
           {
             key: 'checked-in',
             name: 'Checked in',
             type: 'checkbox',
           },
+          { key: 'dietary-needs', name: 'Dietary needs', type: 'text' },
           {
             key: 'email',
             name: 'Email',

@@ -57,7 +57,8 @@ import {
 } from 'react';
 import { FancyTable } from '@tomic/resource-ui/chunks/TableEditor/TableEditor';
 import { Spinner } from '@tomic/resource-ui/components/Spinner';
-import { DEFAULT_SIZE_PX } from '@tomic/table';
+import { usePropertyTitles } from './helpers/usePropertyTitles.js';
+import { defaultColumnWidth } from './defaultColumnWidth.js';
 import { NewColumnButton } from './NewColumnButton.js';
 import { ColumnRemovalDialog } from './ColumnRemovalDialog.js';
 import { TableHeading } from './TableHeading.js';
@@ -718,28 +719,30 @@ export const TableResource: React.FC<TableResourceProps> = ({
     viewAggregateOutcomes,
   );
 
+  const columnTitles = usePropertyTitles(allColumns);
   const [columnSizes, handleColumnResize] = useHandleColumnResize(resource);
 
   // Widths follow the *rendered* order, since that is how `tableColumnWidths`
   // stores them (a plain positional array). A column with no stored width falls
-  // back to its own default — an icon button doesn't want the 300px a text
-  // column does — but a width the user dragged always wins, which is what makes
-  // the view-added columns resizable at all.
+  // back to the default of its kind — a date or an icon button doesn't want the
+  // 300px a text column does — but a width the user dragged always wins.
   //
   // Positional means reordering columns swaps their widths, the same quirk
   // stored property widths have always had.
-  const gridColumnSizes = useMemo(() => {
-    if (virtualColumns.length === 0) {
-      return columnSizes;
-    }
-
-    const stored = columnSizes ?? [];
-
-    return gridColumns.map(
-      (column, index) =>
-        stored[index] ?? column.virtual?.width ?? DEFAULT_SIZE_PX,
-    );
-  }, [columnSizes, gridColumns, virtualColumns.length]);
+  const gridColumnSizes = useMemo(
+    () =>
+      gridColumns.map(
+        (column, index) =>
+          columnSizes?.[index] ??
+          defaultColumnWidth(
+            column,
+            column.property
+              ? columnTitles.get(column.property.subject)
+              : column.virtual?.label,
+          ),
+      ),
+    [columnSizes, gridColumns, columnTitles],
+  );
 
   // Properties the active view renders (or groups by) no matter what the
   // column config says. Offering to hide them would do nothing, so the menu

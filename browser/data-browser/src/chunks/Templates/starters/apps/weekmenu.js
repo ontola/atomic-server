@@ -36,6 +36,8 @@ const TEXT = {
     openRecipes: 'Open recipes',
     openGroceries: 'Open groceries',
     failed: reason => `This was not saved. ${reason}`,
+    // The server names the missing right in words nobody has to know.
+    readOnly: 'You can only view this, not change it.',
     loadFailed: reason => `Your menu could not be loaded. ${reason}`,
     missing: names => `This app cannot find: ${names}.`,
   },
@@ -64,6 +66,7 @@ const TEXT = {
     openRecipes: 'Open recepten',
     openGroceries: 'Open boodschappen',
     failed: reason => `Dit is niet opgeslagen. ${reason}`,
+    readOnly: 'Je kunt dit alleen bekijken, niet wijzigen.',
     loadFailed: reason => `Je menu kon niet worden geladen. ${reason}`,
     missing: names => `Deze app kan dit niet vinden: ${names}.`,
   },
@@ -274,6 +277,10 @@ function planGroceries(ingredients, items) {
   return plan;
 }
 
+/** Why a change was refused, in words for the person who made it. */
+const reasonOf = (error, t) =>
+  /unauthorized/i.test(error.message) ? t.readOnly : error.message;
+
 export async function view({ root, store }) {
   const { locale = 'en' } = await store.ui.environment().catch(() => ({}));
   const lang = TEXT[locale.slice(0, 2)] ? locale : 'en';
@@ -406,7 +413,7 @@ export async function view({ root, store }) {
     work = work
       .then(change)
       .catch(e => {
-        error.textContent = t.failed(e.message);
+        error.textContent = t.failed(reasonOf(e, t));
       })
       .then(load)
       .catch(e => {

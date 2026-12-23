@@ -371,7 +371,13 @@ function CardField({
 
   const value = resource.get(field.subject);
 
-  if (value === undefined || value === null || value === '') {
+  // An unticked checkbox says nothing on a card, like an empty field.
+  if (
+    value === undefined ||
+    value === null ||
+    value === '' ||
+    value === false
+  ) {
     return null;
   }
 
@@ -379,7 +385,11 @@ function CardField({
     <FieldRow>
       <FieldLabel>{label}</FieldLabel>
       <FieldValue>
-        <ValueComp datatype={property.datatype} value={value} />
+        {value === true ? (
+          '✓'
+        ) : (
+          <ValueComp datatype={property.datatype} value={value} />
+        )}
       </FieldValue>
     </FieldRow>
   );
