@@ -3,6 +3,7 @@ import type { ClientDbWorker } from './client-db.js';
 import { Resource } from './resource.js';
 import type { WSClient } from './websockets.js';
 import { testStore } from './test-store.js';
+import { core } from './ontologies/core.js';
 
 const DRIVE = 'https://example.com/drive/abc';
 
@@ -282,6 +283,43 @@ describe('makeDriveLocal with a partial local copy', () => {
     ]);
     expect(store.isUnhostedDrive(HOME)).toBe(true);
     expect(server.unsubscribeFromDrive).toHaveBeenCalledWith(HOME);
+  });
+
+  it('writes what it downloads, even when this tab wrote the same state before', async ({
+    expect,
+  }) => {
+    const { store } = await testStore();
+    const doc = new Resource('atomic:doc');
+    doc.applyHydratedValues([[core.properties.name, 'Doc']]);
+    doc.loading = false;
+    const local: Record<string, Record<string, number>> = {
+      [HOME]: { a: 3 },
+      [doc.subject]: { a: 1 },
+    };
+    const db = {
+      ...localCopy(local),
+      putLoroSnapshot: vi.fn(async (subject: string) => {
+        local[subject] = { a: 5 };
+      }),
+    };
+    store.setClientDb(db as unknown as ClientDbWorker);
+    store.addResource(doc);
+    await vi.waitFor(() => expect(db.putLoroSnapshot).toHaveBeenCalled());
+    // Another tab puts an older document over it.
+    local[doc.subject] = { a: 1 };
+    const server = serverWith([
+      { subject: HOME, vv: { a: 3 } },
+      { subject: doc.subject, vv: { a: 5 } },
+    ]);
+    server.fetchMany.mockImplementation(async () => [
+      store.resources.get(doc.subject)!,
+    ]);
+    vi.spyOn(store, 'getDefaultWebSocket').mockReturnValue(
+      server as unknown as WSClient,
+    );
+
+    await store.makeDriveLocal(HOME);
+    expect(store.isUnhostedDrive(HOME)).toBe(true);
   });
 
   it('downloads a missing attachment', async ({ expect }) => {

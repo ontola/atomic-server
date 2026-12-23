@@ -559,6 +559,8 @@ export interface AddResourcesOpts {
   /** If true, the resource will not be compared to the existing resource in the store. This is useful when you want to force an update. */
   skipCommitCompare?: boolean;
   replaceLoroDocsFromRemote?: boolean;
+  /** The state was read from the local database, see {@link MergeOptions}. */
+  fromLocalDatabase?: boolean;
   /** If the resource was fetched via an alias, we should record that alias. */
   alias?: string;
 }
@@ -1865,7 +1867,8 @@ export class Store {
    *  `onProgress`. A fetch lands in the local database through `addResource`
    *  already; the explicit write covers an answer that only confirmed what was
    *  in memory (an echo of our own commit is not written again), whose
-   *  database copy can still be older. Failures are left for the verification
+   *  database copy can still be older. That this tab wrote the same state
+   *  before proves nothing: tabs share the database. Failures are left for the verification
    *  that follows to count. */
   private async downloadIntoClientDb(
     ws: WSClient,
@@ -1891,7 +1894,9 @@ export class Store {
       }
 
       for (const result of results) {
-        if (result instanceof Resource) this.writeToClientDb(result);
+        if (!(result instanceof Resource)) continue;
+        this.lastPersisted.delete(result.subject);
+        this.writeToClientDb(result);
       }
 
       onProgress?.({ done: i + batch.length, total });
@@ -3694,6 +3699,12 @@ export class Store {
         !!snapshot?.length && withoutHistory && !existing?.hasUnsavedChanges(),
     });
 
+    // A query can return the row with its history inside. Nothing is written
+    // back for it above, but later updates build on a real document: they are
+    // stored, and an older read of the database cannot take its place.
+    if (parsed[commits.properties.loroUpdate] !== undefined)
+      this._withoutLoroHistory.delete(normalized);
+
     return outcome === 'applied' ? this.getResolved(subject) : undefined;
   }
 
@@ -4216,6 +4227,7 @@ export class Store {
       this.addResource(change.resource, {
         skipCommitCompare: true,
         alias,
+        fromLocalDatabase: change.source === 'offline-replay',
         replaceLoroDocsFromRemote:
           change.replaceLoroDocsFromRemote ||
           (change.source === 'http-fetch' &&
@@ -4404,6 +4416,7 @@ export class Store {
       skipCommitCompare,
       alias,
       replaceLoroDocsFromRemote,
+      fromLocalDatabase,
     }: AddResourcesOpts = {},
   ): void {
     // The resource might be new and not have a store yet. We set it here.
@@ -4461,6 +4474,7 @@ export class Store {
     } else if (storeResource) {
       storeResource.merge(resource.__internalObject, {
         replaceLoroDocs: replaceLoroDocsFromRemote,
+        fromLocalDatabase,
       });
     } else {
       this.resources.set(subject, resource.__internalObject);

@@ -115,6 +115,9 @@ export type PropVals = Map<string, AtomicValue>;
 
 export interface MergeOptions {
   replaceLoroDocs?: boolean;
+  /** The incoming state is the local database's own copy, so taking it over
+   *  does not have to replace what is stored there by now. */
+  fromLocalDatabase?: boolean;
   /**
    * Property keys to skip when merging: keep local values and do not delete them
    * when missing from the remote resource.
@@ -2089,7 +2092,7 @@ export class Resource<C extends OptionalClass = any> {
         }
 
         if (options.replaceLoroDocs) {
-          this.noteLoroDocSwap();
+          if (!options.fromLocalDatabase) this.noteLoroDocSwap();
           this.cloneLoroStateFrom(resourceB);
           this._loroSnapshotBytes = resourceB._loroSnapshotBytes;
           this.#cache = structuredClone(resourceB.#cache);

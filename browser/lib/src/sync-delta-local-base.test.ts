@@ -1,6 +1,7 @@
 import { beforeAll, describe, it, vi } from 'vitest';
 import { Store } from './store.js';
 import { LoroLoader } from './loro-loader.js';
+import { encodeB64 } from './base64.js';
 import { commits, core } from './index.js';
 
 /**
@@ -65,6 +66,7 @@ function history() {
 function storeWith(json: string, local: Uint8Array) {
   const store = new Store({ serverUrl: 'https://example.com' });
   const writes: Uint8Array[] = [];
+  const replaced: boolean[] = [];
   const asked: string[] = [];
 
   store.setClientDb({
@@ -74,8 +76,15 @@ function storeWith(json: string, local: Uint8Array) {
     waitForInit: async () => true,
     flush: async () => undefined,
     getResourceWithSnapshot: async () => ({ jsonAd: json, snapshot: local }),
-    putLoroSnapshot: async (_subject: string, snapshot: Uint8Array) => {
+    putLoroSnapshot: async (
+      _subject: string,
+      snapshot: Uint8Array,
+      _lastCommit?: string,
+      _outbox?: unknown,
+      replace = false,
+    ) => {
       writes.push(snapshot);
+      replaced.push(replace);
     },
     removeResource: async () => undefined,
   } as never);
@@ -86,7 +95,7 @@ function storeWith(json: string, local: Uint8Array) {
     return new Promise(() => undefined);
   }) as never;
 
-  return { store, writes, asked };
+  return { store, writes, replaced, asked };
 }
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 20));
@@ -175,6 +184,55 @@ describe('a sync delta for a resource with no local Loro history', () => {
     expect(resource.get(core.properties.name)).toBe('New app');
     expect(resource.isReady()).toBe(true);
     expect(asked).toEqual([]);
+  });
+
+  it('keeps a delta when an older read of the local database arrives after it', async ({
+    expect,
+  }) => {
+    const { json, local, delta } = history();
+    const { store, writes } = storeWith(json, local);
+    // The rows a query returns carry the stored snapshot inside.
+    const row = JSON.stringify({
+      ...JSON.parse(json),
+      [commits.properties.loroUpdate]: encodeB64(local),
+    });
+    const { LoroDoc } = LoroLoader.Loro;
+
+    store.hydrateResourceFromJsonAd(SUBJECT, row);
+    await settle();
+    expect(writes).toEqual([]);
+
+    const read = store.getResource(SUBJECT);
+    store.applyIncoming({
+      subject: SUBJECT,
+      loroBytes: delta,
+      source: 'ws-sync-push',
+    });
+    await read;
+    await settle();
+
+    expect(store.resources.get(SUBJECT)!.get(RENDERS)).toEqual([OWN, TXN]);
+    const stored = new LoroDoc();
+    stored.import(writes.at(-1)!);
+    expect(stored.getMap('properties').get(RENDERS)).toEqual([OWN, TXN]);
+  });
+
+  it('never replaces the stored document with a copy read from it', async ({
+    expect,
+  }) => {
+    const { json, local } = history();
+    const { store, replaced } = storeWith(json, local);
+
+    // Rebuilt from values, then replaced in memory by the stored history.
+    store.hydrateResourceFromJsonAd(SUBJECT, json);
+    await store.getResource(SUBJECT);
+    const resource = store.resources.get(SUBJECT)!;
+    await resource.set(core.properties.name, 'Renamed', false);
+    await resource.persistToClientDb();
+    await settle();
+
+    expect(replaced.length).toBeGreaterThan(0);
+    expect(replaced).not.toContain(true);
   });
 
   it('writes the repaired doc, history and all, to the local database', async ({
