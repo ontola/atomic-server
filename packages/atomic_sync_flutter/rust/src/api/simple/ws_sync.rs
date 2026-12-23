@@ -380,7 +380,8 @@ impl SyncSession {
 
     /// Offer a drive that moved here to this server once. What its old server
     /// had accepted is in no queue any more, and a catch-up only downloads.
-    /// Stays on the link when the connection drops halfway.
+    /// Stays on the link when the connection drops halfway or the comparison
+    /// fails, and is tried again on the next connection.
     async fn compare_moved(
         store: &atomic_lib::Db,
         agent: &atomic_lib::agents::Agent,
@@ -390,8 +391,9 @@ impl SyncSession {
         use atomic_lib::sync::replicate::{replicate_drive_to_remote, ReplicateAuth};
 
         let has_moved = link.lock().unwrap().has_moved.clone();
+        let mut failed = BTreeSet::new();
         loop {
-            let next = link.lock().unwrap().moved.first().cloned();
+            let next = link.lock().unwrap().moved.difference(&failed).next().cloned();
             let Some(drive) = next else {
                 has_moved.notified().await;
                 continue;
@@ -399,10 +401,15 @@ impl SyncSession {
             let export_as = atomic_lib::agents::ForAgent::AgentSubject(agent.subject.clone());
             let auth = ReplicateAuth::Agent(Box::new(agent.clone()));
             match replicate_drive_to_remote(store, &drive, url, &export_as, auth).await {
-                Ok(outcome) => tracing::info!("[ws_sync] compared {drive}: {outcome:?}"),
-                Err(e) => tracing::warn!("[ws_sync] comparing {drive} failed: {e}"),
+                Ok(outcome) => {
+                    tracing::info!("[ws_sync] compared {drive}: {outcome:?}");
+                    link.lock().unwrap().moved.remove(&drive);
+                }
+                Err(e) => {
+                    tracing::warn!("[ws_sync] comparing {drive} failed: {e}");
+                    failed.insert(drive);
+                }
             }
-            link.lock().unwrap().moved.remove(&drive);
         }
     }
 

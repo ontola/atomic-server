@@ -836,7 +836,7 @@ mod tests {
         for _ in 0..2 {
             // Each newly started drain gives the transport a local id of 1.
             let (ack, id) = tokio::join!(
-                CommitTransport::post_commit(&mut transport, 1, "{}"),
+                CommitTransport::post_commit(&mut transport, "{}"),
                 async {
                     let frame = peer.next().await.unwrap().unwrap().into_data();
                     let id = protocol::decode_commit(&frame[1..]).unwrap().request_id;
