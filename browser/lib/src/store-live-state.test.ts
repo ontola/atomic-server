@@ -1,3 +1,4 @@
+import { queryObjects } from 'node:v8';
 import { expect, it, vi } from 'vitest';
 import { Store, StoreEvents } from './store.js';
 import { Resource } from './resource.js';
@@ -89,4 +90,27 @@ it('does not build a JSON view for snapshot writes', async () => {
   const serialize = vi.spyOn(resource, 'toObject');
   expect(resource.toClientDbRow()?.kind).toBe('loro');
   expect(serialize).not.toHaveBeenCalled();
+});
+
+it('releases evicted resources even after a snapshot read', async () => {
+  const store = new Store();
+  const before = queryObjects(Resource, { format: 'count' });
+
+  function navigate() {
+    for (let i = 0; i < 100; i++) {
+      const key = 'atomic:evict-' + i;
+      const resource = new Resource(key);
+      resource.applyHydratedValues([[core.properties.name, 'temporary']]);
+      store.addResource(resource);
+      store.getResourceSnapshot(key);
+      store.evictResource(key, false);
+    }
+  }
+
+  navigate();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(queryObjects(Resource, { format: 'count' })).toBeLessThanOrEqual(
+    before,
+  );
+  expect(store.resources.has('atomic:evict-0')).toBe(false);
 });
