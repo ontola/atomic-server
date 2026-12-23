@@ -558,35 +558,40 @@ export function useBoolean(
   return [valToBoolean(value), set];
 }
 
+// A document can finish loading before Loro's lazy WASM import. Both
+// events can make these reads available, even without another edit.
+function useLoroSnapshot<T>(
+  resource: Resource,
+  read: (stable: Resource) => T,
+): T {
+  const store = useStore();
+  const subject = resource.subject;
+  const stable = resource.stable;
+  const subscribe = useCallback(
+    (notify: () => void) => {
+      const offResource = store.subscribe(subject, notify);
+      const offReady = LoroLoader.onReady(notify);
+
+      return () => {
+        offResource();
+        offReady();
+      };
+    },
+    [store, subject],
+  );
+  const getSnapshot = () => read(stable);
+
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+}
+
 /**
  * Reactive creation timestamp (a `Date`) derived from the resource's genesis
  * certificate, with legacy fallbacks handled by {@link Resource.getCreatedAt}.
  * No commit fetch is required, and it survives a refresh.
  */
 export function useCreatedAt(resource: Resource): Date | undefined {
-  const stable = resource.stable;
-  const subject = resource.subject;
-  const store = useStore();
-  // Subscribe to resource updates AND Loro WASM readiness — the oplog only
-  // becomes readable once the lazy `loro-crdt` module lands (mirrors
-  // `useLoroDoc`).
-  const subscribe = useCallback(
-    (cb: () => void) => {
-      const unsubResource = store.subscribe(subject, () => cb());
-      const unsubLoro = LoroLoader.onReady(cb);
-
-      return () => {
-        unsubResource();
-        unsubLoro();
-      };
-    },
-    [store, subject],
-  );
-
-  // getSnapshot returns a stable primitive (ms number) — the genesis change is
-  // immutable, so successive calls are referentially equal and don't loop.
-  const getSnapshot = () => stable.getCreatedAt();
-  const ms = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  // Subscribe to the numeric timestamp so an unchanged snapshot stays equal.
+  const ms = useLoroSnapshot(resource, r => r.getCreatedAt());
 
   return useMemo(() => (ms === undefined ? undefined : new Date(ms)), [ms]);
 }
@@ -596,25 +601,7 @@ export function useCreatedAt(resource: Resource): Date | undefined {
  * legacy fallbacks handled by {@link Resource.getCreatedBy}. No commit fetch.
  */
 export function useCreatedBy(resource: Resource): string | undefined {
-  const stable = resource.stable;
-  const subject = resource.subject;
-  const store = useStore();
-  const subscribe = useCallback(
-    (cb: () => void) => {
-      const unsubResource = store.subscribe(subject, () => cb());
-      const unsubLoro = LoroLoader.onReady(cb);
-
-      return () => {
-        unsubResource();
-        unsubLoro();
-      };
-    },
-    [store, subject],
-  );
-
-  const getSnapshot = () => stable.getCreatedBy();
-
-  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  return useLoroSnapshot(resource, r => r.getCreatedBy());
 }
 
 /**
@@ -622,33 +609,9 @@ export function useCreatedBy(resource: Resource): string | undefined {
  * if the resource is still loading.
  */
 export function useLoroDoc(resource: Resource): LoroDoc | undefined {
-  const stable = resource.stable;
-  const subject = resource.subject;
-  const store = useStore();
-  // Subscribe to BOTH resource updates AND Loro WASM readiness. The
-  // resource may finish loading before the lazy `loro-crdt` import does;
-  // when WASM finally lands, `getLoroDoc()` flips from `undefined` to a
-  // real doc — but nothing in the resource update channel fires for that
-  // transition. Without the `LoroLoader.onReady` subscription, the
-  // `useSyncExternalStore` cache holds onto `undefined` and the editor
-  // stays on "Loading…" forever (cold-tab repro: open a doc in a fresh
-  // tab while WASM is still streaming in).
-  const subscribe = useCallback(
-    (cb: () => void) => {
-      const unsubResource = store.subscribe(subject, () => cb());
-      const unsubLoro = LoroLoader.onReady(cb);
-
-      return () => {
-        unsubResource();
-        unsubLoro();
-      };
-    },
-    [store, subject],
+  return useLoroSnapshot(resource, r =>
+    r.loading ? undefined : r.getLoroDoc(),
   );
-
-  const getSnapshot = () => (stable.loading ? undefined : stable.getLoroDoc());
-
-  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }
 
 /**

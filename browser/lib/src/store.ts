@@ -840,6 +840,9 @@ export class Store {
    *  it as one made drive-scoped paths (SYNC_VV, `encodeSub`,
    *  collection filters) walk or subscribe to nothing. */
   private drive: string | undefined;
+  // A server root can be open in the sidebar while the last actual drive
+  // remains the scope for sync and local queries.
+  private selectedRoot?: string;
   /** All the resources of the store */
   private _resources: Map<string, Resource>;
   private taskWork?: {
@@ -1222,6 +1225,7 @@ export class Store {
     }
 
     if (
+      typeof storedDrive === 'string' &&
       storedDrive &&
       (Client.isHttpDriveSubject(storedDrive) ||
         !(
@@ -7947,6 +7951,11 @@ export class Store {
     return this.drive;
   }
 
+  /** The drive switcher's selection, including an explicitly opened server root. */
+  public getDriveSelection(): string | undefined {
+    return this.selectedRoot ?? this.drive;
+  }
+
   /** Sets the current Drive.
    *
    *  A DID (or other non-HTTP subject) is a drive. An HTTP URL with a
@@ -7963,12 +7972,12 @@ export class Store {
   public setDrive(drive: string): void {
     const previous = this.drive;
 
-    if (!drive) {
-      this.drive = undefined;
-    } else if (Client.isBareHttpOrigin(drive)) {
+    if (drive && Client.isBareHttpOrigin(drive)) {
       this.setServerUrl(new URL(drive).origin);
+      this.selectedRoot = drive;
     } else {
-      this.drive = drive;
+      this.selectedRoot = undefined;
+      this.drive = drive || undefined;
     }
 
     if (typeof window !== 'undefined') {
