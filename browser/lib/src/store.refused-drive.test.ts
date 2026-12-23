@@ -175,7 +175,7 @@ describe('a drive the server refuses as not enrolled', () => {
     notify('did:ad:b', 'Unauthorized: no write rights in parent');
 
     expect(seen).toHaveLength(2);
-    expect(seen[0]).toContain('Not retrying');
+    expect(seen[0]).toContain('could not be sent to the server');
   });
 });
 

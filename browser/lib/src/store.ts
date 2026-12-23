@@ -7301,6 +7301,15 @@ export class Store {
       : `${drive.slice(0, 12)}…`;
   }
 
+  /** A resource by its name, or undefined when it has none here. */
+  private quotedTitle(subject: string): string | undefined {
+    const local = this.resources.get(this.normalizeSubject(subject));
+
+    return local && local.title !== local.subject
+      ? `"${local.title}"`
+      : undefined;
+  }
+
   /** " from 15 Oct" for an outbox entry queued over an hour ago, else "". */
   private oldEntryDate(enqueuedAt?: number): string {
     if (enqueuedAt === undefined || Date.now() - enqueuedAt < 60 * 60 * 1000) {
@@ -7400,11 +7409,7 @@ export class Store {
       if (alreadyAnnounced || known) return true;
 
       if (!driveMissing) {
-        const local = this.resources.get(item);
-        const name =
-          local && local.title !== local.subject
-            ? `"${local.title}"`
-            : `${subject.slice(0, 40)}…`;
+        const name = this.quotedTitle(item) ?? `${subject.slice(0, 40)}…`;
 
         this.notifyError(
           new Error(
@@ -7439,10 +7444,7 @@ export class Store {
 
       this._notifiedNoRightSubjects.add(subject);
 
-      const local = this.resources.get(this.normalizeSubject(subject));
-      const title =
-        local && local.title !== local.subject ? local.title : undefined;
-      const what = `${title ? `"${title}"` : 'a change'}${from}`;
+      const what = `${this.quotedTitle(subject) ?? 'a change'}${from}`;
       // Only the wording differs: a create (`append`) or an edit (`write`).
       const action = message.includes('/properties/append right')
         ? 'add this here'
@@ -7463,10 +7465,15 @@ export class Store {
 
     if (alreadyAnnounced) return false;
 
+    const title = this.quotedTitle(subject);
+
     this.notifyError(
       new Error(
-        `Could not sync ${subject.slice(0, 60)}…${from} — ${message} ` +
-          `Not retrying; edit again once you have access.`,
+        message.includes('(HTTP 413)')
+          ? `${title ?? 'A file'}${from} is too large for this server. ` +
+              `It stays on this device. Remove it or add a smaller version.`
+          : `${title ?? 'A change'}${from} could not be sent to the server. ` +
+              `It stays on this device. The Sync page shows what you can do.`,
       ),
     );
 
