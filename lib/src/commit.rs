@@ -6326,6 +6326,11 @@ mod derive_drive_tests {
             assert_eq!(drive_of(&db, &subject).await, None, "still unknown");
 
             unstamped_folder(&db, MISSING, &drive).await;
+            let other = db.create_drive("Other").await.unwrap();
+            for scope in [&drive, &other] {
+                let listed = listed_in(&db, &subject, scope).await;
+                assert!(listed, "without a drive it is not kept out of any");
+            }
             let policy = crate::sync::policy::AllowlistPolicy::new();
             policy.set_grace(std::time::Duration::ZERO);
             policy.enroll(drive.clone());
@@ -6333,6 +6338,8 @@ mod derive_drive_tests {
             edit("https://localhost/two").await;
             assert_eq!(drive_of(&db, &subject).await.as_ref(), Some(&drive));
             assert!(indexed_under(&db, &subject, &drive).await);
+            assert!(listed_in(&db, &subject, &drive).await);
+            assert!(!listed_in(&db, &subject, &other).await);
         }
     }
 
@@ -6401,6 +6408,22 @@ mod derive_drive_tests {
         found.subjects.iter().any(|s| s.pure_id() == subject)
     }
 
+    /// Whether a query scoped to `drive`, on a property the move does not
+    /// touch, lists `subject`. The first call builds the query's index.
+    async fn listed_in(db: &Db, subject: &str, drive: &str) -> bool {
+        let mut query = crate::storelike::Query::new_prop_val(urls::NAME, "Child");
+        query.sort_by = Some(urls::CREATED_AT.into());
+        query.drive = Some(drive.into());
+        let found = db.query(&query).await.unwrap();
+        let subject = db.normalize_subject(&subject.into()).pure_id();
+        let hits = found.subjects.iter().filter(|s| s.pure_id() == subject);
+        match hits.count() {
+            0 => false,
+            1 => true,
+            n => panic!("listed {n} times"),
+        }
+    }
+
     /// The index follows the derived stamp, not only what the commit wrote.
     #[tokio::test]
     async fn the_index_drops_the_old_drive() {
@@ -6413,6 +6436,8 @@ mod derive_drive_tests {
             grant_write(&db, folder, &agent).await;
             let subject = create(&db, &agent, child_builder(&drive_a, None)).await;
             assert!(indexed_under(&db, &subject, &drive_a).await);
+            assert!(listed_in(&db, &subject, &drive_a).await);
+            assert!(!listed_in(&db, &subject, &drive_b).await);
 
             set_and_apply(
                 &db,
@@ -6426,6 +6451,8 @@ mod derive_drive_tests {
             assert_eq!(drive_of(&db, &subject).await.as_ref(), Some(&drive_b));
             assert!(!indexed_under(&db, &subject, &drive_a).await, "moved away");
             assert!(indexed_under(&db, &subject, &drive_b).await);
+            assert!(!listed_in(&db, &subject, &drive_a).await, "moved away");
+            assert!(listed_in(&db, &subject, &drive_b).await);
 
             // A stamp the commit writes itself is overruled, in the index too.
             set_and_apply(
