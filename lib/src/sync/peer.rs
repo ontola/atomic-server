@@ -1832,6 +1832,59 @@ fn register_live_peer(
                 continue;
             }
 
+            // On a connection that dialed INTO us, an AUTH frame is handled
+            // with the same node binding the handshake uses (`handle_stream`):
+            // the proof must name this node (`drive#nodeId`), or come from an
+            // already paired peer. The generic fallback below runs AUTH as
+            // `AuthBinding::Unbound, AuthChallenge::None`, which is the right
+            // behaviour on the dial side (`initiated_by_us`), where the
+            // best-effort auth-back is informational and writes are gated on
+            // our own ownership, but too loose for an inbound link. Keep the
+            // two sides consistent with the handshake.
+            if !initiated_by_us && buf[0] == super::protocol::tag::AUTH {
+                let my_node_key = normalize_node_id(get_node_id().unwrap_or_default());
+                let payload = &buf[1..];
+                let requested = auth_requested_subject(payload);
+                let proof = requested
+                    .as_deref()
+                    .map(super::protocol::split_challenge_fragment);
+                let reply = if !matches!(proof, Some((_, Some(_))))
+                    && !is_paired_peer(&store, &read_peer_id)
+                {
+                    vec![super::protocol::encode_error(
+                        0,
+                        super::protocol::error_code::AUTH_FAILED,
+                        "Auth failed: a live-mode AUTH proof must name this node (requestedSubject `drive#nodeId`)",
+                    )]
+                } else {
+                    super::engine::handle_auth_frame(
+                        payload,
+                        &store,
+                        &mut agent,
+                        super::engine::AuthBinding::Unbound,
+                        super::engine::AuthChallenge::Issued(&my_node_key),
+                    )
+                    .await
+                };
+                let refused = !reply.iter().any(|r| r.first() == Some(&super::protocol::tag::AUTH_OK));
+                for r in &reply {
+                    let _ = tx_for_read.send(frame_with_len(r)).await;
+                }
+                if refused {
+                    tracing::warn!(
+                        "[live] refusing unbound AUTH from {}",
+                        &read_peer_id[..read_peer_id.len().min(12)]
+                    );
+                    break;
+                }
+                if let Some(entry) = live_peers().get_mut(&read_peer_id) {
+                    if entry.generation == generation {
+                        entry.agent = agent.clone();
+                    }
+                }
+                continue;
+            }
+
             // Fallback: any unhandled tag (BLOB_REQUEST, BLOB_RESPONSE, future
             // additions) is dispatched through the sync engine, mirroring the
             // WS handler at server/src/handlers/web_sockets.rs. Live mode and
@@ -1842,8 +1895,7 @@ fn register_live_peer(
             // a SYNC_PUSH arriving in live mode must be checked as whoever
             // this connection actually authenticated as — dispatching as
             // Public here would silently downgrade every fallback-routed
-            // frame regardless of the AUTH this connection already completed
-            // (or a later AUTH mid-session, which this call can apply).
+            // frame regardless of the AUTH this connection already completed.
             //
             // Inside this connection's import scope, so a `COMMIT` the engine
             // applies is attributed to this peer and the push loop does not
@@ -4322,6 +4374,236 @@ mod accept_gate_tests {
         }
         // Give the accept side a moment to register the live loop.
         tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
+
+    /// The next frame from the accept side WITHOUT the `read_frame` skip list:
+    /// here we must see the AUTH and UPDATE frames `read_frame` hides.
+    async fn raw_next(recv: &mut iroh::endpoint::RecvStream) -> Option<Vec<u8>> {
+        let n = tokio::time::timeout(std::time::Duration::from_secs(5), recv.read_u32())
+            .await
+            .ok()?
+            .ok()?;
+        let mut buf = vec![0u8; n as usize];
+        recv.read_exact(&mut buf).await.ok()?;
+        Some(buf)
+    }
+
+    /// Regression: on an inbound link, a mid-session AUTH is held to the same
+    /// node binding the handshake enforces. The test authenticates a second
+    /// agent, reaches live mode, then sends a further AUTH frame that is not
+    /// bound to this node, and checks that a drive the connection has no rights
+    /// to is not served.
+    #[tokio::test]
+    async fn inbound_live_mode_auth_requires_node_binding() {
+        let db = Db::init_temp("gate_iroh_live_auth_binding").await.unwrap();
+        let alice = crate::agents::Agent::new(Some("Alice")).unwrap();
+        db.set_default_agent(alice.clone());
+        let (drive, child) = private_drive_with_child(&db, &alice).await;
+        let (node_id, router) = start(db.clone()).await.unwrap();
+        let node = node_id.to_string();
+
+        // A second agent with no rights to the drive.
+        let mallory = crate::agents::Agent::new(Some("Mallory")).unwrap();
+
+        let (_ep, mut send, mut recv) = raw_stream(&router, &node_id).await;
+
+        // Authenticate as that agent, bound to this node.
+        write_frame(
+            &mut send,
+            &protocol::encode_auth(&mallory, &auth_subject_for(&drive, &node)).unwrap(),
+        )
+        .await;
+
+        // Collect the handshake frames and keep the node's AUTH-back frame.
+        let mut node_proof: Option<Vec<u8>> = None;
+        let mut saw_auth_ok = false;
+        for _ in 0..6 {
+            let Some(frame) = raw_next(&mut recv).await else {
+                break;
+            };
+            match frame.first() {
+                Some(&tag::AUTH_OK) => saw_auth_ok = true,
+                Some(&tag::AUTH) => {
+                    node_proof = Some(frame);
+                    break;
+                }
+                _ => {}
+            }
+        }
+        assert!(saw_auth_ok, "the agent's own AUTH is accepted");
+        let node_proof = node_proof.expect("the node sent an AUTH-back frame");
+
+        // Reach live mode with a SYNC on the bound drive.
+        write_frame(
+            &mut send,
+            &protocol::encode_sync(&drive, "", &[], &std::collections::HashMap::new()),
+        )
+        .await;
+        let mut transitioned = false;
+        for _ in 0..8 {
+            let Some(frame) = raw_next(&mut recv).await else {
+                break;
+            };
+            match frame.first() {
+                Some(&tag::SYNC_OK) | Some(&tag::SYNC_DIFF) => {
+                    transitioned = true;
+                    break;
+                }
+                Some(&tag::SYNC_PUSH) => {
+                    if protocol::decode_sync_push(&frame[1..])
+                        .map(|p| p.last)
+                        .unwrap_or(false)
+                    {
+                        transitioned = true;
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        assert!(transitioned, "the stranger reaches live mode");
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+
+        // Send the node's AUTH-back frame back on the live link, then request
+        // the resource. A refused frame may close the stream, so the writes
+        // are best effort.
+        let _ = send.write_all(&frame_with_len(&node_proof)).await;
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+
+        // Request a resource the connection has no rights to.
+        let req_id: u16 = 4242;
+        let _ = send
+            .write_all(&frame_with_len(&protocol::encode_get(req_id, &child)))
+            .await;
+
+        let mut served = false;
+        for _ in 0..12 {
+            let Some(frame) = raw_next(&mut recv).await else {
+                break;
+            };
+            match frame.first() {
+                Some(&tag::UPDATE)
+                    if frame.len() >= 4 && u16::from_be_bytes([frame[2], frame[3]]) == req_id =>
+                {
+                    served = true;
+                    break;
+                }
+                Some(&tag::ERROR)
+                    if frame.len() >= 3 && u16::from_be_bytes([frame[1], frame[2]]) == req_id =>
+                {
+                    served = false;
+                    break;
+                }
+                _ => {}
+            }
+        }
+
+        assert!(
+            !served,
+            "a drive the connection has no rights to must not be served"
+        );
+    }
+
+    /// Regression: the same inbound mid-session AUTH path does not grant
+    /// writes. A live state UPDATE is admitted on the connection's identity
+    /// (`admitted_for_drive`), so the node binding above must hold before a
+    /// state UPDATE for a drive the connection has no rights to is applied.
+    /// This test checks that the resource keeps its name.
+    #[tokio::test]
+    async fn inbound_live_mode_auth_does_not_grant_writes() {
+        use crate::loro::AtomicLoroDoc;
+        use crate::values::Value;
+        use crate::Storelike;
+
+        let db = Db::init_temp("gate_iroh_live_auth_binding_write")
+            .await
+            .unwrap();
+        let alice = crate::agents::Agent::new(Some("Alice")).unwrap();
+        db.set_default_agent(alice.clone());
+        let (drive, child) = private_drive_with_child(&db, &alice).await;
+        let (node_id, router) = start(db.clone()).await.unwrap();
+        let node = node_id.to_string();
+
+        let mallory = crate::agents::Agent::new(Some("Mallory")).unwrap();
+        let (_ep, mut send, mut recv) = raw_stream(&router, &node_id).await;
+
+        write_frame(
+            &mut send,
+            &protocol::encode_auth(&mallory, &auth_subject_for(&drive, &node)).unwrap(),
+        )
+        .await;
+
+        let mut node_proof: Option<Vec<u8>> = None;
+        for _ in 0..6 {
+            let Some(frame) = raw_next(&mut recv).await else {
+                break;
+            };
+            if frame.first() == Some(&tag::AUTH) {
+                node_proof = Some(frame);
+                break;
+            }
+        }
+        let node_proof = node_proof.expect("the node sent an auth-back AUTH");
+
+        write_frame(
+            &mut send,
+            &protocol::encode_sync(&drive, "", &[], &std::collections::HashMap::new()),
+        )
+        .await;
+        for _ in 0..8 {
+            let Some(frame) = raw_next(&mut recv).await else {
+                break;
+            };
+            match frame.first() {
+                Some(&tag::SYNC_OK) | Some(&tag::SYNC_DIFF) => break,
+                Some(&tag::SYNC_PUSH) => {
+                    if protocol::decode_sync_push(&frame[1..])
+                        .map(|p| p.last)
+                        .unwrap_or(false)
+                    {
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+
+        // Send the node's AUTH-back frame, then a state UPDATE for the resource.
+        let _ = send.write_all(&frame_with_len(&node_proof)).await;
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+
+        // A delta renaming the resource, built the way a peer would.
+        let key = crate::Subject::from_raw(&child, db.get_base_domain().as_deref()).pure_id();
+        let stored = db
+            .kv
+            .get(crate::db::trees::Tree::LoroSnapshots, key.as_bytes())
+            .unwrap()
+            .unwrap();
+        let device = AtomicLoroDoc::from_snapshot(&stored).unwrap();
+        device.use_fresh_peer().unwrap();
+        let synced = device.oplog_vv();
+        device
+            .set_property(crate::urls::NAME, &Value::String("Renamed".into()))
+            .unwrap();
+        device.commit_with_message("rename");
+        let delta = device.export_updates_since(&synced);
+        let _ = send
+            .write_all(&frame_with_len(&protocol::encode_update(0, 0, &child, None, &delta)))
+            .await;
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+
+        let name = db
+            .get_resource(&crate::Subject::from_raw(&child, db.get_base_domain().as_deref()))
+            .await
+            .unwrap()
+            .get(crate::urls::NAME)
+            .unwrap()
+            .to_string();
+        assert_eq!(
+            name, "Secret Doc",
+            "a drive the connection has no rights to must not be written through a live UPDATE"
+        );
     }
 
     /// A naked `DESTROY` frame carries no signature, so it authorises
