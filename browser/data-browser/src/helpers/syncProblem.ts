@@ -204,14 +204,13 @@ function ours(
 
 /** Changes of this drive that the server in use must not get. */
 function heldHere(input: SyncProblemInput): SyncProblem | null {
-  const held = input.entries.filter(
-    e => isViewed(input, e) && isHeld(input.heldRoute?.(e.subject)),
-  );
+  const held = input.entries
+    .filter(e => isViewed(input, e))
+    .map(({ subject }) => ({ subject, route: input.heldRoute?.(subject) }))
+    .filter(({ route }) => isHeld(route));
   const shared = { cause: 'you', reported: true } as const;
 
-  for (const { subject } of held) {
-    const route = input.heldRoute?.(subject);
-
+  for (const { route } of held) {
     if (route?.at === 'server') {
       const host = serverLabel(route.url);
 

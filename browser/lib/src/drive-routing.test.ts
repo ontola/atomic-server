@@ -519,31 +519,6 @@ describe('routing in a store with several drives', () => {
     },
   );
 
-  it('reads the rows a preview build stored with a destination', async () => {
-    const { store, agentDID } = await testStore({ serverUrl: own });
-    localStorage.setItem(
-      'atomic.outbox.' + agentDID,
-      JSON.stringify([
-        {
-          subject: 'atomic:note',
-          enqueuedAt: 1,
-          destination: { drive: A, server: own },
-        },
-      ]),
-    );
-    const restored = new Store({
-      agent: store.getAgent(),
-      serverUrl: cloud,
-      connect: false,
-    });
-    expect(restored.heldRoute('atomic:note')).toEqual({
-      at: 'server',
-      url: own,
-    });
-    restored.setDriveServer(A, cloud);
-    expect(restored.heldRoute('atomic:note')).toBeUndefined();
-  });
-
   it('does not count the kept edits of a local drive as waiting', async () => {
     const { store } = await testStore({ serverUrl: own });
     store.setServerConnected(false);

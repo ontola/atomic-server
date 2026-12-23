@@ -2134,7 +2134,6 @@ export class Store {
     await this.outbox.whenHydrated();
     ensureCurrent();
     await this.deliverCreations(normalized, ws);
-    ensureCurrent();
 
     let problem = 'The server has not received this drive yet.';
     const files = new Map<string, 'asked' | 'confirmed'>();
@@ -2144,7 +2143,6 @@ export class Store {
       while (Date.now() < deadline) {
         ensureCurrent();
         await ws.resyncDrive(normalized);
-        ensureCurrent();
         await db.flush();
         ensureCurrent();
 
@@ -9701,7 +9699,6 @@ export class Store {
       const blob = 'blob' in file ? file.blob : file;
       const name = file.name;
       const data = new Uint8Array(await blob.arrayBuffer());
-      ensureCurrent();
       const hashBytes = await db.blake3Hash(data);
       const hash = bytesToHex(hashBytes);
 

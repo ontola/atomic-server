@@ -1895,16 +1895,11 @@ function parseEntry(p: unknown): OutboxEntry | undefined {
   const enqueuedAt =
     typeof obj.enqueuedAt === 'number' ? obj.enqueuedAt : Date.now();
 
-  // Preview builds stored `destination: { drive, server }` on every row.
-  const previous = obj.destination as Record<string, unknown> | undefined;
-  const drive = obj.drive ?? previous?.drive;
-  const queuedFor = obj.queuedFor ?? previous?.server;
-
   return {
     subject: obj.subject,
     enqueuedAt,
-    drive: typeof drive === 'string' ? drive : undefined,
-    queuedFor: typeof queuedFor === 'string' ? queuedFor : undefined,
+    drive: typeof obj.drive === 'string' ? obj.drive : undefined,
+    queuedFor: typeof obj.queuedFor === 'string' ? obj.queuedFor : undefined,
     signedGenesis,
     signedDestroy,
     baseVersion:
