@@ -1212,7 +1212,7 @@ loading notifications before exposing a resource to callers such as table column
 | Browser unit (vitest) | `cd browser && pnpm run -r test` | `jsTest` |
 | Browser integration (vitest + real server) | `cd browser/lib && pnpm run test:integration` | `jsTestIntegration` |
 | Browser e2e light (`@smoke`) | `cd browser && pnpm run test-e2e:light` | Local diagnostic |
-| Browser e2e full | `cd browser && pnpm run test-e2e` | `endToEnd` on dispatched batches, `develop`, and `v*` tags |
+| Browser e2e full | `cd browser && pnpm run test-e2e` | `endToEnd` on dispatched batches and `develop` |
 | Flutter Dart | `cd flutter && flutter test` | `flutterTest` |
 | Flutter Rust bridge | `cargo test --manifest-path packages/atomic_sync_flutter/rust/Cargo.toml` | `flutterTest` |
 

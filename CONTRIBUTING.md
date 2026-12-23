@@ -520,7 +520,7 @@ cargo nextest run test_name_substring
 cargo run
 # now, open new terminal window
 cd browser && pnpm i && pnpm test-e2e:light   # @smoke + @signin, matches feature-branch CI
-# full suite (develop / tags / before a release)
+# full suite (develop / before a release)
 pnpm test-e2e
 # if things go wrong, debug!
 pnpm run test-query {testname}
