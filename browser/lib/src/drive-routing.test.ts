@@ -49,6 +49,47 @@ describe('routing in a store with several drives', () => {
     expect(store.outbox.size).toBe(0);
   });
 
+  it.each([false, true])(
+    'retries only the failed attachment, concurrent edit = %s',
+    async edited => {
+      const { store, posted } = await testStore({ serverUrl: own });
+      const drive = await store.createDrive('Self-hosted');
+      const file = await store.newResource({ parent: drive.subject });
+      await file.save();
+      posted.length = 0;
+      await file.set(
+        'https://atomicdata.dev/properties/blob',
+        'atomic:blob:' + '01'.repeat(32),
+        false,
+      );
+      const put = vi
+        .spyOn(store, 'maybePushBlobForResource')
+        .mockRejectedValueOnce(new Error('PUT failed'))
+        .mockImplementationOnce(async () => {
+          if (edited) {
+            await file.set(core.properties.name, 'new name', false);
+            store.outbox.setBaseVersion(file.subject, 'newer-checkpoint');
+          }
+        });
+      await expect(file.save()).rejects.toThrow('PUT failed');
+      expect(store.outbox.hasPending(file.subject)).toBe(true);
+      expect(posted).toHaveLength(1);
+      // Let the retry backoff expire without another edit.
+      vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 2000);
+      await store.syncDirtyResources();
+      expect(put).toHaveBeenCalledTimes(2);
+      expect(posted).toHaveLength(1);
+      expect(store.outbox.hasPending(file.subject)).toBe(edited);
+      expect(file.hasUnsavedChanges()).toBe(edited);
+
+      if (edited) {
+        expect(store.outbox.getEntry(file.subject)?.baseVersion).toBe(
+          'newer-checkpoint',
+        );
+      }
+    },
+  );
+
   it('uses the file drive for PUT and cancels if its destination changes while reading', async () => {
     const { store } = await testStore({ serverUrl: cloud });
     const file = new Resource('atomic:file');

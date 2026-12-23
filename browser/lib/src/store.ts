@@ -2766,6 +2766,12 @@ export class Store {
       }
     };
 
+    const deliverAttachment = async (file: Resource) => {
+      assertCurrent();
+      await this.maybePushBlobForResource(file, new URL(endpoint).origin);
+      assertCurrent();
+    };
+
     let offlineSnapshotLoaded = false;
 
     // Restore queued edits before exporting a delta or overwriting its row.
@@ -2864,7 +2870,7 @@ export class Store {
         resource.setLastCommitValue(commitId);
         resource.applyToStore('local-acked', { commitId });
         resource.markSynced();
-        await this.pushBlobOrNotify(resource, endpoint, agentAtStart);
+        if (resource.get(BLOB)) await deliverAttachment(resource);
         // wasNew pipeline — first-time subscribe + save batched children
         this.subscribeWebSocket(subject);
         // The genesis POST IS a save — fire `ResourceSaved` so listeners
@@ -2970,25 +2976,17 @@ export class Store {
     let exported = resource.exportLoroDeltaForDrain(isFirstCommit, commitToken);
 
     if (!exported) {
+      // Only a restored snapshot equal to the offline baseline can prove
+      // that there is no document delta left.
       if (
         entry.baseVersion &&
-        (postedGenesis ||
-          (offlineSnapshotLoaded &&
-            resource.hasLoroDoc() &&
-            !resource.hasOpsPastSaveCursor()))
+        !postedGenesis &&
+        !(
+          offlineSnapshotLoaded &&
+          resource.hasLoroDoc() &&
+          !resource.hasOpsPastSaveCursor()
+        )
       ) {
-        // A complete local snapshot equal to the last synced baseline has
-        // nothing left to send. Idempotent offline saves (e.g. re-linking an
-        // existing personal drive) still enqueue a baseline. Clear them only
-        // after reading that snapshot, never from a possibly stale server copy.
-        this.outbox.clearBaseVersion(subject);
-        this.outbox.clearDirty(subject);
-        this.emitSyncStatus();
-
-        return;
-      }
-
-      if (entry.baseVersion) {
         console.warn(
           `[Outbox] empty Loro export for ${subject} with offline baseVersion; leaving dirty for retry`,
         );
@@ -2997,9 +2995,17 @@ export class Store {
         return;
       }
 
+      // A server can accept the document while the attachment PUT fails.
+      // Keep using the same queue row and endpoint until both are delivered.
       this.outbox.clearBaseVersion(subject);
-      this.outbox.clearDirty(subject);
-      this.emitSyncStatus();
+
+      if (!postedGenesis && resource.get(BLOB)) {
+        await deliverAttachment(resource);
+        this.finishDocumentDelivery(resource);
+      } else {
+        this.outbox.clearDirty(subject);
+        this.emitSyncStatus();
+      }
 
       return;
     }
@@ -3072,6 +3078,12 @@ export class Store {
     // cursor are online edits with the live cursor as their baseline.
     this.outbox.clearBaseVersion(subject);
 
+    if (resource.get(BLOB)) await deliverAttachment(resource);
+    this.finishDocumentDelivery(resource);
+  };
+
+  private finishDocumentDelivery(resource: Resource): void {
+    const subject = resource.subject;
     // Did this commit capture everything, or did the user type more
     // during the `await postCommit` round-trip? Compute BEFORE firing
     // `notifyResourceSaved` so the `_dirty` flag is already cleared
@@ -3101,10 +3113,9 @@ export class Store {
     }
 
     this.notifyResourceSaved(resource);
-    await this.pushBlobOrNotify(resource, endpoint, agentAtStart);
 
     this.emitSyncStatus();
-  };
+  }
 
   /**
    * Drain a queued destroy (step 0 of {@link drainOutboxSubject}).
@@ -9174,13 +9185,7 @@ export class Store {
 
     if (hashBytes.length !== 32) return;
 
-    let bytes: Uint8Array | null = null;
-
-    try {
-      bytes = await db.getBlob(hashBytes);
-    } catch {
-      return;
-    }
+    const bytes = await db.getBlob(hashBytes);
 
     if (!bytes) return;
 
@@ -9216,24 +9221,6 @@ export class Store {
           `It stays on this device.`,
       );
     }
-  }
-
-  /** Push a resource's blob; a failure is shown once per resource, not per retry. */
-  private pushBlobOrNotify(
-    resource: Resource,
-    endpoint: string,
-    agent: Agent | undefined,
-  ): Promise<void> {
-    if (agent !== this.getAgent()) return Promise.resolve();
-
-    return this.maybePushBlobForResource(
-      resource,
-      new URL(endpoint).origin,
-    ).catch(e => {
-      console.warn('[Store] blob push failed', resource.subject, e);
-
-      this.notifyErrorOnce(`blob:${resource.subject}`, e);
-    });
   }
 
   /**
