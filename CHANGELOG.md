@@ -8,7 +8,6 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 ## UNRELEASED
 
 - On the phone, open My tasks from Home to search, create, schedule and check off tasks across drives. The compact checklist remains on Home.
-- Check off tasks on Wear OS from the Atomic tasks tile or the full watch list, using the paired Android app.
 
 - Reloading or closing the page right after typing no longer silently drops your last edit. It is saved straight away, and the browser asks first when the edit is not stored yet. (#2013)
 - Closing and reopening the Comments panel keeps your unsent comment. (#2009)
