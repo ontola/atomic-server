@@ -127,7 +127,6 @@ function TaskList({
 
   return (
     <>
-      {loadNotice && <DriveLoadNotice {...loadNotice} compact />}
       {!loadNotice && !rows.length && (
         <Notice role='status'>No open tasks assigned to you</Notice>
       )}
@@ -142,6 +141,7 @@ function TaskList({
           onItemClick={onItemClick}
         />
       ))}
+      {loadNotice && <DriveLoadNotice {...loadNotice} compact />}
     </>
   );
 }

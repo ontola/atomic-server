@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- My Tasks and the sidebar show tasks from available drives first, with any loading errors and the Retry button below the list.
+
 - Recurring tasks can store a goal and a shared history of who checked in or skipped a period. Direct task links in the browser show the same history and scheduling controls. My Tasks respects a chosen weekday or calendar date for repeating tasks.
 
 - Tasks can store a shared repeat interval, from daily to yearly. A check counts for the current period, also in the phone app's My tasks, where the task comes back when the next period starts. See the [browser changelog](browser/CHANGELOG.md) for the table and My tasks controls.

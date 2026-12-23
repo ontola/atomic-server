@@ -377,10 +377,6 @@ export function TaskList({
       ) : (
         <>
           {pending && empty && <PanelLoading />}
-          {loadNotice && <DriveLoadNotice {...loadNotice} />}
-          {failed && table && (
-            <Notice role='status'>Couldn’t load some rows.</Notice>
-          )}
           {!pending && !failed && empty && (
             <PanelEmpty
               search={search}
@@ -460,6 +456,10 @@ export function TaskList({
                 </PanelList>
               </section>
             ))}
+          {loadNotice && <DriveLoadNotice {...loadNotice} />}
+          {failed && table && (
+            <Notice role='status'>Couldn’t load some rows.</Notice>
+          )}
           {!table && !all && !searching && !showDone && !pending && !failed && (
             <div>
               <StartOnboardingButton />

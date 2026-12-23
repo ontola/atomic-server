@@ -768,6 +768,9 @@ test.describe('My tasks', () => {
     await expect(notice.getByRole('button', { name: 'Retry' })).toBeEnabled();
     await page.setViewportSize({ width: 390, height: 760 });
     await expect(
+      main.getByTestId('issue-row').or(notice).last(),
+    ).toHaveAttribute('data-testid', 'drive-load-notice');
+    await expect(
       notice.getByRole('button', { name: 'Retry' }),
     ).toBeInViewport();
     await page.evaluate(() => window.dispatchEvent(new Event('recover-drive')));
