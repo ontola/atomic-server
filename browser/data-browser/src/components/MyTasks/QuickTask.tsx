@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { FaPlus } from 'react-icons/fa6';
-import { LuCalendarDays } from 'react-icons/lu';
+import { LuCalendarDays, LuRepeat2 } from 'react-icons/lu';
 import { styled } from 'styled-components';
 import { useLocalStorage } from '@tomic/resource-ui/hooks/useLocalStorage';
 import { Button } from '@tomic/ui/components/Button';
@@ -9,13 +9,16 @@ import {
   InputStyled,
   InputWrapper,
 } from '@tomic/ui/components/forms/InputStyles';
+import { frequencies, type Frequency } from '@tomic/lib';
+import { frequencyLabel } from '../../helpers/tasks/routines';
 import { formatDueDate } from '../../helpers/tasks/myTasks';
-import { useToday } from '../../hooks/useToday';
+import { useToday } from '@tomic/ui/hooks/useToday';
 import { dateChoices, TaskDateInput } from './TaskSchedule';
 
 export type CreateTask = (
   title: string,
   dueDate?: string | null,
+  repeat?: Frequency,
 ) => Promise<boolean>;
 
 export function QuickTask({
@@ -23,13 +26,18 @@ export function QuickTask({
   placeholder,
   onClose,
   onCreate,
+  routinesOnly,
+  repeatFilter,
 }: {
+  routinesOnly?: boolean;
+  repeatFilter?: Frequency;
   me: string;
   placeholder: string;
   onClose: () => void;
   onCreate: CreateTask;
 }): React.JSX.Element {
   const input = useRef<HTMLInputElement>(null);
+  const [repeat, setRepeat] = useState<Frequency>('weekly');
   const [title, setTitle] = useState('');
   const today = useToday();
   // Remember the relative choice, so "Today" still means today after midnight.
@@ -57,7 +65,9 @@ export function QuickTask({
 
         input.current?.focus();
         setSaving(true);
-        const created = await onCreate(name, due);
+        const created = routinesOnly
+          ? await onCreate(name, null, repeatFilter ?? repeat)
+          : await onCreate(name, due);
         setSaving(false);
 
         if (created && input.current) {
@@ -84,7 +94,7 @@ export function QuickTask({
             onClose();
           }
         }}
-        aria-label='New task'
+        aria-label={routinesOnly ? 'New routine' : 'New task'}
         placeholder={placeholder}
         autoComplete='off'
         enterKeyHint='done'
@@ -93,7 +103,29 @@ export function QuickTask({
         onChange={event => setTitle(event.target.value)}
       />
       <Deadline>
-        {picking ? (
+        {routinesOnly ? (
+          <>
+            <LuRepeat2 aria-hidden />
+            <Preset
+              aria-label='Repeat'
+              disabled={saving || !!repeatFilter}
+              value={repeatFilter ?? repeat}
+              onChange={event => {
+                const next = frequencies.find(
+                  rule => rule === event.target.value,
+                );
+                if (next) setRepeat(next);
+                input.current?.focus();
+              }}
+            >
+              {frequencies.map(rule => (
+                <option key={rule} value={rule}>
+                  {frequencyLabel(rule)}
+                </option>
+              ))}
+            </Preset>
+          </>
+        ) : picking ? (
           <TaskDateInput
             value={custom ?? choice?.date}
             onChange={date => {

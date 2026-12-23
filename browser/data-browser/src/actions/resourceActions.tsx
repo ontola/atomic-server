@@ -5,9 +5,9 @@ import {
   core,
   dataBrowser,
   forks,
+  isResourceDone,
   server,
   taskSchema,
-  isResourceDone,
   type Resource,
 } from '@tomic/react';
 import {
@@ -130,6 +130,7 @@ const isDoneCtx = (ctx: ActionContext): boolean =>
   isResourceDone(
     ctx.resource.get(taskSchema.properties.completedAt),
     ctx.resource.get(taskSchema.properties.status),
+    ctx.resource.get(taskSchema.properties.repeat),
   );
 
 /**

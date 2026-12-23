@@ -31,6 +31,23 @@ fn msg(e: AtomicError) -> String {
     e.message
 }
 
+/// Now, and the calendar days of this device's time zone.
+fn local_clock() -> tasks::Clock {
+    use chrono::{Local, NaiveDate, TimeZone};
+
+    tasks::Clock {
+        now: super::simple::state::now_ms(),
+        local_day: |ms| {
+            let local = Local
+                .timestamp_millis_opt(ms)
+                .single()
+                .map(|at| at.date_naive())
+                .unwrap_or_default();
+            (local - NaiveDate::default()).num_days()
+        },
+    }
+}
+
 /// A value as the JSON string the Dart side reads.
 fn json<T: serde::Serialize>(value: &T) -> Result<String, AtomicError> {
     serde_json::to_string(value).map_err(|e| AtomicError::invalid(e.to_string()))
@@ -133,7 +150,7 @@ impl AtomicStore {
             return Ok("[]".into());
         };
         json(
-            &tasks::my_tasks(&self.db, &agent.subject.to_string())
+            &tasks::my_tasks(&self.db, &agent.subject.to_string(), local_clock())
                 .await
                 .map_err(AtomicError::from)?,
         )
@@ -147,7 +164,7 @@ impl AtomicStore {
             self.pusher().as_ref(),
             &subject,
             done,
-            super::simple::state::now_ms(),
+            local_clock(),
         )
         .await
         .map(|_| ())
