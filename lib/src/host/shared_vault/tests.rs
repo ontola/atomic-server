@@ -3,6 +3,57 @@ use crate::invite_token::grant_rights;
 use crate::vault::{envelope, store::MemoryVaultStore, sync::SegmentKind};
 use std::cell::Cell;
 
+const ID: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
+fn heads(key_epoch: u32) -> Heads {
+    Heads {
+        drive_pseudonym: ID.into(),
+        key_epoch,
+        lanes: BTreeMap::new(),
+        last_checkpoint: 0,
+    }
+}
+
+async fn pair(
+    db: &Db,
+    drive: &Subject,
+    owner: &Agent,
+    bob: &Agent,
+    req: Enrollment,
+) -> AtomicResult<StoredKey> {
+    let offer = Pairing::issue(db, drive, 2, &[req], ID).await?;
+    let received: Pairing = serde_json::from_slice(&serde_json::to_vec(&offer)?)?;
+    let reply = received
+        .accept(
+            bob,
+            drive,
+            owner.subject.as_str(),
+            2,
+            "b".repeat(64),
+            [2; 32],
+        )
+        .await?;
+    let post = offer.finish(db, drive, 2, vec![reply])?;
+    assert_eq!(post.previous_epoch, 1);
+    assert_eq!(post.writers.len(), 1);
+    // Same decoder and credential as a personal backup. Neither device
+    // needs to retain the pairing offer, a peer key or a NodeKey wrapper.
+    let envelope = SecretEnvelope::from_json(&post.envelope)?;
+    assert_eq!(envelope.wrappers.len(), 2);
+    assert!(envelope
+        .wrappers
+        .iter()
+        .all(|w| w.kind == WrapperKind::AgentSecret));
+    let raw = |agent| envelope.unwrap_secret(&Unlock::AgentSecret(&vault_proof(agent)?));
+    assert!(raw(owner)? == raw(bob)?);
+    assert!(raw(&Agent::new(None)?).is_err());
+    Ok(StoredKey {
+        drive_pseudonym: ID.into(),
+        key_epoch: 2,
+        envelope: post.envelope,
+    })
+}
+
 #[derive(Default)]
 struct Meter {
     objects: MemoryVaultStore,
@@ -51,35 +102,48 @@ async fn separate_accounts_offline_writes_idle_and_rotation() -> AtomicResult<()
     let (bob, _) = b.setup("bob").await?;
     let owner = alice.subject.to_string();
     let drive = Subject::from_raw(&a.create_drive("family").await?, None);
-    let req = Enrollment::sign(&bob, &drive, &owner, 1).await?;
-    assert!(Grant::issue(&a, &Subject::from_raw(&home, None), 1, &[])
-        .await
-        .is_err());
-    assert!(Grant::issue(&a, &drive, 1, std::slice::from_ref(&req))
-        .await
-        .is_err());
+    let req = Enrollment::sign(&bob, &drive, &owner, 2).await?;
+    assert!(
+        Pairing::issue(&a, &Subject::from_raw(&home, None), 2, &[], ID)
+            .await
+            .is_err()
+    );
+    assert!(
+        Pairing::issue(&a, &drive, 2, std::slice::from_ref(&req), ID)
+            .await
+            .is_err()
+    );
     grant_rights(req.writer(), drive.as_str(), true, &a).await?;
-    let grant = Grant::issue(&a, &drive, 1, &[req]).await?;
-    let received: Grant = serde_json::from_slice(&serde_json::to_vec(&grant)?)?;
-    let mut left = Session::connect(&a, drive.clone(), &owner, 1, &grant, [1; 32])?;
-    let mut right = Session::connect(&b, drive.clone(), &owner, 1, &received, [2; 32])?;
+    let grant = pair(&a, &drive, &alice, &bob, req).await?;
+    let heads = heads(2);
+    let received: StoredKey = serde_json::from_slice(&serde_json::to_vec(&grant)?)?;
+    let mut left = Session::connect(&a, drive.clone(), &owner, 2, ID, &grant, [1; 32])?;
+    let mut right = Session::connect(&b, drive.clone(), &owner, 2, ID, &received, [2; 32])?;
     let vault = Meter::default();
     let first = add(&a, &drive, "first feeding").await;
-    assert!(right.flush(&vault).await.is_err());
-    let initial = left.flush(&vault).await?.unwrap();
+    assert!(right.flush(&vault, &heads).await.is_err());
+    // A staged object that never reaches /confirm-upload must be retried.
+    let staging = MemoryVaultStore::new();
+    let interrupted = left.prepare(&staging, &heads).await?.unwrap();
+    let name = interrupted.summary.object_key.clone();
+    drop(interrupted);
+    assert!(left.pending());
+    let initial = left.flush(&vault, &heads).await?.unwrap();
     assert_eq!(initial.kind, SegmentKind::Checkpoint);
-    assert!(right.flush(&vault).await?.is_none());
+    assert_eq!(initial.object_key, name);
+    assert!(!left.pending());
+    assert!(right.flush(&vault, &heads).await?.is_none());
     assert!(b.get_resource_shallow(&first).is_ok());
     assert!(b.get_resource_shallow(&alice.subject).is_err());
     assert!(b
         .get_resource_shallow(&Subject::from_raw(&home, None))
         .is_err());
-    assert!(Grant::issue(&b, &drive, 2, &[]).await.is_err());
+    assert!(Pairing::issue(&b, &drive, 3, &[], ID).await.is_err());
 
     let lists = vault.lists.get();
     for _ in 0..1440 {
-        assert!(left.flush(&vault).await?.is_none());
-        assert!(right.flush(&vault).await?.is_none());
+        assert!(left.flush(&vault, &heads).await?.is_none());
+        assert!(right.flush(&vault, &heads).await?.is_none());
     }
     assert_eq!(vault.lists.get(), lists);
     assert_eq!(vault.gets.get(), 1);
@@ -91,15 +155,15 @@ async fn separate_accounts_offline_writes_idle_and_rotation() -> AtomicResult<()
     left.signal();
     right.signal();
     vault.fail.set(true);
-    assert!(left.flush(&vault).await.is_err());
-    let delta = left.flush(&vault).await?.unwrap();
+    assert!(left.flush(&vault, &heads).await.is_err());
+    let delta = left.flush(&vault, &heads).await?.unwrap();
     assert_eq!(delta.kind, SegmentKind::Pack);
-    let other = right.flush(&vault).await?.unwrap();
+    let other = right.flush(&vault, &heads).await?.unwrap();
     assert_eq!(other.kind, SegmentKind::Pack);
     assert!(b.get_resource_shallow(&one).is_ok());
     drop(left);
-    let mut resumed = Session::connect(&a, drive.clone(), &owner, 1, &grant, [1; 32])?;
-    assert!(resumed.flush(&vault).await?.is_none());
+    let mut resumed = Session::connect(&a, drive.clone(), &owner, 2, ID, &grant, [1; 32])?;
+    assert!(resumed.flush(&vault, &heads).await?.is_none());
     assert!(a.get_resource_shallow(&two).is_ok());
     assert_eq!(vault.gets.get(), 3);
     assert_eq!(vault.objects.len(), 3);
@@ -108,18 +172,34 @@ async fn separate_accounts_offline_writes_idle_and_rotation() -> AtomicResult<()
         initial.sealed_bytes, delta.sealed_bytes, other.sealed_bytes
     );
 
-    let next = Grant::issue(&a, &drive, 2, &[]).await?;
-    assert!(Session::connect(&b, drive.clone(), &owner, 2, &next, [2; 32]).is_err());
-    assert!(Session::connect(&b, drive.clone(), &owner, 2, &grant, [2; 32]).is_err());
-    let mut rotated = Session::connect(&a, drive.clone(), &owner, 2, &next, [1; 32])?;
+    let next = Pairing::issue(&a, &drive, 3, &[], ID)
+        .await?
+        .finish(&a, &drive, 3, vec![])?;
+    let next = StoredKey {
+        drive_pseudonym: ID.into(),
+        key_epoch: 3,
+        envelope: next.envelope,
+    };
+    let mut heads = heads;
+    heads.key_epoch = 3;
+    heads.last_checkpoint = 1;
+    heads.lanes.insert(hex::encode([1; 32]), 1);
+    right.signal();
+    assert!(right.flush(&vault, &heads).await.is_err());
+    // The host filters /objects by key_epoch before staging a new pass.
+    let vault = Meter::default();
+    assert!(Session::connect(&b, drive.clone(), &owner, 3, ID, &next, [2; 32]).is_err());
+    assert!(Session::connect(&b, drive.clone(), &owner, 3, ID, &grant, [2; 32]).is_err());
+    let mut rotated = Session::connect(&a, drive.clone(), &owner, 3, ID, &next, [1; 32])?;
     add(&a, &drive, "new private event").await;
-    let fresh = rotated.flush(&vault).await?.unwrap();
+    let fresh = rotated.flush(&vault, &heads).await?.unwrap();
     assert_eq!(fresh.kind, SegmentKind::Checkpoint);
-    assert_ne!(grant.namespace, next.namespace);
+    assert_eq!(grant.drive_pseudonym, next.drive_pseudonym);
+    assert_eq!(parse_checkpoint_key(&fresh.object_key), Some(2));
     let bytes = vault.objects.get(&fresh.object_key)?;
     assert!(envelope::open(&rotated.key, &bytes).is_ok());
     // Changing only the epoch label on the old key must not restore access.
-    let old = DriveVaultKey::from_bytes(*right.key.expose_secret(), 2);
+    let old = DriveVaultKey::from_bytes(*right.key.expose_secret(), 3);
     assert!(envelope::open(&old, &bytes).is_err());
     Ok(())
 }
@@ -133,29 +213,43 @@ async fn requires_signed_membership_for_this_drive_owner_and_epoch() -> AtomicRe
     let owner = alice.subject.to_string();
     let drive = Subject::from_raw(&a.create_drive("family").await?, None);
     let other = Subject::from_raw(&a.create_drive("work").await?, None);
-    let mut req = Enrollment::sign(&bob, &drive, &owner, 1).await?;
+    let mut req = Enrollment::sign(&bob, &drive, &owner, 2).await?;
     grant_rights(req.writer(), drive.as_str(), false, &a).await?;
-    assert!(Grant::issue(&a, &drive, 1, std::slice::from_ref(&req))
-        .await
-        .is_err());
+    assert!(
+        Pairing::issue(&a, &drive, 2, std::slice::from_ref(&req), ID)
+            .await
+            .is_err()
+    );
     grant_rights(req.writer(), drive.as_str(), true, &a).await?;
     grant_rights(req.writer(), other.as_str(), true, &a).await?;
-    assert!(Grant::issue(&a, &other, 1, std::slice::from_ref(&req))
-        .await
-        .is_err());
-    assert!(Grant::issue(&a, &drive, 2, std::slice::from_ref(&req))
-        .await
-        .is_err());
-    let mut grant = Grant::issue(&a, &drive, 1, std::slice::from_ref(&req)).await?;
-    assert!(grant.open(&stranger, &drive, &owner, 1).is_err());
-    assert!(grant.open(&bob, &other, &owner, 1).is_err());
-    assert!(grant
-        .open(&bob, &drive, stranger.subject.as_str(), 1)
-        .is_err());
-    grant.namespace.push('0');
-    assert!(grant.open(&bob, &drive, &owner, 1).is_err());
+    assert!(
+        Pairing::issue(&a, &other, 2, std::slice::from_ref(&req), ID)
+            .await
+            .is_err()
+    );
+    assert!(
+        Pairing::issue(&a, &drive, 3, std::slice::from_ref(&req), ID)
+            .await
+            .is_err()
+    );
+    let grant = Pairing::issue(&a, &drive, 2, std::slice::from_ref(&req), ID).await?;
+    for (actor, target, creator) in [
+        (&stranger, &drive, owner.as_str()),
+        (&bob, &other, owner.as_str()),
+        (&bob, &drive, stranger.subject.as_str()),
+    ] {
+        assert!(grant
+            .accept(actor, target, creator, 2, "b".repeat(64), [2; 32])
+            .await
+            .is_err());
+    }
+    let mut receipt = grant
+        .accept(&bob, &drive, &owner, 2, "b".repeat(64), [2; 32])
+        .await?;
+    receipt.writer.lane_device_pubkey = "a".repeat(64);
+    assert!(grant.finish(&a, &drive, 2, vec![receipt]).is_err());
     req.member.hybrid_key = member(&stranger)?.hybrid_key;
-    assert!(Grant::issue(&a, &drive, 1, &[req]).await.is_err());
+    assert!(Pairing::issue(&a, &drive, 2, &[req], ID).await.is_err());
     Ok(())
 }
 
@@ -171,19 +265,23 @@ async fn offline_entries_on_one_day_page_survive_a_missed_notification() -> Atom
     let (bob, _) = b.setup("bob").await?;
     let owner = alice.subject.to_string();
     let drive = Subject::from_raw(&a.create_drive("family").await?, None);
-    let req = Enrollment::sign(&bob, &drive, &owner, 1).await?;
+    let req = Enrollment::sign(&bob, &drive, &owner, 2).await?;
     grant_rights(req.writer(), drive.as_str(), true, &a).await?;
-    let grant = Grant::issue(&a, &drive, 1, &[req]).await?;
-    let path = std::env::temp_dir().join(format!("atomic-family-{}", grant.namespace));
+    let grant = pair(&a, &drive, &alice, &bob, req).await?;
+    let heads = heads(2);
+    let path = std::env::temp_dir().join(format!(
+        "atomic-family-{}",
+        hex::encode(rand::random::<[u8; 16]>())
+    ));
     let vault = || FilesystemVaultStore::new(&path);
     let page = Subject::from_raw(
         &a.create_resource(urls::CHAT_LOG, drive.as_str(), "day", None)
             .await?,
         None,
     );
-    let connect = |db, lane| Session::connect(db, drive.clone(), &owner, 1, &grant, [lane; 32]);
-    connect(&a, 1)?.flush(&vault()).await?;
-    connect(&b, 2)?.flush(&vault()).await?;
+    let connect = |db, lane| Session::connect(db, drive.clone(), &owner, 2, ID, &grant, [lane; 32]);
+    connect(&a, 1)?.flush(&vault(), &heads).await?;
+    connect(&b, 2)?.flush(&vault(), &heads).await?;
     let mut keys = Vec::new();
     for (db, text) in [(&a, "feeding"), (&b, "sleep")] {
         let now = crate::utils::now();
@@ -198,12 +296,12 @@ async fn offline_entries_on_one_day_page_survive_a_missed_notification() -> Atom
         keys.push((k, entry));
     }
     for (db, lane) in [(&a, 1), (&b, 2)] {
-        let sent = connect(db, lane)?.flush(&vault()).await?.unwrap();
+        let sent = connect(db, lane)?.flush(&vault(), &heads).await?.unwrap();
         assert_eq!(sent.kind, SegmentKind::Pack);
         eprintln!("single day entry: {} sealed bytes", sent.sealed_bytes);
     }
     for (db, lane) in [(&a, 1), (&b, 2)] {
-        assert!(connect(db, lane)?.flush(&vault()).await?.is_none());
+        assert!(connect(db, lane)?.flush(&vault(), &heads).await?.is_none());
         let mut resource = db.get_resource(&page).await?;
         for (k, entry) in &keys {
             let got = resource.live_doc()?.get_entry(k).unwrap();

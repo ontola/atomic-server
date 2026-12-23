@@ -1,46 +1,54 @@
 # Shared Cloud Vault for small, infrequent edits
 
-This native experiment targets a family log with two mutually trusted writers.
-The hosted service currently authorizes one owner. Keep this opt-in and off
-the production path until the server and clients implement the same contract.
+This opt-in native experiment targets a shared log with mutually trusted
+writers. The service changes live in the paired control-plane branch.
+Do not enable it for existing drives before recovery and mobile integration.
 
-## Native experiment
+## Enrollment and key changes
 
-- [x] Pair independently signed agents. Pin the creator, drive and current
-  epoch outside the bucket. Require an explicit selection of signed enrollment
-  requests from existing writers. Keep both requests and grants off the bucket.
-- [x] Use a fresh drive key and random storage namespace per membership change.
-  Reuse Atomic's hybrid keyring and encrypted Vault packs. Keep agent profiles
-  and private drives out of shared exports.
-- [x] Pull before sending local changes. Keep an exclusive device lane across
-  restarts and use a single publisher for checkpoints. Retry failed writes
-  without committing the upload cursor early.
-- [x] Trigger reconciliation on opens, changes, reconnects and hints. An idle
-  session does no work. Local state also survives a missed hint.
+- [x] Enroll as the drive creator. Pin the owner, drive and service-issued
+  pseudonym. Fetch the current epoch from `GET /state`. A membership change
+  uses the next epoch on the same enrollment, including the first share.
+- [x] Exchange signed requests and responses with the selected drive writers
+  over an authenticated paired channel. The conversation keyring transports
+  only a one-time credential. Each writer creates an AgentSecret wrapper on
+  their device, signs it together with their vault-specific account handle
+  and device lane, and keeps their agent proof local. Keep pairing messages
+  out of both the bucket and the service.
+- [x] Submit the resulting ordinary SecretEnvelope and the complete lane
+  roster to `POST /rekey` with `previous_epoch`. The service swaps all three
+  in one transaction. Fetch `GET /key` and compare the pseudonym and epoch
+  before opening with the same decoder as personal backup. An explicit empty
+  roster and a fresh key revoke all paired accounts. Removing a wrapper alone
+  cannot revoke a key or delete old copies.
 
-Run `cargo test -p atomic_lib --features db-redb,iroh,discovery --lib shared_vault -- --nocapture`.
-The tests print sealed object sizes. They exclude transport, listings and push.
+## Sync
 
-## Before enabling hosted sync
+- [x] Check `Session::pending` before making any request. Signal on local
+  writes, resume, reconnect or a content-free hint. Reopen after a restart.
+- [x] Stage only confirmed objects from the current epoch. Supply high-water
+  marks from the service including pruned and older objects. After rotation
+  the owner publishes a fresh checkpoint before other writers can append.
+  Filter agent profiles on shared import and export. Use one exclusive lane
+  per installation and one checkpoint publisher.
+- [x] Request upload URLs with `Prepared::upload_request`. Check the returned
+  key, PUT the bytes and confirm the upload. For checkpoints publish coverage
+  before calling `Prepared::confirm`. Drop a failed receipt and retry with
+  fresh state. Queue changes during this pass for the next one.
 
-- [ ] Bind each authorized account to its devices and allowed operations.
-  Require a signed membership revision and compare-and-swap on the current
-  epoch. Persist the accepted revision and grant in protected storage.
-  Never derive trust from a mutable writer list or an unverified push.
-- [ ] Require immutable, authenticated lane writes and one designated publisher
-  device. Reject repeated object names with different contents. Confirm a
-  durable upload before advancing local state. Reconcile ambiguous timeouts.
-  A shared data key alone cannot prove which member wrote a pack.
-- [ ] Stop old-epoch writes and URL issuance when revoking a device. Reconcile
-  pending edits, publish a fresh checkpoint, give only remaining writers the
-  new grant, and retire the old namespace. Rotation cannot erase old copies.
-  Define recovery for an offline writer before pruning history.
-- [ ] Replace full listings with a compact heads response and scoped listing
-  on change. Send a content-free hint after publication. Coalesce hints, batch
-  local writes, retry with backoff and refresh on resume. The service can
-  observe timing, sizes and account membership.
-- [ ] Integrate with the Flutter host and test on two separately signed-in
-  phones. Keep live audio, video and time-critical alarms independent of
-  delayed push. Compare Android UID bytes and wakeups over 24 hours with
-  screens off, then repeat with edits, network transitions and missed hints.
-  Target roughly 1 MB per phone per idle day, including transport overhead.
+Run `cargo test -p atomic_lib --features db-redb,iroh,discovery --lib vault::`.
+The control-plane HTTP test exercises two independent account sessions,
+the native pairing API, a checkpoint, a writer's update and revocation.
+
+## Before rollout
+
+- [ ] Persist pairing pins, handle interrupted rotation and a lost upload
+  acknowledgement, reconcile offline edits before pruning, and test recovery
+  from an old epoch. An issued presigned URL can live until it expires.
+- [ ] Review attribution and untrusted writers. A shared key alone cannot
+  prove which writer made a change. Test concurrent publishers, conditional
+  PUT and immutable reservations against an actual object store.
+- [ ] Integrate the Flutter host, scoped object listings and opaque push.
+  Keep live audio, video and urgent alarms independent of delayed hints.
+  Measure Android UID traffic including HTTP, listings and wakeups on two
+  phones over 24 idle hours, then repeat with edits and network changes.
