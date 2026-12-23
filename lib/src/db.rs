@@ -1577,7 +1577,8 @@ impl Db {
     /// idle (`RedbStore::flush` returns early unless something was written)
     /// and blocks on fsync when not, hence a dedicated OS thread rather than
     /// a tokio task. It holds only a `Weak` to the store and exits once the
-    /// last `Db` clone is dropped.
+    /// last `Db` clone is dropped, or once the store refuses writes for good
+    /// ([`Self::write_failure`], which the host watches).
     #[cfg(not(target_arch = "wasm32"))]
     pub fn spawn_durable_flush(&self, interval: std::time::Duration) {
         let kv: std::sync::Weak<dyn KvStore> = Arc::downgrade(&self.kv);
@@ -1588,6 +1589,9 @@ impl Db {
                 let Some(kv) = kv.upgrade() else { break };
                 if let Err(e) = kv.flush() {
                     tracing::warn!("periodic durable flush failed: {e}");
+                }
+                if kv.write_failure().is_some() {
+                    break;
                 }
             })
             .expect("spawn durable-flush thread");
@@ -2855,7 +2859,8 @@ impl Db {
     pub fn list_drive_mappings(&self) -> AtomicResult<Vec<(String, String)>> {
         let mut out = Vec::new();
 
-        for (key, value) in self.kv.scan_prefix(Tree::DriveMapping, b"").flatten() {
+        for row in self.kv.scan_prefix(Tree::DriveMapping, b"") {
+            let (key, value) = row?;
             let (Ok(host), Ok(did)) = (std::str::from_utf8(&key), std::str::from_utf8(&value))
             else {
                 continue;
@@ -3011,11 +3016,11 @@ impl Db {
     ) -> AtomicResult<Vec<(String, Vec<ReplicationTarget>)>> {
         let mut out = Vec::new();
 
-        for (key, value) in self
+        for row in self
             .kv
             .scan_prefix(Tree::PluginMeta, REPLICATION_PREFIX.as_bytes())
-            .flatten()
         {
+            let (key, value) = row?;
             let Ok(key) = std::str::from_utf8(&key) else {
                 continue;
             };
@@ -3529,6 +3534,12 @@ impl Db {
     /// Flushes the current state to disk.
     pub fn flush(&self) -> AtomicResult<()> {
         self.kv.flush()
+    }
+
+    /// Why this store refuses all further writes until it is opened again, if
+    /// it does. A host that keeps running then only looks healthy.
+    pub fn write_failure(&self) -> Option<kv_store::WriteFailure> {
+        self.kv.write_failure()
     }
 
     /// Removes the DB and all content from disk.
@@ -4249,13 +4260,7 @@ impl Db {
     pub(crate) fn populate_watched_queries_cache(&self) -> AtomicResult<()> {
         let mut new_map: HashMap<String, DriveFilters> = HashMap::new();
         for entry in self.kv.iter_tree(crate::db::trees::Tree::WatchedQueries) {
-            let (k, _v) = match entry {
-                Ok(pair) => pair,
-                Err(e) => {
-                    tracing::warn!("populate_watched_queries_cache: skipping bad entry: {e}");
-                    continue;
-                }
-            };
+            let (k, _v) = entry?;
             let qf = match query_index::QueryFilter::from_bytes(&k) {
                 Ok(qf) => qf,
                 Err(e) => {
