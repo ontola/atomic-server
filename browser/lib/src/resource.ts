@@ -51,6 +51,12 @@ import { isUnauthorized, RequestCancelledError } from './error.js';
 import { commits } from './ontologies/commits.js';
 import { core } from './ontologies/core.js';
 import { server } from './ontologies/server.js';
+import {
+  recordFirstPeriod,
+  recordSchedule,
+  recordRoutineStatus,
+  routineState,
+} from './task-routines.js';
 import { frequency, isResourceDone, taskSchema } from './task-schema.js';
 
 import {
@@ -2998,18 +3004,44 @@ export class Resource<C extends OptionalClass = any> {
    * either checkout the historical frontiers and re-export, or import a
    * targeted snapshot of each container — distinct work from this view-side
    * fix.
+   *
+   * A routine's check-ins are never restored: the log stays, and while the
+   * version repeats so do the status and `completed-at` that follow from it.
+   * Another interval is a new schedule, with the goal of that version.
    */
   public async setVersion(version: Version): Promise<void> {
+    const { repeat, routineLog, status, completedAt } = taskSchema.properties;
+    const next = version.propvals.get(repeat);
+    const rule = frequency(next);
+    const keep = new Set<string>([
+      routineLog,
+      ...(rule ? [status, completedAt] : []),
+    ]);
+
+    // Before anything else, so the plan starts from the state as it is now.
+    if (rule && rule !== frequency(this.get(repeat))) {
+      const { plan } = routineState(
+        rule,
+        version.propvals.get(routineLog),
+        undefined,
+        undefined,
+      );
+      recordSchedule(this, this.get(repeat), next, plan);
+      await this.set(repeat, next, true, undefined, false);
+    } else if (!rule && this.get(repeat)) {
+      this.remove(repeat);
+    }
+
     // Remove any prop that doesn't exist in this version
     for (const [prop] of this.getEntries()) {
-      if (!version.propvals.has(prop)) {
+      if (!version.propvals.has(prop) && !keep.has(prop)) {
         this.remove(prop);
       }
     }
 
     // Set all properties from the version
     for (const [key, value] of version.propvals.entries()) {
-      if (value === undefined) continue;
+      if (value === undefined || keep.has(key)) continue;
       await this.set(key, value);
     }
 
@@ -3343,12 +3375,13 @@ export class Resource<C extends OptionalClass = any> {
    */
   public pushListItem(propUrl: string, item: JSONValue): void {
     propUrl = canonicalPropKey(propUrl);
+    // Before the cache is written: a new Loro doc is seeded from the cache, so
+    // the first item would be in the list twice.
+    const map = this.getLoroMap();
     const propVal = (this.get(propUrl) as JSONArray) ?? [];
     this.#cache[propUrl] = [...propVal, item];
     this.#cacheDirty = true;
     this._dirty = true;
-
-    const map = this.getLoroMap();
 
     if (!map) {
       return;
@@ -3676,14 +3709,15 @@ export class Resource<C extends OptionalClass = any> {
     return this._loroUndoManager?.canRedo() ?? false;
   }
 
-  /** Removes a property value combination from the resource */
-  public remove(propertyUrl: string): void {
+  /** Removes a property value combination from the resource. `isEdit` as in
+   * {@link set}. */
+  public remove(propertyUrl: string, isEdit = true): void {
     propertyUrl = canonicalPropKey(propertyUrl);
-    this.reopenBeforeRepeatEnds(propertyUrl, undefined);
+    if (isEdit) this.prepareRepeatEdit(propertyUrl, undefined);
     this.removeUnsafe(propertyUrl);
     this._dirty = true;
     this.eventManager.emit(ResourceEvents.LocalChange, propertyUrl, undefined);
-    this.stampCompletedAt(propertyUrl, undefined);
+    if (isEdit) this.stampCompletedAt(propertyUrl, undefined);
   }
 
   /**
@@ -4622,13 +4656,18 @@ export class Resource<C extends OptionalClass = any> {
     validate = true,
     /** A trusted built-in datatype: validate and tag without fetching Property metadata. */
     knownDatatype?: Datatype,
+    /**
+     * `false` for data copied from elsewhere: the value is written as it is,
+     * and does not check off, reopen or reschedule a task.
+     */
+    isEdit = true,
   ): Promise<void> {
     prop = canonicalPropKey(prop) as Prop;
 
     if (value === undefined) {
       // Removal is not a value to validate or a reason to fetch Property metadata.
       // `remove` emits the `LocalChange` for this property.
-      this.remove(prop);
+      this.remove(prop, isEdit);
 
       return;
     }
@@ -4689,11 +4728,11 @@ export class Resource<C extends OptionalClass = any> {
       }
     }
 
-    this.reopenBeforeRepeatEnds(prop, value);
+    if (isEdit) this.prepareRepeatEdit(prop, value);
 
     // Write to Loro only — cache is rebuilt lazily on next get()
     this.loroSetProperty(prop, value as JSONValue);
-    this.stampCompletedAt(prop, value);
+    if (isEdit) this.stampCompletedAt(prop, value);
 
     tagDatatype ??= this._store?.resources
       .get(prop)
@@ -4726,7 +4765,11 @@ export class Resource<C extends OptionalClass = any> {
     const { completedAt, repeat } = taskSchema.properties;
     const stamp = this.get(completedAt);
 
-    if ([status].flat().includes(taskSchema.tags.Done)) {
+    const done = [status].flat().includes(taskSchema.tags.Done);
+    const actor = this._store?.getAgent()?.subject;
+    if (actor && this.get(repeat)) recordRoutineStatus(this, actor, done);
+
+    if (done) {
       if (!isResourceDone(stamp, undefined, this.get(repeat)))
         this.writeLocal(completedAt, Date.now());
     } else if (stamp !== undefined) {
@@ -4739,9 +4782,13 @@ export class Resource<C extends OptionalClass = any> {
    * period. Without its `repeat` that check would mark it done, so a local edit
    * that ends the repetition clears it first.
    */
-  private reopenBeforeRepeatEnds(prop: string, next: unknown): void {
+  private prepareRepeatEdit(prop: string, next: unknown): void {
     const { repeat, status, completedAt } = taskSchema.properties;
-    if (prop !== repeat || frequency(next)) return;
+    if (prop === taskSchema.properties.repeatOn)
+      return recordFirstPeriod(this, next);
+    if (prop !== repeat) return;
+    recordSchedule(this, this.get(repeat), next);
+    if (frequency(next)) return;
 
     const rule = this.get(repeat);
     const state = this.get(status);

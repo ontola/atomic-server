@@ -4,6 +4,12 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- In My Tasks, type a title in the search bar and press Enter or click New task to add it. With an empty search, New task still opens the form.
+- My Tasks looks up the parent of a task on its own drive. If that fails, the task keeps its status and shows a single message with a Retry button.
+- My Tasks and the sidebar show tasks from available drives first, with any loading errors and the Retry button below the list.
+- A direct link to a task or chore opens the same controls as its table row. Review recent check-ins and edit the schedule without opening the underlying property list.
+- Set Repeat from a task’s calendar or add the Repeat column to a task table. Choose a weekday for weekly tasks or set a date for monthly, quarterly and yearly tasks. Leave it on Any day for a flexible deadline. Add a Routines view to see recurring rows together, or start with the Household chores template. Open Check-ins on a routine to see who did it, record a skip or add an earlier time. Goals count visits or quantities together or separately for each person. A new period starts fresh and keeps the history.
+
 - `@tomic/plugin`: a view can read and control its plugin's background work with `store.execution('state' | 'enable' | 'disable' | 'start' | 'cancel' | 'claim' | 'release', args?)`. `enable` is asked of the person in the app's own dialog, which says what the plugin may do unattended. The dialog names the connected service ("Notion") rather than the package, keeps the choice to change things at the service in view on a phone, and is translated (nl, de, fr, es, id). See [Host ABI: Background runs](../docs/src/plugins/host-abi.md#background-runs).
 - `@tomic/plugin`: a view can write and read a document's body as Markdown with `store.documents.setMarkdown(subject, markdown)` and `store.documents.getMarkdown(subject)`, and have the drive's server download a public `https:` URL into a File with `store.files.importFromUrl({ url, parent?, filename?, mimeType? })`. `store.documents.read(subject)` answers `{ markdown, version }`, and `setMarkdown(subject, markdown, { ifVersion })` fails with the code `conflict` when the body changed since. Images, tables and note blocks (`> [!NOTE]`) survive; other tags stay text. They need a drive hosted on a server. See [Custom Views](../docs/src/plugins/custom-views.md#documents-and-files-from-elsewhere).
 
