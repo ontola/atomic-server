@@ -11,6 +11,13 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Plugins can work in the background, on the server, with nobody's tab open. A view-only package declares `background` in its `plugin.json` and exports `run(ctx)` from the same `ui.js` as its view; nothing runs until a person turns it on for one resource, in a confirmation the app itself shows. The run then gets the store a view's frame has (`ctx.store`), writes directly as the Installation's agent within the rights of the person who turned it on, and reaches the integration proxy the server is configured for (new `--integration-proxy` / `ATOMIC_INTEGRATION_PROXY`, default `https://integrations.atomic.place`) without ever seeing a key. Changing things at the connected service is a separate consent, and what counts as a change is decided by the proxy's catalog, not by the plugin: without that consent the server marks every request `x-atomic-read-only`, sends nothing but a `GET` to a proxy that does not say it enforces the mark (`read-only-requests` in `GET /catalog/apps`), and never sends a `PUT`, `PATCH` or `DELETE`. Runs are bounded slices with a deadline (`ctx.deadline`, `{ continue: true }`), one at a time per node by default (`--background-slices`, with `--background-memory-mb` for the runtime's memory, 256 MiB by default), on the node that holds the Installation's lease, with status and backoff that survive restarts; a new release pauses them until someone turns it on again, as does any other pause. A run's writes and imports count against the write rate limit of the person who turned it on, and a slice imports at most 100 files or 250 MB; a spent budget ends the slice and the run goes on later (`rate-limited`, not a failure). Only that person can give a run a `request`, `net.fetch` is not available in a background run, and proxy requests go through the same egress code as `net.fetch`, pinned to the configured proxy. The QuickJS runtime now runs async `run` functions, and gives background runs a real clock, `sleep`/`setTimeout` and common web APIs (`URL`, `TextEncoder`, `structuredClone`, `crypto.subtle.digest`, ...; `URL` and SHA-256 are the `url` and `sha2` crates). `crypto.getRandomValues` and `randomUUID` throw in a run on the frozen clock. New route: `POST /app-background`. See [Host ABI: Background runs](docs/src/plugins/host-abi.md#background-runs).
 - Apps can write and read a document's body as Markdown, and import a file from a URL. `/app-write` has two new operations: `setMarkdown` replaces the whole rich-text body of a resource the app may write, as one edit on its existing state (with `ifVersion`, only when the body is still the version that was read; otherwise `409` and the host code `conflict`), and `importFile` downloads a public `https:` URL into a File under a parent the app may write (public addresses only, also after redirects; at most 50 MB and 45 seconds; counted by the write rate limit; the File is signed by the app's agent). `POST /app-document-markdown` answers a readable resource's body as Markdown, with its `version`. `atomic_lib::document_markdown` now also writes images, GFM pipe tables, `<br>` and note blocks (GitHub's `> [!NOTE]`), keeps any other tag as text instead of dropping it, keeps paragraphs and code under a list item, and has `read_document_markdown` for the way back and `body_version`. `Db::apply_commit_if` and `Resource::save_as_if` apply a commit only when a check on the stored resource holds, under the resource's lock. New in `atomic_lib::client::helpers`: `fetch_public_file`.
 - Fixed: a document body written from Markdown (MCP `_documentText`, `atomic-cli`) made the text after a **bold**, *italic* or ~~struck~~ run bold, italic or struck too, up to the end of the paragraph. Very deeply nested Markdown (thousands of `>`) no longer overflows the stack.
+
+## [v0.42.1] - 2026-12-23
+
+This release also contains everything under v0.42.0 below, which was never published. That includes the fix for invites to a folder of a drive you cannot read ([#2992](https://github.com/ontola/atomic-server/issues/2992)).
+
+- Fixed a rare race in the local database (redb): a read that started at the moment a write was saved could have its pages freed and reused while it was still reading. That could return wrong data or fail the read, and in the worst case stop writes until a restart. Opening a read now waits for a write that is being published. Files on disk keep the same format.
+- An invite names its issuer by key: a legacy agent URL is verified against the key in the URL, never against the resource found there.
 - Tasks can store a shared repeat interval, from daily to yearly. A check counts for the current period, also in the phone app's My tasks, where the task comes back when the next period starts. See the [browser changelog](browser/CHANGELOG.md) for the table and My tasks controls.
 
 - When the local database crashes (a WASM panic, shown as "unreachable executed"), the error it reports now says where the panic happened and why (`ClientDb worker crashed: RuntimeError: unreachable executed (panicked at …)`), in the crash error, in the requests it fails (also those of other tabs) and in the console. The panic message used to stay in the database worker, where error reporting does not see it.
@@ -40,6 +47,45 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - A slow page of data, such as the list of every commit on atomicdata.dev, no longer holds up the other reads on the same connection. Before, opening `/collections` there showed "Could not reach the server" for most rows and an empty sidebar, because every request waited behind that list and gave up after 10 seconds.
 - Starting the app shows one loader: the orbiting mark with one line under it, on the onboarding's background, in light or dark as your system or the app's setting says. Checking local storage and loading your account no longer show their own cards or spinners. The welcome screen is the mark, the wordmark, a one-line tagline and two buttons, and a storage problem shows the same layout without a card.
 - Apps: each integration-proxy service card has a **Connect** button. It installs the catalog plugin that connects services (or reuses the drive's Installation) and adds a resource for the service to the drive root, which the plugin's view takes over. Services are listed only when the catalog has such a plugin (an entry with `service-class`), and the cards no longer link to the OpenAPI document.
+
+Merged pull requests:
+
+- Batch: #3127 (recurring tasks and Routines view) #3130
+- Batch: #3121 (stricter replication and invite checks), #2853 (Flutter comments, files, embed) #3124
+- Batch: #3116 (sign-in bot check fallback), #3118 (WASM panic message) #3119
+- Batch: #3106 (file text search), #3111 (plugin zip per release), #3112 (installation status saving) #3114
+- Batch: #3100 (smaller drive pulls) #3109
+- Batch: #3107 (lenses and rights properties) #3108
+- Batch: #3103 (sync: fan-out after Lagged, commits beside a pull) #3104
+- Batch: #3099 (iOS link, Hetzner runners), #3101 (reads beside a drive pull) #3102
+- Batch: #3091, #3092 (plugin listing, Connect), #3096 (My tasks from memory) #3098
+- Batch: #3088 (feedback only when Sentry can send) #3095
+- Batch: #3093 (fewer telemetry traces), #3090 (iOS signing state) #3094
+- Batch: #3086 (measure slow responses: WebSocket spans, latency histograms) #3087
+- Serve the Syncables core terms on atomicdata.dev #3085
+- Batch: #3083 (WebSocket reads skip the sync lock) #3084
+- Batch: #3075 (app grants stay data-only), #3074 (Connect on service cards) #3082
+- Batch: #3078 (WS reads off the async pool), #3079 (onboarding screens redesign) #3081
+- Release v0.42.0 #3076
+- TrekMeester batch 20 Dec a: #3069 #3073
+- TrekMeester batch 19 Dec e: #3067, #3071 #3072
+- TrekMeester batch 19 Dec c: #3063, #2897, #2896, #2976, #3064 #3066
+- Rename "private drive" to "personal drive" and drop its padlock #3062
+- Batch: #3059 (outbox parks definite refusals), #3060 (deploy keeps one sled backup) #3061
+- Batch: #3056 (faster search typing), #3057 (findByLocalId local reads) #3058
+- Batch: Joep's tasks stack #3038 to #3054, plus #3048 #3055
+- Batch: #3041 (outbox PENDING_DEPS loop), #3047 (CI workspace manifests), #3050 (findByLocalId on unhosted drives) #3049
+- Batch: tasks stack #3020 to #3037, plus #3006 #3040
+- Batch: #3034 (security dependency bumps) #3036
+- Rename deploy_staging.yml to deploy_develop.yml, drop staging from docs #3035
+- TrekMeester batch 17 Dec (i): #3014 #3026
+- TrekMeester batch 17 Dec (j): #3024, #3029 #3030
+- Deploy develop straight to atomicdata.dev, drop staging.atomicdata.dev #3024
+- TrekMeester batch 17 Dec (h): #3019, #2954, #2956 #3023
+- Name the hosting server instead of 'Remote' in the drive list #3018
+- TrekMeester batch 17 Dec (d): #3005 #3011
+- Tag releases from a /release comment (works from the phone) #3013
+- Follow the engineering guidelines: .debug app ID, record CI and batch-review deviations #3010
 
 ## [v0.42.0] - 2026-12-20
 

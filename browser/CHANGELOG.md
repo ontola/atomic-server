@@ -6,6 +6,11 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 - `@tomic/plugin`: a view can read and control its plugin's background work with `store.execution('state' | 'enable' | 'disable' | 'start' | 'cancel' | 'claim' | 'release', args?)`. `enable` is asked of the person in the app's own dialog, which says what the plugin may do unattended. The dialog names the connected service ("Notion") rather than the package, keeps the choice to change things at the service in view on a phone, and is translated (nl, de, fr, es, id). See [Host ABI: Background runs](../docs/src/plugins/host-abi.md#background-runs).
 - `@tomic/plugin`: a view can write and read a document's body as Markdown with `store.documents.setMarkdown(subject, markdown)` and `store.documents.getMarkdown(subject)`, and have the drive's server download a public `https:` URL into a File with `store.files.importFromUrl({ url, parent?, filename?, mimeType? })`. `store.documents.read(subject)` answers `{ markdown, version }`, and `setMarkdown(subject, markdown, { ifVersion })` fails with the code `conflict` when the body changed since. Images, tables and note blocks (`> [!NOTE]`) survive; other tags stay text. They need a drive hosted on a server. See [Custom Views](../docs/src/plugins/custom-views.md#documents-and-files-from-elsewhere).
+
+## [v0.42.1] - 2026-12-23
+
+This release also contains everything under v0.42.0 below, which was never published.
+
 - Set Repeat from a task’s calendar or add the Repeat column to a task table. Add a Routines view to see recurring rows together, or start with the Household chores template. One check completes the period for everyone assigned.
 - `@tomic/lib`: `isResourceDone` takes a task's `repeat` value as an optional third argument, so a repeating task is only done in the period it was checked in. `frequency`, `frequencies`, `periodEnd` and `localDateKey` are exported too.
 

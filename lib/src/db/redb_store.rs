@@ -65,6 +65,14 @@ pub struct RedbStore {
     /// Serializes `flush`, so a second caller waits for the first one's
     /// durable commit instead of seeing a cleared `dirty` and returning early.
     flush_lock: std::sync::Mutex<()>,
+    /// Keeps opening a snapshot and publishing a `Durability::None` commit
+    /// apart. redb before 4.3 registers a reader under the latest commit id
+    /// and only then looks up that commit's root. A non-durable commit landing
+    /// in between hands out a root that the registered id does not protect, so
+    /// later commits free and reuse pages the reader is still walking. Readers
+    /// hold it only while opening, never while reading. Durable commits don't
+    /// need it: the pages they publish are not freed early.
+    snapshot_gate: std::sync::RwLock<()>,
     /// Keeps this process from opening the file a second time while `db`
     /// has it (see `recovery::OpenFileGuard`). Declared last so it is
     /// released after the database closes.
@@ -244,6 +252,7 @@ impl RedbStore {
                 batch_buffer: std::sync::Mutex::new(None),
                 dirty: AtomicBool::new(false),
                 flush_lock: std::sync::Mutex::new(()),
+                snapshot_gate: std::sync::RwLock::new(()),
                 _open_guard: Some(open_guard),
             },
             compaction,
@@ -273,6 +282,7 @@ impl RedbStore {
             batch_buffer: std::sync::Mutex::new(None),
             dirty: AtomicBool::new(false),
             flush_lock: std::sync::Mutex::new(()),
+            snapshot_gate: std::sync::RwLock::new(()),
             #[cfg(not(target_arch = "wasm32"))]
             _open_guard: None,
         })
@@ -316,6 +326,7 @@ impl RedbStore {
                 batch_buffer: std::sync::Mutex::new(None),
                 dirty: AtomicBool::new(false),
                 flush_lock: std::sync::Mutex::new(()),
+                snapshot_gate: std::sync::RwLock::new(()),
                 #[cfg(not(target_arch = "wasm32"))]
                 _open_guard: None,
             },
@@ -365,6 +376,7 @@ impl RedbStore {
             batch_buffer: std::sync::Mutex::new(None),
             dirty: AtomicBool::new(false),
             flush_lock: std::sync::Mutex::new(()),
+            snapshot_gate: std::sync::RwLock::new(()),
         })
     }
 
@@ -420,7 +432,12 @@ impl RedbStore {
                 }
             }
         }
-        tx.commit().map_err(|e| format!("redb commit batch: {e}"))?;
+        if durable {
+            tx.commit()
+        } else {
+            self.commit_non_durable(tx)
+        }
+        .map_err(|e| format!("redb commit batch: {e}"))?;
         if !durable {
             self.dirty.store(true, Ordering::SeqCst);
         }
@@ -446,13 +463,28 @@ fn prefix_upper_bound(prefix: &[u8]) -> Option<Vec<u8>> {
 }
 
 impl RedbStore {
+    /// Every read of the store starts here, see `snapshot_gate`.
+    fn begin_read(&self) -> Result<redb::ReadTransaction, redb::TransactionError> {
+        // The gate guards no data, so a panic elsewhere must not block reads.
+        let _gate = self.snapshot_gate.read().unwrap_or_else(|e| e.into_inner());
+        self.db.begin_read()
+    }
+
+    /// Commit a `Durability::None` transaction, see `snapshot_gate`.
+    fn commit_non_durable(&self, tx: redb::WriteTransaction) -> Result<(), redb::CommitError> {
+        let _gate = self
+            .snapshot_gate
+            .write()
+            .unwrap_or_else(|e| e.into_inner());
+        tx.commit()
+    }
+
     /// The table owns a guard keeping its read transaction alive.
     fn read_table(
         &self,
         tree: Tree,
     ) -> AtomicResult<redb::ReadOnlyTable<&'static [u8], &'static [u8]>> {
         let tx = self
-            .db
             .begin_read()
             .map_err(|e| format!("redb read tx: {e}"))?;
         Ok(tx
@@ -532,7 +564,7 @@ impl KvStore for RedbStore {
     }
 
     fn scan_prefix(&self, tree: Tree, prefix: &[u8]) -> KvIter {
-        let tx = match self.db.begin_read() {
+        let tx = match self.begin_read() {
             Ok(tx) => tx,
             Err(e) => return Box::new(std::iter::once(Err(format!("redb read tx: {e}").into()))),
         };
@@ -568,7 +600,7 @@ impl KvStore for RedbStore {
     }
 
     fn range(&self, tree: Tree, start: Vec<u8>, end: Vec<u8>, reverse: bool) -> KvIter {
-        let tx = match self.db.begin_read() {
+        let tx = match self.begin_read() {
             Ok(tx) => tx,
             Err(e) => return Box::new(std::iter::once(Err(format!("redb read tx: {e}").into()))),
         };
@@ -605,7 +637,6 @@ impl KvStore for RedbStore {
         limit: usize,
     ) -> crate::errors::AtomicResult<Vec<KvPair>> {
         let tx = self
-            .db
             .begin_read()
             .map_err(|e| format!("redb read tx: {e}"))?;
         let table = tx
@@ -630,7 +661,6 @@ impl KvStore for RedbStore {
         limit: usize,
     ) -> AtomicResult<Vec<(Vec<u8>, u64)>> {
         let tx = self
-            .db
             .begin_read()
             .map_err(|e| format!("redb read tx: {e}"))?;
         let table = tx
@@ -649,7 +679,6 @@ impl KvStore for RedbStore {
 
     fn first_entry(&self, tree: Tree) -> AtomicResult<Option<KvPair>> {
         let tx = self
-            .db
             .begin_read()
             .map_err(|e| format!("redb read tx: {e}"))?;
         let table = tx
@@ -662,7 +691,7 @@ impl KvStore for RedbStore {
     }
 
     fn iter_tree(&self, tree: Tree) -> KvIter {
-        let tx = match self.db.begin_read() {
+        let tx = match self.begin_read() {
             Ok(tx) => tx,
             Err(e) => return Box::new(std::iter::once(Err(format!("redb read tx: {e}").into()))),
         };
@@ -751,7 +780,6 @@ impl KvStore for RedbStore {
 
     fn len(&self, tree: Tree) -> AtomicResult<usize> {
         let tx = self
-            .db
             .begin_read()
             .map_err(|e| format!("redb read tx: {e}"))?;
         let table = tx
@@ -802,7 +830,8 @@ impl KvStore for RedbStore {
                 }
             }
         }
-        tx.commit().map_err(|e| format!("redb commit batch: {e}"))?;
+        self.commit_non_durable(tx)
+            .map_err(|e| format!("redb commit batch: {e}"))?;
         self.dirty.store(true, Ordering::SeqCst);
         Ok(())
     }
@@ -1282,5 +1311,81 @@ mod tests {
         assert!(!store.dirty.load(Ordering::SeqCst));
         drop(store);
         std::fs::remove_dir_all(path.parent().unwrap()).ok();
+    }
+
+    /// Readers that open a snapshot around a `Durability::None` commit must
+    /// keep every page of it. Without `snapshot_gate` redb 4.1 frees pages
+    /// under them: a debug build panics in redb's `free_helper`, usually well
+    /// within a second here, and a release build reads reused pages. Each
+    /// flush followed by a few plain writes is one chance to hit the race.
+    #[test]
+    fn readers_keep_their_snapshot_during_non_durable_commits() {
+        let store = Arc::new(RedbStore::new_memory().unwrap());
+        const KEYS: u32 = 200;
+        fn key(k: u32) -> [u8; 4] {
+            k.to_be_bytes()
+        }
+        fn value(k: u32, round: u8) -> Vec<u8> {
+            let mut v = key(k).to_vec();
+            v.resize(200, round);
+            v
+        }
+        for k in 0..KEYS {
+            store
+                .insert(Tree::PluginMeta, &key(k), &value(k, 0))
+                .unwrap();
+        }
+
+        let stop = Arc::new(AtomicBool::new(false));
+        let readers: Vec<_> = (0..4u32)
+            .map(|n| {
+                let (store, stop) = (store.clone(), stop.clone());
+                std::thread::spawn(move || {
+                    let intact = |k: u32, v: &[u8]| {
+                        v.len() == 200 && v[..4] == key(k) && v == value(k, v[4])
+                    };
+                    while !stop.load(Ordering::SeqCst) {
+                        {
+                            // Held across several commits, like a search does.
+                            let read = store.value_reader(Tree::PluginMeta);
+                            std::thread::sleep(std::time::Duration::from_micros(200));
+                            for k in (n..KEYS).step_by(41) {
+                                let v = read(&key(k)).unwrap().expect("key is never removed");
+                                assert!(intact(k, &v), "garbage for key {k}");
+                            }
+                        }
+                        let page = store
+                            .range_page(Tree::PluginMeta, vec![], vec![0xff], 50)
+                            .unwrap();
+                        assert_eq!(page.len(), 50);
+                        assert_eq!(store.scan_prefix(Tree::PluginMeta, &[0]).count(), 200);
+                    }
+                })
+            })
+            .collect();
+
+        let writer = {
+            let (store, stop) = (store.clone(), stop.clone());
+            std::thread::spawn(move || {
+                let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+                let mut i = 0u32;
+                while std::time::Instant::now() < end && !stop.load(Ordering::SeqCst) {
+                    for _ in 0..3 {
+                        i += 1;
+                        let k = i * 29 % KEYS;
+                        store
+                            .insert(Tree::PluginMeta, &key(k), &value(k, i as u8))
+                            .unwrap();
+                    }
+                    store.flush().unwrap();
+                }
+            })
+        };
+        let written = writer.join();
+        stop.store(true, Ordering::SeqCst);
+        for reader in readers {
+            reader.join().expect("a reader saw a damaged snapshot");
+        }
+        written.expect("a commit freed a page that a reader still holds");
     }
 }
