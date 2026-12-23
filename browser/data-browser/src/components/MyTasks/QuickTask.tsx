@@ -13,12 +13,14 @@ import { frequencies, type Frequency } from '@tomic/lib';
 import { frequencyLabel } from '../../helpers/tasks/routines';
 import { formatDueDate } from '../../helpers/tasks/myTasks';
 import { useToday } from '@tomic/ui/hooks/useToday';
-import { dateChoices, TaskDateInput } from './TaskSchedule';
+import { useLocale } from '../LocaleContext';
+import { dateChoices, TaskDateInput, weekdayChoices } from './TaskSchedule';
 
 export type CreateTask = (
   title: string,
   dueDate?: string | null,
   repeat?: Frequency,
+  repeatOn?: string,
 ) => Promise<boolean>;
 
 export function QuickTask({
@@ -38,6 +40,9 @@ export function QuickTask({
 }): React.JSX.Element {
   const input = useRef<HTMLInputElement>(null);
   const [repeat, setRepeat] = useState<Frequency>('weekly');
+  const { locale } = useLocale();
+  const rule = repeatFilter ?? repeat;
+  const [repeatOn, setRepeatOn] = useState<string>();
   const [title, setTitle] = useState('');
   const today = useToday();
   // Remember the relative choice, so "Today" still means today after midnight.
@@ -57,6 +62,7 @@ export function QuickTask({
   return (
     <Entry
       as='form'
+      data-routine={routinesOnly || undefined}
       onSubmit={async event => {
         event.preventDefault();
         const name = title.trim();
@@ -66,13 +72,14 @@ export function QuickTask({
         input.current?.focus();
         setSaving(true);
         const created = routinesOnly
-          ? await onCreate(name, null, repeatFilter ?? repeat)
+          ? await onCreate(name, null, rule, repeatOn)
           : await onCreate(name, due);
         setSaving(false);
 
         if (created && input.current) {
           setTitle('');
           setCustom(undefined);
+          setRepeatOn(undefined);
           // A drive refresh can replace the input while saving the new row.
           // Preserve focus for the next task unless the user moved elsewhere.
           if (document.activeElement === document.body) input.current.focus();
@@ -102,28 +109,70 @@ export function QuickTask({
         readOnly={saving}
         onChange={event => setTitle(event.target.value)}
       />
-      <Deadline>
+      <Deadline data-schedule>
         {routinesOnly ? (
           <>
             <LuRepeat2 aria-hidden />
             <Preset
               aria-label='Repeat'
               disabled={saving || !!repeatFilter}
-              value={repeatFilter ?? repeat}
+              value={rule}
               onChange={event => {
                 const next = frequencies.find(
-                  rule => rule === event.target.value,
+                  interval => interval === event.target.value,
                 );
                 if (next) setRepeat(next);
+                setRepeatOn(undefined);
                 input.current?.focus();
               }}
             >
-              {frequencies.map(rule => (
-                <option key={rule} value={rule}>
-                  {frequencyLabel(rule)}
+              {frequencies.map(interval => (
+                <option key={interval} value={interval}>
+                  {frequencyLabel(interval)}
                 </option>
               ))}
             </Preset>
+            {rule === 'weekly' ? (
+              <Preset
+                aria-label='Day of week'
+                disabled={saving}
+                value={repeatOn ?? ''}
+                onChange={event => setRepeatOn(event.target.value || undefined)}
+              >
+                <option value=''>Any day</option>
+                {weekdayChoices(today, locale).map(({ label, date }) => (
+                  <option key={date} value={date}>
+                    {label}
+                  </option>
+                ))}
+              </Preset>
+            ) : (
+              rule !== 'daily' &&
+              (picking ? (
+                <TaskDateInput
+                  min={today}
+                  value={repeatOn}
+                  onChange={setRepeatOn}
+                  onClose={() => setPicking(false)}
+                />
+              ) : (
+                <Preset
+                  aria-label='First due date'
+                  disabled={saving}
+                  value={repeatOn ? 'picked' : ''}
+                  onChange={event => {
+                    if (event.target.value === 'custom') setPicking(true);
+                    else setRepeatOn(undefined);
+                  }}
+                >
+                  <option value=''>Any day</option>
+                  {repeatOn && (
+                    <option value='picked'>{formatDueDate(repeatOn)}</option>
+                  )}
+                  <option value='custom'>Choose date</option>
+                </Preset>
+              ))
+            )}
           </>
         ) : picking ? (
           <TaskDateInput
@@ -195,6 +244,20 @@ const Entry = styled(InputWrapper)`
     }
   }
 
+  &[data-routine] {
+    @container (max-width: 36rem) {
+      flex-wrap: wrap;
+      > input {
+        flex: 1;
+      }
+      > [data-schedule] {
+        order: 1;
+        width: 100%;
+        margin-inline-start: 0;
+      }
+    }
+  }
+
   input {
     min-width: 0;
   }
@@ -213,6 +276,7 @@ const Deadline = styled.div`
   align-items: center;
   margin-inline-start: auto;
   font-size: 0.875rem;
+  flex-wrap: wrap;
   > svg {
     position: absolute;
     z-index: 1;
@@ -228,6 +292,9 @@ const Preset = styled(BasicSelect)`
   select {
     padding-inline-start: 1.9rem;
     font: inherit;
+  }
+  & + & select {
+    padding-inline-start: 0.4rem;
   }
   &:hover {
     border-color: ${p => p.theme.colors.bg2};

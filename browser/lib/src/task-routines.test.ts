@@ -8,6 +8,7 @@ import {
   currentRoutine,
   readRoutine,
   recordRoutineAction,
+  routineDue,
   routineProgress,
   routineState,
   periodStart,
@@ -30,6 +31,33 @@ function row() {
   return task;
 }
 
+describe('routine deadlines', () => {
+  it('uses the period end when the day is flexible or invalid', () => {
+    expect(routineDue('weekly', today)).toBe('2026-12-27');
+    expect(routineDue('weekly', today, '2026-11-31')).toBe('2026-12-27');
+    expect(routineDue('daily', today, '2027-01-15')).toBe(today);
+  });
+
+  it('starts on the selected date and keeps a missed deadline until the next Monday', () => {
+    const due = (day: string) => routineDue('weekly', day, '2026-12-25');
+    expect(routineDue('weekly', today, '2026-12-28')).toBe('2026-12-28');
+    expect(due(today)).toBe('2026-12-25');
+    expect(due('2026-12-27')).toBe('2026-12-25');
+    expect(due('2026-12-28')).toBe('2027-01-01');
+    expect(routineDue('weekly', '2026-03-29', '2026-03-22')).toBe('2026-03-29');
+  });
+
+  it('keeps the original month offset and clamps short months without drifting', () => {
+    const monthly = (day: string) => routineDue('monthly', day, '2027-01-31');
+    expect(monthly('2028-02-01')).toBe('2028-02-29');
+    expect(monthly('2028-03-01')).toBe('2028-03-31');
+    expect(routineDue('quarterly', '2027-04-01', '2026-11-15')).toBe(
+      '2027-05-15',
+    );
+    expect(routineDue('yearly', '2027-01-01', '2024-02-29')).toBe('2027-02-28');
+  });
+});
+
 describe('routine check-ins', () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'] });
@@ -37,6 +65,41 @@ describe('routine check-ins', () => {
   });
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it('tracks a first deadline next week and moving it back to this week', async () => {
+    const r = row();
+    await r.set(repeat, [weekly], false);
+    await r.set(taskSchema.properties.repeatOn, '2026-12-28', false);
+    expect(readRoutine(r).events.at(-1)).toMatchObject({
+      kind: 'start',
+      first: '2026-12-28',
+    });
+    r.remove(taskSchema.properties.repeatOn);
+    expect(readRoutine(r).events.at(-1)).toMatchObject({
+      kind: 'start',
+      first: '2026-12-21',
+    });
+  });
+
+  it('keeps progress on a day edit and clears the day when changing or ending repetition', async () => {
+    const r = row();
+    const { repeatOn, dueDate } = taskSchema.properties;
+    await r.set(dueDate, '2027-01-01', false);
+    await r.set(repeat, [weekly], false);
+    await r.set(repeatOn, today, false);
+    recordRoutineAction(r, lee, { kind: 'check', amount: 1 });
+    const plan = readRoutine(r).plan;
+    await r.set(repeatOn, '2026-12-25', false);
+    expect(readRoutine(r).plan).toEqual(plan);
+    expect(currentRoutine(r, today, jo)?.done).toBe(true);
+    await r.set(repeat, [taskSchema.intervals.monthly], false);
+    expect(r.get(repeatOn)).toBeUndefined();
+    await r.set(repeatOn, '2026-12-31', false);
+    r.remove(repeat);
+    expect(r.get(repeatOn)).toBeUndefined();
+    expect(r.get(dueDate)).toBe('2027-01-01');
+    expect(readRoutine(r).entries[0].agent).toBe(lee);
   });
 
   it('starts the calendar before any check, retains attribution and resets only the current projection', async () => {

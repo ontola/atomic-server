@@ -34,6 +34,30 @@ export function periodStart(repeat: Frequency, day: string) {
   return localDateKey(date);
 }
 
+/** Due within the current calendar period. A specific date sets the first
+ * deadline and its weekday or position in the cycle. Changing only the
+ * deadline leaves the period boundaries and earned progress intact. */
+export function routineDue(rule: Frequency, today: string, repeatOn?: unknown) {
+  if (rule === 'daily' || typeof repeatOn !== 'string')
+    return periodEnd(rule, today);
+  const anchor = new Date(repeatOn + 'T12:00:00');
+  if (localDateKey(anchor) !== repeatOn) return periodEnd(rule, today);
+  if (repeatOn > today) return repeatOn;
+
+  const date = new Date(periodStart(rule, today) + 'T12:00:00');
+
+  if (rule === 'weekly') {
+    date.setDate(date.getDate() + ((anchor.getDay() + 6) % 7));
+  } else {
+    // Clamp a 31st or leap day without losing the original day next time.
+    const months = { monthly: 1, quarterly: 3, yearly: 12 }[rule];
+    date.setMonth(date.getMonth() + (anchor.getMonth() % months) + 1, 0);
+    date.setDate(Math.min(anchor.getDate(), date.getDate()));
+  }
+
+  return localDateKey(date);
+}
+
 export type RoutineGoal = { target: number; unit: string; personal: boolean };
 export const defaultGoal: RoutineGoal = {
   target: 1,
@@ -63,9 +87,15 @@ type Correction = {
   agent: string;
   entry: string;
 };
+type FirstPeriod = { kind: 'start'; id: string; at: number; first: string };
 type Stop = { kind: 'stop'; id: string; at: number };
 
-export type RoutineEvent = RoutinePlan | RoutineEntry | Correction | Stop;
+export type RoutineEvent =
+  | RoutinePlan
+  | RoutineEntry
+  | Correction
+  | FirstPeriod
+  | Stop;
 
 export function validGoal(goal: RoutineGoal) {
   return (
@@ -94,6 +124,11 @@ function isEvent(value: unknown): value is RoutineEvent {
   switch (e.kind) {
     case 'plan':
       return frequencies.includes(e.rule) && validGoal(e);
+    case 'start':
+      return (
+        typeof e.first === 'string' &&
+        localDateKey(new Date(e.first + 'T12:00:00')) === e.first
+      );
     case 'stop':
       return true;
     case 'undo':
@@ -258,6 +293,30 @@ export function changeRoutineGoal(resource: Resource, goal: RoutineGoal) {
   });
 }
 
+/** Remember when an edit moves the first deadline across a period boundary.
+ * Otherwise a future start would turn the intervening weeks into missed weeks.
+ * Keep the plan and all its check-ins, including work logged ahead of time. */
+export function recordFirstPeriod(resource: Resource, next: unknown) {
+  const rule = frequency(resource.get(props.repeat));
+  if (!rule) return;
+  const today = localDateKey(new Date());
+  const first = periodStart(rule, routineDue(rule, today, next));
+  const previous = periodStart(
+    rule,
+    routineDue(rule, today, resource.get(props.repeatOn)),
+  );
+  if (first === previous) return;
+
+  const state = readRoutine(resource);
+  persistInitial(resource, state);
+  resource.pushListItem(props.routineLog, {
+    kind: 'start',
+    id: randomUUID(),
+    at: Date.now(),
+    first,
+  });
+}
+
 /** Called only for local edits to the repeat property, including grid edits.
  * Start the list before sharing the task, even if nobody checks in yet. */
 export function recordSchedule(
@@ -268,6 +327,7 @@ export function recordSchedule(
   const rule = frequency(next);
   const old = frequency(previous);
   if (rule === old) return;
+  if (old && resource.get(props.repeatOn)) resource.remove(props.repeatOn);
   const state = routineState(
     old,
     resource.get(props.routineLog),

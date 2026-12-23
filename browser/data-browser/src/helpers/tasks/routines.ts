@@ -39,6 +39,7 @@ export function historyPeriods(
       current: boolean;
     }
   > = [];
+  const starts = state.events.filter(e => e.kind === 'start');
   let until = today;
 
   for (const plan of state.events.toReversed()) {
@@ -54,12 +55,18 @@ export function historyPeriods(
         const current = plan.id === state.plan?.id && day === today;
         const progress = routineProgress(state.entries, plan, day, person);
 
+        // Use the deadline in force at the time, so moving a routine to next
+        // week cannot invent a miss or erase a previous one.
+        const firstDue = starts.findLast(
+          e => localDateKey(new Date(e.at)) <= day,
+        )?.first;
+        const scheduled = !firstDue || day >= firstDue;
+
         // A schedule replaced on its first day has no empty period to report.
         if (
-          current ||
-          start !== until ||
           progress.items.length ||
-          plan.id === state.plan?.id
+          (scheduled &&
+            (current || start !== until || plan.id === state.plan?.id))
         ) {
           periods.push({
             plan,

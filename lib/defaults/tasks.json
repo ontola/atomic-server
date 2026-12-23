@@ -131,6 +131,20 @@
     ]
   },
   {
+    "@id": "https://atomicdata.dev/task/v1/repeat-on",
+    "https://atomicdata.dev/properties/isA": [
+      "https://atomicdata.dev/classes/Property"
+    ],
+    "https://atomicdata.dev/properties/name": "Repeat on",
+    "https://atomicdata.dev/properties/shortname": "repeat-on",
+    "https://atomicdata.dev/properties/description": "First due date for a repeating task. Sets its weekday or calendar day. When unset, use the end of each period.",
+    "https://atomicdata.dev/properties/datatype": "https://atomicdata.dev/datatypes/date",
+    "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/task/v1",
+    "https://atomicdata.dev/properties/read": [
+      "https://atomicdata.dev/agents/publicAgent"
+    ]
+  },
+  {
     "@id": "https://atomicdata.dev/task/v1/completed-at",
     "https://atomicdata.dev/properties/isA": [
       "https://atomicdata.dev/classes/Property"
@@ -329,6 +343,7 @@
       "https://atomicdata.dev/task/v1/done-status",
       "https://atomicdata.dev/task/v1/activity-key",
       "https://atomicdata.dev/task/v1/repeat",
+      "https://atomicdata.dev/task/v1/repeat-on",
       "https://atomicdata.dev/task/v1/routine-log"
     ],
     "https://atomicdata.dev/properties/read": [

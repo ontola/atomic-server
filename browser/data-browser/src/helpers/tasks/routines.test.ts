@@ -47,6 +47,27 @@ describe('routine history', () => {
       [0, false],
     ]);
   });
+  it('only counts periods with a deadline and always keeps actual check-ins', () => {
+    const weekly = { ...plan, at: day(9), rule: 'weekly' };
+    const defer = { kind: 'start', id: 's', at: day(18), first: '2026-03-30' };
+    const weeks = (changes: unknown[]) =>
+      historyPeriods(
+        routineState(
+          'weekly',
+          [weekly, defer, ...changes],
+          undefined,
+          undefined,
+        ),
+        today,
+        'jo',
+      ).map(p => p.start);
+    expect(weeks([])).toEqual(['2026-03-30', '2026-03-09']);
+    expect(weeks([check])).toEqual(['2026-03-30', '2026-03-23', '2026-03-09']);
+    expect(
+      weeks([{ ...defer, id: 's2', at: day(25), first: '2026-03-23' }]),
+    ).toEqual(weeks([check]));
+  });
+
   it('keeps earlier work with its previous goal and excludes the stopped interval', () => {
     const stop = { kind: 'stop', id: 's', at: day(28) };
     const next = { ...plan, id: 'b', at: day(31), rule: 'weekly' };

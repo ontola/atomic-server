@@ -27,6 +27,7 @@ export const taskSchema = {
     doingStatus: `${base}doing-status`,
     doneStatus: `${base}done-status`,
     repeat: `${base}repeat`,
+    repeatOn: `${base}repeat-on`,
     routineLog: `${base}routine-log`,
     activityKey: `${base}activity-key`,
   },

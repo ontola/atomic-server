@@ -156,6 +156,7 @@ test.describe('Task list', () => {
       .click();
     await page.getByTestId('menu-item-repeat').click();
     await page.getByTestId('menu-item-repeat-weekly').click();
+    await page.getByTestId('menu-item-repeat-on-5').click();
     await expect(
       list.getByRole('button', {
         name: /Change repeat schedule for Water plants/,

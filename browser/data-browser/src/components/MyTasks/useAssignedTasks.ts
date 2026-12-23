@@ -5,7 +5,7 @@ import {
   core,
   frequency,
   currentRoutine,
-  periodEnd,
+  routineDue,
   taskSchema,
   useResources,
   useStore,
@@ -143,7 +143,9 @@ export function taskFromResource(r: Resource, today: string, me?: string) {
     subject: r.subject,
     repeat,
     onboardingStep: onboardingTaskId(r.get(core.properties.localId)),
-    due: repeat ? periodEnd(repeat, today) : r.get(props.dueDate),
+    due: repeat
+      ? routineDue(repeat, today, r.get(props.repeatOn))
+      : r.get(props.dueDate),
     status: progress ? undefined : status,
     skipped: progress?.skipped,
     completedAt: progress ? progress.completedAt : completedAt,

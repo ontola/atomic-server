@@ -51,7 +51,11 @@ import { isUnauthorized, RequestCancelledError } from './error.js';
 import { commits } from './ontologies/commits.js';
 import { core } from './ontologies/core.js';
 import { server } from './ontologies/server.js';
-import { recordSchedule, recordRoutineStatus } from './task-routines.js';
+import {
+  recordFirstPeriod,
+  recordSchedule,
+  recordRoutineStatus,
+} from './task-routines.js';
 import { frequency, isResourceDone, taskSchema } from './task-schema.js';
 
 import {
@@ -4746,6 +4750,8 @@ export class Resource<C extends OptionalClass = any> {
    */
   private prepareRepeatEdit(prop: string, next: unknown): void {
     const { repeat, status, completedAt } = taskSchema.properties;
+    if (prop === taskSchema.properties.repeatOn)
+      return recordFirstPeriod(this, next);
     if (prop !== repeat) return;
     recordSchedule(this, this.get(repeat), next);
     if (frequency(next)) return;

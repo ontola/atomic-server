@@ -1,4 +1,4 @@
-import { frequency, periodEnd } from '@tomic/lib';
+import { frequency, routineDue } from '@tomic/lib';
 import { frequencyLabel } from '../../helpers/tasks/routines';
 import { useRef, useState } from 'react';
 import {
@@ -503,7 +503,10 @@ function MyTaskRow({
   const [dueValue] = useString(resource, taskSchema.properties.dueDate);
   const [rule] = useValue(resource, taskSchema.properties.repeat);
   const repeat = frequency(rule);
-  const due = repeat ? periodEnd(repeat, today) : dueDateKey(dueValue);
+  const [repeatOn] = useString(resource, taskSchema.properties.repeatOn);
+  const due = repeat
+    ? routineDue(repeat, today, repeatOn)
+    : dueDateKey(dueValue);
   // A row straight in the drive names that drive once.
   const source = table
     ? undefined

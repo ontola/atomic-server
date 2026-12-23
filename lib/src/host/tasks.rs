@@ -16,7 +16,7 @@ use super::{
     LocalWritePusher,
 };
 use crate::{
-    aggregate::{civil_from_days, days_from_civil},
+    aggregate::{civil_from_days, days_from_civil, days_from_iso_date},
     errors::AtomicResult,
     identifiers::{canonicalize_scheme, to_legacy_scheme},
     runtime::AtomicNode,
@@ -36,6 +36,7 @@ pub const DUE_DATE: &str = "https://atomicdata.dev/task/v1/due-date";
 pub const COMPLETED_AT: &str = "https://atomicdata.dev/task/v1/completed-at";
 /// How often it repeats, as one of the interval tags.
 pub const REPEAT: &str = "https://atomicdata.dev/task/v1/repeat";
+pub const REPEAT_ON: &str = "https://atomicdata.dev/task/v1/repeat-on";
 pub const TODO: &str = "https://atomicdata.dev/task/v1/todo";
 pub const DOING: &str = "https://atomicdata.dev/task/v1/doing";
 pub const BLOCKED: &str = "https://atomicdata.dev/task/v1/blocked";
@@ -118,6 +119,34 @@ fn period_end(repeat: Frequency, day: i64) -> i64 {
             let (year, month, _) = civil_from_days(day);
             let next = (i64::from(month) - 1) / n * n + n;
             days_from_civil(year + next / 12, next % 12 + 1, 1) - 1
+        }
+    }
+}
+
+fn calendar_date(day: i64) -> String {
+    let (year, month, day) = civil_from_days(day);
+    format!("{year:04}-{month:02}-{day:02}")
+}
+
+/// Mirrors routineDue. Moving a deadline does not change the check-in period.
+fn routine_due(repeat: Frequency, today: i64, first_due: Option<&str>) -> i64 {
+    let end = period_end(repeat, today);
+    let Some(anchor) = first_due.filter(|date| date.len() == 10).and_then(|date| {
+        let days = days_from_iso_date(date)?;
+        (calendar_date(days) == date).then_some(days)
+    }) else {
+        return end;
+    };
+    match repeat {
+        Frequency::Daily => today,
+        _ if anchor > today => anchor,
+        Frequency::Weekly => end - 6 + (anchor + 3).rem_euclid(7),
+        Frequency::Months(n) => {
+            let (year, end_month, _) = civil_from_days(end);
+            let (_, month, day) = civil_from_days(anchor);
+            let due_month = i64::from(end_month) - n + 1 + (i64::from(month) - 1) % n;
+            let last = days_from_civil(year + due_month / 12, due_month % 12 + 1, 1) - 1;
+            days_from_civil(year, due_month, i64::from(day)).min(last)
         }
     }
 }
@@ -218,7 +247,7 @@ async fn assigned_subjects(store: &Db, agent: &str) -> AtomicResult<Vec<String>>
 
 /// The open tasks of `agent` across every drive on this device, in the web's
 /// order: by due date (none last), then the oldest first. A repeating task is
-/// due at the end of its period, and has no status until it is checked. Each is
+/// due on its chosen day or at period end, and has no status until checked. Each is
 /// `{subject, title, class_name, class_url, status, due, created_at, open,
 /// drive, drive_name, parent_name, emoji?, icon_file?, image_url?}`:
 /// `status` the tag's subject ("" without one), `due` `YYYY-MM-DD` ("" without
@@ -279,9 +308,9 @@ pub async fn my_tasks(store: &Db, agent: &str, clock: Clock) -> AtomicResult<Vec
         let repeat = frequency(&resource);
         let due = match repeat {
             Some(repeat) => {
-                let end = period_end(repeat, (clock.local_day)(clock.now));
-                let (year, month, day) = civil_from_days(end);
-                format!("{year:04}-{month:02}-{day:02}")
+                let anchor = resource.get(REPEAT_ON).ok().map(ToString::to_string);
+                let due = routine_due(repeat, (clock.local_day)(clock.now), anchor.as_deref());
+                calendar_date(due)
             }
             None => due_key(&resource),
         };
@@ -437,6 +466,27 @@ mod tests {
         ends(Frequency::Months(12), day(2026, 1, 1), day(2026, 12, 31));
     }
 
+    #[test]
+    fn repeat_dates_match_web_calendar_deadlines() {
+        let week = |today, date| routine_due(Frequency::Weekly, today, date);
+        let friday = Some("2026-12-25");
+        assert_eq!(
+            week(day(2026, 12, 23), Some("2026-11-31")),
+            day(2026, 12, 27)
+        );
+        assert_eq!(week(day(2026, 12, 23), None), day(2026, 12, 27));
+        assert_eq!(
+            week(day(2026, 12, 23), Some("2026-12-28")),
+            day(2026, 12, 28)
+        );
+        assert_eq!(week(day(2026, 12, 27), friday), day(2026, 12, 25));
+        assert_eq!(week(day(2026, 12, 28), friday), day(2027, 1, 1));
+        let due = |n, today, date| routine_due(Frequency::Months(n), today, Some(date));
+        assert_eq!(due(1, day(2028, 2, 1), "2027-01-31"), day(2028, 2, 29));
+        assert_eq!(due(3, day(2027, 4, 1), "2026-11-15"), day(2027, 5, 15));
+        assert_eq!(due(12, day(2027, 1, 1), "2024-02-29"), day(2027, 2, 28));
+    }
+
     #[tokio::test]
     async fn a_repeating_task_opens_again_and_can_be_checked_every_period() {
         let d = Device::new().await;
@@ -453,6 +503,10 @@ mod tests {
                 Value::ResourceArray(vec!["https://atomicdata.dev/task/v1/weekly".into()]),
             )
             .unwrap();
+            if status.is_none() {
+                r.set_unsafe(REPEAT_ON.into(), Value::Date("2026-12-25".into()))
+                    .unwrap();
+            }
             d.node.save_locally(&mut r).await.unwrap();
 
             let sunday = at(day(2026, 12, 27) * DAY);
@@ -473,7 +527,14 @@ mod tests {
             let list = my_tasks(&d.store, &me, at(day(2027, 1, 4) * DAY))
                 .await
                 .unwrap();
-            assert_eq!(list[0]["due"], "2027-01-10");
+            assert_eq!(
+                list[0]["due"],
+                if status.is_none() {
+                    "2027-01-08"
+                } else {
+                    "2027-01-10"
+                }
+            );
             let r = d
                 .store
                 .get_resource(&Subject::from(subject.as_str()))

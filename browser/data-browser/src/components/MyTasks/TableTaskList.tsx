@@ -58,6 +58,7 @@ export default function TableTaskList({
     name: string,
     due?: string | null,
     repeat?: Frequency,
+    repeatOn?: string,
   ) => {
     if (!me || readOnly) return false;
 
@@ -67,6 +68,7 @@ export default function TableTaskList({
         ...(repeat
           ? { [taskSchema.properties.repeat]: [taskSchema.intervals[repeat]] }
           : {}),
+        ...(repeatOn ? { [taskSchema.properties.repeatOn]: repeatOn } : {}),
         ...(due === undefined ? {} : { [taskSchema.properties.dueDate]: due }),
       });
       if (quickFilterQuery) clearQuickFilter();

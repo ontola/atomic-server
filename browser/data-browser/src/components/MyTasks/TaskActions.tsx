@@ -1,6 +1,7 @@
 import {
   taskSchema,
   useStore,
+  useString,
   type Frequency,
   type Resource,
 } from '@tomic/react';
@@ -40,6 +41,7 @@ export function TaskActions({
 }: TaskActionsProps) {
   const store = useStore();
   const { subject } = resource;
+  const [repeatOn] = useString(resource, taskSchema.properties.repeatOn);
 
   return (
     <>
@@ -53,15 +55,24 @@ export function TaskActions({
       {(!done || repeat) && canWrite && (
         <TaskSchedule
           repeat={repeat}
-          onRepeat={async next => {
+          repeatOn={repeatOn}
+          onRepeat={async (next, date) => {
             try {
               if (!next) return await stopRepeating(resource, store);
 
-              await resource.set(
-                taskSchema.properties.repeat,
-                [taskSchema.intervals[next]],
-                false,
-              );
+              if (next !== repeat)
+                await resource.set(
+                  taskSchema.properties.repeat,
+                  [taskSchema.intervals[next]],
+                  false,
+                );
+
+              if (date) {
+                await resource.set(taskSchema.properties.repeatOn, date, false);
+              } else if (resource.get(taskSchema.properties.repeatOn)) {
+                resource.remove(taskSchema.properties.repeatOn);
+              }
+
               await resource.save();
             } catch (error) {
               store.notifyError(error as Error);
