@@ -217,6 +217,17 @@ pub async fn apply_state_updates(
     items: &[(String, Vec<u8>)],
     defer_search: bool,
 ) -> AtomicResult<usize> {
+    let skipped = apply_state_updates_skipped(store, items, defer_search).await?;
+    Ok(items.len() - skipped.len())
+}
+
+/// The worker combines several callers into one transaction. Return the
+/// positions of unapplied inputs so each caller receives its own count.
+pub async fn apply_state_updates_skipped(
+    store: &Db,
+    items: &[(String, Vec<u8>)],
+    defer_search: bool,
+) -> AtomicResult<Vec<usize>> {
     import_scope(None, async {
         // Each entry is a read-merge-write of its stored snapshot, and the
         // write replaces it. Hold every subject's lock from before the first
@@ -226,33 +237,42 @@ pub async fn apply_state_updates(
         // (E1, sync audit 9 Dec). Sorted, so two batches cannot deadlock; the
         // import-identity locks the write takes come after these, as there.
         let base_domain = store.get_base_domain();
-        let mut subject_keys: Vec<String> = items
+        let subject_keys: Vec<String> = items
             .iter()
             .map(|(subject, _)| crate::Subject::from_raw(subject, base_domain.as_deref()).pure_id())
             .collect();
-        subject_keys.sort();
-        subject_keys.dedup();
-        let mut subject_guards = Vec::with_capacity(subject_keys.len());
-        for key in &subject_keys {
+        let keys: std::collections::BTreeSet<_> = subject_keys.iter().collect();
+        let mut subject_guards = Vec::with_capacity(keys.len());
+        for key in keys {
             subject_guards.push(store.subject_locks.lock(key).await);
         }
 
-        let mut entries = Vec::with_capacity(items.len());
-
-        for (subject, state_bytes) in items {
-            match resolve(store, subject, state_bytes).await {
+        // The projection writer takes the last row per key. A second
+        // update in this batch must therefore build on the first one,
+        // even when the sender switched identifier spelling.
+        let mut entries: Vec<(crate::Resource, Option<Vec<u8>>)> = Vec::with_capacity(items.len());
+        let mut skipped = Vec::new();
+        let mut latest = std::collections::HashMap::<&str, usize>::new();
+        for (i, ((subject, state_bytes), key)) in items.iter().zip(&subject_keys).enumerate() {
+            let prior = latest
+                .get(key.as_str())
+                .and_then(|&i| entries[i].1.as_deref());
+            match resolve_on(store, subject, state_bytes, prior).await {
                 Resolution::Update(resolved) => {
                     if let Some((key, update)) = &resolved.pending {
                         park_update(store, key, update)?;
                     }
+                    latest.insert(key, entries.len());
                     entries.push((resolved.resource, Some(resolved.snapshot)));
                 }
-                Resolution::Parked(key) => park_update(store, &key, state_bytes)?,
-                Resolution::Nothing => {}
+                Resolution::Parked(key) => {
+                    park_update(store, &key, state_bytes)?;
+                    skipped.push(i);
+                }
+                Resolution::Nothing => skipped.push(i),
             }
         }
 
-        let applied = entries.len();
         let has_import_identity = entries
             .iter()
             .any(|(resource, _)| crate::import_identity::identity(resource).is_some());
@@ -268,7 +288,7 @@ pub async fn apply_state_updates(
             store.flush()?;
         }
 
-        Ok(applied)
+        Ok(skipped)
     })
     .await
 }
@@ -363,6 +383,15 @@ pub fn park_resolved(store: &Db, parked: ParkedUpdate) -> AtomicResult<()> {
 }
 
 async fn resolve(store: &Db, subject: &str, state_bytes: &[u8]) -> Resolution {
+    resolve_on(store, subject, state_bytes, None).await
+}
+
+async fn resolve_on(
+    store: &Db,
+    subject: &str,
+    state_bytes: &[u8],
+    staged: Option<&[u8]>,
+) -> Resolution {
     if state_bytes.is_empty() {
         return Resolution::Nothing;
     }
@@ -370,48 +399,32 @@ async fn resolve(store: &Db, subject: &str, state_bytes: &[u8]) -> Resolution {
     let snapshot_key =
         crate::Subject::from_raw(subject, store.get_base_domain().as_deref()).pure_id();
     let mut pending = None;
-    let doc = if let Ok(Some(existing)) = store.kv.get(
-        crate::db::trees::Tree::LoroSnapshots,
-        snapshot_key.as_bytes(),
-    ) {
-        match crate::loro::AtomicLoroDoc::from_snapshot(&existing) {
-            Ok(d) => {
-                match import_with_parked(store, &snapshot_key, &d, state_bytes) {
-                    Ok(Imported {
-                        pending: true,
-                        changed: false,
-                    }) => return Resolution::Parked(snapshot_key),
-                    Ok(imported) if imported.pending => {
-                        pending = Some((snapshot_key.clone(), state_bytes.to_vec()));
-                    }
-                    Ok(_) => {}
-                    Err(e) => tracing::warn!(
-                        "[ws_apply] import_update failed for {}: {e}",
-                        &subject[..subject.len().min(20)]
-                    ),
-                }
-                d
-            }
-            Err(_) => match crate::loro::AtomicLoroDoc::from_snapshot(state_bytes) {
-                Ok(d) => d,
-                Err(_) => return Resolution::Nothing,
-            },
-        }
+    let stored = if staged.is_none() {
+        store.get_loro_snapshot_bytes(&snapshot_key)
     } else {
-        match crate::loro::AtomicLoroDoc::from_snapshot(state_bytes) {
-            Ok(d) => d,
-            Err(_) => {
-                let d = crate::loro::AtomicLoroDoc::new();
-                if d.import_update(state_bytes).is_err() {
-                    return Resolution::Nothing;
-                }
-                d
-            }
-        }
+        None
     };
+    let base = staged.or(stored.as_deref());
+    // An update can arrive even before the first full snapshot. Run the
+    // same dependency check on a fresh document and on a stored one.
+    let doc = base
+        .and_then(|bytes| crate::loro::AtomicLoroDoc::from_snapshot(bytes).ok())
+        .unwrap_or_default();
+    match import_with_parked(store, &snapshot_key, &doc, state_bytes) {
+        Ok(Imported {
+            pending: true,
+            changed: false,
+        }) => return Resolution::Parked(snapshot_key),
+        Ok(imported) if imported.pending => {
+            pending = Some((snapshot_key.clone(), state_bytes.to_vec()));
+        }
+        Ok(_) => {}
+        Err(e) => {
+            tracing::warn!(%subject, error = %e, "Could not import resource update");
+            return Resolution::Nothing;
+        }
+    }
 
-    // export_snapshot only borrows, so we can still move `doc` into
-    // apply_state_doc afterwards.
     let snapshot = doc.export_snapshot();
 
     let subj = crate::Subject::from_raw(subject, store.get_base_domain().as_deref());
@@ -440,7 +453,10 @@ async fn resolve(store: &Db, subject: &str, state_bytes: &[u8]) -> Resolution {
     });
 
     let mut resource = existing.unwrap_or_else(|| crate::Resource::new(subject.to_string()));
-    if resource.apply_state_doc(doc).is_err() {
+    if resource
+        .apply_state_doc_with_snapshot(doc, snapshot.clone())
+        .is_err()
+    {
         return Resolution::Nothing;
     }
 

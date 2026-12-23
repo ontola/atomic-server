@@ -843,6 +843,7 @@ impl ClientDb {
         subjects: Vec<String>,
         states: js_sys::Array,
         defer_search: bool,
+        skipped: Option<js_sys::Array>,
     ) -> Result<u32, JsError> {
         let items: Vec<(String, Vec<u8>)> = subjects
             .into_iter()
@@ -855,10 +856,19 @@ impl ClientDb {
             })
             .collect();
 
-        let applied =
-            atomic_lib::sync::ws_apply::apply_state_updates(self.db(), &items, defer_search)
-                .await
-                .map_err(to_js_err)?;
+        let missing = atomic_lib::sync::ws_apply::apply_state_updates_skipped(
+            self.db(),
+            &items,
+            defer_search,
+        )
+        .await
+        .map_err(to_js_err)?;
+        let applied = items.len() - missing.len();
+        if let Some(skipped) = skipped {
+            for index in missing {
+                skipped.push(&JsValue::from(index as u32));
+            }
+        }
 
         Ok(applied as u32)
     }
