@@ -7,7 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
-- Hardened authentication on Iroh peer-to-peer links. An identity proof on a peer connection is now held to the node it names on both sides of the link and throughout the session, matching the handshake. No change to the wire format or to normal device sync.
+- Hardened authentication on Iroh peer-to-peer links. An identity proof on a peer connection is now held to the node it names, on both sides of the link and throughout the session, matching the handshake. No change to the wire format or to normal device sync. Devices running v0.40 or older must update before peer-to-peer sync works, because they omit the node binding.
 
 ## [v0.42.1] - 2026-12-23
 
