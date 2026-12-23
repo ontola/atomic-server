@@ -43,7 +43,7 @@ pub fn help(verb: &str) -> Option<&'static str> {
         "share" => "share SUBJECT [--read AGENT]... [--write AGENT]... [--revoke AGENT]... [--public]\n  Changes who may read and write. AGENT is an agent id, or public.",
         "call" => "call INTERFACE FUNCTION [--arg key=value]... [--json OBJECT|-] [--drive DRIVE]\ncall --list [--drive DRIVE]\n  Runs an app's export, or lists what the drive's apps offer.",
         "log" => "log SUBJECT [--limit N] [--as FORMAT]\n  The versions of a resource, newest first: {version, signer, time, changed}.\n  changed has {from, to} per property that the version changed; the document body is `text`.\n  Long values are cut; cat --at VERSION has the whole resource at a version.",
-        "revert" => "revert SUBJECT VERSION\n  Makes the resource equal to an earlier version (from log), as a new commit. Rights and the check-ins of a repeating task are left as they are.",
+        "revert" => "revert SUBJECT VERSION\n  Makes the resource equal to an earlier version (from log), as a new commit. Rights, and the check-ins and status of a repeating task, are left as they are.",
         _ => return None,
     })
 }

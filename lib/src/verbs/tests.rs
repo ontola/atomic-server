@@ -536,6 +536,55 @@ async fn revert_keeps_the_check_ins_of_a_routine() {
     }
 }
 
+/// While the task repeats, the check-ins decide whether it is done, so a
+/// revert leaves the status alone. Without a repeat the status goes back.
+#[tokio::test]
+async fn revert_keeps_the_status_of_a_repeating_task_only() {
+    for repeats in [true, false] {
+        let w = world(&format!("verbs_routine_status_{repeats}")).await;
+        let create = "create --class folder name=Dishes | jq -r '.[\"@id\"]'";
+        let task = ok(&w, &w.owner, create).await.trim().to_string();
+        let backend = DbBackend::new(&w.db, w.owner.subject.as_str(), ORIGIN);
+        let tag = |tag: &str| {
+            Value::ResourceArray(vec![format!("https://atomicdata.dev/task/v1/{tag}").into()])
+        };
+        for (name, status, at) in [("a", "done", Some(1_797_940_800_000)), ("b", "todo", None)] {
+            let mut r = backend.fetch(&task).await.unwrap();
+            r.set_unsafe(urls::NAME.into(), Value::String(name.into()))
+                .unwrap();
+            r.set_unsafe(urls::TASK_STATUS.into(), tag(status)).unwrap();
+            if repeats {
+                r.set_unsafe(urls::TASK_REPEAT.into(), tag("weekly"))
+                    .unwrap();
+            }
+            match at {
+                Some(at) => r
+                    .set_unsafe(urls::TASK_COMPLETED_AT.into(), Value::Timestamp(at))
+                    .map(|_| ())
+                    .unwrap(),
+                None => {
+                    r.remove_propval(urls::TASK_COMPLETED_AT).unwrap();
+                }
+            }
+            let commit = r.sign_pending(&w.owner, &w.db).await.unwrap().unwrap();
+            backend.post_commit(&commit, &task).await.unwrap();
+        }
+        let versions = rows(&ok(&w, &w.owner, &format!("log {task}")).await);
+        let done = versions
+            .iter()
+            .find(|v| v["changed"]["name"]["to"] == "a")
+            .unwrap()["version"]
+            .as_str()
+            .unwrap();
+        ok(&w, &w.owner, &format!("revert {task} {done}")).await;
+        let r = backend.fetch(&task).await.unwrap();
+        assert_eq!(r.get(urls::NAME).unwrap().to_string(), "a");
+        let status = r.get_subjects(urls::TASK_STATUS);
+        assert_eq!(status[0].ends_with("/todo"), repeats);
+        assert_eq!(r.get(urls::TASK_COMPLETED_AT).is_err(), repeats);
+    }
+}
+
 /// How long a script takes in-process. Prints, asserts nothing: run it in a
 /// release build to see the numbers.
 ///

@@ -12,7 +12,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 - A direct link to a task or chore opens the same controls as its table row. Review recent check-ins and edit the schedule without opening the underlying property list.
 
-- Choose a weekday for a weekly task, or a date for a monthly, quarterly or yearly task. Leave it on Any day for a flexible deadline. Open Check-ins on a routine to see who did it, record a skip or add an earlier time. Goals count visits or quantities together or separately for each person. A new period starts fresh and keeps the history.
+- Choose a weekday for a weekly task, or a date for a monthly, quarterly or yearly task. Leave it on Any day for a flexible deadline. Open Check-ins on a routine to see who did it, record a skip or add an earlier time. Goals count visits or quantities together or separately for each person. A new period starts fresh and keeps the history. A check made in an older version of the app does not count once a task has this history. If two devices each make the first check-in on an existing repeating task before they sync, one of the two entries is lost.
 
 ## [v0.42.1] - 2026-12-23
 
