@@ -741,12 +741,14 @@ async fn run_until_store_fails(
                 break failure;
             }
         };
-        while failure.disk_full {
-            tracing::error!(
-                "The disk is full and the database no longer accepts changes ({}). Reading may still work. Free up space, then restart the server.",
-                failure.reason
-            );
-            tokio::time::sleep(DISK_FULL_REMINDER).await;
+        if failure.disk_full {
+            loop {
+                tracing::error!(
+                    "The disk is full and the database no longer accepts changes ({}). Reading may still work. Free up space, then restart the server.",
+                    failure.reason
+                );
+                tokio::time::sleep(DISK_FULL_REMINDER).await;
+            }
         }
         failure.reason
     };
