@@ -4,6 +4,10 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Opening an older document stops before editing it if a referenced block could not load. Editing controls follow the current agent’s write access.
+- Re-created documents keep their own commit history. Sync counts a scheduled, saving and queued edit to the same resource once.
+- Large local collections share page loads and bulk queries. Live lists update only changed rows, search results release old queries, and canvas undo history uses less storage.
+
 - Signing in no longer hangs in a browser that never shows the passkey prompt, such as one built into another app. After a few seconds you can cancel, after a minute it stops by itself, and you get the other ways to sign in, like your recovery code or secret.
 
 - Large lists show "1000+" when the server stopped counting them (`totalMembersIsLowerBound`), in the usage cards and the page count of a collection page ("1 / 34+"), and next still pages on past the counted items. `@tomic/lib`: `Collection.totalMembersIsLowerBound`, `formatMemberCount` and `lowerBoundTotal` (a list grows past the count as it loads pages, and ends at the last member).

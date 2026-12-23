@@ -31,7 +31,7 @@ export function pendingInviteQuery(
 ): QueryFilter {
   return {
     property: contacts.properties.invitedTo,
-    value: target,
+    value: privateDrive ? target : undefined,
     filters: [
       { property: core.properties.isA, value: contacts.classes.contact },
     ],

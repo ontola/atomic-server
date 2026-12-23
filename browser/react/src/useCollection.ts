@@ -10,7 +10,7 @@ import {
 import {
   useCallback,
   useEffect,
-  useMemo,
+  useEffectEvent,
   useRef,
   useState,
   useSyncExternalStore,
@@ -84,19 +84,6 @@ const rememberReady = (store: Store, identity: string, col: Collection) => {
   lastReadyCollections.set(store, remembered);
 };
 
-/** Stable key for the aggregation config, used as a rebuild dep. */
-const aggregationKey = (aggregation: QueryFilter['aggregation']): string =>
-  aggregation?.aggregates.length ? JSON.stringify(aggregation) : '';
-
-/** Constraints on computed values are baked into the query, like the filters. */
-const expressionFiltersKey = (
-  filters: QueryFilter['expression_filters'],
-): string => (filters && filters.length > 0 ? JSON.stringify(filters) : '');
-
-/** Stable key for an array of extra AND filters, used as a memo/rebuild dep. */
-const filtersKey = (filters: QueryFilter['filters']): string =>
-  filters && filters.length > 0 ? JSON.stringify(filters) : '';
-
 const buildCollection = (
   store: Store,
   server: string | undefined,
@@ -150,71 +137,89 @@ export function useCollection(
   }: UseCollectionOptions = {},
 ): UseCollectionResult {
   const store = useStore();
-  const queryFilterMemo = useQueryFilterMemo(queryFilter);
   // A DID can move from the embedded node to its host while the query
   // stays mounted. Key the result by server, but leave an omitted override
   // undefined for CollectionBuilder to infer an HTTP parent's authority.
   const subscribe = useCallback(
-    (notify: () => void) => store.on(StoreEvents.ServerURLChanged, notify),
+    (notify: () => void) => {
+      const offServer = store.on(StoreEvents.ServerURLChanged, notify);
+      const offAgent = store.on(StoreEvents.AgentChanged, notify);
+      const offDrive = store.on(StoreEvents.DriveChanged, notify);
+
+      return () => {
+        offServer();
+        offAgent();
+        offDrive();
+      };
+    },
     [store],
   );
-  const getServer = () => server ?? store.getServerUrl();
-  const queryServer = useSyncExternalStore(subscribe, getServer, getServer);
-  // Stable scalar dep for the extra AND filters (hooks can't depend on an
-  // array literal directly — see `filtersKey`).
-  const filtersDep = filtersKey(queryFilterMemo.filters);
-
-  const queryIdentity = [
-    queryFilterMemo.property,
-    queryFilterMemo.value,
-    queryFilterMemo.drive,
-    filtersDep,
-    queryFilterMemo.sort_by,
-    String(!!queryFilterMemo.sort_desc),
-    aggregationKey(queryFilterMemo.aggregation),
-    expressionFiltersKey(queryFilterMemo.expression_filters),
-    String(pageSize),
-    server ?? '',
-    queryServer,
-    String(includeNested),
-    String(preferServer),
-  ].join('\0');
+  const getScope = () =>
+    JSON.stringify([
+      server ?? store.getServerUrl(),
+      store.getAgent()?.subject,
+      queryFilter.drive ?? store.getDrive(),
+    ]);
+  const scope = useSyncExternalStore(subscribe, getScope, getScope);
+  // The cache and the effect use the same structural identity. Callers can
+  // pass fresh array and object literals without restarting the query.
+  const queryIdentity = JSON.stringify([
+    queryFilter.property,
+    queryFilter.value,
+    queryFilter.drive,
+    queryFilter.filters?.length ? queryFilter.filters : undefined,
+    queryFilter.sort_by,
+    queryFilter.sort_desc,
+    queryFilter.aggregation?.aggregates.length
+      ? queryFilter.aggregation
+      : undefined,
+    queryFilter.expression_filters?.length
+      ? queryFilter.expression_filters
+      : undefined,
+    pageSize,
+    server,
+    scope,
+    includeNested,
+    preferServer,
+  ]);
+  const build = () =>
+    buildCollection(
+      store,
+      server,
+      queryFilter,
+      pageSize,
+      includeNested,
+      preferServer,
+    );
+  const rebuild = useEffectEvent(build);
 
   // Build collection once, reuse on remount. Only rebuild when query params change.
   // The collection that is being (re)built lives in the ref; the one on screen
   // is state. They differ only while a remembered result is shown during the
   // background reload.
-  const collectionRef = useRef<Collection | null>(null);
   const builtFor = useRef({ store, queryIdentity });
   const [remembered] = useState(() =>
     lastReadyCollections.get(store)?.get(queryIdentity),
   );
-  const [collection, setCollection] = useState(() => {
-    const col = buildCollection(
-      store,
-      server,
-      queryFilterMemo,
-      pageSize,
-      includeNested,
-      preferServer,
-    );
-    collectionRef.current = col.__internalObject;
-
-    return remembered ? proxyCollection(remembered) : col;
-  });
+  const [collection, setCollection] = useState(() =>
+    remembered ? proxyCollection(remembered) : build(),
+  );
+  // A remembered result is display-only. The effect starts its fresh read.
+  const collectionRef = useRef<Collection | null>(
+    remembered ? null : collection.__internalObject,
+  );
   // `ready` resets during render when the query changes (not in the effect).
   // The grid renders `aria-busy={!ready}`; keeping the previous collection's
   // ready=true while the new fetch is in flight made tests (and AT) treat a
   // still-loading table as settled. Same-render reset also avoids
   // `react/set-state-in-effect`. A remembered result counts as ready: it has
   // rows to show.
-  const [ready, setReady] = useState(!!remembered);
-  const [readyFor, setReadyFor] = useState(queryIdentity);
-
-  if (readyFor !== queryIdentity) {
-    setReadyFor(queryIdentity);
-    setReady(false);
-  }
+  const [readyFor, setReadyFor] = useState(() =>
+    remembered ? { store, queryIdentity } : undefined,
+  );
+  const ready =
+    readyFor?.store === store && readyFor.queryIdentity === queryIdentity;
+  if (readyFor && !ready) setReadyFor(undefined);
 
   const mapAll = useCallback(
     <T>(func: ({ index, collection }: CollectionItemProps) => T): T[] => {
@@ -241,15 +246,7 @@ export function useCollection(
       builtFor.current.store !== store ||
       builtFor.current.queryIdentity !== queryIdentity
     ) {
-      const built = buildCollection(
-        store,
-        server,
-        queryFilterMemo,
-        pageSize,
-        includeNested,
-        preferServer,
-      );
-      col = built.__internalObject;
+      col = rebuild().__internalObject;
       collectionRef.current = col;
       builtFor.current = { store, queryIdentity };
     }
@@ -261,21 +258,13 @@ export function useCollection(
 
       rememberReady(store, queryIdentity, col!);
       setCollection(proxyCollection(col!));
-      setReady(true);
+      setReadyFor({ store, queryIdentity });
     });
 
     return () => {
       cancelled = true;
     };
-  }, [
-    queryFilterMemo,
-    queryIdentity,
-    pageSize,
-    store,
-    server,
-    includeNested,
-    preferServer,
-  ]);
+  }, [queryIdentity, store]);
 
   const invalidateCollection = useCallback(async () => {
     // Refresh the collection that is being loaded, not the one on screen. They
@@ -311,10 +300,8 @@ export function useCollection(
   //     virtualizer asks for non-existent pages, flooding `/query` GETs.
   // The storm reduction is preserved: only collections whose filter matches
   // the change ever invalidate.
-  const invalidateRef = useRef(invalidateCollection);
-  invalidateRef.current = invalidateCollection;
-
   useEffect(() => {
+    if (!queryFilter.property || !queryFilter.value) return;
     let disposed = false;
 
     // Lazy resource materialization can emit an update while another component
@@ -329,7 +316,7 @@ export function useCollection(
         const result = col.applyResourceChange(subject, resource);
 
         if (result === 'membership-stale') {
-          invalidateRef.current();
+          void invalidateCollection();
         } else if (result === 'member-removed' || result === 'member-added') {
           setCollection(proxyCollection(col));
         }
@@ -370,35 +357,11 @@ export function useCollection(
     };
   }, [
     store,
-    queryFilterMemo.property,
-    queryFilterMemo.value,
-    filtersDep,
-    queryFilterMemo.sort_by,
-    queryFilterMemo.sort_desc,
+    queryIdentity,
+    invalidateCollection,
+    queryFilter.property,
+    queryFilter.value,
   ]);
 
   return { collection, ready, invalidateCollection, mapAll };
-}
-
-function useQueryFilterMemo(queryFilter: QueryFilter) {
-  const filtersDep = filtersKey(queryFilter.filters);
-  const aggregationDep = aggregationKey(queryFilter.aggregation);
-  const expressionFiltersDep = expressionFiltersKey(
-    queryFilter.expression_filters,
-  );
-
-  return useMemo(
-    () => queryFilter,
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [
-      queryFilter.property,
-      queryFilter.value,
-      filtersDep,
-      queryFilter.sort_by,
-      queryFilter.sort_desc,
-      queryFilter.drive,
-      aggregationDep,
-      expressionFiltersDep,
-    ],
-  );
 }

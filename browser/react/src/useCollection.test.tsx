@@ -1,5 +1,11 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { Store, collections, core, type ClientDbWorker } from '@tomic/lib';
+import {
+  Resource,
+  Store,
+  collections,
+  core,
+  type ClientDbWorker,
+} from '@tomic/lib';
 import { createElement, type ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { StoreContext } from './hooks.js';
@@ -16,6 +22,48 @@ const query = {
 };
 
 describe('useCollection', () => {
+  it('keeps a settled offline folder live when a child is created and moved', async () => {
+    const store = new Store({
+      connect: false,
+      serverUrl: 'https://example.com',
+    });
+    store.registerUnhostedDrive(PRIVATE_DRIVE);
+    const localQuery = vi.fn(async () => ({
+      subjects: [],
+      resources: [],
+      count: 0,
+    }));
+    store.setClientDb({
+      isReady: true,
+      waitForReady: async () => true,
+      query: localQuery,
+    } as unknown as ClientDbWorker);
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(StoreContext.Provider, { value: store }, children);
+    const { result } = renderHook(
+      () => useChildren(PRIVATE_DRIVE, { drive: PRIVATE_DRIVE }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.subjects).toEqual([]);
+    expect(localQuery).toHaveBeenCalledTimes(1);
+    const child = new Resource('atomic:offline-child');
+    child.new = false;
+    act(() => {
+      child.applyHydratedValues([[core.properties.parent, PRIVATE_DRIVE]]);
+      store.addResource(child);
+      store.notifyResourceManuallyCreated(child);
+    });
+    await waitFor(() =>
+      expect(result.current.subjects).toEqual([child.subject]),
+    );
+    act(() => {
+      child.applyHydratedValues([[core.properties.parent, 'atomic:other']]);
+      store.notifyResourceUpdated(child);
+    });
+    await waitFor(() => expect(result.current.subjects).toEqual([]));
+  });
+
   it('clears the drive listing and reloads the same query on a new server', async () => {
     const local = 'https://local.example.com';
     const hosted = 'https://node.example.com';

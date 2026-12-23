@@ -29,7 +29,7 @@ export function useInbox(): {
   const { collection, ready, invalidateCollection } = useCollection(
     {
       property: core.properties.isA,
-      value: notifications.classes.notification,
+      value: privateDrive ? notifications.classes.notification : undefined,
       drive: privateDrive,
       sort_by: notifications.properties.occurredAt,
       sort_desc: true,
@@ -39,7 +39,7 @@ export function useInbox(): {
 
   usePrivateDriveSync(privateDrive, invalidateCollection);
 
-  const members = useCollectionPage(collection, 0);
+  const members = useCollectionPage(ready ? collection : undefined, 0);
   const resources = useResources(privateDrive ? members : []);
 
   const loaded = [...resources.values()].filter(

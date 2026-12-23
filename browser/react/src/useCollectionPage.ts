@@ -1,23 +1,36 @@
 import { Collection } from '@tomic/lib';
 import { useEffect, useState } from 'react';
 
-export function useCollectionPage(collection: Collection, page: number) {
-  const [items, setItems] = useState<string[]>([]);
+const empty: string[] = [];
+
+/** Pass undefined while useCollection is still showing an earlier query. */
+export function useCollectionPage(
+  collection: Collection | undefined,
+  page: number,
+) {
+  const [result, setResult] = useState<{
+    source: Collection;
+    page: number;
+    items: string[];
+  }>();
+  // A refresh replaces the proxy, not the underlying collection. Keep its
+  // rows during that refresh, never across queries or page numbers.
+  const source = collection?.__internalObject ?? collection;
 
   useEffect(() => {
-    // A collection that refreshes hands out a new proxy each time, and the
-    // reads for earlier ones can settle after the latest. Only the newest
-    // read may write, or a stale empty page overwrites the current members.
+    if (!collection || !source) return;
     let stale = false;
 
-    collection.getMembersOnPage(page).then(members => {
-      if (!stale) setItems(members);
+    collection.getMembersOnPage(page).then(items => {
+      if (!stale) setResult({ source, page, items });
     });
 
     return () => {
       stale = true;
     };
-  }, [collection, page]);
+  }, [collection, source, page]);
 
-  return items;
+  return result && result.source === source && result.page === page
+    ? result.items
+    : empty;
 }
