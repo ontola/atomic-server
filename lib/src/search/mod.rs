@@ -16,6 +16,7 @@ use crate::{
     db::{
         kv_store::{KeyReader, ValueReader},
         prop_val_sub_index::find_in_prop_val_sub_index,
+        snapshot_backfill::SEARCH_REBUILD_PENDING_KEY,
         trees::{Method, Operation, Transaction, Tree},
         Db,
     },
@@ -207,14 +208,6 @@ pub fn index_resources(store: &Db, resources: &[Resource], chunk: usize) -> Atom
 /// out of a bulk write (see [`pending_marker`]).
 const PENDING_PREFIX: &[u8] = b"search-pending/v1/";
 
-/// Whether an operation writes a full-text search tree.
-pub(crate) fn is_search_op(op: &Operation) -> bool {
-    matches!(
-        op.tree,
-        Tree::SearchPostings | Tree::SearchDocs | Tree::SearchTrigrams
-    )
-}
-
 /// The operation that records that `subject` still has to be indexed. A bulk
 /// write of pulled resources leaves their search entries out (about three
 /// quarters of everything it would write) and files one of these instead, in
@@ -300,21 +293,36 @@ fn remove_doc(id: DocId, doc: &SearchDoc, transaction: &mut Transaction) {
 /// Wipe and rebuild the FTS trees from every stored resource.
 pub fn build_search_index(store: &Db) -> AtomicResult<()> {
     tracing::info!("Building full-text search index");
+    // A partially populated index can look ready on the next open. Leave
+    // a durable restart marker until every chunk has been committed.
+    store
+        .kv
+        .insert(Tree::PluginMeta, SEARCH_REBUILD_PENDING_KEY, b"1")?;
     for tree in search_trees() {
         store.kv.clear_tree(tree)?;
     }
-    for (count, resource) in store.all_resources(true).enumerate() {
-        let mut transaction = Transaction::new();
+    let mut transaction = Transaction::new();
+    for (i, resource) in store.all_resources(true).enumerate() {
         index_resource(store, &resource, &mut transaction)?;
-        store.apply_transaction(&mut transaction)?;
-        if count > 0 && count % 1000 == 0 {
+        let count = i + 1;
+        if transaction.len() >= 2000 || count % 100 == 0 {
+            store.apply_transaction(&mut transaction)?;
+            transaction.clear();
+        }
+        if count % 1000 == 0 {
             tracing::info!("Search index: {} resources", count);
         }
-        if count > 0 && count % 10000 == 0 {
+        if count % 10000 == 0 {
             store.kv.flush()?;
         }
     }
+    if !transaction.is_empty() {
+        store.apply_transaction(&mut transaction)?;
+    }
     mark_search_ready(store)?;
+    store
+        .kv
+        .remove(Tree::PluginMeta, SEARCH_REBUILD_PENDING_KEY)?;
     tracing::info!("Full-text search index finished");
     Ok(())
 }
@@ -329,8 +337,6 @@ pub fn build_search_index(store: &Db) -> AtomicResult<()> {
 /// handful of entries from `bootstrap` before this check ran, which made the
 /// index look present, and was then marked ready with nothing else in it.
 pub fn maybe_rebuild_search_index(store: &Db) -> AtomicResult<()> {
-    use crate::db::snapshot_backfill::SEARCH_REBUILD_PENDING_KEY;
-
     let pending = store
         .kv
         .get(Tree::PluginMeta, SEARCH_REBUILD_PENDING_KEY)?
@@ -353,7 +359,7 @@ pub fn maybe_rebuild_search_index(store: &Db) -> AtomicResult<()> {
         #[cfg(target_arch = "wasm32")]
         file_all_as_pending(store)?;
         #[cfg(not(target_arch = "wasm32"))]
-        build_search_index(store)?;
+        return build_search_index(store);
     }
     mark_search_ready(store)?;
     if pending {
@@ -389,10 +395,6 @@ fn file_all_as_pending(store: &Db) -> AtomicResult<()> {
 /// Drop the FTS trees and rebuild from every stored resource. Used after the
 /// canonical-scheme key rewrite so postings are not left under `did:ad:`.
 pub fn rebuild_search_index(store: &Db) -> AtomicResult<()> {
-    for tree in search_trees() {
-        store.kv.clear_tree(tree)?;
-    }
-    let _ = store.kv.remove(Tree::PluginMeta, SEARCH_INDEX_VERSION_KEY);
     build_search_index(store)
 }
 
@@ -409,7 +411,6 @@ pub fn rebuild_search_index_once(store: &Db, marker: &str) -> AtomicResult<bool>
     }
     if store.kv.len(Tree::Resources).unwrap_or(0) > 0 {
         rebuild_search_index(store)?;
-        mark_search_ready(store)?;
     }
     store.kv.insert(Tree::PluginMeta, &key, b"1")?;
     Ok(true)
