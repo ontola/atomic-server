@@ -39,9 +39,7 @@ export function TaskActions({
   due,
   repeat,
 }: TaskActionsProps) {
-  const store = useStore();
   const { subject } = resource;
-  const [repeatOn] = useString(resource, taskSchema.properties.repeatOn);
 
   return (
     <>
@@ -53,39 +51,12 @@ export function TaskActions({
         canWrite={canWrite}
       />
       {(!done || repeat) && canWrite && (
-        <TaskSchedule
-          repeat={repeat}
-          repeatOn={repeatOn}
-          onRepeat={async (next, date) => {
-            try {
-              if (!next) return await stopRepeating(resource, store);
-
-              if (next !== repeat)
-                await resource.set(
-                  taskSchema.properties.repeat,
-                  [taskSchema.intervals[next]],
-                  false,
-                );
-
-              if (date) {
-                await resource.set(taskSchema.properties.repeatOn, date, false);
-              } else if (resource.get(taskSchema.properties.repeatOn)) {
-                resource.remove(taskSchema.properties.repeatOn);
-              }
-
-              await resource.save();
-            } catch (error) {
-              store.notifyError(error as Error);
-            }
-          }}
-          today={today}
+        <TaskDeadline
+          resource={resource}
           title={title}
-          value={due}
-          onChange={date =>
-            void setDueDate(resource, date).catch(error =>
-              store.notifyError(error as Error),
-            )
-          }
+          today={today}
+          due={due}
+          repeat={repeat}
         />
       )}
       {canWrite && canReassign && (
@@ -102,5 +73,53 @@ export function TaskActions({
       {!done && <TaskTimerButton resource={resource} me={me} title={title} />}
       <TaskHistoryButton title={title} resource={resource} />
     </>
+  );
+}
+
+export function TaskDeadline({
+  resource,
+  title,
+  today,
+  due,
+  repeat,
+}: Pick<TaskActionsProps, 'resource' | 'title' | 'today' | 'due' | 'repeat'>) {
+  const store = useStore();
+  const [repeatOn] = useString(resource, taskSchema.properties.repeatOn);
+
+  return (
+    <TaskSchedule
+      repeat={repeat}
+      repeatOn={repeatOn}
+      onRepeat={async (next, date) => {
+        try {
+          if (!next) return await stopRepeating(resource, store);
+
+          if (next !== repeat)
+            await resource.set(
+              taskSchema.properties.repeat,
+              [taskSchema.intervals[next]],
+              false,
+            );
+
+          if (date) {
+            await resource.set(taskSchema.properties.repeatOn, date, false);
+          } else if (resource.get(taskSchema.properties.repeatOn)) {
+            resource.remove(taskSchema.properties.repeatOn);
+          }
+
+          await resource.save();
+        } catch (error) {
+          store.notifyError(error as Error);
+        }
+      }}
+      today={today}
+      title={title}
+      value={due}
+      onChange={date =>
+        void setDueDate(resource, date).catch(error =>
+          store.notifyError(error as Error),
+        )
+      }
+    />
   );
 }

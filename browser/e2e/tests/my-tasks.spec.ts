@@ -388,7 +388,7 @@ test.describe('My tasks', () => {
 
     const editor = main.getByTestId('markdown-editor');
     const text = 'Reserve a room for the design team.';
-    await main.getByRole('button', { name: 'Click to set body' }).click();
+    await main.getByRole('button', { name: 'Add description' }).click();
     // Typing through the locator would focus it and hide a missed handoff.
     await expect(editor).toBeFocused();
     await page.keyboard.type(text);

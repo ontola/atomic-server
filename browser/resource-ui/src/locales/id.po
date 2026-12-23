@@ -191,6 +191,7 @@ msgstr "Deskripsi agen"
 
 #: ../data-browser/src/chunks/AI/AgentConfig.tsx
 #: ../data-browser/src/chunks/AI/SkillsConfigTab.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/views/OntologyPage/OntologyDescription.tsx
 msgid "Description"
 msgstr "Deskripsi"
@@ -1512,6 +1513,7 @@ msgstr "Atur"
 #: ../data-browser/src/components/MetaSetter.tsx
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/routes/History/VersionDetails.tsx
 msgid "History"
 msgstr "Riwayat"
@@ -7952,6 +7954,7 @@ msgstr "<0/> Salin tautan"
 #: ../data-browser/src/chunks/FormBuilder/ConditionsEditor.tsx
 #: ../data-browser/src/components/LauncherResourcePreview.tsx
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 #: ../data-browser/src/views/ChatRoom/CommentTask.tsx
 #: ../data-browser/src/views/Installation/InstallationPage.tsx
@@ -13229,6 +13232,7 @@ msgid "The model finished without writing an answer."
 msgstr "Model selesai tanpa menulis jawaban."
 
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 msgid "Details"
 msgstr "Detail"
 
@@ -14403,6 +14407,7 @@ msgid "<0/> Due {0}"
 msgstr "<0/> Tenggat {0}"
 
 #: ../data-browser/src/components/DueDateChip.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "Due date"
 msgstr "Tanggal tenggat"
@@ -14880,6 +14885,7 @@ msgstr "Tidak ada ontologi di drive ini."
 
 #: ../data-browser/src/chunks/Templates/welcome.ts
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/helpers/tasks/taskTimer.ts
 msgid "Task"
 msgstr "Tugas"
@@ -15004,6 +15010,7 @@ msgid "Reassign {0}"
 msgstr "Alihkan {0}"
 
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 msgid "<0/> My tasks"
 msgstr "<0/> Tugas saya"
 
@@ -15358,6 +15365,9 @@ msgstr "Tidak ada tugas terbuka"
 #: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
 #: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 msgid "Assignees"
 msgstr "Penerima tugas"
 
@@ -15948,6 +15958,7 @@ msgstr "Setiap tiga bulan"
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 msgid "Skipped"
 msgstr "Dilewati"
 
@@ -15968,6 +15979,7 @@ msgstr "Catatan untuk {0}"
 msgid "Could not save your changes. Please try again."
 msgstr "Perubahan tidak dapat disimpan. Coba lagi."
 
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Check-ins"
 msgstr "Catatan"
@@ -15995,6 +16007,7 @@ msgid "Individual progress"
 msgstr "Progres per orang"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 msgid "No check-ins yet"
 msgstr "Belum ada catatan"
 
@@ -16082,6 +16095,7 @@ msgid "Skip for all"
 msgstr "Lewati untuk semua orang"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
 msgid "Still to do"
 msgstr "Belum dikerjakan"
 
@@ -16105,3 +16119,7 @@ msgstr "Hari dalam seminggu"
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
 msgid "First due date"
 msgstr "Tanggal jatuh tempo pertama"
+
+#: ../data-browser/src/components/MyTasks/TaskFields.tsx
+msgid "<0/> Add description"
+msgstr "<0/> Tambahkan deskripsi"

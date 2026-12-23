@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- A direct link to a task or chore opens the same controls as its table row. Review recent check-ins and edit the schedule without opening the underlying property list.
+
 - Set Repeat from a task’s calendar or add the Repeat column to a task table. Choose a weekday for weekly tasks or set a date for monthly, quarterly and yearly tasks. Leave it on Any day for a flexible deadline. Add a Routines view to see recurring rows together, or start with the Household chores template. Open Check-ins on a routine to see who did it, record a skip or add an earlier time. Goals count visits or quantities together or separately for each person. A new period starts fresh and keeps the history.
 - `@tomic/lib`: `isResourceDone` takes a task's `repeat` value as an optional third argument, so a repeating task is only done in the period it was checked in. `frequency`, `frequencies`, `periodEnd` and `localDateKey` are exported too.
 

@@ -37,6 +37,7 @@ type Props = {
   title: string;
   today: string;
   canWrite: boolean;
+  showLabel?: boolean;
 };
 
 export function RoutineCheckIns(props: Props) {
@@ -60,7 +61,9 @@ export function RoutineCheckIns(props: Props) {
         onClick={show}
       >
         <LuNotebookPen aria-hidden />
-        {plan && progress && (plan.unit || plan.target !== 1) ? (
+        {props.showLabel ? (
+          'Check-ins'
+        ) : plan && progress && (plan.unit || plan.target !== 1) ? (
           <Compact>
             {progress.amount}/{plan.target} {plan.unit}
           </Compact>
@@ -444,7 +447,7 @@ function stamp(ms: number) {
   });
 }
 
-function HistoryRow({
+export function HistoryRow({
   period,
   saving,
   undo,

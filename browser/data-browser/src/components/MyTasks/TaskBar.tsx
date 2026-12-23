@@ -13,7 +13,10 @@ import {
   useValue,
 } from '@tomic/react';
 import { TaskCheckbox } from '@tomic/table-page/TablePage/Issues/IssueRow';
-import { useTaskDone } from '@tomic/resource-ui/hooks/useTaskDone';
+import {
+  useTaskDone,
+  useIsTaskRow,
+} from '@tomic/resource-ui/hooks/useTaskDone';
 import { AtomicLink } from '@tomic/resource-ui/components/AtomicLink';
 import { Button } from '@tomic/ui/components/Button';
 import { DESKTOP_DOWNLOAD_URL } from '../Logo';
@@ -51,6 +54,7 @@ export function TaskBar({ subject, target, onClose }: Props) {
   const today = useToday();
   const [repeat] = useValue(task, taskSchema.properties.repeat);
   const done = useTaskDone(task);
+  const taskRow = useIsTaskRow(task);
   const openComment = useOpenComment();
   const page = canonicalizeScheme(target);
   const show =
@@ -71,8 +75,10 @@ export function TaskBar({ subject, target, onClose }: Props) {
 
   if (!show) return null;
 
-  // The task's own page already displays its editable title and description.
   const onTaskPage = canonicalizeScheme(subject) === page;
+  // A task row already has these controls on its page. Assignments on a
+  // different resource (including comments) still need their own bar.
+  if (onTaskPage && taskRow) return null;
 
   function toggle(value: boolean) {
     setSaving(true);

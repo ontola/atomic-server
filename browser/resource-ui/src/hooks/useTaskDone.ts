@@ -5,12 +5,38 @@ import {
   routineProgress,
 } from '@tomic/lib';
 import {
+  core,
   taskSchema,
+  useResource,
+  useArray,
   useCurrentAgent,
   useValue,
   type Resource,
 } from '@tomic/react';
 import { useToday } from '@tomic/ui/hooks/useToday';
+
+/** A task table has a drive-local row class. The shared columns, not its
+ * translated name or the URL it was opened from, identify the role.
+ * Assignment alone must never replace a document, message or custom row. */
+export function useIsTaskRow(resource: Resource) {
+  const [types] = useArray(resource, core.properties.isA);
+  const schema = useResource(types[0]);
+  const [requires] = useArray(schema, core.properties.requires);
+  const [recommends] = useArray(schema, core.properties.recommends);
+  const [status] = useValue(resource, taskSchema.properties.status);
+
+  return isTaskRow([...requires, ...recommends], status);
+}
+
+export function isTaskRow(columns: readonly string[], status: unknown) {
+  const props = taskSchema.properties;
+
+  return (
+    columns.includes(props.status) ||
+    columns.includes(props.repeat) ||
+    Object.values(taskSchema.tags).some(tag => [status].flat().includes(tag))
+  );
+}
 
 export function useRoutineState(resource: Resource) {
   const [raw] = useValue(resource, taskSchema.properties.routineLog);
