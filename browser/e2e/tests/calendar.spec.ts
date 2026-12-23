@@ -98,7 +98,9 @@ test.describe('calendar view', () => {
     const dialog = page.getByRole('dialog');
     await expect(dialog).toBeVisible();
     await expect(dialog).toContainText('Ship calendar');
-    await expect(dialog).toContainText('Date');
+    // An issue is a task, so its other columns are under Details.
+    await dialog.getByText('Details', { exact: true }).click();
+    await expect(dialog.getByText('Date', { exact: true })).toBeVisible();
   });
 });
 
