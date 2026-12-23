@@ -205,12 +205,14 @@ test.describe('ClientDb Web Locks leadership', () => {
       .toBe(true);
 
     await page.close();
+    // The SDK allows a 2 s election and 15 s to open the new worker.
+    // The flush must resolve before its own 30 s RPC deadline.
     await page2.waitForFunction(
       () =>
         (window as typeof window & { __dbHandoff?: string }).__dbHandoff !==
         'pending',
       undefined,
-      { timeout: 10_000 },
+      { timeout: 20_000 },
     );
     expect(
       await page2.evaluate(
