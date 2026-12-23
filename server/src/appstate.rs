@@ -182,6 +182,7 @@ impl AppState {
         store.add_endpoint(plugins::vector_search::vector_search_endpoint())?;
 
         set_default_agent(&config, &store).await?;
+        store.adopt_legacy_drives()?;
 
         // The core models (classes, properties, default ontologies) are seeded
         // by `Db::init_redb_file` above: `populate::bootstrap` runs on every
