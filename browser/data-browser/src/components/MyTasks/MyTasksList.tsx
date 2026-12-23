@@ -1,8 +1,5 @@
-import {
-  frequency,
-  frequencyLabel,
-  periodEnd,
-} from '../../helpers/tasks/routines';
+import { frequency, periodEnd } from '@tomic/lib';
+import { frequencyLabel } from '../../helpers/tasks/routines';
 import { useRef, useState } from 'react';
 import {
   PanelPage,
@@ -58,7 +55,7 @@ import { TaskActions } from './TaskActions';
 import { StartOnboardingButton } from '../SideBar/GettingStartedPanel';
 import { TaskTimeWeek } from './TaskTimeWeek';
 import { useTaskTimer } from './TaskTimerControl';
-import { useToday } from '../../hooks/useToday';
+import { useToday } from '@tomic/ui/hooks/useToday';
 
 function groupTitle(group: DueGroup | 'done'): string {
   switch (group) {

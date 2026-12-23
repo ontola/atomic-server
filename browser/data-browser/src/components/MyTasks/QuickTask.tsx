@@ -9,14 +9,10 @@ import {
   InputStyled,
   InputWrapper,
 } from '@tomic/ui/components/forms/InputStyles';
-import {
-  type Frequency,
-  frequencies,
-  frequencyLabel,
-  frequency,
-} from '../../helpers/tasks/routines';
+import { frequencies, type Frequency } from '@tomic/lib';
+import { frequencyLabel } from '../../helpers/tasks/routines';
 import { formatDueDate } from '../../helpers/tasks/myTasks';
-import { useToday } from '../../hooks/useToday';
+import { useToday } from '@tomic/ui/hooks/useToday';
 import { dateChoices, TaskDateInput } from './TaskSchedule';
 
 export type CreateTask = (
@@ -115,7 +111,9 @@ export function QuickTask({
               disabled={saving || !!repeatFilter}
               value={repeatFilter ?? repeat}
               onChange={event => {
-                const next = frequency(event.target.value);
+                const next = frequencies.find(
+                  rule => rule === event.target.value,
+                );
                 if (next) setRepeat(next);
                 input.current?.focus();
               }}

@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { core, Resource, Store, taskSchema } from '@tomic/react';
-import { setDone } from './done';
+import { setDone, stopRepeating } from './done';
 
-const { status, completedAt } = taskSchema.properties;
+const { status, completedAt, repeat } = taskSchema.properties;
 const { Todo, Doing, Done } = taskSchema.tags;
 
 async function resource(values: Record<string, unknown> = {}) {
@@ -34,6 +34,32 @@ describe('setDone', () => {
     await setDone(r, false, store);
     expect(r.get(completedAt)).toBeUndefined();
   });
+  it('stops repeating a chore last checked in an earlier period, still open', async () => {
+    const { r, save, store } = await resource({
+      [repeat]: [taskSchema.intervals.daily],
+      [status]: [Done],
+      [completedAt]: 1,
+    });
+    await stopRepeating(r, store);
+    expect(r.get(repeat)).toBeUndefined();
+    expect(r.get(status)).toEqual([Todo]);
+    expect(r.get(completedAt)).toBeUndefined();
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops repeating a chore checked in this period, still done', async () => {
+    const { r, save, store } = await resource({
+      [repeat]: [taskSchema.intervals.daily],
+      [status]: [Done],
+    });
+    const stamp = r.get(completedAt);
+    await stopRepeating(r, store);
+    expect(r.get(repeat)).toBeUndefined();
+    expect(r.get(status)).toEqual([Done]);
+    expect(r.get(completedAt)).toBe(stamp);
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
   it('marks a resource without a status done by completed-at alone', async () => {
     const { r, save, store } = await resource();
     await setDone(r, true, store);
@@ -118,6 +144,16 @@ describe('setDone on a table with a task workflow', () => {
     expect(r.save).toHaveBeenCalledTimes(2);
     expect(r.get(column)).toEqual([queued]);
     expect(r.get(status)).toEqual([Todo]);
+    expect(r.get(completedAt)).toBeUndefined();
+  });
+
+  it('moves the row back to the Todo column when it stops repeating while open', async () => {
+    const { r, store } = await mappedRow(shipped);
+    await r.set(repeat, [taskSchema.intervals.daily], false);
+    await r.set(completedAt, 1, false);
+    await stopRepeating(r, store);
+    expect(r.save).toHaveBeenCalledTimes(1);
+    expect(r.get(column)).toEqual([queued]);
     expect(r.get(completedAt)).toBeUndefined();
   });
 });

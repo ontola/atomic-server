@@ -1,9 +1,11 @@
-import { useToday } from '../../hooks/useToday';
-import { frequency, periodEnd, taskDone } from '../../helpers/tasks/routines';
+import { useToday } from '@tomic/ui/hooks/useToday';
 import { useState } from 'react';
 import {
   commits,
   core,
+  frequency,
+  isResourceDone,
+  periodEnd,
   taskSchema,
   useResources,
   useStore,
@@ -132,10 +134,11 @@ async function retryTask(store: Store, drive: string, subject: string) {
 
 export function taskFromResource(r: Resource, today: string) {
   const props = taskSchema.properties;
-  const repeat = frequency(r.get(props.repeat));
+  const rule = r.get(props.repeat);
+  const repeat = frequency(rule);
   const status = r.get(props.status);
   const completedAt = r.get(props.completedAt);
-  const reset = repeat && !taskDone(completedAt, status, repeat, today);
+  const reset = repeat && !isResourceDone(completedAt, status, rule, today);
 
   return {
     subject: r.subject,

@@ -1,8 +1,13 @@
-import type { Frequency } from '../../helpers/tasks/routines';
-import { taskSchema, useStore, type Resource } from '@tomic/react';
+import {
+  taskSchema,
+  useStore,
+  type Frequency,
+  type Resource,
+} from '@tomic/react';
 import { LuUserRoundPen } from 'react-icons/lu';
 import { openReassignDialog } from '../Assign/assignDialogState';
 import { setDueDate } from '../../helpers/tasks/commentTask';
+import { stopRepeating } from '../../helpers/tasks/done';
 import { TaskAction, TaskSchedule } from './TaskSchedule';
 import { TaskHistoryButton } from './TaskWork';
 import { TaskTimerButton } from './TaskTimerControl';
@@ -42,13 +47,13 @@ export function TaskActions({
           repeat={repeat}
           onRepeat={async next => {
             try {
-              if (next)
-                await resource.set(
-                  taskSchema.properties.repeat,
-                  [taskSchema.intervals[next]],
-                  false,
-                );
-              else resource.remove(taskSchema.properties.repeat);
+              if (!next) return await stopRepeating(resource, store);
+
+              await resource.set(
+                taskSchema.properties.repeat,
+                [taskSchema.intervals[next]],
+                false,
+              );
               await resource.save();
             } catch (error) {
               store.notifyError(error as Error);

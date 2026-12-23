@@ -5,6 +5,7 @@ import {
   core,
   dataBrowser,
   forks,
+  isResourceDone,
   server,
   taskSchema,
   type Resource,
@@ -64,8 +65,6 @@ import { openShareDialog } from '../components/Share/shareDialogState';
 import { openAssignDialog } from '../components/Assign/assignDialogState';
 import { includesAgent } from '@tomic/resource-ui/helpers/agentChoices';
 import { assignAgent } from '@tomic/resource-ui/components/forms/ValueForm/AssignMeButton';
-import { taskDone } from '../helpers/tasks/routines';
-import { localDateKey } from '../helpers/tasks/myTasks';
 import { setDone } from '../helpers/tasks/done';
 
 /** Asks the resource bar to open its tag picker for `detail` (a subject). */
@@ -128,11 +127,10 @@ const assigneesOf = (ctx: ActionContext): string[] => {
 };
 
 const isDoneCtx = (ctx: ActionContext): boolean =>
-  taskDone(
+  isResourceDone(
     ctx.resource.get(taskSchema.properties.completedAt),
     ctx.resource.get(taskSchema.properties.status),
     ctx.resource.get(taskSchema.properties.repeat),
-    localDateKey(new Date()),
   );
 
 /**

@@ -1,11 +1,11 @@
-import { taskSchema, type Resource } from '@tomic/react';
+import { isResourceDone, taskSchema, type Resource } from '@tomic/react';
 
 /**
  * Apply the shared task state to a pending edit. Callers set any custom
  * workflow column themselves and save once, together with this change.
  */
 export async function applyTaskCompletion(resource: Resource, done: boolean) {
-  const { status, completedAt } = taskSchema.properties;
+  const { status, completedAt, repeat } = taskSchema.properties;
   const current = resource.get(status);
   const isDoneStatus = [current].flat().includes(taskSchema.tags.Done);
 
@@ -15,7 +15,11 @@ export async function applyTaskCompletion(resource: Resource, done: boolean) {
     ]);
   }
 
-  if (done && resource.get(completedAt) === undefined) {
+  // The check of an earlier period stays on a repeating task until the next.
+  if (
+    done &&
+    !isResourceDone(resource.get(completedAt), undefined, resource.get(repeat))
+  ) {
     await resource.set(completedAt, Date.now(), false);
   } else if (!done && resource.get(completedAt) !== undefined) {
     resource.remove(completedAt);

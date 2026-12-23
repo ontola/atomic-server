@@ -5,6 +5,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 ## UNRELEASED
 
 - Set Repeat from a task’s calendar or add the Repeat column to a task table. Add a Routines view to see recurring rows together, or start with the Household chores template. One check completes the period for everyone assigned.
+- `@tomic/lib`: `isResourceDone` takes a task's `repeat` value as an optional third argument, so a repeating task is only done in the period it was checked in. `frequency`, `frequencies`, `periodEnd` and `localDateKey` are exported too.
 
 - `@tomic/lib`: the database worker passes the message of a WASM panic to the page (a `wasm-panic` worker message, from the WASM panic hook through `globalThis.__atomicWasmPanic`). The `ClientDb worker crashed` error, and the error of a request that trapped, end with `(panicked at <file>:<line>:<col>: <message>)`, and the page logs `[ClientDb] the local database worker panicked:`.
 - Installations: Pause, Resume and Install show "Saving…" until the server has confirmed the change, and the status badge keeps the old status until then. The new status used to show at once, so a reload in the second before the server had it showed the old status again for several seconds (the change was not lost: it is sent after the reload).

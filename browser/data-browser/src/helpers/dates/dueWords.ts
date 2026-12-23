@@ -1,5 +1,5 @@
 // @wc-ignore-file: the words below are what people type, not UI text.
-import { localDateKey } from '../tasks/myTasks';
+import { localDateKey } from '@tomic/lib';
 
 /**
  * Reads a plain due-date phrase as typed in the chat composer after

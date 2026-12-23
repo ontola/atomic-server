@@ -1,9 +1,10 @@
 import {
   frequencies,
-  frequencyLabel,
-  type Frequency,
+  localDateKey,
   periodEnd,
-} from '../../helpers/tasks/routines';
+  type Frequency,
+} from '@tomic/lib';
+import { frequencyLabel } from '../../helpers/tasks/routines';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   LuCalendarDays,
@@ -16,7 +17,7 @@ import { styled } from 'styled-components';
 import type { DropdownTriggerProps } from '@tomic/ui/components/Dropdown/DropdownTrigger';
 import { calendarDateToLocalDate } from '@tomic/ui/helpers/dates/calendarDate';
 import { DropdownMenu, type DropdownItem } from '../Dropdown';
-import { formatDueDate, localDateKey } from '../../helpers/tasks/myTasks';
+import { formatDueDate } from '../../helpers/tasks/myTasks';
 
 type Props = {
   repeat?: Frequency;

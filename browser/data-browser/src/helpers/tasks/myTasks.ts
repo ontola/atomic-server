@@ -1,4 +1,9 @@
-import { canonicalizeScheme, isResourceDone, toLegacyScheme } from '@tomic/lib';
+import {
+  canonicalizeScheme,
+  isResourceDone,
+  localDateKey,
+  toLegacyScheme,
+} from '@tomic/lib';
 
 /** The groups of My tasks, in the order they are shown. */
 export type DueGroup = 'overdue' | 'today' | 'thisWeek' | 'later' | 'noDate';
@@ -10,13 +15,6 @@ export const DUE_GROUPS: readonly DueGroup[] = [
   'later',
   'noDate',
 ];
-
-/** `YYYY-MM-DD` of `date` in local time, the shape a `date` value has. */
-export function localDateKey(date: Date): string {
-  const pad = (n: number) => String(n).padStart(2, '0');
-
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-}
 
 /** The Sunday that ends `today`'s week (weeks start on Monday). */
 function endOfWeekKey(today: Date): string {

@@ -132,7 +132,7 @@ test.describe('Task list', () => {
     await expect(view).toContainText('Publish release');
   });
 
-  test('a table can show just its repeating tasks while My tasks keeps all assignments', async ({
+  test('a repeating task opens again next period and a table can show just its repeating tasks while My tasks keeps all assignments', async ({
     page,
   }) => {
     await createTableFromDialog(page, {
@@ -179,14 +179,44 @@ test.describe('Task list', () => {
     await expect(
       list.getByTestId('issue-row').filter({ hasText: 'Replace filter' }),
     ).toContainText('Quarterly');
+    // A check only counts for its own week. The next week the chore is open
+    // again everywhere, also for the timer.
+    const plants = list
+      .getByTestId('issue-row')
+      .filter({ hasText: 'Water plants' });
+    await plants.getByRole('checkbox', { name: 'Done Water plants' }).click();
+    await expect(
+      plants.getByRole('checkbox', { name: 'Reopen Water plants' }),
+    ).toBeChecked();
+    await waitForSynced(page);
+    await page.evaluate(async property => {
+      const row = [...window.store.resources.values()].find(
+        r => r.title === 'Water plants',
+      )!;
+      const checked = row.get(property) as number;
+      await row.set(property, checked - 8 * 24 * 60 * 60 * 1000, false);
+      await row.save();
+    }, 'https://atomicdata.dev/task/v1/completed-at');
+    const open = plants.getByRole('checkbox', { name: 'Done Water plants' });
+    await expect(open).not.toBeChecked();
+    await plants.getByRole('button', { name: 'Start task timer' }).click();
+    await waitForSynced(page);
+    await expect(
+      plants.getByRole('button', { name: 'Pause task timer' }),
+    ).toBeVisible();
+
+    // Without its repeat, last week's check does not mark it done.
     await list
       .getByRole('button', { name: /Change repeat schedule for Water plants/ })
       .click();
     await page.getByTestId('menu-item-repeat-stop').click();
     await expect(list).not.toContainText('Water plants');
+    await waitForSynced(page);
     await page.getByTestId('tasks-open-page').click();
     const main = page.getByRole('main');
-    await expect(main).toContainText('Water plants');
+    await expect(
+      main.getByRole('checkbox', { name: 'Done Water plants' }),
+    ).not.toBeChecked();
     await expect(main).toContainText('Install shelf');
     await expect(main).toContainText('Replace filter');
   });

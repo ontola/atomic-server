@@ -270,6 +270,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "atomic_lib",
+ "chrono",
  "flutter_rust_bridge",
  "futures",
  "getrandom 0.3.4",
