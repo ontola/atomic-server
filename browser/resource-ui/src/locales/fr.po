@@ -905,6 +905,7 @@ msgstr "Créer un compte et accepter"
 msgid "I already have an account"
 msgstr "J'ai déjà un compte"
 
+#: ../data-browser/src/components/MyTasks/useTaskCompletion.tsx
 #: ../data-browser/src/views/ErrorPage.tsx
 #: ../data-browser/src/views/ErrorPage.tsx
 #: ../data-browser/src/views/File/ConvertToDocumentButton.tsx
@@ -16128,3 +16129,7 @@ msgstr "Première échéance"
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
 msgid "<0/> Add description"
 msgstr "<0/> Ajouter une description"
+
+#: ../data-browser/src/helpers/tasks/workflow.ts
+msgid "Couldn’t open the list or page for this task."
+msgstr "Impossible d’ouvrir la liste ou la page de cette tâche."

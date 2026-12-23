@@ -20,7 +20,6 @@ import {
   unknownSubject,
   useCanWrite,
   useResource,
-  useStore,
   useString,
   useValue,
   useTitle,
@@ -40,7 +39,8 @@ import {
   type DueGroup,
   type TaskLike,
 } from '../../helpers/tasks/myTasks';
-import { setDone } from '../../helpers/tasks/done';
+import { TASK_DRIVE } from '../../helpers/tasks/workflow';
+import { useTaskCompletion } from './useTaskCompletion';
 import { driveDisplayName } from '../../helpers/driveDisplayName';
 
 import { useAssignedTasks } from './useAssignedTasks';
@@ -77,8 +77,6 @@ function groupTitle(group: DueGroup | 'done' | 'skipped'): string {
 }
 
 const { Todo, Doing, Blocked, Done } = taskSchema.tags;
-/** The drive a stored row belongs to, stamped by the store. */
-const DRIVE = 'https://atomicdata.dev/properties/drive';
 
 /** Open and closed as the shared task vocabulary has them. */
 const model = selectStatusModel(taskSchema.properties.status, [
@@ -245,7 +243,6 @@ export function TaskList({
   placeholder,
   table,
 }: TaskListProps) {
-  const store = useStore();
   const today = useToday();
   const timer = useTaskTimer();
   const searching = !!search?.term;
@@ -282,7 +279,7 @@ export function TaskList({
     .filter(group => group.tasks.length);
   const empty = !pinned && groups.length === 0;
 
-  const toggle = async (subject: string, toClosed: boolean) => {
+  const animate = (subject: string, toClosed: boolean) => {
     const task = toClosed
       ? tasks.find(item => item.subject === subject)
       : completing.get(subject);
@@ -306,12 +303,7 @@ export function TaskList({
       window.setTimeout(finish, TASK_COMPLETION_MS);
     }
 
-    try {
-      await setDone(store.getResourceLoading(subject), toClosed, store);
-    } catch (error) {
-      finish();
-      store.notifyError(error as Error);
-    }
+    return finish;
   };
 
   return (
@@ -357,11 +349,12 @@ export function TaskList({
               key={subject}
               me={me}
               subject={subject}
+              assignedDrive={tasks.find(t => t.subject === subject)?.drive}
               done={false}
               completing={completing.has(pinned)}
               today={today}
               showDrive={all}
-              onToggleClosed={toggle}
+              onAnimate={animate}
             />
           )}
         </PanelList>
@@ -444,13 +437,14 @@ export function TaskList({
                       me={me}
                       table={table}
                       subject={task.subject}
+                      assignedDrive={task.drive}
                       done={group === 'done'}
                       completing={
                         group !== 'done' && completing.has(task.subject)
                       }
                       today={today}
                       showDrive={all}
-                      onToggleClosed={toggle}
+                      onAnimate={animate}
                     />
                   )}
                 </PanelList>
@@ -479,7 +473,8 @@ function MyTaskRow({
   completing,
   today,
   showDrive,
-  onToggleClosed,
+  onAnimate,
+  assignedDrive,
 }: {
   me?: string;
   table?: TaskListProps['table'];
@@ -488,16 +483,26 @@ function MyTaskRow({
   completing: boolean;
   today: string;
   showDrive: boolean;
-  onToggleClosed: (subject: string, closed: boolean) => Promise<void>;
+  onAnimate: (subject: string, closed: boolean) => () => void;
+  assignedDrive?: string;
 }): React.JSX.Element {
   const resource = useResource(subject);
   const canWrite = useCanWrite(resource) && !table?.readOnly;
   const { title, linkTo, parent, comment, docItem, path, onGuideClick } =
     useTaskLink(resource);
   // Stamped on every row the drive holds; the parent chain is not loaded.
-  const [driveSubject] = useString(resource, DRIVE);
+  const [stamp] = useString(resource, TASK_DRIVE);
+  const driveSubject = stamp || assignedDrive;
+  const { toggle, saving, notice } = useTaskCompletion(
+    resource,
+    done,
+    canWrite,
+    driveSubject,
+    value => onAnimate(subject, value),
+  );
   const drive = useResource(
     showDrive && driveSubject ? driveSubject : unknownSubject,
+    { drive: driveSubject },
   );
   const [driveTitle] = useTitle(drive);
   const [dueValue] = useString(resource, taskSchema.properties.dueDate);
@@ -515,10 +520,14 @@ function MyTaskRow({
       : parent !== driveSubject
         ? parent
         : undefined;
-  const [sourceTitle] = useTitle(useResource(source ?? unknownSubject));
+  const sourceResource = useResource(source ?? unknownSubject, {
+    drive: source === parent ? driveSubject : undefined,
+  });
+  const [sourceTitle] = useTitle(sourceResource);
+  const showSource = source && !sourceResource.error;
   const driveName =
     showDrive && driveSubject
-      ? driveDisplayName(driveTitle, driveSubject)
+      ? driveDisplayName(drive.error ? undefined : driveTitle, driveSubject)
       : undefined;
 
   return (
@@ -526,8 +535,8 @@ function MyTaskRow({
       subject={subject}
       model={model}
       numberProp={undefined}
-      readOnly={!canWrite}
-      onToggleClosed={onToggleClosed}
+      readOnly={!canWrite || saving}
+      onToggleClosed={(_, value) => toggle(value)}
       taskDone={done}
       completing={completing}
       title={title}
@@ -556,12 +565,12 @@ function MyTaskRow({
           {comment && <span>Comment</span>}
           {docItem && <span>Document</span>}
 
-          {source && (
+          {showSource && (
             <SourceLink subject={source} clean>
               {sourceTitle}
             </SourceLink>
           )}
-          {source && driveName && <span aria-hidden>·</span>}
+          {showSource && driveName && <span aria-hidden>·</span>}
           {driveName && driveSubject && (
             <SourceLink subject={driveSubject} clean>
               {driveName}
@@ -572,6 +581,7 @@ function MyTaskRow({
             <span>{frequencyLabel(repeat)}</span>
           )}
           {!canWrite && !done && due && <DueDateChip value={due} />}
+          {notice}
         </>
       }
       actions={

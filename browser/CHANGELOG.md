@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- My Tasks looks up the parent of a task on its own drive. If that fails, the task keeps its status and shows a single message with a Retry button.
+
 - My Tasks and the sidebar show tasks from available drives first, with any loading errors and the Retry button below the list.
 
 - A direct link to a task or chore opens the same controls as its table row. Review recent check-ins and edit the schedule without opening the underlying property list.

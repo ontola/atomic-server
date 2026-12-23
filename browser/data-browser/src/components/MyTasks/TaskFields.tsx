@@ -7,7 +7,6 @@ import {
   useArray,
   useCanWrite,
   useCurrentAgent,
-  useStore,
   useString,
   useTitle,
   type Resource,
@@ -24,7 +23,7 @@ import { Details } from '@tomic/ui/components/Details';
 import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
 import { Column, Row } from '@tomic/ui/components/Row';
 import { useToday } from '@tomic/ui/hooks/useToday';
-import { setDone } from '../../helpers/tasks/done';
+import { useTaskCompletion } from './useTaskCompletion';
 import { dueDateKey } from '../../helpers/tasks/myTasks';
 import { frequencyLabel, historyPeriods } from '../../helpers/tasks/routines';
 import { paths } from '../../routes/paths';
@@ -58,7 +57,6 @@ export default function TaskFields({
   children?: ReactNode;
   assigneesInComments?: boolean;
 }) {
-  const store = useStore();
   const [agent] = useCurrentAgent();
   const me = agent?.subject;
   const writable = useCanWrite(resource);
@@ -71,7 +69,6 @@ export default function TaskFields({
   const [people] = useArray(resource, props.assignees);
   const [editingPeople, setEditingPeople] = useState(false);
   const [addingBody, setAddingBody] = useState(false);
-  const [saving, setSaving] = useState(false);
   const today = useToday();
   const { state, completed } = useRoutineState(resource);
   const plan = state?.plan;
@@ -79,17 +76,15 @@ export default function TaskFields({
   const progress =
     state && plan && routineProgress(state.entries, plan, today, me);
   const done = progress?.done ?? completed;
+  const { toggle, saving, notice } = useTaskCompletion(
+    resource,
+    done,
+    canWrite,
+  );
   const deadline = repeat
     ? routineDue(repeat, today, repeatOn)
     : dueDateKey(due);
   const history = state ? historyPeriods(state, today, me ?? '', 3) : [];
-
-  function toggle(value: boolean) {
-    setSaving(true);
-    void setDone(resource, value, store)
-      .catch(error => store.notifyError(error as Error))
-      .finally(() => setSaving(false));
-  }
 
   return (
     <Fields data-testid='task-details' gap='1.25rem'>
@@ -119,6 +114,7 @@ export default function TaskFields({
           )}
         </Row>
 
+        {notice}
         {(canWrite || deadline) && (
           <Line>
             <span>{repeat ? frequencyLabel(repeat) : 'Due date'}</span>

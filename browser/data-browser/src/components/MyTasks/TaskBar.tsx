@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useState } from 'react';
+import { useEffect, useEffectEvent } from 'react';
 import { LuChevronRight, LuListChecks, LuX } from 'react-icons/lu';
 import { styled } from 'styled-components';
 import { canonicalizeScheme, frequency } from '@tomic/lib';
@@ -8,7 +8,6 @@ import {
   useCanWrite,
   useCurrentAgent,
   useResource,
-  useStore,
   useString,
   useValue,
 } from '@tomic/react';
@@ -23,7 +22,7 @@ import { DESKTOP_DOWNLOAD_URL } from '../Logo';
 import { openExternal } from '../../helpers/openExternal';
 import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
 import { focusItem } from '../../helpers/focusedItem';
-import { setDone } from '../../helpers/tasks/done';
+import { useTaskCompletion } from './useTaskCompletion';
 import { dueDateKey, isAssignedTo } from '../../helpers/tasks/myTasks';
 import { useOpenComment } from '../../hooks/useOpenComment';
 import { useToday } from '@tomic/ui/hooks/useToday';
@@ -40,7 +39,6 @@ interface Props {
 /** All actions operate on the assignment. The resource below can be a
  * different object, for example a document containing an assigned comment. */
 export function TaskBar({ subject, target, onClose }: Props) {
-  const store = useStore();
   const [agent] = useCurrentAgent();
   const task = useResource(subject);
   const { title, comment, docItem, linkTo, practice, desktopInstall } =
@@ -50,10 +48,10 @@ export function TaskBar({ subject, target, onClose }: Props) {
   const [due] = useString(task, taskSchema.properties.dueDate);
   const [body] = useString(task, taskSchema.properties.body);
   const [drive] = useString(task, 'https://atomicdata.dev/properties/drive');
-  const [saving, setSaving] = useState(false);
   const today = useToday();
   const [repeat] = useValue(task, taskSchema.properties.repeat);
   const done = useTaskDone(task);
+  const { toggle, saving, notice } = useTaskCompletion(task, done, canWrite);
   const taskRow = useIsTaskRow(task);
   const openComment = useOpenComment();
   const page = canonicalizeScheme(target);
@@ -79,13 +77,6 @@ export function TaskBar({ subject, target, onClose }: Props) {
   // A task row already has these controls on its page. Assignments on a
   // different resource (including comments) still need their own bar.
   if (onTaskPage && taskRow) return null;
-
-  function toggle(value: boolean) {
-    setSaving(true);
-    void setDone(task, value, store)
-      .catch(error => store.notifyError(error as Error))
-      .finally(() => setSaving(false));
-  }
 
   return (
     <Bar
@@ -146,6 +137,7 @@ export function TaskBar({ subject, target, onClose }: Props) {
           <LuX />
         </Close>
       </MainRow>
+      {notice}
       {!onTaskPage && practice && body && !done && (
         <Instructions>
           {body}

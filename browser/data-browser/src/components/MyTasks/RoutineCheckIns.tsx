@@ -29,6 +29,7 @@ import { Dialog, useDialog, type InternalDialogProps } from '../Dialog';
 import { useRoutineState } from '@tomic/resource-ui/hooks/useTaskDone';
 import { TaskAction } from './TaskSchedule';
 import { saveRoutineEdit } from '../../helpers/tasks/done';
+import { TaskParentError } from '../../helpers/tasks/workflow';
 import { historyPeriods, frequencyLabel } from '../../helpers/tasks/routines';
 
 type Props = {
@@ -132,8 +133,12 @@ function CheckInDialog({
 
       return true;
     } catch (err) {
-      setError('Could not save your changes. Please try again.');
-      store.notifyError(err as Error);
+      if (err instanceof TaskParentError) {
+        setError(err.message);
+      } else {
+        setError('Could not save your changes. Please try again.');
+        store.notifyError(err as Error);
+      }
 
       setSaving(false);
 

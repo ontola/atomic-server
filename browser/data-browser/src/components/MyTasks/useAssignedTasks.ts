@@ -109,9 +109,10 @@ export function useAssignedTasks(
         isAssignedTo(r.get(taskSchema.properties.assignees), me),
     );
   const today = useToday();
-  const tasks = useTaskSearch(assigned, query).map(row =>
-    taskFromResource(row, today, me),
-  );
+  const tasks = useTaskSearch(assigned, query).map(row => ({
+    ...taskFromResource(row, today, me),
+    drive: driveBySubject.get(row.subject),
+  }));
 
   return {
     tasks,

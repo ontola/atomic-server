@@ -726,6 +726,68 @@ test.describe('My tasks', () => {
     ).toHaveCount(1);
   });
 
+  test('keeps a failed check on its row and retries the parent on the task drive', async ({
+    page,
+  }) => {
+    const title = 'Water the plants';
+    await openMyTasks(page);
+    await addTask(page, title);
+    const main = page.getByRole('main');
+    const row = main.getByTestId('issue-row').filter({ hasText: title });
+    const checkbox = row.getByRole('checkbox');
+    const link = row.getByRole('link', { name: title, exact: true });
+    const task = new URL(
+      await link.evaluate(a => (a as HTMLAnchorElement).href),
+    ).searchParams.get('task')!;
+    await page.evaluate(async subject => {
+      const store = window.store;
+      const taskResource = await store.getResource(subject);
+      const parent = taskResource.get(
+        'https://atomicdata.dev/properties/parent',
+      );
+      const drive = taskResource.get('https://atomicdata.dev/properties/drive');
+      if (!parent || !drive) throw new Error('Missing task location');
+      const local = store.getLocalResource;
+      const fetch = store.fetchResourceFromServer;
+      let attempts = 0;
+
+      store.getLocalResource = async id => {
+        if (id === parent) throw new Error('Local miss');
+
+        return local.call(store, id);
+      };
+
+      store.fetchResourceFromServer = async (id, opts) => {
+        if (id === parent) {
+          if (opts?.drive !== drive || ++attempts < 3)
+            throw new Error('DID Resource private-id not found locally');
+          store.getLocalResource = local;
+          store.fetchResourceFromServer = fetch;
+        }
+
+        return fetch.call(store, id, opts);
+      };
+    }, task);
+
+    await page.setViewportSize({ width: 390, height: 760 });
+    await checkbox.click();
+    const notice = row.getByRole('alert');
+    const retry = notice.getByRole('button', { name: 'Retry' });
+    await expect(notice).toContainText(
+      'Couldn’t open the list or page for this task.',
+    );
+    await retry.click();
+    await expect(notice).toHaveCount(1);
+    await expect(checkbox).not.toBeChecked();
+    await expect(page.getByText(/private-id/)).toHaveCount(0);
+    await expect(retry).toBeInViewport();
+    await retry.click();
+    await expect(row).toBeHidden();
+    await main.getByRole('button', { name: /^Done\b/ }).click();
+    await expect(checkbox).toBeChecked();
+    await expect(notice).toBeHidden();
+  });
+
   test('shows failed task reads in the compact panel', async ({ page }) => {
     const drive = await getCurrentSubject(page);
     await failTaskReads(page, drive);

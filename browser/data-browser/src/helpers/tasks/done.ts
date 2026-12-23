@@ -32,6 +32,12 @@ async function projectCompletion(
   await applyTaskCompletion(resource, done);
 }
 
+interface CompletionOptions {
+  drive?: string;
+  /** Start the row animation only after the parent is available. */
+  onReady?: () => void;
+}
+
 type Edit = RoutineAction | { kind: 'goal'; goal: RoutineGoal };
 
 /** One local edit and one save. The task status is a compatibility projection
@@ -41,10 +47,11 @@ export async function saveRoutineEdit(
   store: Store,
   action: Edit,
   planId: string,
+  options?: CompletionOptions,
 ) {
   const actor = store.getAgent()?.subject;
   if (!actor) throw new Error('Sign in before recording a check-in.');
-  const workflow = await loadTaskWorkflow(store, resource);
+  const workflow = await loadTaskWorkflow(store, resource, options?.drive);
   const day = localDateKey(new Date());
   const before = currentRoutine(resource, day, actor);
   if (
@@ -56,6 +63,7 @@ export async function saveRoutineEdit(
       'The active schedule or account changed. Please try again.',
     );
 
+  options?.onReady?.();
   if (action.kind === 'goal') changeRoutineGoal(resource, action.goal);
   else recordRoutineAction(resource, actor, action);
 
@@ -80,6 +88,7 @@ export async function setDone(
   resource: Resource,
   done: boolean,
   store: Store,
+  options?: CompletionOptions,
 ): Promise<void> {
   const progress = currentRoutine(
     resource,
@@ -99,10 +108,11 @@ export async function setDone(
         }
       : { kind: 'undo', entry: items.findLast(e => e.kind === 'check')!.id };
 
-    return saveRoutineEdit(resource, store, action, plan.id);
+    return saveRoutineEdit(resource, store, action, plan.id, options);
   }
 
-  const workflow = await loadTaskWorkflow(store, resource);
+  const workflow = await loadTaskWorkflow(store, resource, options?.drive);
+  options?.onReady?.();
   await projectCompletion(resource, done, workflow);
   await resource.save();
 }

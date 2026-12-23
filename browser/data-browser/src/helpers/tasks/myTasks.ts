@@ -61,6 +61,7 @@ export function dueGroup(due: unknown, today: Date): DueGroup {
 
 export interface TaskLike {
   subject: string;
+  drive?: string;
   due: unknown;
   status: unknown;
   skipped?: boolean;

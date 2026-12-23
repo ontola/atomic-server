@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { core, Resource, Store, taskSchema, type Agent } from '@tomic/react';
 import { currentRoutine, readRoutine, localDateKey } from '@tomic/lib';
 import { saveRoutineEdit, setDone, stopRepeating } from './done';
+import { TASK_DRIVE, TaskParentError } from './workflow';
 
 const { status, completedAt, repeat } = taskSchema.properties;
 const { Todo, Doing, Done } = taskSchema.tags;
@@ -193,6 +194,82 @@ describe('setDone on a table with a task workflow', () => {
 
     return { r, store };
   }
+
+  it('uses the stamped drive to recover a missing parent before changing the workflow', async () => {
+    const { r, store } = await mappedRow(building);
+    await r.set(TASK_DRIVE, 'atomic:work', false);
+    const parent = r.get(core.properties.parent)!;
+    const table = await store.getResource(parent);
+    const missing = new Resource(parent);
+    missing.setError(new Error('DID Resource private-id not found locally'));
+    vi.spyOn(store, 'getLocalResource').mockRejectedValue(missing.error);
+    const remote = vi
+      .spyOn(store, 'fetchResourceFromServer')
+      .mockResolvedValueOnce(missing)
+      .mockResolvedValueOnce(table);
+    const onReady = vi.fn();
+    const options = { drive: 'atomic:other', onReady };
+
+    await expect(setDone(r, true, store, options)).rejects.toBeInstanceOf(
+      TaskParentError,
+    );
+    expect(r.get(column)).toEqual([building]);
+    expect(r.get(completedAt)).toBeUndefined();
+    expect(r.save).not.toHaveBeenCalled();
+    expect(onReady).not.toHaveBeenCalled();
+
+    await setDone(r, true, store, options);
+    expect(remote.mock.calls).toEqual([
+      [parent, { drive: 'atomic:work' }],
+      [parent, { drive: 'atomic:work' }],
+    ]);
+    expect(onReady).toHaveBeenCalledTimes(1);
+    expect(r.get(column)).toEqual([shipped]);
+    expect(r.save).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses the assignment drive when the row has no stamp and leaves a missed check-in untouched', async () => {
+    const { r, store, save } = await resource({
+      [core.properties.parent]: 'atomic:table',
+      [repeat]: [taskSchema.intervals.weekly],
+      [status]: [Todo],
+    });
+    vi.spyOn(store, 'getAgent').mockReturnValue({
+      subject: 'atomic:agent:jo',
+    } as Agent);
+    const remote = vi
+      .spyOn(store, 'fetchResourceFromServer')
+      .mockRejectedValue(new Error('private request'));
+    await expect(
+      setDone(r, true, store, { drive: 'atomic:team' }),
+    ).rejects.toBeInstanceOf(TaskParentError);
+    expect(remote).toHaveBeenCalledWith('atomic:table', {
+      drive: 'atomic:team',
+    });
+    expect(readRoutine(r).entries).toHaveLength(0);
+    expect(r.get(status)).toEqual([Todo]);
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it('keeps unhosted parent lookups local and reuses a ready parent offline', async () => {
+    const { r, store } = await mappedRow(building);
+    const parent = r.get(core.properties.parent)!;
+    const remote = vi.spyOn(store, 'fetchResourceFromServer');
+    await setDone(r, true, store, { drive: 'atomic:work' });
+    expect(r.get(column)).toEqual([shipped]);
+    store.registerUnhostedDrive('atomic:home');
+    const local = vi
+      .spyOn(store, 'getLocalResource')
+      .mockRejectedValue(new Error('missing'));
+    await expect(
+      setDone(r, false, store, { drive: 'atomic:home' }),
+    ).rejects.toBeInstanceOf(TaskParentError);
+    expect(local).toHaveBeenCalledWith(parent);
+    expect(remote).not.toHaveBeenCalled();
+    expect(r.get(column)).toEqual([shipped]);
+    expect(r.save).toHaveBeenCalledTimes(1);
+    store.unregisterUnhostedDrive('atomic:home');
+  });
 
   it('moves the row to the Done column and stamps completed-at, which every client reads', async () => {
     const { r, store } = await mappedRow(building);
