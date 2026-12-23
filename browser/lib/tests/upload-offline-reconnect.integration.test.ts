@@ -9,6 +9,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import { startServer, type ServerHandle } from './server-fixture.js';
 import { Agent } from '../src/agent.js';
+import { SaveQueuedError } from '../src/resource.js';
 import { Store } from '../src/store.js';
 import { NodeClientDb } from '../src/client-db.node.js';
 import type { ClientDbWorker } from '../src/client-db.js';
@@ -72,13 +73,11 @@ describe('upload offline → reconnect → server has blob', () => {
       type: 'application/octet-stream',
     });
 
-    // A disconnected upload can either report the network error or
-    // return once the local write is durable.
-    try {
-      await store.uploadFiles([file], drive);
-    } catch (error) {
-      expect(String(error)).toContain('Failed to fetch');
-    }
+    // The document arrives over the socket but its bytes do not, so the save
+    // is not finished.
+    await expect(store.uploadFiles([file], drive)).rejects.toBeInstanceOf(
+      SaveQueuedError,
+    );
     expect(failedPuts).toBeGreaterThan(0);
     expect(store.outbox.size).toBeGreaterThan(0);
     const hashBytes = await clientDb.blake3Hash(data);
