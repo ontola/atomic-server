@@ -4,10 +4,12 @@ import {
   useStore,
   Collection,
   commits,
+  getEffectiveConstraint,
 } from '@tomic/react';
 import { useCallback } from 'react';
 import { CellPasteData } from '@tomic/resource-ui/chunks/TableEditor/index';
 import { resolvePasteValue } from '../dataTypeMaps.js';
+import { rangeProblem } from '../useColumnConstraint.js';
 import { withRowDefaults } from '../rowDefaults.js';
 import type { TableColumn } from '../useTableColumns.js';
 import { useSettings } from '@tomic/resource-ui/ResourceUIHost';
@@ -97,6 +99,17 @@ export function useHandlePaste(
             // `set` throws for undefined: clear an empty cell, leave alone
             // text this column's type cannot read.
             if (paste.action === 'set') {
+              const problem = rangeProblem(
+                getEffectiveConstraint(
+                  store,
+                  [tableClass.subject],
+                  property.subject,
+                ),
+                paste.value,
+              );
+
+              if (problem) throw new Error(problem);
+
               await row.set(property.subject, paste.value);
             } else if (paste.action === 'clear') {
               row.remove(property.subject);
@@ -116,6 +129,6 @@ export function useHandlePaste(
         invalidateCollection();
       }
     },
-    [collection, invalidateCollection, store, contentLanguage],
+    [collection, invalidateCollection, store, contentLanguage, tableClass],
   );
 }

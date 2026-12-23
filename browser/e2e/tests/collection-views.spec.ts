@@ -77,7 +77,7 @@ test.describe('catalog collection views', () => {
       name: 'Sandboxed tracker',
     });
     const frame = page.frameLocator(frameSelector);
-    await expect(frame.getByTestId('kanban-board')).toBeVisible({
+    await expect(frame.getByTestId('issues-view')).toBeVisible({
       timeout: 30_000,
     });
 
@@ -95,8 +95,6 @@ test.describe('catalog collection views', () => {
           element.sandbox.value === 'allow-scripts',
       );
     expect(isolated).toBe(true);
-    await page.getByRole('button', { name: 'Add view' }).click();
-    await page.getByTestId('menu-item-issues').click();
     await frame.getByRole('button', { name: /^New / }).click();
     await frame
       .getByRole('textbox', { name: /^New .* title$/ })
@@ -130,8 +128,6 @@ test.describe('catalog collection views', () => {
       name: 'Tracker with comments',
     });
     const frame = page.frameLocator(frameSelector);
-    await page.getByRole('button', { name: 'Add view' }).click();
-    await page.getByTestId('menu-item-issues').click();
     await frame.getByRole('button', { name: /^New / }).click();
     const title = 'Investigate the warning';
     const input = frame.getByRole('textbox', { name: /^New .* title$/ });
@@ -234,7 +230,7 @@ test.describe('catalog collection views', () => {
       page.getByText('Collection view integrity check failed.'),
     ).toBeVisible({ timeout: 30_000 });
     await page.getByTestId('collection-view-fallback').click();
-    await expect(page.getByTestId('kanban-board')).toBeVisible();
+    await expect(page.getByTestId('issues-view')).toBeVisible();
   });
 
   test('Timer aligns totals with the sandboxed grid and opens native column dialogs', async ({
@@ -318,7 +314,7 @@ test.describe('catalog collection views', () => {
       name: 'Sandboxed schedule',
     });
     const frame = page.frameLocator(frameSelector);
-    await expect(frame.getByTestId('kanban-board')).toBeVisible({
+    await expect(frame.getByTestId('issues-view')).toBeVisible({
       timeout: 30_000,
     });
     await waitForSynced(page);

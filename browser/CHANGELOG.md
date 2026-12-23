@@ -4,6 +4,12 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- The Issue Tracker template opens on its issue list, with the board as the next tab. A CRM deal's owner is now a person (the shared Assignees column) instead of text, so the deals you own also show in My tasks.
+- An empty drive has an **Ask AI** button that opens the assistant with a first question, when AI is on. It replaces the separate template chat.
+- A table column's minimum and maximum are enforced when you type in a cell, paste, or use a row action ([#1984](https://github.com/ontola/atomic-server/issues/1984)). The Rating of the Reading list goes from 1 to 5 ([#1976](https://github.com/ontola/atomic-server/issues/1976)), and amounts in new template tables cannot go below 0.
+- A select column of a new template table holds one answer, so choosing Yes for a guest replaces Invited ([#1980](https://github.com/ontola/atomic-server/issues/1980)). Tables you already have are unchanged.
+- Filtering a checkbox column on false also finds the rows where nobody ever ticked it ([#1990](https://github.com/ontola/atomic-server/issues/1990)).
+- Renaming a table while you create it from a template keeps the template's word for one row ([#1974](https://github.com/ontola/atomic-server/issues/1974)).
 - The words of table templates (names, columns, options, views) are in the language of the app when you make the table. The columns and options of the shared vocabularies (Status, Due date, Todo, Weekly, Amount) show in your language everywhere. The Job applications and Inventory templates are gone; tables made from them stay as they are.
 - A starter for an empty drive can now also hold apps, dashboards, forms, chat rooms and meetings, tables that link to each other, and its own sample rows. The starters themselves have sample rows now.
 - `@tomic/lib`: `createAppShell` makes an app without a table and `setAppTables` names the tables it works with, for an app that is made together with several tables. Its view finds them as `(await store.getData()).tables[key]`.

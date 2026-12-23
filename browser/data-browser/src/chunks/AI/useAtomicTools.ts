@@ -183,6 +183,20 @@ const columnSchema = z.object({
     .describe(
       "For 'select' columns only: the allowed tag options, e.g. ['Todo','Doing','Done'].",
     ),
+  multiple: z
+    .boolean()
+    .optional()
+    .describe(
+      "For 'select' columns only: true when one row can have several options (labels, topics). By default a row has one (a status, a category).",
+    ),
+  min: z
+    .number()
+    .optional()
+    .describe("For 'number' and 'decimal' columns: the lowest value allowed."),
+  max: z
+    .number()
+    .optional()
+    .describe("For 'number' and 'decimal' columns: the highest value allowed."),
   targetClass: z
     .string()
     .optional()

@@ -21,11 +21,7 @@ test.describe('issues view', () => {
       template: /Issue Tracker/,
       name: 'Bugs',
     });
-    await expect(page.getByTestId('kanban-board')).toBeVisible();
-
-    // The template no longer ships an Issues tab; add the view like any other.
-    await page.getByRole('button', { name: 'Add view' }).click();
-    await page.getByTestId('menu-item-issues').click();
+    // The template opens on its issue list.
     const view = page.getByTestId('issues-view');
     await expect(view).toBeVisible();
 

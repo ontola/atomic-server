@@ -22,13 +22,21 @@ let counter = 0;
 
 type Record_ = { classes: Set<string>; props: Map<string, JSONValue> };
 
-/** The embedded vocabulary file, as the server hands it to every drive. */
-const embedded = JSON.parse(
-  readFileSync(
-    new URL('../../../../lib/defaults/vocabularies.json', import.meta.url),
-    'utf8',
-  ),
-) as Array<Record<string, JSONValue>>;
+/** The embedded vocabulary files, as the server hands them to every drive. */
+const readDefaults = (file: string) =>
+  JSON.parse(
+    readFileSync(
+      new URL(`../../../../lib/defaults/${file}`, import.meta.url),
+      'utf8',
+    ),
+  ) as Array<Record<string, JSONValue>>;
+
+const tasks = readDefaults('tasks.json');
+const embedded = [...readDefaults('vocabularies.json'), ...tasks];
+const sharedProperties = [
+  ...sharedVocabularyProperties,
+  ...tasks.map(({ '@id': id }) => String(id)),
+];
 
 /**
  * In-memory double of the store, seeded with the embedded shared vocabularies
@@ -138,7 +146,13 @@ async function buildTemplate(id: string, ontologyName: string) {
   return { subjects, rowClass, ontology };
 }
 
-const SHARED_TEMPLATES = ['time-tracker', 'expenses', 'crm', 'guest-list'];
+const SHARED_TEMPLATES = [
+  'issue-tracker',
+  'time-tracker',
+  'expenses',
+  'crm',
+  'guest-list',
+];
 
 describe('shared template vocabularies', () => {
   it('ships every shared property in the embedded defaults', () => {
@@ -164,7 +178,7 @@ describe('shared template vocabularies', () => {
 
       for (const name of shared) {
         expect(a.subjects[name]).toBe(b.subjects[name]);
-        expect(sharedVocabularyProperties).toContain(a.subjects[name]);
+        expect(sharedProperties).toContain(a.subjects[name]);
         // Not minted in the drive: the property does not live in its ontology.
         expect(a.subjects[name].startsWith('drive:')).toBe(false);
       }
@@ -188,4 +202,29 @@ describe('shared template vocabularies', () => {
     expect(a.subjects['Last contact']).not.toBe(b.subjects['Last contact']);
     expect(a.subjects['Last contact'].startsWith('drive:')).toBe(true);
   });
+
+  it('lets a row have one answer per select column (#1980)', async () => {
+    const guests = await buildTemplate('guest-list', 'ontology-a');
+    const deals = await buildTemplate('crm', 'ontology-b');
+
+    expect(constraintsOf(guests.rowClass)[guests.subjects.RSVP]).toMatchObject({
+      maxItems: 1,
+    });
+    // A shared property too: the limit is the table's, not the property's.
+    expect(constraintsOf(deals.rowClass)[deals.subjects.Stage]).toMatchObject({
+      maxItems: 1,
+    });
+  });
+
+  it('keeps a rating between one and five (#1976)', async () => {
+    const books = await buildTemplate('reading-list', 'ontology-a');
+
+    expect(constraintsOf(books.rowClass)[books.subjects.Rating]).toEqual({
+      minimum: 1,
+      maximum: 5,
+    });
+  });
 });
+
+const constraintsOf = (rowClass: Resource) =>
+  rowClass.get(core.properties.constraints) as Record<string, JSONValue>;

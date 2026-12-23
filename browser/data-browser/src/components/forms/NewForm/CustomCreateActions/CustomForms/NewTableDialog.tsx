@@ -74,12 +74,12 @@ const defaultNameFor = (template: TableTemplate): string =>
   template.spec ? template.title : 'Table';
 
 /**
- * Suggests what a single row should be called: the template's own row name
- * while the table name is still the template default ("Issue Tracker" →
- * "Issue"), else the singular of the typed name ("Employees" → "Employee").
+ * Suggests what a single row should be called. A template says so itself
+ * ("Issue Tracker" → "Issue"), whatever the table is named; a blank table takes
+ * the singular of the typed name ("Employees" → "Employee").
  */
 const suggestRowName = (tableName: string, template: TableTemplate): string =>
-  tableName.trim() === defaultNameFor(template)
+  template.spec || tableName.trim() === defaultNameFor(template)
     ? template.rowName
     : singularize(tableName) || template.rowName;
 
@@ -106,7 +106,7 @@ export const NewTableDialog: FC<NewTableDialogProps> = ({
   const [showTemplatePicker, setShowTemplatePicker] =
     useState(!initialTemplateId);
   // What a single row is called ("Issue", "Employee") — names the row class.
-  // Follows the table name (singularized) until the user edits it themselves.
+  // Follows a blank table's name (singularized) until the user edits it.
   const [rowName, setRowName] = useState(initialTemplate.rowName);
   const [rowNameEdited, setRowNameEdited] = useState(false);
   const [creating, setCreating] = useState(false);

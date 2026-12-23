@@ -46,3 +46,25 @@ export function useConstrainedProperty(
 
   return withConstraint(property, constraint);
 }
+
+/**
+ * What is wrong with a number outside its column's range, in words, or
+ * undefined when it fits. Saving checks this too, but by then the value is
+ * already in the row: ask before writing it.
+ */
+export function rangeProblem(
+  { minimum, maximum }: Constraint,
+  value: unknown,
+): string | undefined {
+  if (typeof value !== 'number') return undefined;
+
+  if (minimum !== undefined && value < minimum) {
+    return `Must be at least ${minimum}.`;
+  }
+
+  if (maximum !== undefined && value > maximum) {
+    return `Must be at most ${maximum}.`;
+  }
+
+  return undefined;
+}

@@ -463,3 +463,19 @@ it('starts household chores with the shared Repeat and Assignees columns and no 
   expect(chores.views?.find(v => v.default)?.kind).toBe('table');
   expect(chores.views?.some(v => v.kind === 'routines')).toBe(true);
 });
+
+it('opens the issue tracker on its issue list, with the board next to it', () => {
+  const { views } = tableTemplates().find(t => t.id === 'issue-tracker')!.spec!;
+
+  expect(views!.filter(v => v.default).map(v => v.kind)).toEqual(['issues']);
+  expect(views!.map(v => v.name).slice(0, 2)).toEqual(['Issues', 'Board']);
+});
+
+it('records who owns a CRM deal as a person, in the shared assignees property', () => {
+  const crm = tableTemplates().find(t => t.id === 'crm')!.spec!;
+
+  expect(crm.columns.map(c => c.propertySubject)).toContain(
+    taskSchema.properties.assignees,
+  );
+  expect(crm.columns.map(c => c.name)).not.toContain('Owner');
+});

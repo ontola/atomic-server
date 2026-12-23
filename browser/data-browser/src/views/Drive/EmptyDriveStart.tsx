@@ -1,22 +1,27 @@
-import { lazy, Suspense, useState, type JSX } from 'react';
+import { useState, type JSX } from 'react';
 import { useStore } from '@tomic/react';
 import { Button } from '@tomic/ui/components/Button';
 import { Card } from '@tomic/ui/components/Card';
 import { ErrorBlock } from '@tomic/resource-ui/components/ErrorLook';
-import { Column } from '@tomic/ui/components/Row';
+import { Column, Row } from '@tomic/ui/components/Row';
+import { AIIcon } from '@tomic/resource-ui/components/AI/AIIcon';
+import { useAISettings } from '../../components/AI/AISettingsContext';
+import { useAISidebar } from '../../components/AI/AISidebarContext';
 import { starterTemplates } from '../../chunks/Templates/catalog';
 import {
   planTemplate,
   type TemplateDefinition,
 } from '../../chunks/Templates/model';
+import {
+  creationAssistantAsk,
+  SET_UP_DRIVE_PROMPT,
+} from '../../routes/NewResource/creationAssistant';
 import { QuickCreateCards, SectionTitle } from './DriveHome';
-
-const TemplateChat = lazy(() => import('../../chunks/Templates/TemplateChat'));
 
 /**
  * What an empty drive offers instead of a blank page: create something, fill
  * the drive with a starter (its parts are made right here, no preview), or
- * describe it to the AI. The drive page hides this once the drive has content.
+ * ask the assistant. The drive page hides this once the drive has content.
  */
 export function EmptyDriveStart({
   drive,
@@ -28,6 +33,8 @@ export function EmptyDriveStart({
   onActive: (active: boolean) => void;
 }): JSX.Element {
   const store = useStore();
+  const { enableAI } = useAISettings();
+  const { askAI } = useAISidebar();
   const [busy, setBusy] = useState<string>();
   const [error, setError] = useState<Error>();
 
@@ -84,9 +91,21 @@ export function EmptyDriveStart({
           ))}
         </Column>
       </section>
-      <Suspense fallback={null}>
-        <TemplateChat onProposal={fill} />
-      </Suspense>
+      {enableAI && (
+        <section>
+          <SectionTitle>Or describe what you need</SectionTitle>
+          <Row>
+            <Button
+              subtle
+              onClick={() =>
+                askAI(creationAssistantAsk(SET_UP_DRIVE_PROMPT, drive))
+              }
+            >
+              <AIIcon /> <span>Ask AI</span>
+            </Button>
+          </Row>
+        </section>
+      )}
     </Column>
   );
 }

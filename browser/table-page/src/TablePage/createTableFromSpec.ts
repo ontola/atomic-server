@@ -19,6 +19,7 @@ import {
   setClassConstraint,
   tryExpandRef,
   urls,
+  type ConstraintPatch,
 } from '@tomic/react';
 import { ViewKind } from './tableViewKinds.js';
 import { ME_VALUE, type FilterOperator } from './tableFiltering.js';
@@ -88,6 +89,15 @@ export interface TableColumnSpec {
   type: TableColumnType;
   /** For `select` columns: the tag options, e.g. ['Todo', 'Doing', 'Done']. */
   options?: TableOptionSpec[];
+  /**
+   * For `select` columns: a row may have several of the options. By default it
+   * has one, and picking another replaces it.
+   */
+  multiple?: boolean;
+  /** For `number` and `decimal` columns: the lowest value a cell takes. */
+  min?: number;
+  /** For `number` and `decimal` columns: the highest value a cell takes. */
+  max?: number;
   /**
    * For `relation` columns: the class the link must point at, so the cell's
    * picker searches that class instead of everything. A class subject.
@@ -341,6 +351,16 @@ export async function createRowClass(
   });
 }
 
+/** How many options a `select` cell takes; undefined for any number. */
+const selectMax = (column: TableColumnSpec): number | undefined =>
+  column.multiple ? undefined : 1;
+
+/** The range of a number column, as a class constraint. */
+const rangeConstraint = ({ min, max }: TableColumnSpec): ConstraintPatch => ({
+  ...(min === undefined ? {} : { minimum: min }),
+  ...(max === undefined ? {} : { maximum: max }),
+});
+
 const optionSeed = (option: TableOptionSpec): TagSeed =>
   typeof option === 'string'
     ? { name: option }
@@ -424,9 +444,11 @@ export async function createColumnOnClass(
           tags[optionName(option)] = subject;
         }
 
-        await setClassConstraint(tableClass, property.subject, {
-          enum: legacy,
-        });
+        await setClassConstraint(
+          tableClass,
+          property.subject,
+          selectConstraintPatch(legacy, selectMax(column)),
+        );
       } else {
         const created = await createOptionTags(
           store,
@@ -438,13 +460,19 @@ export async function createColumnOnClass(
         await setClassConstraint(
           tableClass,
           property.subject,
-          selectConstraintPatch(created.subjects),
+          selectConstraintPatch(created.subjects, selectMax(column)),
         );
       }
     } else if (column.type === 'relation' && column.targetClass) {
       await setClassConstraint(tableClass, property.subject, {
         class: column.targetClass,
       });
+    } else if (column.min !== undefined || column.max !== undefined) {
+      await setClassConstraint(
+        tableClass,
+        property.subject,
+        rangeConstraint(column),
+      );
     }
 
     if (!deferAttach)
@@ -464,6 +492,7 @@ export async function createColumnOnClass(
       name: column.name,
       shortname: column.key,
       tags: (column.options ?? []).map(optionSeed),
+      max: selectMax(column),
       deferAttach,
     });
   }
@@ -473,6 +502,7 @@ export async function createColumnOnClass(
     name: column.name,
     shortname: column.key,
     datatype: DATATYPE_BY_TYPE[column.type],
+    constraint: rangeConstraint(column),
     // A money or measurement column renders with two decimals rather than as a
     // bare float. The same shape the number property form writes, so its own
     // form (currency, percentage, more decimals) opens on it afterwards.

@@ -140,7 +140,7 @@ const issueTracker = (): TableTemplate => ({
   id: 'issue-tracker',
   title: 'Issue Tracker',
   description:
-    'Status, Assignees and Priority, on a kanban board or in a table.',
+    'Open and closed issues in a list, on a kanban board or in a table.',
   rowName: 'Issue',
   icon: FaBug,
   spec: {
@@ -166,11 +166,17 @@ const issueTracker = (): TableTemplate => ({
     ],
     views: [
       {
+        key: 'issues',
+        name: 'Issues',
+        kind: 'issues',
+        groupByColumn: 'status',
+        default: true,
+      },
+      {
         key: 'board',
         name: 'Board',
         kind: 'kanban',
         groupByColumn: 'status',
-        default: true,
       },
       assignedToMeView(),
       { key: 'all', name: 'All issues', kind: 'table' },
@@ -224,6 +230,7 @@ const projectTasks = (): TableTemplate => ({
         name: 'Estimate',
         type: 'decimal',
         description: 'In hours',
+        min: 0,
       },
       {
         key: 'body',
@@ -537,7 +544,8 @@ const crm = (): TableTemplate => ({
         propertySubject: moneySchema.properties.amount,
       },
       { key: 'last-contact', name: 'Last contact', type: 'date' },
-      { key: 'owner', name: 'Owner', type: 'text' },
+      // Who looks after the deal. The shared property, so it is a person.
+      assigneesColumn(),
       { key: 'notes', name: 'Notes', type: 'markdown' },
     ],
     views: [
@@ -548,6 +556,7 @@ const crm = (): TableTemplate => ({
         groupByColumn: 'stage',
         default: true,
       },
+      assignedToMeView(),
       {
         key: 'all',
         name: 'All deals',
@@ -573,7 +582,7 @@ const crm = (): TableTemplate => ({
           'amount',
           'last-contact',
           'days-since-contact',
-          'owner',
+          'assignees',
         ],
       },
     ],
@@ -640,6 +649,8 @@ const readingList = (): TableTemplate => ({
         name: 'Rating',
         type: 'number',
         description: 'Out of five',
+        min: 1,
+        max: 5,
       },
       { key: 'finished-on', name: 'Finished on', type: 'date' },
       { key: 'notes', name: 'Notes', type: 'markdown' },
@@ -701,12 +712,13 @@ const groceryList = (): TableTemplate => ({
   icon: FaCartShopping,
   spec: {
     columns: [
-      { key: 'quantity', name: 'Quantity', type: 'number' },
+      { key: 'quantity', name: 'Quantity', type: 'number', min: 0 },
       {
         key: 'price',
         name: 'Price',
         type: 'decimal',
         description: 'Per item',
+        min: 0,
       },
       { key: 'bought', name: 'Bought', type: 'checkbox' },
     ],
@@ -763,8 +775,14 @@ const workoutLog = (): TableTemplate => ({
           { key: 'pull-up', name: 'Pull-up' },
         ],
       },
-      { key: 'sets', name: 'Sets', type: 'number' },
-      { key: 'reps', name: 'Reps', type: 'number', description: 'Per set' },
+      { key: 'sets', name: 'Sets', type: 'number', min: 0 },
+      {
+        key: 'reps',
+        name: 'Reps',
+        type: 'number',
+        description: 'Per set',
+        min: 0,
+      },
       { key: 'weight', name: 'Weight', type: 'decimal' },
     ],
     views: [
@@ -867,6 +885,7 @@ const plantCare = (): TableTemplate => ({
         name: 'Water every',
         type: 'number',
         description: 'Days between watering',
+        min: 1,
       },
       { key: 'notes', name: 'Notes', type: 'markdown' },
     ],
@@ -966,7 +985,7 @@ const guestList = (): TableTemplate => ({
         ],
         default: 'invited',
       },
-      { key: 'plus-ones', name: 'Plus ones', type: 'number' },
+      { key: 'plus-ones', name: 'Plus ones', type: 'number', min: 0 },
       {
         key: 'email',
         name: 'Email',

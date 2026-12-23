@@ -3006,8 +3006,8 @@ use the public server URL for generated configuration and signed requests.
 
 `chunks/Templates/model.test.ts` tests that every mistake in a starter (duplicate
 or unknown keys, tables that link in a circle, a sample row that points nowhere) is
-an error before the first write. `aiProposal.test.ts` tests catalog-only
-AI references, size limits and removal of undeclared authority/executable fields.
+an error before the first write. `EmptyDriveStart.test.tsx` checks
+that Ask AI hands the assistant the drive, and is absent when AI is off.
 `instantiate.test.ts` builds every starter and `fixtures/testStarter.ts` (all kinds
 of part) in a real in-memory `Store` on a device-only drive: tables under their app,
 rows linked to rows, `hours * project.rate` through the real formula engine, the
@@ -3018,6 +3018,17 @@ the document markup, including `- [ ]` / `- [x]` task lists.
 `tableTemplates.test.ts` checks the keys, options and sample rows of every table
 template. Vitest does not run the translation plugin, so the words themselves are
 only checked by `pnpm check:translations`.
+`sharedVocabulary.test.ts` checks the limits a template puts on its row class (one
+answer per select, a rating from 1 to 5) and `NewTableDialog.test.tsx` that renaming
+the table keeps the template's row name.
+
+## Column limits and checkbox filters
+
+A column's minimum and maximum are tested per way in: `TableCell.test.tsx` (typing in a
+cell), `rowActions.test.ts` (row actions) and `InputNumber.test.tsx` (the form input).
+Pasting uses the same check but has no test of its own. `tableFiltering.test.ts` runs the
+"is false" filter of a checkbox through the real formula engine, for a row that never
+held a value. That the store returns those rows is not covered end to end.
 `drive-template-onboarding.spec.ts` creates a drive from a name alone on a phone
 (no gallery, preview or blank-drive choice; the feedback footer cannot cover the
 button), checks the empty drive offers Document, Table, Canvas and the Student,

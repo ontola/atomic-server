@@ -1,9 +1,11 @@
 import {
   Datatype,
+  type Constraint,
   type JSONValue,
   type Property,
   type Resource,
 } from '@tomic/react';
+import { rangeProblem } from '@tomic/resource-ui/helpers/withConstraint';
 import { localCalendarDate } from '@tomic/ui/helpers/dates/calendarDate';
 
 /**
@@ -177,6 +179,22 @@ export function isRowActionComplete(spec: RowActionSpec): boolean {
 }
 
 /**
+ * Why pressing the action would write a number outside the column's range (one
+ * fewer than the minimum), or undefined when it can be pressed.
+ */
+export function rowActionProblem(
+  current: JSONValue | undefined,
+  spec: RowActionSpec,
+  constraint: Constraint,
+  property?: Property,
+): string | undefined {
+  return rangeProblem(
+    constraint,
+    ROW_ACTION_GENERATORS[spec.kind]?.next(current, spec, property),
+  );
+}
+
+/**
  * Applies an action to one row and saves it.
  *
  * Deliberately a single commit on a single resource: that is what makes every
@@ -186,6 +204,8 @@ export async function applyRowAction(
   row: Resource,
   spec: RowActionSpec,
   property?: Property,
+  /** The column's constraint for this row; a value outside it is refused. */
+  constraint: Constraint = {},
 ): Promise<void> {
   const generator = ROW_ACTION_GENERATORS[spec.kind];
 
@@ -193,11 +213,14 @@ export async function applyRowAction(
     return;
   }
 
-  const next = generator.next(
-    row.get(spec.property) as JSONValue,
-    spec,
-    property,
-  );
+  const current = row.get(spec.property) as JSONValue;
+  const problem = rowActionProblem(current, spec, constraint, property);
+
+  if (problem) {
+    throw new Error(problem);
+  }
+
+  const next = generator.next(current, spec, property);
 
   if (next === undefined) {
     row.remove(spec.property);

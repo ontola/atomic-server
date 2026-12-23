@@ -108,9 +108,10 @@ const column = (page: Page, name: string) =>
 const cardIn = (col: Locator, title: string) =>
   col.getByTestId('kanban-card').filter({ hasText: title });
 
-/** Creates an Issue Tracker table and lands on its kanban board. */
+/** Creates an Issue Tracker table (opens on its issues) and goes to its board. */
 async function createIssueTracker(page: Page, name: string) {
   await createTableFromDialog(page, { template: /Issue Tracker/, name });
+  await page.getByRole('tab', { name: 'Board' }).click();
   await expect(page.getByTestId('kanban-board')).toBeVisible();
 }
 
@@ -153,12 +154,15 @@ async function assignToMe(page: Page, card: Locator) {
 test.describe('kanban', () => {
   test.beforeEach(before);
 
-  test('issue-tracker template opens a kanban board with status columns', async ({
+  test('issue-tracker template has a kanban board with status columns', async ({
     page,
   }) => {
     await createIssueTracker(page, 'Bugs');
 
-    // Both views exist (rendered as tabs); the kanban board is the default.
+    // The views are tabs; the issue list is the default.
+    await expect(
+      page.getByRole('tab', { name: 'Issues', exact: true }),
+    ).toBeVisible();
     await expect(page.getByRole('tab', { name: 'Board' })).toBeVisible();
     await expect(page.getByRole('tab', { name: 'All issues' })).toBeVisible();
 

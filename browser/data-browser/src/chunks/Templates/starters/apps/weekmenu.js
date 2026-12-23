@@ -1,0 +1,657 @@
+// @wc-ignore-file
+// Week menu: a recipe per day, and their ingredients onto the groceries table.
+const P = 'https://atomicdata.dev/properties/';
+const NAME = `${P}name`;
+const COLUMNS = {
+  meals: ['date', 'recipe'],
+  recipes: ['servings', 'ingredients'],
+  groceries: ['quantity', 'unit', 'bought'],
+};
+const PAGE = 100;
+/** The value of a day with a meal that is not one of the recipes. */
+const OTHER = 'other';
+
+const TEXT = {
+  en: {
+    loading: 'Loading your menu…',
+    pick: 'Choose a recipe',
+    none: 'No recipe',
+    range: (a, b, format) => format.formatRange(a, b),
+    now: 'This week',
+    prev: 'Previous week',
+    next: 'Next week',
+    serves: n => `Serves ${n}`,
+    add: 'Add ingredients to groceries',
+    hint: 'From today on. What is already on the list is not added again.',
+    added: (added, raised, kept) =>
+      `Groceries: ${[
+        added && `${added} added`,
+        raised && `${raised} topped up`,
+        kept && `${kept} already on the list`,
+      ]
+        .filter(Boolean)
+        .join(', ')}.`,
+    noIngredients: 'These recipes have no ingredients yet.',
+    noRecipes: 'Add your recipes first, then plan them here.',
+    openRecipes: 'Open recipes',
+    openGroceries: 'Open groceries',
+    failed: reason => `This was not saved. ${reason}`,
+    loadFailed: reason => `Your menu could not be loaded. ${reason}`,
+    missing: names => `This app cannot find: ${names}.`,
+  },
+  nl: {
+    loading: 'Je menu wordt geladen…',
+    pick: 'Kies een recept',
+    none: 'Geen recept',
+    range: (a, b, format) =>
+      `${a.getMonth() === b.getMonth() ? a.getDate() : format.format(a)} t/m ${format.format(b)}`,
+    now: 'Deze week',
+    prev: 'Vorige week',
+    next: 'Volgende week',
+    serves: n => (n === 1 ? 'Voor 1 persoon' : `Voor ${n} personen`),
+    add: 'Zet ingrediënten bij de boodschappen',
+    hint: 'Vanaf vandaag. Wat al op de lijst staat, komt er niet nog eens bij.',
+    added: (added, raised, kept) =>
+      `Boodschappen: ${[
+        added && `${added} toegevoegd`,
+        raised && `${raised} opgehoogd`,
+        kept && `${kept} al op de lijst`,
+      ]
+        .filter(Boolean)
+        .join(', ')}.`,
+    noIngredients: 'Deze recepten hebben nog geen ingrediënten.',
+    noRecipes: 'Voeg eerst je recepten toe, dan plan je ze hier in.',
+    openRecipes: 'Open recepten',
+    openGroceries: 'Open boodschappen',
+    failed: reason => `Dit is niet opgeslagen. ${reason}`,
+    loadFailed: reason => `Je menu kon niet worden geladen. ${reason}`,
+    missing: names => `Deze app kan dit niet vinden: ${names}.`,
+  },
+};
+
+const CSS = `
+.wm{min-height:100%;display:flex;flex-direction:column;gap:var(--t-size-4);padding:var(--t-size-4);
+  font-family:var(--t-font-family);color:var(--t-color-text)}
+.wm button,.wm select{font:inherit;cursor:pointer}
+.wm button:not(.atomic-button){border:0;background:var(--t-color-bg-1);color:inherit;border-radius:var(--t-radius);
+  min-width:2.75rem;min-height:2.75rem;padding:0 var(--t-size-3)}
+.wm button:not(.atomic-button):hover{background:var(--t-color-bg-2)}
+.wm [hidden]{display:none!important}
+.wm :focus-visible{outline:2px solid var(--t-color-main);outline-offset:2px}
+.wm-top{display:flex;align-items:center;gap:var(--t-size-2)}
+.wm-top b{font-size:1.2rem;font-weight:600;flex:1;min-width:0}
+.wm-days{flex:1;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:var(--t-size-3)}
+.wm-day{position:relative;display:flex;flex-direction:column;gap:var(--t-size-2);
+  padding:var(--t-size-4) var(--t-size-3);background:var(--t-color-bg-1);border-radius:var(--t-radius);min-width:0}
+.wm-day:hover{background:var(--t-color-bg-2)}
+.wm-day:focus-within{outline:2px solid var(--t-color-main)}
+.wm-date{color:var(--t-color-text-light);font-size:.9rem}
+.today .wm-date{color:var(--t-color-main);font-weight:600}
+.wm-name{font-weight:600;line-height:1.3;hyphens:auto;overflow-wrap:break-word;min-width:0}
+.wm-name.none{font-weight:400;color:var(--t-color-text-light)}
+.wm-more{color:var(--t-color-text-light);font-size:.85rem;line-height:1.5;white-space:pre-line;overflow-wrap:break-word}
+.wm-day select{position:absolute;inset:0;width:100%;height:100%;opacity:0}
+.wm-empty{flex:1;display:grid;place-content:center;justify-items:center;gap:var(--t-size-4);text-align:center}
+.wm-error{color:var(--t-color-alert)}
+.wm-error:empty,.wm-status:empty{display:none}
+.wm-foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:var(--t-size-3);
+  position:sticky;bottom:0;padding:var(--t-size-2) 0;background:var(--t-color-bg-body)}
+.wm-foot .wm-more{flex:1 1 14rem}
+.wm-foot .atomic-button{min-height:2.75rem}
+.wm-foot .atomic-button:disabled{opacity:.5;cursor:default}
+@media (max-width:760px){
+  .wm-days{flex:none;grid-template-columns:minmax(0,1fr);gap:var(--t-size-2)}
+  .wm-day{flex-direction:row;align-items:center;gap:var(--t-size-3);padding:var(--t-size-2) var(--t-size-4);min-height:3.4rem}
+  .wm-date{flex:0 0 7rem}
+  .wm-day .wm-more{display:none}
+  .wm-foot .atomic-button{flex:1 1 100%}
+}`;
+
+const el = (tag, className, ...children) => {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  node.append(...children.filter(Boolean));
+
+  return node;
+};
+
+/** A local day, as a date column stores it. */
+const dayOf = d =>
+  [
+    d.getFullYear(),
+    String(d.getMonth() + 1).padStart(2, '0'),
+    String(d.getDate()).padStart(2, '0'),
+  ].join('-');
+
+/** The seven days of the week `weeks` from now, Monday first. */
+function weekFrom(weeks) {
+  const now = new Date();
+  const monday = now.getDate() - ((now.getDay() + 6) % 7) + weeks * 7;
+
+  return Array.from(
+    { length: 7 },
+    (_, i) => new Date(now.getFullYear(), now.getMonth(), monday + i, 12),
+  );
+}
+
+/** The columns of a table, by their key. */
+async function columnsOf(store, rowClass) {
+  const cls = await store.getResource(rowClass);
+  const properties = await store.getMany([
+    ...(cls.get(`${P}requires`) ?? []),
+    ...(cls.get(`${P}recommends`) ?? []),
+  ]);
+
+  return Object.fromEntries(
+    properties
+      .filter(p => !p.error)
+      .map(p => [p.get(`${P}shortname`), p.subject]),
+  );
+}
+
+/** The rows of a table. Its views are its children too. */
+async function rowsOf(store, { table, rowClass }) {
+  const query = { property: `${P}parent`, value: table };
+  const subjects = await store.query(query);
+
+  // Without a page, a query stops at 500.
+  for (let page = 500 / PAGE; subjects.length >= page * PAGE; page++) {
+    subjects.push(...(await store.query({ ...query, page, pageSize: PAGE })));
+  }
+
+  const rows = [];
+
+  for (let i = 0; i < subjects.length; i += PAGE) {
+    rows.push(...(await store.getMany(subjects.slice(i, i + PAGE))));
+  }
+
+  return rows.filter(row => !row.error && row.hasClasses(rowClass));
+}
+
+/** Units that can be added up, as [the unit to count in, how many of it]. */
+const UNITS = {
+  g: ['g', 1],
+  gr: ['g', 1],
+  gram: ['g', 1],
+  grams: ['g', 1],
+  kg: ['g', 1000],
+  kilo: ['g', 1000],
+  ml: ['ml', 1],
+  cl: ['ml', 10],
+  dl: ['ml', 100],
+  l: ['ml', 1000],
+  liter: ['ml', 1000],
+  liters: ['ml', 1000],
+  litre: ['ml', 1000],
+  litres: ['ml', 1000],
+  tbsp: ['tbsp', 1],
+  tsp: ['tsp', 1],
+  el: ['el', 1],
+  tl: ['tl', 1],
+};
+const LINE = new RegExp(
+  `^(\\d+/\\d+|\\d+(?:[.,]\\d+)?)\\s*(?:(${Object.keys(UNITS).join('|')})\\.?)?\\s+(.+)$`,
+  'i',
+);
+
+function toNumber(text) {
+  const [top, bottom] = text.split('/');
+  if (Number(bottom)) return top / bottom;
+
+  // 1.000 and 1,000 are a thousand, 1.5 and 1,5 are one and a half.
+  return /^[1-9]\d{0,2}[.,]\d{3}$/.test(text)
+    ? Number(text.replace(/[.,]/, ''))
+    : Number(text.replace(',', '.'));
+}
+
+const counted = (amount, unit = '') => {
+  const [base, times] = UNITS[unit.trim().toLowerCase()] ?? [
+    unit.trim().toLowerCase(),
+    1,
+  ];
+
+  return { amount: amount && amount * times, unit: base };
+};
+
+/** "- 400 g pasta" is `{ name: 'pasta', amount: 400, unit: 'g' }`. */
+function parseIngredient(line) {
+  const text = line
+    .trim()
+    .replace(/^[-*•]\s+(\[[ x]\]\s+)?/i, '')
+    .trim();
+  if (!text) return undefined;
+  const [, amount, unit, name] = text.match(LINE) ?? [];
+
+  return name
+    ? { name, ...counted(toNumber(amount), unit) }
+    : { name: text, amount: undefined, unit: '' };
+}
+
+/** How an amount is written on the list: whole numbers, 2000 g as 2 kg. */
+function written({ amount, unit }) {
+  if (amount === undefined) return {};
+  const whole = Math.ceil(amount);
+  const large = { g: 'kg', ml: 'l' }[unit];
+
+  return large && whole % 1000 === 0
+    ? { quantity: whole / 1000, unit: large }
+    : { quantity: whole, unit };
+}
+
+/**
+ * What has to change on the list to have these ingredients on it. An item that
+ * still has to be bought is not added again: it stays, or gets the larger amount.
+ */
+function planGroceries(ingredients, items) {
+  const wanted = new Map();
+
+  for (const item of ingredients) {
+    const key = JSON.stringify([item.name.toLowerCase(), item.unit]);
+    const { name = item.name, amount } = wanted.get(key) ?? {};
+    wanted.set(key, {
+      ...item,
+      name,
+      amount: amount === undefined ? item.amount : amount + (item.amount ?? 0),
+    });
+  }
+
+  const plan = { create: [], raise: [], kept: 0 };
+
+  for (const item of wanted.values()) {
+    const same = items.filter(i => i.name === item.name.toLowerCase());
+    const found =
+      item.amount === undefined
+        ? same[0]
+        : (same.find(i => i.unit === item.unit && i.amount !== undefined) ??
+          same.find(i => i.amount === undefined));
+
+    if (!found) plan.create.push(item);
+    else if (item.amount === undefined || found.amount >= item.amount)
+      plan.kept++;
+    else plan.raise.push({ ...item, subject: found.subject });
+  }
+
+  return plan;
+}
+
+export async function view({ root, store }) {
+  const { locale = 'en' } = await store.ui.environment().catch(() => ({}));
+  const lang = TEXT[locale.slice(0, 2)] ? locale : 'en';
+  const t = TEXT[lang.slice(0, 2)];
+  const longDate = new Intl.DateTimeFormat(lang, {
+    day: 'numeric',
+    month: 'long',
+  });
+  document.documentElement.lang = lang; // so long recipe names hyphenate
+
+  let tables;
+  const col = {};
+  let week = 0;
+  let recipes = [];
+  let meals = [];
+  /** Choices not saved yet: day to recipe. */
+  const drafts = new Map();
+  const timers = new Map();
+  let running = 0;
+  let work = Promise.resolve();
+
+  function button(label, onclick, className = '') {
+    const node = el('button', className, label);
+    node.type = 'button';
+    node.onclick = onclick;
+
+    return node;
+  }
+
+  const goTo = to => () => {
+    week = to();
+    status.textContent = '';
+    draw();
+  };
+
+  const labelled = (node, label) => {
+    node.setAttribute('aria-label', label);
+    node.title = label;
+
+    return node;
+  };
+
+  const range = el('b');
+  const thisWeek = button(
+    t.now,
+    goTo(() => 0),
+  );
+  const top = el(
+    'div',
+    'wm-top',
+    range,
+    thisWeek,
+    labelled(
+      button(
+        '‹',
+        goTo(() => week - 1),
+      ),
+      t.prev,
+    ),
+    labelled(
+      button(
+        '›',
+        goTo(() => week + 1),
+      ),
+      t.next,
+    ),
+  );
+  const main = el('div', 'wm-empty', t.loading);
+  const error = el('div', 'wm-error');
+  error.setAttribute('role', 'alert');
+  const status = el('span', 'wm-status');
+  status.setAttribute('role', 'status');
+  const hint = el('span', '', t.hint);
+  const openGroceries = button(t.openGroceries, () =>
+    store.ui.openResource(tables.groceries.table),
+  );
+  const add = button(t.add, () => addGroceries(), 'atomic-button');
+  const foot = el(
+    'div',
+    'wm-foot',
+    el('div', 'wm-more', status, hint),
+    openGroceries,
+    add,
+  );
+  top.hidden = foot.hidden = true;
+  root.replaceChildren(
+    el('style', '', CSS),
+    el('div', 'wm', top, main, error, foot),
+  );
+
+  const recipeOf = meal =>
+    recipes.find(r => r.subject === meal?.get(col.meals.recipe));
+  const mealOn = date => meals.find(m => m.get(col.meals.date) === date);
+  const linesOf = recipe =>
+    (recipe?.get(col.recipes.ingredients) ?? '')
+      .split('\n')
+      .map(parseIngredient)
+      .filter(Boolean);
+
+  const amountOf = item => {
+    const { quantity, unit } = written(item);
+
+    return [quantity, unit, item.name].filter(Boolean).join(' ');
+  };
+
+  /** What is chosen for a day: a recipe, `OTHER`, or nothing. */
+  function chosenOn(date) {
+    if (drafts.has(date)) return drafts.get(date);
+    const meal = mealOn(date);
+
+    return recipeOf(meal)?.subject ?? (meal?.get(NAME) ? OTHER : '');
+  }
+
+  async function load() {
+    const [allRecipes, allMeals] = await Promise.all([
+      rowsOf(store, tables.recipes),
+      rowsOf(store, tables.meals),
+    ]);
+    recipes = allRecipes
+      .filter(recipe => recipe.get(NAME))
+      .sort((a, b) => a.get(NAME).localeCompare(b.get(NAME), lang));
+    meals = allMeals;
+  }
+
+  /** Runs one change at a time, then shows what is stored. */
+  function run(change) {
+    running++;
+    main.setAttribute('aria-busy', 'true');
+    error.textContent = status.textContent = '';
+    work = work
+      .then(change)
+      .catch(e => {
+        error.textContent = t.failed(e.message);
+      })
+      .then(load)
+      .catch(e => {
+        error.textContent ||= t.loadFailed(e.message);
+      })
+      .then(() => {
+        running--;
+        if (!running) main.removeAttribute('aria-busy');
+        draw();
+      });
+
+    return work;
+  }
+
+  function choose(date, subject) {
+    drafts.set(date, subject);
+    draw();
+    clearTimeout(timers.get(date));
+    // The arrow keys pass every recipe on the way to the right one.
+    timers.set(
+      date,
+      setTimeout(() => {
+        timers.delete(date);
+        run(() =>
+          save(date, subject).finally(() => {
+            // Chosen again in the meantime: that one is still to be saved.
+            if (!timers.has(date)) drafts.delete(date);
+          }),
+        );
+      }, 300),
+    );
+  }
+
+  async function save(date, subject) {
+    const meal = mealOn(date);
+    const unchanged = recipeOf(meal)?.subject === subject;
+    if (subject === OTHER || (subject && unchanged)) return;
+
+    if (!subject) {
+      await meal?.destroy();
+
+      return;
+    }
+
+    const values = {
+      [NAME]: recipes.find(r => r.subject === subject).get(NAME),
+      [col.meals.recipe]: subject,
+    };
+
+    if (meal) {
+      for (const [property, value] of Object.entries(values))
+        meal.set(property, value);
+      await meal.save();
+    } else {
+      await store.newResource({
+        parent: tables.meals.table,
+        isA: [tables.meals.rowClass],
+        propVals: { ...values, [col.meals.date]: date },
+      });
+    }
+  }
+
+  /** The planned recipes of the week shown that are still to be cooked. */
+  const toCook = () => {
+    const today = dayOf(new Date());
+
+    return weekFrom(week)
+      .map(dayOf)
+      .filter(date => date >= today)
+      .map(date => recipes.find(r => r.subject === chosenOn(date)))
+      .filter(Boolean);
+  };
+
+  function addGroceries() {
+    if (running) return;
+    const ingredients = toCook().flatMap(linesOf);
+    let message = t.noIngredients;
+    run(async () => {
+      if (!ingredients.length) return;
+      const { quantity, unit, bought } = col.groceries;
+      const items = (await rowsOf(store, tables.groceries))
+        .filter(item => !item.get(bought) && item.get(NAME))
+        .map(item => ({
+          subject: item.subject,
+          name: item.get(NAME).trim().toLowerCase(),
+          ...counted(item.get(quantity), item.get(unit)),
+        }));
+      const plan = planGroceries(ingredients, items);
+
+      const values = item => {
+        const amount = written(item);
+
+        return {
+          ...(amount.quantity ? { [quantity]: amount.quantity } : {}),
+          ...(amount.unit ? { [unit]: amount.unit } : {}),
+        };
+      };
+
+      const changes = [
+        ...plan.create.map((item, i) => ({
+          op: 'create',
+          localId: `item-${i}`,
+          parent: tables.groceries.table,
+          isA: [tables.groceries.rowClass],
+          set: { [NAME]: item.name, [bought]: false, ...values(item) },
+        })),
+        ...plan.raise.map(item => ({
+          op: 'set',
+          subject: item.subject,
+          set: values(item),
+        })),
+      ];
+      if (changes.length) await store.apply(changes);
+      message = t.added(plan.create.length, plan.raise.length, plan.kept);
+    }).then(() => {
+      if (error.textContent) return;
+      status.textContent = message;
+      hint.hidden = true;
+    });
+  }
+
+  function drawDay(d) {
+    const date = dayOf(d);
+    const chosen = chosenOn(date);
+    const recipe = recipes.find(r => r.subject === chosen);
+    const other = mealOn(date)?.get(NAME);
+    const name = recipe?.get(NAME) ?? (chosen === OTHER ? other : undefined);
+    const servings = recipe?.get(col.recipes.servings);
+
+    const select = el(
+      'select',
+      '',
+      new Option(name ? t.none : t.pick, ''),
+      chosen === OTHER && new Option(other, OTHER),
+      ...recipes.map(r => new Option(r.get(NAME), r.subject)),
+    );
+    select.setAttribute(
+      'aria-label',
+      d.toLocaleDateString(lang, {
+        weekday: 'long',
+        day: 'numeric',
+        month: 'long',
+      }),
+    );
+    select.dataset.date = date;
+    select.value = chosen;
+    select.onchange = () => choose(date, select.value);
+
+    const isToday = date === dayOf(new Date());
+    const card = el(
+      'div',
+      isToday ? 'wm-day today' : 'wm-day',
+      el(
+        'div',
+        'wm-date',
+        `${d.toLocaleDateString(lang, { weekday: 'long' })} ${d.getDate()}`,
+      ),
+      el('div', name ? 'wm-name' : 'wm-name none', name ?? t.pick),
+      recipe &&
+        el(
+          'div',
+          'wm-more',
+          [
+            ...(servings ? [t.serves(servings), ''] : []),
+            ...linesOf(recipe).map(amountOf),
+          ].join('\n'),
+        ),
+      select,
+    );
+    if (isToday) card.setAttribute('aria-current', 'date');
+
+    return card;
+  }
+
+  function draw() {
+    const days = weekFrom(week);
+    range.textContent = t.range(days[0], days[6], longDate);
+    thisWeek.hidden = week === 0;
+    hint.hidden = !!status.textContent;
+    add.disabled = toCook().length === 0;
+    top.hidden = foot.hidden = recipes.length === 0;
+
+    if (recipes.length === 0) {
+      main.className = 'wm-empty';
+      main.replaceChildren(
+        el('div', '', t.noRecipes),
+        button(t.openRecipes, () =>
+          store.ui.openResource(tables.recipes.table),
+        ),
+      );
+
+      return;
+    }
+
+    const focused = main.contains(document.activeElement)
+      ? document.activeElement.dataset.date
+      : undefined;
+    main.className = 'wm-days';
+    main.replaceChildren(...days.map(drawDay));
+    if (focused) main.querySelector(`[data-date="${focused}"]`)?.focus();
+  }
+
+  try {
+    ({ tables = {} } = (await store.getData()) ?? {});
+
+    for (const [key, wanted] of Object.entries(COLUMNS)) {
+      if (!tables[key]) throw new Error(t.missing(key));
+      col[key] = await columnsOf(store, tables[key].rowClass);
+      const missing = wanted.filter(column => !col[key][column]);
+      if (missing.length) throw new Error(t.missing(missing.join(', ')));
+    }
+
+    await load();
+  } catch (e) {
+    main.replaceChildren();
+    error.textContent = t.loadFailed(e.message);
+
+    return;
+  }
+
+  draw();
+
+  async function refresh() {
+    // A change being saved shows what is stored when it is done.
+    if (running || drafts.size) return;
+
+    try {
+      await load();
+      draw();
+    } catch (e) {
+      error.textContent = t.loadFailed(e.message);
+    }
+  }
+
+  let timer;
+
+  for (const key of ['meals', 'recipes']) {
+    store.subscribe(tables[key].table, () => {
+      clearTimeout(timer);
+      timer = setTimeout(refresh, 400);
+    });
+  }
+
+  // Recipes edited elsewhere, or a new day since this was opened.
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) void refresh();
+  });
+}

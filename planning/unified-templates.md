@@ -2,7 +2,8 @@
 
 Status: initial built-in implementation, 2026-09-11; simplified 2026-10-29. New
 drive asks only a name; an empty drive offers the workspace starters (Student, Team,
-Personal) and the template chat, which fill that drive in place. The gallery,
+Personal), which fill that drive in place, and a button to the AI assistant. The
+template chat and its proposal format are removed (2026-12-23). The gallery,
 isolated previews, example-content switch and keep-edits adoption are removed.
 Workspace composition and the table adapter are unchanged.
 The broader portable resource-graph format below remains a migration plan; website
@@ -136,6 +137,9 @@ build the proposed tour player just to ship the gallery.
 
 ## AI and marketing consume the same model
 
+The template chat below is removed; the AI assistant creates tables, documents and
+apps with its own tools. Kept as the design for a possible later version:
+
 The chat proposes a template manifest/composition and revises it conversationally.
 It can reuse catalog templates and supported generic table configuration. Validate
 it with the same schema, capability checks and review pipeline as human-authored
@@ -160,7 +164,7 @@ must not promise a workflow merely because a tag or screenshot exists.
       into a new drive, and its demo creates equivalent structure plus samples.
 - [ ] Add the website adapter, testing DID remapping and repeat-application rules.
 - [x] Build the create-drive gallery, real previews, blank path and AI proposal
-      chat on these interfaces; use existing UI components.
+      chat on these interfaces; use existing UI components (both removed since).
 - [ ] Test unhosted demo isolation, cleanup/restart, fresh adoption, schema ID
       reuse, cyclic references, failed-install resume and explicit second copy.
 - [ ] Verify exported/imported templates include no credentials or source rights.
@@ -181,11 +185,11 @@ with the two fixtures, not by defining a new renderer or speculative DSL.
 - [x] New Drive page and dialog use the same gallery and naming UI. Templates open
   actual editable local resources; adoption defaults to a fresh drive, examples off, with an explicit option to keep the actual preview graph and edits.
 - [x] Unit tests cover composition, missing versions, cycles, duplicate keys and
-  AI output validation. The AI proposes existing tables plus document outlines;
+  AI output validation (removed with the template chat). The AI proposed existing tables plus document outlines;
   arbitrary new table schemas are not supported yet.
 - [x] Chromium E2E covers mobile preview, fresh adoption without preview edits or
   sample rows, retention of edited preview content, blank creation and all four existing table-template workflows.
-- [ ] Live configured-provider AI acceptance, initial identity-signup handoff and
+- [ ] Initial identity-signup handoff and
   cross-browser/mobile-device acceptance still need verification.
 - [ ] Persist release provenance and resumable installation progress. Current UI
   exposes a partial drive after failure and prevents a duplicate submission;

@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { evaluateFormula } from './formulaEngine.js';
+import { useRealFormulaEngine } from './formulaEngine.testing.js';
 import {
   derivedFilterKey,
   filterKey,
@@ -231,5 +233,52 @@ describe('splitFilters', () => {
     expect(splitFilters(filters, [duration], NOW).expressionFilters).toEqual(
       [],
     );
+  });
+});
+
+describe('a checkbox that was never ticked (#1990)', () => {
+  const BOUGHT = 'https://x/bought';
+  const isFalse: TableFilter[] = [
+    { property: BOUGHT, operator: 'eq', value: 'false' },
+  ];
+  const booleans = new Set([BOUGHT]);
+
+  beforeAll(useRealFormulaEngine);
+
+  it('counts as false', async () => {
+    const { propVals, expressionFilters } = splitFilters(
+      isFalse,
+      [],
+      NOW,
+      undefined,
+      booleans,
+    );
+
+    // An index lookup only finds rows that hold a value.
+    expect(propVals).toEqual([]);
+    expect(expressionFilters).toHaveLength(1);
+
+    const [{ expression, operator, value }] = expressionFilters;
+    expect(operator).toBe('eq');
+
+    // The evaluator the store runs this filter with.
+    const matches = (bought: boolean | undefined) =>
+      evaluateFormula(expression, { [BOUGHT]: bought }, NOW) === value;
+    expect(matches(undefined)).toBe(true);
+    expect(matches(false)).toBe(true);
+    expect(matches(true)).toBe(false);
+  });
+
+  it('leaves True, and the text "false" in another column, to the index', () => {
+    const isTrue: TableFilter[] = [
+      { property: BOUGHT, operator: 'eq', value: 'true' },
+    ];
+
+    expect(
+      splitFilters(isTrue, [], NOW, undefined, booleans).expressionFilters,
+    ).toEqual([]);
+    expect(splitFilters(isFalse, [], NOW).propVals).toEqual([
+      { property: BOUGHT, operator: 'eq', value: 'false' },
+    ]);
   });
 });

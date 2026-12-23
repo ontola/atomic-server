@@ -1,8 +1,9 @@
-import { Datatype, type Property } from '@tomic/react';
-import { describe, expect, it } from 'vitest';
+import { Datatype, type Property, type Resource } from '@tomic/react';
+import { describe, expect, it, vi } from 'vitest';
 import {
   ROW_ACTION_GENERATORS,
   ROW_ACTION_KINDS,
+  applyRowAction,
   isRowActionComplete,
   parseRowActions,
   propertiesForRowAction,
@@ -192,5 +193,46 @@ describe('rowActionKey', () => {
     // The column order stores keys for property and non-property columns alike,
     // so each family needs its own prefix.
     expect(rowActionKey('watered')).toBe('action:watered');
+  });
+});
+
+describe('a number column with a range (#1984)', () => {
+  const decrement = spec({
+    kind: 'increment',
+    property: QTY.subject,
+    value: -1,
+  });
+
+  const row = (quantity: number) => {
+    const values = new Map<string, unknown>([[QTY.subject, quantity]]);
+
+    return {
+      get: (key: string) => values.get(key),
+      set: vi.fn(async (key: string, value: unknown) => {
+        values.set(key, value);
+      }),
+      save: vi.fn(),
+    };
+  };
+
+  it('stops at the minimum without touching the row', async () => {
+    const atZero = row(0);
+
+    await expect(
+      applyRowAction(atZero as unknown as Resource, decrement, QTY, {
+        minimum: 0,
+      }),
+    ).rejects.toThrow('Must be at least 0.');
+    expect(atZero.set).not.toHaveBeenCalled();
+    expect(atZero.save).not.toHaveBeenCalled();
+  });
+
+  it('still reaches the minimum', async () => {
+    const atOne = row(1);
+    await applyRowAction(atOne as unknown as Resource, decrement, QTY, {
+      minimum: 0,
+    });
+    expect(atOne.get(QTY.subject)).toBe(0);
+    expect(atOne.save).toHaveBeenCalledOnce();
   });
 });
