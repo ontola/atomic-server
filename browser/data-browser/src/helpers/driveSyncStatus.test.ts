@@ -19,7 +19,20 @@ describe('drive-specific server status', () => {
       syncInProgress: false,
       lastDriveSync: { drive: 'did:ad:work', count: 28, timestamp: 100 },
     } as StoreSyncStatus;
-    expect(deriveNodeStatuses(status).server).toBe('unknown');
+    expect(deriveNodeStatuses(status, false).server).toBe('unknown');
+  });
+
+  it('does not claim "in sync" while a refused edit or file is waiting', () => {
+    const status = {
+      drive: 'did:ad:work',
+      serverConnected: true,
+      pendingDirtyCount: 0,
+      blockedCount: 1,
+      syncInProgress: false,
+      lastDriveSync: { drive: 'did:ad:work', count: 28, timestamp: 100 },
+    } as StoreSyncStatus;
+    expect(deriveNodeStatuses(status, false).server).toBe('synced');
+    expect(deriveNodeStatuses(status, true).server).toBe('unsynced');
   });
 });
 

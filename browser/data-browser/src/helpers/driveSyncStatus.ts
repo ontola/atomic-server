@@ -7,7 +7,12 @@ export type NodeStatus =
   | 'offline'
   | 'unknown';
 
-export function deriveNodeStatuses(status: StoreSyncStatus): {
+/** `hasUndelivered`: an edit or file of the drive in view is not on the server,
+ *  also when the server refused it and nothing is retried. */
+export function deriveNodeStatuses(
+  status: StoreSyncStatus,
+  hasUndelivered: boolean,
+): {
   local: NodeStatus;
   server: NodeStatus;
   line: NodeStatus;
@@ -26,7 +31,7 @@ export function deriveNodeStatuses(status: StoreSyncStatus): {
     return { local, server: 'syncing', line: 'syncing' };
   }
 
-  if (status.pendingDirtyCount > 0) {
+  if (status.pendingDirtyCount > 0 || hasUndelivered) {
     return { local, server: 'unsynced', line: 'unsynced' };
   }
 

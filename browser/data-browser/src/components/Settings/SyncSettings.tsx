@@ -1223,7 +1223,17 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
     [store],
   );
 
-  const nodes = deriveNodeStatuses(status);
+  const nodes = deriveNodeStatuses(
+    status,
+    !!status.drive &&
+      store.outbox
+        .pending()
+        .some(
+          entry =>
+            store.driveOfSubject(entry.subject) ===
+            store.driveOfSubject(status.drive!),
+        ),
+  );
 
   // Whose code to show. Inside the Tauri shell this app is itself a node, so
   // it shows its own. A browser tab is not a node and never will be — but the
