@@ -35,6 +35,8 @@ pub struct AppBackgroundBody {
     pub request: Option<serde_json::Value>,
     /// `claim`: for how long, in milliseconds.
     pub ttl_ms: Option<i64>,
+    /// `claim` and `release`: which open view asks.
+    pub owner: Option<String>,
 }
 
 #[tracing::instrument(skip(appstate, raw, req))]
@@ -74,6 +76,7 @@ pub async fn handle_app_background(
         check_write(store, &target, &agent).await?;
     }
 
+    let owner = body.owner.as_deref().unwrap_or_default();
     let mut claimed = None;
     match body.op.as_str() {
         "state" => {}
@@ -90,12 +93,14 @@ pub async fn handle_app_background(
         "cancel" => background::cancel(&appstate, &key).await.map_err(bad)?,
         "claim" => {
             claimed = Some(
-                background::claim(&appstate, &key, body.ttl_ms.unwrap_or(120_000))
+                background::claim(&appstate, &key, owner, body.ttl_ms.unwrap_or(120_000))
                     .await
                     .map_err(bad)?,
             )
         }
-        "release" => background::release(&appstate, &key).await.map_err(bad)?,
+        "release" => background::release(&appstate, &key, owner)
+            .await
+            .map_err(bad)?,
         other => return Err(bad(format!("Background work cannot {other}"))),
     }
 

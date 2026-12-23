@@ -336,7 +336,7 @@ A run works in **slices**. `ctx.deadline` (Unix ms) is about 50 seconds after th
 | `disable` | removes the grant and the stored key grants |
 | `start` | runs now; `args.request` reaches the run as `ctx.request`, but only from the person who turned it on. Anyone else who may write there can start a run without one |
 | `cancel` | do not continue after the current slice |
-| `claim`, `release` | around the same work run in the frame: `claimed` is false while a slice runs, and no slice starts during a claim (`ttlMs`, at most ten minutes). Both sides decide under one lock, so the frame and the node never both run |
+| `claim`, `release` | around the same work run in the frame: `claimed` is false while a slice runs or another open view holds a claim, and no slice starts during a claim (`ttlMs`, at most ten minutes; claim again to renew it). `release` ends only this view's claim. All decide under one lock, so on one node only one of them runs |
 
 A **new release** is not the one the person approved: runs pause ("a new version of this plugin was installed") until someone turns background work on again. The same holds for every pause (a lost right, an Installation that was paused): it does not resume by itself when the cause is gone, only with a fresh consent, and the dialog says so. Without a grant a `run` plugin stays proposal-only: `store.apply` remains `needs-approval`.
 

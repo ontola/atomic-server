@@ -279,6 +279,8 @@ pub struct Status {
     pub request: Option<Json>,
     /// A view runs the work in its own frame until then; no slice starts.
     pub foreground_until: Option<i64>,
+    /// The view that holds that claim.
+    pub foreground_owner: Option<String>,
     /// Why runs wait for the person (a new release, a lost right).
     pub paused: Option<String>,
     /// What the module last returned as `status`.
@@ -697,27 +699,47 @@ pub async fn cancel(appstate: &AppState, key: &Key) -> Result<(), String> {
 }
 
 /// A view is about to run the same work in its frame. Granted unless a slice
-/// is running right now; while the claim lasts no slice starts. The two
+/// is running right now or another view (`owner`) holds a claim; while the
+/// claim lasts no slice starts. The holder renews it by asking again. The two
 /// checks (here and in [`claim_slice`]) are made under one lock, so a view
 /// and this node never both believe the target is theirs.
-pub async fn claim(appstate: &AppState, key: &Key, ttl_ms: i64) -> Result<bool, String> {
+pub async fn claim(
+    appstate: &AppState,
+    key: &Key,
+    owner: &str,
+    ttl_ms: i64,
+) -> Result<bool, String> {
     let db = &appstate.store;
     let _guard = db.lock_plugin(&key.lock_name()).await;
     let mut record = load(db, key)?;
     if record.status.running_since.is_some() && appstate.background.is_active(key) {
         return Ok(false);
     }
+    if record
+        .status
+        .foreground_until
+        .is_some_and(|until| until > now())
+        && record.status.foreground_owner.as_deref() != Some(owner)
+    {
+        return Ok(false);
+    }
     record.status.foreground_until = Some(now() + ttl_ms.clamp(1_000, MAX_CLAIM_MS));
+    record.status.foreground_owner = Some(owner.to_string());
     save(db, key, &record)?;
     Ok(true)
 }
 
-pub async fn release(appstate: &AppState, key: &Key) -> Result<(), String> {
+/// Ends the claim of `owner`; a claim of another view stays.
+pub async fn release(appstate: &AppState, key: &Key, owner: &str) -> Result<(), String> {
     let db = &appstate.store;
     {
         let _guard = db.lock_plugin(&key.lock_name()).await;
         let mut record = load(db, key)?;
+        if record.status.foreground_owner.as_deref() != Some(owner) {
+            return Ok(());
+        }
         record.status.foreground_until = None;
+        record.status.foreground_owner = None;
         save(db, key, &record)?;
     }
     appstate.background.wake.notify_one();

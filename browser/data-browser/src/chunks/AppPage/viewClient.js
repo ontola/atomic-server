@@ -661,7 +661,7 @@ export const store = {
    * - `'disable'`, `'start'` (run now; `request` is handed to the run as
    *   `ctx.request`), `'cancel'` (do not continue after the current slice).
    * - `'claim'` before running the same work in this frame, and `'release'`
-   *   after: `{ claimed }` is false while a background slice is running, and
+   *   after: `{ claimed }` is false while a background slice or another open view runs, and
    *   no slice starts while the claim lasts (`ttlMs`, at most ten minutes).
    */
   async execution(action, args = {}) {

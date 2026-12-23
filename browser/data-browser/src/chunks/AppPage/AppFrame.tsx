@@ -184,6 +184,8 @@ function AppFrameSession({
   const [appTitle] = useTitle(useResource(app));
   const { askAI } = useAISidebar();
   const frameRef = useRef<HTMLIFrameElement>(null);
+  /** Names this open view to the server, which lets one at a time work. */
+  const [frameOwner] = useState(() => crypto.randomUUID());
   // Held in a ref so an inline callback does not tear down the listener — and
   // with it every subscription — on each render.
   const onOutcomeRef = useRef(onOutcome);
@@ -453,6 +455,9 @@ function AppFrameSession({
             ...(data.action === 'claim' && typeof data.ttlMs === 'number'
               ? { ttlMs: data.ttlMs }
               : {}),
+            ...(data.action === 'claim' || data.action === 'release'
+              ? { owner: frameOwner }
+              : {}),
           })
             .then(result => session.post({ id: data.id, result }))
             .catch(fail);
@@ -548,6 +553,7 @@ function AppFrameSession({
     handleUI,
     forwardKey,
     withoutData,
+    frameOwner,
   ]);
 
   useEffect(() => {

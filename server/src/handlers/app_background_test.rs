@@ -311,12 +311,23 @@ async fn what_stops_a_run() {
 
     // A view runs the same work in its frame: no slice starts meanwhile.
     ask(&setup, "enable", json!({})).await;
-    let (_, claimed) = ask(&setup, "claim", json!({ "ttlMs": 60_000 })).await;
+    let first = json!({ "ttlMs": 60_000, "owner": "first" });
+    let second = json!({ "ttlMs": 60_000, "owner": "second" });
+    let (_, claimed) = ask(&setup, "claim", first.clone()).await;
     assert_eq!(claimed["claimed"], true);
     assert_eq!(claimed["foreground"], true);
+    // A second open view is refused, and cannot end the first one's claim.
+    let (_, refused) = ask(&setup, "claim", second.clone()).await;
+    assert_eq!(refused["claimed"], false);
+    ask(&setup, "release", json!({ "owner": "second" })).await;
+    let (_, renewed) = ask(&setup, "claim", first).await;
+    assert_eq!(renewed["claimed"], true);
     assert!(!slice(&setup).await);
     assert_eq!(made(&setup).await, 0);
-    ask(&setup, "release", json!({})).await;
+    ask(&setup, "release", json!({ "owner": "first" })).await;
+    let (_, claimed) = ask(&setup, "claim", second).await;
+    assert_eq!(claimed["claimed"], true);
+    ask(&setup, "release", json!({ "owner": "second" })).await;
     assert!(!slice(&setup).await);
     assert_eq!(made(&setup).await, 1);
 
