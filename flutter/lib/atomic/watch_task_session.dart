@@ -1,6 +1,13 @@
 import 'dart:math';
 
-typedef WearItem = ({String subject, String title, String due});
+/// [progress] is how far a routine of several check-ins is ("1/2"). A list from
+/// before a check no longer matches it, so its buttons are refused.
+typedef WearItem = ({
+  String subject,
+  String title,
+  String due,
+  String progress
+});
 
 /// The watch receives titles and one-use handles, never database identifiers,
 /// agent secrets or a general-purpose edit API. No delayed offline writes.
@@ -99,6 +106,7 @@ class WatchTaskSession {
         'action': id,
         'title': String.fromCharCodes(item.title.runes.take(80)),
         'due': item.due,
+        'progress': item.progress,
       });
     }
     while (_actions.length > 240) {
