@@ -3136,6 +3136,7 @@ const WorkspaceSyncControl = styled.div`
 
 const ConnTopRow = styled.div`
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
