@@ -4473,14 +4473,13 @@ mod accept_gate_tests {
                     transitioned = true;
                     break;
                 }
-                Some(&tag::SYNC_PUSH) => {
+                Some(&tag::SYNC_PUSH)
                     if protocol::decode_sync_push(&frame[1..])
                         .map(|p| p.last)
-                        .unwrap_or(false)
-                    {
-                        transitioned = true;
-                        break;
-                    }
+                        .unwrap_or(false) =>
+                {
+                    transitioned = true;
+                    break;
                 }
                 _ => {}
             }
@@ -4580,13 +4579,12 @@ mod accept_gate_tests {
             };
             match frame.first() {
                 Some(&tag::SYNC_OK) | Some(&tag::SYNC_DIFF) => break,
-                Some(&tag::SYNC_PUSH) => {
+                Some(&tag::SYNC_PUSH)
                     if protocol::decode_sync_push(&frame[1..])
                         .map(|p| p.last)
-                        .unwrap_or(false)
-                    {
-                        break;
-                    }
+                        .unwrap_or(false) =>
+                {
+                    break;
                 }
                 _ => {}
             }
