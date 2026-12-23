@@ -22,7 +22,7 @@ import {
 } from './derivedColumns.js';
 import { validateFormula } from './formulaEngine.js';
 import { useRealFormulaEngine } from './formulaEngine.testing.js';
-import { TABLE_TEMPLATES } from './tableTemplates.js';
+import { tableTemplates } from './tableTemplates.js';
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
@@ -282,7 +282,7 @@ describe('the store’s validation', () => {
   });
 
   it('accepts every template’s computed columns', () => {
-    for (const template of TABLE_TEMPLATES) {
+    for (const template of tableTemplates()) {
       for (const view of template.spec?.views ?? []) {
         for (const derived of view.derivedColumns ?? []) {
           const columns = (template.spec?.columns ?? []).map(

@@ -16,6 +16,7 @@ import {
   InputStyled,
   InputWrapper,
 } from '@tomic/ui/components/forms/InputStyles';
+import { sharedTermLabel } from '../../helpers/sharedTermLabel.js';
 import { stringToSlug } from '../../helpers/stringToSlug.js';
 import { useDraftString } from '../../helpers/useDraftString.js';
 
@@ -34,7 +35,8 @@ export const useTagData = (subject: string) => {
   });
   const [emoji] = useString(resource, urls.properties.emoji);
 
-  const text = emoji ? `${emoji} ${title}` : title;
+  const label = sharedTermLabel(subject) ?? title;
+  const text = emoji ? `${emoji} ${label}` : label;
 
   return useMemo(
     () => ({

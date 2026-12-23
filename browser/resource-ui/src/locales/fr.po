@@ -191,6 +191,9 @@ msgstr "Description de l'agent"
 #: ../data-browser/src/chunks/AI/AgentConfig.tsx
 #: ../data-browser/src/chunks/AI/SkillsConfigTab.tsx
 #: ../data-browser/src/views/OntologyPage/OntologyDescription.tsx
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: src/helpers/sharedTermLabel.ts
 msgid "Description"
 msgstr "Description"
 
@@ -452,6 +455,7 @@ msgid "Select transport type"
 msgstr "Sélectionner le type de transport"
 
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
+#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Transport"
 msgstr "Transport"
 
@@ -1502,8 +1506,8 @@ msgstr "Prêt — WASM + OPFS"
 msgid "Enable local WASM DB"
 msgstr "Activer la base de données WASM locale"
 
-#: src/chunks/RTE/EditLinkForm.tsx
 #: ../table-page/src/TablePage/CellSelectionMenu.tsx
+#: src/chunks/RTE/EditLinkForm.tsx
 msgid "Set"
 msgstr "Définir"
 
@@ -2923,6 +2927,8 @@ msgstr "Saisissez une date valide"
 
 #: ../table-page/src/TablePage/Calendar/useCalendarDateProp.ts
 #: ../table-page/src/TablePage/NewColumnButton.tsx
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Date"
 msgstr "Date"
 
@@ -3275,6 +3281,9 @@ msgid "Edit unavailable"
 msgstr "Modification indisponible"
 
 #: ../table-page/src/TablePage/Kanban/useKanbanGroupBy.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: src/helpers/sharedTermLabel.ts
 msgid "Status"
 msgstr "Statut"
 
@@ -3369,6 +3378,7 @@ msgid "Next month"
 msgstr "Mois suivant"
 
 #: ../table-page/src/TablePage/Calendar/CalendarDay.tsx
+#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Add item"
 msgstr "Ajouter un élément"
 
@@ -3376,9 +3386,10 @@ msgstr "Ajouter un élément"
 msgid "New item…"
 msgstr "Nouvel élément…"
 
+#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.tsx
 #: ../table-page/src/TablePage/Kanban/KanbanView.tsx
 #: ../table-page/src/TablePage/createTableFromSpec.ts
-#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.tsx
+#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Row"
 msgstr "Ligne"
 
@@ -3742,8 +3753,8 @@ msgstr "Ouvrir la discussion de la réunion"
 msgid "Chat and the log of resources visited during the meeting."
 msgstr "Discussion et journal des ressources consultées pendant la réunion."
 
-#: ../table-page/src/TablePage/Timer/useTimerProps.ts
 #: ../data-browser/src/components/Presence/FollowSessionPanelContainer.tsx
+#: ../table-page/src/TablePage/Timer/useTimerProps.ts
 msgid "End"
 msgstr "Terminer"
 
@@ -4053,6 +4064,10 @@ msgid "Open chat"
 msgstr "Ouvrir la discussion"
 
 #: ../data-browser/src/components/Presence/FollowSessionPanelContainer.tsx
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Notes"
 msgstr "Notes"
 
@@ -4680,6 +4695,7 @@ msgstr "Arrêter l’entrée en cours quand une autre démarre"
 
 #: ../table-page/src/TablePage/DerivedColumnDialog.tsx
 #: ../table-page/src/TablePage/Timer/timerProperties.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Duration"
 msgstr "Durée"
 
@@ -4703,6 +4719,7 @@ msgid "Always used by the {0} view"
 msgstr "Toujours utilisé par la vue {0}"
 
 #: ../table-page/src/TablePage/Timer/useTimerColumns.tsx
+#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Timer"
 msgstr "Chronomètre"
 
@@ -7620,6 +7637,7 @@ msgid "Revoke installation"
 msgstr "Révoquer l’installation"
 
 #: ../data-browser/src/chunks/FormBuilder/Summary/SummaryTab.tsx
+#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "No"
 msgstr "Non"
 
@@ -7945,8 +7963,9 @@ msgstr "<0/> Copier le lien"
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 #: ../data-browser/src/views/ChatRoom/CommentTask.tsx
 #: ../data-browser/src/views/Installation/InstallationPage.tsx
-#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
+#: ../table-page/src/TablePage/tableTemplates.ts
 #: src/components/TaskStateIcon.tsx
+#: src/helpers/sharedTermLabel.ts
 msgid "Done"
 msgstr "Terminé"
 
@@ -8220,6 +8239,7 @@ msgid "Copy invite link"
 msgstr "Copier le lien d’invitation"
 
 #: ../data-browser/src/components/Share/ShareDialog.tsx
+#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Owner"
 msgstr "Propriétaire"
 
@@ -8415,6 +8435,7 @@ msgid "Setting up the issue tracker…"
 msgstr "Configuration du suivi des tickets…"
 
 #: ../table-page/src/TablePage/Issues/IssuesView.tsx
+#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Issue"
 msgstr "Ticket"
 
@@ -9137,7 +9158,8 @@ msgid "Form access"
 msgstr "Accès au formulaire"
 
 #: ../data-browser/src/chunks/FormBuilder/SettingsTab.tsx
-#: ../data-browser/src/chunks/Templates/welcome.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Schedule"
 msgstr "Calendrier"
 
@@ -9526,6 +9548,7 @@ msgid "{0} answered"
 msgstr "{0} réponses reçues"
 
 #: ../data-browser/src/chunks/FormBuilder/Summary/SummaryTab.tsx
+#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Yes"
 msgstr "Oui"
 
@@ -10002,6 +10025,8 @@ msgstr "Impossible d’enregistrer la récurrence : {0}"
 #: ../data-browser/src/components/MyTasks/QuickTask.tsx
 #: ../table-page/src/TablePage/Calendar/RepeatField.tsx
 #: ../table-page/src/TablePage/NewColumnButton.tsx
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: src/helpers/sharedTermLabel.ts
 msgid "Repeat"
 msgstr "Répéter"
 
@@ -10017,21 +10042,29 @@ msgstr "Ne se répète pas"
 
 #: ../data-browser/src/helpers/tasks/routines.ts
 #: ../table-page/src/TablePage/Calendar/RepeatField.tsx
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: src/helpers/sharedTermLabel.ts
 msgid "Daily"
 msgstr "Chaque jour"
 
 #: ../data-browser/src/helpers/tasks/routines.ts
 #: ../table-page/src/TablePage/Calendar/RepeatField.tsx
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: src/helpers/sharedTermLabel.ts
 msgid "Weekly"
 msgstr "Chaque semaine"
 
 #: ../data-browser/src/helpers/tasks/routines.ts
 #: ../table-page/src/TablePage/Calendar/RepeatField.tsx
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: src/helpers/sharedTermLabel.ts
 msgid "Monthly"
 msgstr "Chaque mois"
 
 #: ../data-browser/src/helpers/tasks/routines.ts
 #: ../table-page/src/TablePage/Calendar/RepeatField.tsx
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: src/helpers/sharedTermLabel.ts
 msgid "Yearly"
 msgstr "Chaque année"
 
@@ -10406,6 +10439,7 @@ msgid "This item itself"
 msgstr "Cet élément lui-même"
 
 #: ../data-browser/src/components/StorageView.tsx
+#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Location"
 msgstr "Emplacement"
 
@@ -10498,6 +10532,7 @@ msgid "Files and images"
 msgstr "Fichiers et images"
 
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
+#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Other"
 msgstr "Autre"
 
@@ -12359,6 +12394,7 @@ msgid "A drive"
 msgstr "Un lecteur"
 
 #: ../data-browser/src/components/Share/PeopleWithAccess.tsx
+#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Invited"
 msgstr "Invité"
 
@@ -12642,6 +12678,7 @@ msgid "Add view"
 msgstr "Ajouter une vue"
 
 #: ../data-browser/src/components/SideBar/accountRowName.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Guest"
 msgstr "Invité"
 
@@ -14401,6 +14438,8 @@ msgstr "<0/> Échéance {0}"
 
 #: ../data-browser/src/components/DueDateChip.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: src/helpers/sharedTermLabel.ts
 msgid "Due date"
 msgstr "Date d'échéance"
 
@@ -14875,21 +14914,22 @@ msgstr "Aucun message pour le moment."
 msgid "No ontologies in this drive."
 msgstr "Aucune ontologie dans ce lecteur."
 
-#: ../data-browser/src/chunks/Templates/welcome.ts
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
 #: ../data-browser/src/helpers/tasks/taskTimer.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Task"
 msgstr "Tâche"
 
-#: ../data-browser/src/chunks/Templates/welcome.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Board"
 msgstr "Tableau"
 
-#: ../data-browser/src/chunks/Templates/welcome.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Assigned to me"
 msgstr "Mes tâches"
 
-#: ../data-browser/src/chunks/Templates/welcome.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "All tasks"
 msgstr "Toutes les tâches"
 
@@ -15192,15 +15232,18 @@ msgstr "Ouvrez Synchronisation et appareils ici"
 msgid "Task time"
 msgstr "Temps des tâches"
 
-#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: src/helpers/sharedTermLabel.ts
 msgid "Todo"
 msgstr "À faire"
 
-#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: src/helpers/sharedTermLabel.ts
 msgid "Doing"
 msgstr "En cours"
 
-#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: src/helpers/sharedTermLabel.ts
 msgid "Blocked"
 msgstr "Bloquée"
 
@@ -15355,6 +15398,8 @@ msgstr "Aucune tâche en cours"
 #: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
 #: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: src/helpers/sharedTermLabel.ts
 msgid "Assignees"
 msgstr "Personnes assignées"
 
@@ -15909,6 +15954,7 @@ msgstr "Pas de nouvelle page ? Ouvrez-la ici"
 msgid "Stop repeating"
 msgstr "Arrêter la répétition"
 
+#: ../table-page/src/TablePage/tableTemplates.ts
 #: ../table-page/src/TablePage/tableViewKinds.ts
 msgid "Routines"
 msgstr "Routines"
@@ -15944,5 +15990,693 @@ msgid "One check for all assignees"
 msgstr "Une seule case à cocher pour tous"
 
 #: ../data-browser/src/helpers/tasks/routines.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: src/helpers/sharedTermLabel.ts
 msgid "Quarterly"
 msgstr "Tous les trimestres"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Blank"
+msgstr "Vide"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "An empty table you configure yourself."
+msgstr "Un tableau vide que vous configurez vous-même."
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Issue Tracker"
+msgstr "Suivi des tickets"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Status, Assignees and Priority, on a kanban board or in a table."
+msgstr "Statut, responsables et priorité, sur un tableau kanban ou dans une table."
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Priority"
+msgstr "Priorité"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Low"
+msgstr "Basse"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Medium"
+msgstr "Moyenne"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "High"
+msgstr "Haute"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "All issues"
+msgstr "Tous les tickets"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Password reset email arrives late"
+msgstr "L’e-mail de réinitialisation du mot de passe arrive tard"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Three people waited more than ten minutes for it."
+msgstr "Trois personnes ont attendu plus de dix minutes."
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Search does not find names with an accent"
+msgstr "La recherche ne trouve pas les noms accentués"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Searching for \"Zoe\" should also find \"Zoë\"."
+msgstr "Chercher \"Zoe\" devrait aussi trouver \"Zoë\"."
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Logo is blurry when printed"
+msgstr "Le logo est flou à l’impression"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Menu closes too soon on a phone"
+msgstr "Le menu se ferme trop vite sur téléphone"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Project tasks"
+msgstr "Tâches du projet"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "A board, a calendar, and the estimated hours added up."
+msgstr "Un tableau, un calendrier et le total des heures estimées."
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Estimate"
+msgstr "Estimation"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "In hours"
+msgstr "En heures"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Agree on the plan"
+msgstr "Se mettre d’accord sur le plan"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Write the first draft"
+msgstr "Écrire la première version"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Keep it to two pages."
+msgstr "Deux pages au maximum."
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Ask two people for feedback"
+msgstr "Demander l’avis de deux personnes"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Publish the final version"
+msgstr "Publier la version finale"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Household chores"
+msgstr "Tâches ménagères"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Plan shared chores, choose who does them and check them off together."
+msgstr "Planifiez les tâches communes, choisissez qui les fait et cochez-les ensemble."
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Chore"
+msgstr "Tâche ménagère"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Do the dishes"
+msgstr "Faire la vaisselle"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Take out the bins"
+msgstr "Sortir les poubelles"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Vacuum the living room"
+msgstr "Passer l’aspirateur dans le salon"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Clean the fridge"
+msgstr "Nettoyer le réfrigérateur"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Test the smoke alarms"
+msgstr "Tester les détecteurs de fumée"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Time tracker"
+msgstr "Suivi du temps"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "A start/stop timer, grouped by project."
+msgstr "Un chronomètre à démarrer et arrêter, groupé par projet."
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Time entry"
+msgstr "Entrée de temps"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: src/helpers/sharedTermLabel.ts
+msgid "Project"
+msgstr "Projet"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: src/helpers/sharedTermLabel.ts
+msgid "Billable"
+msgstr "Facturable"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "All entries"
+msgstr "Toutes les entrées"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Kick-off meeting"
+msgstr "Réunion de lancement"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "First sketches"
+msgstr "Premiers croquis"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Inbox and planning"
+msgstr "E-mails et planification"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Expenses"
+msgstr "Dépenses"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Receipts attached, summed and broken down per month."
+msgstr "Avec les reçus joints, totalisées et ventilées par mois."
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Expense"
+msgstr "Dépense"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Category"
+msgstr "Catégorie"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Food"
+msgstr "Alimentation"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Housing"
+msgstr "Logement"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Software"
+msgstr "Logiciels"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Travel"
+msgstr "Voyages"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Receipt"
+msgstr "Reçu"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "All expenses"
+msgstr "Toutes les dépenses"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "By category"
+msgstr "Par catégorie"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Train to a client"
+msgstr "Train pour aller chez un client"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Lunch with the team"
+msgstr "Déjeuner avec l’équipe"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Four people"
+msgstr "Quatre personnes"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Design software, one month"
+msgstr "Logiciel de design, un mois"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Hotel, one night"
+msgstr "Hôtel, une nuit"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Deals (CRM)"
+msgstr "Affaires (CRM)"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "A pipeline board, its value, and days since contact."
+msgstr "Un tableau des ventes, sa valeur et les jours depuis le dernier contact."
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Deal"
+msgstr "Affaire"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: src/helpers/sharedTermLabel.ts
+msgid "Company"
+msgstr "Entreprise"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: src/helpers/sharedTermLabel.ts
+msgid "Stage"
+msgstr "Étape"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Lead"
+msgstr "Prospect"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Contacted"
+msgstr "Contacté"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Proposal"
+msgstr "Proposition"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Won"
+msgstr "Gagnée"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Lost"
+msgstr "Perdue"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Last contact"
+msgstr "Dernier contact"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Pipeline"
+msgstr "Pipeline"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "All deals"
+msgstr "Toutes les affaires"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Days since contact"
+msgstr "Jours depuis le contact"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "New website"
+msgstr "Nouveau site web"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Wants to start before the summer."
+msgstr "Souhaite commencer avant l’été."
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Maintenance contract"
+msgstr "Contrat d’entretien"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Staff training"
+msgstr "Formation du personnel"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Photo shoot"
+msgstr "Séance photo"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Reading list"
+msgstr "Liste de lecture"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Books by shelf, with your rating averaged."
+msgstr "Livres par étagère, avec votre note moyenne."
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Book"
+msgstr "Livre"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Author"
+msgstr "Auteur"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Want to read"
+msgstr "À lire"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Finished"
+msgstr "Terminé"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Abandoned"
+msgstr "Abandonné"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Rating"
+msgstr "Note"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Out of five"
+msgstr "Sur cinq"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Finished on"
+msgstr "Terminé le"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Shelves"
+msgstr "Étagères"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "All books"
+msgstr "Tous les livres"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Pride and Prejudice"
+msgstr "Orgueil et Préjugés"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Around the World in Eighty Days"
+msgstr "Le Tour du monde en quatre-vingts jours"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Shorter than I remembered."
+msgstr "Plus court que dans mon souvenir."
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Frankenstein"
+msgstr "Frankenstein"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "The Time Machine"
+msgstr "La Machine à explorer le temps"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Grocery list"
+msgstr "Liste de courses"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Quick add, tick off what you bought."
+msgstr "Ajoutez vite et cochez ce que vous avez acheté."
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Item"
+msgstr "Article"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Quantity"
+msgstr "Quantité"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Price"
+msgstr "Prix"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Per item"
+msgstr "À l’unité"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Bought"
+msgstr "Acheté"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "List"
+msgstr "Liste"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Got it"
+msgstr "C’est pris"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "What do you need?"
+msgstr "De quoi avez-vous besoin ?"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Tomatoes"
+msgstr "Tomates"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Bread"
+msgstr "Pain"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Coffee"
+msgstr "Café"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Milk"
+msgstr "Lait"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Workout log"
+msgstr "Journal d’entraînement"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Sets, reps and weight per session, with your best lift."
+msgstr "Séries, répétitions et poids par séance, avec votre meilleure charge."
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Exercise"
+msgstr "Exercice"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Squat"
+msgstr "Squat"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Bench press"
+msgstr "Développé couché"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Deadlift"
+msgstr "Soulevé de terre"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Overhead press"
+msgstr "Développé militaire"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Barbell row"
+msgstr "Rowing à la barre"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Pull-up"
+msgstr "Traction"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Sets"
+msgstr "Séries"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Reps"
+msgstr "Répétitions"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Per set"
+msgstr "Par série"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Weight"
+msgstr "Poids"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Log"
+msgstr "Journal"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Total reps"
+msgstr "Total des répétitions"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Log set"
+msgstr "Ajouter une série"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Calendar"
+msgstr "Calendrier"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Warm legs first"
+msgstr "Échauffer les jambes d’abord"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Last set was hard"
+msgstr "La dernière série était dure"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "New best"
+msgstr "Nouveau record"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Plant care"
+msgstr "Entretien des plantes"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Last watered plus an interval works out what is due."
+msgstr "Calcule quelle plante arroser d’après le dernier arrosage."
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Plant"
+msgstr "Plante"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Species"
+msgstr "Espèce"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Living room"
+msgstr "Salon"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Kitchen"
+msgstr "Cuisine"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Bedroom"
+msgstr "Chambre"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Office"
+msgstr "Bureau"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Bathroom"
+msgstr "Salle de bain"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Balcony"
+msgstr "Balcon"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Last watered"
+msgstr "Dernier arrosage"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Water every"
+msgstr "Arroser tous les"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Days between watering"
+msgstr "Jours entre deux arrosages"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "All plants"
+msgstr "Toutes les plantes"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Thirsty for"
+msgstr "Sans eau depuis"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Next water"
+msgstr "Prochain arrosage"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Watered"
+msgstr "Arrosée"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Add plant"
+msgstr "Ajouter une plante"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Which plant?"
+msgstr "Quelle plante ?"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Big one by the window"
+msgstr "La grande près de la fenêtre"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Basil"
+msgstr "Basilic"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Snake plant"
+msgstr "Langue de belle-mère"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Rather too dry than too wet."
+msgstr "Plutôt trop sèche que trop humide."
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Guest list"
+msgstr "Liste des invités"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Who is coming, plus-ones included, totalled per answer."
+msgstr "Qui vient, accompagnants compris, total par réponse."
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Maybe"
+msgstr "Peut-être"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Plus ones"
+msgstr "Accompagnants"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: src/helpers/sharedTermLabel.ts
+msgid "Email"
+msgstr "E-mail"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Dietary needs"
+msgstr "Régime alimentaire"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Guests"
+msgstr "Invités"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "By answer"
+msgstr "Par réponse"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Vegetarian"
+msgstr "Végétarien"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "No nuts"
+msgstr "Sans fruits à coque"
+
+#: src/helpers/sharedTermLabel.ts
+msgid "Assignee"
+msgstr "Responsable"
+
+#: src/helpers/sharedTermLabel.ts
+msgid "Completed at"
+msgstr "Terminé le"
+
+#: src/helpers/sharedTermLabel.ts
+msgid "Person"
+msgstr "Personne"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: src/helpers/sharedTermLabel.ts
+msgctxt "moment"
+msgid "Start"
+msgstr "Début"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: src/helpers/sharedTermLabel.ts
+msgctxt "moment"
+msgid "End"
+msgstr "Fin"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: src/helpers/sharedTermLabel.ts
+msgctxt "money"
+msgid "Amount"
+msgstr "Montant"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgctxt "shelf"
+msgid "Reading"
+msgstr "En cours"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgctxt "workout"
+msgid "Set"
+msgstr "Série"

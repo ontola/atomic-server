@@ -7,6 +7,9 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- The words of table templates (names, columns, options, views) are in the language of the app when you make the table. The columns and options of the shared vocabularies (Status, Due date, Todo, Weekly, Amount) show in your language everywhere. The Job applications and Inventory templates are gone; tables made from them stay as they are.
+- A starter for an empty drive can now also hold apps, dashboards, forms, chat rooms and meetings, tables that link to each other, and its own sample rows. The starters themselves have sample rows now.
+
 ## [v0.42.1] - 2026-12-23
 
 This release also contains everything under v0.42.0 below, which was never published. That includes the fix for invites to a folder of a drive you cannot read ([#2992](https://github.com/ontola/atomic-server/issues/2992)).

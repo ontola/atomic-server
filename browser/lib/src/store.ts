@@ -58,6 +58,7 @@ import {
   asError,
   RequestCancelledError,
   ErrorType,
+  isNotFound,
   isTransportError,
   isUnreachableLoopbackSubject,
   UNHOSTED_NOT_FOUND_MESSAGE,
@@ -5434,6 +5435,29 @@ export class Store {
     }
   }
 
+  /**
+   * The local copy that outranks a server's "not found". Until a resource is
+   * read here nothing says its drive is unhosted, so a local read slower than
+   * its deadline sends the question to a server that cannot know the answer.
+   * Let that read finish (the worker bounds it) before believing the server.
+   */
+  private async unhostedCopy(
+    subject: string,
+    error: unknown,
+  ): Promise<Resource | undefined> {
+    if (this.unhostedDrives.size === 0 || !isNotFound(error as Error)) return;
+
+    if (!this.isUnhostedSubject(subject)) {
+      await this.reads.local(this.resolveSubject(subject)).catch(() => false);
+    }
+
+    const resource = this.getResolved(subject);
+
+    return resource?.isReady() && this.isUnhostedSubject(subject)
+      ? resource
+      : undefined;
+  }
+
   private missingLocalResource(subject: string): AtomicError {
     return this.canFetch(subject)
       ? new AtomicError(UNHOSTED_NOT_FOUND_MESSAGE, ErrorType.Transport)
@@ -5748,8 +5772,11 @@ export class Store {
         // A hook may already have installed a loading placeholder. Settle it
         // so concurrent getResource callers receive the failure, not a timeout.
         const pending = this.getResolved(subject);
+        const unsettled = pending && !this.hasRenderableContent(pending);
+        const local = await this.unhostedCopy(subject, error);
+        if (local) return local as Resource<C>;
 
-        if (pending && !this.hasRenderableContent(pending)) {
+        if (unsettled && this.getResolved(subject) === pending) {
           this.failResource(subject, asError(error));
 
           return pending as Resource<C>;
@@ -5837,6 +5864,9 @@ export class Store {
 
         return existing as Resource<C>;
       }
+
+      const local = await this.unhostedCopy(normalizedSubject, resource.error);
+      if (local) return local as Resource<C>;
 
       // Single chokepoint: the JSONADParser already hydrated each
       // resource, so we use the `resource:` ingress on
@@ -6948,19 +6978,11 @@ export class Store {
       resource.error = undefined;
       resource.loading = true;
       this.notify(resource);
-      // On error, flip loading back so the resource isn't permanently
-      // stuck in the loading state — `fetchResourceFromServer`'s own
-      // applyIncoming path handles success.
-      this.fetchResourceFromServer(subject).catch(e => {
-        if (e instanceof RetiredSocketError) return;
-        const r = this.resources.get(subject);
-
-        if (r) {
-          r.loading = false;
-          r.setError(asError(e));
-          this.notify(r);
-        }
-      });
+      // Local first, like any other read. The first socket of a page load
+      // opens while local reads are still running, so "stuck" can mean
+      // "about to be answered here". Asking the server directly put its
+      // "not found" over resources of an unhosted drive that had just loaded.
+      this.fetchResourceWithLocalFallback(subject).catch(() => undefined);
     }
   }
 

@@ -15,10 +15,10 @@ import { localCalendarDate } from '@tomic/ui/helpers/dates/calendarDate';
  * it stops being config and becomes the plugin platform, which is a different
  * document ([[llm-wasm-gui-plugins]]).
  *
- * These four came out of walking the thirteen table templates (see
+ * These four came out of walking the table templates (see
  * `planning/dashboards.md`): "Watered" and "Log contact" stamp now, "Mark done"
- * and "Yes/No" set a value, a grocery list toggles, and an inventory counts up
- * and down. Nothing in the catalogue needed a fifth *per-row* verb.
+ * and "Yes/No" set a value, a grocery list toggles, and a stock count goes
+ * up and down. Nothing in the catalogue needed a fifth *per-row* verb.
  */
 import { type RowActionKind, type RowActionSpec } from '@tomic/table';
 

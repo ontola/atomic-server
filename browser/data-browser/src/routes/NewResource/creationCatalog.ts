@@ -1,5 +1,5 @@
 import { ai, canvas, core, dataBrowser, forms } from '@tomic/lib';
-import { TABLE_TEMPLATES } from '@tomic/table-page/TablePage/tableTemplates';
+import { tableTemplates } from '@tomic/table-page/TablePage/tableTemplates';
 import { templates } from '../../components/Template/template';
 
 // Keep the English title searchable alongside the label in the current locale.
@@ -109,7 +109,9 @@ export function matchesCreationSearch(
     .split(/\s+/)
     .every(word => haystack.includes(word));
 }
-export const CREATION_TABLE_TEMPLATES = TABLE_TEMPLATES.filter(t => t.spec);
+/** In the current language, so asked for while rendering. */
+export const creationTableTemplates = () =>
+  tableTemplates().filter(t => t.spec);
 export const CREATION_PAGE_TEMPLATES = templates;
 
 /**

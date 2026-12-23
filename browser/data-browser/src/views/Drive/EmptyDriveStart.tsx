@@ -4,7 +4,7 @@ import { Button } from '@tomic/ui/components/Button';
 import { Card } from '@tomic/ui/components/Card';
 import { ErrorBlock } from '@tomic/resource-ui/components/ErrorLook';
 import { Column } from '@tomic/ui/components/Row';
-import { TEMPLATE_CATALOG } from '../../chunks/Templates/catalog';
+import { starterTemplates } from '../../chunks/Templates/catalog';
 import {
   planTemplate,
   type TemplateDefinition,
@@ -12,10 +12,6 @@ import {
 import { QuickCreateCards, SectionTitle } from './DriveHome';
 
 const TemplateChat = lazy(() => import('../../chunks/Templates/TemplateChat'));
-
-const STARTERS = TEMPLATE_CATALOG.filter(t =>
-  t.entryPoints.includes('workspace'),
-);
 
 /**
  * What an empty drive offers instead of a blank page: create something, fill
@@ -44,11 +40,10 @@ export function EmptyDriveStart({
     try {
       const { instantiateTemplate } =
         await import('../../chunks/Templates/instantiate');
-      await instantiateTemplate(
-        store,
-        planTemplate(template, TEMPLATE_CATALOG, true),
-        { parent: drive, drive },
-      );
+      await instantiateTemplate(store, planTemplate(template), {
+        parent: drive,
+        drive,
+      });
       onActive(false);
     } catch (e) {
       setError(e instanceof Error ? e : new Error(String(e)));
@@ -67,7 +62,7 @@ export function EmptyDriveStart({
         <SectionTitle>Or fill this drive with a starter</SectionTitle>
         {error && <ErrorBlock error={error} />}
         <Column>
-          {STARTERS.map(template => (
+          {starterTemplates().map(template => (
             <Card key={template.id}>
               <Column>
                 <strong>
@@ -75,9 +70,7 @@ export function EmptyDriveStart({
                 </strong>
                 <span>{template.description}</span>
                 <small>
-                  {planTemplate(template, TEMPLATE_CATALOG)
-                    .parts.map(part => part.name)
-                    .join(', ')}
+                  {template.parts.map(part => part.name).join(', ')}
                 </small>
                 <Button
                   subtle

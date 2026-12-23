@@ -22,7 +22,7 @@ already attached as context.
 ## Creating Tables
 
 **Start from a template when one fits.** `list_table_templates` shows the
-catalogue — expenses, deals, job applications, tasks, groceries, inventory,
+catalogue — expenses, deals, tasks, groceries, reading lists,
 plants, workouts, guest lists and more, each with its columns, views, computed
 columns and totals already configured. `create_table_from_template` builds one
 (`{ template: 'time-tracker', name: 'My hours' }`) and you adapt it afterwards

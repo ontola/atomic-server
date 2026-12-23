@@ -349,7 +349,11 @@ function CardField({
   // resolved column, so its shortname is the real one either way.
   const propResource = useResource(field.subject);
   const [name] = useString(propResource, core.properties.name);
-  const label = columnLabel(name, field.shortname ?? field.subject);
+  const label = columnLabel(
+    name,
+    field.shortname ?? field.subject,
+    field.subject,
+  );
 
   if (field.subject === taskSchema.properties.assignees) {
     return (

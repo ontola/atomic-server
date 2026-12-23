@@ -4,6 +4,11 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- The words of table templates (names, columns, options, views) are in the language of the app when you make the table. The columns and options of the shared vocabularies (Status, Due date, Todo, Weekly, Amount) show in your language everywhere. The Job applications and Inventory templates are gone; tables made from them stay as they are.
+- A starter for an empty drive can now also hold apps, dashboards, forms, chat rooms and meetings, tables that link to each other, and its own sample rows. The starters themselves have sample rows now.
+- `@tomic/lib`: `createAppShell` makes an app without a table and `setAppTables` names the tables it works with, for an app that is made together with several tables. Its view finds them as `(await store.getData()).tables[key]`.
+- Reloading a table in a drive that no server hosts no longer loses columns. When the connection to a server opened while the page was still reading from this device, `Store` asked that server too, and its "not found" replaced what had just loaded. A local read slower than its deadline had the same result. No data was lost.
+
 ## [v0.42.1] - 2026-12-23
 
 This release also contains everything under v0.42.0 below, which was never published.

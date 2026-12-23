@@ -9,6 +9,15 @@ The broader portable resource-graph format below remains a migration plan; websi
 imports, durable install journals, shared schema IDs and recorded tours are not
 implemented by this change.
 
+Format, 2026-12-23: `browser/data-browser/src/chunks/Templates/README.md`. A
+starter is a function returning parts (table, app, dashboard, form, document,
+canvas, chat room, meeting) that refer to each other by key; it is translated like
+the rest of the app and brings its own sample rows. Version pins, nested templates,
+entry points and the examples switch had no user left and are gone. A template id
+or version is not recorded on what it makes: `recordCatalogProvenance` fits only
+releases with a URL and an integrity hash, and would list the result as an
+installed catalog app.
+
 ## Relevant existing direction
 
 - `table-templates-and-mini-apps.md`: templates are data and view configuration;

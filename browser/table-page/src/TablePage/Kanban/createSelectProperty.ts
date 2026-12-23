@@ -19,6 +19,8 @@ import { tagColours } from '@tomic/resource-ui/components/Tag/tagColours';
 
 export interface TagSeed {
   name: string;
+  /** Defaults to a slug of `name`. */
+  shortname?: string;
   color?: string;
   emoji?: string;
 }
@@ -411,7 +413,8 @@ async function reuseSelectProperty(
   const tagsByName: Record<string, string> = {};
 
   for (const seed of opts.tags) {
-    const subject = subjectByShortname[stringToSlug(seed.name)];
+    const subject =
+      subjectByShortname[seed.shortname ?? stringToSlug(seed.name)];
 
     if (!subject) {
       return undefined;
@@ -497,7 +500,7 @@ export async function createOptionTags(
         // label verbatim, since a seed like "Strongly agree — daily" does not
         // survive slugification. `useTitle` prefers `name`, so every tag
         // renderer shows the original text.
-        [core.properties.shortname]: stringToSlug(seed.name),
+        [core.properties.shortname]: seed.shortname ?? stringToSlug(seed.name),
         [core.properties.name]: seed.name,
         [dataBrowser.properties.color]: seed.color ?? randomItem(tagColours),
         ...(seed.emoji ? { [dataBrowser.properties.emoji]: seed.emoji } : {}),

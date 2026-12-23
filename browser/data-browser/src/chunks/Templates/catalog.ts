@@ -1,39 +1,28 @@
 // @wc-ignore-file
-import { TABLE_TEMPLATES } from '@tomic/table-page/TablePage/tableTemplates';
-import type { TemplateDefinition, TemplatePart } from './model';
-const version = '1';
+// The three starters below are replaced by translated ones, each in a file of
+// its own without the ignore above.
+import type { TemplateDefinition } from './model';
 
-const table = (id: string, name?: string): TemplatePart => ({
-  key: id,
-  kind: 'template',
-  template: `table/${id}`,
-  version,
-  name,
-});
-
-/** Table definitions remain owned by TABLE_TEMPLATES; workspaces compose them. */
-export const TEMPLATE_CATALOG: TemplateDefinition[] = [
-  ...TABLE_TEMPLATES.filter(t => t.spec).map(t => ({
-    id: `table/${t.id}`,
-    version,
-    title: t.title,
-    description: t.description,
-    icon: '▦',
-    entryPoints: ['table'] as TemplateDefinition['entryPoints'],
-    parts: [
-      { key: 'table', kind: 'table' as const, catalogId: t.id, name: t.title },
-    ],
-  })),
+/** What an empty drive offers, in the language the app is in right now. */
+export const starterTemplates = (): TemplateDefinition[] => [
   {
     id: 'student',
-    version,
     title: 'Student',
     icon: '🎓',
     description: 'Assignments, reading and a place for your notes.',
-    entryPoints: ['workspace'],
     parts: [
-      table('project-tasks', 'Assignments'),
-      table('reading-list'),
+      {
+        key: 'tasks',
+        kind: 'table',
+        catalogId: 'project-tasks',
+        name: 'Assignments',
+      },
+      {
+        key: 'books',
+        kind: 'table',
+        catalogId: 'reading-list',
+        name: 'Reading list',
+      },
       {
         key: 'notes',
         kind: 'document',
@@ -41,8 +30,8 @@ export const TEMPLATE_CATALOG: TemplateDefinition[] = [
         text: [
           'Notes for your classes. Add a page per course, or keep it all here.',
           '# Make it yours',
-          '- [ ] Add your first assignment to {{project-tasks/table}}',
-          '- [ ] Add a book to {{reading-list/table}}',
+          '- [ ] Add your first assignment to {{tasks}}',
+          '- [ ] Add a book to {{books}}',
           '- [ ] Write down one thing you learned today',
         ].join('\n'),
       },
@@ -50,13 +39,16 @@ export const TEMPLATE_CATALOG: TemplateDefinition[] = [
   },
   {
     id: 'team',
-    version,
     title: 'Team',
     icon: '🧩',
     description: 'Projects, shared knowledge and meeting notes.',
-    entryPoints: ['workspace'],
     parts: [
-      table('project-tasks'),
+      {
+        key: 'tasks',
+        kind: 'table',
+        catalogId: 'project-tasks',
+        name: 'Project tasks',
+      },
       {
         key: 'wiki',
         kind: 'document',
@@ -64,7 +56,7 @@ export const TEMPLATE_CATALOG: TemplateDefinition[] = [
         text: [
           'We keep decisions in writing, so everyone can find them.',
           '# Set up',
-          '- [ ] Add your first task to {{project-tasks/table}}',
+          '- [ ] Add your first task to {{tasks}}',
           '- [ ] Write down how your team works',
           '- [ ] Take notes in {{meetings}} at your next meeting',
         ].join('\n'),
@@ -85,14 +77,22 @@ export const TEMPLATE_CATALOG: TemplateDefinition[] = [
   },
   {
     id: 'personal',
-    version,
     title: 'Personal',
     icon: '🌱',
     description: 'Reading, projects and everyday ideas.',
-    entryPoints: ['workspace'],
     parts: [
-      table('project-tasks'),
-      table('reading-list'),
+      {
+        key: 'tasks',
+        kind: 'table',
+        catalogId: 'project-tasks',
+        name: 'Project tasks',
+      },
+      {
+        key: 'books',
+        kind: 'table',
+        catalogId: 'reading-list',
+        name: 'Reading list',
+      },
       {
         key: 'notes',
         kind: 'document',
@@ -100,8 +100,8 @@ export const TEMPLATE_CATALOG: TemplateDefinition[] = [
         text: [
           'Write down anything worth coming back to.',
           '# Try these',
-          '- [ ] Add a task to {{project-tasks/table}}',
-          '- [ ] Save a book or article in {{reading-list/table}}',
+          '- [ ] Add a task to {{tasks}}',
+          '- [ ] Save a book or article in {{books}}',
         ].join('\n'),
       },
     ],

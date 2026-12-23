@@ -8,7 +8,7 @@ import { ErrorBlock } from '../../components/ErrorLook';
 import { useAISettings } from '../../components/AI/AISettingsContext';
 import { useGetModel } from '../AI/useModel';
 import { selectGenerativeFeaturesModel } from '../AI/useGenerativeData';
-import { TEMPLATE_CATALOG } from './catalog';
+import { tableTemplates } from '@tomic/table-page/TablePage/tableTemplates';
 import type { TemplateDefinition } from './model';
 import { SectionTitle } from '../../views/Drive/DriveHome';
 import { asError } from '@tomic/react';
@@ -59,9 +59,9 @@ export default function TemplateChat({
     setError(undefined);
 
     try {
-      const available = TEMPLATE_CATALOG.filter(t =>
-        t.entryPoints.includes('table'),
-      ).map(t => ({ id: t.id, title: t.title, description: t.description }));
+      const available = tableTemplates()
+        .filter(t => t.spec)
+        .map(t => ({ id: t.id, title: t.title, description: t.description }));
       // @wc-ignore
       const system = `Help design an Atomic workspace conversationally. Return JSON only: {message,title,tables,documents}. message explains the proposal and may ask one useful question. tables contains IDs from the catalog. documents contains {name,text}, with reusable outlines, never invented personal data. Maximum six of each. No code, URLs, permissions or tools. Catalog: ${JSON.stringify(available)}`;
       const result = await generateText({
@@ -70,7 +70,7 @@ export default function TemplateChat({
         messages: history,
         abortSignal: controller.signal,
       });
-      const next = parseTemplateProposal(result.text, TEMPLATE_CATALOG);
+      const next = parseTemplateProposal(result.text, tableTemplates());
       setProposal(next);
       setMessages([
         ...history,

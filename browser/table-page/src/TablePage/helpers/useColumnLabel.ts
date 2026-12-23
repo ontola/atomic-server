@@ -20,5 +20,9 @@ export function useColumnLabel(
 
   if (!property) return '';
 
-  return columnLabel(name, property.shortname || property.subject);
+  return columnLabel(
+    name,
+    property.shortname || property.subject,
+    property.subject,
+  );
 }

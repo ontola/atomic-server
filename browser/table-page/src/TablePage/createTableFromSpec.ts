@@ -21,7 +21,7 @@ import {
   urls,
 } from '@tomic/react';
 import { ViewKind } from './tableViewKinds.js';
-import type { FilterOperator } from './tableFiltering.js';
+import { ME_VALUE, type FilterOperator } from './tableFiltering.js';
 import {
   bindFormula,
   chainProblem,
@@ -42,6 +42,7 @@ import {
   createPropertyOnClass,
   createSelectPropertyOnClass,
   selectConstraintPatch,
+  type TagSeed,
 } from './Kanban/createSelectProperty.js';
 
 /**
@@ -61,7 +62,24 @@ export type TableColumnType =
   | 'file'
   | 'select';
 
+/**
+ * An option of a `select` column: its name, or a stable `key` with the name to
+ * show. The key becomes the Tag's shortname, so a spec (and an app reading the
+ * table) can name the option whatever language its name is in.
+ */
+export type TableOptionSpec = string | { key: string; name: string };
+
+export const optionName = (option: TableOptionSpec): string =>
+  typeof option === 'string' ? option : option.name;
+
 export interface TableColumnSpec {
+  /**
+   * A stable name for this column, e.g. `due-date`. It becomes the property's
+   * shortname, and views, formulas (`due_date`), rows and apps can refer to the
+   * column by it while `name` follows the language of the app. For a shared
+   * property (`propertySubject`) it has to be that property's own shortname.
+   */
+  key?: string;
   /** Resolve a property from the template schema, reusing it within this drive. */
   schemaProperty?: string;
   /** Reuse an existing property without modifying its definition. */
@@ -69,7 +87,7 @@ export interface TableColumnSpec {
   name: string;
   type: TableColumnType;
   /** For `select` columns: the tag options, e.g. ['Todo', 'Doing', 'Done']. */
-  options?: string[];
+  options?: TableOptionSpec[];
   /**
    * For `relation` columns: the class the link must point at, so the cell's
    * picker searches that class instead of everything. A class subject.
@@ -78,7 +96,7 @@ export interface TableColumnSpec {
   description?: string;
   /**
    * The value a new row starts with, from whichever view it is added: an option
-   * name for a `select` column (e.g. 'Todo'), else the literal. Stored on the
+   * name or key for a `select` column (e.g. 'Todo'), else the literal. Stored on the
    * table as its row defaults.
    */
   default?: string | number | boolean;
@@ -90,6 +108,8 @@ export interface TableColumnSpec {
  * resolves to property subjects on creation.
  */
 export interface TableDerivedColumnSpec {
+  /** A stable name to refer to it by; its id. Defaults to a slug of `name`. */
+  key?: string;
   /** The column heading, e.g. 'Duration'. */
   name: string;
   /** e.g. `coalesce(end, now()) - start`. See the table-formulas skill. */
@@ -118,6 +138,8 @@ export interface TableAggregateSpec {
 }
 
 export interface TableViewSpec {
+  /** A stable name for this view, to find it in the result. */
+  key?: string;
   name: string;
   kind: ViewKind;
   /**
@@ -239,6 +261,8 @@ export interface BuildTableResult {
   tags: Record<string, Record<string, string>>;
   /** Subjects of the rows created from `spec.rows`, in the same order. */
   rowSubjects: string[];
+  /** View key (its name when it has none) → view subject. */
+  views: Record<string, string>;
 }
 
 const DATATYPE_BY_TYPE: Record<Exclude<TableColumnType, 'select'>, Datatype> = {
@@ -252,6 +276,24 @@ const DATATYPE_BY_TYPE: Record<Exclude<TableColumnType, 'select'>, Datatype> = {
   relation: Datatype.ATOMIC_URL,
   file: Datatype.ATOMIC_URL,
 };
+
+/** Every way a spec may name an option (name or key, any casing) → its Tag. */
+function optionRefs(
+  column: TableColumnSpec,
+  tags: Record<string, string>,
+): Record<string, string> {
+  const refs: Record<string, string> = {};
+
+  for (const [name, subject] of Object.entries(tags)) {
+    refs[name] = refs[name.toLowerCase()] = subject;
+  }
+
+  for (const option of column.options ?? []) {
+    if (typeof option !== 'string') refs[option.key] = tags[option.name];
+  }
+
+  return refs;
+}
 
 /** Prefer the drive's default ontology as the parent, else the drive itself. */
 export async function resolveOntologyParent(
@@ -299,6 +341,11 @@ export async function createRowClass(
   });
 }
 
+const optionSeed = (option: TableOptionSpec): TagSeed =>
+  typeof option === 'string'
+    ? { name: option }
+    : { name: option.name, shortname: option.key };
+
 export async function createColumnOnClass(
   store: Store,
   tableClass: Resource,
@@ -308,7 +355,12 @@ export async function createColumnOnClass(
    * every column of the table in one go. See `attachPropertiesToClass`.
    */
   deferAttach = false,
-): Promise<{ subject: string; tags?: Record<string, string> }> {
+): Promise<{
+  subject: string;
+  tags?: Record<string, string>;
+  /** Set when each cell holds a list of subjects (a shared relation). */
+  list?: boolean;
+}> {
   // The assistant names the target class by the short ref a tool result gave
   // it (`#3f9a…`), which is not a subject.
   if (column.targetClass) {
@@ -353,17 +405,23 @@ export async function createColumnOnClass(
         getEffectiveConstraint(store, [], property.subject).enum ?? []
       ).filter((v): v is string => typeof v === 'string');
 
+      const byShortname: Record<string, string> = {};
+
       for (const subject of legacy) {
         const tag = await store.getResource(subject);
         tags[String(tag.get(core.properties.name))] = subject;
+        byShortname[String(tag.get(core.properties.shortname))] = subject;
       }
 
       if (legacy.length > 0) {
         for (const option of column.options ?? []) {
-          if (!tags[option])
+          const subject =
+            typeof option === 'string' ? tags[option] : byShortname[option.key];
+          if (!subject)
             throw new Error(
-              `Shared property ${column.name} has no option ${option}`,
+              `Shared property ${column.name} has no option ${optionName(option)}`,
             );
+          tags[optionName(option)] = subject;
         }
 
         await setClassConstraint(tableClass, property.subject, {
@@ -373,7 +431,7 @@ export async function createColumnOnClass(
         const created = await createOptionTags(
           store,
           property.subject,
-          (column.options ?? []).map(name => ({ name })),
+          (column.options ?? []).map(optionSeed),
           tableClass.subject,
         );
         Object.assign(tags, created.byName);
@@ -395,13 +453,17 @@ export async function createColumnOnClass(
     return {
       subject: property.subject,
       ...(column.type === 'select' ? { tags } : {}),
+      ...(column.type === 'relation' && datatype === Datatype.RESOURCEARRAY
+        ? { list: true }
+        : {}),
     };
   }
 
   if (column.type === 'select') {
     return createSelectPropertyOnClass(store, tableClass, {
       name: column.name,
-      tags: (column.options ?? []).map(name => ({ name })),
+      shortname: column.key,
+      tags: (column.options ?? []).map(optionSeed),
       deferAttach,
     });
   }
@@ -409,6 +471,7 @@ export async function createColumnOnClass(
   const subject = await createPropertyOnClass(store, tableClass, {
     deferAttach,
     name: column.name,
+    shortname: column.key,
     datatype: DATATYPE_BY_TYPE[column.type],
     // A money or measurement column renders with two decimals rather than as a
     // bare float. The same shape the number property form writes, so its own
@@ -437,12 +500,6 @@ export async function createColumnOnClass(
   return { subject };
 }
 
-/**
- * Translates one row spec (column name → cell value) into propVals keyed by
- * property subject. `name` (any casing) maps to the core name property, select
- * cells map tag option names to their subjects and are wrapped into the
- * ResourceArray the datatype requires.
- */
 /**
  * The columns' `default`s as the table's `table-row-defaults`: property subject
  * to value, with a select option's name resolved to its tag.
@@ -479,14 +536,23 @@ export function specRowDefaults(
   return defaults;
 }
 
+/**
+ * Translates one row spec (column name or key → cell value) into propVals keyed
+ * by property subject. `name` (any casing) maps to the core name property,
+ * select cells map option names to their Tags and are wrapped into the
+ * ResourceArray the datatype requires, and `ME_VALUE` is whoever is signed in.
+ */
 function rowToPropVals(
   row: Record<string, JSONValue>,
   columns: Record<string, string>,
   tags: Record<string, Record<string, string>>,
+  opts: { lists: ReadonlySet<string>; me?: string },
 ): Record<string, JSONValue> {
   const propVals: Record<string, JSONValue> = {};
 
-  for (const [column, value] of Object.entries(row)) {
+  for (const [column, cell] of Object.entries(row)) {
+    const value = cell === ME_VALUE ? opts.me : cell;
+
     if (value === undefined || value === null) {
       continue;
     }
@@ -513,6 +579,8 @@ function rowToPropVals(
       propVals[property] = options.map(
         option => tagsByName[String(option)] ?? String(option),
       );
+    } else if (opts.lists.has(property) && !Array.isArray(value)) {
+      propVals[property] = [value];
     } else {
       propVals[property] = value;
     }
@@ -557,7 +625,10 @@ function resolveRowActions(
 
     // A select column's options are resources; the caller names them ("Done"),
     // the same way a filter value does.
-    const options = tagsByColumn[action.column.toLowerCase()] ?? {};
+    const options =
+      tagsByColumn[action.column] ??
+      tagsByColumn[action.column.toLowerCase()] ??
+      {};
     const value =
       typeof action.value === 'string'
         ? (options[action.value.toLowerCase()] ?? action.value)
@@ -573,6 +644,9 @@ function resolveRowActions(
   });
 }
 
+const derivedId = (spec: TableDerivedColumnSpec): string =>
+  stringToSlug(spec.key ?? spec.name);
+
 function resolveDerivedColumns(
   specs: TableDerivedColumnSpec[],
   columnSubjectByName: Record<string, string>,
@@ -583,10 +657,12 @@ function resolveDerivedColumns(
   const slugs = columnSlugs([
     ...Object.entries(columnSubjectByName),
     ...Object.entries(pathNames),
-    ...specs.map((spec): [string, DerivedVarBinding] => [
-      spec.name,
-      { column: stringToSlug(spec.name) },
-    ]),
+    ...specs.flatMap(
+      (spec): Array<[string, DerivedVarBinding]> =>
+        [spec.key, spec.name]
+          .filter(name => name !== undefined)
+          .map(name => [name, { column: derivedId(spec) }]),
+    ),
   ]);
 
   const resolved = specs.map(spec => {
@@ -599,6 +675,7 @@ function resolveDerivedColumns(
     }
 
     return specFromFormula(spec.name, spec.formula, slugs, {
+      id: derivedId(spec),
       valueKind: spec.valueKind,
     });
   });
@@ -650,8 +727,8 @@ export async function pathFormulaNames(
 function resolveAggregates(
   specs: TableAggregateSpec[],
   resolve: (reference: string, role: string) => string,
-  /** The names of the computed columns this view declares. */
-  derivedNames: string[],
+  /** The computed columns of this view, by name and key. */
+  derivedIds: ReadonlyMap<string, string>,
 ): Array<{
   id: string;
   property?: string;
@@ -660,9 +737,6 @@ function resolveAggregates(
   row?: number;
 }> {
   const taken = new Set<string>();
-  const derivedIds = new Map(
-    derivedNames.map(name => [name.toLowerCase(), stringToSlug(name)]),
-  );
 
   return specs.map(spec => {
     let property: string | undefined;
@@ -674,7 +748,7 @@ function resolveAggregates(
       if (!derived) {
         throw new Error(
           `Unknown computed column "${spec.computedColumn}" for the ${spec.function} total. This view's computed columns: ${
-            derivedNames.join(', ') || '(none)'
+            [...derivedIds.keys()].join(', ') || '(none)'
           }`,
         );
       }
@@ -718,17 +792,28 @@ export function buildViewPropVals(
   opts: {
     partial?: boolean;
     /**
-     * Names of computed columns the view already has. A total can name one
+     * Computed columns the view already has. A total can name one
      * without the same call re-declaring the column — which is how the assistant
      * works: add the column, then total it.
      */
-    existingDerivedColumns?: string[];
+    existingDerivedColumns?: Array<{ id: string; label: string }>;
     /** `reference.property` names a formula may use; see {@link pathFormulaNames}. */
     pathNames?: Record<string, DerivedVarBinding>;
   } = {},
 ): Record<string, JSONValue> {
   const propVals: Record<string, JSONValue> = {};
   const partial = !!opts.partial;
+  const derivedIds = new Map<string, string>();
+
+  for (const { id, label } of opts.existingDerivedColumns ?? []) {
+    derivedIds.set(label.toLowerCase(), id);
+    derivedIds.set(id, id);
+  }
+
+  for (const spec of view.derivedColumns ?? []) {
+    derivedIds.set(spec.name.toLowerCase(), derivedId(spec));
+    derivedIds.set(derivedId(spec), derivedId(spec));
+  }
 
   /** Resolves a column name (or subject) the caller used. */
   const column = (reference: string | undefined): string | undefined => {
@@ -839,8 +924,8 @@ export function buildViewPropVals(
           return rowActionKey(stringToSlug(action.id ?? action.label));
         }
 
-        // A computed column, by the name it was created with.
-        return `derived:${stringToSlug(reference)}`;
+        // A computed column, by the name or key it was created with.
+        return `derived:${derivedIds.get(reference.toLowerCase()) ?? stringToSlug(reference)}`;
       },
     ) as unknown as JSONValue;
   }
@@ -858,10 +943,7 @@ export function buildViewPropVals(
     propVals[dataBrowser.properties.viewAggregates] = resolveAggregates(
       view.aggregates,
       require,
-      [
-        ...(view.derivedColumns ?? []).map(derived => derived.name),
-        ...(opts.existingDerivedColumns ?? []),
-      ],
+      derivedIds,
     ) as unknown as JSONValue;
   }
 
@@ -882,7 +964,10 @@ export function buildViewPropVals(
       ...(placeholder ? { placeholder } : {}),
       presets: (presets ?? []).map(preset => {
         const property = require(preset.column, `quick-add preset for "${label}"`);
-        const options = tagsByColumn[preset.column.toLowerCase()] ?? {};
+        const options =
+          tagsByColumn[preset.column] ??
+          tagsByColumn[preset.column.toLowerCase()] ??
+          {};
         const value =
           typeof preset.value === 'string'
             ? (options[preset.value.toLowerCase()] ?? preset.value)
@@ -983,6 +1068,11 @@ export async function buildTableFromSpec(
   const columns: Record<string, string> = {};
   const tags: Record<string, Record<string, string>> = {};
 
+  // What the rest of the spec may call a column or an option: its key or name.
+  const columnRefs: Record<string, string> = {};
+  const tagRefs: Record<string, Record<string, string>> = {};
+  const lists = new Set<string>();
+
   const columnSubjects: string[] = [];
 
   for (const column of spec.columns) {
@@ -1005,15 +1095,24 @@ export async function buildTableFromSpec(
     columns[column.name] = created.subject;
     columnSubjects.push(created.subject);
 
+    if (created.list) lists.add(created.subject);
+
     if (created.tags) {
       tags[column.name] = created.tags;
+    }
+
+    // The key first: a formula spells a column the way its shortname does.
+    for (const reference of [column.key, column.name]) {
+      if (reference === undefined) continue;
+      columnRefs[reference] = created.subject;
+      if (created.tags) tagRefs[reference] = optionRefs(column, created.tags);
     }
   }
 
   await attachPropertiesToClass(store, rowClass, columnSubjects);
 
   const closeTable = perfSpan('table.tableResource');
-  const rowDefaults = specRowDefaults(spec.columns, columns, tags);
+  const rowDefaults = specRowDefaults(spec.columns, columnRefs, tagRefs);
   const table = await store.newResource({
     parent: opts.parent,
     isA: dataBrowser.classes.table,
@@ -1029,6 +1128,7 @@ export async function buildTableFromSpec(
   closeTable();
 
   const viewSubjects: string[] = [];
+  const views: Record<string, string> = {};
   let defaultViewSubject: string | undefined;
 
   const pathNames = await pathFormulaNames(
@@ -1044,12 +1144,13 @@ export async function buildTableFromSpec(
       store,
       table,
       view,
-      columns,
-      tags,
+      columnRefs,
+      tagRefs,
       pathNames,
     );
     closeView();
     viewSubjects.push(created.subject);
+    views[view.key ?? view.name] = created.subject;
 
     if (view.default) {
       defaultViewSubject = created.subject;
@@ -1078,7 +1179,10 @@ export async function buildTableFromSpec(
     const rowResource = await store.newResource({
       parent: table.subject,
       isA: rowClass.subject,
-      propVals: rowToPropVals(row, columns, tags),
+      propVals: rowToPropVals(row, columnRefs, tagRefs, {
+        lists,
+        me: store.getAgent()?.subject,
+      }),
     });
     await rowResource.save();
     closeRow();
@@ -1093,5 +1197,6 @@ export async function buildTableFromSpec(
     columns,
     tags,
     rowSubjects,
+    views,
   };
 }

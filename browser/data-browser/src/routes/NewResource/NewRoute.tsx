@@ -48,7 +48,7 @@ import {
   AI_BUILD_SUGGESTIONS,
   BASIC_CREATIONS,
   DRIVE_CREATIONS,
-  CREATION_TABLE_TEMPLATES,
+  creationTableTemplates,
   CREATION_PAGE_TEMPLATES,
   isUntouchedSuggestion,
   matchesCreationSearch,
@@ -137,11 +137,13 @@ function NewResourceSelector() {
         'blank',
       ),
   );
-  const tables = (hideTemplates ? [] : CREATION_TABLE_TEMPLATES).filter(item =>
+  const tables = (hideTemplates ? [] : creationTableTemplates()).filter(item =>
     matchesCreationSearch(
       query,
       item.title,
       item.description,
+      // The English id too, like the English titles of the starters above.
+      item.id,
       'table template',
       ...(item.spec?.views ?? []).map(v => v.kind),
     ),

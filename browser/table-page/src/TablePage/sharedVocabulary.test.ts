@@ -15,7 +15,7 @@ vi.mock('@tomic/resource-ui/components/Tag/tagColours', () => ({
 
 const { createColumnOnClass, createRowClass } =
   await import('./createTableFromSpec.js');
-const { TABLE_TEMPLATES } = await import('./tableTemplates.js');
+const { tableTemplates } = await import('./tableTemplates.js');
 
 // Module-wide, so subjects minted on two "drives" never collide by accident.
 let counter = 0;
@@ -122,7 +122,7 @@ async function buildTemplate(id: string, ontologyName: string) {
     isA: core.classes.ontology,
     propVals: { [core.properties.properties]: [] },
   });
-  const template = TABLE_TEMPLATES.find(t => t.id === id)!;
+  const template = tableTemplates().find(t => t.id === id)!;
   const rowClass = await createRowClass(store, {
     parent: ontology.subject,
     tableName: template.title,
@@ -138,13 +138,7 @@ async function buildTemplate(id: string, ontologyName: string) {
   return { subjects, rowClass, ontology };
 }
 
-const SHARED_TEMPLATES = [
-  'time-tracker',
-  'expenses',
-  'crm',
-  'job-applications',
-  'guest-list',
-];
+const SHARED_TEMPLATES = ['time-tracker', 'expenses', 'crm', 'guest-list'];
 
 describe('shared template vocabularies', () => {
   it('ships every shared property in the embedded defaults', () => {
@@ -161,7 +155,8 @@ describe('shared template vocabularies', () => {
     async id => {
       const a = await buildTemplate(id, 'ontology-a');
       const b = await buildTemplate(id, 'ontology-b');
-      const shared = TABLE_TEMPLATES.find(t => t.id === id)!
+      const shared = tableTemplates()
+        .find(t => t.id === id)!
         .spec!.columns.filter(c => c.propertySubject)
         .map(c => c.name);
 

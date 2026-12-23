@@ -16,7 +16,7 @@ making derived columns first-class in filters and aggregates.
 We have three ways to ship "an app that is mostly a table":
 
 1. **A table template** — a data shape offered in the New Table dialog
-   (`tableTemplates.ts`). Today: thirteen, from Blank to Inventory. Pure config: a row
+   (`tableTemplates.ts`). Today: twelve, from Blank to Guest list. Pure config: a row
    class, its columns, and some views. No code.
 2. **A built-in view kind** — a new renderer in `TablePage`
    (`table` / `kanban` / `calendar` / `timer`). Real code, shipped in the

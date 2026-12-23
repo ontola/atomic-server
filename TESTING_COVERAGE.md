@@ -1690,6 +1690,9 @@ stubbed; the real portal page and its bot check are not covered here.
 - `cloudSync.test.ts` verifies that a standalone local agent profile is not
   promoted as an unenrolled drive. `unhosted-drive.test.ts` verifies that
   copy verification waits for a readable root before requesting inventory.
+  `unhosted-cold-load.test.ts` checks that a server's "not found" never
+  replaces a local copy: when the socket opens during a local read, and when
+  that read outlives its deadline.
   WebSocket rejection tests retain complete atomic, DID and HTTP drive IDs.
 - `managedServer.test.ts` keeps public metadata requests free of cookies
   that belong to a different server on the same localhost hostname.
@@ -3001,11 +3004,20 @@ use the public server URL for generated configuration and signed requests.
 
 ## Unified templates and create-drive setup
 
-`chunks/Templates/model.test.ts` tests version-pinned composition, duplicate keys,
-missing dependencies and dependency cycles. `aiProposal.test.ts` tests catalog-only
+`chunks/Templates/model.test.ts` tests that every mistake in a starter (duplicate
+or unknown keys, tables that link in a circle, a sample row that points nowhere) is
+an error before the first write. `aiProposal.test.ts` tests catalog-only
 AI references, size limits and removal of undeclared authority/executable fields.
-`instantiate.test.ts` tests the document markup, including `- [ ]` / `- [x]` task
-lists, and that every starter and the welcome document carry a checklist.
+`instantiate.test.ts` builds every starter and `fixtures/testStarter.ts` (all kinds
+of part) in a real in-memory `Store` on a device-only drive: tables under their app,
+rows linked to rows, `hours * project.rate` through the real formula engine, the
+dashboard and form bound to the right columns, and the app's own source run in jsdom
+over the host's `getData`, in English and Dutch. It also covers waiting for an app's
+key on a hosted drive (the delivery itself is mocked), refusing without a server, and
+the document markup, including `- [ ]` / `- [x]` task lists.
+`tableTemplates.test.ts` checks the keys, options and sample rows of every table
+template. Vitest does not run the translation plugin, so the words themselves are
+only checked by `pnpm check:translations`.
 `drive-template-onboarding.spec.ts` creates a drive from a name alone on a phone
 (no gallery, preview or blank-drive choice; the feedback footer cannot cover the
 button), checks the empty drive offers Document, Table, Canvas and the Student,

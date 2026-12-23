@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { createApp, describeApp, updateApp } from './plugin-app.js';
+import {
+  createApp,
+  createAppShell,
+  describeApp,
+  setAppTables,
+  updateApp,
+} from './plugin-app.js';
+import { destinationTablesFor } from './plugin-destination.js';
 import { core, dataBrowser, server } from './index.js';
 import { ensureSchema } from './plugin-schema.js';
 import { fakeSchemaStore as fakeStore } from './test-schema-store.js';
@@ -305,6 +312,43 @@ describe('createApp', () => {
     ] as string;
 
     expect(shortname).toMatch(/^[a-z][a-z0-9-]*$/);
+  });
+});
+
+describe('an app made together with its tables', () => {
+  it('finds each table by its key, from any of them', async () => {
+    const { store, resources } = fakeStore();
+    const created = await createAppShell(store, {
+      drive: 'drive',
+      name: 'Timesheet',
+      source: SOURCE,
+    });
+    expect(created.agent).toMatch(/^atomic:agent:/);
+    // No table of its own next to the ones it is given.
+    expect(
+      [...resources.values()].filter(
+        r => r[core.properties.isA] === dataBrowser.classes.table,
+      ),
+    ).toEqual([]);
+
+    const tables = {
+      hours: { table: 'hours', rowClass: 'hour' },
+      projects: { table: 'projects', rowClass: 'project' },
+    };
+
+    for (const { table, rowClass } of Object.values(tables))
+      resources.set(table, {
+        [core.properties.parent]: created.app,
+        [core.properties.classtype]: rowClass,
+      });
+    await setAppTables(store, 'drive', created.app, tables);
+
+    for (const table of ['hours', 'projects'])
+      expect(await destinationTablesFor(store, 'drive', table)).toMatchObject(
+        tables,
+      );
+    // The first is the one it opens with.
+    expect((await describeApp(store, 'drive', created.app)).data).toBe('hours');
   });
 });
 

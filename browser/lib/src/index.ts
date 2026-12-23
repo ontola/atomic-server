@@ -298,11 +298,14 @@ export {
   readSchema,
   schemaValue,
   createApp,
+  createAppShell,
   describeApp,
+  setAppTables,
   updateApp,
   type AppDescription,
   type CreateAppOptions,
   type CreatedApp,
+  type CreatedAppShell,
 } from './plugin-app.js';
 export {
   catalogAppProperties,
