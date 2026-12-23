@@ -250,7 +250,29 @@ async fn a_resource_round_trips_with_a_real_server_over_iroh_and_websocket() {
     assert!(eventually(15, || async {
         get_property(second.clone(), atomic_lib::urls::NAME.into()).await.is_ok_and(|v| v.contains("After reconnect"))
     }).await, "subscription was not restored");
+
+    // The server's search finds what this device does not hold, and brings it
+    // here. Only what this agent may read is returned.
+    let elsewhere = client.new_public_drive(&agent, "Not followed").await.unwrap();
+    let mut far = client.new_resource(&elsewhere).unwrap();
+    far.set_name("Quokka report").unwrap();
+    let far = far.save_remote(client.store()).await.unwrap().to_string();
+    let search = |drive: Option<String>, is_a: Option<String>| {
+        handle.search_server("quokka".into(), drive, 20, is_a)
+    };
+    assert!(handle.search_resources("quokka".into(), None, 20, None).await.unwrap().is_empty());
+    assert!(eventually(15, || async {
+        search(None, None).await.unwrap().iter().any(|h| h.subject == far && h.title == "Quokka report")
+    }).await, "the server's hit did not reach the device");
+    assert!(handle.get_resource_data(far.clone()).await.is_ok());
+    let hits = search(Some(elsewhere.clone()), None).await.unwrap();
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].drive, elsewhere, "the hit's ancestors came along");
+    assert!(search(Some(drive.clone()), None).await.unwrap().is_empty());
+    assert!(search(None, Some(atomic_lib::urls::DRIVE.into())).await.unwrap().is_empty());
+
     close_ws_sync().await.unwrap();
     assert!(!handle.is_syncing());
+    assert!(search(None, None).await.is_err(), "no session, no server search");
     set_active_drive(drive_before.to_string()).await.unwrap();
 }

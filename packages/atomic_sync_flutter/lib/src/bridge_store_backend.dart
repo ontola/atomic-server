@@ -137,7 +137,12 @@ class _HandleApi implements BridgeResourceApi {
 /// final store = Store(backend: BridgeStoreBackend(handle), drive: driveSubject);
 /// ```
 class BridgeStoreBackend
-    implements StoreBackend, CommentsBackend, FilesBackend, ListsBackend {
+    implements
+        StoreBackend,
+        CommentsBackend,
+        FilesBackend,
+        ListsBackend,
+        ServerSearchBackend {
   /// A backend on [store], or on the default store when it is null.
   BridgeStoreBackend([bridge.AtomicStore? store])
       : _api = store == null ? const _DefaultStoreApi() : _HandleApi(store),
@@ -152,11 +157,11 @@ class BridgeStoreBackend
   /// The handle comments go through; the default store has none.
   final bridge.AtomicStore? _handle;
 
-  /// Comments and files need a handle.
+  /// Comments, files and server search need a handle.
   bridge.AtomicStore get _comments =>
       _handle ??
       (throw const StoreException(
-          StoreErrorKind.invalid, 'Comments need an AtomicStore handle'));
+          StoreErrorKind.invalid, 'This needs an AtomicStore handle'));
 
   @override
   Future<String> uploadFile(
@@ -246,17 +251,25 @@ class BridgeStoreBackend
           {String? drive, String? isA, int limit = 20}) =>
       _guard(() async {
         final hits = await _api.searchResources(query, drive, limit, isA);
-        return [
-          for (final h in hits)
-            SearchResult(
-              subject: h.subject,
-              title: h.title,
-              className: h.className,
-              drive: h.drive,
-              score: h.score,
-            )
-        ];
+        return hits.map(_searchResult).toList();
       });
+
+  @override
+  Future<List<SearchResult>> searchServer(String query,
+          {String? drive, String? isA, int limit = 20}) =>
+      _guard(() async {
+        final hits = await _comments.searchServer(
+            query: query, drive: drive, limit: limit, isA: isA);
+        return hits.map(_searchResult).toList();
+      });
+
+  static SearchResult _searchResult(bridge.SearchHit h) => SearchResult(
+        subject: h.subject,
+        title: h.title,
+        className: h.className,
+        drive: h.drive,
+        score: h.score,
+      );
 
   @override
   Future<List<String>> childSubjects(String parent, {int limit = 1000}) =>
