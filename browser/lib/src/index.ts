@@ -420,6 +420,7 @@ export {
 } from './plugin-install.js';
 export * from './integration-actions.js';
 
+export * from './task-routines.js';
 export {
   taskSchema,
   isResourceDone,

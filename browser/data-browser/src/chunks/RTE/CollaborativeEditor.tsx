@@ -30,8 +30,8 @@ import {
 import type { LoroDoc } from 'loro-crdt';
 import {
   dataBrowser,
-  isResourceDone,
-  taskSchema,
+  localDateKey,
+  taskIsDone,
   useCanWrite,
   useDebouncedSave,
   useResource,
@@ -174,10 +174,10 @@ export default function CollaborativeEditor({
           .then(async taskResource => {
             if (taskResource.error) return;
 
-            const done = isResourceDone(
-              taskResource.get(taskSchema.properties.completedAt),
-              taskResource.get(taskSchema.properties.status),
-              taskResource.get(taskSchema.properties.repeat),
+            const done = taskIsDone(
+              taskResource,
+              localDateKey(new Date()),
+              store.getAgent()?.subject,
             );
 
             if (done !== checked) await setDone(taskResource, checked, store);

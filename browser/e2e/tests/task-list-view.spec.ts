@@ -189,16 +189,28 @@ test.describe('Task list', () => {
       plants.getByRole('checkbox', { name: 'Reopen Water plants' }),
     ).toBeChecked();
     await waitForSynced(page);
-    await page.evaluate(async property => {
-      const row = [...window.store.resources.values()].find(
-        r => r.title === 'Water plants',
-      )!;
-      const checked = row.get(property) as number;
-      await row.set(property, checked - 8 * 24 * 60 * 60 * 1000, false);
-      await row.save();
-    }, 'https://atomicdata.dev/task/v1/completed-at');
+    const openHistory = plants.getByRole('button', {
+      name: 'Check-ins for Water plants',
+    });
+    await openHistory.click();
+    const history = page.getByRole('dialog', { name: 'Check-ins' });
+    await expect(history.getByRole('button', { name: 'Undo' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.clock.setFixedTime(
+      new Date(Date.now() + 8 * 24 * 60 * 60 * 1000),
+    );
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
     const open = plants.getByRole('checkbox', { name: 'Done Water plants' });
     await expect(open).not.toBeChecked();
+    await openHistory.click();
+    await expect(history.getByRole('button', { name: 'Undo' })).toBeVisible();
+    await history.getByRole('button', { name: 'Skip for all' }).click();
+    await expect(list.getByRole('region', { name: 'Skipped' })).toContainText(
+      'Water plants',
+    );
+    await openHistory.click();
+    await history.getByRole('button', { name: 'Undo' }).first().click();
+    await expect(list.getByRole('region', { name: 'Skipped' })).toHaveCount(0);
     await plants.getByRole('button', { name: 'Start task timer' }).click();
     await waitForSynced(page);
     await expect(

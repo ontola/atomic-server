@@ -188,7 +188,7 @@ export function TaskSchedule({
       id: 'repeat-heading',
       header: true,
       disabled: true,
-      label: 'One check for all assignees',
+      label: 'Repeat interval',
       onClick: () => undefined,
     });
 

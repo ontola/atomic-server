@@ -123,6 +123,7 @@ msgstr "AI Agents"
 #: ../data-browser/src/components/ConnectAppForm.tsx
 #: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
 #: ../data-browser/src/components/MoveResourceDialog.tsx
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 #: ../data-browser/src/components/MyTasks/TaskGroupCreate.tsx
 #: ../data-browser/src/components/ParentPicker/ParentPickerDialog.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
@@ -1509,6 +1510,8 @@ msgstr "Set"
 
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/components/MetaSetter.tsx
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 #: ../data-browser/src/routes/History/VersionDetails.tsx
 msgid "History"
 msgstr "History"
@@ -6771,6 +6774,7 @@ msgstr "Revoke permission"
 
 #: ../data-browser/src/chunks/PluginRuns/ActionActivity.tsx
 #: ../data-browser/src/chunks/PluginRuns/ActionConsumers.tsx
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Completed"
 msgstr "Completed"
 
@@ -14233,6 +14237,8 @@ msgid "Running a script"
 msgstr "Running a script"
 
 #: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 #: ../data-browser/src/components/NavBar.tsx
 msgid "Undo"
 msgstr "Undo"
@@ -15945,10 +15951,149 @@ msgstr "Repeat…"
 msgid "Back to dates"
 msgstr "Back to dates"
 
-#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
-msgid "One check for all assignees"
-msgstr "One check for all assignees"
-
 #: ../data-browser/src/helpers/tasks/routines.ts
 msgid "Quarterly"
 msgstr "Quarterly"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Skipped"
+msgstr "Skipped"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "View skipped tasks"
+msgstr "View skipped tasks"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Check-ins and goal"
+msgstr "Check-ins and goal"
+
+#. 0: title
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Check-ins for {0}"
+msgstr "Check-ins for {0}"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Could not save your changes. Please try again."
+msgstr "Could not save your changes. Please try again."
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Check-ins"
+msgstr "Check-ins"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Each person"
+msgstr "Each person"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Shared"
+msgstr "Shared"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Edit goal"
+msgstr "Edit goal"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "No longer repeating"
+msgstr "No longer repeating"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Individual progress"
+msgstr "Individual progress"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "No check-ins yet"
+msgstr "No check-ins yet"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Show more"
+msgstr "Show more"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Anyone who can read this task can see its check-ins."
+msgstr "Anyone who can read this task can see its check-ins."
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "L, km"
+msgstr "L, km"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Target <0/>"
+msgstr "Target <0/>"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Unit (optional) <0/>"
+msgstr "Unit (optional) <0/>"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Save goal"
+msgstr "Save goal"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Count progress <0><0>Together</0> <1>Separately for each person</1></0>"
+msgstr "Count progress <0><0>Together</0> <1>Separately for each person</1></0>"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Leave the unit empty to count one per check-in. Changing the goal starts a new period and keeps past entries."
+msgstr "Leave the unit empty to count one per check-in. Changing the goal starts a new period and keeps past entries."
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Log an earlier time"
+msgstr "Log an earlier time"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Use current time"
+msgstr "Use current time"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "When"
+msgstr "When"
+
+#. 0: plan.unit
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Amount ({0})"
+msgstr "Amount ({0})"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Skip"
+msgstr "Skip"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "<0/> Check in"
+msgstr "<0/> Check in"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Partial"
+msgstr "Partial"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "No check-in"
+msgstr "No check-in"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Unknown person"
+msgstr "Unknown person"
+
+#. 0: stamp(item.recordedAt)
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Recorded {0}"
+msgstr "Recorded {0}"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Repeat interval"
+msgstr "Repeat interval"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Skip for all"
+msgstr "Skip for all"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Still to do"
+msgstr "Still to do"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "· Skipped"
+msgstr "· Skipped"

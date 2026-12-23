@@ -123,6 +123,7 @@ msgstr "AI-agenten"
 #: ../data-browser/src/components/ConnectAppForm.tsx
 #: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
 #: ../data-browser/src/components/MoveResourceDialog.tsx
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 #: ../data-browser/src/components/MyTasks/TaskGroupCreate.tsx
 #: ../data-browser/src/components/ParentPicker/ParentPickerDialog.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
@@ -1509,6 +1510,8 @@ msgstr "Instellen"
 
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/components/MetaSetter.tsx
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 #: ../data-browser/src/routes/History/VersionDetails.tsx
 msgid "History"
 msgstr "Geschiedenis"
@@ -6771,6 +6774,7 @@ msgstr "Recht intrekken"
 
 #: ../data-browser/src/chunks/PluginRuns/ActionActivity.tsx
 #: ../data-browser/src/chunks/PluginRuns/ActionConsumers.tsx
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 msgid "Completed"
 msgstr "Voltooid"
 
@@ -14233,6 +14237,8 @@ msgid "Running a script"
 msgstr "Script wordt uitgevoerd"
 
 #: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 #: ../data-browser/src/components/NavBar.tsx
 msgid "Undo"
 msgstr "Ongedaan maken"
@@ -15945,10 +15951,149 @@ msgstr "Herhalen…"
 msgid "Back to dates"
 msgstr "Terug naar datums"
 
-#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
-msgid "One check for all assignees"
-msgstr "Eén keer afvinken voor iedereen"
-
 #: ../data-browser/src/helpers/tasks/routines.ts
 msgid "Quarterly"
 msgstr "Elk kwartaal"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Skipped"
+msgstr "Overgeslagen"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "View skipped tasks"
+msgstr "Overgeslagen taken bekijken"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Check-ins and goal"
+msgstr "Registraties en doel"
+
+#. 0: title
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Check-ins for {0}"
+msgstr "Registraties voor {0}"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Could not save your changes. Please try again."
+msgstr "Opslaan is mislukt. Probeer het opnieuw."
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Check-ins"
+msgstr "Registraties"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Each person"
+msgstr "Per persoon"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Shared"
+msgstr "Samen"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Edit goal"
+msgstr "Doel wijzigen"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "No longer repeating"
+msgstr "Herhaling gestopt"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Individual progress"
+msgstr "Voortgang per persoon"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "No check-ins yet"
+msgstr "Nog geen registraties"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Show more"
+msgstr "Meer tonen"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Anyone who can read this task can see its check-ins."
+msgstr "Iedereen die deze taak kan lezen, kan de registraties zien."
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "L, km"
+msgstr "L, km"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Target <0/>"
+msgstr "Doel <0/>"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Unit (optional) <0/>"
+msgstr "Eenheid (optioneel) <0/>"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Save goal"
+msgstr "Doel opslaan"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Count progress <0><0>Together</0> <1>Separately for each person</1></0>"
+msgstr "Voortgang bijhouden <0><0>Samen</0> <1>Per persoon</1></0>"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Leave the unit empty to count one per check-in. Changing the goal starts a new period and keeps past entries."
+msgstr "Laat de eenheid leeg om per keer te tellen. Bij een nieuw doel begint een nieuwe periode. Eerdere registraties blijven bewaard."
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Log an earlier time"
+msgstr "Eerder tijdstip kiezen"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Use current time"
+msgstr "Huidig tijdstip gebruiken"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "When"
+msgstr "Wanneer"
+
+#. 0: plan.unit
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Amount ({0})"
+msgstr "Hoeveelheid ({0})"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Skip"
+msgstr "Overslaan"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "<0/> Check in"
+msgstr "<0/> Registreren"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Partial"
+msgstr "Deels gedaan"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "No check-in"
+msgstr "Geen registratie"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Unknown person"
+msgstr "Onbekend"
+
+#. 0: stamp(item.recordedAt)
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Recorded {0}"
+msgstr "Vastgelegd op {0}"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Repeat interval"
+msgstr "Hoe vaak herhalen"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Skip for all"
+msgstr "Samen overslaan"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "Still to do"
+msgstr "Nog te doen"
+
+#: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+msgid "· Skipped"
+msgstr "· Overgeslagen"

@@ -1,5 +1,19 @@
 [
   {
+    "@id": "https://atomicdata.dev/task/v1/routine-log",
+    "https://atomicdata.dev/properties/isA": [
+      "https://atomicdata.dev/classes/Property"
+    ],
+    "https://atomicdata.dev/properties/name": "Routine log",
+    "https://atomicdata.dev/properties/shortname": "routine-log",
+    "https://atomicdata.dev/properties/description": "Calendar goals, check-ins, skips and corrections for this task, attributed to the agent who recorded them.",
+    "https://atomicdata.dev/properties/datatype": "https://atomicdata.dev/datatypes/json",
+    "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/task/v1",
+    "https://atomicdata.dev/properties/read": [
+      "https://atomicdata.dev/agents/publicAgent"
+    ]
+  },
+  {
     "@id": "https://atomicdata.dev/task/v1/repeat",
     "https://atomicdata.dev/properties/isA": [
       "https://atomicdata.dev/classes/Property",
@@ -314,7 +328,8 @@
       "https://atomicdata.dev/task/v1/doing-status",
       "https://atomicdata.dev/task/v1/done-status",
       "https://atomicdata.dev/task/v1/activity-key",
-      "https://atomicdata.dev/task/v1/repeat"
+      "https://atomicdata.dev/task/v1/repeat",
+      "https://atomicdata.dev/task/v1/routine-log"
     ],
     "https://atomicdata.dev/properties/read": [
       "https://atomicdata.dev/agents/publicAgent"

@@ -57,8 +57,10 @@ import { TaskTimeWeek } from './TaskTimeWeek';
 import { useTaskTimer } from './TaskTimerControl';
 import { useToday } from '@tomic/ui/hooks/useToday';
 
-function groupTitle(group: DueGroup | 'done'): string {
+function groupTitle(group: DueGroup | 'done' | 'skipped'): string {
   switch (group) {
+    case 'skipped':
+      return 'Skipped';
     case 'done':
       return 'Completed tasks';
     case 'overdue':
@@ -258,7 +260,8 @@ export function TaskList({
       ? tasks.map(task => completing.get(task.subject) ?? task)
       : tasks;
   const { open, done } = groupTasks(visible, calendarDateToLocalDate(today)!);
-  const openCount = tasks.length - done.length;
+  const skipped = visible.filter(task => task.skipped);
+  const openCount = tasks.length - done.length - skipped.length;
   const counting = pending && !tasks.length;
   const pinned =
     !table &&
@@ -269,6 +272,7 @@ export function TaskList({
       : undefined;
   const groups = [
     ...(!showDone ? open : []),
+    ...(showAll ? [{ group: 'skipped' as const, tasks: skipped }] : []),
     ...(showDone || showAll ? [{ group: 'done' as const, tasks: done }] : []),
   ]
     .map(group => ({
@@ -401,6 +405,10 @@ export function TaskList({
                 </p>
               ) : showDone ? (
                 <p>Tasks appear here when you mark them done.</p>
+              ) : skipped.length && !showDone ? (
+                <Button subtle onClick={() => changeStatus('all')}>
+                  View skipped tasks
+                </Button>
               ) : done.length ? (
                 <Button subtle onClick={() => changeStatus('done')}>
                   View completed tasks
@@ -423,7 +431,7 @@ export function TaskList({
                     <GroupTitle>
                       {groupTitle(group)} <Badge>{inGroup.length}</Badge>
                     </GroupTitle>
-                    {group !== 'done' && onCreate && (
+                    {group !== 'done' && group !== 'skipped' && onCreate && (
                       <TaskGroupCreate
                         group={group}
                         today={today}

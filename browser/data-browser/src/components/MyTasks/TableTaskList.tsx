@@ -39,7 +39,7 @@ export default function TableTaskList({
     const row = resources.get(subject);
 
     return row && !row.error && !row.loading
-      ? [taskFromResource(row, today)]
+      ? [taskFromResource(row, today, me)]
       : [];
   });
   // Count loaded rows before filtering out one-off tasks.

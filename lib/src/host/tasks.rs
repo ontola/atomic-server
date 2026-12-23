@@ -9,6 +9,8 @@
 //! names the agent (in either spelling of its scheme). The legacy free-text
 //! `assignee` is not read, as on the web.
 
+mod routines;
+
 use super::{
     rows::{name_of, row_resource, with_icon, DriveCache},
     LocalWritePusher,
@@ -32,8 +34,7 @@ pub const STATUS: &str = "https://atomicdata.dev/task/v1/status";
 pub const DUE_DATE: &str = "https://atomicdata.dev/task/v1/due-date";
 /// When it was marked done (ms).
 pub const COMPLETED_AT: &str = "https://atomicdata.dev/task/v1/completed-at";
-/// How often it repeats: one of the `intervals` tags. One check completes the
-/// current calendar period.
+/// How often it repeats, as one of the interval tags.
 pub const REPEAT: &str = "https://atomicdata.dev/task/v1/repeat";
 pub const TODO: &str = "https://atomicdata.dev/task/v1/todo";
 pub const DOING: &str = "https://atomicdata.dev/task/v1/doing";
@@ -233,7 +234,10 @@ pub async fn my_tasks(store: &Db, agent: &str, clock: Clock) -> AtomicResult<Vec
             continue;
         };
         // The index can lag a change that unassigned it.
-        if !is_assigned_to(&resource, agent) || is_done(&resource, clock) {
+        if !is_assigned_to(&resource, agent)
+            || routines::progress(&resource, agent, clock)
+                .map_or_else(|| is_done(&resource, clock), |p| p.hidden())
+        {
             continue;
         }
         let mut name = name_of(&resource);
@@ -337,7 +341,19 @@ pub async fn set_done(
 ) -> AtomicResult<bool> {
     let store = node.db();
     let mut resource = store.get_resource(&Subject::from(subject)).await?;
-    let mut changed = false;
+    let (mut changed, done) = if frequency(&resource).is_some() {
+        let actor = store.get_default_agent()?.subject.to_string();
+        match routines::check(&mut resource, &actor, clock, done)? {
+            routines::Edit::Unchanged => return Ok(false),
+            routines::Edit::Individual => {
+                super::save_and_push(node, pusher, &mut resource).await?;
+                return Ok(true);
+            }
+            routines::Edit::Shared(closed) => (true, closed),
+        }
+    } else {
+        (false, done)
+    };
     let statuses = resource.get_subjects(STATUS);
     let is_done_status = statuses.iter().any(|s| s == DONE);
     if !statuses.is_empty() && is_done_status != done {
@@ -477,6 +493,127 @@ mod tests {
                 .unwrap();
             r.remove_propval(ASSIGNEES).unwrap();
             d.node.save_locally(&mut r).await.unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn phone_checks_extend_a_shared_web_goal_and_can_be_undone() {
+        let d = Device::new().await;
+        let agent = me(&d);
+        let subject = task(&d, &d.drive, "Gym", &[&agent], Some(TODO), None).await;
+        let key = Subject::from(subject.as_str());
+        let mut r = d.store.get_resource(&key).await.unwrap();
+        let today = at(day(2026, 12, 23) * DAY);
+        r.set_unsafe(
+            REPEAT.into(),
+            Value::ResourceArray(vec!["https://atomicdata.dev/task/v1/weekly".into()]),
+        )
+        .unwrap();
+        r.push_list_item(
+            routines::LOG,
+            json!({
+                "kind": "plan", "id": "goal", "rule": "weekly",
+                "target": 2, "unit": "", "personal": false,
+                "at": today.now - DAY,
+            }),
+        )
+        .unwrap();
+        r.push_list_item(
+            routines::LOG,
+            json!({
+                "kind": "check", "id": "first", "plan": "goal",
+                "agent": "atomic:agent:other", "amount": 1, "at": today.now - DAY,
+                "recordedAt": today.now - DAY,
+            }),
+        )
+        .unwrap();
+        d.node.save_locally(&mut r).await.unwrap();
+        assert_eq!(my_tasks(&d.store, &agent, today).await.unwrap().len(), 1);
+        assert!(set_done(&d.node, &NoPush, &subject, true, today)
+            .await
+            .unwrap());
+        assert!(my_tasks(&d.store, &agent, today).await.unwrap().is_empty());
+        let r = d.store.get_resource(&key).await.unwrap();
+        let Value::Json(events) = r.get(routines::LOG).unwrap() else {
+            panic!()
+        };
+        assert_eq!(events[2]["agent"], agent);
+        assert_eq!(events[2]["at"].as_f64(), Some(today.now as f64));
+        assert_eq!(events[2]["plan"], "goal");
+        assert!(set_done(&d.node, &NoPush, &subject, false, today)
+            .await
+            .unwrap());
+        let r = d.store.get_resource(&key).await.unwrap();
+        let Value::Json(log) = r.get(routines::LOG).unwrap() else {
+            panic!()
+        };
+        assert_eq!(log[3]["entry"], events[2]["id"]);
+        assert_eq!(my_tasks(&d.store, &agent, today).await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn personal_skips_and_quantities_are_scoped_by_agent_and_day() {
+        let d = Device::new().await;
+        let agent = me(&d);
+        let other = "atomic:agent:other";
+        let subject = task(&d, &d.drive, "Water", &[&agent, other], Some(TODO), None).await;
+        let key = Subject::from(subject.as_str());
+        let mut r = d.store.get_resource(&key).await.unwrap();
+        let today = at(day(2026, 12, 23) * DAY);
+        r.set_unsafe(
+            REPEAT.into(),
+            Value::ResourceArray(vec!["https://atomicdata.dev/task/v1/daily".into()]),
+        )
+        .unwrap();
+        r.push_list_item(
+            routines::LOG,
+            json!({
+                "kind": "plan", "id": "goal", "rule": "daily",
+                "target": 1, "unit": "L", "personal": true,
+                "at": today.now,
+            }),
+        )
+        .unwrap();
+        r.push_list_item(
+            routines::LOG,
+            json!({
+                "kind": "skip", "id": "skipped", "plan": "goal",
+                "agent": other, "at": today.now, "recordedAt": today.now,
+                "amount": 0,
+            }),
+        )
+        .unwrap();
+        r.push_list_item(
+            routines::LOG,
+            json!({
+                "kind": "check", "id": "first", "plan": "goal",
+                "agent": agent, "at": today.now, "recordedAt": today.now,
+                "amount": 0.25,
+            }),
+        )
+        .unwrap();
+        d.node.save_locally(&mut r).await.unwrap();
+        assert!(my_tasks(&d.store, other, today).await.unwrap().is_empty());
+        assert_eq!(my_tasks(&d.store, &agent, today).await.unwrap().len(), 1);
+        assert!(set_done(&d.node, &NoPush, &subject, true, today)
+            .await
+            .unwrap());
+        let r = d.store.get_resource(&key).await.unwrap();
+        let Value::Json(log) = r.get(routines::LOG).unwrap() else {
+            panic!()
+        };
+        assert_eq!(log[3]["amount"], 0.75);
+        assert!(r.get(COMPLETED_AT).is_err());
+        assert_eq!(r.get_subjects(STATUS), vec![TODO.to_string()]);
+        assert!(my_tasks(&d.store, &agent, today).await.unwrap().is_empty());
+        for actor in [agent.as_str(), other] {
+            assert_eq!(
+                my_tasks(&d.store, actor, at(today.now + DAY))
+                    .await
+                    .unwrap()
+                    .len(),
+                1
+            );
         }
     }
 

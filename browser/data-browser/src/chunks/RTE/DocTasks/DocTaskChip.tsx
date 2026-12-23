@@ -12,7 +12,7 @@ import {
 } from '@tomic/react';
 import { FaUser, FaUserXmark } from 'react-icons/fa6';
 import { styled } from 'styled-components';
-import { useTaskDone } from '@tomic/resource-ui/hooks/useTaskDone';
+import { useTaskProgress } from '@tomic/resource-ui/hooks/useTaskDone';
 import { Chip, DueDateChip, Remove } from '../../../components/DueDateChip';
 import { openAssignDialog } from '../../../components/Assign/assignDialogState';
 import { dueDateKey } from '../../../helpers/tasks/myTasks';
@@ -49,8 +49,9 @@ export function DocTaskChip({
   const [assignees] = useArray(resource, taskSchema.properties.assignees);
   const [dueValue] = useString(resource, taskSchema.properties.dueDate);
   const due = dueDateKey(dueValue);
-  const done = useTaskDone(resource);
-  const ready = !resource.loading && !resource.error;
+  const { done, personal } = useTaskProgress(resource);
+  // One person's progress must not update a shared document checkbox.
+  const ready = !personal && !resource.loading && !resource.error;
   const seen = useRef<boolean | undefined>(undefined);
 
   useEffect(() => {

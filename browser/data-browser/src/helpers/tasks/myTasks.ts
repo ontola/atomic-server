@@ -63,6 +63,7 @@ export interface TaskLike {
   subject: string;
   due: unknown;
   status: unknown;
+  skipped?: boolean;
   completedAt?: unknown;
   createdAt?: number;
   onboardingStep?: string;
@@ -91,6 +92,8 @@ export function groupTasks<T extends TaskLike>(tasks: T[], today: Date) {
   const done: T[] = [];
 
   for (const task of tasks) {
+    if (task.skipped) continue;
+
     if (isResourceDone(task.completedAt, task.status)) {
       done.push(task);
       continue;

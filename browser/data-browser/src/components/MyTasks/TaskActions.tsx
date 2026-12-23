@@ -9,6 +9,7 @@ import { openReassignDialog } from '../Assign/assignDialogState';
 import { setDueDate } from '../../helpers/tasks/commentTask';
 import { stopRepeating } from '../../helpers/tasks/done';
 import { TaskAction, TaskSchedule } from './TaskSchedule';
+import { RoutineCheckIns } from './RoutineCheckIns';
 import { TaskHistoryButton } from './TaskWork';
 import { TaskTimerButton } from './TaskTimerControl';
 
@@ -42,6 +43,13 @@ export function TaskActions({
 
   return (
     <>
+      <RoutineCheckIns
+        resource={resource}
+        me={me}
+        title={title}
+        today={today}
+        canWrite={canWrite}
+      />
       {(!done || repeat) && canWrite && (
         <TaskSchedule
           repeat={repeat}

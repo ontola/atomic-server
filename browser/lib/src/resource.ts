@@ -51,6 +51,7 @@ import { isUnauthorized, RequestCancelledError } from './error.js';
 import { commits } from './ontologies/commits.js';
 import { core } from './ontologies/core.js';
 import { server } from './ontologies/server.js';
+import { recordSchedule, recordRoutineStatus } from './task-routines.js';
 import { frequency, isResourceDone, taskSchema } from './task-schema.js';
 
 import {
@@ -3679,7 +3680,7 @@ export class Resource<C extends OptionalClass = any> {
   /** Removes a property value combination from the resource */
   public remove(propertyUrl: string): void {
     propertyUrl = canonicalPropKey(propertyUrl);
-    this.reopenBeforeRepeatEnds(propertyUrl, undefined);
+    this.prepareRepeatEdit(propertyUrl, undefined);
     this.removeUnsafe(propertyUrl);
     this._dirty = true;
     this.eventManager.emit(ResourceEvents.LocalChange, propertyUrl, undefined);
@@ -4689,7 +4690,7 @@ export class Resource<C extends OptionalClass = any> {
       }
     }
 
-    this.reopenBeforeRepeatEnds(prop, value);
+    this.prepareRepeatEdit(prop, value);
 
     // Write to Loro only — cache is rebuilt lazily on next get()
     this.loroSetProperty(prop, value as JSONValue);
@@ -4726,7 +4727,11 @@ export class Resource<C extends OptionalClass = any> {
     const { completedAt, repeat } = taskSchema.properties;
     const stamp = this.get(completedAt);
 
-    if ([status].flat().includes(taskSchema.tags.Done)) {
+    const done = [status].flat().includes(taskSchema.tags.Done);
+    const actor = this._store?.getAgent()?.subject;
+    if (actor && this.get(repeat)) recordRoutineStatus(this, actor, done);
+
+    if (done) {
       if (!isResourceDone(stamp, undefined, this.get(repeat)))
         this.writeLocal(completedAt, Date.now());
     } else if (stamp !== undefined) {
@@ -4739,9 +4744,11 @@ export class Resource<C extends OptionalClass = any> {
    * period. Without its `repeat` that check would mark it done, so a local edit
    * that ends the repetition clears it first.
    */
-  private reopenBeforeRepeatEnds(prop: string, next: unknown): void {
+  private prepareRepeatEdit(prop: string, next: unknown): void {
     const { repeat, status, completedAt } = taskSchema.properties;
-    if (prop !== repeat || frequency(next)) return;
+    if (prop !== repeat) return;
+    recordSchedule(this, this.get(repeat), next);
+    if (frequency(next)) return;
 
     const rule = this.get(repeat);
     const state = this.get(status);

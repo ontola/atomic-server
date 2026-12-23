@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import { core, Resource, Store, taskSchema } from '@tomic/react';
-import { setDone, stopRepeating } from './done';
+import { core, Resource, Store, taskSchema, type Agent } from '@tomic/react';
+import { currentRoutine, readRoutine, localDateKey } from '@tomic/lib';
+import { saveRoutineEdit, setDone, stopRepeating } from './done';
 
 const { status, completedAt, repeat } = taskSchema.properties;
 const { Todo, Doing, Done } = taskSchema.tags;
@@ -23,12 +24,86 @@ async function resource(values: Record<string, unknown> = {}) {
 }
 
 describe('setDone', () => {
+  it('logs each check once on a shared goal and reopens only the corrected contribution', async () => {
+    const { r, store, save } = await resource({
+      [taskSchema.properties.repeat]: [taskSchema.intervals.weekly],
+      [status]: [Todo],
+    });
+    const actor = vi
+      .spyOn(store, 'getAgent')
+      .mockReturnValue({ subject: 'atomic:agent:jo' } as Agent);
+    const id = readRoutine(r).plan!.id;
+    await saveRoutineEdit(
+      r,
+      store,
+      { kind: 'goal', goal: { personal: false, target: 2, unit: '' } },
+      id,
+    );
+    await setDone(r, true, store);
+    expect(r.get(completedAt)).toBeUndefined();
+    expect(r.get(status)).toEqual([Todo]);
+    actor.mockReturnValue({ subject: 'atomic:agent:lee' } as Agent);
+    await setDone(r, true, store);
+    expect(r.get(status)).toEqual([Done]);
+    expect(readRoutine(r).entries.map(e => e.agent)).toEqual([
+      'atomic:agent:jo',
+      'atomic:agent:lee',
+    ]);
+    await setDone(r, false, store);
+    expect(readRoutine(r).entries.map(e => e.agent)).toEqual([
+      'atomic:agent:jo',
+    ]);
+    expect(save).toHaveBeenCalledTimes(4);
+  });
+  it('does not close the shared status when an individual goal is met or skipped', async () => {
+    const { r, store } = await resource({
+      [taskSchema.properties.repeat]: [taskSchema.intervals.daily],
+      [status]: [Todo],
+    });
+    const jo = 'atomic:agent:jo',
+      lee = 'atomic:agent:lee';
+    const actor = vi
+      .spyOn(store, 'getAgent')
+      .mockReturnValue({ subject: jo } as Agent);
+    const prev = readRoutine(r).plan!.id;
+    await saveRoutineEdit(
+      r,
+      store,
+      { kind: 'goal', goal: { personal: true, target: 1, unit: 'L' } },
+      prev,
+    );
+    const id = readRoutine(r).plan!.id;
+    await expect(
+      saveRoutineEdit(r, store, { kind: 'skip' }, prev),
+    ).rejects.toThrow('schedule');
+    await saveRoutineEdit(r, store, { kind: 'check', amount: 0.3 }, id);
+    await setDone(r, true, store);
+    actor.mockReturnValue({ subject: lee } as Agent);
+    await saveRoutineEdit(r, store, { kind: 'skip' }, id);
+    const today = localDateKey(new Date());
+    expect(currentRoutine(r, today, jo)).toMatchObject({
+      amount: 1,
+      done: true,
+      skipped: false,
+    });
+    expect(currentRoutine(r, today, lee)).toMatchObject({
+      amount: 0,
+      done: false,
+      skipped: true,
+    });
+    expect(r.get(status)).toEqual([Todo]);
+    expect(r.get(completedAt)).toBeUndefined();
+  });
+
   it('refreshes an old routine check and supports undo', async () => {
     const { r, store } = await resource({
       [taskSchema.properties.repeat]: [taskSchema.intervals.daily],
       [status]: [Done],
       [completedAt]: 1,
     });
+    vi.spyOn(store, 'getAgent').mockReturnValue({
+      subject: 'atomic:agent:jo',
+    } as Agent);
     await setDone(r, true, store);
     expect(r.get(completedAt)).toBeGreaterThan(1);
     await setDone(r, false, store);

@@ -1,26 +1,22 @@
 import {
   isResourceDone,
-  taskSchema,
-  type Resource,
-  type Store,
-} from '@tomic/react';
+  changeRoutineGoal,
+  currentRoutine,
+  recordRoutineAction,
+  localDateKey,
+  type RoutineAction,
+  type RoutineGoal,
+  type TaskWorkflow,
+} from '@tomic/lib';
+import { taskSchema, type Resource, type Store } from '@tomic/react';
 import { applyTaskCompletion } from '@tomic/table-page/TablePage/taskCompletion';
 import { loadTaskWorkflow } from './workflow';
 
-/**
- * Marks any resource done or open again, and saves. `completed-at` is what
- * every client reads as done. A resource with a task status also gets Done,
- * or Todo when reopened. A row of a table with a task workflow moves to its
- * Done column, or back to its Todo column from Done; that column only shows
- * the state.
- */
-export async function setDone(
+async function projectCompletion(
   resource: Resource,
   done: boolean,
-  store: Store,
-): Promise<void> {
-  const workflow = await loadTaskWorkflow(store, resource);
-
+  workflow?: TaskWorkflow,
+) {
   if (workflow) {
     const isDoneColumn = [resource.get(workflow.status)]
       .flat()
@@ -34,6 +30,80 @@ export async function setDone(
   }
 
   await applyTaskCompletion(resource, done);
+}
+
+type Edit = RoutineAction | { kind: 'goal'; goal: RoutineGoal };
+
+/** One local edit and one save. The task status is a compatibility projection
+ * for shared chores. A personal goal never completes somebody else's task. */
+export async function saveRoutineEdit(
+  resource: Resource,
+  store: Store,
+  action: Edit,
+  planId: string,
+) {
+  const actor = store.getAgent()?.subject;
+  if (!actor) throw new Error('Sign in before recording a check-in.');
+  const workflow = await loadTaskWorkflow(store, resource);
+  const day = localDateKey(new Date());
+  const before = currentRoutine(resource, day, actor);
+  if (
+    !before ||
+    before.plan.id !== planId ||
+    actor !== store.getAgent()?.subject
+  )
+    throw new Error(
+      'The active schedule or account changed. Please try again.',
+    );
+
+  if (action.kind === 'goal') changeRoutineGoal(resource, action.goal);
+  else recordRoutineAction(resource, actor, action);
+
+  const after = currentRoutine(resource, day, actor);
+
+  if (after && (!after.plan.personal || action.kind === 'goal')) {
+    if (after.completedAt)
+      await resource.set(
+        taskSchema.properties.completedAt,
+        after.completedAt,
+        false,
+      );
+    await projectCompletion(resource, after.done, workflow);
+  }
+
+  await resource.save();
+}
+
+/** One check counts once. For a quantity, checking the task confirms the
+ * outstanding balance. Smaller increments can be logged separately. */
+export async function setDone(
+  resource: Resource,
+  done: boolean,
+  store: Store,
+): Promise<void> {
+  const progress = currentRoutine(
+    resource,
+    localDateKey(new Date()),
+    store.getAgent()?.subject,
+  );
+
+  if (progress) {
+    if (progress.done === done) return;
+    const { plan, items, amount } = progress;
+    const action: RoutineAction = done
+      ? {
+          kind: 'check',
+          amount: plan.unit
+            ? Number((plan.target - amount).toPrecision(12))
+            : 1,
+        }
+      : { kind: 'undo', entry: items.findLast(e => e.kind === 'check')!.id };
+
+    return saveRoutineEdit(resource, store, action, plan.id);
+  }
+
+  const workflow = await loadTaskWorkflow(store, resource);
+  await projectCompletion(resource, done, workflow);
   await resource.save();
 }
 
