@@ -402,6 +402,12 @@ jobs:
     # Hosted, not CI_RUNNER: macOS and Windows have to be, and a release must
     # not wait on one machine being switched on.
     runs-on: ${{ matrix.os }}
+    env:
+      # As the atomic.place app uses.
+      ANDROID_NDK_VERSION: 27.0.12077973
+      # Same minimum as flutter/ios/Podfile. Without it rustc links for iOS 10,
+      # which lacks symbols that aws-lc needs (___chkstk_darwin).
+      IPHONEOS_DEPLOYMENT_TARGET: '15.5'
     # Fat LTO and one codegen unit per target (rust/Cargo.toml), five targets
     # per runner.
     timeout-minutes: 300
@@ -428,6 +434,14 @@ jobs:
       # targets itself; this only makes sure rustup and that toolchain exist.
       - uses: dtolnay/rust-toolchain@1.98.1 # keep in step with rust-toolchain.toml
       - uses: dart-lang/setup-dart@v1
+      # cargokit only installs a missing NDK when Gradle passes it a Java home,
+      # which precompile-binaries does not.
+      - name: Install the Android NDK
+        if: matrix.android
+        run: |
+          set -euo pipefail
+          { yes || true; } | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$ANDROID_NDK_VERSION"
+          test -x "$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar"
       - name: Precompile and upload
         working-directory: packages/atomic_sync_flutter/cargokit/build_tool
         shell: bash
@@ -439,9 +453,8 @@ jobs:
           dart pub get
           args=(precompile-binaries -v --manifest-dir=../../rust --repository="${GITHUB_REPOSITORY}")
           if [ "${{ matrix.android == true }}" = true ]; then
-            # NDK as the atomic.place app uses; cargokit installs it when the
-            # runner lacks it. minSdk 24 is Flutter's own minimum.
-            args+=(--android-sdk-location="${ANDROID_HOME}" --android-ndk-version=27.0.12077973 --android-min-sdk-version=24)
+            # minSdk 24 is Flutter's own minimum.
+            args+=(--android-sdk-location="${ANDROID_HOME}" --android-ndk-version="${ANDROID_NDK_VERSION}" --android-min-sdk-version=24)
           fi
           dart run build_tool "${args[@]}"
 

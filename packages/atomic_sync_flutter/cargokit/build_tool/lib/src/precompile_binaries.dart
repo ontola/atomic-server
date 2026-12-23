@@ -188,17 +188,24 @@ class PrecompileBinaries {
       release = await repo.getReleaseByTagName(repositorySlug, tagName);
     } on ReleaseNotFound {
       _log.info('Release not found - creating release $tagName');
-      release = await repo.createRelease(
-          repositorySlug,
-          CreateRelease.from(
-            tagName: tagName,
-            name: 'Precompiled binaries ${hash.substring(0, 8)}',
-            targetCommitish: null,
-            isDraft: false,
-            isPrerelease: false,
-            body: 'Precompiled binaries for crate $packageName, '
-                'crate hash $hash.',
-          ));
+      try {
+        release = await repo.createRelease(
+            repositorySlug,
+            CreateRelease.from(
+              tagName: tagName,
+              name: 'Precompiled binaries ${hash.substring(0, 8)}',
+              targetCommitish: null,
+              isDraft: false,
+              isPrerelease: false,
+              body: 'Precompiled binaries for crate $packageName, '
+                  'crate hash $hash.',
+            ));
+      } on ValidationFailed {
+        // The precompile jobs of one release run side by side: another one
+        // created the release since the lookup above.
+        _log.info('Release $tagName was created by another job');
+        release = await repo.getReleaseByTagName(repositorySlug, tagName);
+      }
     }
     return release;
   }
