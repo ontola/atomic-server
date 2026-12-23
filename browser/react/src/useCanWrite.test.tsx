@@ -58,6 +58,54 @@ describe('useCanWrite', () => {
     expect(result.current).toBe(false);
   });
 
+  it('keeps its answer while the same resource and agent are checked again', async () => {
+    const { store, add, wrapper } = setup();
+    const doc = add('atomic:doc', [[core.properties.write, [me]]]);
+    const otherDoc = add('atomic:other-doc', [[core.properties.write, [me]]]);
+    const answers: boolean[] = [];
+    const { result, rerender } = renderHook(
+      (r: Resource) => {
+        const allowed = useCanWrite(r);
+        answers.push(allowed);
+
+        return allowed;
+      },
+      { wrapper, initialProps: doc },
+    );
+    await waitFor(() => expect(result.current).toBe(true));
+    answers.length = 0;
+
+    act(() => {
+      doc.applyHydratedValues([[core.properties.write, [me, other]]]);
+      store.notifyResourceUpdated(doc);
+    });
+    await act(async () => undefined);
+    expect(answers.length).toBeGreaterThan(0);
+    expect(answers).not.toContain(false);
+
+    // Another resource or agent starts without an answer.
+    answers.length = 0;
+    rerender(otherDoc);
+    expect(answers[0]).toBe(false);
+    await waitFor(() => expect(result.current).toBe(true));
+
+    answers.length = 0;
+    act(() => store.setAgent({ subject: other } as Agent));
+    expect(answers).not.toContain(true);
+    await act(async () => undefined);
+    expect(result.current).toBe(false);
+  });
+
+  it('drops its answer when the resource itself is destroyed', async () => {
+    const { store, add, wrapper } = setup();
+    const doc = add('atomic:doc', [[core.properties.write, [me]]]);
+    const { result } = renderHook(() => useCanWrite(doc), { wrapper });
+    await waitFor(() => expect(result.current).toBe(true));
+    vi.spyOn(store, 'isDestroyed').mockReturnValue(true);
+    act(() => store.removeResource(doc.subject));
+    await waitFor(() => expect(result.current).toBe(false));
+  });
+
   it('uses the drive grant without loading an absent intermediate parent', async () => {
     const { store, add, wrapper } = setup();
     const drive = add('atomic:drive', [[core.properties.write, [me]]]);

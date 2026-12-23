@@ -660,7 +660,6 @@ export function useCanWrite(resource: Resource): boolean {
     target: Resource;
     identity: string;
     subject: string;
-    revision: number;
   }>();
 
   useEffect(() => {
@@ -699,7 +698,10 @@ export function useCanWrite(resource: Resource): boolean {
 
     unsubscribers.push(
       store.on(StoreEvents.ResourceRemoved, key => {
-        if (dependencies.has(canonicalizeScheme(key))) recheck();
+        if (!dependencies.has(canonicalizeScheme(key))) return;
+        // There is no recheck for a destroyed resource.
+        if (store.isDestroyed(subject)) setGrant(undefined);
+        recheck();
       }),
     );
 
@@ -708,9 +710,7 @@ export function useCanWrite(resource: Resource): boolean {
     target.canWrite(identity, undefined, watch).then(
       ([allowed]) => {
         if (!cancelled)
-          setGrant(
-            allowed ? { target, identity, subject, revision } : undefined,
-          );
+          setGrant(allowed ? { target, identity, subject } : undefined);
       },
       () => {
         if (!cancelled) setGrant(undefined);
@@ -723,15 +723,14 @@ export function useCanWrite(resource: Resource): boolean {
     };
   }, [store, target, identity, subject, isNew, revision]);
 
-  // A new local draft has no saved permission graph yet. Never reuse an
-  // earlier answer for another resource or agent while its check is pending.
+  // A new local draft has no saved permission graph yet. While a recheck runs,
+  // the last answer stands, but never for another resource or agent.
   return (
     !!identity &&
     (isNew ||
       (grant?.target === target &&
         grant.identity === identity &&
-        grant.subject === subject &&
-        grant.revision === revision))
+        grant.subject === subject))
   );
 }
 
