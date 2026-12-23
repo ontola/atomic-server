@@ -1422,8 +1422,13 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
     return syncSummary({
       missing: driveMissing,
       local: localPresent === true,
-      onlyHere: unhostedDrive && !hasPairedDevice && !browserPeers,
-      backedUp,
+      // A drive made local keeps a copy on the node it came from.
+      onlyHere:
+        unhostedDrive &&
+        !hasPairedDevice &&
+        !browserPeers &&
+        isOriginWithoutNode(store.getServerUrl()),
+      backedUp: unhostedDrive ? backedUp : undefined,
       serverSync: showServerConn,
       hosting: cloudEnrolled,
       managed: managedInfo.managed,
