@@ -60,6 +60,13 @@ class TasksActivityTest {
     private fun checkboxes() = children(root).filterIsInstance<CheckBox>()
     private fun labels() = children(root).filterIsInstance<TextView>().map { it.text.toString() }
 
+    @Test fun connectionPromptNamesTheDebugPhoneApp() {
+        val name = screen.getString(R.string.phone_app_name)
+        assertTrue(name.startsWith("atomic.place"))
+        assertTrue(name.endsWith(" (debug)"))
+        assertEquals("Open $name op je telefoon en log in.", screen.getString(R.string.connect, name))
+    }
+
     @Test fun oneTapChecksJustTheSelectedTask() {
         render(page)
         val boxes = checkboxes()

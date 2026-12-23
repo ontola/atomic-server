@@ -2,7 +2,7 @@
     <string name="app_name">Atomic tasks</string>
     <string name="open">%1$d open</string>
     <string name="done">All caught up</string>
-    <string name="connect">Open Atomic on your phone</string>
+    <string name="connect">Open %1$s on your phone and sign in.</string>
     <string name="retry">Refresh</string>
     <string name="fetching">Loading tasks…</string>
     <string name="stale">List changed. Refresh first.</string>

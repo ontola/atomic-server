@@ -75,11 +75,11 @@ class TasksActivity : Activity() {
                     if (completing) list.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
                     showTasks(snapshot)
                 }, { error ->
-                    label(getString(when {
-                        error is StaleAction -> R.string.stale
-                        completing -> R.string.unknown
-                        else -> R.string.connect
-                    }))
+                    label(when {
+                        error is StaleAction -> getString(R.string.stale)
+                        completing -> getString(R.string.unknown)
+                        else -> getString(R.string.connect, getString(R.string.phone_app_name))
+                    })
                 })
                 button(getString(R.string.retry)) { refresh("list") }
             }, delay)

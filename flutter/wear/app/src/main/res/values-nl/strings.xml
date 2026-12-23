@@ -2,7 +2,7 @@
     <string name="app_name">Atomic-taken</string>
     <string name="open">%1$d open</string>
     <string name="done">Alles klaar</string>
-    <string name="connect">Open Atomic op je telefoon</string>
+    <string name="connect">Open %1$s op je telefoon en log in.</string>
     <string name="retry">Vernieuwen</string>
     <string name="fetching">Taken laden…</string>
     <string name="stale">Lijst gewijzigd. Vernieuw eerst.</string>

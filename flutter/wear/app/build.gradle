@@ -12,9 +12,13 @@ android {
         targetSdk 36
         versionCode 2
         versionName '0.2'
+        resValue 'string', 'phone_app_name', 'atomic.place'
     }
     buildTypes {
-        debug { applicationIdSuffix '.debug' }
+        debug {
+            applicationIdSuffix '.debug'
+            resValue 'string', 'phone_app_name', 'atomic.place (debug)'
+        }
     }
     testOptions {
         unitTests.includeAndroidResources = true
