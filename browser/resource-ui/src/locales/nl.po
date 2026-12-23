@@ -10005,7 +10005,9 @@ msgstr "Ingelogd op een ander apparaat? Gebruik een code"
 msgid "Could not save the repeat: {0}"
 msgstr "Kan de herhaling niet opslaan: {0}"
 
+#: ../data-browser/src/components/MyTasks/QuickTask.tsx
 #: ../table-page/src/TablePage/Calendar/RepeatField.tsx
+#: ../table-page/src/TablePage/NewColumnButton.tsx
 msgid "Repeat"
 msgstr "Herhalen"
 
@@ -10019,18 +10021,22 @@ msgstr "Aangepast"
 msgid "Does not repeat"
 msgstr "Herhaalt niet"
 
+#: ../data-browser/src/helpers/tasks/routines.ts
 #: ../table-page/src/TablePage/Calendar/RepeatField.tsx
 msgid "Daily"
 msgstr "Dagelijks"
 
+#: ../data-browser/src/helpers/tasks/routines.ts
 #: ../table-page/src/TablePage/Calendar/RepeatField.tsx
 msgid "Weekly"
 msgstr "Wekelijks"
 
+#: ../data-browser/src/helpers/tasks/routines.ts
 #: ../table-page/src/TablePage/Calendar/RepeatField.tsx
 msgid "Monthly"
 msgstr "Maandelijks"
 
+#: ../data-browser/src/helpers/tasks/routines.ts
 #: ../table-page/src/TablePage/Calendar/RepeatField.tsx
 msgid "Yearly"
 msgstr "Jaarlijks"
@@ -13995,7 +14001,6 @@ msgstr "Cloud Vault antwoordde niet op tijd."
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/MyTasks/QuickTask.tsx
 #: ../data-browser/src/components/MyTasks/TableTaskList.tsx
-#: ../data-browser/src/components/MyTasks/TableTaskList.tsx
 #: ../data-browser/src/components/MyTasks/TaskGroupCreate.tsx
 #: ../data-browser/src/components/MyTasks/TaskGroupCreate.tsx
 #: ../data-browser/src/hooks/useNewTask.ts
@@ -14393,7 +14398,7 @@ msgstr "Toegewezen aan"
 
 #. 0: formatDueDate(value)
 #. 0: formatDueDate(value)
-#. 0: formatDueDate(value)
+#. 0: formatDueDate(deadline)
 #: ../data-browser/src/components/DueDateChip.tsx
 #: ../data-browser/src/components/DueDateChip.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
@@ -15905,3 +15910,45 @@ msgstr "Log verder in op de pagina die net is geopend. Die controleert of je gee
 #: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
 msgid "No new page? Open it here"
 msgstr "Geen nieuwe pagina? Open die hier"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Stop repeating"
+msgstr "Herhaling stoppen"
+
+#: ../table-page/src/TablePage/tableViewKinds.ts
+msgid "Routines"
+msgstr "Routines"
+
+#: ../data-browser/src/components/MyTasks/QuickTask.tsx
+#: ../data-browser/src/components/MyTasks/TableTaskList.tsx
+msgid "New routine"
+msgstr "Nieuwe routine"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "No repeating tasks in this view."
+msgstr "Geen terugkerende taken in deze weergave."
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Add a routine or choose Repeat in a task’s calendar menu."
+msgstr "Voeg een routine toe of kies Herhalen in het datummenu van een taak."
+
+#. 0: title; 1: frequencyLabel(repeat)
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Change repeat schedule for {0} · {1}"
+msgstr "Herhaling aanpassen voor {0} · {1}"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Repeat…"
+msgstr "Herhalen…"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Back to dates"
+msgstr "Terug naar datums"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "One check for all assignees"
+msgstr "Eén keer afvinken voor iedereen"
+
+#: ../data-browser/src/helpers/tasks/routines.ts
+msgid "Quarterly"
+msgstr "Elk kwartaal"

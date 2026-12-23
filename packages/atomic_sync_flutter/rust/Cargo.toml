@@ -15,6 +15,8 @@ serde_json = "1"
 tracing = "0.1"
 log = "0.4"
 urlencoding = "2"
+# The local calendar day, for repeating tasks.
+chrono = { version = "0.4", default-features = false, features = ["clock", "wasmbind"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 tracing-android = "0.2"
 
