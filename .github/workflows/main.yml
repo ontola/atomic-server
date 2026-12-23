@@ -1,7 +1,8 @@
 on:
   push:
+    # Not on tags: tag-release.yml only tags a commit whose develop run is
+    # green, so a tag run would repeat that run on the same commit.
     branches: [develop]
-    tags: ["v*"]
   workflow_dispatch:
     inputs:
       github_hosted:
@@ -18,8 +19,9 @@ on:
 
 # Feature-branch pushes do not trigger CI. Dispatch full validation explicitly
 # on a temporary branch containing the exact PR heads to test together.
-# A newer push supersedes validation of the previous develop commit. Tags run
-# to completion, and per-ref groups isolate manually dispatched PR batches.
+# A newer push supersedes validation of the previous develop commit. A run
+# dispatched on a tag completes, and per-ref groups isolate manually dispatched
+# PR batches.
 concurrency:
   group: main-pipeline-${{ github.ref }}
   cancel-in-progress: ${{ github.ref_type == 'branch' }}
