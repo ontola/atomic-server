@@ -261,6 +261,43 @@ never hardcode prices. No toasts, banners, pop-ups or blocking upsells.
 
 An **unhosted drive** is a drive no server hosts, so the store skips the server for it (no outbox drain, no WS SUB, no server fetch): `isUnhostedDrive`, `createDrive({ unhosted: true })`. It does **not** mean the data exists nowhere else: Cloud Vault backs such drives up and restores them on a new device, and WebRTC peer links and Iroh sync them between devices. Never call it "local-only" or "the only copy". In UI copy never show the word "unhosted"; a data-loss warning ("Only on this device") is shown only when it is literally true: unhosted AND no active Cloud Vault backup AND no paired device (a saved WebRTC peer link for this drive; Iroh peers are not counted because the known-peer list does not record which drives a node holds). See `planning/sync-onboarding-ux.md`.
 
+### Design every feature for Cloud Vault drives
+
+A drive kept in Cloud Vault, with no server behind it, is what a free
+atomic.place account gets and the most common setup there. A feature that only
+works on a hosted drive is broken for most people, so design for the drive
+without a server first and treat a server as an extra. In code that drive is an
+unhosted drive; Cloud Vault only adds an encrypted backup. It runs no code,
+answers no queries and cannot read the data.
+
+**What such a drive has:** the store and its local database (reads, queries,
+search, file bytes), Loro, the person's own agent to sign with, peer sync while
+two devices are open, and the account service for what it offers.
+**What it does not have:** any `atomic-server` endpoint, class extenders and
+other values a server computes, server plugins, background work while the app is
+closed, or a public URL.
+
+Before building a feature, and again in review:
+
+1. Decide where it runs without a server. Prefer the store, the local database
+   or code shared with the browser through WASM over a new endpoint. If only
+   part needs a server (publishing, background runs, a public link), let the
+   rest work without it.
+2. Never call `store.getServerUrl()` for a drive without checking
+   `driveHasServer(store, drive)` (`browser/data-browser/src/helpers/driveData.ts`)
+   or, in the packages, `store.isUnhostedDrive` / `isUnhostedSubject`.
+   `store.noServer` and `store.hasServer` do **not** answer this: they describe
+   the Store, and on atomic.place the Store has a server URL that is only the
+   app's own origin. A request there can return the app's HTML with status 200.
+3. If a part really cannot work, say so before the person starts, in place and
+   in plain words, not as an error after a click. Use `HostingHint` where hosting
+   closes the gap. This is the fallback, not the design: when the main purpose
+   of a feature needs a server, raise that with the owner before building it.
+4. Test it on a drive made with `createDrive(name, { unhosted: true })`;
+   `browser/e2e/tests/document-image.spec.ts` shows how. The `devDrive` that most
+   e2e specs use is hosted, so a green suite says nothing about this case.
+5. In the PR, say what the feature does on a Cloud Vault drive.
+
 ### Crates
 
 - **`docs`** (`docs`) — Public-facing Atomic Data spec and product documentation. Describes how the protocol works, very important.
