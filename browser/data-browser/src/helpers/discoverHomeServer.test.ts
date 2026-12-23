@@ -22,6 +22,7 @@ function setup(overrides: Partial<DiscoveryDeps> = {}) {
     getServerUrl: vi.fn(() => 'https://app.example'),
     setServerUrl: vi.fn(),
     isUnhostedDrive: vi.fn(() => false),
+    getKnownDriveServer: vi.fn((): string | undefined => undefined),
     setDriveServer: vi.fn(),
     waitForServerConnected: vi.fn(async () => true),
   };
@@ -104,6 +105,20 @@ describe('discoverHomeServer', () => {
 
     expect(await discoverHomeServer(store, DRIVE, persist, deps)).toBe(false);
     expect(resolveOrigins).not.toHaveBeenCalled();
+    expect(store.setServerUrl).not.toHaveBeenCalled();
+  });
+
+  it('keeps a server this device already knows, also when it learns it meanwhile', async () => {
+    const resolveOrigins = vi.fn(async () => ['https://a.example']);
+    const { store, persist, deps } = setup({ resolveOrigins });
+    store.getKnownDriveServer.mockReturnValue('https://own.example');
+    expect(await discoverHomeServer(store, DRIVE, persist, deps)).toBe(false);
+    expect(resolveOrigins).not.toHaveBeenCalled();
+
+    store.getKnownDriveServer.mockReturnValueOnce(undefined);
+    expect(await discoverHomeServer(store, DRIVE, persist, deps)).toBe(false);
+    expect(resolveOrigins).toHaveBeenCalledOnce();
+    expect(store.setDriveServer).not.toHaveBeenCalled();
     expect(store.setServerUrl).not.toHaveBeenCalled();
   });
 
@@ -255,6 +270,7 @@ describe('discoverHomeServerForApp', () => {
       getServerUrl: () => 'https://app.example',
       setServerUrl: vi.fn(),
       isUnhostedDrive: vi.fn(() => false),
+      getKnownDriveServer: () => undefined,
       setDriveServer: vi.fn(),
       waitForServerConnected: vi.fn(async () => true),
     };

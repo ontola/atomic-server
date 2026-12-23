@@ -83,9 +83,10 @@ export type DriveConnectionStore = Pick<
   | 'waitForServerConnected'
 >;
 
-type DiscoveryStore = DriveConnectionStore & {
-  getServerUrl(): string | undefined;
-};
+type DiscoveryStore = DriveConnectionStore &
+  Pick<Store, 'getKnownDriveServer'> & {
+    getServerUrl(): string | undefined;
+  };
 
 /** The parts that touch the network or the device, replaceable in a test. */
 export type DiscoveryDeps = {
@@ -165,6 +166,7 @@ export async function verifiedDriveOrigin(
  *
  * Does nothing (returns `false`) when
  *  - the person chose a server themselves, or the desktop shell runs its own,
+ *  - this device already knows the drive's server (queued edits would move),
  *  - the server in use already has the drive (an already restored session
  *    must not be switched),
  *  - pkarr names no origin that serves a genesis that verifies
@@ -181,9 +183,11 @@ export async function discoverHomeServer(
   deps: DiscoveryDeps,
   deadlineMs = DISCOVERY_DEADLINE_MS,
 ): Promise<boolean> {
-  const keepLocal = () =>
-    store.isUnhostedDrive(drive) || deps.wasExplicitlyChosen();
-  if (keepLocal() || deps.hasEmbeddedNode()) return false;
+  const keepCurrent = () =>
+    store.isUnhostedDrive(drive) ||
+    !!store.getKnownDriveServer(drive) ||
+    deps.wasExplicitlyChosen();
+  if (keepCurrent() || deps.hasEmbeddedNode()) return false;
 
   let expired = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -206,7 +210,7 @@ export async function discoverHomeServer(
     ]);
 
     // Re-check: the person may have chosen a server while we were asking.
-    if (!origin || expired || keepLocal()) return false;
+    if (!origin || expired || keepCurrent()) return false;
 
     store.setDriveServer(drive, origin);
     store.setServerUrl(origin);
