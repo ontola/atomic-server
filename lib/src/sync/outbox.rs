@@ -30,7 +30,7 @@ use crate::loro::AtomicLoroDoc;
 use crate::sync::protocol::error_code;
 use crate::{Db, Storelike};
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 /// Consecutive failures a blocking-classified refusal must reach before the
 /// entry is parked. A `401` under sign-at-drain is often transient: a child
@@ -222,7 +222,7 @@ impl Outbox {
     pub fn any_pending(db: &Db) -> bool {
         Self::all_signers(db)
             .iter()
-            .any(|outbox| outbox.entries().is_ok_and(|e| !e.is_empty()))
+            .any(|outbox| outbox.has_entries().unwrap_or(false))
     }
 
     /// Wake a connected sender when the first deferred entry becomes eligible.
@@ -230,7 +230,7 @@ impl Outbox {
     pub fn retry_delay(db: &Db) -> AtomicResult<Option<std::time::Duration>> {
         let mut next = None;
         for outbox in Self::all_signers(db) {
-            for entry in outbox.entries()? {
+            for entry in outbox.iter_entries()? {
                 if let Some(at) = entry.ready_at() {
                     next = Some(next.map_or(at, |old: i64| old.min(at)));
                 }
@@ -255,7 +255,7 @@ impl Outbox {
         for outbox in Self::all_signers(db) {
             // An app agent's queue is only drained when it has entries; the
             // default agent's pass always runs (as `drain` always did).
-            if outbox.signer.is_some() && outbox.entries()?.is_empty() {
+            if outbox.signer.is_some() && !outbox.has_entries()? {
                 continue;
             }
             let report = outbox.drain(transport).await?;
@@ -312,16 +312,39 @@ impl Outbox {
         }])
     }
 
-    /// Every entry of the default agent, oldest first.
-    pub fn entries(&self) -> AtomicResult<Vec<OutboxEntry>> {
+    /// Only decodable Rust entries participate in scheduling and delivery.
+    /// The browser also stores opaque rows under this prefix.
+    fn iter_entries(&self) -> AtomicResult<impl Iterator<Item = OutboxEntry>> {
         let prefix = self.agent_prefix()?;
-        let mut entries: Vec<OutboxEntry> = self
+        Ok(self
             .db
             .kv
             .scan_prefix(Tree::Outbox, &prefix)
-            .filter_map(|row| row.ok())
-            .filter_map(|(_, v)| serde_json::from_slice(&v).ok())
-            .collect();
+            .filter_map(Result::ok)
+            .filter_map(|(_, value)| serde_json::from_slice(&value).ok()))
+    }
+
+    fn has_entries(&self) -> AtomicResult<bool> {
+        // redb materializes scan_prefix before yielding its first row. Bound
+        // the common case to one row, using the agent's trailing NUL delimiter.
+        let prefix = self.agent_prefix()?;
+        let mut end = prefix.clone();
+        *end.last_mut().unwrap() = 1;
+        if let Ok(rows) = self.db.kv.range_page(Tree::Outbox, prefix, end, 1) {
+            let Some((_, value)) = rows.first() else {
+                return Ok(false);
+            };
+            if serde_json::from_slice::<OutboxEntry>(value).is_ok() {
+                return Ok(true);
+            }
+        }
+        // An opaque or unreadable first row can precede a valid one.
+        Ok(self.iter_entries()?.next().is_some())
+    }
+
+    /// Every entry of this signer, oldest first.
+    pub fn entries(&self) -> AtomicResult<Vec<OutboxEntry>> {
+        let mut entries: Vec<_> = self.iter_entries()?.collect();
         entries.sort_by_key(|e| e.enqueued_at);
         Ok(entries)
     }
@@ -329,7 +352,7 @@ impl Outbox {
     /// Subjects with an entry, blocked ones included. A bulk reconcile must
     /// not push these: the drain is their only writer.
     pub fn pending_subjects(&self) -> AtomicResult<HashSet<String>> {
-        Ok(self.entries()?.into_iter().map(|e| e.subject).collect())
+        Ok(self.iter_entries()?.map(|e| e.subject).collect())
     }
 
     pub fn has_pending(&self, subject: &str) -> bool {
@@ -418,25 +441,30 @@ impl Outbox {
     /// Ordering tier: agents first (a child's rights walk needs its signer),
     /// then drive roots, then everything else by depth, so a child's genesis
     /// never reaches the hub before its parent's.
-    async fn tier(&self, subject: &str) -> (u8, u32) {
+    fn tier(&self, subject: &str, parents: &mut HashMap<String, Option<String>>) -> (u8, u32) {
         if crate::identifiers::is_agent_id(subject) {
             return (0, 0);
         }
         let mut depth = 0u32;
-        let mut current = subject.to_string();
+        let mut current = pure(subject);
         while depth < 20 {
-            let Ok(resource) = self.db.get_resource(&current.as_str().into()).await else {
+            // Cache edges, not depths: a cycle still stops at the original
+            // per-subject limit. Ordering needs only the materialized parent.
+            let parent = parents.entry(current.clone()).or_insert_with(|| {
+                let resource = self
+                    .db
+                    .get_resource_shallow(&current.as_str().into())
+                    .ok()?;
+                Some(pure(&resource.get(crate::urls::PARENT).ok()?.to_string()))
+            });
+            let Some(parent) = parent else {
                 break;
             };
-            let Ok(parent) = resource.get(crate::urls::PARENT) else {
-                break;
-            };
-            let parent = parent.to_string();
-            if pure(&parent) == pure(&current) {
+            if *parent == current {
                 break;
             }
             depth += 1;
-            current = parent;
+            current.clone_from(parent);
         }
         if depth == 0 {
             // No parent chain: a drive root (or an orphan, which also has
@@ -456,14 +484,16 @@ impl Outbox {
         let queue = Self::for_signer(self.db.clone(), self.signer()?);
         let now = crate::utils::now();
         let mut candidates = Vec::new();
-        for entry in queue.entries()? {
+        let mut parents = HashMap::new();
+        for entry in queue.iter_entries()? {
             if entry.ready_at().is_none_or(|at| at > now) {
                 continue;
             }
-            let tier = self.tier(&entry.subject).await;
+            let tier = queue.tier(&entry.subject, &mut parents);
             candidates.push((tier, entry));
         }
-        candidates.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.enqueued_at.cmp(&b.1.enqueued_at)));
+        drop(parents);
+        candidates.sort_by_key(|(tier, entry)| (*tier, entry.enqueued_at));
 
         let mut report = DrainReport::default();
         let mut request_id: u16 = 1;
@@ -478,7 +508,7 @@ impl Outbox {
                 SubjectOutcome::Dropped => report.dropped += 1,
             }
         }
-        report.remaining = queue.entries()?.len();
+        report.remaining = queue.iter_entries()?.count();
         Ok(report)
     }
 
@@ -1227,13 +1257,100 @@ mod tests {
         // Record the child first so enqueue order alone would be wrong.
         record_all(&outbox, &device, &child).await;
         record_all(&outbox, &device, &folder).await;
+        let mut parents = HashMap::new();
+        device.reset_fetch_counters();
         let tiers = (
-            outbox.tier(&pure(&drive)).await,
-            outbox.tier(&pure(&folder)).await,
-            outbox.tier(&pure(&child)).await,
+            outbox.tier(&pure(&drive), &mut parents),
+            outbox.tier(&pure(&folder), &mut parents),
+            outbox.tier(&pure(&child), &mut parents),
         );
         assert!(tiers.0 < tiers.1 && tiers.1 < tiers.2, "{tiers:?}");
-        assert_eq!(outbox.tier("did:ad:agent:x").await, (0, 0));
+        assert_eq!(outbox.tier("did:ad:agent:x", &mut parents), (0, 0));
+        assert_eq!(device.get_resource_call_count(), 0);
+        assert_eq!(device.get_resource_shallow_call_count(), 3);
+    }
+
+    #[tokio::test]
+    async fn scheduling_skips_opaque_rows_and_counts_blocked_entries() {
+        let device = Db::init_temp("outbox_mixed_rows").await.unwrap();
+        let agent = device.get_default_agent().unwrap().subject.to_string();
+        let outbox = Outbox::new(device.clone());
+        raw::write(
+            &device,
+            &agent,
+            &[
+                ("did:ad:a".into(), b"broken".to_vec()),
+                ("did:ad:b".into(), br#"{"subject":"browser"}"#.to_vec()),
+            ],
+            &[],
+        )
+        .unwrap();
+        assert!(!Outbox::any_pending(&device));
+        assert_eq!(Outbox::retry_delay(&device).unwrap(), None);
+
+        for (subject, time) in [("did:ad:c", 2), ("did:ad:d", 1)] {
+            let entry = serde_json::from_value(serde_json::json!({
+                "subject": subject, "enqueued_at": time, "blocked": true
+            }))
+            .unwrap();
+            outbox.put(&entry).unwrap();
+        }
+        assert!(Outbox::any_pending(&device));
+        assert_eq!(Outbox::retry_delay(&device).unwrap(), None);
+        assert_eq!(outbox.pending_subjects().unwrap().len(), 2);
+        let entries = outbox.entries().unwrap();
+        assert_eq!(entries[0].subject, "did:ad:d");
+        assert_eq!(entries[1].subject, "did:ad:c");
+        let mut transport = Recording::default();
+        let report = outbox.drain(&mut transport).await.unwrap();
+        assert_eq!(report.remaining, 2);
+        assert!(transport.0.is_empty());
+    }
+
+    #[tokio::test]
+    async fn cached_parent_edges_preserve_cycle_limits() {
+        let outbox = Outbox::new(Db::init_temp("outbox_cycles").await.unwrap());
+        let mut parents = HashMap::from([
+            (pure("did:ad:a"), Some(pure("did:ad:b"))),
+            (pure("did:ad:b"), Some(pure("did:ad:a"))),
+            (pure("did:ad:root"), Some(pure("did:ad:root"))),
+        ]);
+        assert_eq!(outbox.tier("did:ad:a", &mut parents), (2, 20));
+        assert_eq!(outbox.tier("did:ad:root", &mut parents), (1, 0));
+    }
+
+    #[tokio::test]
+    #[ignore = "measures parent lookups for a large outbox"]
+    async fn one_thousand_siblings_read_their_parent_once() {
+        let device = Db::init_temp("outbox_siblings").await.unwrap();
+        let outbox = Outbox::new(device.clone());
+        let drive = device.create_drive("Drive").await.unwrap();
+        let agent = device.get_default_agent().unwrap().subject.to_string();
+        let mut puts = Vec::new();
+        for index in 0..1000 {
+            let subject = format!("did:ad:sibling{index}");
+            let mut resource = Resource::new(subject.as_str().into());
+            resource
+                .set_unsafe(urls::PARENT.into(), Value::AtomicUrl(drive.as_str().into()))
+                .unwrap();
+            device
+                .add_resource_opts(&resource, false, false, false)
+                .await
+                .unwrap();
+            let entry = serde_json::json!({"subject": subject, "enqueued_at": index});
+            puts.push((subject, serde_json::to_vec(&entry).unwrap()));
+        }
+        raw::write(&device, &agent, &puts, &[]).unwrap();
+        device.reset_fetch_counters();
+        let mut parents = HashMap::new();
+        let mut decoded = 0;
+        for entry in outbox.iter_entries().unwrap() {
+            decoded += 1;
+            assert_eq!(outbox.tier(&entry.subject, &mut parents), (2, 1));
+        }
+        assert_eq!(decoded, 1000);
+        assert_eq!(device.get_resource_call_count(), 0);
+        assert_eq!(device.get_resource_shallow_call_count(), 1001);
     }
 
     #[tokio::test]
