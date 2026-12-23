@@ -26,7 +26,7 @@ import { Button } from '@tomic/ui/components/Button';
 import { Input } from '@tomic/ui/components/forms/InputStyles';
 import { BasicSelect } from '@tomic/ui/components/forms/BasicSelect';
 import { Dialog, useDialog, type InternalDialogProps } from '../Dialog';
-import { useRoutineState } from '@tomic/resource-ui/hooks/useTaskDone';
+import { useTaskProgress } from '@tomic/resource-ui/hooks/useTaskDone';
 import { TaskAction } from './TaskSchedule';
 import { saveRoutineEdit } from '../../helpers/tasks/done';
 import { TaskParentError } from '../../helpers/tasks/workflow';
@@ -42,14 +42,13 @@ type Props = {
 };
 
 export function RoutineCheckIns(props: Props) {
-  const { resource, me, title, today } = props;
+  const { resource, me, title } = props;
   const triggerRef = useRef<HTMLButtonElement>(null);
   const [dialogProps, show, , visible] = useDialog({ triggerRef });
-  const { state } = useRoutineState(resource);
+  const { state, progress } = useTaskProgress(resource);
   if (!state) return null;
   const plan = state.plan;
   if (!plan && !state.events.length) return null;
-  const progress = plan && routineProgress(state.entries, plan, today, me);
 
   return (
     <>

@@ -14004,6 +14004,7 @@ msgstr "Le Coffre cloud n'a pas répondu à temps."
 #: ../data-browser/src/actions/appMenuItems.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/MyTasks/QuickTask.tsx
 #: ../data-browser/src/components/MyTasks/TableTaskList.tsx
 #: ../data-browser/src/components/MyTasks/TaskGroupCreate.tsx
@@ -16133,3 +16134,11 @@ msgstr "<0/> Ajouter une description"
 #: ../data-browser/src/helpers/tasks/workflow.ts
 msgid "Couldn’t open the list or page for this task."
 msgstr "Impossible d’ouvrir la liste ou la page de cette tâche."
+
+#: ../data-browser/src/helpers/tasks/done.ts
+msgid "Sign in before recording a check-in."
+msgstr "Connectez-vous avant d’ajouter une entrée."
+
+#: ../data-browser/src/helpers/tasks/done.ts
+msgid "The active schedule or account changed. Please try again."
+msgstr "Le calendrier ou le compte a changé. Veuillez réessayer."

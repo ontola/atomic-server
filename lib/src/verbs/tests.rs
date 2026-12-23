@@ -469,6 +469,73 @@ async fn log_lists_every_edit_with_what_it_changed() {
     assert!(refused.stdout.is_empty(), "{}", refused.stdout);
 }
 
+/// The check-ins of a repeating task are kept, in whatever version it is put
+/// back: also in one from before its first check-in.
+#[tokio::test]
+async fn revert_keeps_the_check_ins_of_a_routine() {
+    const LOG: &str = urls::ROUTINE_LOG;
+    let w = world("verbs_routine").await;
+    let task = ok(
+        &w,
+        &w.owner,
+        "create --class folder name=Dishes | jq -r '.[\"@id\"]'",
+    )
+    .await
+    .trim()
+    .to_string();
+    let backend = DbBackend::new(&w.db, w.owner.subject.as_str(), ORIGIN);
+    let stored = || async {
+        let mut resource = backend.fetch(&task).await.unwrap();
+        let state = resource.live_doc().unwrap().doc().get_deep_value();
+        let ::loro::LoroValue::Map(root) = state else {
+            panic!()
+        };
+        let ::loro::LoroValue::Map(properties) = root["properties"].clone() else {
+            panic!()
+        };
+        properties[LOG].clone()
+    };
+    for (at, name) in [(1_797_940_800_000_i64, "Wash up"), (1_797_940_900_000, "x")] {
+        let mut resource = backend.fetch(&task).await.unwrap();
+        resource
+            .push_list_item(
+                LOG,
+                serde_json::json!({
+                    "kind": "check", "id": name, "plan": "goal", "agent": "atomic:agent:jo",
+                    "at": at, "recordedAt": at, "amount": 0.25,
+                }),
+            )
+            .unwrap();
+        resource
+            .set_unsafe(urls::NAME.into(), Value::String(name.into()))
+            .unwrap();
+        let commit = resource
+            .sign_pending(&w.owner, &w.db)
+            .await
+            .unwrap()
+            .unwrap();
+        backend.post_commit(&commit, &task).await.unwrap();
+    }
+
+    let log = stored().await;
+    assert_eq!(log.as_list().unwrap().len(), 2);
+    let versions = rows(&ok(&w, &w.owner, &format!("log {task}")).await);
+    for name in ["Wash up", "Dishes"] {
+        let version = versions
+            .iter()
+            .find(|v| v["changed"]["name"]["to"] == name)
+            .unwrap()["version"]
+            .as_str()
+            .unwrap();
+        ok(&w, &w.owner, &format!("revert {task} {version}")).await;
+        assert_eq!(
+            ok(&w, &w.owner, &format!("cat {task} | jq -r .name")).await,
+            format!("{name}\n")
+        );
+        assert_eq!(stored().await, log);
+    }
+}
+
 /// How long a script takes in-process. Prints, asserts nothing: run it in a
 /// release build to see the numbers.
 ///

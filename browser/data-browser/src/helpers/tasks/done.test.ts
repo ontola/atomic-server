@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { core, Resource, Store, taskSchema, type Agent } from '@tomic/react';
 import { currentRoutine, readRoutine, localDateKey } from '@tomic/lib';
 import { saveRoutineEdit, setDone, stopRepeating } from './done';
+import { applyTaskCompletion } from '@tomic/table-page/TablePage/taskCompletion';
 import { TASK_DRIVE, TaskParentError } from './workflow';
 
 const { status, completedAt, repeat } = taskSchema.properties;
@@ -55,6 +56,29 @@ describe('setDone', () => {
       'atomic:agent:jo',
     ]);
     expect(save).toHaveBeenCalledTimes(4);
+  });
+  it('reopens a chore that was checked twice, in one save', async () => {
+    const { r, store, save } = await resource({
+      [repeat]: [taskSchema.intervals.weekly],
+      [status]: [Todo],
+    });
+    vi.spyOn(store, 'getAgent').mockReturnValue({
+      subject: 'atomic:agent:jo',
+    } as Agent);
+    await setDone(r, true, store);
+    // The same period, checked by someone else before the two synced.
+    const [check] = readRoutine(r).entries;
+    r.pushListItem(taskSchema.properties.routineLog, {
+      ...check,
+      id: 'other',
+      agent: 'atomic:agent:lee',
+    });
+    save.mockClear();
+    await setDone(r, false, store);
+    expect(readRoutine(r).entries).toHaveLength(0);
+    expect(r.get(status)).toEqual([Todo]);
+    expect(r.get(completedAt)).toBeUndefined();
+    expect(save).toHaveBeenCalledTimes(1);
   });
   it('does not close the shared status when an individual goal is met or skipped', async () => {
     const { r, store } = await resource({
@@ -307,5 +331,66 @@ describe('setDone on a table with a task workflow', () => {
     expect(r.save).toHaveBeenCalledTimes(1);
     expect(r.get(column)).toEqual([queued]);
     expect(r.get(completedAt)).toBeUndefined();
+  });
+
+  describe('dragging a routine across the Done boundary of a mapped board', () => {
+    const jo = 'atomic:agent:jo';
+    const today = localDateKey(new Date());
+
+    // Kanban sets its own column first, then calls this and saves.
+    const drag = async (r: Resource, done: boolean) => {
+      await r.set(column, [done ? shipped : building], false);
+      await applyTaskCompletion(r, done, jo);
+    };
+
+    async function routine() {
+      const { r, store } = await mappedRow(building);
+      vi.spyOn(store, 'getAgent').mockReturnValue({ subject: jo } as Agent);
+      await r.set(repeat, [taskSchema.intervals.weekly], false);
+
+      return { r, store };
+    }
+
+    it('records a check, and undoes it when dragged out', async () => {
+      const { r } = await routine();
+      await drag(r, true);
+      expect(currentRoutine(r, today, jo)?.done).toBe(true);
+      expect(readRoutine(r).entries).toMatchObject([{ agent: jo, amount: 1 }]);
+      expect(r.get(completedAt)).toEqual(expect.any(Number));
+      await drag(r, false);
+      expect(currentRoutine(r, today, jo)?.done).toBe(false);
+      expect(readRoutine(r).entries).toHaveLength(0);
+      expect(r.get(completedAt)).toBeUndefined();
+    });
+
+    it('names who dragged a routine without a log, not a legacy check', async () => {
+      const { r } = await routine();
+      r.remove(taskSchema.properties.routineLog);
+      await drag(r, true);
+      expect(readRoutine(r).entries.map(e => e.agent)).toEqual([jo]);
+    });
+
+    it('adds no second event when the check already moved the card', async () => {
+      const { r, store } = await routine();
+      await setDone(r, true, store);
+      expect(r.get(column)).toEqual([shipped]);
+      expect(readRoutine(r).events).toHaveLength(2);
+      await drag(r, true);
+      expect(readRoutine(r).events).toHaveLength(2);
+      await setDone(r, false, store);
+      expect(readRoutine(r).events).toHaveLength(3);
+    });
+
+    it.each([
+      { target: 1, unit: '', personal: true },
+      { target: 2, unit: '', personal: false },
+    ])('leaves the log of a larger or personal goal alone', async goal => {
+      const { r, store } = await routine();
+      const id = readRoutine(r).plan!.id;
+      await saveRoutineEdit(r, store, { kind: 'goal', goal }, id);
+      await drag(r, true);
+      expect(readRoutine(r).entries).toHaveLength(0);
+      expect(r.get(completedAt)).toEqual(expect.any(Number));
+    });
   });
 });

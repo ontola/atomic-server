@@ -375,3 +375,6 @@ pub const IMPORT_BASELINE: &str = "https://atomicdata.dev/properties/importBasel
 pub const IMPORT_RESOLUTION: &str = "https://atomicdata.dev/properties/importResolution";
 
 pub const IMPORT_REFERENCE_REVIEW: &str = "https://atomicdata.dev/properties/importReferenceReview";
+
+/// Who checked in or skipped a period of a repeating task.
+pub const ROUTINE_LOG: &str = "https://atomicdata.dev/task/v1/routine-log";

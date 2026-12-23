@@ -30,8 +30,6 @@ import {
 import type { LoroDoc } from 'loro-crdt';
 import {
   dataBrowser,
-  localDateKey,
-  taskIsDone,
   useCanWrite,
   useDebouncedSave,
   useResource,
@@ -77,9 +75,8 @@ import {
   subscribeDocumentUndoSession,
 } from './documentUndoSession';
 import { DocTasks, startDocAssign } from './DocTasks/docTasksExtension';
-import { DocTaskHandlersRef } from './DocTasks/handlers';
+import { checkDocTask, DocTaskHandlersRef } from './DocTasks/handlers';
 import { useFocusedDocItem } from './DocTasks/useFocusedDocItem';
-import { setDone } from '../../helpers/tasks/done';
 import { assignDocItem } from '../../helpers/tasks/docTask';
 import { openAssignDialog } from '../../components/Assign/assignDialogState';
 
@@ -168,21 +165,10 @@ export default function CollaborativeEditor({
           : openAssignDialog(resource.subject, assignee =>
               assignDocItem(target, store, resource.subject, itemId, assignee),
             ),
-      checkedChanged: (task, checked) => {
-        store
-          .getResource(task)
-          .then(async taskResource => {
-            if (taskResource.error) return;
-
-            const done = taskIsDone(
-              taskResource,
-              localDateKey(new Date()),
-              store.getAgent()?.subject,
-            );
-
-            if (done !== checked) await setDone(taskResource, checked, store);
-          })
-          .catch(error => store.notifyError(error as Error));
+      checkedChanged: (target, task, checked) => {
+        checkDocTask(store, target, task, checked).catch(error =>
+          store.notifyError(error as Error),
+        );
       },
     });
   });

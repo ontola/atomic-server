@@ -38,7 +38,7 @@ export function isTaskRow(columns: readonly string[], status: unknown) {
   );
 }
 
-export function useRoutineState(resource: Resource) {
+function useRoutineState(resource: Resource) {
   const [raw] = useValue(resource, taskSchema.properties.routineLog);
   const [repeat] = useValue(resource, taskSchema.properties.repeat);
   const [at] = useValue(resource, taskSchema.properties.completedAt);
@@ -55,12 +55,12 @@ export function useTaskProgress(resource: Resource) {
   const today = useToday();
   const { state, completed } = useRoutineState(resource);
   const plan = state?.plan;
-  const done =
-    state && plan
-      ? routineProgress(state.entries, plan, today, agent?.subject).done
-      : completed;
+  const progress =
+    state &&
+    plan &&
+    routineProgress(state.entries, plan, today, agent?.subject);
 
-  return { done, personal: plan?.personal, today, repeat: plan?.rule };
+  return { state, progress, done: progress?.done ?? completed };
 }
 
 export function useTaskDone(resource: Resource) {

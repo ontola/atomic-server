@@ -151,7 +151,12 @@ function isEvent(value: unknown): value is RoutineEvent {
  * concurrent contributions. The order of plan edits, not clients' clocks,
  * determines which config is active. Undo refers to one immutable entry. */
 export function routineEvents(raw: unknown): RoutineEvent[] {
-  return Array.isArray(raw) ? raw.filter(isEvent) : [];
+  const seen = new Set<string>();
+
+  // A list rewritten on two devices keeps both copies of an entry.
+  return Array.isArray(raw)
+    ? raw.filter(isEvent).filter(e => !seen.has(e.id) && seen.add(e.id))
+    : [];
 }
 
 export function routineState(
@@ -175,7 +180,9 @@ export function routineState(
     plan = {
       kind: 'plan',
       ...defaultGoal,
-      id: 'initial-' + rule,
+      // Derived, so every read and device agrees. The log may already hold
+      // `initial-weekly` from before an older client changed the interval.
+      id: ['initial', rule, ...(last ? [last.id] : [])].join('-'),
       at: dated ?? now,
       rule,
     };
@@ -323,6 +330,7 @@ export function recordSchedule(
   resource: Resource,
   previous: unknown,
   next: unknown,
+  goal?: RoutineGoal,
 ) {
   const rule = frequency(next);
   const old = frequency(previous);
@@ -335,7 +343,7 @@ export function recordSchedule(
     resource.get(props.status),
   );
   persistInitial(resource, state);
-  const { target, unit, personal } = state.plan ?? defaultGoal;
+  const { target, unit, personal } = goal ?? state.plan ?? defaultGoal;
   const id = randomUUID(),
     at = Date.now();
   resource.pushListItem(
@@ -403,6 +411,20 @@ export function recordRoutineAction(
   resource.pushListItem(props.routineLog, event);
 }
 
+/** Undo the latest checks until this period is open again. Two people can have
+ * checked the same task before their devices synced. */
+export function reopenRoutine(resource: Resource, agent: string) {
+  const day = localDateKey(new Date());
+  const progress = currentRoutine(resource, day, agent);
+  if (!progress?.done) return;
+
+  for (const { id, kind } of progress.items.toReversed()) {
+    if (kind !== 'check') continue;
+    recordRoutineAction(resource, agent, { kind: 'undo', entry: id });
+    if (!currentRoutine(resource, day, agent)?.done) return;
+  }
+}
+
 /** Status column edits on a regular shared chore are also check-ins. A
  * global status cannot stand in for one person's individual progress or a
  * measured quantity. Those are entered from the task controls. */
@@ -422,10 +444,7 @@ export function recordRoutineStatus(
 
   if (closed && !progress.done) {
     recordRoutineAction(resource, agent, { kind: 'check', amount: 1 });
-  } else if (!closed && progress.done) {
-    for (const entry of progress.items) {
-      if (entry.kind === 'check')
-        recordRoutineAction(resource, agent, { kind: 'undo', entry: entry.id });
-    }
+  } else if (!closed) {
+    reopenRoutine(resource, agent);
   }
 }

@@ -204,10 +204,25 @@ test.describe('Task list', () => {
     const history = page.getByRole('dialog', { name: 'Check-ins' });
     await expect(history.getByRole('button', { name: 'Undo' })).toBeVisible();
     await page.keyboard.press('Escape');
-    await page.clock.setFixedTime(
-      new Date(Date.now() + 8 * 24 * 60 * 60 * 1000),
-    );
-    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    // Age the log instead of moving the clock: the server refuses commits
+    // from the future.
+    await page.evaluate(async property => {
+      const row = [...window.store.resources.values()].find(
+        r => r.title === 'Water plants',
+      )!;
+      const shift = 8 * 24 * 60 * 60 * 1000;
+      const log = row.get(property) as { at: number; recordedAt?: number }[];
+      await row.set(
+        property,
+        log.map(e => ({
+          ...e,
+          at: e.at - shift,
+          ...(e.recordedAt ? { recordedAt: e.recordedAt - shift } : {}),
+        })),
+        false,
+      );
+      await row.save();
+    }, 'https://atomicdata.dev/task/v1/routine-log');
     const open = plants.getByRole('checkbox', { name: 'Done Water plants' });
     await expect(open).not.toBeChecked();
     await openHistory.click();

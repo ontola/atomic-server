@@ -290,6 +290,8 @@ type CreateResourceOptions = {
   propVals?: Record<string, JSONValue>;
   /** Known datatypes for propVals that should not fetch Property metadata. */
   propDatatypes?: Record<string, Datatype>;
+  /** `propVals` are copied from another resource, see `isEdit` in {@link Resource.set}. */
+  isCopy?: boolean;
   /** Set to true if the resource should have a DID as subject. Defaults to `true` for `did:ad` agents, otherwise `false`. */
   did?: boolean;
   /** When set, the resource is minted from this cert (deterministic DID)
@@ -4230,6 +4232,7 @@ export class Store {
     isA,
     propVals,
     propDatatypes,
+    isCopy = false,
     noParent,
     did,
     genesisCert,
@@ -4370,7 +4373,13 @@ export class Store {
     if (propVals) {
       for (const [key, value] of Object.entries(propVals)) {
         const datatype = propDatatypes?.[key];
-        await resource.set(key, value, datatype === undefined, datatype);
+        await resource.set(
+          key,
+          value,
+          datatype === undefined,
+          datatype,
+          !isCopy,
+        );
       }
     }
 

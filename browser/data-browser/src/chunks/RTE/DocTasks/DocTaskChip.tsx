@@ -17,11 +17,8 @@ import { Chip, DueDateChip, Remove } from '../../../components/DueDateChip';
 import { openAssignDialog } from '../../../components/Assign/assignDialogState';
 import { dueDateKey } from '../../../helpers/tasks/myTasks';
 import { setDueDate } from '../../../helpers/tasks/commentTask';
-import {
-  findDocTaskItem,
-  unassignDocItem,
-} from '../../../helpers/tasks/docTask';
-import { FROM_TASK_META } from './handlers';
+import { unassignDocItem } from '../../../helpers/tasks/docTask';
+import { setDocTaskChecked } from './handlers';
 
 export interface DocTaskChipProps {
   editor: Editor;
@@ -49,34 +46,20 @@ export function DocTaskChip({
   const [assignees] = useArray(resource, taskSchema.properties.assignees);
   const [dueValue] = useString(resource, taskSchema.properties.dueDate);
   const due = dueDateKey(dueValue);
-  const { done, personal } = useTaskProgress(resource);
-  // One person's progress must not update a shared document checkbox.
-  const ready = !personal && !resource.loading && !resource.error;
+  const { done, state } = useTaskProgress(resource);
+  // One person's progress must not tick a shared document checkbox.
+  const checked = done && !state?.plan?.personal;
+  const ready = !resource.loading && !resource.error;
   const seen = useRef<boolean | undefined>(undefined);
 
   useEffect(() => {
     // Only a change of the task (or its first known state) moves the
     // checkbox; a click on the checkbox moves the task instead.
-    if (!ready || seen.current === done) return;
+    if (!ready || seen.current === checked) return;
 
-    seen.current = done;
-
-    if (!editor.isEditable || editor.isDestroyed) return;
-
-    const item = findDocTaskItem(editor.state.doc, task);
-
-    if (!item || !!item.node.attrs.checked === done) return;
-
-    editor.view.dispatch(
-      editor.state.tr
-        .setNodeMarkup(item.pos, undefined, {
-          ...item.node.attrs,
-          checked: done,
-        })
-        .setMeta(FROM_TASK_META, true)
-        .setMeta('addToHistory', false),
-    );
-  }, [ready, done, editor, task]);
+    seen.current = checked;
+    setDocTaskChecked(editor, task, checked);
+  }, [ready, checked, editor, task]);
 
   if (resource.error) return null;
 

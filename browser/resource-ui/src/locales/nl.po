@@ -14010,6 +14010,7 @@ msgstr "Cloud Vault antwoordde niet op tijd."
 #: ../data-browser/src/actions/appMenuItems.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/MyTasks/QuickTask.tsx
 #: ../data-browser/src/components/MyTasks/TableTaskList.tsx
 #: ../data-browser/src/components/MyTasks/TaskGroupCreate.tsx
@@ -16139,3 +16140,11 @@ msgstr "<0/> Beschrijving toevoegen"
 #: ../data-browser/src/helpers/tasks/workflow.ts
 msgid "Couldn’t open the list or page for this task."
 msgstr "Kan de lijst of pagina van deze taak niet openen."
+
+#: ../data-browser/src/helpers/tasks/done.ts
+msgid "Sign in before recording a check-in."
+msgstr "Log in voordat je iets registreert."
+
+#: ../data-browser/src/helpers/tasks/done.ts
+msgid "The active schedule or account changed. Please try again."
+msgstr "Het schema of het account is gewijzigd. Probeer het opnieuw."

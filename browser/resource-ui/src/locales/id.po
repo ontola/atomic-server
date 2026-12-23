@@ -13999,6 +13999,7 @@ msgstr "Cloud Vault tidak menjawab tepat waktu."
 #: ../data-browser/src/actions/appMenuItems.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/MyTasks/QuickTask.tsx
 #: ../data-browser/src/components/MyTasks/TableTaskList.tsx
 #: ../data-browser/src/components/MyTasks/TaskGroupCreate.tsx
@@ -16128,3 +16129,11 @@ msgstr "<0/> Tambahkan deskripsi"
 #: ../data-browser/src/helpers/tasks/workflow.ts
 msgid "Couldn’t open the list or page for this task."
 msgstr "Daftar atau halaman untuk tugas ini tidak dapat dibuka."
+
+#: ../data-browser/src/helpers/tasks/done.ts
+msgid "Sign in before recording a check-in."
+msgstr "Masuk sebelum menambahkan catatan."
+
+#: ../data-browser/src/helpers/tasks/done.ts
+msgid "The active schedule or account changed. Please try again."
+msgstr "Jadwal atau akun telah berubah. Coba lagi."

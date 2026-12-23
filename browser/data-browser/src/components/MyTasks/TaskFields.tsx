@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { LuListChecks, LuPencil, LuPlus } from 'react-icons/lu';
 import { styled } from 'styled-components';
-import { routineDue, routineProgress } from '@tomic/lib';
+import { routineDue } from '@tomic/lib';
 import {
   taskSchema,
   useArray,
@@ -15,7 +15,7 @@ import { AtomicLink } from '@tomic/resource-ui/components/AtomicLink';
 import AllProps from '@tomic/resource-ui/components/AllProps';
 import { ValueForm } from '@tomic/resource-ui/components/forms/ValueForm/index';
 import { SHOWN_ELSEWHERE_PROPS } from '@tomic/resource-ui/helpers/hiddenProperties';
-import { useRoutineState } from '@tomic/resource-ui/hooks/useTaskDone';
+import { useTaskProgress } from '@tomic/resource-ui/hooks/useTaskDone';
 import { TaskCheckbox } from '@tomic/table-page/TablePage/Issues/IssueRow';
 import { TaskAssignees } from '@tomic/table-page/TablePage/TaskAssignees';
 import { Button } from '@tomic/ui/components/Button';
@@ -70,12 +70,8 @@ export default function TaskFields({
   const [editingPeople, setEditingPeople] = useState(false);
   const [addingBody, setAddingBody] = useState(false);
   const today = useToday();
-  const { state, completed } = useRoutineState(resource);
-  const plan = state?.plan;
-  const repeat = plan?.rule;
-  const progress =
-    state && plan && routineProgress(state.entries, plan, today, me);
-  const done = progress?.done ?? completed;
+  const { state, progress, done } = useTaskProgress(resource);
+  const repeat = state?.plan?.rule;
   const { toggle, saving, notice } = useTaskCompletion(
     resource,
     done,

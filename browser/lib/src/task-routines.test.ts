@@ -1,21 +1,24 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
-import { Resource } from './resource.js';
+import { Resource, type Version } from './resource.js';
 import { Store } from './store.js';
 import { Agent } from './agent.js';
 import { taskSchema } from './task-schema.js';
 import {
   changeRoutineGoal,
   currentRoutine,
+  defaultGoal,
   readRoutine,
   recordRoutineAction,
+  recordRoutineStatus,
   routineDue,
+  routineEvents,
   routineProgress,
   routineState,
   periodStart,
   taskIsDone,
 } from './task-routines.js';
 
-const { repeat, status } = taskSchema.properties;
+const { repeat, status, routineLog } = taskSchema.properties;
 const { daily, weekly } = taskSchema.intervals;
 const jo = 'atomic:agent:jo',
   lee = 'atomic:agent:lee';
@@ -221,5 +224,177 @@ describe('routine check-ins', () => {
       expect(() => recordRoutineAction(r, jo, { kind: 'skip', at })).toThrow();
     expect(() => recordRoutineAction(r, '', { kind: 'skip' })).toThrow();
     expect(readRoutine(r).entries).toHaveLength(0);
+  });
+
+  it('counts an entry that is stored twice once', async () => {
+    const r = row();
+    await r.set(repeat, [weekly], false);
+    changeRoutineGoal(r, { target: 2, unit: '', personal: false });
+    recordRoutineAction(r, jo, { kind: 'check', amount: 1 });
+    const log = r.get(routineLog) as never[];
+    await r.set(routineLog, [...log, ...log], false);
+    expect(routineEvents(r.get(routineLog))).toHaveLength(3);
+    expect(currentRoutine(r, today, jo)).toMatchObject({
+      amount: 1,
+      done: false,
+    });
+    recordRoutineAction(r, lee, { kind: 'check', amount: 1 });
+    expect(log).toHaveLength(3);
+    expect(r.get(routineLog)).toHaveLength(7);
+    expect(taskIsDone(r, today)).toBe(true);
+  });
+
+  it('can be checked again after an older client changed the interval twice', async () => {
+    const plan = { ...defaultGoal, kind: 'plan', at: now - 1 };
+    const r = row();
+    await r.set(repeat, [weekly], false);
+    await r.set(
+      routineLog,
+      [
+        { ...plan, id: 'initial-weekly', rule: 'weekly' },
+        {
+          kind: 'check',
+          id: 'legacy',
+          agent: '',
+          plan: 'initial-weekly',
+          at: now - 1,
+          recordedAt: now - 1,
+          amount: 1,
+        },
+        { ...plan, id: 'monthly', rule: 'monthly' },
+      ],
+      false,
+    );
+    await r.set(taskSchema.properties.completedAt, now, false);
+    expect(taskIsDone(r, today, jo)).toBe(false);
+    recordRoutineAction(r, jo, { kind: 'check', amount: 1 });
+    expect(taskIsDone(r, today, jo)).toBe(true);
+    expect(readRoutine(r).events).toHaveLength(5);
+  });
+
+  it('reopens a task that two people checked at the same time', async () => {
+    const a = row(),
+      b = row();
+    await a.set(repeat, [weekly], false);
+    const copy = (from: Resource, to: Resource) =>
+      to.importLoroUpdate(from.getLoroDoc()!.export({ mode: 'snapshot' }));
+    copy(a, b);
+    recordRoutineAction(a, jo, { kind: 'check', amount: 1 });
+    recordRoutineAction(b, lee, { kind: 'check', amount: 1 });
+    copy(b, a);
+    recordRoutineStatus(a, jo, false);
+    expect(readRoutine(a).entries).toHaveLength(0);
+  });
+
+  describe('restoring a version', () => {
+    const { repeatOn, completedAt } = taskSchema.properties;
+    const DESCRIPTION = 'https://atomicdata.dev/properties/description';
+
+    function restorable() {
+      const r = row();
+      vi.spyOn(r, 'save').mockResolvedValue(undefined as never);
+
+      return r;
+    }
+
+    const versionOf = (r: Resource) =>
+      ({
+        propvals: new Map(Object.entries(structuredClone(r.getPropVals()))),
+      }) as unknown as Version;
+
+    it('keeps every check-in made since, and today’s status', async () => {
+      const r = restorable();
+      await r.set(status, [taskSchema.tags.Todo], false);
+      await r.set(DESCRIPTION, 'old', false);
+      await r.set(repeat, [weekly], false);
+      await r.set(repeatOn, '2026-12-25', false);
+      const version = versionOf(r);
+      changeRoutineGoal(r, { target: 2, unit: '', personal: false });
+      changeRoutineGoal(r, { target: 1, unit: '', personal: false });
+      await r.set(status, [taskSchema.tags.Done], false);
+      await r.set(DESCRIPTION, 'new', false);
+      const log = structuredClone(r.get(routineLog));
+
+      await r.setVersion(version);
+      expect(r.get(DESCRIPTION)).toBe('old');
+      expect(r.get(routineLog)).toEqual(log);
+      expect(r.get(status)).toEqual([taskSchema.tags.Done]);
+      expect(r.get(completedAt)).toBe(now);
+      expect(r.get(repeatOn)).toBe('2026-12-25');
+    });
+
+    it('keeps a log the version did not have yet', async () => {
+      const r = restorable();
+      await r.set(DESCRIPTION, 'old', false);
+      const version = versionOf(r);
+      await r.set(repeat, [weekly], false);
+      recordRoutineAction(r, lee, { kind: 'check', amount: 1 });
+      await r.set(status, [taskSchema.tags.Done], false);
+      const log = structuredClone(r.get(routineLog)) as unknown[];
+
+      await r.setVersion(version);
+      expect(r.get(repeat)).toBeUndefined();
+      expect(r.get(status)).toBeUndefined();
+      expect(r.get(completedAt)).toBeUndefined();
+      const after = r.get(routineLog) as unknown[];
+      expect(after.slice(0, log.length)).toEqual(log);
+      expect(after.slice(log.length)).toMatchObject([{ kind: 'stop' }]);
+    });
+
+    it('records one plan with the goal of the version when the interval changes', async () => {
+      const r = restorable();
+      await r.set(repeat, [weekly], false);
+      const goal = { target: 3, unit: 'km', personal: true };
+      changeRoutineGoal(r, goal);
+      await r.set(repeatOn, '2026-12-25', false);
+      await r.set(completedAt, now - 1000, false);
+      const version = versionOf(r);
+      r.remove(completedAt);
+      await r.set(repeat, [daily], false);
+      changeRoutineGoal(r, { target: 1, unit: '', personal: false });
+      recordRoutineAction(r, lee, { kind: 'check', amount: 1 });
+      const log = structuredClone(r.get(routineLog)) as unknown[];
+
+      await r.setVersion(version);
+      const after = r.get(routineLog) as { kind: string }[];
+      expect(after.slice(0, log.length)).toEqual(log);
+      const added = after.slice(log.length);
+      expect(added.filter(e => e.kind !== 'start')).toMatchObject([
+        { kind: 'plan', rule: 'weekly', ...goal },
+      ]);
+      expect(r.get(repeat)).toEqual([weekly]);
+      expect(r.get(repeatOn)).toBe('2026-12-25');
+      expect(r.get(completedAt)).toBeUndefined();
+    });
+
+    it('starts repeating again without inventing a check', async () => {
+      const r = restorable();
+      await r.set(repeat, [weekly], false);
+      const version = versionOf(r);
+      r.remove(repeat);
+      await r.set(completedAt, now, false);
+
+      await r.setVersion(version);
+      expect(readRoutine(r).entries).toHaveLength(0);
+      expect(readRoutine(r).events.map(e => e.kind)).toEqual([
+        'plan',
+        'stop',
+        'plan',
+      ]);
+      expect(r.get(completedAt)).toBe(now);
+    });
+
+    it('restores the status of a version that does not repeat', async () => {
+      const r = restorable();
+      await r.set(status, [taskSchema.tags.Done], false);
+      const version = versionOf(r);
+      vi.setSystemTime(now + 5000);
+      await r.set(status, [taskSchema.tags.Todo], false);
+
+      await r.setVersion(version);
+      expect(r.get(status)).toEqual([taskSchema.tags.Done]);
+      expect(r.get(completedAt)).toBe(now);
+      expect(r.get(routineLog)).toBeUndefined();
+    });
   });
 });

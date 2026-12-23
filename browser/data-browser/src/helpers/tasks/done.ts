@@ -3,6 +3,7 @@ import {
   changeRoutineGoal,
   currentRoutine,
   recordRoutineAction,
+  reopenRoutine,
   localDateKey,
   type RoutineAction,
   type RoutineGoal,
@@ -38,7 +39,15 @@ interface CompletionOptions {
   onReady?: () => void;
 }
 
-type Edit = RoutineAction | { kind: 'goal'; goal: RoutineGoal };
+type Edit =
+  | RoutineAction
+  | { kind: 'goal'; goal: RoutineGoal }
+  | { kind: 'reopen' };
+
+// Wuchale does not translate text inside a `throw` statement.
+const signedOutError = () => new Error('Sign in before recording a check-in.');
+const changedError = () =>
+  new Error('The active schedule or account changed. Please try again.');
 
 /** One local edit and one save. The task status is a compatibility projection
  * for shared chores. A personal goal never completes somebody else's task. */
@@ -50,7 +59,7 @@ export async function saveRoutineEdit(
   options?: CompletionOptions,
 ) {
   const actor = store.getAgent()?.subject;
-  if (!actor) throw new Error('Sign in before recording a check-in.');
+  if (!actor) throw signedOutError();
   const workflow = await loadTaskWorkflow(store, resource, options?.drive);
   const day = localDateKey(new Date());
   const before = currentRoutine(resource, day, actor);
@@ -59,12 +68,11 @@ export async function saveRoutineEdit(
     before.plan.id !== planId ||
     actor !== store.getAgent()?.subject
   )
-    throw new Error(
-      'The active schedule or account changed. Please try again.',
-    );
+    throw changedError();
 
   options?.onReady?.();
   if (action.kind === 'goal') changeRoutineGoal(resource, action.goal);
+  else if (action.kind === 'reopen') reopenRoutine(resource, actor);
   else recordRoutineAction(resource, actor, action);
 
   const after = currentRoutine(resource, day, actor);
@@ -98,15 +106,15 @@ export async function setDone(
 
   if (progress) {
     if (progress.done === done) return;
-    const { plan, items, amount } = progress;
-    const action: RoutineAction = done
+    const { plan, amount } = progress;
+    const action: Edit = done
       ? {
           kind: 'check',
           amount: plan.unit
             ? Number((plan.target - amount).toPrecision(12))
             : 1,
         }
-      : { kind: 'undo', entry: items.findLast(e => e.kind === 'check')!.id };
+      : { kind: 'reopen' };
 
     return saveRoutineEdit(resource, store, action, plan.id, options);
   }
