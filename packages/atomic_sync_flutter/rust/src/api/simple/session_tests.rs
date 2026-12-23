@@ -585,3 +585,73 @@ async fn switching_for_one_drive_leaves_the_others_where_they_are() {
     assert_eq!(server_of(&device, &first).as_ref(), Some(&old.origin));
     assert_eq!(server_of(&device, &second).as_ref(), Some(&new.origin));
 }
+
+/// A server that has something else under the drive's id does not serve it.
+#[tokio::test]
+async fn an_answer_that_is_not_the_drive_does_not_record_a_server() {
+    let device = open(&temp_dir("other-answer")).await;
+    let drive = device.setup("Alice".into()).await.unwrap().drive;
+    let hub = Hub::holding("other-answer-hub", &device, &[]).await;
+    let mut other = atomic_lib::Resource::new(drive.clone());
+    for (property, value) in [
+        (urls::NAME, atomic_lib::Value::String("Not a drive".into())),
+        (
+            urls::READ,
+            atomic_lib::Value::ResourceArray(vec![urls::PUBLIC_AGENT.into()]),
+        ),
+    ] {
+        other.set_unsafe(property.into(), value).unwrap();
+    }
+    hub.store
+        .db
+        .add_resource_opts(&other, false, true, true)
+        .await
+        .unwrap();
+
+    let refused = device
+        .open_ws_sync(hub.origin.clone(), true)
+        .await
+        .unwrap_err();
+    assert!(refused.message.contains("something else"), "{refused}");
+    assert_eq!(server_of(&device, &drive), None);
+}
+
+/// The guest does not hold the drive, so nothing confirms that a second server
+/// with the same document keeps it.
+#[tokio::test]
+async fn a_followed_document_does_not_move_a_drive_the_guest_lacks() {
+    let alice = open(&temp_dir("two-hosts")).await;
+    let drive = alice.setup("Alice".into()).await.unwrap().drive;
+    let doc = alice
+        .create_resource_with_values(folder("Shared", &drive))
+        .await
+        .unwrap();
+    let mut shared = alice.db.get_resource(&doc.as_str().into()).await.unwrap();
+    let everyone = vec![urls::PUBLIC_AGENT.into()];
+    shared
+        .set_unsafe(
+            urls::READ.into(),
+            atomic_lib::Value::ResourceArray(everyone),
+        )
+        .unwrap();
+    alice
+        .db
+        .add_resource_opts(&shared, false, true, true)
+        .await
+        .unwrap();
+    let first = Hub::holding("doc-first", &alice, &[&drive, &doc]).await;
+    let second = Hub::holding("doc-second", &alice, &[&drive, &doc]).await;
+
+    let bob = open(&temp_dir("two-hosts-guest")).await;
+    bob.setup("Bob".into()).await.unwrap();
+    let _ = bob
+        .open_ws_sync(first.origin.clone(), false)
+        .await;
+    bob.sync.follow_drive(&bob.db, &doc).await.unwrap();
+    assert_eq!(server_of(&bob, &drive).as_ref(), Some(&first.origin));
+    let _ = bob
+        .open_ws_sync(second.origin.clone(), false)
+        .await;
+    assert!(bob.sync.follow_drive(&bob.db, &doc).await.is_err());
+    assert_eq!(server_of(&bob, &drive).as_ref(), Some(&first.origin));
+}

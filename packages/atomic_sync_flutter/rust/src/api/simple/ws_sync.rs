@@ -396,9 +396,9 @@ impl SyncSession {
     ///
     /// `root` may also be a single document someone shared. Its edits belong
     /// to a drive this account cannot read, so the server that serves the
-    /// document becomes the one of that drive. A document says itself which
-    /// drive it is in; a drive this device holds is therefore confirmed by its
-    /// own GET, and a chosen server is never replaced this way.
+    /// document becomes the one of that drive, unless it already has one. A
+    /// document says itself which drive it is in; a drive this device holds is
+    /// therefore confirmed by its own GET.
     async fn confirm_drive(
         store: &atomic_lib::Db,
         client: &WsClient,
@@ -450,30 +450,29 @@ impl SyncSession {
             ws_apply::apply_state_update(store, drive, &bytes).await.map_err(err)?;
         }
         let root = store.get_resource_shallow(&subject).map_err(err)?;
-        let (owner, chosen) = match root.get_drive() {
-            Some(owner) if !super::sync::same_drive(&owner.to_string(), drive) => {
-                let owner = owner.to_string();
-                if Outbox::drive_server(&account, &owner)
-                    .map_err(err)?
-                    .as_deref()
-                    == Some(origin)
-                {
-                    return Ok(());
-                }
-                if store.has_resource_locally(&owner) {
-                    return Box::pin(Self::confirm_drive(store, client, denied, &owner, chosen))
-                        .await;
-                }
-                (owner, false)
-            }
-            _ => (
-                drive.to_owned(),
-                chosen && root.has_class(atomic_lib::urls::DRIVE),
-            ),
+        if !answers_for(&root, &bytes) {
+            return Err(format!("{origin} has something else under {drive}"));
+        }
+        let owner = match root.get_drive() {
+            Some(owner) if !super::sync::same_drive(&owner.to_string(), drive) => owner.to_string(),
+            _ => drive.to_owned(),
         };
-        if !Outbox::confirm_server(&account, &owner, origin, chosen)
-            .await
-            .map_err(err)?
+        let current = Outbox::drive_server(&account, &owner).map_err(err)?;
+        let moves = current.as_deref().is_some_and(|host| host != origin);
+        if owner != drive {
+            if current.is_some() && !moves {
+                return Ok(());
+            }
+            if store.has_resource_locally(&owner) {
+                return Box::pin(Self::confirm_drive(store, client, denied, &owner, chosen))
+                    .await;
+            }
+        }
+        let is_drive = owner == drive && root.has_class(atomic_lib::urls::DRIVE);
+        if (moves && !is_drive)
+            || !Outbox::confirm_server(&account, &owner, origin, chosen && is_drive)
+                .await
+                .map_err(err)?
         {
             return Err(elsewhere(&owner));
         }
@@ -701,6 +700,21 @@ pub async fn drain_outbox(store: &atomic_lib::Db) -> bool {
 /// Post a commit JSON-AD over the default store's session (an error if closed).
 pub async fn post_commit_over_ws(commit_json: &str) -> Result<String, String> {
     default_store()?.sync.post_commit(commit_json).await
+}
+
+/// Whether `state`, a server's answer for the stored `root`, is that same
+/// resource: a drive answers as a drive, and with the same certificate.
+fn answers_for(root: &atomic_lib::Resource, state: &[u8]) -> bool {
+    use atomic_lib::{loro::AtomicLoroDoc, urls};
+
+    let mut answer = atomic_lib::Resource::new(root.get_subject().to_string());
+    let read = AtomicLoroDoc::from_snapshot(state).and_then(|doc| answer.apply_state_doc(doc));
+    let certificate = |r: &atomic_lib::Resource| r.get(urls::GENESIS).ok().map(|c| c.to_string());
+    let same = match (certificate(root), certificate(&answer)) {
+        (Some(ours), Some(theirs)) => ours == theirs,
+        _ => true,
+    };
+    read.is_ok() && same && (answer.has_class(urls::DRIVE) || !root.has_class(urls::DRIVE))
 }
 
 /// Lives inside the session's outgoing future, cancelled with the reader.
