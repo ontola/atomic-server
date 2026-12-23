@@ -1234,7 +1234,9 @@ Two things worth knowing about the runners:
 | Truncated requests retain their frame-specific error response across the seven binary decoders | `engine.rs` (`truncated_requests_keep_their_frame_specific_errors`) |
 | Rejected `SYNC_PUSH` answers `ERROR SYNC_REJECTED`, never `SYNC_OK` | `peer.rs` (`accept_gate_tests`), `server/tests/it/ws_auth_gate.rs` |
 | WS: writes and identity-bearing subscriptions need `AUTH`; anonymous `SUB` on a public drive still works; unreadable subscriptions answer `ERROR UNAUTHORIZED_READ` | `server/tests/it/ws_auth_gate.rs` |
+| One drive per audience on a real server: for five agents and four drives with different `read` lists, HTTP `GET` (resource, drive, commit), `/search`, WS `SUB`, live fan-out and the drive inventory a device syncs from (`drive_items_for`) all follow the list; moving a resource to a narrower drive narrows it; taking an agent off `read` ends access. Also pinned: a folder is never narrower than its drive (rights add up), a folder grant inside an unreadable drive does not sync, and `append` lets each agent create and edit only its own child. Not covered: blobs of a `File` in a narrower drive, Iroh peer sync of the same layout | `server/tests/it/drive_audiences.rs` |
 | Write-load signal (2026-10): `pace_ms` rides on `COMMIT_OK` only for a client listing `commit-ok-slim` + `commit-pace` (legacy and slim forms stay byte-identical), `BUSY (12)` above the hard limit before any work, HTTP `503` + `Retry-After` and `X-Atomic-Pace-Ms`, the WS rate limit answers `BUSY` not `UNKNOWN`, `--commit-hard-limit 0` switches it off; the TS outbox paces a subject to `max(debounce, pace_ms)`, waits out `BUSY`/429/503 without counting a failure or falling back to HTTP, and never drops an edit. Not covered: the real browser under load (no e2e), pace decay over a long quiet period in a live app, and `atomic-loadtest commit --edit-rate` is a manual measurement, not a test | `write_load.rs` (unit: pace formula, retry-after, guard), `lib/src/sync/protocol.rs` (`wire_vectors`), `server/tests/it/commit_pacing.rs`, `browser/lib/src/local-outbox.test.ts`, `store-commit-fallback.test.ts`, `client-commit-pace.test.ts`, `websockets.test.ts`, `ws-v2.test.ts` |
+| A WebSocket pull goes out a writer turn at a time: a `GET` sent by a slow reader (16 KB receive buffer, 2 MB/s) during a 9.5 MB pull is answered with most chunks still to come, and reconcile answers keep their order. A cold pull sends a subject's history as updates (each value once) and keeps the snapshot for a long typing history. Not covered: that a `KEEPALIVE` echo stays behind queued reconcile answers, a buffering reverse proxy in front of the server, and the built-in HTTPS listener (no `TCP_NOTSENT_LOWAT`) | `server/tests/it/ws_paced_pull.rs`, `server/src/handlers/web_sockets.rs` (`paced_frames_keep_their_order_a_turn_at_a_time`), `lib/src/sync/tests.rs` (`a_cold_pull_sends_each_value_once`, `a_long_edit_history_is_pushed_as_its_snapshot`) |
 | Rejected cross-drive sync entry leaves no snapshot; later valid import cannot inherit rejected properties | `engine.rs` (`rejected_sync_entry_does_not_persist_snapshot`) |
 | Legacy `set`/`push`/`remove` commit rejection is on the parsed commit's properties: a signed commit carrying `set` is refused under hub and peer policy, a value quoting the deprecated URLs applies, a commit *on* the `set` Property reaches the ownership gate | `lib/src/sync/tests.rs` (`ingest_commit_rejects_legacy_field_commits`, `ingest_commit_accepts_values_that_mention_legacy_fields`) |
 | The app HTML response limits referrers to the origin and carries `nosniff` and `no-store` | `server/src/tests.rs` (`server_tests`) |
@@ -1244,6 +1246,8 @@ Two things worth knowing about the runners:
 | Signed `SYNC_DIFF.removeCommits`: envelope applies regardless of connection agent, tampered envelope does not delete, envelope only handed to drive readers, replay after re-creation refused | `lib/src/sync/peer.rs` (`initiator_trust_tests`), `engine.rs` (`bootstrap_and_sub_tests`), `tombstones.rs`, `protocol.rs` |
 | A WebSocket catch-up with only a signed removal applies it once. Unrequested, malformed or out-of-drive deletions and cascades with a queued edit are skipped. | `lib/src/client/ws/replica.rs` |
 | `SyncSession` over an in-process `AtomicTransport` holds `AUTH` across frames | `lib/src/sync/session.rs` |
+| Envelope references in `SYNC_PUSH` (`envelope-refs`, `envelope-refs-snapshot64`): a cold pull rebuilds and verifies every envelope from the pushed Loro history, a tampered reference is dropped, frames are unchanged without the capability, an envelope the sender cannot rebuild travels whole, a commit that signed a snapshot (creations before 2026-12) is a reference only for a 64-bit peer; pull size with and without | `lib/src/sync/engine.rs` (`bootstrap_and_sub_tests`), `lib/src/sync/tests.rs` (`a_cold_pull_sends_each_value_once`). `browser/lib/tests/envelope-refs.integration.test.ts` (real server, WASM database: a creation and an edit signed in a browser both arrive as references and are kept as the full signed commits). Not covered: Iroh peers of different CPU architectures |
+| A creation signs a Loro update, not a snapshot: the update holds every container, the datatypes map and the change messages, and a doc that imported it exports the same bytes again; a creation that signed a snapshot still verifies and applies to the same resource; a shallow doc still signs its snapshot | `lib/src/loro.rs` (`all_updates_hold_what_a_snapshot_holds_and_export_again`), `lib/src/commit.rs` (`a_creation_signs_an_update_and_a_signed_snapshot_still_applies`), `browser/lib/src/creation-signs-update.test.ts` |
 | Signed envelopes per resource: `latest`/`all` retention, time order, not indexed, verified attribution per Loro token, tampered envelope unverified, two writers, destroy fold | `lib/src/envelopes.rs` |
 | `GET /history-attribution` names the verified signer and is read-gated | `server/tests/it/history_attribution.rs` |
 | Attribution parse / version lookup / server+local merge | `browser/lib/src/history-attribution.test.ts` |
@@ -1687,6 +1691,12 @@ hosted sessions retain cookie access. The Sync browser regression uses a provide
 that offers no credentialed CORS and requires the issued bearer after approval.
 Live provider deployment and physical passkey acceptance remain separate checks.
 
+A sign-in mail refused with `bot_check_required`: `accountProviders.test.ts` and
+`AccountSignInPanel.test.tsx` (web), `packages/atomic_sync_ui/test/account_test.dart`
+and `flutter/test/screens/login_screen_test.dart` cover that only this code goes on
+in the browser, with the address, and that the app then continues. The service is
+stubbed; the real portal page and its bot check are not covered here.
+
 ## Cloud Server setup
 
 - October 6 local audit: `atomic_lib`'s
@@ -1778,7 +1788,7 @@ routing that a second node would require does not exist yet.
 
 - `browser/data-browser/src/helpers/feedback.test.ts`: unavailable reporting, failed delivery, blank input and successful submission.
 - `browser/data-browser/src/helpers/sentry.test.ts`: runtime disable override, environment and build attribution.
-- `browser/e2e/tests/feedback.spec.ts`: sidebar form, unavailable-reporting guidance, failed Sentry transport, retained input and successful retry; uses a fake Sentry project with intercepted transport.
+- `browser/e2e/tests/feedback.spec.ts`: sidebar form, failed Sentry transport with the mailto fallback link, retained input and successful retry, and no Feedback menu item when reporting is off; uses a fake Sentry project with intercepted transport (`enableFakeSentry` in `test-utils.ts`). E2E runs without Sentry, so every other spec sees feedback hidden; specs that exercise Feedback, Report this error or Report AI chat turn the fake project on.
 - `browser/data-browser/src/chunks/AI/formatAIChatReport.test.ts`: reviewable AI chat text, error inclusion, attachment-data exclusion, and long-chat truncation. `ai-sidebar-navigation.spec.ts` checks the menu, preview, and explicit send through a fake Sentry feedback transport; a real Sentry receipt still needs production verification.
 - Real Sentry evidence and remaining production gates: `planning/sentry-feedback-readiness.md`.
 
@@ -1959,6 +1969,33 @@ whose schema is unavailable.
 - `client-db.worker.test.ts` requires vault cursor commits to flush before the
   worker acknowledges backup completion, and propagates flush failures. The
   SaaS `vault-refresh.spec.ts` checks stored objects and bytes across reloads.
+- The same file requires a read and a save that arrive during a drive pull to
+  be answered after the write in flight (200 pulled states at most), not
+  after the whole pull, a removal to run after the pull work that arrived
+  before it and before what arrived later (also when a write is already
+  queued), and pull work to progress while reads keep coming.
+  `websockets.test.ts` ("WSClient during a drive
+  pull") requires a commit to go over HTTP while `receivingPull` is true, and
+  a resource opened while its pulled state was still queued in the worker to
+  be merged from the database when the pull ends.
+  `tests/get-during-pull.integration.test.ts` saves against a real server
+  behind a 1 MB/s link while a 10 MB pull streams and requires the
+  acknowledgement within 3 s. Not covered: the ordering rule for each worker
+  request type against real WASM (the unit test mocks the database), and
+  how long one write of 200 states takes on a phone.
+- `commit_monitor::tests::a_listener_that_fell_behind_forwards_what_it_missed_and_what_follows`
+  (`cargo test -p atomic-server --lib`) writes 100 commit-less changes before
+  the server's event listener runs (the channel holds 64) and requires every
+  one, and a change made afterwards, to be handed to the fan-out.
+  `a_body_edit_reaches_the_vector_index` beside it requires the message the
+  commit hook sends to hold the document text before and after an edit of the
+  body alone. `db::write_log::tests::a_listener_that_keeps_up_does_not_resend_old_writes`
+  covers how far the listener's cursor moves, not that both listeners call
+  it. `db::test::lenses::a_stale_row_leaves_no_read_right_for_a_peer`
+  requires a peer's read check to use the document, not the stored row. Not
+  covered: the same recovery in the Iroh live push loop
+  (`sync/peer.rs` `start_live_sync`), and a removal whose event was dropped,
+  which is not re-announced.
 - `db::compaction::tests::startup_compaction_shrinks_a_bloated_store_and_keeps_every_resource`
   (`cargo test -p atomic_lib --features db-redb --lib`) churns a real redb
   file through `Db::init_redb_file_with_policy` — overwrites that double in
@@ -2654,9 +2691,9 @@ the existing identity in a second browser before accepting the invitation again.
 The test injects the standalone node's managed/portal metadata and declines
 automatic workspace-vault enrollment (no S3 service). Invitation, email login,
 encrypted identity recovery, and workspace operations use real local services.
-The invite journey also rejects transient duplicate acceptance buttons, opens the
-avatar file picker from the person button, and checks Feedback in the secret
-backup dialog. `onboarding-storage.spec.ts` injects a failed ClientDb initialization
+The invite journey also rejects transient duplicate acceptance buttons and opens the
+avatar file picker from the person button (it no longer checks Feedback in the
+secret backup dialog: e2e has no Sentry, so feedback is hidden there). `onboarding-storage.spec.ts` injects a failed ClientDb initialization
 and verifies that signup controls stay hidden while recovery advice and Feedback
 remain available. `onboardingStorage.test.ts` covers initialization readiness,
 failure, missing attachment, and timeout. Actual private-window storage policies
@@ -3870,6 +3907,19 @@ re-materializing a loaded resource when a Lens arrives.
 row in the same engine `SYNC_PUSH`, checking activation, backfill and the value
 index under a timeout. It exercises releasing the batch's subject guards before
 lens activation reacquires a target's guard.
+
+Lenses cannot derive rights or hierarchy properties. The list is in the shared
+fixture (`notDerivable`), and both sides check it against their own. Store
+level: the commit is refused, a Lens stored without a commit stays inactive
+(checked through `check_read` and `check_write`, on the resource and on a
+child), and opening a store refreshes rows such a lens left behind. That row
+check (`lib/src/db/row_rights.rs`): opening does not wait for it, a store
+without such a lens never runs it, it resumes after an interruption, a failing
+row is retried alone, a row without a document stays as it is, an old key keeps
+its row, and it lets go of a dropped store. The browser worker's slices between
+requests are tested against a mocked `ClientDb`
+(`client-db.worker.migration.test.ts`). Not covered: the check in a real
+browser, and in the Flutter web build, which does not run it.
 
 Not covered: lens application over a real Iroh or WebSocket connection, a
 browser reload with lenses loaded through

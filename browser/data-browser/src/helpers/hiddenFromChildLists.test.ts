@@ -11,6 +11,7 @@ import {
 import {
   isDuplicateStandardLocation,
   isHiddenFromChildLists,
+  releasePackageFiles,
 } from './hiddenFromChildLists';
 
 const agent = 'did:ad:agent:abc';
@@ -27,6 +28,10 @@ describe('isHiddenFromChildLists', () => {
 
   it('hides installed apps, which the Apps panel lists', () => {
     expect(isHiddenFromChildLists([server.classes.installation])).toBe(true);
+  });
+
+  it('hides the Release an installed app runs', () => {
+    expect(isHiddenFromChildLists([server.classes.release])).toBe(true);
   });
 
   it('hides a private note on an agent', () => {
@@ -119,5 +124,27 @@ describe('isDuplicateStandardLocation, standard-named folders', () => {
 
   it('keeps an empty folder with another name', () => {
     expect(isDuplicateStandardLocation(folder('Notes'), 0)).toBe(false);
+  });
+});
+
+describe('releasePackageFiles', () => {
+  const resource = (classes: string[], props: Record<string, unknown>) =>
+    ({
+      getClasses: () => classes,
+      get: (prop: string) => props[prop],
+    }) as unknown as Resource;
+
+  it('collects the package File of each Release, by canonical subject', () => {
+    const files = releasePackageFiles([
+      resource([server.classes.release], {
+        [server.properties.package]: 'did:ad:abc',
+      }),
+      resource([dataBrowser.classes.folder], {
+        [server.properties.package]:
+          'http://localhost:9883/files/not-a-release',
+      }),
+    ]);
+
+    expect([...files]).toEqual(['atomic:abc']);
   });
 });

@@ -29,9 +29,38 @@ use wasm_bindgen::prelude::*;
 mod shell;
 
 /// Initialize panic hook for better error messages in the browser console.
+///
+/// A panic aborts the module (`unreachable executed`), and the page only sees
+/// that trap, not why. `console_error_panic_hook` writes the message to the
+/// console of the thread that panicked, which for `ClientDb` is its worker:
+/// error reporting on the page never sees it. So the message is also handed
+/// to [`PANIC_CALLBACK`] when the host has set one; the `ClientDb` worker
+/// forwards it to the page, which names it in the crash it reports.
 #[wasm_bindgen(start)]
 pub fn init() {
-    console_error_panic_hook::set_once();
+    static SET: std::sync::Once = std::sync::Once::new();
+    SET.call_once(|| {
+        std::panic::set_hook(Box::new(|info| {
+            console_error_panic_hook::hook(info);
+            report_panic(&info.to_string());
+        }));
+    });
+}
+
+/// The global function (`globalThis[PANIC_CALLBACK](message)`) a panic's
+/// message is passed to. See `browser/lib/src/client-db.worker.ts`.
+pub const PANIC_CALLBACK: &str = "__atomicWasmPanic";
+
+/// Hand a panic's message to the host's [`PANIC_CALLBACK`], if it set one.
+/// Never panics itself: this runs inside the panic hook.
+pub fn report_panic(message: &str) {
+    let Ok(callback) = js_sys::Reflect::get(&js_sys::global(), &JsValue::from_str(PANIC_CALLBACK))
+    else {
+        return;
+    };
+    if let Some(callback) = callback.dyn_ref::<js_sys::Function>() {
+        let _ = callback.call1(&JsValue::NULL, &JsValue::from_str(message));
+    }
 }
 
 /// Marker spliced into the `ClientDb.open` error message when the existing OPFS
@@ -866,6 +895,26 @@ impl ClientDb {
         serde_json::to_string(&step).map_err(to_js_err)
     }
 
+    /// Whether stored rows still have to be compared with their documents
+    /// (`Db::row_rights_refresh_pending`). Call once per open; the worker then
+    /// runs `refreshRowRightsStep` between requests until it is done.
+    #[wasm_bindgen(js_name = "rowRightsRefreshPending")]
+    pub fn row_rights_refresh_pending(&self) -> Result<bool, JsError> {
+        self.db().row_rights_refresh_pending().map_err(to_js_err)
+    }
+
+    /// Compare up to `limit` more rows. Returns `{ "scanned": n, "refreshed": n,
+    /// "failed": n, "finished": bool }` as JSON.
+    #[wasm_bindgen(js_name = "refreshRowRightsStep")]
+    pub async fn refresh_row_rights_step(&self, limit: u32) -> Result<String, JsError> {
+        let step = self
+            .db()
+            .refresh_row_rights_step(limit as usize)
+            .await
+            .map_err(to_js_err)?;
+        serde_json::to_string(&step).map_err(to_js_err)
+    }
+
     /// Whether old chat `Message` resources may still have to be moved into
     /// chat log pages (`Db::message_migration_pending`).
     #[wasm_bindgen(js_name = "messageMigrationPending")]
@@ -940,6 +989,7 @@ impl ClientDb {
         let items: Vec<serde_json::Value> =
             serde_json::from_str(envelopes_json).map_err(to_js_err)?;
         let mut kept = 0u32;
+        let mut doc = atomic_lib::envelopes::ReferenceDoc::default();
         for item in items {
             let (Some(subject), Some(json)) = (
                 item.get("subject").and_then(|v| v.as_str()),
@@ -947,7 +997,7 @@ impl ClientDb {
             ) else {
                 continue;
             };
-            if atomic_lib::envelopes::import_envelope(self.db(), subject, json)
+            if atomic_lib::envelopes::import_envelope_with(self.db(), subject, json, &mut doc)
                 .await
                 .is_ok()
             {

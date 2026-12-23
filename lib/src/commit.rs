@@ -38,6 +38,23 @@ pub struct CommitResponse {
 }
 
 impl CommitResponse {
+    /// A copy whose resources are [`Resource::clone_shallow`] copies, for a
+    /// listener that reads what a commit did (the server's fan-out).
+    pub fn clone_shallow(&self) -> Self {
+        CommitResponse {
+            commit: self.commit.clone(),
+            commit_resource: self.commit_resource.clone_shallow(),
+            resource_new: self.resource_new.as_ref().map(Resource::clone_shallow),
+            resource_old: self.resource_old.as_ref().map(Resource::clone_shallow),
+            add_atoms: self.add_atoms.clone(),
+            remove_atoms: self.remove_atoms.clone(),
+            changed_props: self.changed_props.clone(),
+            source_id: self.source_id.clone(),
+            broadcast_update: self.broadcast_update.clone(),
+            vv_before: self.vv_before.clone(),
+        }
+    }
+
     /// The delta to push to live subscribers.
     ///
     /// The server may write ops of its own after importing the author's
@@ -109,6 +126,66 @@ pub struct CommitApplied {
     pub datatypes_changed: bool,
     /// Chat log `entries` the update added, changed or removed.
     pub entry_changes: Vec<crate::chat_log::EntryChange>,
+}
+
+/// The drive a child of `parent` belongs to, found by walking up from
+/// `parent`. The first ancestor with a `drive` stamp decides. Without one, the
+/// drive is the first ancestor that is a Drive or has no parent. `None` when
+/// the walk reaches an ancestor that is not on this node, or a parent loop.
+async fn drive_of_parent(store: &impl Storelike, parent: Subject) -> Option<String> {
+    let mut seen = HashSet::new();
+    let mut current = parent;
+    while seen.insert(store.normalize_subject(&current).pure_id()) {
+        let ancestor = store.get_resource_shallow(&current).await.ok()?;
+        if let Ok(drive) = ancestor.get(urls::DRIVE_PROP) {
+            return Some(drive.to_string());
+        }
+        let is_drive = ancestor
+            .get(urls::IS_A)
+            .ok()
+            .and_then(|v| v.to_subjects(None).ok())
+            .is_some_and(|classes| classes.iter().any(|c| c == urls::DRIVE));
+        match ancestor.get(urls::PARENT) {
+            Ok(next) if !is_drive => current = Subject::from(next.to_string()),
+            _ => return Some(current.to_string()),
+        }
+    }
+    None
+}
+
+/// Sets `drive` to the drive of the parent (see [`drive_of_parent`]) at
+/// genesis, whenever `parent` changed and whenever a commit touches `drive`
+/// itself (the stamp is not the writer's to choose): `drive` is a rights
+/// shortcut and the scope of the query index and of sync, so it must follow
+/// the resource when it moves to another drive. Returns whether it set one.
+/// Without a parent on this node it leaves the value as it is and returns
+/// `false`. The same goes for a genesis whose parent is here but whose drive
+/// cannot be found. A resource that moves below such a parent gets the parent
+/// itself: keeping the old value would keep the old drive's rights.
+async fn derive_drive(
+    store: &impl Storelike,
+    applied: &mut CommitApplied,
+    is_new: bool,
+) -> AtomicResult<bool> {
+    let parent_changed = applied.changed_props.iter().any(|p| p == urls::PARENT);
+    let drive_changed = applied.changed_props.iter().any(|p| p == urls::DRIVE_PROP);
+    if !(is_new || parent_changed || drive_changed) {
+        return Ok(false);
+    }
+    let Ok(parent_val) = applied.resource_new.get(urls::PARENT) else {
+        return Ok(false);
+    };
+    let parent = Subject::from(parent_val.to_string());
+    let drive = match drive_of_parent(store, parent.clone()).await {
+        Some(drive) => drive,
+        None if !is_new && store.get_resource_shallow(&parent).await.is_ok() => parent.to_string(),
+        None => return Ok(false),
+    };
+    applied.resource_new.set_unsafe(
+        urls::DRIVE_PROP.into(),
+        crate::values::Value::AtomicUrl(drive.into()),
+    )?;
+    Ok(true)
 }
 
 #[derive(Clone, Debug)]
@@ -350,17 +427,13 @@ impl Commit {
         // Race-free rights: stamp the resource's `drive` at genesis so a child's
         // rights check can consult the (stable) drive grant directly instead of
         // walking a parent chain that may not be materialized yet under
-        // concurrent creation (the parent-before-child 401 race). The drive is
-        // the parent's drive, or the parent itself when the parent is a drive
-        // root. Top-level resources (no parent) ARE their own drive — skip.
+        // concurrent creation (the parent-before-child 401 race). Top-level
+        // resources (no parent) ARE their own drive, so they get no stamp, and
+        // neither does a child whose drive cannot be found on this node.
         if !commit_builder.set.contains_key(urls::DRIVE_PROP) {
             if let Some(parent_val) = commit_builder.set.get(urls::PARENT).cloned() {
-                let parent_subject = crate::Subject::from(parent_val.to_string());
-                if let Ok(parent_res) = store.get_resource(&parent_subject).await {
-                    let drive = match parent_res.get(urls::DRIVE_PROP) {
-                        Ok(d) => d.to_string(),
-                        Err(_) => parent_subject.to_string(),
-                    };
+                let parent = Subject::from(parent_val.to_string());
+                if let Some(drive) = drive_of_parent(store, parent).await {
                     commit_builder.set.insert(
                         urls::DRIVE_PROP.into(),
                         crate::values::Value::AtomicUrl(drive.into()),
@@ -411,7 +484,7 @@ impl Commit {
         let genesis_signature = crate::agents::sign_as(agent, &cert.encode()).await?;
         let did = crate::genesis::GenesisCert::subject_for_signature(&genesis_signature);
 
-        // Build the loro snapshot WITH the `genesis` propval — whether or not a
+        // Build the Loro doc WITH the `genesis` propval — whether or not a
         // loro_update was pre-set (e.g. by `save_remote`). The cert rides inline.
         let doc = crate::loro::AtomicLoroDoc::new();
         if let Some(update) = &commit_builder.loro_update {
@@ -430,7 +503,8 @@ impl Commit {
         // signed genesis envelope is matched back to this change by it
         // (`crate::envelopes::attribute_history`).
         doc.commit_with_message(agent.subject.as_str());
-        let loro_update = Some(doc.export_snapshot());
+        // Signed as an update, not a snapshot: see `export_all_updates`.
+        let loro_update = Some(doc.export_all_updates());
 
         let mut commit = Commit {
             subject: temp_subject.into(),
@@ -842,16 +916,13 @@ impl Commit {
             .into());
         }
 
-        let mut applied = commit
-            .apply_changes(resource_old.clone())
-            .await
-            .map_err(|e| {
-                let message = format!(
-                    "Error applying changes to Resource {}. {}",
-                    commit.subject, e
-                );
-                e.wrap(message)
-            })?;
+        let mut applied = commit.apply_changes(resource_old).await.map_err(|e| {
+            let message = format!(
+                "Error applying changes to Resource {}. {}",
+                commit.subject, e
+            );
+            e.wrap(message)
+        })?;
 
         // Parent chains are finite and bounded. A commit that gives the
         // resource a parent (at genesis or by moving it) is checked against
@@ -1010,7 +1081,16 @@ impl Commit {
                         doc.get_all_properties()
                     })
                     .unwrap_or_default();
-                let merged_doc = applied.resource_new.build_state_doc()?;
+                // Read the open documents where there are ones: building a
+                // state doc exports and imports the whole document.
+                let (merged_built, stored_built);
+                let merged_doc = match applied.resource_new.loaded_state_doc() {
+                    Some(doc) => doc,
+                    None => {
+                        merged_built = applied.resource_new.build_state_doc()?;
+                        &merged_built
+                    }
+                };
                 let merged_state = merged_doc.get_all_properties();
 
                 // Semantic no-op: the client re-set values that already match
@@ -1059,8 +1139,14 @@ impl Commit {
                         .map(|(key, value)| (key.to_string(), value.clone()))
                         .collect::<std::collections::BTreeMap<_, _>>()
                 };
-                let stored_doc = applied.resource_old.build_state_doc()?;
-                let body_changed = body_state(&stored_doc) != body_state(&merged_doc);
+                let stored_doc = match applied.resource_old.loaded_state_doc() {
+                    Some(doc) => doc,
+                    None => {
+                        stored_built = applied.resource_old.build_state_doc()?;
+                        &stored_built
+                    }
+                };
+                let body_changed = body_state(stored_doc) != body_state(merged_doc);
                 // The writes that did not survive the merge, each with what the
                 // commit sent and what the store kept. Empty means nothing was
                 // dropped. Collecting the losers rather than answering
@@ -1243,20 +1329,24 @@ impl Commit {
                 }
             } else {
                 // This should use the _old_ resource, not the new one, as the new one might maliciously give itself write rights.
-                let write_check =
-                    crate::hierarchy::check_write(store, &resource_old, &validate_for.into()).await;
+                let write_check = crate::hierarchy::check_write(
+                    store,
+                    &applied.resource_old,
+                    &validate_for.into(),
+                )
+                .await;
                 match write_check {
                     Ok(_) => {}
                     // A chat log page takes entry changes from anyone with
                     // `append` on it, as long as each is their own.
-                    Err(write_err) if crate::hierarchy::is_chat_log(&resource_old) => {
+                    Err(write_err) if crate::hierarchy::is_chat_log(&applied.resource_old) => {
                         let for_agent: crate::agents::ForAgent = validate_for.into();
                         if commit.destroy.unwrap_or(false) {
                             return Err(write_err);
                         }
                         crate::hierarchy::check_rights(
                             store,
-                            &resource_old,
+                            &applied.resource_old,
                             &for_agent,
                             crate::hierarchy::Right::Append,
                         )
@@ -1294,14 +1384,14 @@ impl Commit {
                 && (if is_new {
                     crate::hierarchy::is_chat_log(&applied.resource_new)
                 } else {
-                    crate::hierarchy::is_chat_log(&resource_old)
+                    crate::hierarchy::is_chat_log(&applied.resource_old)
                 })
             {
                 crate::hierarchy::check_chat_log_entry_times(&applied.entry_changes)?;
             }
 
             if commit.destroy.unwrap_or(false) && !is_new {
-                commit.reject_destroy_older_than_genesis(&resource_old)?;
+                commit.reject_destroy_older_than_genesis(&applied.resource_old)?;
             }
 
             // `drive` is a rights shortcut: `check_rights` consults it *before* it
@@ -1327,23 +1417,7 @@ impl Commit {
             // races ahead of its drive.
             let drive_changed = applied.changed_props.contains(urls::DRIVE_PROP);
             if is_new || parent_changed || drive_changed {
-                let mut derived = false;
-                if let Ok(parent_val) = applied.resource_new.get(urls::PARENT) {
-                    let parent_subject = crate::Subject::from(parent_val.to_string());
-
-                    if let Ok(parent_res) = store.get_resource(&parent_subject).await {
-                        let drive = match parent_res.get(urls::DRIVE_PROP) {
-                            Ok(d) => d.to_string(),
-                            Err(_) => parent_subject.to_string(),
-                        };
-                        applied.resource_new.set_unsafe(
-                            urls::DRIVE_PROP.into(),
-                            crate::values::Value::AtomicUrl(drive.into()),
-                        )?;
-                        derived = true;
-                    }
-                }
-
+                let derived = derive_drive(store, &mut applied, is_new).await?;
                 if !derived && !commit.destroy.unwrap_or(false) {
                     if let Ok(stamp) = applied.resource_new.get(urls::DRIVE_PROP) {
                         let drive_subject = crate::Subject::from(stamp.to_string());
@@ -1436,6 +1510,12 @@ impl Commit {
                     }
                 }
             }
+        } else {
+            // Applied without rights checks (this device's own writes, peer
+            // commits): `drive` still has to follow `parent`, or a resource
+            // moved to another drive stays indexed, listed and synced under the
+            // old one.
+            derive_drive(store, &mut applied, is_new).await?;
         };
         // Check if all required props are there
         if opts.validate_schema {
@@ -1581,8 +1661,16 @@ impl Commit {
     /// Applies the Loro CRDT update and/or destroy to the Resource.
     /// Returns the diff as atoms for index updates, plus the set of changed property URLs.
     #[tracing::instrument(skip_all)]
-    pub async fn apply_changes(&self, mut resource: Resource) -> AtomicResult<CommitApplied> {
-        let resource_unedited = resource.clone();
+    pub async fn apply_changes(&self, resource: Resource) -> AtomicResult<CommitApplied> {
+        // The unedited resource keeps the document it was loaded with. With a
+        // Loro update the edited one gets the merged document below, so it
+        // starts from the property values alone.
+        let resource_unedited = resource;
+        let mut resource = if self.loro_update.is_some() {
+            resource_unedited.clone_shallow()
+        } else {
+            resource_unedited.clone()
+        };
 
         let mut remove_atoms: Vec<Atom> = Vec::new();
         let mut add_atoms: Vec<Atom> = Vec::new();
@@ -1597,7 +1685,7 @@ impl Commit {
         if let Some(loro_update_bytes) = &self.loro_update {
             // Seed from the current resource state when no snapshot exists yet so
             // older resources can still apply snapshot/delta updates correctly.
-            let loro_doc = resource.build_state_doc()?;
+            let loro_doc = resource_unedited.build_state_doc()?;
 
             // Whether the import actually advances the oplog tells idempotent
             // replay (every op already present → VV unchanged) apart from a
@@ -2007,7 +2095,8 @@ impl CommitBuilder {
             let delta = base_vv
                 .as_ref()
                 .and_then(|vv| resource.export_open_delta(vv));
-            if let Some(update) = delta.or_else(|| resource.export_open_state()) {
+            let all = || resource.export_open_delta(&Default::default());
+            if let Some(update) = delta.or_else(all) {
                 self.loro_update = Some(update);
             }
         }
@@ -2137,8 +2226,8 @@ async fn sign_at(
             // Existing state: ship only what this commit added, so the
             // envelope does not grow with the document.
             Some(vv) => Some(doc.export_updates_since(&vv)),
-            // Genesis / no prior state: the snapshot is the whole history.
-            None => Some(doc.export_snapshot()),
+            // Genesis / no prior state: the whole history.
+            None => Some(doc.export_all_updates()),
         }
     } else {
         commitbuilder.loro_update
@@ -2465,6 +2554,78 @@ mod test {
             .await
             .unwrap();
         (store, agent)
+    }
+
+    /// A creation signs a Loro update. One that signed a snapshot (every
+    /// creation before 2026-12, and any client that has not updated) still
+    /// verifies, applies and gives the same resource.
+    #[tokio::test]
+    async fn a_creation_signs_an_update_and_a_signed_snapshot_still_applies() {
+        let agent = Agent::new(Some("creator")).unwrap();
+        let mut builder = CommitBuilder::new("placeholder".into());
+        builder.set(
+            urls::IS_A.into(),
+            Value::ResourceArray(vec![urls::DRIVE.into()]),
+        );
+        builder.set(urls::NAME.into(), Value::String("Created".into()));
+        builder.set(urls::DESCRIPTION.into(), Value::Markdown("*text*".into()));
+        builder.set(
+            urls::WRITE.into(),
+            Value::ResourceArray(vec![agent.subject.to_string().into()]),
+        );
+        let opts = CommitOpts {
+            validate_signature: true,
+            validate_schema: true,
+            update_index: true,
+            ..CommitOpts::no_validations_no_index()
+        };
+        let new_db = crate::Db::init_temp("creation_update").await.unwrap();
+        let commit = Commit::create_did(builder, &agent, &new_db).await.unwrap();
+        let update = commit.loro_update.clone().unwrap();
+        let span = crate::loro::AtomicLoroDoc::update_span(&update).unwrap();
+        assert!(!span.snapshot, "a creation signs an update");
+
+        // The same creation as an older client signed it.
+        let old_db = crate::Db::init_temp("creation_snapshot").await.unwrap();
+        let mut legacy = commit.clone();
+        let snapshot = crate::loro::AtomicLoroDoc::from_snapshot(&update)
+            .unwrap()
+            .export_snapshot();
+        assert!(
+            crate::loro::AtomicLoroDoc::update_span(&snapshot)
+                .unwrap()
+                .snapshot
+        );
+        legacy.loro_update = Some(snapshot);
+        legacy.signature = None;
+        let signed = legacy
+            .serialize_deterministically_json_ad(&old_db)
+            .await
+            .unwrap();
+        legacy.signature = Some(
+            crate::agents::sign_as(&agent, signed.as_bytes())
+                .await
+                .unwrap(),
+        );
+        assert_ne!(legacy.signature, commit.signature);
+
+        let subject = commit.subject.clone();
+        assert_eq!(legacy.subject, subject, "the id comes from the certificate");
+        new_db.apply_commit(commit, &opts).await.unwrap();
+        old_db.apply_commit(legacy, &opts).await.unwrap();
+        let state = |db: &crate::Db| {
+            let bytes = db.get_loro_snapshot_bytes(&subject.pure_id()).unwrap();
+            let doc = crate::loro::AtomicLoroDoc::from_snapshot(&bytes).unwrap();
+            (doc.get_all_properties(), doc.get_all_datatypes())
+        };
+        let (properties, datatypes) = state(&new_db);
+        assert_eq!(
+            properties[urls::NAME],
+            loro::LoroValue::from("Created"),
+            "{properties:?}"
+        );
+        assert!(properties.contains_key(urls::GENESIS));
+        assert_eq!((properties, datatypes), state(&old_db));
     }
 
     /// Creating a new `did:ad:` resource via genesis commit should succeed and
@@ -5940,5 +6101,223 @@ mod owner_mode_tests {
         db.apply_commit(commit, &signed_opts(&stranger))
             .await
             .expect("an open node must behave exactly as it did before host mode existed");
+    }
+}
+
+/// How `drive` is derived from the parent chain, on the path without rights
+/// checks: a device applying its own commits.
+#[cfg(all(test, feature = "db", not(target_arch = "wasm32")))]
+mod derive_drive_tests {
+    use super::*;
+    use crate::host::own_commit_opts;
+    use crate::loro::AtomicLoroDoc;
+    use crate::{Db, Resource};
+
+    const MISSING: &str = "https://elsewhere.example/not-on-this-node";
+
+    /// A store with one drive, and its owner as the default agent.
+    async fn device(id: &str) -> (Db, crate::agents::Agent, String) {
+        let db = Db::init_temp(id).await.unwrap();
+        let (agent, drive) = db.setup("Alice").await.unwrap();
+        (db, agent, drive)
+    }
+
+    /// A folder without a `drive` stamp, as an older client stored it.
+    async fn unstamped_folder(db: &Db, subject: &str, parent: &str) {
+        let mut folder = Resource::new(subject.into());
+        folder.set_class(urls::FOLDER).unwrap();
+        folder
+            .set_unsafe(urls::PARENT.into(), Value::AtomicUrl(parent.into()))
+            .unwrap();
+        db.add_resource_opts(&folder, false, true, true)
+            .await
+            .unwrap();
+        assert_eq!(drive_of(db, subject).await, None);
+    }
+
+    fn child_builder(parent: &str, drive: Option<&str>) -> CommitBuilder {
+        let mut builder = CommitBuilder::new("placeholder".into());
+        builder.set(urls::PARENT.into(), Value::AtomicUrl(parent.into()));
+        builder.set(urls::NAME.into(), Value::String("Child".into()));
+        if let Some(drive) = drive {
+            builder.set(urls::DRIVE_PROP.into(), Value::AtomicUrl(drive.into()));
+        }
+        builder
+    }
+
+    fn unsaved_child(parent: &str) -> Resource {
+        let mut child = Resource::new("did:ad:placeholder".into());
+        child
+            .set_unsafe(urls::PARENT.into(), Value::AtomicUrl(parent.into()))
+            .unwrap();
+        child.set_name("Child").unwrap();
+        child
+    }
+
+    /// Creates the child with `create_did`, applies it without rights checks
+    /// and returns its subject.
+    async fn create(db: &Db, agent: &crate::agents::Agent, builder: CommitBuilder) -> String {
+        let commit = Commit::create_did(builder, agent, db).await.unwrap();
+        let subject = commit.subject.to_string();
+        db.apply_commit(commit, &own_commit_opts()).await.unwrap();
+        subject
+    }
+
+    async fn drive_of(db: &Db, subject: &str) -> Option<String> {
+        let resource = db.get_resource(&subject.into()).await.unwrap();
+        resource.get(urls::DRIVE_PROP).ok().map(|v| v.to_string())
+    }
+
+    /// The `drive` a commit's own signed bytes carry.
+    fn signed_drive(commit: &Commit) -> Option<String> {
+        let doc = AtomicLoroDoc::from_snapshot(commit.loro_update.as_ref().unwrap()).unwrap();
+        let mut decoded = Resource::new(commit.subject.to_string());
+        decoded.apply_state_doc(doc).unwrap();
+        assert!(decoded.get(urls::PARENT).is_ok(), "the commit is readable");
+        decoded.get(urls::DRIVE_PROP).ok().map(|v| v.to_string())
+    }
+
+    #[tokio::test]
+    async fn a_genesis_gets_the_drive_of_its_parent_not_the_one_it_carries() {
+        let (db, agent, drive_a) = device("derive_drive_carried").await;
+        let drive_b = db.create_drive("B").await.unwrap();
+        let folder = db
+            .create_resource(urls::FOLDER, &drive_a, "Folder", None)
+            .await
+            .unwrap();
+        for parent in [&drive_a, &folder] {
+            let commit = Commit::create_did(child_builder(parent, Some(&drive_b)), &agent, &db)
+                .await
+                .unwrap();
+            assert_eq!(signed_drive(&commit).as_deref(), Some(drive_b.as_str()));
+            let subject = commit.subject.to_string();
+            db.apply_commit(commit, &own_commit_opts()).await.unwrap();
+            assert_eq!(drive_of(&db, &subject).await.as_ref(), Some(&drive_a));
+        }
+    }
+
+    /// When the parent, or an ancestor of an unstamped parent, is not on this
+    /// node, a carried stamp stays and none is invented.
+    #[tokio::test]
+    async fn an_unknown_ancestor_leaves_the_stamp_as_it_was() {
+        let (db, agent, drive) = device("derive_drive_missing").await;
+        let folder = "https://localhost/folder-below-missing";
+        unstamped_folder(&db, folder, MISSING).await;
+        for parent in [MISSING, folder] {
+            let stamped = create(&db, &agent, child_builder(parent, Some(&drive))).await;
+            assert_eq!(drive_of(&db, &stamped).await.as_ref(), Some(&drive));
+
+            let unstamped = create(&db, &agent, child_builder(parent, None)).await;
+            assert_eq!(drive_of(&db, &unstamped).await, None);
+        }
+    }
+
+    /// A move below a folder whose own drive is not known here must not keep
+    /// the old drive's stamp: `check_rights` would still grant that drive's
+    /// rights.
+    #[tokio::test]
+    async fn a_move_below_an_unknown_ancestor_drops_the_old_drive() {
+        let (db, agent, drive) = device("derive_drive_move_missing").await;
+        let folder = "https://localhost/moved-below-missing";
+        unstamped_folder(&db, folder, MISSING).await;
+        let subject = create(&db, &agent, child_builder(&drive, None)).await;
+        assert_eq!(drive_of(&db, &subject).await.as_ref(), Some(&drive));
+
+        let mut child = db.get_resource(&subject.as_str().into()).await.unwrap();
+        child
+            .set_unsafe(urls::PARENT.into(), Value::AtomicUrl(folder.into()))
+            .unwrap();
+        child.save_locally(&db).await.unwrap();
+        let moved = drive_of(&db, &subject).await;
+        assert_ne!(moved.as_ref(), Some(&drive));
+        assert_eq!(
+            moved.map(|d| db.normalize_subject(&d.as_str().into()).pure_id()),
+            Some(db.normalize_subject(&folder.into()).pure_id())
+        );
+    }
+
+    /// Folders that refer to each other as parent have no drive.
+    #[tokio::test]
+    async fn a_parent_loop_has_no_drive() {
+        let (db, _agent, _drive) = device("derive_drive_loop").await;
+        let (a, b) = ("https://localhost/loop-a", "https://localhost/loop-b");
+        unstamped_folder(&db, a, b).await;
+        unstamped_folder(&db, b, a).await;
+        assert_eq!(drive_of_parent(&db, a.into()).await, None);
+    }
+
+    #[tokio::test]
+    async fn a_genesis_below_unstamped_folders_gets_the_root_drive() {
+        let (db, agent, drive) = device("derive_drive_unstamped").await;
+        let outer = "https://localhost/outer-folder";
+        let inner = "https://localhost/inner-folder";
+        unstamped_folder(&db, outer, &drive).await;
+        unstamped_folder(&db, inner, outer).await;
+        for parent in [outer, inner] {
+            let commit = Commit::create_did(child_builder(parent, None), &agent, &db)
+                .await
+                .unwrap();
+            assert_eq!(signed_drive(&commit).as_ref(), Some(&drive));
+            let subject = commit.subject.to_string();
+            db.apply_commit(commit, &own_commit_opts()).await.unwrap();
+            assert_eq!(drive_of(&db, &subject).await.as_ref(), Some(&drive));
+
+            let mut child = unsaved_child(parent);
+            child.save_as_genesis(&db).await.unwrap();
+            let subject = child.get_subject().to_string();
+            assert_eq!(drive_of(&db, &subject).await.as_ref(), Some(&drive));
+        }
+    }
+
+    /// `save_as_genesis` signs a child without a stamp; the device adds it
+    /// when it applies the commit. A hub that only gets the signed commits
+    /// still accepts the next edit and files the child in the same drive.
+    #[tokio::test]
+    async fn a_hub_accepts_the_edit_of_a_child_stamped_after_signing() {
+        let (device, agent, _) = device("derive_drive_device").await;
+        let hub = Db::init_temp("derive_drive_hub").await.unwrap();
+        let hub_opts = CommitOpts {
+            validate_signature: true,
+            validate_rights: true,
+            validate_loro_causality: true,
+            update_index: true,
+            ..CommitOpts::no_validations_no_index()
+        };
+
+        let mut root = Resource::new("did:ad:placeholder".into());
+        root.set_class(urls::DRIVE).unwrap();
+        root.set_unsafe(
+            urls::WRITE.into(),
+            Value::ResourceArray(vec![agent.subject.to_string().into()]),
+        )
+        .unwrap();
+        let created = root.save_as_genesis(&device).await.unwrap();
+        let drive = root.get_subject().to_string();
+        hub.apply_commit(created.commit, &hub_opts).await.unwrap();
+
+        // Edited through the instance that was saved, and through a fresh read.
+        for reload in [false, true] {
+            let mut child = unsaved_child(&drive);
+            let genesis = child.save_as_genesis(&device).await.unwrap().commit;
+            let subject = child.get_subject().to_string();
+            assert_eq!(signed_drive(&genesis), None, "signed without a stamp");
+            assert_eq!(drive_of(&device, &subject).await.as_ref(), Some(&drive));
+
+            if reload {
+                child = device.get_resource(&subject.as_str().into()).await.unwrap();
+            }
+            child.set_name("Edited").unwrap();
+            let edit = child.save_locally(&device).await.unwrap().commit;
+
+            hub.apply_commit(genesis, &hub_opts)
+                .await
+                .expect("the hub accepts the genesis");
+            hub.apply_commit(edit, &hub_opts)
+                .await
+                .expect("the hub accepts the edit");
+            let stored = hub.get_resource(&subject.as_str().into()).await.unwrap();
+            assert_eq!(stored.get(urls::NAME).unwrap().to_string(), "Edited");
+            assert_eq!(drive_of(&hub, &subject).await.as_ref(), Some(&drive));
+        }
     }
 }

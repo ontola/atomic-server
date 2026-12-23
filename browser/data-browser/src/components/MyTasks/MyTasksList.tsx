@@ -1,3 +1,5 @@
+import { frequency, periodEnd } from '@tomic/lib';
+import { frequencyLabel } from '../../helpers/tasks/routines';
 import { useRef, useState } from 'react';
 import {
   PanelPage,
@@ -20,6 +22,7 @@ import {
   useResource,
   useStore,
   useString,
+  useValue,
   useTitle,
 } from '@tomic/react';
 import {
@@ -52,7 +55,7 @@ import { TaskActions } from './TaskActions';
 import { StartOnboardingButton } from '../SideBar/GettingStartedPanel';
 import { TaskTimeWeek } from './TaskTimeWeek';
 import { useTaskTimer } from './TaskTimerControl';
-import { useToday } from '../../hooks/useToday';
+import { useToday } from '@tomic/ui/hooks/useToday';
 
 function groupTitle(group: DueGroup | 'done'): string {
   switch (group) {
@@ -215,6 +218,7 @@ interface TaskListProps {
   onCreate?: CreateTask;
   placeholder?: string;
   table?: {
+    routinesOnly?: boolean;
     openRow: (subject: string) => void;
     readOnly: boolean;
     createButton?: React.ReactNode;
@@ -389,7 +393,13 @@ export function TaskList({
                       : 'No open tasks assigned to you'
               }
             >
-              {showDone ? (
+              {table?.routinesOnly && !tasks.length ? (
+                <p>
+                  {table.readOnly
+                    ? 'No repeating tasks in this view.'
+                    : 'Add a routine or choose Repeat in a task’s calendar menu.'}
+                </p>
+              ) : showDone ? (
                 <p>Tasks appear here when you mark them done.</p>
               ) : done.length ? (
                 <Button subtle onClick={() => changeStatus('done')}>
@@ -483,7 +493,9 @@ function MyTaskRow({
   );
   const [driveTitle] = useTitle(drive);
   const [dueValue] = useString(resource, taskSchema.properties.dueDate);
-  const due = dueDateKey(dueValue);
+  const [rule] = useValue(resource, taskSchema.properties.repeat);
+  const repeat = frequency(rule);
+  const due = repeat ? periodEnd(repeat, today) : dueDateKey(dueValue);
   // A row straight in the drive names that drive once.
   const source = table
     ? undefined
@@ -545,6 +557,9 @@ function MyTaskRow({
             </SourceLink>
           )}
 
+          {repeat && (table || !canWrite) && (
+            <span>{frequencyLabel(repeat)}</span>
+          )}
           {!canWrite && !done && due && <DueDateChip value={due} />}
         </>
       }
@@ -563,6 +578,7 @@ function MyTaskRow({
             canWrite={canWrite}
             driveSubject={driveSubject}
             due={due}
+            repeat={repeat}
           />
         )
       }

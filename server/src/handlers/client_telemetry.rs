@@ -54,6 +54,7 @@ pub const OP_KINDS: &[&str] = &[
     "commit.ack",
     "clientdb.queue",
     "clientdb.call",
+    "clientdb.open",
     "ws.auth",
     "longtask",
 ];
@@ -89,6 +90,14 @@ struct RawSlow {
     local: Option<f64>,
     #[serde(default)]
     queue: Option<f64>,
+    #[serde(default)]
+    wait: Option<f64>,
+    #[serde(default)]
+    hidden: Option<f64>,
+    #[serde(default)]
+    stall: Option<f64>,
+    #[serde(default)]
+    behind: Option<f64>,
 }
 
 /// A report after validation: only known kinds, clamped values.
@@ -109,6 +118,14 @@ pub struct SlowOp {
     pub server_ms: Option<f64>,
     pub local_ms: Option<f64>,
     pub queue_ms: Option<f64>,
+    /// Before the request could go out: the socket connecting, `AUTH`.
+    pub wait_ms: Option<f64>,
+    /// The page was hidden (a background tab's timers run late).
+    pub hidden_ms: Option<f64>,
+    /// The page's main thread was blocked by other work.
+    pub stall_ms: Option<f64>,
+    /// Kilobytes that arrived on the same socket ahead of the answer.
+    pub behind_kb: Option<f64>,
 }
 
 fn known_kind(kind: &str) -> Option<&'static str> {
@@ -117,6 +134,13 @@ fn known_kind(kind: &str) -> Option<&'static str> {
 
 fn clamp_ms(ms: f64) -> Option<f64> {
     ms.is_finite().then(|| ms.clamp(0.0, MAX_MS))
+}
+
+/// A gigabyte: more ahead of one answer is not a measurement.
+const MAX_KB: f64 = 1_048_576.0;
+
+fn clamp_kb(kb: f64) -> Option<f64> {
+    kb.is_finite().then(|| kb.clamp(0.0, MAX_KB))
 }
 
 /// A version string as the app reports it (`0.42.0`, `0.42.0-dev+abc`), or
@@ -180,6 +204,10 @@ pub fn parse_report(body: &[u8]) -> Result<Report, &'static str> {
                 server_ms: s.server.and_then(clamp_ms),
                 local_ms: s.local.and_then(clamp_ms),
                 queue_ms: s.queue.and_then(clamp_ms),
+                wait_ms: s.wait.and_then(clamp_ms),
+                hidden_ms: s.hidden.and_then(clamp_ms),
+                stall_ms: s.stall.and_then(clamp_ms),
+                behind_kb: s.behind.and_then(clamp_kb),
             })
         })
         .collect();
@@ -222,6 +250,10 @@ fn record(report: &Report) {
             client.server_ms = tracing::field::Empty,
             client.local_ms = tracing::field::Empty,
             client.queue_ms = tracing::field::Empty,
+            client.wait_ms = tracing::field::Empty,
+            client.hidden_ms = tracing::field::Empty,
+            client.stall_ms = tracing::field::Empty,
+            client.behind_kb = tracing::field::Empty,
             client.browser = report.browser,
             client.app_version = report.app.as_str(),
         );
@@ -233,6 +265,18 @@ fn record(report: &Report) {
         }
         if let Some(ms) = slow.queue_ms {
             span.record("client.queue_ms", ms);
+        }
+        if let Some(ms) = slow.wait_ms {
+            span.record("client.wait_ms", ms);
+        }
+        if let Some(ms) = slow.hidden_ms {
+            span.record("client.hidden_ms", ms);
+        }
+        if let Some(ms) = slow.stall_ms {
+            span.record("client.stall_ms", ms);
+        }
+        if let Some(kb) = slow.behind_kb {
+            span.record("client.behind_kb", kb);
         }
     }
 }
@@ -292,7 +336,8 @@ mod tests {
                 { "k": "commit.ack", "b": [1, 2] },
             ],
             "slow": [
-                { "k": "collection.load", "ms": 3200.5, "server": 2900, "queue": 250, "subject": "did:ad:x" },
+                { "k": "collection.load", "ms": 3200.5, "server": 2900, "queue": 250, "hidden": 40, "stall": 120, "subject": "did:ad:x" },
+                { "k": "resource.fetch", "ms": 6100, "wait": 15, "server": 6000, "local": 85, "behind": 20480 },
                 { "k": "made.up", "ms": 5000 },
             ],
             "extra": "ignored",
@@ -303,13 +348,30 @@ mod tests {
         assert_eq!(report.ops, vec![("collection.load", buckets(1))]);
         assert_eq!(
             report.slow,
-            vec![SlowOp {
-                kind: "collection.load",
-                ms: 3200.5,
-                server_ms: Some(2900.0),
-                local_ms: None,
-                queue_ms: Some(250.0),
-            }]
+            vec![
+                SlowOp {
+                    kind: "collection.load",
+                    ms: 3200.5,
+                    server_ms: Some(2900.0),
+                    local_ms: None,
+                    queue_ms: Some(250.0),
+                    wait_ms: None,
+                    hidden_ms: Some(40.0),
+                    stall_ms: Some(120.0),
+                    behind_kb: None,
+                },
+                SlowOp {
+                    kind: "resource.fetch",
+                    ms: 6100.0,
+                    server_ms: Some(6000.0),
+                    local_ms: Some(85.0),
+                    queue_ms: None,
+                    wait_ms: Some(15.0),
+                    hidden_ms: None,
+                    stall_ms: None,
+                    behind_kb: Some(20480.0),
+                }
+            ]
         );
     }
 

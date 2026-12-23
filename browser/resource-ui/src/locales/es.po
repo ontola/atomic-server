@@ -1104,6 +1104,7 @@ msgstr "Error al guardar: {0}"
 #: ../data-browser/src/components/ProfileForm.tsx
 #: ../data-browser/src/routes/DataRoute.tsx
 #: ../data-browser/src/views/Canvas/CanvasPage.tsx
+#: ../data-browser/src/views/Installation/StatusButton.tsx
 msgid "Saving…"
 msgstr "Guardando…"
 
@@ -2768,7 +2769,7 @@ msgid "Enter valid JSON..."
 msgstr "Introduce un JSON válido..."
 
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
-#: ../data-browser/src/views/Installation/InstallationPage.tsx
+#: ../data-browser/src/views/Installation/StatusButton.tsx
 msgid "Install"
 msgstr "Instalar"
 
@@ -4303,6 +4304,18 @@ msgstr "Silenciar micrófono"
 #: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
 msgid "Unmute microphone"
 msgstr "Activar micrófono"
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "<0/> Recording"
+msgstr "<0/> Grabando"
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "Stop recording"
+msgstr "Detener la grabación"
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "Record this call"
+msgstr "Grabar esta llamada"
 
 #: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
 msgid "Turn camera off"
@@ -7569,16 +7582,16 @@ msgstr "No hay coincidencias. Prueba otra búsqueda."
 msgid "What the assistant can build"
 msgstr "Qué puede crear el asistente"
 
-#. 0: currentStatus
+#. 0: shownStatus
 #: ../data-browser/src/views/Installation/InstallationPage.tsx
 msgid "Status: {0}"
 msgstr "Estado: {0}"
 
-#: ../data-browser/src/views/Installation/InstallationPage.tsx
+#: ../data-browser/src/views/Installation/StatusButton.tsx
 msgid "Pause"
 msgstr "Pausar"
 
-#: ../data-browser/src/views/Installation/InstallationPage.tsx
+#: ../data-browser/src/views/Installation/StatusButton.tsx
 msgid "Resume"
 msgstr "Reanudar"
 
@@ -7965,6 +7978,7 @@ msgid "Report this error"
 msgstr "Informar de este error"
 
 #: ../data-browser/src/chunks/AI/ReportAIChatDialog.tsx
+#: ../data-browser/src/chunks/AI/ReportAIChatDialog.tsx
 #: ../data-browser/src/components/ResourceContextMenu/index.tsx
 msgid "Report AI chat"
 msgstr "Informar sobre el chat de IA"
@@ -7994,20 +8008,12 @@ msgid "The chat could not be loaded. Try again."
 msgstr "No se ha podido cargar el chat. Vuelve a intentarlo."
 
 #: ../data-browser/src/chunks/AI/ReportAIChatDialog.tsx
-msgid "Feedback reporting is unavailable on this installation. You can copy the report instead."
-msgstr "El envío de comentarios no está disponible en esta instalación. Puedes copiar el informe en su lugar."
-
-#: ../data-browser/src/chunks/AI/ReportAIChatDialog.tsx
 msgid "Report copied to clipboard."
 msgstr "Informe copiado al portapapeles."
 
 #: ../data-browser/src/chunks/AI/ReportAIChatDialog.tsx
 msgid "Could not copy. Select the text above to copy it manually."
 msgstr "No se ha podido copiar. Selecciona el texto de arriba para copiarlo manualmente."
-
-#: ../data-browser/src/chunks/AI/ReportAIChatDialog.tsx
-msgid "The report could not be sent. Your text is still here; try again."
-msgstr "No se ha podido enviar el informe. Tu texto sigue aquí; vuelve a intentarlo."
 
 #: ../data-browser/src/chunks/AI/ReportAIChatDialog.tsx
 msgid "What went wrong? <0/>"
@@ -9993,7 +9999,9 @@ msgstr "¿Has iniciado sesión en otro dispositivo? Usa un código"
 msgid "Could not save the repeat: {0}"
 msgstr "No se ha podido guardar la repetición: {0}"
 
+#: ../data-browser/src/components/MyTasks/QuickTask.tsx
 #: ../table-page/src/TablePage/Calendar/RepeatField.tsx
+#: ../table-page/src/TablePage/NewColumnButton.tsx
 msgid "Repeat"
 msgstr "Repetir"
 
@@ -10007,18 +10015,22 @@ msgstr "Personalizado"
 msgid "Does not repeat"
 msgstr "No se repite"
 
+#: ../data-browser/src/helpers/tasks/routines.ts
 #: ../table-page/src/TablePage/Calendar/RepeatField.tsx
 msgid "Daily"
 msgstr "Diariamente"
 
+#: ../data-browser/src/helpers/tasks/routines.ts
 #: ../table-page/src/TablePage/Calendar/RepeatField.tsx
 msgid "Weekly"
 msgstr "Semanalmente"
 
+#: ../data-browser/src/helpers/tasks/routines.ts
 #: ../table-page/src/TablePage/Calendar/RepeatField.tsx
 msgid "Monthly"
 msgstr "Mensualmente"
 
+#: ../data-browser/src/helpers/tasks/routines.ts
 #: ../table-page/src/TablePage/Calendar/RepeatField.tsx
 msgid "Yearly"
 msgstr "Anualmente"
@@ -10850,16 +10862,6 @@ msgstr "<0/> clases requieren esta propiedad"
 #: src/components/ResourceUsage/PropertyUsage.tsx
 msgid "<0/> classes recommend this property"
 msgstr "<0/> clases recomiendan esta propiedad"
-
-#. 0: ' '
-#: ../data-browser/src/components/SideBar/FeedbackButton.tsx
-msgid "Feedback reporting is unavailable on this installation. Email{0} <0/> ."
-msgstr "El envío de comentarios no está disponible en esta instalación. Envía un correo a{0} <0/> ."
-
-#. 0: ' '
-#: ../data-browser/src/components/SideBar/FeedbackButton.tsx
-msgid "Feedback could not be sent. Your text is still here. Try again or email{0} <0/> ."
-msgstr "No se han podido enviar los comentarios. Tu texto sigue aquí. Vuelve a intentarlo o envía un correo a{0} <0/> ."
 
 #: ../data-browser/src/components/Template/ApplyTemplateDialog.tsx
 msgid "This template has already been applied here"
@@ -13993,7 +13995,6 @@ msgstr "La Bóveda en la nube no respondió a tiempo."
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/MyTasks/QuickTask.tsx
 #: ../data-browser/src/components/MyTasks/TableTaskList.tsx
-#: ../data-browser/src/components/MyTasks/TableTaskList.tsx
 #: ../data-browser/src/components/MyTasks/TaskGroupCreate.tsx
 #: ../data-browser/src/components/MyTasks/TaskGroupCreate.tsx
 #: ../data-browser/src/hooks/useNewTask.ts
@@ -14391,7 +14392,7 @@ msgstr "Asignado a"
 
 #. 0: formatDueDate(value)
 #. 0: formatDueDate(value)
-#. 0: formatDueDate(value)
+#. 0: formatDueDate(deadline)
 #: ../data-browser/src/components/DueDateChip.tsx
 #: ../data-browser/src/components/DueDateChip.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
@@ -15864,3 +15865,84 @@ msgstr "Cargando tu cuenta…"
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Your documents, tables and chats. On your devices, synced when you want."
 msgstr "Tus documentos, tablas y chats. En tus dispositivos, sincronizados cuando quieras."
+
+#. 0: ' '; 0.0: /* @wc-ignore */ 'info@ontola.io'; 1: ' '
+#: ../data-browser/src/chunks/AI/ReportAIChatDialog.tsx
+msgid "The report could not be sent from here (an ad blocker can cause this). Your text is still here.{0} <0>Email it to {0}</0>{1} instead, or use Copy report for the full text."
+msgstr "No se pudo enviar el informe desde aquí (un bloqueador de anuncios puede causarlo). Tu texto sigue aquí.{0} <0>Envíalo por correo a {0}</0>{1} o usa Copiar informe para el texto completo."
+
+#. 0: ' '; 0.0: /* @wc-ignore */ 'info@ontola.io'; 1: ' '
+#: ../data-browser/src/components/SideBar/FeedbackButton.tsx
+msgid "Feedback could not be sent from here (an ad blocker can cause this). Your text is still here.{0} <0>Email it to {0}</0>{1} instead."
+msgstr "No se pudieron enviar los comentarios desde aquí (un bloqueador de anuncios puede causarlo). Tu texto sigue aquí.{0} <0>Envíalo por correo a {0}</0>{1} en su lugar."
+
+#. 0: plugin.name
+#: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
+msgid "{0} is paused in this drive. Resume it, then connect again."
+msgstr "{0} está en pausa en este drive. Reanúdalo y vuelve a conectar."
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "Via the LiveKit server"
+msgstr "A través del servidor LiveKit"
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "Peer-to-peer, without a server"
+msgstr "Directamente entre participantes, sin servidor"
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "The recording could not be started or stopped."
+msgstr "No se ha podido iniciar o detener la grabación."
+
+#: ../data-browser/src/helpers/managed/accountProviders.ts
+msgid "Could not send the sign-in link. Try again."
+msgstr "No se pudo enviar el enlace para iniciar sesión. Inténtalo de nuevo."
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "Finish signing in on the page that just opened. It checks that you are not a bot and then emails you a link. This page continues by itself."
+msgstr "Termina de iniciar sesión en la página que se acaba de abrir. Comprueba que no eres un bot y después te envía un enlace por correo. Esta página continúa sola."
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "No new page? Open it here"
+msgstr "¿No se abrió la página? Ábrela aquí"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Stop repeating"
+msgstr "Dejar de repetir"
+
+#: ../table-page/src/TablePage/tableViewKinds.ts
+msgid "Routines"
+msgstr "Rutinas"
+
+#: ../data-browser/src/components/MyTasks/QuickTask.tsx
+#: ../data-browser/src/components/MyTasks/TableTaskList.tsx
+msgid "New routine"
+msgstr "Nueva rutina"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "No repeating tasks in this view."
+msgstr "No hay tareas recurrentes en esta vista."
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Add a routine or choose Repeat in a task’s calendar menu."
+msgstr "Añade una rutina o elige Repetir en el menú de calendario de una tarea."
+
+#. 0: title; 1: frequencyLabel(repeat)
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Change repeat schedule for {0} · {1}"
+msgstr "Cambiar la repetición de {0} · {1}"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Repeat…"
+msgstr "Repetir…"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Back to dates"
+msgstr "Volver a las fechas"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "One check for all assignees"
+msgstr "Marcar una vez para todos"
+
+#: ../data-browser/src/helpers/tasks/routines.ts
+msgid "Quarterly"
+msgstr "Trimestralmente"

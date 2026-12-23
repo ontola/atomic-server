@@ -35,7 +35,7 @@ Traces (Traces explorer, list view sorted by duration):
 | Panel | Query |
 | --- | --- |
 | Slowest WebSocket frames | spans with name starting `ws `, columns `ws.kind`, `ws.queue_ms`, `ws.work_ms`, `ws.response_bytes`, `ws.outcome` |
-| Slow browser operations | spans named `client slow_op`, columns `client.op`, `client.duration_ms`, `client.server_ms`, `client.local_ms`, `client.queue_ms`, `client.browser` |
+| Slow browser operations | spans named `client slow_op`, columns `client.op`, `client.duration_ms`, `client.server_ms`, `client.local_ms`, `client.queue_ms`, `client.wait_ms`, `client.hidden_ms`, `client.stall_ms`, `client.behind_kb`, `client.browser` |
 
 ## Suggested alert
 

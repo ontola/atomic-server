@@ -14,6 +14,7 @@ import {
   FaCartShopping,
   FaDumbbell,
   FaHandshake,
+  FaHouse,
   FaListCheck,
   FaReceipt,
   FaSeedling,
@@ -162,6 +163,37 @@ export const TABLE_TEMPLATES: TableTemplate[] = [
           breakdownColumn: 'Status',
           breakdownGranularity: 'exact',
         },
+      ],
+    },
+  },
+  {
+    id: 'household-chores',
+    title: 'Household chores',
+    description:
+      'Plan shared chores, choose who does them and check them off together.',
+    rowName: 'Chore',
+    icon: FaHouse,
+    // No workflow column. A shared check is enough, and this table should
+    // never receive unrelated quick-adds from My tasks.
+    spec: {
+      columns: [
+        {
+          name: 'Repeat',
+          type: 'select',
+          propertySubject: taskSchema.properties.repeat,
+          options: ['Daily', 'Weekly', 'Monthly', 'Quarterly', 'Yearly'],
+          default: 'Weekly',
+        },
+        {
+          name: 'Assignees',
+          type: 'relation',
+          propertySubject: taskSchema.properties.assignees,
+        },
+      ],
+      views: [
+        { name: 'Schedule', kind: 'table', default: true },
+        { name: 'Routines', kind: 'routines' },
+        assignedToMe,
       ],
     },
   },

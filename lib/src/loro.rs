@@ -18,6 +18,37 @@ use std::ops::ControlFlow;
 /// match the same prefix the manager filters on.
 pub const SYS_ORIGIN_PREFIX: &str = "sys:";
 
+/// See [`AtomicLoroDoc::update_span`]. On the wire as
+/// `{"snapshot": bool, "peers": [[peer, start, end], ...]}`, peers as decimal
+/// strings (a peer id does not fit a JSON number).
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct UpdateSpan {
+    pub snapshot: bool,
+    #[serde(with = "span_peers")]
+    pub peers: Vec<(u64, i32, i32)>,
+}
+
+mod span_peers {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub fn serialize<S: Serializer>(peers: &[(u64, i32, i32)], s: S) -> Result<S::Ok, S::Error> {
+        peers
+            .iter()
+            .map(|(peer, start, end)| (peer.to_string(), *start, *end))
+            .collect::<Vec<_>>()
+            .serialize(s)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<(u64, i32, i32)>, D::Error> {
+        Vec::<(String, i32, i32)>::deserialize(d)?
+            .into_iter()
+            .map(|(peer, start, end)| {
+                Ok((peer.parse().map_err(serde::de::Error::custom)?, start, end))
+            })
+            .collect()
+    }
+}
+
 /// Opaque identifier for a specific version of a resource.
 /// Internally wraps Loro's Frontiers.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -189,6 +220,16 @@ impl AtomicLoroDoc {
     /// Export a snapshot of the full document state.
     pub fn export_snapshot(&self) -> Vec<u8> {
         self.doc.export(ExportMode::Snapshot).unwrap()
+    }
+
+    /// Export the whole history as one update: what a commit signs for a
+    /// resource that has no earlier state. A snapshot would hold the same,
+    /// but its bytes depend on the platform (see [`Self::export_span`]),
+    /// while any peer that holds these changes exports this update again
+    /// byte for byte. A shallow doc has no whole history and gives its
+    /// shallow snapshot.
+    pub fn export_all_updates(&self) -> Vec<u8> {
+        self.export_updates_since(&VersionVector::default())
     }
 
     /// Export the current state with the edit history before it dropped.
@@ -494,6 +535,64 @@ impl AtomicLoroDoc {
         let meta = LoroDoc::decode_import_blob_meta(update, false)
             .map_err(|e| format!("Failed to decode Loro blob meta: {e}"))?;
         Ok((meta.partial_start_vv, meta.partial_end_vv))
+    }
+
+    /// Where a signed update sits in the history of a doc that holds it:
+    /// whether it was a snapshot, and its `[start, end)` counters per peer.
+    /// `None` for a shallow or legacy blob, which no doc exports again.
+    pub fn update_span(update: &[u8]) -> Option<UpdateSpan> {
+        let meta = LoroDoc::decode_import_blob_meta(update, false).ok()?;
+        let snapshot = match meta.mode {
+            loro::EncodedBlobMode::Snapshot => true,
+            loro::EncodedBlobMode::Updates => false,
+            _ => return None,
+        };
+        let mut peers: Vec<(u64, i32, i32)> = meta
+            .partial_end_vv
+            .iter()
+            .map(|(peer, end)| {
+                let start = meta.partial_start_vv.get(peer).copied().unwrap_or(0);
+                (*peer, start, *end)
+            })
+            .collect();
+        peers.sort_unstable();
+        Some(UpdateSpan { snapshot, peers })
+    }
+
+    /// Export the update `span` describes from this doc's history. The bytes
+    /// are the signed update only when this doc encodes those changes the
+    /// way the signer's did; the caller compares or verifies the signature.
+    pub fn export_span(&self, span: &UpdateSpan) -> Option<Vec<u8>> {
+        // The span may come from a peer: only ranges this doc holds, each
+        // peer once.
+        let held = self.doc.oplog_vv();
+        let in_order = span.peers.windows(2).all(|pair| pair[0].0 < pair[1].0);
+        let in_range = span.peers.iter().all(|(peer, start, end)| {
+            0 <= *start && start < end && *end <= held.get(peer).copied().unwrap_or(0)
+        });
+        if span.peers.is_empty() || !in_order || !in_range {
+            return None;
+        }
+        let spans: Vec<loro::IdSpan> = span
+            .peers
+            .iter()
+            .map(|(peer, start, end)| loro::IdSpan::new(*peer, *start, *end))
+            .collect();
+        let updates = self.doc.export(ExportMode::updates_in_range(spans)).ok()?;
+        if !span.snapshot {
+            return Some(updates);
+        }
+        // A snapshot also encodes how its doc happens to store the changes,
+        // so it is taken from a doc that holds exactly those and nothing else.
+        // Its blocks are LZ4, which a 32-bit build (the browser's WASM)
+        // compresses to other bytes than a 64-bit one: see
+        // `protocol::CAP_ENVELOPE_SNAPSHOT_REFS`.
+        let at = LoroDoc::new();
+        let status = at.import(&updates).ok()?;
+        if status.pending.is_some() {
+            return None;
+        }
+        at.export(ExportMode::snapshot()).ok()
     }
 
     /// Get the raw oplog version vector.
@@ -1479,6 +1578,82 @@ fn loro_value_to_json(lv: &loro::LoroValue) -> serde_json::Value {
 mod test {
     use super::*;
     use crate::Storelike;
+
+    /// A creation signs `export_all_updates` where it used to sign a
+    /// snapshot. The update must hold everything the snapshot does (every
+    /// container, the datatypes map, change messages) and be exported again
+    /// byte for byte by a doc that imported it and moved on.
+    #[test]
+    fn all_updates_hold_what_a_snapshot_holds_and_export_again() {
+        let author = AtomicLoroDoc::new();
+        let set = |prop: &str, value: Value| author.set_property(prop, &value).unwrap();
+        set(
+            crate::urls::NAME,
+            Value::String("https://not-a-link".into()),
+        );
+        set(crate::urls::DESCRIPTION, Value::Markdown("# Title".into()));
+        set(crate::urls::CREATED_AT, Value::Timestamp(1_775_504_552_928));
+        set(
+            crate::urls::IS_A,
+            Value::ResourceArray(vec![crate::urls::FOLDER.into(), crate::urls::DRIVE.into()]),
+        );
+        set(
+            crate::urls::PARENT,
+            Value::AtomicUrl("did:ad:parent".into()),
+        );
+        set("https://example.com/count", Value::Integer(7));
+        set("https://example.com/done", Value::Boolean(true));
+        // Containers outside `properties`: a rich text body, a nested map
+        // holding a list, and a deleted key.
+        let body = author.doc().get_text("body");
+        body.insert(0, "Hello world").unwrap();
+        body.mark(0..5, "bold", true).unwrap();
+        body.delete(5, 1).unwrap();
+        let nested = author
+            .doc()
+            .get_map("entries")
+            .insert_container("first", loro::LoroMap::new())
+            .unwrap();
+        let list = nested
+            .insert_container("items", loro::LoroList::new())
+            .unwrap();
+        list.push("a").unwrap();
+        list.push(2).unwrap();
+        author.commit_with_message("did:ad:agent:creator");
+        set("https://example.com/done", Value::Boolean(false));
+        author.remove_property("https://example.com/count").unwrap();
+        author.commit_with_message("c-second");
+        assert!(!author.get_all_datatypes().is_empty());
+
+        let update = author.export_all_updates();
+        let span = AtomicLoroDoc::update_span(&update).unwrap();
+        assert!(!span.snapshot);
+
+        let from_update = AtomicLoroDoc::from_snapshot(&update).unwrap();
+        let from_snapshot = AtomicLoroDoc::from_snapshot(&author.export_snapshot()).unwrap();
+        for doc in [&from_update, &from_snapshot] {
+            assert_eq!(doc.doc().get_deep_value(), author.doc().get_deep_value());
+            assert_eq!(doc.oplog_vv_map(), author.oplog_vv_map());
+            assert_eq!(doc.get_all_datatypes(), author.get_all_datatypes());
+            assert_eq!(
+                doc.doc().get_text("body").get_richtext_value(),
+                body.get_richtext_value()
+            );
+            let messages = |d: &AtomicLoroDoc| -> Vec<Option<String>> {
+                d.get_history().into_iter().map(|c| c.message).collect()
+            };
+            assert_eq!(messages(doc), messages(&author));
+        }
+
+        // A receiver that edits on top (another peer) still exports the
+        // signed bytes: that is what makes the creation a reference.
+        from_update.use_fresh_peer().unwrap();
+        from_update
+            .set_property(crate::urls::NAME, &Value::String("later".into()))
+            .unwrap();
+        from_update.commit_with_message("c-later");
+        assert_eq!(from_update.export_span(&span), Some(update));
+    }
 
     fn get_doc_property(doc: &AtomicLoroDoc, prop: &str) -> Option<Value> {
         let props = doc.get_all_properties();

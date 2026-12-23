@@ -33,6 +33,12 @@ fn spawn_server(
     extra_args: &[&str],
     store_tx: Option<std::sync::mpsc::Sender<atomic_lib::Db>>,
 ) -> u16 {
+    // Every suite here talks to a server on localhost, and replication dials
+    // such servers. The address guard reads this setting once per process, so
+    // it is set before any server starts.
+    static ALLOW_LOCAL_TARGETS: std::sync::Once = std::sync::Once::new();
+    ALLOW_LOCAL_TARGETS.call_once(|| std::env::set_var("ATOMIC_ALLOW_PRIVATE_FETCH", "1"));
+
     let unique = format!("{}_{}", name, atomic_lib::utils::random_string(10));
     let port = pick_port();
 

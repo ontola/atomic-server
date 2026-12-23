@@ -193,6 +193,9 @@ export {
 export {
   recordClientOp,
   startClientOp,
+  pageClock,
+  sincePageClock,
+  type PageClock,
   setClientTelemetryAppVersion,
   flushClientTelemetry,
   clientTelemetryEndpoint,
@@ -420,6 +423,11 @@ export * from './integration-actions.js';
 export {
   taskSchema,
   isResourceDone,
+  frequencies,
+  frequency,
+  periodEnd,
+  localDateKey,
+  type Frequency,
   taskWorkflowOf,
   type TaskWorkflow,
 } from './task-schema.js';

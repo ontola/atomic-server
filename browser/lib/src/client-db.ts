@@ -57,7 +57,7 @@ import type {
   WorkerResponse,
 } from './client-db.worker.js';
 import { perfMark, perfSpan } from './perf-trace.js';
-import { recordClientOp } from './client-telemetry.js';
+import { recordClientOp, type ClientOpBreakdown } from './client-telemetry.js';
 
 /**
  * Duplicated from `client-db-open.ts` on purpose — do NOT import it here.
@@ -244,6 +244,21 @@ export interface ClientDbOptions {
 
 type Vectors = Record<string, Record<string, number>>;
 
+/** Where an open went: loading the WebAssembly (`wait`) or opening the
+ *  file, with its recovery and migrations (`local`). */
+function initBreakdown(
+  response: WorkerResponse,
+): ClientOpBreakdown | undefined {
+  if (response.type !== 'ok') return undefined;
+  const timings = response.data as Partial<ClientDbInitTimings> | undefined;
+  if (!timings || typeof timings.dbOpenMs !== 'number') return undefined;
+
+  return {
+    wait: (timings.wasmImportMs ?? 0) + (timings.wasmInstantiateMs ?? 0),
+    local: timings.dbOpenMs,
+  };
+}
+
 /**
  * Counts a worker call for the client's timing telemetry: its round trip
  * (`clientdb.call`) and its wait in the worker's queue (`clientdb.queue`),
@@ -255,7 +270,15 @@ function recordWorkerTiming(
   response: WorkerResponse,
 ): void {
   if (pending.sentAt !== undefined) {
-    recordClientOp('clientdb.call', performance.now() - pending.sentAt);
+    // Opening the database is not a call that waits on other calls; counted
+    // together, a 17 s open read as a 17 s read.
+    const ms = performance.now() - pending.sentAt;
+
+    if (pending.type === 'init') {
+      recordClientOp('clientdb.open', ms, initBreakdown(response));
+    } else {
+      recordClientOp('clientdb.call', ms);
+    }
   }
 
   const timing = response.t;
@@ -451,6 +474,8 @@ export class ClientDbWorker {
   /** Set while a worker that trapped is being replaced; see `onWorkerTrap`. */
   private respawning: Promise<void> | null = null;
   private workerRestarts = 0;
+  /** The panic message the current worker's WASM reported before trapping. */
+  private workerPanic: string | undefined;
   private bc: BroadcastChannel | null = null;
   private role: Role = 'initializing';
   private tabId = randomUUID();
@@ -924,7 +949,13 @@ export class ClientDbWorker {
     trapped.onerror = null;
     trapped.terminate();
     this.worker = null;
-    const error = new Error(`ClientDb worker crashed: ${reason}`);
+    // The panic behind the trap, so the error that reaches the callers (and
+    // the followers, and Sentry) says where the WASM panicked.
+    const panic = this.workerPanic;
+    this.workerPanic = undefined;
+    const error = new Error(
+      `ClientDb worker crashed: ${reason}${panic ? ` (${panic})` : ''}`,
+    );
 
     for (const [id, pending] of this.pending) {
       if (pending.onLeaderChanged) continue;
@@ -971,7 +1002,23 @@ export class ClientDbWorker {
     this.worker = new Worker(this.workerUrl, { type: 'module' });
     endSpawn();
 
+    this.workerPanic = undefined;
+
     this.worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
+      if ((event.data as { type: string }).type === 'wasm-panic') {
+        // Sent by the worker's panic hook just before its WASM traps. The
+        // trap itself says only `unreachable executed`.
+        this.workerPanic = String(
+          (event.data as unknown as { message: unknown }).message,
+        );
+        console.error(
+          '[ClientDb] the local database worker panicked:',
+          this.workerPanic,
+        );
+
+        return;
+      }
+
       if ((event.data as { type: string }).type === 'migration-progress') {
         const { done, total, finished, phase } =
           event.data as unknown as IndexMigrationProgress;

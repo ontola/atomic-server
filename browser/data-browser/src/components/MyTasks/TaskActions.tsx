@@ -1,7 +1,13 @@
-import { useStore, type Resource } from '@tomic/react';
+import {
+  taskSchema,
+  useStore,
+  type Frequency,
+  type Resource,
+} from '@tomic/react';
 import { LuUserRoundPen } from 'react-icons/lu';
 import { openReassignDialog } from '../Assign/assignDialogState';
 import { setDueDate } from '../../helpers/tasks/commentTask';
+import { stopRepeating } from '../../helpers/tasks/done';
 import { TaskAction, TaskSchedule } from './TaskSchedule';
 import { TaskHistoryButton } from './TaskWork';
 import { TaskTimerButton } from './TaskTimerControl';
@@ -16,6 +22,7 @@ interface TaskActionsProps {
   canReassign?: boolean;
   driveSubject?: string;
   due?: string;
+  repeat?: Frequency;
 }
 
 export function TaskActions({
@@ -28,14 +35,30 @@ export function TaskActions({
   canReassign = true,
   driveSubject,
   due,
+  repeat,
 }: TaskActionsProps) {
   const store = useStore();
   const { subject } = resource;
 
   return (
     <>
-      {!done && canWrite && (
+      {(!done || repeat) && canWrite && (
         <TaskSchedule
+          repeat={repeat}
+          onRepeat={async next => {
+            try {
+              if (!next) return await stopRepeating(resource, store);
+
+              await resource.set(
+                taskSchema.properties.repeat,
+                [taskSchema.intervals[next]],
+                false,
+              );
+              await resource.save();
+            } catch (error) {
+              store.notifyError(error as Error);
+            }
+          }}
           today={today}
           title={title}
           value={due}

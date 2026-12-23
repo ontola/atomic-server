@@ -17,6 +17,7 @@ import {
   ERROR_TOAST_DURATION,
   reportableErrorForToast,
 } from '../handlers/reportableErrors';
+import { isErrorReportingEnabled } from '../helpers/sentry';
 
 import { lazy, Suspense, useRef, useState, type JSX } from 'react';
 
@@ -103,8 +104,11 @@ interface ToastMessageProps {
 
 function ToastMessage({ icon, message, t, onReport }: ToastMessageProps) {
   const textRef = useRef<HTMLDivElement>(null);
+  // No Report button on an install that cannot send the report.
   const reportable =
-    t.type === 'error' ? reportableErrorForToast(t.id) : undefined;
+    t.type === 'error' && isErrorReportingEnabled()
+      ? reportableErrorForToast(t.id)
+      : undefined;
 
   const resolved = resolveValue(message, t);
   // Long subject URLs are cut for display; copying still gives the full text.

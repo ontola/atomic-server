@@ -46,8 +46,10 @@ separate token tree: on a 10k-resource drive the search trees went from about
 is re-indexed (the browser files every resource as pending and indexes them in
 slices once the app is up).
 
-Fields: title (name / shortname / filename), description, Loro body
-(`AtomicLoroDoc::extract_document_plain_text`). Commits are skipped.
+Fields: title (name / shortname / filename), description, body: the Loro
+document (`AtomicLoroDoc::extract_document_plain_text`) or a File's
+`textContent`, the text the uploading client read from it (#477; no client in
+this repo writes it yet). Commits are skipped.
 
 Query: tokenize, AND tokens, BM25 with title exact 10 / prefix 6 / fuzzy 4,
 description/body lower. Parent/drive scope walks `SearchDocs.parent` /

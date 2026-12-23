@@ -51,7 +51,7 @@ import { isUnauthorized, RequestCancelledError } from './error.js';
 import { commits } from './ontologies/commits.js';
 import { core } from './ontologies/core.js';
 import { server } from './ontologies/server.js';
-import { taskSchema } from './task-schema.js';
+import { frequency, isResourceDone, taskSchema } from './task-schema.js';
 
 import {
   getKnownClassDefBySubject,
@@ -1332,8 +1332,7 @@ export class Resource<C extends OptionalClass = any> {
    * Export the Loro state to attach to the next outgoing commit.
    *
    * We export a delta (incremental update) if a previous baseline version exists,
-   * otherwise we export a full snapshot (e.g. for genesis commits).
-   * Loro merges both snapshots and deltas seamlessly.
+   * otherwise the whole history as one update (e.g. for genesis commits).
    *
    * Returns undefined if there are no Loro changes since the last save.
    */
@@ -1381,7 +1380,7 @@ export class Resource<C extends OptionalClass = any> {
 
   /**
    * Sign-at-drain export helper. Returns the Loro delta from the
-   * last-saved cursor (or a full snapshot on first sign), along with
+   * last-saved cursor (or the whole history on first sign), along with
    * the version vector AT the moment of export. The drain must
    * advance `_loroVersionAtLastSave` to *that* version after the
    * commit POSTs — not to the current `oplogVersion`, because the
@@ -1827,19 +1826,25 @@ export class Resource<C extends OptionalClass = any> {
       ...(message ? { message } : {}),
     });
 
-    // If it's the first commit, we must export a full snapshot.
+    // The first commit carries the whole history. It is signed as an update,
+    // not a snapshot: both hold the same changes, but a snapshot compresses
+    // (LZ4) to other bytes in this 32-bit WASM than in a 64-bit server, while
+    // every peer that holds these changes exports this update again byte for
+    // byte. That lets a sync send the signed commit as a short reference
+    // (`envelope-refs`). A shallow doc has no whole history to export, so its
+    // state goes as the (shallow) snapshot.
     if (isFirstCommit || !this._loroVersionAtLastSave) {
       const doc = this._loroDoc;
-      const snapshot = loroCall('export', doc, () =>
-        doc.export({ mode: 'snapshot' }),
+      const all = loroCall('export', doc, () =>
+        doc.export({ mode: doc.isShallow() ? 'snapshot' : 'update' }),
       );
 
-      // A header-only snapshot (no ops) means "no changes worth sending".
-      if (snapshot.length <= 4) {
+      // Header only (no ops) means "no changes worth sending".
+      if (all.length <= 4) {
         return undefined;
       }
 
-      return snapshot;
+      return all;
     }
 
     // Otherwise, export the incremental updates since the last save (the delta).
@@ -2187,6 +2192,15 @@ export class Resource<C extends OptionalClass = any> {
       if (!this._loroDoc) {
         this.#cache = resourceB.#cache;
         this._auxValues = new Map(resourceB._auxValues);
+
+        // Loro is still loading, so the incoming state is only bytes: take
+        // them, or `getLoroDoc()` later builds this doc from the JSON alone.
+        // A document's body is in no JSON property, so its editor opened
+        // empty and saved that empty body over the real one.
+        if (incomingSnapshot?.length) {
+          this._loroSnapshotBytes = resourceB._loroSnapshotBytes;
+          this.materializeWhenLoroLoads();
+        }
       }
     }
 
@@ -3623,7 +3637,7 @@ export class Resource<C extends OptionalClass = any> {
     this.rebuildCacheFromLoro();
     this.#cacheDirty = false;
     this._dirty = true;
-    // Reset saved version so next save exports full snapshot
+    // Reset saved version so next save exports the whole history
     this._loroVersionAtLastSave = undefined;
     // Undo can change any number of properties; emit a wildcard
     // `LocalChange` so consumers (canvas page, useValue hooks, etc.) know
@@ -3644,7 +3658,7 @@ export class Resource<C extends OptionalClass = any> {
     this.rebuildCacheFromLoro();
     this.#cacheDirty = false;
     this._dirty = true;
-    // Reset saved version so next save exports full snapshot
+    // Reset saved version so next save exports the whole history
     this._loroVersionAtLastSave = undefined;
     // See `undo()` — wildcard `LocalChange` so React consumers reload.
     this.eventManager.emit(ResourceEvents.LocalChange, '', undefined);
@@ -3665,6 +3679,7 @@ export class Resource<C extends OptionalClass = any> {
   /** Removes a property value combination from the resource */
   public remove(propertyUrl: string): void {
     propertyUrl = canonicalPropKey(propertyUrl);
+    this.reopenBeforeRepeatEnds(propertyUrl, undefined);
     this.removeUnsafe(propertyUrl);
     this._dirty = true;
     this.eventManager.emit(ResourceEvents.LocalChange, propertyUrl, undefined);
@@ -4674,6 +4689,8 @@ export class Resource<C extends OptionalClass = any> {
       }
     }
 
+    this.reopenBeforeRepeatEnds(prop, value);
+
     // Write to Loro only — cache is rebuilt lazily on next get()
     this.loroSetProperty(prop, value as JSONValue);
     this.stampCompletedAt(prop, value);
@@ -4700,25 +4717,47 @@ export class Resource<C extends OptionalClass = any> {
 
   /**
    * Keeps `task/v1/completed-at` in step with a local status edit: Done stamps
-   * it (once), any other status or none clears it. Informational only: the
-   * status decides whether a task is done ({@link isResourceDone}).
+   * it (once, or once per period of a repeating task), any other status or
+   * none clears it ({@link isResourceDone}).
    */
   private stampCompletedAt(prop: string, status: unknown): void {
     if (prop !== taskSchema.properties.status) return;
 
-    const completedAt = taskSchema.properties.completedAt;
-    const done = [status].flat().includes(taskSchema.tags.Done);
-    const stamped = this.get(completedAt) !== undefined;
+    const { completedAt, repeat } = taskSchema.properties;
+    const stamp = this.get(completedAt);
 
-    if (done && !stamped) {
-      const now = Date.now();
-      this.loroSetProperty(completedAt, now);
-      this.#cacheDirty = true;
-      this._dirty = true;
-      this.eventManager.emit(ResourceEvents.LocalChange, completedAt, now);
-    } else if (!done && stamped) {
+    if ([status].flat().includes(taskSchema.tags.Done)) {
+      if (!isResourceDone(stamp, undefined, this.get(repeat)))
+        this.writeLocal(completedAt, Date.now());
+    } else if (stamp !== undefined) {
       this.remove(completedAt);
     }
+  }
+
+  /**
+   * A repeating task that is open again still holds the check of an earlier
+   * period. Without its `repeat` that check would mark it done, so a local edit
+   * that ends the repetition clears it first.
+   */
+  private reopenBeforeRepeatEnds(prop: string, next: unknown): void {
+    const { repeat, status, completedAt } = taskSchema.properties;
+    if (prop !== repeat || frequency(next)) return;
+
+    const rule = this.get(repeat);
+    const state = this.get(status);
+    const stamp = this.get(completedAt);
+    if (!frequency(rule) || isResourceDone(stamp, state, rule)) return;
+
+    if ([state].flat().includes(taskSchema.tags.Done))
+      this.writeLocal(status, [taskSchema.tags.Todo]);
+    if (stamp !== undefined) this.remove(completedAt);
+  }
+
+  private writeLocal(prop: string, value: JSONValue): void {
+    this.loroSetProperty(prop, value);
+    this.#cacheDirty = true;
+    this._dirty = true;
+    this.eventManager.emit(ResourceEvents.LocalChange, prop, value);
   }
 
   public removeUnsafe(prop: string): void {
@@ -4748,6 +4787,20 @@ export class Resource<C extends OptionalClass = any> {
     this._auxValues.clear();
     this._loroSnapshotBytes = undefined;
     this.resetLoroState();
+  }
+
+  /** Imports the buffered snapshot bytes once Loro has loaded, and tells the
+   * store, so whatever shows this resource renders it from its full state. */
+  private materializeWhenLoroLoads(): void {
+    LoroLoader.onReady(() => {
+      if (!this._loroDoc && this._loroSnapshotBytes) {
+        this.getLoroDoc();
+        // Re-notify THROUGH THE STORE — `useResource`/`useValue` re-render
+        // only on `store.notify` (snapshot-tuple bump), NOT on the Resource's
+        // own eventManager.
+        this._store?.notifyResourceUpdated(this);
+      }
+    });
   }
 
   /**
@@ -4841,15 +4894,7 @@ export class Resource<C extends OptionalClass = any> {
       // `initializedFromSnapshot` branch). Without this, the resource is stuck
       // showing its bare subject until something else pokes it — the flaky "dev
       // drive sometimes doesn't show" bug.
-      LoroLoader.onReady(() => {
-        if (!this._loroDoc && this._loroSnapshotBytes) {
-          this.getLoroDoc();
-          // Re-notify THROUGH THE STORE — `useResource`/`useValue` re-render
-          // only on `store.notify` (snapshot-tuple bump), NOT on the Resource's
-          // own eventManager.
-          this._store?.notifyResourceUpdated(this);
-        }
-      });
+      this.materializeWhenLoroLoads();
 
       // Not applied yet, but not a failure — `getLoroDoc()` will
       // import the buffer and the `loading` getter keeps it gated.

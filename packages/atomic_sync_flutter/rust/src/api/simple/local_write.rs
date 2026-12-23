@@ -32,8 +32,11 @@ pub(crate) async fn push_local_write(
     }
 }
 
-/// Each handle sends over its own session. Only the default database uses
-/// the process-wide peer for live updates and signed offline delivery.
+/// Hand a commit a handle just signed to whoever can take it. The server
+/// session of that handle gets the queued commit. Live peers, paired devices
+/// and the bulk reconcile (the Iroh peer is one per process) get it when the
+/// handle is on the store the peer serves: the default store, or the store
+/// of an app that opens its own and started the peer on it.
 pub(crate) async fn push_write(
     response: &atomic_lib::commit::CommitResponse,
     store: &atomic_lib::Db,
@@ -41,19 +44,19 @@ pub(crate) async fn push_write(
 ) {
     use atomic_lib::sync::peer;
 
-    let on_default_store = state::db().is_ok_and(|d| std::sync::Arc::ptr_eq(&d.kv, &store.kv));
-    if on_default_store && peer_bound_to(store) {
+    let serves_peers = super::peers::serves_peers(store);
+    if serves_peers {
         if let Some(delta) = response.fanout_delta() {
             peer::broadcast_live_update(store, &response.commit.subject.pure_id(), delta);
         }
     }
 
     let empty = session.drain_outbox(store).await;
-    if !on_default_store {
+    if !serves_peers {
         return;
     }
     // A busy hub or a parked entry can leave a backlog on a healthy socket.
-    if !empty && !session.is_open() && peer_bound_to(store) {
+    if !empty && !session.is_open() {
         peer::drain_outbox_to_any_live_peer(store).await;
     }
     // Discovery and reconnect already run in the background. A new live

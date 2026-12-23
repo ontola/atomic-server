@@ -12,6 +12,7 @@
 use crate::{
     datatype::{match_datatype, DataType},
     errors::AtomicResult,
+    hierarchy::RIGHTS_PROPERTIES,
     identifiers::{self, ATOMIC_LENS_PREFIX},
     resources::PropVals,
     urls,
@@ -29,6 +30,27 @@ const LENS_CONTEXT: &str = "atomic lens identity v1";
 
 /// Largest integer both Rust and JavaScript represent exactly.
 const MAX_SAFE_INTEGER: i64 = 9_007_199_254_740_991;
+
+/// Properties that decide rights or where a resource sits in the hierarchy
+/// (what [`crate::hierarchy`], the sync gates and signature checks read). They
+/// only ever hold what a signed document says, so a lens may not have one on
+/// either side: it works in both directions, and derives `lensFrom` as well as
+/// `lensTo`. The same list as `NOT_DERIVABLE` in `browser/lib/src/lens.ts`; the
+/// shared fixture holds both to it.
+pub const NOT_DERIVABLE: [&str; RIGHTS_PROPERTIES.len() + 4] = {
+    let [read, write, append, parent, retention] = RIGHTS_PROPERTIES;
+    [
+        read,
+        write,
+        append,
+        parent,
+        retention,
+        urls::DRIVE_PROP,
+        urls::IS_A,
+        urls::SUBJECT,
+        urls::PUBLIC_KEY,
+    ]
+};
 
 /// What a lens does to a value. Each op has a forward direction (`from` to
 /// `to`) and, except for a non-injective `map`, a backward direction.
@@ -308,6 +330,10 @@ fn jcs_hash(context: &str, value: &Json) -> AtomicResult<String> {
 
 /// The `atomic:lens:{hex}` ID of a lens from `from` to `to` with this transform.
 /// `from` and `to` are written in their `atomic:` form first.
+///
+/// A lens that may not exist has no ID. Creating a Lens and making a stored
+/// one active both verify the ID, so this is where the rules on `from` and
+/// `to` live.
 pub fn lens_id(from: &str, to: &str, transform: &Json) -> AtomicResult<String> {
     if from.is_empty() || to.is_empty() {
         return Err("A lens needs a `from` and a `to` property".into());
@@ -316,6 +342,15 @@ pub fn lens_id(from: &str, to: &str, transform: &Json) -> AtomicResult<String> {
     let to = identifiers::canonicalize_scheme(to);
     if from == to {
         return Err("A lens cannot map a property onto itself".into());
+    }
+    if let Some(prop) = [&from, &to]
+        .into_iter()
+        .find(|p| NOT_DERIVABLE.contains(&p.as_str()))
+    {
+        return Err(format!(
+            "A lens cannot read or write {prop}: it decides rights or hierarchy, and lenses cannot derive such properties"
+        )
+        .into());
     }
     let transform = Transform::parse(transform)?.to_json();
     let hex = jcs_hash(
@@ -752,6 +787,25 @@ mod tests {
         assert!(verify_lens_id(&id, A, B, &json!({"op": "wrap"})).is_err());
         assert!(!is_lens_id("atomic:lens:"));
         assert!(!is_lens_id("atomic:lens:ABC"));
+    }
+
+    #[test]
+    fn lenses_cannot_derive_rights_or_hierarchy_properties() {
+        let fixture: Json =
+            serde_json::from_str(include_str!("../tests/fixtures/lenses.json")).unwrap();
+        assert_eq!(fixture["notDerivable"], json!(NOT_DERIVABLE));
+        let rename = json!({"op": "rename"});
+        for prop in NOT_DERIVABLE {
+            for (from, to) in [(prop, A), (A, prop)] {
+                let err = lens_id(from, to, &rename).unwrap_err().to_string();
+                assert!(err.contains(prop), "{err}");
+            }
+        }
+        // What the rights check reads is on the list.
+        use crate::hierarchy::Right;
+        for right in [Right::Read, Right::Write, Right::Append] {
+            assert!(NOT_DERIVABLE.contains(&right.to_string().as_str()));
+        }
     }
 
     /// Runs the shared fixture `lib/tests/fixtures/lenses.json`.

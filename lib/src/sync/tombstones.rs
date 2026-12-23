@@ -62,6 +62,16 @@ pub fn is_tombstoned(store: &Db, subject: &str) -> bool {
         .is_some()
 }
 
+/// True if any subject starting with `prefix` was destroyed here.
+pub(crate) fn any_with_prefix(store: &Db, prefix: &str) -> bool {
+    let key = [PREFIX, prefix.as_bytes()].concat();
+    store
+        .kv
+        .scan_prefix(Tree::PluginMeta, &key)
+        .next()
+        .is_some()
+}
+
 /// Clear a tombstone — the subject was legitimately re-created (F11,
 /// planning/unified-sync.md). A tombstone only means "don't resurrect this
 /// deleted subject"; once a genesis commit re-creates it, that invariant is

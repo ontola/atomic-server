@@ -496,6 +496,16 @@ impl KvStore for CompressedKv {
         self.inner.range_value_sizes(tree, start, end, limit)
     }
 
+    fn range_keys(
+        &self,
+        tree: Tree,
+        start: Vec<u8>,
+        end: Vec<u8>,
+        limit: usize,
+    ) -> AtomicResult<Vec<Vec<u8>>> {
+        self.inner.range_keys(tree, start, end, limit)
+    }
+
     fn iter_tree(&self, tree: Tree) -> KvIter {
         self.decoded(tree, self.inner.iter_tree(tree))
     }

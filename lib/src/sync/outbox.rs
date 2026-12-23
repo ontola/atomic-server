@@ -570,7 +570,7 @@ impl Outbox {
                     .map_err(|e| format!("outbox base version undecodable: {e}"))?;
                 doc.export_updates_since(&base)
             }
-            None => doc.export_snapshot(),
+            None => doc.export_all_updates(),
         };
         if delta.is_empty() {
             return Ok(None);
