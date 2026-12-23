@@ -4,6 +4,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Switching drives updates the sidebar and open lists from the same selection. Collection queries in React now respect the option to include trashed items.
 - Opening an older document stops before editing it if a referenced block could not load. Editing controls follow the current agent’s write access.
 - Re-created documents keep their own commit history. Sync counts a scheduled, saving and queued edit to the same resource once.
 - Large local collections share page loads and bulk queries. Live lists update only changed rows, search results release old queries, and canvas undo history uses less storage.
