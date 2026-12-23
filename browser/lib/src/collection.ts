@@ -358,6 +358,7 @@ export class Collection {
    * row starts the same local query and the competing hydrations can leave the
    * page unresolved for all of their consumers. */
   private _pageFetches = new Map<number, Promise<void>>();
+  private allMemberReaders = 0;
   /**
    * True while `fetchPage` is hydrating members into the store. Query
    * hydration fires `ResourceUpdated` for every row; `useCollection`
@@ -481,17 +482,7 @@ export class Collection {
     const page = Math.floor(index / this.pageSize);
 
     if (!this.pages.has(page)) {
-      let fetch = this._pageFetches.get(page);
-
-      if (!fetch) {
-        fetch = this.fetchPage(page).finally(() => {
-          if (this._pageFetches.get(page) === fetch) {
-            this._pageFetches.delete(page);
-          }
-        });
-        this._pageFetches.set(page, fetch);
-      }
-
+      const fetch = this.fetchPage(page);
       this._waitForReady = fetch;
       await fetch;
     }
@@ -510,6 +501,7 @@ export class Collection {
   }
 
   public clearPages(): void {
+    this._pageFetches.clear();
     this.pages = new Map();
     this.legacyMembers = undefined;
     this._memberIndex.clear();
@@ -925,13 +917,22 @@ export class Collection {
   }
 
   public async getAllMembers(): Promise<string[]> {
-    const members: string[] = [];
+    this.allMemberReaders++;
 
-    for await (const member of this) {
-      members.push(member);
+    try {
+      await this.waitForReady();
+      const members: string[] = [];
+      if (!(this.pageSize > 0)) return members;
+
+      for (let page = 0; page < this.totalPages; page++) {
+        const batch = await this.getMembersOnPage(page);
+        for (const subject of batch) members.push(subject);
+      }
+
+      return members;
+    } finally {
+      this.allMemberReaders--;
     }
-
-    return members;
   }
 
   public async getMembersOnPage(page: number): Promise<string[]> {
@@ -1007,7 +1008,20 @@ export class Collection {
    * `collection.load`, with how much of it went to the server, the local
    * database and its worker's queue.
    */
-  private async fetchPage(page: number): Promise<void> {
+  private fetchPage(page: number): Promise<void> {
+    const pending = this._pageFetches.get(page);
+    if (pending) return pending;
+
+    const request = this.loadPage(page).finally(() => {
+      if (this._pageFetches.get(page) === request)
+        this._pageFetches.delete(page);
+    });
+    this._pageFetches.set(page, request);
+
+    return request;
+  }
+
+  private async loadPage(page: number): Promise<void> {
     if (!this.params.property || !this.params.value) {
       return this.fetchPageUntimed(page);
     }
@@ -1538,20 +1552,6 @@ export class Collection {
       return 'no-db';
     }
 
-    // Destroyed subjects are dropped from the page below, so they must not
-    // count as "the query accounted for this one" either — that is what the
-    // add path reads to decide a matching subject is not new. Leaving them in
-    // would keep a subject unaddable after its tombstone is lifted.
-    this._queriedMembers = new Set(
-      filterIndexLeakage(result.subjects).filter(s => !this.isDestroyed(s)),
-    );
-
-    // Notifications may have arrived while the local query was pending.
-    // Its full result already accounts for them, even outside page zero.
-    for (const subject of this._queriedMembers) {
-      this._optimisticAdds.delete(subject);
-    }
-
     // A big collection is sorted from the sort key read out of each member's
     // JSON, and only the members on the requested page are built into
     // resources. Building all of them (a chat of thousands of messages) took
@@ -1597,6 +1597,10 @@ export class Collection {
       subject => !this.isDestroyed(subject),
     );
     result.count = result.subjects.length;
+    this._queriedMembers = new Set(result.subjects);
+    // Row notifications can arrive during the query, even for later pages.
+    for (const subject of this._queriedMembers)
+      this._optimisticAdds.delete(subject);
 
     if (result.subjects.length === 0) {
       this.setEmptyPage(page);
@@ -1645,25 +1649,40 @@ export class Collection {
       );
     }
 
-    // Client-side pagination
-    const pageSize = parseInt(this.params.page_size, 10);
-    const offset = page * pageSize;
-    const pageSubjects = result.subjects.slice(offset, offset + pageSize);
-
-    if (jsonBySubject) {
-      for (const subject of pageSubjects) {
-        const json = jsonBySubject.get(subject);
-
-        if (json) this.store.hydrateResourceFromJsonAd(subject, json);
-      }
-    }
-
-    // Build a synthetic collection resource from the query result
+    // A bulk reader will visit every page. The local worker has already
+    // returned all rows, so slice the remaining pages from this one result.
+    // Keep virtualized reads lazy and let unsynced drives consult the host
+    // for each page, as usual.
+    const pageSize = this.pageSize;
+    const bulk =
+      this.allMemberReaders > 0 &&
+      pageSize > 0 &&
+      (syncedWhenAsked || !this.store.serverConnected) &&
+      this._optimisticAdds.size === 0;
+    const end = bulk ? Math.ceil(result.count / pageSize) : page + 1;
     const resource = new Resource<Collections.Collection>(
       this.buildSubject(page),
     );
-    this.writePageMembers(resource, pageSubjects, result.count);
-    this.setPage(page, resource);
+
+    for (let index = page; index < Math.max(end, page + 1); index++) {
+      const offset = index * pageSize;
+      const subjects = result.subjects.slice(offset, offset + pageSize);
+
+      if (jsonBySubject) {
+        for (const subject of subjects) {
+          const json = jsonBySubject.get(subject);
+          if (json) this.store.hydrateResourceFromJsonAd(subject, json);
+        }
+      }
+
+      const target =
+        index === page
+          ? resource
+          : new Resource<Collections.Collection>(this.buildSubject(index));
+      this.writePageMembers(target, subjects, result.count);
+      this.setPage(index, target);
+    }
+
     // `setPage` may have merged optimistic adds (resources created locally
     // but not yet in the local-DB query result) into the page. Use the
     // post-merge total it wrote — `result.count` is the pre-merge count, and
