@@ -1,4 +1,6 @@
-use crate::{appstate::AppState, errors::AtomicServerResult, helpers::get_client_agent};
+use crate::{
+    appstate::AppState, errors::AtomicServerResult, helpers::get_client_agent_for_signed_url,
+};
 use actix_web::http::header::{ContentDisposition, DispositionParam, DispositionType};
 use actix_web::{web, HttpResponse};
 use atomic_lib::export::{CsvExport, CsvExporter};
@@ -21,7 +23,6 @@ pub async fn handle_export(
     params: web::Query<ExportParams>,
     req: actix_web::HttpRequest,
 ) -> AtomicServerResult<HttpResponse> {
-    let headers = req.headers();
     let store = &appstate.store;
 
     let Some(subject) = params.subject.clone() else {
@@ -32,7 +33,11 @@ pub async fn handle_export(
         return Err("No format provided".into());
     };
 
-    let for_agent = get_client_agent(headers, &appstate, &subject).await?;
+    // Authenticated against the request URL, as the client signs it. The
+    // session cookie names this server's origin, which an `atomic:` Table
+    // subject has none of, so checking it against the subject refused every
+    // signed-in export of such a Table ("Wrong requested subject").
+    let for_agent = get_client_agent_for_signed_url(&req, &appstate).await?;
     let display_refs_as_name = params.display_refs_as_name.unwrap_or(false);
 
     match format.as_str() {
