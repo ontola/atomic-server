@@ -341,13 +341,6 @@ export class Resource<C extends OptionalClass = any> {
    *  {@link toClientDbRow}. */
   private _loroDocSwapped = false;
 
-  /**
-   * The id of the most recently applied commit (`did:ad:commit:{sig}`).
-   * Stamp for genesis detection and echo-dedup; not a fetchable resource.
-   * Protected from being clobbered by remote merges.
-   */
-  private _lastCommit: string | undefined;
-
   /** Refcount of in-flight `save()` calls. Bumped in `save()` entry
    * and dropped in the matching `finally`. */
   private _saveDepth = 0;
@@ -941,14 +934,18 @@ export class Resource<C extends OptionalClass = any> {
     }
   }
 
-  /** Returns all property entries (cache + binary aux values) as a flat array. */
-  public getEntries(): [string, AtomicValue][] {
+  private ensureReadCache(): void {
     this.materializeBufferedSnapshot();
 
     if (this.#cacheDirty && this._loroDoc) {
       this.rebuildCacheFromLoro();
       this.#cacheDirty = false;
     }
+  }
+
+  /** Returns all property entries (cache + binary aux values) as a flat array. */
+  public getEntries(): [string, AtomicValue][] {
+    this.ensureReadCache();
 
     return [
       ...Object.entries(this.#cache),
@@ -999,7 +996,11 @@ export class Resource<C extends OptionalClass = any> {
     // would otherwise drop them. See `SERVER_MANAGED_PROPS` for why each is
     // on the list.
     for (const key of SERVER_MANAGED_PROPS) {
-      if (this.#cache[key] !== undefined && nextCache[key] === undefined) {
+      // A frame or database row can carry a newer stamp than the snapshot.
+      if (
+        this.#cache[key] !== undefined &&
+        (key === properties.commit.lastCommit || nextCache[key] === undefined)
+      ) {
         nextCache[key] = this.#cache[key];
       }
     }
@@ -1740,9 +1741,7 @@ export class Resource<C extends OptionalClass = any> {
    *  Stamp for genesis detection and echo-dedup — not a fetchable resource.
    *  @internal store-level drain only — not part of the public API. */
   public getLastCommitForChain(): string | undefined {
-    return (
-      this._lastCommit ?? this.get(properties.commit.lastCommit)?.toString()
-    );
+    return this.get(properties.commit.lastCommit)?.toString();
   }
 
   /** Compare two Loro VersionVectors by their JSON representation. */
@@ -1944,72 +1943,69 @@ export class Resource<C extends OptionalClass = any> {
   /** Checks if the agent has write rights by traversing the graph. Recursive function. */
   public async canWrite(
     agent?: string,
-    /**
-     * @internal Recursion accumulator: subjects already visited in this
-     * permission chain. Catches multi-step parent cycles (A→B→C→A) which
-     * the previous immediate-parent check missed — leading to infinite
-     * recursion under accidentally-cyclical drives.
-     */
-    seen?: Set<string>,
+    seen = new Set<string>(),
+    /** Subscribe to the actual inputs of the decision, including ancestors. */
+    visit?: (subject: string, resource?: Resource) => void,
+    depth = 0,
   ): Promise<[boolean, string | undefined]> {
-    if (!agent) {
-      return [false, 'No agent given'];
+    if (!agent) return [false, 'No agent given'];
+    if (sameAgent(agent, this.subject)) return [true, undefined];
+
+    if (isAgentSubject(this.subject) || isCommitSubject(this.subject)) {
+      return [false, 'No write access'];
     }
 
-    // Agents can always edit their own resource (e.g. their profile)
-    if (sameAgent(agent, this.subject)) {
-      return [true, undefined];
-    }
+    // Mirror hierarchy.rs: a drive and a parent can point at the same
+    // ancestor. A cycle or depth bound is never a grant.
+    const key = canonicalizeScheme(this.subject);
+    if (depth > 64 || seen.has(key)) return [false, 'Invalid rights chain'];
+    seen.add(key);
+    visit?.(this.subject, this);
+    if (this.error) return [false, this.error.message];
 
-    const writeArray = this.get(core.properties.write);
+    const grants = this.get(core.properties.write);
 
-    // Compare by key, not by string: a pre-DID grant names the same Agent as
-    // `https://server/agents/{pubkey}`. The server already accepts it.
     if (
-      writeArray &&
-      valToArray(writeArray).some(
-        granted => typeof granted === 'string' && sameAgent(granted, agent),
+      grants &&
+      valToArray(grants).some(
+        granted =>
+          typeof granted === 'string' &&
+          (granted === instances.publicAgent || sameAgent(granted, agent)),
       )
-    ) {
+    )
       return [true, undefined];
+
+    // Offline too, the drive may already be available while an intermediate
+    // folder isn't. A missing drive or denied grant still allows the parent
+    // to grant access explicitly.
+    const drive = this.get('https://atomicdata.dev/properties/drive');
+    const parent = this.get(properties.parent);
+
+    for (const subject of [drive, parent]) {
+      if (
+        typeof subject !== 'string' ||
+        !subject ||
+        seen.has(canonicalizeScheme(subject))
+      )
+        continue;
+      if (sameAgent(subject, agent)) return [true, undefined];
+      const ancestor = this.store.isDestroyed(subject)
+        ? undefined
+        : await this.store.getResource(subject).catch(() => undefined);
+
+      if (!ancestor) {
+        // A retired read can reject before it returns even a placeholder.
+        // Observe future arrivals so an offline denial can recover.
+        visit?.(subject);
+        continue;
+      }
+
+      if ((await ancestor.canWrite(agent, seen, visit, depth + 1))[0]) {
+        return [true, undefined];
+      }
     }
 
-    if (writeArray && valToArray(writeArray).includes(instances.publicAgent)) {
-      return [true, undefined];
-    }
-
-    const parentSubject = this.get(properties.parent) as string;
-
-    if (!parentSubject) {
-      return [false, `No write right or parent in ${this.subject}`];
-    }
-
-    // Agents can always edit themselves
-    if (sameAgent(parentSubject, agent)) {
-      return [true, undefined];
-    }
-
-    // Cycle detection: any ancestor we've already visited in this chain.
-    // Catches both immediate (A↔B) and longer (A→B→C→A) cycles.
-    const visited = seen ?? new Set<string>();
-
-    if (visited.has(parentSubject)) {
-      console.warn(
-        'Circular parent chain at',
-        this.subject,
-        '→',
-        parentSubject,
-      );
-
-      return [true, `Circular parent chain at ${this.subject}`];
-    }
-
-    visited.add(this.subject);
-
-    const parent: Resource = await this.store.getResource(parentSubject);
-
-    // The recursive part
-    return await parent.canWrite(agent, visited);
+    return [false, `No write right or parent in ${this.subject}`];
   }
 
   /**
@@ -2218,17 +2214,9 @@ export class Resource<C extends OptionalClass = any> {
 
     this.commitError = resourceB.commitError;
 
-    // Only update _lastCommit if the remote version has one and we don't have one,
-    // or if they are different (assuming the remote one is newer if it comes from the store).
-    const remoteLastCommit = resourceB
-      .get(properties.commit.lastCommit)
-      ?.toString();
+    const remoteLastCommit = resourceB.getLastCommitForChain();
 
-    if (
-      !keptLocalDoc &&
-      remoteLastCommit &&
-      remoteLastCommit !== this._lastCommit
-    ) {
+    if (!keptLocalDoc && remoteLastCommit) {
       this.setLastCommitValue(remoteLastCommit);
     }
 
@@ -2297,12 +2285,7 @@ export class Resource<C extends OptionalClass = any> {
     propUrl: Prop,
   ): Returns {
     propUrl = canonicalPropKey(propUrl) as Prop;
-    this.materializeBufferedSnapshot();
-
-    if (this.#cacheDirty && this._loroDoc) {
-      this.rebuildCacheFromLoro();
-      this.#cacheDirty = false;
-    }
+    this.ensureReadCache();
 
     return (this._auxValues.get(propUrl) ?? this.#cache[propUrl]) as Returns;
   }
@@ -2313,12 +2296,7 @@ export class Resource<C extends OptionalClass = any> {
    * The returned object is a copy; mutating it does not change the resource.
    */
   public getPropVals(): Record<string, AtomicValue> {
-    this.materializeBufferedSnapshot();
-
-    if (this.#cacheDirty && this._loroDoc) {
-      this.rebuildCacheFromLoro();
-      this.#cacheDirty = false;
-    }
+    this.ensureReadCache();
 
     return {
       ...this.#cache,
@@ -3061,6 +3039,14 @@ export class Resource<C extends OptionalClass = any> {
     }
   }
 
+  private hasCachedProperties(): boolean {
+    for (const key in this.#cache) {
+      if (Object.hasOwn(this.#cache, key)) return true;
+    }
+
+    return false;
+  }
+
   /** Returns a JSON-safe object view for storage and diagnostics. */
   public toObject(
     opts: { includeBinary?: boolean } = {},
@@ -3103,13 +3089,16 @@ export class Resource<C extends OptionalClass = any> {
   public toClientDbRow({
     allowEmpty = false,
   }: { allowEmpty?: boolean } = {}): ClientDbRow | null {
-    const obj = this.toObject({ includeBinary: false });
-
-    if (!obj && !allowEmpty) return null;
+    this.ensureReadCache();
+    // Only binary values live outside the JSON cache. Avoid allocating a
+    // JSON projection for every snapshot write, including duplicate writes.
+    if (!allowEmpty && !this.hasCachedProperties()) return null;
 
     const doc = isCommitSubject(this._subject) ? undefined : this.getLoroDoc();
 
     if (!doc) {
+      const obj = this.toObject({ includeBinary: false });
+
       return {
         kind: 'jsonAd',
         jsonAd: JSON.stringify(obj ?? { '@id': this.subject }),
@@ -3148,7 +3137,6 @@ export class Resource<C extends OptionalClass = any> {
    * edit they actually want to reverse.
    */
   public setLastCommitValue(lastCommit: string): void {
-    this._lastCommit = lastCommit;
     this.applyRawValue(properties.commit.lastCommit, lastCommit);
   }
 
@@ -3722,8 +3710,7 @@ export class Resource<C extends OptionalClass = any> {
     // Genesis detection uses the lastCommit stamp (server-acked). Under
     // sign-at-drain there's at most one signed-but-unposted commit
     // per subject (the optional `signedGenesis` in the outbox).
-    const lastCommit =
-      this._lastCommit ?? this.get(properties.commit.lastCommit)?.toString();
+    const lastCommit = this.getLastCommitForChain();
     const isFirstCommit = !lastCommit;
 
     // Stamp the resource's `drive` at genesis (mirrors
@@ -4104,7 +4091,9 @@ export class Resource<C extends OptionalClass = any> {
       return { status: 'noop', boundary: 'none' };
     }
 
+    const savingStore = this._store;
     this._saveDepth++;
+    savingStore?.trackSave(this);
     this.eventManager.emit(ResourceEvents.SaveStateChange);
     const closeSave = perfSpan('resource.save');
 
@@ -4120,10 +4109,11 @@ export class Resource<C extends OptionalClass = any> {
     } finally {
       closeSave();
       this._saveDepth--;
+      savingStore?.trackSave(this);
       this.eventManager.emit(ResourceEvents.SaveStateChange);
       // `getSyncStatus().syncInProgress` counts this save; without this the
       // navbar indicator never hears that it ended.
-      this._store?.emitSyncStatus();
+      savingStore?.emitSyncStatus();
     }
   }
 
@@ -4153,10 +4143,6 @@ export class Resource<C extends OptionalClass = any> {
 
         return local?.isReady() ? local : undefined;
       });
-    }
-
-    if (!this._lastCommit) {
-      this._lastCommit = this.get(properties.commit.lastCommit)?.toString();
     }
 
     // An unsaved parent must be saved first. This in-memory batch is not
@@ -4827,7 +4813,7 @@ export class Resource<C extends OptionalClass = any> {
     this._pendingLocalCommits = [];
     this._stagedCommitToken = undefined;
     this._loroDocSwapped = false;
-    if (lastCommit) this._lastCommit = lastCommit;
+    if (lastCommit) this.setLastCommitValue(lastCommit);
 
     return this.importLoroUpdate(snapshot, true, true);
   }

@@ -1147,7 +1147,7 @@ export class Store {
    * write is still pending in a timer, and a reload loses it. See
    * `planning/completed/outbox-drain-data-loss-race.md`.
    */
-  private _scheduledSaves = 0;
+  private _scheduledSaves = 0; // Legacy callers without a resource handle.
   private _commitLog: CommitLogEntry[] = [];
   /**
    * Commit-log entry id → that commit's `loroUpdate`, kept only while the
@@ -4122,7 +4122,11 @@ export class Store {
     // EXCEPT: if the existing resource has unsaved local changes (dirty),
     // don't overwrite it with the server's version. The local changes
     // need to be synced first.
-    if (storeResource) {
+    if (storeResource === resource.__internalObject) {
+      // A push or acknowledgement already updated this exact document.
+      // Preserve the edit boundary without exporting and reimporting it.
+      storeResource.sealPendingEdits();
+    } else if (storeResource) {
       storeResource.merge(resource.__internalObject, {
         replaceLoroDocs: replaceLoroDocsFromRemote,
       });
@@ -5044,14 +5048,11 @@ export class Store {
     // picks up hits the server already indexed.
     const searchSubject = buildSearchSubject(this.serverUrl, query, opts);
     searchDebug('[search] server search →', searchSubject);
-    // Search URLs are dynamic query resources without commit identities. Keeping
-    // one in the normal resource cache makes a later retry merge against the
-    // previous response and discard it as "unchanged", even when `/search` now
-    // returns new matches. Evict only the in-memory synthetic resource so every
-    // retry observes the server's current result set.
-    this._resources.delete(this.resolveSubject(searchSubject));
+    // A search response belongs to this request. Only its embedded hits
+    // belong in the resource cache and local database.
     const serverSearch = this.fetchResourceFromServer(searchSubject, {
       noWebSocket: true,
+      transient: true,
     });
     // Avoid an unhandled rejection if the server fails while we still await
     // the local search.
@@ -5664,6 +5665,8 @@ export class Store {
       setLoading?: boolean;
       /** Do not use WebSockets, use HTTP(S) */
       noWebSocket?: boolean;
+      /** @internal Skip publishing the primary HTTP query result. */
+      transient?: boolean;
       /** HTTP Method, defaults to GET */
       method?: 'GET' | 'POST';
       /** HTTP Body for POSTing */
@@ -5722,7 +5725,7 @@ export class Store {
       this._fetchResourceFromServerImpl<C>(subject, normalizedSubject, opts);
     // Writes and explicit loading refreshes each need their own round trip.
     const request =
-      opts.method === 'POST'
+      opts.method === 'POST' || opts.transient
         ? fetch()
         : this.reads.fetch(normalizedSubject, fetch, opts.setLoading);
     const pending = this.getResolved(normalizedSubject);
@@ -5915,12 +5918,13 @@ export class Store {
       // The `subject` arg becomes the alias if it differs from the
       // resolved subject (e.g. POST endpoint that returns the
       // canonical resource).
-      this.applyIncoming({
-        subject,
-        resource,
-        source: 'http-fetch',
-        replaceLoroDocsFromRemote: !!opts.forceOverride,
-      });
+      if (!opts.transient)
+        this.applyIncoming({
+          subject,
+          resource,
+          source: 'http-fetch',
+          replaceLoroDocsFromRemote: !!opts.forceOverride,
+        });
 
       const primarySubject = this.normalizeSubject(resource.subject);
       createdResources.forEach(r => {
@@ -5933,6 +5937,7 @@ export class Store {
           });
         }
       });
+      if (opts.transient) return resource as Resource<C>;
     }
 
     // Resolve HTTP aliases of a DID (`https://host/did:ad:…` → `did:ad:…`)
@@ -7067,13 +7072,15 @@ export class Store {
   private saveStatus = new SaveStatusCoordinator({
     getOutboxEntry: subject => this.outbox.getEntry(subject),
     isConnected: () => this.canCommit,
-    changePending: delta => {
-      this._scheduledSaves += delta;
-      this.emitSyncStatus();
-    },
+    changePending: () => this.emitSyncStatus(),
     subscribeSync: callback => this.on(StoreEvents.SyncStatusChanged, callback),
     onError: error => this.notifyError(error),
   });
+
+  /** @internal Called at save boundaries, after updating Resource.isSaving. */
+  public trackSave(resource: Resource): void {
+    this.saveStatus.trackSave(resource);
+  }
 
   /** One owner per debounce slot. Resource identity survives genesis renaming. */
   public createSaveScheduler(
@@ -7300,18 +7307,7 @@ export class Store {
   }
 
   public getSyncStatus(): StoreSyncStatus {
-    // Saves that succeed first-try go straight to the server — they
-    // never touch the outbox, so `outbox.size` alone misses them.
-    // Without this, an editor that debounces its save and then exits
-    // (Escape/blur) can return to a caller before the in-flight POST
-    // completes; the next interaction races the previous commit.
-    // Repro: rename-regression "two sequential renames".
-    let inFlightSaves = 0;
-
-    for (const r of this.resources.values()) {
-      if (r.isSaving) inFlightSaves++;
-    }
-
+    const blockedCount = this.outbox.blockedCount;
     const current = this.drive
       ? this.driveSyncs.get(this.normalizeSubject(this.drive))
       : undefined;
@@ -7340,17 +7336,14 @@ export class Store {
       syncInProgress:
         this.hasActiveDriveSync() ||
         this.outbox.isDraining ||
-        inFlightSaves > 0 ||
+        this.saveStatus.hasActiveSaves ||
         this._scheduledSaves > 0,
-      // `_scheduledSaves` may briefly double-count a resource that is both
-      // scheduled and already saving/outboxed — harmless for the "=== 0
-      // means synced" contract this number exists for.
       pendingDirtyCount:
         this.outbox.size -
-        this.outbox.blockedCount +
-        inFlightSaves +
+        blockedCount +
+        this.saveStatus.countOutsideOutbox() +
         this._scheduledSaves,
-      blockedCount: this.outbox.blockedCount,
+      blockedCount,
       serverUrl: this.serverUrl,
       drive: this.drive,
       clientDbReady: this.clientDb?.isReady ?? false,
@@ -9424,7 +9417,7 @@ export class Store {
   }
 
   /** Immutable read status and a stable mutation handle, replaced on notify. */
-  private snapshots = new Map<string, ResourceSnapshot>();
+  private snapshots = new WeakMap<Resource, ResourceSnapshot>();
 
   /** Subject → the last state written to the local DB: which database, a
    *  content stamp, and the write itself. While the write is in flight it also
@@ -9466,7 +9459,18 @@ export class Store {
     const stamp = hashPersistedState(row);
     const last = this.lastPersisted.get(subject);
 
-    if (!outbox && last && last.db === db && last.stamp === stamp) {
+    // A replacement discards history even when the bytes match the last
+    // merge. Always send it, and keep subsequent merges independent of it.
+    const replace = row.kind === 'loro' && !!row.replace;
+
+    if (
+      !replace &&
+      !outbox &&
+      last &&
+      !last.replace &&
+      last.db === db &&
+      last.stamp === stamp
+    ) {
       if (!exact) return last.done;
 
       if (last.inFlight && sameRow(last.inFlight, row)) {
@@ -9477,6 +9481,7 @@ export class Store {
     const entry: PersistedState = {
       db,
       stamp,
+      replace,
       done: Promise.resolve(),
       inFlight: row,
     };
@@ -9526,10 +9531,10 @@ export class Store {
       this.snapshotReadDepth--;
     }
 
-    const key = this.normalizeSubject(r.subject);
+    const key = r.__internalObject;
     let snap = this.snapshots.get(key);
 
-    if (!snap || snap.resource !== r.__internalObject) {
+    if (!snap) {
       snap = captureResourceSnapshot(r);
       this.snapshots.set(key, snap);
     }
@@ -9703,7 +9708,10 @@ export class Store {
     // outer `{resource}` object is `!== ` the previous one, which is
     // all `Object.is` needs.
     const key = this.normalizeSubject(resource.subject);
-    this.snapshots.set(key, captureResourceSnapshot(resource));
+    this.snapshots.set(
+      resource.__internalObject,
+      captureResourceSnapshot(resource),
+    );
 
     if (isLensSubject(key)) {
       void this.activateLens(resource);
@@ -9771,6 +9779,7 @@ export interface FetchOpts {
 interface PersistedState {
   db: ClientDbWorker;
   stamp: number;
+  replace: boolean;
   done: Promise<void>;
   inFlight?: ClientDbRow;
 }
