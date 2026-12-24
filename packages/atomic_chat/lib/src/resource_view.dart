@@ -2,7 +2,8 @@ import 'package:atomic_sync_ui/atomic_sync_ui.dart' show ErrorText;
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:atomic_sync_ui/atomic_sync_ui.dart' show AppColorsExt, Perf;
+import 'package:atomic_sync_ui/atomic_sync_ui.dart'
+    show AppColorsExt, Perf, tOf;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
@@ -257,7 +258,7 @@ class _ResourceViewState extends State<ResourceView>
     if (_menuOnly) {
       _menuCap = Timer(ResourceView.menuCap, () {
         debugPrint('[embed] the menu did not show, closing it');
-        _leave();
+        _menuFailed();
       });
     }
     _start();
@@ -326,9 +327,17 @@ class _ResourceViewState extends State<ResourceView>
       }
     } catch (e) {
       if (mounted) setState(() => _error = e);
-      if (_menuOnly) return _leave();
+      if (_menuOnly) return _menuFailed();
       _reveal();
     }
+  }
+
+  /// The menu or dialog cannot show: says so, as its page is transparent.
+  Future<void> _menuFailed() async {
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)
+        ?.showSnackBar(SnackBar(content: Text(tOf(context)('Could not open this'))));
+    await _leave();
   }
 
   /// Watches the page until its `main` shows [ResourceView.subject] with

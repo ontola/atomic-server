@@ -10,7 +10,11 @@ import { assignEntry } from '../../helpers/tasks/commentTask';
 import { reassignTask } from '../../helpers/tasks/reassignTask';
 import { rememberAssignee } from '../../helpers/tasks/recentPeople';
 import { AssigneePicker } from './AssigneePicker';
-import { subscribeAssignDialog, type AssignRequest } from './assignDialogState';
+import {
+  subscribeAssignDialog,
+  whileAssignSaving,
+  type AssignRequest,
+} from './assignDialogState';
 
 /**
  * Shared picker for adding someone and for transferring your own assignment.
@@ -63,11 +67,8 @@ function AssignDialog({
     show();
   }, [show]);
 
-  const assign = async (agent: string | undefined) => {
-    if (!agent || (replace && sameAgent(replace, agent))) return;
+  const save = async (agent: string) => {
     const me = store.getAgent()?.subject;
-
-    close(true);
 
     try {
       if (replace) {
@@ -96,6 +97,13 @@ function AssignDialog({
     } catch (error) {
       store.notifyError(error as Error);
     }
+  };
+
+  const assign = (agent: string | undefined) => {
+    if (!agent || (replace && sameAgent(replace, agent))) return;
+
+    void whileAssignSaving(() => save(agent));
+    close(true);
   };
 
   return (

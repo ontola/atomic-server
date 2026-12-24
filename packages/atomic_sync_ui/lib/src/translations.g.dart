@@ -36,6 +36,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Resume task timer': 'Taaktimer hervatten',
     'Done': 'Klaar',
     'Not done': 'Niet klaar',
+    'Could not open this': 'Dit openen is niet gelukt',
     'Expand call': 'Gesprek vergroten',
     'Minimize call': 'Gesprek verkleinen',
     'Full screen': 'Volledig scherm',

@@ -133,6 +133,10 @@ msgstr "Terminé"
 msgid "Not done"
 msgstr "Non terminé"
 
+#: ../../atomic_chat/lib/src/resource_view.dart
+msgid "Could not open this"
+msgstr ""
+
 #: ../../atomic_embed/lib/src/meeting_call_overlay.dart
 msgid "Expand call"
 msgstr "Agrandir l’appel"

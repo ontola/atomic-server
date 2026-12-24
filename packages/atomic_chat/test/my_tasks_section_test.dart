@@ -310,6 +310,7 @@ void main() {
         expect(find.byType(ResourceView), findsOneWidget);
         await tester.pump(ResourceView.menuCap);
         await tester.pump(const Duration(seconds: 3));
+        expect(find.text('Could not open this'), findsOneWidget);
         await tester.pumpAndSettle();
         expect(find.byType(ResourceView), findsNothing);
         await tester.pump(const Duration(seconds: 4));
