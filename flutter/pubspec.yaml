@@ -34,7 +34,7 @@ dependencies:
   # 10, not 11: 10 migrates the secrets 9 saved on Android, 11 cannot read them.
   flutter_secure_storage: ^10.3.1
   qr_flutter: ^4.1.0
-  mobile_scanner: ^6.0.0
+  mobile_scanner: ^7.5.1
   webview_flutter: ^4.14.1
   url_launcher: ^6.3.0
   file_selector: ^1.1.0
