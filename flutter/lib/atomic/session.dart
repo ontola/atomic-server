@@ -277,6 +277,7 @@ class AtomicSession {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_keyServerUrl);
     await prefs.remove(_keyServerChosen);
+    await prefs.remove(_keyPickedServers);
     _memorySecret = null;
     try {
       await _secure.delete(key: _keySecret);
@@ -388,6 +389,23 @@ class AtomicSession {
     await addKnownServer(normalized);
   }
 
+  static const _keyPickedServers = 'atomic_picked_servers';
+
+  /// Makes `url` the active server because the drive in use is kept there. That
+  /// is no pick by the person, unless they picked this server before: opening
+  /// one drive after another must not lose or invent a pick.
+  static Future<void> useDriveServer(String url) async {
+    final prefs = await SharedPreferences.getInstance();
+    final picked = prefs.getStringList(_keyPickedServers) ?? [];
+    final leaving = await activeServer();
+    if (leaving != null &&
+        await serverChosen() &&
+        !picked.any((s) => sameOrigin(s, leaving))) {
+      await prefs.setStringList(_keyPickedServers, picked..add(leaving));
+    }
+    await setActiveServer(url, chosen: picked.any((s) => sameOrigin(s, url)));
+  }
+
   /// Forgets `url`. Clears the active server too when it was the one removed,
   /// leaving the device syncing peer-to-peer rather than pointed at a server
   /// it was just told to forget.
@@ -399,6 +417,10 @@ class AtomicSession {
     final servers = await knownServers();
     servers.removeWhere((s) => sameOrigin(s, normalized));
     await prefs.setStringList(_keyKnownServers, servers);
+    await prefs.setStringList(_keyPickedServers, [
+      for (final s in prefs.getStringList(_keyPickedServers) ?? <String>[])
+        if (!sameOrigin(s, normalized)) s,
+    ]);
 
     if (sameOrigin(normalized, await activeServer())) {
       await prefs.setString(_keyServerUrl, '');

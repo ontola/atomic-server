@@ -847,20 +847,44 @@ msgid "Copy ID"
 msgstr ""
 
 #: ../lib/src/server_settings_section.dart
-msgid "Devices"
-msgstr "Appareils"
+msgid "Server for {drive}"
+msgstr "Serveur de {drive}"
+
+#: ../lib/src/server_settings_section.dart
+msgid "this drive"
+msgstr "ce lecteur"
+
+#: ../lib/src/server_settings_section.dart
+msgid "This drive has no server yet. Every drive has its own."
+msgstr "Ce lecteur n'a pas encore de serveur. Chaque lecteur a le sien."
+
+#: ../lib/src/server_settings_section.dart
+msgid "Changes to this drive go to the server in use. Every drive has its own."
+msgstr "Les modifications de ce lecteur vont vers le serveur utilisé. Chaque lecteur a le sien."
+
+#: ../lib/src/server_settings_section.dart
+msgid "Connect by address"
+msgstr ""
+
+#: ../lib/src/server_settings_section.dart
+msgid "Your devices"
+msgstr "Vos appareils"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Paired with this device, for all your drives."
+msgstr "Associés à cet appareil, pour tous vos lecteurs."
 
 #: ../lib/src/server_settings_section.dart
 msgid "No other devices yet. Pair one below."
 msgstr ""
 
 #: ../lib/src/server_settings_section.dart
-msgid "No other devices yet. Pair one below, or add an always-on device by address."
+#: ../lib/src/this_device_card.dart
+msgid "Connected now"
 msgstr ""
 
 #: ../lib/src/server_settings_section.dart
-#: ../lib/src/this_device_card.dart
-msgid "Connected now"
+msgid "Pair with QR code"
 msgstr ""
 
 #: ../lib/src/server_settings_section.dart
@@ -878,6 +902,10 @@ msgstr "Ce lecteur est en cours de transfert vers {provider}. Gardez l'applicati
 #: ../lib/src/server_settings_section.dart
 msgid "This drive will sync with {provider}. The copy on {server} stays there."
 msgstr "Ce lecteur se synchronisera avec {provider}. La copie sur {server} y reste."
+
+#: ../lib/src/server_settings_section.dart
+msgid "Your other drives on {server} sync again when you open them."
+msgstr "Vos autres lecteurs sur {server} se synchronisent à nouveau quand vous les ouvrez."
 
 #: ../lib/src/server_settings_section.dart
 msgid "This drive will sync with {provider}."
@@ -925,8 +953,16 @@ msgid "Self-hosted"
 msgstr "Auto-hébergé"
 
 #: ../lib/src/server_settings_section.dart
+msgid "Not connected"
+msgstr "Non connecté"
+
+#: ../lib/src/server_settings_section.dart
 msgid "Sync drive here"
 msgstr ""
+
+#: ../lib/src/server_settings_section.dart
+msgid "Connect"
+msgstr "Connecter"
 
 #: ../lib/src/server_settings_section.dart
 msgid "Switch to this"
@@ -966,14 +1002,6 @@ msgstr ""
 
 #: ../lib/src/server_settings_section.dart
 msgid "Data size unknown"
-msgstr ""
-
-#: ../lib/src/server_settings_section.dart
-msgid "Pair with QR code"
-msgstr ""
-
-#: ../lib/src/server_settings_section.dart
-msgid "Connect by address"
 msgstr ""
 
 #: ../lib/src/server_settings_section.dart
@@ -1292,6 +1320,12 @@ msgstr ""
 #: ../lib/src/user_panel.dart
 msgid "User"
 msgstr "Utilisateur"
+
+#~ msgid "Devices"
+#~ msgstr "Appareils"
+
+#~ msgid "No other devices yet. Pair one below, or add an always-on device by address."
+#~ msgstr ""
 
 #~ msgid "Could not connect: {why}"
 #~ msgstr ""

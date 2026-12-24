@@ -255,12 +255,20 @@ const Map<String, Map<String, String>> kTranslations = {
         '{n} items gesynchroniseerd naar {server}',
     '{what} copied': '{what} gekopieerd',
     'Copy ID': 'ID kopiëren',
-    'Devices': 'Apparaten',
+    'Server for {drive}': 'Server voor {drive}',
+    'this drive': 'deze drive',
+    'This drive has no server yet. Every drive has its own.':
+        'Deze drive heeft nog geen server. Elke drive heeft zijn eigen server.',
+    'Changes to this drive go to the server in use. Every drive has its own.':
+        'Wijzigingen in deze drive gaan naar de server die in gebruik is. Elke drive heeft zijn eigen server.',
+    'Connect by address': 'Verbinden met een adres',
+    'Your devices': 'Jouw apparaten',
+    'Paired with this device, for all your drives.':
+        'Gekoppeld met dit apparaat, voor al je drives.',
     'No other devices yet. Pair one below.':
         'Nog geen andere apparaten. Koppel er hieronder een.',
-    'No other devices yet. Pair one below, or add an always-on device by address.':
-        'Nog geen andere apparaten. Koppel er hieronder een, of voeg een apparaat dat altijd aan staat toe met zijn adres.',
     'Connected now': 'Nu verbonden',
+    'Pair with QR code': 'Koppelen met QR-code',
     'Recommended': 'Aanbevolen',
     'Checking whether this drive is on {provider}':
         'Kijken of deze drive op {provider} staat',
@@ -268,6 +276,8 @@ const Map<String, Map<String, String>> kTranslations = {
         'Deze drive gaat naar {provider}. Houd de app open.',
     'This drive will sync with {provider}. The copy on {server} stays there.':
         'Deze drive synchroniseert dan met {provider}. De kopie op {server} blijft daar staan.',
+    'Your other drives on {server} sync again when you open them.':
+        'Je andere drives op {server} synchroniseren weer als je ze opent.',
     'This drive will sync with {provider}.':
         'Deze drive synchroniseert dan met {provider}.',
     'This drive is not on {provider} yet. That needs Cloud Server.':
@@ -281,7 +291,9 @@ const Map<String, Map<String, String>> kTranslations = {
     'Search again': 'Opnieuw zoeken',
     'In use': 'In gebruik',
     'Self-hosted': 'Zelf gehost',
+    'Not connected': 'Niet verbonden',
     'Sync drive here': 'Drive hierheen synchroniseren',
+    'Connect': 'Verbinden',
     'Switch to this': 'Hierop overschakelen',
     'Not reachable': 'Niet bereikbaar',
     '{n} resources': '{n} items',
@@ -292,8 +304,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Not synced yet': 'Nog niet gesynchroniseerd',
     'via {relay}': 'via {relay}',
     'Data size unknown': 'Hoeveel gegevens is onbekend',
-    'Pair with QR code': 'Koppelen met QR-code',
-    'Connect by address': 'Verbinden met een adres',
     'Add': 'Toevoegen',
     'Me': 'Ik',
     'Me\'s Drive': 'Mijn drive',
@@ -507,7 +517,15 @@ const Map<String, Map<String, String>> kTranslations = {
         'Der Wechsel zu {provider} hat nicht geklappt. {server} bleibt in Verwendung. {why}',
     'Switching to {provider} did not work. {why}':
         'Der Wechsel zu {provider} hat nicht geklappt. {why}',
-    'Devices': 'Geräte',
+    'Server for {drive}': 'Server für {drive}',
+    'this drive': 'dieses Laufwerk',
+    'This drive has no server yet. Every drive has its own.':
+        'Dieses Laufwerk hat noch keinen Server. Jedes Laufwerk hat seinen eigenen.',
+    'Changes to this drive go to the server in use. Every drive has its own.':
+        'Änderungen an diesem Laufwerk gehen an den verwendeten Server. Jedes Laufwerk hat seinen eigenen.',
+    'Your devices': 'Deine Geräte',
+    'Paired with this device, for all your drives.':
+        'Mit diesem Gerät gekoppelt, für alle deine Laufwerke.',
     'Recommended': 'Empfohlen',
     'Checking whether this drive is on {provider}':
         'Es wird geprüft, ob dieses Laufwerk auf {provider} liegt',
@@ -515,6 +533,8 @@ const Map<String, Map<String, String>> kTranslations = {
         'Dieses Laufwerk wird zu {provider} verschoben. Lass die App geöffnet.',
     'This drive will sync with {provider}. The copy on {server} stays there.':
         'Dieses Laufwerk wird dann mit {provider} synchronisiert. Die Kopie auf {server} bleibt dort.',
+    'Your other drives on {server} sync again when you open them.':
+        'Deine anderen Laufwerke auf {server} werden wieder synchronisiert, wenn du sie öffnest.',
     'This drive will sync with {provider}.':
         'Dieses Laufwerk wird dann mit {provider} synchronisiert.',
     'This drive is not on {provider} yet. That needs Cloud Server.':
@@ -525,6 +545,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Paired': 'Gekoppelt',
     'Search again': 'Erneut suchen',
     'Self-hosted': 'Selbst gehostet',
+    'Not connected': 'Nicht verbunden',
+    'Connect': 'Verbinden',
     'Not synced yet': 'Noch nicht synchronisiert',
     'Add': 'Hinzufügen',
     'This device': 'Dieses Gerät',
@@ -668,7 +690,15 @@ const Map<String, Map<String, String>> kTranslations = {
         'Le passage à {provider} n\'a pas fonctionné. {server} reste utilisé. {why}',
     'Switching to {provider} did not work. {why}':
         'Le passage à {provider} n\'a pas fonctionné. {why}',
-    'Devices': 'Appareils',
+    'Server for {drive}': 'Serveur de {drive}',
+    'this drive': 'ce lecteur',
+    'This drive has no server yet. Every drive has its own.':
+        'Ce lecteur n\'a pas encore de serveur. Chaque lecteur a le sien.',
+    'Changes to this drive go to the server in use. Every drive has its own.':
+        'Les modifications de ce lecteur vont vers le serveur utilisé. Chaque lecteur a le sien.',
+    'Your devices': 'Vos appareils',
+    'Paired with this device, for all your drives.':
+        'Associés à cet appareil, pour tous vos lecteurs.',
     'Recommended': 'Recommandé',
     'Checking whether this drive is on {provider}':
         'Vérification de la présence de ce lecteur sur {provider}',
@@ -676,6 +706,8 @@ const Map<String, Map<String, String>> kTranslations = {
         'Ce lecteur est en cours de transfert vers {provider}. Gardez l\'application ouverte.',
     'This drive will sync with {provider}. The copy on {server} stays there.':
         'Ce lecteur se synchronisera avec {provider}. La copie sur {server} y reste.',
+    'Your other drives on {server} sync again when you open them.':
+        'Vos autres lecteurs sur {server} se synchronisent à nouveau quand vous les ouvrez.',
     'This drive will sync with {provider}.':
         'Ce lecteur se synchronisera avec {provider}.',
     'This drive is not on {provider} yet. That needs Cloud Server.':
@@ -686,6 +718,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Paired': 'Associé',
     'Search again': 'Rechercher à nouveau',
     'Self-hosted': 'Auto-hébergé',
+    'Not connected': 'Non connecté',
+    'Connect': 'Connecter',
     'Not synced yet': 'Pas encore synchronisé',
     'Add': 'Ajouter',
     'This device': 'Cet appareil',
@@ -829,7 +863,15 @@ const Map<String, Map<String, String>> kTranslations = {
         'El cambio a {provider} no funcionó. {server} sigue en uso. {why}',
     'Switching to {provider} did not work. {why}':
         'El cambio a {provider} no funcionó. {why}',
-    'Devices': 'Dispositivos',
+    'Server for {drive}': 'Servidor de {drive}',
+    'this drive': 'esta unidad',
+    'This drive has no server yet. Every drive has its own.':
+        'Esta unidad todavía no tiene servidor. Cada unidad tiene el suyo.',
+    'Changes to this drive go to the server in use. Every drive has its own.':
+        'Los cambios de esta unidad van al servidor en uso. Cada unidad tiene el suyo.',
+    'Your devices': 'Tus dispositivos',
+    'Paired with this device, for all your drives.':
+        'Vinculados con este dispositivo, para todas tus unidades.',
     'Recommended': 'Recomendado',
     'Checking whether this drive is on {provider}':
         'Comprobando si esta unidad está en {provider}',
@@ -837,6 +879,8 @@ const Map<String, Map<String, String>> kTranslations = {
         'Moviendo esta unidad a {provider}. Mantén la aplicación abierta.',
     'This drive will sync with {provider}. The copy on {server} stays there.':
         'Esta unidad se sincronizará con {provider}. La copia en {server} se queda allí.',
+    'Your other drives on {server} sync again when you open them.':
+        'Tus otras unidades en {server} se sincronizan de nuevo cuando las abres.',
     'This drive will sync with {provider}.':
         'Esta unidad se sincronizará con {provider}.',
     'This drive is not on {provider} yet. That needs Cloud Server.':
@@ -847,6 +891,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Paired': 'Vinculado',
     'Search again': 'Buscar de nuevo',
     'Self-hosted': 'Autoalojado',
+    'Not connected': 'Sin conexión',
+    'Connect': 'Conectar',
     'Not synced yet': 'Aún no se ha sincronizado',
     'Add': 'Añadir',
     'This device': 'Este dispositivo',
@@ -990,7 +1036,15 @@ const Map<String, Map<String, String>> kTranslations = {
         'Gagal beralih ke {provider}. {server} tetap digunakan. {why}',
     'Switching to {provider} did not work. {why}':
         'Gagal beralih ke {provider}. {why}',
-    'Devices': 'Perangkat',
+    'Server for {drive}': 'Server untuk {drive}',
+    'this drive': 'drive ini',
+    'This drive has no server yet. Every drive has its own.':
+        'Drive ini belum punya server. Setiap drive punya servernya sendiri.',
+    'Changes to this drive go to the server in use. Every drive has its own.':
+        'Perubahan di drive ini dikirim ke server yang dipakai. Setiap drive punya servernya sendiri.',
+    'Your devices': 'Perangkat Anda',
+    'Paired with this device, for all your drives.':
+        'Dipasangkan dengan perangkat ini, untuk semua drive Anda.',
     'Recommended': 'Disarankan',
     'Checking whether this drive is on {provider}':
         'Memeriksa apakah drive ini ada di {provider}',
@@ -998,6 +1052,8 @@ const Map<String, Map<String, String>> kTranslations = {
         'Memindahkan drive ini ke {provider}. Biarkan aplikasi tetap terbuka.',
     'This drive will sync with {provider}. The copy on {server} stays there.':
         'Drive ini akan disinkronkan dengan {provider}. Salinan di {server} tetap di sana.',
+    'Your other drives on {server} sync again when you open them.':
+        'Drive Anda yang lain di {server} disinkronkan lagi saat Anda membukanya.',
     'This drive will sync with {provider}.':
         'Drive ini akan disinkronkan dengan {provider}.',
     'This drive is not on {provider} yet. That needs Cloud Server.':
@@ -1008,6 +1064,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Paired': 'Dipasangkan',
     'Search again': 'Cari lagi',
     'Self-hosted': 'Dihosting sendiri',
+    'Not connected': 'Tidak terhubung',
+    'Connect': 'Hubungkan',
     'Not synced yet': 'Belum disinkronkan',
     'Add': 'Tambahkan',
     'This device': 'Perangkat ini',

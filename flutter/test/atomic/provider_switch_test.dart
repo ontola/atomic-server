@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:atomic_app/atomic/account_store.dart';
+import 'package:atomic_app/atomic/drive_server.dart';
 import 'package:atomic_app/atomic/provider_switch.dart';
 import 'package:atomic_app/atomic/session.dart';
 import 'package:atomic_sync_ui/atomic_sync_ui.dart';
@@ -19,6 +20,7 @@ class _Bridge {
       : holds = holds ?? {_old, _node};
   final Set<String> holds;
   final down = <String>{};
+  String drive = 'did:ad:a';
   String? kept;
   bool keptChosen;
   String? session = _old;
@@ -26,6 +28,7 @@ class _Bridge {
 
   /// Runs before an open, with how many there were.
   void Function(int opens)? onOpen;
+  void Function()? onPush;
   final log = <String>[];
 
   Future<void> open(String url, {required bool chosen}) async {
@@ -44,6 +47,7 @@ class _Bridge {
 
   Future<void> push(String url) async {
     log.add('push $url');
+    onPush?.call();
     if (pushFails) throw 'It may not allow this account to write there.';
     holds.add(url);
     kept = url;
@@ -56,7 +60,9 @@ class _Bridge {
       answers: (url) async => !down.contains(url),
       open: open,
       push: push,
-      close: close);
+      close: close,
+      activeDrive: () => drive,
+      driveServer: (_) => kept);
 }
 
 void main() {
@@ -137,6 +143,31 @@ void main() {
     await expectLater(bridge.move(), throwsA('Connection refused'));
     expect(await AtomicSession.activeServer(), _node);
     expect(bridge.kept, _node);
+  });
+
+  test('a server in use for another drive does not take this one', () async {
+    const other = 'https://other.example';
+    await AtomicSession.setActiveServer(_old, chosen: true);
+    final bridge = _Bridge(kept: other, holds: {_old, other})..pushFails = true;
+    await expectLater(bridge.move(), throwsA(contains('not allow')));
+    expect(bridge.log.last, 'open $_old false');
+    expect(await AtomicSession.activeServer(), _old);
+    expect(bridge.session, _old);
+  });
+
+  test('another drive opened during the copy is not moved along', () async {
+    final bridge = _Bridge(holds: {_old});
+    bridge.onPush = () => bridge.drive = 'did:ad:b';
+    await bridge.move();
+    expect(bridge.log, ['open $_node true', 'push $_node']);
+  });
+
+  test('another drive opened before the switch: nothing happens', () async {
+    final bridge = _Bridge();
+    final moving = bridge.move();
+    bridge.drive = 'did:ad:b';
+    await expectLater(moving, throwsA(anotherDriveOpened));
+    expect(bridge.log, isEmpty);
   });
 
   test('without a server before, a failure leaves none', () async {

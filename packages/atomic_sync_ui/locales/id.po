@@ -847,20 +847,44 @@ msgid "Copy ID"
 msgstr ""
 
 #: ../lib/src/server_settings_section.dart
-msgid "Devices"
-msgstr "Perangkat"
+msgid "Server for {drive}"
+msgstr "Server untuk {drive}"
+
+#: ../lib/src/server_settings_section.dart
+msgid "this drive"
+msgstr "drive ini"
+
+#: ../lib/src/server_settings_section.dart
+msgid "This drive has no server yet. Every drive has its own."
+msgstr "Drive ini belum punya server. Setiap drive punya servernya sendiri."
+
+#: ../lib/src/server_settings_section.dart
+msgid "Changes to this drive go to the server in use. Every drive has its own."
+msgstr "Perubahan di drive ini dikirim ke server yang dipakai. Setiap drive punya servernya sendiri."
+
+#: ../lib/src/server_settings_section.dart
+msgid "Connect by address"
+msgstr ""
+
+#: ../lib/src/server_settings_section.dart
+msgid "Your devices"
+msgstr "Perangkat Anda"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Paired with this device, for all your drives."
+msgstr "Dipasangkan dengan perangkat ini, untuk semua drive Anda."
 
 #: ../lib/src/server_settings_section.dart
 msgid "No other devices yet. Pair one below."
 msgstr ""
 
 #: ../lib/src/server_settings_section.dart
-msgid "No other devices yet. Pair one below, or add an always-on device by address."
+#: ../lib/src/this_device_card.dart
+msgid "Connected now"
 msgstr ""
 
 #: ../lib/src/server_settings_section.dart
-#: ../lib/src/this_device_card.dart
-msgid "Connected now"
+msgid "Pair with QR code"
 msgstr ""
 
 #: ../lib/src/server_settings_section.dart
@@ -878,6 +902,10 @@ msgstr "Memindahkan drive ini ke {provider}. Biarkan aplikasi tetap terbuka."
 #: ../lib/src/server_settings_section.dart
 msgid "This drive will sync with {provider}. The copy on {server} stays there."
 msgstr "Drive ini akan disinkronkan dengan {provider}. Salinan di {server} tetap di sana."
+
+#: ../lib/src/server_settings_section.dart
+msgid "Your other drives on {server} sync again when you open them."
+msgstr "Drive Anda yang lain di {server} disinkronkan lagi saat Anda membukanya."
 
 #: ../lib/src/server_settings_section.dart
 msgid "This drive will sync with {provider}."
@@ -925,8 +953,16 @@ msgid "Self-hosted"
 msgstr "Dihosting sendiri"
 
 #: ../lib/src/server_settings_section.dart
+msgid "Not connected"
+msgstr "Tidak terhubung"
+
+#: ../lib/src/server_settings_section.dart
 msgid "Sync drive here"
 msgstr ""
+
+#: ../lib/src/server_settings_section.dart
+msgid "Connect"
+msgstr "Hubungkan"
 
 #: ../lib/src/server_settings_section.dart
 msgid "Switch to this"
@@ -966,14 +1002,6 @@ msgstr ""
 
 #: ../lib/src/server_settings_section.dart
 msgid "Data size unknown"
-msgstr ""
-
-#: ../lib/src/server_settings_section.dart
-msgid "Pair with QR code"
-msgstr ""
-
-#: ../lib/src/server_settings_section.dart
-msgid "Connect by address"
 msgstr ""
 
 #: ../lib/src/server_settings_section.dart
@@ -1292,6 +1320,12 @@ msgstr ""
 #: ../lib/src/user_panel.dart
 msgid "User"
 msgstr "Pengguna"
+
+#~ msgid "Devices"
+#~ msgstr "Perangkat"
+
+#~ msgid "No other devices yet. Pair one below, or add an always-on device by address."
+#~ msgstr ""
 
 #~ msgid "Could not connect: {why}"
 #~ msgstr ""

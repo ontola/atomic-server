@@ -847,21 +847,45 @@ msgid "Copy ID"
 msgstr "ID kopiëren"
 
 #: ../lib/src/server_settings_section.dart
-msgid "Devices"
-msgstr "Apparaten"
+msgid "Server for {drive}"
+msgstr "Server voor {drive}"
+
+#: ../lib/src/server_settings_section.dart
+msgid "this drive"
+msgstr "deze drive"
+
+#: ../lib/src/server_settings_section.dart
+msgid "This drive has no server yet. Every drive has its own."
+msgstr "Deze drive heeft nog geen server. Elke drive heeft zijn eigen server."
+
+#: ../lib/src/server_settings_section.dart
+msgid "Changes to this drive go to the server in use. Every drive has its own."
+msgstr "Wijzigingen in deze drive gaan naar de server die in gebruik is. Elke drive heeft zijn eigen server."
+
+#: ../lib/src/server_settings_section.dart
+msgid "Connect by address"
+msgstr "Verbinden met een adres"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Your devices"
+msgstr "Jouw apparaten"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Paired with this device, for all your drives."
+msgstr "Gekoppeld met dit apparaat, voor al je drives."
 
 #: ../lib/src/server_settings_section.dart
 msgid "No other devices yet. Pair one below."
 msgstr "Nog geen andere apparaten. Koppel er hieronder een."
 
 #: ../lib/src/server_settings_section.dart
-msgid "No other devices yet. Pair one below, or add an always-on device by address."
-msgstr "Nog geen andere apparaten. Koppel er hieronder een, of voeg een apparaat dat altijd aan staat toe met zijn adres."
-
-#: ../lib/src/server_settings_section.dart
 #: ../lib/src/this_device_card.dart
 msgid "Connected now"
 msgstr "Nu verbonden"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Pair with QR code"
+msgstr "Koppelen met QR-code"
 
 #: ../lib/src/server_settings_section.dart
 msgid "Recommended"
@@ -878,6 +902,10 @@ msgstr "Deze drive gaat naar {provider}. Houd de app open."
 #: ../lib/src/server_settings_section.dart
 msgid "This drive will sync with {provider}. The copy on {server} stays there."
 msgstr "Deze drive synchroniseert dan met {provider}. De kopie op {server} blijft daar staan."
+
+#: ../lib/src/server_settings_section.dart
+msgid "Your other drives on {server} sync again when you open them."
+msgstr "Je andere drives op {server} synchroniseren weer als je ze opent."
 
 #: ../lib/src/server_settings_section.dart
 msgid "This drive will sync with {provider}."
@@ -925,8 +953,16 @@ msgid "Self-hosted"
 msgstr "Zelf gehost"
 
 #: ../lib/src/server_settings_section.dart
+msgid "Not connected"
+msgstr "Niet verbonden"
+
+#: ../lib/src/server_settings_section.dart
 msgid "Sync drive here"
 msgstr "Drive hierheen synchroniseren"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Connect"
+msgstr "Verbinden"
 
 #: ../lib/src/server_settings_section.dart
 msgid "Switch to this"
@@ -967,14 +1003,6 @@ msgstr "via {relay}"
 #: ../lib/src/server_settings_section.dart
 msgid "Data size unknown"
 msgstr "Hoeveel gegevens is onbekend"
-
-#: ../lib/src/server_settings_section.dart
-msgid "Pair with QR code"
-msgstr "Koppelen met QR-code"
-
-#: ../lib/src/server_settings_section.dart
-msgid "Connect by address"
-msgstr "Verbinden met een adres"
 
 #: ../lib/src/server_settings_section.dart
 msgid "Add"
@@ -1292,6 +1320,12 @@ msgstr "{n} andere drives staan nog niet op dit apparaat"
 #: ../lib/src/user_panel.dart
 msgid "User"
 msgstr "Gebruiker"
+
+#~ msgid "Devices"
+#~ msgstr "Apparaten"
+
+#~ msgid "No other devices yet. Pair one below, or add an always-on device by address."
+#~ msgstr "Nog geen andere apparaten. Koppel er hieronder een, of voeg een apparaat dat altijd aan staat toe met zijn adres."
 
 #~ msgid "Could not connect: {why}"
 #~ msgstr "Kon geen verbinding maken: {why}"

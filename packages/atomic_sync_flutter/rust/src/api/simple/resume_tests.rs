@@ -4,7 +4,7 @@
 //! its own, with no server, so it never touches the default store the other
 //! tests share.
 
-use super::sync::{drives_to_fetch, resume_session_on, same_drive};
+use super::sync::{drives_to_fetch, resume_origin, resume_session_on, same_drive};
 use crate::api::resources::AtomicStore;
 use atomic_lib::genesis::GenesisCert;
 use atomic_lib::Storelike;
@@ -182,6 +182,30 @@ async fn a_localhost_server_is_skipped() {
 
     assert!(here);
     assert!(started.elapsed() < std::time::Duration::from_secs(5));
+}
+
+/// The saved server is the last one connected. A drive with a server of its own
+/// resumes there.
+#[tokio::test]
+async fn a_drive_resumes_on_its_own_server() {
+    let device = open("own-server").await;
+    let first = device.setup("Alice".into()).await.unwrap().drive;
+    let second = device.db.create_drive("Second").await.unwrap();
+    let saved = "https://saved.example";
+    atomic_lib::sync::outbox::Outbox::confirm_server(
+        &device.db,
+        &first,
+        "https://own.example",
+        false,
+    )
+    .await
+    .unwrap();
+
+    device.db.set_active_drive(&first).unwrap();
+    assert_eq!(resume_origin(&device.db, saved), "https://own.example");
+    assert_eq!(resume_origin(&device.db, ""), "https://own.example");
+    device.db.set_active_drive(&second).unwrap();
+    assert_eq!(resume_origin(&device.db, saved), saved);
 }
 
 /// What is not a secret is refused, and changes nothing.

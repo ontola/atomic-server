@@ -46,6 +46,35 @@ async fn forgetting_a_drive_updates_the_picker_but_keeps_its_data() {
     assert!(node().unwrap().outbox().has_pending(home));
 }
 
+/// The server of a drive, and the drives of a server, as the app shows them.
+#[tokio::test]
+async fn each_drive_names_its_own_server() {
+    shared_drive().await;
+    let _guard = PRIVATE_DRIVE.lock().await;
+    let previous = get_active_drive().unwrap();
+    let drive = create_drive("With a server".into()).await.unwrap();
+    let other = create_drive("Without one".into()).await.unwrap();
+    set_active_drive(previous).await.unwrap();
+    // `not_here` is a drive somebody shared one document of.
+    for (drive, origin) in [
+        (drive.as_str(), "https://node1.atomicserver.eu"),
+        ("did:ad:not_here", "https://node1.atomic.place"),
+    ] {
+        atomic_lib::sync::outbox::Outbox::confirm_server(&db().unwrap(), drive, origin, true)
+            .await
+            .unwrap();
+    }
+
+    let server = "https://node1.atomic.place";
+    assert_eq!(drive_server(drive.clone()).unwrap().as_deref(), Some(server));
+    assert_eq!(drive_server(other).unwrap(), None);
+    assert_eq!(drives_on_server(format!("{server}/")).unwrap(), [drive.clone()]);
+
+    forget_server(server.into()).unwrap();
+    assert_eq!(drive_server(drive).unwrap(), None);
+    assert!(drives_on_server(server.into()).unwrap().is_empty());
+}
+
 /// The profile editor's save, through the bridge: the agent's name is in the
 /// store, in the agent the app shows, and in what the page reads.
 #[tokio::test]

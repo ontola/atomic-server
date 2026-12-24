@@ -180,7 +180,7 @@ void main() {
 
   testWidgets('lists unpaired connected devices, display only', (tester) async {
     // The This device card has grown (storage, background activity): give the
-    // page room so the Devices section is built.
+    // page room so the devices section is built.
     tester.view.physicalSize = const Size(800, 2400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -232,7 +232,7 @@ void main() {
     expect(find.text('J'), findsOneWidget);
     expect(find.text('This device'), findsOneWidget);
     expect(find.text('Pixel'), findsOneWidget);
-    expect(find.text('Devices'), findsOneWidget);
+    expect(find.text('Your devices'), findsOneWidget);
     // Only the current workspace shows; the others are in the switcher.
     expect(find.text('Private'), findsOneWidget);
     expect(find.text('Team'), findsNothing);

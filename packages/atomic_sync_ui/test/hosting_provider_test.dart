@@ -15,7 +15,12 @@ class _Servers extends AtomicServerBackend {
   DriveHosting hosting = const DriveHosting.unknown();
   List<String> holding = const [];
   Map<String, ServerInfo> infos = {};
-  final changes = ValueNotifier(0);
+  @override
+  final ValueNotifier<int> changes = ValueNotifier(0);
+
+  /// The drive's own server, where it is not simply the connected one.
+  String? Function()? own;
+  Set<String> others = {};
   final switches = <String>[];
   final removed = <String>[];
 
@@ -57,7 +62,9 @@ class _Servers extends AtomicServerBackend {
   }
 
   @override
-  Listenable get hostingChanges => changes;
+  Future<String?> driveServer() async => own == null ? active : own!();
+  @override
+  Future<bool> hasOtherDrives(String url) async => others.contains(url);
   @override
   Future<void> switchToProvider(String url) async {
     switches.add(url);
@@ -70,9 +77,10 @@ class _Servers extends AtomicServerBackend {
 class _Backend extends AtomicSettingsBackend {
   _Backend(this.servers, this.peers);
   @override
-  final _Servers servers;
+  final AtomicServerBackend? servers;
   final List<Map<String, String>> peers;
   String? drive = 'did:ad:a';
+  String name = '';
 
   @override
   Future<AtomicIdentity?> getActiveAgent() async => null;
@@ -83,7 +91,7 @@ class _Backend extends AtomicSettingsBackend {
   @override
   String? getActiveDrive() => drive;
   @override
-  Future<String> getDriveName(String drive) async => '';
+  Future<String> getDriveName(String drive) async => name;
   @override
   Future<void> createDrive(String name) async {}
   @override
@@ -173,7 +181,6 @@ void main() {
     await _pump(tester, servers);
     expect(find.text('This drive will sync with provider.example.'),
         findsOneWidget);
-    expect(find.textContaining('No other devices yet'), findsNothing);
     await tester.tap(_switchButton);
     await tester.pumpAndSettle();
     expect(servers.switches, [_node]);
@@ -357,6 +364,117 @@ void main() {
     await tester.pumpAndSettle();
     expect(_switchButton, findsNothing);
     expect(find.textContaining('needs Cloud Server'), findsOneWidget);
+  });
+
+  group('the server of the open drive', () {
+    testWidgets('is the one in use, also when connected to another',
+        (tester) async {
+      final servers = _Servers(known: [_node, _own], active: _node)
+        ..own = (() => _own);
+      await _pump(tester, servers,
+          backend: _Backend(servers, [])..name = 'Ontola');
+
+      expect(find.text('Server for Ontola'), findsOneWidget);
+      expect(find.textContaining('Changes to this drive go to the server in use'),
+          findsOneWidget);
+      expect(find.text('In use'), findsOneWidget);
+      final row = tester.getCenter(find.text('own.example')).dy;
+      expect(tester.getCenter(find.text('In use')).dy, closeTo(row, 8));
+      expect(find.text('Not connected'), findsOneWidget);
+      expect(_switchButton, findsOneWidget);
+
+      servers.own = null;
+      await tester.ensureVisible(find.text('Connect'));
+      await tester.tap(find.text('Connect'));
+      await tester.pumpAndSettle();
+      expect(servers.active, _own);
+      expect(find.text('Not connected'), findsNothing);
+      expect(find.text('In use'), findsOneWidget);
+    });
+
+    testWidgets('the connection that follows a switch shows by itself',
+        (tester) async {
+      final servers = _Servers(known: [_node, _own], active: _node)
+        ..own = (() => _own);
+      await _pump(tester, servers);
+      expect(find.text('Not connected'), findsOneWidget);
+      servers.active = _own;
+      servers.changes.value++;
+      await tester.pumpAndSettle();
+      expect(find.text('Not connected'), findsNothing);
+    });
+
+    testWidgets('none yet: said, no server in use, and the switch is offered',
+        (tester) async {
+      final servers = _Servers(known: [_own])
+        ..hosting = const DriveHosting.hosted(_node)
+        ..own = (() => null);
+      await _pump(tester, servers);
+
+      expect(find.text('Server for this drive'), findsOneWidget);
+      expect(find.textContaining('This drive has no server yet'),
+          findsOneWidget);
+      expect(find.text('In use'), findsNothing);
+      expect(find.text('Not connected'), findsNothing);
+      expect(find.textContaining('The copy on'), findsNothing);
+      expect(_switchButton, findsOneWidget);
+      // Connected to it, so this drive can be put there.
+      expect(find.text('Sync drive here'), findsOneWidget);
+    });
+
+    testWidgets('is listed when this device had not saved it', (tester) async {
+      await _pump(tester,
+          _Servers(known: [], active: null)..own = (() => _own));
+      expect(find.text('own.example'), findsOneWidget);
+      expect(find.text('Not connected'), findsOneWidget);
+    });
+
+    testWidgets('the switch says what it does to the other drives there',
+        (tester) async {
+      final servers = _Servers(known: [_own])
+        ..hosting = const DriveHosting.hosted(_node);
+      await _pump(tester, servers);
+      expect(find.textContaining('other drives'), findsNothing);
+      servers.others = {_own};
+      servers.changes.value++;
+      await tester.pumpAndSettle();
+      expect(
+          find.textContaining('Your other drives on own.example sync again '
+              'when you open them.'),
+          findsOneWidget);
+    });
+  });
+
+  testWidgets('devices are a group of their own, below the server',
+      (tester) async {
+    await _pump(tester, _Servers(known: [_own]), peers: [
+      {'node_id': 'cc' * 32, 'name': 'Phone', 'last_synced': ''},
+    ]);
+    final order = [
+      'Server for this drive',
+      'own.example',
+      'Connect by address',
+      'Your devices',
+      'Paired with this device, for all your drives.',
+      'Phone',
+      'Pair with QR code',
+    ].map((text) => tester.getTopLeft(find.text(text)).dy).toList();
+    expect(order, [...order]..sort());
+    expect(find.textContaining('No other devices yet'), findsNothing);
+  });
+
+  testWidgets('without servers only the devices are shown', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(
+            child: ServerSettingsSection(backend: _Backend(null, []))),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('Your devices'), findsOneWidget);
+    expect(find.text('No other devices yet. Pair one below.'), findsOneWidget);
+    expect(find.textContaining('Server for'), findsNothing);
+    expect(find.text('Connect by address'), findsNothing);
   });
 
   testWidgets('without a provider nothing changes', (tester) async {

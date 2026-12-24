@@ -223,7 +223,16 @@ class DriveHosting {
 /// HTTP reads; the shared widgets receive only public server/usage data.
 abstract class AtomicServerBackend {
   Future<List<String>> knownServers();
+
+  /// The server this device is connected to.
   Future<String?> activeServer();
+
+  /// The server the edits of the active drive go to; null when it has none. An
+  /// app that keeps one server for everything leaves this as it is.
+  Future<String?> driveServer() => activeServer();
+
+  /// Whether drives other than the active one are kept on [url].
+  Future<bool> hasOtherDrives(String url) async => false;
   Future<ServerInfo> serverInfo(String url);
   Future<DriveUsage?> driveUsage(String url);
   Future<void> switchTo(String url);
@@ -244,9 +253,9 @@ abstract class AtomicServerBackend {
   /// What the account at [hostingProvider] says about the active drive.
   Future<DriveHosting> driveHosting() async => const DriveHosting.unknown();
 
-  /// Fires when [hostingProvider] or [driveHosting] may answer differently (an
-  /// account was linked or unlinked).
-  Listenable? get hostingChanges => null;
+  /// Fires when the answers above may be different (an account was linked, a
+  /// connection was made for another drive).
+  Listenable? get changes => null;
 
   /// Switches to [url], a server of [hostingProvider], and puts the active
   /// drive there when it is missing. Done only when this returns; when it
