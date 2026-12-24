@@ -13,7 +13,11 @@ import {
   withDeadline,
   type Store,
 } from '@tomic/lib';
-import { publicNodeOrigin, verifiedDriveOrigin } from '../discoverHomeServer';
+import {
+  publicNodeOrigin,
+  verifiedDriveOrigin,
+  type DriveConnectionStore,
+} from '../discoverHomeServer';
 import { getLocalServerOrigin } from '../tauri';
 import { serverURLStorage } from '../serverURLStorage';
 import { getManagedApiBase, hasManagedApi } from './api';
@@ -29,8 +33,10 @@ import {
 
 // The picker already asks for these. Keep the answer in this session only,
 // scoped to the agent and the account service that supplied it.
-type RoutingStore = Pick<Store, 'setServerUrl' | 'unregisterUnhostedDrive'>;
-const routers = new WeakMap<RoutingStore, ReturnType<typeof desktopRouter>>();
+const routers = new WeakMap<
+  DriveConnectionStore,
+  ReturnType<typeof desktopRouter>
+>();
 const FRESH_MS = 30_000;
 
 function nodeOrigin(value: unknown, api: string): string | undefined {
@@ -169,7 +175,13 @@ function desktopRouter(store: Store) {
         store.setServerUrl(home());
     };
 
-    if (!drive || !isAtomicIdentifier(drive) || !agent?.subject || chosen) {
+    if (
+      !drive ||
+      !isAtomicIdentifier(drive) ||
+      !agent?.subject ||
+      chosen ||
+      store.isUnhostedDrive(drive)
+    ) {
       local();
 
       return;
@@ -189,6 +201,7 @@ function desktopRouter(store: Store) {
     const current = () =>
       active === route &&
       store.getAgent() === agent &&
+      !store.isUnhostedDrive(drive) &&
       (!api || getManagedApiBase() === api) &&
       !serverURLStorage.chosenOverEmbeddedNode();
 
@@ -196,7 +209,7 @@ function desktopRouter(store: Store) {
       if (!current()) return;
       shared.set(key, { origin, at: Date.now() });
       route.origin = origin;
-      store.unregisterUnhostedDrive(drive);
+      store.setDriveServer(drive, origin);
       if (store.getServerUrl() !== origin) store.setServerUrl(origin);
 
       // The visible page may already have a definitive 404 from the
@@ -260,8 +273,7 @@ function desktopRouter(store: Store) {
     // A cached root from a previous cloud visit says nothing about whether
     // this device has the drive. Re-resolve expired routes before using it.
     const availableLocally = () => !remembered && cachedDrive();
-    if (known || (availableLocally() && cached) || store.isUnhostedDrive(drive))
-      return;
+    if (known || (availableLocally() && cached)) return;
 
     // A personal drive can have an old public replica even when this
     // device holds the current Vault copy. Start the signed embedded read
@@ -415,7 +427,7 @@ export function selectDesktopDrive(store: Store, drive: string) {
 }
 
 /** Reuse the per-drive route, without writing a global server preference. */
-export function connectDesktopHome(store: RoutingStore, drive: string) {
+export function connectDesktopHome(store: DriveConnectionStore, drive: string) {
   return routers.get(store)?.connectForSignIn(drive) ?? false;
 }
 

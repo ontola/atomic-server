@@ -425,8 +425,8 @@ msgid "Just now"
 msgstr ""
 
 #: ../lib/src/server_settings_section.dart
-msgid "Could not connect: {why}"
-msgstr ""
+msgid "Connecting did not finish: {why}"
+msgstr "La connexion n’a pas abouti : {why}"
 
 #: ../lib/src/server_settings_section.dart
 msgid "Already up to date"
@@ -869,6 +869,9 @@ msgstr ""
 #: ../lib/src/user_panel.dart
 msgid "User"
 msgstr "Utilisateur"
+
+#~ msgid "Could not connect: {why}"
+#~ msgstr ""
 
 #~ msgid "Nothing assigned to you"
 #~ msgstr ""

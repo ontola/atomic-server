@@ -1,5 +1,6 @@
 import { core, isNotFound } from '@tomic/react';
 import { canonicalizeScheme } from '@tomic/lib';
+import type { DriveConnectionStore } from '../discoverHomeServer';
 import { withDeadline } from '../withDeadline';
 import { isRunningInTauri } from '../tauri';
 import { connectDesktopHome, sharedHost } from './desktopDrive';
@@ -146,7 +147,7 @@ export async function evaluateIdentityReconciliation(
 }
 
 export type ServerReconcileResult =
-  | { ok: true }
+  | { ok: true; expectedOrigin?: string }
   | { ok: false; expectedOrigin: string };
 
 /**
@@ -238,15 +239,12 @@ async function accountHostedDriveOrigin(
 
 /** Connect before sign-in checks data, rather than waiting for the app gate. */
 export async function connectHostedDrive(
-  store: {
-    setServerUrl(url: string): void;
-    unregisterUnhostedDrive(drive: string): void;
-    waitForServerConnected(timeoutMs: number): Promise<boolean>;
-  },
+  store: DriveConnectionStore,
   drive: string,
   persistServer: (url: string) => void,
   lookupTimeoutMs = 8_000,
 ): Promise<boolean> {
+  if (store.isUnhostedDrive(drive)) return false;
   if (isRunningInTauri()) return connectDesktopHome(store, drive);
 
   // Only race the read: a late lookup must never switch an already restored session.
@@ -256,9 +254,9 @@ export async function connectHostedDrive(
     undefined,
   );
 
-  if (!origin) return false;
+  if (!origin || store.isUnhostedDrive(drive)) return false;
 
-  store.unregisterUnhostedDrive(drive);
+  store.setDriveServer(drive, origin);
   store.setServerUrl(origin);
   persistServer(origin);
   // Let the first resource/query use WS; HTTP remains available if WS cannot connect.
@@ -270,8 +268,14 @@ export async function connectHostedDrive(
 export async function evaluateServerReconciliation(
   currentServerUrl: string,
   currentDriveSubject: string | undefined,
+  knownServer?: string,
 ): Promise<ServerReconcileResult> {
-  const origin = await resolveHostedDriveOrigin(currentDriveSubject);
+  if (isRunningInTauri()) return { ok: true };
+
+  // A placement can change. If the directory has no answer, keep the host
+  // verified for this drive, even after visiting a drive on another server.
+  const origin =
+    (await resolveHostedDriveOrigin(currentDriveSubject)) ?? knownServer;
 
   if (!origin) return { ok: true };
 
@@ -286,11 +290,7 @@ export async function evaluateServerReconciliation(
     return { ok: true };
   }
 
-  if (expectedOrigin === actualOrigin) {
-    return { ok: true };
-  }
-
-  return { ok: false, expectedOrigin };
+  return { ok: expectedOrigin === actualOrigin, expectedOrigin };
 }
 
 export async function assertAgentMatchesManagedAccount(

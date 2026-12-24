@@ -19,6 +19,7 @@ struct CountingKv {
     search_reads: AtomicUsize,
     fail_flush: AtomicBool,
     fail_batch: AtomicBool,
+    fail_scan: AtomicBool,
     /// Pages of keys that were read.
     key_pages: AtomicUsize,
     /// Reading a page of keys waits while this is set.
@@ -34,6 +35,7 @@ impl CountingKv {
             search_reads: AtomicUsize::new(0),
             fail_flush: AtomicBool::new(false),
             fail_batch: AtomicBool::new(false),
+            fail_scan: AtomicBool::new(false),
             key_pages: AtomicUsize::new(0),
             hold_key_pages: AtomicBool::new(false),
         }
@@ -75,6 +77,9 @@ impl super::kv_store::KvStore for CountingKv {
         self.inner.contains_key(tree, key)
     }
     fn scan_prefix(&self, tree: super::trees::Tree, prefix: &[u8]) -> super::kv_store::KvIter {
+        if self.fail_scan.load(Ordering::SeqCst) {
+            return Box::new(std::iter::once(Err("scan failed".into())));
+        }
         self.inner.scan_prefix(tree, prefix)
     }
     fn range(
@@ -6926,6 +6931,24 @@ async fn a_synced_edit_that_leaves_the_properties_alone_still_adds_an_event() {
     );
     push(doc.export_snapshot()).await;
     assert_eq!(events(&store).len(), 2);
+}
+
+/// An update whose parked predecessors cannot be read is not applied without
+/// them: the sender offers it again on the next sync.
+#[tokio::test]
+async fn an_update_is_refused_when_the_parked_ones_cannot_be_read() {
+    use crate::sync::ws_apply::resolve_update;
+
+    let (store, kv) = counting_db().await;
+    let doc = crate::loro::AtomicLoroDoc::new();
+    doc.set_property(urls::NAME, &Value::String("Doc".into()))
+        .unwrap();
+    doc.commit_with_message("peer");
+    let bytes = doc.export_snapshot();
+    let subject = "atomic:parked-unreadable";
+    assert!(resolve_update(&store, subject, &bytes).await.is_some());
+    kv.fail_scan.store(true, Ordering::SeqCst);
+    assert!(resolve_update(&store, subject, &bytes).await.is_none());
 }
 
 /// A destroy *commit* takes its children with it. Each child is its own row in

@@ -1,9 +1,10 @@
 import { signInAccountWithAgent } from '../helpers/managed/agentSession';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { useStore, type Store } from '@tomic/react';
+import { useDrive, useStore, type Store } from '@tomic/react';
 import { useLocation, useNavigate } from '@tanstack/react-router';
 import * as Sentry from '@sentry/react';
 import { useSettings } from '../helpers/AppSettings';
+import { isRunningInTauri } from '../helpers/tauri';
 import { serverURLStorage } from '../helpers/serverURLStorage';
 import { endAccountSession } from '../helpers/managed/signOut';
 import { archiveStoredAgent } from '../helpers/agentStorage';
@@ -122,12 +123,16 @@ async function linkAndBackUp(store: Store): Promise<void> {
   if (outcome !== 'linked' && outcome !== 'already_linked') return;
 
   const subject = agent?.subject;
-  const personalDrive = agent?.privateDrive ?? store.getDrive();
+  // The drive in view can belong to someone else. The own-drive scan
+  // below resolves the personal drive if this agent has no stored hint.
+  const personalDrive = agent?.privateDrive;
   const backup = await ensureAccountBackup(agent, personalDrive);
 
   // Cloud Vault comes with every account: back the personal drive up now, as
   // portal onboarding does for the drive it makes, so a guest who registers
   // finds their drive on their next device. Idempotent and never throws.
+  if (store.getAgent()?.subject !== subject) return;
+
   if (personalDrive) {
     await ensureVaultBackup(store, personalDrive).catch(() => undefined);
   }
@@ -183,6 +188,7 @@ export function IdentityReconcileGate({
   children,
 }: GateProps): React.JSX.Element {
   const store = useStore();
+  const [drive] = useDrive();
   const { agent } = useSettings();
   const { pathname } = useLocation();
   const navigate = useNavigate();
@@ -323,16 +329,35 @@ export function IdentityReconcileGate({
       // device has no stored server yet, and a migrated drive's stored value
       // goes stale. See reconcile.ts for why this can't be derived from the
       // drive's `did:` subject directly.
-      const serverResult = await evaluateServerReconciliation(
-        store.getServerUrl(),
-        store.getDrive(),
-      );
-      if (!isCurrent()) return;
+      if (
+        !isRunningInTauri() &&
+        drive &&
+        drive === store.getDrive() &&
+        !store.isUnhostedDrive(drive)
+      ) {
+        const current = store.getServerUrl();
+        const known = store.getKnownDriveServer(drive);
+        const explicit = serverURLStorage.wasExplicitlyChosen();
+        const { expectedOrigin } =
+          explicit && known && known === serverURLStorage.get()
+            ? { expectedOrigin: known }
+            : await evaluateServerReconciliation(current, drive, known);
+        if (!isCurrent()) return;
 
-      // Stored as inferred, not chosen: nobody picked it.
-      if (!serverResult.ok) {
-        store.setServerUrl(serverResult.expectedOrigin);
-        serverURLStorage.set(serverResult.expectedOrigin);
+        if (
+          expectedOrigin &&
+          drive === store.getDrive() &&
+          !store.isUnhostedDrive(drive) &&
+          current === store.getServerUrl() &&
+          known === store.getKnownDriveServer(drive)
+        ) {
+          store.setDriveServer(drive, expectedOrigin);
+
+          if (current !== expectedOrigin) {
+            store.setServerUrl(expectedOrigin);
+            if (!explicit) serverURLStorage.set(expectedOrigin);
+          }
+        }
       }
 
       // Announce this device to the account's device directory, seed KnownPeers
@@ -349,7 +374,7 @@ export function IdentityReconcileGate({
       setChecking(false);
       hasCheckedOnceRef.current = true;
     },
-    [agent?.subject, skip, store, navigate, pathname],
+    [agent?.subject, drive, skip, store, navigate, pathname],
   );
 
   useEffect(() => {

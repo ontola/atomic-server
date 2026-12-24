@@ -3819,23 +3819,6 @@ msgstr "Lihat dan atur semua drive Anda."
 msgid "My drives"
 msgstr "Drive saya"
 
-#. 0: status.lastDriveSync.count.toLocaleString()
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "{0} resources · stored locally"
-msgstr "{0} sumber daya · disimpan secara lokal"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Embedded server · stored locally"
-msgstr "Server tersemat · disimpan secara lokal"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Cached locally · works offline"
-msgstr "Di-cache secara lokal · dapat digunakan offline"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Server-only · no local cache"
-msgstr "Hanya server · tidak ada cache lokal"
-
 #. 0: percent
 #: ../data-browser/src/components/Cloud/UsageMeter.tsx
 msgid "{0}% used"
@@ -3876,11 +3859,6 @@ msgstr "Pengembang"
 #: ../data-browser/src/views/PeerInvitePage.tsx
 msgid "Connecting…"
 msgstr "Menghubungkan…"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
-msgid "Only on this device"
-msgstr "Hanya di perangkat ini"
 
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Your data is on another device"
@@ -4083,7 +4061,6 @@ msgid "Virtual drive"
 msgstr "Drive virtual"
 
 #: ../data-browser/src/components/Settings/VirtualDriveSettings.tsx
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Turn off"
 msgstr "Nonaktifkan"
 
@@ -4120,10 +4097,6 @@ msgstr "ID node disalin"
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Copy {0}"
 msgstr "Salin {0}"
-
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "Your data lives on the device you’re connected to."
-msgstr "Data Anda berada di perangkat yang terhubung dengan Anda."
 
 #: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
@@ -5334,10 +5307,6 @@ msgid "Paired"
 msgstr "Dipasangkan"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Paired device"
-msgstr "Perangkat yang dipasangkan"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Not synced yet"
 msgstr "Belum disinkronkan"
@@ -5685,10 +5654,6 @@ msgid "Server"
 msgstr "Server"
 
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
-msgid "Remote"
-msgstr "Jarak jauh"
-
-#: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "Vault"
 msgstr "Vault"
 
@@ -5986,6 +5951,7 @@ msgstr "Membuat akun Anda…"
 msgid "Invite accepted. Finishing setup…"
 msgstr "Undangan diterima. Menyelesaikan penyiapan…"
 
+#: ../data-browser/src/helpers/syncPresentation.ts
 #: ../data-browser/src/views/getting-started/chrome.tsx
 msgid "Checking local storage…"
 msgstr "Memeriksa penyimpanan lokal…"
@@ -6108,18 +6074,6 @@ msgstr "Browser ini tidak menyediakan dukungan kunci sandi. Buka situs ini langs
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
 msgid "Enter your recovery code to unlock your backup. Your existing recovery code will keep working."
 msgstr "Masukkan kode pemulihan untuk membuka cadangan Anda. Kode pemulihan yang ada tetap berfungsi."
-
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "Your data lives on this device. Cloud Vault is on; browser sync connects your open devices."
-msgstr "Data Anda berada di perangkat ini. Cloud Vault aktif; sinkronisasi browser menghubungkan perangkat Anda yang terbuka."
-
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "Your data lives on this device and syncs with a server."
-msgstr "Data Anda berada di perangkat ini dan disinkronkan dengan server."
-
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "Your data lives on this device. Browser sync connects when another browser is available."
-msgstr "Data Anda berada di perangkat ini. Sinkronisasi browser terhubung saat browser lain tersedia."
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Checking local copy…"
@@ -7930,10 +7884,6 @@ msgstr "Ruang kerja ini tidak dapat dibaca di perangkat ini. Coba buka lagi."
 #: ../data-browser/src/helpers/privateHomeNudge.tsx
 msgid "Your home is ready. Have data elsewhere?{0} <0>Connect another device or restore a backup</0>."
 msgstr "Beranda Anda siap. Punya data di tempat lain?{0} <0>Hubungkan perangkat lain atau pulihkan cadangan</0>."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Local copy unavailable"
-msgstr "Salinan lokal tidak tersedia"
 
 #: ../data-browser/src/components/SideBar/FeedbackButton.tsx
 #: ../data-browser/src/components/SideBar/FeedbackButton.tsx
@@ -10673,10 +10623,6 @@ msgid "Loading integrations…"
 msgstr "Memuat integrasi…"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "No other devices yet — your data is safe on this one."
-msgstr "Belum ada perangkat lain — data Anda aman di perangkat ini."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Devices"
 msgstr "Perangkat"
 
@@ -12070,10 +12016,6 @@ msgstr "Drive ini tidak dapat dibaca di perangkat ini"
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Sync this drive"
 msgstr "Sinkronkan drive ini"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "These sync your other drives — not this drive."
-msgstr "Ini menyinkronkan drive Anda yang lain — bukan drive ini."
 
 #: ../data-browser/src/views/PeerInvitePage.tsx
 msgid "Local storage did not open. Reload the page to try again."
@@ -13506,14 +13448,6 @@ msgstr "Kunci OpenRouter belum diatur. Tambahkan di bagian OpenRouter di bawah."
 msgid "Ollama URL is not configured. Add it in the Ollama section below."
 msgstr "URL Ollama belum diatur. Tambahkan di bagian Ollama di bawah."
 
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "This drive syncs between your devices. It is not stored on a server."
-msgstr "Drive ini disinkronkan antarperangkat Anda. Drive ini tidak disimpan di server."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "This drive syncs between your devices. It is not stored on this server."
-msgstr "Drive ini disinkronkan antarperangkat Anda. Drive ini tidak disimpan di server ini."
-
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "This server doesn’t host this drive, so it refuses its changes. Set up Cloud Server to sync it here, or turn off sync to keep it on this device only."
 msgstr "Server ini tidak menghosting drive ini, sehingga menolak perubahannya. Siapkan Cloud Server untuk menyinkronkannya di sini, atau nonaktifkan sinkronisasi agar drive hanya tersimpan di perangkat ini."
@@ -13622,14 +13556,6 @@ msgstr "<0/> meminta untuk terhubung ke Atomic di komputer ini. Setujui di aplik
 msgid "Open in Atomic"
 msgstr "Buka di Atomic"
 
-#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
-msgid "This drive is only stored on this device. Open the sync settings."
-msgstr "Drive ini hanya tersimpan di perangkat ini. Buka pengaturan sinkronisasi."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Not backed up, and no other device has it yet."
-msgstr "Belum dicadangkan, dan belum ada perangkat lain yang memilikinya."
-
 #. 0: amount
 #: ../data-browser/src/helpers/cloudServerPrice.tsx
 msgid "{0} per month"
@@ -13708,10 +13634,6 @@ msgstr "Terhubung ke {0} browser"
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "{0} relayed"
 msgstr "{0} diteruskan"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Peer-to-peer"
-msgstr "Peer-to-peer"
 
 #: ../data-browser/src/components/ConnectDevice.tsx
 msgid "That is a device code. Open the Atomic app on that device to pair it; here you can only add a server address."
@@ -14039,10 +13961,6 @@ msgstr "Hapus dari daftar saya"
 msgid "The drive itself stays as it is."
 msgstr "Drive itu sendiri tetap seperti adanya."
 
-#: ../data-browser/src/components/Drives/DriveMenu.tsx
-msgid "This drive exists only on this device. Deleting it removes its data for good: there is no other copy."
-msgstr "Drive ini hanya ada di perangkat ini. Menghapusnya akan menghilangkan datanya selamanya: tidak ada salinan lain."
-
 #. 0: deleting.label
 #: ../data-browser/src/components/Drives/DriveMenu.tsx
 msgid "Delete {0}?"
@@ -14069,12 +13987,9 @@ msgid "Cloud server error"
 msgstr "Kesalahan server cloud"
 
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
+#: ../data-browser/src/hooks/useDriveHostingStates.ts
 msgid "Cloud server unknown"
 msgstr "Status server cloud tidak diketahui"
-
-#: ../data-browser/src/components/Drives/DriveMenu.tsx
-msgid "Deleting this drive cannot be undone. Paired devices and its Cloud Vault backup lose it too."
-msgstr "Menghapus drive ini tidak dapat dibatalkan. Perangkat yang dipasangkan dan cadangan Cloud Vault-nya juga kehilangan drive ini."
 
 #: ../data-browser/src/hooks/useDriveHostingStates.ts
 msgid "Could not reach atomic.place to check for a cloud server or backup."
@@ -14103,14 +14018,6 @@ msgid "The cloud server for this drive on atomic.place reports an error."
 msgstr "Server cloud untuk drive ini di atomic.place melaporkan kesalahan."
 
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
-msgid "No server hosts this drive. It stays on your devices, and syncs between the ones you pair."
-msgstr "Tidak ada server yang meng-host drive ini. Drive tetap di perangkat Anda, dan disinkronkan antar perangkat yang Anda pasangkan."
-
-#: ../data-browser/src/helpers/managed/driveHostingState.ts
-msgid "Another server hosts this drive, and this app connects to it."
-msgstr "Server lain meng-host drive ini, dan aplikasi ini terhubung ke sana."
-
-#: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "Cloud Vault keeps an encrypted backup of this drive on atomic.place."
 msgstr "Cloud Vault menyimpan cadangan terenkripsi dari drive ini di atomic.place."
 
@@ -14118,13 +14025,10 @@ msgstr "Cloud Vault menyimpan cadangan terenkripsi dari drive ini di atomic.plac
 msgid "Cloud Vault is on for this drive, but has not made its first backup yet."
 msgstr "Cloud Vault aktif untuk drive ini, tetapi belum membuat cadangan pertamanya."
 
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "Cloud Vault backups of this drive are paused."
 msgstr "Cadangan Cloud Vault untuk drive ini dijeda."
-
-#: ../data-browser/src/helpers/managed/driveHostingState.ts
-msgid "A readable copy of this drive is hosted on atomic.place, so it stays online when your devices are not. It includes an encrypted backup."
-msgstr "Salinan drive ini yang dapat dibaca di-host di atomic.place, sehingga tetap online saat perangkat Anda tidak. Termasuk cadangan terenkripsi."
 
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "The cloud server for this drive on atomic.place reports a state this app does not know."
@@ -15265,11 +15169,6 @@ msgstr "Bawaan tabel"
 #: ../data-browser/src/components/MyTasks/QuickTask.tsx
 msgid "Default due date"
 msgstr "Tenggat bawaan"
-
-#. 0: input.desktopVaultHost
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "Cloud Vault is enabled at {0}. This device uses a local copy of the drive."
-msgstr "Cloud Vault aktif di {0}. Perangkat ini menggunakan salinan lokal drive."
 
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Merge latest backup"
@@ -17476,6 +17375,131 @@ msgstr "{0} terus mengerjakan {1} saat Anda tidak ada. <0/> <1/>"
 msgid "After a pause, for a new version for instance, it stays off until you turn it on again."
 msgstr "Setelah jeda, misalnya karena versi baru, ini tetap mati sampai Anda menyalakannya lagi."
 
+#: ../data-browser/src/hooks/useDriveHostingStates.ts
+msgid "Could not check cloud hosting for this drive."
+msgstr "Hosting cloud untuk drive ini tidak dapat diperiksa."
+
+#: ../data-browser/src/hooks/useDriveHostingStates.ts
+msgid "Vault unknown"
+msgstr "Status Vault tidak diketahui"
+
+#: ../data-browser/src/hooks/useDriveHostingStates.ts
+msgid "Could not check the encrypted backup for this drive."
+msgstr "Cadangan terenkripsi untuk drive ini tidak dapat diperiksa."
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "This drive is available in local storage."
+msgstr "Drive ini tersedia di penyimpanan lokal."
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "Cloud Server hosting is not confirmed for this drive."
+msgstr "Hosting drive ini di Cloud Server belum dikonfirmasi."
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "Server sync is configured for this drive."
+msgstr "Sinkronisasi server telah disiapkan untuk drive ini."
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "You can sync this drive with another browser."
+msgstr "Anda dapat menyinkronkan drive ini dengan browser lain."
+
+#. 0: input.desktopVaultHost
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "Cloud Vault is enabled at {0}."
+msgstr "Cloud Vault aktif di {0}."
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "Cloud Vault is on."
+msgstr "Cloud Vault aktif."
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "No local copy has been confirmed for this drive."
+msgstr "Belum ada salinan lokal yang dikonfirmasi untuk drive ini."
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "Local storage is off"
+msgstr "Penyimpanan lokal nonaktif"
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "Local database unavailable"
+msgstr "Database lokal tidak tersedia"
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "Local database not ready"
+msgstr "Database lokal belum siap"
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "Local copy not confirmed"
+msgstr "Salinan lokal belum dikonfirmasi"
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "Drive found on the embedded server"
+msgstr "Drive ditemukan di server bawaan"
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "Drive cached locally · some files may need a connection"
+msgstr "Drive tersimpan di cache lokal · beberapa file mungkin memerlukan koneksi"
+
+#: ../data-browser/src/components/Drives/DriveMenu.tsx
+msgid "No backup or paired device was found. This may be your only copy. Deleting this drive cannot be undone."
+msgstr "Cadangan atau perangkat yang dipasangkan tidak ditemukan. Ini mungkin satu-satunya salinan Anda. Penghapusan drive ini tidak dapat dibatalkan."
+
+#: ../data-browser/src/components/Drives/DriveMenu.tsx
+msgid "Deleting this drive cannot be undone. It can also remove data from paired devices and Cloud Vault."
+msgstr "Penghapusan drive ini tidak dapat dibatalkan. Data di perangkat yang dipasangkan dan di Cloud Vault juga dapat terhapus."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "This server does not report active hosting for this drive."
+msgstr "Server ini tidak melaporkan hosting aktif untuk drive ini."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Server sync is off"
+msgstr "Sinkronisasi server nonaktif"
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Connect a server to sync this drive. You can also pair another device."
+msgstr "Hubungkan server untuk menyinkronkan drive ini. Anda juga dapat memasangkan perangkat lain."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "No other devices connected."
+msgstr "Tidak ada perangkat lain yang terhubung."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Peer-to-peer for this drive"
+msgstr "Peer-to-peer untuk drive ini"
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Paired device · activity across all drives"
+msgstr "Perangkat yang dipasangkan · aktivitas di semua drive"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Another account enabled Vault. Waiting for the first backup."
+msgstr "Akun lain mengaktifkan Vault. Menunggu pencadangan pertama."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Turn off Cloud Vault and permanently delete all cloud backups of this drive? You will lose access to these backups immediately. This cannot be undone."
+msgstr "Nonaktifkan Cloud Vault dan hapus semua cadangan cloud drive ini secara permanen? Anda akan langsung kehilangan akses ke cadangan ini. Tindakan ini tidak dapat dibatalkan."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Turn off and delete backups"
+msgstr "Nonaktifkan dan hapus cadangan"
+
+#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
+msgid "No confirmed backup"
+msgstr "Belum ada cadangan yang dikonfirmasi"
+
+#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
+msgid "No confirmed Cloud Vault backup for this drive. Open the sync settings."
+msgstr "Belum ada cadangan Cloud Vault yang dikonfirmasi untuk drive ini. Buka pengaturan sinkronisasi."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "A readable copy of this drive is hosted on atomic.place, so it stays online when your devices are not."
+msgstr "Salinan drive ini yang dapat dibaca dihosting di atomic.place sehingga tetap tersedia saat perangkat Anda offline."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "This drive stays on your devices. You can pair devices to sync it."
+msgstr "Drive ini tetap berada di perangkat Anda. Anda dapat memasangkan perangkat untuk menyinkronkannya."
+
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 msgid "Anyone with this link can join. It expires after 30 days."
 msgstr "Siapa pun yang memiliki tautan ini dapat bergabung. Tautan kedaluwarsa setelah 30 hari."
@@ -17488,6 +17512,76 @@ msgstr "Permintaan kunci sandi tidak muncul?{0} <0>Batal</0>"
 #: ../data-browser/src/helpers/passkeyPrompt.ts
 msgid "Your browser never showed the passkey prompt. Try another way."
 msgstr "Browser Anda tidak pernah menampilkan permintaan kunci sandi. Coba cara lain."
+
+#. 0: serverLabel(problem.server!)
+#: ../data-browser/src/components/SyncProblemBanner.tsx
+msgid "Connect to {0}"
+msgstr "Hubungkan ke {0}"
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "This drive is only on this device."
+msgstr "Drive ini hanya ada di perangkat ini."
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "There is no backup."
+msgstr "Tidak ada cadangan."
+
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "A file is too large for this server"
+msgstr "Ada file yang terlalu besar untuk server ini"
+
+#. 0: serverName
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "{0} does not accept a file of this size. The file stays on this device. Remove it or add a smaller version."
+msgstr "{0} tidak menerima file sebesar ini. File tetap ada di perangkat ini. Hapus file itu atau tambahkan versi yang lebih kecil."
+
+#. 0: host
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "Some changes are waiting for {0}"
+msgstr "Beberapa perubahan menunggu {0}"
+
+#. 0: host; 1: input.serverName; 2: host
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "This drive syncs with {0}, but the app is connected to {1}. The changes stay on this device until you connect to {2}."
+msgstr "Drive ini disinkronkan dengan {0}, tetapi aplikasi terhubung ke {1}. Perubahan tetap ada di perangkat ini sampai Anda terhubung ke {2}."
+
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "Some older changes have not been sent"
+msgstr "Beberapa perubahan lama belum terkirim"
+
+#. 0: input.serverName
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "This device does not know which server they belong to. If this drive is on {0}, press Try again to send them there."
+msgstr "Perangkat ini tidak tahu server mana yang memilikinya. Jika drive ini ada di {0}, tekan Coba lagi untuk mengirimnya ke sana."
+
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "Some older changes cannot be sent"
+msgstr "Beberapa perubahan lama tidak dapat dikirim"
+
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "This device no longer knows which drive they belong to. If something you deleted comes back, delete it again. Then discard these changes."
+msgstr "Perangkat ini tidak tahu lagi drive mana yang memilikinya. Jika sesuatu yang Anda hapus muncul lagi, hapus sekali lagi. Lalu buang perubahan ini."
+
+#. 0: name
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "Some changes in {0} are waiting"
+msgstr "Beberapa perubahan di {0} sedang menunggu"
+
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "They cannot go to the server you are connected to, so they stay on this device. Open that drive and return to this page to see which server they need."
+msgstr "Perubahan itu tidak dapat dikirim ke server yang sedang terhubung, jadi tetap ada di perangkat ini. Buka drive itu lalu kembali ke halaman ini untuk melihat server mana yang diperlukan."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "A connected device may not have everything in this drive."
+msgstr "Perangkat yang terhubung mungkin tidak memiliki semua isi drive ini."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Server not found yet"
+msgstr "Server belum ditemukan"
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "This app has not found the server of this drive yet. Open the drive to look for it."
+msgstr "Aplikasi belum menemukan server drive ini. Buka drive untuk mencarinya."
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx

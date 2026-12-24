@@ -115,6 +115,9 @@ export type PropVals = Map<string, AtomicValue>;
 
 export interface MergeOptions {
   replaceLoroDocs?: boolean;
+  /** The incoming state is the local database's own copy, so taking it over
+   *  does not have to replace what is stored there by now. */
+  fromLocalDatabase?: boolean;
   /**
    * Property keys to skip when merging: keep local values and do not delete them
    * when missing from the remote resource.
@@ -2109,7 +2112,7 @@ export class Resource<C extends OptionalClass = any> {
         }
 
         if (options.replaceLoroDocs) {
-          this.noteLoroDocSwap();
+          if (!options.fromLocalDatabase) this.noteLoroDocSwap();
           this.cloneLoroStateFrom(resourceB);
           this._loroSnapshotBytes = resourceB._loroSnapshotBytes;
           this.#cache = structuredClone(resourceB.#cache);
@@ -4005,6 +4008,11 @@ export class Resource<C extends OptionalClass = any> {
    * internally by `store.newResource`, not by callers — there is no
    * public "mark this as genesis" step.
    */
+  /** @internal A first commit still held by this resource, before the outbox takes it. */
+  public get hasPendingGenesis(): boolean {
+    return this.new || !!this._pendingGenesis;
+  }
+
   /** @internal — set by `store.newResource` to hand off the
    *  DID-derivation genesis commit. Held until the first `save()`. */
   public stashGenesis(commit: Commit): void {
@@ -4253,6 +4261,28 @@ export class Resource<C extends OptionalClass = any> {
       return this.saveUnhosted(agent, hasChanges);
     }
 
+    // Without Web Locks or OPFS there is nowhere to checkpoint an offline
+    // save. Let the server handshake finish before enqueuing a new write.
+    if (
+      !this.store.canCommit &&
+      this.store.getClientDb()?.unsupportedEnvironment
+    ) {
+      const destination = this.store.serverForSubject(this.subject);
+      await this.store.waitForServerConnected(3_000);
+
+      if (
+        agent !== this.store.getAgent() ||
+        destination !== this.store.serverForSubject(this.subject) ||
+        this.store.isUnhostedSubject(this.subject)
+      ) {
+        throw new RequestCancelledError(
+          'Save destination changed while connecting',
+        );
+      }
+      // A timeout still follows the offline path. It keeps the draft for
+      // retry and rejects the save if it cannot persist a local copy.
+    }
+
     try {
       // A genesis signed at creation time by `store.newResource` is held
       // on the resource (`_pendingGenesis`) — NOT the outbox — so an
@@ -4339,7 +4369,11 @@ export class Resource<C extends OptionalClass = any> {
         // A drive the node does not host is being moved to this device by the
         // app (or the person is told, by name, if it cannot): the edit is
         // queued, not a failure to throw at the caller.
-        if (this.store.isRefusalHandledByApp(entry.lastAttemptFailure.cause)) {
+        // Neither is a file that still has to follow its accepted document.
+        if (
+          entry.fileOwed ||
+          this.store.isRefusalHandledByApp(entry.lastAttemptFailure.cause)
+        ) {
           throw new SaveQueuedError();
         }
 

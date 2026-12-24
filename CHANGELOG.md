@@ -7,6 +7,14 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Profile changes reach paired devices on the personal drive even while another drive is open.
+- Flutter app and SDK: every edit and deletion you make offline stays with its drive and your account, and is only sent to the server that keeps that drive. New drives are private to their creator by default. Existing access rules stay unchanged.
+- Flutter app and SDK: when you switch to another server, the drive you have open moves there: your new edits, the ones the old server refused, and what the new server still misses of the drive. Your other drives stay on their own server. The same happens when your atomic.place account says where your drive is kept. A server the app only found by itself never replaces one you picked. If the server you switch to does not have your drive, the Devices list says so.
+- Flutter app: when edits cannot be sent, the sync status says why: the server refused them, their server is not connected, or no server keeps that drive yet. The reason is shown in full, and a switch to a server that does not have the drive says so above the list of devices.
+- Edits you make in a single document someone shared with you are delivered again.
+- Two of your own devices keep all your drives up to date with each other, not only the drive they were connected for. Someone else's device still only gets what it may read. Devices paired with an older version keep syncing by themselves.
+- A server that works with its own agent keeps its active drive after an upgrade.
+
 - Search reports when matches may be missing, because very many documents contain the words in quotes or left out: `/search` sets `search-incomplete` on its answer, only when `parents` is given and you may read all of them.
 
 - The tasks in Get started open what they are about in one click: Register with email opens the register dialog, Invite someone the Share dialog, and Make a table, Make a form and Send a message their own dialog or page. They used to point at a button to click next. Registering now comes before inviting.

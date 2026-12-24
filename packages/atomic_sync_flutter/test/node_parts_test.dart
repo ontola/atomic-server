@@ -24,6 +24,16 @@ Store _store() {
 
 class _DriveHandle extends Fake implements bridge.AtomicStore {
   String active = 'home';
+  final List<bool> chosen = [];
+
+  /// The server is connected, but does not serve the active drive.
+  @override
+  Future<void> openWsSync(
+      {required String serverOrigin, required bool chosen}) async {
+    this.chosen.add(chosen);
+    throw const bridge.AtomicError(
+        kind: bridge.ErrorKind.notFound, message: 'not on this server');
+  }
 
   @override
   String drive() => active;
@@ -195,6 +205,19 @@ void main() {
       expect(sync.status.origin, 'https://s.example');
     });
 
+    test('only connect is a choice, and a server without the drive is said',
+        () async {
+      final handle = _DriveHandle();
+      final sync = BridgeServerSync(handle, _store());
+      await expectLater(
+          sync.connect('https://s.example'),
+          throwsA(isA<StoreException>()
+              .having((e) => e.kind, 'kind', StoreErrorKind.notFound)));
+      // Reached, so not offline: the drive has to come from elsewhere.
+      expect(await sync.resume('https://s.example'), ResumeStatus.needsSync);
+      expect(handle.chosen, [true, false]);
+    });
+
     test('creating or switching a drive moves the store', () async {
       final store = _store();
       final drives = FakeDrives(store);
@@ -212,7 +235,8 @@ void main() {
       await sub.cancel();
     });
 
-    test('only the final native drive is published on a failed switch', () async {
+    test('only the final native drive is published on a failed switch',
+        () async {
       final handle = _DriveHandle();
       final store = _store()..drive = handle.drive();
       final drives = BridgeDrives(handle, store);
@@ -226,7 +250,8 @@ void main() {
           identity.signIn('alice'), throwsA(isA<StoreException>()));
       expect(store.drive, 'private');
       await drives.switchTo('work');
-      await expectLater(drives.switchTo('home'), throwsA(isA<StoreException>()));
+      await expectLater(
+          drives.switchTo('home'), throwsA(isA<StoreException>()));
       await Future<void>.delayed(Duration.zero);
       expect(changes, ['home', 'private', 'work']);
       expect(store.newResource().parent, handle.drive());

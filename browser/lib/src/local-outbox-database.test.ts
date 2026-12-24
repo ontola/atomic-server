@@ -306,6 +306,38 @@ describe('LocalOutbox in the client database', () => {
     ]);
   });
 
+  it('keeps the original drive and server for a delete during database startup', async () => {
+    const db = new FakeDatabase();
+    const subject = 'atomic:note';
+    const initial = { drive: 'atomic:first', queuedFor: 'https://own.example' };
+    const first = new LocalOutbox(undefined, () => initial);
+    first.rebind(AGENT);
+    await first.attachDatabase(AGENT, db);
+    first.markDirty(subject);
+    await first.flush();
+
+    const opened = db.reopen();
+    let release!: () => void;
+    opened.gate = new Promise(resolve => {
+      release = resolve;
+    });
+    const second = new LocalOutbox(undefined, () => ({
+      drive: subject,
+      queuedFor: 'https://new.example',
+    }));
+    second.rebind(AGENT);
+    const ready = second.attachDatabase(AGENT, opened);
+    second.setDestroyCommit(subject, fakeCommit(subject, { destroy: true }));
+    release();
+    await ready;
+    await second.flush();
+    const reloaded = await reload(opened.reopen());
+    expect(reloaded.getEntry(subject)).toMatchObject({
+      ...initial,
+      signedDestroy: { destroy: true },
+    });
+  });
+
   it('lets edits made while the rows load win over the stored rows', async () => {
     const db = new FakeDatabase();
     const first = await reload(db);
@@ -411,6 +443,33 @@ describe('LocalOutbox in the client database', () => {
       },
     );
     expect(outbox.getEntry('did:ad:note')?.baseVersion).toBe('AAEC');
+  });
+
+  it('keeps an offline save whose drive moves while it is being written', async () => {
+    const db = new FakeDatabase();
+    const outbox = await reload(db);
+    outbox.markDirty('atomic:note');
+
+    await outbox.recordOfflineSave(
+      'atomic:note',
+      { baseVersion: 'AAEC', dirty: true },
+      async write => {
+        outbox.reroute(() => true, 'https://new.example');
+        await tick();
+        // The row built before the move lands last.
+        await db.outboxWrite(write!, true);
+
+        return true;
+      },
+    );
+    await outbox.flush();
+
+    // Without the base version a reload would not send this edit.
+    const reopened = await reload(db.reopen());
+    expect(reopened.getEntry('atomic:note')).toMatchObject({
+      queuedFor: 'https://new.example',
+      baseVersion: 'AAEC',
+    });
   });
 
   it('passes no row without a database, and queues through localStorage', async () => {

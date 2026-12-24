@@ -954,7 +954,7 @@ rate limited (429) enrollment lookup and a drive not readable yet on the first r
 open and closes it only for a drive the node hosts, so a phone can reach the browser.
 `Settings/SyncSettings.serverCard.test.tsx` renders the server card: no sync checkbox, "Not hosted here"
 badge or refusal text for an unhosted drive on a managed node, which says it lives on the devices and shows the hosting hint;
-a self-hosted server keeps them. `syncProblem.test.ts`, `driveSyncStatus.test.ts` and `syncPresentation.test.ts`
+a self-hosted server keeps them, and shows Switch for a drive that waits for another server. `syncProblem.test.ts`, `driveSyncStatus.test.ts` and `syncPresentation.test.ts`
 cover the problem block, the predicate and the summary line. `managed-sync-presentation.spec.ts`
 (Playwright) checks the same page against a real server. `browser/lib/src/store.refused-drive.test.ts` covers that a refusal is not thrown from `save()`, toasted or sent to Sentry
 while the app decides, and that the person is told once, by drive name, only when the app leaves the drive alone.
@@ -1368,6 +1368,8 @@ Both matter because `iroh_transport` holds the router and node identity in
 | Whole-list rewrite (erase/undo) keeps a peer's stroke | `packages/atomic_sync_flutter/rust/src/api/simple/tests.rs` | |
 | Bridge `start_peer` → `add_known_peer` → `peer_sync` pushes a drawing to a real remote process | `packages/atomic_sync_flutter/rust/src/api/simple/peer_tests.rs` | receiving side writes the receipt |
 | Signing out cancels a stalled upgrade. A rejected sign-in keeps the previous session | `packages/atomic_sync_flutter/rust/src/api/simple/session_tests.rs` | Loopback TCP listener, per-handle recorder |
+| The account or the person moves a drive to another server, a found server does not; a server without the drive is an error; edits in one shared document reach its server; a document cannot claim a drive of the guest | `packages/atomic_sync_flutter/rust/src/api/simple/session_tests.rs` | In-process WebSocket server on the shared sync engine |
+| An own device takes every drive over a live link, another agent only what it may read | `lib/src/sync/peer.rs` | Registered links, no network |
 | WebSocket authentication distinguishes a server refusal from a transport error | `lib/src/client/ws.rs` | Loopback WebSocket |
 | Bridge round trip with a real server, including restart, automatic delivery of an offline edit and recovery of live subscriptions | `packages/atomic_sync_flutter/rust/src/api/simple/server_tests.rs` | `flutterTest` mounts the slim `atomic-server` build as `ATOMIC_SERVER_BIN`; under `CI` a missing binary fails the test instead of skipping. The PR workflow (`atomic-flutter.yml` `bridge-rust`) skips it by name |
 | Sign-in with a secret (`resume_app_session`): private drive found on the device that made it (`ok`), a new device works on the private drive and needs a sync, a wrapped secret, a drive hint not on the device, a second secret leaves the previous drive, localhost skipped, a wrong secret refused | `packages/atomic_sync_flutter/rust/src/api/simple/resume_tests.rs` | own temp stores, no server; the background Iroh start after `ok` is not run |
@@ -4352,6 +4354,16 @@ Cross-client save coverage still has these distinct limits:
 The audit behind this coverage was performed on `b9e16447a`; it is coverage history, not a claim that every remaining scenario has now run.
 
 Meeting transcripts (December 2026, `planning/meetings.md`): `views/Meeting/meetingTranscript.test.ts` checks that lines go into one `MeetingTranscript` child resource (saved empty before the first line so its genesis commit holds none, the oldest reused after, a deleted one skipped) and never the meeting's own document, and that only valid transcript entries are read. `meetingCapture.test.ts` covers splitting both inputs on their own pauses, the 20 s cap, releasing devices on every failure path and the silent/stalled/too-quiet level hints; `meetingListener.test.ts` the bounded queue, retries without paying twice and the recording edges; `generateMinutes.test.ts` excerpts, consent and error codes. Playwright `meeting-listener.spec.ts` runs the real browser audio pipeline on synthetic tones: two inputs, labels, minutes review, the recording banner for a second tab, the transcript absent from the meeting document and chat, no line in the transcript's sent genesis commit, Delete transcript destroying the resource, the extra confirmation on a public meeting, the phone mic path and ending a silent recording. Not covered: real microphones, a second agent recording into the same transcript at once, and rights set on the transcript apart from the meeting.
+
+Queued edits and drive routes (#3134): `browser/lib/src/drive-routing.test.ts`
+covers edits that follow a drive to another server, rows of older builds with
+and without a drive (profiles included), a drive without a known server, a move
+during an offline save (`local-outbox-database.test.ts`), attachments while turning
+on server sync (slow, missing, refused) and `SaveQueuedError` for a file that
+did not arrive. `store.refused-drive.test.ts` covers a queued delete on a
+refused drive, `syncProblem.test.ts` what the Sync page says. `vaultOptIn.test.ts`
+covers confirming an older opt-in and keeping an opt-out, `vaultRestore.test.ts` a document with an old
+`drive` stamp. Not covered: a move between two real servers.
 
 Cloud Vault from Flutter (December 2026, `planning/flutter-vault-backup.md`): `lib/src/host/vault_backup_tests.rs` runs backup, restore on an empty device (files included), two devices, the web app's own export and import on the other end, another identity or key, a failed and an unrecorded upload, and a copied database. `packages/atomic_sync_flutter/rust/src/api/vault.rs` does a round trip over the bridge's functions on disk. `packages/atomic_sync_ui/test/vault_backup_test.dart` covers the portal's answers, `packages/atomic_sync_flutter/test/vault_backup_test.dart` the service: when it runs, what counts as backed up, retries, sign-out halfway and restore, with a fake portal and a fake native side. Not covered: the Dart service on the real native library, a real portal with storage, and an app the system stops during an upload.
 

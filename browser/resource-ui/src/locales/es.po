@@ -3815,23 +3815,6 @@ msgstr "Consulta y organiza todas tus unidades."
 msgid "My drives"
 msgstr "Mis unidades"
 
-#. 0: status.lastDriveSync.count.toLocaleString()
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "{0} resources · stored locally"
-msgstr "{0} recursos · almacenados localmente"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Embedded server · stored locally"
-msgstr "Servidor integrado · almacenado localmente"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Cached locally · works offline"
-msgstr "En caché local · funciona sin conexión"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Server-only · no local cache"
-msgstr "Solo en el servidor · sin caché local"
-
 #. 0: percent
 #: ../data-browser/src/components/Cloud/UsageMeter.tsx
 msgid "{0}% used"
@@ -3872,11 +3855,6 @@ msgstr "Desarrollador"
 #: ../data-browser/src/views/PeerInvitePage.tsx
 msgid "Connecting…"
 msgstr "Conectando…"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
-msgid "Only on this device"
-msgstr "Solo en este dispositivo"
 
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Your data is on another device"
@@ -4079,7 +4057,6 @@ msgid "Virtual drive"
 msgstr "Unidad virtual"
 
 #: ../data-browser/src/components/Settings/VirtualDriveSettings.tsx
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Turn off"
 msgstr "Desactivar"
 
@@ -4116,10 +4093,6 @@ msgstr "ID de nodo copiado"
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Copy {0}"
 msgstr "Copiar {0}"
-
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "Your data lives on the device you’re connected to."
-msgstr "Tus datos están en el dispositivo al que tienes conexión."
 
 #: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
@@ -5330,10 +5303,6 @@ msgid "Paired"
 msgstr "Vinculado"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Paired device"
-msgstr "Dispositivo vinculado"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Not synced yet"
 msgstr "Aún no se ha sincronizado"
@@ -5681,10 +5650,6 @@ msgid "Server"
 msgstr "Servidor"
 
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
-msgid "Remote"
-msgstr "Remoto"
-
-#: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "Vault"
 msgstr "Bóveda"
 
@@ -5982,6 +5947,7 @@ msgstr "Creando tu cuenta…"
 msgid "Invite accepted. Finishing setup…"
 msgstr "Invitación aceptada. Finalizando la configuración…"
 
+#: ../data-browser/src/helpers/syncPresentation.ts
 #: ../data-browser/src/views/getting-started/chrome.tsx
 msgid "Checking local storage…"
 msgstr "Comprobando el almacenamiento local…"
@@ -6104,18 +6070,6 @@ msgstr "Este navegador no ofrece compatibilidad con claves de acceso. Abre este 
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
 msgid "Enter your recovery code to unlock your backup. Your existing recovery code will keep working."
 msgstr "Introduce tu código de recuperación para desbloquear tu copia de seguridad. Tu código de recuperación actual seguirá funcionando."
-
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "Your data lives on this device. Cloud Vault is on; browser sync connects your open devices."
-msgstr "Tus datos están en este dispositivo. La bóveda en la nube está activada; la sincronización entre navegadores conecta tus dispositivos abiertos."
-
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "Your data lives on this device and syncs with a server."
-msgstr "Tus datos están en este dispositivo y se sincronizan con un servidor."
-
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "Your data lives on this device. Browser sync connects when another browser is available."
-msgstr "Tus datos están en este dispositivo. La sincronización entre navegadores se conecta cuando hay otro navegador disponible."
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Checking local copy…"
@@ -7926,10 +7880,6 @@ msgstr "No se ha podido leer este espacio de trabajo en este dispositivo. Intent
 #: ../data-browser/src/helpers/privateHomeNudge.tsx
 msgid "Your home is ready. Have data elsewhere?{0} <0>Connect another device or restore a backup</0>."
 msgstr "Tu inicio está listo. ¿Tienes datos en otro lugar?{0} <0>Conecta otro dispositivo o restaura una copia de seguridad</0>."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Local copy unavailable"
-msgstr "Copia local no disponible"
 
 #: ../data-browser/src/components/SideBar/FeedbackButton.tsx
 #: ../data-browser/src/components/SideBar/FeedbackButton.tsx
@@ -10670,10 +10620,6 @@ msgid "Loading integrations…"
 msgstr "Cargando integraciones…"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "No other devices yet — your data is safe on this one."
-msgstr "Aún no hay otros dispositivos: tus datos están seguros en este."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Devices"
 msgstr "Dispositivos"
 
@@ -12067,10 +12013,6 @@ msgstr "No se ha podido leer esta unidad en este dispositivo"
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Sync this drive"
 msgstr "Sincronizar esta unidad"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "These sync your other drives — not this drive."
-msgstr "Estos sincronizan tus otras unidades, no esta."
 
 #: ../data-browser/src/views/PeerInvitePage.tsx
 msgid "Local storage did not open. Reload the page to try again."
@@ -13511,14 +13453,6 @@ msgstr "La clave de OpenRouter no está configurada. Añádela abajo en la secci
 msgid "Ollama URL is not configured. Add it in the Ollama section below."
 msgstr "La URL de Ollama no está configurada. Añádela abajo en la sección Ollama."
 
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "This drive syncs between your devices. It is not stored on a server."
-msgstr "Esta unidad se sincroniza entre tus dispositivos. No se guarda en un servidor."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "This drive syncs between your devices. It is not stored on this server."
-msgstr "Esta unidad se sincroniza entre tus dispositivos. No se guarda en este servidor."
-
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "This server doesn’t host this drive, so it refuses its changes. Set up Cloud Server to sync it here, or turn off sync to keep it on this device only."
 msgstr "Este servidor no aloja esta unidad, así que rechaza sus cambios. Configura el servidor en la nube para sincronizarla aquí o desactiva la sincronización para conservarla solo en este dispositivo."
@@ -13627,14 +13561,6 @@ msgstr "<0/> solicita conectarse a Atomic en este equipo. Apruébalo en la aplic
 msgid "Open in Atomic"
 msgstr "Abrir en Atomic"
 
-#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
-msgid "This drive is only stored on this device. Open the sync settings."
-msgstr "Esta unidad solo está guardada en este dispositivo. Abre los ajustes de sincronización."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Not backed up, and no other device has it yet."
-msgstr "Sin copia de seguridad, y ningún otro dispositivo la tiene todavía."
-
 #. 0: amount
 #: ../data-browser/src/helpers/cloudServerPrice.tsx
 msgid "{0} per month"
@@ -13713,10 +13639,6 @@ msgstr "Conectado a {0} navegadores"
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "{0} relayed"
 msgstr "{0} retransmitidas"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Peer-to-peer"
-msgstr "Peer-to-peer"
 
 #: ../data-browser/src/components/ConnectDevice.tsx
 msgid "That is a device code. Open the Atomic app on that device to pair it; here you can only add a server address."
@@ -14044,10 +13966,6 @@ msgstr "Quitar de mi lista"
 msgid "The drive itself stays as it is."
 msgstr "La unidad en sí no cambia."
 
-#: ../data-browser/src/components/Drives/DriveMenu.tsx
-msgid "This drive exists only on this device. Deleting it removes its data for good: there is no other copy."
-msgstr "Esta unidad solo existe en este dispositivo. Al eliminarla, sus datos se pierden para siempre: no hay otra copia."
-
 #. 0: deleting.label
 #: ../data-browser/src/components/Drives/DriveMenu.tsx
 msgid "Delete {0}?"
@@ -14074,12 +13992,9 @@ msgid "Cloud server error"
 msgstr "Error del servidor en la nube"
 
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
+#: ../data-browser/src/hooks/useDriveHostingStates.ts
 msgid "Cloud server unknown"
 msgstr "Estado del servidor en la nube desconocido"
-
-#: ../data-browser/src/components/Drives/DriveMenu.tsx
-msgid "Deleting this drive cannot be undone. Paired devices and its Cloud Vault backup lose it too."
-msgstr "Eliminar esta unidad no se puede deshacer. Los dispositivos vinculados y su copia de seguridad en Cloud Vault también la pierden."
 
 #: ../data-browser/src/hooks/useDriveHostingStates.ts
 msgid "Could not reach atomic.place to check for a cloud server or backup."
@@ -14108,14 +14023,6 @@ msgid "The cloud server for this drive on atomic.place reports an error."
 msgstr "El servidor en la nube de esta unidad en atomic.place informa de un error."
 
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
-msgid "No server hosts this drive. It stays on your devices, and syncs between the ones you pair."
-msgstr "Ningún servidor aloja esta unidad. Se queda en tus dispositivos y se sincroniza entre los que vincules."
-
-#: ../data-browser/src/helpers/managed/driveHostingState.ts
-msgid "Another server hosts this drive, and this app connects to it."
-msgstr "Otro servidor aloja esta unidad, y esta app se conecta a él."
-
-#: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "Cloud Vault keeps an encrypted backup of this drive on atomic.place."
 msgstr "Cloud Vault guarda una copia de seguridad cifrada de esta unidad en atomic.place."
 
@@ -14123,13 +14030,10 @@ msgstr "Cloud Vault guarda una copia de seguridad cifrada de esta unidad en atom
 msgid "Cloud Vault is on for this drive, but has not made its first backup yet."
 msgstr "Cloud Vault está activado para esta unidad, pero aún no ha hecho su primera copia de seguridad."
 
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "Cloud Vault backups of this drive are paused."
 msgstr "Las copias de seguridad de Cloud Vault de esta unidad están en pausa."
-
-#: ../data-browser/src/helpers/managed/driveHostingState.ts
-msgid "A readable copy of this drive is hosted on atomic.place, so it stays online when your devices are not. It includes an encrypted backup."
-msgstr "Una copia legible de esta unidad está alojada en atomic.place, así que sigue en línea cuando tus dispositivos no lo están. Incluye una copia de seguridad cifrada."
 
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "The cloud server for this drive on atomic.place reports a state this app does not know."
@@ -15270,11 +15174,6 @@ msgstr "De la tabla"
 #: ../data-browser/src/components/MyTasks/QuickTask.tsx
 msgid "Default due date"
 msgstr "Fecha límite por defecto"
-
-#. 0: input.desktopVaultHost
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "Cloud Vault is enabled at {0}. This device uses a local copy of the drive."
-msgstr "Cloud Vault está activado en {0}. Este dispositivo usa una copia local de la unidad."
 
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Merge latest backup"
@@ -17483,6 +17382,131 @@ msgstr "{0} sigue trabajando en {1} cuando no estás. <0/> <1/>"
 msgid "After a pause, for a new version for instance, it stays off until you turn it on again."
 msgstr "Tras una pausa, por una nueva versión por ejemplo, sigue apagado hasta que lo actives de nuevo."
 
+#: ../data-browser/src/hooks/useDriveHostingStates.ts
+msgid "Could not check cloud hosting for this drive."
+msgstr "No se ha podido comprobar el alojamiento en la nube de esta unidad."
+
+#: ../data-browser/src/hooks/useDriveHostingStates.ts
+msgid "Vault unknown"
+msgstr "Estado de Vault desconocido"
+
+#: ../data-browser/src/hooks/useDriveHostingStates.ts
+msgid "Could not check the encrypted backup for this drive."
+msgstr "No se ha podido comprobar la copia de seguridad cifrada de esta unidad."
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "This drive is available in local storage."
+msgstr "Esta unidad está disponible en el almacenamiento local."
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "Cloud Server hosting is not confirmed for this drive."
+msgstr "No se ha confirmado el alojamiento de esta unidad en Cloud Server."
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "Server sync is configured for this drive."
+msgstr "La sincronización con el servidor está configurada para esta unidad."
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "You can sync this drive with another browser."
+msgstr "Puedes sincronizar esta unidad con otro navegador."
+
+#. 0: input.desktopVaultHost
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "Cloud Vault is enabled at {0}."
+msgstr "Cloud Vault está activado en {0}."
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "Cloud Vault is on."
+msgstr "Cloud Vault está activado."
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "No local copy has been confirmed for this drive."
+msgstr "No se ha confirmado ninguna copia local de esta unidad."
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "Local storage is off"
+msgstr "Almacenamiento local desactivado"
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "Local database unavailable"
+msgstr "Base de datos local no disponible"
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "Local database not ready"
+msgstr "Base de datos local aún no disponible"
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "Local copy not confirmed"
+msgstr "Copia local sin confirmar"
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "Drive found on the embedded server"
+msgstr "Unidad encontrada en el servidor integrado"
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "Drive cached locally · some files may need a connection"
+msgstr "Unidad en caché local · algunos archivos pueden requerir conexión"
+
+#: ../data-browser/src/components/Drives/DriveMenu.tsx
+msgid "No backup or paired device was found. This may be your only copy. Deleting this drive cannot be undone."
+msgstr "No se ha encontrado ninguna copia de seguridad ni dispositivo vinculado. Puede que esta sea tu única copia. Eliminar esta unidad es irreversible."
+
+#: ../data-browser/src/components/Drives/DriveMenu.tsx
+msgid "Deleting this drive cannot be undone. It can also remove data from paired devices and Cloud Vault."
+msgstr "Eliminar esta unidad es irreversible. También pueden borrarse datos de los dispositivos vinculados y de Cloud Vault."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "This server does not report active hosting for this drive."
+msgstr "Este servidor no indica que aloje esta unidad actualmente."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Server sync is off"
+msgstr "Sincronización con el servidor desactivada"
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Connect a server to sync this drive. You can also pair another device."
+msgstr "Conecta un servidor para sincronizar esta unidad. También puedes vincular otro dispositivo."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "No other devices connected."
+msgstr "No hay otros dispositivos conectados."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Peer-to-peer for this drive"
+msgstr "Conexión entre pares para esta unidad"
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Paired device · activity across all drives"
+msgstr "Dispositivo vinculado · actividad en todas las unidades"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Another account enabled Vault. Waiting for the first backup."
+msgstr "Otra cuenta ha activado Vault. A la espera de la primera copia de seguridad."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Turn off Cloud Vault and permanently delete all cloud backups of this drive? You will lose access to these backups immediately. This cannot be undone."
+msgstr "¿Desactivar Cloud Vault y eliminar de forma permanente todas las copias de seguridad de esta unidad en la nube? Perderás el acceso a estas copias de inmediato. Esta acción es irreversible."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Turn off and delete backups"
+msgstr "Desactivar y eliminar copias de seguridad"
+
+#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
+msgid "No confirmed backup"
+msgstr "Sin copia de seguridad confirmada"
+
+#: ../data-browser/src/components/SideBar/SideBarDrive.tsx
+msgid "No confirmed Cloud Vault backup for this drive. Open the sync settings."
+msgstr "No hay ninguna copia de seguridad confirmada en Cloud Vault para esta unidad. Abre los ajustes de sincronización."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "A readable copy of this drive is hosted on atomic.place, so it stays online when your devices are not."
+msgstr "atomic.place aloja una copia legible de esta unidad, que sigue disponible en línea aunque tus dispositivos estén desconectados."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "This drive stays on your devices. You can pair devices to sync it."
+msgstr "Esta unidad permanece en tus dispositivos. Puedes vincularlos para sincronizarla."
+
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 msgid "Anyone with this link can join. It expires after 30 days."
 msgstr "Cualquiera con este enlace puede unirse. Caduca a los 30 días."
@@ -17495,6 +17519,76 @@ msgstr "¿No aparece la solicitud de clave de acceso?{0} <0>Cancelar</0>"
 #: ../data-browser/src/helpers/passkeyPrompt.ts
 msgid "Your browser never showed the passkey prompt. Try another way."
 msgstr "Tu navegador no ha mostrado la solicitud de clave de acceso. Prueba de otra forma."
+
+#. 0: serverLabel(problem.server!)
+#: ../data-browser/src/components/SyncProblemBanner.tsx
+msgid "Connect to {0}"
+msgstr "Conectar con {0}"
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "This drive is only on this device."
+msgstr "Esta unidad está solo en este dispositivo."
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "There is no backup."
+msgstr "No hay copia de seguridad."
+
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "A file is too large for this server"
+msgstr "Un archivo es demasiado grande para este servidor"
+
+#. 0: serverName
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "{0} does not accept a file of this size. The file stays on this device. Remove it or add a smaller version."
+msgstr "{0} no acepta un archivo de este tamaño. El archivo se queda en este dispositivo. Elimínalo o añade una versión más pequeña."
+
+#. 0: host
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "Some changes are waiting for {0}"
+msgstr "Algunos cambios esperan a {0}"
+
+#. 0: host; 1: input.serverName; 2: host
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "This drive syncs with {0}, but the app is connected to {1}. The changes stay on this device until you connect to {2}."
+msgstr "Esta unidad se sincroniza con {0}, pero la aplicación está conectada a {1}. Los cambios se quedan en este dispositivo hasta que te conectes a {2}."
+
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "Some older changes have not been sent"
+msgstr "Algunos cambios antiguos no se han enviado"
+
+#. 0: input.serverName
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "This device does not know which server they belong to. If this drive is on {0}, press Try again to send them there."
+msgstr "Este dispositivo no sabe a qué servidor pertenecen. Si esta unidad está en {0}, pulsa Volver a intentarlo para enviarlos allí."
+
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "Some older changes cannot be sent"
+msgstr "Algunos cambios antiguos no se pueden enviar"
+
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "This device no longer knows which drive they belong to. If something you deleted comes back, delete it again. Then discard these changes."
+msgstr "Este dispositivo ya no sabe a qué unidad pertenecen. Si reaparece algo que eliminaste, elimínalo de nuevo. Después, descarta estos cambios."
+
+#. 0: name
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "Some changes in {0} are waiting"
+msgstr "Algunos cambios en {0} están esperando"
+
+#: ../data-browser/src/helpers/syncProblem.ts
+msgid "They cannot go to the server you are connected to, so they stay on this device. Open that drive and return to this page to see which server they need."
+msgstr "No pueden enviarse al servidor al que estás conectado, así que se quedan en este dispositivo. Abre esa unidad y vuelve a esta página para ver qué servidor necesitan."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "A connected device may not have everything in this drive."
+msgstr "Puede que un dispositivo conectado no tenga todo lo de esta unidad."
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "Server not found yet"
+msgstr "Servidor aún no encontrado"
+
+#: ../data-browser/src/helpers/managed/driveHostingState.ts
+msgid "This app has not found the server of this drive yet. Open the drive to look for it."
+msgstr "La aplicación aún no ha encontrado el servidor de esta unidad. Abre la unidad para buscarlo."
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx

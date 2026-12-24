@@ -404,12 +404,12 @@ describe('ensureVaultBackup', () => {
     expect(deps.runVaultBackup).toHaveBeenCalledTimes(2);
   });
 
-  it('does not attempt to claim a drive backed up by another account', async () => {
+  it('respects an account-side opt-out before automatic enrollment', async () => {
     const store = await signedInStore();
     const deps = fakeDeps({ canEnroll: vi.fn(async () => false) });
     expect(await ensureVaultBackup(store, DRIVE, deps)).toMatchObject({
       status: 'skipped',
-      reason: 'drive backup belongs to another account',
+      reason: 'automatic backup is not allowed for this drive',
     });
     expect(deps.setUpVaultForDrive).not.toHaveBeenCalled();
     expect(deps.runVaultBackup).not.toHaveBeenCalled();
@@ -830,7 +830,9 @@ describe('pulling before a backup', () => {
     expect(passes()).toEqual([1, 1]);
 
     // An edit goes up without asking the vault what others wrote.
-    store.notifyResourceSaved(store.getResourceLoading(`${DRIVE}/doc`));
+    const edited = new Resource('atomic:edited');
+    await edited.set('https://atomicdata.dev/properties/drive', DRIVE, false);
+    store.notifyResourceSaved(edited);
     await vi.advanceTimersByTimeAsync(20);
     expect(passes()).toEqual([1, 2]);
 
@@ -846,7 +848,7 @@ describe('pulling before a backup', () => {
 
     // Going to the background backs up; it does not pull.
     doc.visibilityState = 'hidden';
-    store.notifyResourceSaved(store.getResourceLoading(`${DRIVE}/doc`));
+    store.notifyResourceSaved(edited);
     listeners.get('document:visibilitychange')?.();
     await vi.advanceTimersByTimeAsync(5);
     expect(passes()).toEqual([3, 5]);
@@ -1220,6 +1222,79 @@ describe('watchForVaultBackups', () => {
 
     return { win: win as unknown as Window, doc, listeners };
   }
+
+  it('uses the saved resource’s drive even when another drive is open', async () => {
+    vi.useFakeTimers();
+    const store = await signedInStore();
+    const other = 'atomic:background';
+    store.setDrive(DRIVE);
+    store.registerUnhostedDrive(DRIVE);
+    store.registerUnhostedDrive(other);
+    const deps = fakeDeps();
+    const stop = watchForVaultBackups(store, deps, {
+      idleMs: 10,
+      window: null,
+    });
+    await vi.advanceTimersByTimeAsync(20);
+    const calls = vi.mocked(deps.runVaultBackup);
+    calls.mockClear();
+
+    const edited = new Resource('atomic:edited');
+    await edited.set('https://atomicdata.dev/properties/drive', other, false);
+    store.addResource(edited);
+    store.notifyResourceSaved(edited);
+    await vi.advanceTimersByTimeAsync(20);
+    expect(calls.mock.calls.map(([args]) => args.driveSubject)).toEqual([
+      other,
+    ]);
+    calls.mockClear();
+
+    store.removeResource(edited.subject);
+    await vi.advanceTimersByTimeAsync(20);
+    expect(calls.mock.calls.map(([args]) => args.driveSubject)).toEqual([
+      other,
+    ]);
+    stop();
+  });
+
+  it.each([true, false])(
+    'keeps desktop origins separate when switching before the timer (local first %s)',
+    async localFirst => {
+      vi.useFakeTimers();
+      const store = await signedInStore();
+      const local = 'atomic:local';
+      const remote = 'atomic:remote';
+
+      const select = (embedded: boolean) => {
+        store.setServerUrl(
+          embedded ? 'http://localhost:9883' : 'https://server.example',
+        );
+        store.setDrive(embedded ? local : remote);
+      };
+
+      vi.stubGlobal(
+        'window',
+        Object.assign(new EventTarget(), {
+          __TAURI_INTERNALS__: {},
+          location: { protocol: 'tauri:', hostname: 'localhost' },
+        }),
+      );
+      select(localFirst);
+      const deps = fakeDeps({ listVaultDrives: vi.fn(async () => []) });
+      const stop = watchForVaultBackups(store, deps, {
+        idleMs: 10,
+        window: null,
+      });
+      select(!localFirst);
+      await vi.advanceTimersByTimeAsync(20);
+      expect(
+        vi
+          .mocked(deps.runVaultBackup)
+          .mock.calls.map(([args]) => args.driveSubject),
+      ).toEqual([local]);
+      stop();
+    },
+  );
 
   it('backs up during continuous editing by the maximum delay', async () => {
     vi.useFakeTimers();

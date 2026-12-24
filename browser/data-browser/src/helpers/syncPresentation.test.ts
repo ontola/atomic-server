@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { showSavedServer, syncSummary } from './syncPresentation';
+import {
+  showSavedServer,
+  syncSummary,
+  localStorageLabel,
+} from './syncPresentation';
 const base = {
   missing: false,
   local: true,
@@ -20,6 +24,23 @@ describe('drive-specific sync presentation', () => {
     // contains it. Keep this independent of the replacement wording.
     expect(summary).not.toMatch(/device that has it|lives on this device/i);
   });
+  it('says plainly when there is no backup, and only then', () => {
+    const local = { ...base, onlyHere: true, backedUp: false };
+    expect(syncSummary(local)).toContain(
+      'This drive is only on this device. There is no backup.',
+    );
+    // A paired device has it too.
+    const paired = syncSummary({ ...local, onlyHere: false });
+    expect(paired).toContain('There is no backup.');
+    expect(paired).not.toContain('only on this device');
+    // Not known yet, or a server has it: no claim either way.
+    expect(syncSummary({ ...local, backedUp: undefined })).not.toMatch(
+      /no backup|only on this device/,
+    );
+    expect(
+      syncSummary({ ...local, serverSync: true, onlyHere: false }),
+    ).not.toContain('no backup');
+  });
   it('does not describe a vault-enabled local drive as unprotected', () => {
     expect(syncSummary({ ...base, vaultOn: true })).toContain(
       'Cloud Vault is on',
@@ -32,7 +53,7 @@ describe('drive-specific sync presentation', () => {
       desktopVaultHost: 'atomic.place',
     };
     expect(syncSummary(settings)).toBe(
-      'Cloud Vault is enabled at atomic.place. This device uses a local copy of the drive.',
+      'This drive is available in local storage. Cloud Vault is enabled at atomic.place.',
     );
     expect(syncSummary({ ...settings, missing: true })).toContain(
       'could not be read',
@@ -41,14 +62,14 @@ describe('drive-specific sync presentation', () => {
       'Cloud Vault',
     );
   });
-  it('says an unhosted drive on a managed node is not stored on a server', () => {
+  it('does not infer absence of all servers from missing managed enrollment', () => {
     const summary = syncSummary({
       ...base,
       serverSync: true,
       managed: true,
       hosting: false,
     });
-    expect(summary).toContain('not stored on a server');
+    expect(summary).toContain('hosting is not confirmed');
     expect(summary).not.toMatch(/still syncing with a server/);
     expect(showSavedServer({ managed: true, activeForDrive: true })).toBe(true);
   });
@@ -60,4 +81,39 @@ describe('drive-specific sync presentation', () => {
       true,
     );
   });
+});
+
+it('reports server sync and Vault independently', () => {
+  const summary = syncSummary({
+    ...base,
+    hosting: true,
+    serverSync: true,
+    vaultOn: true,
+  });
+  expect(summary).toContain('Server sync is configured');
+  expect(summary).toContain('Cloud Vault is on');
+  expect(summary).not.toContain('backed up');
+});
+
+it('does not claim offline availability based on the storage toggle or a remote connection', () => {
+  const enabled = {
+    desktop: false,
+    ready: true,
+    enabled: true,
+    failed: false,
+    present: true,
+  };
+  expect(localStorageLabel({ ...enabled, failed: true })).toContain(
+    'unavailable',
+  );
+  expect(localStorageLabel({ ...enabled, ready: false })).toContain(
+    'not ready',
+  );
+  expect(localStorageLabel({ ...enabled, present: false })).toContain(
+    'not confirmed',
+  );
+  expect(
+    localStorageLabel({ ...enabled, desktop: true, present: false }),
+  ).toContain('not confirmed');
+  expect(localStorageLabel(enabled)).toContain('may need a connection');
 });

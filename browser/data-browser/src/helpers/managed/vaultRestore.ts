@@ -1,13 +1,16 @@
 import { LoroDoc } from 'loro-crdt';
 import {
+  canonicalizeScheme,
   core,
   dataBrowser,
   enableLoro,
+  isAgentSubject,
   isPropertySubject,
   type Resource,
   type Store,
 } from '@tomic/react';
 import {
+  mergeImportedIntoStore,
   readVaultSnapshot,
   restoreDrive,
   restoreDriveBlobs,
@@ -212,7 +215,9 @@ export async function restoreDriveToSnapshot({
 }): Promise<SnapshotRestoreOutcome> {
   await enableLoro();
 
-  const { state, sealed } = await readVaultSnapshot({
+  drive = pureId(drive);
+  const { state, leftOut, sealed } = await readVaultSnapshot({
+    driveSubject: drive,
     drivePseudonym,
     snapshotId,
     driveKey,
@@ -221,9 +226,27 @@ export async function restoreDriveToSnapshot({
     openScratchDb,
     onProgress: (done, total) => onProgress?.(0.2 * (total ? done / total : 1)),
   });
-  const current = (await listDriveSubjects(drive)).map(pureId);
+  // Checkpoints carry the profiles named in the drive's access rules.
+  // They have no parent and can be shared by other drives. A rollback must
+  // never revert a profile, trash it, or expect it in the drive's child index.
+  const snapshots = new Map<string, Uint8Array>();
+
+  for (const [subject, bytes] of state) {
+    const id = pureId(subject);
+    if (!isAgentSubject(id)) snapshots.set(id, bytes);
+  }
+
+  if (!snapshots.has(drive)) {
+    throw new Error('This snapshot does not contain the selected drive.');
+  }
+
+  // The snapshot had these, so they are not new, but its copy of them belongs
+  // to another drive: leave them as they are.
+  const untouched = new Set([...leftOut].map(pureId));
+  const current = (await listDriveSubjects(drive))
+    .map(pureId)
+    .filter(id => !isAgentSubject(id) && !untouched.has(id));
   const currentSet = new Set(current);
-  const snapshots = new Map([...state].map(([k, bytes]) => [pureId(k), bytes]));
   const wanted = [...snapshots.keys()];
   const wantedSet = new Set(wanted);
   const missing = wanted.filter(subject => !currentSet.has(subject));
@@ -240,12 +263,15 @@ export async function restoreDriveToSnapshot({
   if (missing.length > 0) {
     const imported = await restoreDrive({
       db,
+      driveSubject: drive,
       drivePseudonym,
       devicePubkey,
       driveKey,
       keyEpoch,
       source: async () => sealed,
     });
+
+    await mergeImportedIntoStore(store, imported);
 
     if (imported.packsRead !== 1 || imported.objectsUnreadable > 0) {
       throw new Error('Some snapshot items are still missing after import.');
@@ -295,11 +321,12 @@ export async function restoreDriveToSnapshot({
 
     for (const subject of added) {
       try {
+        const parent = (await store.getResource(subject)).get(
+          core.properties.parent,
+        );
         parents.set(
           subject,
-          (await store.getResource(subject)).get(core.properties.parent) as
-            | string
-            | undefined,
+          typeof parent === 'string' ? pureId(parent) : undefined,
         );
       } catch (e) {
         failures.push(`${subject}: ${(e as Error).message}`);
@@ -310,7 +337,11 @@ export async function restoreDriveToSnapshot({
       for (const subject of newTopLevelSubjects(current, wantedSet, s =>
         parents.get(s),
       )) {
-        if (subject === trashFolder || isPropertySubject(subject)) continue;
+        if (
+          (trashFolder && subject === pureId(trashFolder)) ||
+          isPropertySubject(subject)
+        )
+          continue;
 
         try {
           if (await store.trash(subject, drive)) outcome.tombstonesApplied++;
@@ -344,9 +375,9 @@ export async function restoreDriveToSnapshot({
   return outcome;
 }
 
-/** `pure_id()` of a subject: without the query the database may append. */
+/** Match the local drive index across legacy IDs and view URLs. */
 function pureId(subject: string): string {
-  return subject.split('?')[0];
+  return canonicalizeScheme(subject.split(/[?#]/)[0]);
 }
 
 /**

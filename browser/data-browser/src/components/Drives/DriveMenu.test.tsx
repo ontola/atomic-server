@@ -161,14 +161,14 @@ describe('drive menu', () => {
     expect(screen.queryByText('Remove from my list')).toBeNull();
   });
 
-  it('asks before deleting an unhosted drive, saying it exists only here', async () => {
+  it('warns the user that an unhosted drive may be the only copy', async () => {
     mocks.unhosted.add('did:ad:local');
     show();
     fireEvent.contextMenu(screen.getByText('did:ad:local'));
     fireEvent.click(await screen.findByText('Delete drive'));
 
     expect(screen.getByTestId('delete-drive-warning').textContent).toMatch(
-      /only on this device/,
+      /This may be your only copy/,
     );
     expect(mocks.destroy).not.toHaveBeenCalled();
 
@@ -203,8 +203,10 @@ describe('drive menu', () => {
     fireEvent.click(await screen.findByText('Delete drive'));
 
     const text = screen.getByTestId('delete-drive-warning').textContent;
-    expect(text).not.toMatch(/only on this device/);
-    expect(text).toMatch(/Paired devices and its Cloud Vault backup/);
+    expect(text).not.toMatch(/only copy/);
+    expect(text).toMatch(
+      /can also remove data from paired devices and Cloud Vault/,
+    );
   });
 
   it('keeps Delete disabled while the backup is being looked up', async () => {

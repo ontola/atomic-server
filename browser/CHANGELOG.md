@@ -4,6 +4,20 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- In browsers without Web Locks or OPFS, saves to a server wait briefly for the connection and stop if the account or destination changes.
+- When the tab managing local storage closes, the next tab keeps its database lock during a slow startup.
+- Local drives wait for their own index on startup and keep list queries on this device even when another drive has a server connection.
+- Restoring a Cloud Vault snapshot checks that it belongs to the selected drive. Profiles included in the backup no longer count as missing documents or get rolled back with the drive.
+- Waiting edits belong to a drive and follow it when the drive gets another server. Choosing another server does not redirect them. Edits that waited since an older version find their drive again (a profile change follows your personal drive), and the Sync page says why an edit cannot be sent and offers to connect to the drive's server. If that server is gone, the server you are connected to can take the drive over with “Switch”.
+- If a document arrives before its attachment, `save()` throws `SaveQueuedError` and reconnecting retries the upload. A file the server refuses, such as one that is too large, is no longer sent over and over and is named on the Sync page. The message about it names the file and says what to do. The server card says “Changes pending” instead of “In sync” while an edit or file of the drive has not been delivered.
+- Connecting a drive to a server waits until the server has every document and attachment, also for large files on a slow connection. Tabs share local drive choices.
+- A drive that its server refuses can be made local again when it has a queued delete.
+- With a drive open in two tabs, an older read of the local database no longer undoes an update that the other tab just stored. It could make “Sync this drive with this server” fail to turn off with “could not download 1 item(s)”.
+- A drive opened in another tab right after it was made no longer sometimes says “This drive could not sync”. A server update that arrives before the document it belongs to has loaded now waits for it.
+- `@tomic/lib`: `OutboxEntry` has two new fields, `drive` and `queuedFor` (older stored rows are still read). New: `Store.routeOf`, `Store.heldRoute`, `Store.isDrainOwned`, `Client.hasBlob` and `Client.putBlob`. `WSClient.fetchBlobs` no longer takes `verifyOnly`, and keeps a file that arrives after the timeout.
+- Cloud Vault keeps the choice to back up that was made in v0.41.5 and v0.41.6 on self-hosted sites. One document that was moved from another drive no longer stops a rollback to a snapshot; it stays as it is.
+- The drive menu and Sync settings distinguish local storage, server hosting, paired devices and confirmed Cloud Vault uploads. Backup scheduling follows the drive that changed, even when another drive is open.
+
 - The search page says so when matches may be missing, because very many items contain the words you put in quotes or left out, and suggests adding a word. `@tomic/react`: `useServerSearch` returns `incomplete`; `@tomic/lib`: `Store.search` has an `onIncomplete` callback.
 
 - The tasks in Get started open what they are about in one click: Register with email opens the register dialog, Invite someone the Share dialog, and Make a table, Make a form and Send a message their own dialog or page. They used to point at a button to click next. Registering now comes before inviting.

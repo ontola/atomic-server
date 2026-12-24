@@ -507,8 +507,10 @@ async fn own_drives_are_the_ones_this_agent_made() {
     // An old drive of this agent on a server, by its web address.
     let on_server = "https://example.com/old-drive";
     let mut old = crate::Resource::new(on_server.into());
-    old.set_unsafe(urls::IS_A.into(), vec![urls::DRIVE].into());
-    old.set_unsafe(urls::WRITE.into(), vec![me_subject.as_str()].into());
+    old.set_unsafe(urls::IS_A.into(), vec![urls::DRIVE].into())
+        .unwrap();
+    old.set_unsafe(urls::WRITE.into(), vec![me_subject.as_str()].into())
+        .unwrap();
     store.add_resource(&old).await.unwrap();
     device
         .set_home_list(

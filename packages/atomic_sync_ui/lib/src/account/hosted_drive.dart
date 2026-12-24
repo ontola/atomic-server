@@ -11,31 +11,25 @@ import 'client.dart';
 /// only once it holds data (`resource_count` is not 0): a placement that is
 /// still being set up must not move the person off the server that has the
 /// data. [drive] picks its own enrollment (`did:ad:` and `atomic:` are one
-/// drive). Without a match, the origin is used only when every hosted drive
-/// of the account is on that one origin; with several, guessing is worse than
-/// asking nothing. Null when there is no answer.
+/// drive). A single origin is a discovery hint only when the caller
+/// supplied no drive. A different drive's enrollment never counts.
 String? hostedDriveOrigin(
   List<Map<String, dynamic>> enrollments, {
   String? drive,
 }) {
-  final hosted = <({String drive, String origin})>[];
+  final key = drive == null || drive.isEmpty ? null : _driveKey(drive);
+  final origins = <String>{};
   for (final e in enrollments) {
     final status = e['status'];
     if (status != 'Active' && status != 'Error') continue;
     if (e['resource_count'] == 0) continue;
-    final origin = _httpOrigin(e['http_origin']);
     final subject = e['drive_subject'];
-    if (origin == null) continue;
-    hosted.add((drive: subject is String ? subject : '', origin: origin));
-  }
-  if (hosted.isEmpty) return null;
-  if (drive != null && drive.isNotEmpty) {
-    final key = _driveKey(drive);
-    for (final h in hosted) {
-      if (_driveKey(h.drive) == key) return h.origin;
+    if (key != null && (subject is! String || _driveKey(subject) != key)) {
+      continue;
     }
+    final origin = _httpOrigin(e['http_origin']);
+    if (origin != null) origins.add(origin);
   }
-  final origins = {for (final h in hosted) h.origin};
   return origins.length == 1 ? origins.single : null;
 }
 

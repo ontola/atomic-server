@@ -248,3 +248,39 @@ it('merges the current backup on a native node without requesting a rollback sna
     vi.unstubAllGlobals();
   }
 });
+
+it.each([true, false])(
+  'warns before deleting every cloud backup (confirm %s)',
+  confirmed => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(confirmed);
+    const vault = vaultWith(1000);
+    show(1000, false, vault);
+    fireEvent.click(screen.getByTestId('vault-disable'));
+    expect(confirm).toHaveBeenCalledWith(
+      expect.stringContaining('permanently delete'),
+    );
+    expect(vault.disable).toHaveBeenCalledTimes(confirmed ? 1 : 0);
+    confirm.mockRestore();
+  },
+);
+
+it.each([
+  [false, null, 'Waiting for the first backup'],
+  [true, 123, 'paused'],
+  [false, 123, 'backed up by Ava'],
+] as const)(
+  'shows a shared Vault according to receipts and suspension',
+  (suspended, lastBackupAt, text) => {
+    const vault = vaultWith(0);
+    vault.status = {
+      state: 'other',
+      suspended,
+      lastBackupAt,
+      backedUpBy: 'Ava',
+    };
+    show(0, false, vault);
+    expect(screen.getByTestId('vault-managed-elsewhere').textContent).toContain(
+      text,
+    );
+  },
+);
