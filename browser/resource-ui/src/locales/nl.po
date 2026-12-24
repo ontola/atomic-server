@@ -14567,10 +14567,6 @@ msgstr "Toegang verleend."
 msgid "People added by Atomic ID won't receive an email."
 msgstr "Wie je via een Atomic-ID toevoegt, krijgt geen e-mail."
 
-#: ../data-browser/src/components/SideBar/SideBarMoreRow.tsx
-msgid "<0/> Show more"
-msgstr "<0/> Meer tonen"
-
 #: ../table-page/src/TablePage/RowCommentButton.tsx
 msgid "Comment on this row"
 msgstr "Opmerking bij deze rij plaatsen"
@@ -17598,6 +17594,7 @@ msgid "No check-ins yet"
 msgstr "Nog geen registraties"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+#: ../data-browser/src/components/SideBar/SideBarMoreRow.tsx
 msgid "Show more"
 msgstr "Meer tonen"
 
@@ -18209,10 +18206,6 @@ msgstr "Apps en sleutels"
 #: ../data-browser/src/components/Share/RoleSelect.tsx
 msgid "Can add"
 msgstr "Mag toevoegen"
-
-#: ../data-browser/src/views/Canvas/history-helpers.ts
-msgid "QuotaExceededError"
-msgstr "QuotaExceededError"
 
 #. 0: ' '
 #: ../data-browser/src/components/CreateKeyDialog.tsx

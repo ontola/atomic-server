@@ -14561,10 +14561,6 @@ msgstr "Accès accordé."
 msgid "People added by Atomic ID won't receive an email."
 msgstr "Les personnes ajoutées par identifiant Atomic ne recevront pas d’e-mail."
 
-#: ../data-browser/src/components/SideBar/SideBarMoreRow.tsx
-msgid "<0/> Show more"
-msgstr "<0/> Afficher plus"
-
 #: ../table-page/src/TablePage/RowCommentButton.tsx
 msgid "Comment on this row"
 msgstr "Commenter cette ligne"
@@ -17592,6 +17588,7 @@ msgid "No check-ins yet"
 msgstr "Aucune entrée pour le moment"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+#: ../data-browser/src/components/SideBar/SideBarMoreRow.tsx
 msgid "Show more"
 msgstr "Afficher plus"
 
@@ -18203,10 +18200,6 @@ msgstr "Applications et clés"
 #: ../data-browser/src/components/Share/RoleSelect.tsx
 msgid "Can add"
 msgstr "Peut ajouter"
-
-#: ../data-browser/src/views/Canvas/history-helpers.ts
-msgid "QuotaExceededError"
-msgstr "QuotaExceededError"
 
 #. 0: ' '
 #: ../data-browser/src/components/CreateKeyDialog.tsx

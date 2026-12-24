@@ -18,6 +18,7 @@ import { Button } from '@tomic/ui/components/Button';
 import { ResourceSideBar } from './ResourceSideBar/ResourceSideBar';
 import { SidebarSelectionProvider } from './ResourceSideBar/SidebarSelection';
 import { SideBarHeader } from './SideBarHeader';
+import { IconSlot } from './SideBarMenuItem';
 import { SimpleErrorBlock } from '../ErrorLook';
 import { DriveLoading, useDriveActivity } from '../Drives/DriveLoading';
 import { useDesktopDriveRoute } from '../../hooks/useDesktopDriveRoute';
@@ -208,13 +209,7 @@ const UnhostedNote = styled(Button)`
   text-align: left;
 `;
 
-const DriveGlyph = styled.span`
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  font-size: 1rem;
-  line-height: 1;
+const DriveGlyph = styled(IconSlot)`
   color: ${p => p.theme.colors.textLight};
 `;
 
@@ -238,13 +233,14 @@ const DriveTitle = styled.h2`
 const TitleButton = styled(Button)<{ current?: boolean }>`
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.4rem;
   text-align: left;
   /* Fill the header so the chevron is always pinned to the right; the name
      truncates when longer than the sidebar. */
   flex: 1;
   min-width: 0;
-  padding: 0.35rem 0.5rem;
+  /* Icon and name in the same columns as the rows below. */
+  padding: 0.35rem 0.2rem;
   border: none;
   border-radius: ${p => p.theme.radius} 0 0 ${p => p.theme.radius};
 

@@ -14556,10 +14556,6 @@ msgstr "Akses diberikan."
 msgid "People added by Atomic ID won't receive an email."
 msgstr "Orang yang ditambahkan lewat ID Atomic tidak akan menerima email."
 
-#: ../data-browser/src/components/SideBar/SideBarMoreRow.tsx
-msgid "<0/> Show more"
-msgstr "<0/> Tampilkan lebih banyak"
-
 #: ../table-page/src/TablePage/RowCommentButton.tsx
 msgid "Comment on this row"
 msgstr "Komentari baris ini"
@@ -17585,6 +17581,7 @@ msgid "No check-ins yet"
 msgstr "Belum ada catatan"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+#: ../data-browser/src/components/SideBar/SideBarMoreRow.tsx
 msgid "Show more"
 msgstr "Tampilkan lebih banyak"
 
@@ -18194,10 +18191,6 @@ msgstr "Aplikasi dan kunci"
 #: ../data-browser/src/components/Share/RoleSelect.tsx
 msgid "Can add"
 msgstr "Dapat menambahkan"
-
-#: ../data-browser/src/views/Canvas/history-helpers.ts
-msgid "QuotaExceededError"
-msgstr "QuotaExceededError"
 
 #. 0: ' '
 #: ../data-browser/src/components/CreateKeyDialog.tsx
