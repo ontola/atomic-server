@@ -108,9 +108,10 @@ const column = (page: Page, name: string) =>
 const cardIn = (col: Locator, title: string) =>
   col.getByTestId('kanban-card').filter({ hasText: title });
 
-/** Creates an Issue Tracker table and lands on its kanban board. */
+/** Creates an Issue Tracker table (opens on its issues) and goes to its board. */
 async function createIssueTracker(page: Page, name: string) {
   await createTableFromDialog(page, { template: /Issue Tracker/, name });
+  await page.getByRole('tab', { name: 'Board' }).click();
   await expect(page.getByTestId('kanban-board')).toBeVisible();
 }
 
@@ -122,7 +123,7 @@ async function addCard(
   page: Page,
   col: Locator,
   title: string,
-  rowName = 'Bug',
+  rowName = 'Issue',
 ) {
   await col
     .getByRole('button', { name: `Add ${rowName}` })
@@ -153,12 +154,15 @@ async function assignToMe(page: Page, card: Locator) {
 test.describe('kanban', () => {
   test.beforeEach(before);
 
-  test('issue-tracker template opens a kanban board with status columns', async ({
+  test('issue-tracker template has a kanban board with status columns', async ({
     page,
   }) => {
     await createIssueTracker(page, 'Bugs');
 
-    // Both views exist (rendered as tabs); the kanban board is the default.
+    // The views are tabs; the issue list is the default.
+    await expect(
+      page.getByRole('tab', { name: 'Issues', exact: true }),
+    ).toBeVisible();
     await expect(page.getByRole('tab', { name: 'Board' })).toBeVisible();
     await expect(page.getByRole('tab', { name: 'All issues' })).toBeVisible();
 
@@ -205,7 +209,7 @@ test.describe('kanban', () => {
     const doing = column(page, 'Reading');
     const done = column(page, 'Finished');
     const title = 'Verify source';
-    await addCard(page, doing, title, 'Task');
+    await addCard(page, doing, title, 'Book');
     const subject = await assignToMe(page, cardIn(doing, title));
     const completedAt = () =>
       page.evaluate(
@@ -411,7 +415,7 @@ test.describe('kanban', () => {
     await page.getByRole('tab', { name: 'All tasks' }).click();
     const breakdown = page.getByTestId('table-breakdown');
     await expect(breakdown).toBeVisible({ timeout: 30_000 });
-    await expect(breakdown.getByText('1 rows')).toHaveCount(2, {
+    await expect(breakdown.getByText('1 row', { exact: true })).toHaveCount(2, {
       timeout: 30_000,
     });
     await expect(breakdown).not.toContainText('0 rows');

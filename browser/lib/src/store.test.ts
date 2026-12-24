@@ -634,6 +634,31 @@ describe('Store', () => {
     expect(putLoroSnapshot).not.toHaveBeenCalled();
   });
 
+  it('waits for the local database to attach before saying what a drive holds', async ({
+    expect,
+  }) => {
+    const store = new Store();
+    store.expectClientDb();
+    const asked = store.localDriveSubjects('did:ad:drive', 'p', 'v');
+    const query = vi.fn(async () => ({ subjects: ['did:ad:one'] }));
+    store.setClientDb({
+      isReady: true,
+      query,
+      waitForInit: async () => false,
+    } as unknown as Parameters<Store['setClientDb']>[0]);
+    expect(await asked).toEqual(['did:ad:one']);
+    expect(query).toHaveBeenCalledWith({
+      drive: 'did:ad:drive',
+      property: 'p',
+      value: 'v',
+    });
+
+    query.mockRejectedValueOnce(new Error('broken'));
+    await expect(store.localDriveSubjects('did:ad:drive')).rejects.toThrow(
+      'Local database unavailable',
+    );
+  });
+
   it('waits for the replacement database after an identity detaches its worker', async ({
     expect,
   }) => {

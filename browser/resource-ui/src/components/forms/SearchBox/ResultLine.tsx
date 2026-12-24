@@ -9,6 +9,7 @@ import {
 import React, { useEffect, useRef, type JSX } from 'react';
 import { styled, css } from 'styled-components';
 import { dataTypeIconMap } from '../../../helpers/iconMap.js';
+import { termLabel } from '../../../helpers/termLabel.js';
 import { ResourceGlyph } from '../../ResourceGlyph.js';
 import { FaAtom, FaGlobe } from 'react-icons/fa6';
 import { Row } from '@tomic/ui/components/Row';
@@ -70,7 +71,7 @@ export function ResourceResultLine({
     <ResultLine {...props}>
       <Row gap='1ch' center>
         <Icon resource={resource} />
-        <Name>{resource.title}</Name>
+        <Name>{termLabel(subject, resource.title)}</Name>
         {origin && (
           <Origin data-testid='searchbox-result-origin' title={subject}>
             <FaGlobe aria-hidden />

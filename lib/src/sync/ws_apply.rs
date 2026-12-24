@@ -407,10 +407,10 @@ pub(super) fn own_profile_drive(store: &Db, subject: &str) -> Option<String> {
     crate::genesis::GenesisCert::private_drive_subject(agent.private_key.as_deref()?).ok()
 }
 
-/// The drive a stored resource is judged by: its own `drive` (a Drive is its
-/// own), else that of its parent.
+/// The drive a stored resource is judged by: the one it is in now, else the
+/// furthest ancestor known here.
 async fn stored_drive(store: &Db, resource: &crate::Resource) -> String {
-    match resource.get_drive() {
+    match crate::hierarchy::current_drive(store, resource).await {
         Some(drive) => drive.to_string(),
         None => parent_drive(store, resource).await,
     }

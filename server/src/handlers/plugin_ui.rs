@@ -829,10 +829,11 @@ mod tests {
             .filter_map(|l| l.trim().strip_suffix(',')?.split_once(": "))
             .map(|(name, v)| {
                 // Strip the JS string quotes around each value.
-                let v = v[1..v.len() - 1].replace("${nonce}", "N");
+                let v = v[1..v.len() - 1].replace("${scriptSource}", "'nonce-N'");
                 (name.trim_matches('\'').to_string(), v)
             })
             .collect::<Vec<_>>();
+        assert!(APP_FRAME_TS.contains("return cspOf(`'nonce-${nonce}'`);"));
         let server = csp_directives(&frame_csp("N"));
 
         // The srcdoc imports its sources through blob URLs and has no server to

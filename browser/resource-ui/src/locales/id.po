@@ -180,9 +180,10 @@ msgstr "Nama agen"
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
 #: ../data-browser/src/chunks/AI/SkillsConfigTab.tsx
 #: ../data-browser/src/chunks/FormBuilder/PageSettingsPanel.tsx
-#: ../table-page/src/TablePage/DerivedColumnDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewDashboardDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.tsx
+#: ../table-page/src/TablePage/DerivedColumnDialog.tsx
+#: src/helpers/sharedTermLabel.ts
 msgid "Name"
 msgstr "Nama"
 
@@ -192,8 +193,12 @@ msgstr "Deskripsi agen"
 
 #: ../data-browser/src/chunks/AI/AgentConfig.tsx
 #: ../data-browser/src/chunks/AI/SkillsConfigTab.tsx
+#: ../data-browser/src/chunks/Templates/starters/student.ts
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/views/OntologyPage/OntologyDescription.tsx
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: src/helpers/sharedTermLabel.ts
 msgid "Description"
 msgstr "Deskripsi"
 
@@ -330,7 +335,6 @@ msgid "Agents"
 msgstr "Agen"
 
 #: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
-#: ../data-browser/src/chunks/Templates/TemplateChat.tsx
 #: ../data-browser/src/views/Meeting/meetingTranscript.ts
 #: ../table-page/src/TablePage/TaskAssignees.tsx
 msgid "You"
@@ -455,6 +459,7 @@ msgid "Select transport type"
 msgstr "Pilih jenis transportasi"
 
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
+#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Transport"
 msgstr "Transportasi"
 
@@ -505,10 +510,10 @@ msgstr "Penyedia tidak diaktifkan"
 msgid "Default model"
 msgstr "Model bawaan"
 
+#: ../data-browser/src/components/ComboBox.tsx
 #: ../table-page/src/TablePage/EditorCells/AtomicURLCell.tsx
 #: ../table-page/src/TablePage/EditorCells/MultiRelationCell.tsx
 #: ../table-page/src/TablePage/EditorCells/SelectCell.tsx
-#: ../data-browser/src/components/ComboBox.tsx
 msgid "No results"
 msgstr "Tidak ada hasil"
 
@@ -552,8 +557,8 @@ msgstr "Baca selengkapnya "
 msgid "Required field"
 msgstr "Kolom wajib diisi"
 
-#: src/components/forms/Field.tsx
 #: ../data-browser/src/views/OntologyPage/InfoTitle.tsx
+#: src/components/forms/Field.tsx
 msgid "Show helper"
 msgstr "Tampilkan bantuan"
 
@@ -1020,8 +1025,8 @@ msgstr "Salin tautan ke pesan ini"
 msgid "Copy message text"
 msgstr "Salin teks pesan"
 
-#: ../table-page/src/TablePage/PropertyForm/NumberPropertyForm.tsx
 #: ../data-browser/src/views/ChatRoom/ChatRoomView.tsx
+#: ../table-page/src/TablePage/PropertyForm/NumberPropertyForm.tsx
 msgid "loading..."
 msgstr "memuat..."
 
@@ -1094,6 +1099,7 @@ msgstr "Ruang"
 
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/BasicInstanceHandlers.ts
 #: ../data-browser/src/routes/NewResource/creationCatalog.ts
+#: ../data-browser/src/views/Drive/DriveHome.tsx
 msgid "Canvas"
 msgstr "Kanvas"
 
@@ -1238,6 +1244,7 @@ msgstr "Copot pemasangan"
 
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/BasicInstanceHandlers.ts
 #: ../data-browser/src/routes/NewResource/creationCatalog.ts
+#: ../data-browser/src/views/Drive/DriveHome.tsx
 msgid "Folder"
 msgstr "Folder"
 
@@ -1249,6 +1256,7 @@ msgstr "Ruang obrolan"
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/BasicInstanceHandlers.ts
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/BasicInstanceHandlers.ts
 #: ../data-browser/src/routes/NewResource/creationCatalog.ts
+#: ../data-browser/src/views/Drive/DriveHome.tsx
 msgid "Document"
 msgstr "Dokumen"
 
@@ -1467,9 +1475,9 @@ msgstr "Salin"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: src/components/forms/SearchBox/SearchBox.tsx
 #: ../data-browser/src/helpers/sentry.ts
 #: ../data-browser/src/routes/LinkOpenRouter.tsx
+#: src/components/forms/SearchBox/SearchBox.tsx
 msgid "Error"
 msgstr "Kesalahan"
 
@@ -1506,8 +1514,8 @@ msgstr "Siap — WASM + OPFS"
 msgid "Enable local WASM DB"
 msgstr "Aktifkan DB WASM lokal"
 
-#: src/chunks/RTE/EditLinkForm.tsx
 #: ../table-page/src/TablePage/CellSelectionMenu.tsx
+#: src/chunks/RTE/EditLinkForm.tsx
 msgid "Set"
 msgstr "Atur"
 
@@ -1583,9 +1591,9 @@ msgid "Set a title"
 msgstr "Tetapkan judul"
 
 #: ../data-browser/src/chunks/FormBuilder/useFormQuestions.ts
-#: src/components/EditableTitle.tsx
 #: ../data-browser/src/components/NavBar.tsx
 #: ../data-browser/src/helpers/storageMap.ts
+#: src/components/EditableTitle.tsx
 msgid "Untitled"
 msgstr "Tanpa judul"
 
@@ -1633,8 +1641,8 @@ msgid "Failed to save new resource"
 msgstr "Gagal menyimpan sumber daya baru"
 
 #: ../data-browser/src/components/forms/FileDropzone/FileDropzone.tsx
-#: src/components/forms/FileDropzone/FileDropzoneInput.tsx
 #: ../data-browser/src/components/forms/UploadForm.tsx
+#: src/components/forms/FileDropzone/FileDropzoneInput.tsx
 msgid "Uploading..."
 msgstr "Mengunggah..."
 
@@ -1678,8 +1686,8 @@ msgstr "Turunan"
 msgid "Classes"
 msgstr "Kelas"
 
-#: src/components/ClassSelectorDialog.tsx
 #: ../data-browser/src/views/OntologyPage/OntologyPage.tsx
+#: src/components/ClassSelectorDialog.tsx
 msgid "No classes"
 msgstr "Tidak ada kelas"
 
@@ -1971,6 +1979,7 @@ msgstr "Tekan Enter untuk mengedit. Tab dan Shift+Tab berpindah antar sel. Escap
 #: ../data-browser/src/chunks/FormBuilder/FieldOptions/LinkOptionsDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.tsx
 #: ../data-browser/src/routes/NewResource/creationCatalog.ts
+#: ../data-browser/src/views/Drive/DriveHome.tsx
 #: ../data-browser/src/views/OntologyPage/Class/NewClassInstanceButton.tsx
 #: ../table-page/src/DashboardPage/BlockConfigDialog.tsx
 msgid "Table"
@@ -2268,8 +2277,8 @@ msgstr "tidak ada"
 msgid "Recommends"
 msgstr "Menyarankan"
 
-#: src/components/forms/ValueForm/ValueFormEdit.tsx
 #: ../data-browser/src/views/Article/ArticleDescription.tsx
+#: src/components/forms/ValueForm/ValueFormEdit.tsx
 msgid "Could not save resource..."
 msgstr "Tidak dapat menyimpan sumber daya..."
 
@@ -2567,8 +2576,8 @@ msgstr "{0} baru"
 msgid "Toggle show Class details"
 msgstr "Alihkan tampilan detail kelas"
 
-#: ../table-page/src/TablePage/NewColumnButton.tsx
 #: ../data-browser/src/components/ParentPicker/ParentPickerDialog.tsx
+#: ../table-page/src/TablePage/NewColumnButton.tsx
 msgid "Select"
 msgstr "Pilih"
 
@@ -2606,10 +2615,10 @@ msgstr "Nama singkat properti"
 msgid "Property description"
 msgstr "Deskripsi properti"
 
-#. 0: BLOCK_KIND_LABELS[blockKind].toLowerCase()
 #. 0: resource.title
-#: ../table-page/src/DashboardPage/BlockConfigDialog.tsx
+#. 0: BLOCK_KIND_LABELS[blockKind].toLowerCase()
 #: ../data-browser/src/views/OntologyPage/Property/PropertyLineWrite.tsx
+#: ../table-page/src/DashboardPage/BlockConfigDialog.tsx
 msgid "Configure {0}"
 msgstr "Konfigurasi {0}"
 
@@ -2624,8 +2633,8 @@ msgid "Empty"
 msgstr "Kosong"
 
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
-#: src/components/LoroDocValue.tsx
 #: ../data-browser/src/components/Share/PeopleWithAccess.tsx
+#: src/components/LoroDocValue.tsx
 msgid "Hide"
 msgstr "Sembunyikan"
 
@@ -2717,8 +2726,8 @@ msgstr "Buat {0} baru"
 msgid "No Results"
 msgstr "Tidak ada hasil"
 
-#: ../table-page/src/TablePage/TableTotalsFooter.tsx
 #: ../data-browser/src/views/CodeUsage/PropSelector.tsx
+#: ../table-page/src/TablePage/TableTotalsFooter.tsx
 msgid "None"
 msgstr "Tidak ada"
 
@@ -2901,9 +2910,9 @@ msgstr "Alihkan kode sebaris"
 msgid "No alt text"
 msgstr "Tidak ada teks alternatif"
 
-#: ../table-page/src/DashboardPage/BlockConfigDialog.tsx
 #: ../data-browser/src/chunks/FormBuilder/FieldOptions/InfoBoxOptions.tsx
 #: ../data-browser/src/chunks/FormBuilder/FieldOptions/TableInputOptions.tsx
+#: ../table-page/src/DashboardPage/BlockConfigDialog.tsx
 #: ../table-page/src/TablePage/NewColumnButton.tsx
 msgid "Text"
 msgstr "Teks"
@@ -2923,8 +2932,11 @@ msgstr "Masukkan tanggal dan waktu yang valid"
 msgid "Enter a valid date"
 msgstr "Masukkan tanggal yang valid"
 
+#: ../data-browser/src/chunks/Templates/starters/household.ts
 #: ../table-page/src/TablePage/Calendar/useCalendarDateProp.ts
 #: ../table-page/src/TablePage/NewColumnButton.tsx
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Date"
 msgstr "Tanggal"
 
@@ -3184,8 +3196,8 @@ msgstr "Teks kaya"
 msgid "Slug"
 msgstr "Slug"
 
-#: ../table-page/src/TablePage/PropertyForm/TextPropertyForm.tsx
 #: ../data-browser/src/views/OntologyPage/Class/ClassConstraintSummary.tsx
+#: ../table-page/src/TablePage/PropertyForm/TextPropertyForm.tsx
 msgid "Length"
 msgstr "Panjang"
 
@@ -3275,7 +3287,11 @@ msgstr "Urutkan menurut {0}"
 msgid "Edit unavailable"
 msgstr "Sunting tidak tersedia"
 
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
 #: ../table-page/src/TablePage/Kanban/useKanbanGroupBy.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: src/helpers/sharedTermLabel.ts
 msgid "Status"
 msgstr "Status"
 
@@ -3372,6 +3388,7 @@ msgid "Next month"
 msgstr "Bulan berikutnya"
 
 #: ../table-page/src/TablePage/Calendar/CalendarDay.tsx
+#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Add item"
 msgstr "Tambahkan item"
 
@@ -3379,9 +3396,10 @@ msgstr "Tambahkan item"
 msgid "New item…"
 msgstr "Item baru…"
 
+#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.tsx
 #: ../table-page/src/TablePage/Kanban/KanbanView.tsx
 #: ../table-page/src/TablePage/createTableFromSpec.ts
-#: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.tsx
+#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Row"
 msgstr "Baris"
 
@@ -3751,8 +3769,8 @@ msgstr "Buka obrolan rapat"
 msgid "Chat and the log of resources visited during the meeting."
 msgstr "Obrolan dan catatan sumber daya yang dikunjungi selama rapat."
 
-#: ../table-page/src/TablePage/Timer/useTimerProps.ts
 #: ../data-browser/src/components/Presence/FollowSessionPanelContainer.tsx
+#: ../table-page/src/TablePage/Timer/useTimerProps.ts
 msgid "End"
 msgstr "Akhiri"
 
@@ -4032,6 +4050,7 @@ msgstr "Mengakhiri rapat"
 
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/BasicInstanceHandlers.ts
 #: ../data-browser/src/routes/NewResource/creationCatalog.ts
+#: ../data-browser/src/views/Drive/DriveHome.tsx
 msgid "Meeting"
 msgstr "Rapat"
 
@@ -4039,7 +4058,12 @@ msgstr "Rapat"
 msgid "Open chat"
 msgstr "Buka obrolan"
 
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
 #: ../data-browser/src/components/Presence/FollowSessionPanelContainer.tsx
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Notes"
 msgstr "Catatan"
 
@@ -4196,9 +4220,9 @@ msgstr "Teks terlokalisasi"
 msgid "No {0} translation. {1}"
 msgstr "Tidak ada terjemahan {0}. {1}"
 
+#: ../data-browser/src/components/ContentLanguageSelect.tsx
+#: ../data-browser/src/components/ContentLanguageSelect.tsx
 #: ../table-page/src/TablePage/ColumnLanguageChip.tsx
-#: ../data-browser/src/components/ContentLanguageSelect.tsx
-#: ../data-browser/src/components/ContentLanguageSelect.tsx
 msgid "Content language"
 msgstr "Bahasa konten"
 
@@ -4223,12 +4247,12 @@ msgstr "Sunting bahasa…"
 msgid "Languages"
 msgstr "Bahasa"
 
-#. 0: tag
 #. 0: url
 #. 0: recipient
-#: src/components/EditLanguagesDialog.tsx
+#. 0: tag
 #: ../data-browser/src/components/Settings/IntegrationSettings.tsx
 #: ../data-browser/src/components/Share/EmailInviteInput.tsx
+#: src/components/EditLanguagesDialog.tsx
 msgid "Remove {0}"
 msgstr "Hapus {0}"
 
@@ -4565,6 +4589,7 @@ msgstr "Ganti foto Anda"
 msgid "Add your name"
 msgstr "Tambahkan nama Anda"
 
+#: ../data-browser/src/chunks/Templates/starters/event.ts
 #: ../data-browser/src/components/AgentProfileHeader.tsx
 msgid "Your name"
 msgstr "Nama Anda"
@@ -4662,8 +4687,10 @@ msgstr "Satu per satu"
 msgid "Stop the running entry when another starts"
 msgstr "Hentikan entri yang berjalan saat entri lain dimulai"
 
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
 #: ../table-page/src/TablePage/DerivedColumnDialog.tsx
 #: ../table-page/src/TablePage/Timer/timerProperties.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Duration"
 msgstr "Durasi"
 
@@ -4686,7 +4713,9 @@ msgstr "Tampilkan properti ini"
 msgid "Always used by the {0} view"
 msgstr "Selalu digunakan oleh tampilan {0}"
 
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
 #: ../table-page/src/TablePage/Timer/useTimerColumns.tsx
+#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Timer"
 msgstr "Pengatur waktu"
 
@@ -4759,17 +4788,10 @@ msgstr "Per nilai persis"
 msgid "{0} — part of this view"
 msgstr "{0} — bagian dari tampilan ini"
 
-#. 0: group.count.toLocaleString()
 #. 0: rowCount
-#: ../table-page/src/TablePage/TableSummaryBar.tsx
 #: ../table-page/src/TablePage/TableTotalsFooter.tsx
 msgid "{0} rows"
 msgstr "{0} baris"
-
-#. 0: AGGREGATE_FUNCTION_LABELS[configured.function]; 1: label
-#: ../table-page/src/TablePage/TableTotalsFooter.tsx
-msgid "{0} of {1} — click to change"
-msgstr "{0} dari {1} — klik untuk mengubah"
 
 #: ../table-page/src/TablePage/TableTotalsFooter.tsx
 msgid "Change breakdown…"
@@ -5094,6 +5116,8 @@ msgstr "Tabel itu belum memiliki kelas baris"
 msgid "Dashboard"
 msgstr "Dasbor"
 
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+#: ../data-browser/src/chunks/Templates/starters/team.ts
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewDashboardDialog.tsx
 msgid "Overview"
 msgstr "Ikhtisar"
@@ -5279,9 +5303,11 @@ msgstr "{0} sumber daya"
 #. 0: formatBytes(usedBytes); 1: formatBytes(quotaBytes)
 #. 0: progress.done; 1: progress.total
 #. 0: formatBytes(usedBytes); 1: formatBytes(quotaBytes)
+#. 0: label; 1: column
 #: ../data-browser/src/components/Cloud/UsageMeter.tsx
 #: ../data-browser/src/components/DatabaseUpgradeNotice.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
+#: ../table-page/src/TablePage/tableAggregates.ts
 msgid "{0} of {1}"
 msgstr "{0} dari {1}"
 
@@ -5736,10 +5762,10 @@ msgstr "Dokumentasi Atomic Data"
 msgid "Are you sure you want to delete"
 msgstr "Yakin ingin menghapus"
 
-#: ../table-page/src/TablePage/TableExportDialog.tsx
-#: ../table-page/src/TablePage/TableExportDialog.tsx
-#: ../data-browser/src/views/File/DownloadButton.tsx
 #: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+#: ../data-browser/src/views/File/DownloadButton.tsx
+#: ../table-page/src/TablePage/TableExportDialog.tsx
+#: ../table-page/src/TablePage/TableExportDialog.tsx
 msgid "Download"
 msgstr "Unduh"
 
@@ -6153,8 +6179,6 @@ msgid "Start blank"
 msgstr "Mulai dari kosong"
 
 #. 0: item.title
-#. 0: item.title
-#: ../data-browser/src/routes/NewResource/NewRoute.tsx
 #: ../data-browser/src/routes/NewResource/NewRoute.tsx
 msgid "Use {0} template"
 msgstr "Gunakan templat {0}"
@@ -6163,14 +6187,9 @@ msgstr "Gunakan templat {0}"
 #: ../data-browser/src/chunks/PluginRuns/PluginRunHistory.tsx
 #: ../data-browser/src/components/AppSetup/AppSetupForm.tsx
 #: ../data-browser/src/components/Drives/DriveLoading.tsx
-#: ../data-browser/src/routes/NewResource/NewRoute.tsx
 #: ../data-browser/src/routes/SendIdentityRoute.tsx
 msgid "Loading…"
 msgstr "Memuat…"
-
-#: ../data-browser/src/routes/NewResource/NewRoute.tsx
-msgid "Website template"
-msgstr "Templat situs web"
 
 #: ../data-browser/src/routes/NewResource/NewRoute.tsx
 msgid "Start with a template"
@@ -6195,6 +6214,7 @@ msgid "No matches. Try another search or ask AI to build it."
 msgstr "Tidak ada yang cocok. Coba pencarian lain atau minta AI membuatnya."
 
 #: ../data-browser/src/routes/NewResource/NewRoute.tsx
+#: ../data-browser/src/views/Drive/EmptyDriveStart.tsx
 msgid "Ask AI"
 msgstr "Tanya AI"
 
@@ -6206,14 +6226,6 @@ msgstr "<0/> Memuat"
 #: ../data-browser/src/hooks/useCreateDrive.ts
 msgid "My drive"
 msgstr "Drive saya"
-
-#: ../data-browser/src/chunks/Templates/TemplateChat.tsx
-msgid "Atomic"
-msgstr "Atomic"
-
-#: ../data-browser/src/chunks/Templates/TemplateChat.tsx
-msgid "Loading chat…"
-msgstr "Memuat obrolan…"
 
 #: ../data-browser/src/components/AI/AISettings.tsx
 msgid "Loading AI settings…"
@@ -7588,6 +7600,7 @@ msgid "Revoke installation"
 msgstr "Cabut instalasi"
 
 #: ../data-browser/src/chunks/FormBuilder/Summary/SummaryTab.tsx
+#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "No"
 msgstr "Tidak"
 
@@ -7914,8 +7927,9 @@ msgstr "<0/> Salin tautan"
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 #: ../data-browser/src/views/ChatRoom/CommentTask.tsx
 #: ../data-browser/src/views/Installation/InstallationPage.tsx
-#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
+#: ../table-page/src/TablePage/tableTemplates.ts
 #: src/components/TaskStateIcon.tsx
+#: src/helpers/sharedTermLabel.ts
 msgid "Done"
 msgstr "Selesai"
 
@@ -8379,6 +8393,7 @@ msgid "Setting up the issue tracker…"
 msgstr "Menyiapkan pelacak masalah…"
 
 #: ../table-page/src/TablePage/Issues/IssuesView.tsx
+#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Issue"
 msgstr "Masalah"
 
@@ -9101,7 +9116,10 @@ msgid "Form access"
 msgstr "Akses formulir"
 
 #: ../data-browser/src/chunks/FormBuilder/SettingsTab.tsx
-#: ../data-browser/src/chunks/Templates/welcome.ts
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Schedule"
 msgstr "Jadwal"
 
@@ -9224,8 +9242,8 @@ msgstr "Formulir baru"
 msgid "Page 1"
 msgstr "Halaman 1"
 
-#: ../table-page/src/TablePage/CreateTableFormDialog.tsx
 #: ../data-browser/src/components/ResourceContextMenu/index.tsx
+#: ../table-page/src/TablePage/CreateTableFormDialog.tsx
 msgid "Create form from this table"
 msgstr "Buat formulir dari tabel ini"
 
@@ -9490,6 +9508,7 @@ msgid "{0} answered"
 msgstr "{0} menjawab"
 
 #: ../data-browser/src/chunks/FormBuilder/Summary/SummaryTab.tsx
+#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Yes"
 msgstr "Ya"
 
@@ -9967,6 +9986,8 @@ msgstr "Tidak dapat menyimpan pengulangan: {0}"
 #: ../data-browser/src/components/MyTasks/QuickTask.tsx
 #: ../table-page/src/TablePage/Calendar/RepeatField.tsx
 #: ../table-page/src/TablePage/NewColumnButton.tsx
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: src/helpers/sharedTermLabel.ts
 msgid "Repeat"
 msgstr "Ulangi"
 
@@ -9982,21 +10003,29 @@ msgstr "Tidak berulang"
 
 #: ../data-browser/src/helpers/tasks/routines.ts
 #: ../table-page/src/TablePage/Calendar/RepeatField.tsx
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: src/helpers/sharedTermLabel.ts
 msgid "Daily"
 msgstr "Harian"
 
 #: ../data-browser/src/helpers/tasks/routines.ts
 #: ../table-page/src/TablePage/Calendar/RepeatField.tsx
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: src/helpers/sharedTermLabel.ts
 msgid "Weekly"
 msgstr "Mingguan"
 
 #: ../data-browser/src/helpers/tasks/routines.ts
 #: ../table-page/src/TablePage/Calendar/RepeatField.tsx
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: src/helpers/sharedTermLabel.ts
 msgid "Monthly"
 msgstr "Bulanan"
 
 #: ../data-browser/src/helpers/tasks/routines.ts
 #: ../table-page/src/TablePage/Calendar/RepeatField.tsx
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: src/helpers/sharedTermLabel.ts
 msgid "Yearly"
 msgstr "Tahunan"
 
@@ -10371,6 +10400,7 @@ msgid "This item itself"
 msgstr "Item ini sendiri"
 
 #: ../data-browser/src/components/StorageView.tsx
+#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Location"
 msgstr "Lokasi"
 
@@ -10463,6 +10493,7 @@ msgid "Files and images"
 msgstr "File dan gambar"
 
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
+#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Other"
 msgstr "Lainnya"
 
@@ -11078,10 +11109,12 @@ msgid "Failed to save column: {0}"
 msgstr "Gagal menyimpan kolom: {0}"
 
 #: ../data-browser/src/views/OntologyPage/Class/ClassConstraintEditor.tsx
+#: ../table-page/src/TablePage/tableAggregates.ts
 msgid "Minimum"
 msgstr "Minimum"
 
 #: ../data-browser/src/views/OntologyPage/Class/ClassConstraintEditor.tsx
+#: ../table-page/src/TablePage/tableAggregates.ts
 msgid "Maximum"
 msgstr "Maksimum"
 
@@ -12480,15 +12513,7 @@ msgstr "Skrip berjalan di server, dan perangkat ini tidak memilikinya. Buka driv
 msgid "It was deleted on this device."
 msgstr "Dihapus di perangkat ini."
 
-#: ../data-browser/src/chunks/Templates/TemplateChat.tsx
-msgid "Nothing is created until you add it."
-msgstr "Tidak ada yang dibuat sampai Anda menambahkannya."
-
-#: ../data-browser/src/chunks/Templates/TemplateChat.tsx
-msgid "Add to this drive"
-msgstr "Tambahkan ke drive ini"
-
-#: ../data-browser/src/chunks/Templates/TemplateChat.tsx
+#: ../data-browser/src/views/Drive/EmptyDriveStart.tsx
 msgid "Or describe what you need"
 msgstr "Atau jelaskan kebutuhan Anda"
 
@@ -12594,6 +12619,7 @@ msgid "Add view"
 msgstr "Tambahkan tampilan"
 
 #: ../data-browser/src/components/SideBar/accountRowName.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Guest"
 msgstr "Tamu"
 
@@ -12992,6 +13018,7 @@ msgstr "Isi pengaturan yang diperlukan"
 msgid "App Description"
 msgstr "Deskripsi aplikasi"
 
+#: ../data-browser/src/chunks/Templates/starters/event.ts
 #: ../data-browser/src/views/Installation/InstallationPage.tsx
 msgid "To do"
 msgstr "Belum dikerjakan"
@@ -13039,12 +13066,16 @@ msgid "Enter a whole number."
 msgstr "Masukkan bilangan bulat."
 
 #. 0: def.minimum
+#. 0: minimum
 #: ../data-browser/src/views/Installation/configFormLogic.ts
+#: src/helpers/withConstraint.ts
 msgid "Must be at least {0}."
 msgstr "Minimal {0}."
 
 #. 0: def.maximum
+#. 0: maximum
 #: ../data-browser/src/views/Installation/configFormLogic.ts
+#: src/helpers/withConstraint.ts
 msgid "Must be at most {0}."
 msgstr "Maksimal {0}."
 
@@ -13077,6 +13108,11 @@ msgstr "Selamat datang di Atomic"
 msgid "The drive a new person starts in."
 msgstr "Drive tempat orang baru memulai."
 
+#: ../data-browser/src/chunks/Templates/starters/event.ts
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+#: ../data-browser/src/chunks/Templates/starters/team.ts
 #: ../data-browser/src/chunks/Templates/welcome.ts
 msgid "Start here"
 msgstr "Mulai di sini"
@@ -13098,6 +13134,7 @@ msgstr "Pilih teks di dokumen ini untuk membuatnya **tebal**, judul, atau daftar
 msgid "Everything is stored on this device and only you can read it. You can edit or delete anything here, including this document."
 msgstr "Semuanya disimpan di perangkat ini dan hanya kamu yang bisa membacanya. Kamu bisa mengubah atau menghapus apa pun di sini, termasuk dokumen ini."
 
+#: ../data-browser/src/chunks/Templates/starters/team.ts
 #: ../data-browser/src/chunks/Templates/welcome.ts
 msgid "Tasks"
 msgstr "Tugas"
@@ -13921,6 +13958,7 @@ msgid "Cloud Vault did not answer in time."
 msgstr "Cloud Vault tidak menjawab tepat waktu."
 
 #: ../data-browser/src/actions/appMenuItems.tsx
+#: ../data-browser/src/chunks/Templates/starters/team.ts
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
@@ -14314,9 +14352,12 @@ msgstr "Ditugaskan kepada"
 msgid "<0/> Due {0}"
 msgstr "<0/> Tenggat {0}"
 
+#: ../data-browser/src/chunks/Templates/starters/student.ts
 #: ../data-browser/src/components/DueDateChip.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: src/helpers/sharedTermLabel.ts
 msgid "Due date"
 msgstr "Tanggal tenggat"
 
@@ -14791,22 +14832,27 @@ msgstr "Belum ada pesan."
 msgid "No ontologies in this drive."
 msgstr "Tidak ada ontologi di drive ini."
 
-#: ../data-browser/src/chunks/Templates/welcome.ts
+#: ../data-browser/src/chunks/Templates/starters/team.ts
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/helpers/tasks/taskTimer.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Task"
 msgstr "Tugas"
 
-#: ../data-browser/src/chunks/Templates/welcome.ts
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Board"
 msgstr "Papan"
 
-#: ../data-browser/src/chunks/Templates/welcome.ts
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Assigned to me"
 msgstr "Ditugaskan kepada saya"
 
-#: ../data-browser/src/chunks/Templates/welcome.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
 msgid "All tasks"
 msgstr "Semua tugas"
 
@@ -15110,15 +15156,20 @@ msgstr "Buka Sinkronisasi & perangkat di sini"
 msgid "Task time"
 msgstr "Waktu tugas"
 
-#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: src/helpers/sharedTermLabel.ts
 msgid "Todo"
 msgstr "Perlu dilakukan"
 
-#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: src/helpers/sharedTermLabel.ts
 msgid "Doing"
 msgstr "Sedang dikerjakan"
 
-#: ../table-page/src/TablePage/Kanban/KanbanColumn.tsx
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: src/helpers/sharedTermLabel.ts
 msgid "Blocked"
 msgstr "Terhambat"
 
@@ -15147,6 +15198,7 @@ msgid "Choose New in the sidebar and add something of your choice to your welcom
 msgstr "Pilih Baru di bilah sisi dan tambahkan sesuatu sesuai keinginan Anda ke drive sambutan Anda."
 
 #: ../data-browser/src/routes/NewResource/creationCatalog.ts
+#: ../data-browser/src/views/Drive/DriveHome.tsx
 msgid "Chat room"
 msgstr "Ruang obrolan"
 
@@ -15276,6 +15328,8 @@ msgstr "Tidak ada tugas terbuka"
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: src/helpers/sharedTermLabel.ts
 msgid "Assignees"
 msgstr "Penerima tugas"
 
@@ -15797,6 +15851,1658 @@ msgstr "Masukan tidak dapat dikirim dari sini (pemblokir iklan bisa menjadi peny
 msgid "{0} is paused in this drive. Resume it, then connect again."
 msgstr "{0} dijeda di drive ini. Lanjutkan, lalu hubungkan lagi."
 
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "Via the LiveKit server"
+msgstr "Melalui server LiveKit"
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "Peer-to-peer, without a server"
+msgstr "Langsung antarpeserta, tanpa server"
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "The recording could not be started or stopped."
+msgstr "Perekaman tidak dapat dimulai atau dihentikan."
+
+#: ../data-browser/src/helpers/managed/accountProviders.ts
+msgid "Could not send the sign-in link. Try again."
+msgstr "Tautan masuk tidak dapat dikirim. Coba lagi."
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "Finish signing in on the page that just opened. It checks that you are not a bot and then emails you a link. This page continues by itself."
+msgstr "Selesaikan proses masuk di halaman yang baru saja terbuka. Halaman itu memeriksa bahwa Anda bukan bot, lalu mengirimkan tautan lewat email. Halaman ini akan berlanjut sendiri."
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "No new page? Open it here"
+msgstr "Tidak ada halaman baru? Buka di sini"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Stop repeating"
+msgstr "Hentikan pengulangan"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: ../table-page/src/TablePage/tableViewKinds.ts
+msgid "Routines"
+msgstr "Rutinitas"
+
+#: ../data-browser/src/components/MyTasks/QuickTask.tsx
+#: ../data-browser/src/components/MyTasks/TableTaskList.tsx
+msgid "New routine"
+msgstr "Rutinitas baru"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "No repeating tasks in this view."
+msgstr "Tidak ada tugas berulang di tampilan ini."
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "Add a routine or choose Repeat in a task’s calendar menu."
+msgstr "Tambahkan rutinitas atau pilih Ulangi di menu kalender tugas."
+
+#. 0: title; 1: frequencyLabel(repeat)
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Change repeat schedule for {0} · {1}"
+msgstr "Ubah jadwal pengulangan untuk {0} · {1}"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Repeat…"
+msgstr "Ulangi…"
+
+#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+msgid "Back to dates"
+msgstr "Kembali ke tanggal"
+
+#: ../data-browser/src/helpers/tasks/routines.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: src/helpers/sharedTermLabel.ts
+msgid "Quarterly"
+msgstr "Setiap tiga bulan"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Blank"
+msgstr "Kosong"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "An empty table you configure yourself."
+msgstr "Tabel kosong yang Anda atur sendiri."
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Issue Tracker"
+msgstr "Pelacak masalah"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Priority"
+msgstr "Prioritas"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Low"
+msgstr "Rendah"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Medium"
+msgstr "Sedang"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "High"
+msgstr "Tinggi"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "All issues"
+msgstr "Semua masalah"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Password reset email arrives late"
+msgstr "Email atur ulang kata sandi datang terlambat"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Three people waited more than ten minutes for it."
+msgstr "Tiga orang menunggu lebih dari sepuluh menit."
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Search does not find names with an accent"
+msgstr "Pencarian tidak menemukan nama dengan aksen"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Searching for \"Zoe\" should also find \"Zoë\"."
+msgstr "Pencarian \"Zoe\" seharusnya juga menemukan \"Zoë\"."
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Logo is blurry when printed"
+msgstr "Logo buram saat dicetak"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Menu closes too soon on a phone"
+msgstr "Menu tertutup terlalu cepat di ponsel"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Project tasks"
+msgstr "Tugas proyek"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "A board, a calendar, and the estimated hours added up."
+msgstr "Papan, kalender, dan jumlah perkiraan jam."
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Estimate"
+msgstr "Perkiraan"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "In hours"
+msgstr "Dalam jam"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Agree on the plan"
+msgstr "Menyepakati rencana"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Write the first draft"
+msgstr "Menulis draf pertama"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Keep it to two pages."
+msgstr "Cukup dua halaman."
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Ask two people for feedback"
+msgstr "Meminta masukan dari dua orang"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Publish the final version"
+msgstr "Menerbitkan versi akhir"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Household chores"
+msgstr "Pekerjaan rumah"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Plan shared chores, choose who does them and check them off together."
+msgstr "Rencanakan tugas bersama, pilih siapa yang mengerjakan, dan centang bersama."
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Chore"
+msgstr "Tugas rumah"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Do the dishes"
+msgstr "Mencuci piring"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Take out the bins"
+msgstr "Membuang sampah"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Vacuum the living room"
+msgstr "Menyedot debu ruang tamu"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Clean the fridge"
+msgstr "Membersihkan kulkas"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Test the smoke alarms"
+msgstr "Menguji alarm asap"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Time tracker"
+msgstr "Pencatat waktu"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "A start/stop timer, grouped by project."
+msgstr "Pengatur waktu mulai/berhenti, dikelompokkan per proyek."
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Time entry"
+msgstr "Catatan waktu"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: src/helpers/sharedTermLabel.ts
+msgid "Project"
+msgstr "Proyek"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: src/helpers/sharedTermLabel.ts
+msgid "Billable"
+msgstr "Dapat ditagih"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "All entries"
+msgstr "Semua catatan"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Kick-off meeting"
+msgstr "Rapat awal"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "First sketches"
+msgstr "Sketsa pertama"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Inbox and planning"
+msgstr "Email dan perencanaan"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Expenses"
+msgstr "Pengeluaran"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Receipts attached, summed and broken down per month."
+msgstr "Dengan lampiran struk, dijumlahkan dan dirinci per bulan."
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Expense"
+msgstr "Pengeluaran"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Category"
+msgstr "Kategori"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Food"
+msgstr "Makanan"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Housing"
+msgstr "Tempat tinggal"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Software"
+msgstr "Perangkat lunak"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Travel"
+msgstr "Perjalanan"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Receipt"
+msgstr "Struk"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "All expenses"
+msgstr "Semua pengeluaran"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "By category"
+msgstr "Per kategori"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Train to a client"
+msgstr "Kereta ke tempat klien"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Lunch with the team"
+msgstr "Makan siang dengan tim"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Four people"
+msgstr "Empat orang"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Design software, one month"
+msgstr "Perangkat lunak desain, satu bulan"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Hotel, one night"
+msgstr "Hotel, satu malam"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Deals (CRM)"
+msgstr "Kesepakatan (CRM)"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "A pipeline board, its value, and days since contact."
+msgstr "Papan pipeline, nilainya, dan jumlah hari sejak kontak terakhir."
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Deal"
+msgstr "Kesepakatan"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: src/helpers/sharedTermLabel.ts
+msgid "Company"
+msgstr "Perusahaan"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: src/helpers/sharedTermLabel.ts
+msgid "Stage"
+msgstr "Tahap"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Lead"
+msgstr "Prospek"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Contacted"
+msgstr "Sudah dihubungi"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Proposal"
+msgstr "Proposal"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Won"
+msgstr "Berhasil"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Lost"
+msgstr "Gagal"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Last contact"
+msgstr "Kontak terakhir"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Pipeline"
+msgstr "Pipeline"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "All deals"
+msgstr "Semua kesepakatan"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Days since contact"
+msgstr "Hari sejak kontak"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "New website"
+msgstr "Situs web baru"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Wants to start before the summer."
+msgstr "Ingin mulai sebelum musim panas."
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Maintenance contract"
+msgstr "Kontrak pemeliharaan"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Staff training"
+msgstr "Pelatihan staf"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Photo shoot"
+msgstr "Pemotretan"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Reading list"
+msgstr "Daftar bacaan"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Books by shelf, with your rating averaged."
+msgstr "Buku per rak, dengan rata-rata penilaian Anda."
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Book"
+msgstr "Buku"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Author"
+msgstr "Penulis"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Want to read"
+msgstr "Ingin dibaca"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Finished"
+msgstr "Selesai dibaca"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Abandoned"
+msgstr "Tidak dilanjutkan"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Rating"
+msgstr "Penilaian"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Out of five"
+msgstr "Dari lima"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Finished on"
+msgstr "Selesai pada"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Shelves"
+msgstr "Rak"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "All books"
+msgstr "Semua buku"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Pride and Prejudice"
+msgstr "Pride and Prejudice"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Around the World in Eighty Days"
+msgstr "Keliling Dunia dalam 80 Hari"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Shorter than I remembered."
+msgstr "Lebih pendek dari yang saya ingat."
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Frankenstein"
+msgstr "Frankenstein"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "The Time Machine"
+msgstr "Mesin Waktu"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Grocery list"
+msgstr "Daftar belanja"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Quick add, tick off what you bought."
+msgstr "Tambah cepat, centang yang sudah dibeli."
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Item"
+msgstr "Barang"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Quantity"
+msgstr "Jumlah"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Price"
+msgstr "Harga"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Per item"
+msgstr "Per barang"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Bought"
+msgstr "Dibeli"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "List"
+msgstr "Daftar"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Got it"
+msgstr "Sudah dibeli"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "What do you need?"
+msgstr "Apa yang Anda butuhkan?"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Tomatoes"
+msgstr "Tomat"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Bread"
+msgstr "Roti"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Coffee"
+msgstr "Kopi"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Milk"
+msgstr "Susu"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Workout log"
+msgstr "Catatan latihan"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Sets, reps and weight per session, with your best lift."
+msgstr "Set, repetisi, dan beban per sesi, dengan angkatan terbaik Anda."
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Exercise"
+msgstr "Latihan"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Squat"
+msgstr "Squat"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Bench press"
+msgstr "Bench press"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Deadlift"
+msgstr "Deadlift"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Overhead press"
+msgstr "Overhead press"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Barbell row"
+msgstr "Barbell row"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Pull-up"
+msgstr "Pull-up"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Sets"
+msgstr "Set"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Reps"
+msgstr "Repetisi"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Per set"
+msgstr "Per set"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Weight"
+msgstr "Beban"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Log"
+msgstr "Catatan"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Total reps"
+msgstr "Total repetisi"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Log set"
+msgstr "Catat set"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Calendar"
+msgstr "Kalender"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Warm legs first"
+msgstr "Panaskan kaki dulu"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Last set was hard"
+msgstr "Set terakhir berat"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "New best"
+msgstr "Rekor baru"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Plant care"
+msgstr "Perawatan tanaman"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Last watered plus an interval works out what is due."
+msgstr "Menghitung tanaman mana yang perlu disiram dari penyiraman terakhir."
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Plant"
+msgstr "Tanaman"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Species"
+msgstr "Spesies"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Living room"
+msgstr "Ruang tamu"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Kitchen"
+msgstr "Dapur"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Bedroom"
+msgstr "Kamar tidur"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Office"
+msgstr "Ruang kerja"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Bathroom"
+msgstr "Kamar mandi"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Balcony"
+msgstr "Balkon"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Last watered"
+msgstr "Terakhir disiram"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Water every"
+msgstr "Siram setiap"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Days between watering"
+msgstr "Jarak hari antar penyiraman"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "All plants"
+msgstr "Semua tanaman"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Thirsty for"
+msgstr "Haus selama"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Next water"
+msgstr "Penyiraman berikutnya"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Watered"
+msgstr "Sudah disiram"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Add plant"
+msgstr "Tambah tanaman"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Which plant?"
+msgstr "Tanaman apa?"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Big one by the window"
+msgstr "Yang besar di dekat jendela"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Basil"
+msgstr "Kemangi"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Snake plant"
+msgstr "Lidah mertua"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Rather too dry than too wet."
+msgstr "Lebih baik terlalu kering daripada terlalu basah."
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Guest list"
+msgstr "Daftar tamu"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Maybe"
+msgstr "Mungkin"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: src/helpers/sharedTermLabel.ts
+msgid "Email"
+msgstr "Email"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Dietary needs"
+msgstr "Kebutuhan diet"
+
+#: ../data-browser/src/chunks/Templates/starters/event.ts
+msgid "Guests"
+msgstr "Tamu"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "By answer"
+msgstr "Per jawaban"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Vegetarian"
+msgstr "Vegetarian"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "No nuts"
+msgstr "Tanpa kacang"
+
+#: src/helpers/sharedTermLabel.ts
+msgid "Assignee"
+msgstr "Penanggung jawab"
+
+#: src/helpers/sharedTermLabel.ts
+msgid "Completed at"
+msgstr "Selesai pada"
+
+#: src/helpers/sharedTermLabel.ts
+msgid "Person"
+msgstr "Orang"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: src/helpers/sharedTermLabel.ts
+msgctxt "moment"
+msgid "Start"
+msgstr "Mulai"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: src/helpers/sharedTermLabel.ts
+msgctxt "moment"
+msgid "End"
+msgstr "Selesai"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
+#: src/helpers/sharedTermLabel.ts
+msgctxt "money"
+msgid "Amount"
+msgstr "Jumlah"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgctxt "shelf"
+msgid "Reading"
+msgstr "Sedang dibaca"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgctxt "workout"
+msgid "Set"
+msgstr "Set"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Open and closed issues in a list, on a kanban board or in a table."
+msgstr "Masalah yang terbuka dan selesai dalam daftar, di papan kanban, atau dalam tabel."
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Issues"
+msgstr "Masalah"
+
+#: ../data-browser/src/chunks/Templates/starters/event.ts
+msgctxt "occasion"
+msgid "Event"
+msgstr "Acara"
+
+#: ../data-browser/src/chunks/Templates/starters/event.ts
+msgid "A guest list, an RSVP form and a check-in at the door."
+msgstr "Daftar tamu, formulir konfirmasi kehadiran, dan check-in di pintu masuk."
+
+#: ../data-browser/src/chunks/Templates/starters/event.ts
+msgid "Know who is coming, and who has arrived. The guests are examples: delete them before you start."
+msgstr "Ketahui siapa yang akan datang dan siapa yang sudah tiba. Tamu di sini hanya contoh: hapus sebelum Anda mulai."
+
+#: ../data-browser/src/chunks/Templates/starters/event.ts
+msgid "# Before the event"
+msgstr "# Sebelum acara"
+
+#: ../data-browser/src/chunks/Templates/starters/event.ts
+msgid "- [ ] Publish {{rsvp}} and send the link to your guests"
+msgstr "- [ ] Terbitkan {{rsvp}} dan kirim tautannya ke tamu Anda"
+
+#: ../data-browser/src/chunks/Templates/starters/event.ts
+msgid "- [ ] See the answers come in as rows of {{guests}}"
+msgstr "- [ ] Lihat jawaban masuk sebagai baris di {{guests}}"
+
+#: ../data-browser/src/chunks/Templates/starters/event.ts
+msgid "- [ ] Plan what has to be done in {{tasks}}"
+msgstr "- [ ] Rencanakan apa yang harus dilakukan di {{tasks}}"
+
+#: ../data-browser/src/chunks/Templates/starters/event.ts
+msgid "# At the door"
+msgstr "# Di pintu masuk"
+
+#: ../data-browser/src/chunks/Templates/starters/event.ts
+msgid "- [ ] Open {{checkin}} on a phone or tablet and tap a guest who arrives"
+msgstr "- [ ] Buka {{checkin}} di ponsel atau tablet dan ketuk tamu yang datang"
+
+#: ../data-browser/src/chunks/Templates/starters/event.ts
+msgid "Every answer to the form is a new guest. Did you add someone yourself? Then fill in their answer in {{guests}}, so they are not listed twice."
+msgstr "Setiap jawaban formulir menjadi tamu baru. Anda menambahkan seseorang sendiri? Isi jawabannya di {{guests}} agar orang itu tidak tercantum dua kali."
+
+#: ../data-browser/src/chunks/Templates/starters/event.ts
+msgid "Check-in"
+msgstr "Check-in"
+
+#: ../data-browser/src/chunks/Templates/starters/event.ts
+msgid "Find a guest by name and check them in."
+msgstr "Cari tamu berdasarkan nama dan catat kedatangannya."
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Number of people"
+msgstr "Jumlah orang"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "The guest included"
+msgstr "Termasuk tamu itu sendiri"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Checked in"
+msgstr "Sudah tiba"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "All guests"
+msgstr "Semua tamu"
+
+#: ../data-browser/src/chunks/Templates/starters/event.ts
+msgid "Let us know if you are coming."
+msgstr "Beri tahu kami apakah Anda akan datang."
+
+#: ../data-browser/src/chunks/Templates/starters/event.ts
+msgid "Your answer"
+msgstr "Jawaban Anda"
+
+#: ../data-browser/src/chunks/Templates/starters/event.ts
+msgid "Are you coming?"
+msgstr "Apakah Anda akan datang?"
+
+#: ../data-browser/src/chunks/Templates/starters/event.ts
+msgid "For how many people do you answer?"
+msgstr "Anda menjawab untuk berapa orang?"
+
+#: ../data-browser/src/chunks/Templates/starters/event.ts
+msgid "Yourself included."
+msgstr "Termasuk Anda sendiri."
+
+#: ../data-browser/src/chunks/Templates/starters/event.ts
+msgid "Is there anything you do not eat?"
+msgstr "Adakah makanan yang tidak Anda makan?"
+
+#: ../data-browser/src/chunks/Templates/starters/event.ts
+msgid "Your email address"
+msgstr "Alamat email Anda"
+
+#: ../data-browser/src/chunks/Templates/starters/event.ts
+msgid "Book the venue"
+msgstr "Memesan tempat acara"
+
+#: ../data-browser/src/chunks/Templates/starters/event.ts
+msgid "Send the invitations"
+msgstr "Mengirim undangan"
+
+#: ../data-browser/src/chunks/Templates/starters/event.ts
+msgid "Order food and drinks"
+msgstr "Memesan makanan dan minuman"
+
+#: ../data-browser/src/chunks/Templates/starters/event.ts
+msgid "Check the dietary needs in the guest list."
+msgstr "Periksa kebutuhan diet di daftar tamu."
+
+#: ../data-browser/src/chunks/Templates/starters/event.ts
+msgid "Ask someone to stand at the door"
+msgstr "Meminta seseorang berjaga di pintu"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "Freelancer"
+msgstr "Pekerja lepas"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "Clients, projects, hours and expenses, with your revenue."
+msgstr "Klien, proyek, jam kerja, dan pengeluaran, lengkap dengan pendapatan Anda."
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "Keep track of your hours and see what they are worth. The rows are examples: change or delete them."
+msgstr "Catat jam kerja Anda dan lihat nilainya. Baris di sini hanya contoh: ubah atau hapus."
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "# Set up"
+msgstr "# Persiapan"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "- [ ] Add a client to {{clients}}"
+msgstr "- [ ] Tambahkan klien ke {{clients}}"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "- [ ] Add a project to {{projects}}, with its client and hourly rate"
+msgstr "- [ ] Tambahkan proyek ke {{projects}}, beserta klien dan tarif per jamnya"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "- [ ] Start the timer in {{hours}} and choose the project"
+msgstr "- [ ] Mulai pengatur waktu di {{hours}} dan pilih proyeknya"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "# How it adds up"
+msgstr "# Cara menghitungnya"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "- The amount of a time entry is its hours times the **hourly rate** of its project."
+msgstr "- Jumlah sebuah catatan waktu adalah jam kerjanya dikali **tarif per jam** proyeknya."
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "- Entries that are not **billable** count as hours, not as revenue."
+msgstr "- Catatan yang tidak **dapat ditagih** dihitung sebagai jam kerja, bukan sebagai pendapatan."
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "- {{overview}} shows your hours, revenue and expenses."
+msgstr "- {{overview}} menampilkan jam kerja, pendapatan, dan pengeluaran Anda."
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "Hours, last 7 days"
+msgstr "Jam kerja, 7 hari terakhir"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "Revenue, last 30 days"
+msgstr "Pendapatan, 30 hari terakhir"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "Expenses, last 30 days"
+msgstr "Pengeluaran, 30 hari terakhir"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "New expense"
+msgstr "Pengeluaran baru"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "Add expense"
+msgstr "Tambahkan pengeluaran"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "Revenue per project"
+msgstr "Pendapatan per proyek"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "Hours per month"
+msgstr "Jam kerja per bulan"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "Projects"
+msgstr "Proyek"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "Clients"
+msgstr "Klien"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "Client"
+msgstr "Klien"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "Contact person"
+msgstr "Narahubung"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "All clients"
+msgstr "Semua klien"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "Prefers to call in the afternoon."
+msgstr "Lebih suka menelepon di sore hari."
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "Hourly rate"
+msgstr "Tarif per jam"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgctxt "project"
+msgid "Active"
+msgstr "Berjalan"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgctxt "project"
+msgid "Finished"
+msgstr "Selesai"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "All projects"
+msgstr "Semua proyek"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "Monthly newsletter"
+msgstr "Buletin bulanan"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "Hours"
+msgstr "Jam kerja"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "Per project"
+msgstr "Per proyek"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "Amount, last 30 days"
+msgstr "Jumlah, 30 hari terakhir"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "Write the articles"
+msgstr "Menulis artikel"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "Edit the photos"
+msgstr "Mengedit foto"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "Photos at the bakery"
+msgstr "Pemotretan di toko roti"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "Newsletter of last month"
+msgstr "Buletin bulan lalu"
+
+#: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+msgid "Second screen"
+msgstr "Layar kedua"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Pasta with tomato sauce"
+msgstr "Pasta saus tomat"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Vegetable curry"
+msgstr "Kari sayur"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Mushroom omelette"
+msgstr "Omelet jamur"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Lentil soup"
+msgstr "Sup lentil"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Pancakes"
+msgstr "Panekuk"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Household"
+msgstr "Rumah tangga"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Chores, a week menu, groceries and plants."
+msgstr "Pekerjaan rumah, menu mingguan, belanjaan, dan tanaman."
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Run your home together. The examples show how it works; change or delete them as you like."
+msgstr "Urus rumah bersama-sama. Contoh-contohnya menunjukkan cara kerjanya; ubah atau hapus sesuka Anda."
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "# Try this"
+msgstr "# Coba ini"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "- [ ] Choose what you eat this week in {{week-menu}}"
+msgstr "- [ ] Pilih menu makan minggu ini di {{week-menu}}"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "- [ ] Put the ingredients on {{groceries}} with one button"
+msgstr "- [ ] Masukkan bahan-bahannya ke {{groceries}} dengan satu tombol"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "- [ ] Decide who does what in {{chores}}"
+msgstr "- [ ] Tentukan siapa mengerjakan apa di {{chores}}"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "- [ ] Press Watered in {{plants}} after you water one"
+msgstr "- [ ] Tekan “Sudah disiram” di {{plants}} setelah menyiram tanaman"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "# Good to know"
+msgstr "# Perlu diketahui"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "- Your own dishes go in {{recipes}}. Write one ingredient per line, such as “400 g rice”."
+msgstr "- Masakan Anda sendiri masuk ke {{recipes}}. Tulis satu bahan per baris, misalnya “400 g beras”."
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "- Share this drive with the people you live with, so everyone sees the same lists."
+msgstr "- Bagikan drive ini dengan orang serumah, agar semua melihat daftar yang sama."
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Chores"
+msgstr "Pekerjaan rumah"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Week menu"
+msgstr "Menu mingguan"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Plan a recipe per day and put the ingredients on the list."
+msgstr "Rencanakan satu resep per hari dan masukkan bahannya ke daftar."
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Groceries"
+msgstr "Belanjaan"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Unit"
+msgstr "Satuan"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Such as g or ml. Empty for pieces."
+msgstr "Misalnya g atau ml. Kosong jika per buah."
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Onions"
+msgstr "Bawang bombai"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Recipes"
+msgstr "Resep"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Recipe"
+msgstr "Resep"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgctxt "recipe"
+msgid "Servings"
+msgstr "Porsi"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Cooking time"
+msgstr "Waktu memasak"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "In minutes"
+msgstr "Dalam menit"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Ingredients"
+msgstr "Bahan"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "One per line, such as “400 g rice”"
+msgstr "Satu per baris, misalnya “400 g beras”"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Method"
+msgstr "Cara membuat"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "All recipes"
+msgstr "Semua resep"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Spaghetti"
+msgstr "Spageti"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Parmesan"
+msgstr "Keju parmesan"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Fry the onions, add the tomatoes and let the sauce simmer while the pasta cooks."
+msgstr "Tumis bawang bombai, masukkan tomat, lalu biarkan saus mendidih pelan selagi pasta dimasak."
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Rice"
+msgstr "Beras"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Cauliflower"
+msgstr "Kembang kol"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Coconut milk"
+msgstr "Santan"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Curry paste"
+msgstr "Pasta kari"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Fry the onions with the curry paste, add the rest and simmer for 20 minutes. Serve with rice."
+msgstr "Tumis bawang bombai dengan pasta kari, masukkan sisanya, lalu masak dengan api kecil selama 20 menit. Sajikan dengan nasi."
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Eggs"
+msgstr "Telur"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Mushrooms"
+msgstr "Jamur"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Fry the mushrooms until brown, pour the beaten eggs over them and cook gently."
+msgstr "Tumis jamur sampai kecokelatan, tuangkan telur kocok di atasnya, lalu masak dengan api kecil."
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Red lentils"
+msgstr "Lentil merah"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Carrots"
+msgstr "Wortel"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Cut everything up, cover it with stock and cook until the lentils are soft."
+msgstr "Potong semua bahan, tuangkan kaldu sampai terendam, lalu masak sampai lentil empuk."
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Flour"
+msgstr "Tepung terigu"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Whisk everything into a smooth batter and bake thin pancakes in a hot pan."
+msgstr "Kocok semua bahan hingga adonan halus, lalu buat panekuk tipis di wajan panas."
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Meals"
+msgstr "Hidangan"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Meal"
+msgstr "Hidangan"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "All meals"
+msgstr "Semua hidangan"
+
+#: ../data-browser/src/chunks/Templates/starters/household.ts
+msgid "Plants"
+msgstr "Tanaman"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "Student"
+msgstr "Pelajar"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "Assignments, reading, lecture notes and flashcards."
+msgstr "Tugas, bacaan, catatan kuliah, dan kartu belajar."
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "Everything for your courses in one place. The examples show how it works; change or delete them as you like."
+msgstr "Semua untuk kuliah Anda di satu tempat. Contoh-contohnya menunjukkan cara kerjanya; ubah atau hapus sesuka Anda."
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "- [ ] Practise a few cards in {{flashcards}}"
+msgstr "- [ ] Latih beberapa kartu di {{flashcards}}"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "- [ ] Add your next deadline to {{assignments}}"
+msgstr "- [ ] Tambahkan tenggat Anda berikutnya ke {{assignments}}"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "- [ ] Take notes in {{notes}} during your next lecture"
+msgstr "- [ ] Buat catatan di {{notes}} saat kuliah berikutnya"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "- [ ] Add a book to {{books}}"
+msgstr "- [ ] Tambahkan buku ke {{books}}"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "- Assignments with your name on them are also in **My tasks** in the sidebar."
+msgstr "- Tugas atas nama Anda juga ada di **Tugas saya** di bilah sisi."
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "- Your own cards go in {{cards}}: the question is the name, and the app decides when you see it again."
+msgstr "- Kartu Anda sendiri masuk ke {{cards}}: pertanyaannya menjadi nama, dan aplikasi menentukan kapan Anda melihatnya lagi."
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "- The courses are examples. Rename them in the Course column."
+msgstr "- Mata kuliahnya hanya contoh. Ganti namanya di kolom Mata kuliah."
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "Assignments"
+msgstr "Tugas"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "Assignment"
+msgstr "Tugas"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "All assignments"
+msgstr "Semua tugas"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "Choose a topic for the history essay"
+msgstr "Memilih topik untuk esai sejarah"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "Learn the vocabulary of chapter 3"
+msgstr "Menghafal kosakata bab 3"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "Hand in the lab report on osmosis"
+msgstr "Mengumpulkan laporan praktikum osmosis"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "Include the graph and compare it with the expected result."
+msgstr "Sertakan grafiknya dan bandingkan dengan hasil yang diharapkan."
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "Write the first version of the essay"
+msgstr "Menulis versi pertama esai"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "About 1500 words, with at least three sources."
+msgstr "Sekitar 1500 kata, dengan sedikitnya tiga sumber."
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "Prepare the presentation with your group"
+msgstr "Menyiapkan presentasi bersama kelompok"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "Lecture notes"
+msgstr "Catatan kuliah"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "# Biology: how cells get their energy"
+msgstr "# Biologi: cara sel memperoleh energi"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "- **Mitochondria** turn sugar and oxygen into energy the cell can use."
+msgstr "- **Mitokondria** mengubah gula dan oksigen menjadi energi yang dapat dipakai sel."
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "- Cells that work hard, such as muscle cells, have more of them."
+msgstr "- Sel yang bekerja keras, seperti sel otot, memiliki lebih banyak."
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "- **Question for next time:** what happens when there is not enough oxygen?"
+msgstr "- **Pertanyaan untuk nanti:** apa yang terjadi jika oksigennya kurang?"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "# After the lecture"
+msgstr "# Setelah kuliah"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "- [ ] Turn the key points into cards in {{cards}}"
+msgstr "- [ ] Jadikan poin-poin penting sebagai kartu di {{cards}}"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "- [ ] Look up what you did not understand"
+msgstr "- [ ] Cari tahu hal yang belum Anda pahami"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "# Next lecture"
+msgstr "# Kuliah berikutnya"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "Write the date and the topic in the heading, so you can find it again later."
+msgstr "Tulis tanggal dan topiknya di judul agar mudah ditemukan lagi nanti."
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "Flashcards"
+msgstr "Kartu belajar"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "Practise the cards that are due today."
+msgstr "Latih kartu yang jatuh tempo hari ini."
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "Cards"
+msgstr "Kartu"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "Card"
+msgstr "Kartu"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "Answer"
+msgstr "Jawaban"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "Next review"
+msgstr "Ulangan berikutnya"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "Interval"
+msgstr "Interval"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "Days until the card comes back"
+msgstr "Jumlah hari sampai kartu muncul lagi"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "All cards"
+msgstr "Semua kartu"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "By course"
+msgstr "Per mata kuliah"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "What do mitochondria do?"
+msgstr "Apa fungsi mitokondria?"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "They turn sugar and oxygen into energy the cell can use."
+msgstr "Mengubah gula dan oksigen menjadi energi yang dapat dipakai sel."
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "When did the French Revolution begin?"
+msgstr "Kapan Revolusi Prancis dimulai?"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "In 1789, with the storming of the Bastille on 14 July."
+msgstr "Tahun 1789, dengan penyerbuan Bastille pada 14 Juli."
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "How do you say “library” in French?"
+msgstr "Apa bahasa Prancisnya “perpustakaan”?"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "What is osmosis?"
+msgstr "Apa itu osmosis?"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "Water moving through a membrane to the side with the most dissolved particles."
+msgstr "Air yang bergerak melalui membran ke sisi dengan partikel terlarut paling banyak."
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "When did the Berlin Wall fall?"
+msgstr "Kapan Tembok Berlin runtuh?"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "On 9 November 1989."
+msgstr "Pada 9 November 1989."
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "How do you say “tomorrow” in French?"
+msgstr "Apa bahasa Prancisnya “besok”?"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "Course"
+msgstr "Mata kuliah"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "Biology"
+msgstr "Biologi"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgid "French"
+msgstr "Bahasa Prancis"
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "Team"
+msgstr "Tim"
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "Tasks, a handbook, chat and meetings."
+msgstr "Tugas, buku panduan, obrolan, dan rapat."
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "Everything your team works on, in one place."
+msgstr "Semua yang dikerjakan tim Anda, di satu tempat."
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "- [ ] Share this drive with your team"
+msgstr "- [ ] Bagikan drive ini dengan tim Anda"
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "- [ ] Add your first task to {{tasks}} and choose who does it"
+msgstr "- [ ] Tambahkan tugas pertama Anda ke {{tasks}} dan pilih siapa yang mengerjakannya"
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "- [ ] Write down how you work in {{handbook}}"
+msgstr "- [ ] Tulis cara kerja tim di {{handbook}}"
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "- [ ] Say hello in {{chat}}"
+msgstr "- [ ] Sapa tim di {{chat}}"
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "- [ ] Use {{weekly}} for your next meeting"
+msgstr "- [ ] Gunakan {{weekly}} untuk rapat berikutnya"
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "What is assigned to you is also in **My tasks** in the sidebar."
+msgstr "Yang ditugaskan kepada Anda juga ada di **Tugas saya** di bilah sisi."
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "Add task"
+msgstr "Tambahkan tugas"
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "Tasks per status"
+msgstr "Tugas per status"
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "Estimated hours per status"
+msgstr "Perkiraan jam per status"
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "Agree on the goals for this quarter"
+msgstr "Menyepakati target kuartal ini"
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "Prepare the demo for the client"
+msgstr "Menyiapkan demo untuk klien"
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "Show the new planning screen first."
+msgstr "Tunjukkan layar perencanaan yang baru lebih dulu."
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "Send the invoice for last month"
+msgstr "Mengirim faktur bulan lalu"
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "Waiting for the order number."
+msgstr "Menunggu nomor pesanan."
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "Write the job posting"
+msgstr "Menulis iklan lowongan kerja"
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "Choose a day for the team outing"
+msgstr "Memilih hari untuk acara jalan-jalan tim"
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "Handbook"
+msgstr "Buku panduan"
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "How we work together. Change it whenever something changes."
+msgstr "Cara kita bekerja sama. Ubah setiap kali ada yang berubah."
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "# Working together"
+msgstr "# Bekerja sama"
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "- We ask questions in {{chat}}, so everyone can read the answer."
+msgstr "- Kita bertanya di {{chat}}, agar semua orang bisa membaca jawabannya."
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "- Every task in {{tasks}} has one person who sees it through."
+msgstr "- Setiap tugas di {{tasks}} punya satu orang yang memastikan tugas itu selesai."
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "- Stuck? Set the task to **Blocked** and say what you need."
+msgstr "- Menemui kendala? Ubah status tugas menjadi **Terhambat** dan sampaikan apa yang Anda perlukan."
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "# Decisions"
+msgstr "# Keputusan"
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "Write down what you decided, why, and when."
+msgstr "Tulis apa yang diputuskan, alasannya, dan kapan."
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "- Working hours:"
+msgstr "- Jam kerja:"
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "- Who to call when something is down:"
+msgstr "- Siapa yang dihubungi jika ada gangguan:"
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "Team chat"
+msgstr "Obrolan tim"
+
+#: ../data-browser/src/chunks/Templates/starters/team.ts
+msgid "Weekly meeting"
+msgstr "Rapat mingguan"
+
+#: ../data-browser/src/chunks/Templates/starters/student.ts
+msgctxt "course"
+msgid "History"
+msgstr "Sejarah"
+
+#: ../table-page/src/TablePage/TableSummaryBar.tsx
+msgid "# row"
+msgid_plural "# rows"
+msgstr[0] "# baris"
+
+#. 0: aggregateLabel(configured.function, label)
+#: ../table-page/src/TablePage/TableTotalsFooter.tsx
+msgid "{0} — click to change"
+msgstr "{0}. Klik untuk mengubah"
+
+#: ../table-page/src/TablePage/tableAggregates.ts
+msgid "Sum"
+msgstr "Jumlah"
+
+#: ../table-page/src/TablePage/tableAggregates.ts
+msgid "Average"
+msgstr "Rata-rata"
+
+#: ../table-page/src/TablePage/tableAggregates.ts
+msgid "Count"
+msgstr "Banyaknya"
+
+#: ../table-page/src/TablePage/tableAggregates.ts
+msgid "(none)"
+msgstr "(tidak ada)"
+
+#: ../table-page/src/TablePage/tableFiltering.ts
+msgid "contains"
+msgstr "berisi"
+
+#: ../data-browser/src/views/ChatRoom/ChatRoomView.tsx
+msgid "type a message"
+msgstr "ketik pesan"
+
+#: src/helpers/sharedTermLabel.ts
+msgid "Created at"
+msgstr "Dibuat pada"
+
+#: src/helpers/sharedTermLabel.ts
+msgid "Created by"
+msgstr "Dibuat oleh"
+
+#: ../table-page/src/TablePage/tableTemplates.ts
+msgid "Who is coming and with how many people, totalled per answer."
+msgstr "Siapa yang datang dan dengan berapa orang, dijumlahkan per jawaban."
+
+#: ../table-page/src/TablePage/helpers/useHandlePaste.ts
+msgid "# value is outside the range of its column and was left out."
+msgid_plural "# values are outside the range of their column and were left out."
+msgstr[0] "# nilai berada di luar rentang kolomnya dan tidak dimasukkan."
+
 #. 0: actor
 #: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
 msgid "Let {0} work in the background?"
@@ -15837,68 +17543,6 @@ msgstr "{0} terus mengerjakan {1} saat Anda tidak ada. <0/> <1/>"
 #: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
 msgid "After a pause, for a new version for instance, it stays off until you turn it on again."
 msgstr "Setelah jeda, misalnya karena versi baru, ini tetap mati sampai Anda menyalakannya lagi."
-
-#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
-msgid "Via the LiveKit server"
-msgstr "Melalui server LiveKit"
-
-#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
-msgid "Peer-to-peer, without a server"
-msgstr "Langsung antarpeserta, tanpa server"
-
-#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
-msgid "The recording could not be started or stopped."
-msgstr "Perekaman tidak dapat dimulai atau dihentikan."
-
-#: ../data-browser/src/helpers/managed/accountProviders.ts
-msgid "Could not send the sign-in link. Try again."
-msgstr "Tautan masuk tidak dapat dikirim. Coba lagi."
-
-#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
-msgid "Finish signing in on the page that just opened. It checks that you are not a bot and then emails you a link. This page continues by itself."
-msgstr "Selesaikan proses masuk di halaman yang baru saja terbuka. Halaman itu memeriksa bahwa Anda bukan bot, lalu mengirimkan tautan lewat email. Halaman ini akan berlanjut sendiri."
-
-#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
-msgid "No new page? Open it here"
-msgstr "Tidak ada halaman baru? Buka di sini"
-
-#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
-msgid "Stop repeating"
-msgstr "Hentikan pengulangan"
-
-#: ../table-page/src/TablePage/tableViewKinds.ts
-msgid "Routines"
-msgstr "Rutinitas"
-
-#: ../data-browser/src/components/MyTasks/QuickTask.tsx
-#: ../data-browser/src/components/MyTasks/TableTaskList.tsx
-msgid "New routine"
-msgstr "Rutinitas baru"
-
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "No repeating tasks in this view."
-msgstr "Tidak ada tugas berulang di tampilan ini."
-
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "Add a routine or choose Repeat in a task’s calendar menu."
-msgstr "Tambahkan rutinitas atau pilih Ulangi di menu kalender tugas."
-
-#. 0: title; 1: frequencyLabel(repeat)
-#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
-msgid "Change repeat schedule for {0} · {1}"
-msgstr "Ubah jadwal pengulangan untuk {0} · {1}"
-
-#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
-msgid "Repeat…"
-msgstr "Ulangi…"
-
-#: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
-msgid "Back to dates"
-msgstr "Kembali ke tanggal"
-
-#: ../data-browser/src/helpers/tasks/routines.ts
-msgid "Quarterly"
-msgstr "Setiap tiga bulan"
 
 #: ../data-browser/src/hooks/useDriveHostingStates.ts
 msgid "Could not check cloud hosting for this drive."

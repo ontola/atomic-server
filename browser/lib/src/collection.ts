@@ -1217,6 +1217,9 @@ export class Collection {
       // tables without rows; the server now backfills those snapshots and
       // walks `parent`, so sync brings them. Asking the server about every
       // empty page instead cost a `/query` per table row for its comments.
+      //
+      // An unhosted drive is never asked about: its server answer is empty,
+      // and used to replace the totals this device had worked out.
       if (
         this.store.serverConnected &&
         !this.localOnly &&
@@ -1598,7 +1601,9 @@ export class Collection {
       // Per-drive on purpose. Asking whether *any* sync had finished meant a
       // synced personal drive vouched for every other drive too, so browsing
       // a drive that was never synced locally showed nothing at all.
-      if (syncedWhenAsked) {
+      //
+      // An unhosted parent never syncs: this device is all there is to ask.
+      if (syncedWhenAsked || this.localOnly) {
         // `fetchPage` races us against `/query`. If the server already
         // populated the page with non-empty data, leave it — server is
         // authoritative for the instant of the query.

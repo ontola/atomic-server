@@ -18,7 +18,7 @@ import * as path from 'node:path';
 import * as crypto from 'node:crypto';
 import { execSync } from 'node:child_process';
 import { buildWebsiteRuntime } from './scripts/build-website-runtime.mjs';
-import { collectionFramePlugin } from './collectionFramePlugin';
+import { appFramePlugin, collectionFramePlugin } from './collectionFramePlugin';
 import { isShellNavigation, shellResponsesOnly } from './navigationCache';
 
 // TAURI=1 produces a Tauri-compatible bundle: no CSP nonces (Tauri serves
@@ -292,6 +292,7 @@ export default defineConfig(({ mode }) => {
     plugins: [
       wasm(),
       collectionFramePlugin(collectionFrameShell),
+      appFramePlugin(),
       {
         // `src/chunks/Website/runtime/{search-view.html,website-runtime.min.js}`
         // are gitignored bundles of the runtime's `.ts` sources. `config` runs
@@ -406,12 +407,17 @@ export default defineConfig(({ mode }) => {
         // but only asks for it once its JavaScript has run. `crossorigin`
         // makes the preload the same request as the `fetch()` in Loro's glue,
         // so it is downloaded once. Tauri reads it from disk.
+        // Not in launcher.html: that window has no store of its own.
         name: 'atomic-preload-loro-html',
         apply: 'build',
         transformIndexHtml: {
           order: 'post',
-          handler: (_html, { bundle }) =>
-            Object.values(isTauri ? {} : (bundle ?? {}))
+          handler: (_html, { bundle, filename }) =>
+            Object.values(
+              isTauri || filename.endsWith('launcher.html')
+                ? {}
+                : (bundle ?? {}),
+            )
               .filter(item => /loro_wasm_bg.*\.wasm$/.test(item.fileName))
               .map(item => ({
                 tag: 'link',

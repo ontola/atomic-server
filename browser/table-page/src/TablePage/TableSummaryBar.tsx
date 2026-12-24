@@ -2,12 +2,13 @@ import { resourceTheme } from '@tomic/resource-ui/theme';
 import { type JSX } from 'react';
 import { styled } from 'styled-components';
 import { Datatype, type Property } from '@tomic/react';
+import { plural } from '@tomic/resource-ui/helpers/plural';
 import { ResourceInline } from '@tomic/resource-ui/views/ResourceInline/index';
 import { usePropertyTitles } from './helpers/usePropertyTitles.js';
 import type { DerivedColumnSpec } from './derivedColumns.js';
 import { useLiveOutcomes } from './useTableAggregates.js';
 import {
-  AGGREGATE_FUNCTION_LABELS,
+  aggregateLabel,
   aggregateKey,
   BREAKDOWN_ROWS_ID,
   formatAggregateValue,
@@ -80,14 +81,14 @@ export function TableSummaryBar({
     );
   };
 
-  const aggregateLabel = (aggregate: TableAggregate) => {
+  const headingOf = (aggregate: TableAggregate) => {
     const name = aggregate.derived
       ? byDerived.get(aggregate.derived)?.label
       : aggregate.property
         ? titles.get(aggregate.property)
         : undefined;
 
-    return `${AGGREGATE_FUNCTION_LABELS[aggregate.function]}${name ? ` of ${name}` : ''}`;
+    return aggregateLabel(aggregate.function, name);
   };
 
   // Buckets come from the row count: every aggregate is grouped by the same
@@ -121,7 +122,7 @@ export function TableSummaryBar({
             <th scope='col'>{titles.get(groupByColumn!) ?? ''}</th>
             {aggregates.map(aggregate => (
               <th scope='col' key={aggregate.id}>
-                {aggregateLabel(aggregate)}
+                {headingOf(aggregate)}
               </th>
             ))}
             <th scope='col'>Rows</th>
@@ -142,7 +143,7 @@ export function TableSummaryBar({
                   {cell(aggregate, group.key)}
                 </ValueCell>
               ))}
-              <CountCell>{group.count.toLocaleString()} rows</CountCell>
+              <CountCell>{plural(group.count, ['# row', '# rows'])}</CountCell>
             </tr>
           ))}
         </tbody>

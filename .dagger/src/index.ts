@@ -2140,7 +2140,9 @@ export class AtomicServer {
         .withExec([
           'sh',
           '-c',
-          'echo "<html><body>checks stub</body></html>" > /code/server/assets_tmp/index.html',
+          // The markers of data-browser/index.html, so the tests of what the
+          // server writes into the page have a page to look at.
+          'echo "<html><head><!-- { inject_html_head } --><!-- { inject_script } --></head><body>checks stub</body></html>" > /code/server/assets_tmp/index.html',
         ])
         .withExec(['cargo', 'fetch', '--locked'])
     );

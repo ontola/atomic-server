@@ -16,14 +16,11 @@
  * for that; the inline scripts need the nonce).
  */
 
-/** `view-client.js`, the data API a view gets (the server embeds this file too). */
-export { default as VIEW_CLIENT_SOURCE } from './viewClient.js?raw';
-
 /** The CSP directives of the frame, by name (as the meta tag has them). */
-function frameCspDirectives(nonce: string): Record<string, string> {
+function frameCspDirectives(scriptSource: string): Record<string, string> {
   return {
     'default-src': "'none'",
-    'script-src': `'nonce-${nonce}' blob:`,
+    'script-src': `${scriptSource} blob:`,
     'style-src': "'unsafe-inline'",
     'img-src': 'data: blob:',
     'media-src': 'data:',
@@ -36,7 +33,12 @@ function frameCspDirectives(nonce: string): Record<string, string> {
 }
 
 export function frameCsp(nonce: string): string {
-  return Object.entries(frameCspDirectives(nonce))
+  return cspOf(`'nonce-${nonce}'`);
+}
+
+/** The same directives for any script source; the collection frame uses it too. */
+export function cspOf(scriptSource: string): string {
+  return Object.entries(frameCspDirectives(scriptSource))
     .map(([name, value]) => `${name} ${value}`)
     .join('; ');
 }
@@ -56,6 +58,7 @@ function scriptJson(value: unknown): string {
   return JSON.stringify(value).replace(/</g, '\\u003c');
 }
 
+/** Carries the sources itself, for a page that has nothing to load a frame from. */
 export function appFrameDocument({
   source,
   client,
@@ -65,20 +68,80 @@ export function appFrameDocument({
   client: string;
   nonce: string;
 }): string {
+  return shell({
+    csp: frameCsp(nonce),
+    scriptAttributes: ` nonce="${nonce}"`,
+    data: `<script type="application/json" id="__atomic_sources">${scriptJson({ source, client })}</script>\n`,
+    sources: `JSON.parse(document.getElementById('__atomic_sources').textContent)`,
+    prelude: '',
+  });
+}
+
+/**
+ * The same frame as a file the app ships, loaded by URL, so it does not
+ * inherit the page's CSP: `atomic-server` sends one that allows no `blob:` and
+ * only its own nonce, which leaves a `srcdoc` app blank. The page posts the
+ * sources once the frame says it is ready ({@link appFrameSources}).
+ *
+ * Anyone can load the file, so it only takes sources in an opaque origin:
+ * without the sandbox they would run as the app itself.
+ */
+export function appFrameFile(hash: (script: string) => string): string {
+  const parts = {
+    data: '',
+    scriptAttributes: '',
+    sources: 'await window.__atomicFrameSources',
+    prelude: `
+if (window.origin !== 'null') throw new Error('An app frame needs an opaque origin.');
+window.__atomicFrameSources = new Promise(function (resolve) {
+  window.addEventListener('message', function (e) {
+    if (e.source !== window.parent) return;
+    if (e.data && e.data.type === '__atomic_app_sources') resolve(e.data);
+  });
+});
+`,
+  };
+  const hashes = [
+    ...shell({ ...parts, csp: '' }).matchAll(
+      /<script[^>]*>([\s\S]*?)<\/script>/g,
+    ),
+  ].map(([, script]) => `'sha256-${hash(script)}'`);
+
+  return shell({ ...parts, csp: cspOf(hashes.join(' ')) });
+}
+
+/** What {@link appFrameFile} waits for. */
+export function appFrameSources(sources: { source: string; client: string }) {
+  return { type: '__atomic_app_sources', ...sources };
+}
+
+function shell({
+  csp,
+  scriptAttributes,
+  data,
+  sources,
+  prelude,
+}: {
+  csp: string;
+  scriptAttributes: string;
+  data: string;
+  /** The expression the frame reads `{ source, client }` with. */
+  sources: string;
+  prelude: string;
+}): string {
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
-<meta http-equiv="Content-Security-Policy" content="${frameCsp(nonce)}" />
+<meta http-equiv="Content-Security-Policy" content="${csp}" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>App</title>
 <style>html,body{margin:0;padding:0;height:100%}#root{height:100%}</style>
 <style id="__atomic_theme"></style>
-<script type="application/json" id="__atomic_sources">${scriptJson({ source, client })}</script>
-<script type="module" nonce="${nonce}">
+${data}<script type="module"${scriptAttributes}>
 const root = document.getElementById('root');
 try {
-  const sources = JSON.parse(document.getElementById('__atomic_sources').textContent);
+  const sources = ${sources};
   const load = text => import(URL.createObjectURL(new Blob([text], { type: 'text/javascript' })));
   const plugin = await load(sources.source);
   const { store } = await load(sources.client);
@@ -97,7 +160,7 @@ try {
   window.__atomicReportError(e, 'load');
 }
 </script>
-<script nonce="${nonce}">
+<script${scriptAttributes}>${prelude}
 // Every error route out of the frame ends here, and goes to the host: the
 // frame is null-origin, so its console belongs to nobody. This classic script
 // runs before the module above (a module is deferred), so the reporter exists

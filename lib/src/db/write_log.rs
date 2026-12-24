@@ -638,11 +638,11 @@ mod tests {
         }
     }
 
-    /// An older build moved a resource without updating its `drive`. It is no
-    /// longer below the old drive but still stamped with it, so the client is
-    /// asked for its copy.
+    /// An older build moved a resource without updating its `drive`. Its
+    /// parent says where it is, so a client of the old drive is not asked for
+    /// its copy: the import would refuse it.
     #[tokio::test]
-    async fn a_moved_resource_with_its_old_drive_stamp_is_still_asked_for() {
+    async fn a_moved_resource_with_its_old_drive_stamp_is_not_asked_for() {
         let db = Db::init_temp("walk_cache_old_stamp").await.unwrap();
         let (alice, drive) = db.setup("Alice").await.unwrap();
         let owner = ForAgent::AgentSubject(alice.subject.clone());
@@ -661,8 +661,7 @@ mod tests {
         assert_eq!(stored_drive(&db, &folder).await, drive);
 
         let frames = reconcile(&db, &drive, &owner, &client).await;
-        let pure = crate::Subject::from_raw(&folder, db.get_base_domain().as_deref()).pure_id();
-        assert_eq!(diff(&frames).pull, vec![pure]);
+        assert!(diff(&frames).pull.is_empty());
     }
 
     /// The classic stale-cache bug: a write between the probe and the full

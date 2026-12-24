@@ -408,6 +408,40 @@ void main() {
       await tester.pump(const Duration(seconds: 6));
     });
 
+    testWidgets('the full-screen call takes the pages from focus and semantics',
+        (tester) async {
+      await tester.pumpWidget(shell(FakeApi()));
+      await tester.pumpAndSettle();
+      final page = find.byType(ResourceView);
+
+      bool focusable() =>
+          FocusScope.of(tester.element(page)).canRequestFocus;
+      bool readAloud() => tester
+          .widgetList<ExcludeSemantics>(
+              find.ancestor(of: page, matching: find.byType(ExcludeSemantics)))
+          .every((w) => !w.excluding);
+
+      expect(focusable(), isTrue);
+      expect(readAloud(), isTrue);
+
+      final state = tester.state(page);
+      // Joining from the page starts the call full screen.
+      await joinFromPage(tester);
+      final call = controller(tester).call!;
+      expect(call.expanded, isTrue);
+      expect(focusable(), isFalse);
+      expect(readAloud(), isFalse);
+      // The page itself stays as it was.
+      expect(tester.state(page), same(state));
+
+      call.collapse();
+      await tester.pumpAndSettle();
+      expect(focusable(), isTrue);
+      expect(readAloud(), isTrue);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 6));
+    });
+
     testWidgets('a page outside a shell says no to joinCall', (tester) async {
       await tester.pumpWidget(MaterialApp(
         theme: ThemeData(extensions: const [AppColors.light]),
