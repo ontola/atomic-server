@@ -226,6 +226,22 @@ void main() {
       expect(find.byTooltip('Close sidebar'), findsOneWidget);
     });
 
+    testWidgets('the menu button only says Close sidebar when it closes it',
+        (tester) async {
+      wide(tester);
+      await tester.pumpWidget(_shell(_BarApi()));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('current-drive-switch')));
+      await tester.pumpAndSettle();
+      // The drive list fills the sidebar: a tap brings the home back.
+      expect(find.byTooltip('Close sidebar'), findsNothing);
+      await tester.tap(find.byTooltip('Menu'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('drive-switcher')), findsNothing);
+      expect(_controller(tester).listCollapsed.value, isFalse);
+      expect(find.byTooltip('Close sidebar'), findsOneWidget);
+    });
+
     testWidgets('the + and Search lists open next to their own buttons',
         (tester) async {
       wide(tester);

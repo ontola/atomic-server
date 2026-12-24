@@ -131,14 +131,16 @@ class AppBottomBar extends StatelessWidget {
                       final switching = shell.driveSwitcher.value;
                       final homeCurrent =
                           !split && !switching && top == ShellPage.home;
-                      final VoidCallback? onMenu = homeCurrent
-                          ? null
-                          : !split || switching
-                              ? shell.goHome
-                              : list != ShellPage.home
+                      final closes =
+                          split && !switching && list == ShellPage.home;
+                      final VoidCallback? onMenu = closes
+                          ? () => shell.setListCollapsed(true)
+                          : homeCurrent
+                              ? null
+                              : split && !switching
                                   ? () => shell.showList(ShellPage.home)
-                                  : () => shell.setListCollapsed(true);
-                      final menuLabel = split ? 'Close sidebar' : 'Menu';
+                                  : shell.goHome;
+                      final menuLabel = closes ? 'Close sidebar' : 'Menu';
                       final buttons = <Widget>[
                         _Current(
                           current: homeCurrent,
