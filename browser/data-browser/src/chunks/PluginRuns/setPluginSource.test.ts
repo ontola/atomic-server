@@ -17,7 +17,7 @@ vi.mock('@tomic/react', async importOriginal => ({
 it('says which code it saved when the script is what an app opens to', async () => {
   const values: Record<string, Record<string, unknown>> = {
     app: { 'urn:entrypoint': 'view' },
-    view: { [core.properties.parent]: 'app' },
+    view: { [core.properties.parent]: 'app', 'urn:source': 'old code' },
     helper: { [core.properties.parent]: 'app' },
   };
   const notifyAppCodeSaved = vi.fn(async () => undefined);
@@ -38,5 +38,19 @@ it('says which code it saved when the script is what an app opens to', async () 
 
   await setPluginSource(store, 'view', 'drive', 'new code');
   expect(values.view['urn:source']).toBe('new code');
-  expect(notifyAppCodeSaved.mock.calls).toEqual([['app', 'new code']]);
+  expect(notifyAppCodeSaved.mock.calls).toEqual([
+    ['app', 'new code', 'old code'],
+  ]);
+
+  // Two at once still follow each other.
+  notifyAppCodeSaved.mockClear();
+  await Promise.all(
+    ['second', 'third'].map(code =>
+      setPluginSource(store, 'view', 'drive', code),
+    ),
+  );
+  expect(notifyAppCodeSaved.mock.calls).toEqual([
+    ['app', 'second', 'new code'],
+    ['app', 'third', 'second'],
+  ]);
 });

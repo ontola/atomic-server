@@ -67,7 +67,7 @@ export interface EnsuredSchema {
 export interface SchemaResource {
   subject: string;
   get(property: string): unknown;
-  set(property: string, value: JSONValue): Promise<void>;
+  set(property: string, value: JSONValue, validate?: boolean): Promise<void>;
   save(): Promise<unknown>;
   pushListItem?(property: string, value: JSONValue): void;
   getPropVals?(): Record<string, unknown>;
@@ -95,7 +95,11 @@ export interface SchemaStore {
    */
   activateLens?(lens: never): Promise<void>;
   /** See `Store.notifyAppCodeSaved`. */
-  notifyAppCodeSaved?(app: string, code: string): Promise<void>;
+  notifyAppCodeSaved?(
+    app: string,
+    code: string,
+    previous?: string,
+  ): Promise<void>;
 }
 
 /**

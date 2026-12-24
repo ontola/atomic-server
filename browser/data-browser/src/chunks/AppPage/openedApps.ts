@@ -53,11 +53,21 @@ export function saveOpenedCode(app: string, account: string, hash: string) {
   }
 }
 
-/** Code the person saves in this page needs no question when it opens. */
+/**
+ * Code the person saves in this page needs no question when it opens, if they
+ * chose all of it or edited code they had agreed to. Handles each save at
+ * once, so that several in a row follow each other.
+ */
 export function rememberSavedAppCode(store: Store): () => void {
-  return store.on(StoreEvents.AppCodeSaved, (app, code) => {
+  return store.on(StoreEvents.AppCodeSaved, (app, code, previous) => {
     const account = store.getAgent()?.subject;
-    if (account) saveOpenedCode(app, account, hashAppCode(code));
+    if (!account) return;
+
+    if (
+      previous === undefined ||
+      readOpenedCode(app, account) === hashAppCode(previous)
+    )
+      saveOpenedCode(app, account, hashAppCode(code));
   });
 }
 

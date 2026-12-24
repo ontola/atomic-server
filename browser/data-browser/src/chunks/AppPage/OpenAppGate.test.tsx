@@ -825,20 +825,132 @@ it('asks about the Release of a package in a drive no server hosts', async () =>
   expect(asksAgain()).toBe(false);
 });
 
-it('does not ask about code I save in this page, only about exactly that', async () => {
+/** Saves an edit in this page, as the code editor does. */
+function edit(app: Resource, code: string) {
+  const previous = scriptOf(app).get(SOURCE) as string;
+  changeCode(app, code);
+
+  return store.notifyAppCodeSaved(app.subject, code, previous);
+}
+
+it('does not ask about an app I made or a version I chose in this page', async () => {
   const drive = await makeDrive(other);
   const app = await makeApp(other, drive.subject);
   const props = { app: app.subject, drive: drive.subject };
-  await store.notifyAppCodeSaved(app.subject, 'mine');
-  changeCode(app, 'mine');
+  await store.notifyAppCodeSaved(app.subject, 'first');
+  await show(props);
+  expectRuns();
+  cleanup();
+
+  await edit(app, 'second');
   await show(props);
   expectRuns();
   cleanup();
   bridges.started = 0;
 
-  await store.notifyAppCodeSaved(app.subject, 'mine again');
+  await store.notifyAppCodeSaved(app.subject, 'third');
   changeCode(app, 'something else');
   await show(props);
   expectAsks();
   expect(asksAgain()).toBe(true);
+});
+
+it('does not ask after I edit code I agreed to, also twice in a row', async () => {
+  const drive = await makeDrive(other);
+  const app = await makeApp(other, drive.subject);
+  const props = { app: app.subject, drive: drive.subject };
+  await show(props);
+  await press();
+  cleanup();
+
+  await edit(app, 'second');
+  await show(props);
+  expectRuns();
+  cleanup();
+
+  await Promise.all([edit(app, 'third'), edit(app, 'fourth')]);
+  await show(props);
+  expectRuns();
+  expect(frame()!.getAttribute('src')).toContain('token=fourth');
+});
+
+it('asks after I edit an app I never opened', async () => {
+  const theirs = await makeDrive(other);
+  const shared = await makeDrive(me, {
+    [core.properties.write]: [other.agent.subject],
+  });
+
+  for (const [app, drive] of [
+    [await makeApp(other, theirs.subject), theirs],
+    [await makeApp(me, shared.subject), shared],
+  ]) {
+    await edit(app, 'second');
+    await show({ app: app.subject, drive: drive.subject });
+    expectAsks();
+    expect(asksAgain()).toBe(false);
+    cleanup();
+  }
+});
+
+it('asks after I edit code that changed since I agreed to it', async () => {
+  const drive = await makeDrive(other);
+  const app = await makeApp(other, drive.subject);
+  const props = { app: app.subject, drive: drive.subject };
+  await show(props);
+  await press();
+  cleanup();
+  bridges.started = 0;
+
+  changeCode(app, 'second');
+  await edit(app, 'third');
+  await edit(app, 'fourth');
+  await show(props);
+  expectAsks();
+  expect(asksAgain()).toBe(true);
+});
+
+it('asks for my own app when the last known edit of its code is by someone else', async () => {
+  appAgent = (await person()).agent.subject;
+  const drive = await makeDrive(me);
+
+  for (const [signer, asks] of [
+    [other.agent.subject, true],
+    [me.agent.subject, false],
+    [toLegacyScheme(me.agent.subject!), false],
+    [appAgent, false],
+    [undefined, false],
+  ] as const) {
+    bridges.started = 0;
+    const app = await makeApp(me, drive.subject);
+    const commit = `atomic:commit:${signer ?? 'unknown'}`;
+    if (signer) hydrated(commit, { [commits.properties.signer]: signer });
+    change(scriptOf(app), { [commits.properties.lastCommit]: commit });
+    await show({ app: app.subject, drive: drive.subject });
+
+    if (asks) expectAsks();
+    else expectRuns();
+
+    expect(asksAgain()).toBe(false);
+    cleanup();
+  }
+});
+
+it('reads who made the last edit on this device in a drive no server hosts', async () => {
+  vi.spyOn(store, 'isUnhostedDrive').mockReturnValue(true);
+  vi.spyOn(store, 'isUnhostedSubject').mockReturnValue(true);
+  const drive = await makeDrive(me);
+  const commit = 'atomic:commit:last';
+  const app = await makeApp(me, drive.subject);
+  change(scriptOf(app), { [commits.properties.lastCommit]: commit });
+  const props = { app: app.subject, drive: drive.subject };
+  await show(props);
+  expect(frame()).not.toBeNull();
+  expect(store.getResource).not.toHaveBeenCalledWith(commit);
+  cleanup();
+
+  localStorage.clear();
+  hydrated(commit, { [commits.properties.signer]: other.agent.subject });
+  await show(props);
+  expect(button()).toBeDefined();
+  expect(frame()).toBeNull();
 });

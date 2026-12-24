@@ -572,9 +572,11 @@ export async function updateApp(
     }
 
     const script = await store.getResource(current.entrypoint);
-    await script.set(sourceProp, options.source);
+    const previous = asString(script.get(sourceProp));
+    // Unvalidated, so that it is set at once: nothing comes after `previous`.
+    await script.set(sourceProp, options.source, false);
     await script.save();
-    await store.notifyAppCodeSaved?.(options.app, options.source);
+    await store.notifyAppCodeSaved?.(options.app, options.source, previous);
   }
 
   if (options.name !== undefined || options.emoji !== undefined) {

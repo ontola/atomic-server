@@ -107,8 +107,8 @@ it('takes the ui.js out of a zip it publishes, and passes it on when installed',
     grants: [],
   });
   expect(saved).toEqual([
-    [installation, code],
-    [installation, code],
+    [installation, code, undefined],
+    [installation, code, undefined],
   ]);
 });
 
@@ -218,7 +218,7 @@ describe('a package installed in a drive no server hosts', () => {
     const [first] = await releases();
     const source = await deviceReleaseSource(store, subject);
     expect(source).toContain('1.0.0');
-    expect(saved).toEqual([[subject, source]]);
+    expect(saved).toEqual([[subject, source, undefined]]);
     expect(await deviceViewClasses(store, subject)).toEqual([
       'https://example.com/P',
     ]);
@@ -234,7 +234,7 @@ describe('a package installed in a drive no server hosts', () => {
     expect(left).not.toContain(first);
     const updated = await deviceReleaseSource(store, subject);
     expect(updated).toContain('2.0.0');
-    expect(saved.slice(1)).toEqual([[subject, updated]]);
+    expect(saved.slice(1)).toEqual([[subject, updated, undefined]]);
 
     const installation = await store.getResource(subject);
 

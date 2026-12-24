@@ -216,7 +216,11 @@ type LoroEphemeralCallback = (update: Uint8Array) => void;
 /** Callback for drive-scoped presence updates */
 type PresenceCallback = (update: Uint8Array) => void;
 type SubjectCallback = (subject: string, drive?: string) => void;
-type AppCodeCallback = (app: string, code: string | Uint8Array) => void;
+type AppCodeCallback = (
+  app: string,
+  code: string | Uint8Array,
+  previous?: string,
+) => void;
 
 /** The public key an agent subject names, whatever its spelling. */
 function agentKeyOf(subject: string): string {
@@ -8441,12 +8445,17 @@ export class Store {
    * Tells listeners that the person's own action in this page gave `app` this
    * exact `code`. Only for code that was just saved, never for code that is
    * merely found on a resource.
+   *
+   * An edit of existing code also gives `previous`: the code that was on the
+   * resource just before this one was set. Leave it out when the person chose
+   * the whole of `code`, as for a new app or another version of a package.
    */
   public async notifyAppCodeSaved(
     app: string,
     code: string | Uint8Array,
+    previous?: string,
   ): Promise<void> {
-    await this.eventManager.emit(StoreEvents.AppCodeSaved, app, code);
+    await this.eventManager.emit(StoreEvents.AppCodeSaved, app, code, previous);
   }
 
   /**

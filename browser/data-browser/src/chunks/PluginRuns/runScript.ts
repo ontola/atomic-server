@@ -162,7 +162,9 @@ export async function setPluginSource(
 ): Promise<void> {
   const schema = await pluginClassesFor(store, drive);
   const resource = await store.getResource(plugin);
-  await resource.set(schema.properties['plugin-source'], source);
+  const previous = resource.get(schema.properties['plugin-source']);
+  // Unvalidated, so that it is set at once: nothing comes after `previous`.
+  await resource.set(schema.properties['plugin-source'], source, false);
   if (association.workspace !== undefined)
     await resource.set(
       schema.properties['plugin-workspace'],
@@ -178,7 +180,11 @@ export async function setPluginSource(
   const parent = resource.get(core.properties.parent);
   const app = parent ? await store.getResource(parent) : undefined;
   if (app?.get(schema.properties.entrypoint) === resource.subject)
-    await store.notifyAppCodeSaved(app.subject, source);
+    await store.notifyAppCodeSaved(
+      app.subject,
+      source,
+      typeof previous === 'string' ? previous : undefined,
+    );
 }
 
 /**

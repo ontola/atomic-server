@@ -335,6 +335,8 @@ export async function updateCatalogApp(
   const { drive, subject, app } = options;
   const source = await fetchCatalogAppModule(app, options.transport);
   await updateApp(store, drive, { app: subject, source });
+  // The person chose this version as a whole, whatever was there before.
+  await store.notifyAppCodeSaved?.(subject, source);
   await recordProvenance(store, drive, subject, app);
 
   return describeApp(store, drive, subject);

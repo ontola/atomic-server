@@ -7,6 +7,7 @@ import {
   setAppTables,
   updateApp,
 } from './plugin-app.js';
+import { subresourceIntegrity, updateCatalogApp } from './catalog-app.js';
 import { destinationTablesFor } from './plugin-destination.js';
 import { core, dataBrowser, server } from './index.js';
 import { ensureSchema } from './plugin-schema.js';
@@ -437,7 +438,33 @@ describe('describeApp / updateApp', () => {
     expect(saved).toEqual([[app, SOURCE]]);
 
     await updateApp(store, 'drive', { app, source: 'export {}' });
-    expect(saved.slice(1)).toEqual([[app, 'export {}']]);
+    expect(saved.slice(1)).toEqual([[app, 'export {}', SOURCE]]);
+  });
+
+  it('names no earlier code when a whole version of the catalog is chosen', async () => {
+    const { store } = fakeStore();
+    const { app } = await createApp(store, {
+      drive: 'drive',
+      name: 'Habits',
+      source: SOURCE,
+    });
+    const saved: unknown[] = [];
+    store.notifyAppCodeSaved = async (...args) => void saved.push(args);
+    const source = 'export function view() {}';
+
+    await updateCatalogApp(store, {
+      drive: 'drive',
+      subject: app,
+      app: {
+        id: 'habits',
+        name: 'Habits',
+        version: '2.0.0',
+        module: 'https://example.com/ui.js',
+        integrity: await subresourceIntegrity(source),
+      },
+      transport: async () => new Response(source),
+    });
+    expect(saved.at(-1)).toEqual([app, source]);
   });
 
   it('renames and re-badges without touching the source', async () => {

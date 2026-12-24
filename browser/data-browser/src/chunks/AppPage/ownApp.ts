@@ -21,7 +21,10 @@ const MAX_PARENTS = 64;
 const WAIT_MS = 10_000;
 
 export interface AppOrigin {
-  /** The account made the app, in a drive it also made, and only it can write there. */
+  /**
+   * The account made the app, in a drive it also made, only it can write there,
+   * and no one else is known to have made the last edit of the code.
+   */
   own: boolean;
   /** The name of the drive, when it could be read and someone else made it. */
   driveName?: string;
@@ -43,7 +46,8 @@ interface AppPlace {
  * everything between those and the drive, and the drive, and made them where
  * they are now. Values such as `parent`, `drive` and `createdBy` do not settle
  * it. It also means that none of them can be written by anyone else now, other
- * than by the app itself.
+ * than by the app itself, and that the last known edit of the code is not by
+ * anyone else.
  *
  * Anything unknown (an unreadable parent, no certificate, no answer in time)
  * is not own. Never rejects.
@@ -69,9 +73,10 @@ export async function findAppOrigin(
 
 async function readOrigin(
   store: Store,
-  { app, code, drive }: AppPlace,
+  place: AppPlace,
   agent: string | undefined,
 ): Promise<AppOrigin> {
+  const { app, code, drive } = place;
   const chain = await readChain(store, app);
   const root = chain?.at(-1);
   if (!chain || !root) return { own: false };
@@ -97,7 +102,7 @@ async function readOrigin(
     !!codeChain &&
     (await madeChain(chain)) &&
     (await madeChain(codeChain)) &&
-    (await onlyWriter(store, { app, drive }, [...chain, ...codeChain], agent));
+    (await onlyWriter(store, place, [...chain, ...codeChain], agent));
 
   if (own) return { own };
 
@@ -120,10 +125,13 @@ const isBy = (
 ): cert is GenesisCert =>
   !!cert && !!agent && sameAgentKey(genesisSignerDid(cert), agent);
 
-/** Whether `agent` and the app itself are all who can write `resources`. */
+/**
+ * Whether `agent` and the app itself are all who can write `resources`, and
+ * no one else is known to have made the last edit of the code.
+ */
 async function onlyWriter(
   store: Store,
-  { app, drive }: { app: string; drive: string },
+  { app, code, drive }: AppPlace,
   resources: Resource[],
   agent: string,
 ): Promise<boolean> {
@@ -136,6 +144,7 @@ async function onlyWriter(
 
   const others = resources
     .flatMap(r => (r.get(core.properties.write) as unknown) ?? [])
+    .concat((await findLastSigner(store, code)) ?? [])
     .filter(w => typeof w !== 'string' || !sameAgentKey(w, agent));
   if (others.length === 0) return true;
 
@@ -144,6 +153,31 @@ async function onlyWriter(
   const appAgent = await appAgentOf(store, { app, drive });
 
   return others.every(w => typeof w === 'string' && sameAgentKey(w, appAgent));
+}
+
+/**
+ * Who signed the last known edit of `subject`, when that is known. Asks no
+ * server about a drive that none holds. Never rejects.
+ */
+async function findLastSigner(
+  store: Store,
+  subject: string,
+): Promise<string | undefined> {
+  try {
+    const commit = (await store.getResource(subject)).get(
+      commits.properties.lastCommit,
+    );
+    if (typeof commit !== 'string') return undefined;
+    const signer = (
+      store.isUnhostedSubject(subject)
+        ? await store.getLocalResource(commit)
+        : await store.getResource(commit)
+    ).get(commits.properties.signer);
+
+    return typeof signer === 'string' && signer ? signer : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -156,15 +190,8 @@ export async function findLastEditor(
   agent: string,
 ): Promise<string | undefined> {
   try {
-    const commit = (await store.getResource(subject)).get(
-      commits.properties.lastCommit,
-    );
-    if (typeof commit !== 'string') return undefined;
-    const signer = (await store.getResource(commit)).get(
-      commits.properties.signer,
-    );
-    if (typeof signer !== 'string' || sameAgentKey(signer, agent))
-      return undefined;
+    const signer = await findLastSigner(store, subject);
+    if (!signer || sameAgentKey(signer, agent)) return undefined;
     const name = (await store.getResource(signer)).get(core.properties.name);
 
     return typeof name === 'string' && name ? name : undefined;
