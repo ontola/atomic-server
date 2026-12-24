@@ -22,7 +22,6 @@ This document might not be entirely up to date. If you need anything that is not
 - `src/components/Row.tsx` - Contains two of the most important layout components:`Row` and `Column`. These flex layout helpers can build almost any layout.
 - `../ui/src/components/Gutter.tsx` - Theme-sized vertical spacer for simple layout gaps.
 - `../ui/src/components/Slot.tsx` - Small grid helper that maps a `slot` prop to `grid-area`, used for slotted layouts such as dialogs.
-- `src/components/NavBarSpacer.tsx` - Spacer that accounts for navbar placement and floating behavior.
 - `../ui/src/helpers/containers.ts` - Shared CSS container names such as `LAYOUT_CONTAINER`, `CARD_CONTAINER`, and `DIALOG_CONTENT_CONTAINER`.
 
 ## Surfaces And Sections
