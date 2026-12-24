@@ -23,6 +23,7 @@ import {
   mergeImportedIntoStore,
   runVaultBackup,
   setUpVaultForDrive,
+  setVaultBackupProblem,
   VaultObjectTooLargeError,
   withVaultLock,
   type BackupOutcome,
@@ -34,6 +35,7 @@ import {
   type VaultLockHold,
 } from './vault';
 import { loadVaultKeyOps } from './vaultKeyOps';
+import { fetchPinnedReleases } from './vaultReleases';
 import {
   getManagedAccount,
   onManagedLogout,
@@ -189,7 +191,12 @@ export function setVaultOptOut(
 
   // Re-enabling a deleted vault creates a new key.
   enrolled.delete(key);
-  if (optedOut) backedUp.delete(canonicalizeScheme(driveSubject));
+
+  if (optedOut) {
+    backedUp.delete(canonicalizeScheme(driveSubject));
+    setVaultBackupProblem(driveSubject, undefined);
+  }
+
   notifyVaultChanged(driveSubject);
 }
 
@@ -456,6 +463,17 @@ function notifyVaultChanged(driveSubject: string): void {
   for (const listener of vaultChangeListeners) listener(driveSubject);
 }
 
+/** Tell those screens that a pass went through, automatic or by hand. */
+export function noteVaultBackup(
+  driveSubject: string,
+  outcome: BackupOutcome,
+): void {
+  if (outcome.status === 'backed-up')
+    backedUp.add(canonicalizeScheme(driveSubject));
+
+  notifyVaultChanged(driveSubject);
+}
+
 /**
  * Whether the account this pass started for is no longer the one signed in.
  * Another tab can sign in as a different account mid-pass; the shared cookie
@@ -662,6 +680,7 @@ async function ensureVaultBackupOnce(
         driveKey: held.driveKey,
         driveKeyEpoch: held.keyEpoch,
         beforeNetworkWrite: assertSameAccount,
+        beforeExport: pass => fetchPinnedReleases(store, driveSubject, pass),
         refreshDriveKey,
         ...(lock ? { lock, state } : {}),
       });
@@ -751,10 +770,7 @@ async function ensureVaultBackupOnce(
         ? deps.withVaultLock(held.drivePseudonym, signal, pullThenBackUp)
         : pullThenBackUp());
     signal.throwIfAborted();
-
-    if (outcome.status === 'backed-up')
-      backedUp.add(canonicalizeScheme(driveSubject));
-    notifyVaultChanged(driveSubject);
+    noteVaultBackup(driveSubject, outcome);
     clearVaultFull(store, driveSubject);
 
     return outcome;
@@ -786,6 +802,11 @@ async function ensureVaultBackupOnce(
 
       return { status: 'too-large', error };
     }
+
+    // The screens that show this drive's backup re-read on this too: what they
+    // show may date from before it was enrolled, or the service answered.
+    setVaultBackupProblem(driveSubject, { kind: 'failed' });
+    notifyVaultChanged(driveSubject);
 
     if (/quota exceeded/i.test(String((error as Error)?.message))) {
       announceVaultFull(store, driveSubject);

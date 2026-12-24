@@ -579,21 +579,24 @@ function vaultObjectTooLargeMessage(bytes: number, limitBytes: number): string {
   return `This backup needs ${formatBytes(bytes)} and Cloud Vault stores at most ${formatBytes(limitBytes)} in one backup, so it was not backed up.`;
 }
 
-/** Why a drive that has Cloud Vault on is not being backed up from here. */
-export type VaultBackupProblem = {
-  kind: 'too-large';
-  /** Sealed size of what the last pass could not store. */
-  bytes: number;
-  limitBytes: number;
-  /**
-   * The vault held nothing of this drive when the pass ran. Then the drive is
-   * not backed up at all; otherwise the vault holds an older copy.
-   */
-  nothingStored: boolean;
-};
+/** Why the last backup of a drive did not go through. */
+export type VaultBackupProblem =
+  | {
+      kind: 'too-large';
+      /** Sealed size of what the last pass could not store. */
+      bytes: number;
+      limitBytes: number;
+      /**
+       * The vault held nothing of this drive when the pass ran. Then the drive
+       * is not backed up at all; otherwise the vault holds an older copy.
+       */
+      nothingStored: boolean;
+    }
+  /** An automatic pass failed, enrolling included; it is tried again. */
+  | { kind: 'failed' };
 
 /**
- * What the last backup pass of each drive ran into, when it could not store
+ * What the last backup pass of each drive ran into, when it did not store
  * what it sealed. In memory, per tab: the first pass after a reload finds it
  * again. Kept here, at the one place every pass goes through, so the automatic
  * path, "Back up now" and "Compress" all report the same thing.
@@ -1614,7 +1617,10 @@ async function putSealed(
   }
 }
 
-type BackupDriveArgs = Parameters<typeof backupSegment>[0];
+type BackupDriveArgs = Parameters<typeof backupSegment>[0] & {
+  /** Bring in what the drive needs and this device lacks. Must not throw. */
+  beforeExport?: (signal?: AbortSignal) => Promise<void>;
+};
 
 /**
  * Back a drive up: its sealed history, then the sealed bytes of its files.
@@ -1628,6 +1634,7 @@ type BackupDriveArgs = Parameters<typeof backupSegment>[0];
 export async function backupDrive(
   args: BackupDriveArgs,
 ): Promise<BackupOutcome> {
+  await args.beforeExport?.(args.signal);
   const outcome = await backupSegment(args);
   const blobs = await backupBlobs({
     db: args.db,
@@ -2264,6 +2271,7 @@ export async function restoreDrive({
   keyEpoch = 1,
   onProgress,
   source,
+  ownLane = true,
   beforeImport,
 }: {
   db: VaultCapableDb;
@@ -2278,6 +2286,8 @@ export async function restoreDrive({
   keyEpoch?: number;
   onProgress?: (downloaded: number, total: number) => void;
   source?: RestoreSource;
+  /** False for an older state: nothing is recorded as held by this device. */
+  ownLane?: boolean;
   beforeImport?: () => void | Promise<void>;
 }): Promise<RestoreOutcome> {
   const fetched = await (source ?? cloudRestoreSource(drivePseudonym))(
@@ -2308,8 +2318,16 @@ export async function restoreDrive({
     // The import records what this device now holds under its own lane. That
     // is what lets a checkpoint it publishes later cover the other lanes,
     // also those of devices that are gone for good.
-    const { lanes } = await getVaultState(drivePseudonym);
-    const { lane } = await db.vaultLane(drivePseudonym, lanes);
+    const lane = ownLane
+      ? (
+          await db.vaultLane(
+            drivePseudonym,
+            (
+              await getVaultState(drivePseudonym)
+            ).lanes,
+          )
+        ).lane
+      : '';
     await beforeImport?.();
 
     return db.vaultImport(
@@ -2375,7 +2393,8 @@ export function warnOutOfScope(
  * (`idCache`) and is not downloaded when that hash is not wanted.
  *
  * `hashes` overrides which files are wanted (a snapshot restore wants the
- * snapshot's files, not the drive's current ones).
+ * snapshot's files, not the drive's current ones). `onlyReferenced` checks right
+ * before storing one that the drive still references it.
  *
  * Counting: `unreadable` is stored files that did not open or did not add up;
  * `missing` is wanted files not accounted for after that. A broken stored file
@@ -2390,6 +2409,7 @@ export async function restoreDriveBlobs({
   driveKey,
   keyEpoch = 1,
   hashes: explicitHashes,
+  onlyReferenced = false,
   onProgress,
   beforeImport,
 }: {
@@ -2399,6 +2419,7 @@ export async function restoreDriveBlobs({
   driveKey: Uint8Array;
   keyEpoch?: number;
   hashes?: string[];
+  onlyReferenced?: boolean;
   onProgress?: (done: number, total: number) => void;
   beforeImport?: () => void | Promise<void>;
 }): Promise<BlobRestoreOutcome | undefined> {
@@ -2468,6 +2489,17 @@ export async function restoreDriveBlobs({
         async response => new Uint8Array(await response.arrayBuffer()),
       );
       await beforeImport?.();
+
+      if (onlyReferenced) {
+        const referenced = new Set(
+          (await db.vaultFileHashes(driveSubject)).map(h => h.toLowerCase()),
+        );
+
+        for (const asked of wanted) {
+          if (!referenced.has(asked)) wanted.delete(asked);
+        }
+      }
+
       const result = await db.vaultBlobRestore(driveKey, keyEpoch, id, bodies, [
         ...wanted,
       ]);
@@ -2510,6 +2542,8 @@ export type ScratchVaultDb = {
   getLoroSnapshot(
     subject: string,
   ): Uint8Array | null | Promise<Uint8Array | null>;
+  /** The plugin Releases the drive pins, JSON by id. */
+  vaultReleases?(driveSubject: string): Promise<Map<string, string>>;
   free?(): void;
 };
 
@@ -2550,6 +2584,8 @@ export async function readVaultSnapshot({
    * a document whose `drive` was never updated after a move. Not in `state`.
    */
   leftOut: Set<string>;
+  /** The plugin Releases its Installations pinned then, JSON by id. */
+  releases: Map<string, string>;
   sealed: SealedObject[];
 }> {
   const vaultState = await getVaultState(drivePseudonym);
@@ -2618,20 +2654,26 @@ export async function readVaultSnapshot({
         if (bytes) state.set(subject, bytes);
       }
 
-      return { state, outOfScope: summary.outOfScope };
+      return {
+        state,
+        outOfScope: summary.outOfScope,
+        releases:
+          (await scratch.vaultReleases?.(driveSubject)) ??
+          new Map<string, string>(),
+      };
     } finally {
       scratch.free?.();
     }
   };
 
-  const { state, outOfScope } = await read(driveSubject);
+  const { state, outOfScope, releases } = await read(driveSubject);
   // The import only counts what it leaves out. Read again without the scope to
   // learn which those are, so a rollback does not take them for new items.
   const leftOut = outOfScope
     ? [...(await read()).state.keys()].filter(subject => !state.has(subject))
     : [];
 
-  return { state, leftOut: new Set(leftOut), sealed };
+  return { state, leftOut: new Set(leftOut), releases, sealed };
 }
 
 /**
@@ -2651,6 +2693,12 @@ export type VaultKeyOps = {
   vaultGenerateKey(): Uint8Array;
   vaultWrapKey(driveKey: Uint8Array, agentSecret: Uint8Array): string;
   vaultUnwrapKey(envelope: string, agentSecret: Uint8Array): Uint8Array;
+  /** Seal plugin Releases for `vaultImport`; see `vaultReleases.ts`. */
+  vaultSealReleases?(
+    key: Uint8Array,
+    keyEpoch: number,
+    releases: Map<string, string>,
+  ): Uint8Array;
 };
 
 /**
@@ -3172,6 +3220,8 @@ const nothingStored = new Map<string, boolean>();
 export function runVaultBackup(args: {
   /** Revalidate the account after encryption or storage I/O. */
   beforeNetworkWrite?: () => Promise<void>;
+  /** See {@link backupDrive}. */
+  beforeExport?: (signal?: AbortSignal) => Promise<void>;
   signal?: AbortSignal;
   db: VaultCapableDb;
   driveSubject: string;

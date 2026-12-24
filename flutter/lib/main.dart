@@ -170,6 +170,7 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
   /// other devices again at once instead of at the next backoff step.
   bool _backgroundSyncRunning = false;
   final _toasts = ToastController();
+  final _linkedTask = ValueNotifier<String?>(null);
   int _syncFailures = 0;
   Timer? _syncRetry;
   Timer? _storeTick;
@@ -254,6 +255,7 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
     _storeChanges.stop();
     _syncRetry?.cancel();
     _toasts.dispose();
+    _linkedTask.dispose();
     AppThemeMode.mode.removeListener(_themeChanged);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -320,7 +322,11 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
       return;
     }
     final peer = PairScreen.parsePeerInfo(uri);
-    if (peer == null) return;
+    if (peer == null) {
+      // "Open on phone" of the watch; the home opens it once it is there.
+      _linkedTask.value = uri;
+      return;
+    }
     // Only the node ID is taken from a link, and it only fills in the pairing
     // screen's confirm step: a link can be opened by any page or app, so it
     // never dials, adopts a drive or adds a server by itself.
@@ -588,6 +594,8 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
                   key: _loginKey,
                   onLoggedIn: _onLoggedIn,
                   onStarted: (made) => _firstRun = made,
+                  // The app may have closed before a sign-out had emptied it.
+                  onNoSession: () => unawaited(_watch.signOut()),
                 )
               : AppShell(
                   api: const AtomicAssistantApi(),
@@ -608,6 +616,7 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
                     api: const AtomicAssistantApi(),
                     drive: AtomicClient.getActiveDrive() ?? '',
                     onSignOut: _signedOut,
+                    openTask: _linkedTask,
                   ),
                 ),
     );

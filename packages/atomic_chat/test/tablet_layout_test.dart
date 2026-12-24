@@ -273,7 +273,7 @@ void main() {
       final bar = find.byType(AppBottomBar);
       List<Rect> buttons() => [
             for (final tip in [
-              'Home',
+              'Menu',
               'Search',
               'New',
               'Profile',
@@ -1052,7 +1052,7 @@ void main() {
         expect(list.height, greaterThan(size.height / 2));
         // A row of 56 dp above the inset; the first button at the left.
         expect(bar.height, 56 + 48);
-        final home = tester.getRect(find.byTooltip('Home'));
+        final home = tester.getRect(find.byTooltip('Menu'));
         expect(home.left, lessThan(48));
         expect(home.center.dy, closeTo(bar.top + 28, 1));
         await _done(tester);
@@ -1109,7 +1109,7 @@ void main() {
       samsung(tester);
       await tester.pumpWidget(_shell(named()));
       await _settle(tester);
-      expect(find.byKey(const ValueKey('current:Home')), findsOneWidget);
+      expect(find.byKey(const ValueKey('current:Menu')), findsOneWidget);
       // The profile opens next to the home's rows, marked while shown.
       await tester.tap(find.byTooltip('Joep'));
       await _settle(tester);
@@ -1125,15 +1125,15 @@ void main() {
       await _settle(tester);
       expect(find.byKey(const Key('search-palette')), findsOneWidget);
       expect(find.byKey(const ValueKey('current:Search')), findsOneWidget);
-      expect(find.byKey(const ValueKey('current:Home')), findsNothing);
+      expect(find.byKey(const ValueKey('current:Menu')), findsNothing);
       await tester.binding.handlePopRoute();
       await _settle(tester);
       expect(find.byType(SearchScreen), findsNothing);
       expect(find.text('Plans').hitTestable(), findsOneWidget);
       expect(find.byType(ResourceView), findsOneWidget);
-      expect(find.byKey(const ValueKey('current:Home')), findsOneWidget);
+      expect(find.byKey(const ValueKey('current:Menu')), findsOneWidget);
       // Home on the home closes the page.
-      await tester.tap(find.byTooltip('Home'));
+      await tester.tap(find.byTooltip('Menu'));
       await _settle(tester);
       expect(find.byKey(const Key('nothing-open')), findsOneWidget);
       await _done(tester);

@@ -18,6 +18,7 @@ import {
   onVaultFull,
   forgetEnrolledVaults,
   onVaultChanged,
+  setVaultOptOut,
   restoreFromVault,
   restoreListedDrives,
   watchForVaultBackups,
@@ -30,6 +31,8 @@ import {
   VaultObjectTooLargeError,
   VaultSessionEndedError,
   VaultTimeoutError,
+  forgetVaultBackupProblems,
+  getVaultBackupProblem,
   type VaultEnrollment,
   type VaultKeyOps,
 } from './vault';
@@ -128,6 +131,7 @@ function fakeDeps(overrides: Partial<VaultAutoBackupDeps> = {}) {
 
 beforeEach(() => {
   forgetEnrolledVaults();
+  forgetVaultBackupProblems();
   vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 });
 
@@ -535,6 +539,52 @@ describe('ensureVaultBackup', () => {
     const second = await ensureVaultBackup(store, DRIVE, deps);
     expect(second.status).toBe('nothing-to-do');
     expect(deps.setUpVaultForDrive).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    [
+      'enrolling',
+      (): Partial<VaultAutoBackupDeps> => ({
+        setUpVaultForDrive: vi.fn().mockRejectedValue(new Error('down')),
+      }),
+    ],
+    [
+      'the upload',
+      (): Partial<VaultAutoBackupDeps> => ({
+        runVaultBackup: vi.fn().mockRejectedValue(new Error('down')),
+      }),
+    ],
+  ])(
+    'tells the screens that show the backup when %s failed',
+    async (_, broken) => {
+      const store = await signedInStore();
+      const heard: string[] = [];
+      const off = onVaultChanged(drive => heard.push(drive));
+
+      await ensureVaultBackup(store, DRIVE, fakeDeps(broken()));
+
+      expect(getVaultBackupProblem(DRIVE)).toEqual({ kind: 'failed' });
+      expect(heard).toEqual([DRIVE]);
+
+      // Switching it off ends the matter.
+      setVaultOptOut(DRIVE, true, store.getAgent()?.subject);
+      expect(getVaultBackupProblem(DRIVE)).toBeUndefined();
+      setVaultOptOut(DRIVE, false, store.getAgent()?.subject);
+      off();
+    },
+  );
+
+  it('says nothing about a pass that was skipped', async () => {
+    const store = await signedInStore();
+    await ensureVaultBackup(
+      store,
+      DRIVE,
+      fakeDeps({
+        runVaultBackup: vi.fn().mockRejectedValue(new VaultSessionEndedError()),
+      }),
+    );
+
+    expect(getVaultBackupProblem(DRIVE)).toBeUndefined();
   });
 
   it('waits for the local database rather than skipping', async () => {

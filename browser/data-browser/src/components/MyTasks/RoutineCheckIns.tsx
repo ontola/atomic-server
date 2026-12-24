@@ -49,6 +49,7 @@ export function RoutineCheckIns(props: Props) {
   if (!state) return null;
   const plan = state.plan;
   if (!plan && !state.events.length) return null;
+  const counts = plan && progress && (plan.unit || plan.target !== 1);
 
   return (
     <>
@@ -58,12 +59,13 @@ export function RoutineCheckIns(props: Props) {
         title='Check-ins and goal'
         aria-haspopup='dialog'
         aria-label={`Check-ins for ${title}`}
+        data-check-ins={counts ? 'count' : 'none'}
         onClick={show}
       >
         <LuNotebookPen aria-hidden />
         {props.showLabel ? (
           'Check-ins'
-        ) : plan && progress && (plan.unit || plan.target !== 1) ? (
+        ) : counts ? (
           <Compact>
             {progress.amount}/{plan.target} {plan.unit}
           </Compact>

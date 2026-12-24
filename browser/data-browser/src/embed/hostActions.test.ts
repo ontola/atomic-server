@@ -8,6 +8,8 @@ import {
   hostMeetingStarted,
   joinCall,
   leaveCall,
+  newDriveServersOnHost,
+  putDriveOnServer,
   hostUnfollow,
   reportPresence,
   openNative,
@@ -105,6 +107,40 @@ describe('driveUsageOnHost', () => {
   it('is null when the app does not know the call', async () => {
     setActionsHost({ call: vi.fn().mockRejectedValue(new Error('unknown')) });
     expect(await driveUsageOnHost('atomic:drive')).toBeNull();
+  });
+});
+
+describe('a new drive on a server of the app', () => {
+  const server = { url: 'https://a.example', answer: 'open' as const };
+
+  it('asks the app for its servers', async () => {
+    expect(await newDriveServersOnHost()).toBeNull();
+
+    const call = vi.fn().mockResolvedValue({ servers: [server], inUse: null });
+    setActionsHost({ call });
+    expect(await newDriveServersOnHost()).toEqual({ servers: [server] });
+    expect(call).toHaveBeenCalledWith('newDriveServers', []);
+
+    setActionsHost({ call: vi.fn().mockRejectedValue(new Error('unknown')) });
+    expect(await newDriveServersOnHost()).toBeNull();
+  });
+
+  it('is only on the server when the app says so', async () => {
+    const put = () => putDriveOnServer('atomic:drive', server.url);
+    await expect(put()).rejects.toThrow('could not put the drive there');
+
+    const call = vi.fn().mockResolvedValue(true);
+    setActionsHost({ call });
+    await put();
+    expect(call).toHaveBeenCalledWith('putDriveOnServer', [
+      'atomic:drive',
+      server.url,
+    ]);
+
+    setActionsHost({ call: vi.fn().mockResolvedValue(null) });
+    await expect(put()).rejects.toThrow('could not put the drive there');
+    setActionsHost({ call: vi.fn().mockRejectedValue(new Error('refused')) });
+    await expect(put()).rejects.toThrow('refused');
   });
 });
 

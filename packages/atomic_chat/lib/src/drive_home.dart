@@ -10,7 +10,7 @@ import 'package:atomic_sync_ui/atomic_sync_ui.dart'
         HoldFanItem,
         HoldMenuStyle,
         SectionHeaderStyle,
-        shortId;
+        shortId, tOf;
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -1013,7 +1013,7 @@ class DriveTreeState extends State<DriveTree> {
       return SidebarRow(
         key: const Key('drive-new-row'),
         icon: Icon(Icons.add, size: m.iconSize, color: c.textSecondary),
-        title: 'New',
+        title: tOf(context)('New'),
         titleStyle: SidebarRow.text(c.textSecondary, m.textSize),
         onTap: widget.onNew,
       );
@@ -1032,7 +1032,8 @@ class DriveTreeState extends State<DriveTree> {
                 child: GlyphStart(
                     icon: Icons.add, size: 20, color: c.textSecondary)),
             SizedBox(width: m.gap),
-            Text('New', style: TextStyle(color: c.textSecondary, fontSize: 15)),
+            Text(tOf(context)('New'),
+                style: TextStyle(color: c.textSecondary, fontSize: 15)),
           ]),
         ),
       ),

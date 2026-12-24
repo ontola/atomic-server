@@ -7,6 +7,7 @@ import {
   type VaultBlobPlan,
   type VaultCapableDb,
 } from './vault';
+import { repairDriveFiles } from './vaultFileRepair';
 
 /**
  * File bytes through the hosted client, against a mocked control plane.
@@ -670,6 +671,99 @@ describe('restoring file bytes', () => {
     expect(p.calls.map(c => c.url)).toEqual([
       expect.stringMatching(/\/state$/),
     ]);
+  });
+
+  describe('repairing files that are missing on this device', () => {
+    const HASH_C = 'cc'.repeat(32);
+    const args = { ...restoreArgs, keyEpoch: 1 };
+    const body = (hash: string, byte = 1) => ({
+      [key(idOf(hash), 0)]: new Uint8Array(4).fill(byte),
+    });
+
+    it('fetches only file contents, and only the missing ones', async () => {
+      const db = fakeDb({ [HASH_A]: new Uint8Array(1) }, [HASH_A, HASH_B]);
+      const p = portal({
+        objects: [history, ...objects(HASH_B, 1), ...objects(HASH_C, 1)],
+        downloads: body(HASH_B),
+      });
+
+      expect(await repairDriveFiles({ db, ...args })).toEqual({
+        recovered: 1,
+        missing: 0,
+      });
+      expect(db.vaultImport).not.toHaveBeenCalled();
+      expect([...db.restored.keys()]).toEqual([HASH_B]);
+      // Neither the history nor a file that is not needed is downloaded.
+      expect(
+        p.calls.filter(c => c.url.startsWith('https://s3.test/')),
+      ).toHaveLength(1);
+    });
+
+    it('asks nothing of the vault when no file is missing', async () => {
+      const db = fakeDb({ [HASH_A]: new Uint8Array(1) });
+      const p = portal();
+
+      expect(await repairDriveFiles({ db, ...args })).toEqual({
+        recovered: 0,
+        missing: 0,
+      });
+      expect(p.calls).toHaveLength(0);
+    });
+
+    it('leaves out a file that was deleted while it was downloading', async () => {
+      const db = fakeDb({}, [HASH_A]);
+      portal({ objects: objects(HASH_A, 1), downloads: body(HASH_A) });
+      db.vaultFileHashes.mockResolvedValueOnce([HASH_A]).mockResolvedValue([]);
+
+      expect(await repairDriveFiles({ db, ...args })).toEqual({
+        recovered: 0,
+        missing: 0,
+      });
+      expect(db.restored.size).toBe(0);
+    });
+
+    it('counts what is still missing on this device, and finds it on a retry', async () => {
+      const db = fakeDb({}, [HASH_A, HASH_B]);
+      const p = portal({
+        objects: [...objects(HASH_A, 1), ...objects(HASH_B, 1)],
+        // A does not open.
+        downloads: { ...body(HASH_A, 0xff), ...body(HASH_B) },
+      });
+
+      expect(await repairDriveFiles({ db, ...args })).toEqual({
+        recovered: 1,
+        missing: 1,
+      });
+
+      p.downloads = body(HASH_A);
+      expect(await repairDriveFiles({ db, ...args })).toEqual({
+        recovered: 1,
+        missing: 0,
+      });
+    });
+
+    it('stores nothing after it was stopped', async () => {
+      const db = fakeDb({}, [HASH_A, HASH_B]);
+      const p = portal({
+        objects: [...objects(HASH_A, 1), ...objects(HASH_B, 1)],
+        downloads: { ...body(HASH_A), ...body(HASH_B) },
+      });
+      const stop = new AbortController();
+
+      await expect(
+        repairDriveFiles({
+          db,
+          ...args,
+          signal: stop.signal,
+          onProgress: done => {
+            if (done === 1) stop.abort();
+          },
+        }),
+      ).rejects.toThrow();
+
+      expect([...db.restored.keys()]).toEqual([HASH_A]);
+      expect(p.calls.at(-1)?.url).toContain(idOf(HASH_B));
+    });
   });
 });
 

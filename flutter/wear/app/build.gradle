@@ -19,8 +19,8 @@ android {
         applicationId 'io.ontola.atomic'
         minSdk 30
         targetSdk 36
-        versionCode((project.findProperty('atomic.wearVersionCode') ?: '5').toInteger())
-        versionName project.findProperty('atomic.wearVersionName') ?: '0.5'
+        versionCode((project.findProperty('atomic.wearVersionCode') ?: '7').toInteger())
+        versionName project.findProperty('atomic.wearVersionName') ?: '0.7'
         resValue 'string', 'phone_app_name', 'atomic.place'
     }
     signingConfigs {
@@ -72,6 +72,8 @@ dependencies {
     implementation 'com.google.android.gms:play-services-wearable:19.0.0'
     implementation 'androidx.wear.tiles:tiles:1.5.0'
     implementation 'androidx.wear.protolayout:protolayout:1.3.0'
+    implementation 'androidx.wear:wear-remote-interactions:1.1.0'
+    implementation 'androidx.wear:wear-input:1.1.0'
     implementation 'androidx.concurrent:concurrent-futures:1.2.0'
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.robolectric:robolectric:4.16'
