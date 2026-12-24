@@ -22,7 +22,8 @@ void main() {
             provider: 'atomic.place',
             request: (a) async => asked.add(a)));
     for (final text in [
-      'also the ones you share',
+      'that only you can open',
+      'that others can open too',
       'Cloud Vault',
       'Paid subscriptions stop',
       "other people's drives",

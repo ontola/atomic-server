@@ -510,8 +510,8 @@ msgid "Your account, linked devices, passkeys, recovery backup and unused AI cre
 msgstr "Je account, gekoppelde apparaten, passkeys, herstelback-up en ongebruikte AI-credits"
 
 #: ../lib/src/account/delete_account_dialog.dart
-msgid "Your drives on Cloud Server, also the ones you share: the others lose them too"
-msgstr "Je drives op Cloud Server, ook de gedeelde: de anderen raken ze ook kwijt"
+msgid "Your drives on Cloud Server that only you can open"
+msgstr "Je drives op Cloud Server die alleen jij kunt openen"
 
 #: ../lib/src/account/delete_account_dialog.dart
 msgid "Your Cloud Vault backups"
@@ -528,6 +528,10 @@ msgstr "Betaalde abonnementen stoppen."
 #: ../lib/src/account/delete_account_dialog.dart
 msgid "This stays"
 msgstr "Dit blijft"
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Drives on Cloud Server that others can open too"
+msgstr "Drives op Cloud Server die anderen ook kunnen openen"
 
 #: ../lib/src/account/delete_account_dialog.dart
 msgid "Messages and comments you wrote in other people's drives"
@@ -1248,6 +1252,9 @@ msgstr "{n} andere drives staan nog niet op dit apparaat"
 #: ../lib/src/user_panel.dart
 msgid "User"
 msgstr "Gebruiker"
+
+#~ msgid "Your drives on Cloud Server, also the ones you share: the others lose them too"
+#~ msgstr "Je drives op Cloud Server, ook de gedeelde: de anderen raken ze ook kwijt"
 
 #~ msgid "Could not connect: {why}"
 #~ msgstr "Kon geen verbinding maken: {why}"

@@ -158,13 +158,15 @@ const Map<String, Map<String, String>> kTranslations = {
     'This is deleted': 'Dit wordt verwijderd',
     'Your account, linked devices, passkeys, recovery backup and unused AI credits':
         'Je account, gekoppelde apparaten, passkeys, herstelback-up en ongebruikte AI-credits',
-    'Your drives on Cloud Server, also the ones you share: the others lose them too':
-        'Je drives op Cloud Server, ook de gedeelde: de anderen raken ze ook kwijt',
+    'Your drives on Cloud Server that only you can open':
+        'Je drives op Cloud Server die alleen jij kunt openen',
     'Your Cloud Vault backups': 'Je Cloud Vault-back-ups',
     'Your web addresses; someone else can take them':
         'Je webadressen; iemand anders kan ze dan nemen',
     'Paid subscriptions stop.': 'Betaalde abonnementen stoppen.',
     'This stays': 'Dit blijft',
+    'Drives on Cloud Server that others can open too':
+        'Drives op Cloud Server die anderen ook kunnen openen',
     'Messages and comments you wrote in other people\'s drives':
         'Berichten en reacties die je in drives van anderen schreef',
     'Data on your own devices': 'Gegevens op je eigen apparaten',
