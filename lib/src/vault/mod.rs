@@ -18,11 +18,19 @@ pub mod keys;
 pub mod dek;
 #[cfg(feature = "db")]
 pub mod envelope;
+#[cfg(all(test, feature = "db"))]
+mod multi_device_tests;
+#[cfg(feature = "db")]
+pub mod object_key;
 #[cfg(feature = "db")]
 pub mod pack;
+#[cfg(feature = "db")]
+pub mod parts;
 #[cfg(feature = "db")]
 pub mod secret_envelope;
 #[cfg(feature = "db")]
 pub mod store;
 #[cfg(feature = "db")]
 pub mod sync;
+#[cfg(all(test, feature = "db"))]
+mod used_property_tests;
