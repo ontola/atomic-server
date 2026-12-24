@@ -8212,10 +8212,6 @@ msgstr "Connectez-vous pour terminer la connexion de ce compte."
 msgid "Installed {0}"
 msgstr "{0} installé"
 
-#: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
-msgid "Installing…"
-msgstr "Installation…"
-
 #. 0: app.name
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
 msgid "Install {0}"
@@ -10253,6 +10249,7 @@ msgid "Data"
 msgstr "Données"
 
 #: ../data-browser/src/components/MetaSetter.tsx
+#: ../data-browser/src/routes/IntegrationStore.tsx
 #: ../data-browser/src/views/Installation/InstallationPage.tsx
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Get started"
@@ -18542,3 +18539,23 @@ msgstr "Apps et services"
 msgid "Search templates, resource types and apps…"
 msgstr "Rechercher des modèles, types de ressources et apps…"
 
+#: ../data-browser/src/routes/IntegrationStore.tsx
+msgid "Loading app…"
+msgstr "Chargement de l’application…"
+
+#: ../data-browser/src/routes/IntegrationStore.tsx
+msgid "<0/> All apps"
+msgstr "<0/> Toutes les applications"
+
+#. 0: missing
+#: ../data-browser/src/routes/IntegrationStore.tsx
+msgid "The app “{0}” was not found."
+msgstr "L’application « {0} » est introuvable."
+
+#: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
+msgid "Downloading…"
+msgstr "Téléchargement…"
+
+#: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
+msgid "Creating the app…"
+msgstr "Création de l’application…"

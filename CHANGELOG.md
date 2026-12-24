@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Installing an app from the Apps page in a drive on a server is faster, and a link to an app opens that app alone. See the [browser changelog](browser/CHANGELOG.md).
+
 - The mobile app no longer dials your other devices by itself while it is in the background. Open connections, incoming ones and a sync you ask for keep working, and opening the app connects again at once.
 - The mobile app keeps your secret in a newer format on Android. It moves by itself the first time you open the app; if that fails, the secret stays where it is.
 - For Flutter apps on Atomic (`atomic_sync_flutter`): logs of small records, messages between devices, stopping the peer, invite links that name the inviter's device, and an experimental shared vault. See the package's changelog.

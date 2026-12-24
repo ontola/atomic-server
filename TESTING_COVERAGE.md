@@ -627,6 +627,16 @@ that need API plugins don't), and a remounted hook rendering the cached catalog
 on its first render without fetching again; `helpers/integrationVisibility.test.ts` covers the
 stored preferences. `PluginRuns/proxyCatalog.test.ts` checks the integration proxy's app index and its fallback for older proxies, credential-free requests, search over ID, name and description, and the fifteen-second discovery timeout. `integration-visibility.spec.ts` checks that the proxy's services appear only after opting in, with their OpenAPI links and search, also on a drive with no experimental Drive apps. No "Show API
 plugins" toggle is offered.
+The same spec opens a link to one app (`/app/apps?app=…`): only that card, also for
+an experimental app, and the full list when it is unknown. `GettingStartedFlow.test.tsx`
+checks that starting from such a link returns to it; `hostStore.test.ts` which service
+icons are accepted.
+
+Installing a drive app: `plugin-app.test.ts` (lib) counts the saves of a new app and how
+many wait for one another, since each is a round trip to the server, and checks what is
+left when a part or the app's key cannot be saved. `catalog-app.test.ts` checks that the
+download overlaps the vocabulary and that a refused module leaves no app. Not covered:
+the time an install takes against a real server.
 
 Drive apps call the integration proxy through the host. `proxyConnections.test.ts`
 covers PKCE, signed redemption and delegation, one-time handoff consumption,

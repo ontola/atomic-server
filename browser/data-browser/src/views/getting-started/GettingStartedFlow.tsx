@@ -19,7 +19,7 @@ import {
 import { PasskeyWaiting } from '../../components/PasskeyWaiting';
 import { UnlockBackupForm } from '../../components/UnlockBackupForm';
 import { isAgentSecret, sameAgentKey } from '../../helpers/verifyAgentSecret';
-import { parseReturnPath } from '../../helpers/returnPath';
+import { parseReturnPath, returnNeedsKeyOnly } from '../../helpers/returnPath';
 import { useNavigateWithTransition } from '../../hooks/useNavigateWithTransition';
 import { useWelcomeLayoutEffect } from '../../hooks/useWelcomeLayoutEffect';
 import { useSettings } from '../../helpers/AppSettings';
@@ -317,15 +317,18 @@ export function GettingStartedFlow({
     new URLSearchParams(window.location.search).get('drive') ||
     new URLSearchParams(window.location.search).get('subject') ||
     undefined;
-  // Only `agent` and connect-an-app links are accepted (see parseReturnPath);
-  // never navigate to an arbitrary return URL supplied by a link. Both need the
-  // key, not a restored drive (adding a passkey needs the local identity unlocked).
+  // Only a few links of our own are accepted (see parseReturnPath);
+  // never navigate to an arbitrary return URL supplied by a link.
   const returnPath =
     !fromManaged && !inviteToken && !nextDrive
       ? parseReturnPath(
           new URLSearchParams(window.location.search).get('return_to'),
         )
       : undefined;
+  // Most need the key, not a restored drive (adding a passkey needs the local
+  // identity unlocked). A link to an app needs a drive to install it in, and
+  // may be the first thing a newcomer sees, so it gets the usual welcome.
+  const keyOnly = returnNeedsKeyOnly(returnPath);
   const signInRequested =
     new URLSearchParams(window.location.search).get('step') === 'signin';
   // The identity this browser already holds. `App.tsx` reads it from
@@ -365,7 +368,7 @@ export function GettingStartedFlow({
         : portalHandoff === 'ask'
           ? 'secret-conflict'
           : 'create'
-      : inviteToken || nextDrive || returnPath || signInRequested
+      : inviteToken || nextDrive || keyOnly || signInRequested
         ? 'signin'
         : initialStep,
   );
@@ -907,7 +910,7 @@ export function GettingStartedFlow({
       let vaultReason: string | undefined;
       let restored: VaultRestoreOutcome | undefined;
 
-      if (!hasData && target && !returnPath) {
+      if (!hasData && target && !keyOnly) {
         setWorkspaceStage('backup');
         const account = await accountReady;
         if (store.getAgent()?.subject !== newAgent.subject) return;
@@ -994,12 +997,12 @@ export function GettingStartedFlow({
         store.registerUnhostedDrive(drive);
       }
 
-      if (!(returnPath && viewedDrive)) setDrive(drive ?? '');
+      if (!(keyOnly && viewedDrive)) setDrive(drive ?? '');
 
       // Recover first, but connecting a device is optional for the identity's
       // own home. A foreign requested workspace must never be synthesized.
       const home =
-        !hasData && target && !returnPath
+        !hasData && target && !keyOnly
           ? await openPrivateHome(store, target, restored)
           : undefined;
 
@@ -1012,7 +1015,7 @@ export function GettingStartedFlow({
       if (home) {
         if (home === 'created') privateHomeNudge();
         await listBroughtAlong();
-        navigate(constructOpenURL(target!));
+        navigate(returnPath ?? constructOpenURL(target!));
       } else if (hasData) {
         // The home drive is derived from the key rather than looked up, so
         // nothing else will ever write it — `fetchPrivateDriveSubject` above
@@ -1061,7 +1064,7 @@ export function GettingStartedFlow({
         }
 
         navigate(returnPath ?? constructOpenURL(target!));
-      } else if (returnPath) {
+      } else if (keyOnly && returnPath) {
         // Passkey management needs the key, not a downloaded copy of the drive.
         navigate(returnPath);
       } else {
@@ -1234,8 +1237,10 @@ export function GettingStartedFlow({
       // sidebar that lists it. Where the sidebar is a drawer, start there: it
       // is the place to come back to. Without a Welcome drive, the personal
       // drive's page.
-      const inMenu = !!open.landing && !sideBarDockable;
-      navigate(constructOpenURL((!inMenu && open.landing) || open.drive));
+      const inMenu = !returnPath && !!open.landing && !sideBarDockable;
+      navigate(
+        returnPath ?? constructOpenURL((!inMenu && open.landing) || open.drive),
+      );
       if (inMenu) setSideBarLocked(true);
     } catch (err) {
       setError(asError(err));
@@ -1663,7 +1668,7 @@ export function GettingStartedFlow({
             onConnected={target => {
               retryWorkspace.current = null;
               setDrive(target);
-              navigate(constructOpenURL(target));
+              navigate(returnPath ?? constructOpenURL(target));
             }}
             onSkip={() => {
               retryWorkspace.current = null;
