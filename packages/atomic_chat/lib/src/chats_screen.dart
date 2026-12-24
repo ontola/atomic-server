@@ -519,17 +519,15 @@ class _ChatsScreenState extends State<ChatsScreen> {
 
   /// The Home button's menu picked a section: its full list opens. A section
   /// on the home that has rows is unfolded and scrolled into view first; one
-  /// that is empty, hidden from the home or not on it (the activity next to
-  /// the detail pane) just opens its page, and stays as it is.
+  /// that is empty or hidden from the home just opens its page, and stays as
+  /// it is.
   void _onSectionRequest() {
     final req = _shell?.sectionRequest.value;
     if (req == null || req.n == _handledRequest) return;
     _handledRequest = req.n;
     final id = req.section;
-    final onHome = _layout.visible.contains(id) &&
-        !(_shell?.split == true && id == HomeSection.activity);
     final state = _sectionKeys[id]?.currentState;
-    if (onHome && state != null && state.hasRows) {
+    if (_layout.visible.contains(id) && state != null && state.hasRows) {
       if (_layout.collapsed.contains(id)) {
         _setLayout(_layout.toggleCollapsed(id));
       }
@@ -761,8 +759,8 @@ class _ChatsScreenState extends State<ChatsScreen> {
   }
 
   /// Hands the activity feed to the shell, for the detail pane while nothing
-  /// is open next to the home (the split layout shows it there, big, instead
-  /// of as a section). The rows are the home's own.
+  /// is open next to the home (the split layout shows it there, big, also
+  /// when the section is off). The rows are the home's own.
   void _publishActivity() {
     final shell = _shell;
     if (shell == null) return;
@@ -1536,14 +1534,9 @@ class _ChatsScreenState extends State<ChatsScreen> {
   }
 
   /// The sections the home lists, a hairline above each but the first.
-  List<HomeSection> _panelIds(bool split) => [
-        for (final id in _layout.visible)
-          if (!(split && id == HomeSection.activity)) id
-      ];
-
-  List<Widget> _shownSections(bool split) {
+  List<Widget> _shownSections() {
     final c = context.appColors;
-    final ids = _panelIds(split);
+    final ids = _layout.visible;
     return [
       for (var i = 0; i < ids.length; i++)
         _sectionFor(ids[i], c, divider: i > 0),
@@ -1720,7 +1713,6 @@ class _ChatsScreenState extends State<ChatsScreen> {
   @override
   Widget build(BuildContext context) {
     final c = context.appColors;
-    final split = ShellScope.layoutOf(context) == ShellLayout.split;
     // "Show icons in the sidebar" off: the rows below are text only.
     _enforceAccordion();
     return SidebarMetricsScope(
@@ -1763,7 +1755,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                 top: false,
                 bottom: false,
                 child: LayoutBuilder(builder: (context, box) {
-                  final shown = _panelIds(split);
+                  final shown = _layout.visible;
                   final open = [
                     for (final s in shown)
                       if (!_layout.collapsed.contains(s)) s
@@ -1820,7 +1812,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                   }
                   final panels = Column(
                       mainAxisSize: MainAxisSize.min,
-                      children: _shownSections(split));
+                      children: _shownSections());
                   return Column(children: [
                     if (_shell != null && _drive.isNotEmpty)
                       LiveMeetingBanner(
