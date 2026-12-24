@@ -9,7 +9,7 @@ import 'error.dart';
 import 'node.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `atomic_to_sub_resource`, `atomic_to_value`, `build`, `edit`, `from_row`, `global`, `list_to_propvals`, `new_default`, `node`, `parse`, `pin_drive`, `propvals_to_list`, `pusher`, `scalar`, `sub_resource_to_value`, `value_to_atomic`
+// These functions are ignored because they are not marked as `pub`: `atomic_to_sub_resource`, `atomic_to_value`, `build`, `edit`, `from_row`, `global`, `list_to_propvals`, `new_default`, `node`, `parse`, `pin_drive`, `propvals_to_list`, `pusher`, `scalar`, `sub_resource_to_value`, `unpin_drive`, `value_to_atomic`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// [`AtomicStore::get_resource_data`] on the default store.
@@ -540,10 +540,14 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// `previous_secret` is the old agent's secret whenever there was a
   /// different old agent, work or not. The package never stores it: the app
   /// decides where it is archived.
+  ///
+  /// Signed out first ([`AtomicStore::sign_out`]) nothing is brought along:
+  /// that is how an app switches between accounts.
   Future<StoreSignIn> signIn({required String secret});
 
-  /// Stop signing: the agent is forgotten by this handle (the data stays in
-  /// the store; keep the secret to sign in again). Closes the server session.
+  /// Stop signing: the agent is forgotten by this handle and no drive is open
+  /// (the data stays in the store; keep the secret to sign in again). Closes
+  /// the server session.
   Future<void> signOut();
 
   /// Start the Iroh peer (once per process) and return this device's node

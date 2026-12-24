@@ -68,6 +68,7 @@ class AtomicUserPanel extends StatefulWidget {
     this.thisDeviceBuilder,
     this.signInAsOther,
     this.onSignedOut,
+    this.openDemo,
     this.onCopied,
   });
 
@@ -102,6 +103,10 @@ class AtomicUserPanel extends StatefulWidget {
   /// Called after signing out. Without it the panel reloads.
   final VoidCallback? onSignedOut;
 
+  /// Opens the app's demo, listed below the accounts of this device. Null: the
+  /// app has none.
+  final VoidCallback? openDemo;
+
   /// Says that something was copied; a SnackBar by default.
   final void Function(BuildContext context, String message)? onCopied;
 
@@ -133,6 +138,7 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
   String? _linked;
   String? _signInNote;
   bool _signInFailed = false;
+  List<AtomicIdentity> _others = const [];
 
   @override
   void initState() {
@@ -176,12 +182,16 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
       final agent = await _backend.getActiveAgent();
       final deviceName = await _backend.getDeviceName();
       final peerId = await _backend.getPeerId();
+      final others = _backend.switchAccount == null
+          ? const <AtomicIdentity>[]
+          : await _backend.otherAccounts();
       if (!mounted) return;
       // Show the panel now; a person with many drives must not wait for
       // every drive's name before seeing their own devices.
       setState(() {
         if (_agent?.subject != agent?.subject) _drives = {};
         _agent = agent;
+        _others = others;
         _deviceName = deviceName;
         _peerId = peerId;
         _activeDrive = _backend.getActiveDrive();
@@ -342,9 +352,15 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
     }
   }
 
-  Future<void> _copySecret() async {
+  /// Copies the key of [account], or of who is signed in. A [dialog] closes, so
+  /// the line that says so is not behind it.
+  Future<void> _copySecret([BuildContext? dialog, AtomicIdentity? account]) async {
+    if (dialog != null) Navigator.pop(dialog);
     try {
-      _copy(await _backend.exportSecret(), t('Secret key'));
+      final secret = account == null
+          ? await _backend.exportSecret()
+          : await _backend.exportAccountSecret(account.subject);
+      if (mounted) _copy(secret, t('Secret key'));
     } catch (e) {
       if (mounted) _fail(t('Could not copy the secret key'), e);
     }
@@ -403,24 +419,39 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
   }
 
   Future<void> _signOut() async {
-    final confirm = await showDialog<bool>(
+    final keep = _backend.signOutAndKeep;
+    final signOut = await showDialog<Future<void> Function()>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(t('Sign out?')),
-        content: Text(t("Your data stays on this device, but you'll need your secret key to sign back in.")),
+        content: Text(keep == null
+            ? t("Your data stays on this device, but you'll need your secret key to sign back in.")
+            : t('Keep this account on this device to switch back to it later. Anyone who can open this app can then do that too. If you remove it, only your secret key opens your data again, so save a copy of the key first.')),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: Text(t('Cancel'))),
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: Text(t('Sign out'))),
+              onPressed: () => Navigator.pop(ctx), child: Text(t('Cancel'))),
+          if (keep == null)
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, _backend.signOut),
+                child: Text(t('Sign out')))
+          else ...[
+            TextButton(
+                onPressed: () => _copySecret(ctx), child: Text(t('Copy secret key'))),
+            TextButton(
+                style: TextButton.styleFrom(
+                    foregroundColor: Theme.of(ctx).colorScheme.error),
+                onPressed: () => Navigator.pop(ctx, _backend.signOut),
+                child: Text(t('Sign out and remove'))),
+            FilledButton(
+                onPressed: () => Navigator.pop(ctx, keep),
+                child: Text(t('Sign out and keep'))),
+          ],
         ],
       ),
     );
-    if (confirm != true) return;
+    if (signOut == null) return;
     try {
-      await _backend.signOut!();
+      await signOut();
       final done = widget.onSignedOut;
       if (done != null) return done();
       _revealed = null;
@@ -429,6 +460,105 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
       if (mounted) _fail(t('Could not sign out'), e);
     }
   }
+
+  String _accountName(AtomicIdentity account) =>
+      (account.name?.isNotEmpty ?? false)
+          ? shownAgentName(t, account.name!)
+          : t('Account');
+
+  Future<void> _switchAccount(AtomicIdentity account) async {
+    try {
+      await _backend.switchAccount!(account.subject);
+    } catch (e) {
+      if (mounted) _fail(t('Could not switch account'), e);
+    }
+    if (!mounted) return;
+    setState(() {
+      _revealed = null;
+      _signInNote = null;
+    });
+    await _load();
+  }
+
+  Future<void> _newAccount() async {
+    final name = await _ask(
+        t('New account'), t('Name, seen on all your devices'));
+    if (name == null || name.isEmpty) return;
+    try {
+      await _backend.createAccount!(name);
+      await _load();
+    } catch (e) {
+      if (mounted) _fail(t('Could not make the account'), e);
+    }
+  }
+
+  Future<void> _forgetAccount(AtomicIdentity account) async {
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(t('Remove {name} from this device?',
+            {'name': _accountName(account)})),
+        content: Text(t(
+            'This removes the secret key of this account from this device. Without a copy of the key nobody can open its data here any more, so save the key first.')),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx), child: Text(t('Cancel'))),
+          TextButton(
+              onPressed: () => _copySecret(ctx, account),
+              child: Text(t('Copy secret key'))),
+          TextButton(
+              style: TextButton.styleFrom(
+                  foregroundColor: Theme.of(ctx).colorScheme.error),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(t('Remove'))),
+        ],
+      ),
+    );
+    if (sure != true) return;
+    try {
+      await _backend.forgetAccount!(account.subject);
+      if (mounted) await _load();
+    } catch (e) {
+      if (mounted) _fail(t('Could not remove the account'), e);
+    }
+  }
+
+  /// The other accounts of this device, a new one while signed out, and the
+  /// app's demo.
+  Widget _accounts(AppColors c) => Padding(
+        padding: const EdgeInsets.only(top: SyncGap.l),
+        child: SyncCard(divided: true, children: [
+          for (final account in _others)
+            SyncRow(
+              icon: Icons.switch_account_outlined,
+              title: _accountName(account),
+              subtitle: t('Switch to this account'),
+              onTap: () => _switchAccount(account),
+              trailing: _backend.forgetAccount == null
+                  ? null
+                  : IconButton(
+                      icon: const Icon(Icons.close),
+                      color: c.textSecondary,
+                      tooltip: t('Remove from this device'),
+                      onPressed: () => _forgetAccount(account),
+                    ),
+            ),
+          if (_agent == null && _backend.createAccount != null)
+            SyncRow(
+              icon: Icons.person_add_outlined,
+              title: t('New account'),
+              subtitle: t('Starts with an empty drive'),
+              onTap: _newAccount,
+            ),
+          if (widget.openDemo != null)
+            SyncRow(
+              icon: Icons.science_outlined,
+              title: t('View the demo'),
+              subtitle: t('Made-up data, apart from your own'),
+              onTap: widget.openDemo,
+            ),
+        ]),
+      );
 
   Future<void> _openInvite() async {
     final link = await _ask(t('Open an invite'), t('Paste the invite link'));
@@ -531,7 +661,9 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
     final info = _info;
     final error = _error ?? _driveError;
     return ListView(
-      padding: const EdgeInsets.fromLTRB(SyncGap.l, SyncGap.xs, SyncGap.l, 32),
+      // Own padding, so the list does not add the system bar's by itself.
+      padding: EdgeInsets.fromLTRB(SyncGap.l, SyncGap.xs, SyncGap.l,
+          32 + MediaQuery.paddingOf(context).bottom),
       children: [
         if (error != null)
           Padding(
@@ -543,6 +675,10 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
         if (_backend.signInWithSecret != null ||
             _backend.signInWithAccount != null)
           _secrets(c),
+        if (_others.isNotEmpty ||
+            (_agent == null && _backend.createAccount != null) ||
+            widget.openDemo != null)
+          _accounts(c),
         _workspaceSwitcher(c),
         if (widget.accountBuilder != null)
           widget.accountBuilder!(context, info),
@@ -872,12 +1008,14 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
 
 /// Opens [AtomicUserPanel] over [backend]: a dialog on a wide screen, a full
 /// screen page on a narrow one. Takes the panel's hooks like the panel does.
+/// It closes after signing out and before [openDemo].
 Future<void> showAtomicUserDialog(
   BuildContext context, {
   required AtomicSettingsBackend backend,
   Widget Function(AtomicIdentity? agent, double radius)? avatarBuilder,
   Future<void> Function(BuildContext context, AtomicIdentity agent)?
       openProfile,
+  VoidCallback? openDemo,
 }) {
   // Its own messenger: the panel's snacks stay in this route, above its
   // barrier, and never reach the host app's scaffold behind it.
@@ -892,6 +1030,13 @@ Future<void> showAtomicUserDialog(
             backend: backend,
             avatarBuilder: avatarBuilder,
             openProfile: openProfile,
+            onSignedOut: () => Navigator.of(ctx).pop(),
+            openDemo: openDemo == null
+                ? null
+                : () {
+                    Navigator.of(ctx).pop();
+                    openDemo();
+                  },
           ),
         ),
       );

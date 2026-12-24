@@ -4,6 +4,7 @@ import 'package:atomic_sync/atomic_sync.dart';
 
 import '../bridge/api/error.dart' as bridge;
 import '../bridge/api/resources.dart' as bridge;
+import 'agent_secrets.dart' show ArchivedAgents, sameAgent;
 import 'bridge_store_backend.dart' show storeExceptionFromBridge;
 
 /// The profile of the signed-in agent.
@@ -56,6 +57,18 @@ class SignIn {
   final String? previousSecret;
 }
 
+/// An account kept on this device that is not signed in. Its secret stays in
+/// the keychain ([Identity.secretOf]).
+class DeviceAccount {
+  const DeviceAccount({required this.subject, this.name = ''});
+
+  /// The agent's subject.
+  final String subject;
+
+  /// Its profile name, empty when this device does not hold the profile.
+  final String name;
+}
+
 /// The drive to work in after a sign-in. [before] is the drive the store worked
 /// in just before, [signedInDrive] the one the new agent's secret names (its
 /// private drive), [broughtAlong] the drives that came along. When [before]
@@ -76,6 +89,10 @@ String? driveAfterSignIn(
 /// keychain (its `secretStore`, `SecureAgentSecrets` by default) and reads it
 /// back next start; [signIn] and [signOut] update it. Whoever has the secret
 /// is the agent.
+///
+/// Several people, or one person with several accounts, can use one device:
+/// [accounts] lists the ones kept here and [switchTo] changes to one, without
+/// mixing their work.
 ///
 /// ```dart
 /// final made = await node.identity.create('Alice');   // new agent + drive
@@ -103,10 +120,34 @@ abstract interface class Identity {
   /// that is not an agent secret.
   Future<SignIn> signIn(String secret);
 
-  /// Stops signing, closes the server session and forgets the agent in this
-  /// process. The data stays in the file; the secret signs in again. Writes
-  /// fail until [signIn] or [create].
-  Future<void> signOut();
+  /// Stops signing, closes the server session and leaves no drive open:
+  /// `store.drive` is null, so an app that follows `drives.watchCurrent` shows
+  /// nothing of this agent any more. (With no drive, a query without a `drive`
+  /// searches the whole file; do not run one while signed out.) The data stays
+  /// in the file. Writes fail until [signIn], [switchTo] or [create], which
+  /// starts with an empty drive.
+  ///
+  /// With [keepOnDevice] the agent stays in [accounts]. Without it its secret
+  /// is removed from this device: **whoever has no copy of the secret cannot
+  /// open the data any more.**
+  Future<void> signOut({bool keepOnDevice = false});
+
+  /// The other accounts kept on this device, the last used first: signed out
+  /// with `keepOnDevice`, left with [switchTo], or signed in before a [signIn].
+  Future<List<DeviceAccount>> accounts();
+
+  /// Signs out, keeping the current account in [accounts], and signs in as
+  /// [subject] of [accounts], in the drive it last worked in. Unlike [signIn]
+  /// no work comes along: the accounts stay apart.
+  Future<SignIn> switchTo(String subject);
+
+  /// The secret of [subject] in [accounts], to save it elsewhere. Sensitive.
+  Future<String> secretOf(String subject);
+
+  /// Removes [subject] and its secret from [accounts]. Its data stays in the
+  /// file, but only the secret opens it again. For the signed-in agent use
+  /// [signOut].
+  Future<void> forget(String subject);
 
   /// The signed-in agent's profile (name, description, picture).
   Future<Profile> profile();
@@ -123,11 +164,71 @@ abstract interface class Identity {
   Future<void> updateProfile({required String name, String description = ''});
 }
 
+/// The accounts of [Identity] over an [archive] of secrets, for the real
+/// identity and the fake one.
+mixin KeptAccounts implements Identity {
+  ArchivedAgents get archive;
+
+  /// Stops signing and leaves no drive open.
+  Future<void> leave();
+
+  /// The profile name of an agent that is not signed in.
+  Future<String> nameOf(String subject);
+
+  @override
+  Future<void> signOut({bool keepOnDevice = false}) async {
+    final (secret, subject) = (this.secret, this.subject);
+    // Kept before anything is forgotten: a crash halfway loses no account.
+    if (keepOnDevice && secret != null) await archive.add(secret);
+    await leave();
+    // An earlier switch may have left a copy.
+    if (!keepOnDevice && subject != null) await archive.remove(subject);
+  }
+
+  @override
+  Future<List<DeviceAccount>> accounts() async {
+    final kept = await archive.read();
+    return Future.wait([
+      for (final subject in kept.keys)
+        if (!sameAgent(subject, this.subject))
+          nameOf(subject).catchError((Object _) => '').then(
+              (name) => DeviceAccount(subject: subject, name: name))
+    ]);
+  }
+
+  @override
+  Future<String> secretOf(String subject) async =>
+      (await archive.read())[subject] ??
+      (throw const StoreException(StoreErrorKind.notFound,
+          'This account is not kept on this device.'));
+
+  @override
+  Future<SignIn> switchTo(String subject) async {
+    final target = await secretOf(subject);
+    final before = secret;
+    await signOut(keepOnDevice: true);
+    try {
+      return await signIn(target);
+    } catch (_) {
+      if (before != null && secret == null) await signIn(before);
+      rethrow;
+    }
+  }
+
+  @override
+  Future<void> forget(String subject) => archive.remove(subject);
+}
+
 /// [Identity] over one node's handle. [onChange] tells the node its secret and
 /// drive changed (and the [SignIn.previousSecret] to archive, if any).
-class BridgeIdentity implements Identity {
-  BridgeIdentity(this._handle, this._store, this._onChange, String? secret)
+/// [archive] is where the secrets of the other accounts are kept.
+class BridgeIdentity with KeptAccounts implements Identity {
+  BridgeIdentity(this._handle, this._store, this._onChange, String? secret,
+      {required this.archive})
       : _secret = secret;
+
+  @override
+  final ArchivedAgents archive;
 
   final bridge.AtomicStore _handle;
   final Store _store;
@@ -196,11 +297,23 @@ class BridgeIdentity implements Identity {
   }
 
   @override
-  Future<void> signOut() async {
+  Future<void> leave() async {
     await _handle.signOut();
     _secret = null;
     _store.clearCache();
-    await _onChange(null, _store.drive, false, null);
+    _store.drive = null;
+    await _onChange(null, null, false, null);
+  }
+
+  @override
+  Future<String> nameOf(String subject) async {
+    final agent = await _store.backend
+        .getResource(subject)
+        .timeout(const Duration(seconds: 2));
+    return switch (agent.props[Props.name]) {
+      StringValue(:final value) => value,
+      _ => '',
+    };
   }
 
   @override

@@ -9681,11 +9681,15 @@ class AtomicStoreImpl extends RustOpaque implements AtomicStore {
   /// `previous_secret` is the old agent's secret whenever there was a
   /// different old agent, work or not. The package never stores it: the app
   /// decides where it is archived.
+  ///
+  /// Signed out first ([`AtomicStore::sign_out`]) nothing is brought along:
+  /// that is how an app switches between accounts.
   Future<StoreSignIn> signIn({required String secret}) => RustLib.instance.api
       .crateApiResourcesAtomicStoreSignIn(that: this, secret: secret);
 
-  /// Stop signing: the agent is forgotten by this handle (the data stays in
-  /// the store; keep the secret to sign in again). Closes the server session.
+  /// Stop signing: the agent is forgotten by this handle and no drive is open
+  /// (the data stays in the store; keep the secret to sign in again). Closes
+  /// the server session.
   Future<void> signOut() =>
       RustLib.instance.api.crateApiResourcesAtomicStoreSignOut(
         that: this,

@@ -8,6 +8,7 @@
 * The published package reaches `atomic_lib` on crates.io, so an app needs no
   checkout of the repository. With a release's precompiled binaries it needs no
   Rust either.
+* Several accounts on one device: `Identity.accounts`, `switchTo`, `secretOf` and `forget`, and `signOut(keepOnDevice: true)`. **Changed:** after `signOut` `store.drive` is null and `drives.watchCurrent` says so; show a signed-out state then. An `Identity` of your own has to implement the new members.
 * `AtomicStore.searchServer`: search on the connected server; the hits can be
   read on this device afterwards.
 

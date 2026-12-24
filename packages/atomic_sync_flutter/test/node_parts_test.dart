@@ -6,6 +6,8 @@ import 'package:atomic_sync_flutter/atomic_sync_flutter.dart';
 import 'package:atomic_sync_flutter/bridge/api/error.dart' as bridge;
 import 'package:atomic_sync_flutter/bridge/api/node.dart' as bridge;
 import 'package:atomic_sync_flutter/bridge/api/resources.dart' as bridge;
+import 'package:atomic_sync_flutter/src/agent_secrets.dart'
+    show ArchivedAgents;
 import 'package:atomic_sync_flutter/src/identity.dart' show driveAfterSignIn;
 import 'package:atomic_sync_flutter/testing.dart';
 import 'package:http/http.dart' as http;
@@ -42,6 +44,39 @@ class _DriveHandle extends Fake implements bridge.AtomicStore {
         agentSubject: 'alice', needsSync: false, broughtAlong: ['home']);
   }
 }
+
+class _SignOutHandle extends Fake implements bridge.AtomicStore {
+  _SignOutHandle(this.log);
+
+  final List<String> log;
+  String? agent = 'did:ad:agent:alice';
+
+  @override
+  String? agentSubject() => agent;
+
+  @override
+  Future<void> signOut() async {
+    log.add('signOut');
+    agent = null;
+  }
+}
+
+class _LoggedSecrets extends MemoryAgentSecrets {
+  _LoggedSecrets(this.log);
+
+  final List<String> log;
+
+  @override
+  Future<void> archive(String key, String secret) {
+    log.add('archive');
+    return super.archive(key, secret);
+  }
+}
+
+String _secretOf(String subject) => base64Encode(utf8.encode(jsonEncode({
+      'privateKey': base64Encode(List.filled(32, 7)),
+      'subject': subject,
+    })));
 
 void main() {
   group('mapping the bridge rows', () {
@@ -182,7 +217,8 @@ void main() {
       final store = _store()..drive = handle.drive();
       final drives = BridgeDrives(handle, store);
       final identity =
-          BridgeIdentity(handle, store, (s, d, needs, old) async {}, null);
+          BridgeIdentity(handle, store, (s, d, needs, old) async {}, null,
+              archive: ArchivedAgents(MemoryAgentSecrets(), 'k'));
       final changes = <String?>[];
       final sub = drives.watchCurrent().listen(changes.add);
       // The new agent loaded, but switching back to 'home' failed.
@@ -215,8 +251,71 @@ void main() {
       expect(store.drive, 'did:ad:other');
       await expectLater(id.signIn('bad'), throwsA(isA<StoreException>()));
       await Future<void>.delayed(Duration.zero);
-      expect(changes, [null, made.drive, 'did:ad:other']);
+      expect(changes, [null, made.drive, null, 'did:ad:other']);
       await sub.cancel();
+    });
+
+    test('the real identity keeps the secret before it forgets the agent',
+        () async {
+      final log = <String>[];
+      final handle = _SignOutHandle(log);
+      final store = _store()..drive = 'home';
+      final secrets = _LoggedSecrets(log);
+      final alice = _secretOf('did:ad:agent:alice');
+      BridgeIdentity signedIn() => BridgeIdentity(handle, store,
+              (secret, drive, needs, old) async {
+            log.add('changed: $secret, $drive');
+          }, alice, archive: ArchivedAgents(secrets, 'k'));
+
+      await signedIn().signOut(keepOnDevice: true);
+      expect(log, ['archive', 'signOut', 'changed: null, null']);
+      expect(store.drive, isNull);
+      expect(secrets.values['k.old'], alice);
+
+      // Removing also removes the copy an earlier switch left.
+      handle.agent = 'did:ad:agent:alice';
+      await signedIn().signOut();
+      expect(secrets.values, isEmpty);
+    });
+
+    test('accounts on one device: switching keeps them apart', () async {
+      final store = _store();
+      final id = FakeIdentity(store);
+      final alice = await id.create('Alice');
+      id.work = [alice.drive];
+      await id.signOut(keepOnDevice: true);
+      expect(store.drive, isNull);
+      expect((await id.accounts()).single.name, 'Alice');
+
+      final bob = await id.create('Bob');
+      expect(bob.drive, isNot(alice.drive));
+      final back = await id.switchTo(alice.agentSubject);
+      expect(back.broughtAlong, isEmpty);
+      expect(store.drive, alice.drive);
+      expect((await id.accounts()).single.subject, bob.agentSubject);
+
+      expect(await id.secretOf(bob.agentSubject), bob.secret);
+      await id.forget(bob.agentSubject);
+      expect(await id.accounts(), isEmpty);
+      await expectLater(
+          id.switchTo(bob.agentSubject), throwsA(isA<StoreException>()));
+      expect(id.subject, alice.agentSubject, reason: 'still signed in');
+
+      await id.signOut();
+      expect(await id.accounts(), isEmpty, reason: 'removed from the device');
+    });
+
+    test('a switch that fails signs in as before', () async {
+      final store = _store();
+      final id = FakeIdentity(store);
+      final alice = await id.create('Alice');
+      await id.signOut(keepOnDevice: true);
+      final bob = await id.create('Bob');
+      id.known.remove(alice.secret);
+      await expectLater(
+          id.switchTo(alice.agentSubject), throwsA(isA<StoreException>()));
+      expect(id.subject, bob.agentSubject);
+      expect(store.drive, bob.drive);
     });
 
     test('signing in keeps working in the drive that came along', () async {

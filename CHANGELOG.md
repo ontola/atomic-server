@@ -75,6 +75,9 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 - Flutter apps that sign in with `signInWithAccountProvider` (`atomic_sync_ui`) now also offer "Sign in with a secret key" in that dialog, so signing in works without the browser or when the account service is unreachable. An app with its own field passes `offerSecret: false`. `parsePastedSecret` checks a pasted key first.
 
+- Flutter apps built on `atomic_sync_flutter` can hold several accounts on one device. The user panel lists the other accounts, switches between them without mixing their drives, and signing out asks whether to keep the account on the device or remove its secret key. After signing out no drive is open, so nothing of the old account stays on screen; before, the app kept showing it. An app can also list its demo there (`openDemo`).
+- `AtomicSystemBars` (`atomic_sync_ui`) keeps Android's navigation bar readable in light and dark, and the user panel no longer ends behind that bar.
+
 - On the phone, open My tasks from Home to search, create, schedule and check off tasks across drives. The compact checklist remains on Home.
 
 - Reloading or closing the page right after typing no longer silently drops your last edit. It is saved straight away, and the browser asks first when the edit is not stored yet. (#2013)
