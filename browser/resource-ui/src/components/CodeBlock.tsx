@@ -30,7 +30,7 @@ export function CodeBlock({
   async function copyToClipboard() {
     const text = content || '';
 
-    if (await writeClipboardText(text)) {
+    if (await writeClipboardText(text, preRef.current)) {
       setIsCopied(content);
       toast.success('Copied to clipboard');
       onCopy?.();
@@ -85,7 +85,10 @@ export function CodeBlock({
   );
 }
 
-async function writeClipboardText(text: string): Promise<boolean> {
+async function writeClipboardText(
+  text: string,
+  near: HTMLElement | null,
+): Promise<boolean> {
   if (navigator.clipboard?.writeText) {
     try {
       await navigator.clipboard.writeText(text);
@@ -97,10 +100,14 @@ async function writeClipboardText(text: string): Promise<boolean> {
     }
   }
 
-  return copyWithTextarea(text);
+  return copyWithTextarea(text, near);
 }
 
-function copyWithTextarea(text: string): boolean {
+function copyWithTextarea(text: string, near: HTMLElement | null): boolean {
+  // Everything outside an open modal dialog is inert: a textarea there cannot
+  // be selected, and nothing (or an older selection) would be copied.
+  const parent = near?.closest('dialog') ?? document.body;
+  const focused = document.activeElement;
   const textarea = document.createElement('textarea');
   textarea.value = text;
   textarea.setAttribute('readonly', '');
@@ -110,16 +117,18 @@ function copyWithTextarea(text: string): boolean {
   textarea.style.opacity = '0';
   textarea.style.pointerEvents = 'none';
 
-  document.body.appendChild(textarea);
+  parent.appendChild(textarea);
+  textarea.focus();
   textarea.select();
   textarea.setSelectionRange(0, textarea.value.length);
 
   try {
-    return document.execCommand('copy');
+    return document.activeElement === textarea && document.execCommand('copy');
   } catch {
     return false;
   } finally {
     textarea.remove();
+    if (focused instanceof HTMLElement) focused.focus();
   }
 }
 

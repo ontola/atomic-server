@@ -521,5 +521,15 @@
     ],
     "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/properties",
     "https://atomicdata.dev/properties/shortname": "table-row-defaults"
+  },
+  {
+    "@id": "https://atomicdata.dev/properties/option-overrides",
+    "https://atomicdata.dev/properties/datatype": "https://atomicdata.dev/datatypes/json",
+    "https://atomicdata.dev/properties/description": "How a Class shows the options (Tags) of its select columns that it cannot edit itself, as a JSON object of Tag subject to { name?, color?, emoji? }, e.g. another name for the shared Doing status. Only the display changes: the rows keep pointing at the same Tag.",
+    "https://atomicdata.dev/properties/isA": [
+      "https://atomicdata.dev/classes/Property"
+    ],
+    "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/properties",
+    "https://atomicdata.dev/properties/shortname": "option-overrides"
   }
 ]

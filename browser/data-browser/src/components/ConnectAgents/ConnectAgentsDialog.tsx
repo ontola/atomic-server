@@ -136,7 +136,7 @@ function ConnectAgentsContent(): JSX.Element {
                 <p>
                   {client.name} opens Atomic in your browser. Choose the drives
                   it may use and whether it may edit them. You can revoke it at
-                  any time under Connected apps.
+                  any time under Apps and keys.
                 </p>
               </Step>
               <Step title='Check it works'>

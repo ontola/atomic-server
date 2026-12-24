@@ -19,6 +19,7 @@ class Comment {
     this.editedAt,
     this.mentions = const [],
     this.anchor,
+    this.blocked = false,
   });
 
   /// `<page>#<key>`: what [CommentsBackend.editComment] and
@@ -57,6 +58,9 @@ class Comment {
   /// [PdfSpot] to make and read one.
   final String? anchor;
 
+  /// By someone this person blocked: hide it until they ask to see it.
+  final bool blocked;
+
   /// From the JSON the bridge's `readComments` gives.
   factory Comment.fromJson(Map<String, dynamic> json) => Comment(
         id: json['id'] as String? ?? '',
@@ -78,6 +82,7 @@ class Comment {
             if (m is String) m
         ],
         anchor: json['anchor'] as String?,
+        blocked: json['blocked'] == true,
       );
 
   /// The mention markup of the web app for [subject], shown as [label].

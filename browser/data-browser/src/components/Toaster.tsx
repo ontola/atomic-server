@@ -21,9 +21,9 @@ import { isErrorReportingEnabled } from '../helpers/sentry';
 
 import { lazy, Suspense, useRef, useState, type JSX } from 'react';
 
-const ErrorReportDialog = lazy(() =>
+const ReportDialog = lazy(() =>
   import('./SideBar/FeedbackButton').then(module => ({
-    default: module.ErrorReportDialog,
+    default: module.ReportDialog,
   })),
 );
 
@@ -85,7 +85,7 @@ export function Toaster(): JSX.Element {
       </ReactHotToast>
       {reportError && (
         <Suspense fallback={null}>
-          <ErrorReportDialog
+          <ReportDialog
             error={reportError}
             onClosed={() => setReportError(undefined)}
           />

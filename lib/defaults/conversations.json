@@ -16,7 +16,8 @@
       "https://atomicdata.dev/properties/hybridEncryptionKey",
       "https://atomicdata.dev/properties/conversationKeys",
       "https://atomicdata.dev/properties/sealed",
-      "https://atomicdata.dev/properties/conversations"
+      "https://atomicdata.dev/properties/conversations",
+      "https://atomicdata.dev/properties/blockedAgents"
     ]
   },
   {
@@ -98,5 +99,15 @@
     "https://atomicdata.dev/properties/datatype": "https://atomicdata.dev/datatypes/resourceArray",
     "https://atomicdata.dev/properties/classtype": "https://atomicdata.dev/classes/Conversation",
     "https://atomicdata.dev/properties/description": "On a private drive: the Conversations its owner is in, like `sharedWithMe` for chats. Kept separate from `drives` so conversations never show up as workspaces."
+  },
+  {
+    "@id": "https://atomicdata.dev/properties/blockedAgents",
+    "https://atomicdata.dev/properties/isA": [
+      "https://atomicdata.dev/classes/Property"
+    ],
+    "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/properties",
+    "https://atomicdata.dev/properties/shortname": "blocked-agents",
+    "https://atomicdata.dev/properties/datatype": "https://atomicdata.dev/datatypes/json",
+    "https://atomicdata.dev/properties/description": "On a private drive: the people its owner has blocked, as a list of base64url strings. Each is sealed with a key only the owner's agent can derive, so someone the drive is shared with, or the server that hosts it, sees how many there are but not who. Apps hide what these people write; blocking takes away no rights."
   }
 ]

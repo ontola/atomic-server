@@ -10,7 +10,7 @@ export const settingsKeywords = {
   profile:
     'profile account name avatar picture user agent sign out log out logout login log in sign in uitloggen afmelden inloggen aanmelden',
   account:
-    'security account check recovery passkey backup agent secret connected apps mcp device lock idle forget email recovery herstel e-mail',
+    'security account check recovery passkey backup agent secret connected apps and keys api key token script sleutel sleutels mcp device lock idle forget email recovery herstel e-mail',
   drive:
     'drive drives switch current my drives recently visited open url did new private remove delete',
   sync: 'sync devices device backup paired pairing connect another device local database restore offline atomic.place account cloud vault cloud server hosting plan subscription abonnement credits email',
