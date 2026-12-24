@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:atomic_chat/atomic_chat.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -166,6 +167,25 @@ void _tablet(WidgetTester tester) {
   addTearDown(tester.view.reset);
 }
 
+/// The web page of the overlay, without a web view.
+class _FakePage implements EmbedPage {
+  final void Function(String message) send;
+  final scripts = <String>[];
+  _FakePage(this.send);
+
+  void menu(String state) =>
+      send(jsonEncode({'method': 'menuState', 'state': state}));
+
+  @override
+  Future<void> runJavaScript(String script) async => scripts.add(script);
+
+  @override
+  Future<Object> runJavaScriptReturningResult(String script) async => false;
+
+  @override
+  Widget build() => const SizedBox.expand();
+}
+
 /// Until a checked-off row has shown its check and left.
 Future<void> _leave(WidgetTester tester) async {
   await tester.pump(const Duration(milliseconds: 420));
@@ -245,7 +265,7 @@ void main() {
       await _done(tester);
     });
 
-    testWidgets('progress and due date are under the title, as on the watch',
+    testWidgets('project, progress and due date are under the title',
         (tester) async {
       String day(int offset) => DateUtils.addDaysToDate(DateTime.now(), offset)
           .toIso8601String()
@@ -253,12 +273,15 @@ void main() {
       await tester.pumpWidget(_shell(TasksApi([
         task('a', due: day(0), progress: '1/2'),
         task('b', due: day(1)),
-        task('c', due: '2021-01-05'),
+        // Straight in the drive: no project, and not the drive's name.
+        task('c', due: '2021-01-05', parent: ''),
       ])));
       await tester.pumpAndSettle();
-      expect(find.text('1/2 · Today'), findsOneWidget);
-      expect(find.text('Tomorrow'), findsOneWidget);
+      expect(find.text('Sprint'), findsNWidgets(2));
+      expect(find.text(' · 1/2 · Today'), findsOneWidget);
+      expect(find.text(' · Tomorrow'), findsOneWidget);
       expect(find.text('Jan 5'), findsOneWidget);
+      expect(find.textContaining('Team'), findsNothing);
       await _done(tester);
     });
 
@@ -287,12 +310,12 @@ void main() {
       await tester.drag(find.text('Task a'), const Offset(-600, 0));
       await tester.pumpAndSettle();
       expect(api.later, ['a 2099-12-24 > 2099-12-25']);
-      expect(find.text('Dec 25'), findsOneWidget);
+      expect(find.text(' · Dec 25'), findsOneWidget);
       expect(find.text('Moved to Dec 25 · Task a'), findsOneWidget);
       await tester.tap(find.text('Undo'));
       await tester.pumpAndSettle();
       expect(api.later.last, 'a 2099-12-25 > 2099-12-24');
-      expect(find.text('Dec 24'), findsOneWidget);
+      expect(find.text(' · Dec 24'), findsOneWidget);
       expect(find.text('Undo'), findsNothing);
 
       // Moved by someone else since: the list is read again, no undo.
@@ -346,6 +369,94 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(ResourceView, skipOffstage: false), findsOneWidget);
       await _done(tester);
+    });
+
+    testWidgets(
+        'on a narrow phone with a running timer the project is cut off, '
+        'the date and the title keep room', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 780);
+      addTearDown(tester.view.reset);
+      const project = 'Renovation of the old office building';
+      await tester.pumpWidget(_shell(TasksApi([
+        task('a',
+            due: DateTime.now().toIso8601String().substring(0, 10),
+            parent: project)
+      ], timer: running('a', ago: const Duration(minutes: 42, seconds: 5)))));
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.pump(const Duration(milliseconds: 50));
+      bool cut(String text) =>
+          tester.renderObject<RenderParagraph>(find.text(text)).didExceedMaxLines;
+      expect(cut(project), isTrue);
+      expect(cut(' · Today'), isFalse);
+      final assign =
+          tester.getRect(find.byKey(const ValueKey('task-reassign-a')));
+      expect(assign.size, const Size(40, 48));
+      expect(assign.left - tester.getTopLeft(find.text('Task a')).dx,
+          greaterThan(120));
+      expect(tester.takeException(), isNull);
+      await _done(tester);
+    });
+
+    group('reassign', () {
+      late _FakePage page;
+      setUp(() =>
+          ResourceView.pageFactory = (send) => page = _FakePage(send));
+      tearDown(() => ResourceView.pageFactory = null);
+
+      Future<TasksApi> open(WidgetTester tester) async {
+        final api = TasksApi([task('a'), task('b')]);
+        await tester.pumpWidget(_shell(api));
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('Reassign'), findsNWidgets(2));
+        expect(find.bySemanticsLabel('Reassign Task a'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('task-reassign-a')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        return api;
+      }
+
+      testWidgets('shows the web dialog over the home, then reads it again',
+          (tester) async {
+        final api = await open(tester);
+        expect(page.scripts.where((s) => s.contains('showMenu')).single,
+            allOf(contains('"a"'), endsWith(',true)')));
+        // The home stays in view below it.
+        expect(find.text('Task a'), findsOneWidget);
+        page.menu('open');
+        await tester.pump(ResourceView.menuCap * 2);
+        expect(find.byType(ResourceView), findsOneWidget);
+        api.tasks = [task('b')];
+        page.menu('closed');
+        await tester.pump(const Duration(seconds: 3));
+        await tester.pumpAndSettle();
+        expect(find.byType(ResourceView), findsNothing);
+        expect(find.text('Task a'), findsNothing);
+        expect(find.text('Task b'), findsOneWidget);
+        await tester.pump(const Duration(seconds: 4));
+        await _done(tester);
+      });
+
+      testWidgets('a page that shows nothing does not stay over the home',
+          (tester) async {
+        await open(tester);
+        expect(find.byType(ResourceView), findsOneWidget);
+        await tester.pump(ResourceView.menuCap);
+        await tester.pump(const Duration(seconds: 3));
+        expect(find.text('Could not open this'), findsOneWidget);
+        await tester.pumpAndSettle();
+        expect(find.byType(ResourceView), findsNothing);
+        await tester.pump(const Duration(seconds: 4));
+        await _done(tester);
+      });
+
+      testWidgets('nor does one that cannot load', (tester) async {
+        ResourceView.pageFactory = null;
+        await open(tester);
+        await tester.pumpAndSettle();
+        expect(find.byType(ResourceView), findsNothing);
+        await _done(tester);
+      });
     });
 
     testWidgets('only the tasks of the open drive, as on the web',

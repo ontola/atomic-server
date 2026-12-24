@@ -120,6 +120,14 @@ class AtomicAssistantApi extends AssistantApi {
   Future<void> followConversation(String subject) =>
       AtomicClient.followConversation(subject);
   @override
+  bool get canBlock => true;
+  @override
+  Future<List<BlockedPerson>> blockedPeople() => AtomicClient.blockedPeople();
+  @override
+  Future<void> blockPerson(String agent) => AtomicClient.blockPerson(agent);
+  @override
+  Future<void> unblockPerson(String agent) => AtomicClient.unblockPerson(agent);
+  @override
   Listenable? get storeChanges => AtomicClient.storeRevision;
   @override
   Future<List<PresenceItem>> presence(String drive) async =>

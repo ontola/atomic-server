@@ -7,6 +7,10 @@ import {
   type Resource,
   type Store,
 } from '@tomic/react';
+import {
+  optionOverrideOf,
+  readOptionOverrides,
+} from '@tomic/resource-ui/components/Tag/optionOverrides';
 import { normalizeViewKind, type ViewKind } from './tableViewKinds.js';
 import { parseDerivedColumnSpecs } from './derivedColumns.js';
 import {
@@ -54,6 +58,7 @@ export async function readTableColumns(
       []),
   ];
 
+  const overrides = readOptionOverrides(tableClass);
   const columns: TableColumnInfo[] = [];
   const byName: Record<string, string> = {
     name: core.properties.name,
@@ -93,15 +98,22 @@ export async function readTableColumns(
         // Reported by display name ("Client work"), resolvable by either that or
         // the shortname ("client-work") — the caller may know either.
         const label = tag.title || shortname;
+        const shown = optionOverrideOf(overrides, tagSubject)?.name;
 
         if (label) {
-          options[label] = tagSubject;
+          options[shown ?? label] = tagSubject;
           lookup[label.toLowerCase()] = tagSubject;
         }
 
         if (shortname) {
           lookup[shortname.toLowerCase()] = tagSubject;
         }
+      }
+
+      // The names this table shows win over the options' own: with "Doing"
+      // renamed to "Todo", that is what "Todo" means here.
+      for (const [label, tagSubject] of Object.entries(options)) {
+        lookup[label.toLowerCase()] = tagSubject;
       }
 
       info.tags = options;

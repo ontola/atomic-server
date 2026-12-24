@@ -31,7 +31,7 @@ struct FromLast {
 }
 
 impl Progress {
-    fn done(&self) -> bool {
+    pub(super) fn done(&self) -> bool {
         self.amount >= self.target || (self.amount - self.target).abs() <= self.target * 1e-12
     }
 

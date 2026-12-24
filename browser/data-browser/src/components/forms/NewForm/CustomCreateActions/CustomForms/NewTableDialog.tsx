@@ -12,7 +12,6 @@ import React, {
 import { styled } from 'styled-components';
 import { useSettings } from '../../../../../helpers/AppSettings';
 import { Button } from '@tomic/ui/components/Button';
-import { Row } from '@tomic/ui/components/Row';
 import {
   useDialog,
   Dialog,
@@ -85,7 +84,6 @@ const suggestRowName = (tableName: string, template: TableTemplate): string =>
 export const NewTableDialog: FC<NewTableDialogProps> = ({
   parent,
   initialExistingClass,
-  initialTemplateId,
   onClose,
   skipNavigation,
   onCreated,
@@ -98,12 +96,9 @@ export const NewTableDialog: FC<NewTableDialogProps> = ({
   const [existingClass, setExistingClass] = useState<string | undefined>(
     initialExistingClass,
   );
-  const initialTemplate =
-    tableTemplate(initialTemplateId ?? '') ?? tableTemplates()[0];
+  const initialTemplate = tableTemplates()[0];
   const [name, setName] = useState(() => defaultNameFor(initialTemplate));
   const [templateId, setTemplateId] = useState(initialTemplate.id);
-  const [showTemplatePicker, setShowTemplatePicker] =
-    useState(!initialTemplateId);
   // What a single row is called ("Issue", "Employee") — names the row class.
   // Follows a blank table's name (singularized) until the user edits it.
   const [rowName, setRowName] = useState(initialTemplate.rowName);
@@ -276,56 +271,42 @@ export const NewTableDialog: FC<NewTableDialogProps> = ({
           <WiderDialogContent key='content'>
             <form id={formId} onSubmit={onSubmit}>
               <Field key='template' label='Start from'>
-                {!showTemplatePicker && (
-                  <Row>
-                    <strong>{tableTemplate(templateId)?.title}</strong>
-                    <Button
-                      subtle
+                <TemplateGrid>
+                  {tableTemplates().map(template => (
+                    <TemplateCard
+                      key={template.id}
+                      type='button'
                       disabled={creating}
-                      onClick={() => setShowTemplatePicker(true)}
+                      $selected={template.id === templateId}
+                      onClick={() => {
+                        setTemplateId(template.id);
+
+                        // Follow the template's default name, but never
+                        // overwrite a name the user typed themselves.
+                        const isDefaultName = tableTemplates().some(
+                          t => name === defaultNameFor(t),
+                        );
+                        const nextName = isDefaultName
+                          ? defaultNameFor(template)
+                          : name;
+                        setName(nextName);
+
+                        if (!rowNameEdited) {
+                          setRowName(suggestRowName(nextName, template));
+                        }
+                      }}
+                      title={template.description}
                     >
-                      Change template
-                    </Button>
-                  </Row>
-                )}
-                {showTemplatePicker && (
-                  <TemplateGrid>
-                    {tableTemplates().map(template => (
-                      <TemplateCard
-                        key={template.id}
-                        type='button'
-                        disabled={creating}
-                        $selected={template.id === templateId}
-                        onClick={() => {
-                          setTemplateId(template.id);
-
-                          // Follow the template's default name, but never
-                          // overwrite a name the user typed themselves.
-                          const isDefaultName = tableTemplates().some(
-                            t => name === defaultNameFor(t),
-                          );
-                          const nextName = isDefaultName
-                            ? defaultNameFor(template)
-                            : name;
-                          setName(nextName);
-
-                          if (!rowNameEdited) {
-                            setRowName(suggestRowName(nextName, template));
-                          }
-                        }}
-                        title={template.description}
-                      >
-                        <TemplateHeading key='title'>
-                          <template.icon key='icon' aria-hidden />
-                          <strong key='name'>{template.title}</strong>
-                        </TemplateHeading>
-                        <TemplateDescription key='description'>
-                          {template.description}
-                        </TemplateDescription>
-                      </TemplateCard>
-                    ))}
-                  </TemplateGrid>
-                )}
+                      <TemplateHeading key='title'>
+                        <template.icon key='icon' aria-hidden />
+                        <strong key='name'>{template.title}</strong>
+                      </TemplateHeading>
+                      <TemplateDescription key='description'>
+                        {template.description}
+                      </TemplateDescription>
+                    </TemplateCard>
+                  ))}
+                </TemplateGrid>
               </Field>
               <Field key='name' required label='Name'>
                 <InputWrapper>

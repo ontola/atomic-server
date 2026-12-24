@@ -20,6 +20,8 @@ pub use add::{add_task, refine_task, Refinement};
 
 use super::{
     create::{child_builder, create_and_push},
+    lists::agent_name,
+    profiles::AgentProfiles,
     rows::{name_of, row_resource, with_icon, DriveCache},
     LocalWritePusher,
 };
@@ -257,9 +259,23 @@ fn due_key(resource: &Resource) -> String {
     }
 }
 
+/// When a task is due now, `YYYY-MM-DD` ("" without a date): for a repeating
+/// one the deadline of this period.
+fn due_of(resource: &Resource, progress: Option<&routines::Progress>, clock: Clock) -> String {
+    let Some(repeat) = frequency(resource) else {
+        return due_key(resource);
+    };
+    let anchor = resource.get(REPEAT_ON).ok().map(ToString::to_string);
+    calendar_date(
+        progress.and_then(|p| p.due()).unwrap_or_else(|| {
+            routine_due(repeat, (clock.local_day)(clock.now), anchor.as_deref())
+        }),
+    )
+}
+
 /// A one-line title for something assigned that has no name, such as a
 /// message: the start of its text without Markdown marks (`textSnippet`).
-fn text_snippet(text: &str, max: usize) -> String {
+pub(super) fn text_snippet(text: &str, max: usize) -> String {
     let stripped: String = text
         .chars()
         .filter(|c| !matches!(c, '#' | '*' | '_' | '`' | '>' | '~' | '[' | ']'))
@@ -408,16 +424,7 @@ pub async fn my_tasks(store: &Db, agent: &str, clock: Clock) -> AtomicResult<Vec
             name_of_subject(&parent)
         };
         let repeat = frequency(&resource);
-        let due = match repeat {
-            Some(repeat) => {
-                let anchor = resource.get(REPEAT_ON).ok().map(ToString::to_string);
-                let due = progress.as_ref().and_then(|p| p.due());
-                calendar_date(due.unwrap_or_else(|| {
-                    routine_due(repeat, (clock.local_day)(clock.now), anchor.as_deref())
-                }))
-            }
-            None => due_key(&resource),
-        };
+        let due = due_of(&resource, progress.as_ref(), clock);
         let created_at = resource
             .get(urls::CREATED_AT)
             .ok()
@@ -464,6 +471,102 @@ pub async fn my_tasks(store: &Db, agent: &str, clock: Clock) -> AtomicResult<Vec
     let mut tasks: Vec<Json> = tasks.into_iter().map(|t| t.2).collect();
     order_practice_tasks(&mut tasks);
     Ok(tasks)
+}
+
+/// Whether `resource`, of `class`, is a task to a list (`ResourceGlyph` and
+/// `isTaskRow` on the web): its class is `task` or has the shared status or
+/// repeat column, or it has a task status itself. Being assigned alone does not
+/// turn a document or a message into one. A drive's own class can be missing on
+/// this device; then what the row holds decides.
+fn is_task_row(resource: &Resource, class: Option<&Resource>) -> bool {
+    let has_column = |class: &Resource| {
+        text(class, urls::SHORTNAME) == "task"
+            || [urls::REQUIRES, urls::RECOMMENDS]
+                .iter()
+                .flat_map(|p| class.get_subjects(p))
+                .any(|p| p == STATUS || p == REPEAT)
+    };
+    let has_status = || {
+        let statuses = resource.get_subjects(STATUS);
+        statuses
+            .iter()
+            .any(|s| [TODO, DOING, BLOCKED, DONE].contains(&s.as_str()))
+    };
+    has_status()
+        || match class {
+            Some(class) => has_column(class),
+            None => {
+                Subject::from(super::rows::first_class(resource).as_str()).is_did()
+                    && [REPEAT, DUE_DATE, COMPLETED_AT]
+                        .iter()
+                        .any(|p| resource.get(p).is_ok())
+            }
+        }
+}
+
+/// Adds what a list shows of its tasks to `rows` ([`super::lists`]): `task`
+/// `{done, due, progress, assignees}` on each row that is one ([`is_task_row`]),
+/// with `due` "" once there is nothing left to do now and `assignees` the names
+/// this device knows. Those rows, and rows whose class has no name here, also
+/// get the `parent_name` of the table or folder they are in ("" straight in the
+/// drive). Read from the stored propvals now, never from an index, so a task
+/// checked a moment ago is done.
+pub async fn add_task_details(
+    store: &Db,
+    profiles: &AgentProfiles,
+    rows: &mut [Json],
+    clock: Clock,
+) {
+    let me = store
+        .get_default_agent()
+        .map(|a| a.subject.to_string())
+        .unwrap_or_default();
+    let mut drives = DriveCache::default();
+    let mut others: HashMap<String, Option<Resource>> = HashMap::new();
+    let mut people: HashMap<String, Option<String>> = HashMap::new();
+    let read = |s: &str| store.get_resource_shallow(&Subject::from(s)).ok();
+    for row in rows {
+        let Some(resource) = row["subject"].as_str().and_then(read) else {
+            continue;
+        };
+        let class = super::rows::first_class(&resource);
+        let class = others
+            .entry(class.clone())
+            .or_insert_with(|| read(&class))
+            .as_ref();
+        let is_task = is_task_row(&resource, class);
+        if !is_task && class.is_some_and(|c| !name_of(c).is_empty()) {
+            continue;
+        }
+        let parent = text(&resource, urls::PARENT);
+        let straight_in_drive = same(&parent, &drives.of(store, &resource));
+        row["parent_name"] = match others
+            .entry(parent.clone())
+            .or_insert_with(|| read(&parent))
+        {
+            Some(parent) if !straight_in_drive => json!(name_of(parent)),
+            _ => json!(""),
+        };
+        if !is_task {
+            continue;
+        }
+        let progress = routines::progress(&resource, &me, clock);
+        let mut assignees = Vec::new();
+        for agent in resource.get_subjects(ASSIGNEES) {
+            if !people.contains_key(&agent) {
+                let name = agent_name(store, profiles, &agent).await;
+                people.insert(agent.clone(), name);
+            }
+            assignees.extend(people[&agent].clone());
+        }
+        let closed = is_closed(&resource, progress.as_ref(), clock);
+        row["task"] = json!({
+            "done": progress.as_ref().map_or(closed, |p| p.done()),
+            "due": if closed { String::new() } else { due_of(&resource, progress.as_ref(), clock) },
+            "progress": progress.map(|p| p.label()).unwrap_or_default(),
+            "assignees": assignees,
+        });
+    }
 }
 
 /// `orderPracticeTasks`: older boards started with two demos (the timer and
@@ -1477,6 +1580,179 @@ mod tests {
             let (_, mut r) = weekly(&d, &events).await;
             d.node.save_locally(&mut r).await.unwrap();
             assert_eq!(due(&d, sunday + DAY).await.as_deref(), monday);
+        }
+    }
+
+    /// A row class of the drive, as the web app makes one for a table.
+    async fn row_class(d: &Device, shortname: &str, columns: &[&str]) -> String {
+        let columns = columns.iter().map(|c| (*c).into()).collect();
+        d.store
+            .create_resource(
+                urls::CLASS,
+                &d.drive,
+                "",
+                Some(vec![
+                    (urls::SHORTNAME, Value::Slug(shortname.into())),
+                    (urls::RECOMMENDS, Value::ResourceArray(columns)),
+                ]),
+            )
+            .await
+            .unwrap()
+    }
+
+    async fn new(d: &Device, class: &str, parent: &str, name: &str) -> String {
+        d.store
+            .create_resource(class, parent, name, None)
+            .await
+            .unwrap()
+    }
+
+    /// The row of `subject` with its details, as recents and search give it.
+    async fn detailed(d: &Device, subject: &str, clock: Clock) -> Json {
+        let mut rows = vec![json!({ "subject": subject })];
+        add_task_details(&d.store, &AgentProfiles::none(), &mut rows, clock).await;
+        rows.remove(0)
+    }
+
+    #[tokio::test]
+    async fn a_list_row_of_a_task_says_what_my_tasks_does() {
+        let d = Device::new().await;
+        let today = at(day(2026, 3, 23) * DAY);
+        let table = new(&d, urls::TABLE, &d.drive, "Household").await;
+        let class = row_class(&d, "chore", &[STATUS]).await;
+        let mira = new(&d, urls::AGENT, &d.drive, "Mira").await;
+        let subject = d
+            .store
+            .create_resource(
+                &class,
+                &table,
+                "Empty the dishwasher",
+                Some(vec![
+                    (DUE_DATE, Value::Date("2026-03-24".into())),
+                    (
+                        ASSIGNEES,
+                        Value::ResourceArray(vec![
+                            mira.as_str().into(),
+                            "did:ad:agent:nobodyknows".into(),
+                        ]),
+                    ),
+                ]),
+            )
+            .await
+            .unwrap();
+        // Its column makes it a task, before it has a status.
+        let open = detailed(&d, &subject, today).await;
+        assert_eq!(open["parent_name"], "Household");
+        assert_eq!(
+            open["task"],
+            json!({ "done": false, "due": "2026-03-24", "progress": "", "assignees": ["Mira"] })
+        );
+
+        // Read when asked: checked off it is done, and not due any more.
+        assert!(set_done(&d.node, &NoPush, &subject, true, today)
+            .await
+            .unwrap());
+        let done = detailed(&d, &subject, today).await;
+        assert_eq!(done["task"]["done"], true);
+        assert_eq!(done["task"]["due"], "");
+    }
+
+    #[tokio::test]
+    async fn a_list_row_of_a_routine_is_done_for_its_period_only() {
+        let d = Device::new().await;
+        let monday = day(2026, 3, 23) * DAY;
+        let (key, mut r) = weekly(&d, &[plan("goal", "weekly", 2, false, monday)]).await;
+        d.node.save_locally(&mut r).await.unwrap();
+        let task = async |now| detailed(&d, key.as_str(), at(now)).await["task"].clone();
+        let expect = |done: bool, due: &str, progress: &str| json!({ "done": done, "due": due, "progress": progress, "assignees": ["Test device"] });
+        let mine = async |now| set_done(&d.node, &NoPush, key.as_str(), true, at(now)).await;
+
+        mine(monday).await.unwrap();
+        assert_eq!(task(monday).await, expect(false, "2026-03-29", "1/2"));
+        mine(monday + DAY).await.unwrap();
+        assert_eq!(task(monday + DAY).await, expect(true, "", "2/2"));
+        // A week later nothing was written, and it is open again.
+        assert_eq!(
+            task(monday + 7 * DAY).await,
+            expect(false, "2026-04-05", "0/2")
+        );
+    }
+
+    #[tokio::test]
+    async fn only_tasks_get_a_task_state_and_unknown_classes_a_place() {
+        let d = Device::new().await;
+        let now = at(0);
+        // Assigned, but a document.
+        let doc = task(&d, &d.drive, "Plan", &[&me(&d)], None, Some("2026-03-24")).await;
+        let row = detailed(&d, &doc, now).await;
+        assert!(row.get("task").is_none() && row.get("parent_name").is_none());
+
+        let folder = new(&d, urls::FOLDER, &d.drive, "Clients").await;
+        let missing = "did:ad:aclassthisdevicelacks";
+        let acme = new(&d, missing, &folder, "Acme").await;
+        let row = detailed(&d, &acme, now).await;
+        assert!(row.get("task").is_none());
+        assert_eq!(row["parent_name"], "Clients");
+        let loose = new(&d, missing, &d.drive, "Loose").await;
+        assert_eq!(detailed(&d, &loose, now).await["parent_name"], "");
+
+        // A task whose class did not arrive: its due date tells.
+        let mut r = d.store.get_resource(&acme.as_str().into()).await.unwrap();
+        r.set_unsafe(DUE_DATE.into(), Value::Date("2026-03-24".into()))
+            .unwrap();
+        d.node.save_locally(&mut r).await.unwrap();
+        assert_eq!(detailed(&d, &acme, now).await["task"]["done"], false);
+
+        // Gone from this device: the row stays as it was.
+        let mut rows = vec![json!({ "subject": "did:ad:gone" })];
+        add_task_details(&d.store, &AgentProfiles::none(), &mut rows, now).await;
+        assert_eq!(rows, [json!({ "subject": "did:ad:gone" })]);
+    }
+
+    /// Times search over 400 tasks with and without their details. Run with
+    /// `--ignored --nocapture`.
+    #[tokio::test]
+    #[ignore = "timing; adds 400 resources"]
+    async fn search_cost_of_task_details() {
+        let d = Device::new().await;
+        let class = row_class(&d, "chore", &[STATUS]).await;
+        let mut tables = Vec::new();
+        for i in 0..5 {
+            tables.push(new(&d, urls::TABLE, &d.drive, &format!("Table {i}")).await);
+        }
+        for i in 0..400 {
+            let props = vec![
+                (
+                    ASSIGNEES,
+                    Value::ResourceArray(vec![me(&d).as_str().into()]),
+                ),
+                (STATUS, Value::ResourceArray(vec![TODO.into()])),
+                (DUE_DATE, Value::Date("2026-03-24".into())),
+            ];
+            let name = format!("Quokka report {i}");
+            d.store
+                .create_resource(&class, &tables[i % 5], &name, Some(props))
+                .await
+                .unwrap();
+        }
+        let profiles = AgentProfiles::none();
+        for query in ["q", "quokka", "quokka report 12"] {
+            let mut spent = [std::time::Duration::ZERO; 2];
+            const REPS: u32 = 50;
+            for _ in 0..REPS {
+                let start = std::time::Instant::now();
+                let mut rows = super::super::lists::search(&d.store, None, query, 20).unwrap();
+                spent[0] += start.elapsed();
+                let start = std::time::Instant::now();
+                add_task_details(&d.store, &profiles, &mut rows, at(0)).await;
+                spent[1] += start.elapsed();
+                assert!(rows.iter().all(|r| r["task"].is_object()));
+            }
+            println!(
+                "[timing] {query:?}: search {:?}, task details {:?}",
+                spent[0] / REPS,
+                spent[1] / REPS
+            );
         }
     }
 

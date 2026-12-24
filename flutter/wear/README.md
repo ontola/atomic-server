@@ -153,6 +153,15 @@ that the background sync, which has no activity, can use it too.
 The watch does not calculate when a routine repeats. A new day's routine
 appears once the phone has published that day's list.
 
+## Release build
+
+`./android/gradlew -p wear :app:bundleRelease` signs with the phone app's upload
+key when `android/key.properties` exists. Without it the build is signed with
+the debug key and its ID ends in `.debug`; with `-Patomic.storeRelease=true` it
+stops with an error instead. Set the version with `-Patomic.wearVersionCode` and
+`-Patomic.wearVersionName`. The GitHub workflow for Google Play does all of
+this, see [PLAY.md](../android/PLAY.md#watch-app).
+
 ## Tests
 
 ```sh

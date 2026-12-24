@@ -1058,7 +1058,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
       shape: n.actor == null ? RowShape.square : RowShape.circle,
       showInitial: n.actor != null,
       label: (n.actor?.name ?? '').isEmpty ? n.title : n.actor!.name,
-      title: n.title.isEmpty ? n.about : n.title,
+      title: n.title.isEmpty ? 'Notification' : n.title,
       detail: body.length > 80 ? '${body.substring(0, 79)}…' : body,
       trailing: Row(mainAxisSize: MainAxisSize.min, children: [
         if (n.occurredAt > 0)
@@ -1101,6 +1101,13 @@ class _ChatsScreenState extends State<ChatsScreen> {
         final t = tOf(context);
         final title = task.title.isEmpty ? t('Untitled') : task.title;
         final timer = _timer?.task == task.subject ? _timer : null;
+        final details = taskDetails(context, task);
+        final timerButton = TaskTimerButton(
+          key: ValueKey('task-timer-${task.subject}'),
+          timer: timer,
+          title: title,
+          onPressed: _timing ? null : () => _toggleTimer(task),
+        );
         final row = ResourceRow(
           key: ValueKey('task-${task.subject}'),
           // The task, not what it opens: two comments on one document are
@@ -1119,13 +1126,33 @@ class _ChatsScreenState extends State<ChatsScreen> {
             ),
           ),
           title: title,
-          detail: taskDetails(context, task),
-          trailing: TaskTimerButton(
-            key: ValueKey('task-timer-${task.subject}'),
-            timer: timer,
-            title: title,
-            onPressed: _timing ? null : () => _toggleTimer(task),
-          ),
+          detail: details.isEmpty ? null : details.join(' · '),
+          detailWidget: details.isEmpty
+              ? null
+              : taskDetailLine(details, project: task.parentName),
+          // The one-line rows of a desktop sidebar have the timer alone, as
+          // the web's sidebar.
+          trailing: SidebarMetrics.of(context).compact
+              ? timerButton
+              : Row(mainAxisSize: MainAxisSize.min, children: [
+                  IconButton(
+                    key: ValueKey('task-reassign-${task.subject}'),
+                    tooltip: t('Reassign'),
+                    padding: const EdgeInsetsDirectional.only(end: 6),
+                    alignment: AlignmentDirectional.centerEnd,
+                    constraints: const BoxConstraints.tightFor(
+                        width: 40, height: kMinInteractiveDimension),
+                    style: IconButton.styleFrom(
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+                    icon: ReassignIcon(
+                        color: context.appColors.textSecondary,
+                        label: '${t('Reassign')} $title'),
+                    onPressed: _completing.contains(task.subject)
+                        ? null
+                        : () => _reassign(task),
+                  ),
+                  timerButton,
+                ]),
           onTap: () => _openTaskRow(task),
         );
         // Not a practice task, nor a timed one that is not mine.
@@ -1218,6 +1245,19 @@ class _ChatsScreenState extends State<ChatsScreen> {
             () => _undoPostpone(task, date, id));
       }
     }
+  }
+
+  /// The web app's Reassign dialog over the home. A task given to someone else
+  /// leaves the list.
+  Future<void> _reassign(TaskItem task) async {
+    await showResourceMenu(
+      _shell?.navigatorKey.currentContext ?? context,
+      api: widget.api,
+      drive: task.drive.isEmpty ? _drive : task.drive,
+      subject: task.subject,
+      reassign: true,
+    );
+    if (mounted) _reload();
   }
 
   /// A practice task leads to the part of the app it teaches, any other task
@@ -1368,7 +1408,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
       shape: lead.shape,
       showInitial: lead.initial,
       label: r.picture?.name,
-      title: r.title.isEmpty ? r.subject : r.title,
+      title: r.title.isEmpty ? 'Untitled' : r.title,
       detail: preview.length > 80 ? '${preview.substring(0, 79)}…' : preview,
       trailing: r.openedAt > 0
           ? Text(timeAgo(r.openedAt),
@@ -1430,7 +1470,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
           image: lead.image,
           shape: lead.shape,
           showInitial: lead.initial,
-          title: a.name.isEmpty ? a.subject : a.name,
+          title: a.name.isEmpty ? 'Untitled' : a.name,
           detailWidget: Row(children: [
             RowLeading(
               key: const Key('activity-actor-avatar'),
@@ -1974,7 +2014,8 @@ ResourceRow _resourceRow(RecentResource r,
     shape: lead.shape,
     showInitial: lead.initial,
     label: r.picture?.name,
-    title: r.title.isEmpty ? r.subject : r.title,
+    taskDone: r.picture?.task?.done,
+    title: r.title.isEmpty ? 'Untitled' : r.title,
     detail: [
       if (driveName != null) driveName,
       if (r.openedAt > 0) timeAgo(r.openedAt)
@@ -2685,7 +2726,7 @@ class _ActivityPageState extends State<_ActivityPage> {
             for (final (key, label) in [
               (null, 'All drives'),
               for (final d in _driveList)
-                (driveKey(d.subject), d.name.isEmpty ? d.subject : d.name),
+                (driveKey(d.subject), d.name.isEmpty ? 'Untitled drive' : d.name),
             ])
               Padding(
                 padding: const EdgeInsets.only(right: 8),

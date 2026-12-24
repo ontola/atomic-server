@@ -1,5 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
-import { core, Resource, Store, taskSchema, type Agent } from '@tomic/react';
+import {
+  AtomicError,
+  core,
+  ErrorType,
+  Resource,
+  Store,
+  taskSchema,
+  type Agent,
+} from '@tomic/react';
 import { currentRoutine, readRoutine, localDateKey } from '@tomic/lib';
 import { saveRoutineEdit, setDone, setRepeat, stopRepeating } from './done';
 import { applyTaskCompletion } from '@tomic/table-page/TablePage/taskCompletion';
@@ -337,6 +345,20 @@ describe('setDone on a table with a task workflow', () => {
     expect(readRoutine(r).entries).toHaveLength(0);
     expect(r.get(status)).toEqual([Todo]);
     expect(save).not.toHaveBeenCalled();
+  });
+
+  it('is done without its columns for someone who may not read the table', async () => {
+    const { r, store } = await resource({
+      [core.properties.parent]: 'atomic:table',
+      [status]: [Todo],
+    });
+    vi.spyOn(store, 'fetchResourceFromServer').mockRejectedValue(
+      new AtomicError('No read right', ErrorType.Unauthorized),
+    );
+    await setDone(r, true, store, { drive: 'atomic:team' });
+    expect(r.get(status)).toEqual([Done]);
+    expect(typeof r.get(completedAt)).toBe('number');
+    expect(r.save).toHaveBeenCalledTimes(1);
   });
 
   it('keeps unhosted parent lookups local and reuses a ready parent offline', async () => {

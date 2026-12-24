@@ -79,7 +79,7 @@ export const connectCommand = async (args: string[]) => {
 
   console.log(
     chalk.green(
-      `\nConnected. The key is stored in ${local!.path}. Revoke it any time under Connected apps in your account settings.`,
+      `\nConnected. The key is stored in ${local!.path}. Revoke it any time under Apps and keys in your account settings.`,
     ),
   );
 };

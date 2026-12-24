@@ -6,7 +6,7 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `activity_entry`, `conversations_in_json_ad`, `follow_conversations_in_background`, `follow_conversations`, `json`, `local_clock`, `msg`, `store`
+// These functions are ignored because they are not marked as `pub`: `activity_entry`, `conversations_in_json_ad`, `follow_conversations_in_background`, `follow_conversations`, `json`, `local_clock`, `msg`, `rows_json`, `store`
 
 /// [`AtomicStore::resource_icons`] on the default store.
 Future<String> resourceIcons({required List<String> subjects}) =>
@@ -215,6 +215,18 @@ Future<String> sendChatRoomMessage(
         {required String subject, required String text, String? replyTo}) =>
     RustLib.instance.api.crateApiAssistantSendChatRoomMessage(
         subject: subject, text: text, replyTo: replyTo);
+
+/// [`AtomicStore::list_blocked_people`] on the default store.
+Future<String> listBlockedPeople() =>
+    RustLib.instance.api.crateApiAssistantListBlockedPeople();
+
+/// [`AtomicStore::block_person`] on the default store.
+Future<void> blockPerson({required String agent}) =>
+    RustLib.instance.api.crateApiAssistantBlockPerson(agent: agent);
+
+/// [`AtomicStore::unblock_person`] on the default store.
+Future<void> unblockPerson({required String agent}) =>
+    RustLib.instance.api.crateApiAssistantUnblockPerson(agent: agent);
 
 /// [`AtomicStore::search`] on the default store.
 Future<String> search(

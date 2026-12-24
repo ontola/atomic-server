@@ -454,8 +454,13 @@ it('starts household chores with the shared Repeat and Assignees columns and no 
     assignees,
   ]);
   expect(chores.columns[0].default).toBe('weekly');
-  expect(chores.views?.find(v => v.default)?.kind).toBe('table');
-  expect(chores.views?.some(v => v.kind === 'routines')).toBe(true);
+  // Routines is the first tab and the one it opens on.
+  expect(chores.views?.map(v => v.kind)).toEqual([
+    'routines',
+    'table',
+    'table',
+  ]);
+  expect(chores.views?.find(v => v.default)?.kind).toBe('routines');
 });
 
 it('opens the issue tracker on its issue list, with the board next to it', () => {

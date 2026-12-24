@@ -154,6 +154,11 @@ class AiToolFinished extends AiEvent {
   const AiToolFinished(this.part);
 }
 
+/// Whether this app may point to the web to buy something digital (AI credits,
+/// a server). Not on iOS: App Review guideline 3.1.1.
+bool get mayLinkToPurchases =>
+    kIsWeb || defaultTargetPlatform != TargetPlatform.iOS;
+
 /// All tool calls of one round ended; the model is asked again after this. The
 /// answer can be left off here with nothing half done.
 class AiStepFinished extends AiEvent {
@@ -262,8 +267,52 @@ class HostedAi {
   /// The provider offers AI to this account and it is switched on.
   bool get available => status['enabled'] == true;
 
-  /// The person accepted the terms for the included AI.
+  /// The person agreed that what they send goes to the AI companies
+  /// ([consentText]).
   bool get consent => status['consent'] == true;
+
+  /// The company behind the model with [id] (`vendor/name`, an alias starts
+  /// with `~`); null for a router, which picks a model per message.
+  static String? modelCompany(String id) {
+    final at = id.indexOf('/');
+    if (at < 0) return null;
+    final vendor = id.substring(0, at).replaceFirst('~', '');
+    return switch (vendor) {
+      'openrouter' || '' => null,
+      'google' => 'Google',
+      'openai' => 'OpenAI',
+      'anthropic' => 'Anthropic',
+      'meta-llama' => 'Meta',
+      'mistralai' => 'Mistral AI',
+      'deepseek' => 'DeepSeek',
+      'qwen' => 'Alibaba (Qwen)',
+      'x-ai' => 'xAI',
+      'moonshotai' => 'Moonshot AI',
+      'z-ai' => 'Z.ai',
+      _ => vendor,
+    };
+  }
+
+  /// What the person agrees to before the AI is used: what is sent, and to
+  /// whom. The route is OpenRouter for both the account (which adds its own
+  /// server in between) and an own key; voice goes to the model each uses for
+  /// transcription.
+  String get consentText {
+    final company = modelCompany(model);
+    final by = company == null
+        ? 'the company that runs the model picked for you'
+        : 'the company that runs the chosen model (now $company)';
+    const what = 'Your messages, the files you add and what the assistant '
+        'reads in your drives to answer';
+    const search = 'Web searches go to Exa.';
+    return ownKey
+        ? '$what are sent to OpenRouter with your key, and from there to $by. '
+            'Voice recordings go through OpenRouter to Google. $search '
+            'OpenRouter bills your key.'
+        : '$what are sent to ${portal?.host ?? 'your account provider'}, from '
+            'there to OpenRouter, and then to $by. Voice recordings go the '
+            "same way to OpenAI. $search This uses your account's credits.";
+  }
 
   /// Whether the model can be given tools (the stream reports tool calls).
   bool get supportsTools => _completions != null;
@@ -374,9 +423,11 @@ class HostedAi {
   int? get remaining => (status['remaining_micros'] as num?)?.toInt();
 
   /// Where more credits are bought (the portal's dashboard, as the web app
-  /// links it); null when the portal is not known. Offered even when
+  /// links it); null when the portal is not known or this app may not link to
+  /// it ([mayLinkToPurchases]). Offered even when
   /// `purchases_enabled` is false: the dashboard then explains why.
-  Uri? get creditsUrl => portal?.replace(path: '/dashboard');
+  Uri? get creditsUrl =>
+      mayLinkToPurchases ? portal?.replace(path: '/dashboard') : null;
 
   /// Whether [error] says the account has no credits left (the portal's own
   /// words, as the web app matches them).

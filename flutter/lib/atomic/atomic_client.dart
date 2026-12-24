@@ -5,6 +5,7 @@ import 'package:atomic_chat/atomic_chat.dart'
     show
         ActivityEntry,
         BackgroundState,
+        BlockedPerson,
         AssistantJson,
         ChatEntry,
         ChatMessage,
@@ -100,6 +101,17 @@ class AtomicClient {
   /// Make every write so far durable (the app is going to the background).
   static Future<void> flushDb() => ffi.flushDb();
 
+  /// Whether this process has the store open: Android can run `main` again in
+  /// a process that is still alive.
+  static Future<bool> storeIsOpen() async {
+    try {
+      await ffi.flushDb();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   // ── 2. Agent ─────────────────────────────────────────────────────────────
 
   /// Create an agent + personal drive. Pure local.
@@ -118,6 +130,7 @@ class AtomicClient {
   static Future<String> loadAgent(String secret) =>
       ffi.loadAgent(secret: secret);
 
+  /// Stop signing as the agent, in this process.
   static Future<void> clearAgent() => ffi.clearAgent();
 
   static Future<AgentInfo?> getActiveAgent() => ffi.getActiveAgent();
@@ -317,6 +330,17 @@ class AtomicClient {
   /// synced like any edit); returns the message's subject.
   static Future<String> sendConversationMessage(String subject, String text) =>
       assistant.sendConversationMessage(subject: subject, text: text);
+
+  /// The people this person blocked, newest first.
+  static Future<List<BlockedPerson>> blockedPeople() async =>
+      AssistantJson.parseBlockedPeople(await assistant.listBlockedPeople());
+
+  /// Blocks [agent] for this person, on all their devices.
+  static Future<void> blockPerson(String agent) =>
+      assistant.blockPerson(agent: agent);
+
+  static Future<void> unblockPerson(String agent) =>
+      assistant.unblockPerson(agent: agent);
 
   /// The chat of a meeting or chat room, oldest first, from the local store.
   static Future<List<ChatRoomMessage>> readChatRoom(String subject) async =>

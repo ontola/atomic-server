@@ -552,7 +552,16 @@ async function openAppTable(page: import('@playwright/test').Page) {
   await sidebarResourceRow(page, 'New app')
     .getByRole('button', { name: 'Expand folder' })
     .click();
-  await sidebarResourceLink(page, 'Items').click();
+  const items = sidebarResourceLink(page, 'Items');
+  await expect(items).toBeVisible();
+  // The folder slides open. A click while the rows still move can press one
+  // row and release on another, and then opens nothing.
+  await page.getByTestId('sidebar').evaluate(async sidebar => {
+    await Promise.allSettled(
+      sidebar.getAnimations({ subtree: true }).map(a => a.finished),
+    );
+  });
+  await items.click();
 }
 
 /**

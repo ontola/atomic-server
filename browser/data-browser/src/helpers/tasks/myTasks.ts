@@ -4,6 +4,9 @@ import {
   localDateKey,
   toLegacyScheme,
 } from '@tomic/lib';
+import { dueDateKey } from '@tomic/resource-ui/helpers/dueDate';
+
+export { dueDateKey, formatDueDate } from '@tomic/resource-ui/helpers/dueDate';
 
 /** The groups of My tasks, in the order they are shown. */
 export type DueGroup = 'overdue' | 'today' | 'thisWeek' | 'later' | 'noDate';
@@ -23,25 +26,6 @@ function endOfWeekKey(today: Date): string {
   end.setDate(today.getDate() + daysToSunday);
 
   return localDateKey(end);
-}
-
-/** A due date as `YYYY-MM-DD`, or undefined when it is not a date. */
-export function dueDateKey(value: unknown): string | undefined {
-  if (typeof value !== 'string') return undefined;
-
-  const key = value.slice(0, 10);
-
-  return /^\d{4}-\d{2}-\d{2}$/.test(key) ? key : undefined;
-}
-
-/** `2026-12-12` as the reader's short date (`12 Dec`). */
-export function formatDueDate(key: string): string {
-  const [y, m, d] = key.split('-').map(Number);
-
-  return new Date(y, m - 1, d).toLocaleDateString(undefined, {
-    day: 'numeric',
-    month: 'short',
-  });
 }
 
 /** Which group a due date falls in, seen from `today`. */

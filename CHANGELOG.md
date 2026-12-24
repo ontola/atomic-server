@@ -7,6 +7,19 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- In the native app you can report a message and block who wrote it: press and hold a message in a direct message, group chat or chat room, or use the flag in the header of a direct message. A report goes to the Atomic team only when you press Send, and shows exactly what is sent. A blocked person's direct messages and notifications disappear and what they write is hidden, on all your devices. The list is on the User page, under **Blocked people**; only you can read it. The menu of someone else's comment, which now always shows on a touch screen, has **Report comment** and **Block** too, and a blocked person's comments are hidden until you press **Show**.
+- You can delete your atomic.place account from the native app: **Delete account** on the User page says what goes and what stays, and mails you a link to confirm. **Remove this device's data**, on the same page, wipes the identity and data on this device, also when you have no account. It says how many accounts you used here before go too, and copies all their secret keys. If the app cannot delete the account, a button opens your dashboard in the browser. If removing the data keeps failing, the app says so when it starts and lets you try again.
+- The assistant in the native app names the companies your messages go to before you turn it on, and asks this for your own OpenRouter key too.
+- On iOS, **Buy credits** and **Manage in the portal** are gone, because of Apple's rules on digital purchases.
+
+- **Create key** makes a separate key for a script or service, such as a GitHub Action, with rights on one folder or drive: read only, read and add, or read and edit. Its secret is shown once. It is in the account settings, where "Connected apps" is now called **Apps and keys**, and in the share dialog. Revoke also takes away the right to add, and keeps going when a key has more than 500 items. A key or app leaves the list by itself once, for every place it was given, a server that holds the place confirms it. Otherwise it stays with the reason, and you can remove it from the list yourself.
+
+- Columns on a board can be renamed, recolored, moved, added and deleted from their menu. The new `option-overrides` term lets a table show a shared status, such as Doing, under its own name and color. See the [browser changelog](browser/CHANGELOG.md).
+
+- Opening a link to an app, or to a table with an app tab, works while another drive is open. The app looked for its data in the open drive, so it could not find it.
+- An app from someone else's drive asks once before it opens.
+- Assign a task to someone by email address. A new property, `https://atomicdata.dev/task/v1/invited`, holds the open invites, without the address. See the [browser changelog](browser/CHANGELOG.md).
+
 - atomicdata.dev no longer imports the syncables terms (`https://atomicdata.dev/syncables/v1/...`) from a copy built into the server at startup. A GitHub Action in ontola/atomic-plugins publishes them instead, add-only, so the server binary no longer carries them.
 
 - Repeating tasks can count from the last time they were done, also in the phone app's My tasks. See the [browser changelog](browser/CHANGELOG.md).
@@ -29,8 +42,10 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Sharing a drive that is not on a server shows one calm line about when invited people can open it, instead of a red warning.
 - "Get the desktop app" opens atomic.place/app, with a download button for your system, instead of the list of files on GitHub.
 
-- My tasks in the Flutter app shows how far a routine is and when a task is due, under the title ("1/2 · Today").
 - My tasks in the Flutter app: swipe a task to the left to move it a day later, or to skip this time of a repeating task, with an undo. On a Wear OS watch, the + lets you say or type a new task, also without your phone nearby. Your phone adds it to your own drive when it sees the watch again. If you use AI in the app, it then turns "donderdag de band plakken" into "Band plakken", due that Thursday, and "every week" into a repeating task. Your own words stay in the description.
+- Search in the Flutter app shows a task with its circle, open or done, and its project, progress, due date and who it is assigned to. A result never shows an identifier any more: when the kind of something is not known on the phone, it names the table or folder it is in. Favorites and the attach list of the AI chat do the same.
+- My tasks in the Flutter app shows a task's project, how far a routine is and when it is due, under the title ("Project tasks · 1/2 · Today"). A button on each row opens the Reassign dialog of the web app, to give the task to someone else.
+- The Wear OS app with your tasks can go to Google Play's internal test: the Google Play workflow now builds and signs it next to the phone app, and the phone app from Google Play shares its tasks with the watch.
 - The Flutter app no longer opens on a long white screen. It shows its mark right away, on the app's own light or dark background, and says so when preparing your data takes longer than 3 seconds. Indexing for search now happens after the app is open, and on Android and iOS compacting the local database is left to the background sync task.
 - A server that exports OpenTelemetry also receives how long the Flutter app takes to start (`app.first_frame`, `app.db_open`, `app.ready`): durations, app version and platform only.
 

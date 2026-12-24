@@ -143,7 +143,7 @@ const AISettings: React.FC = () => {
             <p>
               Let Claude, ChatGPT, Claude Code, Codex and other agents read and
               edit your drives. You approve each one and can revoke it under
-              Connected apps.
+              Apps and keys.
             </p>
             <div>
               <ConnectAgentsButton />

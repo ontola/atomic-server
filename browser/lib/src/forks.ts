@@ -212,8 +212,10 @@ export async function mergeFork(
   // state, before any of the mutations below touch it.
   // A routine's log only grows by check-ins on the task itself: taking the
   // fork's list would drop every check-in made on the original since the fork.
+  // A fork starts without the original's open invitations.
+  const { routineLog, invited } = taskSchema.properties;
   const changes = diffFork(fork, original).filter(
-    c => c.property !== taskSchema.properties.routineLog,
+    c => c.property !== routineLog && c.property !== invited,
   );
 
   if (onConflict === 'throw') {

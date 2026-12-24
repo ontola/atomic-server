@@ -1,7 +1,7 @@
 // @wc-ignore-file
-import { core, type Resource } from '@tomic/react';
+import { APPEND_RIGHT, core, type Resource } from '@tomic/react';
 import { expect, it, vi } from 'vitest';
-import { grantShareAccess } from './useShareRights';
+import { grantShareAccess, setShareRole } from './useShareRights';
 
 const me = 'atomic:agent:me';
 const reader = 'did:ad:agent:reader';
@@ -11,22 +11,24 @@ const inherited = [
   { agentSubject: parentReader, read: true, write: false, setIn: 'parent' },
 ];
 
-function fixture() {
+function fixture(appenders: string[] = []) {
   const { read, write } = core.properties;
-  const rights = {
+  const rights: Record<string, string[]> = {
     [write]: [writer],
-    [read]: [reader, writer],
+    [read]: [reader, writer, ...appenders],
+    [APPEND_RIGHT]: appenders,
   };
   const save = vi.fn();
+  const set = vi.fn(async (prop: string, next: string[]) => {
+    rights[prop] = next;
+  });
   const resource = {
-    getSubjects: (prop: keyof typeof rights) => [...rights[prop]],
-    set: async (prop: keyof typeof rights, next: string[]) => {
-      rights[prop] = next;
-    },
+    getSubjects: (prop: string) => [...rights[prop]],
+    set,
     save,
   } as unknown as Resource;
 
-  return { resource, rights, save };
+  return { resource, rights, save, set };
 }
 
 it('keeps writers, self and inherited readers untouched when pasting duplicates', async () => {
@@ -91,4 +93,41 @@ it('can promote readers and add new writers together without duplicating aliases
     parentReader,
     'atomic:agent:new',
   ]);
+});
+
+const key = 'atomic:agent:key';
+
+it.each([
+  ['remove', { read: false, append: false, write: false }],
+  ['read', { read: true, append: false, write: false }],
+  ['append', { read: true, append: true, write: false }],
+  ['write', { read: true, append: false, write: true }],
+] as const)('sets a key that could add to "%s"', async (role, expected) => {
+  const { resource, rights, save } = fixture([key]);
+  await setShareRole(resource, key, role);
+
+  expect(save).toHaveBeenCalledTimes(1);
+  expect({
+    read: rights[core.properties.read].includes(key),
+    append: rights[APPEND_RIGHT].includes(key),
+    write: rights[core.properties.write].includes(key),
+  }).toEqual(expected);
+  // Nobody else is touched.
+  expect(rights[core.properties.write]).toContain(writer);
+  expect(rights[core.properties.read]).toContain(reader);
+});
+
+it('does not add an empty `append` to a resource without one', async () => {
+  const { resource, set } = fixture();
+  await setShareRole(resource, reader, 'remove');
+
+  expect(set).not.toHaveBeenCalledWith(APPEND_RIGHT, expect.anything());
+});
+
+it('drops `append` when someone is promoted to writer', async () => {
+  const { resource, rights } = fixture([key]);
+  await grantShareAccess(resource, [key], 'write', me, inherited);
+
+  expect(rights[core.properties.write]).toContain(key);
+  expect(rights[APPEND_RIGHT]).toEqual([]);
 });
