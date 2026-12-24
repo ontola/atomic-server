@@ -4874,6 +4874,89 @@ async fn search_index_is_rebuilt_once_per_marker() {
     assert!(!crate::search::rebuild_search_index_once(&store, "t1").unwrap());
 }
 
+/// A bulk-pulled resource with a name, stored without search entries.
+async fn store_deferred(store: &Db, subject: &str, name: &str) {
+    let drive =
+        "did:ad:driveLATERaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa==";
+    let mut authored = crate::Resource::new(subject.to_string());
+    for property in [urls::PARENT, urls::DRIVE_PROP] {
+        authored
+            .set_unsafe(property.into(), Value::AtomicUrl(drive.into()))
+            .unwrap();
+    }
+    authored
+        .set_unsafe(urls::NAME.into(), Value::String(name.into()))
+        .unwrap();
+    let state = authored.build_state_doc().unwrap().export_snapshot();
+    crate::sync::ws_apply::apply_state_updates(store, &[(subject.to_string(), state)], true)
+        .await
+        .unwrap();
+}
+
+/// The rebuild an app does not wait for: the open only files the resources,
+/// also those that were indexed, and `index_pending` finds them all back.
+#[tokio::test]
+#[timeout(120000)]
+async fn search_index_can_be_rebuilt_later() {
+    let store = Db::init_temp("rebuild_later").await.unwrap();
+    let subj = "did:ad:later000000000000000000000000000000000000000000000000000000000000000000==";
+    store_deferred(&store, subj, "axolotl field guide").await;
+    let opts = crate::client::search::SearchOpts::default();
+    while crate::search::index_pending(&store, 50).await.unwrap() > 0 {}
+    assert_eq!(store.search_hits("axolotl", &opts).unwrap().len(), 1);
+
+    assert!(crate::search::rebuild_search_index_later(&store, "t1").unwrap());
+    assert!(store.search_hits("axolotl", &opts).unwrap().is_empty());
+    while crate::search::index_pending(&store, 50).await.unwrap() > 0 {}
+    assert_eq!(store.search_hits("axolotl", &opts).unwrap().len(), 1);
+
+    assert!(!crate::search::rebuild_search_index_later(&store, "t1").unwrap());
+    assert_eq!(crate::search::index_pending(&store, 50).await.unwrap(), 0);
+}
+
+/// Indexing in the background waits for a writer that holds a resource and
+/// indexes what that writer stored, not the version before it. The other
+/// resources of the batch do not wait.
+#[tokio::test]
+#[timeout(120000)]
+async fn index_pending_indexes_what_a_busy_writer_leaves() {
+    let store = Db::init_temp("index_busy").await.unwrap();
+    let busy = "did:ad:busy0000000000000000000000000000000000000000000000000000000000000000000==";
+    let free = "did:ad:free0000000000000000000000000000000000000000000000000000000000000000000==";
+    store_deferred(&store, busy, "zebrafish").await;
+    store_deferred(&store, free, "quokka").await;
+    let opts = crate::client::search::SearchOpts::default();
+
+    let guard = store
+        .subject_locks
+        .lock(&crate::Subject::from(busy).pure_id())
+        .await;
+    let indexing = {
+        let store = store.clone();
+        tokio::spawn(async move { crate::search::index_pending(&store, 50).await.unwrap() })
+    };
+    while store.search_hits("quokka", &opts).unwrap().is_empty() {
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    assert!(!indexing.is_finished());
+    assert!(store.search_hits("zebrafish", &opts).unwrap().is_empty());
+
+    let mut newer = store.get_resource(&busy.into()).await.unwrap();
+    newer
+        .set_unsafe(urls::NAME.into(), Value::String("axolotl".into()))
+        .unwrap();
+    store
+        .add_resource_opts(&newer, false, true, true)
+        .await
+        .unwrap();
+    drop(guard);
+
+    assert_eq!(indexing.await.unwrap(), 2);
+    assert_eq!(store.search_hits("axolotl", &opts).unwrap().len(), 1);
+    assert!(store.search_hits("zebrafish", &opts).unwrap().is_empty());
+    assert_eq!(crate::search::index_pending(&store, 50).await.unwrap(), 0);
+}
+
 #[tokio::test]
 async fn removing_an_atom_also_removes_rows_an_older_store_wrote() {
     use crate::db::trees::{Method, Operation, Transaction, Tree};

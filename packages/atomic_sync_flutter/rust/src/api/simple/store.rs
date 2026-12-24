@@ -59,8 +59,8 @@ pub async fn open_db(path: String) -> Result<(), String> {
     #[cfg(not(target_arch = "wasm32"))]
     {
         state::set_store_dir(std::path::Path::new(&path));
-        catch_up_search_index(store.db.clone()).await;
         if fresh {
+            start_search_catch_up(store.db.clone()).await;
             store.start_recents(std::path::Path::new(&path));
         }
     }
@@ -309,27 +309,46 @@ pub(crate) async fn open_store_catching(
     }
 }
 
-/// Make sure every stored resource is searchable. An index written by an older
-/// build can lack resources that arrived by sync, and nothing else notices: the
-/// library only rebuilds an empty index. Rebuilds once per install (a marker
-/// records it, so later starts cost one key read), then drains resources filed
-/// for deferred indexing.
+/// Make sure every stored resource is searchable, without holding the open for
+/// it. An index written by an older build can lack resources that arrived by
+/// sync, and nothing else notices: the library only rebuilds an empty index.
+/// So it is refilled once per install (a marker records it, later starts cost
+/// one key read); that, and what sync stored without search entries, is
+/// indexed in the background.
+///
+/// Called by the open that opened the file, under `OPEN_DB_LOCK`, so it runs
+/// once per store and process, whichever isolate opened it. The task shares
+/// the store the process keeps open anyway. If the OS ends the process on the
+/// way (a background sync run), what is left is still filed and the next open
+/// goes on with it.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) async fn catch_up_search_index(store: std::sync::Arc<atomic_lib::Db>) {
-    let rebuilder = store.clone();
-    let rebuilt = tokio::task::spawn_blocking(move || {
-        atomic_lib::search::rebuild_search_index_once(&rebuilder, "flutter-1")
+pub(crate) async fn start_search_catch_up(store: std::sync::Arc<atomic_lib::Db>) {
+    let filing = store.clone();
+    let filed = tokio::task::spawn_blocking(move || {
+        atomic_lib::search::rebuild_search_index_later(&filing, "flutter-1")
     })
     .await;
-    match rebuilt {
-        Ok(Ok(true)) => tracing::info!("search index rebuilt"),
+    match filed {
+        Ok(Ok(true)) => tracing::info!("search index is rebuilt in the background"),
         Ok(Ok(false)) => {}
         Ok(Err(e)) => tracing::warn!("search index rebuild failed: {e}"),
         Err(e) => tracing::warn!("search index rebuild panicked: {e}"),
     }
-    while let Ok(done) = atomic_lib::search::index_pending(&store, 500).await {
-        if done == 0 {
-            break;
+    tokio::spawn(async move { index_pending_search(&store).await });
+}
+
+/// Index everything that is stored without search entries. In small batches:
+/// one holds the locks of its resources, and an edit of one of those waits.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) async fn index_pending_search(store: &atomic_lib::Db) {
+    loop {
+        match atomic_lib::search::index_pending(store, 50).await {
+            Ok(0) => return,
+            Ok(_) => tokio::task::yield_now().await,
+            Err(e) => {
+                tracing::warn!("indexing for search stopped: {e}");
+                return;
+            }
         }
     }
 }

@@ -375,7 +375,7 @@ impl AtomicStore {
                 .map_err(AtomicError::storage)?;
         #[cfg(not(target_arch = "wasm32"))]
         if fresh {
-            super::simple::catch_up_search_index(shared.db.clone()).await;
+            super::simple::start_search_catch_up(shared.db.clone()).await;
             shared.start_recents(std::path::Path::new(&path));
         }
         #[cfg(target_arch = "wasm32")]

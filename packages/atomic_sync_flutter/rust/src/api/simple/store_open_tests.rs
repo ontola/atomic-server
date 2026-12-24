@@ -247,3 +247,51 @@ async fn open_with_a_store_key_reports_encryption() {
     std::fs::remove_dir_all(dir).ok();
     std::fs::remove_dir_all(bad).ok();
 }
+
+/// The open does not index: what sync stored without search entries is filed,
+/// and found once the background task had its turn. A second open of the same
+/// file starts no second one.
+#[tokio::test]
+async fn pending_search_entries_are_indexed_after_the_open() {
+    use atomic_lib::{client::search::SearchOpts, urls, Value};
+    let dir = temp_dir("search-later");
+    let subject = "did:ad:later000000000000000000000000000000000000000000000000000000000000000000==";
+    {
+        let (store, _) = open_native_store(&dir, None).await.unwrap();
+        let mut authored = atomic_lib::Resource::new(subject.to_string());
+        for (property, value) in [
+            (urls::PARENT, Value::AtomicUrl("did:ad:driveLATER".into())),
+            (urls::DRIVE_PROP, Value::AtomicUrl("did:ad:driveLATER".into())),
+            (urls::NAME, Value::String("zebrafish handbook".into())),
+        ] {
+            authored.set_unsafe(property.into(), value).unwrap();
+        }
+        let state = authored.build_state_doc().unwrap().export_snapshot();
+        atomic_lib::sync::ws_apply::apply_state_updates(
+            &store,
+            &[(subject.to_string(), state)],
+            true,
+        )
+        .await
+        .unwrap();
+        store.flush().unwrap();
+    }
+    wait_until_closed(&dir);
+
+    let path = dir.to_string_lossy().into_owned();
+    let open = || crate::api::resources::AtomicStore::open(path.clone(), None, None, None);
+    let first = open().await.unwrap();
+    let second = open().await.unwrap();
+    assert!(std::sync::Arc::ptr_eq(&first.db.kv, &second.db.kv));
+    let started = std::time::Instant::now();
+    while first
+        .db
+        .search_hits("zebrafish", &SearchOpts::default())
+        .unwrap()
+        .is_empty()
+    {
+        assert!(started.elapsed().as_secs() < 60, "never indexed");
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    std::fs::remove_dir_all(dir).ok();
+}
