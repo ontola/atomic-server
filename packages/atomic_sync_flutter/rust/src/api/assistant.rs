@@ -192,6 +192,22 @@ impl AtomicStore {
         .map_err(AtomicError::from)
     }
 
+    /// Adds a task that was said on a watch at `at` (ms) to the person's own
+    /// drive. `id` names it, so it is added once. False when it was there
+    /// already, an error when it can't be added yet.
+    pub async fn add_task(&self, text: String, id: String, at: i64) -> Result<bool, AtomicError> {
+        tasks::add_task(
+            &self.node(),
+            self.pusher().as_ref(),
+            &text,
+            &id,
+            at,
+            local_clock(),
+        )
+        .await
+        .map_err(AtomicError::from)
+    }
+
     /// Leaves out the period of a repeating task that `at` (ms) is in. `id`
     /// names the tap, so it counts once. False when there was nothing to write.
     pub async fn skip_task(
@@ -1032,6 +1048,11 @@ pub async fn set_task_done(subject: String, done: bool) -> Result<(), String> {
 /// [`AtomicStore::check_off_task`] on the default store.
 pub async fn check_off_task(subject: String, id: String, at: i64) -> Result<bool, String> {
     store()?.check_off_task(subject, id, at).await.map_err(msg)
+}
+
+/// [`AtomicStore::add_task`] on the default store.
+pub async fn add_task(text: String, id: String, at: i64) -> Result<bool, String> {
+    store()?.add_task(text, id, at).await.map_err(msg)
 }
 
 /// [`AtomicStore::skip_task`] on the default store.

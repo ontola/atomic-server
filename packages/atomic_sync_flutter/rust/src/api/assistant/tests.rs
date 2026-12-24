@@ -544,6 +544,14 @@ async fn my_tasks_are_listed_and_marked_done_through_the_bridge() {
     assert!(!tap().await.unwrap());
     let list: Vec<Json> = serde_json::from_str(&list_my_tasks().await.unwrap()).unwrap();
     assert!(list.iter().all(|t| t["subject"] != subject));
+
+    // A task said on the watch, once.
+    let say = || add_task("Call the dentist".into(), "said".into(), 5_000);
+    assert!(say().await.unwrap());
+    assert!(!say().await.unwrap());
+    let list: Vec<Json> = serde_json::from_str(&list_my_tasks().await.unwrap()).unwrap();
+    let added = list.iter().filter(|t| t["title"] == "Call the dentist");
+    assert_eq!(added.count(), 1);
 }
 
 #[tokio::test]

@@ -81,6 +81,12 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// Remember a paired device. A non-empty `name` renames a known one.
   void addKnownPeer({required String nodeId, required String name});
 
+  /// Adds a task that was said on a watch at `at` (ms) to the person's own
+  /// drive. `id` names it, so it is added once. False when it was there
+  /// already, an error when it can't be added yet.
+  Future<bool> addTask(
+      {required String text, required String id, required PlatformInt64 at});
+
   /// The subject of the agent that signs, if one is set.
   String? agentSubject();
 

@@ -13,7 +13,10 @@
 //! the private Task time table, of which at most one is open. The web creates
 //! that table on the first Play; until then there is nothing to start here.
 
+mod add;
 mod routines;
+
+pub use add::add_task;
 
 use super::{
     create::{child_builder, create_and_push},

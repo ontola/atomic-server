@@ -43,6 +43,13 @@ Future<bool> checkOffTask(
     RustLib.instance.api
         .crateApiAssistantCheckOffTask(subject: subject, id: id, at: at);
 
+/// [`AtomicStore::add_task`] on the default store.
+Future<bool> addTask(
+        {required String text,
+        required String id,
+        required PlatformInt64 at}) =>
+    RustLib.instance.api.crateApiAssistantAddTask(text: text, id: id, at: at);
+
 /// [`AtomicStore::skip_task`] on the default store.
 Future<bool> skipTask(
         {required String subject,
