@@ -11,10 +11,10 @@ import type { Locator, Page } from '@playwright/test';
 import {
   FRONTEND_URL,
   SEARCHBOX_PROPERTY_PLACEHOLDER,
+  SERVER_URL,
   before,
   fillSearchBox,
   getDevDriveSecret,
-  nodeReachableServerUrl,
   openSubject,
   topBarShareButton,
   useUnhostedDrive,
@@ -409,9 +409,9 @@ async function readKey(page: Page) {
 async function asScript(secret: string, run: (store: Store) => Promise<void>) {
   await enableLoro();
   const store = new Store({
-    serverUrl: nodeReachableServerUrl(
-      process.env.SERVER_URL || 'http://localhost:9883',
-    ),
+    // The public address: signing in names it, and `server-dns.cjs` makes it
+    // reachable from Node in CI.
+    serverUrl: SERVER_URL,
     agent: Agent.fromSecret(secret, 'js'),
   });
 
