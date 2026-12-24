@@ -49,8 +49,11 @@ concurrency:
 # Branches cut before #1661 carry a main.yml that runs on every push and reads
 # CI_RUNNER, so that setting sends their runs to hosted runners, not Mancave.
 #
-# SECURITY: pull_request / pull_request_target are forced onto hosted
-# runners (never Mancave).
+# SECURITY: this workflow has no pull_request trigger. `pick` sends PR events to
+# hosted runners in case one is added here, but that only covers this file as it
+# stands in this repository. Which runs from forks may start, and on which
+# runners, is governed by the repository's Actions approval setting and by the
+# runner group's repository and workflow access.
 
 name: "Main pipeline: build, lint, test"
 
@@ -200,10 +203,10 @@ jobs:
   # Skipped when `pick` finds nothing atomic-saas compiles in a dispatched
   # branch's diff (see its `saas` step); `Main` accepts a skipped result.
   #
-  # Mancave only. The token can read a private repo, and fork PRs never run
-  # here; PR events are routed to GitHub-hosted heavy CI by `pick`, which also
-  # keeps this job off them. `clean: false` keeps both target/ dirs warm, the same
-  # measured reason atomic-saas's own CI gives.
+  # Mancave only. The token can read a private repo, so this job skips PR events
+  # (see SECURITY at the top for what governs runs from forks). `clean: false`
+  # keeps both target/ dirs warm, the same measured reason atomic-saas's own CI
+  # gives.
   downstream-saas:
     name: Downstream (atomic-saas builds against this commit)
     needs: pick
