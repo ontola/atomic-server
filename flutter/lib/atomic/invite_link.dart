@@ -57,7 +57,7 @@ Future<String?> serverOfDrive(
 }) async {
   for (final server in {...await (servers ?? _servers)(drive)}) {
     if (server == null || server.isEmpty) continue;
-    if (await (hosts ?? _hosts)(server, drive)) return server;
+    if (await (hosts ?? serverHasDrive)(server, drive)) return server;
   }
   return null;
 }
@@ -74,7 +74,8 @@ Future<List<String?>> _servers(String drive) async => [
       await AtomicSession.activeServer(),
     ];
 
-Future<bool> _hosts(String server, String drive) async {
+/// Whether [server] has [drive] and lets this account read it.
+Future<bool> serverHasDrive(String server, String drive) async {
   final session = await AtomicSession.load();
   if (session == null || session.secret.isEmpty) return false;
   return await fetchDriveUsage(

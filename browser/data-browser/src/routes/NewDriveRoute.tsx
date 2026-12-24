@@ -1,4 +1,5 @@
 import { createRoute } from '@tanstack/react-router';
+import { styled } from 'styled-components';
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { appRoute } from './RootRoutes';
 import { pathNames, paths } from './paths';
@@ -14,7 +15,8 @@ import {
   useNewDrivePlaces,
 } from '../components/NewDrivePlaceField';
 import { Row } from '../components/Row';
-import { useCreateDrive } from '../hooks/useCreateDrive';
+import { DriveStayedHereError, useCreateDrive } from '../hooks/useCreateDrive';
+import { constructOpenURL } from '../helpers/navigation';
 import { Page, Shell, Subtitle, Title } from '../views/getting-started/chrome';
 import { Button } from '../components/Button';
 import { ErrorBlock } from '../components/ErrorLook';
@@ -41,6 +43,8 @@ function NewDrivePage(): JSX.Element {
   const [error, setError] = useState<Error>();
   const ask = !!options && hasPlaceChoice(options);
   const place = picked ?? options?.initial;
+  const madeHere =
+    error instanceof DriveStayedHereError ? error.drive : undefined;
 
   function create(where: NewDrivePlace) {
     setError(undefined);
@@ -74,7 +78,7 @@ function NewDrivePage(): JSX.Element {
     <Shell>
       <Page>
         <Title>New drive</Title>
-        {ask && place && (
+        {ask && place && !madeHere && (
           <NewDrivePlaceField
             options={options}
             value={place}
@@ -82,8 +86,21 @@ function NewDrivePage(): JSX.Element {
             disabled={creating}
           />
         )}
-        {error && <ErrorBlock error={error} />}
-        {place && (ask || error) ? (
+        {madeHere ? (
+          // Not an ErrorBlock: that one says that loading failed.
+          <Notice role='alert'>{error?.message}</Notice>
+        ) : (
+          error && <ErrorBlock error={error} />
+        )}
+        {madeHere ? (
+          <Row>
+            <Button
+              onClick={() => navigate(constructOpenURL(madeHere.subject))}
+            >
+              Open drive
+            </Button>
+          </Row>
+        ) : place && (ask || error) ? (
           <Row>
             <Button
               onClick={() => create(place)}
@@ -100,3 +117,8 @@ function NewDrivePage(): JSX.Element {
     </Shell>
   );
 }
+
+const Notice = styled.p`
+  color: ${p => p.theme.colors.alert};
+  text-wrap: pretty;
+`;

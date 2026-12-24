@@ -5110,6 +5110,7 @@ msgstr "Dokumen, tabel, file, obrolan, dan aplikasi kustom di satu tempat. Atomi
 msgid "Bearer {0}"
 msgstr "Bearer {0}"
 
+#: ../data-browser/src/components/NewDrivePlaceField.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Cloud Server"
@@ -6050,6 +6051,7 @@ msgstr "Gabung drive"
 msgid "Sign in to join"
 msgstr "Masuk untuk bergabung"
 
+#: ../data-browser/src/routes/NewDriveRoute.tsx
 #: ../data-browser/src/views/PeerInvitePage.tsx
 msgid "Open drive"
 msgstr "Buka drive"
@@ -17953,3 +17955,18 @@ msgstr "Cloud Vault menyimpan cadangan terenkripsinya."
 #: ../data-browser/src/components/NewDrivePlaceField.tsx
 msgid "Only on this device, without a backup."
 msgstr "Hanya di perangkat ini, tanpa cadangan."
+
+#. 0: serverLabel(server); 1: why
+#: ../data-browser/src/hooks/useCreateDrive.ts
+msgid "The drive is on this device. It could not be put on {0}: {1}"
+msgstr "Drive ada di perangkat ini. Drive tidak dapat ditempatkan di {0}: {1}"
+
+#. 0: price
+#: ../data-browser/src/components/NewDrivePlaceField.tsx
+msgid "The drive stays on this device until you turn on Cloud Server, available from {0}. You do that on the next page, and pay nothing before you confirm."
+msgstr "Drive tetap di perangkat ini sampai Anda mengaktifkan Cloud Server, mulai dari {0}. Anda melakukannya di halaman berikutnya, dan tidak membayar apa pun sebelum mengonfirmasi."
+
+#. 0: inUse; 1: chosen
+#: ../data-browser/src/components/NewDrivePlaceField.tsx
+msgid "The app is connected to {0}. Later changes to this drive wait on this device until you switch to {1}."
+msgstr "Aplikasi terhubung ke {0}. Perubahan berikutnya pada drive ini menunggu di perangkat ini sampai Anda beralih ke {1}."

@@ -5112,6 +5112,7 @@ msgstr "Documenten, tabellen, bestanden, chat en eigen apps op één plek. Atomi
 msgid "Bearer {0}"
 msgstr "Bearer {0}"
 
+#: ../data-browser/src/components/NewDrivePlaceField.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Cloud Server"
@@ -6052,6 +6053,7 @@ msgstr "Deelnemen aan schijf"
 msgid "Sign in to join"
 msgstr "Log in om deel te nemen"
 
+#: ../data-browser/src/routes/NewDriveRoute.tsx
 #: ../data-browser/src/views/PeerInvitePage.tsx
 msgid "Open drive"
 msgstr "Schijf openen"
@@ -17966,3 +17968,18 @@ msgstr "Cloud Vault bewaart er een versleutelde back-up van."
 #: ../data-browser/src/components/NewDrivePlaceField.tsx
 msgid "Only on this device, without a backup."
 msgstr "Alleen op dit apparaat, zonder back-up."
+
+#. 0: serverLabel(server); 1: why
+#: ../data-browser/src/hooks/useCreateDrive.ts
+msgid "The drive is on this device. It could not be put on {0}: {1}"
+msgstr "De schijf staat op dit apparaat. Op {0} zetten is niet gelukt: {1}"
+
+#. 0: price
+#: ../data-browser/src/components/NewDrivePlaceField.tsx
+msgid "The drive stays on this device until you turn on Cloud Server, available from {0}. You do that on the next page, and pay nothing before you confirm."
+msgstr "De schijf blijft op dit apparaat tot je Cloud Server aanzet, vanaf {0}. Dat doe je op de volgende pagina, en je betaalt niets voordat je bevestigt."
+
+#. 0: inUse; 1: chosen
+#: ../data-browser/src/components/NewDrivePlaceField.tsx
+msgid "The app is connected to {0}. Later changes to this drive wait on this device until you switch to {1}."
+msgstr "De app is verbonden met {0}. Latere wijzigingen in deze schijf wachten op dit apparaat tot je overschakelt naar {1}."

@@ -7,7 +7,8 @@ import {
   type NewDrivePlace,
   type NewDrivePlaces,
 } from '../helpers/newDrivePlaces';
-import { serverLabel } from '../helpers/serverUrl';
+import { Price } from '../helpers/cloudServerPrice';
+import { sameOrigin, serverLabel } from '../helpers/serverUrl';
 import { isRunningInTauri } from '../helpers/tauri';
 import { useHasManagedAccount } from '../hooks/useHasManagedAccount';
 import { BasicSelect } from './forms/BasicSelect';
@@ -32,6 +33,13 @@ export function useNewDrivePlaces(): NewDrivePlaces | undefined {
   return places;
 }
 
+function placeLabel(place: NewDrivePlace): string {
+  if (place === 'device') return 'This device';
+  if (place === 'cloud') return 'Cloud Server';
+
+  return serverLabel(place);
+}
+
 interface NewDrivePlaceFieldProps {
   options: NewDrivePlaces;
   value: NewDrivePlace;
@@ -48,6 +56,14 @@ export function NewDrivePlaceField({
 }: NewDrivePlaceFieldProps) {
   const id = useId();
   const missing = options.unanswered && serverLabel(options.unanswered);
+  const price = options.cloudPrice && <Price value={options.cloudPrice} />;
+  const chosen = serverLabel(value);
+  // The Flutter app exchanges changes with one server at a time.
+  const inUse =
+    options.inUse &&
+    value !== 'device' &&
+    !sameOrigin(value, options.inUse) &&
+    serverLabel(options.inUse);
 
   return (
     <div>
@@ -60,12 +76,25 @@ export function NewDrivePlaceField({
         >
           {options.places.map(place => (
             <option key={place} value={place}>
-              {place === 'device' ? 'This device' : serverLabel(place)}
+              {placeLabel(place)}
             </option>
           ))}
         </BasicSelect>
       </Field>
       {value === 'device' && <DeviceNote />}
+      {value === 'cloud' && (
+        <Note>
+          The drive stays on this device until you turn on Cloud Server,
+          available from {price}. You do that on the next page, and pay nothing
+          before you confirm.
+        </Note>
+      )}
+      {inUse && (
+        <Note>
+          The app is connected to {inUse}. Later changes to this drive wait on
+          this device until you switch to {chosen}.
+        </Note>
+      )}
       {missing && <Note>{missing} does not answer right now.</Note>}
     </div>
   );

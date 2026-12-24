@@ -5109,6 +5109,7 @@ msgstr "Dokumente, Tabellen, Dateien, Chat und eigene Apps an einem Ort. AtomicS
 msgid "Bearer {0}"
 msgstr "Bearer {0}"
 
+#: ../data-browser/src/components/NewDrivePlaceField.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Cloud Server"
@@ -6049,6 +6050,7 @@ msgstr "Laufwerk beitreten"
 msgid "Sign in to join"
 msgstr "Anmelden, um beizutreten"
 
+#: ../data-browser/src/routes/NewDriveRoute.tsx
 #: ../data-browser/src/views/PeerInvitePage.tsx
 msgid "Open drive"
 msgstr "Laufwerk öffnen"
@@ -17963,3 +17965,18 @@ msgstr "Cloud Vault bewahrt ein verschlüsseltes Backup davon auf."
 #: ../data-browser/src/components/NewDrivePlaceField.tsx
 msgid "Only on this device, without a backup."
 msgstr "Nur auf diesem Gerät, ohne Backup."
+
+#. 0: serverLabel(server); 1: why
+#: ../data-browser/src/hooks/useCreateDrive.ts
+msgid "The drive is on this device. It could not be put on {0}: {1}"
+msgstr "Das Laufwerk ist auf diesem Gerät. Es konnte nicht auf {0} abgelegt werden: {1}"
+
+#. 0: price
+#: ../data-browser/src/components/NewDrivePlaceField.tsx
+msgid "The drive stays on this device until you turn on Cloud Server, available from {0}. You do that on the next page, and pay nothing before you confirm."
+msgstr "Das Laufwerk bleibt auf diesem Gerät, bis du Cloud Server einschaltest, ab {0}. Das machst du auf der nächsten Seite, und du zahlst nichts, bevor du bestätigst."
+
+#. 0: inUse; 1: chosen
+#: ../data-browser/src/components/NewDrivePlaceField.tsx
+msgid "The app is connected to {0}. Later changes to this drive wait on this device until you switch to {1}."
+msgstr "Die App ist mit {0} verbunden. Spätere Änderungen an diesem Laufwerk warten auf diesem Gerät, bis du zu {1} wechselst."

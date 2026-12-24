@@ -11,6 +11,7 @@ import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import '../atomic/account_store.dart';
 import '../atomic/atomic_client.dart';
 import '../atomic/invite_link.dart';
+import '../atomic/new_drive_server.dart';
 import '../atomic/own_ai.dart';
 import '../atomic/own_profile.dart';
 import '../screens/ai_settings_screen.dart';
@@ -361,6 +362,14 @@ class AtomicAssistantApi extends AssistantApi {
       case 'driveOnServer':
         final drive = (jsonDecode(argsJson) as List).first as String;
         return jsonEncode(await serverOfDrive(drive) != null);
+      // The new drive page: which servers it can offer, and moving the drive
+      // it made on this device to the one that was chosen.
+      case 'newDriveServers':
+        return jsonEncode(await newDriveServers());
+      case 'putDriveOnServer':
+        final args = jsonDecode(argsJson) as List;
+        await putDriveOnServer(args[0] as String, args[1] as String);
+        return 'true';
       case 'copyText':
         await Clipboard.setData(ClipboardData(
             text: (jsonDecode(argsJson) as List).first as String));

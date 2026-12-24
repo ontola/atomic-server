@@ -500,6 +500,19 @@ one: this device on desktop and in Flutter, else the server that serves the
 app, else this device. The server of the drive that is open plays no part. With
 one possible place nothing is asked, unless the expected server gave no answer.
 
+`cloud` is Cloud Server that still has to be turned on. It is offered where the
+app works with an account service (`hasManagedApi`, signed in or not) and that
+service names a price. The drive is made on this device and its Sync page opens;
+the choice itself enrolls nothing. `autoEnroll` there only runs for a drive with
+its own enrollment or its own paid plan, which a new drive never has.
+
+The Flutter app's page asks the app for its servers (`newDriveServers`) and has
+it copy the new drive (`putDriveOnServer`, `new_drive_server.dart`). An app that
+does not know these calls keeps the drive on the device. When the copy fails the
+drive stays on the device and the page says so. The app talks to one server at a
+time, so later changes to a drive on another one wait until the person switches.
+Cloud Server is not offered there: the app has no screen with its price.
+
 `createDrive({ server })` sends the drive to the chosen server without switching
 the store. That server has to accept it before the drive is listed.
 Desktop remembers such a drive's server in `desktopDrive.ts`. Automatic drives

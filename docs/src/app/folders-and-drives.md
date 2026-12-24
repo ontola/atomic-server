@@ -8,6 +8,9 @@ A *drive* is the top of a tree of resources, and the unit you sync and share.
 You get a home drive when you start.
 The drive switcher at the top of the sidebar lists your *Personal* drive, *New Drive* (for a team or project), *View all drives* and *Storage and hosting*.
 *New Drive* asks where to keep it when there is more than one place: on this device, or on one of the servers you have used.
+If your account service offers *Cloud Server*, that is in the list too.
+The drive is then made on this device, and the *Sync* page opens so you can turn Cloud Server on; until you do, you pay nothing and the drive stays on this device.
+In the mobile app you choose between this device and your own servers.
 Drive settings let you manage who has access, and what is installed.
 
 ![The drive switcher and the sidebar tree](../assets/app/drives.png)

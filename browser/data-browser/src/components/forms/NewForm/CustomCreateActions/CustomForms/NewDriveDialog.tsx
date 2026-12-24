@@ -5,7 +5,12 @@ import {
   rememberNewDrivePlace,
   type NewDrivePlace,
 } from '../../../../../helpers/newDrivePlaces';
-import { useCreateDrive } from '../../../../../hooks/useCreateDrive';
+import {
+  DriveStayedHereError,
+  useCreateDrive,
+} from '../../../../../hooks/useCreateDrive';
+import { useNavigateWithTransition } from '../../../../../hooks/useNavigateWithTransition';
+import { constructOpenURL } from '../../../../../helpers/navigation';
 import {
   NewDrivePlaceField,
   useNewDrivePlaces,
@@ -24,6 +29,7 @@ export const NewDriveDialog: FC<CustomResourceDialogProps> = ({
 }) => {
   const store = useStore();
   const createDrive = useCreateDrive();
+  const navigate = useNavigateWithTransition();
   const options = useNewDrivePlaces();
   const [picked, setPicked] = useState<NewDrivePlace>();
   const started = useRef(false);
@@ -31,8 +37,17 @@ export const NewDriveDialog: FC<CustomResourceDialogProps> = ({
   const place = picked ?? options?.initial;
 
   const create = async (where: NewDrivePlace) => {
-    const resource = await createDrive(where, { skipNavigation });
-    onCreated?.(resource);
+    try {
+      const drive = await createDrive(where, { skipNavigation });
+      onCreated?.(drive);
+      if (ask) rememberNewDrivePlace(where);
+    } catch (e) {
+      if (!(e instanceof DriveStayedHereError)) throw e;
+      // There is a drive: a second try from this dialog would make another.
+      store.notifyError(e);
+      onCreated?.(e.drive);
+      if (!skipNavigation) navigate(constructOpenURL(e.drive.subject));
+    }
   };
 
   useEffect(() => {
@@ -51,10 +66,7 @@ export const NewDriveDialog: FC<CustomResourceDialogProps> = ({
       title='New drive'
       onClose={onClose}
       disabled={false}
-      onCreate={async () => {
-        await create(place);
-        rememberNewDrivePlace(place);
-      }}
+      onCreate={() => create(place)}
     >
       <NewDrivePlaceField
         options={options}

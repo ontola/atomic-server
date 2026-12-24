@@ -1,4 +1,5 @@
 import { test, expect } from './fixtures';
+import { configureManagedPortal } from './managed-test-utils';
 import {
   before,
   FRONTEND_URL,
@@ -86,4 +87,92 @@ test.describe('where a new drive lives', () => {
     await expect(dialog).toHaveCount(0);
     expect(await page.evaluate(() => window.store.getDrive())).toBe(opened);
   });
+
+  for (const signedIn of [true, false]) {
+    test(`Cloud Server starts nothing by itself (signed in: ${signedIn})`, async ({
+      page,
+    }) => {
+      const paidDrive = await page.evaluate(() => window.store.getDrive()!);
+      const started: string[] = [];
+      const askedPlanOf: (string | null)[] = [];
+      await configureManagedPortal(page, FRONTEND_URL);
+      await page.route('**/api/**', route => {
+        const request = route.request();
+        const url = new URL(request.url());
+        const path = url.pathname.replace('/api', '');
+        const drive = url.searchParams.get('drive');
+
+        // Making a hosted copy, or starting to pay for one.
+        if (
+          request.method() !== 'GET' &&
+          /^\/(sync-enrollments|billing)/.test(path)
+        )
+          started.push(`${request.method()} ${path}`);
+
+        if (path === '/auth/providers')
+          return route.fulfill({
+            json: { cloud_server_price_from: '€12/month' },
+          });
+        if (path === '/me')
+          return signedIn
+            ? route.fulfill({ json: { email: 'new-drive@example.com' } })
+            : route.fulfill({ status: 204 });
+
+        if (path === '/billing/subscription') {
+          askedPlanOf.push(drive);
+
+          // The account pays for another drive. That is no consent for this one.
+          return drive === paidDrive
+            ? route.fulfill({
+                json: { plan: 'server', status: 'active', source: 'stripe' },
+              })
+            : route.fulfill({ status: 204 });
+        }
+
+        return route.fulfill({ json: [] });
+      });
+      await page.reload();
+      await sideBarDriveSwitcher(page).click();
+      await page.getByTestId('menu-item-new-drive').click();
+
+      const dialog = page.getByRole('dialog', { name: 'New drive' });
+      const place = dialog.getByLabel('Keep this drive on');
+      await expect(place.locator('option').last()).toHaveText('Cloud Server');
+      await expect(place).not.toHaveValue('cloud');
+      await place.selectOption({ label: 'Cloud Server' });
+      await expect(dialog).toContainText(
+        'The drive stays on this device until you turn on Cloud Server, available from €12 per month.',
+      );
+      await dialog.getByRole('button', { name: 'Create', exact: true }).click();
+
+      // The Sync page of the new drive, which is a normal drive on this device.
+      await expect(page).toHaveURL(/section=sync&drive=/, { timeout: 30_000 });
+      const row = page.getByTestId('cloud-server-row');
+      await expect(row).toHaveAttribute('data-state', 'off');
+      const drive = await page.evaluate(() => window.store.getDrive()!);
+      expect(drive).not.toBe(paidDrive);
+      expect(new URL(page.url()).searchParams.get('drive')).toBe(drive);
+      expect(await page.evaluate(listsOpenDrive)).toEqual({
+        unhosted: true,
+        route: { at: 'local' },
+        listed: true,
+      });
+
+      if (signedIn) {
+        await expect.poll(() => askedPlanOf).toContain(drive);
+        await expect(
+          row.getByRole('button', { name: 'Upgrade to Cloud Server' }),
+        ).toBeVisible();
+      } else {
+        await expect(row).toContainText('Sign in to');
+      }
+
+      // Also not after a later look, with every answer of the service in.
+      await page.reload();
+      await expect(row).toHaveAttribute('data-state', 'off');
+      await page.waitForLoadState('networkidle');
+      expect(started).toEqual([]);
+      expect(page.context().pages()).toHaveLength(1);
+    });
+  }
 });

@@ -5106,6 +5106,7 @@ msgstr "Documentos, tablas, archivos, chat y aplicaciones personalizadas en un s
 msgid "Bearer {0}"
 msgstr "Bearer {0}"
 
+#: ../data-browser/src/components/NewDrivePlaceField.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Cloud Server"
@@ -6046,6 +6047,7 @@ msgstr "Unirse a la unidad"
 msgid "Sign in to join"
 msgstr "Inicia sesión para unirte"
 
+#: ../data-browser/src/routes/NewDriveRoute.tsx
 #: ../data-browser/src/views/PeerInvitePage.tsx
 msgid "Open drive"
 msgstr "Abrir unidad"
@@ -17960,3 +17962,18 @@ msgstr "Cloud Vault guarda una copia de seguridad cifrada."
 #: ../data-browser/src/components/NewDrivePlaceField.tsx
 msgid "Only on this device, without a backup."
 msgstr "Solo en este dispositivo, sin copia de seguridad."
+
+#. 0: serverLabel(server); 1: why
+#: ../data-browser/src/hooks/useCreateDrive.ts
+msgid "The drive is on this device. It could not be put on {0}: {1}"
+msgstr "La unidad está en este dispositivo. No se pudo poner en {0}: {1}"
+
+#. 0: price
+#: ../data-browser/src/components/NewDrivePlaceField.tsx
+msgid "The drive stays on this device until you turn on Cloud Server, available from {0}. You do that on the next page, and pay nothing before you confirm."
+msgstr "La unidad se queda en este dispositivo hasta que actives Cloud Server, desde {0}. Eso se hace en la página siguiente, y no pagas nada antes de confirmar."
+
+#. 0: inUse; 1: chosen
+#: ../data-browser/src/components/NewDrivePlaceField.tsx
+msgid "The app is connected to {0}. Later changes to this drive wait on this device until you switch to {1}."
+msgstr "La aplicación está conectada a {0}. Los cambios posteriores en esta unidad esperan en este dispositivo hasta que cambies a {1}."
