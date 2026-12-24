@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { createApp, describeApp, updateApp } from './plugin-app.js';
+import {
+  createApp,
+  createAppShell,
+  describeApp,
+  reissueAppKey,
+  setAppTables,
+  updateApp,
+} from './plugin-app.js';
+import { destinationTablesFor } from './plugin-destination.js';
 import { core, dataBrowser, server } from './index.js';
 import { ensureSchema } from './plugin-schema.js';
 import { fakeSchemaStore as fakeStore } from './test-schema-store.js';
@@ -308,6 +316,43 @@ describe('createApp', () => {
   });
 });
 
+describe('an app made together with its tables', () => {
+  it('finds each table by its key, from any of them', async () => {
+    const { store, resources } = fakeStore();
+    const created = await createAppShell(store, {
+      drive: 'drive',
+      name: 'Timesheet',
+      source: SOURCE,
+    });
+    expect(created.agent).toMatch(/^atomic:agent:/);
+    // No table of its own next to the ones it is given.
+    expect(
+      [...resources.values()].filter(
+        r => r[core.properties.isA] === dataBrowser.classes.table,
+      ),
+    ).toEqual([]);
+
+    const tables = {
+      hours: { table: 'hours', rowClass: 'hour' },
+      projects: { table: 'projects', rowClass: 'project' },
+    };
+
+    for (const { table, rowClass } of Object.values(tables))
+      resources.set(table, {
+        [core.properties.parent]: created.app,
+        [core.properties.classtype]: rowClass,
+      });
+    await setAppTables(store, 'drive', created.app, tables);
+
+    for (const table of ['hours', 'projects'])
+      expect(await destinationTablesFor(store, 'drive', table)).toMatchObject(
+        tables,
+      );
+    // The first is the one it opens with.
+    expect((await describeApp(store, 'drive', created.app)).data).toBe('hours');
+  });
+});
+
 describe('describeApp / updateApp', () => {
   it('reads an app back, source included', async () => {
     const { store } = fakeStore();
@@ -396,5 +441,51 @@ describe('describeApp / updateApp', () => {
     expect(after.name).toBe('Daily habits');
     expect(after.emoji).toBe('✅');
     expect(after.source).toBe(SOURCE);
+  });
+});
+
+describe('reissueAppKey', () => {
+  it("makes a new identity and names only the app's earlier ones", async () => {
+    const { store, resources } = fakeStore();
+    const made = await createApp(store, {
+      drive: 'drive',
+      name: 'Flashcards',
+      source: SOURCE,
+    });
+    // A key a person made in Settings, which lives in another folder.
+    resources.set('did:ad:agent:token', {
+      [core.properties.parent]: 'app-keys',
+      [dataBrowser.properties.resources]: [made.app],
+    });
+    const app = await store.getResource(made.app);
+    app.push!(core.properties.write, ['did:ad:agent:me', 'did:ad:agent:token']);
+
+    const key = await reissueAppKey(store, { drive: 'drive', app: made.app });
+
+    expect(key!.previous).toEqual([made.agent]);
+    expect(key!.agent).not.toBe(made.agent);
+    expect(resources.get(made.app)![core.properties.write]).toContain(
+      key!.agent,
+    );
+    expect(resources.get(key!.agent)).toMatchObject({
+      [core.properties.name]: 'Flashcards (app)',
+      [core.properties.parent]: resources.get(made.agent)![
+        core.properties.parent
+      ],
+    });
+  });
+
+  it('leaves anything but an app of the drive alone', async () => {
+    const { store, resources } = fakeStore();
+    await createApp(store, { drive: 'drive', name: 'A', source: SOURCE });
+    resources.set('packaged', {
+      [core.properties.isA]: [server.classes.installation],
+    });
+    const before = resources.size;
+
+    expect(
+      await reissueAppKey(store, { drive: 'drive', app: 'packaged' }),
+    ).toBeUndefined();
+    expect(resources.size).toBe(before);
   });
 });

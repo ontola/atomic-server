@@ -1,11 +1,12 @@
 import { resourceTheme } from '@tomic/resource-ui/theme';
-import { core, useProperty, useResource, useString } from '@tomic/react';
+import { useProperty } from '@tomic/react';
 import { styled } from 'styled-components';
 import { useMemo, type JSX } from 'react';
 import {
-  AGGREGATE_FUNCTION_LABELS,
+  aggregateLabel,
   formatAggregateValue,
 } from '../../TablePage/tableAggregates.js';
+import { useColumnLabel } from '../../TablePage/helpers/useColumnLabel.js';
 import { parseBlockAggregate } from '../dashboardBlocks.js';
 import { useBlockQuery } from '../useBlockQuery.js';
 import { toBlockAggregation, useBlockAggregate } from '../useBlockAggregate.js';
@@ -60,7 +61,11 @@ export function StatBlock({ block, config }: BlockProps): JSX.Element {
           </Value>
           <Caption>
             {config.label ? (
-              <StatDescription spec={spec} derived={derived?.label} />
+              <StatDescription
+                spec={spec}
+                derived={derived?.label}
+                title={config.label}
+              />
             ) : null}
           </Caption>
         </>
@@ -75,16 +80,25 @@ export function StatBlock({ block, config }: BlockProps): JSX.Element {
 function StatDescription({
   spec,
   derived,
+  title,
 }: {
   spec: NonNullable<ReturnType<typeof parseBlockAggregate>>;
   derived: string | undefined;
+  title: string;
 }): JSX.Element {
-  const property = useResource(spec.property ?? '');
-  const [shortname] = useString(property, core.properties.shortname);
-  const fn = AGGREGATE_FUNCTION_LABELS[spec.function];
-  const target = derived ?? shortname;
+  const property = useProperty(spec.property ?? '');
+  const label = useColumnLabel(spec.property ? property : undefined);
+  const column = derived ?? label;
 
-  return <>{spec.function === 'count' || !target ? fn : `${fn} ${target}`}</>;
+  // A column the block is named after does not have to be named twice.
+  return (
+    <>
+      {aggregateLabel(
+        spec.function,
+        spec.function === 'count' || column === title ? undefined : column,
+      )}
+    </>
+  );
 }
 
 const Value = styled.span`

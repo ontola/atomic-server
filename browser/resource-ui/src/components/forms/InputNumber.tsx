@@ -1,4 +1,5 @@
-import { Datatype, useNumber } from '@tomic/react';
+import { useState, type JSX } from 'react';
+import { Datatype, useEffectiveConstraint, useNumber } from '@tomic/react';
 import { InputProps } from './ResourceField.js';
 import {
   InputStyled,
@@ -7,8 +8,7 @@ import {
 import { useValidatedInput } from './formValidation/useValidatedInput.js';
 import { ErrorChipInput } from './ErrorChip.js';
 import { styled } from 'styled-components';
-
-import type { JSX } from 'react';
+import { rangeProblem } from '../../helpers/withConstraint.js';
 
 export default function InputNumber({
   resource,
@@ -24,13 +24,22 @@ export default function InputNumber({
     commitDebounce: commitDebounceInterval,
   });
 
+  const constraint = useEffectiveConstraint(
+    resource.getClasses(),
+    property.subject,
+  );
   const { error, setTouched, update } = useValidatedInput(value, setValue, {
     datatype: property.datatype,
     required,
+    check: next => rangeProblem(constraint, next),
   });
+  // Typed text that was not stored, kept so it can be corrected, or finished:
+  // the 1 of 15 when the minimum is 10.
+  const [rejected, setRejected] = useState<string>();
 
   function handleUpdate(e: React.ChangeEvent<HTMLInputElement>) {
-    update(e.target.value === '' ? undefined : +e.target.value);
+    const text = e.target.value;
+    setRejected(update(text === '' ? undefined : +text) ? undefined : text);
   }
 
   return (
@@ -39,7 +48,12 @@ export default function InputNumber({
         <InputStyled
           placeholder='Enter a number...'
           type='number'
-          value={value === undefined ? '' : Number.isNaN(value) ? '' : value}
+          value={
+            rejected ??
+            (value === undefined || Number.isNaN(value) ? '' : value)
+          }
+          min={constraint.minimum}
+          max={constraint.maximum}
           step={property.datatype === Datatype.INTEGER ? 1 : 'any'}
           onChange={handleUpdate}
           onBlur={setTouched}

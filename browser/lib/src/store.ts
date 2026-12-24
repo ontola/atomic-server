@@ -110,7 +110,11 @@ import {
   WSClient,
 } from './websockets.js';
 import { LoroLoader } from './loro-loader.js';
-import { withDeadline } from './withDeadline.js';
+import {
+  SERVER_FIRST_DEADLINE_MS,
+  withDeadline,
+  withinTime,
+} from './withDeadline.js';
 
 /** How long a connected store waits on its local database before asking the server. */
 const LOCAL_READ_DEADLINE_MS = 1_000;
@@ -872,6 +876,9 @@ export class Store {
    *  it as one made drive-scoped paths (SYNC_VV, `encodeSub`,
    *  collection filters) walk or subscribe to nothing. */
   private drive: string | undefined;
+  // A server root can be open in the sidebar while the last actual drive
+  // remains the scope for sync and local queries.
+  private selectedRoot?: string;
   /** All the resources of the store */
   private _resources: Map<string, Resource>;
   private taskWork?: {
@@ -1063,6 +1070,19 @@ export class Store {
   private clientDbExpected = false;
   /** Callbacks parked in {@link waitForClientDb} until the attach happens. */
   private clientDbWaiters = new Set<() => void>();
+  /** The attached (or coming) database was created by this page load, see
+   *  {@link setClientDbIsNew}. */
+  private clientDbIsNew = false;
+  /** Reads to release when the database turns out to be new. */
+  private clientDbNewWaiters = new Set<() => void>();
+  /** The list of a drive's top level was answered, or the request failed.
+   *  @internal called by `Collection`. */
+  public settleRootList: () => void = () => undefined;
+  /** Resolves on the first {@link settleRootList}: what a first visit needs
+   *  most from the network is in, so large downloads may start. */
+  public readonly rootListSettled = new Promise<void>(resolve => {
+    this.settleRootList = resolve;
+  });
   /** Subjects whose write to the local database waits for the outbox to say
    *  whether an unsynced offline edit is stored there, see
    *  {@link writeToClientDb}. */
@@ -1153,7 +1173,7 @@ export class Store {
    * write is still pending in a timer, and a reload loses it. See
    * `planning/completed/outbox-drain-data-loss-race.md`.
    */
-  private _scheduledSaves = 0;
+  private _scheduledSaves = 0; // Legacy callers without a resource handle.
   private _commitLog: CommitLogEntry[] = [];
   /**
    * Commit-log entry id → that commit's `loroUpdate`, kept only while the
@@ -1254,6 +1274,7 @@ export class Store {
     }
 
     if (
+      typeof storedDrive === 'string' &&
       storedDrive &&
       (Client.isHttpDriveSubject(storedDrive) ||
         !(
@@ -1422,6 +1443,60 @@ export class Store {
     });
   }
 
+  /**
+   * Declare that the database being attached did not exist before this page
+   * load. It has nothing to answer a first visit with, so reads go to the
+   * server without waiting for it to open (see {@link serverAnswersFirst}).
+   * Belongs to the current agent's database: changing either forgets it.
+   */
+  public setClientDbIsNew(isNew: boolean): void {
+    this.clientDbIsNew = isNew;
+    if (!isNew) return;
+
+    for (const release of [...this.clientDbNewWaiters]) release();
+  }
+
+  /**
+   * Whether a read of `subject` in `drive` asks the server before the local
+   * database: only while that database is new and the drive has not synced
+   * into it yet. A returning visitor's database answers first, as always.
+   */
+  public serverAnswersFirst(
+    subject: string,
+    drive: string | undefined = this.drive,
+  ): boolean {
+    return (
+      this.clientDbIsNew &&
+      this.canFetch(subject) &&
+      // An origin without a node answers with the app's HTML.
+      this.serverUrlWithoutSocket !== this.serverUrl &&
+      !this.hasCompletedDriveSyncFor(drive) &&
+      !this.outbox.hasPending(this.resolveSubject(subject)) &&
+      !this.isUnhostedSubject(subject) &&
+      !(drive && this.isUnhostedDrive(drive))
+    );
+  }
+
+  /** `work`, a wait for the local database, or `undefined` as soon as that
+   *  turns out to be new and `answersFirst` (a {@link serverAnswersFirst}) says
+   *  that the server can be asked instead. */
+  public async unlessServerFirst<T>(
+    work: Promise<T>,
+    answersFirst: () => boolean,
+  ): Promise<T | undefined> {
+    let release: () => void = () => undefined;
+    const released = new Promise<undefined>(resolve => {
+      release = () => answersFirst() && resolve(undefined);
+    });
+    this.clientDbNewWaiters.add(release);
+
+    try {
+      return await Promise.race([work, released]);
+    } finally {
+      this.clientDbNewWaiters.delete(release);
+    }
+  }
+
   public setClientDb(clientDb: ClientDbWorker | undefined): void {
     // `initClientDb` calls this three times per page load (eager,
     // post-init, post-init-error) to refresh sync status. Only the
@@ -1430,7 +1505,11 @@ export class Store {
     const attached = !!clientDb && clientDb !== this.clientDb;
 
     if (clientDb !== this.clientDb) {
-      if (this.clientDb) this.resetDriveSyncs();
+      if (this.clientDb) {
+        this.resetDriveSyncs();
+        this.clientDbIsNew = false;
+      }
+
       this.reads.attach(clientDb);
       this.unsubscribeClientDbOpen?.();
       this.unsubscribeClientDbOpen = undefined;
@@ -3726,6 +3805,9 @@ export class Store {
   ): Promise<void> {
     const clientDb = this.clientDb;
 
+    // An import filled it, so it can answer.
+    this.clientDbIsNew = false;
+
     if (!clientDb) return;
     if (!clientDb.isReady && !(await clientDb.waitForReady())) return;
 
@@ -4008,6 +4090,9 @@ export class Store {
 
       if (change.source === 'ws-pending-get') {
         this._readFromServer.add(this.resolveSubject(subject));
+        // The marker of a partial copy, which this read completes. A merge of
+        // an HTTP answer drops it the same way (`Resource.merge`).
+        resource.removeUnsafe(core.properties.incomplete);
       }
     }
 
@@ -4128,7 +4213,11 @@ export class Store {
     // EXCEPT: if the existing resource has unsaved local changes (dirty),
     // don't overwrite it with the server's version. The local changes
     // need to be synced first.
-    if (storeResource) {
+    if (storeResource === resource.__internalObject) {
+      // A push or acknowledgement already updated this exact document.
+      // Preserve the edit boundary without exporting and reimporting it.
+      storeResource.sealPendingEdits();
+    } else if (storeResource) {
       storeResource.merge(resource.__internalObject, {
         replaceLoroDocs: replaceLoroDocsFromRemote,
       });
@@ -4623,8 +4712,16 @@ export class Store {
     // it shows up in the switcher. This must be a second commit: the drive's
     // genesis commit is signed before this value exists, so it can't be part
     // of the creation commit.
-    drive.push(server.properties.drives, [drive.subject], true);
-    await drive.save();
+    // Signing in runs this too. A write that changes nothing would make the
+    // lists of the drive being opened wait for the local database.
+    const listed = drive
+      .getSubjects(server.properties.drives)
+      .map(subject => this.normalizeSubject(subject));
+
+    if (!listed.includes(this.normalizeSubject(drive.subject))) {
+      drive.push(server.properties.drives, [drive.subject], true);
+      await drive.save();
+    }
 
     // Capture any local pointer before the server fetch. A failed GET
     // applies an error stub into the same map slot and would otherwise
@@ -4888,10 +4985,15 @@ export class Store {
     return ontology;
   }
 
-  /** Subjects in `drive` with this `localId`, from the local database alone. */
-  private async localSubjectsWithLocalId(
+  /**
+   * Subjects in `drive` with this property (and value, if given), from the
+   * local database alone. For a drive no server holds; throws when the database
+   * cannot answer, which is not the same as finding nothing.
+   */
+  public async localDriveSubjects(
     drive: string,
-    localId: string,
+    property?: string,
+    value?: string,
   ): Promise<string[]> {
     // An in-memory Store has no database: the Store itself holds everything.
     if (!this.clientDb && this.inMemory) {
@@ -4901,22 +5003,22 @@ export class Store {
         .filter(
           r =>
             !r.new &&
-            r.get(core.properties.localId) === localId &&
+            (property === undefined ||
+              (value === undefined
+                ? r.get(property) !== undefined
+                : [r.get(property)].flat().includes(value))) &&
             this.normalizeSubject(this.driveOf(r.subject)) === driveKey,
         )
         .map(r => r.subject);
     }
 
-    const local = await this.queryLocalDb({
-      drive,
-      property: core.properties.localId,
-      value: localId,
-      limit: 1000,
-    });
+    // On a page load this can be asked before the database is attached.
+    await this.waitForClientDb();
+    const local = await this.queryLocalDb({ drive, property, value });
 
     if (!local) {
       throw new Error(
-        'Local database unavailable; refusing to infer that nothing has this localId',
+        'Local database unavailable; refusing to infer that the drive holds nothing',
       );
     }
 
@@ -4929,25 +5031,14 @@ export class Store {
     parent: string,
     localId: string,
   ): Promise<Resource | undefined> {
-    let subjects: string[];
-    const local = this.noServer || this.isUnhostedSubject(drive);
-
-    if (local) {
-      // No server holds this drive, so none can answer `/query` for it: the
-      // local database is the authority (the host's, without a server; this
-      // device's, for an unhosted drive). Asking the origin instead reads an
-      // empty answer from a node that does not host the drive, or HTML from
-      // a static app host such as app.atomic.place.
-      subjects = await this.localSubjectsWithLocalId(drive, localId);
-    } else {
-      const { readConnectionSubjects } = await import('./plugin-connection.js');
-      subjects = await readConnectionSubjects(
-        this,
-        drive,
-        core.properties.localId,
-        localId,
-      );
-    }
+    const local = this.noServer || this.isUnhostedDrive(drive);
+    const { readConnectionSubjects } = await import('./plugin-connection.js');
+    const subjects = await readConnectionSubjects(
+      this,
+      drive,
+      core.properties.localId,
+      localId,
+    );
 
     const matches: Resource[] = [];
 
@@ -5057,14 +5148,11 @@ export class Store {
     // picks up hits the server already indexed.
     const searchSubject = buildSearchSubject(this.serverUrl, query, opts);
     searchDebug('[search] server search →', searchSubject);
-    // Search URLs are dynamic query resources without commit identities. Keeping
-    // one in the normal resource cache makes a later retry merge against the
-    // previous response and discard it as "unchanged", even when `/search` now
-    // returns new matches. Evict only the in-memory synthetic resource so every
-    // retry observes the server's current result set.
-    this._resources.delete(this.resolveSubject(searchSubject));
+    // A search response belongs to this request. Only its embedded hits
+    // belong in the resource cache and local database.
     const serverSearch = this.fetchResourceFromServer(searchSubject, {
       noWebSocket: true,
+      transient: true,
     });
     // Avoid an unhandled rejection if the server fails while we still await
     // the local search.
@@ -5509,11 +5597,22 @@ export class Store {
       }
     }
 
+    const serverFirst = this.serverAnswersFirst(subject);
+    if (serverFirst && (await this.readServerFirst(subject, opts))) return;
+
     // One deadline across handoffs. Offline the worker is the only source.
     const read = this.reads.forRender(subject);
-    const local = this._serverConnected
-      ? await withDeadline(read, this.localReadDeadlineMs(), undefined)
-      : await read;
+    const local = await this.unlessServerFirst(
+      this._serverConnected
+        ? withDeadline(read, this.localReadDeadlineMs(), undefined)
+        : read,
+      () => this.serverAnswersFirst(subject),
+    );
+
+    // The database turned out to be new while this read waited for it.
+    if (!local && !serverFirst && this.serverAnswersFirst(subject)) {
+      return this.fetchResourceWithLocalFallback(subject, opts);
+    }
 
     // A first render can predate the database attachment.
     const checkLocalBeforeFailure = async () =>
@@ -5555,7 +5654,17 @@ export class Store {
         }
 
         this._revalidatedAgents.add(subject);
-      } else if (awaitingSocket && !(await this.waitForServerConnected(5000))) {
+      } else if (
+        awaitingSocket &&
+        !(await this.unlessServerFirst(
+          this.waitForServerConnected(5000),
+          () => !serverFirst && this.serverAnswersFirst(subject),
+        ))
+      ) {
+        if (!serverFirst && this.serverAnswersFirst(subject)) {
+          return await this.fetchResourceWithLocalFallback(subject, opts);
+        }
+
         // Someone else may have created or restored this resource while
         // we waited. Never replace that answer with an offline error.
         const current = this.resources.get(subject);
@@ -5609,6 +5718,107 @@ export class Store {
         subject,
         e instanceof Error ? e : new Error('Resource fetch failed'),
       );
+    }
+  }
+
+  /**
+   * The local copy that outranks a server's "not found". Until a resource is
+   * read here nothing says its drive is unhosted, so a local read slower than
+   * its deadline, or a database still opening, sends the question to a server
+   * that cannot know the answer. Let that read finish (the worker bounds it)
+   * before believing the server.
+   */
+  private async unhostedCopy(
+    subject: string,
+    error: unknown,
+  ): Promise<Resource | undefined> {
+    if (this.unhostedDrives.size === 0 || !isNotFound(error as Error)) return;
+
+    if (!this.isUnhostedSubject(subject)) {
+      await this.waitForClientDb();
+      await this.reads.local(this.resolveSubject(subject)).catch(() => false);
+    }
+
+    const resource = this.getResolved(subject);
+
+    return resource?.isReady() && this.isUnhostedSubject(subject)
+      ? resource
+      : undefined;
+  }
+
+  /** `work`, which reads `subject` from the server, or a rejection when it
+   *  takes so long that the local database should be tried. */
+  public async withinServerFirstDeadline<T>(
+    subject: string,
+    work: Promise<T>,
+  ): Promise<T> {
+    try {
+      return await withinTime(work, SERVER_FIRST_DEADLINE_MS);
+    } catch (e) {
+      this.reads.markStalled(this.normalizeSubject(subject));
+      throw e;
+    }
+  }
+
+  /** The read of {@link serverAnswersFirst}. False when the server could not
+   *  answer: the caller then goes on with the local database. */
+  private async readServerFirst(
+    subject: string,
+    opts: FetchOpts,
+  ): Promise<boolean> {
+    try {
+      const { error } = await this.withinServerFirstDeadline(
+        subject,
+        this.fetchResourceFromServer(subject, opts),
+      );
+      if (!error) return true;
+
+      if (!isTransportError(error)) {
+        // Another tab on this database may have made it meanwhile.
+        await this.reads.forRender(subject).catch(() => undefined);
+
+        return true;
+      }
+    } catch (e) {
+      if (e instanceof RetiredSocketError) throw e;
+    }
+
+    const resource = this.getResolved(subject);
+
+    if (resource?.error && !this.hasRenderableContent(resource)) {
+      resource.error = undefined;
+      resource.loading = true;
+      this.notify(resource);
+    }
+
+    return false;
+  }
+
+  /**
+   * Bring a resource that is already on screen up to date, without putting it
+   * back to loading: from the local database, which can hold this device's
+   * unsynced edits, or else from the server.
+   */
+  public async revalidate(subject: string): Promise<void> {
+    const resolved = this.resolveSubject(subject);
+
+    try {
+      if (
+        !this.serverAnswersFirst(resolved) &&
+        (await this.unlessServerFirst(this.waitForClientDb(), () =>
+          this.serverAnswersFirst(resolved),
+        )) &&
+        (await this.reads.forRender(resolved))
+      ) {
+        return;
+      }
+
+      // On the socket no change can fall between the answer and the
+      // subscription. There is no hurry: the resource is shown already.
+      await this.waitForServerConnected(5000);
+      await this.fetchResourceFromServer(resolved);
+    } catch {
+      // What is shown stays; a reconnect or a later read tries again.
     }
   }
 
@@ -5771,6 +5981,8 @@ export class Store {
       setLoading?: boolean;
       /** Do not use WebSockets, use HTTP(S) */
       noWebSocket?: boolean;
+      /** @internal Skip publishing the primary HTTP query result. */
+      transient?: boolean;
       /** HTTP Method, defaults to GET */
       method?: 'GET' | 'POST';
       /** HTTP Body for POSTing */
@@ -5830,9 +6042,17 @@ export class Store {
       this._fetchResourceFromServerImpl<C>(subject, normalizedSubject, opts);
     // Writes and explicit loading refreshes each need their own round trip.
     const request =
-      opts.method === 'POST'
+      opts.method === 'POST' || opts.transient
         ? fetch()
-        : this.reads.fetch(normalizedSubject, fetch, opts.setLoading);
+        : this.reads.fetch(
+            normalizedSubject,
+            fetch,
+            opts.setLoading ||
+              // The socket can answer what a hanging request does not.
+              // Without one there is only that request to wait for.
+              (this._serverConnected &&
+                this.reads.isStalled(normalizedSubject)),
+          );
     const pending = this.getResolved(normalizedSubject);
 
     try {
@@ -5927,8 +6147,11 @@ export class Store {
         // A hook may already have installed a loading placeholder. Settle it
         // so concurrent getResource callers receive the failure, not a timeout.
         const pending = this.getResolved(subject);
+        const unsettled = pending && !this.hasRenderableContent(pending);
+        const local = await this.unhostedCopy(subject, error);
+        if (local) return local as Resource<C>;
 
-        if (pending && !this.hasRenderableContent(pending)) {
+        if (unsettled && this.getResolved(subject) === pending) {
           this.failResource(subject, asError(error));
 
           return pending as Resource<C>;
@@ -6017,22 +6240,39 @@ export class Store {
         return existing as Resource<C>;
       }
 
+      const local = await this.unhostedCopy(normalizedSubject, resource.error);
+      if (local) return local as Resource<C>;
+
       // Single chokepoint: the JSONADParser already hydrated each
       // resource, so we use the `resource:` ingress on
       // `applyIncoming` instead of calling `addResources` directly.
       // The `subject` arg becomes the alias if it differs from the
       // resolved subject (e.g. POST endpoint that returns the
       // canonical resource).
-      this.applyIncoming({
-        subject,
-        resource,
-        source: 'http-fetch',
-        replaceLoroDocsFromRemote: !!opts.forceOverride,
-      });
+      if (!opts.transient)
+        this.applyIncoming({
+          subject,
+          resource,
+          source: 'http-fetch',
+          replaceLoroDocsFromRemote: !!opts.forceOverride,
+        });
 
       const primarySubject = this.normalizeSubject(resource.subject);
       createdResources.forEach(r => {
-        if (this.normalizeSubject(r.subject) !== primarySubject) {
+        const nested = this.normalizeSubject(r.subject);
+
+        // A nested resource without its Loro history is left out. Stored, or
+        // edited, its document would be rebuilt under a peer id of our own,
+        // unrelated to the server's. Its own read brings the history.
+        if (
+          isAtomicIdentifier(nested) &&
+          !isCommitSubject(nested) &&
+          !r.receivedLoroSnapshot()
+        ) {
+          return;
+        }
+
+        if (nested !== primarySubject) {
           this.applyIncoming({
             subject: r.subject,
             resource: r,
@@ -6041,6 +6281,7 @@ export class Store {
           });
         }
       });
+      if (opts.transient) return resource as Resource<C>;
     }
 
     // Resolve HTTP aliases of a DID (`https://host/did:ad:…` → `did:ad:…`)
@@ -6427,9 +6668,22 @@ export class Store {
       else misses.push(subject);
     }
 
+    const serverFirst = misses.some(s => this.serverAnswersFirst(s));
+
     const hits = Promise.all(
-      misses.map(subject => this.reads.local(this.resolveSubject(subject))),
-    );
+      misses.map(subject =>
+        this.serverAnswersFirst(subject)
+          ? undefined
+          : this.reads.local(this.resolveSubject(subject)),
+      ),
+    ).then(async found => {
+      // One GET_MANY rather than an HTTP request for each.
+      if (serverFirst && misses.length > 1) {
+        await this.waitForServerConnected(3000);
+      }
+
+      return found;
+    });
 
     const resolveMiss = async (subject: string, index: number) => {
       const hit = (await hits)[index];
@@ -7157,32 +7411,26 @@ export class Store {
       resource.error = undefined;
       resource.loading = true;
       this.notify(resource);
-      // On error, flip loading back so the resource isn't permanently
-      // stuck in the loading state — `fetchResourceFromServer`'s own
-      // applyIncoming path handles success.
-      this.fetchResourceFromServer(subject).catch(e => {
-        if (e instanceof RetiredSocketError) return;
-        const r = this.resources.get(subject);
-
-        if (r) {
-          r.loading = false;
-          r.setError(asError(e));
-          this.notify(r);
-        }
-      });
+      // Local first, like any other read. The first socket of a page load
+      // opens while local reads are still running, so "stuck" can mean
+      // "about to be answered here". Asking the server directly put its
+      // "not found" over resources of an unhosted drive that had just loaded.
+      this.fetchResourceWithLocalFallback(subject).catch(() => undefined);
     }
   }
 
   private saveStatus = new SaveStatusCoordinator({
     getOutboxEntry: subject => this.outbox.getEntry(subject),
     isConnected: () => this.canCommit,
-    changePending: delta => {
-      this._scheduledSaves += delta;
-      this.emitSyncStatus();
-    },
+    changePending: () => this.emitSyncStatus(),
     subscribeSync: callback => this.on(StoreEvents.SyncStatusChanged, callback),
     onError: error => this.notifyError(error),
   });
+
+  /** @internal Called at save boundaries, after updating Resource.isSaving. */
+  public trackSave(resource: Resource): void {
+    this.saveStatus.trackSave(resource);
+  }
 
   /** One owner per debounce slot. Resource identity survives genesis renaming. */
   public createSaveScheduler(
@@ -7418,18 +7666,7 @@ export class Store {
   }
 
   public getSyncStatus(): StoreSyncStatus {
-    // Saves that succeed first-try go straight to the server — they
-    // never touch the outbox, so `outbox.size` alone misses them.
-    // Without this, an editor that debounces its save and then exits
-    // (Escape/blur) can return to a caller before the in-flight POST
-    // completes; the next interaction races the previous commit.
-    // Repro: rename-regression "two sequential renames".
-    let inFlightSaves = 0;
-
-    for (const r of this.resources.values()) {
-      if (r.isSaving) inFlightSaves++;
-    }
-
+    const blockedCount = this.outbox.blockedCount;
     const current = this.drive
       ? this.driveSyncs.get(this.normalizeSubject(this.drive))
       : undefined;
@@ -7458,17 +7695,14 @@ export class Store {
       syncInProgress:
         this.hasActiveDriveSync() ||
         this.outbox.isDraining ||
-        inFlightSaves > 0 ||
+        this.saveStatus.hasActiveSaves ||
         this._scheduledSaves > 0,
-      // `_scheduledSaves` may briefly double-count a resource that is both
-      // scheduled and already saving/outboxed — harmless for the "=== 0
-      // means synced" contract this number exists for.
       pendingDirtyCount:
         this.outbox.size -
-        this.outbox.blockedCount +
-        inFlightSaves +
+        blockedCount +
+        this.saveStatus.countOutsideOutbox() +
         this._scheduledSaves,
-      blockedCount: this.outbox.blockedCount,
+      blockedCount,
       serverUrl: this.serverUrl,
       drive: this.drive,
       clientDbReady: this.clientDb?.isReady ?? false,
@@ -7551,8 +7785,11 @@ export class Store {
     return Date.now() - ts <= windowMs;
   }
 
-  /** Parses the HTML document for `JSON-AD` data in <meta> tags, adds it to the store */
-  public parseMetaTags(): void {
+  /** Parses the HTML document for `JSON-AD` data in <meta> tags, adds it to the
+   *  store. Returns the subjects, to {@link revalidate} once the local database
+   *  is on its way. */
+  public parseMetaTags(): string[] {
+    const subjects: string[] = [];
     const metaTags = document.querySelectorAll(
       'meta[property="json-ad-initial"]',
     );
@@ -7570,8 +7807,14 @@ export class Store {
         Uint8Array.from(atob(content), c => c.charCodeAt(0)),
       );
       const json = JSON.parse(jsonString);
-      for (const r of parser.parse(json)) this.addResource(r);
+
+      for (const r of parser.parse(json)) {
+        this.addResource(r);
+        subjects.push(r.subject);
+      }
     });
+
+    return subjects;
   }
 
   /**
@@ -7749,7 +7992,10 @@ export class Store {
     // The current drive is an account context, not a server preference. Clear
     // it before reauthenticating, so the next identity never subscribes or
     // reconciles the previous identity's private workspace.
-    if (this.agent?.subject !== agent?.subject) this.resetDriveSyncs();
+    if (this.agent?.subject !== agent?.subject) {
+      this.resetDriveSyncs();
+      this.clientDbIsNew = false;
+    }
 
     if (this.agent && this.agent.subject !== agent?.subject) {
       this.stopTaskWork();
@@ -8172,6 +8418,11 @@ export class Store {
     return this.drive;
   }
 
+  /** The drive switcher's selection, including an explicitly opened server root. */
+  public getDriveSelection(): string | undefined {
+    return this.selectedRoot ?? this.drive;
+  }
+
   /** Sets the current Drive.
    *
    *  A DID (or other non-HTTP subject) is a drive. An HTTP URL with a
@@ -8188,12 +8439,12 @@ export class Store {
   public setDrive(drive: string): void {
     const previous = this.drive;
 
-    if (!drive) {
-      this.drive = undefined;
-    } else if (Client.isBareHttpOrigin(drive)) {
+    if (drive && Client.isBareHttpOrigin(drive)) {
       this.setServerUrl(new URL(drive).origin);
+      this.selectedRoot = drive;
     } else {
-      this.drive = drive;
+      this.selectedRoot = undefined;
+      this.drive = drive || undefined;
     }
 
     if (typeof window !== 'undefined') {
@@ -9542,7 +9793,7 @@ export class Store {
   }
 
   /** Immutable read status and a stable mutation handle, replaced on notify. */
-  private snapshots = new Map<string, ResourceSnapshot>();
+  private snapshots = new WeakMap<Resource, ResourceSnapshot>();
 
   /** Subject → the last state written to the local DB: which database, a
    *  content stamp, and the write itself. While the write is in flight it also
@@ -9584,7 +9835,18 @@ export class Store {
     const stamp = hashPersistedState(row);
     const last = this.lastPersisted.get(subject);
 
-    if (!outbox && last && last.db === db && last.stamp === stamp) {
+    // A replacement discards history even when the bytes match the last
+    // merge. Always send it, and keep subsequent merges independent of it.
+    const replace = row.kind === 'loro' && !!row.replace;
+
+    if (
+      !replace &&
+      !outbox &&
+      last &&
+      !last.replace &&
+      last.db === db &&
+      last.stamp === stamp
+    ) {
       if (!exact) return last.done;
 
       if (last.inFlight && sameRow(last.inFlight, row)) {
@@ -9595,6 +9857,7 @@ export class Store {
     const entry: PersistedState = {
       db,
       stamp,
+      replace,
       done: Promise.resolve(),
       inFlight: row,
     };
@@ -9644,10 +9907,10 @@ export class Store {
       this.snapshotReadDepth--;
     }
 
-    const key = this.normalizeSubject(r.subject);
+    const key = r.__internalObject;
     let snap = this.snapshots.get(key);
 
-    if (!snap || snap.resource !== r.__internalObject) {
+    if (!snap) {
       snap = captureResourceSnapshot(r);
       this.snapshots.set(key, snap);
     }
@@ -9821,7 +10084,10 @@ export class Store {
     // outer `{resource}` object is `!== ` the previous one, which is
     // all `Object.is` needs.
     const key = this.normalizeSubject(resource.subject);
-    this.snapshots.set(key, captureResourceSnapshot(resource));
+    this.snapshots.set(
+      resource.__internalObject,
+      captureResourceSnapshot(resource),
+    );
 
     if (isLensSubject(key)) {
       void this.activateLens(resource);
@@ -9891,6 +10157,7 @@ export interface FetchOpts {
 interface PersistedState {
   db: ClientDbWorker;
   stamp: number;
+  replace: boolean;
   done: Promise<void>;
   inFlight?: ClientDbRow;
 }

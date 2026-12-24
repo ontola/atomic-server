@@ -40,5 +40,6 @@ export function useRowConstraint(
 
 export {
   optionSubjects,
+  rangeProblem,
   withConstraint,
 } from '@tomic/resource-ui/helpers/withConstraint';

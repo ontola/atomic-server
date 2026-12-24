@@ -1,23 +1,53 @@
 import { Collection } from '@tomic/lib';
 import { useEffect, useState } from 'react';
 
-export function useCollectionPage(collection: Collection, page: number) {
-  const [items, setItems] = useState<string[]>([]);
+const empty: string[] = [];
+
+/** Pass undefined while useCollection is still showing an earlier query. */
+export function useCollectionPage(
+  collection: Collection | undefined,
+  page: number,
+) {
+  return useMembers(collection, page);
+}
+
+/** Load every member for views that group the entire result, such as a board. */
+export function useAllMembers(collection: Collection | undefined): string[] {
+  return useMembers(collection, 'all');
+}
+
+function useMembers(collection: Collection | undefined, page: number | 'all') {
+  const [result, setResult] = useState<{
+    source: Collection;
+    page: number | 'all';
+    items: string[];
+  }>();
+  // A refresh replaces the proxy, not the underlying collection. Keep its
+  // rows during that refresh, never across queries or page numbers.
+  const source = collection?.__internalObject ?? collection;
+  const total = page === 'all' ? collection?.totalMembers : undefined;
 
   useEffect(() => {
-    // A collection that refreshes hands out a new proxy each time, and the
-    // reads for earlier ones can settle after the latest. Only the newest
-    // read may write, or a stale empty page overwrites the current members.
+    if (!collection || !source) return;
     let stale = false;
 
-    collection.getMembersOnPage(page).then(members => {
-      if (!stale) setItems(members);
-    });
+    const members =
+      page === 'all'
+        ? collection.getAllMembers()
+        : collection.getMembersOnPage(page);
+
+    void members
+      .then(items => {
+        if (!stale) setResult({ source, page, items });
+      })
+      .catch(() => undefined);
 
     return () => {
       stale = true;
     };
-  }, [collection, page]);
+  }, [collection, source, page, total]);
 
-  return items;
+  return result && result.source === source && result.page === page
+    ? result.items
+    : empty;
 }

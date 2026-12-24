@@ -638,10 +638,9 @@ mod tests {
         }
     }
 
-    /// A resource that is no longer below the old drive but is still stamped
-    /// with it (it sits below something that moved, or an older build moved it)
-    /// belongs to the drive it is in now. `import_sync_push` skips a copy
-    /// pushed through the old drive, so the client is not asked for one.
+    /// An older build moved a resource without updating its `drive`. Its
+    /// parent says where it is, so a client of the old drive is not asked for
+    /// its copy: the import would refuse it.
     #[tokio::test]
     async fn a_moved_resource_with_its_old_drive_stamp_is_not_asked_for() {
         let db = Db::init_temp("walk_cache_old_stamp").await.unwrap();

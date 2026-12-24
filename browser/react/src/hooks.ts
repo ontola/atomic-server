@@ -5,7 +5,6 @@ import {
   useMemo,
   useContext,
   createContext,
-  useRef,
   useSyncExternalStore,
 } from 'react';
 import {
@@ -27,14 +26,15 @@ import {
   type Core,
   type ResourceSnapshot,
   ResourceEvents,
+  StoreEvents,
+  canonicalizeScheme,
   LoroLoader,
   core,
   server,
-  isAtomicIdentifier,
   asError,
 } from '@tomic/lib';
 import type { LoroDoc } from 'loro-crdt';
-import { useOnValueChange } from './helpers/useOnValueChange.js';
+import { useCurrentAgent } from './useCurrentAgent.js';
 
 export type UseResourceOptions = FetchOpts;
 
@@ -78,7 +78,7 @@ const stableEmptyArray: string[] = [];
 
 /**
  * Converts an array of Atomic URL strings to an array of Resources.
- * !! Make sure the array is stable by memoizing it !!
+ * Preserves the previous result when the requested subjects are unchanged.
  */
 export function useResources(
   subjects: string[] | undefined = stableEmptyArray,
@@ -87,46 +87,72 @@ export function useResources(
   const store = useStore();
   const memoizedOpts = useMemoizedOpts(opts);
 
-  // One subscription per subject — cb() wakes useSyncExternalStore
-  // which re-runs getSnapshot below. Same model as useResource.
-  const subscribe = useCallback(
-    (cb: () => void) => {
-      const unsubs = subjects.map(s => store.subscribe(s, () => cb()));
-
-      return () => unsubs.forEach(u => u());
-    },
-    [store, subjects],
+  // Keep the requested spellings and order. The Store intentionally shares
+  // a snapshot for did:ad:x and atomic:x, but callers look up their own key.
+  const [previous, setPrevious] = useState(subjects);
+  const same =
+    previous === subjects ||
+    (previous.length === subjects.length &&
+      previous.every((subject, index) => subject === subjects[index]));
+  if (!same) setPrevious(subjects);
+  const keys = same ? previous : subjects;
+  const reader = useMemo(
+    () => resourceListReader(store, keys, memoizedOpts),
+    [store, keys, memoizedOpts],
   );
 
-  // Cache the returned Map by "all snapshot identities". Build a
-  // fresh Map only when at least one subject's snapshot changed,
-  // so `useSyncExternalStore`'s `Object.is` reports stable when
-  // nothing moved.
-  const cacheRef = useRef<{
-    map: Map<string, Resource>;
-    snapshots: Array<{ resource: Resource }>;
-  } | null>(null);
+  return useSyncExternalStore(reader.subscribe, reader.read, reader.read);
+}
 
-  const getSnapshot = useCallback((): Map<string, Resource> => {
-    const snaps = subjects.map(s => store.getResourceSnapshot(s, memoizedOpts));
-    const cached = cacheRef.current;
+function resourceListReader(store: Store, subjects: string[], opts: FetchOpts) {
+  const keys = new Set(subjects);
+  const snapshots = new Map<string, ResourceSnapshot>();
+  let current = new Map<string, Resource>();
+  const dirty = new Set(keys);
 
-    if (
-      cached &&
-      cached.snapshots.length === snaps.length &&
-      cached.snapshots.every((s, i) => s === snaps[i])
-    ) {
-      return cached.map;
+  function read() {
+    let next: Map<string, Resource> | undefined;
+
+    for (const key of dirty) {
+      const snapshot = store.getResourceSnapshot(key, opts);
+      if (snapshot === snapshots.get(key)) continue;
+      snapshots.set(key, snapshot);
+      next ??= new Map(current);
+      next.set(key, snapshot.resource);
     }
 
-    const map = new Map<string, Resource>();
-    subjects.forEach((s, i) => map.set(s, snaps[i].resource));
-    cacheRef.current = { map, snapshots: snaps };
+    dirty.clear();
+    if (next) current = next;
 
-    return map;
-  }, [store, subjects, memoizedOpts]);
+    return current;
+  }
 
-  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  function subscribe(notify: () => void) {
+    let disposed = false;
+    let scheduled = false;
+    const unsubs = Array.from(keys, key =>
+      store.subscribe(key, () => {
+        dirty.add(key);
+        if (scheduled) return;
+        scheduled = true;
+        queueMicrotask(() => {
+          scheduled = false;
+          if (!disposed) notify();
+        });
+      }),
+    );
+
+    // Cover a change between rendering and installing the subscriptions.
+    // useSyncExternalStore reads once more after subscribe returns.
+    for (const key of keys) dirty.add(key);
+
+    return () => {
+      disposed = true;
+      unsubs.forEach(off => off());
+    };
+  }
+
+  return { subscribe, read };
 }
 
 /**
@@ -532,35 +558,40 @@ export function useBoolean(
   return [valToBoolean(value), set];
 }
 
+// A document can finish loading before Loro's lazy WASM import. Both
+// events can make these reads available, even without another edit.
+function useLoroSnapshot<T>(
+  resource: Resource,
+  read: (stable: Resource) => T,
+): T {
+  const store = useStore();
+  const subject = resource.subject;
+  const stable = resource.stable;
+  const subscribe = useCallback(
+    (notify: () => void) => {
+      const offResource = store.subscribe(subject, notify);
+      const offReady = LoroLoader.onReady(notify);
+
+      return () => {
+        offResource();
+        offReady();
+      };
+    },
+    [store, subject],
+  );
+  const getSnapshot = () => read(stable);
+
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+}
+
 /**
  * Reactive creation timestamp (a `Date`) derived from the resource's genesis
  * certificate, with legacy fallbacks handled by {@link Resource.getCreatedAt}.
  * No commit fetch is required, and it survives a refresh.
  */
 export function useCreatedAt(resource: Resource): Date | undefined {
-  const stable = resource.stable;
-  const subject = resource.subject;
-  const store = useStore();
-  // Subscribe to resource updates AND Loro WASM readiness — the oplog only
-  // becomes readable once the lazy `loro-crdt` module lands (mirrors
-  // `useLoroDoc`).
-  const subscribe = useCallback(
-    (cb: () => void) => {
-      const unsubResource = store.subscribe(subject, () => cb());
-      const unsubLoro = LoroLoader.onReady(cb);
-
-      return () => {
-        unsubResource();
-        unsubLoro();
-      };
-    },
-    [store, subject],
-  );
-
-  // getSnapshot returns a stable primitive (ms number) — the genesis change is
-  // immutable, so successive calls are referentially equal and don't loop.
-  const getSnapshot = () => stable.getCreatedAt();
-  const ms = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  // Subscribe to the numeric timestamp so an unchanged snapshot stays equal.
+  const ms = useLoroSnapshot(resource, r => r.getCreatedAt());
 
   return useMemo(() => (ms === undefined ? undefined : new Date(ms)), [ms]);
 }
@@ -570,25 +601,7 @@ export function useCreatedAt(resource: Resource): Date | undefined {
  * legacy fallbacks handled by {@link Resource.getCreatedBy}. No commit fetch.
  */
 export function useCreatedBy(resource: Resource): string | undefined {
-  const stable = resource.stable;
-  const subject = resource.subject;
-  const store = useStore();
-  const subscribe = useCallback(
-    (cb: () => void) => {
-      const unsubResource = store.subscribe(subject, () => cb());
-      const unsubLoro = LoroLoader.onReady(cb);
-
-      return () => {
-        unsubResource();
-        unsubLoro();
-      };
-    },
-    [store, subject],
-  );
-
-  const getSnapshot = () => stable.getCreatedBy();
-
-  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  return useLoroSnapshot(resource, r => r.getCreatedBy());
 }
 
 /**
@@ -596,33 +609,9 @@ export function useCreatedBy(resource: Resource): string | undefined {
  * if the resource is still loading.
  */
 export function useLoroDoc(resource: Resource): LoroDoc | undefined {
-  const stable = resource.stable;
-  const subject = resource.subject;
-  const store = useStore();
-  // Subscribe to BOTH resource updates AND Loro WASM readiness. The
-  // resource may finish loading before the lazy `loro-crdt` import does;
-  // when WASM finally lands, `getLoroDoc()` flips from `undefined` to a
-  // real doc — but nothing in the resource update channel fires for that
-  // transition. Without the `LoroLoader.onReady` subscription, the
-  // `useSyncExternalStore` cache holds onto `undefined` and the editor
-  // stays on "Loading…" forever (cold-tab repro: open a doc in a fresh
-  // tab while WASM is still streaming in).
-  const subscribe = useCallback(
-    (cb: () => void) => {
-      const unsubResource = store.subscribe(subject, () => cb());
-      const unsubLoro = LoroLoader.onReady(cb);
-
-      return () => {
-        unsubResource();
-        unsubLoro();
-      };
-    },
-    [store, subject],
+  return useLoroSnapshot(resource, r =>
+    r.loading ? undefined : r.getLoroDoc(),
   );
-
-  const getSnapshot = () => (stable.loading ? undefined : stable.getLoroDoc());
-
-  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }
 
 /**
@@ -661,79 +650,101 @@ export function useStore(): Store {
  */
 export function useCanWrite(resource: Resource): boolean {
   const store = useStore();
-  const agent = store.getAgent();
-  // Initialize optimistically for brand-new local resources — they have no
-  // parent on the server yet, so `resource.canWrite()` would be skipped by
-  // the effect below. Without this, the ResourceForm shows "Agent does not
-  // have edit rights" on every new-resource page until the async permission
-  // check runs (which never runs for `.new` resources).
-  const [canWrite, setCanWrite] = useState<boolean>(
-    () => !!agent?.subject && !!resource.new,
-  );
+  const [agent] = useCurrentAgent();
+  const identity = agent?.subject;
+  const target = resource.stable;
+  const subject = resource.subject;
+  const isNew = resource.new;
+  const [revision, invalidate] = useState(0);
+  const [grant, setGrant] = useState<{
+    target: Resource;
+    identity: string;
+    subject: string;
+  }>();
 
-  useOnValueChange(
-    () => {
-      if (agent?.subject === undefined) {
-        setCanWrite(false);
-
-        return;
-      }
-
-      if (resource.new) {
-        setCanWrite(true);
-      }
-    },
-    [resource, agent?.subject],
-    true,
-  );
-
-  // Re-check write permissions when the subject or agent changes.
-  // Using resource.subject instead of the full proxy to avoid re-running
-  // on every property change.
   useEffect(() => {
-    if (!agent || resource.new) return;
-    // Cancellation guard: `canWrite` recurses across parents and can take
-    // a few hundred ms; without it, a fast subject swap leaves an
-    // in-flight check that writes a stale result after the effect re-ran
-    // for the new subject.
+    if (!identity || isNew || store.isDestroyed(subject)) return;
+
     let cancelled = false;
-    resource
-      .canWrite(agent.subject)
-      .then(([result]) => {
-        if (cancelled) return;
+    const unsubscribers: (() => void)[] = [];
 
-        if (result) {
-          setCanWrite(true);
-        } else if (
-          isAtomicIdentifier(resource.subject) &&
-          isAtomicIdentifier(agent.subject ?? '')
-        ) {
-          // DID resources are self-sovereign — the owning agent always has write access.
-          // The normal canWrite check fails because DID drives don't have explicit write rights.
-          setCanWrite(true);
-        } else {
-          setCanWrite(false);
-        }
-      })
-      .catch(() => {
-        if (cancelled) return;
+    const dependencies = new Set<string>();
 
-        // Offline fallback: assume write access for DID resources
-        if (
-          isAtomicIdentifier(resource.subject) &&
-          isAtomicIdentifier(agent.subject ?? '')
-        ) {
-          setCanWrite(true);
-        }
-      });
+    const recheck = () => {
+      if (cancelled) return;
+      cancelled = true;
+      invalidate(n => n + 1);
+    };
+
+    const watch = (key: string, input?: Resource) => {
+      if (cancelled) return;
+      dependencies.add(canonicalizeScheme(key));
+      const previous = input && writeInputs(input);
+
+      const changed = (next: Resource) => {
+        if (!cancelled && writeInputs(next) !== previous) recheck();
+      };
+
+      unsubscribers.push(store.subscribe(key, changed));
+
+      if (input) {
+        unsubscribers.push(
+          input.on(ResourceEvents.LocalChange, property => {
+            if (!property || writeProperties.has(property)) changed(input);
+          }),
+        );
+      }
+    };
+
+    unsubscribers.push(
+      store.on(StoreEvents.ResourceRemoved, key => {
+        if (!dependencies.has(canonicalizeScheme(key))) return;
+        // There is no recheck for a destroyed resource.
+        if (store.isDestroyed(subject)) setGrant(undefined);
+        recheck();
+      }),
+    );
+
+    // There is one permission walk for both React and non-React callers.
+    // The effect only watches what the walk actually consulted.
+    target.canWrite(identity, undefined, watch).then(
+      ([allowed]) => {
+        if (!cancelled)
+          setGrant(allowed ? { target, identity, subject } : undefined);
+      },
+      () => {
+        if (!cancelled) setGrant(undefined);
+      },
+    );
 
     return () => {
       cancelled = true;
+      unsubscribers.forEach(off => off());
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resource.subject, agent?.subject]);
+  }, [store, target, identity, subject, isNew, revision]);
 
-  return canWrite;
+  // A new local draft has no saved permission graph yet. While a recheck runs,
+  // the last answer stands, but never for another resource or agent.
+  return (
+    !!identity &&
+    (isNew ||
+      (grant?.target === target &&
+        grant.identity === identity &&
+        grant.subject === subject))
+  );
+}
+
+const writeProperties = new Set<string>([
+  core.properties.write,
+  core.properties.parent,
+  'https://atomicdata.dev/properties/drive',
+]);
+
+function writeInputs(resource: Resource) {
+  return JSON.stringify([
+    resource.readState,
+    ...Array.from(writeProperties, prop => resource.get(prop)),
+  ]);
 }
 
 /**

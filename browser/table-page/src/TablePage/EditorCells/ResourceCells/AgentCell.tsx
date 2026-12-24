@@ -1,18 +1,20 @@
 import { resourceTheme } from '@tomic/resource-ui/theme';
-import { useResource, useTitle } from '@tomic/react';
+import { useResource } from '@tomic/react';
 import { complement, setLightness } from 'polished';
 
 import { styled } from 'styled-components';
 import { ResourceCellProps } from '../Type.js';
+import { useAssigneeName } from '../../TaskAssignees.js';
 import { SimpleResourceLink } from './SimpleResourceLink.js';
 
 export function AgentCell({ subject }: ResourceCellProps) {
   const resource = useResource(subject);
-  const [title] = useTitle(resource);
+  // Not the title: that is a long ID for somebody without a profile name.
+  const name = useAssigneeName(subject);
 
   return (
     <StyledLink resource={resource}>
-      <span>@</span> {title}
+      <span>@</span> {name}
     </StyledLink>
   );
 }

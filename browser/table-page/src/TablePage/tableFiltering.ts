@@ -136,7 +136,7 @@ export function operatorLabelForColumn(
   datatype: Datatype,
 ): string {
   if (operator === 'eq' && datatype === Datatype.RESOURCEARRAY) {
-    return 'contains';
+    return /* @wc-include */ 'contains';
   }
 
   return operatorLabel(operator);
@@ -244,6 +244,8 @@ export function splitFilters(
   now: number,
   /** The viewer's agent, for {@link ME_VALUE}. */
   me?: string,
+  /** The checkbox columns, which read as false while they hold no value. */
+  booleans: ReadonlySet<string> = new Set(),
 ): {
   propVals: PropVal[];
   expressionFilters: ExpressionFilter[];
@@ -261,6 +263,25 @@ export function splitFilters(
     }
 
     if (filter.value === '') {
+      continue;
+    }
+
+    // The index lists values, and a checkbox nobody touched has none (nor has
+    // one a row action unticked). Ask for "not ticked", evaluated per row.
+    if (
+      filter.property &&
+      filter.value === 'false' &&
+      booleans.has(filter.property)
+    ) {
+      expressionFilters.push({
+        expression: {
+          kind: 'formula',
+          formula: 'coalesce(ticked, 0)',
+          vars: { ticked: filter.property },
+        },
+        operator: 'eq',
+        value: 0,
+      });
       continue;
     }
 

@@ -3,6 +3,8 @@ import { signRequest, useStore } from '@tomic/react';
 import { Button } from '@tomic/ui/components/Button';
 import { Column, Row } from '@tomic/ui/components/Row';
 import { Card } from '@tomic/ui/components/Card';
+import { fetchPlugin, pluginUrl } from './pluginRequest';
+
 interface TriggerInfo {
   queuedEvents: number;
   query: { filters: Array<{ property: string; value: string | null }> };
@@ -31,7 +33,7 @@ export function PluginTrigger({
     let active = true;
 
     const load = async () => {
-      const url = `${endpoint}?drive=${encodeURIComponent(drive)}&plugin=${encodeURIComponent(plugin)}`;
+      const url = pluginUrl(endpoint, drive, plugin);
       const response = await fetch(url, {
         headers: await signRequest(url, store.getAgent()!, {}),
       });
@@ -70,20 +72,8 @@ export function PluginTrigger({
         onLeave: trigger.onLeave,
         autoApply: enabled,
       });
-      const response = await fetch(endpoint, {
+      const response = await fetchPlugin(store.getAgent()!, endpoint, {
         method: 'POST',
-        headers: {
-          ...(await signRequest(
-            endpoint,
-            store.getAgent()!,
-            {},
-            {
-              method: 'POST',
-              body: payload,
-            },
-          )),
-          'Content-Type': 'application/json',
-        },
         body: payload,
       });
       if (!response.ok) throw new Error(await response.text());

@@ -131,14 +131,12 @@ pub struct CommitApplied {
 
 /// Sets `drive` to the drive of the parent (see [`drive_of_parent`]) at
 /// genesis, whenever `parent` changed and whenever a commit touches `drive`
-/// itself (the stamp is not the writer's to choose): `drive` is a rights
-/// shortcut and the scope of the query index and of sync, so it must follow
-/// the resource when it moves to another drive. Any other commit fills in a
-/// missing `drive`, so a stamp that was removed because an ancestor was
-/// unknown comes back with the first edit after that ancestor arrived, and
-/// corrects one that disagrees with a parent chain that is here in full: a
-/// move writes only the moved resource, so what is below it still names the
-/// old drive, and an edit would be sent to that drive's subscribers.
+/// itself (the stamp is not the writer's to choose): `drive` is the scope of
+/// the query index and of sync, and stands in for a missing parent when rights
+/// are checked, so it must follow the resource when it moves to another drive.
+/// Any other commit corrects a `drive` that is missing or behind: one removed
+/// because an ancestor was unknown, or one left as it was when a folder above
+/// it moved.
 /// Returns whether it decided the stamp.
 ///
 /// Without a parent on this node it leaves the value as it is and returns
@@ -153,37 +151,26 @@ async fn derive_drive(
 ) -> AtomicResult<bool> {
     let parent_changed = applied.changed_props.iter().any(|p| p == urls::PARENT);
     let drive_changed = applied.changed_props.iter().any(|p| p == urls::DRIVE_PROP);
-    let missing = applied.resource_new.get_drive().is_none();
-    let decides = is_new || parent_changed || drive_changed || missing;
-    let stamp = match applied.resource_new.get(urls::DRIVE_PROP) {
-        Ok(stamp) => Some(stamp.to_string()),
-        // A Drive without a stamp is its own drive.
-        Err(_) if !decides => return Ok(false),
-        Err(_) => None,
-    };
+    let ordinary = !(is_new || parent_changed || drive_changed);
+    let current = applied.resource_new.get_drive();
+    if ordinary && current.as_ref() == Some(applied.resource_new.get_subject()) {
+        return Ok(false);
+    }
     let Ok(parent_val) = applied.resource_new.get(urls::PARENT) else {
         return Ok(false);
     };
     let parent = Subject::from(parent_val.to_string());
-    let above = drive_of_parent(store, &parent, None).await;
-    if !decides {
-        // Only a chain walked to its end can say that a stamp is out of date.
-        let pure = |drive: &str| {
-            crate::identifiers::canonicalize_scheme(
-                &store.normalize_subject(&drive.into()).pure_id(),
-            )
-        };
-        match (&above, &stamp) {
-            (ParentDrive::Found(drive), Some(stamp)) if pure(drive) != pure(stamp) => {}
-            _ => return Ok(false),
-        }
-    }
-    match above {
-        ParentDrive::Found(drive) | ParentDrive::Stamped(drive) => {
+    match drive_of_parent(store, &parent, None).await {
+        ParentDrive::Found(drive) => {
+            let drive = Subject::from(drive);
+            if ordinary && current.is_some_and(|c| c.pure_id() == drive.pure_id()) {
+                return Ok(true);
+            }
             applied
                 .resource_new
-                .set_unsafe(urls::DRIVE_PROP.into(), Value::AtomicUrl(drive.into()))?;
+                .set_unsafe(urls::DRIVE_PROP.into(), Value::AtomicUrl(drive))?;
         }
+        ParentDrive::Unknown { .. } if ordinary => return Ok(false),
         ParentDrive::Unknown { last: Some(_) } if !is_new => {
             if applied.resource_new.get(urls::DRIVE_PROP).is_ok() {
                 applied.resource_new.remove_propval(urls::DRIVE_PROP)?;
@@ -1414,8 +1401,9 @@ impl Commit {
                 commit.reject_destroy_older_than_genesis(&applied.resource_old)?;
             }
 
-            // `drive` is a rights shortcut: `check_rights` consults it *before* it
-            // walks the parent chain. It must therefore always agree with the
+            // `drive` scopes the query index, sync and the fan-out, and stands in
+            // for a parent that is not held here when rights are checked
+            // (`check_rights`). It must therefore agree with the
             // current parent, and must be derived here rather than trusted from
             // the client. Re-derive it at genesis and on any commit that moves the
             // resource — otherwise a resource moved out of a publicly readable
@@ -6445,7 +6433,7 @@ mod derive_drive_tests {
     #[tokio::test]
     async fn what_is_below_a_moved_resource_leaves_the_old_drive() {
         use crate::agents::ForAgent;
-        use crate::hierarchy::{check_read, check_rights_cached, current_drive, Right};
+        use crate::hierarchy::{check_read, check_rights_cached, Right};
 
         for validate_rights in [false, true] {
             let id = format!("derive_drive_below_move_{validate_rights}");
@@ -6494,9 +6482,6 @@ mod derive_drive_tests {
             // was handled. They no longer count.
             for subject in [&item, &file] {
                 assert_eq!(drive_of(&db, subject).await.as_ref(), Some(&open));
-                let resource = db.get_resource(&subject.as_str().into()).await.unwrap();
-                let current = current_drive(&db, &resource).await.unwrap();
-                assert_eq!(current.to_string(), private);
             }
             for subject in [&folder, &item, &file] {
                 assert!(
@@ -6563,6 +6548,99 @@ mod derive_drive_tests {
         let value = "https://localhost/one";
         set_and_apply(&db, &agent, nested, urls::DESTINATION, value, true).await;
         assert_eq!(drive_of(&db, nested).await, None);
+    }
+
+    /// Rights follow the parent chain: what is inside a folder moves along with
+    /// it, at every depth, whatever `drive` it still carries.
+    #[tokio::test]
+    async fn the_contents_of_a_moved_folder_follow_its_rights() {
+        use crate::agents::ForAgent;
+        use crate::hierarchy::{check_rights, Right};
+
+        for validate_rights in [false, true] {
+            let id = format!("moved_folder_rights_{validate_rights}");
+            let (db, agent, _) = device(&id).await;
+            let drive_a = db.create_drive("A").await.unwrap();
+            let drive_b = db.create_drive("B").await.unwrap();
+            // A new drive is readable by anyone.
+            for drive in [&drive_a, &drive_b] {
+                let mut resource = db.get_resource(&drive.as_str().into()).await.unwrap();
+                resource
+                    .set_unsafe(urls::READ.into(), Value::ResourceArray(vec![]))
+                    .unwrap();
+                db.add_resource_opts(&resource, false, true, true)
+                    .await
+                    .unwrap();
+            }
+            let member_a = db.create_agent(Some("Member of A")).await.unwrap();
+            let member_b = db.create_agent(Some("Member of B")).await.unwrap();
+            grant_write(&db, &drive_a, &member_a).await;
+            grant_write(&db, &drive_b, &member_b).await;
+
+            let folder = create(&db, &agent, child_builder(&drive_a, None)).await;
+            let child = create(&db, &agent, child_builder(&folder, None)).await;
+            let grandchild = create(&db, &agent, child_builder(&child, None)).await;
+            let may = |subject: String, who: &crate::agents::Agent| {
+                let (db, who) = (db.clone(), ForAgent::from(who));
+                async move {
+                    let resource = db.get_resource(&subject.as_str().into()).await.unwrap();
+                    let read = check_rights(&db, &resource, &who, Right::Read).await;
+                    let write = check_rights(&db, &resource, &who, Right::Write).await;
+                    assert_eq!(read.is_ok(), write.is_ok());
+                    read.is_ok()
+                }
+            };
+            for subject in [&folder, &child, &grandchild] {
+                assert!(may(subject.clone(), &member_a).await);
+                assert!(!may(subject.clone(), &member_b).await);
+            }
+
+            set_and_apply(
+                &db,
+                &agent,
+                &folder,
+                urls::PARENT,
+                &drive_b,
+                validate_rights,
+            )
+            .await;
+            for subject in [&folder, &child, &grandchild] {
+                assert!(!may(subject.clone(), &member_a).await, "the old drive");
+                assert!(may(subject.clone(), &member_b).await, "the new drive");
+            }
+
+            // Its state cannot be pushed through the old drive either.
+            let mut edited = db.get_resource(&child.as_str().into()).await.unwrap();
+            edited.set_name("Pushed").unwrap();
+            let bytes = edited.build_state_doc().unwrap().export_snapshot();
+            let entries = [(child.as_str(), bytes.as_slice())];
+            let frame = crate::sync::protocol::encode_sync_push(&drive_a, &entries, true);
+            let push = crate::sync::protocol::decode_sync_push(&frame[1..]).unwrap();
+            let from = ForAgent::from(&member_a);
+            let (count, _) = crate::sync::engine::import_sync_push(&push, &db, &from, false)
+                .await
+                .unwrap();
+            assert_eq!(count, 0);
+
+            // An ordinary edit brings `drive` up to date, deepest first: what
+            // is above it is still behind then.
+            for subject in [&grandchild, &child] {
+                assert_eq!(drive_of(&db, subject).await.as_ref(), Some(&drive_a));
+                let value = "https://localhost/one";
+                set_and_apply(
+                    &db,
+                    &agent,
+                    subject,
+                    urls::DESTINATION,
+                    value,
+                    validate_rights,
+                )
+                .await;
+                assert_eq!(drive_of(&db, subject).await.as_ref(), Some(&drive_b));
+                assert!(indexed_under(&db, subject, &drive_b).await);
+                assert!(!indexed_under(&db, subject, &drive_a).await);
+            }
+        }
     }
 
     /// Folders that refer to each other as parent have no drive.

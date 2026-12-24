@@ -216,7 +216,14 @@ fix or a revert on `develop`: the next green run deploys over a manual rollback.
 - We try to test at every level, unit tests, integration tests, e2e tests (playwright).
 - When tests fail, first make sure the unit tests are green, then do integration tests, then to e2e.
 - If e2e tests fail, try walking through the steps 1 by 1 either with the playwright debugger, or by simply reproducing the steps in your browser of choice.
-- Feature-branch CI runs Playwright **light** (`@smoke` and `@signin`). `develop` runs the **full** suite. A `v*` tag push starts no run: the tagged commit already has a green develop run. `main.yml` picks the mode by ref (`develop`, `v*` tags and `trekmeester/combined-*` branches run full, any other dispatched branch runs light). Force either with the `workflow_dispatch` input `e2e` (`auto`, `light` or `full`). See `planning/e2e-light-heavy.md`.
+- Feature-branch CI runs Playwright **light** (`@smoke` and `@signin`). `develop` requires the **full** suite. A `v*` tag push starts no run: the tagged commit already has a green develop run. `main.yml` picks the mode by ref (`develop`, `v*` tags and `trekmeester/combined-*` branches run full, any other dispatched branch runs light). Force either with the `workflow_dispatch` input `e2e` (`auto`, `light` or `full`). See `planning/e2e-light-heavy.md`.
+- After a batch merge, the first `develop` push can reuse the merged batch's
+  successful full Dagger checks for up to six hours. Both runs must have the
+  same Git tree, runner selector, Node and Dagger versions, platform and CI
+  image digests. The job summary links the source run. Dagger regression
+  tests, live docs, TypeDoc and downstream still run. A missing match or a
+  rerun performs fresh checks. Dispatch `main.yml` with `e2e=full` to force
+  the entire suite.
 
 Feature-specific browser journeys belong in `browser/e2e/tests/` and run through
 the shared CI pipeline. For a focused run with CI's service setup, use Dagger

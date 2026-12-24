@@ -34,7 +34,7 @@ pub struct Subscriber {
     /// Whether this connection listed `canonical-scheme` in HELLO. Fan-out
     /// encodes `atomic:` for those peers and `did:ad:` for everyone else.
     canonical_scheme: bool,
-    /// The drive the subscribed resource is stamped with, read when the
+    /// The drive the subscribed resource is in, read when the
     /// subscription was admitted. A rights change in another drive cannot
     /// reach it, so [`CommitMonitor::recheck_after_rights_change`] skips it
     /// without a store read. `None` (an unstamped URL subject) is checked.
@@ -231,7 +231,8 @@ impl Handler<Subscribe> for CommitMonitor {
                     .ok()
                     .and_then(|classes| classes.to_subjects(None).ok())
                     .is_some_and(|classes| classes.iter().any(|c| c == atomic_lib::urls::DRIVE));
-                Some((msg, subject, is_drive, resource.get_drive()))
+                let drive = atomic_lib::hierarchy::current_drive(&store, &resource).await;
+                Some((msg, subject, is_drive, drive))
             }
             .into_actor(self)
             .map(|admitted, actor, _ctx| {
@@ -374,8 +375,7 @@ async fn external_change(
         .and_then(|r| r.get(atomic_lib::urls::LAST_COMMIT).ok())
         .map(|v| v.to_string())
         .filter(|s| !s.is_empty());
-    // This decides which drive's subscribers get the content, so it goes by
-    // where the resource is now and not by a stamp from before a move.
+
     let drive = match &resource {
         Some(resource) => atomic_lib::hierarchy::current_drive(store, resource).await,
         None => None,
@@ -495,9 +495,11 @@ impl Handler<ExternalChange> for CommitMonitor {
         );
 
         let source = msg.source_id.as_deref();
+        #[allow(clippy::mutable_key_type)]
+        let mut sent = HashSet::new();
 
         if let Some(subscribers) = self.subscriptions.get(&subject) {
-            send_scheme_frames(subscribers, &frames, |s| {
+            send_scheme_frames(subscribers, &mut sent, &frames, |s| {
                 skip_same_source(source, &s.source_id)
             });
         }
@@ -519,7 +521,7 @@ impl Handler<ExternalChange> for CommitMonitor {
             if !owners.iter().any(|o| o.is_within_drive(&drive_subject)) {
                 continue;
             }
-            send_scheme_frames(subscribers, &frames, |s| {
+            send_scheme_frames(subscribers, &mut sent, &frames, |s| {
                 skip_same_source(source, &s.source_id)
             });
         }
@@ -599,44 +601,34 @@ impl RightsScope {
     ) -> bool {
         self.names(subject) || drive.is_none_or(|drive| *drive == self.drive)
     }
-
-    fn holds(&self, resource: &atomic_lib::Resource) -> bool {
-        if self.names(resource.get_subject()) {
-            return true;
-        }
-        match resource.get_drive() {
-            Some(drive) => drive == self.drive,
-            // No stamp to go by (a URL subject): check rather than assume.
-            None => true,
-        }
-    }
 }
 
-/// Reads the rights each registration has now. `None` for one outside
-/// `scope`, which is left as it is. A resource that is gone gives no access.
-async fn current_access(
-    store: &Db,
-    checks: Vec<Recheck>,
-    scope: Option<RightsScope>,
-) -> Vec<(Recheck, Option<Access>)> {
+/// Reads the rights each registration has now, and the drive its resource is in
+/// now: a move may have changed both. A resource that is gone gives no access.
+async fn current_access(store: &Db, checks: Vec<Recheck>) -> Vec<(Recheck, Access)> {
     let base_domain = store.get_base_domain();
-    let mut resources: HashMap<atomic_lib::Subject, Option<atomic_lib::Resource>> = HashMap::new();
+    let mut resources: HashMap<
+        atomic_lib::Subject,
+        Option<(atomic_lib::Resource, Option<atomic_lib::Subject>)>,
+    > = HashMap::new();
     let mut known: HashMap<(atomic_lib::Subject, String, bool), Access> = HashMap::new();
     let mut out = Vec::with_capacity(checks.len());
 
-    for check in checks {
+    for mut check in checks {
         let target = check.slot.target(base_domain.as_deref());
         if !resources.contains_key(&target) {
-            let loaded = store.get_resource(&target).await.ok();
+            let loaded = match store.get_resource(&target).await {
+                Ok(resource) => {
+                    let drive = atomic_lib::hierarchy::current_drive(store, &resource).await;
+                    Some((resource, drive))
+                }
+                Err(_) => None,
+            };
             resources.insert(target.clone(), loaded);
         }
-        let resource = resources.get(&target).and_then(Option::as_ref);
-        if let (Some(scope), Some(resource)) = (&scope, resource) {
-            if !scope.holds(resource) {
-                out.push((check, None));
-                continue;
-            }
-        }
+        let loaded = resources.get(&target).and_then(Option::as_ref);
+        let resource = loaded.map(|(resource, _)| resource);
+        check.drive = loaded.and_then(|(_, drive)| drive.clone());
         // Only a Loro registration is held differently by a writer.
         let wants_write = matches!(check.slot, Slot::Loro(_));
         let key = (target, check.agent.clone(), wants_write);
@@ -667,7 +659,7 @@ async fn current_access(
                 access
             }
         };
-        out.push((check, Some(access)));
+        out.push((check, access));
     }
     out
 }
@@ -679,20 +671,20 @@ async fn current_access(
 fn rebind_one<K: std::hash::Hash + Eq>(
     map: &mut HashMap<K, Subscribers>,
     key: &K,
-    addr: &Addr<WebSocketConnection>,
-    agent: &str,
+    check: &Recheck,
     readable: bool,
 ) -> bool {
     let Some(subs) = map.get_mut(key) else {
         return false;
     };
     if readable {
-        if let Some(sub) = subs.get_mut(addr) {
-            sub.agent = agent.to_string();
+        if let Some(sub) = subs.get_mut(&check.addr) {
+            sub.agent = check.agent.clone();
+            sub.drive = check.drive.clone();
         }
         return false;
     }
-    let dropped = subs.remove(addr).is_some();
+    let dropped = subs.remove(&check.addr).is_some();
     if subs.is_empty() {
         map.remove(key);
     }
@@ -768,20 +760,8 @@ impl CommitMonitor {
     fn apply_access(&mut self, check: &Recheck, access: Access) -> bool {
         let readable = access != Access::None;
         match &check.slot {
-            Slot::Subject(subject) => rebind_one(
-                &mut self.subscriptions,
-                subject,
-                &check.addr,
-                &check.agent,
-                readable,
-            ),
-            Slot::Drive(drive) => rebind_one(
-                &mut self.drive_subscriptions,
-                drive,
-                &check.addr,
-                &check.agent,
-                readable,
-            ),
+            Slot::Subject(subject) => rebind_one(&mut self.subscriptions, subject, check, readable),
+            Slot::Drive(drive) => rebind_one(&mut self.drive_subscriptions, drive, check, readable),
             Slot::Loro(subject) => {
                 let Some(subscribers) = self.loro_subscriptions.get_mut(subject) else {
                     return false;
@@ -827,8 +807,8 @@ impl CommitMonitor {
     /// subscribe gets, so the client knows it is no longer subscribed.
     ///
     /// Only registrations in the scope's drive are read from the store: the
-    /// drive each one was admitted in is kept on it, so the others are
-    /// skipped in memory. When none are left, nothing waits. Otherwise this
+    /// drive each one is in is kept on it, so the others are
+    /// skipped in memory. When none are left, nothing is read. Otherwise this
     /// runs under `ctx.wait`, so no later frame is handled on the earlier
     /// rights.
     #[allow(clippy::mutable_key_type)]
@@ -859,7 +839,7 @@ impl CommitMonitor {
         }
         let store = self.store.clone();
         ctx.wait(
-            async move { current_access(&store, checks, Some(scope)).await }
+            async move { current_access(&store, checks).await }
                 .into_actor(self)
                 .map(|verdicts, actor, _ctx| {
                     let base_domain = actor.store.get_base_domain();
@@ -868,14 +848,12 @@ impl CommitMonitor {
                     let mut refused: HashSet<(Addr<WebSocketConnection>, &'static str, String)> =
                         HashSet::new();
                     for (check, access) in verdicts {
-                        if let Some(access) = access {
-                            if actor.apply_access(&check, access) {
-                                refused.insert((
-                                    check.addr.clone(),
-                                    check.slot.frame_name(),
-                                    check.slot.target(base_domain.as_deref()).to_string(),
-                                ));
-                            }
+                        if actor.apply_access(&check, access) {
+                            refused.insert((
+                                check.addr.clone(),
+                                check.slot.frame_name(),
+                                check.slot.target(base_domain.as_deref()).to_string(),
+                            ));
                         }
                     }
                     if !refused.is_empty() {
@@ -940,12 +918,12 @@ impl Handler<RebindAgent> for CommitMonitor {
         let store = self.store.clone();
         let agent = msg.agent;
         Box::pin(
-            async move { (current_access(&store, checks, None).await, agent) }
+            async move { (current_access(&store, checks).await, agent) }
                 .into_actor(self)
                 .map(|(verdicts, agent), actor, _ctx| {
                     let mut dropped = 0usize;
                     for (check, access) in verdicts {
-                        if actor.apply_access(&check, access.unwrap_or(Access::None)) {
+                        if actor.apply_access(&check, access) {
                             dropped += 1;
                         }
                     }
@@ -1001,6 +979,8 @@ impl Handler<CommitMessage> for CommitMonitor {
         #[allow(clippy::mutable_key_type)]
         let mut parent_subscribers: Vec<(Addr<WebSocketConnection>, Subscriber)> = Vec::new();
         if let Some(frames) = frames.as_ref() {
+            #[allow(clippy::mutable_key_type)]
+            let mut sent = HashSet::new();
             // Per-resource subscribers
             if let Some(subscribers) = self.subscriptions.get(&target_subject) {
                 tracing::debug!(
@@ -1010,7 +990,7 @@ impl Handler<CommitMessage> for CommitMonitor {
                 );
                 // The author's own connection is included on purpose: see
                 // `skip_same_source`.
-                send_scheme_frames(subscribers, frames, |_| false);
+                send_scheme_frames(subscribers, &mut sent, frames, |_| false);
             } else {
                 tracing::debug!("No subscribers for {}", target_subject);
             }
@@ -1040,15 +1020,12 @@ impl Handler<CommitMessage> for CommitMonitor {
             // pre-local-first server made them) is not under its drive's
             // path; its `parent` chain is what puts it in the drive.
             let owners = atomic_lib::sync::engine::drive_owner_chain(&self.store, owner);
-            #[allow(clippy::mutable_key_type)]
-            let mut sent: HashSet<&Addr<WebSocketConnection>> = HashSet::new();
             for (drive, subscribers) in &self.drive_subscriptions {
                 let drive_subject = atomic_lib::Subject::from_raw(drive, base_domain.as_deref());
                 if !owners.iter().any(|o| o.is_within_drive(&drive_subject)) {
                     continue;
                 }
-                send_scheme_frames(subscribers, frames, |_| false);
-                sent.extend(subscribers.keys());
+                send_scheme_frames(subscribers, &mut sent, frames, |_| false);
             }
 
             // Subscribers of the parent. Someone given one resource out of a
@@ -1058,9 +1035,6 @@ impl Handler<CommitMessage> for CommitMonitor {
             // they loaded never arrived. A connection already reached above,
             // through the drive or the resource itself, is skipped so it
             // doesn't get the frame twice.
-            if let Some(subscribers) = self.subscriptions.get(&target_subject) {
-                sent.extend(subscribers.keys());
-            }
             let parent = msg
                 .commit_response
                 .resource_new
@@ -1124,28 +1098,35 @@ impl Handler<CommitMessage> for CommitMonitor {
         let impact = msg.commit_response.auth_impact();
         let existed = msg.commit_response.resource_old.is_some();
         if existed && (impact.read || impact.write || impact.append || impact.parent) {
-            // Both sides of a move.
-            let drives: HashSet<atomic_lib::Subject> = [
+            // Both sides of a move, by the same lookup the registrations were
+            // admitted with: the old parent still leads to the old drive.
+            let sides: Vec<atomic_lib::Resource> = [
                 msg.commit_response.resource_new.as_ref(),
                 msg.commit_response.resource_old.as_ref(),
             ]
             .into_iter()
             .flatten()
-            .map(|resource| {
-                resource
-                    .get_drive()
-                    .unwrap_or_else(|| target_subject.clone())
-            })
+            .map(atomic_lib::Resource::clone_shallow)
             .collect();
-            for drive in drives {
-                self.recheck_after_rights_change(
-                    RightsScope {
-                        target: target_subject.clone(),
-                        drive,
-                    },
-                    ctx,
-                );
-            }
+            let store = self.store.clone();
+            let target = target_subject.clone();
+            ctx.wait(
+                async move {
+                    let mut drives = HashSet::new();
+                    for resource in &sides {
+                        let drive = atomic_lib::hierarchy::current_drive(&store, resource).await;
+                        drives.insert(drive.unwrap_or_else(|| target.clone()));
+                    }
+                    (target, drives)
+                }
+                .into_actor(self)
+                .map(|(target, drives), actor, ctx| {
+                    for drive in drives {
+                        let target = target.clone();
+                        actor.recheck_after_rights_change(RightsScope { target, drive }, ctx);
+                    }
+                }),
+            );
         } else if impact.destroy {
             self.drop_destroyed(&target_subject);
         }
@@ -1246,13 +1227,14 @@ impl<'a> SchemeFrames<'a> {
 /// Send each subscriber the frame in the scheme it listed: `canonical_scheme`
 /// peers get `atomic:`, everyone else `did:ad:`.
 #[allow(clippy::mutable_key_type)]
-fn send_scheme_frames(
-    subscribers: &Subscribers,
+fn send_scheme_frames<'a>(
+    subscribers: &'a Subscribers,
+    sent: &mut HashSet<&'a Addr<WebSocketConnection>>,
     frames: &SchemeFrames<'_>,
     skip: impl Fn(&Subscriber) -> bool,
 ) {
     for (connection, subscriber) in subscribers {
-        if skip(subscriber) {
+        if skip(subscriber) || !sent.insert(connection) {
             continue;
         }
         connection.do_send(SendFrame {
@@ -1384,13 +1366,8 @@ impl Handler<SubscribeLoroSync> for CommitMonitor {
                         }
                     }
                 }
-                Some((
-                    msg.subject.clone(),
-                    msg.addr,
-                    can_write,
-                    msg.agent,
-                    resource.get_drive(),
-                ))
+                let drive = atomic_lib::hierarchy::current_drive(&store, &resource).await;
+                Some((msg.subject.clone(), msg.addr, can_write, msg.agent, drive))
             }
             .into_actor(self)
             .map(|res, actor, _ctx| {

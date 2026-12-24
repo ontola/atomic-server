@@ -2,7 +2,7 @@ use std::{ffi::OsStr, path::Path};
 
 use actix_multipart::{Field, Multipart};
 use actix_web::{web, HttpResponse};
-use atomic_lib::{hierarchy::check_write, urls, Db, Resource, Storelike, Subject, Value};
+use atomic_lib::{hierarchy::check_write, urls, Db, Resource, Subject, Value};
 use futures::{StreamExt, TryStreamExt};
 #[cfg(feature = "img")]
 use image::GenericImageView;
@@ -36,7 +36,7 @@ pub async fn upload_handler(
     let subject = context.signed_subject(&req)?;
     let agent = get_client_agent(req.headers(), &appstate, &subject).await?;
     crate::helpers::enforce_write_rate_limit(&appstate, &req, &agent)?;
-    let parent = store.get_resource(&query.parent.clone().into()).await?;
+    let parent = crate::helpers::get_own_resource(store, &query.parent).await?;
     check_write(store, &parent, &agent).await?;
 
     let mut created_resources: Vec<Resource> = Vec::new();

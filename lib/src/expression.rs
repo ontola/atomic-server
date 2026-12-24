@@ -28,6 +28,7 @@
 //! does not have or the reader may not see) is empty, like a missing property.
 //!
 //! Functions on top of evalexpr's builtins: `now()`, `coalesce(a, b, ..)`,
+//! `if(test, a, b)` (where the test may also be a checkbox, read as a number),
 //! `days(ms)` (whole days, floored), `addDays(ms, n)` and
 //! `daysUntilAnniversary(date_ms)` (UTC; a Feb 29 date falls on Mar 1 in
 //! non-leap years). The five original fixed kinds (`difference`, `elapsed`,
@@ -413,6 +414,22 @@ fn base_context(clock: Clock) -> Context {
                     .unwrap_or(EvalValue::Empty),
                 single => single.clone(),
             })
+        }),
+    );
+    // evalexpr's own `if` takes only a boolean, but a checkbox is read as 1 or 0,
+    // and as empty when nobody ticked it yet.
+    set(
+        "if",
+        Function::new(|argument| {
+            let mut args = argument.as_fixed_len_tuple(3)?;
+            let holds = match &args[0] {
+                EvalValue::Boolean(b) => *b,
+                EvalValue::Float(f) => *f != 0.0,
+                EvalValue::Int(i) => *i != 0,
+                EvalValue::Empty => false,
+                other => return Err(EvalexprError::expected_boolean(other.clone())),
+            };
+            Ok(args.swap_remove(if holds { 1 } else { 2 }))
         }),
     );
     set("days", numeric(1, |a| (a[0] / DAY_MS).floor()));
@@ -889,6 +906,28 @@ mod tests {
 
     fn day_ms(y: i64, m: i64, d: i64) -> i64 {
         crate::aggregate::days_from_civil(y, m, d) * 86_400_000
+    }
+
+    #[test]
+    fn if_chooses_by_a_checkbox_or_a_comparison() {
+        const DONE: &str = "https://example.com/done";
+        let vars = [("done", DONE), ("qty", QTY)];
+        let by_checkbox = formula("if(done, 0, qty * 2.0)", &vars);
+        let by_comparison = formula("if(qty > 2.0, 1, 0)", &vars);
+        assert!(by_checkbox.validate().is_ok());
+
+        for (done, expected) in [
+            (Some(true), 0.0),
+            (Some(false), 6.0),
+            // Never ticked: the row has no value for it.
+            (None, 6.0),
+        ] {
+            let mut values = vec![(QTY, Value::Integer(3))];
+            values.extend(done.map(|done| (DONE, Value::Boolean(done))));
+            let resource = row(&values);
+            assert_eq!(by_checkbox.evaluate(&resource, 0), Some(expected));
+            assert_eq!(by_comparison.evaluate(&resource, 0), Some(1.0));
+        }
     }
 
     #[test]

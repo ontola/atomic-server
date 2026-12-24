@@ -46,16 +46,12 @@ impl BrowserPeerSession {
         })
     }
 
-    /// Whether `resource` is in the drive now, going by its parent chain: what
-    /// is below a resource that moved away still carries this drive's stamp.
-    async fn in_drive(&self, db: &Db, resource: &Resource) -> bool {
+    fn in_drive(&self, resource: &Resource) -> bool {
         let drive = crate::identifiers::canonicalize_scheme(&self.drive);
         crate::identifiers::canonicalize_scheme(&resource.get_subject().pure_id()) == drive
-            || crate::hierarchy::current_drive(db, resource)
-                .await
-                .is_some_and(|current| {
-                    crate::identifiers::canonicalize_scheme(&current.pure_id()) == drive
-                })
+            || resource.get(crate::urls::DRIVE_PROP).is_ok_and(|value| {
+                crate::identifiers::canonicalize_scheme(&value.to_string()) == drive
+            })
     }
 
     /// The resource [bytes] would make of [subject], checked to stay in this
@@ -77,7 +73,7 @@ impl BrowserPeerSession {
         }
         let subject = parsed.pure_id();
         if let Ok(existing) = db.get_resource(&subject.as_str().into()).await {
-            if !self.in_drive(db, &existing).await {
+            if !self.in_drive(&existing) {
                 tracing::warn!(
                     "[browser_peer] skipping {subject}: kept in another drive than {}",
                     self.drive
@@ -92,7 +88,7 @@ impl BrowserPeerSession {
         doc.import_update(bytes)?;
         let mut resource = Resource::new(subject);
         resource.apply_state_doc(doc)?;
-        if !self.in_drive(db, &resource).await {
+        if !self.in_drive(&resource) {
             return Err("Peer frame moves data outside its drive".into());
         }
         Ok(Some(resource))
@@ -105,7 +101,7 @@ impl BrowserPeerSession {
         let Ok(resource) = db.get_resource(&subject.into()).await else {
             return false;
         };
-        self.in_drive(db, &resource).await
+        self.in_drive(&resource)
             && crate::hierarchy::check_read(db, &resource, &self.agent)
                 .await
                 .is_ok()
@@ -274,7 +270,7 @@ impl BrowserPeerSession {
                         continue;
                     }
                     let resource = db.get_resource(&subject.as_str().into()).await?;
-                    if !self.in_drive(db, &resource).await {
+                    if !self.in_drive(&resource) {
                         tracing::warn!(
                             "[browser_peer] not sending {subject}: kept in another drive than {}",
                             self.drive
@@ -361,7 +357,7 @@ impl BrowserPeerSession {
                     return Err("Spoofed ephemeral identity".into());
                 }
                 let resource = db.get_resource(&message.drive.as_str().into()).await?;
-                if !self.in_drive(db, &resource).await {
+                if !self.in_drive(&resource) {
                     return Err("Wrong ephemeral drive".into());
                 }
                 crate::hierarchy::check_read(db, &resource, &self.agent).await?;
@@ -401,7 +397,7 @@ impl BrowserPeerSession {
                 }
             }
             let resource = db.get_resource(&subject.into()).await?;
-            if !self.in_drive(db, &resource).await {
+            if !self.in_drive(&resource) {
                 return Err("Wrong deletion drive".into());
             }
         } else {
