@@ -43,7 +43,12 @@ function buildEnv(args) {
 }
 
 cargoWasmPack(['--version']);
-cargoWasmPack(['build', '--target', 'web', '--out-dir', 'pkg']);
+
+// PR browser tests still need the release-mode module and its JS bindings.
+// Only skip the final Binaryen pass when explicitly requested.
+const buildArgs = ['build', '--target', 'web', '--out-dir', 'pkg'];
+if (process.env.SKIP_WASM_OPT === '1') buildArgs.push('--no-opt');
+cargoWasmPack(buildArgs);
 
 mkdirSync(publicWasm, { recursive: true });
 
