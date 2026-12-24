@@ -1,7 +1,10 @@
 import { Agent } from './agent.js';
 import { publishIssuedAgentProfile } from './issue-access-agent.js';
+import { isNotFound } from './error.js';
 import { core } from './ontologies/core.js';
+import { server as serverOntology } from './ontologies/server.js';
 import type { Resource } from './resource.js';
+import { buildSearchSubject } from './search.js';
 import type { Store } from './store.js';
 import { sameAgent } from './subject.js';
 
@@ -131,23 +134,20 @@ export async function grantsTo(
   store: Store,
   agent: string,
 ): Promise<AgentGrant[]> {
-  return (await searchGrants(store, agent)).grants;
+  const { grants } = await searchGrants(property =>
+    store.search('', {
+      filters: { [property]: agent },
+      limit: SEARCH_LIMIT,
+    }),
+  );
+
+  return grants;
 }
 
 async function searchGrants(
-  store: Store,
-  agent: string,
-  includeTrashed = false,
+  search: (property: string) => Promise<string[]>,
 ): Promise<{ grants: AgentGrant[]; more: boolean }> {
-  const hits = await Promise.all(
-    RIGHTS.map(property =>
-      store.search('', {
-        filters: { [property]: agent },
-        limit: SEARCH_LIMIT,
-        includeTrashed,
-      }),
-    ),
-  );
+  const hits = await Promise.all(RIGHTS.map(search));
   const [read, append, write] = hits.map(subjects => new Set(subjects));
 
   return {
@@ -168,109 +168,330 @@ const STALE_ROUNDS = 5;
  * not be removed and the key keeps adding. */
 const MAX_ROUNDS = 200;
 
+/** A resource an agent was given rights on, and the server that holds it. */
+export interface GrantedPlace {
+  subject: string;
+  /** Origin, such as `https://example.com`. */
+  server: string;
+}
+
+/** `subjects` with the server each is saved to. Leaves out what no server
+ * hosts: a key cannot reach that. */
+export function grantedPlaces(
+  store: Store,
+  subjects: string[],
+): GrantedPlace[] {
+  return subjects.flatMap(subject => {
+    const server = serverHolding(store, subject);
+
+    return server ? [{ subject, server }] : [];
+  });
+}
+
+export interface RevokeFailure {
+  subject: string;
+  reason: string;
+  /** Set when the place is on this server, and saving here would go to
+   * another one: open its drive there first. */
+  elsewhere?: string;
+}
+
 export interface RevokeAgentReport {
   revoked: string[];
-  failed: { subject: string; reason: string }[];
-  /** False when there may be more than search would show. */
+  failed: RevokeFailure[];
+  /** Servers that did not answer a search for more. */
+  unreachable: string[];
+  /** Listed by the copy on this device, but on none of the servers asked. */
+  unlocated: string[];
+  /** Every server asked confirmed that the agent has nothing left there.
+   * False when anything failed, did not answer or could not be found. Says
+   * nothing about servers that were not asked. */
   complete: boolean;
 }
 
 /**
  * Take `agent` off every resource that grants it, including what it created
- * itself and what is in the Trash. Reports what failed, so a caller never says
- * "revoked" while access remains.
+ * itself and what is in the Trash. Only what a server confirmed counts as
+ * revoked: the copy on this device never does.
  *
- * One search returns at most {@link SEARCH_LIMIT} hits, so this searches until
- * nothing new turns up. Every resource is tried once: one that fails, or that
- * a lagging index still lists, cannot keep it going. What the person gave goes
- * first, so the key cannot add more in the meantime.
- *
- * `known` are resources to take it off without waiting for the index, such as
- * a grant made a moment ago.
+ * `known` are the places it was given, with their server. They go first, so
+ * the key cannot add more in the meantime, and do not wait for the index.
+ * Then each of their servers, and `servers` (default: the one in use), is
+ * searched until nothing new turns up. One search returns at most
+ * {@link SEARCH_LIMIT} hits. Every resource is tried once: one that fails, or
+ * that a lagging index still lists, cannot keep it going.
  */
 export async function revokeAgent(
   store: Store,
   agent: string,
-  { known = [], retryMs = 500 }: { known?: string[]; retryMs?: number } = {},
+  {
+    known = [],
+    servers = [store.getServerUrl()],
+    retryMs = 500,
+  }: { known?: GrantedPlace[]; servers?: string[]; retryMs?: number } = {},
 ): Promise<RevokeAgentReport> {
-  const report: RevokeAgentReport = { revoked: [], failed: [], complete: true };
+  const revoked = new Set<string>();
+  const failed: RevokeFailure[] = [];
+  const unreachable: string[] = [];
+  const unlocated: string[] = [];
   const handled = new Set<string>();
+  let endless = false;
 
-  const revokeFrom = async (subject: string, listed: boolean) => {
-    handled.add(subject);
-
+  const attempt = async (subject: string, run: () => Promise<boolean>) => {
     try {
-      if (await removeFromRights(store, subject, agent, listed)) {
-        report.revoked.push(subject);
-      }
+      if (await run()) revoked.add(subject);
     } catch (e) {
-      report.failed.push({
+      failed.push({
         subject,
         reason: e instanceof Error ? e.message : String(e),
+        ...(e instanceof ElsewhereError && { elsewhere: e.server }),
       });
     }
   };
 
-  for (const subject of known) await revokeFrom(subject, false);
+  const revokeAt = async (subject: string, server: string) => {
+    const key = `${server} ${subject}`;
+    if (handled.has(key)) return false;
+    handled.add(key);
+    handled.add(subject);
+    await attempt(subject, () => removeAt(store, server, subject, agent));
 
-  let stale = 0;
+    return true;
+  };
 
-  for (let round = 0; ; round++) {
-    const { grants, more } = await searchGrants(store, agent, true);
-    const todo = grants
-      .filter(grant => !handled.has(grant.subject))
-      .sort((a, b) => Number(isGivenGrant(b)) - Number(isGivenGrant(a)));
+  for (const { subject, server } of known) {
+    const origin = httpOrigin(server);
 
-    if (todo.length === 0 && !more) return report;
+    if (origin) await revokeAt(subject, origin);
+    else failed.push({ subject, reason: `Not a server: ${server}` });
+  }
 
-    if (stale >= STALE_ROUNDS || round >= MAX_ROUNDS) {
-      report.complete = false;
+  const origins = new Set(
+    [...known.map(place => place.server), ...servers]
+      .map(httpOrigin)
+      .filter(origin => origin !== undefined),
+  );
 
-      return report;
-    }
+  for (const origin of origins) {
+    let stale = 0;
 
-    if (todo.length > 0) {
-      stale = 0;
-      for (const grant of todo) await revokeFrom(grant.subject, true);
-    } else {
+    for (let round = 0; ; round++) {
+      let found: Awaited<ReturnType<typeof searchGrants>>;
+
+      try {
+        found = await searchGrants(property =>
+          searchAt(store, origin, property, agent),
+        );
+      } catch {
+        unreachable.push(origin);
+        break;
+      }
+
+      let fresh = false;
+
+      for (const { subject } of givenFirst(found.grants)) {
+        fresh = (await revokeAt(subject, origin)) || fresh;
+      }
+
+      if (!fresh && !found.more) break;
+      stale = fresh ? 0 : stale + 1;
+
+      if (stale > STALE_ROUNDS || round >= MAX_ROUNDS) {
+        endless = true;
+        break;
+      }
+
       // A full page of what was already handled: the index is behind.
-      stale++;
-      await new Promise(resolve => setTimeout(resolve, retryMs));
+      if (!fresh) await new Promise(resolve => setTimeout(resolve, retryMs));
     }
   }
-}
 
-/** Whether there was anything to remove. Throws when it is not certain that
- * the server took the agent off. */
-async function removeFromRights(
-  store: Store,
-  subject: string,
-  agent: string,
-  listed: boolean,
-): Promise<boolean> {
-  const listing = (resource: Resource) =>
-    RIGHTS.filter(property =>
-      resource.getSubjects(property).some(id => sameAgent(id, agent)),
-    );
+  // What only the copy on this device lists: not in an index yet, not
+  // delivered yet, or on a server that was not asked.
+  const local = await searchGrants(property =>
+    store.search('', {
+      filters: { [property]: agent },
+      limit: SEARCH_LIMIT,
+      includeTrashed: true,
+      localOnly: true,
+    }),
+  );
 
-  let resource = await store.getResource(subject);
+  for (const { subject } of givenFirst(local.grants)) {
+    if (handled.has(subject)) continue;
 
-  // The server adds a creator to `write` while applying the commit, so the
-  // copy on this device can lack it. Never call that "nothing to remove".
-  if (
-    listed &&
-    listing(resource).length === 0 &&
-    store.serverConnected &&
-    !store.isUnhostedSubject(subject)
-  ) {
-    resource = await store.fetchResourceFromServer(subject, {
-      noWebSocket: true,
+    if (store.isUnhostedSubject(subject)) {
+      await attempt(subject, () => removeHere(store, subject, agent));
+      continue;
+    }
+
+    const server = serverHolding(store, subject);
+
+    if (server && store.outbox.hasPending(subject)) {
+      await revokeAt(subject, server);
+      continue;
+    }
+
+    await attempt(subject, async () => {
+      let held = false;
+      let removed = false;
+
+      for (const origin of origins) {
+        const rights = await rightsAt(store, origin, subject, agent);
+        if (rights === undefined) continue;
+        held = true;
+
+        if (rights.length > 0) {
+          removed = (await removeAt(store, origin, subject, agent)) || removed;
+        }
+      }
+
+      if (!held) unlocated.push(subject);
+
+      return removed;
     });
   }
 
-  if (resource.error) throw resource.error;
+  const stillThere = new Set(failed.map(failure => failure.subject));
 
-  const properties = listing(resource);
+  return {
+    revoked: [...revoked].filter(subject => !stillThere.has(subject)),
+    failed,
+    unreachable,
+    unlocated,
+    complete:
+      !endless &&
+      failed.length === 0 &&
+      unreachable.length === 0 &&
+      unlocated.length === 0,
+  };
+}
+
+class ElsewhereError extends Error {
+  constructor(public readonly server: string) {
+    super(`This is on ${server}, and saving here would go to another server.`);
+    this.name = 'ElsewhereError';
+  }
+}
+
+const givenFirst = (grants: AgentGrant[]) =>
+  [...grants].sort((a, b) => Number(isGivenGrant(b)) - Number(isGivenGrant(a)));
+
+function httpOrigin(url: string): string | undefined {
+  if (!URL.canParse(url)) return undefined;
+  const { protocol, origin } = new URL(url);
+
+  return protocol === 'https:' || protocol === 'http:' ? origin : undefined;
+}
+
+/** Where a save of `subject` goes, or undefined when no server hosts it. */
+function serverHolding(store: Store, subject: string): string | undefined {
+  return store.isUnhostedSubject(subject)
+    ? undefined
+    : httpOrigin(store.serverForSubject(subject));
+}
+
+const isListed = (ids: unknown, agent: string) =>
+  [ids ?? []].flat().some(id => typeof id === 'string' && sameAgent(id, agent));
+
+/** The rights `agent` has on `subject` according to `server` itself, or
+ * undefined when that server does not have the resource (any more). Throws on
+ * any other answer, and on none. */
+async function rightsAt(
+  store: Store,
+  server: string,
+  subject: string,
+  agent: string,
+): Promise<string[] | undefined> {
+  let values: Awaited<ReturnType<Store['readServerSnapshot']>>;
+
+  try {
+    values = await store.readServerSnapshot(subject, server);
+  } catch (e) {
+    if (isNotFound(e as Error)) return undefined;
+
+    throw e;
+  }
+
+  // A request cut off by leaving the page comes back empty, without an error.
+  if (Object.keys(values).length === 0)
+    throw new Error(`${server} did not answer.`);
+
+  return RIGHTS.filter(property => isListed(values[property], agent));
+}
+
+/** The hits of `server`'s own index. Throws when it did not answer. */
+async function searchAt(
+  store: Store,
+  server: string,
+  property: string,
+  agent: string,
+): Promise<string[]> {
+  const values = await store.readServerSnapshot(
+    buildSearchSubject(server, '', {
+      filters: { [property]: agent },
+      limit: SEARCH_LIMIT,
+      includeTrashed: true,
+    }),
+    server,
+  );
+  const results = values[serverOntology.properties.results];
+
+  if (!Array.isArray(results)) throw new Error(`${server} did not answer.`);
+
+  return results as string[];
+}
+
+/** Take `agent` off `subject` and have `server` confirm it. Returns whether
+ * there was anything to remove. */
+async function removeAt(
+  store: Store,
+  server: string,
+  subject: string,
+  agent: string,
+): Promise<boolean> {
+  if (serverHolding(store, subject) !== server) {
+    if ((await rightsAt(store, server, subject, agent))?.length) {
+      throw new ElsewhereError(server);
+    }
+
+    return false;
+  }
+
+  let removed = false;
+
+  // The server adds a creator to `write` while applying the commit, so the
+  // copy on this device can lack it. Then get the server's copy, once.
+  for (const retry of [true, false]) {
+    removed = (await removeHere(store, subject, agent)) || removed;
+
+    if (!(await rightsAt(store, server, subject, agent))?.length) {
+      return removed;
+    }
+
+    if (retry) {
+      await store.fetchResourceFromServer(subject, { noWebSocket: true });
+    }
+  }
+
+  throw new Error(`${server} still lists this key.`);
+}
+
+/** Take `agent` off the copy on this device and save that. Throws when the
+ * save was not delivered. */
+async function removeHere(
+  store: Store,
+  subject: string,
+  agent: string,
+): Promise<boolean> {
+  const resource = await store.getResource(subject);
+
+  // Not readable here. The server decides whether it is gone.
+  if (resource.error) return false;
+
+  const properties = RIGHTS.filter(property =>
+    isListed(resource.getSubjects(property), agent),
+  );
 
   if (properties.length === 0) return false;
 

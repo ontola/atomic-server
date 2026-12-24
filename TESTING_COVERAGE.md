@@ -106,16 +106,22 @@ Full-page sidebar panels. `sidebar-shortcuts.spec.ts`, `ai-chat-discovery.spec.t
 
 Access keys. `agent-grants.test.ts` checks the three levels, that `append` is
 reported and revoked, that revoking goes past one page of search results, and
-that it stops when a resource fails or the index lags. `createKey.test.ts`
+that it stops when a resource fails or the index lags. It also checks that only
+a server's own answer counts as revoked: with a place on another server, no
+connection, a failed search next to a local hit, and a place that is gone or
+refused. `connectedApps.test.ts` covers where an app was given access, and rows
+from before that was kept. `ConnectedAppsCard.test.tsx` checks when a row goes,
+and what it says when it stays. `createKey.test.ts`
 checks the order (grant, list, then name), that a failed grant or list entry
 leaves no key, and that a failed name keeps it. `CreateKeyDialog.test.tsx`
 checks that a failure shows no secret, the copy failure, a drive without a
 server, and that the secret reaches no storage, URL, console or toast.
 `useShareRights.test.ts` covers `append` when a role changes or is removed.
-`access-keys.spec.ts` makes a "Read and add" key in the app and proves with
+`access-keys.spec.ts` makes a key of each level in the app and proves with
 `@tomic/lib` and the shown secret what the server allows, before and after
-Revoke. Not covered: the "Read and edit" key end to end, more than 500 real
-resources, and a key made while the search index of a loaded server is behind.
+Revoke, and that a key stays listed while the server cannot be reached. Not
+covered: two real servers, more than 500 real resources, and a key that adds
+something while it is being revoked.
 
 Background reads. `browser/lib/src/store.test.ts` holds a shared load open
 through a second reader’s ten-second deadline. It checks subscription cleanup,

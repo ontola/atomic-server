@@ -3,6 +3,7 @@ import {
   GrantAgentError,
   agentSubjectFromPublicKey,
   grantAgent,
+  grantedPlaces,
   publishKeyName,
   revokeAgent,
   type GrantLevel,
@@ -84,7 +85,7 @@ export async function createKey(
   }
 
   try {
-    await addConnectedApp(store, home, subject);
+    await addConnectedApp(store, home, subject, [target]);
   } catch (e) {
     await undoGrant(store, subject, target);
     await forgetConnectedApp(store, home, subject).catch(() => undefined);
@@ -115,7 +116,9 @@ function needsConnection(): string {
 }
 
 async function undoGrant(store: Store, key: string, target: string) {
-  await revokeAgent(store, key, { known: [target] }).catch(() => undefined);
+  await revokeAgent(store, key, {
+    known: grantedPlaces(store, [target]),
+  }).catch(() => undefined);
 }
 
 async function describeGrantFailure(

@@ -240,12 +240,17 @@ function AuthorizeMcpPage() {
           canEdit ? 'write' : 'read',
         );
       } catch (e) {
-        throw e instanceof GrantAgentError
-          ? new Error(await describeFailure(e))
-          : e;
+        if (!(e instanceof GrantAgentError)) throw e;
+
+        // Some drives did get it: keep those revocable.
+        if (e.granted.length > 0) {
+          await rememberConnectedApp(store, home, issued.agent, e.granted);
+        }
+
+        throw new Error(await describeFailure(e));
       }
 
-      await rememberConnectedApp(store, home, issued.agent);
+      await rememberConnectedApp(store, home, issued.agent, selected);
 
       const redirect = await approveAuthorization(store, search.server, {
         clientId: search.client_id,

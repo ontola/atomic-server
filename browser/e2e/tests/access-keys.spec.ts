@@ -43,21 +43,7 @@ test.describe('access keys', () => {
     await waitForSynced(page);
     await waitForSearchIndex(page, 'Meterstanden');
 
-    await openAccountSettings(page);
-    await byTest(page, 'create-key-open').click();
-    const dialog = page.locator('dialog[open]').last();
-    await expect(
-      dialog.getByRole('radio', { name: 'Read only' }),
-    ).toBeChecked();
-    await dialog.getByLabel('Name', { exact: true }).fill('Meter script');
-    const pick = await fillSearchBox(
-      dialog,
-      SEARCHBOX_PROPERTY_PLACEHOLDER,
-      'Meterstanden',
-    );
-    await pick('Meterstanden');
-    await dialog.getByRole('radio', { name: 'Read and add' }).check();
-    await byTest(dialog, 'create-key-submit').click();
+    await makeKey(page, 'Meter script', 'Meterstanden', 'Read and add');
 
     const { secret, address, server } = await readKey(page);
     expect(address).toBe(folder);
@@ -94,10 +80,14 @@ test.describe('access keys', () => {
 
       expect(await tryRename(store, folder, 'Hacked')).toMatch(DENIED);
       expect(await tryRename(store, existing, 'Hacked')).toMatch(DENIED);
-      expect((await read(store, other)).error).toBeTruthy();
+      expect(await tryRead(store, other)).toMatch(DENIED);
       expect(await tryAdd(store, other)).toMatch(DENIED);
       // What it added itself it may change, as the dialog says.
       expect(await tryRename(store, added, 'Februari 2027')).toBe('');
+      const mistake = await addChild(store, folder, 'Vergissing');
+      expect(await tryDestroy(store, mistake)).toBe('');
+      expect(await tryRead(store, mistake)).toBeTruthy();
+      expect(await tryDestroy(store, existing)).toMatch(DENIED);
     });
 
     expect(await serverName(page, folder)).toBe('Meterstanden');
@@ -128,9 +118,115 @@ test.describe('access keys', () => {
       await ownItem.set(nameProp, 'Still here');
       expect(await refusal(() => ownItem.save())).toMatch(/\/write right/);
       expect(await tryAdd(store, folder)).toMatch(DENIED);
-      expect((await read(store, folder)).error).toBeTruthy();
+      expect(await tryRead(store, folder)).toMatch(DENIED);
     });
     expect(await serverName(page, added)).toBe('Februari 2027');
+  });
+
+  for (const level of ['Read only', 'Read and edit'] as const) {
+    test(`a "${level}" key does what it says, until it is revoked`, async ({
+      page,
+    }) => {
+      test.slow();
+      const edits = level === 'Read and edit';
+
+      const drive = (await page.evaluate(() => window.store.getDrive()))!;
+      const folder = await makeFolder(page, drive, 'Meterstanden');
+      const existing = await makeFolder(page, folder, 'Januari');
+      const other = await makeFolder(page, drive, 'Salarissen');
+      await waitForSynced(page);
+      await waitForSearchIndex(page, 'Meterstanden');
+      await makeKey(page, 'Meter script', 'Meterstanden', level);
+      const { secret } = await readKey(page);
+      const key = Agent.fromSecret(secret, 'js').subject!;
+
+      await asScript(secret, async store => {
+        const item = await read(store, existing);
+        expect(item.get(nameProp)).toBe('Januari');
+        expect(await tryRead(store, other)).toMatch(DENIED);
+        expect(await tryAdd(store, other)).toMatch(DENIED);
+
+        if (edits) {
+          expect(await tryRename(store, existing, 'Januari 2027')).toBe('');
+          const added = await addChild(store, folder, 'Februari');
+          await waitForGrantIndexed(page, key, added);
+        } else {
+          expect(await tryRename(store, existing, 'Hacked')).toMatch(DENIED);
+          expect(await tryAdd(store, folder)).toMatch(DENIED);
+        }
+
+        await openAccountSettings(page);
+        await byTest(page, 'connected-app-revoke').click();
+        await expect(byTest(page, 'connected-apps-empty')).toBeVisible({
+          timeout: 30_000,
+        });
+
+        await item.set(nameProp, 'After revoke');
+        expect(await refusal(() => item.save())).toMatch(DENIED);
+        expect(await tryAdd(store, folder)).toMatch(DENIED);
+        expect(await tryRead(store, folder)).toMatch(DENIED);
+      });
+      expect(await serverName(page, existing)).toBe(
+        edits ? 'Januari 2027' : 'Januari',
+      );
+    });
+  }
+
+  test('keeps a key in the list while the server does not answer', async ({
+    page,
+    browserDiagnostics,
+  }) => {
+    test.slow();
+    const cutOff = 'This test cuts the page off from the server.';
+    const diagnostics = [
+      ['warning', /^\[WS\] /],
+      ['warning', /is unreachable; not logging further failures/],
+      ['error', /^Failed to load resource: net::ERR_FAILED$/],
+    ] as const;
+
+    for (const [kind, message] of diagnostics) {
+      browserDiagnostics.expect(kind, message, cutOff, 50, undefined, {
+        optional: true,
+      });
+    }
+
+    const drive = (await page.evaluate(() => window.store.getDrive()))!;
+    const folder = await makeFolder(page, drive, 'Meterstanden');
+    await waitForSynced(page);
+    await waitForSearchIndex(page, 'Meterstanden');
+    const connection = await breakableConnection(page);
+    await makeKey(page, 'Meter script', 'Meterstanden', 'Read and add');
+    const { secret } = await readKey(page);
+    await openAccountSettings(page);
+    const row = byTest(page, 'connected-apps');
+    await expect(row).toContainText('Meterstanden · can add', {
+      timeout: 30_000,
+    });
+
+    await connection.cut();
+    await byTest(row, 'connected-app-revoke').click();
+    await expect(byTest(row, 'connected-app-not-revoked')).toContainText(
+      'No answer from',
+      { timeout: 30_000 },
+    );
+    await expect(row).toContainText('Meter script');
+    // It is right not to call this revoked.
+    await asScript(secret, async store => {
+      await addChild(store, folder, 'Februari');
+    });
+
+    await connection.restore();
+    await expect(async () => {
+      if (await byTest(row, 'connected-app-revoke').isEnabled())
+        await byTest(row, 'connected-app-revoke').click();
+      await expect(byTest(page, 'connected-apps-empty')).toBeVisible({
+        timeout: 5_000,
+      });
+    }).toPass({ timeout: 90_000 });
+    await asScript(secret, async store => {
+      expect(await tryRead(store, folder)).toMatch(DENIED);
+      expect(await tryAdd(store, folder)).toMatch(DENIED);
+    });
   });
 
   test('copies the whole key, from the share dialog of its place', async ({
@@ -175,7 +271,7 @@ test.describe('access keys', () => {
     await expect(role).toHaveCount(0);
     await waitForSynced(page);
     await asScript(secret, async store => {
-      expect((await read(store, folder)).error).toBeTruthy();
+      expect(await tryRead(store, folder)).toMatch(DENIED);
       expect(await tryAdd(store, folder)).toMatch(DENIED);
     });
   });
@@ -244,6 +340,56 @@ async function makeFolder(page: Page, parent: string, name: string) {
   );
 }
 
+/** Makes a key for one folder from the account settings. */
+async function makeKey(page: Page, name: string, place: string, level: string) {
+  await openAccountSettings(page);
+  await byTest(page, 'create-key-open').click();
+  const dialog = page.locator('dialog[open]').last();
+  await expect(dialog.getByRole('radio', { name: 'Read only' })).toBeChecked();
+  await dialog.getByLabel('Name', { exact: true }).fill(name);
+  const pick = await fillSearchBox(
+    dialog,
+    SEARCHBOX_PROPERTY_PLACEHOLDER,
+    place,
+  );
+  await pick(place);
+  await dialog.getByRole('radio', { name: level }).check();
+  await byTest(dialog, 'create-key-submit').click();
+}
+
+/** Lets a test cut this page off from the server. The WebSocket too, so it
+ * counts from the next navigation. */
+async function breakableConnection(page: Page) {
+  let down = false;
+  const open = new Set<{ close: () => Promise<void> }>();
+
+  await page.routeWebSocket(/\/ws/, socket => {
+    if (down) {
+      void socket.close();
+
+      return;
+    }
+
+    socket.connectToServer();
+    open.add(socket);
+  });
+  await page.route(
+    url => /^\/(search|resource|commit|query|server|ws)\b/.test(url.pathname),
+    route => (down ? route.abort() : route.fallback()),
+  );
+
+  return {
+    cut: async () => {
+      down = true;
+      await Promise.all([...open].map(socket => socket.close()));
+      open.clear();
+    },
+    restore: async () => {
+      down = false;
+    },
+  };
+}
+
 /** What the last step shows, read the way a person would select it. */
 async function readKey(page: Page) {
   const field = async (testId: string) =>
@@ -306,6 +452,18 @@ async function tryRename(
     if (resource.error) throw resource.error;
     await resource.set(nameProp, name);
     expect(await resource.save()).toBe('persisted');
+  });
+}
+
+/** Past the store, which keeps a copy it could read before. */
+const tryRead = (store: Store, subject: string): Promise<string> =>
+  refusal(() => store.readServerSnapshot(subject));
+
+async function tryDestroy(store: Store, subject: string): Promise<string> {
+  return refusal(async () => {
+    const resource = await read(store, subject);
+    if (resource.error) throw resource.error;
+    await resource.destroy();
   });
 }
 

@@ -11264,10 +11264,6 @@ msgid "App {0}"
 msgstr "App {0}"
 
 #: ../data-browser/src/components/ConnectedAppsCard.tsx
-msgid "No access left"
-msgstr "Geen toegang meer"
-
-#: ../data-browser/src/components/ConnectedAppsCard.tsx
 msgid "Revoking"
 msgstr "Intrekken"
 
@@ -12603,16 +12599,6 @@ msgid "# custom header"
 msgid_plural "# custom headers"
 msgstr[0] "# aangepaste header"
 msgstr[1] "# aangepaste headers"
-
-#. 0: reasons
-#: ../data-browser/src/components/ConnectedAppsCard.tsx
-msgid "Still has access to 1 resource: {0}"
-msgstr "Heeft nog toegang tot 1 resource: {0}"
-
-#. 0: report.failed.length; 1: reasons
-#: ../data-browser/src/components/ConnectedAppsCard.tsx
-msgid "Still has access to {0} resources: {1}"
-msgstr "Heeft nog toegang tot {0} resources: {1}"
 
 #. 0: propertyNames
 #: ../data-browser/src/components/ForkBar.tsx
@@ -17876,10 +17862,6 @@ msgid "Read and add"
 msgstr "Lezen en toevoegen"
 
 #: ../data-browser/src/components/CreateKeyDialog.tsx
-msgid "Cannot change or delete what is already there. It can change and delete what it added itself."
-msgstr "Kan wat er al staat niet wijzigen of verwijderen. Wat hij zelf heeft toegevoegd wel."
-
-#: ../data-browser/src/components/CreateKeyDialog.tsx
 msgid "Can also change and delete everything there, and change who has access."
 msgstr "Kan daar ook alles wijzigen en verwijderen, en aanpassen wie toegang heeft."
 
@@ -17976,3 +17958,46 @@ msgstr "Er is geen sleutel gemaakt, omdat hij niet aan je lijst met sleutels kon
 #: ../data-browser/src/helpers/createKey.ts
 msgid "Making a key needs a connection to the server."
 msgstr "Een sleutel maken kan alleen met verbinding met de server."
+
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "Your apps and keys could not be loaded."
+msgstr "Je apps en sleutels konden niet worden geladen."
+
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "Could not check what this has access to"
+msgstr "Kon niet nagaan waar dit toegang toe heeft"
+
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "No access found on this server"
+msgstr "Geen toegang gevonden op deze server"
+
+#. 0: servers
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "No answer from {0}, so this may still have access. Check your connection and revoke again."
+msgstr "Geen antwoord van {0}, dus dit kan nog toegang hebben. Controleer je verbinding en trek het opnieuw in."
+
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "No access was found on this server. It may still work on another server. If you no longer need it here, you can remove it from this list. That does not take away any access."
+msgstr "Er is geen toegang gevonden op deze server. Op een andere server kan dit nog werken. Heb je het hier niet meer nodig, dan kun je het uit deze lijst halen. Daarmee neem je geen toegang weg."
+
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "Remove from list"
+msgstr "Uit de lijst halen"
+
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "An item"
+msgstr "Een item"
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "Cannot change or delete what is already there. It can change and delete what it added itself, and what others later put inside that."
+msgstr "Kan niet wijzigen of verwijderen wat er al staat. Wat de sleutel zelf toevoegt wel, en ook wat anderen daar later in zetten."
+
+#. 0: hostOf(failure.elsewhere)
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "this still has access there, on {0}. Open that drive and revoke again."
+msgstr "dit heeft daar nog toegang, op {0}. Open die schijf en trek het opnieuw in."
+
+#. 0: failure.reason
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "this may still have access. {0}"
+msgstr "dit kan nog toegang hebben. {0}"

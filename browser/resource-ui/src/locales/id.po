@@ -11261,10 +11261,6 @@ msgid "App {0}"
 msgstr "Aplikasi {0}"
 
 #: ../data-browser/src/components/ConnectedAppsCard.tsx
-msgid "No access left"
-msgstr "Tidak ada akses tersisa"
-
-#: ../data-browser/src/components/ConnectedAppsCard.tsx
 msgid "Revoking"
 msgstr "Mencabut"
 
@@ -12595,16 +12591,6 @@ msgstr[0] "# hasil"
 msgid "# custom header"
 msgid_plural "# custom headers"
 msgstr[0] "# header kustom"
-
-#. 0: reasons
-#: ../data-browser/src/components/ConnectedAppsCard.tsx
-msgid "Still has access to 1 resource: {0}"
-msgstr "Masih memiliki akses ke 1 sumber daya: {0}"
-
-#. 0: report.failed.length; 1: reasons
-#: ../data-browser/src/components/ConnectedAppsCard.tsx
-msgid "Still has access to {0} resources: {1}"
-msgstr "Masih memiliki akses ke {0} sumber daya: {1}"
 
 #. 0: propertyNames
 #: ../data-browser/src/components/ForkBar.tsx
@@ -17863,10 +17849,6 @@ msgid "Read and add"
 msgstr "Baca dan tambah"
 
 #: ../data-browser/src/components/CreateKeyDialog.tsx
-msgid "Cannot change or delete what is already there. It can change and delete what it added itself."
-msgstr "Tidak dapat mengubah atau menghapus yang sudah ada. Kunci dapat mengubah dan menghapus yang ditambahkannya sendiri."
-
-#: ../data-browser/src/components/CreateKeyDialog.tsx
 msgid "Can also change and delete everything there, and change who has access."
 msgstr "Juga dapat mengubah dan menghapus semuanya di sana, serta mengubah siapa yang memiliki akses."
 
@@ -17963,3 +17945,46 @@ msgstr "Tidak ada kunci yang dibuat, karena tidak dapat ditambahkan ke daftar ku
 #: ../data-browser/src/helpers/createKey.ts
 msgid "Making a key needs a connection to the server."
 msgstr "Membuat kunci memerlukan koneksi ke server."
+
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "Your apps and keys could not be loaded."
+msgstr "Aplikasi dan kunci Anda tidak dapat dimuat."
+
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "Could not check what this has access to"
+msgstr "Tidak dapat memeriksa apa yang bisa diakses oleh ini"
+
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "No access found on this server"
+msgstr "Tidak ada akses yang ditemukan di server ini"
+
+#. 0: servers
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "No answer from {0}, so this may still have access. Check your connection and revoke again."
+msgstr "Tidak ada jawaban dari {0}, jadi ini mungkin masih memiliki akses. Periksa koneksi Anda dan cabut lagi."
+
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "No access was found on this server. It may still work on another server. If you no longer need it here, you can remove it from this list. That does not take away any access."
+msgstr "Tidak ada akses yang ditemukan di server ini. Ini mungkin masih berfungsi di server lain. Jika tidak lagi diperlukan di sini, Anda dapat menghapusnya dari daftar ini. Itu tidak mencabut akses apa pun."
+
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "Remove from list"
+msgstr "Hapus dari daftar"
+
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "An item"
+msgstr "Sebuah item"
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "Cannot change or delete what is already there. It can change and delete what it added itself, and what others later put inside that."
+msgstr "Tidak dapat mengubah atau menghapus yang sudah ada. Kunci dapat mengubah dan menghapus yang ditambahkannya sendiri, dan yang nanti ditaruh orang lain di dalamnya."
+
+#. 0: hostOf(failure.elsewhere)
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "this still has access there, on {0}. Open that drive and revoke again."
+msgstr "ini masih memiliki akses di sana, di {0}. Buka drive itu dan cabut lagi."
+
+#. 0: failure.reason
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "this may still have access. {0}"
+msgstr "ini mungkin masih memiliki akses. {0}"

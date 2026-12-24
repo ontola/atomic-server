@@ -172,6 +172,11 @@ function ConnectAgentPage() {
       } catch (e) {
         if (!(e instanceof GrantAgentError)) throw e;
 
+        // Some drives did get it: keep those revocable.
+        if (e.granted.length > 0) {
+          await rememberConnectedApp(store, home, keySubject!, e.granted);
+        }
+
         const titles = new Map<string, string>();
 
         for (const { subject } of e.failed) {
@@ -188,7 +193,7 @@ function ConnectAgentPage() {
         );
       }
 
-      await rememberConnectedApp(store, home, keySubject!);
+      await rememberConnectedApp(store, home, keySubject!, selected);
       setDone(true);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));

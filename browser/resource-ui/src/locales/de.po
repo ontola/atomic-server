@@ -11261,10 +11261,6 @@ msgid "App {0}"
 msgstr "App {0}"
 
 #: ../data-browser/src/components/ConnectedAppsCard.tsx
-msgid "No access left"
-msgstr "Kein Zugriff mehr"
-
-#: ../data-browser/src/components/ConnectedAppsCard.tsx
 msgid "Revoking"
 msgstr "Wird widerrufen"
 
@@ -12600,16 +12596,6 @@ msgid "# custom header"
 msgid_plural "# custom headers"
 msgstr[0] "# benutzerdefinierter Header"
 msgstr[1] "# benutzerdefinierte Header"
-
-#. 0: reasons
-#: ../data-browser/src/components/ConnectedAppsCard.tsx
-msgid "Still has access to 1 resource: {0}"
-msgstr "Hat weiterhin Zugriff auf 1 Ressource: {0}"
-
-#. 0: report.failed.length; 1: reasons
-#: ../data-browser/src/components/ConnectedAppsCard.tsx
-msgid "Still has access to {0} resources: {1}"
-msgstr "Hat weiterhin Zugriff auf {0} Ressourcen: {1}"
 
 #. 0: propertyNames
 #: ../data-browser/src/components/ForkBar.tsx
@@ -17873,10 +17859,6 @@ msgid "Read and add"
 msgstr "Lesen und hinzufügen"
 
 #: ../data-browser/src/components/CreateKeyDialog.tsx
-msgid "Cannot change or delete what is already there. It can change and delete what it added itself."
-msgstr "Kann nicht ändern oder löschen, was schon da ist. Was er selbst hinzugefügt hat, kann er ändern und löschen."
-
-#: ../data-browser/src/components/CreateKeyDialog.tsx
 msgid "Can also change and delete everything there, and change who has access."
 msgstr "Kann dort auch alles ändern und löschen und festlegen, wer Zugriff hat."
 
@@ -17973,3 +17955,46 @@ msgstr "Es wurde kein Schlüssel erstellt, weil er nicht zu deiner Schlüssellis
 #: ../data-browser/src/helpers/createKey.ts
 msgid "Making a key needs a connection to the server."
 msgstr "Zum Erstellen eines Schlüssels ist eine Verbindung zum Server nötig."
+
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "Your apps and keys could not be loaded."
+msgstr "Deine Apps und Schlüssel konnten nicht geladen werden."
+
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "Could not check what this has access to"
+msgstr "Konnte nicht prüfen, worauf dies Zugriff hat"
+
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "No access found on this server"
+msgstr "Kein Zugriff auf diesem Server gefunden"
+
+#. 0: servers
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "No answer from {0}, so this may still have access. Check your connection and revoke again."
+msgstr "Keine Antwort von {0}, daher besteht der Zugriff möglicherweise noch. Prüfe deine Verbindung und widerrufe erneut."
+
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "No access was found on this server. It may still work on another server. If you no longer need it here, you can remove it from this list. That does not take away any access."
+msgstr "Auf diesem Server wurde kein Zugriff gefunden. Auf einem anderen Server kann dies noch funktionieren. Wenn du es hier nicht mehr brauchst, kannst du es aus dieser Liste entfernen. Dadurch wird kein Zugriff entzogen."
+
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "Remove from list"
+msgstr "Aus der Liste entfernen"
+
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "An item"
+msgstr "Ein Element"
+
+#: ../data-browser/src/components/CreateKeyDialog.tsx
+msgid "Cannot change or delete what is already there. It can change and delete what it added itself, and what others later put inside that."
+msgstr "Kann nicht ändern oder löschen, was schon da ist. Was er selbst hinzugefügt hat und was andere später darin ablegen, kann er ändern und löschen."
+
+#. 0: hostOf(failure.elsewhere)
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "this still has access there, on {0}. Open that drive and revoke again."
+msgstr "hier besteht noch Zugriff, auf {0}. Öffne dieses Laufwerk und widerrufe erneut."
+
+#. 0: failure.reason
+#: ../data-browser/src/components/ConnectedAppsCard.tsx
+msgid "this may still have access. {0}"
+msgstr "der Zugriff besteht möglicherweise noch. {0}"

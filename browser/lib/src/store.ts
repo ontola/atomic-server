@@ -5911,11 +5911,13 @@ export class Store {
    * Use when confirming a reviewed operation, not for ordinary cached reads. */
   public async readServerSnapshot(
     subject: string,
+    /** Signed requests go here: only pass a server the person uses. */
+    serverURL = this.getServerUrl(),
   ): Promise<Readonly<ReturnType<Resource['getPropVals']>>> {
     const agent = this.getAgent();
     const { resource } = await this.client.fetchResourceHTTP(subject, {
-      signInfo: agent ? { agent, serverURL: this.getServerUrl() } : undefined,
-      serverURL: this.getServerUrl(),
+      signInfo: agent ? { agent, serverURL } : undefined,
+      serverURL,
     });
     if (resource.error) throw resource.error;
 

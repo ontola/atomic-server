@@ -263,7 +263,7 @@ function KeyForm({
                 onSelect={() => setLevel('append')}
                 disabled={busy}
                 label='Read and add'
-                note='Cannot change or delete what is already there. It can change and delete what it added itself.'
+                note='Cannot change or delete what is already there. It can change and delete what it added itself, and what others later put inside that.'
               />
               <Right
                 name={`${id}-level`}

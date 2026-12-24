@@ -1,9 +1,10 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Agent } from './agent.js';
 import {
   APPEND_RIGHT,
   connectAgentUrl,
   grantAgent,
+  grantedPlaces,
   GrantAgentError,
   grantsTo,
   isGivenGrant,
@@ -15,25 +16,94 @@ import {
 } from './agent-grants.js';
 import { core } from './ontologies/core.js';
 import { server } from './ontologies/server.js';
+import { resetOriginBackoff } from './origin-backoff.js';
 import { agentSubject, sameAgent } from './subject.js';
 import { mockLocalPersistence, testStore } from './test-store.js';
 
 type TestStore = Awaited<ReturnType<typeof testStore>>['store'];
 
-/** Answers `filters: {prop: value}` from memory, as `/search` would. */
+const HERE = 'https://example.com';
+const ELSEWHERE = 'https://other.example';
+const RIGHTS = [core.properties.read, APPEND_RIGHT, core.properties.write];
+
+/** A server's own copy: subject to the rights on it. */
+type Held = Record<string, Record<string, string[]>>;
+
+/** What a server at `HERE` holds after every save so far was delivered. */
+function heldHere(store: TestStore): Held {
+  return Object.fromEntries(
+    [...store.resources.values()]
+      .filter(resource => /^(did:ad|atomic):/.test(resource.subject))
+      .map(resource => [
+        resource.subject,
+        Object.fromEntries(
+          RIGHTS.map(right => [right, resource.getSubjects(right)]),
+        ),
+      ]),
+  );
+}
+
+/** Answers `filters: {prop: value}` from memory, as the local index would. */
 function searchFromMemory(store: TestStore) {
   store.search = async (_query, opts = {}) => {
     const [[property, value]] = Object.entries(opts.filters ?? {});
 
     return [...store.resources.values()]
-      .filter(resource =>
-        ((resource.get(property) as string[] | undefined) ?? []).includes(
-          value,
-        ),
-      )
+      .filter(resource => resource.getSubjects(property).includes(`${value}`))
       .map(resource => resource.subject)
       .slice(0, opts.limit);
   };
+}
+
+/**
+ * Servers that answer `/search` and `/resource` over HTTP. One that is not
+ * named does not answer. Pass `indexed: false` for one whose search finds
+ * nothing. Returns the URLs asked.
+ */
+function serve(
+  store: TestStore,
+  servers: Record<string, (() => Held) | 'down' | Response>,
+  { indexed = true }: { indexed?: boolean } = {},
+) {
+  const asked: string[] = [];
+
+  store.injectFetch((async (input: string) => {
+    const url = new URL(input);
+    asked.push(input);
+    const held = servers[url.origin];
+
+    if (held instanceof Response) return held.clone();
+    if (typeof held !== 'function') throw new Error('no connection');
+
+    const resources = held();
+
+    if (url.pathname === '/search') {
+      const [, property, agent] =
+        /^(.*):"(.*)"$/.exec(url.searchParams.get('filters')!) ?? [];
+      const results = Object.entries(resources)
+        .filter(([, rights]) => rights[property]?.includes(agent))
+        .map(([subject]) => subject);
+
+      return Response.json({
+        '@id': input,
+        [server.properties.results]: indexed
+          ? results.slice(0, Number(url.searchParams.get('limit')))
+          : [],
+      });
+    }
+
+    const subject = url.searchParams.get('subject') ?? input;
+
+    return resources[subject]
+      ? Response.json({
+          '@id': subject,
+          [core.properties.name]: 'A place',
+          ...resources[subject],
+        })
+      : new Response('not found', { status: 404 });
+  }) as typeof fetch);
+
+  return asked;
 }
 
 async function workspace(store: TestStore, owner: string, name: string) {
@@ -50,6 +120,9 @@ async function workspace(store: TestStore, owner: string, name: string) {
 
   return drive;
 }
+
+// One test's unreachable server must not count for the next.
+beforeEach(() => resetOriginBackoff());
 
 describe('agent grants', () => {
   it('grants the other drives when one cannot be saved, then reports it', async () => {
@@ -114,6 +187,7 @@ describe('agent grants', () => {
       write: true,
     });
 
+    serve(store, { [HERE]: () => heldHere(store) });
     const report = await revokeAgent(store, app);
 
     expect(report.failed).toEqual([]);
@@ -189,9 +263,12 @@ describe('agent grants', () => {
       expect(levelOfGrant(grant)).toBe(level);
       expect(isGivenGrant(grant)).toBe(true);
 
+      serve(store, { [HERE]: () => heldHere(store) });
       expect(await revokeAgent(store, key)).toEqual({
         revoked: [notes.subject],
         failed: [],
+        unreachable: [],
+        unlocated: [],
         complete: true,
       });
       expect(await grantsTo(store, key)).toEqual([]);
@@ -211,9 +288,15 @@ describe('agent grants', () => {
       undelivered: [notes.subject],
     });
 
-    const report = await revokeAgent(store, key);
+    const report = await revokeAgent(store, key, {
+      known: [{ subject: notes.subject, server: HERE }],
+    });
     expect(report.revoked).toEqual([]);
     expect(report.failed.map(f => f.subject)).toEqual([notes.subject]);
+    expect(report.unreachable).toEqual([HERE]);
+    expect(report.complete).toBe(false);
+    // Taken back here all the same, so reconnecting does not deliver it.
+    expect(notes.getSubjects(core.properties.read)).toEqual([agentDID]);
   });
 
   it('revokes more than one page of search, what was given first', async () => {
@@ -222,7 +305,7 @@ describe('agent grants', () => {
     const key = agentSubject((await Agent.generateKeyPair()).publicKey);
 
     for (let i = 0; i < 520; i++) {
-      const made = store.getResourceLoading(`https://example.com/made/${i}`, {
+      const made = store.getResourceLoading(`atomic:made${i}`, {
         newResource: true,
       });
       made.push(core.properties.write, [agentDID, key]);
@@ -232,6 +315,7 @@ describe('agent grants', () => {
     const place = await workspace(store, agentDID, 'Place');
     await grantAgent(store, key, [place.subject], 'append');
 
+    serve(store, { [HERE]: () => heldHere(store) });
     const report = await revokeAgent(store, key);
 
     expect(report.failed).toEqual([]);
@@ -242,46 +326,178 @@ describe('agent grants', () => {
   });
 
   it('stops when a full page never changes, and says it is not complete', async () => {
-    const { store, agentDID } = await testStore();
+    const { store } = await testStore();
     const key = agentSubject((await Agent.generateKeyPair()).publicKey);
-    const refused = await workspace(store, agentDID, 'Refused');
-    await grantAgent(store, key, [refused.subject], 'read');
-
-    refused.save = async () => {
-      throw new Error('refused');
-    };
-
-    store.search = async () => Array<string>(500).fill(refused.subject);
+    const full = Array<string>(500).fill('atomic:refused');
+    store.injectFetch((async (input: string) =>
+      input.includes('/search')
+        ? Response.json({ '@id': input, [server.properties.results]: full })
+        : new Response('no read right', { status: 401 })) as typeof fetch);
 
     const report = await revokeAgent(store, key, { retryMs: 1 });
 
     expect(report.complete).toBe(false);
     expect(report.revoked).toEqual([]);
     expect(report.failed).toEqual([
-      { subject: refused.subject, reason: 'refused' },
+      { subject: 'atomic:refused', reason: 'no read right' },
     ]);
   });
 
-  it('asks the server when the copy here does not show the right yet', async () => {
+  it('gets the server copy when the one here does not show the right yet', async () => {
     const { store, agentDID } = await testStore();
     const key = agentSubject((await Agent.generateKeyPair()).publicKey);
     // The server added the creator to `write`; the commit it relayed did not.
     const made = await workspace(store, agentDID, 'Made by the key');
-    let searches = 0;
-    store.search = async () => (searches++ < 3 ? [made.subject] : []);
-    const fetched = vi
-      .spyOn(store, 'fetchResourceFromServer')
-      .mockImplementation(async () => {
-        made.push(core.properties.write, [key]);
+    let fetched = false;
+    serve(store, {
+      [HERE]: () => {
+        const held = heldHere(store);
+        if (!fetched) held[made.subject][core.properties.write].push(key);
 
-        return made as never;
-      });
+        return held;
+      },
+    });
+    vi.spyOn(store, 'fetchResourceFromServer').mockImplementation(async () => {
+      fetched = true;
+      made.push(core.properties.write, [key]);
+
+      return made as never;
+    });
 
     const report = await revokeAgent(store, key);
 
-    expect(fetched).toHaveBeenCalledOnce();
     expect(report.revoked).toEqual([made.subject]);
+    expect(report.complete).toBe(true);
     expect(made.getSubjects(core.properties.write)).toEqual([agentDID]);
+  });
+
+  describe('revoke only believes a server', () => {
+    async function granted() {
+      const { store, agentDID } = await testStore();
+      const key = agentSubject((await Agent.generateKeyPair()).publicKey);
+      const place = await workspace(store, agentDID, 'Place');
+      await grantAgent(store, key, [place.subject], 'append');
+
+      return { store, agentDID, key, place: place.subject };
+    }
+
+    const reads = (key: string) => ({ [core.properties.read]: [key] });
+
+    it('a place on another server, which is in use for nothing else', async () => {
+      const { store, posted } = await testStore();
+      const key = agentSubject((await Agent.generateKeyPair()).publicKey);
+      const place = 'atomic:elsewhere';
+      serve(store, {
+        [HERE]: () => ({}),
+        [ELSEWHERE]: () => ({ [place]: reads(key) }),
+      });
+
+      const report = await revokeAgent(store, key, {
+        known: [{ subject: place, server: ELSEWHERE }],
+      });
+
+      expect(report.complete).toBe(false);
+      expect(report.revoked).toEqual([]);
+      expect(report.failed).toEqual([
+        {
+          subject: place,
+          reason: expect.stringContaining(ELSEWHERE),
+          elsewhere: ELSEWHERE,
+        },
+      ]);
+      expect(posted).toEqual([]);
+    });
+
+    it('revokes on another server when that is where saving goes', async () => {
+      const { store, key, place } = await granted();
+      store.setDriveServerResolver(() => ELSEWHERE);
+      serve(store, { [HERE]: () => ({}), [ELSEWHERE]: () => heldHere(store) });
+
+      expect(
+        await revokeAgent(store, key, {
+          known: grantedPlaces(store, [place]),
+        }),
+      ).toMatchObject({ revoked: [place], complete: true });
+    });
+
+    it('nothing found while the server does not answer', async () => {
+      const { store } = await testStore();
+      const key = agentSubject((await Agent.generateKeyPair()).publicKey);
+      store.setServerConnected(false);
+
+      expect(await revokeAgent(store, key)).toEqual({
+        revoked: [],
+        failed: [],
+        unreachable: [HERE],
+        unlocated: [],
+        complete: false,
+      });
+    });
+
+    it.each([
+      ['an error', () => new Response('broken', { status: 500 })],
+      ['the page of an app', () => new Response('<!doctype html>')],
+    ])('%s instead of search results, with a local hit', async (_, answer) => {
+      const { store, key, place } = await granted();
+      searchFromMemory(store);
+      serve(store, { [HERE]: answer() });
+
+      const report = await revokeAgent(store, key);
+
+      expect(report.complete).toBe(false);
+      expect(report.unreachable).toEqual([HERE]);
+      expect(report.revoked).toEqual([]);
+      expect(report.failed.map(f => f.subject)).toEqual([place]);
+    });
+
+    it('a place that only the copy here lists', async () => {
+      const { store, key, place } = await granted();
+      searchFromMemory(store);
+      serve(store, { [HERE]: () => ({}) });
+
+      expect(await revokeAgent(store, key)).toMatchObject({
+        revoked: [],
+        unlocated: [place],
+        complete: false,
+      });
+    });
+
+    it('revokes a recorded place that search does not find', async () => {
+      const { store, key, place } = await granted();
+      serve(store, { [HERE]: () => heldHere(store) }, { indexed: false });
+
+      expect(
+        await revokeAgent(store, key, {
+          known: grantedPlaces(store, [place]),
+        }),
+      ).toMatchObject({ revoked: [place], complete: true });
+    });
+
+    it('a save that did not take the key off there', async () => {
+      const { store, key, place } = await granted();
+      const stale = heldHere(store);
+      serve(store, { [HERE]: () => stale });
+      vi.spyOn(store, 'fetchResourceFromServer').mockResolvedValue({} as never);
+
+      const report = await revokeAgent(store, key);
+
+      expect(report.revoked).toEqual([]);
+      expect(report.failed).toEqual([
+        { subject: place, reason: `${HERE} still lists this key.` },
+      ]);
+    });
+
+    it('done when the place is gone, not when it is refused', async () => {
+      const { store } = await testStore();
+      const key = agentSubject((await Agent.generateKeyPair()).publicKey);
+      const known = [{ subject: 'atomic:gone', server: HERE }];
+
+      serve(store, { [HERE]: () => ({}) });
+      expect((await revokeAgent(store, key, { known })).complete).toBe(true);
+
+      serve(store, { [HERE]: new Response('no read right', { status: 401 }) });
+      expect((await revokeAgent(store, key, { known })).failed).toHaveLength(1);
+    });
   });
 
   it('names a new key signed by that key, without changing the session', async () => {
