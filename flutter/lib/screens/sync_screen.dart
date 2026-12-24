@@ -29,6 +29,7 @@ import '../assistant/atomic_assistant_api.dart';
 import '../atomic/account_store.dart';
 import '../atomic/background_sync.dart';
 import '../atomic/device_data.dart';
+import '../atomic/session.dart';
 import '../atomic/settings_backend.dart';
 import 'ai_settings_screen.dart';
 import 'edit_profile_screen.dart';
@@ -256,6 +257,7 @@ class _SyncScreenState extends State<SyncScreen> {
     final removed = await shared.showRemoveDeviceDataDialog(
       context,
       exportSecret: _backend.exportSecret,
+      otherSecrets: AtomicSession.previousSecrets,
       remove: widget.removeDeviceData ?? DeviceData.remove,
     );
     if (removed) widget.onDeviceDataRemoved?.call();

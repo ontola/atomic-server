@@ -64,9 +64,13 @@ void main() {
   });
   tearDown(() => dir.deleteSync(recursive: true));
 
+  // Never the real documents directory of who runs the tests.
+  Future<String?> noLegacy() async => null;
+
   Future<void> remove() => DeviceData.remove(
       stop: () async => throw StateError('no bridge'),
       clearWebViews: () async {},
+      legacy: noLegacy,
       path: dir.path);
   List<String> files() =>
       [for (final e in dir.listSync()) e.uri.pathSegments.lastWhere((s) => s.isNotEmpty)];
@@ -83,11 +87,11 @@ void main() {
     File('${dir.path}/recents.json').writeAsStringSync('x');
     expect(
         await DeviceData.finishRemoval(dir.path,
-            storeIsOpen: () async => true),
+            storeIsOpen: () async => true, legacy: noLegacy),
         isFalse);
     expect(
         await DeviceData.finishRemoval(dir.path,
-            storeIsOpen: () async => false),
+            storeIsOpen: () async => false, legacy: noLegacy),
         isTrue);
     expect(files(), ['mine.txt']);
     expect(prefs.getKeys(), isEmpty);
@@ -95,11 +99,66 @@ void main() {
     expect(AtomicSession.lastLoadProblem, isNull);
   });
 
+  test('finishing also empties the watch, once', () async {
+    await remove();
+    var cleared = 0;
+    Future<bool> finish() => DeviceData.finishRemoval(dir.path,
+        storeIsOpen: () async => false,
+        legacy: noLegacy,
+        clearWatch: () async => cleared++);
+    expect(await finish(), isTrue);
+    expect(await finish(), isTrue);
+    expect(cleared, 1);
+  });
+
+  test('a watch that cannot be reached does not stop the start', () async {
+    await remove();
+    expect(
+        await DeviceData.finishRemoval(dir.path,
+            storeIsOpen: () async => false,
+            legacy: noLegacy,
+            clearWatch: () async => throw StateError('no Play services')),
+        isTrue);
+  });
+
+  test('the old store in the documents directory goes too', () async {
+    final docs = Directory.systemTemp.createTempSync('documents');
+    addTearDown(() => docs.deleteSync(recursive: true));
+    void old() {
+      File('${docs.path}/atomic.redb').writeAsStringSync('x');
+      Directory('${docs.path}/uploads').createSync();
+      File('${docs.path}/uploads/blob').writeAsStringSync('x');
+    }
+
+    for (final name in ['atomic-notes.txt', 'recents.json', 'thesis.odt']) {
+      File('${docs.path}/$name').writeAsStringSync('mine');
+    }
+    Directory('${docs.path}/sled').createSync();
+    List<String> left() => [
+          for (final e in docs.listSync())
+            e.uri.pathSegments.lastWhere((s) => s.isNotEmpty)
+        ]..sort();
+    const mine = ['atomic-notes.txt', 'recents.json', 'sled', 'thesis.odt'];
+
+    old();
+    await DeviceData.remove(
+        stop: () async {},
+        clearWebViews: () async {},
+        path: dir.path,
+        legacy: () async => docs.path);
+    expect(left(), mine);
+
+    old();
+    await DeviceData.finishRemoval(dir.path,
+        storeIsOpen: () async => false, legacy: () async => docs.path);
+    expect(left(), mine);
+  });
+
   test('a removal the next start cannot finish stays pending', () async {
     await remove();
     AtomicSession.secureStorage = const _LockedStorage();
     Future<bool> finish() => DeviceData.finishRemoval(dir.path,
-        storeIsOpen: () async => false);
+        storeIsOpen: () async => false, legacy: noLegacy);
     await expectLater(finish(), throwsA(isA<UnfinishedRemoval>()));
     AtomicSession.secureStorage = createSecureStorage();
     expect(await finish(), isTrue);

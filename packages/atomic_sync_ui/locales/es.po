@@ -661,6 +661,10 @@ msgid "Just now"
 msgstr ""
 
 #: ../lib/src/remove_device_data.dart
+msgid "Unknown account"
+msgstr ""
+
+#: ../lib/src/remove_device_data.dart
 #: ../lib/src/user_panel.dart
 msgid "Could not copy the secret key"
 msgstr ""
@@ -686,7 +690,23 @@ msgid "This removes your identity, its secret key and all drives, messages and s
 msgstr ""
 
 #: ../lib/src/remove_device_data.dart
+msgid "The list of other accounts used on this device could not be read. If there are any, their secret keys are removed too, and they are not in the copy."
+msgstr ""
+
+#: ../lib/src/remove_device_data.dart
+msgid "It also removes 1 other account that was used on this device, with its secret key."
+msgstr ""
+
+#: ../lib/src/remove_device_data.dart
+msgid "It also removes {count} other accounts that were used on this device, with their secret keys."
+msgstr ""
+
+#: ../lib/src/remove_device_data.dart
 msgid "Without a backup, another device or a saved secret key, your data is gone for good. Nobody can bring it back. If you also delete your account, its backups go too."
+msgstr ""
+
+#: ../lib/src/remove_device_data.dart
+msgid "Copy all secret keys"
 msgstr ""
 
 #: ../lib/src/remove_device_data.dart

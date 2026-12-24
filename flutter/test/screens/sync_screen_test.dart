@@ -20,6 +20,7 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// A 1x1 PNG.
@@ -275,6 +276,9 @@ void main() {
     tester.view.physicalSize = const Size(800, 2400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
+    // The account signed in before, which goes too.
+    FlutterSecureStorage.setMockInitialValues(
+        {'atomic_previous_secrets': '["older"]'});
     final done = <String>[];
     await tester.pumpWidget(_app(SyncScreen(
       backend: _Backend(),
@@ -286,6 +290,7 @@ void main() {
     expect(find.byKey(const Key('delete-account')), findsNothing);
     await tester.tap(find.byKey(const Key('remove-device-data')));
     await tester.pumpAndSettle();
+    expect(find.textContaining('1 other account'), findsOneWidget);
     await tester.tap(find.byKey(const Key('remove-device-continue')));
     await tester.pumpAndSettle();
     expect(done, isEmpty);

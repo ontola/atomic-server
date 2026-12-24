@@ -201,6 +201,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Sync now': 'Nu synchroniseren',
     'Forget this device': 'Dit apparaat vergeten',
     'Just now': 'Zojuist',
+    'Unknown account': 'Onbekend account',
     'Could not copy the secret key': 'Kon de geheime sleutel niet kopiëren',
     'Not everything could be removed. Try again.':
         'Niet alles kon worden verwijderd. Probeer het opnieuw.',
@@ -209,8 +210,15 @@ const Map<String, Map<String, String>> kTranslations = {
     'This cannot be undone.': 'Dit kan niet ongedaan worden gemaakt.',
     'This removes your identity, its secret key and all drives, messages and settings from this device. What is on a server, in Cloud Vault or on your other devices stays there.':
         'Dit verwijdert je identiteit, de geheime sleutel ervan en alle drives, berichten en instellingen van dit apparaat. Wat op een server, in Cloud Vault of op je andere apparaten staat, blijft daar.',
+    'The list of other accounts used on this device could not be read. If there are any, their secret keys are removed too, and they are not in the copy.':
+        'De lijst met andere accounts op dit apparaat kon niet worden gelezen. Als die er zijn, worden hun geheime sleutels ook verwijderd, en ze zitten niet in de kopie.',
+    'It also removes 1 other account that was used on this device, with its secret key.':
+        'Ook 1 ander account dat op dit apparaat is gebruikt wordt verwijderd, met de geheime sleutel ervan.',
+    'It also removes {count} other accounts that were used on this device, with their secret keys.':
+        'Ook {count} andere accounts die op dit apparaat zijn gebruikt worden verwijderd, met hun geheime sleutels.',
     'Without a backup, another device or a saved secret key, your data is gone for good. Nobody can bring it back. If you also delete your account, its backups go too.':
         'Zonder back-up, ander apparaat of bewaarde geheime sleutel ben je je gegevens voorgoed kwijt. Niemand kan ze terughalen. Verwijder je ook je account, dan verdwijnen de back-ups daarvan ook.',
+    'Copy all secret keys': 'Alle geheime sleutels kopiëren',
     'Copy secret key': 'Geheime sleutel kopiëren',
     'Removing…': 'Verwijderen…',
     'Remove everything': 'Alles verwijderen',

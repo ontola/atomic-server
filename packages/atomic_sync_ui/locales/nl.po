@@ -661,6 +661,10 @@ msgid "Just now"
 msgstr "Zojuist"
 
 #: ../lib/src/remove_device_data.dart
+msgid "Unknown account"
+msgstr "Onbekend account"
+
+#: ../lib/src/remove_device_data.dart
 #: ../lib/src/user_panel.dart
 msgid "Could not copy the secret key"
 msgstr "Kon de geheime sleutel niet kopiëren"
@@ -686,8 +690,24 @@ msgid "This removes your identity, its secret key and all drives, messages and s
 msgstr "Dit verwijdert je identiteit, de geheime sleutel ervan en alle drives, berichten en instellingen van dit apparaat. Wat op een server, in Cloud Vault of op je andere apparaten staat, blijft daar."
 
 #: ../lib/src/remove_device_data.dart
+msgid "The list of other accounts used on this device could not be read. If there are any, their secret keys are removed too, and they are not in the copy."
+msgstr "De lijst met andere accounts op dit apparaat kon niet worden gelezen. Als die er zijn, worden hun geheime sleutels ook verwijderd, en ze zitten niet in de kopie."
+
+#: ../lib/src/remove_device_data.dart
+msgid "It also removes 1 other account that was used on this device, with its secret key."
+msgstr "Ook 1 ander account dat op dit apparaat is gebruikt wordt verwijderd, met de geheime sleutel ervan."
+
+#: ../lib/src/remove_device_data.dart
+msgid "It also removes {count} other accounts that were used on this device, with their secret keys."
+msgstr "Ook {count} andere accounts die op dit apparaat zijn gebruikt worden verwijderd, met hun geheime sleutels."
+
+#: ../lib/src/remove_device_data.dart
 msgid "Without a backup, another device or a saved secret key, your data is gone for good. Nobody can bring it back. If you also delete your account, its backups go too."
 msgstr "Zonder back-up, ander apparaat of bewaarde geheime sleutel ben je je gegevens voorgoed kwijt. Niemand kan ze terughalen. Verwijder je ook je account, dan verdwijnen de back-ups daarvan ook."
+
+#: ../lib/src/remove_device_data.dart
+msgid "Copy all secret keys"
+msgstr "Alle geheime sleutels kopiëren"
 
 #: ../lib/src/remove_device_data.dart
 #: ../lib/src/user_panel.dart

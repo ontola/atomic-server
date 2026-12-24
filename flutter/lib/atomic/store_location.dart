@@ -53,6 +53,36 @@ Future<void> _migrateLegacy(String dir, String legacy) async {
   }
 }
 
+/// Removes the old store that [_migrateLegacy] copies and leaves in
+/// [documents], which is the person's own documents directory: only
+/// `atomic.redb*` files, and the `uploads` directory next to them. Without an
+/// `atomic.redb` file there, an `uploads` directory is somebody else's.
+///
+/// A directory that cannot be read counts as holding no store, like in
+/// [resolveStoreDirectory]; a store that cannot be deleted is an error.
+Future<void> removeLegacyStore(String documents) async {
+  final List<FileSystemEntity> found;
+  try {
+    found = Directory(documents).listSync(followLinks: false);
+  } on FileSystemException {
+    return;
+  }
+  String name(FileSystemEntity e) =>
+      e.uri.pathSegments.where((s) => s.isNotEmpty).last;
+  final stores = [
+    for (final e in found)
+      if (e is File && name(e).startsWith('atomic.redb')) e
+  ];
+  if (stores.isEmpty) return;
+  // Before the store files: a removal that stops halfway still finds those.
+  for (final e in found) {
+    if (e is Directory && name(e) == 'uploads') await e.delete(recursive: true);
+  }
+  for (final e in stores) {
+    await e.delete();
+  }
+}
+
 Future<void> _copyDir(Directory from, Directory to) async {
   await to.create(recursive: true);
   for (final e in from.listSync(followLinks: false)) {
