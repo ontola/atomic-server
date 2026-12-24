@@ -7,6 +7,13 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- The device that answers an invite remembers the device that used it, so the two find each other again by themselves whichever of them opens first. A device invited to read still cannot write.
+- An update that brings nothing new is no longer stored again or passed on to other devices.
+- Rust library, for native apps on Atomic: any resource can hold a log with one page per day (`host::log`), as chats do.
+- Rust library, for native apps on Atomic: two devices of one drive can exchange their own messages and datagrams over the peer connection (`sync::app_stream`), for example live audio. The other device must prove who it is and be allowed to read the drive.
+- Rust library, for native apps on Atomic: peer sync can be stopped and started again in one process (`peer::stop`), and an app in the background can pause dialing other devices while existing connections keep syncing (`peer::set_auto_connect_enabled`).
+- Rust library, for native apps on Atomic (experiment): the writers of one drive can keep it in one encrypted Cloud Vault, so devices that are never online together still get each other's changes (`host::shared_vault`).
+
 - Profile changes reach paired devices on the personal drive even while another drive is open.
 - Flutter app and SDK: every edit and deletion you make offline stays with its drive and your account, and is only sent to the server that keeps that drive. New drives are private to their creator by default. Existing access rules stay unchanged.
 - Flutter app and SDK: when you switch to another server, the drive you have open moves there: your new edits, the ones the old server refused, and what the new server still misses of the drive. Your other drives stay on their own server. The same happens when your atomic.place account says where your drive is kept. A server the app only found by itself never replaces one you picked. If the server you switch to does not have your drive, the Devices list says so.

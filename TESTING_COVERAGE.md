@@ -1274,7 +1274,7 @@ Two things worth knowing about the runners:
 
 | Flow | Where |
 |---|---|
-| Two Iroh nodes reconcile (bulk + live) | `lib/src/sync/iroh_e2e.rs` (26 tests, real QUIC) |
+| Two Iroh nodes reconcile (bulk + live) | `lib/src/sync/iroh_e2e.rs` (34 tests, real QUIC) |
 | Stroke appended after sync propagates | `lib/src/sync/iroh_e2e.rs` |
 | Iroh initiator probes first: level drives end on `SYNC_OK` (`probe_hit`), a miss falls back to the full sparse `SYNC` and reconciles both ways; both ends reach live mode | `lib/src/sync/iroh_e2e.rs` (`e2e_probe_*`). Not covered: a responder without `sync-probe` / `sparse-sync` (no cheap way to hide a capability) |
 | Drive schema block, once per drive per connection, independent of changed rows; kept per drive and updated on commit; split over frames; malformed or newer blocks never fatal; hashed Properties readable without rights only when their fields hash to the ID. With the schema host offline, a synced copy resolves the same Property IDs and datatypes. | `lib/src/sync/schema/tests.rs`, `lib/src/sync/protocol.rs`, `server/tests/it/ws_drive_schema.rs` (once per WebSocket connection), `browser/lib/src/websockets.test.ts` |
@@ -1282,6 +1282,9 @@ Two things worth knowing about the runners:
 | Store, new resources and drive listeners follow the confirmed selection on sign-in, creation, failed switching and invitations | `packages/atomic_sync/test/store_test.dart`, `packages/atomic_sync_flutter/test/{node_parts,settings_backend}_test.dart` |
 | A hosted invite goes only to its verified issuer, and a refusal is final | `packages/atomic_sync_flutter/rust/src/api/node.rs` (`the_issuing_servers_refusal_is_final`), `packages/atomic_sync_flutter/test/node_parts_test.dart` (issuing host passed to signer) |
 | A peer cannot forge a third agent's resource | `iroh_e2e.rs` |
+| The device that answers an invite remembers the redeemer; dialing a read-only invitee back gives it no write access | `iroh_e2e.rs` (`e2e_dialing_a_read_invitee_back_*`) |
+| App streams (`atomic-app/1`): messages and datagrams between devices of a drive; refused without read rights, on an unknown channel, or with a proof made for something else | `iroh_e2e.rs` (`app_stream_*`), `lib/src/sync/app_stream.rs` |
+| An update without new ops is not stored or relayed | `lib/src/sync/ws_apply.rs` (`an_update_we_already_hold_does_not_resolve`) |
 | Relayed write accepted only for a drive we own and dialled | `peer.rs` |
 | Iroh accept side refuses any frame before `AUTH` (ERROR + closed stream), binds `AUTH.requestedSubject` to the drive in both `SYNC` and `SYNC_PUSH` | `peer.rs` (`accept_gate_tests`, raw QUIC stream) |
 | Truncated requests retain their frame-specific error response across the seven binary decoders | `engine.rs` (`truncated_requests_keep_their_frame_specific_errors`) |
@@ -1346,7 +1349,8 @@ Both matter because `iroh_transport` holds the router and node identity in
 
 | Flow | Where |
 |---|---|
-| Drive reconciles across a real OS process boundary | `lib/tests/cross_process_sync.rs` |
+| Cross-process Iroh sync, background start after disconnect, resume and incoming live edits with both sides paused | `lib/tests/cross_process_sync.rs` |
+| Iroh stops and starts again in one process: sockets closed, no dials while stopped, sync resumes | `lib/tests/peer_stop.rs` |
 | Iroh NodeID survives an unclean kill (`abort()`, no flush) | `lib/tests/identity_durability.rs` |
 | Paired peer + its relay/direct addresses survive a kill | `lib/tests/identity_durability.rs` |
 | A snapshot opened while a commit lands stays intact (redb race before 4.3; timing-dependent) | `lib/src/db/redb_store.rs` `readers_keep_their_snapshot_during_non_durable_commits` |
@@ -2190,6 +2194,19 @@ and hashes to the same id. Gap
 ([#3017](https://github.com/ontola/atomic-server/issues/3017)): a restored
 Installation that names its Release by id only cannot show its view until the
 Release is fetched again, and nothing tests that refetch.
+
+### Shared Cloud Vault
+
+`lib/src/host/shared_vault/tests.rs` covers the pairing messages and the sync
+session. `shared_vault/client/tests.rs` runs whole passes against an in-memory
+stand-in for the account service: overlapping passes, a taken segment number,
+an aborted or unpublished checkpoint, lost answers, edits stored just before a
+key rotation and an unlink during a pass. `shared_vault/exchange.rs` covers the
+pairing between two and three devices, and has one ignored test for a real
+service. Not covered: another process on the same database, a real bucket, and
+a pairing over a real app stream.
+
+`lib/src/host/log/tests.rs` covers a log under any resource.
 
 ### Cloud Vault as a sync method (pull)
 
