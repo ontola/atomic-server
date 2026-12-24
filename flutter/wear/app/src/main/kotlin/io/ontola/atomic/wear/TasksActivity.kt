@@ -107,14 +107,14 @@ class TasksActivity : Activity() {
 
     private fun taskRow(item: Item, onCheck: (String) -> Unit) {
         val title = item.title.ifBlank { getString(R.string.noTitle) }
-        val due = item.dueLabel(this)
+        val details = item.details(this)
         val row = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             background = surface()
         }
         val check = CheckBox(this).apply {
             isSaveEnabled = false
-            contentDescription = listOf(getString(R.string.mark, title), due)
+            contentDescription = listOf(getString(R.string.mark, title), details)
                 .filter { it.isNotBlank() }.joinToString(", ")
             // Centre the native checkbox inside its own 48 dp hit target.
             buttonDrawable?.let { icon ->
@@ -135,7 +135,7 @@ class TasksActivity : Activity() {
         row.addView(check, dp(48), dp(48))
         row.addView(TextView(this).apply {
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            text = if (due.isBlank()) title else SpannableString("$title\n$due").apply {
+            text = if (details.isBlank()) title else SpannableString("$title\n$details").apply {
                 setSpan(RelativeSizeSpan(.86f), title.length + 1, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 setSpan(ForegroundColorSpan(Color.rgb(179, 205, 255)), title.length + 1, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }

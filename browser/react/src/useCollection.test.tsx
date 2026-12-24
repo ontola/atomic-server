@@ -3,11 +3,13 @@ import {
   Resource,
   Store,
   collections,
+  commits,
   core,
   enableLoro,
   type ClientDbWorker,
   type QueryFilter,
 } from '@tomic/lib';
+import { LoroDoc } from 'loro-crdt';
 import { createElement, type ReactNode } from 'react';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { StoreContext } from './hooks.js';
@@ -22,6 +24,16 @@ const query: QueryFilter = {
   property: 'https://atomicdata.dev/properties/isA',
   value: 'https://atomicdata.dev/classes/Notification',
 };
+
+/** The Loro history the server sends along with a nested member. */
+function childHistory(name: string, parent: string): string {
+  const doc = new LoroDoc();
+  doc.getMap('properties').set(core.properties.name, name);
+  doc.getMap('properties').set(core.properties.parent, parent);
+  doc.commit();
+
+  return btoa(String.fromCharCode(...doc.export({ mode: 'snapshot' })));
+}
 
 describe('useCollection', () => {
   // Reading a server page materializes its Loro snapshot. Initialize WASM
@@ -97,6 +109,7 @@ describe('useCollection', () => {
           '@id': child,
           [core.properties.name]: child,
           [core.properties.parent]: drive,
+          [commits.properties.loroUpdate]: childHistory(child, drive),
         },
         {
           '@id': url.href,
@@ -126,12 +139,9 @@ describe('useCollection', () => {
       expect(result.current.subjects).toEqual(['atomic:cloud']);
       expect(result.current.loading).toBe(false);
     });
-    // The members come without their history, so each is also read by itself.
-    const lists = requests.filter(url => url.pathname === '/query');
-    expect(lists.map(url => url.origin)).toEqual([local, hosted]);
-    expect(requests).toHaveLength(4);
+    expect(requests.map(url => url.origin)).toEqual([local, hosted]);
     expect(
-      lists.every(url => url.searchParams.get('include_nested') === 'true'),
+      requests.every(url => url.searchParams.get('include_nested') === 'true'),
     ).toBe(true);
   });
 
