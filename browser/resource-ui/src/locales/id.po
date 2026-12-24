@@ -544,7 +544,6 @@ msgstr "Memeriksa server…"
 msgid "Not responding"
 msgstr "Tidak merespons"
 
-#: ../data-browser/src/components/Share/ShareDialog.tsx
 #: src/components/datatypes/Markdown.tsx
 msgid "Read more"
 msgstr "Baca selengkapnya "
@@ -15784,14 +15783,6 @@ msgstr "Mencari perangkat pengundang…"
 msgid "This drive lives on the devices of its members. The person who invited you needs to keep Atomic open while you join."
 msgstr "Drive ini berada di perangkat para anggotanya. Orang yang mengundang Anda harus tetap membuka Atomic selama Anda bergabung."
 
-#: ../data-browser/src/components/Share/ShareDialog.tsx
-msgid "This drive is not on a server. People you invite can open it only while one of your devices has Atomic open."
-msgstr "Drive ini tidak berada di server. Orang yang Anda undang hanya dapat membukanya selama Atomic terbuka di salah satu perangkat Anda."
-
-#: ../data-browser/src/components/Share/ShareDialog.tsx
-msgid "A Cloud Server keeps this drive online for everyone, so nobody has to keep a device on."
-msgstr "Cloud Server menjaga drive ini tetap online untuk semua orang, sehingga tidak ada yang perlu membiarkan perangkat menyala."
-
 #: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
 msgid "Via the LiveKit server"
 msgstr "Melalui server LiveKit"
@@ -17800,3 +17791,15 @@ msgstr "<0/> Gunakan jenis baris yang ada"
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Could not prepare your personal drive."
 msgstr "Tidak dapat menyiapkan drive pribadi Anda."
+
+#: ../data-browser/src/components/HostingHint.tsx
+msgid "People you invite can open this drive only while one of your devices has Atomic open."
+msgstr "Orang yang Anda undang hanya dapat membuka drive ini selama Atomic terbuka di salah satu perangkat Anda."
+
+#: ../data-browser/src/components/HostingHint.tsx
+msgid "Keep it online with a Cloud Server"
+msgstr "Jaga tetap online dengan Cloud Server"
+
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
+msgid "Could not load encrypted recovery backup."
+msgstr "Tidak dapat memuat cadangan pemulihan terenkripsi."

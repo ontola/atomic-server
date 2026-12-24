@@ -544,7 +544,6 @@ msgstr "Checking server…"
 msgid "Not responding"
 msgstr "Not responding"
 
-#: ../data-browser/src/components/Share/ShareDialog.tsx
 #: src/components/datatypes/Markdown.tsx
 msgid "Read more"
 msgstr "Read more"
@@ -15795,14 +15794,6 @@ msgstr "Looking for the inviter’s device…"
 msgid "This drive lives on the devices of its members. The person who invited you needs to keep Atomic open while you join."
 msgstr "This drive lives on the devices of its members. The person who invited you needs to keep Atomic open while you join."
 
-#: ../data-browser/src/components/Share/ShareDialog.tsx
-msgid "This drive is not on a server. People you invite can open it only while one of your devices has Atomic open."
-msgstr "This drive is not on a server. People you invite can open it only while one of your devices has Atomic open."
-
-#: ../data-browser/src/components/Share/ShareDialog.tsx
-msgid "A Cloud Server keeps this drive online for everyone, so nobody has to keep a device on."
-msgstr "A Cloud Server keeps this drive online for everyone, so nobody has to keep a device on."
-
 #: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
 msgid "Via the LiveKit server"
 msgstr "Via the LiveKit server"
@@ -17813,3 +17804,15 @@ msgstr "<0/> Use an existing row type"
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Could not prepare your personal drive."
 msgstr "Could not prepare your personal drive."
+
+#: ../data-browser/src/components/HostingHint.tsx
+msgid "People you invite can open this drive only while one of your devices has Atomic open."
+msgstr "People you invite can open this drive only while one of your devices has Atomic open."
+
+#: ../data-browser/src/components/HostingHint.tsx
+msgid "Keep it online with a Cloud Server"
+msgstr "Keep it online with a Cloud Server"
+
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
+msgid "Could not load encrypted recovery backup."
+msgstr "Could not load encrypted recovery backup."
