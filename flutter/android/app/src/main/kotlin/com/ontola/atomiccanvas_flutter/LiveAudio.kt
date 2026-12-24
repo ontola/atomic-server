@@ -104,7 +104,7 @@ class LiveAudio(context: Context, messenger: BinaryMessenger) :
                         title = call.argument("title") ?: "",
                         body = call.argument("body") ?: "",
                         end = call.argument("end") ?: "",
-                        onEnd = { emit(mapOf("event" to "end")) },
+                        onEnd = { why -> emit(mapOf("event" to why)) },
                     )
                 } catch (e: Exception) {
                     Log.w(TAG, "foreground service refused", e)

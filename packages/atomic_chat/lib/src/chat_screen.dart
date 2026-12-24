@@ -953,6 +953,22 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     if (mounted && seen == _livePrice) _startCall();
   }
 
+  /// The last call never began, for a reason that turn by turn does not share:
+  /// both ways of talking are offered then.
+  bool get _liveFailed {
+    final call = _call;
+    return call != null &&
+        !call.started &&
+        switch (call.end) {
+          LiveEnd.unavailable ||
+          LiveEnd.offline ||
+          LiveEnd.content ||
+          LiveEnd.failed =>
+            true,
+          _ => false,
+        };
+  }
+
   String get _livePrice => _ai?.live?.ownKey ?? false
       ? 'own'
       : '${_liveOffer?.creditsPerMinute}';
@@ -967,6 +983,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     }
     final last = _call;
     last?.removeListener(_callChanged);
+    if (_voiceLoop || _speaking) _stopVoice();
     _outputInst?.stop();
     _cancelHosted();
     _stopListening();
@@ -2684,8 +2701,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
               ownKey: ai?.live?.ownKey ?? false,
               onStart: ai == null || _sending ? null : _startCall,
               credits: _buyCredits(ai),
-            )
-          else if (widget.voiceMode && !_liveAsked)
+            ),
+          if (_liveOffer == null
+              ? widget.voiceMode && !_liveAsked
+              : _liveFailed)
             _voiceBar(c),
           if (_listening) _Waveform(levels: _levels),
           // A call takes the place of the field.

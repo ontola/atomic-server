@@ -141,7 +141,8 @@ account, or with the person's own OpenRouter key), and `LiveAudio` is the
 microphone and speaker. The phone's own, `NativeLiveAudio`, needs the host's
 native side on the channel `atomic_chat/live_audio` (`LiveAudio.kt`,
 `LiveCallService.kt` and `LiveAudio.swift` in `flutter/`). A host without it
-talks turn by turn. Another device can be the microphone and speaker with a
+talks turn by turn, and a call that could not begin because the service failed
+offers that too. Another device can be the microphone and speaker with a
 `LiveAudio` of its own (`ChatScreen(liveAudio: …)`). The design is in
 `planning/live-conversations.md`.
 

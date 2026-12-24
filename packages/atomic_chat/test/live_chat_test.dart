@@ -67,10 +67,11 @@ class _Api extends UnimplementedApi {
 class _Rig {
   _Rig({
     LiveVoiceStatus? status =
-        const LiveVoiceStatus(enabled: true, creditsPerMinute: 80),
+        const LiveVoiceStatus(enabled: true, creditsPerMinute: 50),
     bool ownKey = false,
     this.steps = const [],
     this.refused,
+    this.unreachable = false,
     FakeLiveAudio? audio,
   }) : audio = audio ?? FakeLiveAudio() {
     ai = HostedAi(
@@ -86,6 +87,7 @@ class _Rig {
       live: LiveVoice(
         connect: () async {
           connects++;
+          if (unreachable) throw Exception('no network');
           if (refused != null) throw LiveRefused(refused!);
           return socket;
         },
@@ -99,6 +101,7 @@ class _Rig {
   final List<Stream<Map<String, dynamic>> Function()> steps;
   final requests = <List<Map<String, dynamic>>>[];
   final int? refused;
+  final bool unreachable;
   final FakeLiveAudio audio;
   final socket = FakeSocket();
   final input = FakeSpeechInput();
@@ -151,7 +154,7 @@ void main() {
     await tester.pumpWidget(_app(r.screen));
     await _pass(tester);
     expect(tester.widget<Text>(find.byKey(const Key('live-cost'))).data,
-        allOf(contains('80 credits per minute'), contains('OpenAI')));
+        allOf(contains('50 credits per minute'), contains('OpenAI')));
     expect(r.connects, 0);
     expect(r.audio.starts, 0);
     await tester.tap(_start);
@@ -329,6 +332,60 @@ void main() {
     expect(r.input.starts, 1);
     await tester.pumpWidget(const SizedBox());
     await _pass(tester);
+  });
+
+  testWidgets(
+      'a call that never began for want of the service offers turn by '
+      'turn too', (tester) async {
+    for (final (refused, words) in [
+      (503, 'not available right now'),
+      (null, 'connection was lost'),
+    ]) {
+      SharedPreferences.setMockInitialValues({});
+      final r = _Rig(refused: refused, unreachable: refused == null);
+      await tester.pumpWidget(_app(r.screen));
+      await _pass(tester);
+      expect(find.byKey(const Key('voice-talk')), findsNothing);
+      await tester.tap(_start);
+      await _pass(tester);
+      expect(find.textContaining(words), findsOneWidget);
+      expect(_start, findsOneWidget);
+      await tester.tap(find.byKey(const Key('voice-talk')));
+      await _pass(tester);
+      expect(r.input.starts, 1);
+      // Calling again ends the turn by turn talk.
+      await tester.tap(_start);
+      await _pass(tester);
+      expect(r.connects, 2);
+      expect(find.byKey(const Key('voice-talk')), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await _pass(tester);
+    }
+  });
+
+  testWidgets('no credits, another call or a lost call offer only a call',
+      (tester) async {
+    for (final status in [402, 409]) {
+      SharedPreferences.setMockInitialValues({});
+      final r = _Rig(refused: status);
+      await tester.pumpWidget(_app(r.screen));
+      await _pass(tester);
+      await tester.tap(_start);
+      await _pass(tester);
+      expect(_start, findsOneWidget);
+      expect(find.byKey(const Key('voice-talk')), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      await _pass(tester);
+    }
+    SharedPreferences.setMockInitialValues({});
+    final r = _Rig();
+    await _call(tester, r);
+    await r.socket.drop();
+    await _pass(tester);
+    expect(find.textContaining('connection was lost'), findsOneWidget);
+    expect(find.byKey(const Key('voice-talk')), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await _pass(tester, 11000);
   });
 
   testWidgets('without live voice it talks turn by turn', (tester) async {

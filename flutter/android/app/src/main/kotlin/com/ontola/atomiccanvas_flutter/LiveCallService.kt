@@ -12,7 +12,6 @@ import android.os.IBinder
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
-import androidx.core.content.ContextCompat
 
 /**
  * Keeps a live voice call going with the screen off or another app in front:
@@ -25,11 +24,9 @@ class LiveCallService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_END) {
-            onEnd?.invoke()
+            onEnd?.invoke("end")
             return START_NOT_STICKY
         }
-        // Always, also when the call ended meanwhile: Android stops an app
-        // whose foreground service never shows its notification.
         try {
             ServiceCompat.startForeground(
                 this,
@@ -38,24 +35,13 @@ class LiveCallService : Service() {
                 if (Build.VERSION.SDK_INT >= 30) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0,
             )
         } catch (e: Exception) {
-            // The call goes on while the app is in front.
+            // Without it Android silences the microphone once the app is not
+            // in front: better no call than one that hears nothing.
             Log.w("atomic.live", "no foreground service", e)
             stopSelf()
-            return START_NOT_STICKY
+            onEnd?.invoke("failed")
         }
-        running = true
-        if (!wanted) finish()
         return START_NOT_STICKY
-    }
-
-    private fun finish() {
-        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-        stopSelf()
-    }
-
-    override fun onDestroy() {
-        running = false
-        super.onDestroy()
     }
 
     private fun notification(intent: Intent?): android.app.Notification {
@@ -93,29 +79,31 @@ class LiveCallService : Service() {
         private const val ACTION_END = "com.ontola.atomiccanvas_flutter.END_LIVE_CALL"
 
         // Main thread only.
-        private var onEnd: (() -> Unit)? = null
-        private var wanted = false
-        private var running = false
+        private var onEnd: ((String) -> Unit)? = null
 
-        /** Throws when Android does not allow it now. */
-        fun start(context: Context, title: String, body: String, end: String, onEnd: () -> Unit) {
-            ContextCompat.startForegroundService(
-                context,
+        /**
+         * Throws when Android does not allow it now. [onEnd] gets `end` for the
+         * notification's button, `failed` when the service could not run.
+         *
+         * A call starts with the app in front, so an ordinary start will do.
+         * `startForegroundService` would add a promise to show a notification,
+         * and Android stops the whole app when that fails.
+         */
+        fun start(
+            context: Context, title: String, body: String, end: String, onEnd: (String) -> Unit,
+        ) {
+            context.startService(
                 Intent(context, LiveCallService::class.java)
                     .putExtra("title", title)
                     .putExtra("body", body)
                     .putExtra("end", end),
             )
             this.onEnd = onEnd
-            wanted = true
         }
 
         fun stop(context: Context) {
             onEnd = null
-            wanted = false
-            // Not before it showed its notification: Android would count that
-            // as a crash. onStartCommand then sees that it is not wanted.
-            if (running) context.stopService(Intent(context, LiveCallService::class.java))
+            context.stopService(Intent(context, LiveCallService::class.java))
         }
     }
 }
