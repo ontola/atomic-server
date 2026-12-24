@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:atomic_sync_ui/atomic_sync_ui.dart'
-    show AppColorsExt, HoldFan, HoldFanItem, HoldMenuStyle, tOf;
+    show AppColorsExt, HoldFan, HoldFanItem, HoldMenuStyle, Translate, tOf;
 import 'package:flutter/material.dart';
 
 import 'app_shell.dart';
@@ -139,7 +139,7 @@ class AppBottomBar extends StatelessWidget {
                       final buttons = <Widget>[
                         _Current(
                           current: homeCurrent,
-                          label: 'Menu',
+                          label: tOf(context)('Menu'),
                           child: HoldFan<HomeSection>(
                             tooltip: tOf(context)('Menu'),
                             selected: homeCurrent,
@@ -158,7 +158,7 @@ class AppBottomBar extends StatelessWidget {
                                     icon: homeSectionIcon(e.section),
                                     muted: e.hidden || e.count == 0,
                                     hint: e.hidden
-                                        ? 'hidden'
+                                        ? tOf(context)('hidden')
                                         : e.count == 0
                                             ? '0'
                                             : null),
@@ -169,7 +169,7 @@ class AppBottomBar extends StatelessWidget {
                         ),
                         _Current(
                           current: searchCurrent,
-                          label: 'Search',
+                          label: tOf(context)('Search'),
                           child: _SearchButton(
                             api: api,
                             current: searchCurrent,
@@ -178,22 +178,22 @@ class AppBottomBar extends StatelessWidget {
                         ),
                         _Current(
                           current: newCurrent,
-                          label: 'New',
+                          label: tOf(context)('New'),
                           child: HoldFan<NewChoice>(
-                            tooltip: 'New',
+                            tooltip: tOf(context)('New'),
                             selected: newCurrent,
                             // A tap opens the Create something new page; a
                             // swipe or hold opens the list.
                             onTap: _actions.newOther,
                             opensOnDown: true,
-                            items: newItems,
+                            items: newItems(tOf(context)),
                             onSelected: (choice) => _new(context, choice),
                             child: _barIcon(context, Icons.add, newCurrent),
                           ),
                         ),
                         _Current(
                           current: top == ShellPage.profile,
-                          label: 'Profile',
+                          label: tOf(context)('Profile'),
                           child: _ProfileButton(
                             shell: shell,
                             activity: activity,
@@ -210,7 +210,7 @@ class AppBottomBar extends StatelessWidget {
                           // Under the thumb, where the button that opens
                           // it again is when it is folded.
                           IconButton(
-                            tooltip: 'Close sidebar',
+                            tooltip: tOf(context)('Close sidebar'),
                             onPressed: () => shell.setListCollapsed(true),
                             icon: const Icon(Icons.menu_open),
                           )
@@ -362,13 +362,13 @@ class ShellActions {
 }
 
 /// What New offers, the most used first.
-const newItems = [
-  HoldFanItem('AI chat', NewChoice.aiChat, icon: Icons.chat_bubble_outline),
-  HoldFanItem('AI voice', NewChoice.aiVoice, icon: Icons.mic_none),
-  HoldFanItem('Document', NewChoice.document, icon: Icons.description_outlined),
-  HoldFanItem('New chat room', NewChoice.chatRoom, icon: Icons.forum_outlined),
-  HoldFanItem('New drive', NewChoice.drive, icon: driveIcon),
-  HoldFanItem('Other…', NewChoice.other, icon: Icons.add_box_outlined),
+List<HoldFanItem<NewChoice>> newItems(Translate t) => [
+  HoldFanItem(t('AI chat'), NewChoice.aiChat, icon: Icons.chat_bubble_outline),
+  HoldFanItem(t('AI voice'), NewChoice.aiVoice, icon: Icons.mic_none),
+  HoldFanItem(t('Document'), NewChoice.document, icon: Icons.description_outlined),
+  HoldFanItem(t('New chat room'), NewChoice.chatRoom, icon: Icons.forum_outlined),
+  HoldFanItem(t('New drive'), NewChoice.drive, icon: driveIcon),
+  HoldFanItem(t('Other…'), NewChoice.other, icon: Icons.add_box_outlined),
 ];
 
 /// The icon of a Home section in the Home button's menu.
@@ -466,7 +466,7 @@ class _ProfileButton extends StatelessWidget {
             clipBehavior: Clip.none,
             children: [
               IconButton(
-                tooltip: 'Profile',
+                tooltip: tOf(context)('Profile'),
                 onPressed: current ? null : onPressed,
                 icon: const Icon(Icons.person_outline),
               ),
@@ -479,7 +479,7 @@ class _ProfileButton extends StatelessWidget {
           );
         }
         final name = who.name?.trim() ?? '';
-        final label = name.isEmpty ? 'Profile' : name;
+        final label = name.isEmpty ? tOf(context)('Profile') : name;
         final showName = wide && name.isNotEmpty;
         // As big as the bar's icons (24 dp); its page on top rings it.
         final ring = Container(
@@ -570,17 +570,17 @@ class _ProfileButton extends StatelessWidget {
             child: HoldFan<_ProfileChoice>(
               opensOnDown: true,
               defaultIndex: null,
-              menuLabel: 'Profile menu',
+              menuLabel: tOf(context)('Profile menu'),
               width: showName ? width : null,
               onTap: current ? null : onPressed,
               items: [
                 if (onPressed != null)
-                  const HoldFanItem('Settings', _ProfileChoice.settings,
+                  HoldFanItem(tOf(context)('Settings'), _ProfileChoice.settings,
                       icon: Icons.settings_outlined),
                 if (view != null && who.subject != null)
-                  const HoldFanItem('View profile', _ProfileChoice.profile,
+                  HoldFanItem(tOf(context)('View profile'), _ProfileChoice.profile,
                       icon: Icons.person_outline),
-                const HoldFanItem('Send feedback', _ProfileChoice.feedback,
+                HoldFanItem(tOf(context)('Send feedback'), _ProfileChoice.feedback,
                     icon: Icons.feedback_outlined),
               ],
               onSelected: (choice) => switch (choice) {
@@ -648,7 +648,7 @@ class _SearchButtonState extends State<_SearchButton> {
   Widget build(BuildContext context) {
     final drives = _drives;
     return HoldFan<String>(
-      tooltip: 'Search',
+      tooltip: tOf(context)('Search'),
       selected: widget.current,
       // Also on the open search: it starts over.
       onTap: () => widget.onSearch(),
@@ -656,13 +656,13 @@ class _SearchButtonState extends State<_SearchButton> {
       opensOnDown: true,
       defaultIndex: null,
       items: [
-        const HoldFanItem('All drives', _allDrives, icon: Icons.search),
+        HoldFanItem(tOf(context)('All drives'), _allDrives, icon: Icons.search),
         for (final d in drives.take(_listDrives))
-          HoldFanItem(d.name.isEmpty ? 'Untitled drive' : d.name, d.subject,
+          HoldFanItem(d.name.isEmpty ? tOf(context)('Untitled drive') : d.name, d.subject,
               emoji: d.emoji, icon: d.emoji == null ? driveIcon : null),
-        const HoldFanItem('AI chats', _aiChats,
+        HoldFanItem(tOf(context)('AI chats'), _aiChats,
             icon: Icons.chat_bubble_outline),
-        const HoldFanItem('Messages', _messages, icon: Icons.forum_outlined),
+        HoldFanItem(tOf(context)('Messages'), _messages, icon: Icons.forum_outlined),
       ],
       onSelected: _pick,
       child: _barIcon(context, Icons.search, widget.current),

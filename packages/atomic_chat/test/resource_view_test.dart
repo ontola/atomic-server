@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'unimplemented_api.dart';
+import 'warm_resource_web_view_test.dart' show FakeWarmPage;
 
 /// The page in a web view, without the web view: records what it is asked to
 /// run, and answers a flush only when the test says so.
@@ -421,5 +422,29 @@ void main() {
     page.answerFlushes();
     await tester.pumpAndSettle();
     expect(find.text('home'), findsOneWidget);
+  });
+
+  testWidgets('a page of the app itself shows a spinner until it says it is up',
+      (tester) async {
+    late FakeWarmPage warm;
+    ResourceView.pageFactory = (send) => warm = FakeWarmPage(send);
+    await tester.pumpWidget(MaterialApp(
+        theme: ThemeData(extensions: const [AppColors.light]),
+        home: const ResourceView(
+            api: UnimplementedApi(),
+            drive: 'did:ad:drive',
+            path: '/app/new?create=table')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 700));
+    expect(find.byType(AtomicSpinner), findsOneWidget);
+    // Past the cap of a resource page: a cold start takes longer than that.
+    await tester.pump(const Duration(seconds: 10));
+    expect(find.byType(AtomicSpinner), findsOneWidget);
+
+    warm.send(jsonEncode({'method': 'revealed', 'ms': 5}));
+    await tester.pumpAndSettle();
+    expect(find.byType(AtomicSpinner), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 6));
   });
 }

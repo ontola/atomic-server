@@ -576,6 +576,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
   /// tasks, Shared with me, Ontologies and Apps are the web app's own page.
   Future<void> _openSectionPage(HomeSection id) async {
     final c = context.appColors;
+    final t = tOf(context);
     try {
       switch (id) {
         case HomeSection.drives:
@@ -583,7 +584,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
         case HomeSection.notifications:
           final list = await _notifications;
           _openAll(id, list.length, (i) => _notificationRow(list[i]),
-              empty: 'No notifications');
+              empty: t('No notifications'));
         case HomeSection.tasks:
           _openWebPage(id, 'my-tasks');
         case HomeSection.sharedWithMe:
@@ -595,11 +596,11 @@ class _ChatsScreenState extends State<ChatsScreen> {
         case HomeSection.favorites:
           final list = await _favorites;
           _openAll(id, list.length, (i) => _homeRow(list[i]),
-              empty: 'No favorites yet');
+              empty: t('No favorites yet'));
         case HomeSection.messages:
           final list = await _conversations;
           _openAll(id, list.length, (i) => _conversationRow(list[i]),
-              empty: 'No messages yet');
+              empty: t('No messages yet'));
         case HomeSection.chats:
           _openAllChats(id, await _chats, c);
         case HomeSection.activity:
@@ -928,9 +929,9 @@ class _ChatsScreenState extends State<ChatsScreen> {
   }
 
   Widget? _driveStatus(AsyncSnapshot<List<DriveInfo>> snapshot) {
-    if (_syncingDrives) return const DriveProgress('Syncing drives…');
+    if (_syncingDrives) return DriveProgress(tOf(context)('Syncing drives…'));
     if (snapshot.connectionState != ConnectionState.done) {
-      return _showDriveLoading ? const DriveProgress('Loading drives…') : null;
+      return _showDriveLoading ? DriveProgress(tOf(context)('Loading drives…')) : null;
     }
     if (!snapshot.hasError) return null;
     return Wrap(
@@ -1034,7 +1035,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
         icon: driveIcon,
         emoji: d.emoji,
         image: ImageSource.of(d.picture),
-        title: d.name.isEmpty ? 'Untitled drive' : d.name,
+        title: d.name.isEmpty ? tOf(context)('Untitled drive') : d.name,
         onTap: () => _openDrivePage(d),
       );
 
@@ -1043,7 +1044,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
         icon: iconForClass('ai-chat'),
         emoji: chat.emoji,
         shape: RowShape.circle,
-        title: chat.name.isEmpty ? 'Untitled chat' : chat.name,
+        title: chat.name.isEmpty ? tOf(context)('Untitled chat') : chat.name,
         onTap: () => _openChat(chat),
       );
 
@@ -1705,7 +1706,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
           title: id.label(tOf(context)),
           fold: fold,
           future: _notifications,
-          empty: 'No notifications',
+          empty: tOf(context)('No notifications'),
           badge: (list) => list.where((n) => !n.read).length,
           rows: (list) => [for (final n in list) _notificationRow(n)],
           onShowAll: (list) =>
@@ -1735,7 +1736,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
           title: id.label(tOf(context)),
           fold: fold,
           future: _drives,
-          empty: 'No drives yet',
+          empty: tOf(context)('No drives yet'),
           rows: (list) => [for (final d in list) _driveRow(d)],
           onShowAll: (_) => _openDrives(),
         );
@@ -1747,7 +1748,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
           title: id.label(tOf(context)),
           fold: fold,
           future: _activity,
-          empty: _mine ? 'Nothing changed yet' : 'No activity from others yet',
+          empty: _mine ? tOf(context)('Nothing changed yet') : tOf(context)('No activity from others yet'),
           rows: (list) => [for (final a in list) _activityRow(a)],
           total: (list) => list.length.clamp(0, _maxActivity),
           onShowAll: (_) => _openActivityPage(id),
@@ -1760,7 +1761,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
           title: id.label(tOf(context)),
           fold: fold,
           future: _chats,
-          empty: 'No chats yet',
+          empty: tOf(context)('No chats yet'),
           emptyRow: _newChatRow,
           rows: (list) => [for (final chat in list) _chatRow(chat)],
           onShowAll: (list) => _openAllChats(id, list, c),
@@ -2482,7 +2483,9 @@ class _SectionState<T> extends State<_Section<T>>
           container: true,
           button: true,
           expanded: !fold.collapsed,
-          label: '${fold.collapsed ? 'Expand' : 'Collapse'} ${widget.title}',
+          label: fold.collapsed
+              ? tOf(context)('Expand {section}', {'section': widget.title})
+              : tOf(context)('Collapse {section}', {'section': widget.title}),
           onTap: fold.onToggle,
           onLongPress: fold.onHold,
           excludeSemantics: true,

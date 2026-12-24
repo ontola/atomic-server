@@ -23,6 +23,8 @@ dependencies:
     path: ../packages/atomic_sync_ui
   flutter:
     sdk: flutter
+  flutter_localizations:
+    sdk: flutter
   cupertino_icons: ^1.0.8
   path_provider: ^2.1.5
   flutter_rust_bridge: 2.12.0
