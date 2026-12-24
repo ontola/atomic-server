@@ -12,6 +12,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - "New message" says so when nobody else is in the drive, with a button to invite someone. The drive label "Local" is now "On this device", the New Table dialog and the step that asks your name have clearer labels, and the AI panel says to set up a model instead of naming an API key.
 - "Get the desktop app" opens atomic.place/app, with a download button for your system, instead of the list of files on GitHub.
 
+- My tasks in the Flutter app shows how far a routine is and when a task is due, under the title ("1/2 · Today").
 - The Flutter app no longer opens on a long white screen. It shows its mark right away, on the app's own light or dark background, and says so when preparing your data takes longer than 3 seconds. Indexing for search now happens after the app is open, and on Android and iOS compacting the local database is left to the background sync task.
 - A server that exports OpenTelemetry also receives how long the Flutter app takes to start (`app.first_frame`, `app.db_open`, `app.ready`): durations, app version and platform only.
 
