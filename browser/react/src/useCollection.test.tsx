@@ -126,9 +126,12 @@ describe('useCollection', () => {
       expect(result.current.subjects).toEqual(['atomic:cloud']);
       expect(result.current.loading).toBe(false);
     });
-    expect(requests.map(url => url.origin)).toEqual([local, hosted]);
+    // The members come without their history, so each is also read by itself.
+    const lists = requests.filter(url => url.pathname === '/query');
+    expect(lists.map(url => url.origin)).toEqual([local, hosted]);
+    expect(requests).toHaveLength(4);
     expect(
-      requests.every(url => url.searchParams.get('include_nested') === 'true'),
+      lists.every(url => url.searchParams.get('include_nested') === 'true'),
     ).toBe(true);
   });
 
