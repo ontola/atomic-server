@@ -212,7 +212,7 @@ function WatchBoard({
   const store = useStore();
   const { enableAI, needsAccountForAI } = useAISettings();
   // A guest gets the AI tasks too: they start with registering.
-  const offerAI = enableAI || needsAccountForAI;
+  const offerAI = showAppAI(enableAI) || needsAccountForAI;
   const [board, setBoard] = useState<OnboardingBoard>();
   const edited = useEditedWelcomeDocument(
     seedTable?.document,
