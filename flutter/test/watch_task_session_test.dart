@@ -5,8 +5,12 @@ import 'package:atomic_app/atomic/watch_task_session.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  const item =
-      (subject: 'private-id', title: 'Water plants', due: '2026-12-23');
+  const item = (
+    subject: 'private-id',
+    title: 'Water plants',
+    due: '2026-12-23',
+    progress: ''
+  );
   var owner = 'first-account';
   var time = DateTime(2026, 12, 23, 12);
   var writes = 0;
@@ -58,7 +62,7 @@ void main() {
   test('the whole list is accessible in pages without exposing IDs', () async {
     tasks = [
       for (var i = 0; i < 24; i++)
-        (subject: 'private-$i', title: 'Task $i', due: ''),
+        (subject: 'private-$i', title: 'Task $i', due: '', progress: ''),
       item,
     ];
     final page = await session.request('watch', 'list');
@@ -97,6 +101,20 @@ void main() {
     block.complete();
     expect((await waiting)['count'], 1);
     expect(writes, 1);
+  });
+
+  test('after a lost reply the list shows the check, and older buttons fail',
+      () async {
+    WearItem gym(String progress) =>
+        (subject: item.subject, title: 'Gym', due: '', progress: progress);
+    tasks = [gym('0/2')];
+    final token = await first();
+    // Saved on the phone, but this watch never hears about it.
+    tasks = [gym('1/2')];
+    expect((await session.request('watch', token))['state'], 'stale');
+    expect(writes, 0);
+    final list = await session.request('watch', 'list');
+    expect((list['rows'] as List).single['progress'], '1/2');
   });
 
   test('after a failed write only a fresh list can issue a new button',

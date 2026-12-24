@@ -14,6 +14,8 @@ export interface UseValidatedInputOptions {
   datatype: Datatype;
   /** Whether the field must have a value before the form can be submitted */
   required?: boolean;
+  /** What is wrong with a value of the right datatype, or undefined. */
+  check?: (next: JSONValue) => string | undefined;
 }
 
 /**
@@ -31,7 +33,7 @@ export interface UseValidatedInputOptions {
 export function useValidatedInput<T extends JSONValue>(
   value: T | undefined,
   setValue: SetValue<T>,
-  { datatype, required }: UseValidatedInputOptions,
+  { datatype, required, check }: UseValidatedInputOptions,
 ) {
   const { error, setError, setTouched } = useValidation(
     checkForInitialRequiredValue(value, required),
@@ -54,12 +56,20 @@ export function useValidatedInput<T extends JSONValue>(
         return false;
       }
 
+      const problem = check?.(next);
+
+      if (problem) {
+        setError(problem);
+
+        return false;
+      }
+
       setValue(next);
       setError(undefined);
 
       return true;
     },
-    [datatype, required, setValue, setError],
+    [datatype, required, check, setValue, setError],
   );
 
   return { error, setError, setTouched, update };

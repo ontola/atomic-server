@@ -33,7 +33,7 @@ function renderCard(names: (string | undefined)[], showTaskTimer = false) {
   };
   const column = new Resource(field.subject);
   column.applyHydratedValues([
-    [core.properties.name, 'Owners'],
+    [core.properties.name, 'Assignees'],
     [core.properties.shortname, field.shortname],
     [core.properties.datatype, field.datatype],
   ]);
@@ -115,11 +115,11 @@ it('keeps timer presses separate from card drags and opening a task', () => {
 
 it('labels the group with the column name and keeps profile clicks separate from card clicks', () => {
   const { onOpen, navigate } = renderCard(['Ada', 'Grace']);
-  const group = screen.getByRole('group', { name: 'Owners' });
-  expect(group.title).toBe('Owners');
-  expect(screen.queryByText('Owners')).toBeNull();
+  const group = screen.getByRole('group', { name: 'Assignees' });
+  expect(group.title).toBe('Assignees');
+  expect(screen.queryByText('Assignees')).toBeNull();
   const ada = within(group).getByRole('link', { name: 'Ada' });
-  expect(ada.title).toContain('Owners');
+  expect(ada.title).toContain('Assignees');
   expect(
     within(group).getByRole('link', { name: 'Grace' }).textContent,
   ).toContain('Grace');
@@ -135,13 +135,13 @@ it('labels the group with the column name and keeps profile clicks separate from
 
 it('labels nameless assignees without exposing their IDs in names or avatar tooltips', () => {
   renderCard([undefined, undefined]);
-  const group = screen.getByRole('group', { name: 'Owners' });
+  const group = screen.getByRole('group', { name: 'Assignees' });
   expect(group.textContent).not.toContain('atomic:agent:');
 
   for (const name of ['You', 'Someone']) {
     const link = within(group).getByRole('link', { name });
     expect(link.textContent).toContain(name);
-    expect(link.title).toBe(`Owners · ${name}`);
+    expect(link.title).toBe(`Assignees · ${name}`);
     expect(
       link.querySelector('[data-agent-avatar]')?.getAttribute('title'),
     ).toBe(name);
@@ -151,5 +151,5 @@ it('labels nameless assignees without exposing their IDs in names or avatar tool
 it('omits empty assignments', () => {
   renderCard([]);
   expect(screen.queryByRole('group')).toBeNull();
-  expect(screen.queryByText('Owners')).toBeNull();
+  expect(screen.queryByText('Assignees')).toBeNull();
 });

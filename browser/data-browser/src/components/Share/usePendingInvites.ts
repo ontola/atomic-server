@@ -26,14 +26,14 @@ export function usePendingInvites(target: string): {
 } {
   const store = useStore();
   const { privateDrive } = usePrivateDrive();
-  const { collection, invalidateCollection } = useCollection(
+  const { collection, ready, invalidateCollection } = useCollection(
     pendingInviteQuery(privateDrive, target),
     { pageSize: 100 },
   );
 
   usePrivateDriveSync(privateDrive, invalidateCollection);
 
-  const members = useCollectionPage(collection, 0);
+  const members = useCollectionPage(ready ? collection : undefined, 0);
   const resources = useResources(privateDrive ? members : []);
 
   const invites = [...resources.values()]

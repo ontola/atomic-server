@@ -16,6 +16,8 @@
 * `JsonValue.strings` / `.encode` / `.data`, `Resource.setStrings`,
   `getStrings`, `setJson`, `getJson`.
 * `search(isA:)` and `watchChildren(isA:)`. `StoreBackend.search` takes `isA`.
+* `store.serverSearch` searches on the connected server, for what this device
+  does not hold (`ServerSearchBackend`, `InMemoryBackend.server` in tests).
 * `InMemoryBackend.search` scopes by ancestry and fills `className`, `drive`
   and `title` like the real index.
 

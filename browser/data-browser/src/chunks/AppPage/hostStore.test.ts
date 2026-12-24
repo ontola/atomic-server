@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { core, signRequest } from '@tomic/react';
+import { core, server, signRequest } from '@tomic/react';
 import type { Store } from '@tomic/react';
+import type { ProxyHost } from '@helpers/proxyConnections';
+import { appAgentOf } from './appAgent';
 import {
+  appChanges,
   handleRequest,
   isHostRequest,
   isWithinApp,
@@ -67,6 +70,7 @@ function fakeStore(parents: Record<string, string | undefined> = {}) {
       get: (property: string) =>
         property === core.properties.parent ? parents[subject] : undefined,
       getPropVals: () => ({ [core.properties.parent]: parents[subject] }),
+      hasClasses: () => false,
     }),
     search: async () => ['did:ad:found'],
   } as unknown as Store;
@@ -165,6 +169,7 @@ describe('writing as the app', () => {
         error: undefined,
         get: (property: string) =>
           property === core.properties.parent ? APP : undefined,
+        hasClasses: () => false,
         getPropVals: () => ({}),
         set,
         save,
@@ -181,6 +186,251 @@ describe('writing as the app', () => {
     expect(sent).toEqual([]);
     expect(set).toHaveBeenCalledWith('p', 'v');
     expect(save).toHaveBeenCalled();
+  });
+
+  describe('a packaged plugin in a drive no server hosts', () => {
+    const PERSON = 'did:ad:agent:cGVyc29u';
+    const AGENT = 'did:ad:agent:cGx1Z2lu';
+    const PLATFORM = 'did:ad:platform';
+    const RELEASE = 'did:ad:release';
+
+    const deviceStore = (agent = AGENT, isInstallation = true) => {
+      const resources: Record<string, Record<string, unknown>> = {
+        [APP]: {
+          [core.properties.parent]: DRIVE,
+          [core.properties.isA]: isInstallation
+            ? [server.classes.installation]
+            : [],
+          [server.properties.pluginAgent]: agent,
+          [server.properties.installationStatus]: 'active',
+          [server.properties.release]: RELEASE,
+        },
+        [RELEASE]: {
+          [core.properties.parent]: APP,
+          [core.properties.isA]: [server.classes.release],
+        },
+        [PLATFORM]: {
+          [core.properties.parent]: DRIVE,
+          [core.properties.write]: [AGENT],
+        },
+        [DRIVE]: { [core.properties.write]: [PERSON] },
+      };
+      const set = vi.fn();
+      const resource = (subject: string) => ({
+        subject,
+        error: undefined,
+        title: subject,
+        get: (property: string) => resources[subject]?.[property],
+        hasClasses: (wanted: string) =>
+          (
+            resources[subject]?.[core.properties.isA] as string[] | undefined
+          )?.includes(wanted) ?? false,
+        canWrite: async () => [true],
+        getPropVals: () => ({}),
+        set,
+        save: vi.fn(),
+      });
+      const store = {
+        ...fakeStore({}),
+        getAgent: () => ({ subject: PERSON }),
+        isUnhostedDrive: () => true,
+        isUnhostedSubject: () => true,
+        getResource: async (subject: string) => resource(subject),
+        newResource: async () => resource('did:ad:new'),
+        uploadFiles: vi.fn(async () => ['did:ad:file']),
+        localDriveSubjects: async (
+          _drive: string,
+          property: string,
+          value: string,
+        ) =>
+          Object.keys(resources).filter(s => resources[s][property] === value),
+      } as unknown as Store;
+
+      return { store, set, resources };
+    };
+
+    const save = (store: Store, subject: string, propVals: object) =>
+      handleRequest(store, APP, DRIVE, req('save', { subject, propVals }));
+
+    it('writes data where a person let it, and nowhere else', async () => {
+      const { store, set } = deviceStore();
+      await save(store, PLATFORM, { p: 'v' });
+      expect(set).toHaveBeenCalledWith('p', 'v');
+      await expect(save(store, DRIVE, { p: 'v' })).rejects.toThrow(
+        'may only write its own data',
+      );
+      expect(sent).toEqual([]);
+    });
+
+    it('changes no rights or place there', async () => {
+      const { store, set } = deviceStore();
+      for (const property of [
+        core.properties.write,
+        core.properties.read,
+        core.properties.parent,
+      ])
+        await expect(
+          save(store, PLATFORM, { [property]: APP }),
+        ).rejects.toThrow('outside its own data');
+      await expect(
+        handleRequest(
+          store,
+          APP,
+          DRIVE,
+          req('create', {
+            parent: PLATFORM,
+            propVals: { [core.properties.write]: [AGENT] },
+          }),
+        ),
+      ).rejects.toThrow('outside its own data');
+      expect(set).not.toHaveBeenCalled();
+      // Sending the same parent back is no move.
+      await save(store, PLATFORM, { [core.properties.parent]: DRIVE });
+    });
+
+    it('cannot name the person as an agent, on itself or anything else', async () => {
+      const { store } = deviceStore();
+      await expect(
+        save(store, APP, { [server.properties.pluginAgent]: PERSON }),
+      ).rejects.toThrow('what is installed');
+
+      // Nor does it work when it is already there, or on a plain drive app.
+      for (const spoofed of [
+        deviceStore(PERSON).store,
+        deviceStore(AGENT, false).store,
+      ])
+        await expect(save(spoofed, PLATFORM, { p: 'v' })).rejects.toThrow(
+          'may only write its own data',
+        );
+      await expect(
+        save(deviceStore(PERSON).store, DRIVE, { p: 'v' }),
+      ).rejects.toThrow('may only write its own data');
+    });
+
+    // The same store throughout: a frame that was open before the change.
+    it.each(['paused', 'revoked', 'draft', undefined])(
+      'stops an open frame once its status is %s',
+      async status => {
+        const { store, set, resources } = deviceStore();
+        const proxy = {
+          origin: 'https://proxy.test',
+          capability: vi.fn(),
+          connections: vi.fn(),
+        } as unknown as ProxyHost;
+        const ask = (op: string, extra: Record<string, unknown> = {}) =>
+          handleRequest(
+            store,
+            APP,
+            DRIVE,
+            req(op, extra),
+            undefined,
+            proxy,
+            appChanges(store, DRIVE, APP),
+          );
+        await ask('save', { subject: APP, propVals: { p: 'v' } });
+        await ask('proxyConnections', { platform: 'pets' });
+        expect(set).toHaveBeenCalledTimes(1);
+
+        resources[APP][server.properties.installationStatus] = status;
+
+        for (const [op, extra] of [
+          ['save', { subject: APP, propVals: { p: 'w' } }],
+          ['save', { subject: PLATFORM, propVals: { p: 'w' } }],
+          ['create', {}],
+          ['destroy', { subject: PLATFORM }],
+          ['apply', { intents: [] }],
+          ['uploadFile', { file: { name: 'a', type: '', bytes: '' } }],
+          ['proxyConnections', { platform: 'pets' }],
+          ['proxyCapability', { platform: 'pets' }],
+          ['getMarkdown', { subject: APP }],
+          ['readMarkdown', { subject: APP }],
+          ['setMarkdown', { subject: APP, markdown: 'x' }],
+          ['importFile', { url: 'https://e.example/x' }],
+        ] as const)
+          await expect(ask(op, extra), op).rejects.toThrow('does not run');
+
+        expect(set).toHaveBeenCalledTimes(1);
+        expect(store.uploadFiles).not.toHaveBeenCalled();
+        expect(proxy.capability).not.toHaveBeenCalled();
+        expect(proxy.connections).toHaveBeenCalledTimes(1);
+        await expect(
+          appAgentOf(store, { drive: DRIVE, app: APP }),
+        ).rejects.toThrow('does not run');
+        // Its rights can still be taken back.
+        expect(
+          await appAgentOf(store, {
+            drive: DRIVE,
+            app: APP,
+            evenInactive: true,
+          }),
+        ).toBe(AGENT);
+      },
+    );
+
+    it('stops an open frame when another tab paused it', async () => {
+      const { store } = deviceStore();
+      await save(store, APP, { p: 'v' });
+      // This page still says active; the database the tabs share does not.
+      store.localDriveSubjects = async () => [];
+      await expect(save(store, APP, { p: 'w' })).rejects.toThrow(
+        'no longer active',
+      );
+    });
+
+    it('stops an open frame once it is uninstalled', async () => {
+      const { store } = deviceStore();
+      const read = store.getResource;
+      store.getResource = (async (subject: string) =>
+        subject === APP
+          ? { subject, error: new Error('gone'), get: () => undefined }
+          : read.call(store, subject)) as unknown as typeof read;
+      await expect(save(store, APP, { p: 'v' })).rejects.toThrow('gone');
+    });
+
+    it('a drive app has no Installation, so it keeps writing its own data', async () => {
+      const { store, set, resources } = deviceStore(AGENT, false);
+      delete resources[APP][server.properties.installationStatus];
+      await save(store, APP, { p: 'v' });
+      expect(set).toHaveBeenCalledWith('p', 'v');
+    });
+
+    it('may not change what the person installed', async () => {
+      const { store, set } = deviceStore();
+      const write = (op: string, extra: Record<string, unknown>) =>
+        handleRequest(store, APP, DRIVE, req(op, extra));
+
+      for (const [property, value] of [
+        [server.properties.release, 'did:ad:other'],
+        [server.properties.releaseId, 'sha256-x'],
+        [server.properties.grants, ['full-drive-access']],
+        [server.properties.installationStatus, 'draft'],
+        [core.properties.isA, []],
+      ] as const)
+        await expect(save(store, APP, { [property]: value })).rejects.toThrow(
+          'what is installed',
+        );
+
+      for (const [op, extra] of [
+        ['save', { subject: APP, remove: [core.properties.isA] }],
+        ['save', { subject: RELEASE, propVals: { p: 'v' } }],
+        ['save', { subject: RELEASE, remove: ['p'] }],
+        ['destroy', { subject: APP }],
+        ['create', { isA: [server.classes.installation] }],
+        [
+          'create',
+          { propVals: { [core.properties.isA]: server.classes.release } },
+        ],
+      ] as const)
+        await expect(write(op, extra), op).rejects.toThrow('what is installed');
+
+      expect(set).not.toHaveBeenCalled();
+      // Its own settings are its own, also next to a value that stays as it was.
+      await save(store, APP, {
+        [server.properties.config]: { a: 1 },
+        [server.properties.installationStatus]: 'active',
+      });
+      expect(set).toHaveBeenCalled();
+    });
   });
 
   it('sends removed properties as their own write, since save only sets', async () => {
@@ -1164,7 +1414,12 @@ describe('getMany', () => {
       getPropVals: () => ({ ...rows[subject] }),
     }));
 
-    return { store: { getResource } as unknown as Store, getResource, rows };
+    const store = {
+      getResource,
+      isUnhostedDrive: () => false,
+    } as unknown as Store;
+
+    return { store, getResource, rows };
   }
 
   it('reads each subject as get does, in order, in one answer', async () => {

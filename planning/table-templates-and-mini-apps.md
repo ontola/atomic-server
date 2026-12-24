@@ -1,6 +1,8 @@
 # Table Templates and Mini-Apps
 
-> **Status:** Complete (reconciled 2026-09-15). Steps 3 to 6 shipped 2026-07-31 (derived and computed columns, aggregation with breakdowns, assistant tools, the template catalogue). Derived columns in filters and aggregates shipped too (`tableFiltering.ts` `derivedFilterKey`, `TableTotalsFooter.tsx`). Kept as the as-built record for the template/mini-app model; the template product direction continues in [`unified-templates.md`](./unified-templates.md).
+> **Status:** Complete (reconciled 2026-09-15). Steps 3 to 6 shipped 2026-07-31 (derived and computed columns, aggregation with breakdowns, assistant tools, the template catalogue). Derived columns in filters and aggregates shipped too (`tableFiltering.ts` `derivedFilterKey`, `TableTotalsFooter.tsx`). Kept as the as-built record for the template/mini-app model; starters, which combine these tables with apps, forms and dashboards, are in [`unified-templates.md`](./unified-templates.md).
+>
+> Since 2026-12-23 the templates are a function (`tableTemplates()`), in the language of the app. Job applications and Inventory are gone (they still serve as examples below), a select holds one answer, columns have limits, and the Issue tracker opens on the `issues` view.
 
 ## Status
 
@@ -16,7 +18,7 @@ making derived columns first-class in filters and aggregates.
 We have three ways to ship "an app that is mostly a table":
 
 1. **A table template** — a data shape offered in the New Table dialog
-   (`tableTemplates.ts`). Today: thirteen, from Blank to Inventory. Pure config: a row
+   (`tableTemplates.ts`). Today: twelve, from Blank to Guest list. Pure config: a row
    class, its columns, and some views. No code.
 2. **A built-in view kind** — a new renderer in `TablePage`
    (`table` / `kanban` / `calendar` / `timer`). Real code, shipped in the
@@ -318,8 +320,8 @@ configuration, not a renderer.
   the trailing draft row** you are typing into. The draft is local until it
   materializes, and its cells stay bound to that state, so a value appears only
   once the row is rendered as a saved one.
-- No template can seed a default value, so a "date added" column starts empty
-  even though `createdAt` is stamped on every row.
+- A template can give a column a fixed default, but not "today", so a "date added"
+  column starts empty even though `createdAt` is stamped on every row.
 
 ## Implementation Plan
 

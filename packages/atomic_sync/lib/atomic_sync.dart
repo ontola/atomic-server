@@ -15,6 +15,7 @@ export 'src/ontology_bundle.dart';
 export 'src/files.dart';
 export 'src/lists.dart';
 export 'src/resource.dart';
+export 'src/server_search.dart';
 export 'src/store.dart';
 export 'src/urls.dart';
 export 'src/value.dart';

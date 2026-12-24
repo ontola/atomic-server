@@ -179,7 +179,11 @@ function IntegrationStore(): React.JSX.Element {
   useEffect(() => {
     let active = true;
 
-    if (!drive || !driveHasServer(store, drive)) {
+    if (
+      !drive ||
+      (!store.isUnhostedDrive(drive) &&
+        isOriginWithoutNode(store.getServerUrl()))
+    ) {
       setInstallations([]);
 
       return;
@@ -210,11 +214,15 @@ function IntegrationStore(): React.JSX.Element {
     PendingInstallation & { entry: Listing }
   >();
   const serverUrl = store.getServerUrl();
+  // Community apps are Releases on this server, which only installs them in a
+  // drive it hosts. An origin with no node answers with the app's HTML.
+  const hasServer = drive
+    ? driveHasServer(store, drive)
+    : !isOriginWithoutNode(serverUrl);
   useEffect(() => {
     setCatalogError(undefined);
 
-    // An origin with no node answers `/plugin-catalog` with the app's HTML.
-    if (!showExperimentalPlugins || isOriginWithoutNode(serverUrl)) {
+    if (!showExperimentalPlugins || !hasServer) {
       setListings(showExperimentalPlugins ? [] : undefined);
 
       return;
@@ -232,7 +240,7 @@ function IntegrationStore(): React.JSX.Element {
       });
 
     return () => controller.abort();
-  }, [serverUrl, showExperimentalPlugins]);
+  }, [serverUrl, showExperimentalPlugins, hasServer]);
 
   const fetchRelease = async (id: string): Promise<PublishedRelease> => {
     const response = await fetch(

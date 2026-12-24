@@ -71,8 +71,8 @@ mod tests {
     /// of its own.
     #[actix_web::test]
     async fn a_calendar_app_reads_the_link_and_nothing_else() {
-        let fixture = crate::plugins::test_fixture::fixture("calendar_feed").await;
-        let store = fixture.appstate.store.clone();
+        let appstate = crate::tests::init_test_appstate(&[]).await;
+        let store = appstate.store.clone();
         let agent = store.get_default_agent().unwrap().subject.to_string();
         let only_me = Value::ResourceArray(vec![agent.into()]);
         let create = |props: Vec<(&'static str, Value)>| {
@@ -122,7 +122,7 @@ mod tests {
 
         let app = test::init_service(
             App::new()
-                .app_data(web::Data::new(fixture.appstate.clone()))
+                .app_data(web::Data::new(appstate.clone()))
                 .configure(crate::routes::config_routes),
         )
         .await;

@@ -53,6 +53,16 @@ pub fn get_accept(map: &HeaderMap) -> ContentType {
     parse_accept_header(accept_header)
 }
 
+/// Whether the client can read a query's members in the same answer, as an
+/// array (`Accept: application/ad+json;nested=array`). `include_nested=true` in
+/// the query is not enough: published versions of `atomic-cli` send it and read
+/// the answer as one object.
+pub fn accepts_nested_array(map: &HeaderMap) -> bool {
+    map.get("Accept")
+        .and_then(|header| header.to_str().ok())
+        .is_some_and(|header| header.contains("nested=array"))
+}
+
 /// Parses an HTTP Accept header
 /// Does not fully adhere to the RFC spec: https://tools.ietf.org/html/rfc7231
 /// Does not take into consideration the q value, simply reads the first thing before the comma

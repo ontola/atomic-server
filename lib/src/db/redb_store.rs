@@ -240,35 +240,12 @@ impl RedbStore {
             super::compaction::run_startup_policy(&mut db, path, open_duration, policy)
         };
 
-        // Create all tables upfront
         let t = std::time::Instant::now();
-        {
-            let mut tx = db
-                .begin_write()
-                .map_err(|e| format!("Failed to begin write tx: {e}"))?;
-            // 2-phase commit persists redb's allocator state alongside
-            // each transaction. Without it, an unclean shutdown (SIGKILL,
-            // crash, power loss) forces a full file scan + repair on next
-            // open — measured at 44s on a 3.6 GiB store, all of it spent
-            // in `Database::create` before the actor system even starts.
-            // With 2PC the next open loads the allocator state and skips
-            // the repair entirely. Trade-off: each write pays one extra
-            // fsync; on a server doing a handful of commits/sec that's
-            // imperceptible, and the boot-time win is dramatic.
-            tx.set_quick_repair(true);
-            create_all_tables(&tx);
-            tx.commit()
-                .map_err(|e| format!("Failed to commit initial tables: {e}"))?;
-        }
+        let mut store = Self::initialize(db)?;
+        store._open_guard = Some(open_guard);
         tracing::info!("RedbStore::new_file: table-create tx in {:?}", t.elapsed());
 
-        Ok((
-            RedbStore {
-                _open_guard: Some(open_guard),
-                ..Self::from_database(db)
-            },
-            compaction,
-        ))
+        Ok((store, compaction))
     }
 
     /// Create a new in-memory RedbStore.
@@ -278,22 +255,26 @@ impl RedbStore {
             .create_with_backend(backend)
             .map_err(|e| format!("Failed to create redb: {e}"))?;
 
-        // Create all tables upfront so reads don't fail on missing tables
-        {
-            let mut tx = db
-                .begin_write()
-                .map_err(|e| format!("Failed to begin write tx: {e}"))?;
-            tx.set_quick_repair(true);
-            create_all_tables(&tx);
-            tx.commit()
-                .map_err(|e| format!("Failed to commit initial tables: {e}"))?;
-        }
-
-        Ok(Self::from_database(db))
+        Self::initialize(db)
     }
 
-    fn from_database(db: Database) -> Self {
-        RedbStore {
+    /// Create the tables up front, so reads don't fail on a missing one, and
+    /// wrap the database.
+    ///
+    /// Two-phase commit saves redb's allocator state with each transaction.
+    /// Without it, an unclean shutdown forces a full file scan and repair on
+    /// the next open: 44 s on a 3.6 GiB store. The price is one extra fsync
+    /// per write.
+    fn initialize(db: Database) -> AtomicResult<Self> {
+        let mut tx = db
+            .begin_write()
+            .map_err(|e| format!("Failed to begin write tx: {e}"))?;
+        tx.set_quick_repair(true);
+        create_all_tables(&tx);
+        tx.commit()
+            .map_err(|e| format!("Failed to commit initial tables: {e}"))?;
+
+        Ok(RedbStore {
             db: OpenDatabase(Some(db)),
             batch_buffer: std::sync::Mutex::new(None),
             dirty: Arc::new(AtomicBool::new(false)),
@@ -302,7 +283,7 @@ impl RedbStore {
             write_failure: OnceLock::new(),
             #[cfg(not(target_arch = "wasm32"))]
             _open_guard: None,
-        }
+        })
     }
 
     /// Create a RedbStore held in memory, seeded from `bytes` (a previous
@@ -327,17 +308,7 @@ impl RedbStore {
         }
         .map_err(|e| format!("Failed to create redb from snapshot: {e}"))?;
 
-        {
-            let mut tx = db
-                .begin_write()
-                .map_err(|e| format!("Failed to begin write tx: {e}"))?;
-            tx.set_quick_repair(true);
-            create_all_tables(&tx);
-            tx.commit()
-                .map_err(|e| format!("Failed to commit initial tables: {e}"))?;
-        }
-
-        Ok((Self::from_database(db), handle))
+        Ok((Self::initialize(db)?, handle))
     }
 
     /// Create a RedbStore backed by OPFS for persistent storage in WASM Workers.
@@ -366,18 +337,7 @@ impl RedbStore {
                 .map_err(|e| format!("Failed to create redb with OPFS: {e}"))?,
         };
 
-        // Create all tables upfront
-        {
-            let mut tx = db
-                .begin_write()
-                .map_err(|e| format!("Failed to begin write tx: {e}"))?;
-            tx.set_quick_repair(true);
-            create_all_tables(&tx);
-            tx.commit()
-                .map_err(|e| format!("Failed to commit initial tables: {e}"))?;
-        }
-
-        Ok(Self::from_database(db))
+        Self::initialize(db)
     }
 
     fn write_batch(&self, operations: &[Operation], durable: bool) -> AtomicResult<()> {
@@ -505,19 +465,10 @@ type BytesRange = redb::Range<'static, &'static [u8], &'static [u8]>;
 
 /// Compute the exclusive upper bound for a prefix scan.
 fn prefix_upper_bound(prefix: &[u8]) -> Option<Vec<u8>> {
-    let mut end = prefix.to_vec();
-
-    while let Some(last) = end.last_mut() {
-        if *last < 0xff {
-            *last += 1;
-
-            return Some(end);
-        }
-
-        end.pop();
-    }
-
-    None
+    let last = prefix.iter().rposition(|&byte| byte != u8::MAX)?;
+    let mut end = prefix[..=last].to_vec();
+    end[last] += 1;
+    Some(end)
 }
 
 impl RedbStore {
@@ -550,6 +501,27 @@ impl RedbStore {
             tracing::error!("Could not read {tree} from the database: {e}");
             self.read_error("scan", e)
         })
+    }
+
+    /// At most `limit` rows, each value reduced to what the caller needs before
+    /// it is copied.
+    fn read_page<T>(
+        &self,
+        tree: Tree,
+        start: &[u8],
+        end: &[u8],
+        limit: usize,
+        project: impl Fn(&[u8]) -> T,
+    ) -> AtomicResult<Vec<(Vec<u8>, T)>> {
+        self.read_table(tree)?
+            .range(start..end)
+            .map_err(|e| self.read_error("range", e))?
+            .take(limit)
+            .map(|row| {
+                let (key, value) = row.map_err(|e| self.read_error("range entry", e))?;
+                Ok((key.value().to_vec(), project(value.value())))
+            })
+            .collect()
     }
 
     /// Rows in `bounds`, read from one read transaction as the iterator is
@@ -711,16 +683,7 @@ impl KvStore for RedbStore {
         end: Vec<u8>,
         limit: usize,
     ) -> crate::errors::AtomicResult<Vec<KvPair>> {
-        let table = self.read_table(tree)?;
-        let rows = table
-            .range(start.as_slice()..end.as_slice())
-            .map_err(|e| self.read_error("range", e))?;
-        rows.take(limit)
-            .map(|row| {
-                let (k, v) = row.map_err(|e| self.read_error("range entry", e))?;
-                Ok((k.value().to_vec(), v.value().to_vec()))
-            })
-            .collect()
+        self.read_page(tree, &start, &end, limit, <[u8]>::to_vec)
     }
 
     fn range_value_sizes(
@@ -730,16 +693,7 @@ impl KvStore for RedbStore {
         end: Vec<u8>,
         limit: usize,
     ) -> AtomicResult<Vec<(Vec<u8>, u64)>> {
-        let table = self.read_table(tree)?;
-        let rows = table
-            .range(start.as_slice()..end.as_slice())
-            .map_err(|e| self.read_error("range", e))?;
-        rows.take(limit)
-            .map(|row| {
-                let (k, v) = row.map_err(|e| self.read_error("range entry", e))?;
-                Ok((k.value().to_vec(), v.value().len() as u64))
-            })
-            .collect()
+        self.read_page(tree, &start, &end, limit, |value| value.len() as u64)
     }
 
     fn first_entry(&self, tree: Tree) -> AtomicResult<Option<KvPair>> {
@@ -805,14 +759,10 @@ impl KvStore for RedbStore {
     }
 
     fn len(&self, tree: Tree) -> AtomicResult<usize> {
-        let tx = self
-            .db
-            .begin_read()
-            .map_err(|e| format!("redb read tx: {e}"))?;
-        let table = tx
-            .open_table(table_def(tree))
-            .map_err(|e| format!("redb open table: {e}"))?;
-        Ok(table.len().map_err(|e| format!("redb len: {e}"))? as usize)
+        Ok(self
+            .read_table(tree)?
+            .len()
+            .map_err(|e| self.read_error("len", e))? as usize)
     }
 
     fn begin_batch(&self) {
@@ -1466,7 +1416,7 @@ mod tests {
             .set_cache_size(1 << 20)
             .create_with_backend(FaultyFile(UnlockedFile(file), fault.clone()))
             .unwrap();
-        (RedbStore::from_database(db), fault)
+        (RedbStore::initialize(db).unwrap(), fault)
     }
 
     fn assert_reopens_with_kept_data(path: &std::path::Path) {
