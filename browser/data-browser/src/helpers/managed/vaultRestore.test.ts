@@ -227,6 +227,7 @@ describe('restoreDriveToSnapshot', () => {
     const trashed: string[] = [];
     const store = {
       getResource: async (s: string) => resources[s],
+      mergeFromLocalDatabase: vi.fn(),
       trash: vi.fn(async (s: string) => {
         trashed.push(s);
 
@@ -239,6 +240,7 @@ describe('restoreDriveToSnapshot', () => {
       vaultImport: vi.fn(async () => ({
         packsRead: 1,
         resourcesRestored: 1,
+        changedSubjects: ['gone'],
         tombstonesApplied: 0,
         objectsSkipped: 0,
         objectsUnreadable: 0,
@@ -247,6 +249,7 @@ describe('restoreDriveToSnapshot', () => {
     const scratch = {
       vaultImport: vi.fn(async () => ({
         packsRead: 1,
+        outOfScope: 0,
         resourcesRestored: 5,
         tombstonesApplied: 0,
         objectsSkipped: 0,
@@ -328,6 +331,7 @@ describe('restoreDriveToSnapshot', () => {
     mockVault();
     const s = scenario();
     const read = await readVaultSnapshot({
+      driveSubject: 'drive',
       drivePseudonym: PSEUDONYM,
       snapshotId: 'snap-2',
       driveKey: KEY,
@@ -346,6 +350,7 @@ describe('restoreDriveToSnapshot', () => {
       PSEUDONYM,
       DEVICE,
       [{ objectKey: CKPT_KEY, sealed: new Uint8Array([9, 9]) }],
+      'drive',
     );
     expect(s.scratch.free).toHaveBeenCalled();
   });
@@ -391,6 +396,7 @@ describe('restoreDriveToSnapshot', () => {
     });
     const s = scenario();
     const read = await readVaultSnapshot({
+      driveSubject: 'drive',
       drivePseudonym: PSEUDONYM,
       snapshotId: 'snap-2',
       driveKey: KEY,
@@ -417,6 +423,7 @@ describe('restoreDriveToSnapshot', () => {
 
     await expect(
       readVaultSnapshot({
+        driveSubject: 'drive',
         drivePseudonym: PSEUDONYM,
         snapshotId: 'gone',
         driveKey: KEY,
@@ -461,16 +468,127 @@ describe('restoreDriveToSnapshot', () => {
     expect(outcome.reverted).toBe(3);
     expect(outcome.tombstonesApplied).toBe(1);
     // 'gone' was not on this device, so it came from the checkpoint object.
-    // The snapshot restore does not pass its drive yet, so it is unscoped.
     expect(s.db.vaultImport).toHaveBeenCalledWith(
       KEY,
       1,
       PSEUDONYM,
       DEVICE,
       [{ objectKey: CKPT_KEY, sealed: new Uint8Array([9, 9]) }],
-      undefined,
+      'drive',
+    );
+    expect(s.store.mergeFromLocalDatabase).toHaveBeenCalledWith(
+      ['gone'],
+      [],
+      [],
     );
     expect(outcome.packsRead).toBe(1);
+  });
+
+  it('keeps accompanying profiles out of the drive tree during rollback', async () => {
+    mockVault();
+    const s = scenario();
+    s.state.set('did:ad:agent:owner', s.state.get('same')!);
+    s.scratch.allSubjects.mockReturnValue([...s.state.keys()]);
+
+    const result = await run(s, [
+      'drive',
+      'note',
+      'folder',
+      'same',
+      'atomic:agent:member',
+    ]);
+
+    expect(result.resourcesRestored).toBe(4);
+    expect(s.trashed).toEqual([]);
+  });
+
+  it('matches legacy and current resource IDs without importing or trashing the same item', async () => {
+    mockVault();
+    const s = scenario();
+    s.state.set('did:ad:item', s.state.get('same')!);
+    s.scratch.allSubjects.mockReturnValue([...s.state.keys()]);
+    s.resources['atomic:item'] = s.resources.same;
+
+    await run(s, [
+      'drive',
+      'note',
+      'folder',
+      'same',
+      'gone',
+      'atomic:item?view=a#section',
+    ]);
+
+    expect(s.db.vaultImport).not.toHaveBeenCalled();
+    expect(s.trashed).toEqual([]);
+  });
+
+  /** `outside` is what the scoped read leaves out of the snapshot. */
+  function leaveOut(s: ReturnType<typeof scenario>, outside: string[]) {
+    const all = [...s.state.keys()];
+    let imported: string[] = [];
+    s.scratch.allSubjects.mockReset();
+    s.scratch.allSubjects.mockImplementation(() => ['builtin', ...imported]);
+    s.scratch.free.mockImplementation(() => {
+      imported = [];
+    });
+    s.scratch.vaultImport.mockImplementation(async (...args: unknown[]) => {
+      imported = args[5] ? all.filter(id => !outside.includes(id)) : all;
+
+      return {
+        packsRead: 1,
+        objectsUnreadable: 0,
+        resourcesRestored: imported.length,
+        tombstonesApplied: 0,
+        objectsSkipped: 0,
+        outOfScope: args[5] ? outside.length : 0,
+      };
+    });
+  }
+
+  it('refuses a checkpoint from another drive before writing to the live database', async () => {
+    mockVault();
+    const s = scenario();
+    leaveOut(s, [...s.state.keys()]);
+    await expect(run(s, ['drive', 'added'])).rejects.toThrow(/snapshot/i);
+    expect(s.store.trash).not.toHaveBeenCalled();
+    expect(s.db.vaultImport).not.toHaveBeenCalled();
+  });
+
+  it('rolls back past a document with an old drive stamp, and leaves that document alone', async () => {
+    mockVault();
+    const s = scenario();
+    leaveOut(s, ['same']);
+    vi.mocked(s.db.vaultImport).mockResolvedValue({
+      packsRead: 1,
+      resourcesRestored: 1,
+      changedSubjects: ['gone'],
+      tombstonesApplied: 0,
+      objectsSkipped: 0,
+      objectsUnreadable: 0,
+      outOfScope: 1,
+    });
+    const before = s.resources.same.get(NAME);
+
+    await run(
+      s,
+      ['drive', 'note', 'folder', 'same', 'added', 'trash'],
+      ['drive', 'note', 'folder', 'same', 'added', 'trash', 'gone'],
+    );
+
+    expect(s.resources.note.get(NAME)).toBe('Note');
+    expect(s.trashed).toEqual(['added']);
+    expect(s.resources.same.get(NAME)).toBe(before);
+  });
+
+  it('refuses a snapshot without its drive root before changing the drive', async () => {
+    mockVault();
+    const s = scenario();
+    s.state.delete('drive');
+    await expect(
+      run(s, ['drive', 'note', 'folder', 'same', 'gone', 'added']),
+    ).rejects.toThrow(/snapshot/i);
+    expect(s.store.trash).not.toHaveBeenCalled();
+    expect(s.resources.note.get(NAME)).toBe('Note, edited');
   });
 
   it('does not touch the live store when every resource is still here', async () => {

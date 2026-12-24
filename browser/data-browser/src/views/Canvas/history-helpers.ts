@@ -191,7 +191,10 @@ export function saveCanvasHistory(
       }
     } catch (error) {
       if (
-        !(error instanceof DOMException && error.name === 'QuotaExceededError')
+        !(
+          error instanceof DOMException &&
+          error.name === /* @wc-ignore */ 'QuotaExceededError'
+        )
       )
         return;
     }

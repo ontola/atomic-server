@@ -124,7 +124,9 @@ Follow that section once it lands rather than repeating it here.
 check the linked issue before calling a failure a flake, and never skip a test:
 
 - `db::compaction::tests::startup_compaction_shrinks_a_bloated_store_and_keeps_every_resource`
-  (`lib/src/db/compaction.rs`), on macOS (#1886).
+  (`lib/src/db/compaction.rs`), on macOS (#1886). The two causes found on Linux
+  are fixed (it copied the file before the store had closed it, and its dead
+  pages could end up at the tail); not rerun on macOS since.
 - `reconcile_skips_empty_hosts_and_drives` (`lib/src/db.rs`), occasionally.
 - The money "New app" e2e, before #1920.
 

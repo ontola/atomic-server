@@ -68,6 +68,50 @@ describe('routine history', () => {
     ).toEqual(weeks([check]));
   });
 
+  it('lists only what was logged for an interval after the last time', () => {
+    const calendar = { ...plan, at: day(2), rule: 'weekly', personal: false };
+    const last = {
+      ...calendar,
+      id: 'b',
+      at: day(12),
+      target: 1,
+      from: 'last',
+    };
+    const log = (id: string, n: number, planId = 'b') => ({
+      ...check,
+      id,
+      plan: planId,
+      at: day(n),
+    });
+    const state = routineState(
+      'weekly',
+      [
+        calendar,
+        log('old', 11, 'a'),
+        last,
+        log('late', 30),
+        log('first', 20),
+        { ...log('skip', 28), kind: 'skip', amount: 0 },
+        log('same', 30),
+      ],
+      undefined,
+      undefined,
+    );
+    const rows = historyPeriods(state, today, 'jo');
+    // Two weeks without a check are no misses, and 29 March is a short day.
+    expect(rows.map(p => [p.start, p.after, p.done, p.skipped])).toEqual([
+      ['2026-03-30', 0, true, false],
+      ['2026-03-30', 2, true, false],
+      ['2026-03-28', 8, false, true],
+      ['2026-03-20', 9, true, false],
+      ['2026-03-09', undefined, false, false],
+      ['2026-03-02', undefined, false, false],
+    ]);
+    expect(rows[4].items.map(e => e.id)).toEqual(['old']);
+    expect(new Set(rows.map(p => p.id)).size).toBe(rows.length);
+    expect(historyPeriods(state, today, 'jo', 2)).toHaveLength(2);
+  });
+
   it('keeps earlier work with its previous goal and excludes the stopped interval', () => {
     const stop = { kind: 'stop', id: 's', at: day(28) };
     const next = { ...plan, id: 'b', at: day(31), rule: 'weekly' };

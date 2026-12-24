@@ -173,13 +173,13 @@ impl AtomicStore {
         sync::sync_one(&self.db, &drive, &node_id).await.map_err(AtomicError::network)
     }
 
-    /// Sync this handle's drive with every paired and every connected device,
-    /// at once, each bounded in time. Starts the peer when needed.
+    /// Sync this handle's drive with its paired and connected replicas.
+    /// Each attempt is bounded in time. Starts the peer when needed.
     pub async fn sync_with_peers(&self) -> Result<PeersSyncOutcome, AtomicError> {
         let drive = self.drive().ok_or_else(|| AtomicError::invalid("No drive to sync"))?;
         self.start_peer().await?;
         atomic_lib::sync::dial_gate::reset_unreachable_peers();
-        let ids = sync::live_and_paired_ids(&self.db);
+        let ids = sync::live_and_paired_ids(&self.db, &drive);
         Ok(sync::sync_peers(&self.db, &drive, &ids).await)
     }
 
@@ -230,11 +230,11 @@ impl AtomicStore {
 
     // ── Identity ──
 
-    /// Stop signing: the agent is forgotten by this handle (the data stays in
-    /// the store; keep the secret to sign in again). Closes the server session.
+    /// Stop signing: the agent is forgotten by this handle and no drive is open
+    /// (the data stays in the store; keep the secret to sign in again). Closes
+    /// the server session.
     pub async fn sign_out(&self) {
-        self.sync.close();
-        self.db.clear_default_agent();
+        self.forget_agent();
     }
 
     /// The profile of the signing agent: what the store holds, else what the
@@ -378,9 +378,9 @@ impl AtomicStore {
         {
             nodes = super::simple::directory::others(&record, Some(&mine));
         }
-        for peer in atomic_lib::sync::peer::get_known_peers(&self.db) {
-            if peer.drives.iter().any(|d| d == &target) && !nodes.contains(&peer.node_id) {
-                nodes.push(peer.node_id);
+        for id in sync::live_and_paired_ids(&self.db, &target) {
+            if !nodes.contains(&id) {
+                nodes.push(id);
             }
         }
 
@@ -449,8 +449,12 @@ mod tests {
         assert_eq!(a.known_peers()[0].name, "Laptop");
         assert_eq!(a.known_peers()[0].last_synced, None);
         assert!(b.known_peers().is_empty(), "another store has its own list");
-        assert!(sync::live_and_paired_ids(&a.db).contains(&id));
-        assert!(!sync::live_and_paired_ids(&b.db).contains(&id));
+        let drive = a.drive().unwrap();
+        // A pairing that does not say which drives is unknown, so it is tried.
+        assert!(sync::live_and_paired_ids(&a.db, &drive).contains(&id));
+        atomic_lib::sync::peer::add_known_peer_for_drive(&a.db, &id, "", &drive);
+        assert!(sync::live_and_paired_ids(&a.db, &drive).contains(&id));
+        assert!(!sync::live_and_paired_ids(&b.db, &drive).contains(&id));
         a.add_known_peer(id.clone(), "Desk".into());
         assert_eq!(a.known_peers().len(), 1);
         assert_eq!(a.known_peers()[0].name, "Desk");
@@ -462,6 +466,37 @@ mod tests {
         assert_eq!(a.device_name(), "Kitchen tablet");
         std::fs::remove_dir_all(dir_a).ok();
         std::fs::remove_dir_all(dir_b).ok();
+    }
+
+    #[tokio::test]
+    async fn scoped_peer_candidates_preserve_all_replicas_and_exclude_other_drives() {
+        use atomic_lib::sync::peer::add_known_peer_for_drive;
+
+        let (store, dir) = open_with_agent("scoped-peers").await;
+        let a = "atomic:scope-a";
+        let b = "atomic:scope-b";
+        let shared = "a1".repeat(32);
+        let other_a = "a2".repeat(32);
+        let only_b = "b1".repeat(32);
+        let legacy = "c1".repeat(32);
+        store.add_known_peer(legacy.clone(), "Legacy".into());
+        add_known_peer_for_drive(&store.db, &shared, "", a);
+        add_known_peer_for_drive(&store.db, &shared, "", b);
+        add_known_peer_for_drive(&store.db, &other_a, "", "did:ad:scope-a");
+        add_known_peer_for_drive(&store.db, &only_b, "", b);
+        assert_eq!(
+            sync::live_and_paired_ids(&store.db, a),
+            [legacy.clone(), shared.clone(), other_a]
+        );
+        assert_eq!(
+            sync::live_and_paired_ids(&store.db, b),
+            [legacy.clone(), shared, only_b]
+        );
+        assert_eq!(
+            sync::live_and_paired_ids(&store.db, "atomic:unknown"),
+            [legacy]
+        );
+        std::fs::remove_dir_all(dir).ok();
     }
 
     #[test]
@@ -517,6 +552,55 @@ mod tests {
 
         store.sign_out().await;
         assert_eq!(store.agent_subject(), None);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// Two people on one device: signing out leaves nothing open for the next
+    /// one, and signing in again finds everything back. Nothing is shared.
+    #[tokio::test]
+    async fn accounts_on_one_device_stay_apart() {
+        let dir = temp_dir("accounts");
+        let open = |secret: Option<String>| {
+            AtomicStore::open(dir.to_string_lossy().into_owned(), secret, None, None)
+        };
+        let store = open(None).await.unwrap();
+        let alice = store.setup("Alice".into()).await.unwrap();
+        // The drive Alice works in is not the one her secret names.
+        let house = store.new_drive("House".into()).await.unwrap();
+
+        store.sign_out().await;
+        assert_eq!(store.drive(), None);
+        // Neither the peer search nor the auto-connect loop has a drive now.
+        assert_eq!(store.db.get_active_drive(), None);
+        assert!(store.db.private_drive_subject().is_err());
+
+        // A restart while signed out starts clean too.
+        let store = open(None).await.unwrap();
+        assert_eq!(store.drive(), None);
+        let bob = store.setup("Bob".into()).await.unwrap();
+        assert_eq!(store.drive(), Some(bob.drive.clone()));
+        let drives = store.list_drives_info().await.unwrap();
+        assert_eq!(drives.len(), 1, "Bob sees only his own drive: {drives:?}");
+
+        // Switching is signing out first: nothing of Bob goes to Alice.
+        store.sign_out().await;
+        let back = store.sign_in(alice.agent_secret.clone()).await.unwrap();
+        assert!(back.brought_along.is_empty());
+        assert_eq!(back.previous_secret, None);
+        assert_eq!(store.drive(), Some(house.clone()), "where Alice left off");
+        let subjects: Vec<_> = store
+            .list_drives_info()
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|d| d.subject)
+            .collect();
+        assert!(subjects.contains(&alice.drive) && subjects.contains(&house));
+        assert!(!subjects.contains(&bob.drive));
+
+        // A restart as Alice stays there.
+        let store = open(Some(alice.agent_secret)).await.unwrap();
+        assert_eq!(store.drive(), Some(house));
         std::fs::remove_dir_all(dir).ok();
     }
 

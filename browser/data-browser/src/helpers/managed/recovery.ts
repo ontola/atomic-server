@@ -1871,7 +1871,7 @@ export async function saveRecoverySecret(input: RecoverySecretInput) {
 }
 
 const RATE_LIMITED =
-  'Too many requests for the encrypted recovery backup. Wait a minute and try again.';
+  'Too many requests for the encrypted recovery backup. Wait an hour and try again.';
 
 const pendingRecoveryReads = new Map<string, Promise<RecoverySecret | null>>();
 const recoveryReadCooldowns = new Map<string, number>();
@@ -2056,10 +2056,15 @@ export function forgetCachedRecoverySecret(agentSubject?: string): void {
  *
  * `agentSubject` picks a specific account out of the cache, for a device that
  * holds several; without it the most recently saved one wins.
+ *
+ * Null means there is no backup. When the server could not say and this device
+ * has no copy either, that is not known, so it throws why.
  */
 export async function getUnlockableRecoverySecret(
   agentSubject?: string,
 ): Promise<RecoverySecret | null> {
+  let unknown: { reason: unknown } | undefined;
+
   try {
     const fromServer = await getRecoverySecret();
 
@@ -2069,28 +2074,30 @@ export async function getUnlockableRecoverySecret(
     ) {
       return fromServer;
     }
-  } catch {
+  } catch (reason) {
     // Offline or control plane down — the cache is exactly the fallback.
+    unknown = { reason };
   }
 
   const cached = readCachedBackups();
+  let found: RecoverySecret | undefined;
 
   if (agentSubject) {
-    return (
-      cached.find(entry => sameAgent(entry.agent_subject, agentSubject)) ?? null
-    );
+    found = cached.find(entry => sameAgent(entry.agent_subject, agentSubject));
+  } else {
+    // A device that holds another account's backup must not offer it to the
+    // account signed in here: its passkey and code open the wrong identity.
+    const account = await getManagedAccount().catch(() => null);
+    found = (
+      account
+        ? cached.filter(entry => entry.owner_email === account.email)
+        : cached
+    ).at(-1);
   }
 
-  // A device that holds another account's backup must not offer it to the
-  // account signed in here: its passkey and code open the wrong identity.
-  const account = await getManagedAccount().catch(() => null);
+  if (!found && unknown) throw unknown.reason;
 
-  return (
-    (account
-      ? cached.filter(entry => entry.owner_email === account.email)
-      : cached
-    ).at(-1) ?? null
-  );
+  return found ?? null;
 }
 
 export type AccountBackupOutcome =

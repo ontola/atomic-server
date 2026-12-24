@@ -413,22 +413,17 @@ test.describe('My tasks', () => {
     const name = 'Prepare the agenda';
     await addTask(page, name);
 
-    // Playwright considers opacity: 0 visible, so check the unhovered style too.
     await page.mouse.move(0, 0);
     const done = main.getByRole('checkbox', {
       name: `Done ${name}`,
       exact: true,
     });
-    const icon = main
-      .getByTestId('issue-row')
-      .getByRole('img', { name: 'Open', includeHidden: true });
-    await expect(icon).toBeVisible();
-    await expect(icon).toHaveCSS('opacity', '1');
+    const clear = 'rgba(0, 0, 0, 0)';
+    await expect(done).toHaveCSS('background-color', clear);
     await expect(done).not.toBeChecked();
     const row = main.getByTestId('issue-row');
-    const restColor = await icon.evaluate(node => getComputedStyle(node).color);
     await done.hover();
-    await expect(icon).not.toHaveCSS('color', restColor);
+    await expect(done).not.toHaveCSS('background-color', clear);
     await expect(done).not.toBeChecked();
     // Record the event rather than racing the exit animation on slower hosts.
     await row.evaluate(element => {

@@ -109,6 +109,14 @@ msgid "Apps"
 msgstr "Applications"
 
 #: ../../atomic_chat/lib/src/my_tasks.dart
+msgid "Today"
+msgstr "Aujourd’hui"
+
+#: ../../atomic_chat/lib/src/my_tasks.dart
+msgid "Tomorrow"
+msgstr "Demain"
+
+#: ../../atomic_chat/lib/src/my_tasks.dart
 msgid "Resume task timer"
 msgstr "Reprendre le minuteur de la tâche"
 
@@ -129,6 +137,7 @@ msgid "Leave call"
 msgstr "Quitter l’appel"
 
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
+#: ../lib/src/user_panel.dart
 msgid "Account"
 msgstr "Compte"
 
@@ -238,12 +247,13 @@ msgid "This is not a whole secret key. Copy it again and paste it here."
 msgstr ""
 
 #: ../lib/src/account/link_dialog.dart
+#: ../lib/src/account/secret_sign_in.dart
 #: ../lib/src/user_panel.dart
 msgid "Secret key"
 msgstr ""
 
 #: ../lib/src/account/link_dialog.dart
-#: ../lib/src/user_panel.dart
+#: ../lib/src/account/secret_sign_in.dart
 msgid "Sign in"
 msgstr "Se connecter"
 
@@ -423,8 +433,8 @@ msgid "Just now"
 msgstr ""
 
 #: ../lib/src/server_settings_section.dart
-msgid "Could not connect: {why}"
-msgstr ""
+msgid "Connecting did not finish: {why}"
+msgstr "La connexion n’a pas abouti : {why}"
 
 #: ../lib/src/server_settings_section.dart
 msgid "Already up to date"
@@ -495,6 +505,7 @@ msgid "Switch to this"
 msgstr ""
 
 #: ../lib/src/server_settings_section.dart
+#: ../lib/src/user_panel.dart
 msgid "Remove"
 msgstr "Supprimer"
 
@@ -696,11 +707,71 @@ msgid "Your data stays on this device, but you'll need your secret key to sign b
 msgstr ""
 
 #: ../lib/src/user_panel.dart
+msgid "Keep this account on this device to switch back to it later. Anyone who can open this app can then do that too. If you remove it, only your secret key opens your data again, so save a copy of the key first."
+msgstr ""
+
+#: ../lib/src/user_panel.dart
 msgid "Sign out"
 msgstr "Se déconnecter"
 
 #: ../lib/src/user_panel.dart
+msgid "Copy secret key"
+msgstr ""
+
+#: ../lib/src/user_panel.dart
+msgid "Sign out and remove"
+msgstr ""
+
+#: ../lib/src/user_panel.dart
+msgid "Sign out and keep"
+msgstr ""
+
+#: ../lib/src/user_panel.dart
 msgid "Could not sign out"
+msgstr ""
+
+#: ../lib/src/user_panel.dart
+msgid "Could not switch account"
+msgstr ""
+
+#: ../lib/src/user_panel.dart
+msgid "New account"
+msgstr ""
+
+#: ../lib/src/user_panel.dart
+msgid "Could not make the account"
+msgstr ""
+
+#: ../lib/src/user_panel.dart
+msgid "Remove {name} from this device?"
+msgstr ""
+
+#: ../lib/src/user_panel.dart
+msgid "This removes the secret key of this account from this device. Without a copy of the key nobody can open its data here any more, so save the key first."
+msgstr ""
+
+#: ../lib/src/user_panel.dart
+msgid "Could not remove the account"
+msgstr ""
+
+#: ../lib/src/user_panel.dart
+msgid "Switch to this account"
+msgstr ""
+
+#: ../lib/src/user_panel.dart
+msgid "Remove from this device"
+msgstr ""
+
+#: ../lib/src/user_panel.dart
+msgid "Starts with an empty drive"
+msgstr ""
+
+#: ../lib/src/user_panel.dart
+msgid "View the demo"
+msgstr ""
+
+#: ../lib/src/user_panel.dart
+msgid "Made-up data, apart from your own"
 msgstr ""
 
 #: ../lib/src/user_panel.dart
@@ -760,10 +831,6 @@ msgid "Edit your name"
 msgstr ""
 
 #: ../lib/src/user_panel.dart
-msgid "Copy secret key"
-msgstr ""
-
-#: ../lib/src/user_panel.dart
 msgid "Sign in to another account"
 msgstr ""
 
@@ -811,6 +878,9 @@ msgstr ""
 msgid "User"
 msgstr "Utilisateur"
 
+#~ msgid "Could not connect: {why}"
+#~ msgstr ""
+
 #~ msgid "Nothing assigned to you"
 #~ msgstr ""
 
@@ -825,6 +895,3 @@ msgstr "Utilisateur"
 
 #~ msgid "Overdue"
 #~ msgstr "En retard"
-
-#~ msgid "Today"
-#~ msgstr "Aujourd’hui"

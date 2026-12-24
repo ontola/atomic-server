@@ -233,6 +233,16 @@ abstract class AssistantApi {
   Future<void> signUpForAi(String email) async =>
       throw UnsupportedError('This host cannot create an account');
 
+  /// Whether this host signs in to the account itself ([connectAccount]); the
+  /// AI notice then offers that instead of [signUpForAi].
+  bool get canConnectAccount => false;
+
+  /// Signs in to the account that has the AI, or creates one, on the host's
+  /// own page. Completes when the person is done there; the chat then looks
+  /// the AI up again. Throws when it failed.
+  Future<void> connectAccount(BuildContext context) async =>
+      throw UnsupportedError('This host cannot connect an account');
+
   /// Whether this host can send feedback ([sendFeedback]); the chat's "Report
   /// this chat" dialog then offers Send report, else only Copy.
   bool get canSendFeedback => false;

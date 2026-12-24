@@ -12,6 +12,7 @@ import 'package:workmanager/workmanager.dart';
 import 'atomic_client.dart';
 import 'session.dart';
 import 'store_location.dart';
+import 'watch_tasks.dart';
 
 /// The one name of the periodic task: WorkManager's unique work name on
 /// Android, the `BGTaskScheduler` identifier on iOS. iOS also needs it in
@@ -63,7 +64,8 @@ class WorkmanagerScheduler implements BackgroundScheduler {
 /// Syncs once while the app is closed or in the background, and schedules
 /// that to repeat. No sync code of its own: it opens the store, signs in the
 /// way a resume does (which opens the WebSocket session, drains the outbox and
-/// catches up), waits for the host to go quiet and makes the writes durable.
+/// catches up), waits for the host to go quiet, exchanges tasks with the watch
+/// and makes the writes durable.
 ///
 /// Every step is a constructor seam, the way `bootstrap()` does it.
 class BackgroundSync {
@@ -76,6 +78,7 @@ class BackgroundSync {
     Future<bool> Function()? storeAlreadyLive,
     Future<void> Function(BackgroundSession session)? resume,
     int Function()? activeJobs,
+    Future<void> Function()? watch,
     Future<void> Function()? flush,
     Future<void> Function()? closeSession,
     Future<void> Function(Duration)? delay,
@@ -97,6 +100,7 @@ class BackgroundSync {
         _resume = resume ?? _defaultResume,
         _activeJobs =
             activeJobs ?? (() => AtomicClient.backgroundActivity().total),
+        _watch = watch ?? (() => WatchTasks().sync()),
         _flush = flush ?? AtomicClient.flushDb,
         _closeSession = closeSession ?? AtomicClient.closeWsSync,
         _delay = delay ?? Future<void>.delayed,
@@ -126,6 +130,7 @@ class BackgroundSync {
   final Future<bool> Function() _storeAlreadyLive;
   final Future<void> Function(BackgroundSession session) _resume;
   final int Function() _activeJobs;
+  final Future<void> Function() _watch;
   final Future<void> Function() _flush;
   final Future<void> Function() _closeSession;
   final Future<void> Function(Duration) _delay;
@@ -162,6 +167,12 @@ class BackgroundSync {
       weOpenedTheSession = !await _storeAlreadyLive();
       await _resume(session);
       await _waitUntilQuiet();
+      // While the session is open: a check drains the outbox before it returns.
+      try {
+        await _watch().timeout(maxWait);
+      } catch (e) {
+        _log('Syncing the watch failed: $e');
+      }
       await _flush();
       return true;
     } catch (e, st) {
@@ -196,6 +207,13 @@ class BackgroundSync {
       _log('Background sync stopped waiting after $waited.');
     }
   }
+
+  /// Whether checking and compacting the store is left to this task's own
+  /// open. It needs the file to itself, so it can only happen while opening,
+  /// and on a big store that takes a minute: not something to wait for on the
+  /// way into the app. False where the task does not run (a desktop, or
+  /// switched off); there the app's own open does it.
+  Future<bool> compactsTheStore() async => supported && await isEnabled();
 
   // ── Schedule ─────────────────────────────────────────────────────────────
 

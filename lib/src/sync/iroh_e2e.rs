@@ -293,7 +293,6 @@ async fn e2e_presence_crosses_the_link_without_being_stored() {
     sync_b_from_a(&pair).await;
     wait_for_live_peers(1, std::time::Duration::from_secs(3)).await;
 
-    let before = pair.db_b.all_resources(true).count();
     let mut presence = pair.db_b.subscribe_ephemeral();
 
     let payload = b"cursor-position-blob".to_vec();
@@ -317,10 +316,17 @@ async fn e2e_presence_crosses_the_link_without_being_stored() {
     assert_eq!(received.agent, "atomic:agent:someone");
     assert_eq!(received.payload, payload);
 
-    let after = pair.db_b.all_resources(true).count();
-    assert_eq!(
-        before, after,
-        "presence must not create resources — it is not data"
+    // Not a count of all resources: the live peer map is shared by the whole
+    // process, so other tests' public data can arrive here at the same time.
+    let stored: Vec<String> = pair
+        .db_b
+        .all_resources(true)
+        .filter(|r| r.to_json_ad(None).unwrap().contains("agent:someone"))
+        .map(|r| r.get_subject().to_string())
+        .collect();
+    assert!(
+        stored.is_empty(),
+        "presence must not be stored, it is not data: {stored:?}"
     );
 }
 
@@ -1619,6 +1625,7 @@ struct DialedLink {
     db_node: Db,
     node_agent: crate::agents::Agent,
     db_bob: Db,
+    bob: crate::agents::Agent,
     home: String,
     node_id: String,
     _router: Router,
@@ -1631,7 +1638,7 @@ async fn dialed_link(prefix: &str) -> DialedLink {
     let db_node = Db::init_temp(&format!("{prefix}_node")).await.unwrap();
     let (node_agent, _) = db_node.setup("Node").await.unwrap();
     let db_bob = Db::init_temp(&format!("{prefix}_bob")).await.unwrap();
-    let (_bob, home) = db_bob.setup("Bob").await.unwrap();
+    let (bob, home) = db_bob.setup("Bob").await.unwrap();
 
     let (node_id, router) = peer::start(db_node.clone()).await.unwrap();
     let ep_bob = iroh::Endpoint::builder(iroh::endpoint::presets::N0)
@@ -1645,11 +1652,27 @@ async fn dialed_link(prefix: &str) -> DialedLink {
         db_node,
         node_agent,
         db_bob,
+        bob,
         home,
         node_id: node_id.to_string(),
         _router: router,
         ep_bob,
     }
+}
+
+/// A new drive is private. Lets `reader` read `drive`, and nothing more.
+async fn let_read(db: &Db, drive: &str, reader: &crate::agents::Agent) {
+    let mut root = db.get_resource(&drive.into()).await.unwrap();
+    let mut readers = root
+        .get(crate::urls::READ)
+        .unwrap()
+        .to_subjects(None)
+        .unwrap();
+    readers.push(reader.subject.to_string());
+    root.set(crate::urls::READ.into(), readers.into(), db)
+        .await
+        .unwrap();
+    root.save_locally(db).await.unwrap();
 }
 
 impl DialedLink {
@@ -1719,6 +1742,7 @@ async fn e2e_a_dialed_peer_is_trusted_with_the_dialed_drive_only() {
 
     let link = dialed_link("dial_scope").await;
     let shared = link.db_node.create_drive("Shared").await.unwrap();
+    let_read(&link.db_node, &shared, &link.bob).await;
     link.dial(&shared, true).await;
     let home = link.home.clone();
     let name_before = link.name_at_bob(&home).await;
@@ -1775,6 +1799,9 @@ async fn e2e_a_relay_updates_every_drive_it_was_dialed_for() {
     let first = link.db_bob.create_drive("First").await.unwrap();
     let second = link.db_bob.create_drive("Second").await.unwrap();
     let third = link.db_bob.create_drive("Third").await.unwrap();
+    for drive in [&first, &second, &third] {
+        let_read(&link.db_bob, drive, &link.node_agent).await;
+    }
 
     link.dial(&first, true).await;
     link.send_rename(&first, "First, relayed");
@@ -1787,7 +1814,7 @@ async fn e2e_a_relay_updates_every_drive_it_was_dialed_for() {
     assert!(link.is_renamed_at_bob(&first, "First, still relayed").await);
     assert_eq!(link.name_at_bob(&second).await, "Second");
 
-    // Asking for a second drive while the link is up reuses the link.
+    // Asking for a second drive while the link is up makes it follow that one too.
     link.dial(&second, false).await;
     link.send_rename(&second, "Second, relayed");
     assert!(link.is_renamed_at_bob(&second, "Second, relayed").await);
@@ -1811,6 +1838,7 @@ async fn e2e_a_live_property_matches_the_hash_in_its_id() {
 
     let link = dialed_link("live_property_identity").await;
     let drive = link.db_node.create_drive("Shared").await.unwrap();
+    let_read(&link.db_node, &drive, &link.bob).await;
     link.dial(&drive, true).await;
 
     let id = crate::property_identity::property_id(&drive, "size", crate::urls::INTEGER).unwrap();

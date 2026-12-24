@@ -25,8 +25,6 @@ interface UiHintProps {
   /** Tells apart several elements with the same target, such as two titles. */
   scope?: string;
   disabled?: boolean;
-  /** A target revealed by its hint must stay mounted through the click. */
-  dismissOnClick?: boolean;
 }
 
 /**
@@ -38,7 +36,6 @@ export function UiHint({
   target,
   scope,
   disabled,
-  dismissOnClick,
   children,
 }: PropsWithChildren<UiHintProps>): JSX.Element {
   const wrapper = useRef<HTMLDivElement>(null);
@@ -123,12 +120,9 @@ export function UiHint({
           <div
             ref={wrapper}
             style={{ display: 'contents' }}
-            onPointerDownCapture={
-              shown && !dismissOnClick ? dismissUiHint : undefined
-            }
-            onClickCapture={shown && dismissOnClick ? dismissUiHint : undefined}
+            onPointerDownCapture={shown ? dismissUiHint : undefined}
             onKeyDownCapture={
-              shown && !dismissOnClick
+              shown
                 ? e => {
                     if (e.key === 'Enter' || e.key === ' ') dismissUiHint();
                   }

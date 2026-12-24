@@ -193,7 +193,9 @@ async fn a_resource_round_trips_with_a_real_server_over_iroh_and_websocket() {
 
     // Over WebSocket: the server's resource reaches the device (when Iroh did
     // not already deliver it), then the device's edit reaches the server.
-    open_ws_sync(base_url.clone()).await.expect("open_ws_sync");
+    open_ws_sync(base_url.clone(), true)
+        .await
+        .expect("open_ws_sync");
     if !iroh_ok {
         assert!(
             eventually(30, || async {
@@ -209,7 +211,9 @@ async fn a_resource_round_trips_with_a_real_server_over_iroh_and_websocket() {
     // Replace a running connection. The next edit must use the new session.
     let handle = state::default_store().unwrap();
     assert!(handle.is_syncing());
-    open_ws_sync(base_url.clone()).await.expect("reconnect");
+    open_ws_sync(base_url.clone(), true)
+        .await
+        .expect("reconnect");
     assert!(handle.is_syncing());
     // Device to server, over WebSocket.
     set_property(
