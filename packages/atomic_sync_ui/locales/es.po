@@ -133,6 +133,10 @@ msgstr "Hecho"
 msgid "Not done"
 msgstr "Sin hacer"
 
+#: ../../atomic_chat/lib/src/resource_view.dart
+msgid "Could not open this"
+msgstr ""
+
 #: ../../atomic_embed/lib/src/meeting_call_overlay.dart
 msgid "Expand call"
 msgstr "Ampliar la llamada"

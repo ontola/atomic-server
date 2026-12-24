@@ -3,7 +3,10 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, cleanup, render } from '@testing-library/react';
 import toast from 'react-hot-toast';
-import { subscribeAssignDialog } from '../components/Assign/assignDialogState';
+import {
+  subscribeAssignDialog,
+  whileAssignSaving,
+} from '../components/Assign/assignDialogState';
 import { EmbedMenu } from './EmbedMenu';
 
 const state = vi.hoisted(() => ({
@@ -83,6 +86,23 @@ it('opens only the Reassign dialog and closes with it', () => {
   expect(heard).toEqual(['open']);
 
   dialog()!.remove();
+  pass(500);
+  expect(heard).toEqual(['open', 'closed']);
+});
+
+it('stays until a slow save has ended', async () => {
+  reassign();
+  pass(100);
+  let saved = () => {};
+  const save = whileAssignSaving(
+    () => new Promise<void>(resolve => (saved = resolve)),
+  );
+  dialog()!.remove();
+  pass(5000);
+  expect(heard).toEqual(['open']);
+
+  saved();
+  await save;
   pass(500);
   expect(heard).toEqual(['open', 'closed']);
 });

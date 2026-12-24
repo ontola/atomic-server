@@ -133,6 +133,10 @@ msgstr "Klaar"
 msgid "Not done"
 msgstr "Niet klaar"
 
+#: ../../atomic_chat/lib/src/resource_view.dart
+msgid "Could not open this"
+msgstr "Dit openen is niet gelukt"
+
 #: ../../atomic_embed/lib/src/meeting_call_overlay.dart
 msgid "Expand call"
 msgstr "Gesprek vergroten"

@@ -2,7 +2,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { useToasterStore } from 'react-hot-toast';
 import { useStore } from '@tomic/react';
-import { openReassignDialog } from '../components/Assign/assignDialogState';
+import {
+  assignSaving,
+  openReassignDialog,
+} from '../components/Assign/assignDialogState';
 import { TASK_DRIVE } from '../helpers/tasks/workflow';
 import { ResourceContextMenu } from '../components/ResourceContextMenu';
 import {
@@ -15,7 +18,7 @@ import {
 } from './menuOverlay';
 
 const ITEM_GRACE_MS = 900;
-/** The dialog closes on a pick, before the pick is saved. */
+/** Once the pick is saved, the message about a failure shows a moment later. */
 const REASSIGN_GRACE_MS = 300;
 
 interface EmbedMenuProps {
@@ -88,7 +91,10 @@ export function EmbedMenu({ subject, id, anchor, reassign }: EmbedMenuProps) {
     }, 0);
     const stop = watchIdle({
       busy: () =>
-        active.current || dialogOpen() || (!!reassign && failed.current),
+        active.current ||
+        dialogOpen() ||
+        assignSaving() ||
+        (!!reassign && failed.current),
       // Dismissed by a tap outside: gone at once. After an item: its dialog
       // may still be on its way.
       grace: () =>
