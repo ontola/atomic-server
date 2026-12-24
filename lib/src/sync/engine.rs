@@ -454,7 +454,7 @@ pub(super) async fn handle_request(
             protocol::error_code::UNKNOWN,
             &format!("Invalid {name} frame"),
         )],
-        Request::Raw(tag::SUB, payload) => return handle_sub(payload, store, agent).await,
+        Request::Raw(tag::SUB, payload) => return handle_sub(payload, store, agent, wire).await,
         Request::Raw(tag::UNSUB, payload) => return handle_unsub(payload),
         Request::Raw(tag::AUTH, payload) => {
             handle_auth_frame(
@@ -754,7 +754,15 @@ pub(crate) async fn missing_blob_request(
 /// `SUB <subject>`: parse, `check_read`, and tell the transport to register.
 /// The wire refusal matches `refuse_subscription` in the server so a client
 /// cannot tell the engine path from the monitor's defence-in-depth re-check.
-async fn handle_sub(payload: &[u8], store: &Db, agent: &crate::agents::ForAgent) -> HandleOutput {
+///
+/// A drive whose root the agent cannot read is granted when it can read
+/// something in it: the hub then checks each change before sending it.
+async fn handle_sub(
+    payload: &[u8],
+    store: &Db,
+    agent: &crate::agents::ForAgent,
+    wire: WireScheme,
+) -> HandleOutput {
     let Ok(subject_str) = std::str::from_utf8(payload) else {
         return HandleOutput {
             frames: vec![protocol::encode_error(
@@ -774,6 +782,22 @@ async fn handle_sub(payload: &[u8], store: &Db, agent: &crate::agents::ForAgent)
     }
 
     if let Err(reason) = readable_subject(store, subject_str, agent).await {
+        // Asked in the version current clients probe with, so that the probe
+        // that follows finds this walk in the cache.
+        let partly = match store.get_resource_shallow(&subject) {
+            Ok(resource) if is_drive(&resource) => {
+                probe_drive_hash(store, subject_str, agent, wire, 2)
+                    .await
+                    .is_ok()
+            }
+            _ => false,
+        };
+        if partly {
+            return HandleOutput {
+                subscribe: Some(subject_str.to_string()),
+                ..HandleOutput::default()
+            };
+        }
         return HandleOutput {
             frames: vec![protocol::encode_error(
                 0,
@@ -791,6 +815,19 @@ async fn handle_sub(payload: &[u8], store: &Db, agent: &crate::agents::ForAgent)
     }
 }
 
+/// Whether `resource` is a drive, going by its class.
+pub fn is_drive(resource: &crate::Resource) -> bool {
+    resource
+        .get(crate::urls::IS_A)
+        .ok()
+        .and_then(|classes| classes.to_subjects(None).ok())
+        .is_some_and(|classes| classes.iter().any(|c| c == crate::urls::DRIVE))
+}
+
+/// The reason in every refused read. The same for what is not here and what
+/// may not be read: which of the two it is, is itself not for the agent.
+const NOT_READABLE: &str = "not readable";
+
 /// The resource a subscription names, when `agent` may read it. The `Err` is
 /// the reason put on the wire after "<what> refused for <subject>: ". An
 /// absent subject and an unreadable one give the same reason, so a refusal
@@ -807,10 +844,10 @@ pub async fn readable_subject(
     let resource = store
         .get_resource(&subject)
         .await
-        .map_err(|_| "not readable".to_string())?;
+        .map_err(|_| NOT_READABLE.to_string())?;
     crate::hierarchy::check_read(store, &resource, agent)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|_| NOT_READABLE.to_string())?;
     Ok(resource)
 }
 
@@ -1160,6 +1197,36 @@ async fn apply_peer_commit(store: &Db, commit_json: &str) -> crate::errors::Atom
     ingest_commit_json(store, commit_json, &CommitIngestOpts::peer()).await
 }
 
+/// Every resource whose `property` is `value`, whoever may read it.
+fn reference_query(property: &str, value: crate::Subject) -> crate::storelike::Query {
+    crate::storelike::Query {
+        property: Some(property.into()),
+        value: Some(crate::Value::AtomicUrl(value)),
+        filters: Vec::new(),
+        limit: None,
+        start_val: None,
+        end_val: None,
+        offset: 0,
+        sort_by: None,
+        sort_desc: false,
+        include_external: true,
+        exclude_trashed: false,
+        include_nested: false,
+        // Sudo: sync needs to enumerate every subject the
+        // drive actually contains. Per-agent ACL filtering
+        // happens later in `handle_sync_vv` (`check_read` on
+        // each subject before push/pull). Scoping the index
+        // walk by `for_agent` here would also re-trigger the
+        // count-drift fix path for unauthorized rows, which
+        // is the wrong layer.
+        for_agent: crate::agents::ForAgent::Sudo,
+        aggregation: None,
+        expression_filters: Vec::new(),
+        drive: None,
+        count_limit: None,
+    }
+}
+
 /// Collects all resource subjects belonging to a drive: the drive, everything
 /// hanging under it through `parent` (any depth), and, for an HTTP-URL drive,
 /// every subject nested under the drive's URL path. Returns pure_id() strings
@@ -1200,6 +1267,26 @@ pub async fn collect_drive_subjects(
         }
     }
 
+    // Someone who may read only part of a drive never gets its root, and may
+    // hold a folder without the folder it sits in. The parents that would lead
+    // there are not here, so go by the drive each resource is stamped with.
+    let origin = store.get_base_domain();
+    if store.get_resource_shallow(&drive_subject).is_err() {
+        for value in parent_index_spellings(&drive_str, origin.as_deref()) {
+            if let Ok(stamped) = store
+                .query(&reference_query(crate::urls::DRIVE_PROP, value))
+                .await
+            {
+                for subject in stamped.subjects {
+                    let subject = store.normalize_subject(&subject).pure_id();
+                    if result.insert(subject.clone()) {
+                        queue.push(subject);
+                    }
+                }
+            }
+        }
+    }
+
     // BFS through the parent-index. Querying `property=parent value=current`
     // hits the same index used by `useChildren` / `/query` and returns only
     // the subjects that actually point at `current` — no full-store scan, no
@@ -1209,35 +1296,9 @@ pub async fn collect_drive_subjects(
     // `collect_drive_subjects_scales_with_target_drive_only` regression test
     // in `sync/tests.rs`. `result` doubles as the visited set, so a parent
     // cycle ends the walk instead of looping.
-    let origin = store.get_base_domain();
     while let Some(current) = queue.pop() {
         for value in parent_index_spellings(&current, origin.as_deref()) {
-            let q = crate::storelike::Query {
-                property: Some(crate::urls::PARENT.into()),
-                value: Some(crate::Value::AtomicUrl(value)),
-                filters: Vec::new(),
-                limit: None,
-                start_val: None,
-                end_val: None,
-                offset: 0,
-                sort_by: None,
-                sort_desc: false,
-                include_external: true,
-                exclude_trashed: false,
-                include_nested: false,
-                // Sudo: sync needs to enumerate every subject the
-                // drive actually contains. Per-agent ACL filtering
-                // happens later in `handle_sync_vv` (`check_read` on
-                // each subject before push/pull). Scoping the index
-                // walk by `for_agent` here would also re-trigger the
-                // count-drift fix path for unauthorized rows, which
-                // is the wrong layer.
-                for_agent: crate::agents::ForAgent::Sudo,
-                aggregation: None,
-                expression_filters: Vec::new(),
-                drive: None,
-                count_limit: None,
-            };
+            let q = reference_query(crate::urls::PARENT, value);
 
             if let Ok(qr) = store.query(&q).await {
                 for child in qr.subjects {
@@ -1464,10 +1525,10 @@ fn drive_vectors<'a>(
 /// and what `RBSR_ITEMS` returns.
 pub type DriveItem = (String, std::collections::BTreeMap<String, i32>);
 
-/// The drive's inventory as `agent` may see them: the drive resource itself
-/// must be readable (else `Err`, the caller refuses with
-/// `UNAUTHORIZED_READ`), and every subject the agent cannot `check_read` is
-/// left out. This is the gate the full `SYNC` path has always applied per
+/// The drive's inventory as `agent` may see it: every subject the agent cannot
+/// `check_read` is left out. The drive root may be one of those. When nothing
+/// is left it is an `Err`, the same as for a drive that is not here, and the
+/// caller refuses with `UNAUTHORIZED_READ`. This is the gate the full `SYNC` path has always applied per
 /// subject; the hash-first probe and the `RBSR_ITEMS` inventory frame
 /// used to skip it, which let an anonymous socket enumerate every subject
 /// and version vector of any drive it could name.
@@ -1481,8 +1542,11 @@ pub async fn drive_items_for(
     drive: &str,
     agent: &crate::agents::ForAgent,
 ) -> Result<Vec<DriveItem>, String> {
-    Ok(drive_items_walk(store, drive, agent)
-        .await?
+    let walk = drive_items_walk(store, drive, agent).await?;
+    if walk.refused {
+        return Err(NOT_READABLE.to_string());
+    }
+    Ok(walk
         .walked
         .into_iter()
         .filter(|w| w.readable)
@@ -1525,6 +1589,58 @@ struct DriveWalk {
     /// ancestors, and the `drive` stamp of each walked resource
     /// (`hierarchy::check_rights` asks that drive when a parent is missing).
     externals: std::collections::HashSet<String>,
+    /// The agent can read neither the root nor anything under it.
+    refused: bool,
+}
+
+/// Whether `agent` may be sent `resource` in a sync of its drive. For an agent
+/// who reads the whole drive that is `check_read`. For one who does not, the
+/// stricter [`crate::hierarchy::check_granted_read`], over a memo of `rights`:
+/// most of the walk then ends in a refusal, which costs a climb to the root.
+async fn may_sync(
+    store: &Db,
+    resource: &crate::Resource,
+    agent: &crate::agents::ForAgent,
+    root_readable: bool,
+    rights: &std::sync::Mutex<crate::hierarchy::RightsCache>,
+) -> bool {
+    if root_readable {
+        crate::hierarchy::check_read(store, resource, agent)
+            .await
+            .is_ok()
+    } else {
+        crate::hierarchy::check_granted_read(store, resource, agent, rights).await
+    }
+}
+
+/// Fill in what `agent` may read of `rows`. Returns the drive stamps seen.
+async fn fill_access(
+    store: &Db,
+    rows: &mut [WalkedSubject],
+    agent: &crate::agents::ForAgent,
+    root_readable: bool,
+) -> std::collections::HashSet<String> {
+    let mut stamps = std::collections::HashSet::new();
+    let rights = Default::default();
+    let origin = store.get_base_domain();
+    for row in rows {
+        let subject = crate::Subject::from_raw(&row.subject, origin.as_deref());
+        // Rights and the blob are in the row itself; whoever reads only part
+        // of the drive has most of the walk refused, so skip its documents.
+        let resource = if root_readable {
+            store.get_resource(&subject).await
+        } else {
+            store.get_resource_shallow(&subject)
+        };
+        if let Ok(r) = resource {
+            if let Ok(stamp) = r.get(crate::urls::DRIVE_PROP) {
+                stamps.insert(crate::Subject::from(stamp.to_string()).pure_id());
+            }
+            row.readable = may_sync(store, &r, agent, root_readable, &rights).await;
+            row.blob = r.blob_hash();
+        }
+    }
+    stamps
 }
 
 async fn drive_items_walk(
@@ -1536,10 +1652,10 @@ async fn drive_items_walk(
     let drive_resource = store
         .get_resource(&drive_subject)
         .await
-        .map_err(|_| "not readable".to_string())?;
-    crate::hierarchy::check_read(store, &drive_resource, agent)
+        .map_err(|_| NOT_READABLE.to_string())?;
+    let root_readable = crate::hierarchy::check_read(store, &drive_resource, agent)
         .await
-        .map_err(|e| e.to_string())?;
+        .is_ok();
 
     let drive_subjects = collect_drive_subjects(store, &drive_subject).await;
 
@@ -1560,19 +1676,10 @@ async fn drive_items_walk(
     }
 
     let mut walked = drive_rows(store, &drive_subjects);
-    let origin = store.get_base_domain();
-    for row in &mut walked {
-        let subject = crate::Subject::from_raw(&row.subject, origin.as_deref());
-        if let Ok(r) = store.get_resource(&subject).await {
-            if let Ok(stamp) = r.get(crate::urls::DRIVE_PROP) {
-                externals.insert(crate::Subject::from(stamp.to_string()).pure_id());
-            }
-            row.readable = crate::hierarchy::check_read(store, &r, agent).await.is_ok();
-            row.blob = r.blob_hash();
-        }
-    }
+    externals.extend(fill_access(store, &mut walked, agent, root_readable).await);
     externals.retain(|e| !drive_subjects.contains(e));
     Ok(DriveWalk {
+        refused: !root_readable && !walked.iter().any(|w| w.readable),
         walked,
         subjects: drive_subjects,
         externals,
@@ -1696,6 +1803,9 @@ async fn probe_drive_hash(
             .probe_cache()
             .lookup(store.write_log(), key, |s| parent_pure_id(store, s));
         if let Some((hash, subjects)) = cached {
+            if hash.is_empty() {
+                return Err(NOT_READABLE.to_string());
+            }
             return Ok(ProbeAnswer {
                 hash,
                 cached: true,
@@ -1705,11 +1815,17 @@ async fn probe_drive_hash(
     }
 
     let walk = drive_items_walk(store, drive, agent).await?;
-    let hash = hash_walk(
-        walk.walked.iter().filter(|w| w.readable),
-        wire,
-        hash_version,
-    );
+    // A refusal is cached too, as an empty hash: it took the same walk.
+    let refused = walk.refused;
+    let hash = if refused {
+        String::new()
+    } else {
+        hash_walk(
+            walk.walked.iter().filter(|w| w.readable),
+            wire,
+            hash_version,
+        )
+    };
     let subjects = walk.subjects.len();
     if let Some(key) = key {
         store.probe_cache().store(
@@ -1720,6 +1836,9 @@ async fn probe_drive_hash(
             walk.externals,
             std::sync::Arc::new(walk.walked),
         );
+    }
+    if refused {
+        return Err(NOT_READABLE.to_string());
     }
     Ok(ProbeAnswer {
         hash,
@@ -1859,17 +1978,35 @@ pub async fn handle_sync_vv_reconcile(
         _ => None,
     };
     let from_cache = cached.is_some();
+    // Someone who reads only part of the drive. Nothing in the answer, the
+    // hash comparison included, may then depend on the rest of it. (A peer we
+    // dialed is judged per subject below, as before: it holds the drive for us.)
+    let partial = !trust_owned
+        && match store.get_resource_shallow(&drive_subject) {
+            Ok(root) => crate::hierarchy::check_read(store, &root, agent)
+                .await
+                .is_err(),
+            Err(_) => false,
+        };
+    // Whether the rows already say what is readable.
+    let access_known = from_cache || partial;
     let walked = match cached {
         Some(walked) => walked,
         None => {
             // A filtered reconcile skips the parent walk altogether.
-            let rows = match &subjects {
+            let mut rows = match &subjects {
                 Some(set) => drive_rows(store, set),
                 None => drive_rows(store, &collect_drive_subjects(store, &drive_subject).await),
             };
+            if partial {
+                fill_access(store, &mut rows, agent, false).await;
+            }
             std::sync::Arc::new(rows)
         }
     };
+    if partial && subjects.is_none() && !walked.iter().any(|w| w.readable) {
+        return vec![drive_not_held_error(drive, wire)];
+    }
 
     // Nothing of the drive was found here. When the peer has nothing of it
     // either, the two empty sides hash (and diff) equal, and answering
@@ -1880,7 +2017,13 @@ pub async fn handle_sync_vv_reconcile(
     let not_held_here =
         subjects.is_none() && walked.is_empty() && !drive_held_here(store, drive).await;
 
-    if !drive_hash.is_empty() && hash_walk(walked.iter(), wire, hash_version) == drive_hash {
+    if !drive_hash.is_empty()
+        && hash_walk(
+            walked.iter().filter(|w| w.readable || !access_known),
+            wire,
+            hash_version,
+        ) == drive_hash
+    {
         if not_held_here {
             return vec![drive_not_held_error(drive, wire)];
         }
@@ -1933,7 +2076,7 @@ pub async fn handle_sync_vv_reconcile(
         // Consume even unreadable matches. Otherwise a private row could be
         // mistaken for a new subject that only the client holds.
         let client_vv = client_vvs.remove(subject);
-        let (blob, resource) = if from_cache {
+        let (blob, resource) = if access_known {
             if !row.readable {
                 continue;
             }
@@ -1991,6 +2134,12 @@ pub async fn handle_sync_vv_reconcile(
     }
 
     // Client-only subjects follow the shared ones in sorted order.
+    // To a partial reader, whether one of them is private, destroyed or was
+    // never here is not said: a tombstone does not keep who could read what it
+    // replaced. Nor is it asked for: who cannot read the root cannot write it.
+    if partial {
+        client_vvs.clear();
+    }
     let mut remaining: Vec<_> = client_vvs.into_keys().collect();
     remaining.sort_unstable();
     for subject in remaining {
@@ -2215,7 +2364,11 @@ impl std::fmt::Display for SyncPushRejected {
 /// here. Used to gate what a bulk reconcile hands out about a drive's
 /// destroyed subjects (the signed destroy envelope names the signer and
 /// when they acted), since the destroyed resource itself is gone.
-async fn agent_may_read_drive(store: &Db, drive: &str, agent: &crate::agents::ForAgent) -> bool {
+pub async fn agent_may_read_drive(
+    store: &Db,
+    drive: &str,
+    agent: &crate::agents::ForAgent,
+) -> bool {
     let drive_subject = crate::Subject::from_raw(drive, store.get_base_domain().as_deref());
     match store.get_resource(&drive_subject).await {
         Ok(resource) => crate::hierarchy::check_read(store, &resource, agent)
@@ -4712,11 +4865,11 @@ mod bootstrap_and_sub_tests {
         }
     }
 
-    /// The destroyed resource is gone, so the only thing left to check the
-    /// envelope against is the drive: a session that may not read the
-    /// drive gets the subject-only `remove[]` entry and no envelope.
+    /// The destroyed resource is gone, so the only thing left to check a
+    /// removal against is the drive: a session that may not read the drive is
+    /// not told of it, by envelope or by subject.
     #[tokio::test]
-    async fn sync_diff_envelope_is_only_handed_to_drive_readers() {
+    async fn a_removal_is_only_told_to_drive_readers() {
         let db = Db::init_temp("envelope_read_gate").await.unwrap();
         let (alice, drive) = db.setup("Alice").await.unwrap();
         let child = secret_child(&db, &drive).await;
@@ -4730,24 +4883,22 @@ mod bootstrap_and_sub_tests {
         let mut client_resources = std::collections::HashMap::new();
         client_resources.insert(child.clone(), Vec::<i32>::new());
 
-        let public = decode_diff(
-            handle_sync_vv_filtered(
-                &drive,
-                "",
-                &[],
-                &client_resources,
-                None,
-                &db,
-                &ForAgent::Public,
-                WireScheme::CANONICAL,
-                false,
-            )
-            .await,
-        );
-        assert_eq!(public.remove, vec![child.clone()]);
-        assert!(
-            public.remove_commits.is_empty(),
-            "an anonymous session must not receive the signed destroy envelope"
+        let public = handle_sync_vv_filtered(
+            &drive,
+            "",
+            &[],
+            &client_resources,
+            None,
+            &db,
+            &ForAgent::Public,
+            WireScheme::CANONICAL,
+            false,
+        )
+        .await;
+
+        assert_eq!(
+            public,
+            [drive_not_held_error(&drive, WireScheme::CANONICAL)]
         );
 
         for wire in [WireScheme::CANONICAL, WireScheme::LEGACY] {

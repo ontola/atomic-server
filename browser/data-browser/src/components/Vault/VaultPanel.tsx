@@ -136,6 +136,25 @@ export function VaultPanel({
     if (outcome === 'empty') setNotice('Nothing is backed up yet.');
   }
 
+  async function handleRepair() {
+    setNotice(null);
+    const outcome = await vault.repairFiles();
+
+    if (!outcome) return;
+
+    const parts = [
+      outcome.recovered > 0 &&
+        plural(outcome.recovered, ['# file recovered', '# files recovered']),
+      outcome.missing > 0 &&
+        plural(outcome.missing, [
+          '# file could not be recovered',
+          '# files could not be recovered',
+        ]),
+    ].filter(Boolean);
+
+    if (parts.length > 0) setNotice(`${parts.join(', ')}.`);
+  }
+
   async function handleFile(file: File | undefined) {
     if (!file) return;
 
@@ -204,6 +223,12 @@ export function VaultPanel({
     );
   }
 
+  const failed = backupProblem?.kind === 'failed' && (
+    <span data-testid='vault-failed'>
+      The last backup attempt failed. It will be retried automatically.
+    </span>
+  );
+
   if (status.state === 'off') {
     return (
       <ServiceRow
@@ -218,7 +243,11 @@ export function VaultPanel({
           'Free with an account',
         ]}
         status={
-          error ? { tone: 'error', text: <ErrorText>{error}</ErrorText> } : null
+          error
+            ? { tone: 'error', text: <ErrorText>{error}</ErrorText> }
+            : failed
+              ? { tone: 'error', text: failed }
+              : null
         }
         actions={
           <Button
@@ -238,12 +267,23 @@ export function VaultPanel({
 
   // The status line is the state: when it last went up. How much is stored
   // is the meter line, in the same place as Cloud Server's.
-  const summary =
+  const summaryText =
     details.confirmed_objects === 0
       ? `Nothing backed up to ${PRODUCT_NAME} yet`
       : enrollment.last_backup_at
         ? `Backed up ${formatTimeAgo(new Date(enrollment.last_backup_at * 1000)) ?? 'just now'}`
         : `Backed up to ${PRODUCT_NAME}`;
+  // The object count is an attribute as well as prose: a test asserting that a
+  // second backup stored something should read the number, not parse a sentence.
+  const summary = (
+    <span
+      data-testid='vault-summary'
+      data-vault-objects={details.confirmed_objects}
+      data-vault-bytes={enrollment.used_bytes}
+    >
+      {summaryText}
+    </span>
+  );
   const objects = plural(details.confirmed_objects, ['# object', '# objects']);
 
   // Included in Cloud Server, the vault's allowance is part of that plan, whose
@@ -251,11 +291,12 @@ export function VaultPanel({
   // Close to full it comes back, so a near-full vault is never hidden.
   // The vault is on and this drive does not fit in it. Said in the place of
   // "Backed up …", which would be false, or true of an older copy only.
-  const tooLarge = backupProblem
-    ? backupProblem.nothingStored
-      ? `This drive is not backed up. It needs ${formatBytes(backupProblem.bytes)}, and Cloud Vault stores at most ${formatBytes(backupProblem.limitBytes)} in one backup.`
-      : `New changes are not being backed up. They need ${formatBytes(backupProblem.bytes)}, and Cloud Vault stores at most ${formatBytes(backupProblem.limitBytes)} in one backup.`
-    : null;
+  const tooLarge =
+    backupProblem?.kind === 'too-large'
+      ? backupProblem.nothingStored
+        ? `This drive is not backed up. It needs ${formatBytes(backupProblem.bytes)}, and Cloud Vault stores at most ${formatBytes(backupProblem.limitBytes)} in one backup.`
+        : `New changes are not being backed up. They need ${formatBytes(backupProblem.bytes)}, and Cloud Vault stores at most ${formatBytes(backupProblem.limitBytes)} in one backup.`
+      : null;
 
   const quota = enrollment.quota_bytes > 0 ? enrollment.quota_bytes : null;
   const nearlyFull = quota !== null && enrollment.used_bytes >= quota * 0.9;
@@ -304,24 +345,19 @@ export function VaultPanel({
                         </span>
                       ),
                     }
-                  : {
-                      tone: details.confirmed_objects ? 'ok' : 'waiting',
-                      text: (
-                        // The object count is an attribute as well as prose: a
-                        // test asserting that a second backup stored something
-                        // should read the number, not parse a sentence.
-                        <span
-                          data-testid='vault-summary'
-                          data-vault-objects={details.confirmed_objects}
-                          data-vault-bytes={enrollment.used_bytes}
-                        >
-                          {summary}
-                        </span>
-                      ),
-                    }
+                  : failed
+                    ? { tone: 'error', text: failed }
+                    : {
+                        tone: details.confirmed_objects ? 'ok' : 'waiting',
+                        text: summary,
+                      }
         }
         details={
           <>
+            {/* A failure does not take away what is stored already. */}
+            {(error || (failed && !suspended)) && (
+              <IncludedNote>{summary}</IncludedNote>
+            )}
             <UsageMeter
               data-testid='vault-usage'
               usedBytes={enrollment.used_bytes}
@@ -338,6 +374,22 @@ export function VaultPanel({
               <IncludedNote data-testid='vault-included-note'>
                 This backup is part of your Cloud Server plan.
               </IncludedNote>
+            )}
+            {vault.missingFiles > 0 && (
+              <MissingFiles data-testid='vault-missing-files'>
+                {plural(vault.missingFiles, [
+                  'The contents of # file are missing on this device.',
+                  'The contents of # files are missing on this device.',
+                ])}
+                <Button
+                  data-testid='vault-repair-files'
+                  subtle
+                  onClick={() => void handleRepair()}
+                  disabled={busy}
+                >
+                  Recover from Cloud Vault
+                </Button>
+              </MissingFiles>
             )}
             {notice && (
               <IncludedNote data-testid='vault-notice'>{notice}</IncludedNote>
@@ -448,6 +500,14 @@ const HiddenInput = styled.input`
 
 const IncludedNote = styled.span`
   color: ${p => p.theme.colors.textLight};
+  font-size: 0.85em;
+`;
+
+const MissingFiles = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: ${p => p.theme.size(2)};
   font-size: 0.85em;
 `;
 

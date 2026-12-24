@@ -889,8 +889,8 @@ async fn drive_agent_subjects(store: &Db, drive: &Subject) -> Vec<String> {
 }
 
 /// The plugin Releases that Installations among `subjects` pin, by id, as far
-/// as this node's release cache holds them. A browser's store holds none of
-/// its own, only what a vault brought it.
+/// as this node's release cache holds them. A browser's store holds what a
+/// vault brought it and what it fetched before a backup ([`seal_releases`]).
 async fn pinned_releases(
     store: &Db,
     subjects: &HashSet<String>,
@@ -935,6 +935,33 @@ fn restore_release(store: &Db, id: &str, json: &str) -> AtomicResult<()> {
     }
     store.publish_plugin_release(&release)?;
     Ok(())
+}
+
+/// The plugin Releases that Installations in `drive` pin and this store holds,
+/// as JSON by release id: what a backup of the drive would carry.
+pub async fn drive_releases(store: &Db, drive: &Subject) -> AtomicResult<BTreeMap<String, String>> {
+    let subjects = crate::sync::engine::collect_drive_subjects(store, drive).await;
+    pinned_releases(store, &subjects)
+        .await
+        .into_iter()
+        .map(|(id, release)| Ok((id, serde_json::to_string(&release)?)))
+        .collect()
+}
+
+/// A pack with only plugin Releases (JSON by release id), sealed.
+///
+/// A browser's database runs in a worker that takes Releases one way: from a
+/// vault object. A Release that came from the drive's server goes in through
+/// that same door, and is checked against its id there. The object is never
+/// uploaded, so it belongs under a throwaway pseudonym and key: under the
+/// drive's own, the import would count the Releases as backed up.
+pub fn seal_releases(
+    key: &DriveVaultKey,
+    releases: BTreeMap<String, String>,
+) -> AtomicResult<Vec<u8>> {
+    let mut pack = Pack::new(Vec::new(), Vec::new());
+    pack.releases = releases;
+    envelope::seal(key, ObjectKind::Pack, &pack.encode()?)
 }
 
 /// This resource's current oplog version vector, read without rebuilding it.

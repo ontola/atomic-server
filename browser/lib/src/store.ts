@@ -457,11 +457,16 @@ export interface DriveSyncSession {
   probe?: DriveSyncState;
   /** The connection the round belongs to. */
   signal?: AbortSignal;
+  /** The drive's root is neither here nor in the answer: the reader may read
+   *  only a part of the drive. */
+  partial?: boolean;
 }
 
 interface DriveSyncRecord {
   active?: DriveSyncSession;
   completed?: StoreSyncStatus['lastDriveSync'];
+  /** See {@link DriveSyncSession.partial}, of the completed round. */
+  partial?: boolean;
   error?: StoreSyncStatus['lastDriveSyncError'];
 }
 
@@ -6224,11 +6229,10 @@ export class Store {
   }
 
   /**
-   * Whether `subject` is stamped with a drive this device does not sync. A
-   * drive is synced and subscribed only for someone who can read its root, so
-   * someone who can read just a folder of it never gets the root, here or in
-   * the local database, and nothing but a read from the server updates
-   * their cached copy (#2995).
+   * Whether `subject` is stamped with a drive whose root this device does not
+   * hold: one that is not open, or that the reader may read only a part of.
+   * A sync of that part does not say when a resource was deleted or closed to
+   * them (the server cannot tell them which), so a read asks (#2995).
    */
   private async inUnsyncedDrive(subject: string): Promise<boolean> {
     const drive = this.getResolved(subject)?.get(
@@ -8220,6 +8224,7 @@ export class Store {
 
     if (drive) {
       const syncedDrive = this.normalizeSubject(drive);
+      const partial = this.activeDriveSync(drive)?.partial;
       if (
         this.serverUrl &&
         !this.isUnhostedDrive(drive) &&
@@ -8229,6 +8234,7 @@ export class Store {
         this.setDriveServer(syncedDrive, this.serverUrl);
       this.driveSyncs.set(syncedDrive, {
         completed: { drive, count, timestamp },
+        partial,
       });
 
       // Writes the server refused for a missing parent (a drive root it never
@@ -8287,10 +8293,13 @@ export class Store {
     (this.activeDriveSync(drive) ?? this.startDriveSync(drive)).pulling = true;
   }
 
+  /** Whether the local index can answer for `drive`. Not when only a part of
+   *  it is readable: the server cannot say which resources of such a drive were
+   *  deleted or closed while this device was away, so the index may list them. */
   public hasCompletedDriveSyncFor(drive: string | undefined): boolean {
-    return (
-      !!drive && !!this.driveSyncs.get(this.normalizeSubject(drive))?.completed
-    );
+    const record = drive && this.driveSyncs.get(this.normalizeSubject(drive));
+
+    return !!record && !!record.completed && !record.partial;
   }
 
   /** Fire once when this drive has finished, returning the unsubscribe function. */

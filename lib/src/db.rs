@@ -150,6 +150,39 @@ struct RemovedSubject {
     subject: Subject,
     /// See [`DbEvent::Destroyed::drive`]: read before the resource was gone.
     drive: Option<Subject>,
+    /// See [`DbEvent::Destroyed::rights`].
+    rights: Arc<PropVals>,
+}
+
+/// Who could read `resource`, as the properties a rights check looks at. The
+/// ancestors removed with it (`above`) are folded in, because they are gone
+/// when the check runs: their grants join its own, and its parent becomes the
+/// first ancestor that stays.
+fn rights_of_removed(resource: &Resource, above: Option<&PropVals>) -> PropVals {
+    let mut readers: Vec<String> = [
+        resource.get(urls::READ).ok(),
+        resource.get(urls::WRITE).ok(),
+        above.and_then(|above| above.get(urls::READ)),
+    ]
+    .into_iter()
+    .flatten()
+    .filter_map(|grants| grants.to_subjects(None).ok())
+    .flatten()
+    .collect();
+    readers.sort_unstable();
+    readers.dedup();
+    let mut rights = PropVals::new();
+    rights.insert(urls::READ.into(), readers.into());
+    for prop in [urls::PARENT, urls::DRIVE_PROP] {
+        let value = match above {
+            Some(above) => above.get(prop),
+            None => resource.get(prop).ok(),
+        };
+        if let Some(value) = value {
+            rights.insert(prop.into(), value.clone());
+        }
+    }
+    rights
 }
 
 /// Event emitted when a resource is created, updated, or deleted.
@@ -185,6 +218,11 @@ pub enum DbEvent {
         /// clients subscribe per drive and not per resource, a `None` here
         /// means no client is ever told.
         drive: Option<Subject>,
+        /// Who could read this resource, read before it was removed: `read`,
+        /// `parent` and `drive` as a rights check needs them now that it and
+        /// the ancestors removed with it are gone. `None` when a commit did it;
+        /// its response carries the resource.
+        rights: Option<Arc<PropVals>>,
         /// Optional transport/source identity for echo suppression.
         source_id: Option<String>,
         /// See [`DbEvent::Changed::from_commit`].
@@ -5375,6 +5413,7 @@ impl Db {
             transaction,
             removed,
             inherited_drive,
+            None,
             events,
             &mut visited,
         )
@@ -5383,13 +5422,16 @@ impl Db {
 
     /// [`Self::recursive_remove`] with the set of subjects this cascade has
     /// already queued. Each subject is removed once, so the cascade ends even
-    /// when parent links form a loop.
+    /// when parent links form a loop. `above` is [`rights_of_removed`] of the
+    /// parent this cascade came from.
+    #[allow(clippy::too_many_arguments)]
     async fn recursive_remove_visiting(
         &self,
         subject: &Subject,
         transaction: &mut Transaction,
         removed: &mut Vec<RemovedSubject>,
         inherited_drive: Option<Subject>,
+        above: Option<&PropVals>,
         mut events: Option<&mut Vec<drive_events::PendingEvent>>,
         visited: &mut HashSet<String>,
     ) -> AtomicResult<()> {
@@ -5415,9 +5457,11 @@ impl Db {
                         .await,
                 );
             }
+            let rights = Arc::new(rights_of_removed(&resource, above));
             removed.push(RemovedSubject {
                 subject: subject.without_params(),
                 drive: drive.clone(),
+                rights: rights.clone(),
             });
             let mut children = resource.get_children(self).await?;
             for child in children.iter_mut() {
@@ -5427,6 +5471,7 @@ impl Db {
                     transaction,
                     removed,
                     drive.clone(),
+                    Some(rights.as_ref()),
                     events.as_deref_mut(),
                     visited,
                 ))
@@ -5460,6 +5505,7 @@ impl Db {
             let _ = self.db_events.send(DbEvent::Destroyed {
                 subject: r.subject.clone(),
                 drive: r.drive.clone(),
+                rights: Some(r.rights.clone()),
                 source_id: None,
                 from_commit: false,
                 commit_json: None,
@@ -5978,6 +6024,7 @@ impl Db {
                     .resource_old
                     .as_ref()
                     .and_then(|old| old.get_drive()),
+                rights: None,
                 source_id: commit_response.source_id.clone(),
                 from_commit: true,
                 commit_json,

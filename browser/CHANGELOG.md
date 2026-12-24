@@ -118,6 +118,13 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - Large lists show "1000+" when the server stopped counting them (`totalMembersIsLowerBound`), in the usage cards and the page count of a collection page ("1 / 34+"), and next still pages on past the counted items. `@tomic/lib`: `Collection.totalMembersIsLowerBound`, `formatMemberCount` and `lowerBoundTotal` (a list grows past the count as it loads pages, and ends at the last member).
 
 - When this device has a drive or item that the server does not have, a change to it no longer shows the same error toast after every edit and page load. It is said once, in plain words: the change is kept on this device, and the Sync page offers to connect the device that has it or to discard the change. `@tomic/lib`: new persisted `OutboxEntry.serverLacks`.
+- Cloud Vault says when the last backup attempt failed and still shows when the last backup was made. A slow first backup no longer holds up signup. (#2558)
+- File contents that are missing on this device can be recovered from Cloud Vault, without changing anything else in the drive. (#2579)
+- Cloud Vault backups made in the browser include the plugins installed in the drive, and restoring a snapshot brings them back. (#3017)
+- Restoring a Cloud Vault snapshot no longer fails when something in it was permanently deleted since.
+- Someone who can read only part of a drive, such as one shared folder, now gets that part synced and updated live. Nothing about the rest of the drive is sent. (#2995)
+- Deleting a resource now reaches everyone who has its drive open, live.
+- `@tomic/lib`: subscribes to and syncs a drive of which only a part is readable. (#2995)
 
 ## [v0.42.2] - 2026-12-23
 

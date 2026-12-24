@@ -526,6 +526,30 @@ it('opens the identity made while signing up on the portal', async () => {
   expect(window.location.hash).toBe('');
 });
 
+it('does not hold signup on a first backup that hangs', async () => {
+  state.agent = { subject: undefined };
+  await show('?from_portal=true&email=new%40example.com');
+  vi.mocked(ensureVaultBackup).mockReturnValue(new Promise(() => {}));
+  vi.useFakeTimers();
+
+  try {
+    const done = vi.fn();
+    const { onAfterCreate } = state.identityProps as {
+      onAfterCreate: (drive: string) => Promise<void>;
+    };
+    void onAfterCreate('did:ad:newhome').then(done);
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    expect(ensureVaultBackup).toHaveBeenCalledWith(
+      state.store,
+      'did:ad:newhome',
+    );
+    expect(done).toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('makes a new identity when the portal hands none over', async () => {
   state.agent = { subject: undefined };
   await show('?from_portal=true&email=new%40example.com');

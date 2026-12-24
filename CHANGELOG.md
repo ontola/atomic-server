@@ -152,6 +152,13 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 - Updated redb to 4.6.0, which fixes the read and write race of v0.42.1 in the database library itself.
 - When the database can no longer save changes (after a disk error or a crash inside the database), the server now logs the reason and stops with an error, so that systemd or Docker restarts it, which repairs the database file. It used to keep running while every save failed. When the disk is full it keeps running, because a restart would not help: every 10 minutes it logs that you need to free up space and restart. The database now reports a part it cannot read as an error, instead of leaving those items out of a list. In the desktop app, features that need the local node show the reason.
+- Someone who can read only part of a drive, such as one shared folder, now gets that part synced and updated live. Nothing about the rest of the drive is sent. (#2995)
+- Deleting a resource now reaches everyone who has its drive open, live.
+- A refused sync gives the same answer for a drive that is not there and one you may not read, on a server that takes no new drives.
+- Cloud Vault says when the last backup attempt failed and still shows when the last backup was made. A slow first backup no longer holds up signup. (#2558)
+- File contents that are missing on this device can be recovered from Cloud Vault, without changing anything else in the drive. (#2579)
+- Cloud Vault backups made in the browser include the plugins installed in the drive, and restoring a snapshot brings them back. (#3017)
+- Restoring a Cloud Vault snapshot no longer fails when something in it was permanently deleted since.
 
 ## [v0.42.2] - 2026-12-23
 

@@ -467,12 +467,13 @@ describe('restoreDriveToSnapshot', () => {
     expect(s.db.vaultImport).toHaveBeenCalledTimes(1);
     expect(outcome.reverted).toBe(3);
     expect(outcome.tombstonesApplied).toBe(1);
-    // 'gone' was not on this device, so it came from the checkpoint object.
+    // 'gone' was not on this device, so it came from the checkpoint object, not
+    // read as this device's lane: it may have been permanently deleted here.
     expect(s.db.vaultImport).toHaveBeenCalledWith(
       KEY,
       1,
       PSEUDONYM,
-      DEVICE,
+      '',
       [{ objectKey: CKPT_KEY, sealed: new Uint8Array([9, 9]) }],
       'drive',
     );
@@ -661,8 +662,13 @@ describe('restoreDriveToSnapshot', () => {
    * those resources name come back from the vault's sealed file objects, even
    * though the plain restore path is not the one running.
    */
-  it('also brings back the file bytes the snapshot references', async () => {
+  it('also brings back the file bytes and plugin Releases the snapshot references', async () => {
     const HASH = 'ab'.repeat(32);
+    const PACKAGE = 'ef'.repeat(32);
+    const releases = new Map([
+      ['release-1', JSON.stringify({ package: PACKAGE })],
+      ['release-2', JSON.stringify({ source: 'no package' })],
+    ]);
     const OTHER = 'cd'.repeat(32);
     const BLOB_ID = 'ee'.repeat(32);
     const blobKey = `vault/${PSEUDONYM}/blobs/${BLOB_ID}/000000`;
@@ -700,6 +706,7 @@ describe('restoreDriveToSnapshot', () => {
         .mockReturnValue(['builtin', 'drive', 'file']),
       getLoroSnapshot: (s: string) =>
         state.get(s) ?? (s === 'builtin' ? new Uint8Array([1]) : null),
+      vaultReleases: vi.fn(async () => releases),
       free: vi.fn(),
     };
     // The device's drive still has the live resources, but not the file's bytes.
@@ -797,15 +804,28 @@ describe('restoreDriveToSnapshot', () => {
       keyEpoch: 1,
       snapshotId: 'snap-2',
       openScratchDb: async () => scratch,
+      sealReleases: (_key, _epoch, sealed) => {
+        expect(sealed).toBe(releases);
+
+        return new Uint8Array([42]);
+      },
       listDriveSubjects: async () => ['drive', 'file'],
     });
 
     expect(outcome.blobs).toEqual({
       restored: 1,
       present: 0,
-      missing: 0,
+      // The package: wanted, and not among the stored files here.
+      missing: 1,
       unreadable: 0,
     });
+    expect(db.vaultImport).toHaveBeenCalledWith(
+      expect.any(Uint8Array),
+      1,
+      'fetched-releases',
+      expect.any(String),
+      [{ objectKey: expect.any(String), sealed: new Uint8Array([42]) }],
+    );
     // Ends with the file's bytes on this device.
     expect(local.get(HASH)).toBeTruthy();
     expect(db.vaultBlobRestore).toHaveBeenCalledWith(
@@ -813,7 +833,7 @@ describe('restoreDriveToSnapshot', () => {
       1,
       BLOB_ID,
       [expect.any(Uint8Array)],
-      [HASH],
+      [HASH, PACKAGE],
     );
   });
 });

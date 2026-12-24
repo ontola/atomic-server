@@ -17943,6 +17943,28 @@ msgstr "Drei Monate nach dem letzten Mal"
 msgid "A year after the last time"
 msgstr "Ein Jahr nach dem letzten Mal"
 
-#: ../data-browser/src/views/Canvas/history-helpers.ts
-msgid "QuotaExceededError"
-msgstr "QuotaExceededError"
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "# file recovered"
+msgid_plural "# files recovered"
+msgstr[0] "# Datei wiederhergestellt"
+msgstr[1] "# Dateien wiederhergestellt"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "# file could not be recovered"
+msgid_plural "# files could not be recovered"
+msgstr[0] "# Datei konnte nicht wiederhergestellt werden"
+msgstr[1] "# Dateien konnten nicht wiederhergestellt werden"
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "The last backup attempt failed. It will be retried automatically."
+msgstr "Der letzte Sicherungsversuch ist fehlgeschlagen. Er wird automatisch wiederholt."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "The contents of # file are missing on this device."
+msgid_plural "The contents of # files are missing on this device."
+msgstr[0] "Der Inhalt von # Datei fehlt auf diesem Gerät."
+msgstr[1] "Der Inhalt von # Dateien fehlt auf diesem Gerät."
+
+#: ../data-browser/src/components/Vault/VaultPanel.tsx
+msgid "Recover from Cloud Vault"
+msgstr "Aus Cloud Vault holen"
