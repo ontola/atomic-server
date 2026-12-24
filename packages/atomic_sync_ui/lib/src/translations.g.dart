@@ -139,6 +139,31 @@ const Map<String, Map<String, String>> kTranslations = {
     'Copy code': 'Code kopiëren',
     'Code from another device': 'Code van een ander apparaat',
     'Add device': 'Apparaat toevoegen',
+    'Off on this device': 'Uit op dit apparaat',
+    'Back up this drive from this device':
+        'Back-up van deze drive maken vanaf dit apparaat',
+    'Back up now': 'Nu een back-up maken',
+    'Last backup: {ago}': 'Laatste back-up: {ago}',
+    'Switched off on another device': 'Uitgezet op een ander apparaat',
+    'Paused: sign in to your account again':
+        'Gepauzeerd: log opnieuw in op je account',
+    'Off: the linked account belongs to someone else':
+        'Uit: het gekoppelde account is van iemand anders',
+    'Checking the backup…': 'Back-up controleren…',
+    'Backing up…': 'Back-up maken…',
+    'Backed up': 'Back-up gemaakt',
+    'Backed up: {ago}': 'Back-up gemaakt: {ago}',
+    'Changes from another device are missing: {reason}':
+        'Wijzigingen van een ander apparaat ontbreken: {reason}',
+    'Files too large to back up: {n}':
+        'Bestanden te groot voor de back-up: {n}',
+    'Your backup is full': 'Je back-up is vol',
+    'This drive is too large for Cloud Vault':
+        'Deze drive is te groot voor Cloud Vault',
+    'Cloud Vault is paused for this account':
+        'Cloud Vault is gepauzeerd voor dit account',
+    'The backup failed': 'De back-up is mislukt',
+    'Not backed up: {reason}': 'Geen back-up gemaakt: {reason}',
     'This account is already being deleted. You do not have to do anything.':
         'Dit account wordt al verwijderd. Je hoeft niets te doen.',
     'Your sign-in has expired. Link your account again on the User page, then try again.':
@@ -469,6 +494,30 @@ const Map<String, Map<String, String>> kTranslations = {
     'Invitation accepted.': 'Einladung angenommen.',
     'Add a device': 'Gerät hinzufügen',
     'Copy code': 'Code kopieren',
+    'Off on this device': 'Auf diesem Gerät aus',
+    'Back up this drive from this device':
+        'Dieses Drive von diesem Gerät aus sichern',
+    'Back up now': 'Jetzt sichern',
+    'Last backup: {ago}': 'Letztes Backup: {ago}',
+    'Switched off on another device': 'Auf einem anderen Gerät ausgeschaltet',
+    'Paused: sign in to your account again':
+        'Pausiert: melde dich erneut bei deinem Konto an',
+    'Off: the linked account belongs to someone else':
+        'Aus: Das verknüpfte Konto gehört jemand anderem',
+    'Checking the backup…': 'Backup wird geprüft…',
+    'Backing up…': 'Backup wird erstellt…',
+    'Backed up': 'Gesichert',
+    'Backed up: {ago}': 'Gesichert: {ago}',
+    'Changes from another device are missing: {reason}':
+        'Änderungen eines anderen Geräts fehlen: {reason}',
+    'Files too large to back up: {n}': 'Dateien zu groß für das Backup: {n}',
+    'Your backup is full': 'Dein Backup ist voll',
+    'This drive is too large for Cloud Vault':
+        'Dieses Drive ist zu groß für Cloud Vault',
+    'Cloud Vault is paused for this account':
+        'Cloud Vault ist für dieses Konto pausiert',
+    'The backup failed': 'Das Backup ist fehlgeschlagen',
+    'Not backed up: {reason}': 'Nicht gesichert: {reason}',
     'Sending…': 'Wird gesendet …',
     'Sign in': 'Anmelden',
     'Finish signing in with your browser. It checks that you are not a bot, then emails {email} a link. Approve this code there:':
@@ -613,6 +662,31 @@ const Map<String, Map<String, String>> kTranslations = {
     'Invitation accepted.': 'Invitation acceptée.',
     'Add a device': 'Ajouter un appareil',
     'Copy code': 'Copier le code',
+    'Off on this device': 'Désactivé sur cet appareil',
+    'Back up this drive from this device':
+        'Sauvegarder ce drive depuis cet appareil',
+    'Back up now': 'Sauvegarder maintenant',
+    'Last backup: {ago}': 'Dernière sauvegarde : {ago}',
+    'Switched off on another device': 'Désactivé sur un autre appareil',
+    'Paused: sign in to your account again':
+        'En pause : reconnectez-vous à votre compte',
+    'Off: the linked account belongs to someone else':
+        'Désactivé : le compte lié appartient à quelqu\'un d\'autre',
+    'Checking the backup…': 'Vérification de la sauvegarde…',
+    'Backing up…': 'Sauvegarde en cours…',
+    'Backed up': 'Sauvegardé',
+    'Backed up: {ago}': 'Sauvegardé : {ago}',
+    'Changes from another device are missing: {reason}':
+        'Il manque des modifications d\'un autre appareil : {reason}',
+    'Files too large to back up: {n}':
+        'Fichiers trop volumineux pour la sauvegarde : {n}',
+    'Your backup is full': 'Votre sauvegarde est pleine',
+    'This drive is too large for Cloud Vault':
+        'Ce drive est trop volumineux pour Cloud Vault',
+    'Cloud Vault is paused for this account':
+        'Cloud Vault est en pause pour ce compte',
+    'The backup failed': 'La sauvegarde a échoué',
+    'Not backed up: {reason}': 'Non sauvegardé : {reason}',
     'Sending…': 'Envoi…',
     'Sign in': 'Se connecter',
     'Finish signing in with your browser. It checks that you are not a bot, then emails {email} a link. Approve this code there:':
@@ -755,6 +829,31 @@ const Map<String, Map<String, String>> kTranslations = {
     'Invitation accepted.': 'Invitación aceptada.',
     'Add a device': 'Añadir un dispositivo',
     'Copy code': 'Copiar código',
+    'Off on this device': 'Desactivado en este dispositivo',
+    'Back up this drive from this device':
+        'Hacer copia de seguridad de este drive desde este dispositivo',
+    'Back up now': 'Hacer copia de seguridad ahora',
+    'Last backup: {ago}': 'Última copia de seguridad: {ago}',
+    'Switched off on another device': 'Desactivado en otro dispositivo',
+    'Paused: sign in to your account again':
+        'En pausa: vuelve a iniciar sesión en tu cuenta',
+    'Off: the linked account belongs to someone else':
+        'Desactivado: la cuenta vinculada es de otra persona',
+    'Checking the backup…': 'Comprobando la copia de seguridad…',
+    'Backing up…': 'Haciendo copia de seguridad…',
+    'Backed up': 'Copia de seguridad hecha',
+    'Backed up: {ago}': 'Copia de seguridad hecha: {ago}',
+    'Changes from another device are missing: {reason}':
+        'Faltan cambios de otro dispositivo: {reason}',
+    'Files too large to back up: {n}':
+        'Archivos demasiado grandes para la copia de seguridad: {n}',
+    'Your backup is full': 'Tu copia de seguridad está llena',
+    'This drive is too large for Cloud Vault':
+        'Este drive es demasiado grande para Cloud Vault',
+    'Cloud Vault is paused for this account':
+        'Cloud Vault está en pausa para esta cuenta',
+    'The backup failed': 'La copia de seguridad ha fallado',
+    'Not backed up: {reason}': 'Sin copia de seguridad: {reason}',
     'Sending…': 'Enviando…',
     'Sign in': 'Iniciar sesión',
     'Finish signing in with your browser. It checks that you are not a bot, then emails {email} a link. Approve this code there:':
@@ -899,6 +998,30 @@ const Map<String, Map<String, String>> kTranslations = {
     'Invitation accepted.': 'Undangan diterima.',
     'Add a device': 'Tambahkan perangkat',
     'Copy code': 'Salin kode',
+    'Off on this device': 'Nonaktif di perangkat ini',
+    'Back up this drive from this device':
+        'Cadangkan drive ini dari perangkat ini',
+    'Back up now': 'Cadangkan sekarang',
+    'Last backup: {ago}': 'Cadangan terakhir: {ago}',
+    'Switched off on another device': 'Dinonaktifkan di perangkat lain',
+    'Paused: sign in to your account again': 'Dijeda: masuk lagi ke akun Anda',
+    'Off: the linked account belongs to someone else':
+        'Nonaktif: akun yang ditautkan milik orang lain',
+    'Checking the backup…': 'Memeriksa cadangan…',
+    'Backing up…': 'Mencadangkan…',
+    'Backed up': 'Sudah dicadangkan',
+    'Backed up: {ago}': 'Dicadangkan: {ago}',
+    'Changes from another device are missing: {reason}':
+        'Perubahan dari perangkat lain belum ada: {reason}',
+    'Files too large to back up: {n}':
+        'File terlalu besar untuk dicadangkan: {n}',
+    'Your backup is full': 'Cadangan Anda penuh',
+    'This drive is too large for Cloud Vault':
+        'Drive ini terlalu besar untuk Cloud Vault',
+    'Cloud Vault is paused for this account':
+        'Cloud Vault dijeda untuk akun ini',
+    'The backup failed': 'Pencadangan gagal',
+    'Not backed up: {reason}': 'Belum dicadangkan: {reason}',
     'Sending…': 'Mengirim…',
     'Sign in': 'Masuk',
     'Finish signing in with your browser. It checks that you are not a bot, then emails {email} a link. Approve this code there:':

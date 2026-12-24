@@ -1,6 +1,9 @@
 import 'dart:async';
 
+import 'package:atomic_sync_flutter/atomic_sync_flutter.dart'
+    show VaultBackup, VaultBackupRows;
 import 'package:atomic_sync_ui/atomic_sync_ui.dart' as shared;
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -31,6 +34,7 @@ import '../atomic/background_sync.dart';
 import '../atomic/device_data.dart';
 import '../atomic/session.dart';
 import '../atomic/settings_backend.dart';
+import '../atomic/vault_backup_host.dart';
 import 'ai_settings_screen.dart';
 import 'edit_profile_screen.dart';
 import 'login_screen.dart';
@@ -158,6 +162,10 @@ class SyncScreen extends StatefulWidget {
   /// by default.
   final Future<String?> Function(Uri portal)? portalCookie;
 
+  /// The running Cloud Vault backup; the app's own by default.
+  @visibleForTesting
+  final ValueListenable<VaultBackup?>? vaultBackup;
+
   /// Test seam for the page the agent profile opens in.
   @visibleForTesting
   final Widget Function(String subject)? profilePage;
@@ -207,6 +215,7 @@ class SyncScreen extends StatefulWidget {
     this.loadUsage,
     this.loadModels,
     this.portalCookie,
+    this.vaultBackup,
     this.portalPage,
     this.profilePage,
     this.storagePage,
@@ -396,6 +405,8 @@ class _SyncScreenState extends State<SyncScreen> {
                     loadModels: widget.loadModels,
                     portalCookie: widget.portalCookie,
                     portalPage: widget.portalPage,
+                    vaultBackup: widget.vaultBackup ??
+                        VaultBackupHost.instance.service,
                     deleteAccount: _deleteAccount,
                   ),
                   shared.SyncSection(title: 'Privacy', children: [
@@ -483,9 +494,11 @@ class _AccountSection extends StatefulWidget {
   final Future<String?> Function(Uri portal)? portalCookie;
   final Widget Function(ResourceWebView page)? portalPage;
   final void Function(AccountSummary account) deleteAccount;
+  final ValueListenable<VaultBackup?> vaultBackup;
 
   const _AccountSection({
     required this.deleteAccount,
+    required this.vaultBackup,
     required this.backend,
     required this.info,
     this.loadAccount,
@@ -695,14 +708,23 @@ class _AccountSectionState extends State<_AccountSection> {
         title: account.address,
         subtitle: account.portal.host,
       ),
-      shared.SyncRow(
-        icon: Icons.shield_outlined,
-        title: 'Cloud Vault',
-        subtitle: !account.vaultKnown
-            ? 'Status unavailable'
-            : vault == null
-                ? 'Off for ${_driveLabel()}'
-                : _vaultLine(vault),
+      ValueListenableBuilder<VaultBackup?>(
+        valueListenable: widget.vaultBackup,
+        builder: (context, backup, _) {
+          final line = !account.vaultKnown
+              ? 'Status unavailable'
+              : vault == null
+                  ? 'Off for ${_driveLabel()}'
+                  : _vaultLine(vault);
+          final drive = widget.info.activeDrive;
+          return backup == null || drive == null
+              ? shared.SyncRow(
+                  icon: Icons.shield_outlined,
+                  title: 'Cloud Vault',
+                  subtitle: line,
+                )
+              : VaultBackupRows(backup: backup, drive: drive, otherwise: line);
+        },
       ),
       shared.SyncRow(
         icon: Icons.cloud_outlined,

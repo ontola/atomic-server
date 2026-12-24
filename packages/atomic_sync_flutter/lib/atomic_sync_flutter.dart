@@ -61,3 +61,4 @@ export 'src/vault_backup.dart'
         VaultNode,
         VaultRestorable,
         VaultRestored;
+export 'src/vault_backup_rows.dart' show VaultBackupRows, vaultBackupLines;

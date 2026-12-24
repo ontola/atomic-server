@@ -14,7 +14,10 @@ Cloud Vault as the web app does, and can restore them. Format and crypto are
 - [x] `VaultBackup` in `packages/atomic_sync_flutter`: when to run, status,
       restore.
 - [ ] Try it against a local portal with storage, next to the web app.
-- [ ] Start it in the Atomic app (`flutter/`) and show its status there.
+- [x] Start it in the Atomic app (`flutter/lib/atomic/vault_backup_host.dart`)
+      and show its status there (`VaultBackupRows` on the User page).
+- [ ] In the Atomic app: restore drives that are not on the phone yet, and
+      download files whose bytes are only in the vault.
 - [ ] Merge with the download side of #2910, which restores on its own path.
 
 ## Decisions

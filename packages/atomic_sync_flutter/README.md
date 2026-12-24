@@ -154,10 +154,15 @@ StreamBuilder(
   builder: (context, s) => Text(switch (s.data?.state) {
     VaultBackupState.backedUp => 'Backed up at ${s.data!.at}',
     VaultBackupState.full => 'Your backup is full',
+    VaultBackupState.paused => 'Cloud Vault is paused for this account',
     _ => s.data?.message ?? 'Not backed up',
   }),
 )
 ```
+
+`VaultBackupRows(backup:, drive:, otherwise:)` shows this for one drive in a
+settings section, with a switch and "Back up now". `forHandle` takes a handle
+instead of a node.
 
 `accountSession` is the store `AtomicNodeSettings` keeps the session in. Keep
 one `VaultBackup` per node, and `dispose()` it. From `start()` on it:

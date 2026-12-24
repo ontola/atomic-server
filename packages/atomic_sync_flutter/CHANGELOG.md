@@ -4,6 +4,9 @@
   their account's Cloud Vault and restores them: after every change, for the
   work of their other devices, and when the app is put away. Off until the app
   starts it. See the README.
+* `VaultBackupRows`: the state of that backup for one drive, a switch and "Back
+  up now". `VaultBackup.forHandle` for an app without an `AtomicNode`, and
+  `VaultBackup.tryAgain` for when the network is back.
 * Renamed from `atomic_store_flutter` to `atomic_sync_flutter` and published on
   pub.dev (`flutter pub add atomic_sync_flutter atomic_sync`). Change
   `package:atomic_store_flutter/atomic_store_flutter.dart` to

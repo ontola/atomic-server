@@ -805,6 +805,95 @@ void main() {
     },
   );
 
+  test('coming back to the app does not wait for the next retry', () async {
+    portal.broken['drives'] = () => http.Response('', 502);
+    final backup = service(
+      const VaultBackupTiming(interval: Duration(hours: 1)),
+    )..start();
+    await backup.watch.firstWhere((s) => s.state == VaultBackupState.failed);
+    portal.broken.clear();
+    backup
+      ..didChangeAppLifecycleState(AppLifecycleState.paused)
+      ..didChangeAppLifecycleState(AppLifecycleState.resumed);
+    await backup.watch
+        .firstWhere((s) => s.state == VaultBackupState.backedUp)
+        .timeout(const Duration(seconds: 3));
+  });
+
+  test('without a connection the drives and their last backup stay', () async {
+    final backup = service();
+    final at = (await backup.backUpNow()).drives[home]!.at;
+    portal.broken['drives'] = () => http.Response('', 502);
+    final status = await backup.backUpNow();
+    expect(status.state, VaultBackupState.failed);
+    expect(status.drives[home]!.state, VaultBackupState.failed);
+    expect(status.drives[home]!.at, at);
+  });
+
+  test('asking for a backup also tries a download that failed again', () async {
+    portal
+      ..enroll(home)
+      ..envelope = 'shared'
+      ..checkpoints.add(1)
+      ..stored['vault/$pseudonym/check/1'] = utf8.encode('theirs');
+    node
+      ..behind = true
+      ..importError = const AtomicError(
+        kind: ErrorKind.storage,
+        message: 'disk full',
+      );
+    final backup = service(
+      const VaultBackupTiming(interval: Duration(hours: 1)),
+    );
+    expect((await backup.backUpNow()).message, isNotNull);
+    node.importError = null;
+    expect((await backup.backUpNow()).message, isNull);
+    expect(node.imports, hasLength(1));
+  });
+
+  test('a paused vault still gives the work of other devices', () async {
+    portal
+      ..enroll(home, status: 'suspended')
+      ..envelope = 'shared'
+      ..checkpoints.add(1)
+      ..stored['vault/$pseudonym/check/1'] = utf8.encode('theirs');
+    node.behind = true;
+    final status = await service().backUpNow();
+    expect(status.state, VaultBackupState.paused);
+    expect(node.imports, hasLength(1));
+    expect(node.seals, 0);
+    expect(portal.calls.where((c) => c.contains('upload-urls')), isEmpty);
+  });
+
+  test('switching a drive off stops the pass that is sending it', () async {
+    final backup = service();
+    Future<void>? off;
+    portal.before = (call) async {
+      if (call.contains('upload-urls')) off ??= backup.setEnabled(home, false);
+    };
+    await backup.backUpNow();
+    await off;
+    expect(portal.calls.where((c) => c.startsWith('PUT /id')), isEmpty);
+    expect(node.commits, 0);
+    expect(node.choices[home], VaultChoice.disabled);
+    expect(backup.status.drives[home]!.state, VaultBackupState.off);
+    portal.before = null;
+    await backup.setEnabled(home, true);
+    expect(backup.status.state, VaultBackupState.backedUp);
+  });
+
+  test('switching off while it is being enrolled is not undone', () async {
+    final backup = service();
+    Future<void>? off;
+    portal.before = (call) async {
+      if (call.endsWith('/key')) off ??= backup.setEnabled(home, false);
+    };
+    await backup.backUpNow();
+    await off;
+    expect(node.choices[home], VaultChoice.disabled);
+    expect(portal.stored, isEmpty);
+  });
+
   test('a failure is tried again by itself', () async {
     portal.broken['drives'] = () => http.Response('', 502);
     final backup = service(
