@@ -506,10 +506,28 @@ class _SearchScreenState extends State<SearchScreen> {
     super.didChangeDependencies();
     // Left (closed, or a page opened from it): the keyboard goes too. Back to
     // it (that page was closed): ready to type.
-    final current = ModalRoute.of(context)?.isCurrent ?? true;
+    final route = ModalRoute.of(context);
+    final current = route?.isCurrent ?? true;
     if (current && !_wasCurrent) SearchKeyboard.show(_focus, again: true);
-    if (!current && _wasCurrent) SearchKeyboard.hide();
-    _wasCurrent = current;
+    if (current) {
+      _wasCurrent = true;
+    } else {
+      _left();
+    }
+    // A page that is popped is not told that it is no longer on top.
+    if (_route != route) {
+      _route = route;
+      route?.popped.whenComplete(_left);
+    }
+  }
+
+  ModalRoute<Object?>? _route;
+
+  /// Hides the keyboard, once: a moment later the page under the search may
+  /// have it.
+  void _left() {
+    if (_wasCurrent) SearchKeyboard.hide();
+    _wasCurrent = false;
   }
 
   /// The shell keeps the text and drive, for a search that moves between a
@@ -744,9 +762,7 @@ class _SearchScreenState extends State<SearchScreen> {
     _shell?.searchReset.removeListener(_startOver);
     FocusManager.instance.removeListener(_keepKeyboard);
     _keyboardCheck?.cancel();
-    // Unless it was hidden when the search was left: by now the page under it
-    // may have the keyboard.
-    if (_wasCurrent) SearchKeyboard.hide();
+    _left();
     _model.dispose();
     _hintKind.dispose();
     _text.dispose();
