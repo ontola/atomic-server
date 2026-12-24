@@ -110,9 +110,8 @@ pub async fn handle_mint_view_token(
     }
 
     let store = &appstate.store;
-    let resource = store.get_resource(&body.plugin.as_str().into()).await?;
-
     let agent = crate::helpers::authenticate(&req, &appstate, &context, &raw).await?;
+    let resource = crate::helpers::get_own_resource(store, &body.plugin).await?;
     check_read(store, &resource, &agent).await?;
 
     let now = atomic_lib::utils::now();
