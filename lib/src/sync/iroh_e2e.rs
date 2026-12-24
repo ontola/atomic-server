@@ -383,6 +383,36 @@ async fn e2e_outbox_drains_over_the_live_link() {
     assert!(arrived, "A must hold B's edit as an applied signed commit");
 }
 
+/// A link is replaced whenever a device is asked for another drive. An edit
+/// whose delivery failed at that moment is in its backoff when the new link
+/// comes up; it is sent over that link once the backoff passes.
+#[tokio::test]
+async fn e2e_a_deferred_edit_goes_out_over_the_next_link() {
+    let pair = setup_pair("e2e_outbox_retry").await;
+    sync_b_from_a(&pair).await;
+    let node_b = crate::runtime::AtomicNode::from_db(pair.db_b.clone());
+    let drive: crate::Subject = pair.drive.as_str().into();
+    let mut edited = pair.db_b.get_resource(&drive).await.unwrap();
+    edited
+        .set_unsafe(
+            crate::urls::NAME.into(),
+            crate::Value::String("renamed on B".into()),
+        )
+        .unwrap();
+    node_b.save_locally(&mut edited).await.unwrap();
+    let report = crate::sync::peer::drain_outbox_to_live_peer(&pair.db_b, "gone")
+        .await
+        .unwrap();
+    assert_eq!(report.deferred, 1, "{report:?}");
+
+    sync_b_from_a(&pair).await;
+    let delivered = wait_until(std::time::Duration::from_secs(20), || async {
+        !node_b.outbox().has_pending(&pair.drive)
+    })
+    .await;
+    assert!(delivered, "the edit is still waiting");
+}
+
 #[tokio::test]
 async fn e2e_stroke_append_after_sync() {
     let pair = setup_pair("e2e_stroke").await;
@@ -1149,6 +1179,14 @@ async fn a_completed_peer_sync_names_the_drive_to_reconnect_to() {
         Some(drive.as_str()),
         "after syncing a drive, the device must know to dial back for it"
     );
+
+    // Another drive fetched in the background does not move the person there.
+    let other = db_a.create_drive("Other").await.unwrap();
+    peer::sync_drive_with_peer_using(&ep_b, &node_id_a.to_string(), &other, &db_b, true)
+        .await
+        .expect("the other drive should sync");
+    assert!(db_b.has_resource_locally(&other));
+    assert_eq!(db_b.get_active_drive().as_deref(), Some(drive.as_str()));
 }
 
 /// A device signed in with the secret (not paired) knows no other device: it
@@ -1173,14 +1211,14 @@ async fn a_fresh_device_finds_the_other_through_the_peer_search() {
             Ok(())
         }
     }
-    struct Dialer<'a> {
-        ep: &'a iroh::Endpoint,
-        db: &'a Db,
+    struct Dialer {
+        ep: iroh::Endpoint,
+        db: Db,
     }
     #[async_trait]
-    impl PeerDialer for Dialer<'_> {
+    impl PeerDialer for Dialer {
         async fn dial(&self, node_id: &str, drive: &str) -> Result<(), String> {
-            crate::sync::peer::sync_drive_with_peer_using(self.ep, node_id, drive, self.db, false)
+            crate::sync::peer::sync_drive_with_peer_using(&self.ep, node_id, drive, &self.db, false)
                 .await
                 .map(|_| ())
                 .map_err(|e| e.to_string())
@@ -1201,16 +1239,16 @@ async fn a_fresh_device_finds_the_other_through_the_peer_search() {
     let search = PeerSearch::new(PeerSearchSchedule::default());
     // The record names B itself first (it announced last), then A.
     let directory = Directory(vec![me.clone(), pair.node_id_a.clone()]);
-    let dialer = Dialer {
-        ep: &pair.ep_b,
-        db: &pair.db_b,
-    };
+    let dialer = std::sync::Arc::new(Dialer {
+        ep: pair.ep_b.clone(),
+        db: pair.db_b.clone(),
+    });
     let outcome = search
         .search_once(
             &me,
             std::slice::from_ref(&pair.drive),
             &directory,
-            &dialer,
+            dialer,
             false,
         )
         .await;

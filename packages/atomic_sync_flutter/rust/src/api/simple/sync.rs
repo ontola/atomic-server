@@ -571,7 +571,7 @@ pub(crate) async fn drives_to_fetch(store: &Db, home: &str) -> Result<Vec<String
     seen.insert(drive_key(home));
     let mut wanted = Vec::new();
     if let Ok(personal) = store.private_drive_subject() {
-        if seen.insert(drive_key(&personal)) && !store.has_resource_locally(&personal) {
+        if seen.insert(drive_key(&personal)) && !store.holds_private_drive(&personal) {
             wanted.push(personal);
         }
     }
@@ -630,7 +630,11 @@ pub(crate) async fn follow_listed_drives(home: String) {
             "[home] personal drive {}",
             if got { "fetched" } else { "not available here" }
         );
-        // What the personal drive lists is known now.
+        // What the personal drive lists is known now, and it can take the
+        // drives that waited for it.
+        if let Err(e) = store.list_waiting_drives().await {
+            tracing::warn!("[home] cannot list the waiting drives: {e}");
+        }
         wanted = drives_to_fetch(store, &home)
             .await
             .unwrap_or_default()
@@ -681,89 +685,103 @@ static LAST_MISSING_CHECK: std::sync::Mutex<Option<(std::time::Instant, usize)>>
 /// listed drive that no device here holds is not dialled for every round.
 pub(crate) const MISSING_DRIVES_RETRY: std::time::Duration = std::time::Duration::from_secs(900);
 
-/// [`follow_listed_drives`] for a device whose personal drive arrived after
-/// sign-in, from a paired device: the sign-in path only follows the listed
-/// drives when the drive is already there, so a second device signed in with
-/// the same secret got the personal drive and none of the drives it lists.
-/// Runs when the personal drive lists a drive this device lacks, and again
-/// for the same set only after [`MISSING_DRIVES_RETRY`].
+/// The private drive of this store's agent may have arrived or changed: give
+/// it the drives that waited for it, and fetch the ones it lists.
+pub(crate) async fn private_drive_changed(store: atomic_lib::Db) {
+    if let Err(e) = store.list_waiting_drives().await {
+        tracing::debug!("[home] cannot list the waiting drives: {e}");
+    }
+    follow_listed_drives_if_missing(store).await;
+}
+
+/// Someone just signed in: the search skips a device that is connected
+/// already, for another drive, so it is asked for this account's drives here.
+pub(crate) fn find_missing_drives_now(store: &Db) {
+    if peer::get_node_id().is_some() && serves_peers(store) {
+        look_for_missing_again();
+        tokio::spawn(private_drive_changed(store.clone()));
+    }
+}
+
+/// [`follow_listed_drives`] for drives that turn out to be missing after
+/// sign-in: the private drive itself while another drive is in use, and the
+/// drives it lists once it arrived from a paired device. Runs when the set of
+/// missing drives changed, and again for the same set only after
+/// [`MISSING_DRIVES_RETRY`].
 ///
 /// `store` is the store the peer serves: an app that opened its store as a
 /// handle has no default store, and its missing drives can only
 /// come from the paired devices.
 pub(crate) async fn follow_listed_drives_if_missing(store: atomic_lib::Db) {
     let is_default = db().is_ok_and(|d| std::sync::Arc::ptr_eq(&d.kv, &store.kv));
-    // The drive in use, else the private drive: it is the one that lists
-    // the others.
+    let private = store.private_drive_subject().ok();
+    // The drive in use is not one of the missing ones, unless it is not here.
     let home = store
         .get_active_drive()
         .filter(|d| store.has_resource_locally(d))
-        .or_else(|| {
-            store
-                .private_drive_subject()
-                .ok()
-                .filter(|d| store.has_resource_locally(d))
-        });
+        .or_else(|| private.clone().filter(|d| store.holds_private_drive(d)));
     let Some(home) = home else {
         log_check_once(format!(
-            "[home] check: no drive here yet (active {:?}, private {:?})",
+            "[home] check: no drive here yet (active {:?}, private {private:?})",
             store.get_active_drive(),
-            store.private_drive_subject().ok()
         ));
         return;
     };
-    let drives = match store.list_drives().await {
+    let missing = match drives_to_fetch(&store, &home).await {
         Ok(drives) => drives,
         Err(e) => {
             log_check_once(format!("[home] cannot list drives: {e}"));
             return;
         }
     };
-    let missing = drives
-        .iter()
-        .filter(|d| !same_drive(&d.subject, &home) && !store.has_resource_locally(&d.subject))
-        .count();
-    log_check_once(format!(
-        "[home] check: home {home}, {} drives listed, {missing} missing here: {:?}",
-        drives.len(),
-        drives
-            .iter()
-            .map(|d| format!(
-                "{}{}",
-                &d.subject[..d.subject.len().min(18)],
-                if store.has_resource_locally(&d.subject) {
-                    ""
-                } else {
-                    " (missing)"
-                }
-            ))
-            .collect::<Vec<_>>()
-    ));
-    if !should_look_for_missing(missing, std::time::Instant::now()) {
+    log_check_once(format!("[home] check: home {home}, missing here: {missing:?}"));
+    // Without a device to ask, the check stays due.
+    if !missing.is_empty() && !is_default && live_and_paired_ids(&store).is_empty() {
         return;
     }
-    tracing::info!("[home] {missing} listed drives missing here, fetching them");
+    if !should_look_for_missing(missing.len(), std::time::Instant::now()) {
+        return;
+    }
+    tracing::info!("[home] {} drives missing here, fetching them", missing.len());
     if is_default {
         follow_listed_drives(home).await;
-        return;
+    } else {
+        fetch_missing_from_peers(&store, &home).await;
     }
-    let wanted: Vec<String> = drives
-        .into_iter()
-        .map(|d| d.subject)
-        .filter(|d| !same_drive(d, &home) && !store.has_resource_locally(d))
-        .collect();
+}
+
+/// Fetch the drives missing here from the connected and paired devices. The
+/// list is read again after each drive: the private drive goes first, and
+/// names others.
+async fn fetch_missing_from_peers(store: &atomic_lib::Db, home: &str) {
+    // Each fetch replaces the link with that device, so two runs at once would
+    // cut each other off. The one under way reads the list again anyway.
+    static RUN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let Ok(_run) = RUN.try_lock() else { return };
+    let private = store.private_drive_subject().ok();
     // Taken once: a redial drops the live link for a moment, and a device
     // found by the peer search is not in the known list, so asking again per
     // drive would find no one.
-    let peers = live_and_paired_ids(&store);
+    let peers = live_and_paired_ids(store);
     let mut unreachable: Vec<String> = Vec::new();
+    let mut tried: Vec<String> = Vec::new();
     let mut followed = 0;
-    for drive in &wanted {
-        for node_id in &peers {
+    loop {
+        let missing = drives_to_fetch(store, home).await.unwrap_or_default();
+        let Some(drive) = missing.into_iter().find(|d| !tried.contains(d)) else { break };
+        tried.push(drive.clone());
+        // Only this person's own devices hold the private drive, and asking a
+        // device for a drive also trusts it to pass that drive on.
+        let is_private = private.as_ref() == Some(&drive);
+        let own = match store.get_default_agent() {
+            Ok(agent) if is_private => peer::live_peers_of(&agent.subject),
+            _ => Vec::new(),
+        };
+        for node_id in if is_private { &own } else { &peers } {
             if unreachable.contains(node_id) {
                 continue;
             }
-            let attempt = fetch_drive_from_peer(node_id, drive, &store).await;
+            let attempt = fetch_drive_from_peer(node_id, &drive, store).await;
             if !matches!(attempt, Ok(Ok(_))) {
                 tracing::info!(
                     "[home] {drive} at {}: {attempt:?}",
@@ -774,7 +792,7 @@ pub(crate) async fn follow_listed_drives_if_missing(store: atomic_lib::Db) {
                 // Timed out: not asked again this run, but soon.
                 unreachable.push(node_id.clone());
             }
-            if store.has_resource_locally(drive) {
+            if matches!(attempt, Ok(Ok(_))) && store.has_resource_locally(&drive) {
                 followed += 1;
                 break;
             }
@@ -782,7 +800,7 @@ pub(crate) async fn follow_listed_drives_if_missing(store: atomic_lib::Db) {
     }
     tracing::info!(
         "[home] other drives: {followed} followed from paired devices, {} not available",
-        wanted.len() - followed
+        tried.len() - followed
     );
     if !unreachable.is_empty() {
         retry_missing_soon();
@@ -801,7 +819,7 @@ fn retry_missing_soon() {
 }
 
 /// Log what the background check found, once per different finding (it runs
-/// every 20 s).
+/// often).
 fn log_check_once(line: String) {
     static LAST: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
     if let Ok(mut last) = LAST.lock() {
@@ -826,10 +844,16 @@ async fn fetch_drive_from_peer(
     tokio::time::timeout(PEER_SYNC_ATTEMPT_TIMEOUT, async {
         match atomic_lib::sync::peer::endpoint() {
             Some(endpoint) => {
-                atomic_lib::sync::peer::sync_drive_with_peer_using(
+                let count = atomic_lib::sync::peer::sync_drive_with_peer_using(
                     endpoint, node_id, drive, store, live,
                 )
-                .await
+                .await?;
+                if store.private_drive_subject().is_ok_and(|home| home == drive) {
+                    // Both devices hold the same now, so its list can be written.
+                    store.mark_private_drive_synced(drive)?;
+                    store.list_waiting_drives().await?;
+                }
+                Ok(count)
             }
             None => Err("Iroh peer not started".into()),
         }

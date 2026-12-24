@@ -7121,6 +7121,7 @@ async fn bring_along_moves_writable_drives_to_the_new_agent_once() {
     db.push_drive_to_list(&a_home, &read_only).await.unwrap();
 
     let b = db.create_agent(Some("Bob")).await.unwrap();
+    db.ensure_private_drive_for(&b).await.unwrap();
     let b_subject = b.subject.to_string();
     let b_home =
         crate::genesis::GenesisCert::private_drive_subject(b.private_key.as_ref().unwrap())
@@ -7144,6 +7145,15 @@ async fn bring_along_moves_writable_drives_to_the_new_agent_once() {
         assert!(write.contains(&a_subject), "A keeps its own right");
         assert!(write.contains(&b_subject));
     }
+    // B's home was only just made here, so what it lists waits for a sync.
+    assert_eq!(db.waiting_drives(&b_home).len(), 2);
+    db.mark_private_drive_synced(&b_home).unwrap();
+    db.with_own_agent(Some(b.clone()))
+        .list_waiting_drives()
+        .await
+        .unwrap();
+    assert!(db.waiting_drives(&b_home).is_empty());
+
     let ro = db.get_resource(&read_only.as_str().into()).await.unwrap();
     assert!(!ro
         .get(urls::WRITE)
@@ -7161,6 +7171,107 @@ async fn bring_along_moves_writable_drives_to_the_new_agent_once() {
     assert!(again.drives.is_empty(), "{again:?}");
     // Same agent: no-op.
     assert!(db.bring_along(&a, &a).await.unwrap().drives.is_empty());
+}
+
+/// The drives on the stored list of `home`.
+fn stored_list(db: &Db, home: &str) -> Vec<String> {
+    db.get_resource_shallow(&home.into())
+        .unwrap()
+        .get(urls::DRIVES)
+        .map(|v| v.to_subjects(None).unwrap())
+        .unwrap_or_default()
+}
+
+/// What a sync does with one resource: merge the other side's whole state.
+async fn receive(to: &Db, from: &Db, subject: &str) {
+    let snapshot = from.get_loro_snapshot(&subject.into()).unwrap();
+    crate::sync::ws_apply::apply_state_update(to, subject, &snapshot)
+        .await
+        .unwrap();
+}
+
+/// Bob has a drive on his laptop and signs in on Alice's phone, which holds
+/// nothing of his yet, or only a private drive the phone made itself because
+/// he started a chat. Whichever way the two devices sync, neither list is
+/// lost: both end up with Bob's drive and the drive that came along.
+#[tokio::test]
+#[timeout(120000)]
+async fn a_drive_list_survives_a_sign_in_before_the_first_sync() {
+    for chat_first in [false, true] {
+        let laptop = Db::init_temp(&format!("list_laptop_{chat_first}"))
+            .await
+            .unwrap();
+        let (bob, home) = laptop.setup("Bob").await.unwrap();
+        let ontola = laptop.create_drive("Ontola").await.unwrap();
+
+        let phone = Db::init_temp(&format!("list_phone_{chat_first}"))
+            .await
+            .unwrap();
+        let (alice, _) = phone.setup("Alice").await.unwrap();
+        let notes = phone.create_drive("Notes").await.unwrap();
+        phone.set_default_agent(bob.clone());
+        if chat_first {
+            phone.ensure_private_drive().await.unwrap();
+        }
+        phone.bring_along(&alice, &bob).await.unwrap();
+
+        assert!(!phone.holds_private_drive(&home));
+        if chat_first {
+            assert!(stored_list(&phone, &home).is_empty());
+        }
+        let shown = phone.list_drives().await.unwrap();
+        assert!(shown.iter().any(|d| d.subject == notes), "{shown:?}");
+
+        if chat_first {
+            receive(&laptop, &phone, &home).await;
+        }
+        receive(&phone, &laptop, &home).await;
+        assert!(phone.holds_private_drive(&home));
+        phone.list_waiting_drives().await.unwrap();
+        receive(&laptop, &phone, &home).await;
+
+        for (name, db) in [("laptop", &laptop), ("phone", &phone)] {
+            let list = stored_list(db, &home);
+            assert!(list.contains(&ontola), "{name}: {list:?}");
+            assert!(list.contains(&notes), "{name}: {list:?}");
+        }
+    }
+}
+
+/// A drive made while the private drive is not here yet waits for it too, and
+/// one that is removed again meanwhile does not come back.
+#[tokio::test]
+#[timeout(120000)]
+async fn a_drive_made_before_the_private_drive_arrives_waits_for_it() {
+    let laptop = Db::init_temp("waiting_laptop").await.unwrap();
+    let (bob, home) = laptop.setup("Bob").await.unwrap();
+    let phone = Db::init_temp("waiting_phone").await.unwrap();
+    phone.set_default_agent(bob);
+    let kept = phone.create_drive("Kept").await.unwrap();
+    let removed = phone.create_drive("Removed").await.unwrap();
+    assert_eq!(
+        phone.waiting_drives(&home),
+        vec![kept.clone(), removed.clone()]
+    );
+    phone
+        .change_waiting_drives(&home, |w| w.retain(|d| *d != removed))
+        .unwrap();
+
+    // The laptop's private drive has no list at all: it still counts as here.
+    receive(&phone, &laptop, &home).await;
+    phone.list_waiting_drives().await.unwrap();
+    assert_eq!(stored_list(&phone, &home), vec![kept]);
+}
+
+/// A new account made offline lists its drives on its private drive at once.
+#[tokio::test]
+#[timeout(120000)]
+async fn a_new_account_needs_no_sync_to_list_its_drives() {
+    let db = Db::init_temp("new_account_offline").await.unwrap();
+    let (_, home) = db.setup("Alice").await.unwrap();
+    assert!(db.holds_private_drive(&home));
+    let drive = db.create_drive("Mine").await.unwrap();
+    assert_eq!(stored_list(&db, &home), vec![drive]);
 }
 
 /// An agent that only has its empty private drive has nothing to bring.

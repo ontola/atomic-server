@@ -8,6 +8,12 @@
 //! 2. Those drives are added to the `drives` list on B's private drive (B's
 //!    "home"), signed by B.
 //!
+//! B's home is often not on this device yet, just after signing in. Writing a
+//! list then would compete with the list B's other devices hold, and one of
+//! the two is lost for good on every device. So a drive to list waits in this
+//! store until the home is here ([`Db::holds_private_drive`]);
+//! [`Db::list_drives`] shows it in the meantime.
+//!
 //! Nothing is copied or re-signed. A's commits stay A's. See
 //! `planning/identity-bring-along.md`.
 //!
@@ -15,13 +21,14 @@
 //! have both secrets at sign-in time (A is the agent that was signed in, B is
 //! the secret just entered). Archiving A's secret is the caller's job.
 
-use super::Db;
+use super::{trees::Tree, Db};
 use crate::{
     agents::{Agent, ForAgent},
     errors::AtomicResult,
     storelike::Query,
     urls, Storelike, Value,
 };
+use std::{collections::BTreeMap, sync::LazyLock};
 
 /// What [`Db::bring_along`] did.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
@@ -32,33 +39,170 @@ pub struct BringAlong {
     pub drives: Vec<String>,
 }
 
-impl Db {
-    /// The drive subjects `agent` lists: the legacy `Agent.drives` property and
-    /// the `drives` list on its private drive. The private drive itself is not
-    /// part of the result. Stored state only, nothing is fetched.
-    async fn listed_drives_of(&self, agent: &Agent) -> AtomicResult<(Vec<String>, String)> {
-        let private_key = agent
-            .private_key
-            .as_ref()
-            .ok_or("Bringing work along needs the agent's private key")?;
-        let home = crate::genesis::GenesisCert::private_drive_subject(private_key)?;
+/// Drives waiting for their private drive: JSON, private drive → drives.
+const DRIVES_TO_LIST: &[u8] = b"drives_to_list";
 
-        let mut listed: Vec<String> = Vec::new();
-        let mut add = |value: Option<&Value>| {
-            if let Some(Value::ResourceArray(arr)) = value {
-                for s in arr {
-                    let s = s.to_string();
-                    if s != home && !listed.contains(&s) {
-                        listed.push(s);
-                    }
-                }
-            }
+/// The key that marks a private drive as made here while another device may
+/// hold the real one.
+fn unsynced_home_key(home: &str) -> Vec<u8> {
+    format!("unsynced_home:{home}").into_bytes()
+}
+
+fn home_of(agent: &Agent) -> AtomicResult<String> {
+    let private_key = agent
+        .private_key
+        .as_ref()
+        .ok_or("The agent's private key is needed to list its drives")?;
+    crate::genesis::GenesisCert::private_drive_subject(private_key)
+}
+
+impl Db {
+    /// Does this device hold the private drive `home`, with the list its other
+    /// devices see? False too for one that was made here because something had
+    /// to be put in it, until it is synced or turns out to have a list.
+    pub fn holds_private_drive(&self, home: &str) -> bool {
+        let Ok(stored) = self.get_resource_shallow(&home.into()) else {
+            return false;
         };
-        if let Ok(resource) = self.get_resource_shallow(&agent.subject) {
-            add(resource.get(urls::DRIVES).ok());
+        stored.get(urls::DRIVES).is_ok()
+            || !matches!(
+                self.kv.get(Tree::PluginMeta, &unsynced_home_key(home)),
+                Ok(Some(_))
+            )
+    }
+
+    /// `home` was made on this device for an agent that may have one elsewhere.
+    pub(super) fn mark_private_drive_unsynced(&self, home: &str) -> AtomicResult<()> {
+        self.kv
+            .insert(Tree::PluginMeta, &unsynced_home_key(home), b"1")
+    }
+
+    /// A sync of `home` with another device completed, or its agent was made
+    /// here: what this device holds is the real private drive.
+    pub fn mark_private_drive_synced(&self, home: &str) -> AtomicResult<()> {
+        self.kv
+            .remove(Tree::PluginMeta, &unsynced_home_key(home))
+            .map(|_| ())
+    }
+
+    fn all_waiting_drives(&self) -> BTreeMap<String, Vec<String>> {
+        self.kv
+            .get(Tree::PluginMeta, DRIVES_TO_LIST)
+            .ok()
+            .flatten()
+            .and_then(|v| serde_json::from_slice(&v).ok())
+            .unwrap_or_default()
+    }
+
+    /// The drives that are still to be added to the list on `home`.
+    pub(crate) fn waiting_drives(&self, home: &str) -> Vec<String> {
+        self.all_waiting_drives().remove(home).unwrap_or_default()
+    }
+
+    pub(crate) fn change_waiting_drives(
+        &self,
+        home: &str,
+        change: impl FnOnce(&mut Vec<String>),
+    ) -> AtomicResult<()> {
+        static CHANGING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _one_at_a_time = CHANGING.lock().unwrap_or_else(|e| e.into_inner());
+        let mut all = self.all_waiting_drives();
+        let waiting = all.entry(home.to_string()).or_default();
+        let before = waiting.clone();
+        change(waiting);
+        if *waiting == before {
+            return Ok(());
         }
+        if waiting.is_empty() {
+            all.remove(home);
+        }
+        self.kv
+            .insert(Tree::PluginMeta, DRIVES_TO_LIST, &serde_json::to_vec(&all)?)?;
+        // The only record of these drives, so it must survive an app kill.
+        self.flush()
+    }
+
+    /// List `drive` on `agent`'s private drive, now or once that drive is
+    /// here. Returns whether it was neither listed nor waiting before.
+    async fn list_drive_for(&self, agent: &Agent, drive: &str) -> AtomicResult<bool> {
+        let (listed, home) = self.home_list_of(agent)?;
+        if home == drive || listed.iter().any(|d| d == drive) {
+            return Ok(false);
+        }
+        self.change_waiting_drives(&home, |waiting| waiting.push(drive.to_string()))?;
+        self.list_waiting_drives_for(agent).await?;
+        Ok(true)
+    }
+
+    /// Add the drives that wait for the signed-in agent's private drive to its
+    /// list, if that drive is here now. Call it when the private drive may
+    /// have arrived.
+    pub async fn list_waiting_drives(&self) -> AtomicResult<()> {
+        self.list_waiting_drives_for(&self.get_default_agent()?)
+            .await
+    }
+
+    async fn list_waiting_drives_for(&self, agent: &Agent) -> AtomicResult<()> {
+        // Each write replaces the whole list, so two at once would lose one.
+        static LISTING: LazyLock<futures::lock::Mutex<()>> = LazyLock::new(Default::default);
+        let _one_at_a_time = LISTING.lock().await;
+        let home_subject = home_of(agent)?;
+        let waiting = self.waiting_drives(&home_subject);
+        if waiting.is_empty() || !self.holds_private_drive(&home_subject) {
+            return Ok(());
+        }
+        let mut home = self.get_resource(&home_subject.as_str().into()).await?;
+        let mut listed = match home.get(urls::DRIVES) {
+            Ok(Value::ResourceArray(arr)) => arr.clone(),
+            _ => Vec::new(),
+        };
+        let before = listed.len();
+        for drive in &waiting {
+            if !listed.iter().any(|d| d.to_string() == *drive) {
+                listed.push(drive.as_str().into());
+            }
+        }
+        if listed.len() > before {
+            home.set_unsafe(urls::DRIVES.into(), Value::ResourceArray(listed))?;
+            // Queued as well: the private drive often arrives halfway a sync,
+            // when no live link carries the change to the other device yet.
+            home.save_locally(&self.for_local_write(agent.clone()))
+                .await?;
+        }
+        self.change_waiting_drives(&home_subject, |w| w.retain(|d| !waiting.contains(d)))
+    }
+
+    /// The `drives` list on `agent`'s private drive plus the drives waiting to
+    /// be on it, and the private drive's subject.
+    fn home_list_of(&self, agent: &Agent) -> AtomicResult<(Vec<String>, String)> {
+        let home = home_of(agent)?;
+        let mut listed = self.waiting_drives(&home);
         if let Ok(resource) = self.get_resource_shallow(&home.as_str().into()) {
-            add(resource.get(urls::DRIVES).ok());
+            if let Ok(Value::ResourceArray(arr)) = resource.get(urls::DRIVES) {
+                listed.extend(arr.iter().map(|s| s.to_string()));
+            }
+        }
+        Ok((listed, home))
+    }
+
+    /// The drive subjects `agent` lists: the legacy `Agent.drives` property and
+    /// the list on its private drive (the ones waiting for it included). The
+    /// private drive itself is not part of the result. Stored state only,
+    /// nothing is fetched.
+    fn listed_drives_of(&self, agent: &Agent) -> AtomicResult<(Vec<String>, String)> {
+        let (on_home, home) = self.home_list_of(agent)?;
+        let mut candidates = Vec::new();
+        if let Ok(resource) = self.get_resource_shallow(&agent.subject) {
+            if let Ok(Value::ResourceArray(arr)) = resource.get(urls::DRIVES) {
+                candidates.extend(arr.iter().map(|s| s.to_string()));
+            }
+        }
+        candidates.extend(on_home);
+        let mut listed: Vec<String> = Vec::new();
+        for drive in candidates {
+            if drive != home && !listed.contains(&drive) {
+                listed.push(drive);
+            }
         }
         Ok((listed, home))
     }
@@ -97,7 +241,7 @@ impl Db {
     /// private drive when that holds something beyond its drive list; only the
     /// ones `from` can write and that are stored on this device.
     async fn bringable_drives(&self, from: &Agent) -> AtomicResult<Vec<crate::Resource>> {
-        let (listed, home) = self.listed_drives_of(from).await?;
+        let (listed, home) = self.listed_drives_of(from)?;
         let mut candidates = listed;
         if self.drive_has_children(&home).await {
             candidates.push(home);
@@ -127,28 +271,15 @@ impl Db {
     /// drive, signed by it), so a drive someone shared with it stays in its
     /// drive list after it switches away. Idempotent.
     pub async fn list_drive_in_home(&self, drive: &str) -> AtomicResult<()> {
-        let agent = self.get_default_agent()?;
-        let home_subject = self.ensure_private_drive().await?;
-        if home_subject == drive {
-            return Ok(());
-        }
-        let mut home = self.get_resource(&home_subject.as_str().into()).await?;
-        let mut listed: Vec<crate::values::SubResource> = match home.get(urls::DRIVES) {
-            Ok(Value::ResourceArray(arr)) => arr.clone(),
-            _ => Vec::new(),
-        };
-        if listed.iter().any(|d| d.to_string() == drive) {
-            return Ok(());
-        }
-        listed.push(drive.into());
-        home.set_unsafe(urls::DRIVES.into(), Value::ResourceArray(listed))?;
-        home.save_as(&agent, self).await?;
+        self.list_drive_for(&self.get_default_agent()?, drive)
+            .await?;
         Ok(())
     }
 
     /// Make `from`'s work `to`'s too: `from` adds `to` to `write` on each drive
     /// it can write, then those drives are listed on `to`'s private drive,
-    /// signed by `to`. Both writes are applied locally and sync like any edit.
+    /// signed by `to`, now or as soon as that drive is on this device. Both
+    /// writes are applied locally and sync like any edit.
     ///
     /// Idempotent: a drive `to` already writes and lists is skipped, so a
     /// second run (or one after a crash halfway) returns an empty
@@ -163,18 +294,8 @@ impl Db {
         if drives.is_empty() {
             return Ok(result);
         }
-        let to_private_key = to
-            .private_key
-            .as_ref()
-            .ok_or("Bringing work along needs the target agent's private key")?;
-        let to_home = crate::genesis::GenesisCert::private_drive_subject(to_private_key)?;
+        let to_home = home_of(to)?;
         let to_subject = to.subject.to_string();
-
-        // B's home may not be on this device yet (a fresh sign-in). The
-        // derived genesis is the same everywhere, so it merges on sync.
-        if !self.has_stored_resource(&to_home.as_str().into()) {
-            self.ensure_private_drive_for(to).await?;
-        }
 
         for drive in drives {
             let drive_subject = drive.get_subject().to_string();
@@ -197,17 +318,7 @@ impl Db {
             }
 
             // 2. B lists the drive.
-            let mut home = self.get_resource(&to_home.as_str().into()).await?;
-            let mut listed: Vec<crate::values::SubResource> = match home.get(urls::DRIVES) {
-                Ok(Value::ResourceArray(arr)) => arr.clone(),
-                _ => Vec::new(),
-            };
-            if !listed.iter().any(|d| d.to_string() == drive_subject) {
-                listed.push(drive_subject.clone().into());
-                home.set_unsafe(urls::DRIVES.into(), Value::ResourceArray(listed))?;
-                home.save_as(to, self).await?;
-                changed = true;
-            }
+            changed |= self.list_drive_for(to, &drive_subject).await?;
 
             if changed {
                 result.drives.push(drive_subject);

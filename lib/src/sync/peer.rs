@@ -455,6 +455,15 @@ pub fn live_peer_ids() -> Vec<String> {
     live_peers().keys().cloned().collect()
 }
 
+/// The live peers that proved to be `agent`: that person's own devices.
+pub fn live_peers_of(agent: &crate::Subject) -> Vec<String> {
+    live_peers()
+        .iter()
+        .filter(|(_, p)| matches!(&p.agent, ForAgent::AgentSubject(a) if a == agent))
+        .map(|(id, _)| id.clone())
+        .collect()
+}
+
 /// Live peers that are not in the known (paired) list, with the name each gave
 /// over HELLO: devices that dialed us, e.g. by scanning our QR. For display
 /// only. Nothing is saved, so the connection is the whole relationship.
@@ -1362,25 +1371,35 @@ fn register_live_peer(
         let store_drain = store.clone();
         let peer_drain = key.clone();
         tokio::spawn(async move {
+            let is_current = || {
+                live_peers()
+                    .get(&peer_drain)
+                    .is_some_and(|p| p.generation == generation)
+            };
             // Let the HELLO and agent frames below go first.
             tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-            if !crate::sync::outbox::Outbox::any_pending(&store_drain) {
-                return;
-            }
-            match drain_outbox_to_live_peer(&store_drain, &peer_drain).await {
-                Ok(report) => tracing::info!(
-                    "[live] outbox drain to {}: {} sent, {} deferred, {} blocked, {} dropped, {} remaining",
-                    &peer_drain[..peer_drain.len().min(12)],
-                    report.sent,
-                    report.deferred,
-                    report.blocked,
-                    report.dropped,
-                    report.remaining
-                ),
-                Err(e) => tracing::warn!(
-                    "[live] outbox drain to {} failed: {e}",
-                    &peer_drain[..peer_drain.len().min(12)]
-                ),
+            while crate::sync::outbox::Outbox::any_pending(&store_drain) && is_current() {
+                match drain_outbox_to_live_peer(&store_drain, &peer_drain).await {
+                    Ok(report) => tracing::info!(
+                        "[live] outbox drain to {}: {} sent, {} deferred, {} blocked, {} dropped, {} remaining",
+                        &peer_drain[..peer_drain.len().min(12)],
+                        report.sent,
+                        report.deferred,
+                        report.blocked,
+                        report.dropped,
+                        report.remaining
+                    ),
+                    Err(e) => tracing::warn!(
+                        "[live] outbox drain to {} failed: {e}",
+                        &peer_drain[..peer_drain.len().min(12)]
+                    ),
+                }
+                // An entry that failed while the previous link went away is in
+                // its backoff now, and nothing else sends it over this link.
+                match crate::sync::outbox::Outbox::retry_delay(&store_drain) {
+                    Ok(Some(delay)) => tokio::time::sleep(delay).await,
+                    _ => return,
+                }
             }
         });
     }
@@ -2056,7 +2075,19 @@ pub async fn sync_drive_with_peer_outcome(
     let endpoint = ENDPOINT
         .get()
         .ok_or("Iroh peer not started. Call start() first.")?;
-    sync_drive_with_peer_using_outcome(endpoint, remote_node_id, drive, store, true).await
+    let outcome =
+        sync_drive_with_peer_using_outcome(endpoint, remote_node_id, drive, store, true).await?;
+    // Somebody asked for this drive with this peer: the drive to reconnect to.
+    if store.get_active_drive().as_deref() != Some(drive) {
+        remember_active_drive(store, drive);
+    }
+    Ok(outcome)
+}
+
+fn remember_active_drive(store: &Db, drive: &str) {
+    if let Err(e) = store.set_active_drive(drive) {
+        tracing::warn!("[sync] could not remember the drive to reconnect to: {e}");
+    }
 }
 
 /// Bulk sync only when there is no healthy live stream to this peer
@@ -2729,12 +2760,10 @@ pub async fn sync_drive_with_peer_using_outcome(
     // Recorded here, after a completed exchange, rather than on the way in: by
     // this point the peer has proved it holds our agent key and the drive has
     // survived the reconcile, so the value is one we're willing to dial again
-    // unattended. Last drive synced wins, matching `create_drive` and
-    // `load_agent_from_secret`.
-    if store.get_active_drive().as_deref() != Some(drive) {
-        if let Err(e) = store.set_active_drive(drive) {
-            tracing::warn!("[sync] could not remember the drive to reconnect to: {e}");
-        }
+    // unattended. Only when there is none: most syncs fetch some other drive in
+    // the background, and that must not move the person to it.
+    if store.get_active_drive().is_none() {
+        remember_active_drive(store, drive);
     }
 
     Ok(PeerSyncOutcome {

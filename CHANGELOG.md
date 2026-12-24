@@ -9,6 +9,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 - The meeting call in Flutter apps (`atomic_embed`) is easier to use with a keyboard or screen reader: the small call window is a named button, its buttons are 48 dp to touch, and their names are translated.
 
+- Signing in with your secret key on a second device (Flutter apps) brings over all your drives from your other device within seconds, without a server. Devices you no longer use do not slow this down, signing in no longer drops a drive from your list, and the app opens your own drive when the secret names none.
 - Sync keeps all edits when a batch contains several updates to the same resource, including an edit that arrives before its base. Subscribing to a resource and its drive delivers each change once.
 - Bulk sync defers full-text indexing until the search worker runs. An interrupted index rebuild resumes on the next open.
 - The desktop filesystem reads the latest file after a successful flush and preserves edits made during the write.

@@ -24,7 +24,10 @@ When this device holds identity **A** and the person signs in as **B**, A's
 work comes along:
 
 1. A (still able to sign) adds B to `write` on every drive A can write.
-2. Those drives are added to B's drive list (the `drives` list on B's home).
+2. Those drives are added to B's drive list (the `drives` list on B's home). When
+   B's home is not on this device yet, the drives wait in the local store and
+   are added once it has arrived: two devices that each write a first list
+   would lose one of the two everywhere.
 3. A's secret is archived on the device, never deleted.
 
 Nothing is copied or re-signed. A's commits stay A's; B can now edit and see

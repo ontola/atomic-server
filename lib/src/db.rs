@@ -1952,22 +1952,21 @@ impl Db {
         self.apply_commit(commit, &opts).await?;
         self.set_active_drive(&did)?;
 
-        // Record the new drive on the private drive's `drives` list when
-        // that home already exists. Otherwise keep writing to the Agent so
-        // `create_drive` in tests / first-run does not mint a second drive.
-        let listed = if let Ok(personal) = self.private_drive_subject() {
-            self.get_resource(&personal.as_str().into())
-                .await
-                .ok()
-                .map(|_| personal)
-        } else {
-            None
-        };
-        if let Some(personal) = listed {
-            if personal != did {
-                self.push_drive_to_list(&personal, &did).await?;
+        // Record the new drive on the private drive's `drives` list when this
+        // device holds that drive. Otherwise it waits for it (see
+        // `bring_along`), and older apps read it from the Agent meanwhile.
+        let personal = self.private_drive_subject().ok();
+        if let Some(personal) = personal
+            .as_ref()
+            .filter(|home| self.holds_private_drive(home))
+        {
+            if *personal != did {
+                self.push_drive_to_list(personal, &did).await?;
             }
         } else {
+            if personal.is_some() {
+                self.list_drive_in_home(&did).await?;
+            }
             let agent = self.get_default_agent()?;
             self.push_drive_to_list(&agent.subject.to_string(), &did)
                 .await?;
@@ -1995,6 +1994,10 @@ impl Db {
 
     /// [`Self::ensure_private_drive`] for an explicit agent rather than the
     /// default one. The agent needs its private key.
+    ///
+    /// Another device may hold the same drive with content. The genesis made
+    /// here merges with it, but nothing is written to its `drives` list until
+    /// the two have synced (see [`Self::holds_private_drive`]).
     pub async fn ensure_private_drive_for(
         &self,
         agent: &crate::agents::Agent,
@@ -2042,6 +2045,7 @@ impl Db {
             update_index: true,
             ..crate::commit::CommitOpts::no_validations_no_index()
         };
+        self.mark_private_drive_unsynced(&did)?;
         self.apply_commit(commit, &opts).await?;
         Ok(did)
     }
@@ -2192,6 +2196,13 @@ impl Db {
                             subjects.push(subject);
                         }
                     }
+                }
+            }
+        }
+        if let Ok(personal) = self.private_drive_subject() {
+            for waiting in self.waiting_drives(&personal) {
+                if !subjects.contains(&waiting) {
+                    subjects.push(waiting);
                 }
             }
         }
@@ -2517,6 +2528,8 @@ impl Db {
         let mut agent = self.create_agent(Some(agent_name)).await?;
         self.set_default_agent(agent.clone());
         let drive = self.ensure_private_drive().await?;
+        // The key was made a moment ago, so no other device has this drive.
+        self.mark_private_drive_synced(&drive)?;
         // `create_drive` — which this used to call — set the active drive as
         // part of creating one. `ensure_private_drive` deliberately does not:
         // materializing a home is not the same act as switching to it. Setup IS

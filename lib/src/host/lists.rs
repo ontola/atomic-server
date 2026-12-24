@@ -469,6 +469,7 @@ pub async fn forget_drive(
         let response = node.save_locally(&mut resource).await?;
         pusher.push(&response).await;
     }
+    store.change_waiting_drives(&home, |w| w.retain(|d| drive_key(d) != target))?;
     store.retain_opened_drives(|d| drive_key(d) != target)
 }
 
