@@ -231,6 +231,13 @@ const Page = styled(ContainerNarrow)`
   gap: 1.25rem;
   padding-top: 1.5rem;
   min-width: 0;
+
+  /* Not a container query: this is the container, and the Flutter app's web
+     page has none around it. */
+  @media (max-width: 30rem) {
+    gap: 0.75rem;
+    padding-top: 1rem;
+  }
 `;
 
 const Heading = styled.header`

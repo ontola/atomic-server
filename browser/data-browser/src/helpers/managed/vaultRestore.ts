@@ -18,7 +18,9 @@ import {
   type RestoreOutcome,
   type ScratchVaultDb,
   type VaultCapableDb,
+  type VaultKeyOps,
 } from './vault';
+import { storeReleases } from './vaultReleases';
 
 type Json = unknown;
 
@@ -168,6 +170,11 @@ export function snapshotFileHashes(states: Iterable<Uint8Array>): string[] {
   return [...hashes];
 }
 
+/** The package hashes of plugin Releases, given as JSON. */
+function releasePackages(releases: Iterable<string>): string[] {
+  return [...releases].flatMap(json => JSON.parse(json).package ?? []);
+}
+
 export type SnapshotRestoreOutcome = RestoreOutcome & {
   /** Resources whose state was rewritten to the snapshot's. */
   reverted: number;
@@ -197,6 +204,7 @@ export async function restoreDriveToSnapshot({
   keyEpoch,
   snapshotId,
   openScratchDb,
+  sealReleases,
   listDriveSubjects,
   onProgress,
 }: {
@@ -209,6 +217,8 @@ export async function restoreDriveToSnapshot({
   keyEpoch: number;
   snapshotId: string;
   openScratchDb: () => Promise<ScratchVaultDb>;
+  /** Without it, plugin Releases are not brought back. */
+  sealReleases?: VaultKeyOps['vaultSealReleases'];
   listDriveSubjects: (drive: string) => Promise<string[]>;
   /** 0 to 1 over reading the snapshot and applying it. */
   onProgress?: (fraction: number) => void;
@@ -216,7 +226,7 @@ export async function restoreDriveToSnapshot({
   await enableLoro();
 
   drive = pureId(drive);
-  const { state, leftOut, sealed } = await readVaultSnapshot({
+  const { state, leftOut, releases, sealed } = await readVaultSnapshot({
     driveSubject: drive,
     drivePseudonym,
     snapshotId,
@@ -265,7 +275,9 @@ export async function restoreDriveToSnapshot({
       db,
       driveSubject: drive,
       drivePseudonym,
-      devicePubkey,
+      // Not as this device's lane: to that, the snapshot is older than what
+      // was permanently deleted since, and would lose to it.
+      devicePubkey: '',
       driveKey,
       keyEpoch,
       source: async () => sealed,
@@ -285,6 +297,11 @@ export async function restoreDriveToSnapshot({
 
     outcome.packsRead = imported.packsRead;
     outcome.resourcesRestored += missing.length;
+  }
+
+  // An Installation rolled back to an older Release needs that one here again.
+  if (releases.size > 0 && sealReleases) {
+    await storeReleases(db, releases, sealReleases);
   }
 
   const failures: string[] = [];
@@ -361,7 +378,10 @@ export async function restoreDriveToSnapshot({
     drivePseudonym,
     driveKey,
     keyEpoch,
-    hashes: snapshotFileHashes(snapshots.values()),
+    hashes: [
+      ...snapshotFileHashes(snapshots.values()),
+      ...releasePackages(releases.values()),
+    ],
   });
 
   onProgress?.(1);

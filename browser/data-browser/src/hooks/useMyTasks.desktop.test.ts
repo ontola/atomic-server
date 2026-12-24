@@ -14,6 +14,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import {
   desktopDriveRoute,
   installDesktopDriveRouting,
+  rememberDesktopDriveServer,
   selectDesktopDrive,
 } from '../helpers/managed/desktopDrive';
 import type { ManagedEnrollmentSummary } from '../helpers/managed/enrollmentApi';
@@ -476,3 +477,18 @@ it('reads the open drive where its edits go', async () => {
   const { result } = await allTasks();
   expect(result.current.subjects).toEqual(['atomic:old']);
 });
+
+it.each([undefined, OWN])(
+  'reads and edits a drive on the server it was made on, not opened since (chosen server %s)',
+  async chosen => {
+    if (chosen) serverURLStorage.set(chosen, true);
+    connectTo(chosen ?? LOCAL);
+    rememberDesktopDriveServer(store, garden, HOST);
+    nodes[HOST][garden] = ['atomic:signs'];
+    const { result } = await allTasks();
+    expect(result.current.subjects).toEqual(['atomic:signs']);
+    await tick('atomic:signs', garden);
+    expect(commitsTo()).toEqual([HOST]);
+    expect(store.getServerUrl()).toBe(chosen ?? LOCAL);
+  },
+);

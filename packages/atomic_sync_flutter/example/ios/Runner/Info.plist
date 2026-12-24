@@ -26,7 +26,7 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>NSBonjourServices</key>
 	<array>
-		<string>_iroh.local.swarm._udp</string>
+		<string>_irohv1._udp</string>
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Find your other devices on this network.</string>

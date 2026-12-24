@@ -106,7 +106,7 @@ export const InputOverlay = styled.div`
 `;
 
 export const Input: React.FC<
-  React.InputHTMLAttributes<HTMLInputElement> & InputWrapperProps
+  React.ComponentProps<'input'> & InputWrapperProps
 > = ({ $invalid, hasPrefix, ...props }) => (
   <InputWrapper $invalid={$invalid} hasPrefix={hasPrefix}>
     <InputStyled {...props} />

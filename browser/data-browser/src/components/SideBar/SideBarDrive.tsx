@@ -169,7 +169,7 @@ export function SideBarDrive({ onItemClick }: SideBarDriveProps): JSX.Element {
               <DriveNotice role='status'>
                 This drive could not be loaded.
               </DriveNotice>
-            ) : error ? (
+            ) : error && !sharedName ? (
               <SideBarErr>
                 {unauthorized
                   ? agent

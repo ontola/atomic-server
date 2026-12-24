@@ -6,6 +6,8 @@ class ServerProps {
   static const version = 'https://atomicdata.dev/properties/server/version';
   static const managed = 'https://atomicdata.dev/properties/server/managed';
   static const portalUrl = 'https://atomicdata.dev/properties/server/portalUrl';
+  static const acceptsNewDrives =
+      'https://atomicdata.dev/properties/server/acceptsNewDrives';
 }
 
 /// A node's own description. Fields are null when the node does not report
@@ -16,6 +18,7 @@ class ServerInfo {
     this.version,
     this.managed = false,
     this.portalUrl,
+    this.acceptsNewDrives = true,
   });
 
   /// This node's `did:ad:node:...` identity, if its p2p transport is running.
@@ -27,6 +30,10 @@ class ServerInfo {
 
   /// Where a managed node is administered.
   final String? portalUrl;
+
+  /// Whether it takes a new drive from whoever asks. Only an explicit `false`
+  /// says it does not; older servers report nothing and take them.
+  final bool acceptsNewDrives;
 
   static const unknown = ServerInfo();
 
@@ -42,6 +49,7 @@ class ServerInfo {
       version: read(ServerProps.version),
       managed: json[ServerProps.managed] == true,
       portalUrl: read(ServerProps.portalUrl),
+      acceptsNewDrives: json[ServerProps.acceptsNewDrives] != false,
     );
   }
 }

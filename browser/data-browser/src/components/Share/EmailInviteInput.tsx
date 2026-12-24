@@ -8,7 +8,7 @@ import { useShareAgentName } from './useShareAgentName';
 import { RoleSwitch, type ShareRole } from './RoleSelect';
 
 /** Loose on purpose: the server decides, this only catches typos early. */
-const isEmailAddress = (value: string): boolean =>
+export const isEmailAddress = (value: string): boolean =>
   /^[^\s@,;<>:]+@[^\s@,;<>:]+\.[^\s@,;<>:]+$/.test(value);
 
 const SEPARATORS = /[\s,;]+/;

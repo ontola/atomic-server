@@ -36,6 +36,12 @@ import {
   createResourceDeletedHistoryItem,
 } from './helpers/useTableHistory.js';
 import {
+  deleteRow,
+  findTrashDrive,
+  RowNotEmptyError,
+} from './helpers/deleteRow.js';
+import { DestroyRowsDialog } from './DestroyRowsDialog.js';
+import {
   TablePageContext,
   type RowSource,
   type TablePageContextType,
@@ -59,6 +65,8 @@ import {
   useRef,
 } from 'react';
 import { FancyTable } from '@tomic/resource-ui/chunks/TableEditor/TableEditor';
+import { Button } from '@tomic/ui/components/Button';
+import { Row as FlexRow } from '@tomic/ui/components/Row';
 import { Spinner } from '@tomic/resource-ui/components/Spinner';
 import { usePropertyTitles } from './helpers/usePropertyTitles.js';
 import { defaultColumnWidth } from './defaultColumnWidth.js';
@@ -108,9 +116,13 @@ import type { GroupGranularity } from './tableAggregates.js';
 import type { AggregateTarget } from './tablePageContext.js';
 import type { DerivedColumnSpec } from './derivedColumns.js';
 import { TablePresenceContext, useTablePresence } from './TablePresence.js';
-import { setRowDefault, withRowDefaults } from './rowDefaults.js';
+import {
+  filterRowValues,
+  setRowDefault,
+  withRowDefaults,
+} from './rowDefaults.js';
 import { useCreateRow } from './helpers/useCreateRow.js';
-import type { JSONValue } from '@tomic/react';
+import { getEffectiveConstraint, type JSONValue } from '@tomic/react';
 import {
   loadViewCatalog,
   resolveView,
@@ -246,6 +258,8 @@ export const TableResource: React.FC<TableResourceProps> = ({
     allColumns,
     hideColumn,
     showColumn,
+    columnsState,
+    retryColumns,
     schemaLoading,
   } = useTableData(resource, viewSubject, embedded);
 
@@ -455,7 +469,22 @@ export const TableResource: React.FC<TableResourceProps> = ({
     // Refreshing the collection is what actually puts it on screen.
     void invalidateCollection();
   }, [invalidateCollection]);
-  const createCollectionRow = useCreateRow(resource.subject, tableClass);
+  // Read through a ref when a row is added: a getter with a new identity would
+  // remount the grid's rows (see `Row`) and drop what is being typed.
+  const rowFiltersRef = useRef({ queryFilters, allColumns, tableClass });
+  rowFiltersRef.current = { queryFilters, allColumns, tableClass };
+  const getFilterValues = useCallback(() => {
+    const latest = rowFiltersRef.current;
+
+    return filterRowValues(latest.queryFilters, latest.allColumns, property =>
+      getEffectiveConstraint(store, [latest.tableClass.subject], property),
+    );
+  }, [store]);
+  const createCollectionRow = useCreateRow(
+    resource.subject,
+    tableClass,
+    getFilterValues,
+  );
   const createNamedRow = useCallback(
     async (properties: Record<string, JSONValue | null>) => {
       const name = properties[core.properties.name];
@@ -791,10 +820,19 @@ export const TableResource: React.FC<TableResourceProps> = ({
     [viewSplitLanguages, setViewSplitLanguages],
   );
 
+  const foldSessionRowsRef = useRef<() => void>(() => undefined);
+  const handleRowsUndone = useCallback(() => {
+    foldSessionRowsRef.current();
+    void invalidateCollection();
+  }, [invalidateCollection]);
   const { undoLastItem, addItemsToHistoryStack } =
-    useTableHistory(invalidateCollection);
+    useTableHistory(handleRowsUndone);
+  // Undo waits for the rows still on their way to the Trash.
+  const deletingRows = useRef<Promise<unknown>>(Promise.resolve());
   const handleUndo = useCallback(() => {
-    if (canWrite) void undoLastItem().catch(reportError);
+    if (canWrite) {
+      void deletingRows.current.then(undoLastItem).catch(reportError);
+    }
   }, [canWrite, undoLastItem, reportError]);
 
   const handlePaste = useHandlePaste(
@@ -803,6 +841,7 @@ export const TableResource: React.FC<TableResourceProps> = ({
     tableClass,
     invalidateCollection,
     addItemsToHistoryStack,
+    getFilterValues,
   );
 
   // Each new row is a draft minted with `store.newResource({ deferGenesis:
@@ -1094,6 +1133,24 @@ export const TableResource: React.FC<TableResourceProps> = ({
     }
   }, []);
 
+  // From now on, draw the saved session rows as members, at their own place. A
+  // row that comes back does so as a member, and would sort in between them.
+  const foldSessionRows = useCallback(() => {
+    const unsaved = newRowSubjectsRef.current.filter(
+      subject => !isSavedDraft(store.getResourceLoading(subject)),
+    );
+
+    deletedSessionRowsRef.current = 0;
+
+    if (unsaved.length > 0) {
+      setNewRowSubjects(unsaved);
+    } else {
+      withSessionRow(Date.now(), subject => setNewRowSubjects([subject]));
+    }
+  }, [store, withSessionRow]);
+
+  foldSessionRowsRef.current = foldSessionRows;
+
   const incrementMemberCount = useCallback(() => {
     if (baselineMemberCountRef.current !== null) {
       baselineMemberCountRef.current += 1;
@@ -1174,6 +1231,7 @@ export const TableResource: React.FC<TableResourceProps> = ({
           parent: resource.subject,
           isA: tableClass.subject,
           propVals: withRowDefaults(resource, {
+            ...getFilterValues(),
             [dataBrowser.properties.sortOrder]: computeSortOrder(
               readSortKey(anchor),
               readSortKey(next),
@@ -1211,6 +1269,7 @@ export const TableResource: React.FC<TableResourceProps> = ({
       resource.subject,
       tableClass.subject,
       incrementMemberCount,
+      getFilterValues,
     ],
   );
 
@@ -1246,7 +1305,7 @@ export const TableResource: React.FC<TableResourceProps> = ({
   );
 
   // See `TablePageContextType.rowSource`. The SAME index→row mapping the grid
-  // renders with, for the same reason `handleDeleteRow` repeats it: members
+  // renders with, so that an action hits the row it was asked on: members
   // come from the collection, session rows from `newRowSubjects`. A session row
   // keeps its `_new:` key for its whole life here — materializing does not turn
   // it into a member — so resolving everything through the collection would
@@ -1307,18 +1366,24 @@ export const TableResource: React.FC<TableResourceProps> = ({
       writable: canWrite,
     });
 
+  // Rows that can't go to the Trash and hold more than undo can bring back.
+  const [rowsToDestroy, setRowsToDestroy] = useState<{
+    table: string;
+    rows: Resource[];
+  }>();
+
   const deleteRowSubjects = useCallback(
     async (subjects: string[]) => {
       if (!canActOnRows()) return;
 
-      const resources = subjects
+      const rows = subjects
         .map(subject => store.getResourceLoading(subject))
         .filter(row => !isUnsavedDraft(row));
 
       clearRowSelection();
 
       // Rows added this session are drawn from `newRowSubjects`; drop them from
-      // the render list right away, like `handleDeleteRow` does.
+      // the render list right away.
       const sessionSubjects = new Set(newRowSubjects);
       const doomed = new Set(subjects);
 
@@ -1333,28 +1398,70 @@ export const TableResource: React.FC<TableResourceProps> = ({
 
       setNewRowSubjects(prev => prev.filter(s => !doomed.has(s)));
 
-      if (resources.length === 0) {
+      if (rows.length === 0) {
         return;
       }
 
-      // One undo step restores the whole batch.
-      addItemsToHistoryStack(resources.map(createResourceDeletedHistoryItem));
+      // No `invalidateCollection`: the collection drops a row as soon as its
+      // parent changes or it is destroyed. A refresh would read the local
+      // database, which may not have the change yet.
+      const deleteAll = async () => {
+        const trashDrive = await findTrashDrive(store, resource.subject);
+        const results = await Promise.allSettled(
+          rows.map(async row => {
+            const deleted = await deleteRow(store, row, trashDrive);
 
-      for (const row of resources) {
-        await row.destroy();
+            if (canActOnRows() && !sessionSubjects.has(row.subject)) {
+              decrementMemberCount();
+            }
 
-        if (canActOnRows() && !sessionSubjects.has(row.subject)) {
-          decrementMemberCount();
+            return deleted;
+          }),
+        );
+
+        // One undo step restores the whole batch.
+        const deleted = results.flatMap(r =>
+          r.status === 'fulfilled' && r.value ? [r.value] : [],
+        );
+
+        if (deleted.length > 0) {
+          addItemsToHistoryStack(deleted.map(createResourceDeletedHistoryItem));
         }
-      }
+
+        const failures = results.flatMap(r =>
+          r.status === 'rejected' ? [r.reason as unknown] : [],
+        );
+
+        // A session row that stayed was taken off the list above.
+        if (failures.length > 0) foldSessionRows();
+
+        const notEmpty = failures.filter(f => f instanceof RowNotEmptyError);
+        const failure = failures.find(f => !(f instanceof RowNotEmptyError));
+
+        if (notEmpty.length > 0) {
+          setRowsToDestroy({
+            table: resource.subject,
+            rows: notEmpty.map(f => f.row),
+          });
+        }
+
+        if (failure) reportError(failure);
+      };
+
+      const deleting = deleteAll().catch(reportError);
+      deletingRows.current = Promise.all([deletingRows.current, deleting]);
+      await deleting;
     },
     [
       newRowSubjects,
       store,
+      resource.subject,
       clearRowSelection,
       canActOnRows,
       addItemsToHistoryStack,
       decrementMemberCount,
+      foldSessionRows,
+      reportError,
     ],
   );
 
@@ -1397,6 +1504,11 @@ export const TableResource: React.FC<TableResourceProps> = ({
       );
     },
     [subjectAtRow, deleteRowSubjects],
+  );
+
+  const handleDeleteRow = useCallback(
+    (index: number) => deleteRowsByIndex([index]),
+    [deleteRowsByIndex],
   );
 
   const RowHeaderExtra = useCallback(
@@ -1540,66 +1652,6 @@ export const TableResource: React.FC<TableResourceProps> = ({
     ],
   );
 
-  const handleDeleteRow = useCallback(
-    async (index: number) => {
-      // Resolve the row by the SAME index→row mapping the grid renders with:
-      // members come from the collection, session rows from `newRowSubjects`.
-      // Using `collection.getMemberWithIndex` for everything would mis-resolve
-      // session rows (they are drafts, not addressed by collection index
-      // here).
-      const isMember = index < gridMemberCount;
-      const subject = isMember
-        ? await rowCollection.getMemberWithIndex(index)
-        : gridNewRowSubjects[index - gridMemberCount];
-
-      if (!subject || !canActOnRows()) {
-        return;
-      }
-
-      // Drop a session row from the render list immediately (optimistic).
-      if (!isMember) {
-        if (isSavedDraft(store.getResourceLoading(subject))) {
-          deletedSessionRowsRef.current += 1;
-        }
-
-        setNewRowSubjects(prev => prev.filter(s => s !== subject));
-      }
-
-      const rowResource = store.getResourceLoading(subject);
-
-      // A draft that was never saved has no server resource to destroy —
-      // removing it from `newRowSubjects` above is enough.
-      if (isUnsavedDraft(rowResource)) {
-        return;
-      }
-
-      addItemsToHistoryStack(createResourceDeletedHistoryItem(rowResource));
-
-      await rowResource.destroy();
-
-      if (isMember && canActOnRows()) {
-        decrementMemberCount();
-      }
-
-      // No explicit invalidateCollection — `removeResource()` (called by
-      // `destroy()`) emits `ResourceRemoved`, and `useCollection`'s listener
-      // surgically strips the row from the cached page via
-      // `applyResourceChange`. Calling `refresh()` here would re-fetch from
-      // the local WASM DB (which still contains the just-destroyed row, since
-      // `removeResource` doesn't tombstone there) and clobber the optimistic
-      // update back to the pre-delete state.
-    },
-    [
-      rowCollection,
-      store,
-      addItemsToHistoryStack,
-      gridMemberCount,
-      gridNewRowSubjects,
-      decrementMemberCount,
-      canActOnRows,
-    ],
-  );
-
   // Presence: announce which cell (grid) or card (kanban) we're on,
   // learn which rows remote sessions are on (rendered by the cells and
   // cards via TablePresenceContext).
@@ -1680,6 +1732,7 @@ export const TableResource: React.FC<TableResourceProps> = ({
           isLast={isLastNewRow}
           addNewRow={addNewRow}
           sortOrder={sessionSortOrders.get(newRowSubjects[newRowIndex])}
+          getFilterValues={getFilterValues}
         />
       );
     },
@@ -1696,6 +1749,7 @@ export const TableResource: React.FC<TableResourceProps> = ({
       newRowSubjects,
       resource.subject,
       addNewRow,
+      getFilterValues,
     ],
   );
 
@@ -1729,6 +1783,10 @@ export const TableResource: React.FC<TableResourceProps> = ({
     return () => clearTimeout(giveUp);
   }, [loading, resource.subject]);
 
+  // An empty grid says nothing about why it is empty.
+  const columnsMissing =
+    showsRows && allColumns.length === 0 && columnsState !== 'ready';
+
   if (shownFor !== resource.subject && !loading) {
     setShownFor(resource.subject);
   }
@@ -1745,6 +1803,13 @@ export const TableResource: React.FC<TableResourceProps> = ({
             tableClass={columnRemoval.tableClass}
             property={columnRemoval.property}
             onClose={closeColumnRemoval}
+          />
+        )}
+        {rowsToDestroy?.table === resource.subject && (
+          <DestroyRowsDialog
+            rows={rowsToDestroy.rows}
+            onDestroyed={decrementMemberCount}
+            onClose={() => setRowsToDestroy(undefined)}
           />
         )}
         <TablePresenceContext value={presenceValue}>
@@ -1809,15 +1874,32 @@ export const TableResource: React.FC<TableResourceProps> = ({
                 tableSubject={resource.subject}
                 tableClass={tableClass}
                 classProperties={allColumns}
+                getFilterValues={getFilterValues}
                 onRowCreated={notifyEntryCreated}
               />
             )}
-            {showsRows && unresolvedAggregates && (
+            {showsRows && columnsState === 'failed' && (
+              <FlexRow wrapItems center role='status'>
+                <NoMatches>
+                  {allColumns.length === 0
+                    ? 'The columns of this table could not be loaded. They appear here as soon as they are available.'
+                    : 'Some columns of this table could not be loaded.'}
+                </NoMatches>
+                <Button subtle onClick={retryColumns}>
+                  Retry
+                </Button>
+              </FlexRow>
+            )}
+            {showsRows && !columnsMissing && unresolvedAggregates && (
               <NoMatches role='status'>
                 A total is unavailable. Check its column.
               </NoMatches>
             )}
-            {showsRows && unresolvedFilters ? (
+            {columnsMissing ? (
+              columnsState === 'loading' && (
+                <NoMatches role='status'>Loading columns…</NoMatches>
+              )
+            ) : showsRows && unresolvedFilters ? (
               <NoMatches role='status'>
                 A filter is unavailable. Edit or remove it to see rows.
               </NoMatches>
@@ -1962,6 +2044,7 @@ export const TableResource: React.FC<TableResourceProps> = ({
                 viewGroupBy={viewGroupBy}
                 setViewGroupBy={setViewGroupBy}
                 readOnly={!canWrite}
+                createRow={createCollectionRow}
               />
             ) : ActiveTaskList ? (
               <ActiveTaskList
@@ -1985,10 +2068,9 @@ export const TableResource: React.FC<TableResourceProps> = ({
                   createNamedRow({
                     ...taskListPresets(
                       resource,
-                      queryFilters,
-                      allColumns.some(
-                        c => c.subject === taskSchema.properties.status,
-                      ),
+                      getFilterValues(),
+                      allColumns,
+                      store.getAgent()?.subject,
                     ),
                     ...extra,
                     [core.properties.name]: name,
@@ -2005,10 +2087,10 @@ export const TableResource: React.FC<TableResourceProps> = ({
                 viewGroupBy={viewGroupBy}
                 setViewGroupBy={setViewGroupBy}
                 readOnly={!canWrite}
+                createRow={createCollectionRow}
               />
             ) : viewKind === 'calendar' ? (
               <CalendarView
-                tableSubject={resource.subject}
                 tableClass={tableClass}
                 allColumns={allColumns}
                 collection={rowCollection}
@@ -2016,17 +2098,18 @@ export const TableResource: React.FC<TableResourceProps> = ({
                 viewGroupBy={viewGroupBy}
                 setViewGroupBy={setViewGroupBy}
                 readOnly={!canWrite}
+                createRow={createCollectionRow}
               />
             ) : (
               <>
                 {isTimer && timer.startProp && timer.endProp && (
                   <TimerToolbar
                     tableSubject={resource.subject}
-                    tableClass={tableClass}
                     startProp={timer.startProp}
                     endProp={timer.endProp}
                     exclusive={viewTimerExclusive}
                     setExclusive={setViewTimerExclusive}
+                    createRow={createCollectionRow}
                     onEntryCreated={notifyEntryCreated}
                   />
                 )}

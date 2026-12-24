@@ -29,6 +29,10 @@ class LoginScreen extends StatefulWidget {
   /// just before [onLoggedIn].
   final ValueChanged<NewIdentity>? onStarted;
 
+  /// The app started with nobody signed in. Not called when there was a saved
+  /// sign-in that could not be used (see [SecretProblem]).
+  final VoidCallback? onNoSession;
+
   /// Test seam: makes the Welcome drive of a new identity (by default the
   /// web's own, run by the embedded page).
   @visibleForTesting
@@ -71,6 +75,7 @@ class LoginScreen extends StatefulWidget {
       {super.key,
       required this.onLoggedIn,
       this.onStarted,
+      this.onNoSession,
       this.buildWelcome,
       this.startIdentity,
       this.accountSignIn,
@@ -182,6 +187,7 @@ class LoginScreenState extends State<LoginScreen> {
       final session = await AtomicSession.loadEarly();
       Perf.once('session loaded');
       if (session == null || session.secret.isEmpty) {
+        if (AtomicSession.lastLoadProblem == null) widget.onNoSession?.call();
         setState(() => _step = _Step.welcome);
         return;
       }

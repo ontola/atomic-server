@@ -46,6 +46,31 @@ async fn forgetting_a_drive_updates_the_picker_but_keeps_its_data() {
     assert!(node().unwrap().outbox().has_pending(home));
 }
 
+/// A sync writes many resources while the app handles one event. Each poll used
+/// to listen anew, so what changed between two polls was never told: a table
+/// opened during a sync did not hear that its row class had arrived.
+#[tokio::test]
+async fn changes_between_two_polls_are_told_too() {
+    let drive = shared_drive().await;
+    let store = db().unwrap();
+    let mut made = std::collections::HashSet::new();
+    // Starts listening; what other tests change meanwhile does not matter.
+    let _ = sync::poll_db_event(1).await.unwrap();
+    for name in ["Row class", "Table", "Row"] {
+        let subject = store
+            .create_resource(atomic_lib::urls::FOLDER, drive, name, None)
+            .await
+            .unwrap();
+        made.insert(subject);
+    }
+    while !made.is_empty() {
+        let event = sync::poll_db_event(2000).await.unwrap();
+        let event = event.unwrap_or_else(|| panic!("never told: {made:?}"));
+        let event: serde_json::Value = serde_json::from_str(&event).unwrap();
+        made.remove(event["subject"].as_str().unwrap());
+    }
+}
+
 /// The profile editor's save, through the bridge: the agent's name is in the
 /// store, in the agent the app shows, and in what the page reads.
 #[tokio::test]
