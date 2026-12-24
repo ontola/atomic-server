@@ -11,6 +11,7 @@ import 'assistant_screens_test.dart' show FakeApi, app;
 TaskItem task(String id,
         {String status = '',
         String due = '',
+        String progress = '',
         String open = '',
         String parent = 'Sprint',
         String drive = 'did:ad:drive',
@@ -22,7 +23,7 @@ TaskItem task(String id,
       classUrl: '',
       status: status,
       due: due,
-      progress: '',
+      progress: progress,
       createdAt: 0,
       open: open.isEmpty ? id : open,
       drive: drive,
@@ -188,6 +189,23 @@ void main() {
       final page = tester.widget<ResourceView>(find.byType(ResourceView));
       expect(jsonDecode(await page.call!('taskDrives', '[]')),
           ['did:ad:drive', 'did:ad:shared']);
+      await _done(tester);
+    });
+
+    testWidgets('progress and due date are under the title, as on the watch',
+        (tester) async {
+      String day(int offset) => DateUtils.addDaysToDate(DateTime.now(), offset)
+          .toIso8601String()
+          .substring(0, 10);
+      await tester.pumpWidget(_shell(TasksApi([
+        task('a', due: day(0), progress: '1/2'),
+        task('b', due: day(1)),
+        task('c', due: '2021-01-05'),
+      ])));
+      await tester.pumpAndSettle();
+      expect(find.text('1/2 · Today'), findsOneWidget);
+      expect(find.text('Tomorrow'), findsOneWidget);
+      expect(find.text('Jan 5'), findsOneWidget);
       await _done(tester);
     });
 

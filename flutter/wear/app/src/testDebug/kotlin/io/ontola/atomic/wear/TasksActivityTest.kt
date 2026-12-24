@@ -39,6 +39,10 @@ class TasksActivityTest {
         val spec = View.MeasureSpec.makeMeasureSpec(px, View.MeasureSpec.EXACTLY)
         root.measure(spec, spec)
         root.layout(0, 0, px, px)
+        capture(name, px)
+    }
+
+    private fun capture(name: String, px: Int = root.width) {
         System.getProperty("wear.screenshots")?.let { dir ->
             val bitmap = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bitmap)
@@ -71,6 +75,8 @@ class TasksActivityTest {
         assertEquals(3, boxes.size)
         assertTrue(boxes[1].performClick())
         assertTrue(boxes[1].isChecked)
+        boxes[1].jumpDrawablesToCurrentState()
+        capture("Lijst-aangevinkt")
         assertFalse(boxes[0].isChecked)
         // A double tap must not check off the next row, which moves up.
         assertEquals(listOf(false, false, false), boxes.map { it.isEnabled })

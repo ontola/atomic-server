@@ -109,6 +109,14 @@ msgid "Apps"
 msgstr "Aplicaciones"
 
 #: ../../atomic_chat/lib/src/my_tasks.dart
+msgid "Today"
+msgstr "Hoy"
+
+#: ../../atomic_chat/lib/src/my_tasks.dart
+msgid "Tomorrow"
+msgstr "Mañana"
+
+#: ../../atomic_chat/lib/src/my_tasks.dart
 msgid "Resume task timer"
 msgstr "Reanudar el temporizador de la tarea"
 
@@ -884,6 +892,3 @@ msgstr "Usuario"
 
 #~ msgid "Overdue"
 #~ msgstr "Atrasadas"
-
-#~ msgid "Today"
-#~ msgstr "Hoy"
