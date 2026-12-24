@@ -106,32 +106,6 @@ function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
   return a.length === b.length && a.every((byte, i) => byte === b[i]);
 }
 
-/**
- * This install's lane identifier, as 64 hex characters.
- *
- * Each device appends only to its own lane, so the id only has to be stable and
- * distinct — the control plane validates the shape, not that it is a real
- * public key. Per-device *keys* are deliberately out of v1 scope
- * (`CLOUD_VAULT_ARCHITECTURE.md`, decision 7): they add ceremony without a v1
- * win, and the lane exists to avoid write contention rather than to prove
- * authorship.
- *
- * Derived from the existing per-install device id, so it survives reloads. If
- * local storage is cleared the device gets a new id and therefore a new lane —
- * harmless, because a fresh lane simply starts at segment 1 and restore spans
- * every lane in the drive.
- */
-export async function vaultLaneId(deviceId: string): Promise<string> {
-  const digest = await crypto.subtle.digest(
-    'SHA-256',
-    new TextEncoder().encode(`atomic-vault-lane:${deviceId}`),
-  );
-
-  return Array.from(new Uint8Array(digest))
-    .map(b => b.toString(16).padStart(2, '0'))
-    .join('');
-}
-
 /** One confirmed object, from `GET /api/cloud-vault/{drive}/objects`. */
 export type VaultObject = {
   object_id: string;
@@ -451,6 +425,18 @@ export type VaultCapableDb = Partial<VaultBlobDb> & {
      */
     driveSubject?: string,
   ): Promise<RestoreOutcome>;
+  /**
+   * The lane this database writes, and the last segment it saw confirmed,
+   * given the lanes `GET /state` reports (`begin_lane` in
+   * `lib/src/vault/lane.rs`). Everything below that takes a `devicePubkey`
+   * takes this lane.
+   */
+  vaultLane(
+    drivePseudonym: string,
+    laneHeads: Record<string, number>,
+  ):
+    | Promise<{ lane: string; segment: number }>
+    | { lane: string; segment: number };
   /** What a pull has to download (`plan_pull` in `lib/src/vault/sync.rs`). */
   vaultPullPlan(
     drivePseudonym: string,
@@ -741,6 +727,22 @@ function vaultNotAvailableMessage(): string {
 
 function storageNotAvailableMessage(): string {
   return 'Storage details are not available on your account yet.';
+}
+
+/**
+ * The next segment of this database's lane is in the vault already: a copy of
+ * the database on another computer wrote it. Skipping the number would claim
+ * that segment as this device's own, so the pass takes another lane.
+ */
+class VaultLaneTakenError extends Error {
+  constructor(
+    readonly lane: string,
+    readonly segment: number,
+  ) {
+    super(
+      /* @wc-ignore */ `Segment ${segment} of this lane is already stored.`,
+    );
+  }
 }
 
 /** Turn "the route is missing" into a plain sentence about storage. */
@@ -1227,20 +1229,6 @@ export async function compactVaultBackup({
   return { freed, checkpointBytes: outcome.bytes };
 }
 
-/**
- * The segment number this device should write next.
- *
- * Taken from the server's lane state rather than anything local: a device that
- * cleared its storage has no memory of what it wrote, and reusing a segment
- * number would overwrite a pack that is still the only copy of some history.
- */
-export function nextSegmentFor(
-  state: VaultDriveState,
-  devicePubkey: string,
-): number {
-  return (state.lanes[devicePubkey] ?? 0) + 1;
-}
-
 export async function listVaultObjects(
   drivePseudonym: string,
   signal?: AbortSignal,
@@ -1459,16 +1447,15 @@ async function backupSegment({
       // anchor. Those bytes need not match this export. Never overwrite them,
       // publish this export's coverage over them, or advance this export's
       // cursor. The same holds for any part of them.
+      if (!isCheckpoint) throw new VaultLaneTakenError(devicePubkey, segment);
+
       if (collisionRetries >= 8) {
         throw new Error(
           'Vault backup could not reserve a fresh object after 8 collisions.',
         );
       }
 
-      return retryAt(
-        isCheckpoint ? checkpointN + 1 : checkpointN,
-        isCheckpoint ? segment : segment + 1,
-      );
+      return retryAt(checkpointN + 1);
     }
 
     // Guard the type rather than assert it. `fetch` accepts any value as
@@ -1553,7 +1540,7 @@ async function backupSegment({
           throw e;
         }
 
-        return retryAt(checkpointN + 1, segment);
+        return retryAt(checkpointN + 1);
       }
     }
 
@@ -1576,10 +1563,7 @@ async function backupSegment({
     };
   }
 
-  function retryAt(
-    nextCheckpoint: number,
-    nextSegment: number,
-  ): Promise<BackupOutcome> {
+  function retryAt(nextCheckpoint: number): Promise<BackupOutcome> {
     return backupSegment({
       db,
       signal,
@@ -1594,7 +1578,7 @@ async function backupSegment({
       observedLanes,
       maxObjectParts,
       checkpointN: nextCheckpoint,
-      segment: nextSegment,
+      segment,
       collisionRetries: collisionRetries + 1,
       beforeNetworkWrite,
     });
@@ -2276,7 +2260,6 @@ export async function restoreDrive({
   db,
   driveSubject,
   drivePseudonym,
-  devicePubkey,
   driveKey,
   keyEpoch = 1,
   onProgress,
@@ -2291,7 +2274,6 @@ export async function restoreDrive({
    */
   driveSubject?: string;
   drivePseudonym: string;
-  devicePubkey: string;
   driveKey: Uint8Array;
   keyEpoch?: number;
   onProgress?: (downloaded: number, total: number) => void;
@@ -2302,9 +2284,9 @@ export async function restoreDrive({
     onProgress,
   );
 
-  await beforeImport?.();
-
   if (fetched.length === 0) {
+    await beforeImport?.();
+
     return {
       packsRead: 0,
       resourcesRestored: 0,
@@ -2322,14 +2304,23 @@ export async function restoreDrive({
   // observed maps to decide what to replay and when — see `plan_restore` in
   // `lib/src/vault/sync.rs`. Passing everything and letting it choose is what
   // keeps that decision in one place rather than duplicated here in JS.
-  const outcome = await db.vaultImport(
-    driveKey,
-    keyEpoch,
-    drivePseudonym,
-    devicePubkey,
-    fetched,
-    driveSubject,
-  );
+  const outcome = await withVaultLock(drivePseudonym, undefined, async () => {
+    // The import records what this device now holds under its own lane. That
+    // is what lets a checkpoint it publishes later cover the other lanes,
+    // also those of devices that are gone for good.
+    const { lanes } = await getVaultState(drivePseudonym);
+    const { lane } = await db.vaultLane(drivePseudonym, lanes);
+    await beforeImport?.();
+
+    return db.vaultImport(
+      driveKey,
+      keyEpoch,
+      drivePseudonym,
+      lane,
+      fetched,
+      driveSubject,
+    );
+  });
 
   warnOutOfScope(outcome, driveSubject);
 
@@ -2522,6 +2513,9 @@ export type ScratchVaultDb = {
   free?(): void;
 };
 
+/** The scratch store is thrown away, and with it what it records per lane. */
+const SCRATCH_LANE = 'scratch';
+
 /**
  * Every resource of one snapshot as it was then: subject → Loro snapshot bytes.
  *
@@ -2539,7 +2533,6 @@ export async function readVaultSnapshot({
   snapshotId,
   driveKey,
   keyEpoch,
-  devicePubkey,
   openScratchDb,
   onProgress,
 }: {
@@ -2548,7 +2541,6 @@ export async function readVaultSnapshot({
   snapshotId: string;
   driveKey: Uint8Array;
   keyEpoch: number;
-  devicePubkey: string;
   openScratchDb: () => Promise<ScratchVaultDb>;
   onProgress?: (done: number, total: number) => void;
 }): Promise<{
@@ -2607,7 +2599,7 @@ export async function readVaultSnapshot({
         driveKey,
         keyEpoch,
         drivePseudonym,
-        devicePubkey,
+        SCRATCH_LANE,
         sealed,
         scope,
       );
@@ -2901,7 +2893,6 @@ export function pullDrive(args: {
    */
   driveSubject: string;
   drivePseudonym: string;
-  devicePubkey: string;
   driveKey: Uint8Array;
   /** The epoch `driveKey` was unwrapped at; see {@link runVaultBackup}. */
   driveKeyEpoch?: number;
@@ -2928,7 +2919,6 @@ async function pullDriveLocked({
   db,
   driveSubject,
   drivePseudonym,
-  devicePubkey,
   driveKey,
   driveKeyEpoch = 1,
   refreshDriveKey,
@@ -2947,18 +2937,21 @@ async function pullDriveLocked({
   const state = await getVaultState(drivePseudonym, signal);
   signal?.throwIfAborted();
 
+  // Before the listing is read: an import can put this database ahead of
+  // these heads.
+  const { lane } = await db.vaultLane(drivePseudonym, state.lanes);
   const published = nextCheckpointFor(state) - 1;
   const unsuperseded = state.unsuperseded_checkpoints ?? [];
   const idle = await db.vaultPullPlan(
     drivePseudonym,
-    devicePubkey,
+    lane,
     state.lanes,
     [],
     published,
     unsuperseded,
   );
 
-  const pullId = JSON.stringify([drivePseudonym, devicePubkey]);
+  const pullId = JSON.stringify([drivePseudonym, lane]);
   const backoffs = stuckPulls.get(db);
 
   if (!idle.behind) {
@@ -3049,7 +3042,7 @@ async function pullDriveLocked({
       driveKey,
       keyEpoch,
       drivePseudonym,
-      devicePubkey,
+      lane,
       objects.map((object, i) => ({
         objectKey: object.object_key,
         sealed: bodies[i],
@@ -3089,7 +3082,7 @@ async function pullDriveLocked({
   rounds: for (let round = 0; round < 8; round++) {
     const plan = await db.vaultPullPlan(
       drivePseudonym,
-      devicePubkey,
+      lane,
       state.lanes,
       keys,
       published,
@@ -3159,9 +3152,8 @@ async function pullDriveLocked({
 /**
  * Run one backup pass for a drive.
  *
- * Picks the segment from the server's lane state, so a device that lost its
- * local storage does not overwrite a pack that is still the only copy of some
- * history.
+ * The database says which segment to write, given the lanes the server
+ * reports: it never continues a lane that somebody else wrote.
  *
  * **Single-flight per drive.** Two passes running at once would both read the
  * same "next" segment and race to write it, and the loser's history would be
@@ -3184,7 +3176,6 @@ export function runVaultBackup(args: {
   db: VaultCapableDb;
   driveSubject: string;
   drivePseudonym: string;
-  devicePubkey: string;
   driveKey: Uint8Array;
   /**
    * The epoch `driveKey` was unwrapped at. Read as 1 when absent: a drive
@@ -3232,6 +3223,7 @@ export function runVaultBackup(args: {
   }
 
   const locked = async () => {
+    const { db } = args;
     args.signal?.throwIfAborted();
     const beforeNetworkWrite = withinDeadline(
       args.beforeNetworkWrite,
@@ -3277,20 +3269,35 @@ export function runVaultBackup(args: {
       }
     }
 
-    const outcome = await backupDrive({
-      ...args,
-      beforeNetworkWrite,
-      driveKey,
-      keyEpoch: currentEpoch,
-      segment: nextSegmentFor(state, args.devicePubkey),
-      checkpointN: nextCheckpointFor(state),
-      driveHasCheckpoint: state.checkpoints.length > 0,
-      // What the vault held when this pass started. A checkpoint records it so
-      // a restore can tell which segments predate the anchor and must be
-      // replayed before it.
-      observedLanes: state.lanes,
-      // Present only on a control plane that takes objects in parts.
-      maxObjectParts: state.max_object_parts,
+    const pass = async (
+      lanes: Record<string, number>,
+    ): Promise<BackupOutcome> => {
+      const own = await db.vaultLane(args.drivePseudonym, lanes);
+
+      return backupDrive({
+        ...args,
+        beforeNetworkWrite,
+        driveKey,
+        keyEpoch: currentEpoch,
+        devicePubkey: own.lane,
+        segment: own.segment + 1,
+        checkpointN: nextCheckpointFor(state),
+        driveHasCheckpoint: state.checkpoints.length > 0,
+        // What the vault held when this pass started. A checkpoint records it
+        // so a restore can tell which segments predate the anchor and must be
+        // replayed before it.
+        observedLanes: lanes,
+        // Present only on a control plane that takes objects in parts.
+        maxObjectParts: state.max_object_parts,
+      });
+    };
+
+    const outcome = await pass(state.lanes).catch(error => {
+      if (!(error instanceof VaultLaneTakenError)) throw error;
+
+      // With that number as its head the database takes a new lane, where
+      // nobody else writes.
+      return pass({ ...state.lanes, [error.lane]: error.segment });
     });
 
     // The pass sealed what there was and the vault took it.

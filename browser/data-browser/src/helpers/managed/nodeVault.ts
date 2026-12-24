@@ -114,6 +114,13 @@ export const nodeVault = {
     });
   },
 
+  vaultLane(drivePseudonym, laneHeads) {
+    return invoke<{ lane: string; segment: number }>('vault_lane', {
+      drivePseudonym,
+      laneHeads,
+    });
+  },
+
   vaultPullPlan(
     drivePseudonym,
     devicePubkey,

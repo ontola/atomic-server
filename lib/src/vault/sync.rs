@@ -27,6 +27,7 @@
 
 use super::dek::DriveVaultKey;
 use super::envelope::{self, ObjectKind};
+use super::lane::OwnLane;
 pub use super::object_key::{
     blob_object_key, blob_prefix, checkpoint_key, checkpoint_prefix, drive_prefix, lane_prefix,
     parse_blob_key, parse_checkpoint_key, parse_segment_key, segment_key,
@@ -132,6 +133,13 @@ pub struct LaneState {
     /// ([`Pack::releases`]), so a delta carries each one once.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub releases: BTreeSet<String>,
+    /// Lanes this store wrote before it kept a lane of its own, up to the
+    /// segment the vault had by then. A copy of the data on another computer
+    /// may still write such a lane, and its checkpoints cover segments it
+    /// never read. So what was read from these segments does not count as
+    /// stored: this device ships it again in its own lane.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub unsure_lanes: BTreeMap<String, u32>,
 }
 
 /// How many earlier checkpoints one checkpoint declares it contains
@@ -194,7 +202,7 @@ impl LaneState {
     /// incremental. The alternative would be inventing version vectors for
     /// history we never recorded, which would silently skip ops that were never
     /// backed up.
-    fn decode(bytes: &[u8]) -> Self {
+    pub(super) fn decode(bytes: &[u8]) -> Self {
         if let Ok(state) = serde_json::from_slice::<LaneState>(bytes) {
             return state;
         }
@@ -222,8 +230,20 @@ impl LaneState {
     }
 }
 
-fn lane_state_key(drive_pseudonym: &str, device_pubkey: &str) -> Vec<u8> {
-    format!("vault-lane:{drive_pseudonym}:{device_pubkey}").into_bytes()
+pub(super) fn lane_state_prefix(drive_pseudonym: &str) -> Vec<u8> {
+    format!("vault-lane:{drive_pseudonym}:").into_bytes()
+}
+
+pub(super) fn lane_state_key(drive_pseudonym: &str, device_pubkey: &str) -> Vec<u8> {
+    [
+        lane_state_prefix(drive_pseudonym),
+        device_pubkey.as_bytes().to_vec(),
+    ]
+    .concat()
+}
+
+pub(super) fn pending_lane_state_prefix(drive_pseudonym: &str) -> Vec<u8> {
+    format!("vault-lane-pending:{drive_pseudonym}:").into_bytes()
 }
 
 /// Where a not-yet-uploaded export parks its lane state.
@@ -236,7 +256,11 @@ fn lane_state_key(drive_pseudonym: &str, device_pubkey: &str) -> Vec<u8> {
 /// fill. So the export writes here, and [`commit_lane_state`] promotes it once
 /// the upload is confirmed.
 fn pending_lane_state_key(drive_pseudonym: &str, device_pubkey: &str, segment: u32) -> Vec<u8> {
-    format!("vault-lane-pending:{drive_pseudonym}:{device_pubkey}:{segment}").into_bytes()
+    [
+        pending_lane_state_prefix(drive_pseudonym),
+        format!("{device_pubkey}:{segment}").into_bytes(),
+    ]
+    .concat()
 }
 
 pub fn read_lane_state(store: &Db, drive_pseudonym: &str, device_pubkey: &str) -> LaneState {
@@ -275,6 +299,12 @@ pub(crate) fn write_lane_state(
 // only across synchronous metadata operations, never while replaying packs.
 static LANE_STATE_WRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+pub(super) fn lock_lane_state() -> AtomicResult<std::sync::MutexGuard<'static, ()>> {
+    Ok(LANE_STATE_WRITE
+        .lock()
+        .map_err(|_| "vault lane lock poisoned")?)
+}
+
 /// Promote a parked export to this lane's committed state.
 ///
 /// Call once the segment is durably in the vault. Until then the previous
@@ -282,7 +312,8 @@ static LANE_STATE_WRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 /// has been backed up rather than one that assumed success.
 ///
 /// A no-op when nothing was parked for that segment, so a caller that
-/// double-confirms does no harm.
+/// double-confirms does no harm. A segment is recorded in [`OwnLane`] in the
+/// same step; a checkpoint takes no segment number.
 pub fn commit_lane_state(
     store: &Db,
     drive_pseudonym: &str,
@@ -291,9 +322,7 @@ pub fn commit_lane_state(
 ) -> AtomicResult<()> {
     use crate::db::trees::{Method, Operation, Tree};
 
-    let _guard = LANE_STATE_WRITE
-        .lock()
-        .map_err(|_| "vault lane lock poisoned")?;
+    let _guard = lock_lane_state()?;
     let pending_key = pending_lane_state_key(drive_pseudonym, device_pubkey, segment);
     let Some(bytes) = store.kv.get(Tree::PluginMeta, &pending_key)? else {
         return Ok(());
@@ -338,7 +367,7 @@ pub fn commit_lane_state(
         }
     }
     state.remember_tombstones(store, committed.checkpoint_tombstones);
-    store.kv.apply_batch(&[
+    let mut operations = vec![
         Operation {
             tree: Tree::PluginMeta,
             method: Method::Insert,
@@ -351,7 +380,16 @@ pub fn commit_lane_state(
             key: pending_key,
             val: None,
         },
-    ])
+    ];
+    // A checkpoint pass sets this to 0, a segment raises it.
+    let wrote_segment = state.segments_since_checkpoint > 0;
+    if let Some(mut own) = OwnLane::read(store, drive_pseudonym)
+        .filter(|own| wrote_segment && own.lane == device_pubkey)
+    {
+        own.segment = segment;
+        operations.push(own.write(drive_pseudonym)?);
+    }
+    store.kv.apply_batch(&operations)
 }
 
 /// Raise `cursor` to at least `to`, peer by peer.
@@ -362,7 +400,7 @@ fn raise_cursor(cursor: &mut VersionVectorMap, to: &VersionVectorMap) {
     }
 }
 
-fn raise_deletion(deletions: &mut Deletions, lane: &str, segment: u32) {
+pub(super) fn raise_deletion(deletions: &mut Deletions, lane: &str, segment: u32) {
     let at = deletions.entry(lane.to_string()).or_default();
     *at = (*at).max(segment);
 }
@@ -449,9 +487,7 @@ fn record_restore_progress(
 ) -> AtomicResult<()> {
     use crate::db::trees::Tree;
 
-    let _guard = LANE_STATE_WRITE
-        .lock()
-        .map_err(|_| "vault lane lock poisoned")?;
+    let _guard = lock_lane_state()?;
     let mut state = read_lane_state(store, drive_pseudonym, device_pubkey);
     for (lane, segment) in progress.checkpoint {
         let covered = state.imported_lanes.entry(lane).or_default();
@@ -1696,6 +1732,9 @@ struct Origin {
     /// to catch up ([`plan_pull`]). It takes the place [`plan_restore`] would
     /// give it, before everything this device holds: see [`admit`].
     late: bool,
+    /// From a segment that may be deleted without anybody holding it: see
+    /// [`LaneState::unsure_lanes`].
+    unsure: bool,
 }
 
 impl Origin {
@@ -1940,7 +1979,7 @@ async fn write_admitted(
         progress.replaced.insert(entry.subject.clone());
     }
     let fresh = admitted == Admit::Fresh;
-    apply_admitted(store, entry, fresh, guard, summary, progress).await
+    apply_admitted(store, entry, origin, fresh, guard, summary, progress).await
 }
 
 /// Apply one entry that may be written, and note what it proves. Gives the
@@ -1948,6 +1987,7 @@ async fn write_admitted(
 async fn apply_admitted(
     store: &Db,
     entry: PackEntry,
+    origin: &Origin,
     fresh: bool,
     guard: OwnedMutexGuard<()>,
     summary: &mut RestoreSummary,
@@ -1959,7 +1999,7 @@ async fn apply_admitted(
         return Ok(Some(entry));
     }
     summary.resources_restored += 1;
-    if let Some(reached) = reached_by(&entry.update) {
+    if let Some(reached) = reached_by(&entry.update).filter(|_| !origin.unsure) {
         raise_cursor(
             progress.shipped.entry(entry.subject.clone()).or_default(),
             &reached,
@@ -2090,8 +2130,13 @@ pub async fn import_vault_objects_into(
         };
         let object = read.len();
         read.push((object_key.clone(), credit, Vec::new()));
+        let seat = parse_segment_key(object_key);
         origins.push(Origin {
-            seat: parse_segment_key(object_key),
+            unsure: seat.as_ref().is_some_and(|(lane, segment)| {
+                let unsure = lane_state.unsure_lanes.get(lane);
+                unsure.is_some_and(|head| segment <= head)
+            }),
+            seat,
             recreated_after: pack.recreated_after,
             observed: pack.observed,
             deleted_at: pack.deleted_at,
@@ -2368,8 +2413,16 @@ pub async fn import_vault_objects_into(
                 {
                     continue;
                 }
-                if let Some(entry) =
-                    apply_admitted(store, entry, false, guard, &mut summary, &mut progress).await?
+                if let Some(entry) = apply_admitted(
+                    store,
+                    entry,
+                    &origin,
+                    false,
+                    guard,
+                    &mut summary,
+                    &mut progress,
+                )
+                .await?
                 {
                     pending_entries.push(entry);
                     continue;

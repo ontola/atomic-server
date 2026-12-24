@@ -23,7 +23,6 @@ import {
   mergeImportedIntoStore,
   runVaultBackup,
   setUpVaultForDrive,
-  vaultLaneId,
   VaultObjectTooLargeError,
   withVaultLock,
   type BackupOutcome,
@@ -35,7 +34,6 @@ import {
   type VaultLockHold,
 } from './vault';
 import { loadVaultKeyOps } from './vaultKeyOps';
-import { getOrCreateDeviceId } from './devices';
 import {
   getManagedAccount,
   onManagedLogout,
@@ -100,8 +98,6 @@ export type VaultAutoBackupDeps = {
   /** Enrollment must wait until the local identity matches the portal account. */
   identityMatches?: (agentSubject: string) => Promise<boolean>;
   loadKeys: () => Promise<VaultKeyOps & { proofMessage: Uint8Array }>;
-  /** The lane this device writes to, or null when it has no identity yet. */
-  laneId: () => Promise<string | null>;
   /**
    * The local store the drive lives in, once it is attached — or null when
    * this build has none. Async because the ClientDb attaches a few hundred ms
@@ -259,11 +255,6 @@ const defaultDeps: VaultAutoBackupDeps = {
   accountEmail: async fresh =>
     (await getManagedAccount({ fresh }).catch(() => null))?.email ?? null,
   loadKeys: loadVaultKeyOps,
-  laneId: async () => {
-    const deviceId = getOrCreateDeviceId();
-
-    return deviceId ? vaultLaneId(deviceId) : null;
-  },
   // Same choice `useDriveVault` makes: the desktop and Android apps keep the
   // drive in their embedded node and have no ClientDb.
   db: async store => {
@@ -547,11 +538,8 @@ async function ensureVaultBackupOnce(
     signal.throwIfAborted();
     const db = await deps.db(store);
     signal.throwIfAborted();
-    const lane = await deps.laneId();
 
-    if (!db || !lane) {
-      return { status: 'skipped', reason: 'no local database or device id' };
-    }
+    if (!db) return { status: 'skipped', reason: 'no local database' };
 
     const cacheKey = vaultKey(driveSubject, agent.subject);
     let known = enrolled.get(cacheKey);
@@ -663,7 +651,6 @@ async function ensureVaultBackupOnce(
         db,
         driveSubject,
         drivePseudonym: held.drivePseudonym,
-        devicePubkey: lane,
         driveKey: held.driveKey,
         driveKeyEpoch: held.keyEpoch,
         beforeNetworkWrite: assertSameAccount,
@@ -684,7 +671,6 @@ async function ensureVaultBackupOnce(
           db,
           driveSubject,
           drivePseudonym: held.drivePseudonym,
-          devicePubkey: lane,
           driveKey: held.driveKey,
           driveKeyEpoch: held.keyEpoch,
           refreshDriveKey,
@@ -994,16 +980,6 @@ export async function restoreFromVault(
     if (!db)
       throw new Error('No local database is available for Cloud Vault restore');
 
-    // This device's lane. A restore records which other lanes it imported, so a
-    // checkpoint published from here later can claim coverage for them — the
-    // only route by which a lane belonging to a device that is gone for good
-    // ever becomes prunable.
-    const lane = await deps.laneId();
-
-    if (!lane) {
-      throw new Error('This device has no identity yet');
-    }
-
     const keys = await deps.loadKeys();
     const { driveKey, keyEpoch } = await deps.recoverDriveKey({
       keys,
@@ -1015,7 +991,6 @@ export async function restoreFromVault(
       db,
       driveSubject,
       drivePseudonym: enrollment.drive_pseudonym,
-      devicePubkey: lane,
       driveKey,
       keyEpoch,
       beforeImport: assertCurrentSession,

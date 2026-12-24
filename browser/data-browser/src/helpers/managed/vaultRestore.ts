@@ -192,7 +192,6 @@ export async function restoreDriveToSnapshot({
   db,
   drive,
   drivePseudonym,
-  devicePubkey,
   driveKey,
   keyEpoch,
   snapshotId,
@@ -204,7 +203,6 @@ export async function restoreDriveToSnapshot({
   db: VaultCapableDb;
   drive: string;
   drivePseudonym: string;
-  devicePubkey: string;
   driveKey: Uint8Array;
   keyEpoch: number;
   snapshotId: string;
@@ -222,7 +220,6 @@ export async function restoreDriveToSnapshot({
     snapshotId,
     driveKey,
     keyEpoch,
-    devicePubkey,
     openScratchDb,
     onProgress: (done, total) => onProgress?.(0.2 * (total ? done / total : 1)),
   });
@@ -265,7 +262,6 @@ export async function restoreDriveToSnapshot({
       db,
       driveSubject: drive,
       drivePseudonym,
-      devicePubkey,
       driveKey,
       keyEpoch,
       source: async () => sealed,

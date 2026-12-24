@@ -22,8 +22,10 @@ Cloud Vault as the web app does, and can restore them. Format and crypto are
 - **Lane per install.** Each vault gets a random lane id, kept with the last
   segment this store confirmed. When the portal has another head for the lane,
   the database was copied or put back, or the app stopped before recording an
-  upload. Then the device takes a new lane and sends everything once. Continuing
-  would let a checkpoint cover, and so delete, segments nobody imported.
+  upload. Then the device takes a new lane and reads what it did not write.
+  Continuing would let a checkpoint cover, and so delete, segments nobody
+  imported. The browser and the desktop app follow the same rule
+  (`lib/src/vault/lane.rs`).
 - **Newest opening wins.** Two handles on one vault in one process (a hot
   restart) would use one segment number; the older is refused.
 - **Recorded last.** Upload, confirm, publish a checkpoint, then commit the lane

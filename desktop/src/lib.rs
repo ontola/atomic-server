@@ -393,6 +393,7 @@ async fn vault_commit_segment(
   let store = vault_ipc::store_of(&node)?;
 
   vault_ipc::commit_lane_state(&store, &drive_pseudonym, &device_pubkey, segment)
+    .and_then(|()| store.flush())
     .map_err(|e| format!("Could not record the segment: {e}"))
 }
 
@@ -531,6 +532,7 @@ pub fn run() {
       vault_export,
       vault_commit_segment,
       vault_pull::vault_import,
+      vault_pull::vault_lane,
       vault_pull::vault_pull_plan,
       vault_blobs::vault_file_hashes,
       vault_blobs::vault_blob_present,
@@ -566,6 +568,7 @@ pub fn run() {
     fetch_workspace,
     vault_export,
     vault_commit_segment,
+    vault_pull::vault_lane,
     vault_pull::vault_import,
     vault_pull::vault_pull_plan,
     vault_blobs::vault_file_hashes,

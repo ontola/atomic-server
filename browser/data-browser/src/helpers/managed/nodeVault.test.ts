@@ -162,6 +162,19 @@ describe('nodeVault', () => {
     expect(outcome.resourcesRestored).toBe(5);
   });
 
+  it('asks the node which lane to write', async () => {
+    invoke.mockResolvedValue({ lane: 'mine', segment: 3 });
+
+    await expect(nodeVault.vaultLane('pseudo', { mine: 3 })).resolves.toEqual({
+      lane: 'mine',
+      segment: 3,
+    });
+    expect(invoke).toHaveBeenCalledWith('vault_lane', {
+      drivePseudonym: 'pseudo',
+      laneHeads: { mine: 3 },
+    });
+  });
+
   it('asks the node what a pull has to download', async () => {
     const plan = { behind: true, objects: ['a/000002'], anchor: null };
     invoke.mockResolvedValue(plan);

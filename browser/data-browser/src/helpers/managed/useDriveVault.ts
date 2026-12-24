@@ -7,8 +7,7 @@ import {
   reopenRestoredDrive,
 } from '../driveData';
 import { loadVaultKeyOps } from './vaultKeyOps';
-import { vaultLaneId, type VaultKeyOps } from './vault';
-import { getOrCreateDeviceId } from './devices';
+import type { VaultKeyOps } from './vault';
 import { nodeVault } from './nodeVault';
 import { isRunningInTauri } from '../tauri';
 import { useVaultBackup, type UseVaultBackup } from './useVaultBackup';
@@ -16,9 +15,9 @@ import { useVaultBackup, type UseVaultBackup } from './useVaultBackup';
 /**
  * Cloud Vault for one drive, with its prerequisites resolved.
  *
- * {@link useVaultBackup} takes the key ops, the agent, the proof message and
- * this install's lane id as inputs; getting them involves the wasm bundle, an
- * async device id and the store's agent. That assembly is the same everywhere
+ * {@link useVaultBackup} takes the key ops, the agent and the proof message as
+ * inputs; getting them involves the wasm bundle and the store's agent. That
+ * assembly is the same everywhere
  * the vault is offered, and duplicating it is how two screens end up disagreeing
  * about whether a vault exists — so it lives here once.
  *
@@ -31,7 +30,6 @@ export function useDriveVault(driveSubject: string | null): UseVaultBackup {
   const store = useStore();
   const [keys, setKeys] = useState<VaultKeyOps | null>(null);
   const [proofMessage, setProofMessage] = useState<Uint8Array | null>(null);
-  const [laneId, setLaneId] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -39,13 +37,11 @@ export function useDriveVault(driveSubject: string | null): UseVaultBackup {
     void (async () => {
       try {
         const loaded = await loadVaultKeyOps();
-        const deviceId = getOrCreateDeviceId();
 
-        if (cancelled || !deviceId) return;
+        if (cancelled) return;
 
         setKeys(loaded);
         setProofMessage(loaded.proofMessage);
-        setLaneId(await vaultLaneId(deviceId));
       } catch {
         // No wasm bundle (a server that doesn't serve one, an old build).
         // Leaving these null keeps the vault reported as unavailable.
@@ -87,7 +83,6 @@ export function useDriveVault(driveSubject: string | null): UseVaultBackup {
     // hardware-backed and non-extractable keys possible.
     signer: agent ?? null,
     proofMessage,
-    devicePubkey: laneId,
     // The node's db cannot read a resource back, so the restore asks the node
     // over HTTP whether the drive loads. `reopenRestoredDrive` below then
     // reloads the store's copy.

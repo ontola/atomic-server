@@ -5,6 +5,7 @@
 use crate::{vault_ipc, EmbeddedNode};
 use atomic_lib::vault::{
   dek::DriveVaultKey,
+  lane::{begin_lane, OwnLane},
   store::{MemoryVaultStore, VaultObjectStore as _},
   sync::{drive_prefix, import_vault_batch_into, plan_pull, read_lane_state},
 };
@@ -49,6 +50,18 @@ pub(crate) struct VaultPullPlan {
   behind: bool,
   objects: Vec<String>,
   anchor: Option<String>,
+}
+
+/// The lane to pull, export and import under, for the vault whose newest
+/// segments are `lane_heads`. Ask before every pass. See `begin_lane`.
+#[tauri::command]
+pub(crate) async fn vault_lane(
+  drive_pseudonym: String,
+  lane_heads: BTreeMap<String, u32>,
+  node: tauri::State<'_, Arc<EmbeddedNode>>,
+) -> Result<OwnLane, String> {
+  begin_lane(&vault_ipc::store_of(&node)?, &drive_pseudonym, &lane_heads)
+    .map_err(|e| format!("Could not choose where to back up to: {e}"))
 }
 
 /// What a device that already holds the drive downloads to catch up. Call it

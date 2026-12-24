@@ -89,7 +89,6 @@ function fakeDeps(overrides: Partial<VaultAutoBackupDeps> = {}) {
   const deps: VaultAutoBackupDeps = {
     hasAccount: vi.fn(async () => true),
     loadKeys: vi.fn(async () => keys),
-    laneId: vi.fn(async () => LANE),
     db: vi.fn(async () => ({}) as never),
     setUpVaultForDrive: vi.fn(async () => ({
       enrollment,
@@ -201,7 +200,6 @@ describe('ensureVaultBackup', () => {
       expect.objectContaining({
         driveSubject: DRIVE,
         drivePseudonym: PSEUDONYM,
-        devicePubkey: LANE,
         driveKey: KEY,
       }),
     );
@@ -567,7 +565,7 @@ describe('ensureVaultBackup', () => {
 
     expect(outcome).toEqual({
       status: 'skipped',
-      reason: 'no local database or device id',
+      reason: 'no local database',
     });
     expect(deps.setUpVaultForDrive).not.toHaveBeenCalled();
   });
@@ -697,7 +695,6 @@ describe('pulling before a backup', () => {
       expect.objectContaining({
         driveSubject: DRIVE,
         drivePseudonym: PSEUDONYM,
-        devicePubkey: LANE,
         driveKey: KEY,
         driveKeyEpoch: 1,
       }),

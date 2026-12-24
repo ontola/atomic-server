@@ -13,6 +13,12 @@ import {
 } from './vaultFile';
 import type { VaultCapableDb, VaultObject } from './vault';
 
+/** A database that writes lane `me` and has seen all the vault reports of it. */
+const vaultLane: VaultCapableDb['vaultLane'] = (_drive, lanes) => ({
+  lane: 'me',
+  segment: lanes.me ?? 0,
+});
+
 const P = 'pseudo';
 const LANE = 'lane-a';
 const KEY = new Uint8Array(32);
@@ -257,6 +263,7 @@ describe('restoreDriveFromFile', () => {
     ({
       vaultExport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultLane,
       vaultPullPlan: vi.fn(),
       vaultImport: vi.fn(async () => ({
         packsRead: 2,
@@ -267,8 +274,10 @@ describe('restoreDriveFromFile', () => {
       })),
     }) satisfies VaultCapableDb;
 
-  it('hands the objects to vaultImport in file order, without network', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+  it('hands the objects to vaultImport in file order, downloading none', async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(Response.json({ lanes: {} }));
     const db = makeDb();
     const file = vaultFileBlob(await build());
 
@@ -276,13 +285,15 @@ describe('restoreDriveFromFile', () => {
       file,
       db,
       drivePseudonym: P,
-      devicePubkey: 'me',
       driveKey: KEY,
       keyEpoch: 1,
     });
 
     expect(outcome.resourcesRestored).toBe(1);
-    expect(fetchSpy).not.toHaveBeenCalled();
+    // Only the lanes, to know which one is this device's.
+    expect(fetchSpy.mock.calls.map(([url]) => String(url))).toEqual([
+      expect.stringMatching(/\/state$/),
+    ]);
     expect(db.vaultImport).toHaveBeenCalledTimes(1);
     const [key, epoch, pseudonym, device, imported] = db.vaultImport.mock
       .calls[0] as unknown as [
@@ -307,7 +318,6 @@ describe('restoreDriveFromFile', () => {
         file: vaultFileBlob(await build()),
         db,
         drivePseudonym: 'other',
-        devicePubkey: 'me',
         driveKey: KEY,
         keyEpoch: 1,
       }),
@@ -323,7 +333,6 @@ describe('restoreDriveFromFile', () => {
         file: vaultFileBlob(await build()),
         db,
         drivePseudonym: P,
-        devicePubkey: 'me',
         driveKey: KEY,
         keyEpoch: 2,
       }),
@@ -341,7 +350,6 @@ describe('restoreDriveFromFile', () => {
         file: new Blob([bytes]),
         db,
         drivePseudonym: P,
-        devicePubkey: 'me',
         driveKey: KEY,
         keyEpoch: 1,
       }),

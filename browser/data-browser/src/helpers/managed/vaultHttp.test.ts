@@ -12,13 +12,20 @@ import {
   type VaultCapableDb,
 } from './vault';
 
+const LANE = '03'.repeat(32);
+
+/** A database that writes `LANE` and has seen all the vault reports of it. */
+const vaultLane: VaultCapableDb['vaultLane'] = (_drive, lanes) => ({
+  lane: LANE,
+  segment: lanes[LANE] ?? 0,
+});
+
 const prefix = 'vault/loopback';
 const checkpoint = `${prefix}/checkpoints/ckpt-000001.loro`;
 const delta = `${prefix}/lanes/lane/seg-000001.pack`;
 const options = {
   driveSubject: 'did:ad:drive',
   drivePseudonym: 'loopback',
-  devicePubkey: '03'.repeat(32),
   driveKey: new Uint8Array(32).fill(7),
 };
 type Route = (
@@ -72,6 +79,7 @@ it('keeps the cursor and skips cleanup when publishing the checkpoint fails', as
     })),
     vaultImport: vi.fn(),
     vaultCommitSegment: vi.fn(),
+    vaultLane,
     vaultPullPlan: vi.fn(),
   };
   let put: Buffer = Buffer.alloc(0);
@@ -120,6 +128,7 @@ it('keeps the cursor and skips cleanup when publishing the checkpoint fails', as
           runBackup: ({ currentStateOnly }) =>
             backupDrive({
               ...options,
+              devicePubkey: LANE,
               db,
               currentStateOnly,
               driveHasCheckpoint: false,
@@ -157,6 +166,7 @@ it('takes the next checkpoint number when another device published this one firs
     }),
     vaultImport: vi.fn(),
     vaultCommitSegment: vi.fn(),
+    vaultLane,
     vaultPullPlan: vi.fn(),
   };
   const published: number[] = [];
@@ -198,6 +208,7 @@ it('takes the next checkpoint number when another device published this one firs
     async () => {
       const outcome = await backupDrive({
         ...options,
+        devicePubkey: LANE,
         db,
         driveHasCheckpoint: false,
         segment: 1,
@@ -223,12 +234,15 @@ it('refreshes a stale listing before fetching recovery bytes', async () => {
       objectsUnreadable: 0,
     })),
     vaultCommitSegment: vi.fn(),
+    vaultLane,
     vaultPullPlan: vi.fn(),
   };
   let listings = 0;
   let downloads = 0;
   await acrossHttp(
     (req, body, origin) => {
+      if (req.url?.endsWith('/state')) return [200, { lanes: {} }];
+
       if (req.url?.endsWith('/objects')) {
         listings++;
         const entries = [
@@ -268,7 +282,6 @@ it('refreshes a stale listing before fetching recovery bytes', async () => {
           db,
           drivePseudonym: options.drivePseudonym,
           driveKey: options.driveKey,
-          devicePubkey: options.devicePubkey,
         });
       await expect(restore()).resolves.toMatchObject({ packsRead: 1 });
       expect(listings).toBe(2);
@@ -278,7 +291,7 @@ it('refreshes a stale listing before fetching recovery bytes', async () => {
         options.driveKey,
         1,
         options.drivePseudonym,
-        options.devicePubkey,
+        LANE,
         [{ objectKey: checkpoint, sealed: new Uint8Array([8, 9]) }],
         // No drive was named, so the import is not held to one.
         undefined,

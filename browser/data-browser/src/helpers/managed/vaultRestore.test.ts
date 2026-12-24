@@ -164,6 +164,12 @@ function liveResource(subject: string, doc: LoroDoc) {
 
 const PSEUDONYM = 'pseudo';
 const DEVICE = '03'.repeat(32);
+
+/** A database that writes `DEVICE` and has seen all the vault reports of it. */
+const vaultLane: VaultCapableDb['vaultLane'] = (_drive, lanes) => ({
+  lane: DEVICE,
+  segment: lanes[DEVICE] ?? 0,
+});
 const KEY = new Uint8Array(32).fill(7);
 const CKPT_KEY = `vault/${PSEUDONYM}/checkpoints/ckpt-000002.loro`;
 
@@ -237,6 +243,7 @@ describe('restoreDriveToSnapshot', () => {
     const db: VaultCapableDb = {
       vaultExport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultLane,
       vaultPullPlan: vi.fn(),
       vaultImport: vi.fn(async () => ({
         packsRead: 1,
@@ -276,6 +283,7 @@ describe('restoreDriveToSnapshot', () => {
       if (url.endsWith('/state'))
         return new Response(
           JSON.stringify({
+            lanes: {},
             checkpoints: [
               { id: 'snap-1', checkpoint_n: 1, checkpoint_object_id: 'o1' },
               { id: 'snap-2', checkpoint_n: 2, checkpoint_object_id: 'o2' },
@@ -318,7 +326,6 @@ describe('restoreDriveToSnapshot', () => {
       db: s.db,
       drive: 'drive',
       drivePseudonym: PSEUDONYM,
-      devicePubkey: DEVICE,
       driveKey: KEY,
       keyEpoch: 1,
       snapshotId: 'snap-2',
@@ -337,7 +344,6 @@ describe('restoreDriveToSnapshot', () => {
       snapshotId: 'snap-2',
       driveKey: KEY,
       keyEpoch: 1,
-      devicePubkey: DEVICE,
       openScratchDb: async () => s.scratch,
     });
 
@@ -349,7 +355,7 @@ describe('restoreDriveToSnapshot', () => {
       KEY,
       1,
       PSEUDONYM,
-      DEVICE,
+      'scratch',
       [{ objectKey: CKPT_KEY, sealed: new Uint8Array([9, 9]) }],
       'drive',
     );
@@ -372,6 +378,7 @@ describe('restoreDriveToSnapshot', () => {
       if (url.endsWith('/state'))
         return new Response(
           JSON.stringify({
+            lanes: {},
             checkpoints: [
               { id: 'snap-2', checkpoint_n: 2, checkpoint_object_id: 'o2' },
             ],
@@ -402,7 +409,6 @@ describe('restoreDriveToSnapshot', () => {
       snapshotId: 'snap-2',
       driveKey: KEY,
       keyEpoch: 1,
-      devicePubkey: DEVICE,
       openScratchDb: async () => s.scratch,
     });
 
@@ -429,7 +435,6 @@ describe('restoreDriveToSnapshot', () => {
         snapshotId: 'gone',
         driveKey: KEY,
         keyEpoch: 1,
-        devicePubkey: DEVICE,
         openScratchDb: async () => s.scratch,
       }),
     ).rejects.toThrow(/no longer stored/);
@@ -716,6 +721,7 @@ describe('restoreDriveToSnapshot', () => {
     const db: VaultCapableDb & VaultBlobDb = {
       vaultExport: vi.fn(),
       vaultCommitSegment: vi.fn(),
+      vaultLane,
       vaultPullPlan: vi.fn(),
       vaultImport: vi.fn(),
       vaultFileHashes: vi.fn(async () => {
@@ -751,6 +757,7 @@ describe('restoreDriveToSnapshot', () => {
       if (url.endsWith('/state'))
         return new Response(
           JSON.stringify({
+            lanes: {},
             checkpoints: [
               { id: 'snap-2', checkpoint_n: 2, checkpoint_object_id: 'o2' },
             ],
@@ -794,7 +801,6 @@ describe('restoreDriveToSnapshot', () => {
       db,
       drive: 'drive',
       drivePseudonym: PSEUDONYM,
-      devicePubkey: DEVICE,
       driveKey: KEY,
       keyEpoch: 1,
       snapshotId: 'snap-2',
