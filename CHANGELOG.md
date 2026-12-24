@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Sign in with Microsoft (work and school accounts), where the account service offers it.
 - Flutter apps can run in a browser with the new package `atomic_sync_web`: the same `Store`, account panel, comments, files and invites as `atomic_sync_flutter`, on an Atomic Server instead of a local node. Nothing of a drive is kept in the browser, and an edit the server refuses or cannot be sent fails at once.
 - The browser also asks before you leave while a pasted text or new row is still being saved, and while an edit is being signed. Those edits could be lost without a question. (#2013)
 - Starting a timer with "One at a time" is faster in a table with many rows. (#2090)

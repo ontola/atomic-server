@@ -86,12 +86,13 @@ const NO_PROVIDERS: AccountProviders = {
   google: false,
   apple: false,
   github: false,
+  microsoft: false,
   assisted_recovery: false,
 };
 
 /**
  * The account's ways in, the same component and the same options as the
- * portal's sign-in page: Google, Apple, GitHub, passkey, email link. `onSignedIn` runs once
+ * portal's sign-in page: Google, Apple, GitHub, Microsoft, passkey, email link. `onSignedIn` runs once
  * this browser holds an account session, however it got one.
  */
 type SignInPanelProps = {
@@ -295,6 +296,7 @@ export function AccountSignInPanel({
         googleHref={href('google')}
         appleHref={href('apple')}
         githubHref={href('github')}
+        microsoftHref={href('microsoft')}
         onPasskey={() => void handlePasskey()}
         onSecret={secret => void handleSecret(secret)}
         passkeySupported={passkeys === true && !hidePasskey}
@@ -474,6 +476,10 @@ export function AccountSignInViaBrowser({
         onApple={providers.apple ? () => void open('apple') : undefined}
         githubHref={null}
         onGitHub={providers.github ? () => void open('github') : undefined}
+        microsoftHref={null}
+        onMicrosoft={
+          providers.microsoft ? () => void open('microsoft') : undefined
+        }
         onPasskey={() => void open('passkey')}
         onSecret={
           offerSecret

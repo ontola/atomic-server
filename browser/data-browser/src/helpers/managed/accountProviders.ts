@@ -3,7 +3,12 @@ import { hasManagedApi, managedFetch } from './api';
 import { signAgentChallenge } from './agentProof';
 
 /** The "Continue with …" options, in the order they are shown. */
-export const SIGN_IN_PROVIDERS = ['google', 'apple', 'github'] as const;
+export const SIGN_IN_PROVIDERS = [
+  'google',
+  'apple',
+  'github',
+  'microsoft',
+] as const;
 export type SignInProvider = (typeof SIGN_IN_PROVIDERS)[number];
 
 export type AccountProviders = {
@@ -18,6 +23,7 @@ const NONE: AccountProviders = {
   google: false,
   apple: false,
   github: false,
+  microsoft: false,
   assisted_recovery: false,
 };
 let pending: Promise<AccountProviders> | null = null;
@@ -35,6 +41,7 @@ export function getAccountProviders(): Promise<AccountProviders> {
       google: body?.google === true,
       apple: body?.apple === true,
       github: body?.github === true,
+      microsoft: body?.microsoft === true,
       assisted_recovery: body?.assisted_recovery === true,
     }))
     .catch(() => {
@@ -49,7 +56,7 @@ export function getAccountProviders(): Promise<AccountProviders> {
 }
 
 /**
- * Where "Continue with Google" (or Apple, or GitHub) starts, on the account
+ * Where "Continue with Google" (or another provider) starts, on the account
  * service, returning to `returnTo` (this page) once signed in.
  */
 export function providerSignInUrl(
