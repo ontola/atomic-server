@@ -9,6 +9,12 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 - A server with an owner can let its members create Drives too: set `ATOMIC_MEMBER_DRIVE` to the Drive you share with them, and everyone named in its rights may create Drives on the server. Strangers are still refused, also when that Drive is public. Off by default.
 
+## [v0.42.2] - 2026-12-23
+
+- Hardened authentication on Iroh peer-to-peer links ([#3152](https://github.com/ontola/atomic-server/pull/3152)). The wire format does not change. Devices on v0.40 or older must update before they can sync directly with other devices again. We recommend updating everywhere.
+- Tighten which host a fetched resource may come from, and check who is asking before a plugin is loaded ([#3158](https://github.com/ontola/atomic-server/pull/3158)). We recommend updating.
+- The precompiled Flutter library is built again on release, and precompiled releases no longer become the latest release on GitHub ([#3145](https://github.com/ontola/atomic-server/pull/3145)).
+
 ## [v0.42.1] - 2026-12-23
 
 This release also contains everything under v0.42.0 below, which was never published. That includes the fix for invites to a folder of a drive you cannot read ([#2992](https://github.com/ontola/atomic-server/issues/2992)).
