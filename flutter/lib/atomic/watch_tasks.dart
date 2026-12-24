@@ -38,6 +38,10 @@ class WatchTasks {
 
   Future<void> _last = Future.value();
   Timer? _soon;
+  Timer? _later;
+
+  /// A drive that is syncing changes the store many times a second.
+  static const _quiet = Duration(seconds: 15);
   bool _connected = false;
 
   /// At sign-in and at every resume.
@@ -45,7 +49,7 @@ class WatchTasks {
     if (!enabled) return;
     if (!_connected) {
       _connected = true;
-      AtomicClient.storeRevision.addListener(_syncSoon);
+      AtomicClient.storeRevision.addListener(_storeChanged);
       unawaited(_guarded(() => wear.listen(_syncSoon)));
     }
     unawaited(sync());
@@ -56,7 +60,9 @@ class WatchTasks {
     _connected = false;
     _soon?.cancel();
     _soon = null;
-    AtomicClient.storeRevision.removeListener(_syncSoon);
+    _later?.cancel();
+    _later = null;
+    AtomicClient.storeRevision.removeListener(_storeChanged);
     unawaited(_guarded(() => wear.listen(null)));
   }
 
@@ -70,6 +76,22 @@ class WatchTasks {
         _soon = null;
         unawaited(sync());
       });
+
+  /// The first change is shared soon, those right after it together.
+  void _storeChanged() {
+    if (_later != null) {
+      _again = true;
+      return;
+    }
+    _again = false;
+    _syncSoon();
+    _later = Timer(_quiet, () {
+      _later = null;
+      if (_again) _storeChanged();
+    });
+  }
+
+  bool _again = false;
 
   /// Applies the checks of the watch, then publishes the list. Never throws.
   Future<void> sync() async {

@@ -195,6 +195,25 @@ void main() {
     expect(calls, isEmpty);
   });
 
+  testWidgets('a drive that keeps syncing shares the list every 15 seconds',
+      (tester) async {
+    watch = make();
+    watch.connect();
+    await tester.pump();
+    calls.clear();
+    for (var i = 0; i < 30; i++) {
+      AtomicClient.notifyStoreChanged();
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(calls, ['publish', 'publish']);
+    // The last changes are not lost.
+    calls.clear();
+    await tester.pump(const Duration(seconds: 17));
+    expect(calls, ['publish']);
+    await tester.pump(const Duration(seconds: 60));
+    expect(calls, ['publish']);
+  });
+
   test('is off by default', () async {
     await WatchTasks(wear: wear, agent: () async => 'me').sync();
     expect(calls, isEmpty);
