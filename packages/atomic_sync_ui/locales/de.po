@@ -562,7 +562,7 @@ msgid "Your account, linked devices, passkeys, recovery backup and unused AI cre
 msgstr ""
 
 #: ../lib/src/account/delete_account_dialog.dart
-msgid "Your drives on Cloud Server, also the ones you share: the others lose them too"
+msgid "Your drives on Cloud Server that only you can open"
 msgstr ""
 
 #: ../lib/src/account/delete_account_dialog.dart
@@ -579,6 +579,10 @@ msgstr ""
 
 #: ../lib/src/account/delete_account_dialog.dart
 msgid "This stays"
+msgstr ""
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Drives on Cloud Server that others can open too"
 msgstr ""
 
 #: ../lib/src/account/delete_account_dialog.dart
@@ -1379,6 +1383,9 @@ msgstr "Jemanden einladen"
 #: ../lib/src/user_panel.dart
 msgid "User"
 msgstr "Benutzer"
+
+#~ msgid "Your drives on Cloud Server, also the ones you share: the others lose them too"
+#~ msgstr ""
 
 #~ msgid "Could not connect: {why}"
 #~ msgstr ""
